@@ -155,10 +155,10 @@ func readOnlyGitIn(scope shellScope) string {
 
 // redirectIntoPattern returns a grep -E pattern matching a > or >> redirect whose target matches target.
 // A >| clobbering redirect is included.
-// It is reached through a run of shell units from the start of the command, a heredoc operator's line included.
-// A redirect inside the script of a shell -c in command position counts.
+// It is reached through a run of shell units from the start of the command or from the line after a closed heredoc.
+// A redirect on a heredoc operator's line counts, and so does one inside the script of a shell -c in command position.
 func redirectIntoPattern(target string) string {
-	return commandFieldPattern + `(` + topLevelReachPattern + commandWordPrefixPattern + shellDashCPattern +
+	return commandStartPattern + `(` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) + topLevelPrefixPattern + shellDashCPattern +
 		`('` + singleQuotedScriptUnitPattern + `*(<<-?` + singleQuotedScriptLineUnitPattern + `*)?` +
 		`|\\"` + doubleQuotedScriptUnitPattern + `*(<<-?` + doubleQuotedScriptLineUnitPattern + `*)?)|` +
 		shellUnitPattern + `*(<<-?` + shellLineUnitPattern + `*)?)>[>|]?[[:space:]]*` + target
@@ -186,7 +186,7 @@ func readOnlyRows() []Row {
 	return []Row{
 		{
 			// A guardrail, not a barrier.
-			// A script file, env forms the pattern does not list, an alias and a lym spelled through a variable pass.
+			// A script file, an alias and a lym spelled through a variable pass.
 			// So does a flag word between a module and its subcommand.
 			// lym config passes only with an unquoted --resolved word, so --print and --help are falsely denied.
 			// A lym spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
@@ -198,7 +198,7 @@ func readOnlyRows() []Row {
 		},
 		{
 			// A guardrail, not a barrier.
-			// A script file, env forms the pattern does not list and a git alias pass.
+			// A script file and a git alias pass.
 			// A quoted -C directory and a flag taking a separate value word are falsely denied.
 			// A git diff or git log writing its output through --output passes.
 			// A git spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
@@ -211,7 +211,7 @@ func readOnlyRows() []Row {
 		{
 			// A guardrail, not a barrier.
 			// A write behind a script file, awk, curl -o or wget passes.
-			// So does a redirect after a heredoc operator's line.
+			// So does a redirect after the operator's line of a heredoc closedHeredocPattern does not match.
 			// A redirect into a target spelled through a quote or a variable is refused.
 			// So is every redirect but one to /dev/null or a fd duplication.
 			// An unquoted > or -> inside a word, as in a=>b, is falsely denied.

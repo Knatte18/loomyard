@@ -35,5 +35,5 @@ var interpreterWritePattern = commandRowPattern(func(scope shellScope) string {
 	arguments := `([[:space:]]+` + scope.argument() + `)*`
 	return scriptInterpreterPattern + `(` + arguments + `[[:space:]]+` + inlineScriptFlagPattern + `|` + arguments + `[[:space:]]*<<)` +
 		commandStringRestPattern + fileWriteCallPattern
-}) + `|(` + commandFieldPattern + shellUnitPattern + `*<<-?` + shellLineUnitPattern + `*\|` + commandWordPrefixPattern +
+}) + `|(` + commandStartPattern + shellUnitPattern + `*<<-?` + shellLineUnitPattern + `*\|` + topLevelPrefixPattern +
 	scriptInterpreterPattern + `[^A-Za-z0-9_./-]` + commandStringRestPattern + fileWriteCallPattern + `)`

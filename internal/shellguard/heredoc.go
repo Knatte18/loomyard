@@ -42,22 +42,14 @@ func heredocBodyLineOtherThan(word string) string {
 // A second heredoc operator on the operator's line is no match.
 func closedHeredocPattern() string {
 	const operator = `<<-?([[:space:]]|\\t)*('|\\"|\\\\)?`
-	const lineRest = `('|\\")?(([[:space:];&|)>]|\\t)` + shellLineUnitPattern + `*)?\\n`
+	const lineRest = `('|\\")?(([[:space:];&|)>]|\\t)([^"\\<]|\\[^n]|<[^<"\\])*)?\\n`
 	alternatives := make([]string, 0, len(heredocDelimiterWords)+1)
 	for _, word := range heredocDelimiterWords {
-		alternatives = append(alternatives, word+lineRest+`(`+heredocBodyLineOtherThan(word)+`)*(\\t)*`+word+`\\n`)
+		alternatives = append(alternatives, word+lineRest+`(`+heredocBodyLineOtherThan(word)+`)*(\\t)*`+word)
 	}
 	// A digit opening the word is excluded so an arithmetic shift such as 1<<2 is no operator.
 	// A dash is excluded so the dash of <<- never opens the word.
 	otherWord := notWordFrom(`[:space:]`+unquotedWordBreakers, heredocDelimiterWords, "0-9-")
-	alternatives = append(alternatives, otherWord+lineRest+`(`+heredocBodyLinePattern+`)*(\\t)*[A-Za-z0-9_.-]+\\n`)
-	return operator + `(` + strings.Join(alternatives, "|") + `)`
-}
-
-// afterClosedHeredocsPattern returns a grep -E prefix matching the payload through one or more closed heredocs.
-// Each heredoc body is skipped.
-// The prefix ends in command position at the top level:
-// at the line after the last closing line, or at a separator reached from that line.
-func afterClosedHeredocsPattern() string {
-	return commandFieldPattern + `(` + shellUnitPattern + `*` + closedHeredocPattern() + `)+` + topLevelReachPattern
+	alternatives = append(alternatives, otherWord+lineRest+`(`+heredocBodyLinePattern+`)*(\\t)*[A-Za-z0-9_.-]+`)
+	return operator + `(` + strings.Join(alternatives, "|") + `)\\n`
 }

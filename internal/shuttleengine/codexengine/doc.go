@@ -39,7 +39,10 @@
 // Codex has no session registry, so liveness reads unproven.
 // The engine prices no messages, so a run's dollar cost stays unknown.
 //
-// Every installed row of the shell guard table rides the launch line as a PreToolUse hook matching Bash.
+// The installed rows of the shell guard table ride the launch line as one PreToolUse hook matching Bash.
+// Codex takes all hooks of an event as one argument, whose size Linux bounds.
+// The hook thus holds the text the rows' patterns share once.
+// A refused call gets the deny of the first row that matches.
 // A hook that fails to run fails open in Codex, so a guard is a guardrail and not a barrier.
 // A spec that sets `ReadOnly` installs the read-only rows alone.
 // Codex has no deny of a path other than the output files:

@@ -129,180 +129,9 @@ const noticeShellEditDeny = steerShellEditDeny + "."
 // codexSteerShellEditDeny is steerShellEditDeny with the Codex edit route.
 const codexSteerShellEditDeny = shellEditRefusal + codexEditToolsRule
 
-// commandFieldPattern is the grep -E pattern matching the opening of the "command" key's string value
-// in the raw PreToolUse payload JSON.
-const commandFieldPattern = `"command"[[:space:]]*:[[:space:]]*"`
-
-// doubleQuotedOpenPattern matches the opening JSON-escaped double quote of a shell double-quoted string
-// and the characters inside it:
-// anything but a JSON escape of a double quote, which closes it.
-const doubleQuotedOpenPattern = `\\"([^"\\]|\\[^"])*`
-
-// shellUnitPattern matches one unit of a shell command as JSON encodes it, outside any quoting:
-// an unquoted character, a JSON escape pair other than an escaped double quote, a single-quoted string,
-// a double-quoted string, or a < that opens no heredoc and no process substitution.
-// A heredoc operator, a lone backslash and the JSON string's closing quote match no unit,
-// so a run of units stops before them.
-const shellUnitPattern = `([^"\\'<]|\\[^"]|'[^']*'|` + doubleQuotedOpenPattern + `\\"|<[^<"\\'(])`
-
-// shellLineUnitPattern matches what shellUnitPattern matches except a JSON-escaped newline,
-// so a run of it stays on one line.
-const shellLineUnitPattern = `([^"\\'<]|\\[^"n]|'[^']*'|` + doubleQuotedOpenPattern + `\\"|<[^<"\\'(])`
-
-// commandSeparatorPattern matches what ends one command and puts the next word in command position:
-// a ; & | ( <( >( or backtick, which also covers $( and ( subshells, or a JSON-escaped newline.
-const commandSeparatorPattern = `([;&|` + "`" + `]|[<>]?\(|\\n)`
-
-// topLevelReachPattern matches a run of shell units from the start of the command up to a separator, or nothing.
-// A separator after a heredoc operator counts only on that operator's line.
-const topLevelReachPattern = `(` + shellUnitPattern + `*(` + commandSeparatorPattern + `|<<-?` + shellLineUnitPattern + `*([;&|` + "`" + `]|[<>]?\()))?`
-
-// commandWordPrefixPattern matches what may stand between command position and the command word:
-// whitespace, then any of env, exec, xargs, sudo and time and the shell keywords that open a command, then a path prefix.
-// The keywords are do, then, else, if, elif, while and until.
-const commandWordPrefixPattern = `[[:space:]]*((env|exec|xargs|sudo|time|do|then|else|if|elif|while|until)[[:space:]]+)*([^[:space:]"\\;&|()` + "`" + `]*/)?`
-
-// shellDashCPattern matches a shell given its script as an argument and the whitespace before the script:
-// sh, bash, dash, ksh or zsh, any flag words, and then -c alone or ending a cluster such as -lc or -ec.
-const shellDashCPattern = `(ba|da|k|z)?sh([[:space:]]+-[A-Za-z-]+)*[[:space:]]+-[A-Za-z]*c[A-Za-z]*[[:space:]]+`
-
-// singleQuotedScriptStringOpenPattern matches the opening of a double-quoted string in a single-quoted shell -c script.
-// It matches the opening JSON-escaped double quote and the characters inside the string so far.
-// A single quote closes the script, even inside that string.
-const singleQuotedScriptStringOpenPattern = `\\"([^"\\']|\\[^"])*`
-
-// singleQuotedScriptUnitPattern matches one unit of a single-quoted shell -c script as JSON encodes it:
-// what shellUnitPattern matches bar a single-quoted string.
-// A single quote closes the script, even inside a double-quoted string of the script.
-const singleQuotedScriptUnitPattern = `([^"\\'<]|\\[^"]|` + singleQuotedScriptStringOpenPattern + `\\"|<[^<"\\'(])`
-
-// singleQuotedScriptLineUnitPattern matches what singleQuotedScriptUnitPattern matches except a JSON-escaped newline.
-// A run of it thus stays on one line.
-const singleQuotedScriptLineUnitPattern = `([^"\\'<]|\\[^"n]|` + singleQuotedScriptStringOpenPattern + `\\"|<[^<"\\'(])`
-
-// doubleQuotedScriptUnitPattern matches one unit of a double-quoted shell -c script as JSON encodes it:
-// what shellUnitPattern matches bar a double-quoted string.
-// A JSON-escaped double quote closes the script, even inside a single-quoted string of the script.
-const doubleQuotedScriptUnitPattern = `([^"\\'<]|\\[^"]|'[^'"]*'|<[^<"\\'(])`
-
-// doubleQuotedScriptLineUnitPattern matches what doubleQuotedScriptUnitPattern matches except a JSON-escaped newline.
-// A run of it thus stays on one line.
-const doubleQuotedScriptLineUnitPattern = `([^"\\'<]|\\[^"n]|'[^'"]*'|<[^<"\\'(])`
-
-// singleQuotedScriptReachPattern matches a shell -c with a single-quoted script in command position.
-// It matches the script up to a command position inside it:
-// the script's start, or a separator reached through a run of the script's units.
-// A separator after a heredoc operator counts only on that operator's line.
-const singleQuotedScriptReachPattern = commandWordPrefixPattern + shellDashCPattern +
-	`'(` + singleQuotedScriptUnitPattern + `*(` + commandSeparatorPattern + `|<<-?` + singleQuotedScriptLineUnitPattern + `*([;&|` + "`" + `]|[<>]?\()))?`
-
-// doubleQuotedScriptReachPattern matches a shell -c with a double-quoted script in command position.
-// It matches the script up to a command position inside it, as for a single-quoted script.
-const doubleQuotedScriptReachPattern = commandWordPrefixPattern + shellDashCPattern +
-	`\\"(` + doubleQuotedScriptUnitPattern + `*(` + commandSeparatorPattern + `|<<-?` + doubleQuotedScriptLineUnitPattern + `*([;&|` + "`" + `]|[<>]?\()))?`
-
-// shellScriptReachPattern matches a shell -c in command position and its script up to a command position inside it.
-// The script may be in either quote.
-const shellScriptReachPattern = `(` + singleQuotedScriptReachPattern + `|` + doubleQuotedScriptReachPattern + `)`
-
-// commandPositionPattern is the grep -E prefix that puts the pattern after it in command position, path prefix optional.
-// It matches the raw PreToolUse payload JSON.
-// Command position is the start of the command or right after a separator,
-// also one level deep inside the script of a shell -c in command position.
-// Env, exec, xargs, sudo, time and the shell keywords that open a command, such as do and then, may precede the word.
-// It sees static text only: it misreads a JSON-escaped double quote inside a double-quoted string
-// and a quote inside a comment, and it sees nothing after a heredoc operator's line.
-// A command substitution inside a double-quoted string, as in out="$(python3 x.py)",
-// is never in command position and passes.
-// A command after a < before a quote or a backslash, as in <"f" or <<<"f", passes.
-// A script behind a nested shell -c, eval, find -exec or a flag of xargs hides its commands,
-// and a lone single quote inside a double-quoted script hides the commands after it.
-const commandPositionPattern = commandFieldPattern + topLevelReachPattern + `(` + shellScriptReachPattern + `)?` + commandWordPrefixPattern
-
-// shellScope is one place a command can stand in the payload JSON.
-// The places are the top level, a single-quoted shell -c script and a double-quoted one.
-// It carries the place's own reading of a command's words.
-type shellScope struct {
-	// position matches the payload up to a command word in the scope, a path prefix included.
-	position string
-	// quoted matches one quoted string a word of the scope can hold, as an alternation body.
-	quoted string
-	// quotedOpen matches the opening of such a string and the characters inside it so far.
-	quotedOpen string
-	// closing is the character a bare word of the scope excludes besides the shell's own.
-	// It is the quote that closes a single-quoted script.
-	closing string
-	// escapeExcluded is the characters a JSON escape pair in the scope's text may not hold after its backslash.
-	// It is in bracket syntax.
-	escapeExcluded string
-	// rm is how the computed-path rm scan reads quoting in the scope.
-	rm rmReading
-}
-
-// shellScopes are the places a command can stand.
-var shellScopes = []shellScope{
-	{
-		position:       commandFieldPattern + topLevelReachPattern + commandWordPrefixPattern,
-		quoted:         `'[^']*'|` + doubleQuotedOpenPattern + `\\"`,
-		quotedOpen:     `('[^']*|` + doubleQuotedOpenPattern + `)`,
-		escapeExcluded: "n",
-		rm:             rmTopLevelReading,
-	},
-	{
-		position:       commandFieldPattern + topLevelReachPattern + singleQuotedScriptReachPattern + commandWordPrefixPattern,
-		quoted:         singleQuotedScriptStringOpenPattern + `\\"`,
-		quotedOpen:     singleQuotedScriptStringOpenPattern,
-		closing:        "'",
-		escapeExcluded: "n",
-		rm:             rmSingleQuotedScriptReading,
-	},
-	{
-		position:       commandFieldPattern + topLevelReachPattern + doubleQuotedScriptReachPattern + commandWordPrefixPattern,
-		quoted:         `'[^'"]*'`,
-		quotedOpen:     `'[^'"]*`,
-		escapeExcluded: `n"`,
-		rm:             rmDoubleQuotedScriptReading,
-	},
-}
-
-// argument returns a grep -E pattern matching one argument word of a command in the scope as JSON encodes it:
-// unquoted characters and quoted strings run together.
-// A backslash, a separator, a parenthesis, a redirect operator or a backtick ends the word.
-func (scope shellScope) argument() string {
-	return `([^[:space:]"\\;&|()'<>` + "`" + `]|` + scope.quoted + `)+`
-}
-
-// word returns a grep -E pattern matching the characters of one command-line word in the scope.
-func (scope shellScope) word() string {
-	return `[^[:space:]"\\;&|()` + scope.closing + "`" + `]*`
-}
-
-// goWordEnd returns a grep -E pattern matching what ends a word in the scope.
-// It is a separator, whitespace, a quote the scope reads as a word end, or the end of the payload.
-func (scope shellScope) goWordEnd() string {
-	return `([[:space:]"\\;&|()` + scope.closing + "`" + `]|$)`
-}
-
-// goArguments returns a grep -E pattern matching the rest of a command line in the scope after a go subcommand.
-// It ends on whitespace and takes anything up to the next separator, JSON-escaped newline or the end of the scope.
-func (scope shellScope) goArguments() string {
-	return `(([^;&|\\` + scope.closing + `]|\\[^` + scope.escapeExcluded + `])*[[:space:]])?`
-}
-
-// commandRowPattern returns the grep -E alternation of one pattern per scope.
-// Each is the scope's position followed by what build returns for the scope.
-// build returns a pattern that is grouped on its own when it holds a top-level alternation.
-func commandRowPattern(build func(scope shellScope) string) string {
-	alternatives := make([]string, len(shellScopes))
-	for i, scope := range shellScopes {
-		alternatives[i] = `(` + scope.position + build(scope) + `)`
-	}
-	return strings.Join(alternatives, "|")
-}
-
 // pythonCommandPattern is the grep -E pattern the python deny matches against the raw PreToolUse payload JSON.
 // It matches python, python3 or python3.<minor>, optionally path-prefixed, as a whole word in command position.
-const pythonCommandPattern = commandPositionPattern + `python(3(\.[0-9]+)?)?([^A-Za-z0-9_./-]|$)`
+var pythonCommandPattern = commandPositionPattern + `python(3(\.[0-9]+)?)?([^A-Za-z0-9_./-]|$)`
 
 // steerComputedRmDeny refuses a Bash rm on a computed path;
 // it must contain no single/double quote or backslash (checked at init).
@@ -324,22 +153,8 @@ func inPlaceEditCommandIn(scope shellScope) string {
 		`|tee([[:space:]]+` + argument + `)*[[:space:]]+` + sourceFilePattern + `)`
 }
 
-// inPlaceEditAfterClosedHeredocPattern returns a grep -E pattern matching an in-place edit command after closed heredocs.
-// The script of a shell -c there is read as at the top level.
-func inPlaceEditAfterClosedHeredocPattern() string {
-	// Each reach leads from the top level into the scope of the same index in shellScopes.
-	reaches := []string{"", singleQuotedScriptReachPattern, doubleQuotedScriptReachPattern}
-	alternatives := make([]string, len(shellScopes))
-	for i, scope := range shellScopes {
-		alternatives[i] = `(` + reaches[i] + commandWordPrefixPattern + inPlaceEditCommandIn(scope) + `)`
-	}
-	return afterClosedHeredocsPattern() + `(` + strings.Join(alternatives, "|") + `)`
-}
-
 // inPlaceEditCommandPattern matches an in-place edit command in command position.
-// It reads every scope and the lines after a closed heredoc.
-var inPlaceEditCommandPattern = commandRowPattern(inPlaceEditCommandIn) +
-	`|(` + inPlaceEditAfterClosedHeredocPattern() + `)`
+var inPlaceEditCommandPattern = commandRowPattern(inPlaceEditCommandIn)
 
 // redirectWritePattern matches a > or >> redirect, a >| clobbering one included, into a source file.
 // A redirect on a heredoc operator's line counts, as in cat <<EOF > f.go;
@@ -590,21 +405,27 @@ const lymEnvNamesPattern = `(` + gateslot.InheritEnv + `|` + agentname.StrandNam
 // So do a command substitution inside a double-quoted string and a command after a < before a quote.
 // So do any raw package-scoped go test and a variable read by printenv with its name quoted.
 // It falsely denies a word holding ... or the word all inside a quoted argument of the go command itself, such as a -run filter.
-var rawGoCommandPattern = commandRowPattern(goCommandIn) +
-	`|(` + commandFieldPattern + `(` + shellUnitPattern + `*([^A-Za-z0-9_"\\'<]|\\[^"]))?` + lymEnvNamesPattern + `)` +
-	`|(` + commandFieldPattern + shellUnitPattern + `*` + doubleQuotedOpenPattern + `[$]\{?` + lymEnvNamesPattern + `)` +
-	`|(` + commandFieldPattern + topLevelReachPattern + commandWordPrefixPattern + shellDashCPattern + `'` +
-	singleQuotedScriptUnitPattern + `*` + singleQuotedScriptStringOpenPattern + `[$]\{?` + lymEnvNamesPattern + `)` +
-	`|(` + commandFieldPattern + topLevelReachPattern + commandWordPrefixPattern + shellDashCPattern +
-	`('(` + singleQuotedScriptUnitPattern + `*([^A-Za-z0-9_"\\'<]|\\[^"]))?|\\"(` + doubleQuotedScriptUnitPattern + `*([^A-Za-z0-9_"\\'<]|\\[^"]))?)` + lymEnvNamesPattern + `)`
+var rawGoCommandPattern = commandRowPattern(goCommandIn) + `|(` + commandStartPattern + `(` +
+	lymEnvNameReachPattern(shellUnitPattern, commentPattern) +
+	`|` + shellUnitPattern + `*` + doubleQuotedOpenPattern + `[$]\{?` +
+	`|` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) + topLevelPrefixPattern + shellDashCPattern +
+	`('` + singleQuotedScriptUnitPattern + `*` + singleQuotedScriptStringOpenPattern + `[$]\{?` +
+	`|'` + lymEnvNameReachPattern(singleQuotedScriptUnitPattern, singleQuotedScriptCommentPattern) +
+	`|\\"` + lymEnvNameReachPattern(doubleQuotedScriptUnitPattern, doubleQuotedScriptCommentPattern) + `))` + lymEnvNamesPattern + `)`
+
+// lymEnvNameReachPattern returns a pattern matching a run of units up to where an unquoted name may open, or nothing.
+// A name opens after any character but a letter, a digit, an underscore, a quote, a < or a #.
+// It also opens after the # of a ${# length expansion, and after a comment's newline.
+func lymEnvNameReachPattern(unit, comment string) string {
+	return `(` + unit + `*([^A-Za-z0-9_"\\'<#]|\{#|\\[^"\\]|` + comment + `\\n))?`
+}
 
 // refuseRawPattern returns the grep -E pattern the refuse-raw deny matches against the raw PreToolUse payload JSON.
 // It matches any listed prefix in command position.
 // The prefix's words may be apart by any run of whitespace, and the last must end a word, so go testing is no go test.
 // Each word of a prefix must hold only letters, digits, ., _ and -.
 // It sees static text only, so it is a guardrail and not a barrier:
-// it lets through a run behind a script file, a flag between the prefix's words such as go -C dir test,
-// and an assignment prefix such as GOFLAGS=x go test.
+// it lets through a run behind a script file and a flag between the prefix's words such as go -C dir test.
 func refuseRawPattern(prefixes []string) string {
 	alternatives := make([]string, len(prefixes))
 	for i, prefix := range prefixes {
@@ -732,7 +553,7 @@ func rowsBeforeRefuseRaw(rawGoSteer string) []Row {
 		{
 			// A guardrail, not a barrier.
 			// The pattern lets through python as an argument and python behind eval.
-			// It lets through python after a prefix it does not list (env FOO=1, nohup, command, timeout).
+			// It lets through python after a prefix it does not list (command, nice, setsid).
 			// It lets through python launched by a launcher such as py or uv run.
 			// It falsely denies python after a separator inside a quote commandPositionPattern misreads.
 			Name:        "python",
@@ -761,7 +582,7 @@ func rowsAfterRawGo() []Row {
 		{
 			// Installed for every run, the orch included, with no config key, so every session edits through the Edit tool, which takes only a file read with Read.
 			// A guardrail, not a barrier.
-			// An edit behind a script file, awk, cp or mv, behind find -exec or behind xargs with a flag passes.
+			// An edit behind a script file, awk, cp or mv, or behind find -exec passes.
 			// An interpreter script is refused only when given in the command and holding a call fileWriteCallPattern names.
 			// One written to a file and run, piped in other than from a heredoc on its line, or run by another interpreter passes.
 			// So does a heredoc piped into the interpreter inside a shell -c script.
@@ -772,14 +593,14 @@ func rowsAfterRawGo() []Row {
 			// A write-call spelling later in the command after such a word is thus falsely denied, a script-file run included.
 			// A redirect into a quoted target passes.
 			// So does a redirect into a file whose extension sourceFilePattern does not name.
-			// So does a redirect after a heredoc operator's line, and an in-place edit after a heredoc with no closing line.
-			// Inside a shell -c script, an in-place edit on a later line of that script passes after a heredoc closed in it.
+			// So does an edit or a redirect after a heredoc with no closing line.
+			// Inside a shell -c script, one on a later line of that script passes after a heredoc closed in it.
 			// One also passes after two heredoc operators on one line, a delimiter word that opens with a digit or a dash,
 			// a quoted delimiter word holding a space or a breaker of unquoted words,
 			// or a closing word that holds anything but letters, digits, _, . and -.
 			// It falsely denies a matching spelling after a separator inside a quote commandPositionPattern misreads.
-			// For a delimiter word outside heredocDelimiterWords, a line holding a bare word alone is taken for the closing line,
-			// so a later body line or quoted text that opens with an in-place edit spelling is falsely denied, prose included.
+			// For a delimiter word outside heredocDelimiterWords, a line holding a bare word alone is taken for the closing line.
+			// A later body line or quoted text is then falsely denied, prose included, if an edit or source redirect opens it.
 			// So is one after a tab-indented line holding the listed word of a << operator, and after a << that shifts by a name.
 			Name:        "shell-edit",
 			Patterns:    []string{shellEditPattern},
@@ -823,7 +644,7 @@ func rowsAfterRawGo() []Row {
 			// Installed for every run, the orch included, with no config key,
 			// so no session hands work to an agent whose work shows in no pane.
 			// A guardrail, not a barrier.
-			// A launch behind a script file, an assignment prefix such as X=1 claude, or env with an assignment passes.
+			// A launch behind a script file passes.
 			// A claude subcommand, or a command launched through one,
 			// taking a single-dash flag word holding p of its own is falsely denied.
 			// So is a matching spelling after a separator inside a quote commandPositionPattern misreads.
@@ -870,7 +691,7 @@ func rowsAfterRawGo() []Row {
 			// It runs outside the memory scope lym gives each test binary.
 			// A script with its input on an endless stream queues that input in memory without bound.
 			// A guardrail, not a barrier.
-			// A launch behind a script file, eval, nohup, setsid or timeout passes, and so does one spelled through a variable.
+			// A launch behind a script file, eval or setsid passes, and so does one spelled through a variable.
 			// A program named script or tmux under another directory, such as tools/script, is falsely denied.
 			// So is a matching spelling after a separator inside a quote commandPositionPattern misreads.
 			Name:     "tmux-script",
@@ -927,7 +748,7 @@ func rowsAfterRawGo() []Row {
 		{
 			// Installed only for a launch spec that sets DenyPublish.
 			// A guardrail, not a barrier.
-			// A script file, env forms the pattern does not list or hub pass.
+			// A script file or hub passes.
 			// So does a flag word between gh and its command.
 			// So does a gh api call that writes by an implied POST with field flags.
 			// So does a GraphQL mutation read from a file.

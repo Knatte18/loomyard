@@ -9,19 +9,21 @@
 // An engine renders the rows against a payload of that shape, or the table and this contract change with it.
 // A pattern may hold a single quote.
 // An engine therefore quotes each pattern for its shell rather than wrapping it in bare single quotes.
+// Most patterns open with the same long text;
+// SharedPatterns returns it, so an engine whose launch bounds the size of its hooks can pass it once.
 //
 // A command-shaped row reads the command from the start of the "command" value as the shell would, one unit at a time:
-// unquoted text, a single-quoted string, a double-quoted string, and at most one heredoc operator plus its line,
-// bar the shell-edit row's in-place edit match and the LLM credit row's commit match, which read past closed heredocs.
+// unquoted text, an escaped character, a single-quoted string, a double-quoted string, a comment and a closed heredoc.
 // It matches its command word only in command position reached that way.
-// Any of env, exec, xargs, sudo, time and the shell keywords that open a command, such as do and then, may come first.
+// An assignment, a shell keyword that opens a command, such as do and then, and !, { or a common wrapper may come first.
+// The wrappers are env, exec, nohup, sudo, time, timeout and xargs, with flags and their values.
 // The script of a sh, bash, dash, ksh or zsh -c in command position is read the same way, one level deep.
 // A guard thus refuses inside the script what it refuses outside it,
 // and the agent gets the row's way forward rather than an engine dialog.
-// Text inside other quotes, a heredoc body or another payload field does not trip it, bar the quotes the scan misreads.
-// The in-place edit match skips a closed heredoc's body and reads the lines after its closing line.
-// It reads the script of a shell -c on those lines too.
-// It thus refuses sed -i or perl -pi on the line after a heredoc that writes its script.
+// Text inside other quotes, a comment, a heredoc body or another payload field does not trip it.
+// The exception is a quote the scan misreads.
+// Every row skips a closed heredoc's body and reads the lines after its closing line, a shell -c script there included.
+// A guard thus refuses a command on the line after a heredoc that writes its script or its message.
 // It does not read the later lines of a shell -c script after a heredoc closed inside that script.
 // It reads nothing after two heredoc operators on one line.
 // Nor does it read after a delimiter word that opens with a digit or a dash.
@@ -29,10 +31,7 @@
 // So it does for a closing word holding anything but letters, digits, _, . and -.
 // It ties the closing line to the operator's word for a closed set of common words, such as EOF.
 // For another word a line holding a bare word alone closes the body,
-// so a later body line that opens with an in-place edit spelling is falsely denied.
-// The commit match reads past closed heredocs under the same limits, but not into the script of a shell -c there.
-// For every other match, the write-then-run shape leaves the later lines unguarded:
-// a heredoc that writes a script, followed by a line that runs it.
+// so a later body line that opens with a refused spelling is falsely denied.
 // A command substitution inside a double-quoted string is not read as command position, so a command behind it passes.
 // The same holds for a < before a quote or a backslash, as in <"f" or <<<"f".
 // The shell-edit row also refuses a python, perl, ruby, node or php run given its script in the command:

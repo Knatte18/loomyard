@@ -6,7 +6,9 @@ commit: fb6988314
 by: weak-guards-passed, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; `selfreport-name-spellings` is fixed; the other fourteen filed weaknesses are not yet acted on.
+  open; `shell-guard-command-prefix` fixed the weaknesses `shell-guard-command-prefix`, `shell-guard-apostrophe`
+  and `shell-guard-after-heredoc`, and `selfreport-name-spellings` is fixed;
+  the other eleven filed weaknesses are not yet acted on.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.

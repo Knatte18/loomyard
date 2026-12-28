@@ -70,6 +70,7 @@ func questionDenyCases(t *testing.T) []hookCase {
 
 // guardCases are the rows of the rendered shell guards, matching and not.
 // A guard of several patterns denies only when all match, and a pattern holding a single quote greps as written.
+// In a command of several guards, the first in order that refuses the payload gives the deny.
 func guardCases(t *testing.T, guards map[string]shellguard.Row) []hookCase {
 	row := func(guard, command string, denied bool) hookCase {
 		payload := toolCallPayload(t, "Bash", command)
@@ -78,10 +79,13 @@ func guardCases(t *testing.T, guards map[string]shellguard.Row) []hookCase {
 			if denied {
 				want = shellguard.DenyOutput(guards[guard].SteerFor(engineName)) + "\n"
 			}
-			expectHook(t, guardCommand(guards[guard], testLymPath), payload, want)
+			expectHook(t, guardCommand([]shellguard.Row{guards["machine-sleep"], guards[guard], guards["headless-claude"]}, testLymPath), payload, want)
 		}}
 	}
 	return []hookCase{
+		row("push", "git push; claude -p x", true),
+		row("push", "bash -c 'git push'", true),
+		row("push", `bash -c "git push"`, true),
 		row("machine-sleep", "systemctl hibernate", true),
 		row("machine-sleep", "systemctl status", false),
 		row("machine-sleep", "grep 'x; systemctl hibernate' f", false),
@@ -122,7 +126,7 @@ func pythonGuardCases(t *testing.T, python shellguard.Row) []hookCase {
 				want = shellguard.DenyOutput(python.SteerFor(engineName)) + "\n"
 			}
 			env := fmt.Sprintf("FAKE_LOG=%s; FAKE_CODE=%s; export FAKE_LOG FAKE_CODE; ", shell.Posix().Quote(logPath), lymExit)
-			expectHook(t, env+"cd "+shell.Posix().Quote(workDir)+"; "+guardCommand(python, lymPath), payload, want)
+			expectHook(t, env+"cd "+shell.Posix().Quote(workDir)+"; "+guardCommand([]shellguard.Row{python}, lymPath), payload, want)
 			wantLog := ""
 			if wantAsked {
 				wantLog = workDir + " shuttle " + shuttleengine.PythonAllowedHookVerb + "\n"

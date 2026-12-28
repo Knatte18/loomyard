@@ -40,6 +40,8 @@ const (
 	inLaunchLine
 	// inHookSettings is the commands of the hook settings on the launch line.
 	inHookSettings
+	// inGuardCommand is one part of a hook command on the launch line that decides on several guards.
+	inGuardCommand
 	// inMarkedOverride is the anchor's AGENTS.override.md, read only when heddle's marker opens it.
 	inMarkedOverride
 )
@@ -90,6 +92,8 @@ func (in manifestInputs) holds(candidate manifestCandidate) bool {
 		return in.lineHolds(candidate.Proof)
 	case inHookSettings:
 		return in.lineHolds("command=" + tomlString(candidate.Proof))
+	case inGuardCommand:
+		return in.lineHolds(tomlContent(candidate.Proof))
 	case inMarkedOverride:
 		return strings.HasPrefix(in.agentsOverride, heddleengine.Marker) && strings.Contains(in.agentsOverride, candidate.Proof)
 	default:
@@ -198,16 +202,16 @@ func manifestCandidates(launched launchFacts) []manifestCandidate {
 
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
 func guardCandidates(launched launchFacts) []manifestCandidate {
-	guard := func(key, command string) manifestCandidate {
+	guard := func(key string, in artifact, proof string) manifestCandidate {
 		return manifestCandidate{
 			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
-			In:    inHookSettings,
-			Proof: command,
+			In:    in,
+			Proof: proof,
 		}
 	}
-	candidates := []manifestCandidate{guard(shuttleengine.QuestionDenyKey, questionDenyCommand())}
+	candidates := []manifestCandidate{guard(shuttleengine.QuestionDenyKey, inHookSettings, questionDenyCommand())}
 	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw, launched.strayLymDirs, launched.languages, launched.hubLanguages...) {
-		candidates = append(candidates, guard(row.Name, guardCommand(row, launched.lymPath)))
+		candidates = append(candidates, guard(row.Name, inGuardCommand, guardClause(row, launched.lymPath)))
 	}
 	return candidates
 }

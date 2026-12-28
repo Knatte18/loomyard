@@ -71,7 +71,7 @@ func foreignScriptRows(languages langtable.Table, hub []langtable.Row) []Row {
 // one of interpreters as a whole word in command position, optionally path-prefixed.
 // A version suffix such as the .12 of python3.12 may follow the word.
 // It sees static text only.
-// An interpreter behind a launcher such as uv run or npx, behind eval, or behind env with an assignment passes.
+// An interpreter behind a launcher such as uv run or npx, or behind eval, passes.
 // So does one a script's shebang names.
 // A program of the same name under another directory, such as tools/node, is falsely denied.
 // So is a matching spelling after a separator inside a misread quote.

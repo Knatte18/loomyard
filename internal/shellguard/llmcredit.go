@@ -29,9 +29,7 @@ func llmCreditRow() Row {
 		// A line given as an unquoted value to -m, as in -m Co-Authored-By:Claude, passes too.
 		// So do a name behind a quote or an apostrophe on the line,
 		// and a name run together with other letters, such as ClaudeCode.
-		// A commit behind an environment assignment, as in GIT_EDITOR=true git commit, passes, as does one behind { or !.
-		// So does one behind a wrapper command the command-position prefix does not list, such as timeout.
-		// So does one behind a listed wrapper that takes a flag, as in env -i git commit.
+		// A commit behind a wrapper command the command-position prefix does not list, such as nice, passes.
 		// A co-author whose own name holds one of the four names as a word, such as Claude Monet, is falsely denied.
 		// So is a commit beside another command that holds such a line, as in git commit -m x && grep 'Claude-Session: x' f.
 		// So is a message that mentions the line right after a quote or a --trailer flag, or at the start of a line.
@@ -45,10 +43,9 @@ func llmCreditRow() Row {
 }
 
 // commitCommandPattern is the grep -E pattern matching a git commit in command position of the payload JSON.
-// It also matches one at the top level after closed heredocs, as when the command first writes its message to a file.
 var commitCommandPattern = commandRowPattern(func(scope shellScope) string {
 	return gitCommitCommandIn(scope) + wordEndPattern
-}) + `|(` + afterClosedHeredocsPattern() + commandWordPrefixPattern + gitCommitCommandIn(shellScopes[0]) + wordEndPattern + `)`
+})
 
 // llmCreditLinePattern is the grep -E pattern matching an LLM credit line anywhere in the payload's command string.
 // The line opens after a newline, a quote or a --trailer flag,

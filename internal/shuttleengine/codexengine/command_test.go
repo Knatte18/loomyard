@@ -65,6 +65,7 @@ func TestHookSettings(t *testing.T) {
 	activityEntry := hookEntry("*", activityCommand(events))
 	activity := hookSetting(hookEventPostToolUse, activityEntry)
 	guards := installedGuards(nil, guardInputs{})
+	guardEntry := hookEntry("Bash", guardCommand(guards, testLymPath))
 	creel := creelDelivery{flagDir: "/hub/flags", home: "/h", bin: "codex"}
 	waiter := asyncHookEntry(creelWaitHookCommand(creel), creelWaitTimeoutSeconds)
 	const statePath = "/run/batching-nudge.json"
@@ -78,9 +79,9 @@ func TestHookSettings(t *testing.T) {
 		want  []string
 	}{
 		{"NoToolHooks", toolHooks{}, creelDelivery{}, append(append([]string{}, recorded...), activity)},
-		{"Guards", toolHooks{guards: guards, lymPath: testLymPath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPreToolUse, guardEntries(guards, testLymPath)...), activity)},
+		{"Guards", toolHooks{guards: guards, lymPath: testLymPath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPreToolUse, guardEntry), activity)},
 		{"QuestionDenyBeforeTheGuards", toolHooks{guards: guards, lymPath: testLymPath, questionDeny: true}, creelDelivery{}, append(append([]string{}, recorded...),
-			hookSetting(hookEventPreToolUse, append([]string{hookEntry("*", questionDenyCommand())}, guardEntries(guards, testLymPath)...)...), activity)},
+			hookSetting(hookEventPreToolUse, hookEntry("*", questionDenyCommand()), guardEntry), activity)},
 		{"BatchingAfterTheActivityHook", toolHooks{batchingStatePath: statePath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPostToolUse, activityEntry, batching))},
 		{"EditHookBeforeTheBatchingHook", toolHooks{batchingStatePath: statePath, editRecordsPath: recordsPath}, creelDelivery{}, append(append([]string{}, recorded...), hookSetting(hookEventPostToolUse, activityEntry, editHook, batching))},
 		{"CreelMailAfterTheBatchingHook", toolHooks{batchingStatePath: statePath}, creel, []string{

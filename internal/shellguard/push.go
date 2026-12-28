@@ -28,7 +28,7 @@ func pushRow() Row {
 		// A static pattern cannot tell where a push goes, so one between two throwaway repositories is refused too.
 		// A guardrail, not a barrier.
 		// A script file, a git alias, eval, a variable-spelled word and git send-pack pass.
-		// So does a push behind an environment assignment or a wrapper the command-position prefix does not list.
+		// So does a push behind a wrapper the command-position prefix does not list.
 		// A matching spelling after a separator inside a misread quote is falsely denied.
 		Name:     "push",
 		Patterns: []string{pushCommandPattern},
@@ -56,23 +56,15 @@ func handPushRow() Row {
 // pushCommandPattern is the grep -E pattern the push deny matches against the raw PreToolUse payload JSON.
 // It matches git in command position, optionally path-prefixed, any flag words and then push as a whole word.
 // A subcommand before the word, as in git stash push, ends the match.
-// It also matches a push at the top level after closed heredocs.
-// An example is a command that commits with a heredoc message and then pushes.
-var pushCommandPattern = pastHeredocsPattern(func(scope shellScope) string {
+var pushCommandPattern = commandRowPattern(func(scope shellScope) string {
 	return gitSubcommandIn(scope, "push") + wordEndPattern
 })
 
 // handPushCommandPattern is the grep -E pattern the hand push deny matches against the raw PreToolUse payload JSON.
 // It matches lym in command position, optionally path-prefixed, then fabric and git-push as whole words.
-// Flag words may stand before either, and the top level after closed heredocs matches too.
+// Flag words may stand before either.
 // A --dir flag takes its directory word, which may be quoted, after a space or an =.
-var handPushCommandPattern = pastHeredocsPattern(func(scope shellScope) string {
+var handPushCommandPattern = commandRowPattern(func(scope shellScope) string {
 	flags := `([[:space:]]+(--dir[[:space:]=]+` + scope.argument() + `|-` + scope.word() + `))*[[:space:]]+`
 	return `lym` + flags + `fabric` + flags + `git-push` + wordEndPattern
 })
-
-// pastHeredocsPattern returns the pattern of the command build gives.
-// It matches in every scope, and at the top level after closed heredocs too.
-func pastHeredocsPattern(build func(scope shellScope) string) string {
-	return commandRowPattern(build) + `|(` + afterClosedHeredocsPattern() + commandWordPrefixPattern + build(shellScopes[0]) + `)`
-}

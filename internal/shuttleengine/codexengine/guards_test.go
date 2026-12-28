@@ -57,7 +57,7 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 }
 
 //testtiming:keep pins the literal deny JSON and the deny notice order, question notice first, which TestPrepare_CreelHooksInAHub does not read
-func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
+func TestGuardCommand_RendersEveryRowWithItsCodexText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -67,25 +67,35 @@ func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 	}
 	every := guardInputs{SwitchInputs: shellguard.SwitchInputs{DenyPython: true, DenyPublish: true, ReadOnly: true}}
 	rows := installedGuards(sampleRefuseRaw, every)
-	entries := guardEntries(rows, testLymPath)
-	if len(entries) != len(rows) {
-		t.Fatalf("guardEntries() = %d entries; want one per row, %d", len(entries), len(rows))
-	}
+	command := guardCommand(rows, testLymPath)
 	var notices, noticesWithoutPython []string
-	for i, row := range rows {
+	for _, row := range rows {
 		if row.Name != "python" {
 			noticesWithoutPython = append(noticesWithoutPython, row.NoticeFor(engineName))
 		}
-		if !strings.HasPrefix(entries[i], `{matcher="Bash",hooks=[`) {
-			t.Errorf("entry %d = %s; want the %s row's entry to open with the literal Bash matcher", i, entries[i], row.Name)
-		}
-		if !strings.Contains(entries[i], tomlString(guardCommand(row, testLymPath))) {
-			t.Errorf("entry %d = %s; want it to run the %s row's own command", i, entries[i], row.Name)
-		}
-		if !strings.Contains(guardCommand(row, testLymPath), shellguard.DenyOutput(row.SteerFor(engineName))) {
-			t.Errorf("%s command = %s; want it to carry the row's Codex deny", row.Name, guardCommand(row, testLymPath))
+		if !strings.Contains(command, shellguard.DenyOutput(row.SteerFor(engineName))) {
+			t.Errorf("guardCommand() = %s; want it to carry the %s row's Codex deny", command, row.Name)
 		}
 		notices = append(notices, row.NoticeFor(engineName))
+	}
+	// Linux starts no Codex whose one PreToolUse argument reaches the cap.
+	// No read-only session starts on Codex, so its largest launch installs every other row.
+	goLanguage, _ := langtable.Shipped().Lookup("go")
+	largest := toolHooks{questionDeny: true, lymPath: testLymPath, guards: installedGuards(sampleRefuseRaw, guardInputs{
+		SwitchInputs: shellguard.SwitchInputs{DenyPython: true, DenyPublish: true},
+		strayLymDirs: shellguard.StrayLymDirs{Root: "/home/u/hub/task", Anchor: "/home/u/hub/task/src/app", DirNames: []string{"_lym", ".lym"}},
+		hubLanguages: []langtable.Row{goLanguage},
+		languages:    langtable.Shipped(),
+	})}
+	guarded := false
+	for _, setting := range hookSettings("/run/events.jsonl", largest, creelDelivery{}) {
+		if len(setting) >= maxArgumentBytes {
+			t.Errorf("a hook setting of the largest launch is %d bytes; want less than %d", len(setting), maxArgumentBytes)
+		}
+		guarded = guarded || strings.HasPrefix(setting, `hooks.PreToolUse=[`) && strings.Contains(setting, `{matcher="Bash",hooks=[`)
+	}
+	if !guarded {
+		t.Error("hookSettings() of the largest launch hold no PreToolUse entry with the literal Bash matcher")
 	}
 	if got, want := denyNotice(false, rows, every), strings.Join(notices, " "); got != want {
 		t.Errorf("denyNotice(false, rows) = %q; want %q", got, want)

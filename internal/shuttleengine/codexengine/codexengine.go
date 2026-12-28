@@ -149,8 +149,8 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // The launch line raises Codex's cap on the project instructions it reads to the size of the files it reads there.
 // The launch line also carries the effort its subagents take and the cap on their concurrent threads.
 // A spec's context cap rides it as a compaction limit below the cap.
-// The launch line carries a PreToolUse hook per installed shell guard.
-// An autonomous spec's question-tool deny comes before them, and the deny notice announces both.
+// The launch line carries one PreToolUse hook for all installed shell guards.
+// An autonomous spec's question-tool deny comes before it, and the deny notice announces both.
 // With the codex.batching_nudge block on, Prepare seeds the nudge's state file in runDir.
 // The line then carries the nudge's PostToolUse hook.
 // While cfg's EditLoopEdits is above 0, an autonomous spec's line carries the edit hook.

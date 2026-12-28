@@ -1,10 +1,11 @@
 // guards.go renders the PreToolUse denies a Codex launch carries: the question-tool deny and the shell guard table.
 // The same denies also render as the deny notice that opens the Codex developer instructions.
-// Each installed row is one Bash entry that prints Codex's deny decision when the payload matches all its patterns.
+// The installed rows are one Bash entry that prints Codex's deny decision for the first row whose patterns all match.
 
 package codexengine
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -62,32 +63,52 @@ func installedGuards(refuseRaw []string, in guardInputs) []shellguard.Row {
 	return rows
 }
 
-// guardCommand returns the hook command of row.
-// The command prints the row's Codex deny when the payload matches all the row's patterns
-// and the empty hook output otherwise, exiting 0 either way.
-// A row whose switch has a live check prints the deny on a match only when that check,
-// run through the lym binary at lymPath, fails.
-// A pattern may hold a single quote.
-func guardCommand(row shellguard.Row, lymPath string) string {
-	posix := shell.Posix()
-	greps := make([]string, len(row.Patterns))
-	for i, pattern := range row.Patterns {
-		greps[i] = `{ printf '%s' "$in" | grep -Eq ` + posix.Quote(pattern) + `; }`
-	}
-	deny := "echo " + posix.Quote(shellguard.DenyOutput(row.SteerFor(engineName)))
-	if check, live := switchLiveCheck[row.Switch]; live {
-		deny = "! " + check(lymPath) + " && " + deny
-	}
-	return `in=$(cat); ` + strings.Join(greps, " && ") + " && " + deny + " || " + emptyHookOutput
+// sharedPatternVariable returns the name of the shell variable that holds the i-th shared pattern in a guard command.
+func sharedPatternVariable(i int) string {
+	return "p" + strconv.Itoa(i)
 }
 
-// guardEntries returns one Bash PreToolUse entry per row, in order, over the lym binary at lymPath.
-func guardEntries(rows []shellguard.Row, lymPath string) []string {
-	entries := make([]string, len(rows))
-	for i, row := range rows {
-		entries[i] = hookEntry(toolMatcherBash, guardCommand(row, lymPath))
+// quoteGuardPattern returns pattern as one shell word.
+// Each shared pattern in it is an expansion of that pattern's variable.
+func quoteGuardPattern(pattern string) string {
+	posix := shell.Posix()
+	word := posix.Quote(pattern)
+	for i, shared := range shellguard.SharedPatterns() {
+		quoted := posix.Quote(shared)
+		word = strings.ReplaceAll(word, quoted[1:len(quoted)-1], `'"$`+sharedPatternVariable(i)+`"'`)
 	}
-	return entries
+	return word
+}
+
+// guardClause returns the part of a guard command that decides on row.
+// It prints the row's Codex deny and exits 0 when the payload matches all the row's patterns.
+// For a row whose switch has a live check, that check, run through the lym binary at lymPath, must also fail.
+// A pattern may hold a single quote.
+func guardClause(row shellguard.Row, lymPath string) string {
+	conditions := make([]string, len(row.Patterns))
+	for i, pattern := range row.Patterns {
+		conditions[i] = `printf '%s' "$in" | grep -Eq ` + quoteGuardPattern(pattern)
+	}
+	if check, live := switchLiveCheck[row.Switch]; live {
+		conditions = append(conditions, "! "+check(lymPath))
+	}
+	return "if " + strings.Join(conditions, " && ") + "; then echo " + shell.Posix().Quote(shellguard.DenyOutput(row.SteerFor(engineName))) + "; exit 0; fi; "
+}
+
+// guardCommand returns the one hook command of rows, over the lym binary at lymPath.
+// The command prints the Codex deny of the first row that refuses the payload, in order,
+// and the empty hook output when none does, exiting 0 either way.
+// It holds the text the rows' patterns share once, since every guard rides one launch argument of bounded size.
+func guardCommand(rows []shellguard.Row, lymPath string) string {
+	var command strings.Builder
+	command.WriteString(`in=$(cat); `)
+	for i, shared := range shellguard.SharedPatterns() {
+		command.WriteString(sharedPatternVariable(i) + "=" + shell.Posix().Quote(shared) + "; ")
+	}
+	for _, row := range rows {
+		command.WriteString(guardClause(row, lymPath))
+	}
+	return command.String() + emptyHookOutput
 }
 
 // questionToolPattern matches a payload whose tool name ends in request_user_input or request_user_input_async,

@@ -243,7 +243,8 @@ type toolHooks struct {
 
 // hookSettings returns the `-c` hook settings of a run whose events file is eventsPath.
 // Each recorded event gets a recording hook.
-// A PreToolUse setting holds the question-tool deny, on every tool, then one entry per guard row, when tools has either.
+// When tools has the question-tool deny or guard rows, a PreToolUse setting holds them.
+// The question-tool deny comes first, on every tool, then one entry for all guard rows.
 // The activity hook runs after every tool call.
 // When tools names an edit records file, the edit hook runs after it, on apply_patch calls alone.
 // When tools names a state file, the batching hook runs next, on every tool.
@@ -263,7 +264,9 @@ func hookSettings(eventsPath string, tools toolHooks, creel creelDelivery) []str
 	if tools.questionDeny {
 		preToolUse = append(preToolUse, hookEntry(toolMatcherAll, questionDenyCommand()))
 	}
-	preToolUse = append(preToolUse, guardEntries(tools.guards, tools.lymPath)...)
+	if len(tools.guards) > 0 {
+		preToolUse = append(preToolUse, hookEntry(toolMatcherBash, guardCommand(tools.guards, tools.lymPath)))
+	}
 	if len(preToolUse) > 0 {
 		settings = append(settings, hookSetting(hookEventPreToolUse, preToolUse...))
 	}
