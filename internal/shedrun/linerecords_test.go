@@ -1,4 +1,4 @@
-// childrecipe_test.go pins the child-recipe record's place, its relative form and its round trip.
+// linerecords_test.go pins the child-recipe record's place, its relative form and its round trip.
 
 package shedrun
 

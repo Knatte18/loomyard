@@ -127,6 +127,7 @@
 // # Seams a recipe fills
 //
 // The step, status, run-lock, envelope, report, pause, hand-back, tackler, open-attempts and clock seams are required.
+// `NewPauseSeams`, `SaveEnvelope` and `NewReportPath` fill the pause, envelope and report seams of every recipe.
 // The rest are optional, and an unwired one only removes rows or agents from the table, `Wait` excepted:
 // `Arbiter`, `Arbiter.JudgesFirst`, `HandOver`, `Tamper`, `StartCheck`, `HandsBack`, `Watched` and `BoardSync`;
 // also `TransientLandingHalt`, `CommitRecords` and `WriteFrictionNote`.

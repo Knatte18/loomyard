@@ -254,7 +254,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// It consumes pause_requested only when that flag was set.
 	if st.PauseBefore != "" && st.PauseBefore == st.CurrentProducer && ctx.Err() == nil {
 		reason := labelled(conditionReason("before", st.PauseBefore), st.PauseBeforeBy)
-		if pauseErr := s.persistTransient(st.CurrentProducer, StatePaused, "", st.History, st.PauseRequested, true, "", "", "", reason); pauseErr != nil {
+		if pauseErr := s.persist(transition{producer: st.CurrentProducer, state: StatePaused, history: st.History, pauseReason: reason, consumePause: st.PauseRequested, clearConditions: true}); pauseErr != nil {
 			return StepResult{}, pauseErr
 		}
 		return StepResult{Next: st.CurrentProducer, State: StatePaused, Reason: reason, History: st.History}, nil
@@ -267,7 +267,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		if ctx.Err() != nil {
 			reason = reasonCancelled
 		}
-		if pauseErr := s.persistTransient(st.CurrentProducer, StatePaused, "", st.History, true, false, "", "", "", reason); pauseErr != nil {
+		if pauseErr := s.persist(transition{producer: st.CurrentProducer, state: StatePaused, history: st.History, pauseReason: reason, consumePause: true}); pauseErr != nil {
 			return StepResult{}, pauseErr
 		}
 		return StepResult{Next: st.CurrentProducer, State: StatePaused, Reason: reason, History: st.History}, nil
@@ -313,7 +313,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// It is conditional: on the ordinary running-to-running path it never fires,
 	// so the loop's one-persist-per-iteration shape holds for every step after the first.
 	if resumeWriteDue(st.State, started) {
-		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", "", false, "", false); err != nil {
+		if err := s.persist(transition{producer: st.CurrentProducer, state: StateRunning, history: st.History, markResume: true}); err != nil {
 			return StepResult{}, err
 		}
 	}
@@ -397,7 +397,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// current_producer stays put, so the next step re-calls the producer, as it does after a crash before the persist.
 		// The accepted trade is that a genuine, unrelated producer error, arriving as an operator cancels, reads as a pause.
 		// That is harmless, because the producer is re-called on resume and the real error surfaces then.
-		if err := s.persistTransient(st.CurrentProducer, StatePaused, "", st.History, true, false, "", "", "", reasonCancelled); err != nil {
+		if err := s.persist(transition{producer: st.CurrentProducer, state: StatePaused, history: st.History, pauseReason: reasonCancelled, consumePause: true}); err != nil {
 			return StepResult{}, err
 		}
 		return StepResult{Producer: def.Name, Next: st.CurrentProducer, State: StatePaused, Reason: reasonCancelled, History: st.History}, nil
@@ -412,7 +412,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 			callErr = MarkTransient(s.Transient(callErr), callErr)
 		}
 		nextHistory := appendHistory("")
-		if persistErr := s.persistFailed(st.CurrentProducer, callErr.Error(), nextHistory, TransientOf(callErr), RefusalOf(callErr)); persistErr != nil {
+		if persistErr := s.persist(transition{producer: st.CurrentProducer, state: StateFailed, errorText: callErr.Error(), history: nextHistory, transient: TransientOf(callErr), refusal: RefusalOf(callErr)}); persistErr != nil {
 			return StepResult{}, errors.Join(callErr, persistErr)
 		}
 		return StepResult{}, callErr
@@ -424,11 +424,11 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// A Halt Stuck blocks at its own row whatever the row's OnStuck, and is budget-exempt.
 		nextHistory := appendHistory("")
 		reason := stuckReason(output.Reason)
-		kind, clearPauseAfter := "", false
+		halted := transition{producer: st.CurrentProducer, state: StateBlocked, errorText: reason, history: nextHistory}
 		if output.Halt {
-			kind, clearPauseAfter = output.HaltKind, output.ClearPauseAfter
+			halted.haltKind, halted.clearPauseAfter = output.HaltKind, output.ClearPauseAfter
 		}
-		if err := s.persistHalt(st.CurrentProducer, reason, nextHistory, kind, clearPauseAfter); err != nil {
+		if err := s.persist(halted); err != nil {
 			return StepResult{}, err
 		}
 		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: strings.TrimSpace(output.Reason), History: nextHistory}, nil
@@ -438,7 +438,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		nextHistory := appendHistory("")
 		nextHistory[len(nextHistory)-1].BudgetCapped = true
 		reason, report := s.budgetHaltReason(def.Name, st.History)
-		if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {
+		if err := s.persist(transition{producer: st.CurrentProducer, state: StateBlocked, errorText: reason, history: nextHistory}); err != nil {
 			return StepResult{}, err
 		}
 		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: report, History: nextHistory}, nil
@@ -452,7 +452,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		if err != nil {
 			return StepResult{}, err
 		}
-		if err := s.persistRouted(def.OnStuck, next, nextHistory, next == StatePaused, def.OnStuck, reason); err != nil {
+		if err := s.persistRouted(transition{producer: def.OnStuck, state: next, history: nextHistory, bouncedTo: def.OnStuck, pauseReason: reason, clearConditions: next == StatePaused}); err != nil {
 			return StepResult{}, err
 		}
 		if next == StateRunning {
@@ -467,7 +467,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		nextHistory := appendHistory("")
 		reason := stuckReason(output.Reason)
 		notice := oneLine(output.ParentNotice)
-		if err := s.persistTransient(st.CurrentProducer, StateAwaiting, reason, nextHistory, false, false, "", "", notice, ""); err != nil {
+		if err := s.persist(transition{producer: st.CurrentProducer, state: StateAwaiting, errorText: reason, history: nextHistory, parentNotice: notice}); err != nil {
 			return StepResult{}, err
 		}
 		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateAwaiting, Reason: reason, ParentNotice: notice, History: nextHistory}, nil
@@ -479,7 +479,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// An empty value would leave both meaningless at the terminal.
 		// A reader of a finished status file most needs them there.
 		// The terminal is chosen by an empty OnDone, not by list position.
-		if err := s.persist(def.Name, StateDone, "", nextHistory, false, ""); err != nil {
+		if err := s.persist(transition{producer: def.Name, state: StateDone, history: nextHistory}); err != nil {
 			return StepResult{}, err
 		}
 		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.Name, State: StateDone, History: nextHistory}, nil
@@ -493,7 +493,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		if err != nil {
 			return StepResult{}, err
 		}
-		if err := s.persistRouted(def.OnDone, next, nextHistory, next == StatePaused, "", reason); err != nil {
+		if err := s.persistRouted(transition{producer: def.OnDone, state: next, history: nextHistory, pauseReason: reason, clearConditions: next == StatePaused}); err != nil {
 			return StepResult{}, err
 		}
 		return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.OnDone, State: next, Reason: reason, History: nextHistory}, nil
@@ -511,7 +511,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// Coercing it to Done would advance past a producer that may not have done its work.
 		nextHistory := appendHistory("")
 		failErr := fmt.Errorf("shedengine: producer %q returned an unrecognised outcome %q", def.Name, outcome)
-		if persistErr := s.persist(st.CurrentProducer, StateFailed, failErr.Error(), nextHistory, false, ""); persistErr != nil {
+		if persistErr := s.persist(transition{producer: st.CurrentProducer, state: StateFailed, errorText: failErr.Error(), history: nextHistory}); persistErr != nil {
 			return StepResult{}, errors.Join(failErr, persistErr)
 		}
 		return StepResult{}, failErr
@@ -572,7 +572,7 @@ func (s *Shed) restoreUnderRunLock() (StepResult, bool, error) {
 	}
 	row := RowAt(s.Producers, st.CurrentProducer)
 	reason := oneLine(ReasonPreconditionUnmet + ": " + restoreErr.Error())
-	if err := s.persist(row, StateBlocked, reason, st.History, false, ""); err != nil {
+	if err := s.persist(transition{producer: row, state: StateBlocked, errorText: reason, history: st.History}); err != nil {
 		return StepResult{}, false, err
 	}
 	return StepResult{Next: row, State: StateBlocked, Reason: reason, History: st.History}, true, nil

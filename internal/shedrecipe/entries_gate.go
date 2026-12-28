@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
-// gateEntryKeys are the keys one element of a row's "gates" list may carry.
+// gateEntryKeys are the keys one element of a row's "gates" or "part_gates" list may carry.
 var gateEntryKeys = []string{"name", "attempts"}
 
 // gateDrift is the name of the gate entry that checks the committed code against the sealed expectation.
@@ -111,23 +111,9 @@ func resolveRowGateSpec(entry, row string, cfg Config, env Env) (shuttleengine.G
 
 // resolveGateEntry resolves one element of a row's "gates" list.
 func resolveGateEntry(entry, row, gateKey string, index int, elem Config, env Env) (shuttleengine.GateEntry, error) {
-	wrap := func(err error) error {
-		return fmt.Errorf("shedrecipe: %s: config key %q element %d: %w", entry, "gates", index, err)
-	}
-
-	if err := configRejectUnknown(elem, gateEntryKeys...); err != nil {
-		return shuttleengine.GateEntry{}, wrap(err)
-	}
-	name, err := configString(elem, "name", true)
+	name, attempts, err := parseGateElement(elem)
 	if err != nil {
-		return shuttleengine.GateEntry{}, wrap(err)
-	}
-	attempts, err := configInt(elem, "attempts", true)
-	if err != nil {
-		return shuttleengine.GateEntry{}, wrap(err)
-	}
-	if attempts < 0 {
-		return shuttleengine.GateEntry{}, wrap(fmt.Errorf("config key %q must not be negative, got %d", "attempts", attempts))
+		return shuttleengine.GateEntry{}, gateElementError(entry, "gates", index, err)
 	}
 	var closure, final shuttleengine.Gate
 	if name == "red-first" {
@@ -145,6 +131,28 @@ func resolveGateEntry(entry, row, gateKey string, index int, elem Config, env En
 	// Only the red-first gate carries a Final closure, and its Gate answers pending, so its entry holds.
 	resolved := shuttleengine.GateEntry{Name: name, Gate: closure, Final: final, MayHold: final != nil, Attempts: attempts}
 	return resolved, nil
+}
+
+// parseGateElement returns the gate name and the attempts that one element of a row's gate list declares.
+func parseGateElement(elem Config) (name string, attempts int, err error) {
+	if err := configRejectUnknown(elem, gateEntryKeys...); err != nil {
+		return "", 0, err
+	}
+	if name, err = configString(elem, "name", true); err != nil {
+		return "", 0, err
+	}
+	if attempts, err = configInt(elem, "attempts", true); err != nil {
+		return "", 0, err
+	}
+	if attempts < 0 {
+		return "", 0, fmt.Errorf("config key %q must not be negative, got %d", "attempts", attempts)
+	}
+	return name, attempts, nil
+}
+
+// gateElementError returns err as the error of the element at index of the gate list under key, in a row of entry.
+func gateElementError(entry, key string, index int, err error) error {
+	return fmt.Errorf("shedrecipe: %s: config key %q element %d: %w", entry, key, index, err)
 }
 
 // planContextOf returns the PlanContext that a plan is checked against.

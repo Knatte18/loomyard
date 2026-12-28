@@ -4,8 +4,6 @@ package loomcli
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -46,11 +44,7 @@ func samplerStamp(l *lymcwd.Location, runID, recipe, row string) func() (int, er
 		}
 
 		status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(l, runID), shedrun.StatusLock(l, runID))
-		// A run directory that does not exist yet fails the lock open with not-exist; that counts as an absent status file too.
-		if errors.Is(err, fs.ErrNotExist) || (err == nil && !found) {
-			return 0, nil
-		}
-		if err != nil {
+		if err != nil || !found {
 			return 0, err
 		}
 		return samplerengine.EntryStamp(status.History, row, predecessors), nil

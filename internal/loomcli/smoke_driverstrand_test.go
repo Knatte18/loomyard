@@ -220,7 +220,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	// (3) a third bootstrap removes the dead entry and relaunches, never leaving a corpse beside a live pane.
 	// The strand count tells that from a second add, since reed's add has no upsert.
 	// It runs promptly after the pane's kill on purpose, to relaunch within one second of the corpse's removal:
-	// the random suffix in driverReportPath exists for that case,
+	// the random suffix of a stop report's name exists for that case,
 	// since two report paths composed in the same clock second would otherwise collide.
 	thirdOut, thirdExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, loomStartTimeout, "loom", "start")
 	if err != nil {

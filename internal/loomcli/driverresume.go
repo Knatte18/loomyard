@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -38,7 +39,7 @@ func (c *loomCLI) resumeReportPath(runID string) (string, error) {
 			return storedPath, nil
 		}
 	}
-	reportPath := driverReportPath(c.location, runID, time.Now, newDriverReportRand())
+	reportPath := sheddriver.NewReportPath(shedrun.DriveReportsDir(c.location, runID), time.Now())
 	if err := os.MkdirAll(filepath.Dir(reportPath), 0o755); err != nil {
 		return "", err
 	}

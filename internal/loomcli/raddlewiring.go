@@ -5,9 +5,7 @@
 package loomcli
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -47,11 +45,7 @@ const (
 
 // raddleRunHistory returns the history of the run's status file at location, empty when the run has no status file yet.
 func raddleRunHistory(location *lymcwd.Location) ([]shedengine.HistoryEntry, error) {
-	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID))
-	// A run directory not yet created fails the lock open with not-exist; that is an absent status file too.
-	if errors.Is(err, fs.ErrNotExist) || (err == nil && !found) {
-		return nil, nil
-	}
+	status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID))
 	return status.History, err
 }
 

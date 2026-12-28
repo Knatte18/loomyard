@@ -130,11 +130,13 @@ func partsPlanWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedP
 	return loomshed.NewPlanWrite(row.Name, inner, env.CommitPartsPlan), nil
 }
 
+// gatePartPlan is the one gate name a row's "part_gates" list may hold, the gate that checks a part's plan.
+const gatePartPlan = "plan-part"
+
 // resolvePartGates reads the row's "part_gates" Config key and returns the closure that builds a part's gate spec.
 // An absent key returns a closure that gates no part.
-// The one legal gate name is "plan-part".
-// A present list requires the absolute env.AnchorPath and env.WorktreeRoot and a non-nil env.PlanIndex.
-// Each element yields, for a part, one shuttleengine.GateEntry whose gate checks that part's plan.
+// A present list holds the one gate gatePartPlan.
+// It requires the absolute env.AnchorPath and env.WorktreeRoot and a non-nil env.PlanIndex.
 func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shuttleengine.GateSpec, error), error) {
 	elems, present, err := configMapList(cfg, "part_gates")
 	if err != nil {
@@ -144,41 +146,21 @@ func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shu
 		return func(string) (shuttleengine.GateSpec, error) { return nil, nil }, nil
 	}
 	if len(elems) == 0 {
-		return nil, fmt.Errorf("shedrecipe: %s: config key %q must not be an empty list; way forward: list a %q gate or remove the key", entry, "part_gates", "plan-part")
+		return nil, fmt.Errorf("shedrecipe: %s: config key %q must not be an empty list; way forward: list a %q gate or remove the key", entry, "part_gates", gatePartPlan)
 	}
-	// element is one parsed entry of the "part_gates" list.
-	type element struct {
-		name     string
-		attempts int
-	}
-	parsed := make([]element, 0, len(elems))
-	seen := make(map[string]bool, len(elems))
+	var attempts int
 	for i, elem := range elems {
-		wrap := func(err error) error {
-			return fmt.Errorf("shedrecipe: %s: config key %q element %d: %w", entry, "part_gates", i, err)
+		name, elemAttempts, err := parseGateElement(elem)
+		if err == nil && name != gatePartPlan {
+			err = fmt.Errorf("config key %q must be %q, got %q; way forward: name the gate %q", "name", gatePartPlan, name, gatePartPlan)
 		}
-		if err := configRejectUnknown(elem, gateEntryKeys...); err != nil {
-			return nil, wrap(err)
+		if err == nil && i > 0 {
+			err = fmt.Errorf("repeats gate name %q", name)
 		}
-		name, err := configString(elem, "name", true)
 		if err != nil {
-			return nil, wrap(err)
+			return nil, gateElementError(entry, "part_gates", i, err)
 		}
-		attempts, err := configInt(elem, "attempts", true)
-		if err != nil {
-			return nil, wrap(err)
-		}
-		if attempts < 0 {
-			return nil, wrap(fmt.Errorf("config key %q must not be negative, got %d", "attempts", attempts))
-		}
-		if name != "plan-part" {
-			return nil, wrap(fmt.Errorf("config key %q must be %q, got %q; way forward: name the gate %q", "name", "plan-part", name, "plan-part"))
-		}
-		if seen[name] {
-			return nil, wrap(fmt.Errorf("repeats gate name %q", name))
-		}
-		seen[name] = true
-		parsed = append(parsed, element{name: name, attempts: attempts})
+		attempts = elemAttempts
 	}
 	if err := requireAbsRoot(entry, "AnchorPath", env.AnchorPath); err != nil {
 		return nil, err
@@ -191,11 +173,7 @@ func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shu
 	}
 	planContext := planContextOf(env)
 	return func(part string) (shuttleengine.GateSpec, error) {
-		spec := make(shuttleengine.GateSpec, 0, len(parsed))
-		for _, p := range parsed {
-			gate := loomshed.NewPartPlanGate(env.AnchorPath, env.WorktreeRoot, env.RunScratchDir, part, env.PlanIndex, planContext)
-			spec = append(spec, shuttleengine.GateEntry{Name: p.name, Gate: gate, Attempts: p.attempts})
-		}
-		return spec, nil
+		gate := loomshed.NewPartPlanGate(env.AnchorPath, env.WorktreeRoot, env.RunScratchDir, part, env.PlanIndex, planContext)
+		return shuttleengine.GateSpec{{Name: gatePartPlan, Gate: gate, Attempts: attempts}}, nil
 	}, nil
 }

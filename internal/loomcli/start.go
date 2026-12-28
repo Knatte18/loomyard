@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -68,7 +69,7 @@ func (c *loomCLI) startLLMDriverArm(driverAction driverStrandAction, driverGUID 
 	// The session addresses its run by slug, never the literal "self": the prompt and the report path
 	// both carry the resolved run-id.
 	resolvedRunID := shedrun.ResolveRunID(c.location, runID)
-	reportPath := driverReportPath(c.location, resolvedRunID, time.Now, newDriverReportRand())
+	reportPath := sheddriver.NewReportPath(shedrun.DriveReportsDir(c.location, resolvedRunID), time.Now())
 	if err := os.MkdirAll(filepath.Dir(reportPath), 0o755); err != nil {
 		return nil, err
 	}

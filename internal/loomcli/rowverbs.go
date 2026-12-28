@@ -4,10 +4,8 @@
 package loomcli
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -64,11 +62,7 @@ func refuseAwayFrom(out io.Writer, verb string, row verbRow) (int, bool) {
 
 // currentRunRow returns the current producer of the run at location, empty when the run has no status file.
 func currentRunRow(location *lymcwd.Location) (string, error) {
-	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID))
-	// A run directory not yet created fails the lock open with not-exist; that is an absent status file too.
-	if errors.Is(err, fs.ErrNotExist) || (err == nil && !found) {
-		return "", nil
-	}
+	status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID))
 	return status.CurrentProducer, err
 }
 

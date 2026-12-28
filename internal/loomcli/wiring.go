@@ -1308,11 +1308,8 @@ func segmentConfigFile(perch loomengine.Perch) string {
 func segmentBounces(statusPath, statusLockPath string, routing func() (shedengine.Routing, error)) func(row string) (int, int, bool, error) {
 	return func(row string) (int, int, bool, error) {
 		st, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
-		switch loomcore.ClassifyStatusRead(err != nil, errors.Is(err, fs.ErrNotExist), found) {
-		case loomcore.StatusReadFailed:
+		if err != nil || !found {
 			return 0, 0, false, err
-		case loomcore.StatusReadAbsent:
-			return 0, 0, false, nil
 		}
 		projected, err := routing()
 		if err != nil {

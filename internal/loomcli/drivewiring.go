@@ -105,13 +105,6 @@ unless an agent is left in it or a pause covers the run.`,
 	}
 }
 
-// driveEnvelopePath composes the path of one saved stop envelope.
-// The file name is drive-envelope-<compact-timestamp>-<4-hex>.json.
-// It sits beside the run's drive reports.
-func driveEnvelopePath(l *lymcwd.Location, runID string, now func() time.Time, rand func() string) string {
-	return filepath.Join(shedrun.DriveReportsDir(l, runID), sheddriver.EnvelopeFileName(now(), rand()))
-}
-
 // The one-line recipe descriptions for the tackler's prompt.
 const (
 	loomTacklerRecipe = "loom: a phased task run (discussion, plan, Weaver's coded batches, reviews, landing)"
@@ -250,10 +243,10 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	location := c.location
 	runID := shedrun.ResolveRunID(location, c.runID)
 	settlePath := shedrun.SettleRecords(location, c.runID)
-	reportRand := newDriverReportRand()
+	reportsDir := shedrun.DriveReportsDir(location, c.runID)
 	readStatus := circlingStatusReader(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
 	gotoGuard := c.settledGuard()
-	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
+	pause := c.pauseSeams()
 	arbiterSeam := loomArbiterSeam(arbiterDeps, runID)
 	arbiterSeam.FileNote = boardNoteFiler(location.HubPath, seedSlug(location.WorktreeName))
 	recordSettlement := func(record sheddriver.SettleRecord) {
@@ -271,7 +264,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		MarkerPath:     shedrun.TacklerMarker(location, c.runID),
 		Producers:      c.routing.Producers,
 		Snapshot:       func() (sheddriver.WorktreeSnapshot, error) { return shedworktree.Snapshot(location) },
-		PausedWithin:   c.pausedWithin,
+		PausedWithin:   pause.Within,
 		Recipe:         tacklerRecipe,
 		GotoRoutedFrom: true,
 		GotoGuard:      gotoGuard,
@@ -282,38 +275,20 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	}
 
 	deps := sheddriver.Deps{
-		RunID:       runID,
-		Step:        c.driverStep,
-		Goto:        c.driverGoto,
-		ReadStatus:  readStatus,
-		RunLockHeld: c.runLockHeld,
-		SaveEnvelope: func(raw []byte) (string, error) {
-			path := driveEnvelopePath(location, c.runID, time.Now, reportRand)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return "", err
-			}
-			return path, os.WriteFile(path, raw, 0o644)
-		},
+		RunID:              runID,
+		Step:               c.driverStep,
+		Goto:               c.driverGoto,
+		ReadStatus:         readStatus,
+		RunLockHeld:        c.runLockHeld,
+		SaveEnvelope:       func(raw []byte) (string, error) { return sheddriver.SaveEnvelope(reportsDir, time.Now(), raw) },
 		SettlePath:         settlePath,
 		RecordSettlement:   recordSettlement,
 		NetworkWaitCeiling: timing.Ceiling,
 		WaitRecordPath:     shedrun.DriveWaitRecord(location, c.runID),
 		FrictionDir:        loomengine.LoomFrictionDir(location),
-		Pause: func(now time.Time) (pauserecord.Coverage, error) {
-			geometry, err := pauseGeometry()
-			if err != nil {
-				return pauserecord.Coverage{}, err
-			}
-			return pauserecord.ReadCoverage(geometry.RecordPath, geometry.Slug, now)
-		},
-		PauseHold: func(ctx context.Context) error {
-			geometry, err := pauseGeometry()
-			if err != nil {
-				return err
-			}
-			return pauserecord.WaitUncovered(ctx, geometry.RecordPath, geometry.Slug, pauserecord.Waiter{})
-		},
-		NewReportPath: func() string { return driverReportPath(location, c.runID, time.Now, reportRand) },
+		Pause:              pause.Coverage,
+		PauseHold:          pause.Hold,
+		NewReportPath:      func() string { return sheddriver.NewReportPath(reportsDir, time.Now()) },
 		HandBack: sheddriver.HandBackDeps{
 			Notify:       handBackNotify(location),
 			OrchRecorded: func() (bool, error) { return orchcli.ParentOrchRecorded(location) },
@@ -480,17 +455,9 @@ func spawnDetachedDrive(l *lymcwd.Location, exe string) (int, error) {
 	return pid, nil
 }
 
-// pausedWithin returns how long the hub's pause record covered the run inside the window from to.
-func (c *loomCLI) pausedWithin(from, to time.Time) (time.Duration, error) {
-	geometry, err := hubgeom.PauseGeometry(c.location)
-	if err != nil {
-		return 0, err
-	}
-	coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, geometry.Slug, to)
-	if err != nil {
-		return 0, err
-	}
-	return pauserecord.Excluded(coverage.Intervals, from, to), nil
+// pauseSeams returns the reads of the hub's pause record for the run.
+func (c *loomCLI) pauseSeams() sheddriver.PauseSeams {
+	return sheddriver.NewPauseSeams(func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(c.location) })
 }
 
 // driveEnviron returns the environment of the detached driver of a run in the hub whose shortname is runHub.

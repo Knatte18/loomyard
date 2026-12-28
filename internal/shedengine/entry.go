@@ -25,7 +25,7 @@ func (s *Shed) enter(st Status, def ProducerDef) (ProducerDef, *StepResult, erro
 		// a later row of the chain, gated or not, is checked here, before its gate is evaluated or the row is called.
 		if len(chain) > 0 && st.PauseBefore != "" && st.PauseBefore == def.Name {
 			reason := labelled(conditionReason("before", st.PauseBefore), st.PauseBeforeBy)
-			if err := s.persistTransient(def.Name, StatePaused, "", st.History, st.PauseRequested, true, "", "", "", reason); err != nil {
+			if err := s.persist(transition{producer: def.Name, state: StatePaused, history: st.History, pauseReason: reason, consumePause: st.PauseRequested, clearConditions: true}); err != nil {
 				return def, nil, err
 			}
 			return def, &StepResult{Next: def.Name, State: StatePaused, Reason: reason, History: st.History}, nil
@@ -54,7 +54,7 @@ func (s *Shed) enter(st Status, def ProducerDef) (ProducerDef, *StepResult, erro
 		nextHistory := appendOrFold(st.History, HistoryEntry{Producer: def.Name, Outcome: OutcomeSkipped, At: nowRFC3339(), Reason: gateReason, Machine: s.Machine, Block: def.Block})
 		skipTo := def.skipTarget()
 		if skipTo == "" {
-			if err := s.persistRouted(def.Name, StateDone, nextHistory, false, "", ""); err != nil {
+			if err := s.persistRouted(transition{producer: def.Name, state: StateDone, history: nextHistory}); err != nil {
 				return def, nil, err
 			}
 			return def, &StepResult{Next: def.Name, State: StateDone, History: nextHistory}, nil
@@ -63,7 +63,7 @@ func (s *Shed) enter(st Status, def ProducerDef) (ProducerDef, *StepResult, erro
 		if err != nil {
 			return def, nil, err
 		}
-		if err := s.persistRouted(skipTo, next, nextHistory, next == StatePaused, "", pauseReason); err != nil {
+		if err := s.persistRouted(transition{producer: skipTo, state: next, history: nextHistory, pauseReason: pauseReason, clearConditions: next == StatePaused}); err != nil {
 			return def, nil, err
 		}
 		if next == StatePaused {
@@ -87,7 +87,7 @@ func (s *Shed) enter(st Status, def ProducerDef) (ProducerDef, *StepResult, erro
 // It returns an error that wraps failErr.
 // The row is left not entered, so a resume evaluates its gate again.
 func (s *Shed) failEntry(row string, history []HistoryEntry, failErr error) error {
-	if persistErr := s.persist(row, StateFailed, failErr.Error(), history, false, ""); persistErr != nil {
+	if persistErr := s.persist(transition{producer: row, state: StateFailed, errorText: failErr.Error(), history: history}); persistErr != nil {
 		return errors.Join(failErr, persistErr)
 	}
 	return failErr

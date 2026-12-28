@@ -6,7 +6,6 @@ package battencli
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -209,14 +208,6 @@ func (c *battenCLI) readRunStatus() (shedengine.Status, bool, error) {
 	return state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
 }
 
-// reportSuffix returns four lowercase hex characters, the random part of a drive-reports file name.
-// It keeps two same-second files apart.
-func reportSuffix() string {
-	var b [2]byte
-	_, _ = rand.Read(b[:])
-	return fmt.Sprintf("%04x", b)
-}
-
 // driverStep is the Go driver's step seam: it runs one step, labelled shedengine.CallerShed, and returns its envelope.
 // A step of an in-process pass that fails while a cancel of the run holds the cancel lock ends the pass's context,
 // so nothing is settled or handed back for a step the cancel ended.
@@ -276,7 +267,8 @@ func battenHandBackNotice(deps battenshed.RowNoticeDeps, slug, scratchDir string
 func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 	location, slug := c.location, c.slug
 	runID := shedrun.ResolveRunID(location, slug)
-	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
+	reportsDir := shedrun.DriveReportsDir(location, slug)
+	pause := c.pauseSeams()
 	recordSettlement := func(record sheddriver.SettleRecord) {
 		boardengine.RecordEvents(fabriclayout.BoardDir(location.HubPath), loomengine.SettlementEventDraft(slug, record))
 	}
@@ -291,38 +283,20 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 	}
 
 	return sheddriver.Deps{
-		RunID:       runID,
-		Step:        c.driverStep,
-		Goto:        c.driverGoto,
-		ReadStatus:  c.readRunStatus,
-		RunLockHeld: func() (bool, error) { return runLockHeld(c.shedPaths.LockPath) },
-		SaveEnvelope: func(raw []byte) (string, error) {
-			path := filepath.Join(shedrun.DriveReportsDir(location, slug), sheddriver.EnvelopeFileName(time.Now(), reportSuffix()))
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				return "", err
-			}
-			return path, os.WriteFile(path, raw, 0o644)
-		},
+		RunID:              runID,
+		Step:               c.driverStep,
+		Goto:               c.driverGoto,
+		ReadStatus:         c.readRunStatus,
+		RunLockHeld:        func() (bool, error) { return runLockHeld(c.shedPaths.LockPath) },
+		SaveEnvelope:       func(raw []byte) (string, error) { return sheddriver.SaveEnvelope(reportsDir, time.Now(), raw) },
 		SettlePath:         shedrun.SettleRecords(location, slug),
 		RecordSettlement:   recordSettlement,
 		NetworkWaitCeiling: timing.Ceiling,
 		WaitRecordPath:     shedrun.DriveWaitRecord(location, slug),
-		Pause: func(now time.Time) (pauserecord.Coverage, error) {
-			geometry, err := pauseGeometry()
-			if err != nil {
-				return pauserecord.Coverage{}, err
-			}
-			return pauserecord.ReadCoverage(geometry.RecordPath, slug, now)
-		},
-		PauseHold: func(ctx context.Context) error {
-			geometry, err := pauseGeometry()
-			if err != nil {
-				return err
-			}
-			return pauserecord.WaitUncovered(ctx, geometry.RecordPath, slug, pauserecord.Waiter{})
-		},
+		Pause:              pause.Coverage,
+		PauseHold:          pause.Hold,
 		NewReportPath: func() string {
-			reportPath = filepath.Join(shedrun.DriveReportsDir(location, slug), sheddriver.ReportFileName(time.Now(), reportSuffix()))
+			reportPath = sheddriver.NewReportPath(reportsDir, time.Now())
 			return reportPath
 		},
 		HandBack: sheddriver.HandBackDeps{
@@ -459,7 +433,7 @@ func (c *battenCLI) tacklerDepsFor(settings sheddriver.TacklerSettings, shuttle 
 		AttemptDir:     func(number int) string { return shedrun.TacklerAttemptDir(location, slug, number) },
 		MarkerPath:     shedrun.TacklerMarker(location, slug),
 		Producers:      c.routing.Producers,
-		PausedWithin:   c.pausedWithin,
+		PausedWithin:   c.pauseSeams().Within,
 		Recipe:         battenTacklerRecipe,
 		GotoRoutedFrom: false,
 		Prompt: sheddriver.TacklerPromptInput{
@@ -475,17 +449,14 @@ func (c *battenCLI) tacklerDepsFor(settings sheddriver.TacklerSettings, shuttle 
 	}
 }
 
-// pausedWithin returns how long the hub's pause record covered the run's task inside the window from to.
-func (c *battenCLI) pausedWithin(from, to time.Time) (time.Duration, error) {
-	geometry, err := hubgeom.PauseGeometry(c.location)
-	if err != nil {
-		return 0, err
-	}
-	coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, c.slug, to)
-	if err != nil {
-		return 0, err
-	}
-	return pauserecord.Excluded(coverage.Intervals, from, to), nil
+// pauseSeams returns the reads of the hub's pause record for the run's task.
+func (c *battenCLI) pauseSeams() sheddriver.PauseSeams {
+	return sheddriver.NewPauseSeams(func() (pauserecord.Geometry, error) {
+		geometry, err := hubgeom.PauseGeometry(c.location)
+		// The run stands in the prime, whose geometry names no slug.
+		geometry.Slug = c.slug
+		return geometry, err
+	})
 }
 
 // loadedTacklerDeps returns the dependencies of the tackler call, built from the config directories.
@@ -596,7 +567,7 @@ func (c *battenCLI) loadedArbiterDeps() (shedarbiter.Deps, error) {
 		Producers:    c.routing.Producers,
 		GotoGuard:    c.haltedRowGuard(),
 		Stop:         arbiterstop.NewBattenReaders(),
-		PausedWithin: c.pausedWithin,
+		PausedWithin: c.pauseSeams().Within,
 		Prompt: shedarbiter.PromptInput{
 			Recipe:     battenArbiterRecipe,
 			ParentName: c.promptParentName(),

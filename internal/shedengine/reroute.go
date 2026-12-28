@@ -49,7 +49,7 @@ func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, st
 	if arm == armRerouteUnwired {
 		nextHistory := appendOrFold(st.History, HistoryEntry{Producer: def.Name, Outcome: Stuck, Output: output.Path, At: at, StartedAt: startedAt, GateAttempts: output.GateAttempts, GateSpans: output.GateSpans, BudgetExempt: output.BudgetExempt, Machine: s.Machine, Block: def.Block})
 		failErr := fmt.Errorf("shedengine: producer %q returned a reroute verdict but has no OnReroute", def.Name)
-		if persistErr := s.persist(st.CurrentProducer, StateFailed, failErr.Error(), nextHistory, false, ""); persistErr != nil {
+		if persistErr := s.persist(transition{producer: st.CurrentProducer, state: StateFailed, errorText: failErr.Error(), history: nextHistory}); persistErr != nil {
 			return StepResult{}, errors.Join(failErr, persistErr)
 		}
 		return StepResult{}, failErr
@@ -61,7 +61,7 @@ func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, st
 		if err != nil {
 			return StepResult{}, err
 		}
-		if err := s.persistRouted(def.OnReroute, next, nextHistory, next == StatePaused, "", reason); err != nil {
+		if err := s.persistRouted(transition{producer: def.OnReroute, state: next, history: nextHistory, pauseReason: reason, clearConditions: next == StatePaused}); err != nil {
 			return StepResult{}, err
 		}
 		return StepResult{Producer: def.Name, Outcome: Stuck, Output: output.Path, Next: def.OnReroute, State: next, Reason: reason, History: nextHistory}, nil
@@ -70,7 +70,7 @@ func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, st
 	count := rerouteCount(st.History, def.Name)
 	nextHistory := appendOrFold(st.History, HistoryEntry{Producer: def.Name, Outcome: Stuck, Output: output.Path, At: at, StartedAt: startedAt, GateAttempts: output.GateAttempts, GateSpans: output.GateSpans, BudgetExempt: true, RerouteCapped: true, Machine: s.Machine, Block: def.Block})
 	reason := fmt.Sprintf("%s: %s rerouted to %s %d times since its last done; %s; way forward: %s", ReasonRerouteCapReached, def.Name, def.OnReroute, count, stuckReason(output.Reason), s.rerouteCapWayForward())
-	if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {
+	if err := s.persist(transition{producer: st.CurrentProducer, state: StateBlocked, errorText: reason, history: nextHistory}); err != nil {
 		return StepResult{}, err
 	}
 	var report string
