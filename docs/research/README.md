@@ -670,9 +670,9 @@ and leaves the rest of the report as it was.
 ## survey — ideas from outside projects
 
 - [pocock-skills-2026-11-19](survey/pocock-skills-2026-11-19/report.md) — what LoomYard could take from Matt Pocock's skills repository: each candidate's landing place, gain, cost and verdict, with the three best written as board notes.
-  Outcome: merge danger and the tautological-test finding (`6d3a916f4`) and the red-first bug gate (`d35c62607`) were built; the four "Adapt" candidates are still open.
+  Outcome: merge danger and the tautological-test finding (`6d3a916f4`) and the red-first bug gate (`d35c62607`) were built, and so was the three-part test, as the bar for a new PATTERN entry (`pattern-entry-earns-place`); the other three "Adapt" candidates are judged again in the survey below.
 - [pocock-skills-2026-12-28](survey/pocock-skills-2026-12-28/report.md) — what changed in Matt Pocock's skills repository since the survey above, which of his choices he reversed, what became of that survey's open and unproven candidates, and three new ones written as board notes, two of them for the scribe plugin.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; candidate 3, the bar for a new PATTERN entry, is built (`pattern-entry-earns-place`); the two for the scribe plugin are still open.
 - [harness-gap-survey](harness-gap-survey.md) — what OpenHands, Aider, Codex cloud, Claude Code's multi-agent features and Vibe Kanban offer that lym lacks in ten areas, the gaps worth closing ranked with a size in code, those not worth it, and Rust as the first language to add.
   Outcome: open; a Rust row that runs on this machine landed (`lang-rust-row`), and gap 5 was acted on by `lym machine setup`, which reports what a machine lacks and installs it after the operator's yes at a terminal; Rust plans now cite code by glyph through quarry v0.8.0's rust alphabet, and a Rust `--card` scope follows them, narrowed to the crates a change reaches; the other ranked gaps and the Rust farm are still open.
 - [cherny-workflow-study](cherny-workflow-study.md) — how Claude Code's creator Boris Cherny works with it today, set against lym's code: five habits worth taking over with gain, cost and place, what lym does already, and what was turned down.

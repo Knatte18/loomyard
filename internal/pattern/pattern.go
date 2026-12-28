@@ -28,6 +28,9 @@ const overviewMarker = "pattern_overview"
 // changesMarker is the optional marker every directive stencil carries, filled with the rendered declared changes.
 const changesMarker = "pattern_changes"
 
+// stencilsDirMarker is the marker of a directive stencil that points at another one, filled with the stencils directory.
+const stencilsDirMarker = "stencils_dir"
+
 // changesFragmentStencil is the name of the stencil that renders the declared changes;
 // its one required marker is changesListMarker.
 const changesFragmentStencil = "pattern-fragment-changes"
@@ -165,12 +168,13 @@ func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared
 	if err != nil {
 		return "", err
 	}
-	return fillDirective(name, string(content), string(overview), changes)
+	values := map[string]string{overviewMarker: string(overview), changesMarker: changes, stencilsDirMarker: stencilsDir}
+	return fillDirective(name, string(content), values)
 }
 
-// fillDirective strips the stencil's leading banner and fills the overview and changes markers.
-func fillDirective(stencilName, stencilText, overview, changes string) (string, error) {
-	values := map[string]string{overviewMarker: overview, changesMarker: changes}
+// fillDirective strips the stencil's leading banner and fills its markers from values.
+// Only the changes marker may be blank.
+func fillDirective(stencilName, stencilText string, values map[string]string) (string, error) {
 	filled, err := stencil.FillOptional([]byte(stencil.StripLeadingComment(stencilText)), values, []string{changesMarker})
 	if err != nil {
 		return "", fmt.Errorf("pattern: fill directive stencil %q: %w", stencilName, err)

@@ -85,7 +85,7 @@ func TestDirective_PerRole(t *testing.T) {
 				t.Errorf("Directive(%v) = %q; want the literal background pointer %q", tt.role, got, patternDirName+"/")
 			}
 			// A cheap tripwire against a stencil file drifting from the embedded default.
-			filled, err := stencil.FillOptional([]byte(stencil.StripLeadingComment(string(tt.embeddedDefault))), map[string]string{"pattern_overview": overview}, []string{"pattern_changes"})
+			filled, err := stencil.FillOptional([]byte(stencil.StripLeadingComment(string(tt.embeddedDefault))), map[string]string{"pattern_overview": overview, "stencils_dir": stencilsDir}, []string{"pattern_changes"})
 			if err != nil {
 				t.Fatalf("Fill(embedded default, %v) = _, %v; want nil error", tt.role, err)
 			}

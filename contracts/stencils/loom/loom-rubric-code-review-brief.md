@@ -32,6 +32,7 @@ A finding a ruling in the record's `## Rulings` section settles is not raised ag
 - A quoted figure whose measured case changed
 - A measurement that skips the changed path
 - Declared PATTERN changes landed
+- An undeclared PATTERN entry earns its place
 - Names of the tooling
 - An unrecorded parent correction, with a decision record alone
 - A step that edits the task's own board entry, with a decision record alone

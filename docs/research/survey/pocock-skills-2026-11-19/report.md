@@ -7,7 +7,8 @@ by: unknown
 status: acted-on
 outcome: >-
   merge danger and the tautological-test finding (`6d3a916f4`) and the red-first bug gate (`d35c62607`)
-  were built; the four "Adapt" candidates are still open.
+  were built, and so was the three-part test, as the bar for a new PATTERN entry (`pattern-entry-earns-place`);
+  the other three "Adapt" candidates are judged again in the survey of 2026-12-28.
 ```
 
 Survey of 2026-11-19 over the local clone of `mattpocock/skills`:

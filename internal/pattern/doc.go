@@ -39,7 +39,7 @@
 //
 // # Why the overview is inlined and the background files are not
 //
-// A role that edits, reviews or designs has a directive stencil with one required `{{.pattern_overview}}` marker.
+// A role that edits, reviews or designs has a directive stencil that carries the required `{{.pattern_overview}}` marker.
 // Directive fills that marker with the overview.
 // The judge's and the fixer's stencils carry none and point at `PATTERN.md` instead.
 // The judge reads that file only to weigh an entry a finding cites;
@@ -52,6 +52,13 @@
 // The background files stay a fixed relative `pattern/` pointer in the stencil's own body.
 // Sessions run at the anchor, so the pointer resolves beside an overview there.
 // An interpolated absolute path would vary per worktree and defeat equality checks across worktrees.
+//
+// # The bar for a new entry
+//
+// A new entry must earn its place, and one stencil states the bar it passes.
+// The designer's and the implementer's stencils point at its deployed file.
+// Only a session that adds an entry then reads it.
+// Directive fills their required `{{.stencils_dir}}` marker with the stencils directory every worktree of a hub shares.
 //
 // # The PATTERN format
 //

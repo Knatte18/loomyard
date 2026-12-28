@@ -111,6 +111,7 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"bouncer-fragment-decision", BouncerFragmentDecision, []string{"answer_route", "blocking_findings", "decide_verbs", "decision_findings", "refusal"}},
 		{"harden-template-seed", HardenTemplateSeed, []string{"artifacts", "edit_directive", "focus_example_lists", "focus_list_rules", "focus_path", "parent_directive", "round", "rubric", "seed_brief"}},
 		{"pattern-fragment-changes", PatternFragmentChanges, []string{"pattern_change_list"}},
+		{"pattern-fragment-entry-bar", PatternFragmentEntryBar, nil},
 		{"loom-directive-project-record", LoomDirectiveProjectRecord, []string{"project_records"}},
 		{"loom-directive-goal-interview", LoomDirectiveGoalInterview, []string{"goal_project"}},
 	}

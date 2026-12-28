@@ -6,7 +6,8 @@ commit: cf7c60032
 by: pocock-skills-resurvey, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; candidate 3 is built (`pattern-entry-earns-place`): one text states the bar a new PATTERN entry passes,
+  and the discussion and code reviews hold entries to it; candidates 1 and 2, for the scribe plugin, are still open.
 ```
 
 The range holds much repair and little that is new.

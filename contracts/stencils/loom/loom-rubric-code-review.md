@@ -159,6 +159,13 @@ Do not flag any of the following as a finding:
   A local entry, as the declared changes section defines it, is never in the diff: check instead that the code fits its declared text, and raise a BLOCKING finding when the diff edits `PATTERN.md` for it.
   Read the declarations rendered into your directive, never the plan's or the record's section, so a bullet appended after the gate is checked too.
   Raise nothing when every declared entry lands, or when your directive declares none.
+- **An undeclared PATTERN entry earns its place.**
+  Judge each entry the diff adds to `PATTERN.md` that your directive's declared changes do not list by the bar in
+  `{{.stencils_dir}}/pattern/pattern-fragment-entry-bar.md`, and raise one that fails as that text says.
+  Judge the same way a new entry of `PATTERN.local.md` whose text the change description gives, since the diff never holds it;
+  this is a finding about the entry, not about the description's text.
+  Its fix never commits the entry's text, since a local rule stays out of git:
+  it tells the fixer to defer the finding, naming the entry for the operator to leave out of `PATTERN.local.md`.
 - **Names of the tooling.**
   A repository document the diff adds or changes that names the tooling which wrote the change is a finding,
   by the rule `{{.stencils_dir}}/loom/loom-fragment-tooling-names.md` states.

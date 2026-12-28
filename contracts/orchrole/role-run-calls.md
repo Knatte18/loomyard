@@ -102,6 +102,7 @@ An operator decision made in chat on a task a run holds is recorded with `lym lo
 - Once the plan is approved, also pass `--amends-plan`.
 - A decision that adds, changes or removes a PATTERN entry, or `withdraws` a declared change, also passes these flags:
   `--pattern-entry`, `--pattern-action` and, for `adds` or `changes`, `--pattern-text`.
+  Before you add an entry, read the bar it must pass, the stencil `pattern-fragment-entry-bar`, at the path `lym stencil list` prints.
 - The verb refuses for want of a decision record in batten's pre-loom rows, such as `starting · Worktree-Create` and `Preflight`,
   and in a halt before Discussion-Write: the decision then becomes a decision note, as the role's board section says.
 - While Discussion-Write or Goal-Approval is running and owns the record, the verb refuses,

@@ -1,7 +1,9 @@
 # PATTERN-code-conventions
 
 - A package's `doc.go` documents that package only;
-  a rule other code must follow is a PATTERN entry, never a `doc.go` paragraph.
+  a rule other code must follow is a PATTERN entry, never a `doc.go` paragraph,
+  unless it does not earn an entry:
+  it then stands in the doc of the package it concerns, or in the failure message of the test that enforces it.
 - A name or path that can go stale is one named constant, declared once and referenced everywhere,
   never a repeated literal.
 - lym runs on any repository, so it hard-codes no language, engine or code branch:

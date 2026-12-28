@@ -622,6 +622,12 @@ var PatternDirectiveFixer []byte
 //go:embed pattern/pattern-fragment-changes.md
 var PatternFragmentChanges []byte
 
+// PatternFragmentEntryBar is the bar a new PATTERN entry passes, and what a review raises about one that fails it.
+// A directive or a review rubric points at its deployed file, so neither restates it.
+//
+//go:embed pattern/pattern-fragment-entry-bar.md
+var PatternFragmentEntryBar []byte
+
 // FrictionDirectiveImplementer is the shipped-default friction directive for the implementer role.
 //
 //go:embed friction/friction-directive-implementer.md
@@ -1417,6 +1423,7 @@ var entries = []registryEntry{
 	{"pattern-directive-judge", &PatternDirectiveJudge},
 	{"pattern-directive-fixer", &PatternDirectiveFixer},
 	{"pattern-fragment-changes", &PatternFragmentChanges},
+	{"pattern-fragment-entry-bar", &PatternFragmentEntryBar},
 	{"friction-directive-implementer", &FrictionDirectiveImplementer},
 	{"friction-directive-review-fix", &FrictionDirectiveReviewFix},
 	{"friction-directive-interview", &FrictionDirectiveInterview},

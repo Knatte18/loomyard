@@ -61,6 +61,10 @@ Do not flag any of the following as a finding:
 - **A test asked per case.**
   A Decision or acceptance criterion that asks for a test the test-economy rule does not admit is a finding,
   raised and grounded as that rule's review list says; its fix asks for the test the rule admits.
+- **A new PATTERN entry that does not earn its place.**
+  Judge each `adds` bullet of the record's `## PATTERN changes` by the bar in
+  `{{.stencils_dir}}/pattern/pattern-fragment-entry-bar.md`, and raise one that fails as that text says.
+  A bullet with the added-after-Discussion suffix is the parent's to withdraw, so its finding is of class `decision`.
 - **A Decision that crosses a run limit.**
   A Decision that asks the run for a step `## What a run is refused` below refuses is a finding.
   Its fix files a follow-up as a note, or names the hub orch or the operator, working from the prime worktree, as the one who applies a refused write.
