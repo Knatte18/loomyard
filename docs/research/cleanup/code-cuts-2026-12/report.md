@@ -20,6 +20,7 @@ outcome: >-
   and cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
   and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`);
+  `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```
 

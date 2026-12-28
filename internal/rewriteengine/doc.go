@@ -13,4 +13,9 @@
 // and the measurements of a round on one model and effort give the rate its later blocks are sized by.
 // Blocks that no measurement covers are sized by the round's own default rate,
 // and the block of a large file by a fixed rate of its own.
+//
+// The package also holds two edits that need no agent, and runs them over the files a caller names.
+// One puts the prose of a Markdown text on one sentence or clause per line and changes whitespace alone.
+// The other replaces a word by another in a text of any language, keeps its case and names each place it cannot judge.
+// Neither is a part of a round or of the check of a block.
 package rewriteengine

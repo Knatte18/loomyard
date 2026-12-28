@@ -19,6 +19,12 @@ Every agent loads the skills of its files before its first step, you, the leads 
 `scribe:prose` for doc files, and for source files `scribe:code-quality` and the hub's `language.skills` besides.
 `divide` writes them into the full prompt of each worker and reviewer.
 
+Two mechanical edits need no agent.
+`lym rewrite reflow <path>...` puts the prose of Markdown files on one sentence per line,
+and `lym rewrite swap <from> <to> <path>...` replaces one word by another and keeps its case.
+`swap` names each doubtful place and then fails; edit those places by hand, or pass `--skip`.
+Run either only when the operator asks for it, before you divide a round and with `--dry-run` first, and commit its result on its own.
+
 ## 1. Agree with the operator
 
 Settle these before you divide anything:

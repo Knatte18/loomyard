@@ -4,6 +4,9 @@
 // `new` files the draft task whose agent coordinates the rewrite.
 // In that task's worktree, `divide` divides a round among agents and `check` checks a finished block.
 // `check` also formats the block's source files, and only one `check` of the hub formats at a time.
+//
+// Two more verbs edit files by a fixed rule, in any directory and only when asked for:
+// `reflow` puts Markdown prose on one sentence per line, and `swap` replaces one word by another and keeps its case.
 package rewritecli
 
 import (
@@ -55,10 +58,14 @@ func Command() *cobra.Command {
 		Short: "tools of a rewrite of the repository's comments and doc files by agents",
 		Long: `rewrite holds the tools of a rewrite of a repository's docstrings, comments and
 doc files: new files the task whose agent coordinates it, divide divides one
-round of it among agents, and check checks a finished block.`,
+round of it among agents, and check checks a finished block.
+
+Two verbs edit files by a fixed rule, with no agent and in any directory:
+reflow puts Markdown prose on one sentence per line, and swap replaces one word
+by another and keeps its case.`,
 		RunE: clihelp.GroupRunE,
 	}
-	rewrite.AddCommand(newCommand(), divideCommand(), checkCommand())
+	rewrite.AddCommand(newCommand(), divideCommand(), checkCommand(), reflowCommand(), swapCommand())
 	return rewrite
 }
 

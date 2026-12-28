@@ -6,7 +6,8 @@ commit: 30636220d
 by: cuts-plan-languages, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
-  `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`);
+  `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
+  and `lym rewrite reflow` and `lym rewrite swap` now do what the last two did;
   nothing has yet acted on the rest of the study.
 ```
 
