@@ -70,9 +70,11 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	goneStrandGUID := run.state.StrandGUID
 	logger.Warn("shuttle: gate: the re-prompt's strand was gone; resumed the session in a fresh strand", "runDir", run.runDir, "oldStrandGUID", goneStrandGUID, "strandGUID", strand.GUID, "sessionID", launch.SessionID)
 
+	// Read before the record moves past the events that name these ids.
+	earlier := run.sessionIDsWithout(launch.SessionID)
 	stopped, saveErr := run.updateRelaunchRecord(func(rs *RunState) {
 		rs.StrandGUID, rs.StrandName = strand.GUID, strand.Name
-		rs.SessionID = launch.SessionID
+		rs.SessionID, rs.EarlierSessionIDs = launch.SessionID, earlier
 		rs.Started = false
 		rs.PromptLine = ""
 		rs.RecordsSessionStarts = launch.RecordsSessionStarts

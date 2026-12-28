@@ -213,13 +213,15 @@ type RequirementSupporter interface {
 // the provider's read of its on-disk record of a session's subagents, forks and fresh subagents alike.
 // An engine without it has no fork audit.
 type ForkAuditor interface {
-	// AuditForks reads the provider's on-disk record of the subagents of the fork-authorized session sessionID.
+	// AuditForks reads the provider's on-disk record of the subagents of one fork-authorized run.
+	// sessionIDs holds the ids the provider gave the run's session, oldest first, and at least one.
+	// A tool call or subagent that the records of several ids hold is reported once.
 	// Each ForkReport marks whether its subagent is a fork or a fresh subagent.
 	// workdir is the pane's actual process cwd.
 	// It reports mechanical facts observed, with no policy interpretation.
 	// It returns an error rather than a zero ForkAudit when the provider has no fork concept.
 	// That lets callers distinguish "no forks" from "cannot audit".
-	AuditForks(sessionID, workdir string) (ForkAudit, error)
+	AuditForks(sessionIDs []string, workdir string) (ForkAudit, error)
 }
 
 // OutstandingForkReader is an optional capability of an engine:

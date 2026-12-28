@@ -747,7 +747,7 @@ func TestClaude_LiveReadersReadTheLaunchedDirectory(t *testing.T) {
 			if err != nil || len(forks) != tt.want {
 				t.Errorf("OutstandingForks() = %+v, %v; want %d outstanding forks", forks, err, tt.want)
 			}
-			audit, err := engine.AuditForks(resumeTestID, worktree)
+			audit, err := engine.AuditForks([]string{resumeTestID}, worktree)
 			if err != nil || audit.SpawnCalls != tt.want {
 				t.Errorf("AuditForks() spawn calls = %d, %v; want %d", audit.SpawnCalls, err, tt.want)
 			}

@@ -200,6 +200,7 @@ func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 	tiergate.Require(t, 0)
 	const workdir = "/home/op/usage"
 	const sessionID = "sess-usage"
+	const earlierID = "sess-usage-earlier"
 
 	parentLines := []string{
 		assistantLine("m1", false, 1, 10, 100, 5),
@@ -216,9 +217,12 @@ func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 	}
 
 	tests := []struct {
-		name         string
-		parent       []string
-		forks        map[string][]string
+		name   string
+		parent []string
+		forks  map[string][]string
+		// earlier and earlierForks are the transcripts under the session's earlier id, which has none when earlier is nil.
+		earlier      []string
+		earlierForks map[string][]string
 		noTranscript bool
 		// forkDirs are directories created under subagents/ beside the fork transcripts.
 		forkDirs []string
@@ -239,6 +243,26 @@ func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 				Known: true, Fresh: 16 + 29 + 5 + 7, CacheRead: 300 + 100,
 				Forks: 2, ForkFresh: 12, ForkCacheRead: 100,
 				SplitKnown: true, Input: 13, CacheWrite: 30, Output: 14,
+			},
+		},
+		{
+			// The new id holds a copy of m1 but not of m0, and a copy of grown.jsonl, which went on there, but not of left.jsonl.
+			name:   "messages and forks under two ids count once",
+			parent: parentLines,
+			forks: map[string][]string{"grown.jsonl": {
+				assistantLine("m0", true, 1, 10, 100, 5),
+				assistantLine("f1", true, 4, 0, 40, 1),
+				assistantLine("f2", true, 6, 0, 60, 1),
+			}},
+			earlier: []string{assistantLine("m0", false, 1, 10, 100, 5), assistantLine("m1", false, 1, 10, 100, 5)},
+			earlierForks: map[string][]string{
+				"grown.jsonl": {assistantLine("m0", true, 1, 10, 100, 5), assistantLine("f1", true, 4, 0, 40, 1)},
+				"left.jsonl":  {assistantLine("m0", true, 1, 10, 100, 5), assistantLine("f0", true, 3, 0, 30, 1)},
+			},
+			want: shuttleengine.SessionUsage{
+				Known: true, Fresh: 16 + 16 + 29 + 12 + 4, CacheRead: 400 + 130,
+				Forks: 2, ForkFresh: 16, ForkCacheRead: 130,
+				SplitKnown: true, Input: 17, CacheWrite: 40, Output: 20,
 			},
 		},
 		{
@@ -279,6 +303,12 @@ func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 			if !tt.noTranscript {
 				writeParentTranscript(t, projectDir, sessionID, tt.parent)
 			}
+			if tt.earlier != nil {
+				writeParentTranscript(t, projectDir, earlierID, tt.earlier)
+			}
+			for name, lines := range tt.earlierForks {
+				writeForkTranscript(t, filepath.Join(projectDir, earlierID, "subagents"), name, lines)
+			}
 			subagentsDir := filepath.Join(projectDir, sessionID, "subagents")
 			for name, lines := range tt.forks {
 				writeForkTranscript(t, subagentsDir, name, lines)
@@ -297,7 +327,7 @@ func TestSessionUsage_SumsParentAndForks(t *testing.T) {
 				}
 			}
 
-			if got := New().SessionUsage(sessionID, workdir); got != tt.want {
+			if got := New().SessionUsage([]string{earlierID, sessionID}, workdir); got != tt.want {
 				t.Errorf("SessionUsage() = %+v; want %+v", got, tt.want)
 			}
 		})

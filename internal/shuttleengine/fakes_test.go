@@ -423,13 +423,16 @@ type fakeEngine struct {
 	StartupCalls  []string
 
 	// AuditForksResult is returned by AuditForks whenever AuditForksErr is nil.
-	// AuditForksCalls records every (sessionID, workdir) pair AuditForks was called with.
+	// AuditForksCalls records every (sessionIDs, workdir) pair AuditForks was called with.
 	AuditForksResult ForkAudit
 	AuditForksErr    error
-	AuditForksCalls  []struct {
-		SessionID string
-		Workdir   string
-	}
+	AuditForksCalls  []sessionsReadCall
+}
+
+// sessionsReadCall is one read of a run's sessions that a fake engine was asked for.
+type sessionsReadCall struct {
+	SessionIDs []string
+	Workdir    string
 }
 
 func (e *fakeEngine) Prepare(runDir string, spec Spec, cfg Config) (Launch, error) {
@@ -572,14 +575,11 @@ func (e *fakeEngine) KeepWarmCaps(role string) (time.Duration, time.Duration, er
 	return 0, 0, nil
 }
 
-// AuditForks records the (sessionID, workdir) it was called with and returns the canned result and error.
-func (e *fakeEngine) AuditForks(sessionID, workdir string) (ForkAudit, error) {
+// AuditForks records the (sessionIDs, workdir) it was called with and returns the canned result and error.
+func (e *fakeEngine) AuditForks(sessionIDs []string, workdir string) (ForkAudit, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.AuditForksCalls = append(e.AuditForksCalls, struct {
-		SessionID string
-		Workdir   string
-	}{sessionID, workdir})
+	e.AuditForksCalls = append(e.AuditForksCalls, sessionsReadCall{sessionIDs, workdir})
 	if e.AuditForksErr != nil {
 		return ForkAudit{}, e.AuditForksErr
 	}
@@ -2609,15 +2609,20 @@ type limitReadingEngine struct {
 func (limitReadingEngine) SwitchAccount() {}
 
 // usageEngine is a fake engine that also implements UsageReader with a scripted reading and records its calls.
+// It reads events lines the way readEngine does.
 type usageEngine struct {
 	fakeEngine
 	reading SessionUsage
-	calls   []struct{ SessionID, Workdir string }
+	calls   []sessionsReadCall
 }
 
-func (e *usageEngine) SessionUsage(sessionID, workdir string) SessionUsage {
-	e.calls = append(e.calls, struct{ SessionID, Workdir string }{sessionID, workdir})
+func (e *usageEngine) SessionUsage(sessionIDs []string, workdir string) SessionUsage {
+	e.calls = append(e.calls, sessionsReadCall{sessionIDs, workdir})
 	return e.reading
+}
+
+func (e *usageEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	return (&readEngine{}).ParseSessionSignals(data)
 }
 
 // waitingEngine is a fakeEngine whose ParseEvents also maps a "WAIT:<message>" line to an EventWaiting.

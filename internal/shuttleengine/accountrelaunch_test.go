@@ -296,6 +296,21 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 			},
 		},
 		{
+			name: "AResumingRelaunchOfASessionThatGotANewIDKeepsTheEarlierOne", finishes: true,
+			// The launch named session-0, and every event names session-1.
+			setup: func(h *waitRelaunchHarness) { h.run.state.SessionID = "session-0" },
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				h.checkRelaunched(t)
+				want := []string{"session-0"}
+				if h.record.SessionID != "session-1" || !slices.Equal(h.record.EarlierSessionIDs, want) {
+					t.Errorf("record = session %q, earlier %v; want session-1 and %v", h.record.SessionID, h.record.EarlierSessionIDs, want)
+				}
+				if len(h.ends) == 1 && (h.ends[0].SessionID != "session-1" || !slices.Equal(h.ends[0].EarlierSessionIDs, want)) {
+					t.Errorf("session end = %q after %v; want session-1 after %v", h.ends[0].SessionID, h.ends[0].EarlierSessionIDs, want)
+				}
+			},
+		},
+		{
 			name: "ATrustDialogOverTheOldSessionsLinesIsDismissedAndTheRunStartsOnAReadyCapture", finishes: true,
 			events:  "SESSIONSTART:startup\nSTART\nSTOP:limit\n",
 			startup: []StartupState{StartupTrustPrompt, StartupReady},
@@ -346,10 +361,16 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 		},
 		{
 			name: "ACheckRefusedWithNoTranscriptRelaunchesFresh", finishes: true,
-			setup: func(h *waitRelaunchHarness) { h.engine.checkErr = fmt.Errorf("check: %w", ErrNoTranscript) },
+			setup: func(h *waitRelaunchHarness) {
+				h.engine.checkErr = fmt.Errorf("check: %w", ErrNoTranscript)
+				h.run.state.EarlierSessionIDs = []string{"session-0"}
+			},
 			check: func(t *testing.T, h *waitRelaunchHarness) {
 				h.checkRelaunched(t)
 				checkRecordedBeforeRelaunch(t, h.atRelaunch, "session-fresh", "")
+				if h.record.EarlierSessionIDs != nil {
+					t.Errorf("record keeps earlier ids %v; want none for a fresh session", h.record.EarlierSessionIDs)
+				}
 				if spec := h.engine.prepared[0]; spec.ResumeSessionID != "" || spec.Prompt != "do the task" || spec.SkipSkillLoadTurn {
 					t.Errorf("the relaunch's Prepare spec = %+v; want a fresh launch of the run's own prompt", spec)
 				}

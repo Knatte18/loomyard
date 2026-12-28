@@ -141,6 +141,11 @@
 //
 // The package reads from transcripts a session's context and token usage, activity, API errors, usage limit,
 // turn progress and interrupts, and prices a message from its model.
+// A session that goes on under a new id gets a new transcript.
+// Claude Code copies earlier turns into it with their message and tool call ids, but not those a compaction dropped,
+// and it copies the subagents directory in some versions only.
+// A copied subagent transcript can grow under the new id, so its newest copy is the whole one.
+// Never take the newest transcript for the whole record of a run that had several session ids.
 // A usage limit is judged by Claude Code's own classification only, never by an entry's text or the agent's words.
 // PromptOrigin tells a message sent through Remote Control from a line typed at the machine.
 // Its mark is a transcript entry with `promptSource` "queued" and `queueSkipSlashCommands` true.

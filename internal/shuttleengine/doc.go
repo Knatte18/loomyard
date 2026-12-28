@@ -172,10 +172,15 @@
 // A run that timed out, ended on API errors or was stopped on purpose is never resumed.
 //
 // A provider may give a session a new id, as at a resume, while RunState.SessionID keeps the id the launch named.
-// Every holder lookup, usage read and fork read of a run therefore takes the newest id its events name.
-// Forks and usage recorded only under an earlier id of the same run are not read.
-// Usage may therefore be short,
-// and a cluster round whose forks ran before the new id fails its fork count when the new session's record lacks them.
+// Every holder lookup of a run therefore takes the newest id its events name, and so does a wait on outstanding forks.
+// The provider may leave earlier turns and forks out of the new session's record.
+// The usage read and the fork audit therefore read the recorded id and every id the events name.
+// They count a turn, a spawn call or a fork that several of those records hold once.
+// An engine whose records cannot be joined reads the newest id's usage alone, so its reading may be short.
+// A relaunch that resumes the session keeps the ids from before it in RunState.EarlierSessionIDs, which both read too;
+// a relaunch that starts a new session drops them.
+// The fork audit leaves out a newest id that shows no turn, unless the run's record holds it.
+// Forks and usage of an earlier run that this one resumed are read only as far as a session of this run holds them.
 // A resume takes the newest id a turn end or a file edit names, else the recorded one.
 // The provider keeps no transcript for a session that never took a turn.
 // A live holder of a newer id than the resumed one refuses a resume that shuttle launches;

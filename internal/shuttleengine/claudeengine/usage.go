@@ -7,8 +7,10 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"regexp"
 	"strings"
@@ -197,53 +199,85 @@ func latestReading(data []byte, sidechain bool) (shuttleengine.ContextReading, b
 
 var _ shuttleengine.UsageReader = (*Claude)(nil)
 
-// SessionUsage reads the tokens of session sessionID from its transcripts in the project directory of workdir.
-// The parent transcript is <project dir>/<session id>.jsonl,
-// and the forks are the .jsonl files under <project dir>/<session id>/subagents/.
+// SessionUsage reads the tokens of the sessions that sessionIDs names, oldest first.
+// Their transcripts lie in the project directory of workdir.
+// A parent transcript is <project dir>/<session id>.jsonl,
+// and its forks are the .jsonl files under <project dir>/<session id>/subagents/.
+// A message that several sessions hold counts once, and a fork that several hold is read from the newest one.
 // The totals include the forks, which are also reported separately as their count and their own sums.
 // A missing subagents directory is zero forks.
-func (c *Claude) SessionUsage(sessionID, workdir string) shuttleengine.SessionUsage {
-	projectDir, err := c.sessionProjectDir(sessionID, workdir)
-	if err != nil {
-		return shuttleengine.SessionUsage{}
-	}
-	parentPath := transcriptPathIn(projectDir, sessionID)
-	parent, err := parseTranscript(parentPath, sessionID, false, nil)
-	if err != nil {
-		return shuttleengine.SessionUsage{}
-	}
-
-	forks, err := subagentTranscripts(subagentsDirOf(parentPath))
-	if err != nil {
-		return shuttleengine.SessionUsage{}
-	}
-
-	parentFresh, parentCacheRead := parent.tokens()
-	reading := shuttleengine.SessionUsage{Known: true, SplitKnown: true, Fresh: int64(parentFresh), CacheRead: int64(parentCacheRead)}
-	addSplit := func(transcript parsedTranscript) {
-		for _, message := range transcript.entries {
-			if message.Usage != nil {
-				reading.Input += int64(message.Usage.Input)
-				reading.CacheWrite += int64(message.Usage.CacheWrite)
-				reading.Output += int64(message.Usage.Output)
-			}
-		}
-	}
-	addSplit(parent)
-	for _, file := range forks {
-		fork, err := parseTranscript(file.path, sessionID+"/"+file.Name(), true, parent.countedIDs)
+// A session with no transcript adds nothing, and the reading is unknown when none has one.
+func (c *Claude) SessionUsage(sessionIDs []string, workdir string) shuttleengine.SessionUsage {
+	var reads []shuttleengine.SessionRead
+	for _, sessionID := range sessionIDs {
+		read, found, err := c.readForUsage(sessionID, workdir)
 		if err != nil {
 			return shuttleengine.SessionUsage{}
 		}
-		forkFresh, forkCacheRead := fork.tokens()
-		addSplit(fork)
-		reading.Forks++
-		reading.ForkFresh += int64(forkFresh)
-		reading.ForkCacheRead += int64(forkCacheRead)
+		if found {
+			reads = append(reads, read)
+		}
 	}
-	reading.Fresh += reading.ForkFresh
-	reading.CacheRead += reading.ForkCacheRead
+	if len(reads) == 0 {
+		return shuttleengine.SessionUsage{}
+	}
+
+	run := shuttleengine.JoinSessionReads(reads)
+	reading := shuttleengine.SessionUsage{Known: true, SplitKnown: true}
+	addUsage(&reading, run.Main.Entries)
+	parentFresh, parentCacheRead := reading.Fresh, reading.CacheRead
+	for _, fork := range run.Forks {
+		addUsage(&reading, fork.Entries)
+	}
+	reading.Forks = len(run.Forks)
+	reading.ForkFresh = reading.Fresh - parentFresh
+	reading.ForkCacheRead = reading.CacheRead - parentCacheRead
 	return reading
+}
+
+// readForUsage reads the entries of session sessionID and of its forks from the project directory of workdir.
+// The session's own sidechain lines are left out.
+// It reports false for a session with no transcript.
+func (c *Claude) readForUsage(sessionID, workdir string) (shuttleengine.SessionRead, bool, error) {
+	projectDir, err := c.sessionProjectDir(sessionID, workdir)
+	if err != nil {
+		return shuttleengine.SessionRead{}, false, err
+	}
+	parentPath := transcriptPathIn(projectDir, sessionID)
+	parent, err := parseTranscript(parentPath, sessionID, false, nil)
+	if errors.Is(err, fs.ErrNotExist) {
+		return shuttleengine.SessionRead{}, false, nil
+	}
+	if err != nil {
+		return shuttleengine.SessionRead{}, false, err
+	}
+	files, err := subagentTranscripts(subagentsDirOf(parentPath))
+	if err != nil {
+		return shuttleengine.SessionRead{}, false, err
+	}
+	read := shuttleengine.SessionRead{Main: shuttleengine.TranscriptRead{ID: sessionID, Entries: parent.entries}}
+	for _, file := range files {
+		fork, err := parseTranscript(file.path, sessionID+"/"+file.Name(), true, parent.countedIDs)
+		if err != nil {
+			return shuttleengine.SessionRead{}, false, err
+		}
+		read.Forks = append(read.Forks, shuttleengine.TranscriptRead{ID: file.Name(), Entries: fork.entries})
+	}
+	return read, true, nil
+}
+
+// addUsage adds the usage that entries carry to the totals of reading, and leaves its fork figures as they are.
+func addUsage(reading *shuttleengine.SessionUsage, entries []shuttleengine.TranscriptEntry) {
+	for _, entry := range entries {
+		if entry.Usage == nil {
+			continue
+		}
+		reading.Input += int64(entry.Usage.Input)
+		reading.CacheWrite += int64(entry.Usage.CacheWrite)
+		reading.CacheRead += int64(entry.Usage.CacheRead)
+		reading.Output += int64(entry.Usage.Output)
+		reading.Fresh += int64(entry.Usage.Input + entry.Usage.CacheWrite + entry.Usage.Output)
+	}
 }
 
 // launchLine matches the launch line typed into a session, capturing the prompt file's path.
@@ -438,18 +472,6 @@ type parsedTranscript struct {
 	repeats int
 	// countedIDs holds the ids of the messages that carry usage; a fork transcript's copy of one is not counted again.
 	countedIDs map[string]struct{}
-}
-
-// tokens sums the usage the entries carry:
-// fresh is input plus cache-creation plus output tokens, and cacheRead is cache-read tokens.
-func (p parsedTranscript) tokens() (fresh, cacheRead int) {
-	for _, entry := range p.entries {
-		if entry.Usage != nil {
-			fresh += entry.Usage.Input + entry.Usage.CacheWrite + entry.Usage.Output
-			cacheRead += entry.Usage.CacheRead
-		}
-	}
-	return fresh, cacheRead
 }
 
 // parseTranscript reads the transcript at path into entries for every user and assistant line.

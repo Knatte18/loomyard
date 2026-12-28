@@ -1732,20 +1732,18 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 func (run *Run) finalize(outcome Outcome) (Result, error) {
 	run.logSessionState(true)
 	result := Result{
-		Outcome:     outcome,
-		SessionID:   run.currentSessionID(),
-		StrandGUID:  run.state.StrandGUID,
-		RunDir:      run.runDir,
-		Engine:      run.engineName,
-		EndedShells: run.endedShells(run.clock.Now()),
-		EndedAt:     run.clock.Now(),
-
+		Outcome:       outcome,
+		SessionID:     run.currentSessionID(),
+		StrandGUID:    run.state.StrandGUID,
+		RunDir:        run.runDir,
+		Engine:        run.engineName,
+		EndedShells:   run.endedShells(run.clock.Now()),
+		EndedAt:       run.clock.Now(),
 		SessionStates: slices.Clone(run.shadow.states),
 	}
 	if createdAt, err := time.Parse(time.RFC3339, run.state.CreatedAt); err == nil {
 		result.StartedAt = createdAt
 	}
-
 	if outcome == OutcomeDone {
 		// Rework spans still open end before the final evaluation, so its gate span never overlaps them.
 		run.endReworkSpans(result.EndedAt)
@@ -1782,8 +1780,10 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		logger.Warn("shuttle: stamp the run end failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
 	}
 
+	ids := run.sessionIDs()
+	result.SessionID = lastSessionID(ids)
 	if reader, ok := run.engine.(UsageReader); ok {
-		result.Usage = reader.SessionUsage(result.SessionID, run.runner.paneCwd)
+		result.Usage = reader.SessionUsage(ids, run.runner.paneCwd)
 	}
 	// An attached run's spec is rebuilt without its role and model, which its record still holds.
 	role, model := run.spec.Role, run.spec.Model
@@ -1794,7 +1794,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		model = run.state.Model
 	}
 	run.runner.reportSessionEnd(SessionEnd{
-		SessionID: result.SessionID,
+		SessionID: result.SessionID, EarlierSessionIDs: earlierSessionIDs(ids),
 		Engine:    result.Engine,
 		Role:      role,
 		Model:     model,

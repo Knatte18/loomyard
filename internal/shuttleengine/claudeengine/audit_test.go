@@ -45,7 +45,7 @@ func TestAuditForks_FullLayout(t *testing.T) {
 	copyFixture(t, "fork-mutating.jsonl", filepath.Join(projectDir, sessionID, "subagents", "03-mutating.jsonl"))
 
 	c := New()
-	audit, err := c.AuditForks(sessionID, workdir)
+	audit, err := c.AuditForks([]string{"sess-without-transcript", sessionID}, workdir)
 	if err != nil {
 		t.Fatalf("AuditForks() error: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestAuditForks_FreshSubagentReadFromMeta(t *testing.T) {
 				}
 			}
 
-			audit, err := New().AuditForks(sessionID, workdir)
+			audit, err := New().AuditForks([]string{sessionID}, workdir)
 			if err != nil {
 				t.Fatalf("AuditForks() error: %v", err)
 			}
@@ -161,7 +161,7 @@ func TestAuditForks_MissingParentTranscriptErrors(t *testing.T) {
 	t.Setenv("HOME", home)
 
 	c := New()
-	_, err := c.AuditForks("sess-absent", "/home/op/never-ran")
+	_, err := c.AuditForks([]string{"sess-absent"}, "/home/op/never-ran")
 	// Without the parent transcript there is no way to know what the session spawned.
 	if err == nil {
 		t.Fatal("AuditForks() with no parent transcript on disk = nil error; want an error")

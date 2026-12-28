@@ -73,7 +73,7 @@ func TestSessionUsage(t *testing.T) {
 			}
 
 			engine, _ := newEngine(anchor)
-			if got := engine.SessionUsage(sessionID, anchor); got != tt.want {
+			if got := engine.SessionUsage([]string{"other", sessionID}, anchor); got != tt.want {
 				t.Errorf("SessionUsage(%q) = %+v; want %+v", sessionID, got, tt.want)
 			}
 		})

@@ -22,11 +22,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeTranscripts is a TranscriptReader over one located session, with scripted failures.
+// fakeTranscripts is a TranscriptReader over scripted sessions, with scripted failures.
+// Every located session reads as session, unless sessions holds a read for its id.
 type fakeTranscripts struct {
 	located   []shuttleengine.LocatedSession
 	locateErr error
 	session   shuttleengine.SessionRead
+	sessions  map[string]shuttleengine.SessionRead
 	readErr   error
 }
 
@@ -34,7 +36,10 @@ func (f fakeTranscripts) LocateSessions(string) ([]shuttleengine.LocatedSession,
 	return f.located, f.locateErr
 }
 
-func (f fakeTranscripts) ReadSession(shuttleengine.LocatedSession) (shuttleengine.SessionRead, error) {
+func (f fakeTranscripts) ReadSession(located shuttleengine.LocatedSession) (shuttleengine.SessionRead, error) {
+	if read, ok := f.sessions[located.ID]; ok {
+		return read, f.readErr
+	}
 	return f.session, f.readErr
 }
 
@@ -93,6 +98,34 @@ func TestRecordSessionUsage(t *testing.T) {
 			{ID: "agent-c.jsonl", Entries: []shuttleengine.TranscriptEntry{{Role: shuttleengine.EntryUser}}},
 		},
 	}
+	keyed := func(key string, entry shuttleengine.TranscriptEntry) shuttleengine.TranscriptEntry {
+		entry.MessageKey = key
+		return entry
+	}
+	first, second := keyed("k1", assistantMessage("m1", 10, 0, 100, 5)), keyed("k2", assistantMessage("m1", 20, 0, 200, 7))
+	at := func(clock time.Duration, entry shuttleengine.TranscriptEntry) shuttleengine.TranscriptEntry {
+		entry.At = time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC).Add(clock)
+		return entry
+	}
+	// sess-counted's own record ends at 08:00, so it counts old and not the later second.
+	old := at(7*time.Hour+59*time.Minute, keyed("k3", assistantMessage("m1", 1000, 0, 1000, 1000)))
+	severalIDs := fakeTranscripts{
+		located: []shuttleengine.LocatedSession{
+			{TranscriptRef: shuttleengine.TranscriptRef{ID: "sess-0.jsonl"}},
+			{TranscriptRef: shuttleengine.TranscriptRef{ID: "sess-1.jsonl"}},
+			{TranscriptRef: shuttleengine.TranscriptRef{ID: "sess-counted.jsonl"}},
+		},
+		sessions: map[string]shuttleengine.SessionRead{
+			"sess-0.jsonl":       {Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{first}}},
+			"sess-1.jsonl":       {Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{first, old}}},
+			"sess-counted.jsonl": {Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{old, at(8*time.Hour+30*time.Minute, second)}}},
+		},
+	}
+	endUnderSeveralIDs := end
+	endUnderSeveralIDs.EarlierSessionIDs = []string{"sess-counted", "sess-without-transcript"}
+	endUnderRecordedID := end
+	endUnderRecordedID.EarlierSessionIDs = []string{"sess-counted"}
+	unlocated := []shuttleengine.LocatedSession{{TranscriptRef: shuttleengine.TranscriptRef{ID: "other.jsonl"}}}
 	unpriced := shuttleengine.SessionRead{Main: shuttleengine.TranscriptRead{Entries: []shuttleengine.TranscriptEntry{assistantMessage("m3", 10, 0, 100, 5)}}}
 
 	priced := base
@@ -119,6 +152,11 @@ func TestRecordSessionUsage(t *testing.T) {
 		},
 	}
 
+	joined := priced
+	joined.EarlierSessionIDs = []string{"sess-0", "sess-counted", "sess-without-transcript"}
+	leftUnknown := base
+	leftUnknown.EarlierSessionIDs = []string{"sess-counted"}
+
 	costUnknown := base
 	costUnknown.Model = "m3"
 	costUnknown.InputTokens, costUnknown.CacheWriteTokens, costUnknown.CacheReadTokens, costUnknown.OutputTokens = int64Ptr(10), int64Ptr(0), int64Ptr(100), int64Ptr(5)
@@ -129,9 +167,13 @@ func TestRecordSessionUsage(t *testing.T) {
 		end      shuttleengine.SessionEnd
 		want     shedrun.SessionUsageRecord
 		wantWarn string
+		// recordedIDs is the earlier ids an existing record of sess-1 names, none when empty.
+		recordedIDs []string
 	}{
 		{name: "OneModelPricedPerMessage", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: mainOnly}, Pricer: prices}, end: end, want: priced},
 		{name: "ForksPricedAtTheirOwnModelsAndListedApartByRole", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: withFork}, Pricer: prices}, end: end, want: forked},
+		{name: "SeveralSessionIDsCountEachUnrecordedMessageOnce", reads: shuttleengine.RecordReads{Transcripts: severalIDs, Pricer: prices}, end: endUnderSeveralIDs, recordedIDs: []string{"sess-0"}, want: joined},
+		{name: "NoTranscriptAndARecordedEarlierIDLeavesCountsUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: unlocated}, Pricer: prices}, end: endUnderRecordedID, want: leftUnknown, wantWarn: "cover session ids already recorded"},
 		{name: "UnpricedModelLeavesCostUnknown", reads: shuttleengine.RecordReads{Transcripts: fakeTranscripts{located: located, session: unpriced}, Pricer: prices}, end: end, want: costUnknown},
 		{name: "NoTranscriptReaderTakesShuttleCounts", end: end, want: shuttleReading(base)},
 		{name: "NoTranscriptReaderAndUnsplitUsageLeavesCountsUnknown", end: shuttleengine.SessionEnd{SessionID: "sess-1", Engine: "claude", Role: "implementer", Model: "opus", StartedAt: started, EndedAt: started.Add(5 * time.Minute), Usage: shuttleengine.SessionUsage{Known: true}}, want: base},
@@ -142,6 +184,14 @@ func TestRecordSessionUsage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := logcapture.Capture(t)
 			dir := filepath.Join(t.TempDir(), lymdirs.LymDirName, lymdirs.UsageDirName)
+			if err := shedrun.WriteSessionUsage(dir, shedrun.SessionUsageRecord{SessionID: "sess-counted", InputTokens: int64Ptr(1000), Ended: "2026-11-05T08:00:00Z"}); err != nil {
+				t.Fatalf("seed the record of another session id: %v", err)
+			}
+			if tt.recordedIDs != nil {
+				if err := shedrun.WriteSessionUsage(dir, shedrun.SessionUsageRecord{SessionID: "sess-1", EarlierSessionIDs: tt.recordedIDs}); err != nil {
+					t.Fatalf("seed the earlier record of the session: %v", err)
+				}
+			}
 
 			RecordSessionUsage(dir, "Implement", tt.end, tt.reads)
 

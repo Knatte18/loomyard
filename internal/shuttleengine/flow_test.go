@@ -101,8 +101,16 @@ func TestSessionFlow_StartSendWaitReadStop(t *testing.T) {
 		auditErr    error
 		// wantErr is a text Wait's error holds; empty wants the audit attached.
 		wantErr string
+		// events is what the run's events name before its turn end.
+		events []string
+		// earlier is the ids the run's record kept from before a resuming relaunch.
+		earlier []string
+		// wantIDs is the ids the audit is asked to read, the launched one alone when nil.
+		wantIDs []string
 	}{
 		{name: "ForkRunAttachesTheAudit"},
+		{name: "ForkAuditLeavesOutANewestIDThatShowsNoTurn", events: []string{"END|session-2", "SESSION|session-3"}, wantIDs: []string{"session-1", "session-2"}},
+		{name: "ForkAuditKeepsARecordedEarlierIDThatOnlyASessionStartNames", earlier: []string{"session-0"}, events: []string{"SESSION|session-0"}, wantIDs: []string{"session-1", "session-0"}},
 		{name: "ForkRunWhoseAuditFailsKeepsItsOutcome", auditErr: errors.New("transcript gone"), wantErr: "audit forks for session"},
 		{name: "ForkRunOnAnEngineWithNoAuditFails", unauditable: true, wantErr: `engine "fake" cannot audit the forks its ForkSubagents record authorizes`},
 	}
@@ -118,7 +126,7 @@ func TestSessionFlow_StartSendWaitReadStop(t *testing.T) {
 				AuditForksResult: ForkAudit{SpawnCalls: 1},
 				AuditForksErr:    tt.auditErr,
 			}
-			var engine Engine = supportingEngine{fakeEngine: inner, supported: []Requirement{RequirementForks}}
+			var engine Engine = signalingAuditEngine{supportingEngine{fakeEngine: inner, supported: []Requirement{RequirementForks}}}
 			if tt.unauditable {
 				engine = auditlessForkEngine{bareEngine{inner}}
 			}
@@ -132,7 +140,10 @@ func TestSessionFlow_StartSendWaitReadStop(t *testing.T) {
 				t.Fatalf("Start() error: %v", err)
 			}
 			writeOutputFile(t, output)
-			appendEventsLine(t, events, "STOP:done")
+			run.state.EarlierSessionIDs = tt.earlier
+			for _, line := range append(tt.events, "STOP:done") {
+				appendEventsLine(t, events, line)
+			}
 			result, err := run.Wait()
 			if result.Outcome != OutcomeDone {
 				t.Fatalf("Wait() outcome = %q, error %v; want done", result.Outcome, err)
@@ -141,8 +152,12 @@ func TestSessionFlow_StartSendWaitReadStop(t *testing.T) {
 				if err != nil || result.ForkAudit == nil || result.ForkAudit.SpawnCalls != 1 {
 					t.Errorf("Wait() = audit %+v, error %v; want the engine's fork audit", result.ForkAudit, err)
 				}
-				if calls := inner.AuditForksCalls; len(calls) != 1 || calls[0].SessionID != "session-1" || calls[0].Workdir != paneDir {
-					t.Errorf("AuditForks calls = %+v; want one for session-1 in %q", calls, paneDir)
+				wantIDs := tt.wantIDs
+				if wantIDs == nil {
+					wantIDs = []string{"session-1"}
+				}
+				if calls := inner.AuditForksCalls; len(calls) != 1 || !slices.Equal(calls[0].SessionIDs, wantIDs) || calls[0].Workdir != paneDir {
+					t.Errorf("AuditForks calls = %+v; want one for %v in %q", calls, wantIDs, paneDir)
 				}
 				return
 			}
@@ -157,6 +172,13 @@ func TestSessionFlow_StartSendWaitReadStop(t *testing.T) {
 			}
 		})
 	}
+}
+
+// signalingAuditEngine is a supportingEngine that reads session signals the way readEngine does.
+type signalingAuditEngine struct{ supportingEngine }
+
+func (signalingAuditEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	return (&readEngine{}).ParseSessionSignals(data)
 }
 
 func TestGatedRunFlow_RepromptPassAndAttach(t *testing.T) {

@@ -1,4 +1,4 @@
-// currentsession.go tells which provider session a run has now, and which one a resume of it continues.
+// currentsession.go tells which provider sessions a run has had, which one it has now, and which one a resume continues.
 // A provider may give a resumed or cleared session a new id, which a run's record and its strand's resume line lack.
 
 package shuttleengine
@@ -18,6 +18,48 @@ import (
 // A run whose launch named no session has none, whatever its events name.
 func currentSessionID(engine Engine, rs RunState) string {
 	return newestSessionID(rs, signalsSinceLaunch(engine, rs))
+}
+
+// sessionIDs returns the ids of the sessions the run of rs has had, each once.
+// The ids a resuming relaunch kept come first, and the id the record holds follows them.
+// Those the run's events name since its latest launch come after it, in their order.
+// An id named again takes its latest place, so the last id is the session the run has now.
+// A run whose launch named no session has none, whatever its events name.
+func sessionIDs(engine Engine, rs RunState) []string {
+	if rs.SessionID == "" {
+		return nil
+	}
+	var ids []string
+	for _, id := range append(slices.Clone(rs.EarlierSessionIDs), rs.SessionID) {
+		ids = moveToEnd(ids, id)
+	}
+	for _, signal := range signalsSinceLaunch(engine, rs) {
+		if signal.SessionID != "" {
+			ids = moveToEnd(ids, signal.SessionID)
+		}
+	}
+	return ids
+}
+
+// moveToEnd returns ids with id as its last element and nowhere else.
+func moveToEnd(ids []string, id string) []string {
+	return append(slices.DeleteFunc(ids, func(other string) bool { return other == id }), id)
+}
+
+// lastSessionID returns the last id of ids, the session a run has now, and "" when ids is empty.
+func lastSessionID(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[len(ids)-1]
+}
+
+// earlierSessionIDs returns ids without its last one, the session a run has now, and nil when that leaves none.
+func earlierSessionIDs(ids []string) []string {
+	if len(ids) < 2 {
+		return nil
+	}
+	return ids[:len(ids)-1]
 }
 
 // resumableSessionID returns the id of the session a resume of the run of rs continues.
@@ -72,6 +114,39 @@ func checkNewerSessionUnheld(engine Engine, rs RunState, resumed string) error {
 // currentSessionID returns the id of the session the run has now, empty for a run whose launch named none.
 func (run *Run) currentSessionID() string {
 	return currentSessionID(run.engine, run.state)
+}
+
+// sessionIDs returns the ids of the sessions the run has had, the one it has now last.
+// A run whose launch named no session has none.
+func (run *Run) sessionIDs() []string {
+	return sessionIDs(run.engine, run.state)
+}
+
+// sessionIDsWithout returns the ids of the sessions the run has had, leaving out id.
+func (run *Run) sessionIDsWithout(id string) []string {
+	return slices.DeleteFunc(run.sessionIDs(), func(other string) bool { return other == id })
+}
+
+// turnedSessionIDs returns the ids of the sessions the run has had, without the newest ones that show no turn.
+// The ids the record holds always stay, and so does the only id left.
+func (run *Run) turnedSessionIDs() []string {
+	ids := run.sessionIDs()
+	signals := signalsSinceLaunch(run.engine, run.state)
+	// The provider keeps no transcript for a session that never took a turn.
+	// An earlier id of the record may have taken its turns before the signals read here.
+	recorded := append(slices.Clone(run.state.EarlierSessionIDs), run.state.SessionID)
+	for len(ids) > 1 && !slices.Contains(recorded, lastSessionID(ids)) && !namedByATurn(signals, lastSessionID(ids)) {
+		ids = ids[:len(ids)-1]
+	}
+	return ids
+}
+
+// namedByATurn reports whether signals name id in anything but a session start, a session end or an idle notice.
+func namedByATurn(signals []SessionSignal, id string) bool {
+	return slices.ContainsFunc(signals, func(signal SessionSignal) bool {
+		return signal.SessionID == id && signal.Kind != SessionSignalSessionStart &&
+			signal.Kind != SessionSignalSessionEnd && signal.Kind != SessionSignalIdleNotice
+	})
 }
 
 // resumableSessionID returns the id of the session a resume of the run continues.

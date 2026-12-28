@@ -33,7 +33,7 @@ func TestEngine_InertDefaults(t *testing.T) {
 	if box, read := e.InputBoxText("x"); box != "" || !read || !e.IdleSession("x") {
 		t.Errorf("InputBoxText = %q, %v, IdleSession = %v; want an idle pane with an empty box", box, read, e.IdleSession("x"))
 	}
-	if audit, err := e.AuditForks("s", "w"); err != nil || audit.SpawnCalls != 0 {
+	if audit, err := e.AuditForks([]string{"s"}, "w"); err != nil || audit.SpawnCalls != 0 {
 		t.Errorf("AuditForks = %+v, %v; want zero, nil", audit, err)
 	}
 	if e.RunningTurn("x") || e.RewindPicker("x") || e.InterruptSettle() != 0 {
@@ -154,7 +154,7 @@ func TestEngine_Overrides(t *testing.T) {
 	})
 	t.Run("Audit", func(t *testing.T) {
 		e := &Engine{Audit: shuttleengine.ForkAudit{SpawnCalls: 3}}
-		if got, _ := e.AuditForks("s", "w"); got.SpawnCalls != 3 {
+		if got, _ := e.AuditForks([]string{"s"}, "w"); got.SpawnCalls != 3 {
 			t.Errorf("AuditForks = %+v", got)
 		}
 	})

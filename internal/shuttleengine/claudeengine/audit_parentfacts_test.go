@@ -33,7 +33,7 @@ func TestAuditForks_ParentWritesAndBashInOrder(t *testing.T) {
 		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"git status"}}]}}`,
 	})
 
-	audit, err := New().AuditForks(sessionID, workdir)
+	audit, err := New().AuditForks([]string{sessionID}, workdir)
 	if err != nil {
 		t.Fatalf("AuditForks() error: %v", err)
 	}

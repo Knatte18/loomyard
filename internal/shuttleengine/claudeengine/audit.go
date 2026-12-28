@@ -10,51 +10,65 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// AuditForks reports every subagent transcript of the session,
-// from the project directory of workdir in the config directory the session was launched with.
+// AuditForks reports every subagent transcript of the sessions that sessionIDs names, oldest first.
+// Each is read from the project directory of workdir in the config directory its session was launched with.
 // A session with no subagents/ directory has zero forks.
+// A tool call that several sessions hold counts once, and a subagent that several hold is read from the newest one.
+// An older session with no transcript adds nothing; the newest one must have one.
 // A subagent another subagent spawned carries that subagent's earlier tool calls as inherited history,
 // so its report leaves out every tool call whose id its spawning transcript also holds.
-func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
-	projectDir, err := c.sessionProjectDir(sessionID, workdir)
-	if err != nil {
-		return shuttleengine.ForkAudit{}, err
+func (c *Claude) AuditForks(sessionIDs []string, workdir string) (shuttleengine.ForkAudit, error) {
+	if len(sessionIDs) == 0 {
+		return shuttleengine.ForkAudit{}, errors.New("claudeengine: the run names no session whose forks can be audited")
 	}
-	parentPath := transcriptPathIn(projectDir, sessionID)
-	parent, err := auditParentTranscript(parentPath)
-	if err != nil {
-		return shuttleengine.ForkAudit{}, err
-	}
-	audit := shuttleengine.ForkAudit{
-		Forks:              []shuttleengine.ForkReport{},
-		SpawnCalls:         parent.spawnCalls,
-		NamedSpawns:        parent.namedSpawns,
-		NamedForkSpawns:    parent.namedForkSpawns,
-		ParentWriteCalls:   parent.writeCalls,
-		ParentWrites:       parent.writes,
-		ParentBashCommands: parent.bashCommands,
-	}
+	audit := shuttleengine.ForkAudit{Forks: []shuttleengine.ForkReport{}}
+	sessionToolUseIDs := map[string]bool{}
+	var subagents []subagentFile
+	for i, sessionID := range sessionIDs {
+		projectDir, err := c.sessionProjectDir(sessionID, workdir)
+		if err != nil {
+			return shuttleengine.ForkAudit{}, err
+		}
+		parentPath := transcriptPathIn(projectDir, sessionID)
+		parent, err := auditParentTranscript(parentPath, sessionToolUseIDs)
+		if errors.Is(err, fs.ErrNotExist) && i < len(sessionIDs)-1 {
+			// Claude Code keeps no transcript for a session that never took a turn.
+			logger.Info("claudeengine: an earlier session of the run has no transcript; auditing the others", "sessionID", sessionID)
+			continue
+		}
+		if err != nil {
+			return shuttleengine.ForkAudit{}, err
+		}
+		parent.addTo(&audit)
+		maps.Copy(sessionToolUseIDs, parent.toolUseIDs)
 
-	subagentsDir := subagentsDirOf(parentPath)
-	subagents, err := subagentTranscripts(subagentsDir)
-	if err != nil {
-		return shuttleengine.ForkAudit{}, fmt.Errorf("claudeengine: read subagents dir %q: %w", subagentsDir, err)
+		subagentsDir := subagentsDirOf(parentPath)
+		held, err := subagentTranscripts(subagentsDir)
+		if err != nil {
+			return shuttleengine.ForkAudit{}, fmt.Errorf("claudeengine: read subagents dir %q: %w", subagentsDir, err)
+		}
+		subagents = joinSubagents(subagents, held)
 	}
 
 	spawnerToolUseIDs := map[string]map[string]bool{}
 	for _, subagent := range subagents {
 		meta, metaFound := readSubagentMeta(subagent.path)
 		spawnerPath := ""
-		inherited := parent.toolUseIDs
+		inherited := sessionToolUseIDs
 		if meta.ParentAgentID != "" {
-			spawnerPath = filepath.Join(subagentsDir, subagentTranscriptPrefix+meta.ParentAgentID+".jsonl")
+			var err error
+			spawnerPath = spawnerTranscriptPath(subagents, subagent, meta.ParentAgentID)
 			inherited, err = subagentToolUseIDs(spawnerPath, spawnerToolUseIDs)
 			if err != nil {
 				return shuttleengine.ForkAudit{}, err
@@ -68,6 +82,33 @@ func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit,
 		audit.Forks = append(audit.Forks, report)
 	}
 	return audit, nil
+}
+
+// joinSubagents returns the subagent transcripts of older sessions and of a newer one, by file name.
+// Of a transcript both hold it returns the newer one's copy.
+func joinSubagents(older, newer []subagentFile) []subagentFile {
+	joined := slices.Clone(older)
+	for _, file := range newer {
+		at := slices.IndexFunc(joined, func(held subagentFile) bool { return held.Name() == file.Name() })
+		if at < 0 {
+			joined = append(joined, file)
+			continue
+		}
+		joined[at] = file
+	}
+	return joined
+}
+
+// spawnerTranscriptPath returns the path of the transcript of the subagent spawnerID, which spawned the subagent spawned.
+// It is the one subagents holds, else the path it would have beside spawned's own transcript.
+func spawnerTranscriptPath(subagents []subagentFile, spawned subagentFile, spawnerID string) string {
+	name := subagentTranscriptPrefix + spawnerID + ".jsonl"
+	for _, subagent := range subagents {
+		if subagent.Name() == name {
+			return subagent.path
+		}
+	}
+	return filepath.Join(filepath.Dir(spawned.path), name)
 }
 
 // subagentToolUseIDs returns the tool_use ids in the subagent transcript at path.
@@ -208,8 +249,19 @@ type parentTranscriptFacts struct {
 	toolUseIDs map[string]bool
 }
 
+// addTo adds the facts to those audit already holds.
+func (f parentTranscriptFacts) addTo(audit *shuttleengine.ForkAudit) {
+	audit.SpawnCalls += f.spawnCalls
+	audit.NamedSpawns += f.namedSpawns
+	audit.NamedForkSpawns += f.namedForkSpawns
+	audit.ParentWriteCalls += f.writeCalls
+	audit.ParentWrites = append(audit.ParentWrites, f.writes...)
+	audit.ParentBashCommands = append(audit.ParentBashCommands, f.bashCommands...)
+}
+
 // auditParentTranscript reads the parent session's transcript at path into its facts.
-func auditParentTranscript(path string) (parentTranscriptFacts, error) {
+// A tool call whose id is in counted, the ids the run's older sessions hold, adds to no count.
+func auditParentTranscript(path string, counted map[string]bool) (parentTranscriptFacts, error) {
 	facts := parentTranscriptFacts{toolUseIDs: map[string]bool{}}
 	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type != "assistant" {
@@ -217,7 +269,7 @@ func auditParentTranscript(path string) (parentTranscriptFacts, error) {
 		}
 		collectToolUseIDs(line, facts.toolUseIDs)
 		for _, block := range line.Message.Content {
-			if block.Type != "tool_use" {
+			if block.Type != "tool_use" || counted[block.ID] {
 				continue
 			}
 			switch block.Name {

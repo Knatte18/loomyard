@@ -10,14 +10,17 @@ import (
 
 var _ shuttleengine.UsageReader = (*Codex)(nil)
 
-// SessionUsage reads the tokens of session sessionID from its rollout file.
+// SessionUsage reads the tokens of the newest session of sessionIDs, the last one, from its rollout file.
 // The rollout is the rollout-*-<session id>.jsonl file under the sessions directory of the lym Codex home.
+// An older session's rollout is not read:
+// a rollout holds one running total, which does not show what it shares with another rollout's.
 // A usage that cannot be read is unknown, never an error.
 // workdir is unused: Codex keys its rollouts by date and session id, not by the pane cwd.
-func (c *Codex) SessionUsage(sessionID, _ string) shuttleengine.SessionUsage {
-	if sessionID == "" {
+func (c *Codex) SessionUsage(sessionIDs []string, _ string) shuttleengine.SessionUsage {
+	if len(sessionIDs) == 0 {
 		return shuttleengine.SessionUsage{}
 	}
+	sessionID := sessionIDs[len(sessionIDs)-1]
 	codex, err := LoadConfig(c.dirs)
 	if err != nil {
 		return shuttleengine.SessionUsage{}

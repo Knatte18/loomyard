@@ -1361,7 +1361,10 @@ func TestRun_Finalize_ReportsUsageAndTimes(t *testing.T) {
 				t.Errorf("Result.EndedAt = %v; want %v", result.EndedAt, ended)
 			}
 			if tt.reader {
-				want := []struct{ SessionID, Workdir string }{{"session-1", fx.Runner.paneCwd}}
+				want := []sessionsReadCall{{[]string{"session-1"}, fx.Runner.paneCwd}}
+				if tt.noSession {
+					want[0].SessionIDs = nil
+				}
 				if !reflect.DeepEqual(usage.calls, want) {
 					t.Errorf("SessionUsage calls = %v; want %v", usage.calls, want)
 				}
@@ -1381,7 +1384,7 @@ func TestRun_Finalize_ReportsUsageAndTimes(t *testing.T) {
 			}
 			got.StartedAt, got.EndedAt = time.Time{}, time.Time{}
 			want := SessionEnd{SessionID: "session-1", Engine: "fake", Role: "implementer", Model: "opus", Worktree: fx.Runner.paneCwd, Outcome: tt.outcome, Usage: tt.wantUsage}
-			if got != want {
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("session end = %+v; want %+v", got, want)
 			}
 		})

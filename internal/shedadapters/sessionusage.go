@@ -6,6 +6,7 @@ package shedadapters
 
 import (
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,8 +29,12 @@ type modelTally struct {
 
 // RecordSessionUsage writes the usage record of the session that end describes into dir, the run's usage directory.
 // row is the run row that spawned the session.
-// With a transcript reader in reads, the counts and cost are those of the session end.SessionID names, forks included,
-// and each message is priced at its own model by the pricer in reads.
+// The record names the earlier ids of end, and those an existing record of the session names.
+// With a transcript reader in reads, the counts and cost cover all of these ids, forks included.
+// A message or fork that several ids hold counts once.
+// A message that an earlier id's own record in dir already counts is left out:
+// one that id's transcripts hold from before that record's end.
+// Each message is priced at its own model by the pricer in reads.
 // A message whose model has no price, or no pricer at all, leaves the cost unknown.
 // The record's model is the one most of the main transcript's messages ran on,
 // or most of the forks' messages when the main transcript carries no usage,
@@ -39,6 +44,8 @@ type modelTally struct {
 // A session with no role gives them the roles "fork" and "subagent".
 // With no transcript reader, or when the session's transcripts cannot be had or carry no usage,
 // the counts come from end.Usage, each unknown when it is not split, and the cost is unknown.
+// The counts stay unknown instead when a transcript reader is there and an earlier id has a record with counts.
+// A record that does not read is taken to have them.
 // A failure is only logged, at Warn.
 func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads) {
 	record := shedrun.SessionUsageRecord{
@@ -50,12 +57,58 @@ func RecordSessionUsage(dir, row string, end shuttleengine.SessionEnd, reads shu
 		Started:   formatUsageTime(end.StartedAt),
 		Ended:     formatUsageTime(end.EndedAt),
 	}
-	if !fillFromTranscripts(&record, end, reads) {
+	end.EarlierSessionIDs = joinedSessionIDs(dir, end)
+	record.EarlierSessionIDs = end.EarlierSessionIDs
+	recorded := recordedSessions(dir, end.EarlierSessionIDs)
+	switch {
+	case fillFromTranscripts(&record, end, reads, recorded):
+	case reads.Transcripts == nil || len(recorded) == 0:
 		fillFromSessionUsage(&record, end.Usage)
+	default:
+		logger.Warn("shedadapters: the counts shuttle read cover session ids already recorded; leaving the counts unknown", "sessionID", end.SessionID)
 	}
 	if err := shedrun.WriteSessionUsage(dir, record); err != nil {
 		logger.Warn("shedadapters: write the session usage record failed (non-fatal)", "dir", dir, "sessionID", end.SessionID, "error", err)
 	}
+}
+
+// joinedSessionIDs returns the earlier ids of end.
+// Ahead of them come those that dir's usage record of end's session names and end lacks.
+// A failed read is logged at Warn and gives the ids of end.
+func joinedSessionIDs(dir string, end shuttleengine.SessionEnd) []string {
+	record, _, err := shedrun.ReadSessionUsage(dir, end.SessionID)
+	if err != nil {
+		logger.Warn("shedadapters: read the session's earlier usage record failed; the ids it names are not kept", "sessionID", end.SessionID, "error", err)
+		return end.EarlierSessionIDs
+	}
+	var ids []string
+	for _, id := range record.EarlierSessionIDs {
+		if id != end.SessionID && !slices.Contains(end.EarlierSessionIDs, id) {
+			ids = append(ids, id)
+		}
+	}
+	return append(ids, end.EarlierSessionIDs...)
+}
+
+// recordedSessions returns the ids of sessionIDs whose usage record in dir holds counts.
+// Each comes with the time that record says its session ended.
+// The time is zero when the record's end is absent or does not parse.
+// A record that does not read is logged at Warn and taken to hold counts, with a zero end.
+func recordedSessions(dir string, sessionIDs []string) map[string]time.Time {
+	recorded := map[string]time.Time{}
+	for _, id := range sessionIDs {
+		record, found, err := shedrun.ReadSessionUsage(dir, id)
+		if err != nil {
+			logger.Warn("shedadapters: read the usage record of an earlier session id failed; taking its messages as counted", "sessionID", id, "error", err)
+			recorded[id] = time.Time{}
+			continue
+		}
+		if found && record.InputTokens != nil {
+			// A failed parse gives the zero time.
+			recorded[id], _ = time.Parse(time.RFC3339, record.Ended)
+		}
+	}
+	return recorded
 }
 
 // UsageRecorder returns the session-end hook of the run in l's worktree.
@@ -190,33 +243,84 @@ func fillFromSessionUsage(record *shedrun.SessionUsageRecord, usage shuttleengin
 	record.InputTokens, record.CacheWriteTokens, record.CacheReadTokens, record.OutputTokens = &usage.Input, &usage.CacheWrite, &usage.CacheRead, &usage.Output
 }
 
-// fillFromTranscripts sets record's counts, cost, model, models list and forks list from the session's transcripts.
-// It reports false, leaving record untouched, when the engine reads no transcripts.
-// It also reports false when the session cannot be located or read, or when no message carries usage.
-func fillFromTranscripts(record *shedrun.SessionUsageRecord, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads) bool {
+// locatedUnder returns the sessions of located that sessionIDs names, in the order of sessionIDs.
+// An id that located does not hold is left out.
+func locatedUnder(located []shuttleengine.LocatedSession, sessionIDs []string) []shuttleengine.LocatedSession {
+	var sessions []shuttleengine.LocatedSession
+	for _, id := range sessionIDs {
+		at := slices.IndexFunc(located, func(candidate shuttleengine.LocatedSession) bool {
+			return candidate.ID == id || strings.TrimSuffix(candidate.ID, path.Ext(candidate.ID)) == id
+		})
+		if at >= 0 {
+			sessions = append(sessions, located[at])
+		}
+	}
+	return sessions
+}
+
+// readUncountedSession returns the transcripts of every id of the session that end describes, joined.
+// A message that the record of an id of recorded already counts carries no usage.
+// It reports false when the engine reads no transcripts or no id of the session is located.
+// A located transcript that cannot be read gives false too.
+func readUncountedSession(end shuttleengine.SessionEnd, reads shuttleengine.RecordReads, recorded map[string]time.Time) (shuttleengine.SessionRead, bool) {
 	if reads.Transcripts == nil {
-		return false
+		return shuttleengine.SessionRead{}, false
 	}
 	located, err := reads.Transcripts.LocateSessions(end.Worktree)
 	if err != nil {
-		logger.Warn("shedadapters: locate the session transcripts failed; taking the counts shuttle read", "sessionID", end.SessionID, "worktree", end.Worktree, "error", err)
-		return false
+		logger.Warn("shedadapters: locate the session transcripts failed", "sessionID", end.SessionID, "worktree", end.Worktree, "error", err)
+		return shuttleengine.SessionRead{}, false
 	}
-	var session shuttleengine.LocatedSession
-	found := false
-	for _, candidate := range located {
-		if candidate.ID == end.SessionID || strings.TrimSuffix(candidate.ID, path.Ext(candidate.ID)) == end.SessionID {
-			session, found = candidate, true
-			break
+	var sessionReads []shuttleengine.SessionRead
+	counted := map[string]bool{}
+	for _, id := range append(slices.Clone(end.EarlierSessionIDs), end.SessionID) {
+		for _, session := range locatedUnder(located, []string{id}) {
+			sessionRead, err := reads.Transcripts.ReadSession(session)
+			if err != nil {
+				logger.Warn("shedadapters: read the session transcripts failed", "sessionID", end.SessionID, "transcript", session.ID, "error", err)
+				return shuttleengine.SessionRead{}, false
+			}
+			sessionReads = append(sessionReads, sessionRead)
+			if ended, ok := recorded[id]; ok {
+				addCountedKeys(counted, sessionRead, ended)
+			}
 		}
 	}
-	if !found {
-		logger.Warn("shedadapters: no transcript found for the session; taking the counts shuttle read", "sessionID", end.SessionID, "worktree", end.Worktree)
-		return false
+	if len(sessionReads) == 0 {
+		logger.Warn("shedadapters: no transcript found for the session", "sessionID", end.SessionID, "worktree", end.Worktree)
+		return shuttleengine.SessionRead{}, false
 	}
-	read, err := reads.Transcripts.ReadSession(session)
-	if err != nil {
-		logger.Warn("shedadapters: read the session transcripts failed; taking the counts shuttle read", "sessionID", end.SessionID, "error", err)
+	read := shuttleengine.JoinSessionReads(sessionReads)
+	read.Main.Entries = shuttleengine.WithoutUsageOf(read.Main.Entries, counted)
+	read.Forks = slices.Clone(read.Forks)
+	for i := range read.Forks {
+		read.Forks[i].Entries = shuttleengine.WithoutUsageOf(read.Forks[i].Entries, counted)
+	}
+	return read, true
+}
+
+// addCountedKeys adds to counted the key of each message of read that a usage record ending at ended counts.
+// Those are the messages with usage from no later than that second.
+// A zero ended counts every message, and a message with no time is counted too.
+func addCountedKeys(counted map[string]bool, read shuttleengine.SessionRead, ended time.Time) {
+	for _, transcript := range append([]shuttleengine.TranscriptRead{read.Main}, read.Forks...) {
+		for _, entry := range transcript.Entries {
+			if entry.Usage == nil || entry.MessageKey == "" {
+				continue
+			}
+			if ended.IsZero() || entry.At.IsZero() || !entry.At.Truncate(time.Second).After(ended) {
+				counted[entry.MessageKey] = true
+			}
+		}
+	}
+}
+
+// fillFromTranscripts sets record's counts, cost, model, models list and forks list from the session's transcripts.
+// A message that the record of an id of recorded already counts is left out.
+// It reports false, leaving record untouched, when the transcripts cannot be had or no message is left with usage.
+func fillFromTranscripts(record *shedrun.SessionUsageRecord, end shuttleengine.SessionEnd, reads shuttleengine.RecordReads, recorded map[string]time.Time) bool {
+	read, ok := readUncountedSession(end, reads, recorded)
+	if !ok {
 		return false
 	}
 

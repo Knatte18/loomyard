@@ -5,15 +5,17 @@
 package shuttleengine
 
 // ForkAudit summarizes fork-spawning behavior in a fork-authorized run's parent session.
+// The parent facts cover the transcripts of every id the run's session had, oldest first,
+// and a call that several of them hold counts once.
 // Forks holds one report per subagent of the session, fork or fresh, whether the session or a subagent spawned it.
 type ForkAudit struct {
 	Forks              []ForkReport // In discovery order.
-	SpawnCalls         int          // Agent tool invocations in parent's transcript (attempts, not confirmations).
+	SpawnCalls         int          // Agent tool invocations in parent's transcripts (attempts, not confirmations).
 	NamedSpawns        int          // SpawnCalls with a name parameter (defect signal; named forks lose inherited context).
 	NamedForkSpawns    int          // NamedSpawns whose subagent type is the fork type (a named fresh subagent, or a named call that records no subagent type, is not counted).
-	ParentWriteCalls   int          // Write/Edit/NotebookEdit tool_use blocks in parent's transcript.
+	ParentWriteCalls   int          // Write/Edit/NotebookEdit tool_use blocks in parent's transcripts.
 	ParentWrites       []string     // File paths of every parent Write/Edit/NotebookEdit block, in transcript order.
-	ParentBashCommands []string     // Verbatim Bash commands in parent's transcript.
+	ParentBashCommands []string     // Verbatim Bash commands in parent's transcripts.
 	// Target is what became of the spec's ForkTargetDir while the forks ran, nil when its state was never recorded.
 	// The run fills it, not the engine.
 	Target *ForkTarget

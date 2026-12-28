@@ -1,9 +1,13 @@
 // transcriptread.go declares the provider-neutral reading of finished session records:
 // transcript entries, per-message usage, pricing and the RecordReads set an engine hands out.
+// It also joins the reads of the sessions one run had.
 
 package shuttleengine
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // MessageUsage is the token use of one provider message.
 // An engine whose provider reports no cache writes or no lifetime split leaves those fields zero.
@@ -140,6 +144,85 @@ type SessionRead struct {
 	Main TranscriptRead
 	// Forks holds the fork transcripts in the order the session located them.
 	Forks []TranscriptRead
+}
+
+// JoinSessionReads returns the reads of the sessions one run had, oldest first, as the read of one session.
+// It carries the newest session's ID, and its name when it has one.
+// An entry whose message an older session holds is left out and counts as a repeat.
+// A fork that several sessions hold is the newest one's.
+// A fork's entry carries no usage when any of the sessions counts its message.
+// The reads themselves are left unchanged, and no reads give the zero read.
+func JoinSessionReads(reads []SessionRead) SessionRead {
+	if len(reads) == 0 {
+		return SessionRead{}
+	}
+	joined := reads[0]
+	if len(reads) == 1 {
+		return joined
+	}
+	for _, newer := range reads[1:] {
+		joined = SessionRead{Main: joinMain(joined.Main, newer.Main), Forks: joinForks(joined.Forks, newer.Forks)}
+	}
+	counted := map[string]bool{}
+	for _, entry := range joined.Main.Entries {
+		if entry.Usage != nil && entry.MessageKey != "" {
+			counted[entry.MessageKey] = true
+		}
+	}
+	for i := range joined.Forks {
+		joined.Forks[i].Entries = WithoutUsageOf(joined.Forks[i].Entries, counted)
+	}
+	return joined
+}
+
+// joinMain returns the transcript of an older session followed by what only the newer one holds.
+func joinMain(older, newer TranscriptRead) TranscriptRead {
+	joined := newer
+	if joined.Name == "" {
+		joined.Name = older.Name
+	}
+	if !older.Started.IsZero() {
+		joined.Started = older.Started
+	}
+	joined.Repeats += older.Repeats
+	joined.Entries = slices.Clone(older.Entries)
+	held := map[string]bool{}
+	for _, entry := range older.Entries {
+		held[entry.MessageKey] = true
+	}
+	for _, entry := range newer.Entries {
+		if entry.MessageKey != "" && held[entry.MessageKey] {
+			joined.Repeats++
+			continue
+		}
+		joined.Entries = append(joined.Entries, entry)
+	}
+	return joined
+}
+
+// joinForks returns the forks of an older session and of a newer one, the newer copy of a fork both hold.
+func joinForks(older, newer []TranscriptRead) []TranscriptRead {
+	joined := slices.Clone(older)
+	for _, fork := range newer {
+		at := slices.IndexFunc(joined, func(held TranscriptRead) bool { return held.ID == fork.ID })
+		if at < 0 {
+			joined = append(joined, fork)
+			continue
+		}
+		joined[at] = fork
+	}
+	return joined
+}
+
+// WithoutUsageOf returns a copy of entries in which no message that counted names carries usage.
+func WithoutUsageOf(entries []TranscriptEntry, counted map[string]bool) []TranscriptEntry {
+	stripped := slices.Clone(entries)
+	for i := range stripped {
+		if counted[stripped[i].MessageKey] {
+			stripped[i].Usage = nil
+		}
+	}
+	return stripped
 }
 
 // TranscriptReader is an optional capability that locates and reads the provider's recorded transcripts.

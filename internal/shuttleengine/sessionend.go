@@ -6,8 +6,10 @@ import "time"
 
 // SessionEnd reports one ended session: who ran it, on what, when, how it ended and the tokens it used.
 type SessionEnd struct {
-	// SessionID is the provider's id of the session.
+	// SessionID is the provider's id of the session, the newest one when the provider gave it several.
 	SessionID string
+	// EarlierSessionIDs is the other ids the session had in the run that ended, oldest first, and empty when it had none.
+	EarlierSessionIDs []string
 	// Engine is the name of the engine the session ran on.
 	Engine string
 	// Role is the spec's role segment, empty when the spec named none.
@@ -23,7 +25,8 @@ type SessionEnd struct {
 	EndedAt time.Time
 	// Outcome is how the session ended: the run's classification, or "stopped" for a session ended by a stop.
 	Outcome Outcome
-	// Usage is the session's token reading, the unknown reading when the engine cannot read it.
+	// Usage is the session's token reading over all its ids, the unknown reading when the engine cannot read it.
+	// An engine whose records cannot be joined reads the newest id alone, so the reading may be short.
 	Usage SessionUsage
 }
 

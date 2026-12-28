@@ -272,29 +272,32 @@ func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
 }
 
 // reportRecordedSession reports the session of the run record rs, ended with outcome, to the session-end hook.
-// The usage is what the record's engine reads for the session.
+// The usage is what the record's engine reads for every session id the run has had.
 // It is the unknown reading when the set no longer holds the engine, or the engine has no UsageReader.
 func (r *Runner) reportRecordedSession(rs RunState, outcome Outcome) {
 	engine, engineName, err := r.engineFor(rs)
 	sessionID, usage := rs.SessionID, SessionUsage{}
+	var earlier []string
 	if err != nil {
 		engineName = rs.Engine
 	} else {
-		sessionID = currentSessionID(engine, rs)
+		ids := sessionIDs(engine, rs)
+		sessionID, earlier = lastSessionID(ids), earlierSessionIDs(ids)
 		if reader, ok := engine.(UsageReader); ok {
-			usage = reader.SessionUsage(sessionID, r.paneCwd)
+			usage = reader.SessionUsage(ids, r.paneCwd)
 		}
 	}
 	r.reportSessionEnd(SessionEnd{
-		SessionID: sessionID,
-		Engine:    engineName,
-		Role:      rs.Role,
-		Model:     rs.Model,
-		Worktree:  r.paneCwd,
-		StartedAt: rs.sessionStart(),
-		EndedAt:   r.clock.Now(),
-		Outcome:   outcome,
-		Usage:     usage,
+		SessionID:         sessionID,
+		EarlierSessionIDs: earlier,
+		Engine:            engineName,
+		Role:              rs.Role,
+		Model:             rs.Model,
+		Worktree:          r.paneCwd,
+		StartedAt:         rs.sessionStart(),
+		EndedAt:           r.clock.Now(),
+		Outcome:           outcome,
+		Usage:             usage,
 	})
 }
 

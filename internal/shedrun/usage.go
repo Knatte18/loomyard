@@ -95,21 +95,26 @@ type ForkUsage struct {
 // Started and Ended are RFC 3339 UTC and absent when unknown.
 // Models is set only when the session's messages, a fork's included, ran on more than one model.
 // Forks lists each fork or subagent transcript that carries usage, and is absent when the transcripts were not read.
+// EarlierSessionIDs is the other ids the session had, oldest first.
+// The counts cover those ids too, each message once, as far as their records could be read.
+// What the own record of such an id already counts is left out.
+// Counts taken from the reading made at the session's end, for lack of transcripts, may not cover the listed ids.
 type SessionUsageRecord struct {
-	SessionID        string       `json:"session_id"`
-	Row              string       `json:"row"`
-	Role             string       `json:"role"`
-	Model            string       `json:"model"`
-	Engine           string       `json:"engine"`
-	InputTokens      *int64       `json:"input_tokens"`
-	CacheWriteTokens *int64       `json:"cache_write_tokens"`
-	CacheReadTokens  *int64       `json:"cache_read_tokens"`
-	OutputTokens     *int64       `json:"output_tokens"`
-	CostUSD          *float64     `json:"cost_usd"`
-	Started          string       `json:"started,omitempty"`
-	Ended            string       `json:"ended,omitempty"`
-	Models           []ModelUsage `json:"models,omitempty"`
-	Forks            []ForkUsage  `json:"forks,omitempty"`
+	SessionID         string       `json:"session_id"`
+	EarlierSessionIDs []string     `json:"earlier_session_ids,omitempty"`
+	Row               string       `json:"row"`
+	Role              string       `json:"role"`
+	Model             string       `json:"model"`
+	Engine            string       `json:"engine"`
+	InputTokens       *int64       `json:"input_tokens"`
+	CacheWriteTokens  *int64       `json:"cache_write_tokens"`
+	CacheReadTokens   *int64       `json:"cache_read_tokens"`
+	OutputTokens      *int64       `json:"output_tokens"`
+	CostUSD           *float64     `json:"cost_usd"`
+	Started           string       `json:"started,omitempty"`
+	Ended             string       `json:"ended,omitempty"`
+	Models            []ModelUsage `json:"models,omitempty"`
+	Forks             []ForkUsage  `json:"forks,omitempty"`
 }
 
 // RunUsageRecord is the identity of a run for its cost report, written as run.json when the run is seeded.

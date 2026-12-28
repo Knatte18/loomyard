@@ -127,6 +127,9 @@ type RunState struct {
 	PromptPath  string   `json:"promptPath"`
 	EventsPath  string   `json:"eventsPath"`
 	CreatedAt   string   `json:"createdAt"`
+	// EarlierSessionIDs is the ids the session had before the latest launch resumed it, oldest first, without SessionID.
+	// It is empty for a launch that started a new session.
+	EarlierSessionIDs []string `json:"earlierSessionIDs,omitempty"`
 	// SessionStartedAt is the RFC 3339 time the run's session first started, in the earlier run this one resumed it from.
 	// Empty means the session started with the run, at CreatedAt.
 	SessionStartedAt string `json:"sessionStartedAt,omitempty"`

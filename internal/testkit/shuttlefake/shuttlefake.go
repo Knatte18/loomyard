@@ -308,7 +308,7 @@ func (e *Engine) KeepWarmCaps(role string) (time.Duration, time.Duration, error)
 }
 
 // AuditForks answers Audit.
-func (e *Engine) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
+func (e *Engine) AuditForks(sessionIDs []string, workdir string) (shuttleengine.ForkAudit, error) {
 	return e.Audit, nil
 }
 

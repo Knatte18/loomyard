@@ -266,8 +266,13 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	}
 
 	eventsOffset := eventsSize(run.state.EventsPath)
+	// Read before the record moves past the events that name these ids.
+	var earlier []string
+	if spec.ResumeSessionID != "" {
+		earlier = run.sessionIDsWithout(launched.SessionID)
+	}
 	stopped, err = run.updateRelaunchRecord(func(rs *RunState) {
-		rs.SessionID = launched.SessionID
+		rs.SessionID, rs.EarlierSessionIDs = launched.SessionID, earlier
 		if spec.ResumeSessionID == "" {
 			rs.SessionStartedAt = ""
 		}
