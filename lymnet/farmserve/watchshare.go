@@ -32,6 +32,9 @@ const (
 	leastUseSpan = 500 * time.Millisecond
 	// longestCount is the most digits a typed count has.
 	longestCount = 4
+	// onePressGap is the longest time between two bytes a terminal sends for one press of a key.
+	// It is shorter than a person takes from one key to the next.
+	onePressGap = 50 * time.Millisecond
 )
 
 const (
@@ -59,7 +62,7 @@ const (
 var shareKeys = []struct {
 	key     byte
 	eighths int
-}{{'a', 8}, {'t', 6}, {'f', 5}, {'h', 4}, {'q', 2}}
+}{{'a', 8}, {'t', 6}, {'f', 5}, {'h', 4}, {'l', 2}}
 
 // ShareKeys turns the keys pressed in the farm window into thread counts.
 // The zero ShareKeys has nothing typed.
@@ -69,15 +72,18 @@ type ShareKeys struct {
 
 	typed  string
 	escape escapeState
+	// lastByte is when the last byte of the escape sequence arrived.
+	lastByte time.Time
 }
 
-// Press takes one key on a machine of threads threads, and returns the count it chose and whether it chose one.
+// Press takes one key that arrived at now on a machine of threads threads.
+// It returns the count the key chose and whether it chose one.
 // A single key chooses its part of the threads, and digits choose a count once Enter follows them.
-// The bytes a terminal sends for a key such as Delete or an arrow choose and type nothing.
+// The bytes a terminal sends for a key such as Delete or an arrow, or for Alt with a key, choose and type nothing.
 // Every key clears Note.
-func (k *ShareKeys) Press(key byte, threads int) (int, bool) {
+func (k *ShareKeys) Press(key byte, now time.Time, threads int) (int, bool) {
 	k.Note = ""
-	if k.takeSequenceByte(key) {
+	if k.takeSequenceByte(key, now) {
 		return 0, false
 	}
 	for _, offered := range shareKeys {
@@ -99,22 +105,24 @@ func (k *ShareKeys) Press(key byte, threads int) (int, bool) {
 	return 0, false
 }
 
-// takeSequenceByte reports whether key is part of an escape sequence, and follows the sequence.
+// takeSequenceByte reports whether key, which arrived at now, is part of an escape sequence, and follows the sequence.
+// A key that arrives in one press with an escape is part of it, and one pressed later is not.
 // An escape also drops what is typed.
-func (k *ShareKeys) takeSequenceByte(key byte) bool {
+func (k *ShareKeys) takeSequenceByte(key byte, now time.Time) bool {
+	if now.Sub(k.lastByte) > onePressGap {
+		k.escape = noEscape
+	}
 	switch {
 	case key == keyEscape:
 		k.typed, k.escape = "", afterEscape
+	case k.escape == noEscape:
+		return false
 	case k.escape == afterEscape && (key == '[' || key == 'O'):
 		k.escape = inSequence
-	case k.escape == inSequence:
-		if key >= firstSequenceEnd && key <= lastSequenceEnd {
-			k.escape = noEscape
-		}
-	default:
+	case k.escape == afterEscape || (key >= firstSequenceEnd && key <= lastSequenceEnd):
 		k.escape = noEscape
-		return false
 	}
+	k.lastByte = now
 	return true
 }
 

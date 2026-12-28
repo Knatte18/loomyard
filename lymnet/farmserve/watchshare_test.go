@@ -55,7 +55,7 @@ func TestTheFarmWindowsKeysChooseTheCountAndItsLinesShowTheShareReadBack(t *test
 	press := func(pressed string) {
 		t.Helper()
 		for _, key := range []byte(pressed) {
-			if count, chosen := keys.Press(key, len(view().Machine)); chosen {
+			if count, chosen := keys.Press(key, now, len(view().Machine)); chosen {
 				keys.Note = peerengine.ThreadsNote(count, set(peerengine.GamingChange{Threads: &count}))
 			}
 		}
@@ -134,20 +134,33 @@ func TestTheFarmWindowsKeysChooseTheCountAndItsLinesShowTheShareReadBack(t *test
 		"* t  24 threads, CPUs 8-31",
 		"  f  20 threads, CPUs 12-31",
 		"  h  16 threads, CPUs 16-31",
-		"  q  8 threads, CPUs 24-31",
+		"  l  8 threads, CPUs 24-31",
 		"  or type another count and press Enter: ",
 	}
 	if got := lines(); !slices.Equal(got, want) {
 		t.Errorf("ShareLines() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
+	press("q")
+	wantLines("after q, which is no key of the window", "* t  24 threads, CPUs 8-31")
+	press("t")
+	// A terminal sends Alt with a key as Escape and the key at once.
+	press("\x1bh\x1b5")
+	wantLines("after Alt with h and with 5", "* t  24 threads, CPUs 8-31", "  or type another count and press Enter: ")
+
 	report("game.exe", "16-31")
 	wantLines("while a listed program runs", "The farm's count: 24 threads, CPUs 8-31, of the machine's 32.",
 		"Gaming mode has lowered it to 16 threads, CPUs 16-31, since game.exe runs.",
 		"Now on Windows: 16 threads, CPUs 16-31; CPUs 0-15 are left to everything else.")
 
-	// An arrow key, a Delete key and a corrected digit choose nothing by themselves.
-	press("\x1b[A\x1b[3~19\x7f1\r")
+	// An arrow key and a Delete key choose and type nothing.
+	press("\x1b[A\x1b[3~")
+	wantLines("after an arrow key and a Delete key", "  or type another count and press Enter: ")
+	// Escape pressed alone drops the 7, and the key pressed after it counts.
+	press("7\x1b")
+	now = now.Add(time.Second)
+	// A corrected digit chooses nothing by itself.
+	press("19\x7f1\r")
 	wantLines("after a typed count that splits a core", "The farm's count: 10 threads, CPUs 22-31, of the machine's 32.",
 		"Gaming mode's CPUs wait: the count was chosen while game.exe runs, and stands until it ends.",
 		"a count of 11 would split a core, so the farm's count is 10")

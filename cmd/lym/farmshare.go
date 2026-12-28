@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -79,13 +80,32 @@ func (s *farmShare) lines(status farmserve.PeerStatus, now time.Time) []string {
 	return farmserve.ShareLines(view, s.meter.Read(now), status, s.keys)
 }
 
+// keyRead is the bytes one read of a terminal returned, and when it returned them.
+type keyRead struct {
+	keys []byte
+	at   time.Time
+}
+
 // readKeys takes the keys pressed on terminal until it closes.
 func (s *farmShare) readKeys(terminal *os.File) {
+	reads := make(chan keyRead, 64)
+	go stampKeyReads(terminal, reads)
+	for read := range reads {
+		for _, key := range read.keys {
+			s.press(key, read.at)
+		}
+	}
+}
+
+// stampKeyReads sends the bytes and the time of each read of terminal to reads, and closes reads once a read fails.
+func stampKeyReads(terminal *os.File, reads chan<- keyRead) {
+	defer close(reads)
 	pressed := make([]byte, 64)
 	for {
 		count, err := terminal.Read(pressed)
-		for _, key := range pressed[:count] {
-			s.press(key, time.Now())
+		at := time.Now()
+		if count > 0 {
+			reads <- keyRead{keys: slices.Clone(pressed[:count]), at: at}
 		}
 		if err != nil {
 			return
@@ -93,7 +113,7 @@ func (s *farmShare) readKeys(terminal *os.File) {
 	}
 }
 
-// press takes one key, and stores the count it chooses.
+// press takes one key that arrived at now, and stores the count it chooses.
 func (s *farmShare) press(key byte, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -102,7 +122,7 @@ func (s *farmShare) press(key byte, now time.Time) {
 	if err != nil {
 		return
 	}
-	count, chosen := s.keys.Press(key, len(view.Machine))
+	count, chosen := s.keys.Press(key, now, len(view.Machine))
 	if !chosen {
 		return
 	}

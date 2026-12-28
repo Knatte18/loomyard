@@ -154,8 +154,11 @@ The farm has one thread count, which the operator changes in the farm window at 
 | `t` | three quarters | 24, CPUs 8-31 |
 | `f` | five eighths | 20, CPUs 12-31 |
 | `h` | half | 16, CPUs 16-31 |
-| `q` | a quarter | 8, CPUs 24-31 |
+| `l` | a quarter | 8, CPUs 24-31 |
 | digits, then Enter | the number typed | |
+
+A key pressed together with Alt chooses and types nothing.
+Like Escape alone, it drops the digits typed.
 
 The choice takes effect within a few seconds, also for runs already going.
 The machine remembers it, so it is in force again each time the farm starts, until it is changed.
