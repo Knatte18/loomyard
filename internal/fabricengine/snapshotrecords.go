@@ -165,6 +165,8 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 		if origin, err = remoteArchiveTags(reader, recordsRoot, slug); err != nil {
 			return nil, fmt.Errorf("read the archive tags of %q from origin with git ls-remote: %w", slug, err)
 		}
+	} else if !errors.Is(urlErr, gitrepo.ErrRemoteNotConfigured) {
+		return nil, fmt.Errorf("read the origin of %s: %w", recordsRoot, urlErr)
 	}
 	originTimes := map[string]time.Time{}
 	for _, name := range fabriccore.OriginOnlyTags(local, origin) {
@@ -299,7 +301,10 @@ func RecordsBranchFile(l *lymcwd.Location, branch, anchoredRel string) (content 
 	}
 	if !exists {
 		if _, urlErr := repo.RemoteURL(originRemoteName); urlErr != nil {
-			return nil, false, nil
+			if errors.Is(urlErr, gitrepo.ErrRemoteNotConfigured) {
+				return nil, false, nil
+			}
+			return nil, false, fmt.Errorf("read the origin of %s: %w", recordsRoot, urlErr)
 		}
 		if rev, err = remoteHeadTip(repo, recordsRoot, branch); err != nil || rev == "" {
 			return nil, false, err
