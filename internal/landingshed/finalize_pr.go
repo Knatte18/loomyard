@@ -633,7 +633,7 @@ func (fz *Finalize) mergeGatedPullRequest(ctx context.Context, parentHandle pare
 // It returns nil when the landing goes on.
 func (fz *Finalize) pullGitHubMerge(ctx context.Context, parentHandle parentMerger, landing prLanding, mergedSHA string) *ending {
 	if mergedSHA != "" {
-		if err := fz.settleLanding(mergedSHA); err != nil {
+		if _, _, err := fz.settleLanding(mergedSHA); err != nil {
 			return fz.keptRecordFailure(ctx, "keep the pull request's merge commit as the landing commit", err)
 		}
 	}

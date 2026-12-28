@@ -16,6 +16,12 @@ Never answer one with a goto to Plan-Bouncer.
   The halt's reason says which, and names the commits the fixer kept.
   Read the commits and decide what the run needs.
   Record it with `lym loom decision add <slug> --by parent`, then run `lym loom resume` in the task worktree.
+  A failure the parent branch has too is a landing stop with its own bullet, below.
+- **A failure the parent branch has too:** the reason names the tests, the parent commit and the log.
+  No fixer works on it, and commits an earlier fixer turn made stay on the task branch.
+  Fix the tests on the parent branch with a task of their own, or on the task branch,
+  then run `lym loom resume` in the task worktree; a resume with nothing fixed halts again.
+  A reason saying the tests got no verdict on the parent commit needs only the resume.
 - **An open conflict with the parent:** the reason names what the task and the parent branch each ask for.
   Nothing was merged.
   Decide which result holds and take the way forward the reason names.

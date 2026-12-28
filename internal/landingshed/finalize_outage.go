@@ -62,10 +62,12 @@ func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate fu
 // gateAlone runs the landing gate of a run gating alone and returns its verdict.
 // Under the parent lock it calls the gate until a call judges code.
 // A lock-free pre-verify makes one call.
+// What the first run of the judged call failed is kept when that call ran its failed tests once more.
 // A non-nil ending ends the landing.
 func (fz *Finalize) gateAlone(ctx context.Context, gate verifyGate) (reason string, halting bool, result verifytree.Result, end *ending) {
 	call := func() (verifytree.Result, string, *ending) {
 		var err error
+		fz.firstRun = gateFailures{}
 		if reason, halting, result, err = fz.checkGate(ctx, gate); err != nil {
 			return result, reason, fail(ctx, finalizeName, err)
 		}

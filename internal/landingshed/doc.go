@@ -34,6 +34,7 @@
 // The resumed run merges again, and its conflict session reads the decision in the decision record.
 // The task worktree must be clean before and after each merge and after the verify,
 // so nothing uncommitted is merged over or reviewed.
+// Every merge removes the ignored files it strands in a directory it deleted, whose ignore rules went with it.
 //
 // MergeParent is the parent merge step alone.
 // It serves a row that merges the parent into a task holding no work of its own.
@@ -146,11 +147,13 @@
 // Each row gates the merged tree under its own told gate key.
 // A gate judged no code when its result is a crash, a pressure stop, a farm fault, a config refusal or a lost binary:
 // the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
-// A farm fault halts it only in the gate after a fixer's turn, since Finalize's own gate runs again instead.
+// A farm fault halts it only in the gate after a fixer's turn and in the run of failed tests on the parent commit.
+// Finalize's own gate runs again instead.
 // A gate call that ran no test because its gate config did not load runs once more first, on the current lym binary.
 // A newer build may have reconciled the config during the first call.
 // A gate call that lost its prebuilt binary runs once more first too, since its tests failed on the missing binary.
 // A rerun that refuses or loses its binary again halts the same way.
+// PR-Review's gate of a new task head takes that one rerun too.
 // A gate whose only failures are test packages over time, cost or test count halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
 // Its way forward names that call or a stated cost rise, then the goto to the halted row and the resume.
@@ -164,7 +167,13 @@
 // A failure beside budget findings takes the flaky rerun, and a rerun that passes halts on the findings alone.
 // The queue batch gives up its batch on budget findings alone,
 // so each run lands alone and its own Finalize judges its own touched set.
-// A failing gate spawns the merge fixer, whose whole change is judged against the size and kind caps.
+// Before a run is blamed for a failing gate, its failed tests run alone on the parent commit it was gated on.
+// Those of the gate's first run that its rerun did not reach are among them, and each tier runs on its own.
+// When every one of them fails there too, subtests included, the row halts with HaltParentFails:
+// no run gets a failed outcome, no fixer runs and no attempt is spent.
+// A run on the parent commit that gets no verdict halts the row the same way, under the kind of that stop.
+// Bound: tests that cannot run alone, and a timeout or build failure on the parent, leave the run to blame.
+// Any other failing gate spawns the merge fixer, whose whole change is judged against the size and kind caps.
 // When the parent has moved since the merge that was gated, the run first merges it and gates again.
 // It does so before the fixer starts and before the fixer gets another turn, and it spends no attempt.
 // It does so only a limited number of times in a row, so a parent that keeps moving holds back no fixer for long.
@@ -180,6 +189,7 @@
 // That id outlives the run directory removed after a done session.
 // Each of these halts with LandingStopPrefix for the orch:
 // a spent fixer, a fix review out of rounds, a turn without a usable result and a tree left dirty.
+// So does a failure the parent has too.
 // A spent fixer's halt names the log of the verify the row judged last, never the landing failure record on disk.
 // When that log shows the gate call ran no tier, the halt says so,
 // and its way forward is to mend the cause the log names, which no commit on the task branch mends.

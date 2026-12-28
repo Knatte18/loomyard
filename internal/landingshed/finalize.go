@@ -12,17 +12,12 @@ package landingshed
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingwait"
@@ -80,6 +75,9 @@ type Finalize struct {
 	mergeInBase string
 	// flaky holds each gate failure of this process that passed when run once more on the same head.
 	flaky []flakyPass
+	// firstRun is what the first run of the latest gate of a run gating alone failed.
+	// It is zero unless that gate ran its failed tests once more.
+	firstRun gateFailures
 	// configBeforeMerge is the read of the task's config changes made before the current call's first merge of the parent.
 	// It is nil until that read.
 	configBeforeMerge *configRead
@@ -147,6 +145,7 @@ func NewFinalize(deps Deps) (*Finalize, error) {
 func assembleFinalize(deps Deps, resolver resolver, gate verifyGate) *Finalize {
 	fz := &Finalize{deps: withSharedReads(deps), resolver: resolver, gate: gate}
 	fz.gate.onFlakyPass = func(pass flakyPass) { fz.flaky = append(fz.flaky, pass) }
+	fz.gate.onRerun = func(failures gateFailures) { fz.firstRun = failures }
 	return fz
 }
 
@@ -732,71 +731,6 @@ func (fz *Finalize) readConfigBeforeMerge() {
 	fz.configBeforeMerge = &configRead{changes: changes, err: err}
 }
 
-// configChangeNotice composes the one-line notice about the task's per-worktree config changes, key by key.
-// It returns "" when there is nothing to report or no seam is wired.
-// The changes and their base are as of before the call's first merge of the parent, and the parent values are current.
-// It names each key whose tip value differs from both the fork point and the parent, with all three values.
-// A file the parent came to hold, a comments-only change and a key the parent already holds are not named.
-// Nor is a key the worktree sets for itself.
-// Finalize never carries those files, so the notice says to re-apply each change meant for the parent.
-// A read or parse failure is logged and reported in the notice instead of stopping the landing.
-func (fz *Finalize) configChangeNotice() string {
-	if fz.deps.ConfigChanges == nil {
-		return ""
-	}
-	fz.readConfigBeforeMerge()
-	changes, err := fz.configBeforeMerge.changes, fz.configBeforeMerge.err
-	var current fabriclayout.ConfigChanges
-	if err == nil {
-		current, err = fz.deps.ConfigChanges()
-	}
-	if err != nil {
-		logger.Warn("landingshed: read config changes failed", "producer", finalizeName, "cause", err)
-		line := fmt.Sprintf("loom: the config changes of task branch %q could not be read: %v; diff its config files against the parent branch %q by hand",
-			fz.deps.TaskBranch, err, fz.deps.ParentBranch)
-		return strings.Join(strings.Fields(line), " ")
-	}
-
-	beamLanding := fz.deps.PullRequest.BeamRecord != nil
-	var keyed, unread []string
-	for _, file := range changes.Files {
-		now, differs := current.Contents[file]
-		if !differs {
-			continue
-		}
-		contents := changes.Contents[file]
-		contents.Parent = now.Parent
-		module := strings.TrimSuffix(path.Base(file), path.Ext(file))
-		keys, err := configengine.ChangedKeys(contents.Base, contents.Tip, contents.Parent)
-		if err != nil {
-			logger.Warn("landingshed: compare config keys failed", "producer", finalizeName, "file", file, "cause", err)
-			unread = append(unread, fmt.Sprintf("%s (module %s): %v", file, module, err))
-			continue
-		}
-		var named []string
-		for _, key := range namedConfigKeys(module, keys, beamLanding) {
-			named = append(named, fmt.Sprintf("%s.%s: base %s, tip %s, parent %s", module, key.Key, key.Base, key.Tip, key.Parent))
-		}
-		if len(named) > 0 {
-			keyed = append(keyed, fmt.Sprintf("%s (module %s): %s", file, module, strings.Join(named, "; ")))
-		}
-	}
-
-	var parts []string
-	if len(keyed) > 0 {
-		parts = append(parts, fmt.Sprintf("task branch %q changed per-worktree config keys since it forked from %q: %s; landing does not carry them to the parent branch, so re-apply each change meant for the parent on the parent's copy of the same file",
-			fz.deps.TaskBranch, fz.deps.ParentBranch, strings.Join(keyed, "; ")))
-	}
-	if len(unread) > 0 {
-		parts = append(parts, fmt.Sprintf("the config files of task branch %q changed since it forked from %q could not be compared key by key: %s; diff them against the parent branch by hand",
-			fz.deps.TaskBranch, fz.deps.ParentBranch, strings.Join(unread, "; ")))
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return strings.Join(strings.Fields("loom: "+strings.Join(parts, "; also, ")), " ")
-}
-
 // recordLandedSize records the size of the landed diff, from base, where that diff starts, to the landing commit.
 // With no base it records nothing;
 // a failure is only logged and never changes the verdict.
@@ -889,6 +823,9 @@ func (fz *Finalize) recheckLock(ctx context.Context) *ending {
 // A failing gate spawns the fixer while the entry has attempts left under landing.finalize_fix_attempts.
 // A parent that has moved since the gated merge is merged and gated again first, which spends no attempt.
 // The attempts are counted per row entry, in the attempt record.
+// A failure whose every failed test fails on the gated parent commit alone halts with HaltParentFails.
+// It spawns no fixer and spends no attempt.
+// So does a failure whose run on that commit got no verdict.
 // A gate whose result is a runner crash, a lost prebuilt binary or another stop that judged no code
 // halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
 // So does a gate failing only on test package budgets or counts.
@@ -962,11 +899,18 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	case passed && (rec.FixReview == "" || spent):
 		return fz.judgeFixerChange(ctx, rec)
 	case spent:
+		if end := fz.gatedParentFailure(ctx, gateResult, fz.firstRun); end != nil {
+			return end
+		}
+		// A batch may have landed the run during the check, and a landed run has no cap to end on.
+		if fz.landedWhilePreVerifying() {
+			return nil
+		}
 		gate := spentGateOf(gateResult, gateReason)
 		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent
 		return fz.endSpent(ctx, rec, gate)
 	case !passed:
-		return fz.fixFailure(ctx, rec)
+		return fz.fixFailure(ctx, rec, gateResult, fz.firstRun)
 	}
 	return fz.runFixer(ctx, rec)
 }
@@ -1087,7 +1031,7 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	if err != nil {
 		return &ending{err: err}
 	}
-	if err := fz.keepMergeInBase(before.taskHead); err != nil {
+	if err := newMergeLeftovers(fz.deps).keepBase(finalizeName, before.taskHead); err != nil {
 		return &ending{err: err}
 	}
 	if err := fz.keepTaskTip(before.earlier); err != nil {
@@ -1098,6 +1042,7 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: merge-in against parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
 	}
 	if merge.Outcome == mergeresolve.OutcomeStuck {
+		newMergeLeftovers(fz.deps).dropBase(finalizeName)
 		return mergeInEnding(ctx, fz.deps, merge)
 	}
 	fz.mergedUpToDate, fz.mergeInBase = merge.AlreadyUpToDate, before.taskBase
@@ -1134,53 +1079,6 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	}
 	if err := WriteMergeRecord(fz.deps.MergeRecordPath, record); err != nil {
 		return &ending{err: fmt.Errorf("landingshed: %s: %w", finalizeName, err)}
-	}
-	return nil
-}
-
-// keepMergeInBase writes head, the task head before a merge-in, to the base file.
-// A file that already stands is kept, since an earlier pass wrote it before the merge this one resumes.
-func (fz *Finalize) keepMergeInBase(head string) error {
-	if fz.deps.MergeInBasePath == "" || fz.deps.RemoveLeftovers == nil {
-		return nil
-	}
-	_, err := os.Stat(fz.deps.MergeInBasePath)
-	switch {
-	case err == nil:
-		return nil
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("landingshed: %s: read the merge-in base file: %w", finalizeName, err)
-	}
-	if err := writeBytesAtomic(fz.deps.MergeInBasePath, "merge-in-base", []byte(head+"\n")); err != nil {
-		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
-	}
-	return nil
-}
-
-// removeLeftovers removes the ignored files left in the directories deleted since the task head the base file holds.
-// It then removes the base file.
-// It does nothing while no base file stands.
-// It returns nil on success, and otherwise how the call ends.
-func (fz *Finalize) removeLeftovers(ctx context.Context) *ending {
-	if fz.deps.MergeInBasePath == "" || fz.deps.RemoveLeftovers == nil {
-		return nil
-	}
-	base, err := os.ReadFile(fz.deps.MergeInBasePath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the merge-in base file: %w", finalizeName, err))
-	}
-	removed, err := fz.deps.RemoveLeftovers(strings.TrimSpace(string(base)))
-	for _, file := range removed {
-		logger.Info("landingshed: removed an ignored leftover of a directory the merge-in deleted", "producer", finalizeName, "path", file)
-	}
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: remove the leftovers of the merge-in: %w", finalizeName, err))
-	}
-	if err := os.Remove(fz.deps.MergeInBasePath); err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: remove the merge-in base file: %w", finalizeName, err))
 	}
 	return nil
 }

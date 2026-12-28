@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -236,6 +237,121 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 				fx.requireLanded(t, outcome, ptr)
 				if waits != tt.wantWaits || len(fx.seats.tables) != tt.wantSessions {
 					t.Errorf("waits = %d, fixer sessions = %d; want %d and %d", waits, len(fx.seats.tables), tt.wantWaits, tt.wantSessions)
+				}
+			})
+		}
+	})
+
+	t.Run("a run's failure goes to the fixer only when the parent does not fail every one of its tests", func(t *testing.T) {
+		failureA := []string{"  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"}
+		failureB := []string{"  example.com/m/a TestB:", "    a_test.go:9: got 1; want 2"}
+		both := slices.Concat(failureA, failureB)
+		tier0 := func(lines ...[]string) []string {
+			return slices.Concat(append([][]string{{"tier0 (exit 1), log /runs/a.log:"}}, lines...)...)
+		}
+		tierTwo := []string{"tier2 (exit 1), log /runs/c.log:", "  example.com/m/c TestC:", "    c_test.go:3: got 1; want 2"}
+		subtestA := []string{"  example.com/m/a TestA/a:", "    a_test.go:3: got 1; want 2"}
+		subtestB := []string{"  example.com/m/a TestA/b:", "    a_test.go:9: got 1; want 2"}
+		twoTiers := slices.Concat(tier0(failureA), tierTwo)
+		budgetTierOne := []string{"tier1 (exit 1), log /runs/b.log:", "  gate test: budget finding: example.com/m/b took too long"}
+		tests := []struct {
+			name string
+			// first and rerun are what the gate's first run and its rerun of the failed tests report.
+			first, rerun []string
+			// onParent is what the failed tests report on the parent's tip.
+			// onParentTierTwo is what those of tier2 report there.
+			// An empty one is a pass.
+			onParent, onParentTierTwo []string
+			// parentUnjudged makes the runs on the parent's tip end with no verdict from the farm.
+			parentUnjudged bool
+			// wantHalt is the kind of the halt, empty for a run that lands after its fixer.
+			wantHalt string
+			// wantNamed are fragments of the halt's reason.
+			wantNamed []string
+		}{
+			{name: "the parent fails them all", first: tier0(both), rerun: tier0(both), onParent: tier0(both),
+				wantHalt: "parent-fails", wantNamed: []string{"example.com/m/a TestA", "example.com/m/a TestB"}},
+			{name: "the parent fails only one of them", first: tier0(both), rerun: tier0(both), onParent: tier0(failureA)},
+			{name: "the parent passes them", first: tier0(both), rerun: tier0(both)},
+			{name: "the parent passes the test of a tier the rerun did not reach", first: twoTiers, rerun: tier0(failureA), onParent: tier0(failureA)},
+			{name: "the parent fails the test of each tier, past a tier over its budget", first: slices.Concat(tier0(failureA), budgetTierOne, tierTwo), rerun: tier0(failureA),
+				onParent: tier0(failureA), onParentTierTwo: tierTwo, wantHalt: "parent-fails", wantNamed: []string{"example.com/m/a TestA", "example.com/m/c TestC"}},
+			{name: "a test the rerun passed is not asked of the parent", first: tier0(both), rerun: tier0(failureA), onParent: tier0(failureA),
+				wantHalt: "parent-fails", wantNamed: []string{"example.com/m/a TestA"}},
+			{name: "the parent fails another subtest", first: tier0(subtestB), rerun: tier0(subtestB), onParent: tier0(subtestA)},
+			{name: "the run on the parent gets no verdict", first: tier0(both), rerun: tier0(both), parentUnjudged: true,
+				wantHalt: "no-failing-run", wantNamed: []string{"`lym loom resume`"}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				fx := newFinalizeGateFixture(t)
+				fx.lineChange = small
+				fx.fz.deps.VerifyCommand = func(string) (string, error) { return "go test ./...", nil }
+				fx.fz.deps.VerifyDir = fx.gate.paths.Dir
+				// checkedOut is the detached commit in the task worktree, empty on the task branch.
+				checkedOut := ""
+				var checkouts []string
+				fx.fz.deps.Detach = DetachDeps{
+					WriteMarker:  func() error { return nil },
+					RemoveMarker: func() error { return nil },
+					Checkout: func(commit string) error {
+						checkedOut = commit
+						checkouts = append(checkouts, commit)
+						return nil
+					},
+					Discard: func() ([]string, error) { return nil, nil },
+					Restore: func() error { checkedOut = ""; return nil },
+				}
+				var report []string
+				gateRuns := 0
+				fx.gate.fake.onVerify = func() {
+					switch {
+					case checkedOut != "" && strings.Contains(fx.gate.fake.commands[len(fx.gate.fake.commands)-1], "--tier 2"):
+						report = tt.onParentTierTwo
+					case checkedOut != "":
+						report = tt.onParent
+					case fx.head == "t2":
+						gateRuns++
+						report = tt.rerun
+						if gateRuns == 1 {
+							report = tt.first
+						}
+					default:
+						report = nil
+					}
+					fx.gate.fake.result = passing
+					if len(report) > 0 {
+						fx.gate.fake.result = failing
+					}
+					if checkedOut != "" && tt.parentUnjudged {
+						fx.gate.fake.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, FarmFault: true}
+					}
+				}
+				fx.gate.fake.writeLog = func(path string) {
+					if err := os.WriteFile(path, []byte(failureReport(report...)), 0o644); err != nil {
+						t.Error(err)
+					}
+				}
+				fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
+
+				outcome, ptr := fx.call(t)
+
+				if len(checkouts) != 1 || checkouts[0] != testParentTip || checkedOut != "" {
+					t.Errorf("commits checked out = %q, left at %q; want the parent's tip once and the task branch back", checkouts, checkedOut)
+				}
+				if tt.wantHalt == "" {
+					fx.requireLanded(t, outcome, ptr)
+					if got := fx.sessionRoles(); got != fixerRole {
+						t.Errorf("sessions = %q; want one fixer", got)
+					}
+					return
+				}
+				fx.requireHaltNoLanding(t, outcome, ptr, append([]string{`parent branch "main"`}, tt.wantNamed...)...)
+				if ptr.HaltKind != tt.wantHalt || TransientHalt(ptr.HaltKind) != tt.parentUnjudged || len(fx.seats.tables) != 0 {
+					t.Errorf("halt kind = %q, sessions = %q; want the kind %q and no fixer", ptr.HaltKind, fx.sessionRoles(), tt.wantHalt)
+				}
+				if failure, found, err := verifytree.ReadLandingFailure(fx.gate.paths); err != nil || found {
+					t.Errorf("landing failure record = %+v, %v, %v; want none left on the run", failure, found, err)
 				}
 			})
 		}

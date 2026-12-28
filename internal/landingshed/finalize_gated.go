@@ -85,11 +85,22 @@ func (fz *Finalize) landGated(ctx context.Context, parent parentMerger, landing 
 		return moved, end
 	}
 
-	if err := fz.settleLanding(landed.made); err != nil {
+	settled, noneReason, err := fz.settleLanding(landed.made)
+	if err != nil {
 		return "", fz.keptRecordFailure(ctx, "keep the landing commit", err)
 	}
 	// After a merge on GitHub and a second gate, the gated parent head already holds the pull request's work.
-	fz.recordLanding(landed.head, cmp.Or(fz.mergedOnto, fz.gated.parentHead), landedBatch{})
+	base := cmp.Or(fz.mergedOnto, fz.gated.parentHead)
+	if landed.made == "" && settled != "" && fz.mergedOnto == "" {
+		base = settled + "^1"
+	}
+	// A run with no net change changed nothing on the parent, which the record says of the parent's head.
+	// A commit the search did not find is recorded as unknown.
+	commit := cmp.Or(settled, landed.head)
+	if noneReason == fabricengine.LandingNotFound {
+		commit, base = "", ""
+	}
+	fz.recordLanding(commit, base, landedBatch{tip: landed.head})
 	end = fz.pushParent(ctx, landed.head, notice)
 	if end.err == nil && end.outcome == shedengine.Done && landing.dropBeamRecord {
 		fz.dropBeamRecord()

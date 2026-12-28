@@ -6,7 +6,8 @@ commit: 30636220d
 by: cuts-state-copies, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
-  `cuts-batten-decisions` made cut 6.
+  `cuts-batten-decisions` made cut 6;
+  bug 4 is fixed: `landed-commit` names the commit the landing record settles on.
 ```
 
 Which records of a run, a landing, a pause or a session copy another record,

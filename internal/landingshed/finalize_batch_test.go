@@ -202,6 +202,8 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		// wokeReads is how many reads, from the first on, find that the machine woke recently.
 		wokeReads   int
 		wantNotices int
+		// wantCheckouts, when set, is the commits checked out for the gates, in order.
+		wantCheckouts []string
 	}{
 		{
 			// The chain's gate and its rerun fail, the probe passes,
@@ -256,6 +258,16 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			wantMarked: []bool{false, false, false, false},
 			wantHalt:   HaltRunnerCrash,
 		},
+		{
+			// The leader's own prefix fails the chain's test, and so does the parent with no run on it.
+			name:          "AFailureTheParentHasBlamesNoRun",
+			results:       []verifytree.Result{failing, failing, failing, failing},
+			logs:          []string{failureReport(tier0Lines...), failureReport(tier0Lines...), failureReport(tier0Lines...), failureReport(tier0Lines...)},
+			wantCalls:     []string{whole, probe, probe, probe},
+			wantMarked:    []bool{false, false, false, false},
+			wantHalt:      "parent-fails",
+			wantCheckouts: []string{"second", "first", "base"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -267,7 +279,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var calls []string
+			var calls, checkouts []string
 			var marked []bool
 			var waits []time.Duration
 			notices, wakeReads := 0, 0
@@ -315,22 +327,27 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					},
 					Detach: DetachDeps{
 						WriteMarker: func() error { return nil },
-						Checkout:    func(string) error { return nil },
+						Checkout:    func(commit string) error { checkouts = append(checkouts, commit); return nil },
 						Discard:     func() ([]string, error) { rewritten = false; return []string{"packages.lock.json"}, nil },
 						Restore:     func() error { return nil },
 					},
 				},
-				gate: verifyGate{verify: verify},
+				gate:     verifyGate{verify: verify},
+				resolver: &recordingResolver{result: resolved(true)},
 			}
+			fz.deps.MergeRecordPath = filepath.Join(dir, "merge-record.yaml")
 			members := []batchMember{{entry: landingqueue.Entry{Slug: "me"}}, {entry: landingqueue.Entry{Slug: "other"}}}
 
-			settled, end := fz.leadBatch(context.Background(), &recordingParentMerger{}, members, "")
+			settled, end := fz.leadBatch(context.Background(), &recordingParentMerger{headSHA: "base"}, members, "")
 
 			if !settled || end == nil || end.out.HaltKind != string(tt.wantHalt) {
 				t.Errorf("leadBatch() = %v, %+v; want a settled pass halting with kind %q", settled, end, tt.wantHalt)
 			}
 			if !slices.Equal(calls, tt.wantCalls) {
 				t.Errorf("leadBatch() ran verify calls %q; want %q", calls, tt.wantCalls)
+			}
+			if tt.wantCheckouts != nil && !slices.Equal(checkouts, tt.wantCheckouts) {
+				t.Errorf("leadBatch() checked out %q; want %q", checkouts, tt.wantCheckouts)
 			}
 			if !slices.Equal(marked, tt.wantMarked) {
 				t.Errorf("leadBatch() gate mark stood per call = %v; want %v", marked, tt.wantMarked)

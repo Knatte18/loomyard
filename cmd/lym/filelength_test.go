@@ -32,7 +32,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/driftengine/verify.go":          1313,
 	"internal/fabricengine/destroy.go":        2592,
 	"internal/fabricengine/pushclassified.go": 1031,
-	"internal/landingshed/finalize.go":        1238,
+	"internal/landingshed/finalize.go":        1136,
 	"internal/loomcli/checklist.go":           1027,
 	"internal/loomcli/decision.go":            1842,
 	"internal/loomcli/wiring.go":              1388,

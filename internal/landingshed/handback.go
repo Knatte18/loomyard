@@ -36,8 +36,11 @@ const (
 	HaltPrebuiltLost HaltKind = "prebuilt-lost"
 	// HaltBudgetOnly is a landing gate whose only failures are test packages over time budget, cost baseline or test count.
 	HaltBudgetOnly HaltKind = "budget-only"
-	// HaltNoFailingRun is a gate after a fixer's turn that the farm gave no verdict.
+	// HaltNoFailingRun is a gate after a fixer's turn that the farm gave no verdict,
+	// or a run of a failed gate's tests on the parent commit that got none.
 	HaltNoFailingRun HaltKind = "no-failing-run"
+	// HaltParentFails is a landing gate whose failed tests all fail on the parent commit with no run's work on it.
+	HaltParentFails HaltKind = "parent-fails"
 	// HaltFixerSpent is a landing gate that still fails once the fixer spent every attempt.
 	HaltFixerSpent HaltKind = "fixer-spent"
 	// HaltFixReviewRounds is a fix review that did not approve the fixer's change within its rounds.

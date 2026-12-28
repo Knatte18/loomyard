@@ -7,6 +7,7 @@ by: cuts-landing-review, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; the conflict-marker scan that failed on a line over 1 MiB is fixed,
+  the landed commit handed on after a merge on GitHub is now the one the landing record settles on,
   and the other findings stand as written.
 ```
 

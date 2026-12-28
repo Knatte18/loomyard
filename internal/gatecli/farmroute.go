@@ -323,7 +323,8 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // So does the rerun of a call pinned to the farm, unless skipped tests are its only cause.
 // So does that of a finalize call that prefers the farm, and it runs here once no peer takes it.
 // after is that earlier attempt's rerun, nil for a first attempt; the rerun's own end stands.
-// The exception is a farm fault in such a finalize call's rerun, after which the run goes here.
+// The exception is a farm fault or a missing verdict in such a finalize call's rerun, after which the run goes here.
+// A command that failed there with no whole results file is such a missing verdict, since only a run here can judge it.
 // So does a passing rerun of it with skipped tests that cannot be selected.
 // A Go toolchain crash in a rerun that repeats one on another machine is a failure of the code.
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
@@ -402,7 +403,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 			judgeRepeatedCrash(&result, e.request.stderr, run, after.machine, machine)
 		}
 		switch {
-		case e.ctx.Err() == nil && !e.noLocalCandidate(run) && faultedOnFarm(result):
+		case e.ctx.Err() == nil && !e.noLocalCandidate(run) && (result.noVerdict != "" || faultedOnFarm(result)):
 			cause += fmt.Sprintf(" in its rerun too, after a wait of %s for a peer", e.peerWait().Round(time.Second))
 		case result.noVerdict != "" || e.ctx.Err() != nil:
 			release()

@@ -136,10 +136,10 @@
 // That is the machine that failed it only while no other peer is up.
 // So does a finalize call that `auto` or `farm-first` placed.
 // It reruns the run here when no peer takes it.
-// It reruns it once more here when that rerun is a farm fault, or passes with skipped tests that cannot be selected.
+// It reruns it once more here when that rerun is a farm fault, has no verdict or passes with unselectable skips.
 // A rerun that ran nothing on one peer goes to the next.
-// A rerun with no farm verdict is a farm fault, except when its command failed on its own on the farm
-// and sent back no whole results file.
+// A rerun with no farm verdict is a farm fault.
+// In a call that never runs here, one whose command failed on its own and sent back no whole results file is none.
 // A run no peer could take is a farm fault too.
 // A farm fault is no verdict on the code.
 // A call in which no failed run judged the code ends with a line saying so when one was a farm fault.

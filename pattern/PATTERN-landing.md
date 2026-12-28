@@ -48,6 +48,8 @@ A failed gate or a batch must keep these:
 - A batch leaves out a held, paused or moved run, and takes at most `landing.batch_max` runs.
   A failing one is bisected under the same lock, and the culprit gets the outcome `failed`.
   A passing one moves the parent by one guarded fast-forward, after each member's own checks, which run as reads.
+- A run whose failed tests all fail on the gated parent commit alone is not blamed:
+  it gets no outcome and no fixer, and its row halts with `HaltParentFails`.
 - A run with a fixer change no gate pass judged neither leads a batch nor lands in one.
 - An entry with no outcome gets `failed` before its run's own fixer or fix review runs.
 - A run with the outcome `failed` still leads when the parent does not hold its work

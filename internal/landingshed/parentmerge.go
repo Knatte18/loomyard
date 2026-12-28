@@ -206,6 +206,8 @@ func commitStatusAndPickTip(ctx context.Context, deps Deps, producer string) (ti
 
 // mergeTipIn merges tip into the task for producer and writes the merge record.
 // It first clears the row's own parked merge-in, then refuses a task worktree with uncommitted changes.
+// It removes the ignored leftovers of directories the merge deleted.
+// Leftovers of a merge that stopped before that are removed first.
 // With refuseConflicts set, a conflicting merge is aborted rather than resolved.
 // It returns tip once merged, or the reason it did not merge.
 func mergeTipIn(ctx context.Context, deps Deps, producer, tip string, refuseConflicts bool) (mergedTip, stuckReason string, err error) {
@@ -215,6 +217,10 @@ func mergeTipIn(ctx context.Context, deps Deps, producer, tip string, refuseConf
 	}
 	if reason, err := newPreMerge(deps).clear(producer, deps.ParentBranch); err != nil || reason != "" {
 		return "", reason, err
+	}
+	leftovers := newMergeLeftovers(deps)
+	if err := leftovers.clear(producer); err != nil {
+		return "", "", err
 	}
 	dirty, err := newVerifyGate(deps).dirtyPaths(producer, "before the merge-in")
 	if err != nil {
@@ -229,16 +235,23 @@ func mergeTipIn(ctx context.Context, deps Deps, producer, tip string, refuseConf
 	if err != nil {
 		return "", "", err
 	}
+	if err := leftovers.keepBase(producer, before.taskHead); err != nil {
+		return "", "", err
+	}
 	merge, err := res.Resolve(ctx, deps.ParentBranch, tip)
 	if err != nil {
 		return "", "", fmt.Errorf("landingshed: %s: merge-in against parent branch %q: %w", producer, deps.ParentBranch, err)
 	}
 	if merge.Outcome == mergeresolve.OutcomeStuck {
+		leftovers.dropBase(producer)
 		if merge.HandedBack {
 			// The caller puts its own full stop after the reason.
 			return "", merge.Reason + "; way forward: record which result holds with `lym loom decision add` in the task worktree, or with `lym loom decision rule --by parent` once the task's scope is closed, then `lym loom resume`, whose conflict session reads it in the decision record", nil
 		}
 		return "", merge.Reason, nil
+	}
+	if err := leftovers.clear(producer); err != nil {
+		return "", "", err
 	}
 	mergeCommit := ""
 	if !merge.AlreadyUpToDate {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // movedMergesBeforeFixer is how often in a row a failing gate merges a moved parent again before a fixer works on it.
@@ -17,13 +18,20 @@ const movedMergesBeforeFixer = 2
 
 // fixFailure takes a failed landing gate to the merge fixer on the attempts rec has left.
 // When the parent has moved since the merge that was gated, the run merges it and gates again first.
-// It returns nil when the pass ends for that, or when the fixer's change was let through.
-func (fz *Finalize) fixFailure(ctx context.Context, rec FixerAttempts) *ending {
+// failed is the gate's result when its failed tests have not run on the parent yet, and zero when they have.
+// firstRun is what the gate's first run failed when failed is a later run's result, and is zero otherwise.
+// A failure the parent has too halts the row, with no fixer turn.
+// So does one whose run on the parent got no verdict.
+// It returns nil when the pass ends for a moved parent, or when the fixer's change was let through.
+func (fz *Finalize) fixFailure(ctx context.Context, rec FixerAttempts, failed verifytree.Result, firstRun gateFailures) *ending {
 	if fz.landedWhilePreVerifying() {
 		return nil
 	}
 	if fz.takesMovedParent() {
 		return fz.endPassForParent(ctx)
+	}
+	if end := fz.gatedParentFailure(ctx, failed, firstRun); end != nil {
+		return end
 	}
 	return fz.runFixer(ctx, rec)
 }

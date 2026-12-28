@@ -212,6 +212,8 @@ type fallbackCase struct {
 	wantBuildBlock bool
 	// takesArgs gives the tier's command an {args} placeholder.
 	takesArgs bool
+	// junit counts the tier's tests from the JUnit XML file its command writes.
+	junit bool
 	// expected holds the tests an earlier passing run of the tier on the farm skipped.
 	expected []gateslot.SkippedTest
 	// besideFarm says the first local attempt starts while the farm attempt runs, which ends only after that start.
@@ -448,6 +450,21 @@ func fallbackCases() []fallbackCase {
 			wantLine: "had no verdict on the farm in its rerun too, after a wait of 0s for a peer; running it once more on this machine", wantLocal: 1,
 			wantRecords:    []string{gateslot.OutcomeNoVerdict, gateslot.OutcomeNoVerdict, "passed"},
 			wantPlacements: []wantPlacement{farmed, {"farm", "running it once more on a connected peer"}, {"local", "in its rerun too"}},
+		},
+		{
+			name: "a finalize run whose command fails on the farm with no results file, in its rerun there too, runs here", finalize: true, junit: true,
+			farm: &endedLease{output: "error: Failed to download `pygments==2.21.1`\n", result: farmwire.RunResult{Started: true, ExitCode: 101}},
+			piece: func(t *testing.T, _ *farmRig) string {
+				passed, err := filepath.Abs(filepath.Join("testdata", "junit", "passed.xml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return "cp '" + passed + "' {results_file}"
+			},
+			wantLine: "had no verdict on the farm in its rerun too, after a wait of 0s for a peer; running it once more on this machine", wantLocal: 1,
+			wantRecords:    []string{gateslot.OutcomeNoVerdict, gateslot.OutcomeNoVerdict, "passed"},
+			wantPlacements: []wantPlacement{farmed, {"farm", "running it once more on a connected peer"}, {"local", "in its rerun too"}},
+			wantCounts:     tierCounts{discovered: 3, passed: 2, skipped: 1},
 		},
 		{
 			name: "a finalize run whose farm is lost during its run runs here", finalize: true, farmLost: true,
@@ -740,6 +757,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		number:      6,
 		tier:        gateslot.Tier{Command: command, AllTargets: "./pkg", TimeoutMin: 1, Counter: counterGoJSON, Slots: slots, SharedBuild: tt.build != nil},
 		invocations: []invocation{{targets: []string{"./pkg"}}},
+	}
+	if tt.junit {
+		run.tier.Counter, run.tier.Results = counterJUnit, resultsJUnit
 	}
 
 	earlier := 0

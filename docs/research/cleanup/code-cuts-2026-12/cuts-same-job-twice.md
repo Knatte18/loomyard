@@ -10,6 +10,8 @@ outcome: >-
   of cut 1, the predicate stands in `internal/proc` and serves `parentlock`, `actionengine`
   and the six readers that asked for the id alone (`pid-records-without-start-time`),
   and a record with no start time is read by its id;
+  both faults of `early-merge-leaves-ignored-files` are fixed: the early merge removes ignored leftovers,
+  and the PR-Review gate reruns once and names a watchdog quit;
   `gatecli`, `slackengine` and `adoptcli` keep their own copies, and the other cuts stand as written.
 ```
 

@@ -90,37 +90,42 @@ func (fz *Finalize) taskTipBeforeMergeIns() (string, error) {
 // or the task's tip when the record holds no kept tip.
 // A search that finds no commit records why there is none.
 // With no kept directory told it settles nothing, and with no search told it settles nothing for an empty made.
-func (fz *Finalize) settleLanding(made string) error {
+// It returns the commit that landed the run as far as is known then, empty when none is.
+// noneReason says why there is none when a search found no commit, and is empty otherwise.
+func (fz *Finalize) settleLanding(made string) (commit, noneReason string, err error) {
 	if fz.deps.KeptDir == "" {
-		return nil
+		return made, "", nil
 	}
 	rec, _, err := shedrun.ReadLandingRecord(fz.deps.KeptDir)
 	if err != nil {
-		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+		return "", "", fmt.Errorf("landingshed: %s: %w", finalizeName, err)
 	}
 	if made != "" {
 		rec.LandingCommit, rec.NoLanding = made, ""
-		return fz.writeLandingRecord(rec)
+		return made, "", fz.writeLandingRecord(rec)
 	}
 	held, err := fz.parentHoldsCommit(rec.LandingCommit)
 	if err != nil {
-		return fmt.Errorf("landingshed: %s: test whether the parent holds the recorded landing commit: %w", finalizeName, err)
+		return "", "", fmt.Errorf("landingshed: %s: test whether the parent holds the recorded landing commit: %w", finalizeName, err)
 	}
-	if held || fz.deps.FindLanding == nil {
-		return nil
+	if held {
+		return rec.LandingCommit, "", nil
+	}
+	if fz.deps.FindLanding == nil {
+		return "", "", nil
 	}
 	tip := rec.KeptTip
 	if tip == "" {
 		if tip, err = fz.deps.TaskHead(); err != nil {
-			return fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
+			return "", "", fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
 		}
 	}
 	search, err := fz.deps.FindLanding(tip)
 	if err != nil {
-		return fmt.Errorf("landingshed: %s: find the landing commit: %w", finalizeName, err)
+		return "", "", fmt.Errorf("landingshed: %s: find the landing commit: %w", finalizeName, err)
 	}
 	rec.LandingCommit, rec.NoLanding = search.Commit, search.None
-	return fz.writeLandingRecord(rec)
+	return search.Commit, search.None, fz.writeLandingRecord(rec)
 }
 
 // writeLandingRecord writes rec as the run's landing record.

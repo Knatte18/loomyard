@@ -290,8 +290,8 @@ type Deps struct {
 	MergeInBasePath string
 	// RemoveLeftovers removes the ignored files left in the directories a merge-in deleted since the commit base.
 	// It returns the paths of the removed files.
-	// It runs before each clean check of the landing's merge-in while the base file stands.
-	// A returned error is returned from Call, and the base file stays.
+	// It runs before the clean check of every merge of the parent, and after the merge, while the base file stands.
+	// A returned error ends that merge step in an error, and the base file stays.
 	//
 	// An empty MergeInBasePath or a nil RemoveLeftovers removes nothing.
 	RemoveLeftovers func(base string) ([]string, error)
@@ -309,7 +309,8 @@ type Deps struct {
 	MarkTaskDone func() error
 
 	// RecordLanding records commit as the run's landing commit, so the dobby driving the run can name it.
-	// The commit is the parent pair's head right after a parent-side merge that landed.
+	// It is the commit that brought the run's work to the parent, also when an earlier call or a batch landed it.
+	// It is empty when that commit is unknown, and the parent's head for a run that brought the parent nothing.
 	// emptyDiff reports that the landing changed no code path against the parent head merged into the task worktree,
 	// and that none of the run's work then reached the parent branch.
 	// A landing whose work is the history it merges is not empty.
@@ -317,8 +318,9 @@ type Deps struct {
 	// A failure is only logged; nil records nothing.
 	RecordLanding func(commit string, emptyDiff bool) error
 	// SettleBaselines sets the cost baselines of the hub's test packages from what the run's gate measured.
-	// It is for work that has landed in commit, the parent commit whose tree the gate judged.
-	// For a run that landed alone it is the landing commit, and for a batch the last landing commit of the batch.
+	// It is for work that has landed in commit, the parent commit that holds the work.
+	// For a run that landed alone it is its landing commit, or the parent's head when the parent already held the work.
+	// For a batch it is the last landing commit of the batch.
 	// landed are the tasks of that batch, the run's own included, which the same gate covered;
 	// it is empty for a run that landed alone.
 	// It runs at every landing that is recorded.
@@ -326,9 +328,10 @@ type Deps struct {
 	SettleBaselines func(commit string, landed []string) error
 	// RecordLandedSize records the size of the diff the run landed.
 	// The diff runs from the parent head merged into the task worktree to the landing commit.
+	// When an earlier call or a batch made the landing, it runs from the landing commit's first parent instead.
 	// The finalize step calls it after recording the landing and before it hands the push on.
 	// It only logs a failure; nil records nothing.
-	// A finalize step that read no such parent head in its process, as one resumed past the merge, does not call it.
+	// It is not called when no such base is known.
 	RecordLandedSize func(from, to string) error
 
 	// FindLanding finds the commit that landed the run on the parent branch from keptTip, the last commit of the task.

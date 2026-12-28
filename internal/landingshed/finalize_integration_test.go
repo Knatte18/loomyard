@@ -565,7 +565,8 @@ func requireSecondGatedTreeLanded(t *testing.T, parentCode, gatedTrees string) {
 	}
 }
 
-// stepRemovesIgnoredLeftovers merges a parent that deleted proj into two tasks holding files only proj's rules ignored.
+// stepRemovesIgnoredLeftovers merges a parent that deleted proj into tasks holding files only proj's rules ignored.
+// The first merge is one made ahead of the landing.
 // The first lands. The second stops right after its merge-in and is resumed.
 func stepRemovesIgnoredLeftovers(t *testing.T, h *hubforge.Hub) {
 	gitkit.Git(t, h.PairCodeWorktree("parent"), "rm", "-r", "-q", "proj")
@@ -577,6 +578,18 @@ func stepRemovesIgnoredLeftovers(t *testing.T, h *hubforge.Hub) {
 		deps.MergeInBasePath = shedrun.MergeInBaseFile(l, shedrun.SelfRunID)
 		deps.RemoveLeftovers = func(base string) ([]string, error) { return fabricengine.RemoveIgnoredLeftovers(l, base) }
 		return deps
+	}
+
+	early := leftoverDeps("early-task")
+	if tip, reason, err := landingshed.MergeParentIntoWork(context.Background(), early, "Code-Review"); err != nil || reason != "" || tip == "" {
+		t.Fatalf("MergeParentIntoWork() = %q, %q, %v; want the parent merged", tip, reason, err)
+	}
+	requirePresence(t, early.WorktreeRoot, false, "proj/bin/x")
+	if dirty := gitkit.Git(t, early.WorktreeRoot, "status", "--porcelain"); dirty != "" {
+		t.Errorf("git status after the early merge = %q; want a clean tree", dirty)
+	}
+	if _, err := os.Stat(early.MergeInBasePath); !os.IsNotExist(err) {
+		t.Errorf("merge-in base file stat after the early merge = %v; want it removed", err)
 	}
 
 	landing := leftoverDeps("fifth-task")

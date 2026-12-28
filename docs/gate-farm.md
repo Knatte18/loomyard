@@ -1179,13 +1179,16 @@ A run the farm gave no verdict, in its attempt and its one rerun, is a farm faul
 unless the call then runs it on the hub's machine.
 So is a run that no peer could take.
 A run of a tier with `results: junit` is the exception when its command failed on the farm
-and sent back no whole JUnit XML file: it counts as a failed run, as on the hub's machine.
+and sent back no whole JUnit XML file.
+A `--gate finalize` call that prefers the farm runs it on the hub's machine after the rerun, and that run judges it.
+For a call that keeps off the hub's machine it counts as a failed run.
 A command that a crash signal, a resource shortage, a guard or a cap ended is no such exception.
 A call in which no failed run judged the code then closes with a `lym gate test: farm fault:` line.
 No fixer runs for such a call.
 A landing gate under the parent lock keeps the lock and runs again by itself,
 after a wait that grows to fifteen minutes, and the orch gets one notice of it.
 A gate after a landing fixer's turn halts as `no-failing-run`, and `lym loom resume` runs the gate again.
+So does the run of a failed landing gate's tests on the parent commit.
 The verify gate of a loom row, and the red-first gate of a darn writer, also run again by themselves,
 after pauses that grow to fifteen minutes and take none of the writer's time.
 Once the pauses of one check add up to four hours, the row halts, and `lym loom resume` runs the gate again.

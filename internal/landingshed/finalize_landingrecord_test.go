@@ -33,9 +33,12 @@ type landingRecordRun struct {
 	// searched holds the kept tips FindLanding was asked about, and found is what it answers.
 	searched []string
 	found    fabricengine.LandingSearch
+	// landed holds each landing the run recorded for the dobby.
+	landed []shedrun.LandedCommit
 }
 
 // newLandingRecordRun returns a run of slug "me" that lands at commit "land111" and whose parent holds no commit.
+// Any two commits that differ change one path.
 func newLandingRecordRun(t *testing.T) *landingRecordRun {
 	t.Helper()
 	run := &landingRecordRun{
@@ -52,6 +55,16 @@ func newLandingRecordRun(t *testing.T) *landingRecordRun {
 	run.deps.FindLanding = func(keptTip string) (fabricengine.LandingSearch, error) {
 		run.searched = append(run.searched, keptTip)
 		return run.found, nil
+	}
+	run.deps.RecordLanding = func(commit string, emptyDiff bool) error {
+		run.landed = append(run.landed, shedrun.LandedCommit{Commit: commit, EmptyDiff: emptyDiff})
+		return nil
+	}
+	run.deps.ChangedPaths = func(from, to string) ([]string, error) {
+		if from == to {
+			return nil, nil
+		}
+		return []string{"a.go"}, nil
 	}
 	run.deps.CommitTime = func(string) (time.Time, error) { return time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC), nil }
 	run.deps.IndexRowBase = func() (shedrun.IndexRow, error) {
@@ -123,6 +136,12 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 			t.Errorf("index row mismatch (-want +got):\n%s", diff)
 		}
 	}
+	requireLanded := func(t *testing.T, run *landingRecordRun, want shedrun.LandedCommit) {
+		t.Helper()
+		if diff := cmp.Diff([]shedrun.LandedCommit{want}, run.landed); diff != "" {
+			t.Errorf("landings recorded for the dobby mismatch (-want +got):\n%s", diff)
+		}
+	}
 
 	t.Run("AnUpToDateSecondCallWithACommitTheParentHoldsLeavesTheRowAndNeverSearches", func(t *testing.T) {
 		t.Parallel()
@@ -155,6 +174,7 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 		run.requireDone()
 
 		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) { r.LandingCommit, r.LandingTime = "found222", "2026-03-04T05:06:07Z" }))
+		requireLanded(t, run, shedrun.LandedCommit{Commit: "found222"})
 		if diff := cmp.Diff([]string{"kept1"}, run.searched); diff != "" {
 			t.Errorf("FindLanding kept tips mismatch (-want +got):\n%s", diff)
 		}
@@ -169,9 +189,21 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 		run.requireDone()
 
 		requireRow(t, run, wantRow(func(r *shedrun.IndexRow) { r.NoLanding = "no net change" }))
+		requireLanded(t, run, shedrun.LandedCommit{Commit: "parent-head", EmptyDiff: true})
 		if diff := cmp.Diff([]string{"task-head"}, run.searched); diff != "" {
 			t.Errorf("FindLanding kept tips mismatch (-want +got):\n%s", diff)
 		}
+	})
+
+	t.Run("ASearchThatFindsNoCommitRecordsTheLandingCommitAsUnknown", func(t *testing.T) {
+		t.Parallel()
+		run := newLandingRecordRun(t)
+		run.found = fabricengine.LandingSearch{None: fabricengine.LandingNotFound}
+		run.upToDate()
+
+		run.requireDone()
+
+		requireLanded(t, run, shedrun.LandedCommit{})
 	})
 
 	t.Run("ABeamLandingHoldsTheBeamsPullRequestURL", func(t *testing.T) {
@@ -242,6 +274,23 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 			if commit, own, err := run.finalize().ownLandingCommit(); commit != tt.want || own != tt.wantOwn || err != nil {
 				t.Errorf("ownLandingCommit() with newest landing %s = %q, %v, %v; want %q and %v", tt.newest, commit, own, err, tt.want, tt.wantOwn)
 			}
+		}
+
+		// A held run with no landing commit of its own never records the parent's head, which another run may have made.
+		for _, tt := range []struct {
+			found fabricengine.LandingSearch
+			want  shedrun.LandedCommit
+		}{
+			{fabricengine.LandingSearch{Commit: "found222"}, shedrun.LandedCommit{Commit: "found222"}},
+			{fabricengine.LandingSearch{None: "not found"}, shedrun.LandedCommit{}},
+			{fabricengine.LandingSearch{None: fabricengine.LandingNoNetChange}, shedrun.LandedCommit{Commit: "parent-head", EmptyDiff: true}},
+		} {
+			unowned := newLandingRecordRun(t)
+			unowned.found = tt.found
+			if end := unowned.finalize().landHeld(context.Background(), ""); end.err != nil || end.outcome != shedengine.Done {
+				t.Fatalf("landHeld() with search answer %+v = %+v; want Done", tt.found, end)
+			}
+			requireLanded(t, unowned, tt.want)
 		}
 	})
 

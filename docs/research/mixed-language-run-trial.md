@@ -8,6 +8,8 @@ status: open
 outcome: >-
   open; the tier 8 failure is acted on (`farm-uv-run-fails-offline`):
   a tier whose command runs `uv sync` or a syncing `uv run` now stays on the hub's machine, naming why;
+  faults 1 and 2 are acted on: a landing gate's failed tests run on the parent alone before a run is blamed,
+  and a finalize call's run that the farm twice gave no verdict runs on the hub's machine;
   nothing has yet acted on the rest of the study.
 ```
 

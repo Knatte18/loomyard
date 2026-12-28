@@ -7,12 +7,15 @@ package landingshed
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -136,6 +139,20 @@ func TestPRReview_Wait(t *testing.T) {
 	failingGate := func(w *waitWorld) {
 		w.withGateCommand()
 		w.tree.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, Log: "/logs/gate.log"}
+	}
+
+	// passesOnlyInItsRerun gates with first, and with a pass from the second run on.
+	passesOnlyInItsRerun := func(first verifytree.Result) func(*waitWorld) {
+		return func(w *waitWorld) {
+			w.withGateCommand()
+			w.cancelAfter(2)
+			w.tree.onVerify = func() {
+				w.tree.result = first
+				if w.tree.verifyCalls > 1 {
+					w.tree.result = verifytree.Result{Status: verifytree.StatusPassed}
+				}
+			}
+		}
 	}
 
 	// openAtGitHubHead is an open pull request whose branch on GitHub is at head.
@@ -329,6 +346,32 @@ func TestPRReview_Wait(t *testing.T) {
 				w.tree.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)", Log: "/logs/gate.log"}
 			},
 			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{LandingStopPrefix, "tier1 (exit 134, SIGABRT)"},
+		},
+		{
+			name: "AGateConfigThatDidNotLoadIsGatedOnceMoreAndItsPassPushed", record: seed("h1"), scripts: statusScript(open), head: "h2", noEntryPush: true,
+			setup:   passesOnlyInItsRerun(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, ConfigRefused: true}),
+			wantErr: context.Canceled, gatePushes: 1, wantRecord: recorded("h2"),
+		},
+		{
+			name: "ALostPrebuiltBinaryIsGatedOnceMoreAndItsPassPushed", record: seed("h1"), scripts: statusScript(open), head: "h2", noEntryPush: true,
+			setup:   passesOnlyInItsRerun(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, PrebuiltLost: true}),
+			wantErr: context.Canceled, gatePushes: 1, wantRecord: recorded("h2"),
+		},
+		{
+			name: "AGateTheCPUWatchdogQuitNamesTheWindowAndTheKeyToRaise", record: seed("h1"), scripts: statusScript(closed), head: "h2", noEntryPush: true,
+			setup: func(w *waitWorld) {
+				failingGate(w)
+				w.deps.VerifyDir = t.TempDir()
+				w.tree.writeLog = func(path string) {
+					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+						t.Error(err)
+					}
+					if err := os.WriteFile(path, []byte(gateslot.WatchdogLine("a.test", 7, 90*time.Second)+"\n"), 0o644); err != nil {
+						t.Error(err)
+					}
+				}
+			},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"refused task head h2", "busy for 1m30s", "gate.busy_quit_sec"},
 		},
 		{
 			name: "AForeignGitHubHeadAtEntryHaltsNamingItsCommitsAndPushesNothing", record: seed("h1"), scripts: statusScript(openAtGitHubHead("x9")), entryHalt: true,

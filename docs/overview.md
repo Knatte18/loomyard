@@ -2475,6 +2475,8 @@ User-facing modules each get one `lym <module>` namespace:
   then runs the `finalize` gate key and the merge fixer in finalize mode.
   When a gate fails and the parent has moved since the gated merge,
   it merges the parent and gates again before a fixer turn.
+  When every failed test also fails on the parent alone, the row halts naming the parent, and no fixer runs.
+  A run on the parent that gets no verdict halts the row with no fixer too.
   After a passing gate it fetches the parent again,
   and when the parent or the task branch has moved since, it merges the parent and gates once more;
   a second move stops the run.
@@ -2491,7 +2493,8 @@ User-facing modules each get one `lym <module>` namespace:
   The last review that does not approve halts for the operator.
   The operator's `lym loom circling accept` lands the change with the open findings in the change description.
   A halt at `Finalize` is handed back to the orch through every driver.
-  Its causes are a spent or failed fixer, fix reviews out of rounds and a conflict handed back for a decision.
+  Its causes include a spent or failed fixer, fix reviews out of rounds, a failure the parent has too
+  and a conflict handed back for a decision.
   The status marks the halt `hand_back`.
   On a loom run a fixer's escalate halts with `EscalateStopPrefix` instead.
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.

@@ -506,6 +506,7 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // The run whose commit first fails gets the failed outcome with that commit, and the runs after it get none.
 // The runs before it are landed.
 // A failing run that is the caller's own lands nothing, and goes on to its fixer.
+// When the parent fails the same tests with no run on it, no run is blamed or gets an outcome, and the row halts.
 // A nil ending with no lock freed is a prefix that was not landed, whose chain must be built again.
 // The runs from the failing one on are marked left out.
 // A prefix failing only on test packages over time budget, cost baseline or test count gives up the batch, landing none.
@@ -519,13 +520,17 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 	}
 	bisection := newChainBisection(len(chain), suspect)
 	probe := failedTestsProbe(finalizeName, failed, chainFailures)
+	probe.firstRun = chainFailures
+	// failedFirst is what the first run behind failed reported, kept beside it.
+	failedFirst := chainFailures
 	for prefix, more := bisection.next(); more; prefix, more = bisection.next() {
 		var result verifytree.Result
 		var reason string
+		var firstRun gateFailures
 		// No prefix gate is watched: a run that joined would stop it before it has a verdict to bisect by.
 		end := fz.gateUntilJudged(ctx, nil, func() (verifytree.Result, string, *ending) {
 			var end *ending
-			result, reason, _, end = fz.gateChainCommit(ctx, chain[prefix-1].Commit, probe)
+			result, reason, firstRun, end = fz.gateChainCommit(ctx, chain[prefix-1].Commit, probe)
 			return result, reason, end
 		})
 		if end != nil {
@@ -541,12 +546,18 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 			return nil, true
 		case batchGateBlames:
 			bisection.record(prefix, false)
-			failed = result
+			failed, failedFirst = result, firstRun
 		}
 	}
 
 	passing := bisection.landable()
 	culprit := chain[bisection.culprit()]
+	// Any other culprit follows a prefix that passed, so the parent under that prefix does not have the failure.
+	if passing == 0 {
+		if end := fz.parentFailure(ctx, base, failed, failedFirst); end != nil {
+			return end, false
+		}
+	}
 	if err := fz.deps.Queue.SetOutcome(culprit.Slug, landingqueue.OutcomeFailed, culprit.Commit); err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: set the failed outcome of %s: %w", finalizeName, culprit.Slug, err)), false
 	}
@@ -597,45 +608,94 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 		gate.repairedEarlier = rec.Judged != "" && rec.Spent == rec.JudgedSpent
 		return fz.endSpent(ctx, rec, gate)
 	}
-	return fz.fixFailure(ctx, rec)
+	return fz.fixFailure(ctx, rec, verifytree.Result{}, gateFailures{})
 }
 
 // gateChainCommit runs the batch gate over commit, checked out with a detached HEAD in the caller's task worktree.
 // When probe holds a run of failed tests alone, that run's result and reason stand for the gate's,
 // and the whole gate does not run, if its failure report names a probed test again,
 // or if it passes and probe covers the gate it stands in for.
-// The worktree is clean before the first run, so what a run changes in tracked files is discarded after it.
-// A verify call that finds the tree dirty is made again when that discard leaves the tree clean.
-// It puts the worktree back on the task branch on every way out.
 // A run that joins while a watched gate is young stops it, and it then returns no verdict.
-// It writes the detach marker and leaves it standing.
+// It leaves the detach marker standing, with the worktree back on the task branch.
 // It returns the gate's result and the reason it failed, empty for a pass.
-// When the gate ran its failed tests once more, firstRun names what its first run failed, and is zero otherwise.
+// When the gate ran its failed tests once more, firstRun names what its first run failed.
+// It is what probe holds as its first run when the probe's result stands for the gate's, and is zero otherwise.
 // A non-nil ending ends the call.
 func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe testsProbe) (result verifytree.Result, reason string, firstRun gateFailures, end *ending) {
+	end = fz.atCommit(ctx, commit, func(gate verifyGate) *ending {
+		if probe.call != "" {
+			probed, again, err := gate.repeatsFailure(ctx, finalizeName, probe)
+			if err != nil {
+				return fail(ctx, finalizeName, err)
+			}
+			if len(again) > 0 {
+				logger.Info("landingshed: the chain's failed tests fail again at this commit, so its whole batch gate does not run", "producer", finalizeName, "commit", commit, "log", probed.Log)
+				result, firstRun = probed, probe.firstRun
+				if reason, err = gate.verdict(probed, "landing gate", finalizeName, fz.deps.ParentBranch); err != nil {
+					return fail(ctx, finalizeName, err)
+				}
+				return nil
+			}
+			if probe.coversGate && (probed.Status == verifytree.StatusPassed || probed.Status == verifytree.StatusSkipped) {
+				logger.Info("landingshed: the chain's failed tests pass at this commit, and the chain's whole gate passed every other test, so its whole batch gate does not run", "producer", finalizeName, "commit", commit, "log", probed.Log)
+				result = probed
+				return nil
+			}
+		}
+		gate.onRerun = func(failures gateFailures) { firstRun = failures }
+		gate.onFlakyPass = func(pass flakyPass) {
+			for _, failure := range pass.failures {
+				logger.Warn("landingshed: a failure of the batch gate did not repeat", "producer", finalizeName, "commit", commit, "failure", failure, "log", pass.log)
+			}
+		}
+		var err error
+		if fz.gateWatched(ctx, func(gateCtx context.Context) error {
+			reason, _, result, err = gate.checkResult(gateCtx, finalizeName, fz.deps.ParentBranch)
+			return err
+		}) {
+			reason, firstRun = "", gateFailures{}
+			return nil
+		}
+		if err != nil {
+			return fail(ctx, finalizeName, err)
+		}
+		return nil
+	})
+	return result, reason, firstRun, end
+}
+
+// atCommit calls use with commit checked out, with a detached HEAD, in the caller's task worktree.
+// The gate it hands over is the batch gate, which writes no failure record.
+// The worktree is clean before the first run, so what a run of that gate changes in tracked files is discarded after it.
+// A verify call that finds the tree dirty is made again when that discard leaves the tree clean.
+// It puts the worktree back on the task branch on every way out.
+// It writes the detach marker and leaves it standing.
+// It returns use's ending, or the one of a worktree that could not be moved or put back.
+func (fz *Finalize) atCommit(ctx context.Context, commit string, use func(gate verifyGate) *ending) (end *ending) {
 	failed := func(what string, err error) *ending {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w", finalizeName, what, err))
 	}
 	if err := fz.deps.Detach.WriteMarker(); err != nil {
-		return result, "", gateFailures{}, failed("write the detach marker", err)
+		return failed("write the detach marker", err)
 	}
 	left, err := fz.deps.TaskHead()
 	if err != nil {
-		return result, "", gateFailures{}, failed("read the task head", err)
+		return failed("read the task head", err)
 	}
-	if err := fz.keepMergeInBase(left); err != nil {
-		return result, "", gateFailures{}, &ending{err: err}
+	leftovers := newMergeLeftovers(fz.deps)
+	if err := leftovers.keepBase(finalizeName, left); err != nil {
+		return &ending{err: err}
 	}
 
 	defer func() {
 		// The base file is only an aid to the cleanup, so a failed write of it never stops the restore.
-		keepErr := fz.keepMergeInBase(commit)
+		keepErr := leftovers.keepBase(finalizeName, commit)
 		if err := fz.deps.Detach.Restore(); err != nil {
-			dirty, dirtyErr := fz.gate.dirtyPaths(finalizeName, "after the batch gate")
+			dirty, dirtyErr := fz.gate.dirtyPaths(finalizeName, "after the gate of a detached commit")
 			if dirtyErr != nil {
 				logger.Warn("landingshed: read the dirty paths after a failed restore failed", "producer", finalizeName, "cause", dirtyErr)
 			}
-			end = halt(ctx, finalizeName, fmt.Sprintf("the task worktree could not be put back on its branch from the chain commit %s: %v; dirty paths: %s; way forward: clean them in the task worktree, then `lym loom resume`", commit, err, dirtyPathList(dirty)))
+			end = halt(ctx, finalizeName, fmt.Sprintf("the task worktree could not be put back on its branch from the detached commit %s: %v; dirty paths: %s; way forward: clean them in the task worktree, then `lym loom resume`", commit, err, dirtyPathList(dirty)))
 			return
 		}
 		if keepErr != nil {
@@ -646,21 +706,21 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe te
 			end = restored
 			return
 		}
-		cleanReason, err := fz.gate.clean(finalizeName, "after the batch gate")
+		cleanReason, err := fz.gate.clean(finalizeName, "after the gate of a detached commit")
 		if cleaned := gateEnding(ctx, finalizeName, cleanReason, err); cleaned != nil {
 			end = cleaned
 		}
 	}()
 
 	if err := fz.deps.Detach.Checkout(commit); err != nil {
-		return result, "", gateFailures{}, failed("check the chain commit out", err)
+		return failed("check out "+commit, err)
 	}
 	if end := fz.removeLeftovers(ctx); end != nil {
-		return result, "", gateFailures{}, end
+		return end
 	}
-	cleanReason, err := fz.gate.clean(finalizeName, "at the chain commit")
+	cleanReason, err := fz.gate.clean(finalizeName, "at the detached commit")
 	if end := gateEnding(ctx, finalizeName, cleanReason, err); end != nil {
-		return result, "", gateFailures{}, end
+		return end
 	}
 	gate := newBatchGate(fz.deps)
 	// The batch gate runs its calls through the landing gate's verify, so a test that fakes that verify fakes both.
@@ -682,40 +742,7 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe te
 			}
 		}
 	}
-	if probe.call != "" {
-		probed, repeated, err := gate.repeatsFailure(ctx, finalizeName, probe)
-		if err != nil {
-			return probed, "", gateFailures{}, fail(ctx, finalizeName, err)
-		}
-		if repeated {
-			logger.Info("landingshed: the chain's failed tests fail again at this commit, so its whole batch gate does not run", "producer", finalizeName, "commit", commit, "log", probed.Log)
-			reason, err = gate.verdict(probed, "landing gate", finalizeName, fz.deps.ParentBranch)
-			if err != nil {
-				return probed, "", gateFailures{}, fail(ctx, finalizeName, err)
-			}
-			return probed, reason, gateFailures{}, nil
-		}
-		if probe.coversGate && (probed.Status == verifytree.StatusPassed || probed.Status == verifytree.StatusSkipped) {
-			logger.Info("landingshed: the chain's failed tests pass at this commit, and the chain's whole gate passed every other test, so its whole batch gate does not run", "producer", finalizeName, "commit", commit, "log", probed.Log)
-			return probed, "", gateFailures{}, nil
-		}
-	}
-	gate.onRerun = func(failures gateFailures) { firstRun = failures }
-	gate.onFlakyPass = func(pass flakyPass) {
-		for _, failure := range pass.failures {
-			logger.Warn("landingshed: a failure of the batch gate did not repeat", "producer", finalizeName, "commit", commit, "failure", failure, "log", pass.log)
-		}
-	}
-	if fz.gateWatched(ctx, func(gateCtx context.Context) error {
-		reason, _, result, err = gate.checkResult(gateCtx, finalizeName, fz.deps.ParentBranch)
-		return err
-	}) {
-		return result, "", gateFailures{}, nil
-	}
-	if err != nil {
-		return result, "", gateFailures{}, fail(ctx, finalizeName, err)
-	}
-	return result, reason, firstRun, nil
+	return use(gate)
 }
 
 // discardGateChanges puts back the tracked files that a gate run over commit changed in the detached task worktree.
@@ -867,7 +894,7 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	removeMark()
 
 	own := prefix[0].Commit
-	if err := fz.settleLanding(own); err != nil {
+	if _, _, err := fz.settleLanding(own); err != nil {
 		return true, fz.keptRecordFailure(ctx, "keep the run's own chain commit as the landing commit", err)
 	}
 	diffBase, err := fz.deps.FirstParent(own)
