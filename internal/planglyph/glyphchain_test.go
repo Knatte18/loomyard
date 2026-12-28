@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -56,7 +57,7 @@ func TestGlyphChain_PlanGate(t *testing.T) {
 					}
 
 					first := []string{readCardFile(t, dir, 1, "card1"), readCardFile(t, dir, 2, "card2")}
-					reparsed, err := planparser.ParsePlan(dir)
+					reparsed, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 					if err != nil {
 						t.Fatalf("ParsePlan(%q) after canonicalization returned error: %v", dir, err)
 					}

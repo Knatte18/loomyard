@@ -116,7 +116,8 @@
 //
 // The overview's optional `language:` key names a row of the language table.
 // It names the row by the row's name or by its glyph alphabet's name, so `csharp` and `dotnet` name one row.
-// An absent key names the table's absent plan language, go.
+// An absent key names go in a hub that lists languages, and none in a hub that lists none.
+// The caller tells the parse which of the two the plan's hub is.
 // The parse resolves the key against the table it is handed.
 // Every reader compares the resolved row, never the raw key.
 // The row's glyph alphabet is the plan's own, for its symbol-shaped Targets/Uses/Pairs entries.

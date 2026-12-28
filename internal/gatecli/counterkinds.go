@@ -101,6 +101,11 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil, pytestOneTest),
 	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestOneTest),
 	langtable.CounterNextest: nextestCounterKind(),
+	langtable.CounterJUnit:   junitCounterKind(anyCommandRunner, nil, nil, nil, anyCommandOneTest),
+	langtable.CounterExitCode: {
+		build:   func(out io.Writer) counter { return newExitCodeCounter(out) },
+		oneTest: anyCommandOneTest,
+	},
 }
 
 // goTestSelection returns the `-run` words that select the tests names, each a top-level test or a subtest's path.
@@ -134,6 +139,7 @@ func isSubtestOf(name, parent string) bool {
 
 // junitCounterKind returns the code of a counter kind that reads the JUnit XML file a test run writes.
 // resultsWords and ownedResultsWord are the test run's own words, and shareWords those of a narrowed share.
+// All three are nil for a test run whose tier command names the file itself.
 // one is how a call names one test of the kind.
 func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string, one oneTest) counterKind {
 	return counterKind{

@@ -167,11 +167,11 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		return findings, nil
 	}
 
-	if err := planparser.RewriteRefs(planDir, subs); err != nil {
+	if err := planparser.RewriteRefs(fullPlan.LanguageDefault, planDir, subs); err != nil {
 		return findings, err
 	}
 
-	reloaded, err := planparser.ParsePlan(planDir)
+	reloaded, err := planparser.ParsePlan(fullPlan.LanguageDefault, planDir)
 	if err != nil {
 		return findings, err
 	}

@@ -11,6 +11,7 @@ import (
 // CounterKind names the code that counts a tier's tests and judges its run from what the tier's command writes.
 // A hub's tier names one by its counter value, whatever row the hub names.
 // A row lists the kinds that read its own language's test runners.
+// A kind that reads any command's run is of no language, and no row lists it.
 type CounterKind int
 
 // The counter kinds a tier may name.
@@ -25,10 +26,14 @@ const (
 	CounterVitest
 	// CounterNextest reads the JUnit XML file cargo-nextest writes under a profile the gate declares in a tool config file.
 	CounterNextest
+	// CounterJUnit reads the JUnit XML file the tier's own command writes, whatever its test runner.
+	CounterJUnit
+	// CounterExitCode reads the command's exit code alone and counts no test.
+	CounterExitCode
 )
 
 // counterKindNames are the counter kinds' names as a tier's counter spells them, indexed by kind.
-var counterKindNames = []string{"go-json", "vstest", "pytest", "vitest", "nextest"}
+var counterKindNames = []string{"go-json", "vstest", "pytest", "vitest", "nextest", "junit", "exit-code"}
 
 // ResultsFormat names the results file a tier asks its test runner for.
 type ResultsFormat int
@@ -50,6 +55,7 @@ var resultsFormatNames = []string{"", "trx", "junit"}
 // Counter is what lym declares about one counter kind:
 // the results its tier sets, whether the tier may keep a test cache, and the facts that keep a tier run off the farm.
 // It also says whether a passing run names a project that ran no test.
+// It says whether the kind is of a language, and whether it counts tests at all.
 type Counter struct {
 	// Results is the results format the kind reads.
 	Results ResultsFormat
@@ -72,15 +78,25 @@ type Counter struct {
 	// NamesOneTestByTargetAlone says the kind's runner runs a path its command holds beside the test a later word names,
 	// so a call names one test alone only through a target.
 	NamesOneTestByTargetAlone bool
+	// OfNoLanguage says the kind reads the run of any command, so no row lists it.
+	// No words are known by which such a command runs one named test.
+	OfNoLanguage bool
+	// CommandNamesResultsFile says the tier's command itself says where the results file's path goes.
+	// lym knows no option that makes such a command write one.
+	CommandNamesResultsFile bool
+	// CountsNoTests says a run of the kind reports no count, so its zero counts say nothing of what ran.
+	CountsNoTests bool
 }
 
 // counterDeclarations are the counter kinds' declarations, indexed by kind.
 var counterDeclarations = []Counter{
-	CounterGoJSON:  {Results: ResultsNone, TestCache: true},
-	CounterVSTest:  {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true, NamesEmptyInvocation: true},
-	CounterPytest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true, NamesOneTestByTargetAlone: true},
-	CounterVitest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
-	CounterNextest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
+	CounterGoJSON:   {Results: ResultsNone, TestCache: true},
+	CounterVSTest:   {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true, NamesEmptyInvocation: true},
+	CounterPytest:   {Results: ResultsJUnit, OneInvocationPerResultsFile: true, NamesOneTestByTargetAlone: true},
+	CounterVitest:   {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
+	CounterNextest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
+	CounterJUnit:    {Results: ResultsJUnit, OneInvocationPerResultsFile: true, OfNoLanguage: true, CommandNamesResultsFile: true},
+	CounterExitCode: {Results: ResultsNone, OfNoLanguage: true, CountsNoTests: true},
 }
 
 // CounterKinds returns every counter kind a tier may name.

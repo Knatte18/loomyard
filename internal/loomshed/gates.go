@@ -251,7 +251,7 @@ func stampFindings(findings []discussionparser.Finding, path string) []discussio
 // scratchDir is the ephemeral scratch directory of the run, where an informational pass records its findings.
 // An empty scratchDir keeps them inline in the log line.
 func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.Index, pc PlanContext) shuttleengine.Gate {
-	return planGate("Plan-Gate", planparser.PlanDir(anchorPath), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
+	return planGate("Plan-Gate", pc.PlanDefault, planparser.PlanDir(anchorPath), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
 		return ValidatePlan(plan, anchorPath, worktreeRoot, index, pc)
 	})
 }
@@ -330,7 +330,7 @@ func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index 
 // They are numbered F1 on, in the order the checks give them, each carrying the card it names and its rendered text.
 // A plan that does not parse is one finding naming no card.
 func PlanGateFindings(anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]PlanGateFinding, error) {
-	plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+	plan, err := planparser.ParsePlan(pc.PlanDefault, planparser.PlanDir(anchorPath))
 	if err != nil {
 		if errors.As(err, new(*fs.PathError)) {
 			return nil, err
@@ -417,7 +417,7 @@ func unframedOverviewFindings(planDir, cause string, st *runplan.State) ([]plani
 // An informational pass is logged, and only a blocking finding fails the gate.
 // It adds one refusal to the plan checks: a writer that never records the lens review spends the re-prompt budget.
 func NewLensReviewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.Index, pc PlanContext) shuttleengine.Gate {
-	return planGate("Plan-Gate", planparser.PlanDir(anchorPath), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
+	return planGate("Plan-Gate", pc.PlanDefault, planparser.PlanDir(anchorPath), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
 		return ValidatePlanLensReview(plan, anchorPath, worktreeRoot, index, pc)
 	})
 }
@@ -495,11 +495,12 @@ func ValidateReworkPlan(plan *planparser.Plan, worktreeRoot string, index planin
 }
 
 // planGate returns a plan gate, named gateName in its log lines, that checks the plan in planDir with validate.
+// planDefault says which language a plan that names none is of.
 // On an informational pass it records the findings in a file under scratchDir and logs their count and the file's path;
 // with no scratchDir, or when the file cannot be written, the log line carries the findings inline.
-func planGate(gateName, planDir, scratchDir string, validate func(*planparser.Plan) ([]planindex.Finding, error)) shuttleengine.Gate {
+func planGate(gateName string, planDefault langtable.PlanDefault, planDir, scratchDir string, validate func(*planparser.Plan) ([]planindex.Finding, error)) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
-		plan, err := planparser.ParsePlan(planDir)
+		plan, err := planparser.ParsePlan(planDefault, planDir)
 		if err != nil {
 			if errors.As(err, new(*fs.PathError)) {
 				return shuttleengine.GateResult{}, err

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -55,7 +56,7 @@ func seedAheadRun(t *testing.T, anchorPath string, record, merged bool) string {
 // validateAheadPlan returns the result of checking the plan under anchorPath against worktreeRoot under pc.
 func validateAheadPlan(t *testing.T, anchorPath, worktreeRoot string, pc PlanContext) ([]planindex.Finding, error) {
 	t.Helper()
-	plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(anchorPath))
 	if err != nil {
 		t.Fatalf("ParsePlan() = _, %v; want nil error", err)
 	}

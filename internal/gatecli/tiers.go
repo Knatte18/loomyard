@@ -612,8 +612,17 @@ func ranWhole(runs []tierRun, number int, sc scope) bool {
 	})
 }
 
+// gateShellText is shell text of the gate's own that a tier's command takes as it is, with no quoting added.
+// The zero value adds nothing.
+type gateShellText struct {
+	// argsFront opens {args}.
+	argsFront string
+	// resultsFile is the one shell word {results_file} renders as.
+	resultsFile string
+}
+
 // renderTierCommand fills the placeholders of the tier's command.
-// They are {targets}, {test_targets}, {args}, {parallel}, {filter} and {test_timeout}.
+// They are {targets}, {test_targets}, {args}, {parallel}, {filter}, {test_timeout} and {results_file}.
 // Each target and each arg is quoted for the platform shell.
 // number is the tier's number and terms are the class filter terms of the invocation.
 // testTargets fill {test_targets}: the targets narrowed to the packages that hold a test of the tier.
@@ -621,8 +630,8 @@ func ranWhole(runs []tierRun, number int, sc scope) bool {
 // The renderings are ANDed together and with the terms ORed together.
 // Those `--filter` words then leave {args}, since `dotnet test` refuses a second `--filter`.
 // A placeholder the command does not hold is not added, so terms given to a command without {filter} filter nothing.
-// gateWord is shell text put verbatim at the front of {args}, outside the quoting the args get; "" puts nothing.
-func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, terms []string, gateWord string, args []string) (string, error) {
+// own is put in verbatim, outside the quoting the args get.
+func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, terms []string, own gateShellText, args []string) (string, error) {
 	var callerFilters []string
 	if strings.Contains(tier.Command, "{filter}") {
 		args, callerFilters = takeCallerFilters(args)
@@ -639,8 +648,8 @@ func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, ter
 	if err != nil {
 		return "", err
 	}
-	if gateWord != "" {
-		quotedArgs = slices.Insert(quotedArgs, 0, gateWord)
+	if own.argsFront != "" {
+		quotedArgs = slices.Insert(quotedArgs, 0, own.argsFront)
 	}
 	filter := ""
 	if strings.Contains(tier.Command, "{filter}") {
@@ -655,6 +664,7 @@ func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, ter
 		"{parallel}", strconv.Itoa(tier.Parallel),
 		"{filter}", filter,
 		gateslot.TestTimeoutPlaceholder, strconv.Itoa(tier.TestTimeoutMin)+"m",
+		gateslot.ResultsFilePlaceholder, own.resultsFile,
 	).Replace(tier.Command), nil
 }
 

@@ -106,7 +106,7 @@ func (p *Plan) Languages() langtable.Table {
 
 // Row returns the language row the plan's language names, and whether it names one.
 // The language names a row by the row's name or its glyph alphabet's name.
-// An absent language names the table's absent plan language.
+// An empty language, the zero value of a plan built without a parse, names the table's absent plan language.
 func (p *Plan) Row() (langtable.Row, bool) {
 	return p.Languages().PlanRow(p.Language)
 }
@@ -152,7 +152,7 @@ func isUntypedFileRenamePair(p MovePair) bool {
 }
 
 // GoToolchain reports whether the plan changes or uses code under which Go source and toolchain semantics apply.
-// It is true under a language of the go plan kind, an absent language included.
+// It is true under a language of the go plan kind, an empty language included.
 // Under another language with a glyph alphabet it is true when some ref of a parsed plan names code of that kind.
 // It is false under none and an unrecognized language.
 func (p *Plan) GoToolchain() bool {

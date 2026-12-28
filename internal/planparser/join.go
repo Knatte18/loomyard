@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // ErrJoinRefused is wrapped by every error JoinParts returns for a defect in the parts,
@@ -69,10 +71,11 @@ func refuseJoin(format string, args ...any) error {
 // An error for a defect in the parts wraps ErrJoinRefused, and no file has been written.
 // A read or write failure is returned without wrapping ErrJoinRefused;
 // running the join again rewrites the whole plan directory from the parts.
-func JoinParts(planDir, title string, parts []JoinPart) (*JoinResult, error) {
+// planDefault says which language a part's plan that names none is of, and the joined plan names its language.
+func JoinParts(planDefault langtable.PlanDefault, planDir, title string, parts []JoinPart) (*JoinResult, error) {
 	plans := make([]*Plan, len(parts))
 	for i, part := range parts {
-		plan, err := ParsePlan(part.Dir)
+		plan, err := ParsePlan(planDefault, part.Dir)
 		if err != nil {
 			return nil, refuseJoin("part %q: its plan in %s does not parse: %w; way forward: fix part %q's plan, then run lym loom join-parts again", part.Name, part.Dir, err, part.Name)
 		}

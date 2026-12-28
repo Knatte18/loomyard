@@ -91,7 +91,7 @@ func deriveTierShares(ctx context.Context, call scopeCall) (scope, error) {
 	cfg, kept := call.cfg, keptTiers(call.cfg, call.request)
 	if call.form == scopeCard && slices.ContainsFunc(kept, func(number int) bool { return !cfg.LanguageOf(cfg.Tiers[tierName(number)]).Gate.CardAsDiff }) {
 		var err error
-		if call.plan, call.cards, err = readCards(call.location, call.request.cards); err != nil {
+		if call.plan, call.cards, err = readCards(call.location, cfg.PlanDefault(), call.request.cards); err != nil {
 			return scope{}, err
 		}
 	}

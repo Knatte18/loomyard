@@ -32,6 +32,11 @@ No hub overrides a row or adds one.
   No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
 - A plan names its row in its front matter `language`, by the row's name or its glyph alphabet's name.
   Every reader compares the row the plan parse resolved, never the raw name.
+  Which row a plan without the key names depends on its hub,
+  so whoever parses a plan hands the parse the `Config.PlanDefault` of the hub's gate config.
+  A caller that reads only what no plan language changes, such as a card's number or the plan's approval,
+  hands it `langtable.HubWithLanguages` and says so in a comment;
+  a tool that knows no hub hands it that constant too.
 - A plan may change code of several languages, so a choice about one ref or file reads that ref's or file's row,
   through `internal/planparser`, and never the plan's.
   `TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet` there goes over every row with a glyph alphabet,
@@ -56,8 +61,11 @@ and a tier's counting code behind the kind the tier names.
   A new kind is a new name in `internal/langtable` and a new entry in that registry.
 - A counter kind is chosen by a hub's tier, never by a row.
   The row whose language's test runners it reads lists it in `counters`, and no other row does.
+  A kind that reads the run of any command is declared of no language, and no row lists it.
+  Such a kind is what a hub whose language has no row counts with, so it names no language or test runner.
   Its declaration states the results format its tier sets, whether it may keep a test cache,
-  whether a passing run names a project that ran no test, and the facts farm placement reads, so tier validation and placement read the declaration and never a kind's name.
+  whether a passing run names a project that ran no test, whether it counts tests at all,
+  and the facts farm placement reads, so tier validation and placement read the declaration and never a kind's name.
 - An import-reading scope kind is a language's import reader in the kind's own package, such as `internal/pythonimpact`.
   It runs over `internal/importimpact`, the closure every such kind shares.
 - A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.

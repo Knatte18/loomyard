@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -23,7 +24,7 @@ func TestParsePlan_PlanLevelSections(t *testing.T) {
 	t.Run("golden fixture exposes them verbatim", func(t *testing.T) {
 		t.Parallel()
 
-		plan, err := planparser.ParsePlan(goodPlanDir())
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, goodPlanDir())
 		if err != nil {
 			t.Fatalf("ParsePlan(%q) error = %v; want nil", goodPlanDir(), err)
 		}
@@ -68,7 +69,7 @@ func TestParsePlan_PlanLevelSections(t *testing.T) {
 			t.Fatalf("write card fixture: %v", err)
 		}
 
-		plan, err := planparser.ParsePlan(dir)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 		}
@@ -129,7 +130,7 @@ func TestParsePlan_PlanLevelSections(t *testing.T) {
 				t.Fatalf("write card fixture: %v", err)
 			}
 
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 			}
@@ -183,7 +184,7 @@ func TestParsePlan_VerifySection_ChainsEveryLine(t *testing.T) {
 				t.Fatalf("write card fixture: %v", err)
 			}
 
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 			}

@@ -100,7 +100,7 @@ func PlanReviewSkippable(deps PRReworkDeps) (bool, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return false, fmt.Errorf("loomshed: plan-review skip: stat amendment record: %w", err)
 	}
-	plan, err := ParseCommittedPlan(deps.PlanDir, deps.ReadCommitted)
+	plan, err := ParseCommittedPlan(deps.PlanDefault, deps.PlanDir, deps.ReadCommitted)
 	if err != nil {
 		return false, fmt.Errorf("loomshed: plan-review skip: parse committed plan: %w", err)
 	}
@@ -112,7 +112,7 @@ func PlanReviewSkippable(deps PRReworkDeps) (bool, error) {
 	if !found || rec.Class != ReworkClassExempt || !planparser.ReviewExempt(plan) {
 		return false, nil
 	}
-	working, err := planparser.ParsePlan(deps.PlanDir)
+	working, err := planparser.ParsePlan(deps.PlanDefault, deps.PlanDir)
 	if err != nil {
 		return false, fmt.Errorf("loomshed: plan-review skip: parse working-tree plan: %w", err)
 	}

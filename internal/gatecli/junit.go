@@ -20,22 +20,28 @@ type junitResults struct {
 	cases []junitTestCase
 	// failedSuites are the names of the testsuite elements that record a failure or an error, in file order.
 	failedSuites []string
+	// rootFailed says that the file's root element counts a failure or an error.
+	rootFailed bool
 }
 
 // junitFile is the part of a JUnit XML results file the gate reads.
 // The root is a testsuites element holding testsuite elements, or a testsuite element itself.
 type junitFile struct {
-	Suites []junitSuite    `xml:"testsuite"`
-	Cases  []junitTestCase `xml:"testcase"`
+	Failures int             `xml:"failures,attr"`
+	Errors   int             `xml:"errors,attr"`
+	Suites   []junitSuite    `xml:"testsuite"`
+	Cases    []junitTestCase `xml:"testcase"`
 }
 
 // junitSuite is one testsuite element of a JUnit XML results file.
 // A suite named by its test file's path can count a failure of the file that no test case records.
+// It may hold suites of its own.
 type junitSuite struct {
 	Name     string          `xml:"name,attr"`
 	Failures int             `xml:"failures,attr"`
 	Errors   int             `xml:"errors,attr"`
 	Cases    []junitTestCase `xml:"testcase"`
+	Suites   []junitSuite    `xml:"testsuite"`
 }
 
 // junitTestCase is one testcase element, the result of one test or of one collection failure.
@@ -54,7 +60,8 @@ type junitProblem struct {
 }
 
 // readJUnitResults returns what the JUnit XML results file at path reports: the test counts, the failed tests,
-// the names of the test cases that were not skipped, and the names of the suites that record a failure or an error.
+// and the names of the test cases that were not skipped.
+// It also returns the names of the suites that record a failure or an error, and whether the root element counts one.
 // A test case holding a failure or error element counts as failed, one holding a skipped element as skipped,
 // and any other as passed.
 // A failed test is named `<classname>.<name>`.
@@ -71,16 +78,11 @@ func readJUnitResults(path string) (junitResults, error) {
 	if err := xml.Unmarshal(data, &file); err != nil {
 		return junitResults{}, fmt.Errorf("decode %s: %w", path, err)
 	}
-	cases := file.Cases
-	var results junitResults
+	results := junitResults{cases: file.Cases, rootFailed: file.Failures > 0 || file.Errors > 0}
 	for _, suite := range file.Suites {
-		cases = append(cases, suite.Cases...)
-		if suite.Failures > 0 || suite.Errors > 0 {
-			results.failedSuites = append(results.failedSuites, suite.Name)
-		}
+		results.addSuite(suite)
 	}
-	results.cases = cases
-	for _, testCase := range cases {
+	for _, testCase := range results.cases {
 		results.counts.discovered++
 		if testCase.Skipped == nil {
 			results.nodes = append(results.nodes, testCase.node())
@@ -102,6 +104,17 @@ func readJUnitResults(path string) (junitResults, error) {
 		}
 	}
 	return results, nil
+}
+
+// addSuite adds the test cases of suite and of the suites inside it, and the names of those that record a failure.
+func (r *junitResults) addSuite(suite junitSuite) {
+	r.cases = append(r.cases, suite.Cases...)
+	if suite.Failures > 0 || suite.Errors > 0 {
+		r.failedSuites = append(r.failedSuites, suite.Name)
+	}
+	for _, inner := range suite.Suites {
+		r.addSuite(inner)
+	}
 }
 
 // node returns the name the failure report gives the test case.

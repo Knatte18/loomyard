@@ -146,6 +146,13 @@ running: A</Text></RunInfo>
 			wantCounts:   tierCounts{discovered: 1, failed: 1},
 			wantFailures: []runFailure{{test: "a.b", lines: []string{"boom"}}},
 		},
+		{
+			name: "JUnit suites inside a suite", reader: "junit", path: "nested.xml",
+			files: map[string]string{"nested.xml": `<testsuites><testsuite name="outer" failures="1"><testcase classname="o" name="a"/>` +
+				`<testsuite name="inner" failures="1"><testcase classname="i" name="b"><failure message="boom"/></testcase></testsuite></testsuite></testsuites>`},
+			wantCounts:   tierCounts{discovered: 2, passed: 1, failed: 1},
+			wantFailures: []runFailure{{test: "i.b", lines: []string{"boom"}}},
+		},
 		{name: "JUnit file that is no XML", reader: "junit", path: "not-xml.xml", files: map[string]string{"not-xml.xml": "this is not xml"}, wantErr: true},
 	}
 	for _, tt := range tests {

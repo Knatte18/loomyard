@@ -8,6 +8,8 @@
 // Each takes the plan directory, relative or absolute,
 // and writes into .scratch/plandag under the repository root, overwriting the fixed file names on every run.
 //
+// A plan with no language: key is read as a go plan, whatever hub it is from.
+//
 // The tool builds a matrix with one row per card and one column per ref any card names:
 // a glyph, `plan:` handle, file or directory.
 // A `plan:` handle a card creates and the glyph a later card names for the same member share a column.
@@ -49,6 +51,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
@@ -81,7 +84,7 @@ func main() {
 // With additiveGuess set the report also carries the critical path and speedup under the additive guess;
 // the DOT graph is the plain one either way.
 func run(planDir, outDir, dotBinary string, additiveGuess bool, stdout io.Writer) error {
-	plan, err := planparser.ParsePlan(planDir)
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, planDir)
 	if err != nil {
 		return err
 	}

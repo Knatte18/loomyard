@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -414,7 +415,8 @@ func writeSnapshot(dir string, snapshot AheadSnapshot) (approved bool, parseErr,
 	if len(snapshot.Plan) == 0 {
 		return false, nil, nil
 	}
-	plan, parseErr := planparser.ParsePlan(planDir)
+	// Only the approval is read, which no plan language changes.
+	plan, parseErr := planparser.ParsePlan(langtable.HubWithLanguages, planDir)
 	if parseErr != nil {
 		return false, parseErr, nil
 	}

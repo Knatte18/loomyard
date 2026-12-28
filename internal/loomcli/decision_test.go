@@ -1654,7 +1654,7 @@ func TestDecisionVerb_AmendsPlan(t *testing.T) {
 			t.Parallel()
 			anchor := t.TempDir()
 			tt.write(t, anchor)
-			got, found, err := planCreateTargetsReader(anchor)()
+			got, found, err := planCreateTargetsReader(hubLocationAt(t, anchor, ""))()
 			if !errors.Is(err, tt.wantErr) || found != tt.wantFound || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("planCreateTargetsReader() = %+v, %t, %v; want %+v, %t, %v", got, found, err, tt.want, tt.wantFound, tt.wantErr)
 			}

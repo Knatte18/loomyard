@@ -16,6 +16,7 @@ import (
 )
 
 // oneTest is how a counter kind's test runner is asked for one test by its full name.
+// words and named are nil for a kind of no language.
 type oneTest struct {
 	// words returns the targets and the words after them that select one test, with placeholders for its name.
 	// takesTargets says the tier's command takes a call's targets.
@@ -214,6 +215,10 @@ var nextestOneTest = oneTest{
 	},
 	readsBareWords: true,
 }
+
+// anyCommandOneTest is for a command whose words lym cannot read, so any word a call adds may pick its tests.
+// No tier of such a command has to name one test.
+var anyCommandOneTest = oneTest{readsBareWords: true}
 
 // picksTests reports whether request picks by hand which tests of tier run, or how often they run.
 // It does so by its words after `--`, by a target that names a test, or by asking for copies.

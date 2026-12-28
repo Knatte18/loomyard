@@ -13,6 +13,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -256,7 +257,7 @@ func undiscussedEntryBlocksAtPRReview(t *testing.T) {
 	// The fake writer seeds and rewrites the plan unapproved on every "plan"-role Run,
 	// so this passes only if Plan-Bouncer's approve_seam wrote the flag through env.ApprovePlan.
 	// This assertion is the only check that proves the seam fired.
-	plan, err := planparser.ParsePlan(planparser.PlanDir(env.AnchorPath))
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(env.AnchorPath))
 	if err != nil {
 		t.Fatalf("ParsePlan() error = %v; want nil", err)
 	}

@@ -243,7 +243,7 @@ func languagesOf(refs []string) []string {
 }
 
 // exportNameFindings returns what the plan's name checks find on handle under each of languages, each finding once.
-// With no language they run under the plan format's absent one.
+// With no language they run under `go`.
 func exportNameFindings(handle string, languages []string) []planparser.ValidationError {
 	if len(languages) == 0 {
 		return planparser.CheckExportName("", handle)

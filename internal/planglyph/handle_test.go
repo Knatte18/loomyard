@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -709,7 +710,7 @@ func TestBindHandles_MatchedHandleRewritesDeclaringAndReferencingCard(t *testing
 
 	// The property that matters: the bound plan still parses.
 	// The declaring card's Create group names the real glyph and reports no finding of its own.
-	reparsed, err := planparser.ParsePlan(dir)
+	reparsed, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 	if err != nil {
 		t.Fatalf("ParsePlan after binding returned error: %v", err)
 	}
@@ -915,7 +916,7 @@ func TestBindHandles_RenameNewSideHandleBinds(t *testing.T) {
 	// The bound plan still parses.
 	// The reference is now a genuine glyph,
 	// so it counts as a glyph target, which a `plan:`-prefixed ref never does.
-	reparsed, err := planparser.ParsePlan(dir)
+	reparsed, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 	if err != nil {
 		t.Fatalf("ParsePlan after binding returned error: %v", err)
 	}

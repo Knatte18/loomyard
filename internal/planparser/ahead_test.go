@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -103,7 +104,7 @@ func TestValidate_AheadScope(t *testing.T) {
 		plankit.Write(t, dir, plankit.Plan{Cards: []plankit.Card{{
 			Number: 1, Slug: "a", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"pkg/a.go"}}}, ImpactSummary: "none",
 		}}})
-		plan, err := planparser.ParsePlan(dir)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan() = _, %v; want nil error", err)
 		}

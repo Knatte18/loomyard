@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -266,32 +267,36 @@ Example:
 				return c.validatePart(cmd, part)
 			}
 
+			var pc loomshed.PlanContext
+			var err error
+			if requireApproved {
+				if pc.PlanDefault, err = hubgeom.PlanDefault(c.location); err != nil {
+					err = fmt.Errorf("loom: validate-plan: %w", err)
+				}
+			} else {
+				pc, err = c.planContext()
+			}
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+				return nil
+			}
+
 			planDir := planparser.PlanDir(c.env.AnchorPath)
 			var plan *planparser.Plan
-			var err error
 			c.progress.report(parsePlanStage)
 			if overlay {
 				var refusal string
-				plan, refusal, err = overlaidPlan(cmd.InOrStdin(), planDir)
+				plan, refusal, err = overlaidPlan(cmd.InOrStdin(), pc.PlanDefault, planDir)
 				if refusal != "" {
 					clihelp.SetExit(cmd.Context(), output.Err(out, refusal))
 					return nil
 				}
 			} else {
-				plan, err = planparser.ParsePlan(planDir)
+				plan, err = planparser.ParsePlan(pc.PlanDefault, planDir)
 			}
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: parse plan at "+planDir+": "+err.Error()))
 				return nil
-			}
-
-			var pc loomshed.PlanContext
-			if !requireApproved {
-				pc, err = c.planContext()
-				if err != nil {
-					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
-					return nil
-				}
 			}
 
 			var findings []planglyph.Finding
@@ -332,7 +337,7 @@ Example:
 }
 
 // planContext builds the context the plan checks read beyond the plan itself.
-// It holds the language's rename tools, the gate's raw-command prefixes and tier tags,
+// It holds the hub's default plan language and rename tools, the gate's raw-command prefixes and tier tags,
 // the seam-test reader and the pattern record.
 // An absent gate.yaml refuses no raw command, so the verbs stay usable in a repo without one.
 func (c *loomCLI) planContext() (loomshed.PlanContext, error) {
@@ -341,19 +346,19 @@ func (c *loomCLI) planContext() (loomshed.PlanContext, error) {
 	if err != nil {
 		return loomshed.PlanContext{}, fmt.Errorf("loom: validate-plan: %w", err)
 	}
-	var refuseRaw, tierTags []string
+	var tierTags []string
 	gateCfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(c.location))
 	switch {
 	case err == nil:
-		refuseRaw = gateCfg.RefuseRaw
 		tierTags = gateTierTags(gateCfg)
 	case !errors.Is(err, gateslot.ErrConfigAbsent):
 		return loomshed.PlanContext{}, fmt.Errorf("loom: validate-plan: %w", err)
 	}
 
 	return loomshed.PlanContext{
+		PlanDefault:        gateCfg.PlanDefault(),
 		RenameTools:        language.RenameTools,
-		RefuseRaw:          refuseRaw,
+		RefuseRaw:          gateCfg.RefuseRaw,
 		TierTags:           tierTags,
 		SeamTests:          loomshed.SeamTestReader(c.env.WorktreeRoot),
 		DecisionRecordPath: c.env.PatternRecordPath,

@@ -133,6 +133,8 @@ type RunRecord struct {
 	Passed     int    `json:"passed"`
 	Failed     int    `json:"failed"`
 	Skipped    int    `json:"skipped"`
+	// Uncounted is set on a run whose counter reads no count of tests, so the four counts above say nothing of what ran.
+	Uncounted bool `json:"uncounted,omitempty"`
 	// Launches lists, per package whose test binary ran, how long the binary took to launch.
 	// It is empty for a tier that reads no packages and for a run that launched none,
 	// and it is absent from a record written before the field existed.
@@ -513,6 +515,7 @@ const ScopeRefusedKey = "scope_refused"
 // A carried tier is marked with `carried` after its scope form, and names no host, since it ran nowhere.
 // Any other tier names its host after its scope form, then `farm-throttled` when placed under a farm machine's throttle:
 // `host local` for a record that names no host, and `host farm:<machine>` for one that names the farm machine.
+// A run whose counter reads no count of tests adds `no tests counted` before the wait.
 // The line shows the wait for the tier's gate slots and the run's own wall time as separate values,
 // so the run's time reads without the contention for slots.
 func TierSummaryLine(record RunRecord, logPath string) string {
@@ -524,6 +527,9 @@ func TierSummaryLine(record RunRecord, logPath string) string {
 		scope += " host local" + throttleNote(record.Placement)
 	default:
 		scope += " host farm:" + record.Host + throttleNote(record.Placement)
+	}
+	if record.Uncounted {
+		scope += " no tests counted"
 	}
 	return fmt.Sprintf("gate test: tier%d %s wait %.1fs discovered %d passed %d failed %d skipped %d wall %.1fs exit %d log %s",
 		record.Tier, scope, record.SlotWaitSeconds(), record.Discovered, record.Passed, record.Failed, record.Skipped, record.WallSec, record.ExitCode, logPath)

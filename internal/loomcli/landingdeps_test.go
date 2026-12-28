@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -231,27 +232,29 @@ func TestFixerTestFileMatcher(t *testing.T) {
 	// A recipe with no Plan-Write row matches the union over languages,
 	// and one with such a row judges a source file by its own row, beside the live plan's language.
 	tests := []struct {
-		name    string
-		recipe  string
-		planDir string
-		path    string
-		want    bool
+		name        string
+		recipe      string
+		planDefault langtable.PlanDefault
+		planDir     string
+		path        string
+		want        bool
 	}{
-		{"DarnUnionGoTest", shedrun.RecipeDarn, "", "a/b_test.go", true},
-		{"DarnUnionCsharpTest", shedrun.RecipeDarn, "", "a/BTests.cs", true},
-		{"DarnUnionSource", shedrun.RecipeDarn, "", "a/b.go", false},
-		{"PawlUnionCsharpTest", shedrun.RecipePawl, "", "a/BTests.cs", true},
-		{"LoomNoLanguageReadsGo", shedrun.RecipeTapestry, writePlan(t, ""), "a/b_test.go", true},
-		{"LoomNoLanguageSourceIsNotATest", shedrun.RecipeTapestry, writePlan(t, ""), "a/b.go", false},
-		{"LoomCsharpPlanJudgesAGoTestByItsOwnRow", shedrun.RecipeTapestry, writePlan(t, "csharp"), "a/b_test.go", true},
-		{"LoomCsharpPlanJudgesAGoSourceByItsOwnRow", shedrun.RecipeTapestry, writePlan(t, "csharp"), "a/b.go", false},
-		{"LoomCsharpPlanMatchesCsharpTests", shedrun.RecipeTapestry, writePlan(t, "csharp"), "a/BTests.cs", true},
-		{"LoomUnparseablePlanCountsEveryFile", shedrun.RecipeTapestry, unparseable, "a/b.go", true},
+		{"DarnUnionGoTest", shedrun.RecipeDarn, langtable.HubWithLanguages, "", "a/b_test.go", true},
+		{"DarnUnionCsharpTest", shedrun.RecipeDarn, langtable.HubWithLanguages, "", "a/BTests.cs", true},
+		{"DarnUnionSource", shedrun.RecipeDarn, langtable.HubWithLanguages, "", "a/b.go", false},
+		{"PawlUnionCsharpTest", shedrun.RecipePawl, langtable.HubWithLanguages, "", "a/BTests.cs", true},
+		{"LoomNoLanguageReadsGo", shedrun.RecipeTapestry, langtable.HubWithLanguages, writePlan(t, ""), "a/b_test.go", true},
+		{"LoomNoLanguageSourceIsNotATest", shedrun.RecipeTapestry, langtable.HubWithLanguages, writePlan(t, ""), "a/b.go", false},
+		{"LoomNoLanguageInAHubThatListsNoneCountsEveryFile", shedrun.RecipeTapestry, langtable.HubWithoutLanguages, writePlan(t, ""), "a/b.go", true},
+		{"LoomCsharpPlanJudgesAGoTestByItsOwnRow", shedrun.RecipeTapestry, langtable.HubWithLanguages, writePlan(t, "csharp"), "a/b_test.go", true},
+		{"LoomCsharpPlanJudgesAGoSourceByItsOwnRow", shedrun.RecipeTapestry, langtable.HubWithLanguages, writePlan(t, "csharp"), "a/b.go", false},
+		{"LoomCsharpPlanMatchesCsharpTests", shedrun.RecipeTapestry, langtable.HubWithLanguages, writePlan(t, "csharp"), "a/BTests.cs", true},
+		{"LoomUnparseablePlanCountsEveryFile", shedrun.RecipeTapestry, langtable.HubWithLanguages, unparseable, "a/b.go", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := fixerTestFileMatcher(tt.recipe, tt.planDir)(tt.path); got != tt.want {
+			if got := fixerTestFileMatcher(tt.recipe, tt.planDefault, tt.planDir)(tt.path); got != tt.want {
 				t.Errorf("fixerTestFileMatcher(%s, %q)(%q) = %t; want %t", tt.recipe, tt.planDir, tt.path, got, tt.want)
 			}
 		})

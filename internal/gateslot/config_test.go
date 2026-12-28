@@ -482,7 +482,11 @@ func TestLoadConfig_TierCounterRulesComeFromTheDeclarations(t *testing.T) {
 	t.Parallel()
 	formats := []langtable.ResultsFormat{langtable.ResultsNone, langtable.ResultsTRX, langtable.ResultsJUnit}
 	tierLine := func(kind langtable.CounterKind, format langtable.ResultsFormat, testCache bool) string {
-		line := `tiers: {tier0: {command: "run {args}", timeout_min: 5, counter: ` + kind.String()
+		command := "run {args}"
+		if kind.Declaration().CommandNamesResultsFile {
+			command = "run --xml {results_file}"
+		}
+		line := `tiers: {tier0: {command: "` + command + `", timeout_min: 5, counter: ` + kind.String()
 		if format != langtable.ResultsNone {
 			line += ", results: " + format.String()
 		}
@@ -639,8 +643,11 @@ func TestLoadConfig(t *testing.T) {
 		{"tier without command", baseKeys + `tiers: {tier0: {timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.command": missing; want the shell command a run executes` + fixIt},
 		{"tier without timeout_min", baseKeys + `tiers: {tier0: {command: x, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.timeout_min": missing; want at least 1` + fixIt},
 		{"tier with timeout_min 0", baseKeys + `tiers: {tier0: {command: x, timeout_min: 0, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.timeout_min": 0; want at least 1` + fixIt},
-		{"tier without counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5}}`, Config{}, `config key "gate.tiers.tier0.counter": missing; want go-json, vstest, pytest, vitest or nextest` + fixIt},
-		{"tier with an unknown counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: tap}}`, Config{}, `config key "gate.tiers.tier0.counter": "tap"; want go-json, vstest, pytest, vitest or nextest` + fixIt},
+		{"tier without counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5}}`, Config{}, `config key "gate.tiers.tier0.counter": missing; want go-json, vstest, pytest, vitest, nextest, junit or exit-code` + fixIt},
+		{"tier with an unknown counter", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: tap}}`, Config{}, `config key "gate.tiers.tier0.counter": "tap"; want go-json, vstest, pytest, vitest, nextest, junit or exit-code` + fixIt},
+		{"a junit tier whose command names no results file", baseKeys + `tiers: {tier0: {command: "x {args}", timeout_min: 5, counter: junit, results: junit}}`, Config{}, `config key "gate.tiers.tier0.counter": "junit", but the command holds no {results_file}; want {results_file} in the command, where it names the file to write its results to` + fixIt},
+		{"a results file no counter reads", baseKeys + `tiers: {tier0: {command: "x {results_file}", timeout_min: 5, counter: exit-code}}`, Config{}, `config key "gate.tiers.tier0.command": holds {results_file}, which the counter "exit-code" does not read; want counter junit, or no {results_file}` + fixIt},
+		{"billed false under a counter of no language", baseKeys + `tiers: {tier3: {command: "x {args}", billed: false, timeout_min: 5, counter: exit-code}}`, Config{}, `config key "gate.tiers.tier3.billed": false, but the counter "exit-code" reads any command's run, so lym knows no words that name one test; want the tests under another tier number, or no billed` + fixIt},
 		{"command with {targets} and no all_targets", baseKeys + `tiers: {tier0: {command: "go test {targets}", timeout_min: 5, counter: go-json}}`, Config{}, `config key "gate.tiers.tier0.all_targets": missing; want the targets of a whole run, since the command holds {targets} or {test_targets}` + fixIt},
 		{"command with {test_targets} alone and no all_targets", baseKeys + `tiers: {tier0: {command: "go test {test_targets}", timeout_min: 5, counter: go-json}}`, Config{}, `config key "gate.tiers.tier0.all_targets": missing; want the targets of a whole run, since the command holds {targets} or {test_targets}` + fixIt},
 		{"tier with parallel 0", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest, parallel: 0}}`, Config{}, `config key "gate.tiers.tier0.parallel": 0; want at least 1` + fixIt},

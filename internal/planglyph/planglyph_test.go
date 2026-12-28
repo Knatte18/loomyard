@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -199,7 +200,7 @@ func TestCanonicalizeHandles_ReportsWhetherItRewrote(t *testing.T) {
 			"**Edit:**\n- `sub/other.go`\n\n**Intent:** one\n\n**ImpactSummary:** none\n"})
 
 		before := readCardFile(t, dir, 1, "card1")
-		overlay, err := planparser.NewOverlay(dir, map[string]string{
+		overlay, err := planparser.NewOverlay(langtable.HubWithLanguages, dir, map[string]string{
 			"01-card1.md": "# Card 1 — card1\n\n**Create:**\n- `plan:sub#Draft` -> `func Actual() {}`\n\n**Intent:** one\n",
 		})
 		if err != nil {

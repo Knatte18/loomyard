@@ -222,6 +222,7 @@
 // `gate.tiers.tier3.billed: false` says BilledTier drives no billed LLM session on the hub.
 // The tier is then an ordinary one: a green run is carried, and a run's agent may run one named test of it.
 // Its command holds `{args}`, and `{targets}` too under a counter kind that names one test through a target alone.
+// Its counter kind is of a language, since no other says how its command runs one named test.
 // A hub that leaves the key out has a billed tier3, and no other tier may set it.
 // A Tier's `gate.tiers.<tier>.tmux: true` says its tests drive a tmux server, whatever the tier's number.
 // A run's agent then has to name a package of the tier, so its command takes targets.
@@ -230,6 +231,8 @@
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
 // A Tier's `gate.tiers.<tier>.counter` names a counter kind `internal/langtable` declares,
 // and its `gate.tiers.<tier>.results` the results format that kind reads, or none where the kind lets it be none.
+// A counter kind of no language takes any command:
+// one kind reads the results file the command writes at ResultsFilePlaceholder, and one the command's exit code alone.
 // A Tier's `gate.tiers.<tier>.test_cache: true` lets `go test` keep and reuse its results;
 // only a tier whose counter kind may keep a test cache may set it.
 // A Tier's `memory_mb` caps the memory its command holds with every process it starts.

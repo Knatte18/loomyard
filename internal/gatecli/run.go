@@ -725,7 +725,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 // The tier took no slot and ran no command, and reportCarried returns its pass.
 func (e *execution) reportCarried(run tierRun, reusedFrom []string) runEnd {
 	now := time.Now()
-	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: now, End: now, Outcome: "passed", Carried: true, ReusedFrom: reusedFrom}
+	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: now, End: now, Outcome: "passed", Carried: true, ReusedFrom: reusedFrom, Uncounted: run.tier.CountsNoTests()}
 	printLine(e.request.stderr, carriedLine(runLabel(run), reusedFrom))
 	return e.report(run, tierResult{record: record}, slotWait{start: now, held: now})
 }

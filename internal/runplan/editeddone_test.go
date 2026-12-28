@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -48,7 +49,7 @@ func TestEditedDoneCards(t *testing.T) {
 			1: {Slug: "one", Terminal: true, Status: "done", Cards: []string{"01-one"}, CardHashes: map[string]string{"01-one": hex.EncodeToString(sum[:])}},
 		}}
 
-		diskPlan, err := planparser.ParsePlan(planDir)
+		diskPlan, err := planparser.ParsePlan(langtable.HubWithLanguages, planDir)
 		if err != nil {
 			t.Fatalf("ParsePlan(...) returned error: %v", err)
 		}
@@ -56,7 +57,7 @@ func TestEditedDoneCards(t *testing.T) {
 			t.Errorf("EditedDoneCards(disk plan) = %v, %v; want nothing for a card that hashes as recorded", got, err)
 		}
 
-		overlay, err := planparser.NewOverlay(planDir, map[string]string{"01-one.md": string(onDisk) + "\nproposed edit\n"})
+		overlay, err := planparser.NewOverlay(langtable.HubWithLanguages, planDir, map[string]string{"01-one.md": string(onDisk) + "\nproposed edit\n"})
 		if err != nil {
 			t.Fatalf("NewOverlay(...) returned error: %v", err)
 		}

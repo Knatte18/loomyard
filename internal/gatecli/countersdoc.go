@@ -6,6 +6,12 @@
 // A tier's output goes through a counter of a kind declared for the tier.
 // The counter passes the output on and counts the tier's tests.
 // Whether a tier may go to the farm comes from its kind's declaration, never from its name.
+// Two kinds belong to no language and take any command.
+// `junit` reads the JUnit XML file the command writes at the path `{results_file}` gives it.
+// Such a run fails too when the command exits 0 over a file that records a failure.
+// `exit-code` goes by the command's exit code alone.
+// The summary line of such a tier says `no tests counted`, its record carries `uncounted`,
+// and its failure report shows the last lines of the output.
 // A tier that sets no `results` keeps the console counts.
 // With `results: junit`, the counts and failed tests come from one JUnit XML file per invocation.
 // With `results: trx`, they come from the TRX files the gate asks for, and replace the console counts.

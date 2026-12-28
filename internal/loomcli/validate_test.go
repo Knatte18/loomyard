@@ -362,6 +362,31 @@ func TestValidatePlanCmd(t *testing.T) {
 		writeConfigFile(t, boardConfigFile(c.location.HubPath, "gate"), gateConfigWithTwoTiers())
 		return c
 	}
+	// awkPlanIn returns a build of a plan over the files of a small awk project, which names no language.
+	// The project's hub holds gateConfig.
+	awkPlanIn := func(gateConfig string) func(t *testing.T, anchorPath string) *loomCLI {
+		return func(t *testing.T, anchorPath string) *loomCLI {
+			plankit.Write(t, planparser.PlanDir(anchorPath), plankit.Plan{
+				Approved: true,
+				Cards: []plankit.Card{{
+					Number:  1,
+					Slug:    "count-words",
+					Summary: "count words",
+					Groups: []plankit.Group{
+						{Label: "Edit", Targets: []string{"src/count.awk", "src/Makefile"}},
+						{Label: "Create", Targets: []string{"tests/words"}},
+					},
+					Intent:        "count the words of each line.",
+					ImpactSummary: "no other file reads the script.",
+				}},
+			})
+			c := noPlan(t, anchorPath)
+			c.env.WorktreeRoot = plankit.Repo(t, map[string]string{"src/count.awk": "END { print NR }\n", "src/Makefile": "test:\n\ttests/lines\n"})
+			writeConfigFile(t, boardConfigFile(c.location.HubPath, "gate"), gateConfig)
+			return c
+		}
+	}
+	const hubWithNoLanguage = "slots: 2\n"
 	tests := []struct {
 		name     string
 		build    func(t *testing.T, anchorPath string) *loomCLI
@@ -391,6 +416,13 @@ func TestValidatePlanCmd(t *testing.T) {
 		{
 			name: "RequireApprovedValidatesThroughTheWiredIndex", build: wiredIndexPlan, args: requireApproved,
 			wantExit: 1, checkEnvelope: true, wantFindings: []string{"wired-index[blocking]"},
+		},
+		// A plan that names no language is checked as a go plan only in a hub that lists languages.
+		{name: "NoLanguageInAHubThatListsNone", build: awkPlanIn(hubWithNoLanguage), checkEnvelope: true, wantOK: true},
+		{name: "NoLanguageInAHubThatListsNoneRequireApproved", build: awkPlanIn(hubWithNoLanguage), args: requireApproved, checkEnvelope: true, wantOK: true},
+		{
+			name: "NoLanguageInAHubThatListsOne", build: awkPlanIn(hubWithNoLanguage + "languages: {python: {}}\n"),
+			wantExit: 1, checkEnvelope: true, wantFindings: []string{"directory-target"},
 		},
 		{name: "ParseFault_NoPlanDirectory", build: noPlan, wantExit: 1, checkEnvelope: true},
 		{name: "ParseFault_NoPlanDirectoryRequireApproved", build: noPlan, args: requireApproved, wantExit: 1, checkEnvelope: true},

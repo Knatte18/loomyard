@@ -521,7 +521,7 @@ func (t Table) UnrowedScriptInterpreters() []string {
 	return slices.Clone(t.unrowedScriptInterpreters)
 }
 
-// AbsentPlanLanguage is the language a plan with no language names.
+// AbsentPlanLanguage is the language a plan with no language names in a hub that lists languages.
 const AbsentPlanLanguage = "go"
 
 // PlanRow returns the row a plan's language names, and whether one does.

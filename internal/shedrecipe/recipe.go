@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
@@ -167,6 +168,8 @@ type Env struct {
 	// PatternRecordPath is the told decision record whose declared PATTERN the Bouncer renders in its review rows.
 	// Empty on a darn run, which takes no PATTERN declaration.
 	PatternRecordPath string
+	// PlanDefault says which language a plan that names none is of, read by the plan gates.
+	PlanDefault langtable.PlanDefault
 	// RenameTools is the hub's language.rename_tools list, read by the plan gates' rename-tool-missing check.
 	RenameTools []string
 	// RefuseRaw is the hub's gate.refuse_raw list for the plan gates' verify-raw-command check; empty refuses nothing.

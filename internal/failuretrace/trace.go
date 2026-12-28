@@ -320,22 +320,22 @@ func commitRange(from, to string) verifytree.CommitRange {
 }
 
 // NewTracer returns a function that traces a failed verify log at head over the worktree at worktreeRoot.
-// The plan and the run state are those under anchorPath, and gateConfig supplies the hub's language row.
+// The plan and the run state are those under anchorPath, and gateConfig supplies the hub's languages.
 // The worktree must be the clean tree the verify ran on at head:
 // a path is taken to exist at head when it exists there.
 func NewTracer(worktreeRoot, anchorPath string, gateConfig func() (gateslot.Config, error)) func(log, head string) (verifytree.FailureTrace, error) {
 	return func(log, head string) (verifytree.FailureTrace, error) {
-		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+		cfg, err := gateConfig()
+		if err != nil {
+			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the gate config: %w", err)
+		}
+		plan, err := planparser.ParsePlan(cfg.PlanDefault(), planparser.PlanDir(anchorPath))
 		if err != nil {
 			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the plan: %w", err)
 		}
 		state, err := weaverengine.RunState(weaverengine.StateDeps{AnchorRoot: anchorPath})
 		if err != nil {
 			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the implementer state: %w", err)
-		}
-		cfg, err := gateConfig()
-		if err != nil {
-			return verifytree.FailureTrace{}, fmt.Errorf("failuretrace: read the gate config: %w", err)
 		}
 		return Trace(Input{
 			Log:  log,

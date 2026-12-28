@@ -540,11 +540,10 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	languageSkills := language.Skills
 	// An absent gate.yaml renders gate_tiers as none and refuses no raw command; another load error names its way forward.
 	gateTiers := "none"
-	var refuseRaw, tierTags []string
+	var tierTags []string
 	gateCfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(location))
 	if err == nil {
 		gateTiers = gateCfg.TiersValue()
-		refuseRaw = gateCfg.RefuseRaw
 		tierTags = gateTierTags(gateCfg)
 	} else if !errors.Is(err, gateslot.ErrConfigAbsent) {
 		return err
@@ -625,10 +624,10 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	statusPath := shedrun.StatusFile(location, c.runID)
 	statusLockPath := shedrun.StatusLock(location, c.runID)
 
-	// reworkDeps opens nothing at wire time.
-	// Every closure reads or writes on demand, since wire() also runs for status/pause.
+	// reworkDeps opens nothing here: its closures read or write on demand, since wire() also runs for status/pause.
 	reworkDeps := loomshed.PRReworkDeps{
 		PlanDir:       planparser.PlanDir(anchorPath),
+		PlanDefault:   gateCfg.PlanDefault(),
 		ReworkDir:     loomengine.LoomReworkDir(location),
 		ReworkDirRel:  loomengine.LoomReworkDirRel(),
 		ReviewsDir:    loomengine.LoomReviewsDir(location),
@@ -816,7 +815,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		RunRecord:          func() string { return loomshed.RunRecordNote(anchorPath) },
 		GateTiers:          gateTiers,
 		RenameTools:        language.RenameTools,
-		RefuseRaw:          refuseRaw,
+		PlanDefault:        gateCfg.PlanDefault(),
+		RefuseRaw:          gateCfg.RefuseRaw,
 		TierTags:           tierTags,
 		StatusPath:         statusPath,
 		StatusLockPath:     statusLockPath,

@@ -55,11 +55,11 @@
 // `row_refusals` says by language row why a farm takes no run of that row, on the object or a further peer's entry.
 // The top-level fields describe the first peer, and `farms` lists every connected farm.
 //
-// A tier goes to the farm only when it counts with `go-json`, `vstest`, `pytest`, `vitest` or `nextest`.
+// A tier of any counter kind may go to the farm.
 // Its run takes no `--copies` and no `-overlay` flag, and the tier does not set `gate.tiers.<tier>.memory_mb`.
-// `vstest`, `pytest`, `vitest` and `nextest` tiers run one invocation at most.
+// A `vstest` tier, and one with `results: junit`, runs one invocation at most.
 // A `vstest` tier requests no TRX file.
-// `pytest`, `vitest` and `nextest` tiers get their JUnit XML file back from the farm.
+// A tier with `results: junit` gets its JUnit XML file back from the farm.
 // Files that a farm run writes in its tree, new or changed and not git-ignored, come back to the worktree.
 // Writes to git-ignored paths, tracked files an ignore pattern matches included, neither come back nor get named.
 // A local run leaves such writes in the worktree.

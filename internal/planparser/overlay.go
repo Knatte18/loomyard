@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // ErrOverlayName is the sentinel NewOverlay wraps
@@ -23,12 +25,14 @@ var ErrOverlayFileMissing = errors.New("planparser: overlay card file is missing
 // Overlay is a plan directory with proposed full contents laid over its files.
 // It adds and removes no file: only 00-overview.md and the card files the Card Index on disk lists can be overlaid.
 type Overlay struct {
-	planDir string
-	files   map[string][]byte
+	planDefault langtable.PlanDefault
+	planDir     string
+	files       map[string][]byte
 }
 
 // NewOverlay returns the Overlay of planDir holding files, proposed full contents keyed by plan file name.
-func NewOverlay(planDir string, files map[string]string) (*Overlay, error) {
+// planDefault says which language a plan that names none is of.
+func NewOverlay(planDefault langtable.PlanDefault, planDir string, files map[string]string) (*Overlay, error) {
 	onDisk := func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(planDir, name)) }
 	overview, err := readOverview(planDir, onDisk)
 	if err != nil {
@@ -53,12 +57,12 @@ func NewOverlay(planDir string, files map[string]string) (*Overlay, error) {
 		}
 		proposed[name] = []byte(content)
 	}
-	return &Overlay{planDir: planDir, files: proposed}, nil
+	return &Overlay{planDefault: planDefault, planDir: planDir, files: proposed}, nil
 }
 
 // Parse parses the overlaid plan and records the overlay on the returned Plan.
 func (o *Overlay) Parse() (*Plan, error) {
-	plan, err := ParsePlanFrom(o.planDir, o.readFile)
+	plan, err := ParsePlanFrom(o.planDefault, o.planDir, o.readFile)
 	if err != nil {
 		return nil, err
 	}
@@ -82,9 +86,9 @@ func (p *Plan) ReadFile(name string) ([]byte, error) {
 // Prose that contains the same text is left alone.
 func (p *Plan) RewriteRefs(subs map[string]string) error {
 	if p.overlay != nil {
-		return rewriteRefsIn(p.Dir, subs, p.overlay.readFile, p.overlay.writeFile)
+		return rewriteRefsIn(p.LanguageDefault, p.Dir, subs, p.overlay.readFile, p.overlay.writeFile)
 	}
-	return RewriteRefs(p.Dir, subs)
+	return RewriteRefs(p.LanguageDefault, p.Dir, subs)
 }
 
 // Reparse parses the plan again from its source:
@@ -96,7 +100,7 @@ func (p *Plan) Reparse() (*Plan, error) {
 	if p.overlay != nil {
 		reparsed, err = p.overlay.Parse()
 	} else {
-		reparsed, err = ParsePlan(p.Dir)
+		reparsed, err = ParsePlan(p.LanguageDefault, p.Dir)
 	}
 	if err != nil {
 		return nil, err

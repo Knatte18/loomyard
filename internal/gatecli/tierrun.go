@@ -521,6 +521,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.TimedOut = end.timedOut
 	record.Outcome = gatecore.RunOutcome(exit)
 	record.Discovered, record.Passed, record.Failed, record.Skipped = counts.discovered, counts.passed, counts.failed, counts.skipped
+	record.Uncounted = run.tier.CountsNoTests()
 	record.Launches = counter.Launches()
 	times := counter.PackageTimes()
 	// The filter is judged on the call's own words, since the gate's own skip of held tests leaves a run whole.
@@ -846,7 +847,10 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 // After a passing `vstest` command that reported no test, it hands notice the line naming it.
 func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir string, counter counter, guards gaterun.Guards, request testRequest, notice func(string)) (command string, exit int, stops gaterun.Stops, refusal string) {
 	results, args := startInvocationResults(run, counter, inv.share)
-	command, err := renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, "", args)
+	resultsFile, err := quoteAll([]string{results.path})
+	if err == nil {
+		command, err = renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, gateShellText{resultsFile: resultsFile[0]}, args)
+	}
 	if err != nil {
 		results.discard()
 		return "", 0, gaterun.Stops{}, err.Error()

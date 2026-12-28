@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // singleRefLineRe matches a bullet payload that is one backtick-wrapped ref and nothing else.
@@ -21,21 +23,23 @@ var singleRefLineRe = regexp.MustCompile("^`([^`]+)`$")
 // Prose that contains the same text is left alone.
 // A Create declaration bullet whose handle binds to a real glyph collapses to a plain ref bullet.
 // A card file whose bytes do not change is left byte-identical, and an empty or unmatched subs map writes nothing.
-func RewriteRefs(planDir string, subs map[string]string) error {
+// planDefault says which language a plan that names none is of.
+func RewriteRefs(planDefault langtable.PlanDefault, planDir string, subs map[string]string) error {
 	return rewriteRefsIn(
-		planDir, subs,
+		planDefault, planDir, subs,
 		func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(planDir, name)) },
 		func(name string, data []byte) error { return os.WriteFile(filepath.Join(planDir, name), data, 0o644) },
 	)
 }
 
 // rewriteRefsIn applies subs to the plan whose files read returns, writing each changed card file through write.
-func rewriteRefsIn(planDir string, subs map[string]string, read func(name string) ([]byte, error), write func(name string, data []byte) error) error {
+// planDefault says which language a plan that names none is of.
+func rewriteRefsIn(planDefault langtable.PlanDefault, planDir string, subs map[string]string, read func(name string) ([]byte, error), write func(name string, data []byte) error) error {
 	if len(subs) == 0 {
 		return nil
 	}
 
-	plan, err := ParsePlanFrom(planDir, read)
+	plan, err := ParsePlanFrom(planDefault, planDir, read)
 	if err != nil {
 		return err
 	}

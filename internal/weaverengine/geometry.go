@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/runplan"
@@ -79,6 +80,8 @@ type Geometry struct {
 	// SpecsDir is the told absolute directory the deployed normative specs are read from.
 	SpecsDir string
 	PlanDir  string
+	// PlanDefault says which language a plan that names none is of.
+	PlanDefault langtable.PlanDefault
 	// VerifyDir is the told directory of the worktree's verified-tree record, running marker and verify log.
 	VerifyDir string
 	// GateSlots is the told pool every gate run acquires a gate slot from.

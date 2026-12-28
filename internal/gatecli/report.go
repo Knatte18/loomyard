@@ -361,6 +361,9 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 				call.passed += record.Passed
 				call.failed += record.Failed
 				call.skipped += record.Skipped
+				if record.Uncounted {
+					call.uncountedRuns++
+				}
 				if moved := record.SkippedRerun; moved != nil {
 					call.skippedRerunTests += moved.Tests
 					call.skippedRerunBinaries += moved.Binaries
@@ -408,6 +411,7 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		callRows[i] = map[string]any{
 			"call_id": id, "slug": call.slug, "gate_key": call.label, "start": call.start.Format(time.RFC3339),
 			"discovered": call.discovered, "passed": call.passed, "failed": call.failed, "skipped": call.skipped,
+			"uncounted_runs":      call.uncountedRuns,
 			"skipped_rerun_tests": call.skippedRerunTests, "skipped_rerun_binaries": call.skippedRerunBinaries,
 		}
 	}
@@ -596,6 +600,7 @@ type callCounts struct {
 	slug, label                             string
 	start                                   time.Time
 	discovered, passed, failed, skipped     int
+	uncountedRuns                           int
 	skippedRerunTests, skippedRerunBinaries int
 }
 

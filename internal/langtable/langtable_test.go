@@ -47,8 +47,8 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 	}
 	// A counter no row lists would let a tier of its language pass for one of the hub's own.
 	for _, kind := range langtable.CounterKinds() {
-		if _, owned := langtable.Shipped().CounterOwner(kind); !owned {
-			t.Errorf("Shipped().CounterOwner(%s) found no row; want the row whose test runner it reads", kind)
+		if row, owned := langtable.Shipped().CounterOwner(kind); owned == kind.Declaration().OfNoLanguage {
+			t.Errorf("Shipped().CounterOwner(%s) = row %q, %t; want a row exactly for a kind of a language", kind, row.Name, owned)
 		}
 	}
 	for _, tt := range tests {

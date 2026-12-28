@@ -116,7 +116,7 @@ func resumeAttempts(deps RunDeps, st *State) (stopCause string, err error) {
 	if len(open) == 0 {
 		return "", nil
 	}
-	plan, err := planparser.ParsePlan(deps.Geom.PlanDir)
+	plan, err := planparser.ParsePlan(deps.Geom.PlanDefault, deps.Geom.PlanDir)
 	if err != nil {
 		return "", err
 	}

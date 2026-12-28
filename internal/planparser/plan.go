@@ -55,8 +55,11 @@ type Plan struct {
 	// Language mirrors the overview frontmatter's optional language: key.
 	// It names a row of the language table by the row's name or by its glyph alphabet's name.
 	// A row with no glyph alphabet, such as none, opts the plan out of glyphs.
-	// A parsed plan with no key holds the table's absent plan language.
+	// A parsed plan with no key holds the language LanguageDefault names.
 	Language string
+
+	// LanguageDefault says which language the plan is of when its overview has no language: key.
+	LanguageDefault langtable.PlanDefault
 
 	// languages is the language table Language resolves against, the one the parse was handed.
 	// It is nil on a plan built without a parse, which resolves against the shipped table.

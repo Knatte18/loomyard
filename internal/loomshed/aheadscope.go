@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -54,7 +55,7 @@ func setAheadScope(plan *planparser.Plan, anchorPath string, skip bool) error {
 	if skip {
 		return nil
 	}
-	scope, err := aheadScope(anchorPath)
+	scope, err := aheadScope(plan.LanguageDefault, anchorPath)
 	plan.Ahead = scope
 	return err
 }
@@ -62,7 +63,8 @@ func setAheadScope(plan *planparser.Plan, anchorPath string, skip bool) error {
 // aheadScope returns what the snapshot plans under anchorPath create.
 // It returns nil when no plan-ahead record exists there, the record is marked merged or there is no snapshot.
 // A snapshot holding no plan file adds nothing.
-func aheadScope(anchorPath string) (*planparser.AheadScope, error) {
+// planDefault says which language a snapshot plan that names none is of.
+func aheadScope(planDefault langtable.PlanDefault, anchorPath string) (*planparser.AheadScope, error) {
 	dirs, err := AheadSnapshotDirs(anchorPath)
 	if err != nil || len(dirs) == 0 {
 		return nil, err
@@ -77,7 +79,7 @@ func aheadScope(anchorPath string) (*planparser.AheadScope, error) {
 		if err != nil {
 			return nil, fmt.Errorf("loomshed: list the snapshot plan in %s: %w; way forward: %s", planDir, err, retakeSnapshots)
 		}
-		plan, err := planparser.ParsePlan(planDir)
+		plan, err := planparser.ParsePlan(planDefault, planDir)
 		if err != nil {
 			return nil, fmt.Errorf("loomshed: the snapshot plan in %s does not parse: %w; way forward: %s", planDir, err, retakeSnapshots)
 		}

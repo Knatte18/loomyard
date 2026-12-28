@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -124,7 +125,7 @@ func TestParsePlan_Overview(t *testing.T) {
 			}
 			dir := writePlanFiles(t, files)
 
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 			}
@@ -220,7 +221,7 @@ func TestParsePlan_Overview_Errors(t *testing.T) {
 				dir = writePlanFiles(t, map[string]string{"00-overview.md": tt.content})
 			}
 
-			_, err := planparser.ParsePlan(dir)
+			_, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err == nil {
 				t.Fatalf("ParsePlan(%q) error = nil; want error containing %q", dir, tt.wantSubstr)
 			}
@@ -260,11 +261,11 @@ func TestParsePlanFrom(t *testing.T) {
 		}
 		dir := writePlanFiles(t, files)
 
-		want, err := planparser.ParsePlan(dir)
+		want, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 		}
-		got, err := planparser.ParsePlanFrom(dir, mapReader(files))
+		got, err := planparser.ParsePlanFrom(langtable.HubWithLanguages, dir, mapReader(files))
 		if err != nil {
 			t.Fatalf("ParsePlanFrom() error = %v; want nil", err)
 		}
@@ -276,7 +277,7 @@ func TestParsePlanFrom(t *testing.T) {
 	t.Run("absent card file", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := planparser.ParsePlanFrom("plan", mapReader(map[string]string{"00-overview.md": minimalOverview}))
+		_, err := planparser.ParsePlanFrom(langtable.HubWithLanguages, "plan", mapReader(map[string]string{"00-overview.md": minimalOverview}))
 		if err == nil {
 			t.Fatal("ParsePlanFrom() error = nil; want card-file-not-found error")
 		}
@@ -297,7 +298,7 @@ func TestParsePlan_CardHeading(t *testing.T) {
 			"00-overview.md": minimalOverview,
 			"01-only.md":     "# Card 1 — flag + row struct\n\n**Edit:**\n- `a.go`\n**Intent:** placeholder.\n",
 		})
-		plan, err := planparser.ParsePlan(dir)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan() error = %v; want nil", err)
 		}
@@ -313,7 +314,7 @@ func TestParsePlan_CardHeading(t *testing.T) {
 			"00-overview.md": minimalOverview,
 			"01-only.md":     "# Card 1 -- flag + row struct\n\n**Edit:**\n- `a.go`\n**Intent:** placeholder.\n",
 		})
-		plan, err := planparser.ParsePlan(dir)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan() error = %v; want nil", err)
 		}
@@ -329,7 +330,7 @@ func TestParsePlan_CardHeading(t *testing.T) {
 			"00-overview.md": minimalOverview,
 			"01-only.md":     "not a card heading at all\n",
 		})
-		_, err := planparser.ParsePlan(dir)
+		_, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err == nil {
 			t.Fatal("ParsePlan() error = nil; want a parse error for the unrecognized heading")
 		}
@@ -683,7 +684,7 @@ Framing paragraph.
 				overview = minimalOverview
 			}
 			dir := writePlanFiles(t, map[string]string{"00-overview.md": overview, "01-only.md": tt.body})
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan() error = %v; want nil", err)
 			}
@@ -716,7 +717,7 @@ func TestParsePlan_InlineFieldValueFailsLoud(t *testing.T) {
 			t.Parallel()
 
 			dir := writePlanFiles(t, map[string]string{"00-overview.md": minimalOverview, "01-only.md": tt.body})
-			_, err := planparser.ParsePlan(dir)
+			_, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err == nil {
 				t.Fatalf("ParsePlan() error = nil; want a fail-loud inline-value error")
 			}
@@ -751,7 +752,7 @@ Framing paragraph.
 		"01-first.md":    minimalCardFile(1, "first", "a.go"),
 		"02-second.md":   minimalCardFile(2, "second", "b.go"),
 	})
-	plan, err := planparser.ParsePlan(dir)
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 	}
@@ -811,7 +812,7 @@ func TestParsePlan_GoldenFixture(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	plan, err := planparser.ParsePlan(goodPlanDir())
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, goodPlanDir())
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) error = %v; want nil", goodPlanDir(), err)
 	}
@@ -1066,7 +1067,7 @@ func TestParsePlan_Language(t *testing.T) {
 				"00-overview.md": "---\nformat: 5\napproved: true\n" + tt.languageLine + "---\n\n# Plan\n\nFraming.\n\n## Card Index\n\n1 — only — the only card\n",
 				"01-only.md":     minimalCardFile(1, "only", target),
 			})
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan() error = %v; want nil", err)
 			}
@@ -1109,7 +1110,7 @@ func TestParsePlan_FirstCard(t *testing.T) {
 				"00-overview.md": "---\nformat: 5\napproved: true\n" + tt.line + "---\n\n# Plan: p\n\nFraming.\n\n## Card Index\n\n1 — only — the only card\n",
 				"01-only.md":     "# Card 1 — only\n\n**Edit:**\n- `a.go`\n\n**Intent:** placeholder.\n",
 			})
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan error = %v; want nil", err)
 			}

@@ -38,8 +38,8 @@ func TestValidatePlanCmd_NamesItsStagesOnStderrPastTheQuietPeriod(t *testing.T) 
 			name:  "a run past its quiet period names each stage as it starts",
 			quiet: 0,
 			want: []string{
-				"validate-plan: 0s: parse the plan",
 				"validate-plan: 0s: load the language and gate config",
+				"validate-plan: 0s: parse the plan",
 				"validate-plan: 0s: read the implementer's run record",
 				"validate-plan: 0s: plan format and quarry resolve checks",
 				"validate-plan: 0s: card-fabric-reference and fabric-vocabulary-name checks",

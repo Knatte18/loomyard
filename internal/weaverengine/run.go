@@ -189,7 +189,7 @@ func Run(deps RunDeps) (RunResult, error) {
 	}
 	start := firstAttempt{batch: resumed.Batch, rung: resumed.Rung}
 	if st.Stop != nil && !st.Stop.Reentered {
-		plan, err := planparser.ParsePlan(geom.PlanDir)
+		plan, err := planparser.ParsePlan(geom.PlanDefault, geom.PlanDir)
 		if err != nil {
 			return stopOn(deps, st, reentryLabel, err)
 		}
@@ -285,7 +285,7 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 		}
 	}()
 
-	plan, err = planparser.ParsePlan(geom.PlanDir)
+	plan, err = planparser.ParsePlan(geom.PlanDefault, geom.PlanDir)
 	if err != nil {
 		return nil, batcher.Batch{}, false, err
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -42,6 +43,8 @@ const dependencyUndeclaredCheck = "dependency-undeclared"
 // The zero value compares no record and refuses no Verify command.
 // An empty RenameTools reports every symbol Rename pair as missing a rename tool.
 type PlanContext struct {
+	// PlanDefault says which language a plan that names none is of.
+	PlanDefault langtable.PlanDefault
 	// RenameTools is the hub's language.rename_tools list.
 	RenameTools []string
 	// RefuseRaw is the hub's gate.refuse_raw list.

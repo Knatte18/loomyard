@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
@@ -252,7 +253,8 @@ func renumberPrecheck(ops RenumberIO, planDir, journalPath string) (*Plan, error
 		return nil, fmt.Errorf("%w: read journal %s: %w", ErrRenumberIOFailed, journalPath, err)
 	}
 
-	plan, err := ParsePlanFrom(planDir, func(name string) ([]byte, error) {
+	// Only the cards' numbers, slugs and headings are read, which no plan language changes.
+	plan, err := ParsePlanFrom(langtable.HubWithLanguages, planDir, func(name string) ([]byte, error) {
 		return ops.ReadFile(filepath.Join(planDir, name))
 	})
 	if err != nil {

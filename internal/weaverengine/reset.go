@@ -373,7 +373,7 @@ func restorePlan(deps ResetDeps, rev string) error {
 		names[name] = data
 		return data, nil
 	}
-	if _, err := planparser.ParsePlanFrom(planDir, read); err != nil {
+	if _, err := planparser.ParsePlanFrom(deps.Geom.PlanDefault, planDir, read); err != nil {
 		return fmt.Errorf("weaver: reset: parse the plan as records commit %s held it: %w", rev, err)
 	}
 

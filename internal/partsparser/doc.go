@@ -10,7 +10,7 @@
 // A handle is held to the plan's own name checks, under the language of the source file its unit names.
 // A handle whose unit names no source file is checked under each language of its owner's other files.
 // Its owner is the part or the shared spot that exports it.
-// When those name no source file either, the handle is checked under the plan format's absent language.
+// When those name no source file either, the handle is checked under `go`.
 // The package also names the paths under the parts directory.
 // ArchivePrefix starts the name of every archive directory under it.
 // A part directory holds a plan in the plan format.

@@ -11,7 +11,7 @@ import (
 
 // ParsePlanIn parses the plan in planDir with its language resolved against languages.
 func ParsePlanIn(languages langtable.Table, planDir string) (*Plan, error) {
-	return parsePlanIn(languages, planDir, func(name string) ([]byte, error) {
+	return parsePlanIn(languages, langtable.HubWithLanguages, planDir, func(name string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(planDir, name))
 	})
 }

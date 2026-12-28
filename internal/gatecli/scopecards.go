@@ -11,19 +11,21 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/gatecore"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
 // readCards returns the plan at the worktree's anchor and the named cards, in the order of ids.
 // The worktree's anchor must hold the plan.
+// planDefault says which language a plan that names none is of.
 // An id must name a card: its number, or its number and slug as `N-slug`, with leading zeros ignored.
-func readCards(location *lymcwd.Location, ids []string) (*planparser.Plan, []planparser.Card, error) {
+func readCards(location *lymcwd.Location, planDefault langtable.PlanDefault, ids []string) (*planparser.Plan, []planparser.Card, error) {
 	planDir := planparser.PlanDir(location.AnchorPath())
 	if _, err := os.Stat(planparser.PlanOverview(location.AnchorPath())); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, fmt.Errorf("gate test: --card needs the plan at %s, which this worktree does not hold; way forward: run the call from the task worktree that holds the plan, or use --all or explicit targets, then re-run the same command", planDir)
 	}
-	plan, err := planparser.ParsePlan(planDir)
+	plan, err := planparser.ParsePlan(planDefault, planDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("gate test: cannot read the plan at %s: %w; way forward: fix the plan, or use --all or explicit targets, then re-run the same command", planDir, err)
 	}

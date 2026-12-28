@@ -57,6 +57,8 @@ var shedrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentconfig",
 	// internal/logger is imported to warn that a row runs no guard pass; it resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/logger",
+	// internal/langtable is imported for the PlanDefault type of Env.PlanDefault; it is a leaf and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/langtable",
 }
 
 // shedrecipeDeniedLymcwdImport is the exact import path the Shed Recipe Registry Invariant excludes

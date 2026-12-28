@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -105,7 +106,8 @@ func findCard(ctx context.Context, id string) (target cardTarget, refusal string
 	if _, err := os.Stat(planparser.PlanOverview(location.AnchorPath())); errors.Is(err, fs.ErrNotExist) {
 		return cardTarget{}, fmt.Sprintf("gate card-verify: this worktree holds no plan at %s; way forward: run it from the task worktree whose _lym/plan holds the card", planDir)
 	}
-	plan, err := planparser.ParsePlan(planDir)
+	// Only a card's number, slug and Verify line are read, which no plan language changes.
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, planDir)
 	if err != nil {
 		return cardTarget{}, fmt.Sprintf("gate card-verify: cannot read the plan at %s: %v; way forward: fix the plan, then re-run the same command", planDir, err)
 	}

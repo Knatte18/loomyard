@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/quarry/quarry"
@@ -60,7 +61,7 @@ func TestGlyphChain_FileOnly(t *testing.T) {
 				assertPlanGate(t, plan, root, tt.findings)
 				assertDispatch(t, plan, root, tt.findings)
 				applyEdits(t, root, wholeFiles(tt.build))
-				reparsed, err := planparser.ParsePlan(dir)
+				reparsed, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 				if err != nil {
 					t.Fatalf("ParsePlan(%q) returned error: %v", dir, err)
 				}

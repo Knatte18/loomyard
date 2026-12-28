@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -348,7 +349,7 @@ func TestJoinParts(t *testing.T) {
 		if len(result.Cards) != 2 || result.Cards[0].Part != "core" || result.Cards[1].Part != "wiring" {
 			t.Errorf("JoinParts() cards = %+v; want core's card then wiring's", result.Cards)
 		}
-		if _, err := planparser.ParsePlan(planparser.PlanDir(anchorPath)); err != nil {
+		if _, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(anchorPath)); err != nil {
 			t.Errorf("ParsePlan(joined) error = %v; want nil", err)
 		}
 	})

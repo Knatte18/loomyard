@@ -21,7 +21,7 @@ Card paths are always worktree-relative and clean: never absolute, never contain
 
 `language:` names a language row, by the row's name or by its glyph alphabet's name.
 Write the one your cards' files are of, as the hub's tiers and gate lists, rendered with the card format, spell it: their first line names the hub's language or languages.
-It defaults to `"go"`, so a plan of Go files may omit the key; when those lists name no language, leave the key out unless the task is explicitly in another language.
+When those lists name no language, leave the key out unless the task is explicitly in a language with a row: a plan without the key is then of `none`, which has no glyph checks, and its cards name files by path.
 When `{{.specs_dir}}/loom/` holds a `loom-plan-<language>-spec.md` named for that language, its rules apply to the plan too.
 A plan may change code of several languages under any one of them; never write `none` for that.
 A card that changes a member of another language than the plan's also names a source file of that language, under `**Uses:**` when the card does not change the file, and that language's spec applies to the member.

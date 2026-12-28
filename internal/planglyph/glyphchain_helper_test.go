@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 )
@@ -356,7 +357,7 @@ func writeLanguagePlan(t *testing.T, language string, cards []string, sections .
 		}
 	}
 
-	plan, err := planparser.ParsePlan(dir)
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) returned error: %v", dir, err)
 	}

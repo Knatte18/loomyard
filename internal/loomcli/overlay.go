@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
@@ -83,8 +84,9 @@ func readOverlay(in io.Reader) (map[string]string, error) {
 }
 
 // overlaidPlan parses the plan under planDir with the proposed contents read from in laid over it.
+// planDefault says which language a plan that names none is of.
 // A refusal is the wording of an unusable input or name, and err is a plan that does not parse; at most one is set.
-func overlaidPlan(in io.Reader, planDir string) (plan *planparser.Plan, refusal string, err error) {
+func overlaidPlan(in io.Reader, planDefault langtable.PlanDefault, planDir string) (plan *planparser.Plan, refusal string, err error) {
 	if inputIsTerminal(in) {
 		return nil, overlayRefusal(errOverlayNoInput), nil
 	}
@@ -95,7 +97,7 @@ func overlaidPlan(in io.Reader, planDir string) (plan *planparser.Plan, refusal 
 		}
 		return nil, "loom: validate-plan --overlay: " + err.Error(), nil
 	}
-	overlay, err := planparser.NewOverlay(planDir, files)
+	overlay, err := planparser.NewOverlay(planDefault, planDir, files)
 	if err == nil {
 		plan, err = overlay.Parse()
 	}

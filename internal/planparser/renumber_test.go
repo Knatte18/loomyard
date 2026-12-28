@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -798,7 +799,7 @@ func refRows() []rewriteRow {
 	rewrite := func(subs ...map[string]string) rewriteCall {
 		return func(_ *testing.T, _ planparser.RenumberIO, s rewriteSite) ([]string, error) {
 			for _, sub := range subs {
-				if err := planparser.RewriteRefs(s.plan, sub); err != nil {
+				if err := planparser.RewriteRefs(langtable.HubWithLanguages, s.plan, sub); err != nil {
 					return nil, err
 				}
 			}
@@ -809,7 +810,7 @@ func refRows() []rewriteRow {
 		if err := planparser.SetApproved(s.plan); err != nil {
 			return nil, err
 		}
-		plan, err := planparser.ParsePlan(s.plan)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, s.plan)
 		if err != nil {
 			return nil, err
 		}

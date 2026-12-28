@@ -65,7 +65,7 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 		if err != nil {
 			if ctx.Err() != nil {
 				now := time.Now()
-				return tierResult{record: gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Start: now, End: now, ExitCode: 1, Outcome: "failed"}}
+				return tierResult{record: gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Start: now, End: now, ExitCode: 1, Outcome: "failed", Uncounted: run.tier.CountsNoTests()}}
 			}
 			return tierResult{refusal: fmt.Sprintf("gate test: cannot build lym for the tier: %v; way forward: fix the build, then re-run the same command", err)}
 		}

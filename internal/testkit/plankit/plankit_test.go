@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -50,7 +51,7 @@ func TestRender_ParsesAndValidates(t *testing.T) {
 			dir := filepath.Join(root, "_lym", "plan")
 			Write(t, dir, tt.plan)
 
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan returned error: %v", err)
 			}
@@ -79,7 +80,7 @@ func TestRender_ApprovedGatesValidate(t *testing.T) {
 	dir := filepath.Join(root, "plan")
 	Write(t, dir, Plan{Cards: []Card{{Number: 1, Slug: "alpha", Groups: []Group{{Label: "Create", Targets: []string{"a.go"}}}}}})
 
-	plan, err := planparser.ParsePlan(dir)
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 	if err != nil {
 		t.Fatalf("ParsePlan returned error: %v", err)
 	}
@@ -99,7 +100,7 @@ func TestRender_BytesCanBeCorrupted(t *testing.T) {
 		}
 	}
 
-	plan, err := planparser.ParsePlan(root)
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, root)
 	if err != nil {
 		t.Fatalf("ParsePlan returned error: %v", err)
 	}

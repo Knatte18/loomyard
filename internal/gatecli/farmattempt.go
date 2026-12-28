@@ -332,14 +332,15 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		sent = append(sent, farmwire.TierCommand{Line: build.step.Command, Dir: farmDir, Env: buildEnv})
 	}
 	kind, format := counterKindOf(run.tier), run.tier.ResultsFormat()
+	const farmResultsFile = `"$` + farmwire.JUnitFileEnv + `"`
 	var resultsWords []string
 	var resultsConfig *farmwire.ResultsConfig
 	switch {
 	case format == langtable.ResultsJUnit && kind.farmResults != nil:
 		words, config := kind.farmResults()
 		resultsWords, resultsConfig = words, &config
-	case format == langtable.ResultsJUnit:
-		resultsWords = kind.resultsWords(`"$` + farmwire.JUnitFileEnv + `"`)
+	case format == langtable.ResultsJUnit && kind.resultsWords != nil:
+		resultsWords = kind.resultsWords(farmResultsFile)
 	}
 	for _, invocation := range run.invocations {
 		gateWords := resultsWords
@@ -359,7 +360,8 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 				continue
 			}
 		}
-		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, strings.Join(gateWords, " "), run.args)
+		own := gateShellText{argsFront: strings.Join(gateWords, " "), resultsFile: farmResultsFile}
+		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, own, run.args)
 		if err != nil {
 			return farmwire.RunRequest{}, nil, err.Error()
 		}
@@ -939,7 +941,7 @@ func noVerdictResult(run tierRun, request testRequest, counter counter, commands
 	record := gateslot.RunRecord{
 		Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep,
 		Command: strings.Join(commands, "; "), Start: granted, End: end, WallSec: end.Sub(granted).Seconds(),
-		ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict,
+		ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, Uncounted: run.tier.CountsNoTests(),
 	}
 	if len(run.invocations) > 0 {
 		record.RunDir = resolveRunDir(request.root, run.invocations[0].dir)

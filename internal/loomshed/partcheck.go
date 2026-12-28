@@ -150,7 +150,7 @@ func ValidatePart(anchorPath, worktreeRoot, part string, index planindex.Index, 
 		return nil, err
 	}
 	dir := partsparser.PartDir(anchorPath, part)
-	plan, err := planparser.ParsePlan(dir)
+	plan, err := planparser.ParsePlan(pc.PlanDefault, dir)
 	if err != nil {
 		return nil, fmt.Errorf("part %q: its plan in %s does not parse: %w; way forward: fix the part's plan files", part, dir, err)
 	}
@@ -161,7 +161,7 @@ func ValidatePart(anchorPath, worktreeRoot, part string, index planindex.Index, 
 // The gate checks the part's plan directory and reports the findings as its result.
 // A part directory that cannot be parsed is a finding the writer can fix.
 func NewPartPlanGate(anchorPath, worktreeRoot, scratchDir, part string, index planindex.Index, pc PlanContext) shuttleengine.Gate {
-	return planGate("Plan-Part-Gate", partsparser.PartDir(anchorPath, part), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
+	return planGate("Plan-Part-Gate", pc.PlanDefault, partsparser.PartDir(anchorPath, part), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
 		parts, err := readParts(anchorPath)
 		if err != nil {
 			return nil, err
@@ -218,5 +218,5 @@ func JoinParts(anchorPath, worktreeRoot string, index planindex.Index, pc PlanCo
 		}
 		joinParts[i] = planparser.JoinPart{Name: part.Name, Dir: partsparser.PartDir(anchorPath, part.Name), Exports: part.Exports}
 	}
-	return planparser.JoinParts(planparser.PlanDir(anchorPath), parts.Title, joinParts)
+	return planparser.JoinParts(pc.PlanDefault, planparser.PlanDir(anchorPath), parts.Title, joinParts)
 }

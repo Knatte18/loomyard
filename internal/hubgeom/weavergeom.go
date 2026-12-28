@@ -15,6 +15,7 @@ import (
 
 // WeaverGeometry builds a weaverengine.Geometry for l.
 // ParentName is the parent's name; when the parent cannot be resolved, a warning is logged and it stays empty.
+// PlanDefault follows the hub's gate config as it stands at the call.
 func WeaverGeometry(l *lymcwd.Location) weaverengine.Geometry {
 	anchorPath := l.AnchorPath()
 	return weaverengine.Geometry{
@@ -28,6 +29,7 @@ func WeaverGeometry(l *lymcwd.Location) weaverengine.Geometry {
 		StencilsDir:        fabriclayout.StencilsDir(l.HubPath),
 		SpecsDir:           fabriclayout.SpecsDir(l.HubPath),
 		PlanDir:            planparser.PlanDir(anchorPath),
+		PlanDefault:        planDefaultOrWarn(l),
 		VerifyDir:          verifytree.Dir(anchorPath),
 		GateSlots:          GateSlots(l),
 		GateWaitDir:        gateslot.WaitDir(anchorPath),

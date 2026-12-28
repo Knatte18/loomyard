@@ -774,6 +774,21 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			name: "AVitestRunThatWritesNoFileFailsNamingIt", counter: counterVitest, namedFile: true, wantExit: 1,
 			wantCauses: []string{"gate test: tier0 wrote no readable JUnit XML file at {file}: open {file}: no such file or directory"},
 		},
+		{name: "AnyCommandsFileCountsItsTests", counter: counterJUnit, recording: "passed.xml", wantCounts: [4]int{3, 2, 0, 1}},
+		{
+			name: "AFailedTestOfAnyCommandIsNamedWithTheExitCode", counter: counterJUnit, recording: "failed.xml", exit: 3, wantExit: 3,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"test_failing.test_breaks"},
+			wantCauses: []string{"gate test: the command of tier0 exited with code 3"},
+		},
+		{
+			name: "ACommandThatExitsZeroOverAFailedTestFails", counter: counterJUnit, recording: "failed.xml", wantExit: 1,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"test_failing.test_breaks"},
+			wantCauses: []string{"gate test: the command of tier0 exited with code 0, but its JUnit XML file records a failed test"},
+		},
+		{
+			name: "ACommandThatExitsZeroOverAFailureOfTheRootAloneFails", counter: counterJUnit, recording: "root-error.xml", wantExit: 1,
+			wantCauses: []string{"gate test: the command of tier0 exited with code 0, but its JUnit XML file records a failure"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -790,8 +805,11 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			command := "for a in {args}; do case \"$a\" in --junit-xml=*|--outputFile.junit=*) " + copyRecording + ";; esac; done; exit " + fmt.Sprint(tt.exit)
 			file := filepath.Join(dir, "named.xml")
 			counter := tt.counter
-			if counter == "" {
+			switch counter {
+			case "":
 				counter = counterPytest
+			case counterJUnit:
+				command = "a=file={results_file}; " + copyRecording + "; exit " + fmt.Sprint(tt.exit)
 			}
 			run := tierRun{
 				number:      0,

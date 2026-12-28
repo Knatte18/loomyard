@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -34,7 +35,7 @@ func TestOverlay(t *testing.T) {
 		t.Parallel()
 		dir := writePlanFiles(t, diskFiles)
 
-		overlay, err := planparser.NewOverlay(dir, map[string]string{
+		overlay, err := planparser.NewOverlay(langtable.HubWithLanguages, dir, map[string]string{
 			"01-card1.md": "# Card 1 — card1\n\n**Edit:**\n- `internal/foo/other.go`\n**Intent:** from memory.\n",
 		})
 		if err != nil {
@@ -84,7 +85,7 @@ func TestOverlay(t *testing.T) {
 					}
 				}
 
-				_, err := planparser.NewOverlay(dir, map[string]string{tc.overlaid: diskFiles["00-overview.md"]})
+				_, err := planparser.NewOverlay(langtable.HubWithLanguages, dir, map[string]string{tc.overlaid: diskFiles["00-overview.md"]})
 				if !errors.Is(err, tc.wantErr) {
 					t.Errorf("NewOverlay(%q) error = %v; want errors.Is %v", tc.overlaid, err, tc.wantErr)
 				}
@@ -96,7 +97,7 @@ func TestOverlay(t *testing.T) {
 		t.Parallel()
 		dir := writePlanFiles(t, diskFiles)
 
-		overlay, err := planparser.NewOverlay(dir, map[string]string{
+		overlay, err := planparser.NewOverlay(langtable.HubWithLanguages, dir, map[string]string{
 			"01-card1.md": "# Card 1 — card1\n\n**Edit:**\n- `internal/foo#Old`\n**Intent:** from memory.\n",
 		})
 		if err != nil {
@@ -128,7 +129,7 @@ func TestOverlay(t *testing.T) {
 		t.Parallel()
 		dir := writePlanFiles(t, diskFiles)
 
-		overlay, err := planparser.NewOverlay(dir, map[string]string{
+		overlay, err := planparser.NewOverlay(langtable.HubWithLanguages, dir, map[string]string{
 			"01-card1.md": "# Card 7 — card1\n\n**Edit:**\n- `internal/foo/bar.go`\n**Intent:** from memory.\n",
 		})
 		if err != nil {

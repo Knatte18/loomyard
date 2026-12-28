@@ -34,27 +34,34 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name            string
+		planDefault     langtable.PlanDefault
 		language        string
 		target          string
 		wantRow         string
 		wantGlyphs      bool
 		wantGoToolchain bool
 	}{
-		{"NoLanguageNamesGo", "", "internal/a/a.go", "go", true, true},
-		{"Go", "go", "internal/a/a.go", "go", true, true},
-		{"TheCSharpAlphabetNamesDotnet", "csharp", "src/A.cs", "dotnet", true, false},
-		{"Dotnet", "dotnet", "src/A.cs", "dotnet", true, false},
-		{"None", "none", "internal/a/a.go", "none", false, false},
-		{"Python", "python", "app/a.py", "python", true, false},
+		{"NoLanguageNamesGo", langtable.HubWithLanguages, "", "internal/a/a.go", "go", true, true},
+		{"NoLanguageNamesNoneInAHubThatListsNone", langtable.HubWithoutLanguages, "", "src/Makefile", "none", false, false},
+		{"Go", langtable.HubWithLanguages, "go", "internal/a/a.go", "go", true, true},
+		{"GoInAHubThatListsNone", langtable.HubWithoutLanguages, "go", "internal/a/a.go", "go", true, true},
+		{"TheCSharpAlphabetNamesDotnet", langtable.HubWithLanguages, "csharp", "src/A.cs", "dotnet", true, false},
+		{"Dotnet", langtable.HubWithLanguages, "dotnet", "src/A.cs", "dotnet", true, false},
+		{"None", langtable.HubWithLanguages, "none", "internal/a/a.go", "none", false, false},
+		{"Python", langtable.HubWithLanguages, "python", "app/a.py", "python", true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			plankit.Write(t, dir, plankit.Plan{Language: tt.language, Cards: []plankit.Card{partCard(1, "a", "Create", tt.target)}})
-			plan, err := planparser.ParsePlan(dir)
+			parsed, err := planparser.ParsePlan(tt.planDefault, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan() = _, %v; want nil error", err)
+			}
+			plan, err := parsed.Reparse()
+			if err != nil {
+				t.Fatalf("Reparse() = _, %v; want nil error", err)
 			}
 			row, ok := plan.Row()
 			if !ok || row.Name != tt.wantRow {
@@ -78,7 +85,7 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 	const module = "app.rs#load"
 	moduleDir := t.TempDir()
 	plankit.Write(t, moduleDir, plankit.Plan{Language: "python", Cards: []plankit.Card{partCard(1, "a", "Edit", module)}})
-	modulePlan, err := planparser.ParsePlan(moduleDir)
+	modulePlan, err := planparser.ParsePlan(langtable.HubWithLanguages, moduleDir)
 	if err != nil {
 		t.Fatalf("ParsePlan() = _, %v; want nil error", err)
 	}
@@ -103,7 +110,7 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		plankit.Write(t, dir, plankit.Plan{Language: "zig", Cards: []plankit.Card{partCard(1, "a", "Create", "src/main.zig")}})
-		plan, err := planparser.ParsePlan(dir)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan() = _, %v; want nil error", err)
 		}
@@ -126,7 +133,7 @@ func TestPlanLanguage_NamesARowByItsNameOrItsGlyphAlphabet(t *testing.T) {
 			{Name: "alpha", Dir: writePart(t, root, "alpha", plankit.Plan{Language: "csharp", Cards: []plankit.Card{partCard(1, "a", "Create", "src/A/A.cs")}})},
 			{Name: "beta", Dir: writePart(t, root, "beta", plankit.Plan{Language: "dotnet", Cards: []plankit.Card{partCard(1, "b", "Create", "src/B/B.cs")}})},
 		}
-		if _, err := planparser.JoinParts(filepath.Join(t.TempDir(), "plan"), "Joined task", parts); err != nil {
+		if _, err := planparser.JoinParts(langtable.HubWithLanguages, filepath.Join(t.TempDir(), "plan"), "Joined task", parts); err != nil {
 			t.Errorf("JoinParts(csharp, dotnet) = _, %v; want nil error", err)
 		}
 	})
@@ -167,7 +174,7 @@ func checkEveryLanguageInOnePlan(t *testing.T) {
 		}
 		dir := t.TempDir()
 		plankit.Write(t, dir, plankit.Plan{Language: own.Name, Cards: cards})
-		plan, err := planparser.ParsePlan(dir)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan() of a %s plan = _, %v; want nil error", own.Name, err)
 		}

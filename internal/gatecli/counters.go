@@ -98,6 +98,7 @@ type counter interface {
 	// Unparsed returns the first non-empty lines of output that no test event carried, at most unparsedLines of them.
 	// Such lines include a `go build` or `go vet` step's errors.
 	// A counter that reads no events but tells its invocations apart returns the error lines of one that ran no test.
+	// A counter that counts no tests returns the last non-empty lines of the whole output instead.
 	// It is nil for any other counter.
 	Unparsed() []string
 	// Unfinished returns, per package, the tests that sent a run event and no pass, fail or skip event.

@@ -23,7 +23,7 @@ type LanguageEntry struct {
 }
 
 // unlistedLanguage is the row a hub that lists no language is of.
-const unlistedLanguage = "none"
+const unlistedLanguage = langtable.NoLanguage
 
 // languageFile is one language's entry as gate.yaml spells it, before defaults and validation.
 type languageFile struct {
@@ -196,6 +196,16 @@ func (c Config) HubLanguageRows() []langtable.Row {
 		rows[i], _ = c.Languages.Lookup(name)
 	}
 	return rows
+}
+
+// PlanDefault returns the default for a plan of the hub that names no language.
+// A hub whose only language is the row with no language counts as one that lists none.
+// The zero config gives the default of a hub that lists none.
+func (c Config) PlanDefault() langtable.PlanDefault {
+	if names := c.HubLanguages(); len(names) == 0 || slices.Equal(names, []string{unlistedLanguage}) {
+		return langtable.HubWithoutLanguages
+	}
+	return langtable.HubWithLanguages
 }
 
 // scoperOf returns the name of tier's language: the one it names itself, or the one the config is read as.

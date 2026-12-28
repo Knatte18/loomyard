@@ -111,8 +111,10 @@
 // The budget re-run of the Package time budget section is a run of its own, after the run whose verdict stands.
 //
 // A tier is one shell command that may hold these placeholders:
-// `{targets}`, `{test_targets}`, `{parallel}`, `{args}`, `{filter}` and `{test_timeout}`.
+// `{targets}`, `{test_targets}`, `{parallel}`, `{args}`, `{filter}`, `{test_timeout}` and `{results_file}`.
 // Each target and arg is quoted for the platform shell.
+// `{results_file}` renders as the quoted path of the command's JUnit XML file.
+// Only a `junit` tier's command holds it.
 // `{filter}` renders as `--filter ` and the tier's filter expression, or as nothing when there is none.
 // A narrowed dotnet invocation combines the tier's filter with the class terms the scoper chose.
 // A `--filter` among the words after `--` leaves `{args}`,
@@ -900,6 +902,7 @@
 // `farm_first_runs` counts the tier runs that farm-first placed on the farm for its free slots.
 // A record marked abandoned counts only in the row's `abandoned_*` fields and adds nothing to the other totals.
 // After the rows, `calls` gives each gate call's discovered, passed, failed and skipped tests, keyed by call id.
+// Its `uncounted_runs` counts the call's tier runs that count no tests, so they add nothing to those four.
 // Inside a hub the run records live in the hub's gate run directory, so a landed task's counts outlive its worktree.
 // A record that is abandoned, has no verdict or is the build step's adds nothing to a call's counts.
 // A tier's rerun replaces its first attempt in its call's counts.

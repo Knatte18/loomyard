@@ -119,7 +119,7 @@ func TestRunCheck(t *testing.T) {
 		if record.State != checkGreen || record.Running != nil || record.FailedTier != nil || record.EndedAt.IsZero() || record.PID != 4242 || record.StartTicks != "777" || record.Gate != "adopt" || record.Subject != "alpha" {
 			t.Errorf("record = %+v; want green, nothing in flight, no failed tier, an end time and this process's identity", record)
 		}
-		if want := []CheckTier{{0, checkGreen, 10, 0, 1, 1.5, nil}, {1, checkGreen, 4, 0, 0, 1.5, nil}}; !reflect.DeepEqual(record.Tiers, want) {
+		if want := []CheckTier{{0, checkGreen, 10, 0, 1, 1.5, nil, false}, {1, checkGreen, 4, 0, 0, 1.5, nil, false}}; !reflect.DeepEqual(record.Tiers, want) {
 			t.Errorf("tiers = %+v; want %+v", record.Tiers, want)
 		}
 		wantNotices := []string{

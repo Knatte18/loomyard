@@ -33,7 +33,7 @@ type invocationResults struct {
 // startInvocationResults returns the results handling of one invocation of run, which counter will read.
 // It also returns the args the command renders with.
 // It marks the invocation's start in counter, which also ends a summary or failure block the last invocation left open.
-// For a tier with a results format, the args begin with the counter kind's words that write the results.
+// For a tier with a results format, the args begin with the counter kind's words that write the results, if it has any.
 // A TRX format writes them into a fresh temp directory.
 // A JUnit format writes them to `run.junitFile` when the caller set one.
 // Otherwise it writes them to `gate.xml` in a fresh temp directory.
@@ -76,6 +76,9 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 			logger.Warn("gate test: could not write the files the results words name; the run has no results file", "tier", results.tier, "cause", err)
 			return results, args
 		}
+	}
+	if results.kind.resultsWords == nil {
+		return results, args
 	}
 	return results, slices.Concat(results.kind.resultsWords(results.path), args)
 }

@@ -96,6 +96,8 @@ type CheckTier struct {
 	WallSeconds float64 `json:"wall_seconds"`
 	// Failures lists the tier's failed tests.
 	Failures []gateslot.TestFailure `json:"failures,omitempty"`
+	// Uncounted says the tier counts no tests, so its zero counts say nothing of what ran.
+	Uncounted bool `json:"uncounted,omitempty"`
 }
 
 // ReadCheck reads the check record at recordPath and reports whether one exists.
@@ -228,7 +230,7 @@ func runCheck(ctx context.Context, deps checkDeps) (CheckRecord, bool, error) {
 			save()
 		},
 		Ended: func(ended gateslot.RunRecord) {
-			tier := CheckTier{Tier: ended.Tier, Outcome: checkGreen, Passed: ended.Passed, Failed: ended.Failed, Skipped: ended.Skipped, WallSeconds: ended.WallSec, Failures: ended.Failures}
+			tier := CheckTier{Tier: ended.Tier, Outcome: checkGreen, Passed: ended.Passed, Failed: ended.Failed, Skipped: ended.Skipped, WallSeconds: ended.WallSec, Failures: ended.Failures, Uncounted: ended.Uncounted}
 			if ended.Outcome != "passed" {
 				tier.Outcome = checkFailed
 			}
@@ -346,7 +348,11 @@ func primeMark(adoptDir, subject string, own checkMark) checkMark {
 // Each such line carries the first line the test printed, up to a fixed cap followed by a line counting the rest.
 // The notice of a failed tier ends with the log at logPath.
 func tierNotice(subject string, tier CheckTier, logPath string) string {
-	lines := []string{fmt.Sprintf("adopt check of %s: tier%d %s, passed %d failed %d skipped %d, %.1fs", subject, tier.Tier, tier.Outcome, tier.Passed, tier.Failed, tier.Skipped, tier.WallSeconds)}
+	counts := fmt.Sprintf("passed %d failed %d skipped %d", tier.Passed, tier.Failed, tier.Skipped)
+	if tier.Uncounted {
+		counts = "no tests counted"
+	}
+	lines := []string{fmt.Sprintf("adopt check of %s: tier%d %s, %s, %.1fs", subject, tier.Tier, tier.Outcome, counts, tier.WallSeconds)}
 	if tier.Outcome != checkFailed {
 		return lines[0]
 	}

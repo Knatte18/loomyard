@@ -25,6 +25,7 @@ const (
 	counterPytest  = "pytest"
 	counterVitest  = "vitest"
 	counterNextest = "nextest"
+	counterJUnit   = "junit"
 	resultsTRX     = "trx"
 	resultsJUnit   = "junit"
 )
@@ -506,6 +507,13 @@ func TestCounters(t *testing.T) {
 			writes:     []string{"     Passed: 4\n"},
 			wantOut:    "Total tests: 9\n     Passed: 4\n",
 			wantCounts: tierCounts{discovered: 1, passed: 1},
+		},
+		{
+			name:         "an exit-code run counts nothing and keeps its last lines",
+			kind:         "exit-code",
+			writes:       []string{"checking\n\n" + strings.Join(numberedLines(unparsedLines), "\n") + "\n"},
+			wantOut:      "checking\n\n" + strings.Join(numberedLines(unparsedLines), "\n") + "\n",
+			wantUnparsed: numberedLines(unparsedLines),
 		},
 	}
 	for _, tt := range tests {

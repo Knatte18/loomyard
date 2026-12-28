@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/planglyph"
@@ -752,7 +753,7 @@ func TestNewPlanGate(t *testing.T) {
 			if tt.doneCard {
 				saveState(t, anchorPath, doneBatchOne)
 			}
-			plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(anchorPath))
 			if err != nil {
 				t.Fatalf("ParsePlan: %v", err)
 			}
@@ -815,7 +816,7 @@ func TestNewPlanGate(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
 		pc := seedPlanContextFixture(t, anchorPath, "", "", "not a bullet", "")
-		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(anchorPath))
 		if err != nil {
 			t.Fatalf("ParsePlan: %v", err)
 		}
@@ -1099,7 +1100,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 					t.Fatalf("SaveState: %v", err)
 				}
 			}
-			parsed, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+			parsed, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(anchorPath))
 			if err != nil {
 				t.Fatalf("ParsePlan: %v", err)
 			}
@@ -1179,7 +1180,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 			Groups:        []plankit.Group{{Label: "Edit", Targets: []string{"internal/s#Deps"}}},
 			ImpactSummary: "Touches the listed targets.",
 		}}})
-		parsed, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+		parsed, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(anchorPath))
 		if err != nil {
 			t.Fatalf("ParsePlan: %v", err)
 		}

@@ -13,7 +13,7 @@ const handleMalformedCheck = "handle-malformed"
 // CheckExportName returns the findings the plan's name checks would raise on handle once a part's card declared it,
 // so that a name can be refused before a part writer must create it.
 // handle is a `plan:` handle a parts file exports, judged as a Create declaration under language.
-// language is the plan language a part's plan names; empty is the plan format's absent language.
+// language is the plan language a part's plan names; empty is `go`.
 // The file-unit rule is applied to every handle, as for a Create declaration,
 // whose unit half is the one that gets resolved;
 // a handle a part meets only as a Rename New side is judged the same way.

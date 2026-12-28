@@ -351,6 +351,11 @@ func TestTierSummaryLine(t *testing.T) {
 			"gate test: tier2 all host farm:septim farm-throttled wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
 		},
 		{
+			"AnUncountedRunSaysNoTestsWereCounted",
+			RunRecord{Tier: 0, ScopeForm: "all", Uncounted: true, Start: start},
+			"gate test: tier0 all host local no tests counted wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
+		},
+		{
 			"NoWaitStartWaitedNone",
 			RunRecord{Tier: 0, ScopeForm: "all", Carried: true, Start: start},
 			"gate test: tier0 all carried wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",

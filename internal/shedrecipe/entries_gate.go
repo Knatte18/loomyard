@@ -164,7 +164,7 @@ func resolveGateEntry(entry, row, gateKey string, index int, elem Config, env En
 }
 
 // planContextOf returns the PlanContext that a plan is checked against.
-// It holds the hub's rename tools, refused raw commands and tier tags from env,
+// It holds the hub's default plan language, rename tools, refused raw commands and tier tags from env,
 // and reads the seam tests from the worktree.
 // On a tapestry run it names the decision record;
 // a darn run has no PatternRecordPath, so its plan is not compared with a record.
@@ -172,6 +172,7 @@ func resolveGateEntry(entry, row, gateKey string, index int, elem Config, env En
 // PATTERN.md is read at env.AnchorPath, and at the worktree root when the anchor holds none.
 func planContextOf(env Env) loomshed.PlanContext {
 	return loomshed.PlanContext{
+		PlanDefault:        env.PlanDefault,
 		RenameTools:        env.RenameTools,
 		RefuseRaw:          env.RefuseRaw,
 		TierTags:           env.TierTags,

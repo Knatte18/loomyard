@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/contracts/stencils"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -83,7 +84,7 @@ func TestJoinParts(t *testing.T) {
 			}
 		}
 
-		result, err := planparser.JoinParts(planDir, "Joined task", parts)
+		result, err := planparser.JoinParts(langtable.HubWithLanguages, planDir, "Joined task", parts)
 		if err != nil {
 			t.Fatalf("JoinParts() = _, %v; want nil error", err)
 		}
@@ -132,7 +133,7 @@ func TestJoinParts(t *testing.T) {
 			t.Errorf("00-overview.md = %q; want the canonical rename mechanic and no shared decisions of epsilon", overview)
 		}
 
-		joined, err := planparser.ParsePlan(planDir)
+		joined, err := planparser.ParsePlan(langtable.HubWithLanguages, planDir)
 		if err != nil {
 			t.Fatalf("ParsePlan(joined) = _, %v; want nil error", err)
 		}
@@ -234,7 +235,7 @@ func TestJoinParts(t *testing.T) {
 			}
 			before := snapshot(t, planDir)
 
-			_, err := planparser.JoinParts(planDir, "Joined", tt.parts(t, t.TempDir()))
+			_, err := planparser.JoinParts(langtable.HubWithLanguages, planDir, "Joined", tt.parts(t, t.TempDir()))
 			if !errors.Is(err, planparser.ErrJoinRefused) {
 				t.Fatalf("JoinParts() error = %v; want it to wrap ErrJoinRefused", err)
 			}

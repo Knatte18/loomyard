@@ -46,26 +46,38 @@ Such a project goes without these:
   A file of a language in the table, such as a Python script, is formatted as in any other hub.
 
 A new hub lists no language, so it needs no language setup.
-What is left to decide is its tests and, for a task with a plan, the plan's language:
+A plan in it that has no `language:` is of the `none` row, which has no glyph checks.
+A task whose code is in a language of the table gets those checks when its plan names the language, such as `language: python`,
+so say so in the task.
+What is left to decide is the hub's tests:
 
-- **Tests a counter reads.**
-  Declare `tier0` with `lym config gate` from the prime.
-  Its `counter` may be any kind in the [kinds table](#kinds), whatever language the code is in:
-  a C++ project whose tests run through pytest takes `pytest`.
-- **Tests no counter reads.**
-  The hub can have no tier for them, so its gates run none of them.
-  Run them outside lym, such as in the project's CI, before you approve a pull request.
-- **No code.**
+- **Tests whose command can write a JUnit XML file.**
+  Declare `tier0` with `lym config gate` from the prime, with counter `junit` and results `junit`,
+  and put `{results_file}` in its command where the path of the file goes:
+
+  ```
+  lym config gate --set 'tiers.tier0={command: "./run-tests --xml {results_file}", timeout_min: 20, counter: junit, results: junit}'
+  ```
+
+  The gate gives the command a fresh path outside the worktree and reads the file once the command ends.
+  It counts the tests and names the failed ones.
+  The run fails when the command exits with another code than 0, writes no file,
+  or exits 0 over a file that records a failure.
+- **A check that reports no count, such as a build, a linter or a spelling check of a text.**
+  Give it a tier with counter `exit-code` and no results.
+  Exit code 0 passes and any other fails, and the gate's line for the tier says `no tests counted`:
+
+  ```
+  lym config gate --set 'tiers.tier1={command: "make lint", timeout_min: 10, counter: exit-code}'
+  ```
+
+  Tests whose command writes no JUnit XML file can run so too.
+  A failed run then shows the last lines of the output instead of the failed tests' names.
+- **Tests one of the languages' own runners runs.**
+  A tier may take any other counter of the [kinds table](#kinds), whatever language the code is in:
+  a project whose tests run through pytest takes `pytest`.
+- **Nothing to run.**
   Declare no tier. The gates then run their lints alone.
-- **The plan's language.**
-  A plan with no `language:` is a `go` plan, in this hub too.
-  While the hub has no tier, the planner is told to leave the key out unless the task is explicitly in another language.
-  A card that names files by path passes as `go` too, but the glyph checks stay on,
-  and one of them refuses a path with a slash and no file extension, such as `docs/figures` or `src/Makefile`.
-  Another can refuse a plan that names a file of another language in the table, such as a Python script, and no Go file,
-  and asks for that language.
-  To turn them off, say in the task that its plan is to have `language: none`.
-  Once the hub has a tier, the planner is told to write `none` itself.
 
 ## What a change runs in each language
 
@@ -238,6 +250,7 @@ The `gate` group:
   A trim covers the cache of each of the hub's languages.
 - `extras` is the gate extras kind: the gate steps the language adds to every call that runs a tier of it.
 - `counters` lists the counter kinds that read the language's test runners; no two rows list one.
+  The kinds `junit` and `exit-code` read any command's run, so no row lists them.
   The gate tells by it that a tier with no scoper of its own runs another language's tests.
 - `narrowing` names the source files a gate narrowed to the row's scope is trusted over.
   It names them by `extension` and `fixture_dir`, and a row without it never trusts a narrowed gate.
@@ -251,7 +264,7 @@ A tier names one counter kind, whatever its language.
 
 A plan's overview names its row in `language:`, by the row's name or by its glyph alphabet's name,
 so a plan written `language: csharp` names the `dotnet` row.
-A plan with no `language:` names the `go` row.
+A plan with no `language:` names the `none` row in a hub that lists no language, and the `go` row in any other.
 No glyph alphabet's name is another row's name, and no two rows share one.
 Every reader compares the row a plan names, never the name it is written with.
 A plan may change code of several rows under any one `language:`.
@@ -426,7 +439,7 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
 | import remover | `none` removes nothing; `dotnet-style` runs `dotnet format style` for `IDE0005` alone, once per project that holds one of the files | `removers` in `internal/unusedimports/remover.go` |
 | comments | `none` reads no comment; `go` reads Go with the standard library; `csharp`, `python`, `typescript` and `rust` read their language by its tree-sitter grammar | `commentReaders` in `internal/rewriteengine/comments.go` |
 | farm dependencies | `none` names none; `go-sum` sends the module versions of the go.sum of each module of the worktree into the farm's module cache; `nuget-lock` sends the NuGet packages that the lock and assets files of the projects a run reaches name, and those of their command-line tool references, into the farm's global packages folder; `uv-lock` sends the wheels that fit the farm of the registry packages an install from the run's `uv.lock` reaches, fetched from the lock's URLs, into the farm's flat wheel directory; `npm-lock` sends the registry tarballs of the run's `package-lock.json` that an install on the farm takes, fetched from the lock's URLs and checked against its SHA-512, into an npm cache's content directory by digest, and gives each run its own npm cache linked to it; `cargo-lock` sends the crates.io crates of the run's `Cargo.lock`, fetched from crates.io, checked against the lock's SHA-256 and unpacked, into a cargo directory source, and gives each run a cargo home whose config replaces crates.io with links to the crates of the run's `Cargo.lock` that the farm holds whole | `dependencyLayouts` in `lymnet/farmlang/layout.go`; `hubDependencyKinds` in `lymnet/farmcaller/language.go`; `serverDependencyKinds` in `lymnet/farmserve/language.go` |
-| counter | a hub's tier names the kind, and a row lists those of its test runners; `go-json` reads `go test -json` events; `vstest` reads VSTest's console summaries, or its TRX files with `results: trx`; `pytest` and `vitest` read the JUnit XML file their tier asks for with `results: junit`; `nextest` reads the JUnit XML file cargo-nextest writes with `results: junit`, under a profile the gate declares in a tool config file, which a farm run's request carries for the farm to write | `counterKinds` in `internal/gatecli/counterkinds.go` |
+| counter | a hub's tier names the kind, and a row lists those of its test runners; `go-json` reads `go test -json` events; `vstest` reads VSTest's console summaries, or its TRX files with `results: trx`; `pytest` and `vitest` read the JUnit XML file their tier asks for with `results: junit`; `nextest` reads the JUnit XML file cargo-nextest writes with `results: junit`, under a profile the gate declares in a tool config file, which a farm run's request carries for the farm to write; `junit` reads the JUnit XML file any command writes at `{results_file}`, with `results: junit`; `exit-code` goes by any command's exit code and counts no test | `counterKinds` in `internal/gatecli/counterkinds.go` |
 
 ## Adding a language
 
@@ -442,8 +455,10 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
    and how a rejected handle is worded.
    A test fails while an alphabet the table names has none.
 4. A counter kind, in `internal/langtable/counters.go` and `counterKinds` in `internal/gatecli/counterkinds.go`,
-   when no declared counter reads the language's test runner.
+   when no declared counter of a language reads the language's test runner.
    The row lists the counter in `counters`.
+   A language whose runner can write a JUnit XML file needs none at first: its tiers may take `junit`,
+   which cannot run one named test of a `tier3` that is not billed.
 5. A lens set: a language layer of the review lenses, a file under `internal/lenses/sets/`
    named for the row by its name or its glyph alphabet's name.
    A hub picks it with `lenses.lens_set`, alone by its name or in a list with those of the hub's other languages.

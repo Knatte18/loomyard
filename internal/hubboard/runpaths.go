@@ -9,6 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -38,7 +39,7 @@ func RunPathsReader(location *lymcwd.Location) func(boardengine.Task) []string {
 			warnRunPathsUnread(task.Slug, "the run's worktree location", err)
 			return nil
 		}
-		return append(branchChangedPaths(location, peer, task.Slug), planTargetPaths(peer)...)
+		return append(branchChangedPaths(location, peer, task.Slug), planTargetPaths(peer, task.Slug)...)
 	}
 }
 
@@ -81,10 +82,16 @@ func branchChangedPaths(location, peer *lymcwd.Location, slug string) []string {
 	return paths
 }
 
-// planTargetPaths returns the paths the cards of the plan at peer target, none when it holds no plan that parses.
+// planTargetPaths returns the paths the cards of the plan of the run of slug at peer target.
+// It returns none when peer holds no plan that parses or the hub's gate config does not read.
 // The repository root is left out: a target there names no path another path could lie under.
-func planTargetPaths(peer *lymcwd.Location) []string {
-	plan, err := planparser.ParsePlan(planparser.PlanDir(peer.AnchorPath()))
+func planTargetPaths(peer *lymcwd.Location, slug string) []string {
+	planDefault, err := hubgeom.PlanDefault(peer)
+	if err != nil {
+		warnRunPathsUnread(slug, "the hub's gate config", err)
+		return nil
+	}
+	plan, err := planparser.ParsePlan(planDefault, planparser.PlanDir(peer.AnchorPath()))
 	if err != nil {
 		return nil
 	}

@@ -631,7 +631,7 @@ func BindHandles(plan *planparser.Plan, planDir string, delta quarry.GitDeltaAns
 		return findings, outcomes, nil
 	}
 
-	if err := planparser.RewriteRefs(planDir, subs); err != nil {
+	if err := planparser.RewriteRefs(plan.LanguageDefault, planDir, subs); err != nil {
 		return findings, outcomes, err
 	}
 

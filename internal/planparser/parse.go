@@ -115,21 +115,23 @@ type cardIndexEntry struct {
 var cardIndexLineRe = regexp.MustCompile(`^(\d+)\s+(?:—|-{1,2})\s+(\S+)\s+(?:—|-{1,2})\s+(.+)$`)
 
 // ParsePlan reads the plan directory and returns the parsed Plan.
-func ParsePlan(planDir string) (*Plan, error) {
-	return ParsePlanFrom(planDir, func(name string) ([]byte, error) {
+// planDefault says which language a plan that names none is of.
+func ParsePlan(planDefault langtable.PlanDefault, planDir string) (*Plan, error) {
+	return ParsePlanFrom(planDefault, planDir, func(name string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(planDir, name))
 	})
 }
 
 // ParsePlanFrom parses a plan whose top-level files are supplied by read instead of the working tree.
 // read returns the contents of the named plan file (00-overview.md, NN-<slug>.md), and an error wrapping fs.ErrNotExist when the file is absent.
-// Plan.Dir is planDir.
-func ParsePlanFrom(planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
-	return parsePlanIn(langtable.Shipped(), planDir, read)
+// Plan.Dir is planDir, and planDefault says which language a plan that names none is of.
+func ParsePlanFrom(planDefault langtable.PlanDefault, planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
+	return parsePlanIn(langtable.Shipped(), planDefault, planDir, read)
 }
 
 // parsePlanIn parses a plan whose top-level files read supplies, its language resolved against languages.
-func parsePlanIn(languages langtable.Table, planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
+// planDefault says which language a plan that names none is of.
+func parsePlanIn(languages langtable.Table, planDefault langtable.PlanDefault, planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
 	overview, err := readOverview(planDir, read)
 	if err != nil {
 		return nil, err
@@ -141,7 +143,7 @@ func parsePlanIn(languages langtable.Table, planDir string, read func(name strin
 		root = *fm.Root
 	}
 
-	language := langtable.AbsentPlanLanguage
+	language := planDefault.Language()
 	if fm.Language != nil {
 		language = *fm.Language
 	}
@@ -183,6 +185,7 @@ func parsePlanIn(languages langtable.Table, planDir string, read func(name strin
 		Cards:            cards,
 		Root:             root,
 		Language:         language,
+		LanguageDefault:  planDefault,
 		languages:        &languages,
 		SurfaceRefs:      surfaceRefs,
 	}

@@ -40,7 +40,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runplan"
@@ -768,27 +767,6 @@ func (a *amendmentCall) afterFailedCommit(deps decisionDeps, added []discussionp
 	return false, fmt.Sprintf("%s; %s", failed, decisionWayAmendsPlanRetry)
 }
 
-// planApprovedReader returns the seam that reports whether the plan of the worktree anchored at anchorPath is approved.
-// An absent overview answers false.
-func planApprovedReader(anchorPath string) func() (bool, error) {
-	return func() (bool, error) {
-		if _, err := os.Stat(planparser.PlanOverview(anchorPath)); errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		} else if err != nil {
-			return false, err
-		}
-		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
-		var pathErr *fs.PathError
-		if errors.As(err, &pathErr) {
-			return false, err
-		}
-		if err != nil {
-			return false, fmt.Errorf("%w: %s", errPlanUnparsed, err)
-		}
-		return plan.Approved, nil
-	}
-}
-
 // decisionVerb appends the decisions in input to the record and commits them in one commit.
 // A refusal carries a way forward.
 //
@@ -1066,28 +1044,6 @@ func dropsUnmatchedRefusal(deps decisionDeps, targets []string) (string, error) 
 		return fmt.Sprintf("--drops-create target %q is no Create target as a card of the run's plan spells it, so it would skip no done-check; the closest is %q on card %s; %s", target, closest.Ref, closest.Card, loomcore.DecisionWayDropsCreateShape), nil
 	}
 	return "", nil
-}
-
-// planCreateTargetsReader returns the seam that lists the plan's Create targets.
-// The plan is that of the worktree anchored at anchorPath.
-// An absent overview answers found false.
-func planCreateTargetsReader(anchorPath string) func() ([]runplan.CreateTarget, bool, error) {
-	return func() ([]runplan.CreateTarget, bool, error) {
-		if _, err := os.Stat(planparser.PlanOverview(anchorPath)); errors.Is(err, fs.ErrNotExist) {
-			return nil, false, nil
-		} else if err != nil {
-			return nil, false, err
-		}
-		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
-		var pathErr *fs.PathError
-		if errors.As(err, &pathErr) {
-			return nil, false, err
-		}
-		if err != nil {
-			return nil, false, fmt.Errorf("%w: %s", errPlanUnparsed, err)
-		}
-		return runplan.CreateTargets(plan), true, nil
-	}
 }
 
 // entriesChangePattern reports whether any entry carries the PATTERN-change form.
@@ -1596,7 +1552,7 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 		},
 		amendmentPath: loomengine.LoomAmendmentRecord(target),
 		approvedPlan:  planApprovedReader(target.AnchorPath()),
-		createTargets: planCreateTargetsReader(target.AnchorPath()),
+		createTargets: planCreateTargetsReader(target),
 		appendAmendment: func(title string, at time.Time) error {
 			return loomshed.AppendAmendment(loomengine.LoomAmendmentRecord(target), title, at)
 		},

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -66,7 +67,7 @@ func (f *deltaFixtureRepo) commitEdits(edits []codeEdit) string {
 // It fails the test on any finding and returns the plan re-read from disk.
 func bindCardOne(t *testing.T, f *deltaFixtureRepo, dir, base, head string) *planparser.Plan {
 	t.Helper()
-	plan, err := planparser.ParsePlan(dir)
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) returned error: %v", dir, err)
 	}
@@ -81,7 +82,7 @@ func bindCardOne(t *testing.T, f *deltaFixtureRepo, dir, base, head string) *pla
 	if len(findings) != 0 {
 		t.Fatalf("BindHandles(...) findings = %+v; want none", findings)
 	}
-	bound, err := planparser.ParsePlan(dir)
+	bound, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) after binding returned error: %v", dir, err)
 	}

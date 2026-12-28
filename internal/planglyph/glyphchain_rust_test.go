@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -120,7 +121,7 @@ func TestGlyphChain_Rust(t *testing.T) {
 					return
 				}
 				applyEdits(t, root, tt.build)
-				canonical, err := planparser.ParsePlan(dir)
+				canonical, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 				if err != nil {
 					t.Fatalf("ParsePlan(%q) after canonicalization returned error: %v", dir, err)
 				}

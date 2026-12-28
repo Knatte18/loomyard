@@ -124,7 +124,7 @@ func (e *execution) leavesTestCounts() bool {
 	if e.request.gate != gateslot.CardGateKey || !e.uncommitted || len(e.request.cards) == 0 {
 		return false
 	}
-	plan, cards, err := readCards(e.location, e.request.cards)
+	plan, cards, err := readCards(e.location, e.cfg.PlanDefault(), e.request.cards)
 	if err != nil {
 		logger.Warn("gate test: could not read which cards come after the call's own, so the call judges the test counts", "cause", err)
 		return false

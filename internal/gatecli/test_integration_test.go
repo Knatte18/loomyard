@@ -721,6 +721,69 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		f.requireFree(t)
 	})
 
+	// awk stands for every language with no row: the host has it, and its tests write their own JUnit XML file.
+	t.Run("a project in a language with no row passes and fails through a junit tier and an exit-code tier", func(t *testing.T) {
+		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
+			delete(cfg, "scoper")
+			cfg["tiers"] = map[string]any{
+				"tier0": map[string]any{"command": "awk -v file={results_file} -f awk/src/halve.awk -f awk/tests/halve_test.awk", "timeout_min": 1, "counter": "junit", "results": "junit"},
+				"tier1": map[string]any{"command": "! grep -n TODO awk/src/halve.awk", "timeout_min": 1, "counter": "exit-code"},
+			}
+		}))
+		t.Cleanup(func() {
+			f.writeConfig(t, f.defaultConfig)
+			if err := os.RemoveAll(filepath.Join(f.prime, "awk")); err != nil {
+				t.Error(err)
+			}
+		})
+		plankit.WriteTree(t, f.prime, map[string]string{
+			"awk/src/halve.awk": "function halve(n) { return n / 2 }\n",
+			"awk/tests/halve_test.awk": `function check(name, got, want) {
+	cases = cases "<testcase classname=\"halve\" name=\"" name "\">"
+	if (got != want) {
+		failed = 1
+		cases = cases "<failure message=\"got " got ", want " want "\"/>"
+	}
+	cases = cases "</testcase>"
+}
+BEGIN {
+	check("zero", halve(0), 0)
+	check("four", halve(4), 2)
+	print "<testsuite name=\"halve\">" cases "</testsuite>" > file
+	exit failed
+}
+`,
+		})
+		tiers := []string{"test", "--tier", "0", "--tier", "1"}
+
+		green := passGate(t, gateRun{cwd: f.prime, args: tiers})
+		if run, _ := runRecordOf(t, green.stdout.String(), 0); run.Discovered != 2 || run.Passed != 2 || run.Uncounted {
+			t.Errorf("tier0 run record = %+v; want its two tests counted as passed", run)
+		}
+		if run, _ := runRecordOf(t, green.stdout.String(), 1); !run.Uncounted || run.Outcome != "passed" {
+			t.Errorf("tier1 run record = %+v; want an uncounted pass", run)
+		}
+		if !strings.Contains(green.stdout.String(), "no tests counted") {
+			t.Errorf("stdout = %q; want tier1's line to say no tests were counted", green.stdout.String())
+		}
+
+		plankit.WriteTree(t, f.prime, map[string]string{"awk/src/halve.awk": "function halve(n) { return n / 3 } # TODO\n"})
+		red, code := callGate(t, gateRun{cwd: f.prime, args: tiers})
+		if code == 0 {
+			t.Errorf("exit code over the broken project = 0, stdout %q; want a failure", red.stdout.String())
+		}
+		if run, _ := runRecordOf(t, red.stdout.String(), 0); run.Passed != 1 || len(run.Failures) != 1 || run.Failures[0].Test != "halve.four" {
+			t.Errorf("tier0 run record = %+v; want halve.four named as its one failed test", run)
+		}
+		if run, _ := runRecordOf(t, red.stdout.String(), 1); run.Outcome != "failed" {
+			t.Errorf("tier1 run record = %+v; want a failure", run)
+		}
+		if want := "1:function halve(n) { return n / 3 } # TODO"; !strings.Contains(red.stdout.String(), want) {
+			t.Errorf("stdout = %q; want the failure report to hold tier1's output %q", red.stdout.String(), want)
+		}
+		f.requireFree(t)
+	})
+
 	t.Run("the shared build runs once before the first opted-in tier and a failing one blocks the tiers that opt in", func(t *testing.T) {
 		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
 		t.Cleanup(func() { f.writeConfig(t, f.defaultConfig) })

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -85,7 +86,7 @@ func TestValidate_GoldenFixture_ZeroFindings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	plan, err := planparser.ParsePlan(goodPlanDir())
+	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, goodPlanDir())
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) error = %v; want nil", goodPlanDir(), err)
 	}
@@ -825,7 +826,7 @@ func TestValidate_Findings(t *testing.T) {
 				files["00-overview.md"] = strings.NewReplacer(row.overview...).Replace(string(golden))
 			}
 			dir := goodPlanVariant(t, files)
-			plan, err := planparser.ParsePlan(dir)
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err != nil {
 				t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 			}
@@ -897,7 +898,7 @@ func TestValidate_Findings(t *testing.T) {
 			"01-prose.md": "# Card 1 — prose\n\n**Prosa:**\n- `LICENSE`\n**Intent:** rewrite the licence header.\n",
 			"02-build.md": "# Card 2 — build\n\n**Create:**\n- `Makefile`\n**Intent:** add a makefile.\n",
 		})
-		plan, err := planparser.ParsePlan(dir)
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 		if err != nil {
 			t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 		}
@@ -918,7 +919,7 @@ func TestValidate_Findings(t *testing.T) {
 	t.Run("a reparsed plan keeps the scope", func(t *testing.T) {
 		t.Parallel()
 
-		plan, err := planparser.ParsePlan(goodPlanDir())
+		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, goodPlanDir())
 		if err != nil {
 			t.Fatalf("ParsePlan() = _, %v; want nil error", err)
 		}

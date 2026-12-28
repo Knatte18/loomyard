@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingshed"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -344,7 +343,7 @@ func landingDeps(
 			}
 			return f.LineChange(from, to)
 		},
-		IsTestFile: fixerTestFileMatcher(recipe, fixerPlanDir(l, recipe)),
+		IsTestFile: fixerTestFileMatcher(recipe, geom.PlanDefault, fixerPlanDir(l, recipe)),
 		RowEntry: func(row string) (int, error) {
 			status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(l, shedrun.SelfRunID), shedrun.StatusLock(l, shedrun.SelfRunID))
 			if err != nil {
@@ -673,22 +672,6 @@ func fixerPlanDir(l *lymcwd.Location, recipe string) string {
 		return ""
 	}
 	return planparser.PlanDir(l.AnchorPath())
-}
-
-// fixerTestFileMatcher returns the test-file predicate of the fixer's kind cap.
-// On a recipe with no Plan-Write row, which has no plan and so no language,
-// the predicate matches a test file of any language row.
-// On a recipe with one, it judges a source file by its own row and any other by the live plan's, read at call time.
-// An absent `language:` reads as go.
-// A plan that does not parse counts every file a test file, so the cap then over-covers.
-func fixerTestFileMatcher(recipe, planDir string) func(path string) bool {
-	if !recipeHasEngine(recipe, planWriteEngine) {
-		return langtable.Shipped().IsAnyTestFile
-	}
-	return func(path string) bool {
-		plan, err := planparser.ParsePlan(planDir)
-		return err != nil || plan.IsTestFile(path)
-	}
 }
 
 // rowEntry returns the history index just after the last entry made by a producer other than row.

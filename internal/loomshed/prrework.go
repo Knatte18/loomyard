@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
@@ -31,6 +32,8 @@ const (
 type PRReworkDeps struct {
 	// PlanDir is the absolute plan directory.
 	PlanDir string
+	// PlanDefault says which language a plan that names none is of.
+	PlanDefault langtable.PlanDefault
 	// ReworkDir is the absolute directory holding the round-<N> directories.
 	ReworkDir string
 	// ReworkDirRel is ReworkDir relative to the anchor, the form a committed-file read takes.
@@ -59,9 +62,10 @@ type roundRecord struct {
 // readCommitted takes an anchor-relative path.
 // The plan it returns is the generation a rework round archives:
 // every card it carries was planned, built and committed before that round began.
+// planDefault says which language a plan that names none is of.
 // A plan file absent at HEAD is an error wrapping fs.ErrNotExist.
-func ParseCommittedPlan(planDir string, readCommitted func(anchorRel string) ([]byte, bool, error)) (*planparser.Plan, error) {
-	return planparser.ParsePlanFrom(planDir, func(name string) ([]byte, error) {
+func ParseCommittedPlan(planDefault langtable.PlanDefault, planDir string, readCommitted func(anchorRel string) ([]byte, bool, error)) (*planparser.Plan, error) {
+	return planparser.ParsePlanFrom(planDefault, planDir, func(name string) ([]byte, error) {
 		rel := path.Join(planparser.PlanDirRel(), name)
 		data, ok, err := readCommitted(rel)
 		if err != nil {
@@ -79,7 +83,8 @@ func ParseCommittedPlan(planDir string, readCommitted func(anchorRel string) ([]
 // readCommitted takes an anchor-relative path;
 // a file absent at HEAD is an error wrapping fs.ErrNotExist.
 func NextReworkCardNumber(planDir string, readCommitted func(anchorRel string) ([]byte, bool, error)) (int, error) {
-	committed, err := ParseCommittedPlan(planDir, readCommitted)
+	// Only the cards' numbers are read, which no plan language changes.
+	committed, err := ParseCommittedPlan(langtable.HubWithLanguages, planDir, readCommitted)
 	if err != nil {
 		return 0, err
 	}

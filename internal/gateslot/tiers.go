@@ -28,7 +28,7 @@ type Tier struct {
 	// It may be empty in a hub of one language alone, whose tier it then is.
 	Scoper string
 	// Command is the shell command run.
-	// Its placeholders are {targets}, {test_targets}, {parallel}, {args}, {filter} and {test_timeout}.
+	// Its placeholders are {targets}, {test_targets}, {parallel}, {args}, {filter}, {test_timeout} and {results_file}.
 	Command string
 	// Dir is the run directory relative to the worktree root, empty when gate.yaml sets none.
 	Dir string
@@ -49,6 +49,7 @@ type Tier struct {
 	// It must be the format the counter kind reads,
 	// and a kind whose results are not optional needs it set.
 	// It needs {args} in the command, where the gate puts the options that write the file.
+	// A counter kind whose command names the file itself needs {results_file} there instead.
 	Results string
 	// Covers lists lower tier numbers whose tests this tier's run executes too.
 	Covers []int
@@ -148,6 +149,12 @@ func (t Tier) NamesEmptyInvocation() bool {
 	return declared && kind.Declaration().NamesEmptyInvocation
 }
 
+// CountsNoTests reports whether a run of the tier reports no count of tests, so its zero counts say nothing of what ran.
+func (t Tier) CountsNoTests() bool {
+	kind, declared := t.CounterKind()
+	return declared && kind.Declaration().CountsNoTests
+}
+
 // ResultsFormat returns the results format the tier sets.
 // A value that names no format reads as none;
 // a tier a gate config loads holds no such value.
@@ -195,6 +202,10 @@ const TestTimeoutPlaceholder = "{test_timeout}"
 // They are the packages that hold a test of the tier.
 // It stands where the targets reach `go test`, so a run starts no test binary that would find no test to run.
 const TestTargetsPlaceholder = "{test_targets}"
+
+// ResultsFilePlaceholder is the tier command placeholder a run fills with the path of the results file it then reads.
+// It renders as one quoted shell word.
+const ResultsFilePlaceholder = "{results_file}"
 
 // HoldsTargets reports whether command takes a run's targets, through {targets} or TestTargetsPlaceholder.
 func HoldsTargets(command string) bool {
@@ -423,8 +434,13 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	if err := checkTierCounter(tier, refuse); err != nil {
 		return Tier{}, err
 	}
-	if kind, _ := tier.CounterKind(); tier.Unbilled && kind.Declaration().NamesOneTestByTargetAlone && !HoldsTargets(tier.Command) {
-		return Tier{}, refuse(tierBilledLeaf, fmt.Sprintf("false, but the counter %q names one test only through a target, and the command holds no {targets}; want {targets} in the command", tier.Counter))
+	if kind, _ := tier.CounterKind(); tier.Unbilled {
+		switch declaration := kind.Declaration(); {
+		case declaration.OfNoLanguage:
+			return Tier{}, refuse(tierBilledLeaf, fmt.Sprintf("false, but the counter %q reads any command's run, so lym knows no words that name one test; want the tests under another tier number, or no billed", tier.Counter))
+		case declaration.NamesOneTestByTargetAlone && !HoldsTargets(tier.Command):
+			return Tier{}, refuse(tierBilledLeaf, fmt.Sprintf("false, but the counter %q names one test only through a target, and the command holds no {targets}; want {targets} in the command", tier.Counter))
+		}
 	}
 	if tier.DiffOnly && tier.NoCarry {
 		return Tier{}, refuse("diff_only", "true beside "+keyName("tiers."+key+".carry")+" false, which runs the tier whole; want one of the two dropped")
@@ -460,13 +476,17 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 // checkTierCounter checks the tier's counter, results and test_cache against the counter kind the counter names.
 // The counter must name a declared kind.
 // The results must name the format the kind reads, or none when the kind's results are optional.
-// A results format needs {args} in the command,
-// and test_cache needs a kind that may keep a test cache.
+// A results format needs {args} in the command, or {results_file} where the kind's command names the file itself,
+// and no other kind's command may hold {results_file}.
+// test_cache needs a kind that may keep a test cache.
 // refuse builds the refusal of the tier's field it is handed.
 func checkTierCounter(tier Tier, refuse func(field, want string) error) error {
-	var kindNames, cacheKindNames []string
+	var kindNames, cacheKindNames, fileKindNames []string
 	for _, kind := range langtable.CounterKinds() {
 		kindNames = append(kindNames, kind.String())
+		if kind.Declaration().CommandNamesResultsFile {
+			fileKindNames = append(fileKindNames, kind.String())
+		}
 		if kind.Declaration().TestCache {
 			cacheKindNames = append(cacheKindNames, kind.String())
 		}
@@ -481,6 +501,12 @@ func checkTierCounter(tier Tier, refuse func(field, want string) error) error {
 	declaration := kind.Declaration()
 	if tier.TestCache && !declaration.TestCache {
 		return refuse("test_cache", fmt.Sprintf("true, but the counter %q keeps no test result cache; want counter %s, or no test_cache", tier.Counter, wordList(cacheKindNames, "or")))
+	}
+	switch holdsFile := strings.Contains(tier.Command, ResultsFilePlaceholder); {
+	case declaration.CommandNamesResultsFile && !holdsFile:
+		return refuse("counter", fmt.Sprintf("%q, but the command holds no %s; want %s in the command, where it names the file to write its results to", tier.Counter, ResultsFilePlaceholder, ResultsFilePlaceholder))
+	case holdsFile && !declaration.CommandNamesResultsFile:
+		return refuse("command", fmt.Sprintf("holds %s, which the counter %q does not read; want counter %s, or no %s", ResultsFilePlaceholder, tier.Counter, wordList(fileKindNames, "or"), ResultsFilePlaceholder))
 	}
 	var formatNames []string
 	for _, format := range []langtable.ResultsFormat{langtable.ResultsTRX, langtable.ResultsJUnit} {
@@ -502,7 +528,7 @@ func checkTierCounter(tier Tier, refuse func(field, want string) error) error {
 			want += ", or no results"
 		}
 		return refuse("results", fmt.Sprintf("%q, but the counter %q reads results %s; want %s", tier.Results, tier.Counter, declaration.Results, want))
-	case !strings.Contains(tier.Command, "{args}"):
+	case !declaration.CommandNamesResultsFile && !strings.Contains(tier.Command, "{args}"):
 		return refuse("results", fmt.Sprintf("%q, but the command holds no {args}; want {args} in the command, where the gate puts the words that write the results file, or no results", tier.Results))
 	}
 	return nil
