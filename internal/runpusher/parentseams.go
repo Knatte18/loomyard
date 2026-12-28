@@ -7,9 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -86,19 +83,6 @@ func pairOf(hubPath, run string) (pair *lymcwd.Location, standing bool, err erro
 	}
 	gone, err := worktreeGone(pair.WorktreePath())
 	return pair, err == nil && !gone, err
-}
-
-// lockHeld reports whether a process holds the lock at path;
-// a lock whose directory is absent reads as free.
-func lockHeld(path string) (bool, error) {
-	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	probe, acquired, err := lock.TryAcquireWriteLock(path)
-	if err != nil || !acquired {
-		return err == nil, err
-	}
-	return false, probe.Release()
 }
 
 // resetUnderParentLock resets branch, checked out at parent, to its tracking ref, provided its head is still head.
@@ -272,7 +256,7 @@ func parentSeams(network context.Context, t Target) ParentDeps {
 				return false, err
 			}
 			for _, path := range []string{shedrun.DriverLock(pair, run), shedrun.RunLock(pair, run)} {
-				held, err := lockHeld(path)
+				held, err := lock.Held(path)
 				if err != nil || held {
 					return held, err
 				}

@@ -269,19 +269,6 @@ func lifetime(relayState RelayState) time.Duration {
 	return relayState.LastSlackOK.Sub(relayState.LastSpawnAt)
 }
 
-// relayRunning reports whether the process the relay state names is running:
-// its pid is alive and, when a start time is recorded, still has it.
-func relayRunning(relayState RelayState) bool {
-	if relayState.PID <= 0 || !proc.IsRunning(relayState.PID) {
-		return false
-	}
-	if relayState.StartTime == "" {
-		return true
-	}
-	startTime, ok := proc.StartTime(relayState.PID)
-	return ok && startTime == relayState.StartTime
-}
-
 // AwaitFirstRead waits until the relay the state names is running and has made its first creel read,
 // and returns an error once bound has passed.
 func AwaitFirstRead(geom Geometry, clock Clock, bound time.Duration) error {
@@ -293,7 +280,7 @@ func AwaitFirstRead(geom Geometry, clock Clock, bound time.Duration) error {
 			return err
 		}
 		// A state whose relay is gone belongs to an earlier relay.
-		current := found && relayRunning(relayState)
+		current := found && proc.RecordedProcessRuns(relayState.PID, relayState.StartTime)
 		if current && !relayState.FirstReadAt.IsZero() {
 			return nil
 		}

@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -285,7 +286,7 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 			t.Fatalf("runproc.End() = %v", err)
 		}
 		waitFor(t, "the capture lock to be free", func() bool {
-			held, err := driftengine.ProbeLock(paths.CaptureLock)
+			held, err := lock.Held(paths.CaptureLock)
 			return err == nil && !held
 		})
 		waitFor(t, "the capture command to be gone", func() bool {

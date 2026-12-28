@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -48,8 +49,8 @@ func requireErrorNaming(t *testing.T, err error, wants ...string) {
 // requireMarker checks whether the compare marker is held.
 func requireMarker(t *testing.T, p Paths, want bool) {
 	t.Helper()
-	if held, err := ProbeLock(p.CompareMarker); held != want || err != nil {
-		t.Errorf("ProbeLock(CompareMarker) = %v, %v; want %v", held, err, want)
+	if held, err := lock.Held(p.CompareMarker); held != want || err != nil {
+		t.Errorf("Held(CompareMarker) = %v, %v; want %v", held, err, want)
 	}
 }
 

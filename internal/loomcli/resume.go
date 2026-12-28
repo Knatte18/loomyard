@@ -250,22 +250,12 @@ func (c *loomCLI) awaitingResumability(row string) (resumeRefusal, bool) {
 
 // runLockHeld reports whether a driver holds the run's lock, probing it without keeping it.
 func (c *loomCLI) runLockHeld() (bool, error) {
-	return lockHeldAt(c.shedPaths.LockPath)
+	return lock.Held(c.shedPaths.LockPath)
 }
 
 // driverLockHeld reports whether a Go driver holds the run's driver lock, probing it without keeping it.
 func (c *loomCLI) driverLockHeld() (bool, error) {
-	return lockHeldAt(shedrun.DriverLock(c.location, c.runID))
-}
-
-// lockHeldAt reports whether another holder has the lock at lockPath, probing it without keeping it.
-func lockHeldAt(lockPath string) (bool, error) {
-	release, err := tryHoldLockAt(lockPath)
-	if err != nil || release == nil {
-		return err == nil, err
-	}
-	release()
-	return false, nil
+	return lock.Held(shedrun.DriverLock(c.location, c.runID))
 }
 
 // tryHoldLockAt takes the lock at lockPath when no other holder has it, and returns the release of the taken lock.

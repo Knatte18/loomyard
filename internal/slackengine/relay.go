@@ -187,7 +187,7 @@ func RunRelay(ctx context.Context, geom Geometry, deps RelayDeps) error {
 		return fmt.Errorf("slack: register the relay: %w", err)
 	}
 	pid := deps.PID()
-	startTime, _ := proc.StartTime(pid)
+	startTime, _ := proc.StartReading(pid)
 	if err := updateRelayState(geom, func(relayState *RelayState) {
 		relayState.PID, relayState.StartTime = pid, startTime
 		relayState.FirstReadAt, relayState.FirstReadRefusal = time.Time{}, ""

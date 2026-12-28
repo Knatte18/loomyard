@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -68,7 +69,7 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 			continue
 		}
 		if facts.precheck == slotPrecheckNeedsDriverLock {
-			held, err := lockHeld(shedrun.DriverLock(prime, run.slug))
+			held, err := lock.Held(shedrun.DriverLock(prime, run.slug))
 			if err != nil {
 				logger.Warn("battencli: a done run's driver lock is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
 				continue
@@ -115,10 +116,10 @@ func parkedHoldsNoSlot(prime *lymcwd.Location, listing *pairteardown.RunListing,
 	if err != nil {
 		return false, err
 	}
-	if view.DriverLockHeld, err = lockHeld(shedrun.DriverLock(prime, slug)); err != nil {
+	if view.DriverLockHeld, err = lock.Held(shedrun.DriverLock(prime, slug)); err != nil {
 		return false, err
 	}
-	if view.ChildDriverLockHeld, err = lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID)); err != nil {
+	if view.ChildDriverLockHeld, err = lock.Held(shedrun.DriverLock(pair, shedrun.SelfRunID)); err != nil {
 		return false, err
 	}
 	return dobbyengine.ParkedHoldsNoSlot(view), nil

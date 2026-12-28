@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -103,7 +104,7 @@ func (w *worktree) verbStatus() (driftengine.VerbStatus, error) {
 	if !found {
 		return driftengine.VerbStatus{}, errors.New("drift: this worktree has no run status; way forward: lym drift verbs run inside a tapestry, darn or sampler run's worktree")
 	}
-	captureHeld, err := driftengine.ProbeLock(w.paths.CaptureLock)
+	captureHeld, err := lock.Held(w.paths.CaptureLock)
 	if err != nil {
 		return driftengine.VerbStatus{}, err
 	}

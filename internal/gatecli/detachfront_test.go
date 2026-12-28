@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -31,113 +32,80 @@ func TestJoinable(t *testing.T) {
 
 	now := time.Unix(1_700_000_000, 0)
 	tree := treeRecord{Tree: "tree-one", Dirty: []string{"a.go", "b.go"}}
+	// This process stands for the live runner.
+	start, ok := proc.StartReading(os.Getpid())
+	if !ok {
+		t.Fatal("cannot read this process's start")
+	}
 	running := joinState{
 		lease:       now.Add(time.Minute),
 		current:     tree,
 		recorded:    tree,
 		hasRecorded: true,
-		process:     processRecord{PID: 42, Start: "start-a"},
+		process:     processRecord{PID: os.Getpid(), Start: start},
 		hasProcess:  true,
 	}
 	unrecorded := running
 	unrecorded.recorded, unrecorded.hasRecorded = treeRecord{}, false
-	live := func(pid int) bool { return pid == 42 }
-	readsStart := func(start string) func(int) (string, bool) {
-		return func(int) (string, bool) { return start, true }
-	}
-
-	created := time.Unix(1_600_000_000, 123)
-	windowsReading := func(creationTime func(int) (time.Time, bool)) func(int) (string, bool) {
-		return func(pid int) (string, bool) { return startReading("windows", pid, nil, creationTime) }
-	}
-	windowsRunning := running
-	windowsRunning.process.Start = strconv.FormatInt(created.UnixNano(), 10)
+	// No system gives out so high a pid.
+	const unusedPID = 1 << 30
 
 	tests := []struct {
-		name    string
-		state   joinState
-		live    func(int) bool
-		reading func(int) (string, bool)
-		want    bool
-		// wantNoProbe is set when the decision must read neither liveness nor start reading.
-		wantNoProbe bool
+		name  string
+		state joinState
+		want  bool
 		// wantTreeChanged is whether the state reports a tree that changed since the run started.
 		wantTreeChanged bool
 	}{
-		{name: "LiveRunnerWithTheRecordedStart", state: running, reading: readsStart("start-a"), want: true},
-		{name: "ReusedPidWithAnotherStart", state: running, reading: func(int) (string, bool) { return "start-b", true }},
-		{name: "StartReadingUnavailable", state: running, reading: func(int) (string, bool) { return "", false }},
-		{name: "DeadPid", state: running, live: func(int) bool { return false }, reading: readsStart("start-a")},
-		{name: "NoRunnerClaimedYet", state: joinState{lease: running.lease, current: tree, recorded: tree}, reading: readsStart("start-a")},
+		{name: "LiveRunnerWithTheRecordedStart", state: running, want: true},
+		{name: "ReusedPidWithAnotherStart", state: withProcess(running, processRecord{PID: os.Getpid(), Start: start + "1"})},
+		{name: "NoRecordedStart", state: withProcess(running, processRecord{PID: os.Getpid()})},
+		{name: "DeadPid", state: withProcess(running, processRecord{PID: unusedPID, Start: start})},
+		{name: "NoRunnerClaimedYet", state: joinState{lease: running.lease, current: tree, recorded: tree}},
+		{name: "EndedRunWithoutTheMark", state: withExit(withProcess(running, processRecord{PID: unusedPID, Start: start}), detachExit{Code: 7}, false), want: true},
+		{name: "EndedRunWithTheMark", state: withExit(running, detachExit{Code: 1, Abandoned: true}, false)},
+		{name: "PassedLease", state: withLease(running, now.Add(-time.Second))},
+		{name: "LeaseEndingNow", state: withLease(running, now)},
+		{name: "DeliveredRun", state: withExit(running, detachExit{}, true)},
 		{
-			name:    "WindowsPidWithTheRecordedCreationTime",
-			state:   windowsRunning,
-			reading: windowsReading(func(int) (time.Time, bool) { return created, true }),
-			want:    true,
-		},
-		{
-			name:    "WindowsPidWithAnotherCreationTime",
-			state:   windowsRunning,
-			reading: windowsReading(func(int) (time.Time, bool) { return created.Add(time.Second), true }),
-		},
-		{
-			name:    "WindowsCreationTimeUnreadable",
-			state:   windowsRunning,
-			reading: windowsReading(func(int) (time.Time, bool) { return time.Time{}, false }),
-		},
-		{name: "EndedRunWithoutTheMark", state: withExit(running, detachExit{Code: 7}, false), want: true, wantNoProbe: true},
-		{name: "EndedRunWithTheMark", state: withExit(running, detachExit{Code: 1, Abandoned: true}, false), wantNoProbe: true},
-		{name: "PassedLease", state: withLease(running, now.Add(-time.Second)), reading: readsStart("start-a")},
-		{name: "LeaseEndingNow", state: withLease(running, now), reading: readsStart("start-a")},
-		{name: "DeliveredRun", state: withExit(running, detachExit{}, true), wantNoProbe: true},
-		{
-			name: "ChangedTreeWithTheSameDirtyPaths", state: withCurrent(running, treeRecord{Tree: "tree-two", Dirty: tree.Dirty}), reading: readsStart("start-a"),
+			name: "ChangedTreeWithTheSameDirtyPaths", state: withCurrent(running, treeRecord{Tree: "tree-two", Dirty: tree.Dirty}),
 			want: true, wantTreeChanged: true,
 		},
 		{
-			name: "ChangedDirtyPathsOnTheSameTree", state: withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}}), reading: readsStart("start-a"),
+			name: "ChangedDirtyPathsOnTheSameTree", state: withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}}),
 			want: true, wantTreeChanged: true,
 		},
 		{
 			name: "EndedRunUnderChangedDirtyPaths", state: withExit(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}}), detachExit{Code: 7}, false),
-			wantNoProbe: true, wantTreeChanged: true,
+			wantTreeChanged: true,
 		},
-		{name: "RunningRunWithNoRecordedTree", state: unrecorded, reading: readsStart("start-a"), want: true},
-		{name: "EndedRunWithNoRecordedTree", state: withExit(unrecorded, detachExit{Code: 7}, false), wantNoProbe: true},
-		{name: "FixingRunUnderChangedDirtyPaths", state: withFixing(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}})), reading: readsStart("start-a"), want: true},
+		{name: "RunningRunWithNoRecordedTree", state: unrecorded, want: true},
+		{name: "EndedRunWithNoRecordedTree", state: withExit(unrecorded, detachExit{Code: 7}, false)},
+		{name: "FixingRunUnderChangedDirtyPaths", state: withFixing(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}})), want: true},
 		{
-			name:        "EndedFixingRunUnderChangedDirtyPaths",
-			state:       withExit(withFixing(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}})), detachExit{Code: 7}, false),
-			wantNoProbe: true, wantTreeChanged: true,
+			name:            "EndedFixingRunUnderChangedDirtyPaths",
+			state:           withExit(withFixing(withCurrent(running, treeRecord{Tree: tree.Tree, Dirty: []string{"a.go"}})), detachExit{Code: 7}, false),
+			wantTreeChanged: true,
 		},
-		{name: "UnreadableTree", state: withCurrent(joinState{lease: running.lease, process: running.process, hasProcess: true}, treeRecord{}), reading: readsStart("start-a")},
+		{name: "UnreadableTree", state: withCurrent(joinState{lease: running.lease, process: running.process, hasProcess: true}, treeRecord{})},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			probes := 0
-			liveFn := tt.live
-			if liveFn == nil {
-				liveFn = live
-			}
-			readingFn := tt.reading
-			if readingFn == nil {
-				readingFn = func(int) (string, bool) { return "", false }
-			}
-			got := joinable(tt.state, now,
-				func(pid int) bool { probes++; return liveFn(pid) },
-				func(pid int) (string, bool) { probes++; return readingFn(pid) })
-			if got != tt.want {
+			if got := joinable(tt.state, now); got != tt.want {
 				t.Errorf("joinable() = %v; want %v", got, tt.want)
-			}
-			if tt.wantNoProbe && probes != 0 {
-				t.Errorf("joinable() probed the runner %d times; want none", probes)
 			}
 			if got := tt.state.treeChanged(); got != tt.wantTreeChanged {
 				t.Errorf("treeChanged() = %v; want %v", got, tt.wantTreeChanged)
 			}
 		})
 	}
+}
+
+// withProcess returns state with its run claimed by process.
+func withProcess(state joinState, process processRecord) joinState {
+	state.process = process
+	return state
 }
 
 // withFixing returns state with its run in the fixing phase.
@@ -801,7 +769,7 @@ func TestFrontPruneOldRuns(t *testing.T) {
 	makeRun("stale", old)
 	makeRun("recent", time.Now())
 	liveRunner := makeRun("live", old)
-	start, ok := processReading(os.Getpid())
+	start, ok := proc.StartReading(os.Getpid())
 	if !ok {
 		t.Fatal("cannot read this process's start")
 	}

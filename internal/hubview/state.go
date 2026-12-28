@@ -5,7 +5,6 @@ package hubview
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -124,17 +123,7 @@ func writeState(paths StatePaths, st State) error {
 // It never waits for the lock and never keeps it.
 // A directory that does not exist reads as no server and is not created.
 func Live(paths StatePaths) (bool, error) {
-	if _, err := os.Stat(paths.Dir); errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	held, acquired, err := lock.TryAcquireWriteLock(paths.Lock)
-	if err != nil {
-		return false, err
-	}
-	if !acquired {
-		return true, nil
-	}
-	return false, held.Release()
+	return lock.Held(paths.Lock)
 }
 
 // WriteLauncher writes the page that sends the browser to the server st describes, at the hub shortname names.

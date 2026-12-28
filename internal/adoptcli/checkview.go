@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // checkEndedWithoutVerdict is the state shown for a running record whose process is gone.
@@ -62,7 +63,7 @@ func ReadCheckViews(hubPath string) ([]CheckView, error) {
 		if !found {
 			continue
 		}
-		alive := record.State != checkRunning || checkAlive(record)
+		alive := record.State != checkRunning || proc.RecordedProcessRuns(record.PID, record.StartTicks)
 		views = append(views, checkView(record, alive, dir))
 	}
 	return views, nil

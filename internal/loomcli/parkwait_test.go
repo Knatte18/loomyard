@@ -384,7 +384,6 @@ func TestSpawnOrAwaitPark(t *testing.T) {
 				restores++
 				return nil
 			}
-			marker := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
 			if tt.marker {
 				putParkMarker(t, c)
 			}
@@ -412,17 +411,13 @@ func TestSpawnOrAwaitPark(t *testing.T) {
 				}
 				switch tt.atFirstPause {
 				case "park":
-					if err := os.WriteFile(marker, nil, 0o644); err != nil {
-						t.Errorf("write marker: %v", err)
-					}
+					putParkMarker(t, c)
 				case "run lock":
 					_ = runLock.Release()
 				case "driver lock":
 					_ = driverLock.Release()
 				case "cover":
-					if err := os.WriteFile(marker, nil, 0o644); err != nil {
-						t.Errorf("write marker: %v", err)
-					}
+					putParkMarker(t, c)
 					coverRun(t, c)
 				}
 			}

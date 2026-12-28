@@ -7,7 +7,8 @@ by: cuts-daemon, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
   `cuts-batten-decisions` made findings 1 and 4 and the first of 11;
-  `cuts-ownership-check` made finding 8.
+  `cuts-ownership-check` made finding 8;
+  `cuts-process-and-locks` made finding 9.
 ```
 
 What can go from the packages that run a hub's daemon, its runs, its beams and its orch, with the same behaviour left.

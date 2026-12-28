@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -155,7 +156,7 @@ func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyeng
 	if listingCurrent(alive, r.ignoreListing, found, listing.PID, record.PID, listing.StartTicks, record.StartTicks) {
 		listed := listing.Runs
 		for i := range listed {
-			held, err := lockHeld(shedrun.DriverLock(r.prime, listed[i].Slug))
+			held, err := lock.Held(shedrun.DriverLock(r.prime, listed[i].Slug))
 			if err != nil {
 				return nil, nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
 			}

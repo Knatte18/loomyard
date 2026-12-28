@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 )
@@ -134,7 +134,7 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		awaitsRelease := record.Farms[0].AwaitsOwnRelease && record.Farms[0].Down == ""
 		deploying := false
 		if awaitsRelease {
-			if deploying, err = netstate.DeployRunning(l.deployLock); err != nil {
+			if deploying, err = lock.Held(l.deployLock); err != nil {
 				logger.Warn("gate test: could not read whether a deploy is running, so none counts as running", "cause", err)
 			}
 		}

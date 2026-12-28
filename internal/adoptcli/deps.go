@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/orchcli"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -229,18 +228,3 @@ func readStatus(path string) (shedengine.Status, bool, error) {
 
 // suiteLogName is the file the adopt check's gate writes its output to.
 const suiteLogName = "suite.log"
-
-// checkAlive reports whether the process that wrote record is still running.
-// Its pid is alive, and when both sides can read it, the live process started when the record says.
-// A record without start ticks, or a platform that cannot read a start time, reads alive on the pid alone;
-// a reused pid after a reboot reads dead.
-func checkAlive(record CheckRecord) bool {
-	if !proc.IsAlive(record.PID) {
-		return false
-	}
-	if record.StartTicks == "" {
-		return true
-	}
-	ticks, readable := proc.StartTime(record.PID)
-	return !readable || ticks == record.StartTicks
-}

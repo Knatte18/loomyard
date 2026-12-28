@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -105,7 +106,7 @@ func (p *DriftBaseline) drive(ctx context.Context, commitAll *bool) (shedengine.
 		return shedengine.Done, shedengine.OutputPointer{}, nil
 	}
 
-	held, err := ProbeLock(d.Paths.CaptureLock)
+	held, err := lock.Held(d.Paths.CaptureLock)
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}

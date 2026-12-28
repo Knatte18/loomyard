@@ -104,11 +104,11 @@ func holdLoopLock(ctx context.Context, kill func() (bool, error), pidPath, lockP
 // It returns errRunLockHeld once the bound is spent.
 func awaitRunLockFree(ctx context.Context, lockPath string, attempts int, sleep func(context.Context, time.Duration) error) error {
 	for i := 0; ; i++ {
-		free, err := runLockFree(lockPath)
+		held, err := lock.Held(lockPath)
 		if err != nil {
 			return err
 		}
-		if free {
+		if !held {
 			return nil
 		}
 		if i >= attempts {

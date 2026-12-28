@@ -4,9 +4,11 @@
 date: 2026-12-27
 commit: 3ac44f37b
 by: cuts-terminals, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  `cuts-process-and-locks` made step 2 of finding 6, and one function in `internal/lock` for the copies of `Live`,
+  save the one in `loomcli/entryobservation.go`, whose answer to a missing directory differs;
+  nothing else has yet acted on the study.
 ```
 
 What can go from the code that runs the tmux server, opens desktop and editor windows,

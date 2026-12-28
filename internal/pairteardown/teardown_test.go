@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -419,8 +420,8 @@ func TestLoopTeardown_LockMarkAndRunLockWait(t *testing.T) {
 	}
 	requireLockFree := func(t *testing.T, lockPath string, want bool) {
 		t.Helper()
-		if free, err := runLockFree(lockPath); err != nil || free != want {
-			t.Errorf("loop lock free = %v, %v; want %v", free, err, want)
+		if held, err := lock.Held(lockPath); err != nil || held == want {
+			t.Errorf("loop lock free = %v, %v; want %v", !held, err, want)
 		}
 	}
 	noSleep := func(context.Context, time.Duration) error { return nil }

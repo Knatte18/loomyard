@@ -30,7 +30,10 @@ outcome: >-
   while the fake verify tree and fixer seats of its kept `tier0` tests still stand;
   the test cut of that package's pull-request, description and config tests
   removed the hand-built beam commits and the describe stencil fixture,
-  while the fake pull request API of its kept `tier0` tests still stands.
+  while the fake pull request API of its kept `tier0` tests still stands;
+  `internal/reedcli`'s down test holds a real watchdog lock on a fake clock,
+  so its lock-probe and sleep seams are gone (`cuts-process-and-locks`),
+  while its strand fake still stands.
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.

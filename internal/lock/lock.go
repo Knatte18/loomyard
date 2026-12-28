@@ -6,7 +6,10 @@ package lock
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock/oslock"
@@ -44,6 +47,20 @@ func TryAcquireWriteLock(lockPath string) (*FileLock, bool, error) {
 		return nil, false, err
 	}
 	return oslock.TryAcquireWrite(lockPath)
+}
+
+// Held reports whether any holder, exclusive or shared, has the lock at lockPath.
+// It never waits, and a lock file or directory that does not exist reads as not held and is not created.
+// A free lock is taken for an instant, so another caller that tries it then finds it held.
+func Held(lockPath string) (bool, error) {
+	if _, err := os.Stat(lockPath); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	probe, acquired, err := TryAcquireWriteLock(lockPath)
+	if err != nil || !acquired {
+		return err == nil, err
+	}
+	return false, probe.Release()
 }
 
 // AcquireWriteLockWithin acquires an exclusive lock, waiting at most wait for it.

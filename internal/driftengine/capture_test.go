@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -291,7 +292,7 @@ func TestRunCapture(t *testing.T) {
 				if rec, found, err := ReadCapture(f.req.Paths); err != nil || found {
 					t.Errorf("ReadCapture() while waiting = %+v, %v, %v; want no record before the slot is taken", rec, found, err)
 				}
-				if held, _ := ProbeLock(f.req.Paths.CaptureLock); held {
+				if held, _ := lock.Held(f.req.Paths.CaptureLock); held {
 					t.Errorf("the capture lock is held while the capture waits for its slot")
 				}
 				if active, err := Active(f.req.Paths); !active || err != nil {
@@ -350,7 +351,7 @@ func TestRunCapture(t *testing.T) {
 			setup: func(_ *testing.T, f *captureFixture) {
 				f.req.OnEnd = func(rec CaptureRecord) {
 					ended = append(ended, rec)
-					heldInsideOnEnd, _ = ProbeLock(f.req.Paths.CaptureLock)
+					heldInsideOnEnd, _ = lock.Held(f.req.Paths.CaptureLock)
 				}
 			},
 			check: func(t *testing.T, _ *captureFixture, rec CaptureRecord, _ CurrentCapture, err error) {
@@ -526,7 +527,7 @@ func TestRunCapture(t *testing.T) {
 			if !slotFree(t, f.pool) {
 				t.Errorf("the slot is still held after the capture")
 			}
-			if held, _ := ProbeLock(f.req.Paths.CaptureLock); held {
+			if held, _ := lock.Held(f.req.Paths.CaptureLock); held {
 				t.Errorf("the capture lock is still held after the capture")
 			}
 		})

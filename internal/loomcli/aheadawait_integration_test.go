@@ -460,11 +460,11 @@ func (a *awaitHub) battenRunLockPath() string {
 // heldLocks reports whether the run's driver lock and batten's run lock are held.
 func (a *awaitHub) heldLocks() (driver, batten bool) {
 	a.t.Helper()
-	driver, err := lockHeldAt(a.driverLockPath())
+	driver, err := lock.Held(a.driverLockPath())
 	if err != nil {
 		a.t.Fatalf("probe the driver lock: %v", err)
 	}
-	batten, err = lockHeldAt(a.battenRunLockPath())
+	batten, err = lock.Held(a.battenRunLockPath())
 	if err != nil {
 		a.t.Fatalf("probe batten's run lock: %v", err)
 	}

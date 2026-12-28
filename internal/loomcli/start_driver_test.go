@@ -167,10 +167,9 @@ func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
 			mutate: func(_ *testing.T, c *loomCLI) { c.cfg.Driver = "bad spec with a space" },
 		},
 		{
-			name: "run-lock probe",
-			mutate: func(t *testing.T, c *loomCLI) {
-				c.shedPaths.LockPath = filepath.Join(t.TempDir(), "missing", "run.lock")
-			},
+			// A directory where the lock file belongs makes the probe fail.
+			name:       "run-lock probe",
+			mutate:     func(t *testing.T, c *loomCLI) { c.shedPaths.LockPath = t.TempDir() },
 			wantOutput: rerunStart,
 		},
 		{

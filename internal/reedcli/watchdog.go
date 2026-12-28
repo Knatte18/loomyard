@@ -686,48 +686,24 @@ func hubIsLiveDir(hub string) bool {
 // It lies in the hub's scratch directory.
 const watchdogLockFileName = "reed-watchdog.lock"
 
-// The bounds of the wait for the watchdog to leave its loop after the hub's server has ended.
-// watchdogDownWait is the longest the wait lasts, and watchdogDownPoll is the pause between lock probes.
-const (
-	watchdogDownWait = 10 * time.Second
-	watchdogDownPoll = 100 * time.Millisecond //lym:one-shot bounded lock poll of at most watchdogDownWait
-)
+// watchdogDownWait is the longest a down waits for the watchdog to exit after the hub's server has ended.
+const watchdogDownWait = 10 * time.Second
 
-// probeWatchdogLock reports whether the watchdog lock at lockPath is free.
-// It does not keep the lock.
-func probeWatchdogLock(lockPath string) (free bool, err error) {
-	held, acquired, err := lock.TryAcquireWriteLock(lockPath)
+// awaitWatchdogExit waits a bounded time for the watchdog of hub to release its lock.
+// A hub with no scratch directory has no watchdog to wait for.
+// A wait that runs out is logged with the hub and the lock path, and never fails the caller.
+func awaitWatchdogExit(hub string) {
+	lockPath := filepath.Join(fabriclayout.HubScratchDir(hub), watchdogLockFileName)
+	held, acquired, err := lock.AcquireWriteLockWithin(lockPath, watchdogDownWait)
 	if err != nil {
-		return false, err
+		logger.Debug("reed: down could not probe the watchdog lock, not waiting for the watchdog", "hub", hub, "lock", lockPath, "err", err)
+		return
 	}
 	if !acquired {
-		return false, nil
+		logger.Warn("reed: down gave up waiting for the watchdog to release its lock", "hub", hub, "lock", lockPath)
+		return
 	}
-	held.Release()
-	return true, nil
-}
-
-// waitWatchdogLockFree waits for the watchdog lock of hub to come free.
-// It probes through probe and pauses poll through sleep between probes, making at most wait/poll + 1 probes.
-// A probe error means no scratch directory exists, so no daemon can hold the lock; it logs at Debug and returns.
-// When the probes run out, it logs one Warn naming the hub and the lock path.
-// The wait never fails its caller.
-func waitWatchdogLockFree(hub string, wait, poll time.Duration, probe func(lockPath string) (bool, error), sleep func(time.Duration)) {
-	lockPath := filepath.Join(fabriclayout.HubScratchDir(hub), watchdogLockFileName)
-	for probes := int(wait/poll) + 1; probes > 0; probes-- {
-		free, err := probe(lockPath)
-		if err != nil {
-			logger.Debug("reed: down could not probe the watchdog lock, not waiting for the watchdog", "hub", hub, "lock", lockPath, "err", err)
-			return
-		}
-		if free {
-			return
-		}
-		if probes > 1 {
-			sleep(poll)
-		}
-	}
-	logger.Warn("reed: down gave up waiting for the watchdog to release its lock", "hub", hub, "lock", lockPath)
+	_ = held.Release()
 }
 
 // watchdogCmd builds the `watchdog` subcommand, a blocking, single-instance, per-hub daemon.

@@ -7,12 +7,12 @@ by: cuts-same-job-twice, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; the verified-tree record also compares the gate config, so a changed one brings a new run (`verified-tree-skips-gate-config`);
-  of cut 1, the predicate stands in `internal/proc` and serves `parentlock`, `actionengine`
+  cut 1 is made: the predicate stands in `internal/proc` and serves `parentlock`, `actionengine`
   and the six readers that asked for the id alone (`pid-records-without-start-time`),
-  and a record with no start time is read by its id;
+  and `gatecli`, `slackengine` and `adoptcli` (`cuts-process-and-locks`);
+  a record with no start time is read by its id, except in `gatecli`, where it names no runner;
   both faults of `early-merge-leaves-ignored-files` are fixed: the early merge removes ignored leftovers,
   and the PR-Review gate reruns once and names a watchdog quit;
-  `gatecli`, `slackengine` and `adoptcli` keep their own copies;
   cut 5, one atomic file write, is made (`cuts-one-atomic-write`), and the other cuts stand as written.
 ```
 

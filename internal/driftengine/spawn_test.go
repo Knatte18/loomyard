@@ -1,4 +1,4 @@
-// `spawn_test.go` holds the tier 0 tests for `StartCapture`, `ProbeLock` and `nextQueueWait`.
+// `spawn_test.go` holds the tier 0 tests for `StartCapture` and `nextQueueWait`.
 
 package driftengine
 
@@ -435,17 +435,6 @@ func TestStartCapture(t *testing.T) {
 		f.req.FallbackDetach = true
 		if pid, err := StartCapture(f.req); err != nil || pid != os.Getpid() || len(f.spawns) != 2 || f.spawns[1].breakaway {
 			t.Errorf("StartCapture() with fallback = %d, %v after %+v; want a plain detached second start", pid, err, f.spawns)
-		}
-	})
-
-	t.Run("ProbeLock reads a missing directory as free and creates nothing", func(t *testing.T) {
-		t.Parallel()
-		missing := filepath.Join(t.TempDir(), "absent", "capture.lock")
-		if held, err := ProbeLock(missing); held || err != nil {
-			t.Errorf("ProbeLock() = %v, %v; want false, nil", held, err)
-		}
-		if _, err := os.Stat(filepath.Dir(missing)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("ProbeLock() created %s; want nothing created", filepath.Dir(missing))
 		}
 	})
 }

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -154,20 +153,7 @@ func (c *reedCLI) down(ctx context.Context) (DownReport, error) {
 	}
 	if result.EndedServer {
 		// The wait sends nothing to the watchdog: the stop is already written.
-		wait, poll, probe, sleep := c.downLockWait, c.downLockPoll, c.downLockProbe, c.downLockSleep
-		if wait == 0 {
-			wait = watchdogDownWait
-		}
-		if poll == 0 {
-			poll = watchdogDownPoll
-		}
-		if probe == nil {
-			probe = probeWatchdogLock
-		}
-		if sleep == nil {
-			sleep = time.Sleep
-		}
-		waitWatchdogLockFree(c.hubPath, wait, poll, probe, sleep)
+		awaitWatchdogExit(c.hubPath)
 	}
 	return DownReport{Session: result.Session, Ended: ended, AbandonedSession: result.AbandonedSession}, nil
 }

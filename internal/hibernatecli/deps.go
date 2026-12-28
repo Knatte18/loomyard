@@ -118,7 +118,7 @@ func hubDeps(location *lymcwd.Location) (hibernateengine.Deps, error) {
 		},
 		RunSlugs: func() ([]string, error) { return shedrun.List(prime) },
 		LandLockHeld: func() (bool, string, error) {
-			held, err := landLockHeld(shedrun.LandLock(prime))
+			held, err := lock.Held(shedrun.LandLock(prime))
 			if err != nil || !held {
 				return false, "", err
 			}
@@ -194,21 +194,4 @@ func actionHoldingLandLock(hubPath string) string {
 		logger.Debug("hibernate: whether an action holds the land lock does not read", "error", err)
 	}
 	return action
-}
-
-// landLockHeld reports whether one landing or one run of an action's script holds the land lock at path.
-// A lock whose directory does not exist is not held.
-// A free lock is taken and released at once, so another taker that tries it in that instant finds it held.
-func landLockHeld(path string) (bool, error) {
-	if _, err := os.Stat(filepath.Dir(path)); os.IsNotExist(err) {
-		return false, nil
-	}
-	probe, acquired, err := lock.TryAcquireWriteLock(path)
-	if err != nil {
-		return false, err
-	}
-	if !acquired {
-		return true, nil
-	}
-	return false, probe.Release()
 }

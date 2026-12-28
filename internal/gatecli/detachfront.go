@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -429,14 +428,14 @@ func detachKeyDir(anchor, verb, runDir string, words []string) string {
 // so no call takes the result of an earlier tree as its own.
 // A run still going joins whatever tree it started over:
 // its runner's pid must be live, with the start reading the runner recorded, so a reused pid is no runner.
-func joinable(run joinState, now time.Time, live func(int) bool, reading func(int) (string, bool)) bool {
+func joinable(run joinState, now time.Time) bool {
 	switch {
 	case !run.lease.After(now), run.delivered, run.current.Tree == "":
 		return false
 	case run.hasExit:
 		return !run.exit.Abandoned && run.hasRecorded && !run.treeChanged()
 	}
-	return runnerLive(run.process, run.hasProcess, live, reading)
+	return runnerLive(run.process, run.hasProcess)
 }
 
 // treeChanged reports whether the tree identity the front sees differs from the one the run started over.
@@ -450,18 +449,9 @@ func (js joinState) treeChanged() bool {
 }
 
 // runnerLive reports whether the runner a claimed process file names is live with the recorded start.
-// A reused pid is no runner: its start reading does not match the recorded one.
-func runnerLive(process processRecord, claimed bool, live func(int) bool, reading func(int) (string, bool)) bool {
-	if !claimed || !live(process.PID) {
-		return false
-	}
-	start, ok := reading(process.PID)
-	return ok && start == process.Start
-}
-
-// processReading returns the start reading of pid that a run's process file records.
-func processReading(pid int) (string, bool) {
-	return startReading(runtime.GOOS, pid, proc.StartTime, proc.CreationTime)
+// A reused pid is no runner, and neither is a process whose record holds no start.
+func runnerLive(process processRecord, claimed bool) bool {
+	return claimed && process.Start != "" && proc.RecordedProcessRuns(process.PID, process.Start)
 }
 
 // front is one capped call's wait on the run of its key.
@@ -637,7 +627,7 @@ func (f *front) startOrJoin(ctx context.Context) (run detachRun, code int, done 
 	facts := gatecore.RunFacts{Found: found, Restart: f.call.restart}
 	if found {
 		state := f.readJoinState(current, identity)
-		facts.Joinable, facts.TreeChanged = joinable(state, time.Now(), proc.IsRunning, processReading), state.treeChanged()
+		facts.Joinable, facts.TreeChanged = joinable(state, time.Now()), state.treeChanged()
 	}
 	switch choice := gatecore.ChooseRun(facts); choice {
 	case gatecore.RunJoin, gatecore.RunJoinChangedTree:
@@ -667,7 +657,7 @@ func endStrayLine(run detachRun) {
 	// Only a card-verify run records a line, so no other run's files are read.
 	if facts.RequestRead && facts.Verb == verbCardVerify {
 		process, claimed := run.readProcessRecord()
-		facts.RunnerLive = runnerLive(process, claimed, proc.IsRunning, processReading)
+		facts.RunnerLive = runnerLive(process, claimed)
 		tree, facts.LineRecorded = readRunFile[proc.TreeRecord](run.path(lineFile))
 	}
 	if !gatecore.EndsStrayLine(facts) {
@@ -829,7 +819,7 @@ func (f *front) pruneOldRuns(keep detachRun) {
 		}
 		old := detachRun{dir: filepath.Join(f.keyDir, entry.Name())}
 		process, claimed := readRunFile[processRecord](old.path(processFile))
-		if runnerLive(process, claimed, proc.IsRunning, processReading) {
+		if runnerLive(process, claimed) {
 			continue
 		}
 		if err := os.RemoveAll(old.dir); err != nil {
@@ -840,7 +830,7 @@ func (f *front) pruneOldRuns(keep detachRun) {
 
 // claimByFront claims run for the calling front, which no runner can claim after.
 func claimByFront(run detachRun) error {
-	start, _ := startReading(runtime.GOOS, os.Getpid(), proc.StartTime, proc.CreationTime)
+	start, _ := proc.StartReading(os.Getpid())
 	return run.claim(os.Getpid(), start)
 }
 

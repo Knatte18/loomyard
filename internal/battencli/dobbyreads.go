@@ -163,7 +163,7 @@ func readRunWait(view *dobbyengine.RunView, prime, pair *lymcwd.Location) error 
 		}
 		class := shedengine.TransientClass(status.Transient)
 		if found && status.State == shedengine.StateFailed && (class == shedengine.TransientGitTransport || class == shedengine.TransientGitHubAPI) {
-			held, err := lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID))
+			held, err := lock.Held(shedrun.DriverLock(pair, shedrun.SelfRunID))
 			if err != nil {
 				return err
 			}
@@ -331,19 +331,19 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		view.OwnedElsewhere, view.BoltHeld = inputs.OwnedElsewhere, inputs.Held
 		reads := []func() error{
 			// The loop lock is read before the status time, so a free lock means that time holds the loop's last write.
-			func() (err error) { view.LoopLockHeld, err = lockHeld(shedrun.LoopLock(prime, slug)); return },
+			func() (err error) { view.LoopLockHeld, err = lock.Held(shedrun.LoopLock(prime, slug)); return },
 			func() (err error) { view.StatusModified, err = modTimeOf(shedrun.StatusFile(prime, slug)); return },
 			func() error {
 				reading, err := readCancelMarker(prime, slug)
 				view.CancelMarker = reading.Present
 				return err
 			},
-			func() (err error) { view.DriverLockHeld, err = lockHeld(shedrun.DriverLock(prime, slug)); return },
+			func() (err error) { view.DriverLockHeld, err = lock.Held(shedrun.DriverLock(prime, slug)); return },
 			func() (err error) {
 				if view.Run != runfsm.Parked {
 					return nil
 				}
-				view.ChildDriverLockHeld, err = lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID))
+				view.ChildDriverLockHeld, err = lock.Held(shedrun.DriverLock(pair, shedrun.SelfRunID))
 				return
 			},
 			func() error {
@@ -485,7 +485,7 @@ func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Recor
 		return childDrives(facts), nil
 	}
 	for _, path := range []string{shedrun.DriverLock(pair, shedrun.SelfRunID), shedrun.RunLock(pair, shedrun.SelfRunID)} {
-		held, err := lockHeld(path)
+		held, err := lock.Held(path)
 		if err != nil {
 			return false, err
 		}
@@ -626,22 +626,6 @@ func modTimeOf(path string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return info.ModTime(), nil
-}
-
-// lockHeld reports whether the lock at path is held, tried without blocking and released at once when it was free.
-// A lock whose directory does not exist has never been taken.
-func lockHeld(path string) (bool, error) {
-	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	held, acquired, err := lock.TryAcquireWriteLock(path)
-	if err != nil {
-		return false, err
-	}
-	if !acquired {
-		return true, nil
-	}
-	return false, held.Release()
 }
 
 // DobbyLandings lists the slugs of the runs geom's worktree drives.

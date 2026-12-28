@@ -177,7 +177,7 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 		},
 		ReedHeld: reedHeld,
 		DriverLockHeld: func(location *lymcwd.Location) (bool, error) {
-			return lockHeld(shedrun.DriverLock(location, shedrun.SelfRunID))
+			return lock.Held(shedrun.DriverLock(location, shedrun.SelfRunID))
 		},
 		BattenLive: func(location *lymcwd.Location) (bool, error) {
 			records, err := runproc.List(runProcDir, location.WorktreeName)
@@ -438,22 +438,6 @@ func reedHeld(location *lymcwd.Location) (bool, error) {
 	return state.Session != "" || len(state.Strands) > 0, nil
 }
 
-// lockHeld reports whether the lock file at path is held, taking it once and releasing it at once when it is free.
-// A lock whose directory does not exist is not held, and the probe creates no directory.
-func lockHeld(path string) (bool, error) {
-	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	held, acquired, err := lock.TryAcquireWriteLock(path)
-	if err != nil {
-		return false, err
-	}
-	if !acquired {
-		return true, nil
-	}
-	return false, held.Release()
-}
-
 // hasProcessRole reports whether any of records plays role.
 func hasProcessRole(records []runproc.Record, role string) bool {
 	return slices.ContainsFunc(records, func(record runproc.Record) bool { return record.Role == role })
@@ -567,7 +551,7 @@ func dobbyPassInFlight(acting *lymcwd.Location, primeName, runProcDir, owner, wo
 		if err != nil {
 			return "", err
 		}
-		if held, err := lockHeld(shedrun.DriverLock(location, shedrun.SelfRunID)); err != nil {
+		if held, err := lock.Held(shedrun.DriverLock(location, shedrun.SelfRunID)); err != nil {
 			return "", err
 		} else if held {
 			return fmt.Sprintf("the run of %s, which the dobby of %s drives", pair, worktree), nil

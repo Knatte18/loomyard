@@ -11,8 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -236,21 +234,6 @@ func (d detachRun) writeExit(exit detachExit) error {
 	return fsx.AtomicWriteBytes(d.path(exitFile), data)
 }
 
-// startReading returns a start reading for pid that tells a reused pid apart from the process that held it.
-// On Windows, where the start time is unreadable,
-// the reading is the creation time in Unix nanoseconds, as a decimal string.
-// Elsewhere it is the start time.
-func startReading(goos string, pid int, startTime func(int) (string, bool), creationTime func(int) (time.Time, bool)) (string, bool) {
-	if goos != "windows" {
-		return startTime(pid)
-	}
-	created, ok := creationTime(pid)
-	if !ok {
-		return "", false
-	}
-	return strconv.FormatInt(created.UnixNano(), 10), true
-}
-
 // phaseKey keys the phase hook in a context.
 type phaseKey struct{}
 
@@ -322,7 +305,7 @@ func runDetached(ctx context.Context, out io.Writer, runDir string, gateTree fun
 		return detachRefusal(out, runDir, fmt.Sprintf("holds a request naming the verb %q, which no runner runs", request.Verb))
 	}
 	pid := os.Getpid()
-	start, _ := startReading(runtime.GOOS, pid, proc.StartTime, proc.CreationTime)
+	start, _ := proc.StartReading(pid)
 	if err := run.claim(pid, start); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return detachRefusal(out, runDir, "is already claimed by another runner")

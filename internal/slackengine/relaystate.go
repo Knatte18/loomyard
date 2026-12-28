@@ -13,7 +13,7 @@ import (
 type RelayState struct {
 	// PID is the relay's process id.
 	PID int `json:"pid"`
-	// StartTime is the relay's process start time, as the operating system reports it.
+	// StartTime is a reading of when the relay's process started, empty when none could be read.
 	StartTime string `json:"start_time"`
 	// FirstReadAt is when the relay's first read was accepted, zero until then.
 	FirstReadAt time.Time `json:"first_read_at"`

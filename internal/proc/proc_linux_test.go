@@ -74,6 +74,25 @@ func TestIsRunning(t *testing.T) {
 	if IsRunning(1 << 30) {
 		t.Errorf("IsRunning(%d) = true; want false", 1<<30)
 	}
+	start, ok := StartReading(childPID)
+	if !ok {
+		t.Fatalf("StartReading(live child %d) reported false", childPID)
+	}
+	for _, record := range []struct {
+		pid   int
+		start string
+		want  bool
+	}{
+		{childPID, start, true},
+		{childPID, "", true},
+		{childPID, start + "1", false},
+		{1 << 30, start, false},
+		{1 << 30, "", false},
+	} {
+		if got := RecordedProcessRuns(record.pid, record.start); got != record.want {
+			t.Errorf("RecordedProcessRuns(%d, %q) = %v; want %v", record.pid, record.start, got, record.want)
+		}
+	}
 
 	if err := SignalProcess(childPID, true); err != nil {
 		t.Fatalf("SignalProcess(child pid, true): %v", err)
@@ -86,6 +105,11 @@ func TestIsRunning(t *testing.T) {
 	}
 	if !IsAlive(childPID) {
 		t.Errorf("IsAlive(unreaped child %d) = false; want true, as a zombie still answers a signal", childPID)
+	}
+	for _, recorded := range []string{start, ""} {
+		if RecordedProcessRuns(childPID, recorded) {
+			t.Errorf("RecordedProcessRuns(unreaped child %d, %q) = true; want false", childPID, recorded)
+		}
 	}
 }
 

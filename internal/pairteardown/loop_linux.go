@@ -3,6 +3,7 @@
 package pairteardown
 
 import (
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 )
@@ -14,8 +15,8 @@ func killLoopProcessPlatform(rec shedverbs.LoopPIDRecord, lockPath, _ string) (b
 	if rec.Loop.PID <= 0 {
 		return false, nil
 	}
-	free, err := runLockFree(lockPath)
-	if err != nil || free {
+	held, err := lock.Held(lockPath)
+	if err != nil || !held {
 		return false, err
 	}
 	if start, ok := proc.StartTime(rec.Loop.PID); !ok || start != rec.Loop.StartTime {

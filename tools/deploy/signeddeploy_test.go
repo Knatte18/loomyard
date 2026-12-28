@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
-	"github.com/Knatte18/loomyard/internal/netstate"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
@@ -132,8 +132,8 @@ func (f deployFixture) checkUntouched(t *testing.T, step string, lymInstalled bo
 	if serial, _, err := lymrelease.ReleaseSerial(f.deploy.dirs.ReleaseDir()); err != nil || serial != 1 {
 		t.Errorf("%s: release serial = %d, %v; want the earlier release's 1", step, serial, err)
 	}
-	if running, err := netstate.DeployRunning(f.deploy.deployLock); err != nil || running {
-		t.Errorf("%s: DeployRunning() = %t, %v; want the deploy lock free", step, running, err)
+	if held, err := lock.Held(f.deploy.deployLock); err != nil || held {
+		t.Errorf("%s: Held(deploy lock) = %t, %v; want the deploy lock free", step, held, err)
 	}
 }
 

@@ -180,9 +180,20 @@ func TestTryAcquireWriteLock(t *testing.T) {
 		if second != nil {
 			t.Errorf("second TryAcquireWriteLock() lock = %v; want nil", second)
 		}
+		if held, err := lock.Held(lockPath); err != nil || !held {
+			t.Errorf("Held() = %v, %v; want true, nil while the first lock is held", held, err)
+		}
 	})
 
 	t.Run("re-acquirable after release", func(t *testing.T) {
+		missingDir := filepath.Join(tmpDir, "absent")
+		if held, err := lock.Held(filepath.Join(missingDir, "try3.lock")); err != nil || held {
+			t.Errorf("Held() in a missing directory = %v, %v; want false, nil", held, err)
+		}
+		if _, err := os.Stat(missingDir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Stat() of the missing directory after Held() = %v; want nothing created", err)
+		}
+
 		lockPath := filepath.Join(tmpDir, "try3.lock")
 
 		first, ok, err := lock.TryAcquireWriteLock(lockPath)
@@ -191,6 +202,9 @@ func TestTryAcquireWriteLock(t *testing.T) {
 		}
 		if err := first.Release(); err != nil {
 			t.Fatalf("Release() error = %v; want nil", err)
+		}
+		if held, err := lock.Held(lockPath); err != nil || held {
+			t.Errorf("Held() = %v, %v; want false, nil after the release", held, err)
 		}
 
 		second, ok, err := lock.TryAcquireWriteLock(lockPath)

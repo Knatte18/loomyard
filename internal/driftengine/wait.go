@@ -5,6 +5,8 @@ package driftengine
 import (
 	"context"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/lock"
 )
 
 // `captureWaitFloor` and `captureWaitCeiling` bound the sleep between probes of the capture lock.
@@ -21,7 +23,7 @@ func awaitCaptureEnd(ctx context.Context, p Paths, sleep func(context.Context, t
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		held, err := ProbeLock(p.CaptureLock)
+		held, err := lock.Held(p.CaptureLock)
 		if err != nil || !held {
 			return err
 		}

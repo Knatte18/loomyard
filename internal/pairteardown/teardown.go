@@ -741,8 +741,7 @@ func (t *Teardown) driverLockHeldIn(slug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	free, err := runLockFree(shedrun.DriverLock(task, shedrun.SelfRunID))
-	return !free, err
+	return lock.Held(shedrun.DriverLock(task, shedrun.SelfRunID))
 }
 
 // registeredBattenAlive reports whether the slug's run has a live lifecycle owner.
@@ -861,16 +860,16 @@ func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 		return quietState{}, err
 	}
 
-	lockFree, err := runLockFree(shedrun.RunLock(task, shedrun.SelfRunID))
+	runLockHeld, err := lock.Held(shedrun.RunLock(task, shedrun.SelfRunID))
 	if err != nil {
 		return quietState{}, err
 	}
-	loopFree, err := runLockFree(shedrun.LoopLock(task, shedrun.SelfRunID))
+	loopLockHeld, err := lock.Held(shedrun.LoopLock(task, shedrun.SelfRunID))
 	if err != nil {
 		return quietState{}, err
 	}
 
-	driverLockFree, err := runLockFree(shedrun.DriverLock(task, shedrun.SelfRunID))
+	driverLockHeld, err := lock.Held(shedrun.DriverLock(task, shedrun.SelfRunID))
 	if err != nil {
 		return quietState{}, err
 	}
@@ -892,7 +891,7 @@ func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 			}
 		}
 	}
-	return quietState{quiet: lockFree && loopFree && driverLockFree && driver == "", driver: driver, loop: !loopFree, goDriver: !driverLockFree}, nil
+	return quietState{quiet: !runLockHeld && !loopLockHeld && !driverLockHeld && driver == "", driver: driver, loop: loopLockHeld, goDriver: driverLockHeld}, nil
 }
 
 // killPairCapture terminates the pair's drift capture job and reports whether one existed.
@@ -940,22 +939,6 @@ func (t *Teardown) awaitPairRunLock(ctx context.Context, slug string) error {
 		return err
 	}
 	return awaitRunLockNamingHolder(ctx, shedrun.RunLock(task, shedrun.SelfRunID), shedrun.StepsDir(task, shedrun.SelfRunID), slug, int(runLockWait/quietPollInterval), t.sleep)
-}
-
-// runLockFree reports whether a run lock is free, without blocking and without keeping it.
-// An absent scratch directory means no run ever took the lock.
-func runLockFree(lockPath string) (bool, error) {
-	if _, err := os.Stat(filepath.Dir(lockPath)); errors.Is(err, os.ErrNotExist) {
-		return true, nil
-	}
-	held, ok, err := lock.TryAcquireWriteLock(lockPath)
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		return false, nil
-	}
-	return true, held.Release()
 }
 
 // fileExists reports whether path names an existing file or directory.

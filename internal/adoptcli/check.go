@@ -67,7 +67,8 @@ const (
 type CheckRecord struct {
 	// Subject is the beam slug or `root` the check runs for.
 	Subject string `json:"subject"`
-	// PID and StartTicks name the writing process; StartTicks is its start time, empty where the platform cannot read it.
+	// PID and StartTicks name the writing process;
+	// StartTicks is a reading of when it started, empty when none could be read.
 	PID        int       `json:"pid"`
 	StartTicks string    `json:"start_ticks,omitempty"`
 	Start      time.Time `json:"start"`
@@ -425,7 +426,7 @@ func hubCheckDeps(prime *lymcwd.Location, subject string, terminal io.Writer) (c
 		return checkDeps{}, err
 	}
 	pid := os.Getpid()
-	ticks, _ := proc.StartTime(pid)
+	ticks, _ := proc.StartReading(pid)
 	reed, reedErr := primeReed(prime)
 	dir := subjectDir(prime.HubPath, subject)
 	return checkDeps{

@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -95,13 +94,6 @@ type reedCLI struct {
 	// watchdogSinkDir is the test seam for pointing the process-global durable log sink at the hub's logs directory.
 	// nil means the real setter.
 	watchdogSinkDir func(dir string)
-
-	// The downLock fields are test seams for the wait `down` makes for the watchdog lock.
-	// Zero or nil means the real wait, poll interval, lock probe and time.Sleep.
-	downLockWait  time.Duration
-	downLockPoll  time.Duration
-	downLockProbe func(lockPath string) (bool, error)
-	downLockSleep func(time.Duration)
 }
 
 // strandOps is the set of engine operations behind the strand verbs, so tests can substitute a fake.

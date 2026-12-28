@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -120,7 +119,7 @@ type SpawnRequest struct {
 // A child that misses its start window is ended, so it cannot act after the caller has moved on,
 // and a fresh child may replace it.
 func StartCapture(req SpawnRequest) (int, error) {
-	held, err := ProbeLock(req.Paths.CaptureLock)
+	held, err := lock.Held(req.Paths.CaptureLock)
 	if err != nil {
 		return 0, err
 	}
@@ -418,29 +417,10 @@ func CaptureJobName(worktreeRoot string) string {
 	return "lym-drift-capture-" + hex.EncodeToString(sum[:8])
 }
 
-// ProbeLock reports whether the OS lock at path is held, and leaves no lock taken.
-// A missing lock file or directory reads as not held and creates nothing.
-func ProbeLock(path string) (bool, error) {
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, fmt.Errorf("drift: probe %s: %w", filepath.Base(path), err)
-	}
-	probe, taken, err := lock.TryAcquireWriteLock(path)
-	if err != nil {
-		return false, err
-	}
-	if !taken {
-		return true, nil
-	}
-	return false, probe.Release()
-}
-
 // Active reports whether a capture or a compare is running or queued for a slot.
 func Active(p Paths) (bool, error) {
 	for _, path := range []string{p.CaptureMarker, p.CaptureLock, p.CompareMarker} {
-		held, err := ProbeLock(path)
+		held, err := lock.Held(path)
 		if err != nil || held {
 			return held, err
 		}

@@ -283,17 +283,12 @@ func (c *loomCLI) vouchForSpawnedResume() {
 // Its second result reports whether this invocation put a driver to work, by a spawn or by waking a parked driver.
 // It is false for a working driver left alone.
 func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driver string, bootstrapLock *lock.FileLock, lockHeld func() (bool, error), waiter *parkWaiter) (bool, bool, bool) {
-	runLockPath := c.shedPaths.LockPath
-	probe, runLockFree, err := lock.TryAcquireWriteLock(runLockPath)
+	runLockHeld, err := c.runLockHeld()
 	if err != nil {
 		_ = bootstrapLock.Release()
 		clihelp.SetExit(ctx, output.Err(out, rerunMessage(err, retryStart)))
 		return false, false, false
 	}
-	if runLockFree {
-		_ = probe.Release()
-	}
-	runLockHeld := !runLockFree
 	driverLockHeld, err := c.driverLockHeld()
 	if err != nil {
 		_ = bootstrapLock.Release()

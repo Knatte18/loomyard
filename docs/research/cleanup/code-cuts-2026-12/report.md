@@ -12,6 +12,7 @@ outcome: >-
   cut 3, the arbiter's copy of the tackler's attempt (`cuts-one-attempt`),
   cut 5, one answer to which machine owns a run (`cuts-ownership-check`),
   cut 6, eleven hand-written atomic writes (`cuts-one-atomic-write`),
+  cut 7, the copies of "does it run" and "is it locked" (`cuts-process-and-locks`),
   cut 9, the push child nothing starts (`cuts-old-push-child`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),

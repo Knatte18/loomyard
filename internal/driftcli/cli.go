@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -421,11 +422,11 @@ func readStatus(w *worktree) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	captureHeld, err := driftengine.ProbeLock(w.paths.CaptureLock)
+	captureHeld, err := lock.Held(w.paths.CaptureLock)
 	if err != nil {
 		return nil, err
 	}
-	compareHeld, err := driftengine.ProbeLock(w.paths.CompareMarker)
+	compareHeld, err := lock.Held(w.paths.CompareMarker)
 	if err != nil {
 		return nil, err
 	}

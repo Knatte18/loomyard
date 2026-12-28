@@ -1,12 +1,10 @@
 // netstate.go returns the release and peer places of the current user.
-// It also holds and probes the lock that says a production deploy that signs releases is installing and signing.
+// It also names and takes the lock that says a production deploy that signs releases is installing and signing.
 
 package netstate
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -51,22 +49,4 @@ func HoldDeployLock(path string) (*lock.FileLock, error) {
 		return nil, fmt.Errorf("make the deploy lock's directory: %w", err)
 	}
 	return lock.AcquireReadLock(path)
-}
-
-// DeployRunning reports whether a deploy holds the deploy lock at path, as it does while it installs and signs.
-// A path with no lock file, the empty path among them, has no holder.
-func DeployRunning(path string) (bool, error) {
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	} else if err != nil {
-		return false, fmt.Errorf("stat the deploy lock: %w", err)
-	}
-	probe, free, err := lock.TryAcquireWriteLock(path)
-	if err != nil {
-		return false, fmt.Errorf("probe the deploy lock: %w", err)
-	}
-	if !free {
-		return true, nil
-	}
-	return false, probe.Release()
 }

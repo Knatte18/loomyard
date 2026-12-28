@@ -1,5 +1,5 @@
 // down_test.go pins the wait `reed down` makes for the hub's watchdog lock.
-// No test waits out the production bound.
+// The lock is real and the clock is fake, so no test waits out the production bound.
 
 package reedcli
 
@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -26,22 +27,20 @@ import (
 // It captures the process-global logger, so it is not parallel.
 func TestDownCmd_WaitsForTheWatchdogOnlyWhenItEndedTheServer(t *testing.T) {
 	tiergate.Require(t, 0)
-	const poll = 100 * time.Millisecond
+	const releaseAfter = 200 * time.Millisecond
 	tests := []struct {
 		name string
 		down reedengine.DownResult
 		// downErr is what Down returns.
 		downErr error
-		// scratchDir has the hub's scratch directory created, so the real probe can take the lock.
-		scratchDir bool
-		// free scripts the probe's answers in order, true meaning the lock is free, repeating the last;
-		// nil runs the real probe.
-		free         []bool
-		wantErr      string
-		wantProbes   int
-		wantSleeps   int
-		wantWarns    int
-		wantLockFree bool
+		// noScratchDir leaves the hub without the directory the lock lies in.
+		noScratchDir bool
+		// held has the lock held when the down starts, and released has its holder release it after releaseAfter.
+		held, released bool
+		wantErr        string
+		// wantWait is how long the down waits, give or take one attempt at the lock.
+		wantWait  time.Duration
+		wantWarns int
 		// endErr is what the pre-step seam returns, and ended what it answers.
 		endErr error
 		ended  []runproc.Ended
@@ -50,46 +49,43 @@ func TestDownCmd_WaitsForTheWatchdogOnlyWhenItEndedTheServer(t *testing.T) {
 		wantEnded []any
 	}{
 		{
-			name:         "ended the server, real probe over a free lock",
+			name: "ended the server, lock free",
+			down: reedengine.DownResult{Session: "alpha", EndedServer: true},
+		},
+		{
+			name:         "ended the server, no scratch directory",
 			down:         reedengine.DownResult{Session: "alpha", EndedServer: true},
-			scratchDir:   true,
-			wantProbes:   1,
-			wantLockFree: true,
+			noScratchDir: true,
 		},
 		{
-			name:       "ended the server, real probe with no scratch directory",
-			down:       reedengine.DownResult{Session: "alpha", EndedServer: true},
-			wantProbes: 1,
+			name:     "ended the server, lock held then released",
+			down:     reedengine.DownResult{Session: "alpha", EndedServer: true},
+			held:     true,
+			released: true,
+			wantWait: releaseAfter,
 		},
 		{
-			name:       "ended the server, lock held twice then free",
-			down:       reedengine.DownResult{Session: "alpha", EndedServer: true},
-			free:       []bool{false, false, true},
-			wantProbes: 3,
-			wantSleeps: 2,
-		},
-		{
-			name:       "ended the server, lock always held",
-			down:       reedengine.DownResult{Session: "alpha", EndedServer: true},
-			free:       []bool{false},
-			wantProbes: 11,
-			wantSleeps: 10,
-			wantWarns:  1,
+			name:      "ended the server, lock always held",
+			down:      reedengine.DownResult{Session: "alpha", EndedServer: true},
+			held:      true,
+			wantWait:  10 * time.Second,
+			wantWarns: 1,
 		},
 		{
 			name: "left a sibling",
 			down: reedengine.DownResult{Session: "alpha"},
-			free: []bool{false},
+			held: true,
 		},
 		{
 			name:    "Down error",
 			downErr: errors.New("tmux unavailable"),
-			free:    []bool{false},
+			held:    true,
 			wantErr: "tmux unavailable",
 		},
 		{
 			name:    "refusing seam leaves the session up",
 			down:    reedengine.DownResult{Session: "alpha", EndedServer: true},
+			held:    true,
 			endErr:  errors.New("the run is running and unpaused"),
 			wantErr: "the run is running and unpaused",
 		},
@@ -108,43 +104,45 @@ func TestDownCmd_WaitsForTheWatchdogOnlyWhenItEndedTheServer(t *testing.T) {
 			logs := logcapture.Capture(t)
 			hub := t.TempDir()
 			scratch := fabriclayout.HubScratchDir(hub)
-			if tt.scratchDir {
+			if !tt.noScratchDir {
 				if err := os.MkdirAll(scratch, 0o755); err != nil {
 					t.Fatalf("mkdir scratch: %v", err)
 				}
 			}
 			lockPath := filepath.Join(scratch, watchdogLockFileName)
 
-			probes, sleeps := 0, 0
 			strands := &fakeStrandOps{down: tt.down, downErr: tt.downErr}
 			c := &reedCLI{
 				strands: strands,
 				endProcesses: func(context.Context) ([]runproc.Ended, error) {
 					return tt.ended, tt.endErr
 				},
-				hubPath:      hub,
-				downLockWait: time.Second,
-				downLockPoll: poll,
-				downLockProbe: func(path string) (bool, error) {
-					probes++
-					if tt.free == nil {
-						return probeWatchdogLock(path)
-					}
-					return tt.free[min(probes, len(tt.free))-1], nil
-				},
-				downLockSleep: func(d time.Duration) {
-					if d != poll {
-						t.Errorf("sleep = %v, want %v", d, poll)
-					}
-					sleeps++
-				},
+				hubPath: hub,
 			}
-			cmd := c.downCmd()
 			var out bytes.Buffer
-			cmd.SetOut(&out)
-			if err := cmd.Execute(); err != nil {
-				t.Fatalf("Execute: %v", err)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				if tt.held {
+					watchdog, err := lock.AcquireWriteLock(lockPath)
+					if err != nil {
+						t.Fatalf("AcquireWriteLock() = %v", err)
+					}
+					if tt.released {
+						time.AfterFunc(releaseAfter, func() { _ = watchdog.Release() })
+					} else {
+						defer watchdog.Release()
+					}
+				}
+				cmd := c.downCmd()
+				cmd.SetOut(&out)
+				started := time.Now()
+				if err := cmd.Execute(); err != nil {
+					t.Fatalf("Execute: %v", err)
+				}
+				const attempt = 50 * time.Millisecond
+				if waited := time.Since(started); waited < tt.wantWait || waited > tt.wantWait+attempt {
+					t.Errorf("down waited %v, want %v", waited, tt.wantWait)
+				}
+			})
 
 			if tt.wantErr != "" {
 				envelope.RequireErr(t, out.String(), tt.wantErr)
@@ -168,12 +166,6 @@ func TestDownCmd_WaitsForTheWatchdogOnlyWhenItEndedTheServer(t *testing.T) {
 			if strands.downCalls != wantDownCalls {
 				t.Errorf("Down calls = %d, want %d", strands.downCalls, wantDownCalls)
 			}
-			if probes != tt.wantProbes {
-				t.Errorf("probes = %d, want %d", probes, tt.wantProbes)
-			}
-			if sleeps != tt.wantSleeps {
-				t.Errorf("sleeps = %d, want %d", sleeps, tt.wantSleeps)
-			}
 			warns := strings.Count(logs.String(), "gave up waiting for the watchdog")
 			if warns != tt.wantWarns {
 				t.Errorf("Warn lines = %d, want %d; log = %q", warns, tt.wantWarns, logs.String())
@@ -181,12 +173,8 @@ func TestDownCmd_WaitsForTheWatchdogOnlyWhenItEndedTheServer(t *testing.T) {
 			if tt.wantWarns > 0 && (!strings.Contains(logs.String(), hub) || !strings.Contains(logs.String(), lockPath)) {
 				t.Errorf("Warn = %q, want it to name hub %q and lock path %q", logs.String(), hub, lockPath)
 			}
-			if tt.wantLockFree {
-				held, acquired, err := lock.TryAcquireWriteLock(lockPath)
-				if err != nil || !acquired {
-					t.Fatalf("lock after the probe: acquired=%v err=%v; want the probe to have released it", acquired, err)
-				}
-				held.Release()
+			if held, err := lock.Held(lockPath); err != nil || held {
+				t.Errorf("Held() after the down = %v, %v; want the down to keep no lock", held, err)
 			}
 		})
 	}
