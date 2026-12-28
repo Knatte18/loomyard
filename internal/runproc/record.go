@@ -49,15 +49,9 @@ const (
 	RoleTeardown = "teardown"
 	// RoleSlackRelay is the hub's Slack relay, registered under HubOwner.
 	RoleSlackRelay = "slack-relay"
-	// RoleAdopt is the role the detached adopt worker of an older lym registered under HubOwner.
-	// A record of one is still spared at a subject's process end.
-	RoleAdopt = "adopt"
 	// RoleOrch is the provider process of a worktree's orch session.
 	// It is registered under the beam's slug, or HubOwner for the prime.
 	RoleOrch = "orch"
-	// RoleBoardServer is the role the board server of an older lym registered under HubOwner.
-	// A record of one is still ended and pruned with the hub's other processes at a subject's process end.
-	RoleBoardServer = "board-server"
 	// RolePlacement is the detached child that places a terminal window opened from inside a task's run.
 	RolePlacement = "placement"
 	// RoleFarmListener is the hub's gate farm listener, registered under HubOwner.

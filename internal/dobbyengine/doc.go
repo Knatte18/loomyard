@@ -493,12 +493,6 @@
 //     The reinterpretation marker of AutonomyOffOnReinterpretationID beside a beam.yaml says its cells use the current names.
 //     Without it, an off cell is one of an earlier level off that is gone, and it is ignored and dropped.
 //     Every path that checks the key takes the two levels alike and refuses any other value, naming them.
-//   - RenameWorktreeValues and RenameEntryAccount rename an older build's account value,
-//     in a worktree's own beam.yaml and in a board entry's account field:
-//     `default` becomes `auto`, and an account number from 1 to 26 the letter at that position.
-//     A number whose letter the hub's letter list lacks is held as it is, and a number above 26 is never renamed.
-//     Both also hold every number when their caller says the list is not the committed one.
-//     RenamedAccountLetters lists the letters those renames write, so the hub's list can take them first.
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
 //   - A run seen past its Land row that dobby remembered ahead of it with `beam.land_notice` on owes one line
@@ -955,8 +949,7 @@
 //     It is posted on every tick until it posts, and the record then marks it mailed, so no retry mails it twice.
 //   - The notes the line marked new enter the seen set and leave the held set, and the due ones the due-listed set,
 //     once the agent settles or its hand-on is mailed; the triage record then goes, so the next line starts an agent.
-//   - An agent an older build kept in the state record is carried onto the triage record and concluded.
-//     A record that does not decode, or names no deadline or attempt directory, is removed with no mail.
+//   - A record that does not decode, or names no deadline or attempt directory, is removed with no mail.
 //
 // The sweep line:
 //

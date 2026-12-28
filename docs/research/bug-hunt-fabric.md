@@ -7,7 +7,9 @@ by: bug-hunt-fabric, darn writer on claude-opus-5-5 with claude-sonnet-5-5 reade
 status: open
 outcome: >-
   open; every filed fault is fixed,
-  except that in `board-write-error-after-save` a file write failing after the save still returns an error.
+  except that in `board-write-error-after-save` a file write failing after the save still returns an error;
+  of the unfiled faults, the prime half of the hub-wide write's rollback is gone with the fold of the prime's config
+  (`cuts-old-dobby-records`).
 ```
 
 A read-only hunt for faults no test caught in the fabric and records layer.

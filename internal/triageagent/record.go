@@ -1,5 +1,5 @@
 // record.go holds the triage record, which names the triage agent's strand and the line it works.
-// It reads, writes, updates and removes the record, and gives the board's reading of it.
+// It reads, updates and removes the record, and gives the board's reading of it.
 // It also recognises a session of the agent's role by its strand name.
 
 package triageagent
@@ -90,11 +90,6 @@ func ReadRecord(path string) (Record, bool, error) {
 	record, found, err := state.ReadJSON[Record](path, lockPath(path))
 	record.adoptStampedLevel()
 	return record, found, err
-}
-
-// Write writes record at path under its lock, in place of whatever stands there.
-func Write(path string, record Record) error {
-	return state.WriteJSON(path, lockPath(path), record)
 }
 
 // Update applies mutate to the record at path under its lock while the record names the strand guid.

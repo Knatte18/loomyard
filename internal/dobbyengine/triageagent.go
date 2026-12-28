@@ -133,25 +133,9 @@ func (d *daemon) postTriageConclusion(ctx context.Context, line string, level Au
 }
 
 // standingTriageAgent reads the triage agent the dobby concludes, reporting false when none stands.
-// An agent an older build kept in the state record is carried onto the triage record first.
-// It replaces the bare record that build left there.
 // A record that does not decode, or names no deadline or attempt directory, is removed with no mail:
 // a crash of an older build can leave one, and its notes, never marked, stay fresh.
 func (d *daemon) standingTriageAgent() (triageagent.Record, bool, error) {
-	current, _, err := ReadState(d.geom.StatePath)
-	if err != nil {
-		return triageagent.Record{}, false, err
-	}
-	if kept := current.TriageAgent; kept != nil {
-		if err := triageagent.Write(d.geom.TriageRecord, *kept); err != nil {
-			return triageagent.Record{}, false, err
-		}
-		err := UpdateState(d.geom.StatePath, func(s *State) error {
-			s.TriageAgent = nil
-			return nil
-		})
-		return *kept, err == nil, err
-	}
 	record, found, err := triageagent.ReadRecord(d.geom.TriageRecord)
 	if errors.Is(err, state.ErrDecode) || (err == nil && found && !record.Complete()) {
 		logger.Warn("dobbyengine: a triage record that names no agent to conclude is removed with no mail",

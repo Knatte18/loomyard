@@ -34,7 +34,7 @@
 // A message creel keeps unread but leaves out of a read stays listed.
 // So does a read question whose log retention cut back to a snapshot, until that log is gone.
 // It survives a restart, so the orch's answer is relayed whenever it arrives.
-// The relay relays the answer to the original's asker as a reply signed as the original's holder.
+// The relay relays the answer to the original's asker as a reply.
 // The reply holds an instruction naming the orch as the answer's author, and under it the answer quoted as data.
 // An original that is settled, moved to the orch or gone takes no reply, and the answer is dropped.
 // Only the instruction is the relay's text: a quoted message and a relayed answer are data under it.
@@ -50,7 +50,7 @@
 // The relay record keeps each answerer in flight, so a restarted relay settles it.
 // Tick reads each verdict.
 // A list the answerer gave where the verdict takes one string reads as that string, its items joined into one.
-// An answer goes to the asker as a reply signed as the question's holder.
+// An answer goes to the asker as a reply.
 // The reply's instruction names the answer as the answerer's reading of the run's records.
 // The answer is quoted under it.
 // A decide verdict carries a decision the run's records settle, which the relay has lym record.
@@ -113,21 +113,6 @@
 // A post or notice stamped as an escalation is not dropped for that decision.
 // So the hand-back of an arbiter that handed on still reaches the orch.
 // A drop is recorded as a hub event, and a state that does not read lets the item go out.
-//
-// # The takeover
-//
-// An older build ran this relay inside the autonomy module, under that module's directory and program name.
-// At its first tick after the upgrade the relay removes that module's tick record.
-// An older binary's route would read that record as a live relay and send a run's post there.
-// It moves that module's relay record into its own: forwarded questions, answerers in flight, held halts and waits.
-// It hands the record's draft offers to the autonomy module, so no standing draft is offered again.
-// A held halt over an escalated round that still owes its hold or line goes to the orch unrelayed, as one line.
-// It goes at the first tick with an orch strand recorded.
-// A taken-over question's forward file stays where the orch was told it is, and Tick keeps it from going stale there.
-// Creel lets only the holder answer, settle or mark a message.
-// So the relay reads that module's mailbox once at the takeover, and at every tick after while a taken-over entry stands.
-// It takes only replies and run posts from it,
-// and answers, settles and marks the taken-over originals under that module's name.
 //
 // # Files and freshness
 //

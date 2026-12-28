@@ -66,16 +66,6 @@ func (f *Fabric) CommitWithTrailers(files []string, msg string, trailers []fabri
 	return f.commit(files, msg, nil, trailers, opts)
 }
 
-// UnstageRecords puts the records checkout's index entries of files back to HEAD's, leaving the working files.
-// A failed commit can leave its files staged.
-// files are relative to the checkout root and must be records paths.
-func (f *Fabric) UnstageRecords(files []string) error {
-	if err := f.records.UnstagePaths(files); err != nil {
-		return fmt.Errorf("fabricengine: unstage the records paths: %w", err)
-	}
-	return nil
-}
-
 // commit commits files to the warp and weft sides with snapshotTags and trailers;
 // trailers must already be valid.
 func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (res fabriclayout.CommitResult, err error) {

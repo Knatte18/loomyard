@@ -1,5 +1,4 @@
 // reinterpret_test.go pins the rewrite of a hub's retired and renamed beam values, the flags for them in given worktrees,
-// the carry of board entries' beam settings into the worktrees that need them,
 // and the rename of unattended in worktrees' local files and of every renamed value in their own files.
 
 package dobbyengine
@@ -14,7 +13,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -897,108 +895,6 @@ func anchorOf(t *testing.T, worktrees []configengine.HubWorktree, name string) s
 	return ""
 }
 
-func TestCarryBeamTaskSettings(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const board = `{"version":1,"entries":[` +
-		`{"id":0,"slug":"task-merge-parent","title":"M","kind":"task","pull_request":"merge-in","notify_on_land":true},` +
-		`{"id":1,"slug":"task-already-set","title":"S","kind":"task","pull_request":"merge"},` +
-		`{"id":2,"slug":"task-off","title":"O","kind":"task","pull_request":"off"},` +
-		`{"id":3,"slug":"proj","title":"P","kind":"project","notify_on_land":true},` +
-		`{"id":4,"slug":"gone","title":"G","kind":"task","pull_request":"merge"},` +
-		`{"id":5,"slug":"task-seeded","title":"D","kind":"task","run_settings":{"beam":{"land_notice":"on"}}},` +
-		`{"id":6,"slug":"task-run-off","title":"R","kind":"task","run_settings":{"beam":{"pull_request":"off"}}},` +
-		`{"id":7,"slug":"task-run-merge","title":"T","kind":"task","run_settings":{"beam":{"pull_request":"merge"}}},` +
-		`{"id":8,"slug":"task-legacy-on","title":"L","kind":"task","pull_request":"on"}]}`
-	tests := []struct {
-		name string
-		// save loads and saves the board before the carry, as an unrelated board write does.
-		save bool
-		// wantOffFlag is whether the retired off of task-off is flagged, which only the unsaved file still holds.
-		wantOffFlag bool
-	}{
-		{name: "the retired keys on disk carry and a retired off is flagged", wantOffFlag: true},
-		{name: "the folded run settings and a project's kept keys carry after an unrelated board save", save: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			boardDir, worktrees := carryHub(t, []string{"task-merge-parent", "task-already-set", "task-off", "proj", "task-seeded", "task-run-off", "task-run-merge", "task-legacy-on"}, board)
-			writeBeamLocalLayer(t, anchorOf(t, worktrees, "task-already-set"), "pull_request: \"review\"\n")
-			if tt.save {
-				store := boardengine.NewStore(boardDir)
-				if err := store.Load(); err != nil {
-					t.Fatalf("Load() error = %v; want nil", err)
-				}
-				if err := store.Save(); err != nil {
-					t.Fatalf("Save() error = %v; want nil", err)
-				}
-			}
-
-			carried, flagged, err := CarryBeamTaskSettings(boardDir, worktrees)
-			if err != nil {
-				t.Fatalf("CarryBeamTaskSettings() error = %v; want nil", err)
-			}
-
-			wantCarried := [][]string{
-				{"task-merge-parent", "land_notice: on"},
-				{"proj", "land_notice: on"},
-				{"task-seeded", "land_notice: on"},
-				{"task-run-off", "pull_request: off"},
-				{"task-run-merge", "pull_request: trail"},
-				{"task-legacy-on", "pull_request: review"},
-			}
-			if len(carried) != len(wantCarried) {
-				t.Errorf("carried = %q, flagged = %q; want %d carried lines", carried, flagged, len(wantCarried))
-			}
-			for _, wants := range wantCarried {
-				if !containsLineWith(carried, wants...) {
-					t.Errorf("carried = %q; want a line containing every one of %q", carried, wants)
-				}
-			}
-			wantOff := []string{"task-off", "beam.pull_request off", "lym config beam --set pull_request=off"}
-			if got := containsLineWith(flagged, wantOff...); got != tt.wantOffFlag {
-				t.Errorf("flagged = %q; want a line containing every one of %q: %v", flagged, wantOff, tt.wantOffFlag)
-			}
-
-			wantValues := []struct {
-				name, worktree, key, want string
-				set                       bool
-			}{
-				{"a merge-in carries nothing, since no layer takes it", "task-merge-parent", PullRequestKey, "", false},
-				{"the notice carried to the same task", "task-merge-parent", LandNoticeKey, "on", true},
-				{"the notice carried to the project's worktree", "proj", LandNoticeKey, "on", true},
-				{"the notice of the seeded task's run settings carried", "task-seeded", LandNoticeKey, "on", true},
-				{"an off in the run settings is a current value and carries", "task-run-off", PullRequestKey, "off", true},
-				{"a renamed merge in the run settings carries as trail", "task-run-merge", PullRequestKey, "trail", true},
-				{"a renamed on in the retired entry key carries as review", "task-legacy-on", PullRequestKey, "review", true},
-				{"a key the worktree already sets is kept", "task-already-set", PullRequestKey, "review", true},
-				{"an off carries nothing", "task-off", PullRequestKey, "", false},
-			}
-			for _, want := range wantValues {
-				value, _, set, err := ownTaskSetting(configengine.Dirs{Anchor: anchorOf(t, worktrees, want.worktree)}, want.key)
-				if err != nil || set != want.set || (set && value != want.want) {
-					t.Errorf("%s: own %s = %v, set %v, %v; want %q, set %v", want.name, want.key, value, set, err, want.want, want.set)
-				}
-			}
-		})
-	}
-}
-
-func TestCarryBeamTaskSettings_UnreadableBoard(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	boardDir, worktrees := carryHub(t, []string{"task-a"}, `{not json`)
-
-	carried, _, err := CarryBeamTaskSettings(boardDir, worktrees)
-
-	if err == nil {
-		t.Errorf("CarryBeamTaskSettings() error = nil, carried = %q; want an error naming the board", carried)
-	}
-}
-
 func TestCarryAutonomyUnattended(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1072,9 +968,6 @@ func TestRenameWorktreeValues(t *testing.T) {
 		worktree string
 		// currentCells marks the worktree file as naming its autonomy cells by the current level names.
 		currentCells bool
-		// letters is the hub's account letter list; nil sets none.
-		letters     AccountLetterList
-		holdNumbers bool
 		// want is the worktree file's values after the rename.
 		want map[string]any
 		// wantRenamed are the key, old value, new value and opening of the meaning clause of each line, in order.
@@ -1082,46 +975,7 @@ func TestRenameWorktreeValues(t *testing.T) {
 		// wantFolded are the lines of the autonomy_cells entries the fold moves or drops, after the renamed lines.
 		// Each is what follows beam.autonomy_cells. in its line.
 		wantFolded []string
-		wantHeld   bool
 	}{
-		{
-			name:     "a legacy account number becomes its letter and default becomes auto",
-			worktree: "account: 3\ntask_account: default\n",
-			want:     map[string]any{AccountKey: "C", TaskAccountKey: "auto"},
-			wantRenamed: [][4]string{
-				{AccountKey, "3", "C", "which keeps what it meant"},
-				{TaskAccountKey, "default", "auto", "which keeps what it meant"},
-			},
-		},
-		{
-			name:        "a legacy account number written as text is renamed under a list holding its letter",
-			worktree:    "account: \"26\"\n",
-			letters:     AccountLetterList{"A", "Z"},
-			want:        map[string]any{AccountKey: "Z"},
-			wantRenamed: [][4]string{{AccountKey, "26", "Z", "which keeps what it meant"}},
-		},
-		{
-			name:        "a legacy account number whose letter the list lacks is held while default is renamed",
-			worktree:    "account: 3\ntask_account: default\n",
-			letters:     AccountLetterList{"A"},
-			want:        map[string]any{AccountKey: 3, TaskAccountKey: "auto"},
-			wantRenamed: [][4]string{{TaskAccountKey, "default", "auto", "which keeps what it meant"}},
-			wantHeld:    true,
-		},
-		{
-			name:        "a caller holding numbers keeps one its list holds while default is renamed",
-			worktree:    "account: 3\ntask_account: default\n",
-			letters:     AccountLetterList{"C"},
-			holdNumbers: true,
-			want:        map[string]any{AccountKey: 3, TaskAccountKey: "auto"},
-			wantRenamed: [][4]string{{TaskAccountKey, "default", "auto", "which keeps what it meant"}},
-			wantHeld:    true,
-		},
-		{
-			name:     "an account number above 26 and a letter are left as they are",
-			worktree: "account: 27\ntask_account: B\n",
-			want:     map[string]any{AccountKey: 27, TaskAccountKey: "B"},
-		},
 		{
 			name:     "each renamed value is rewritten and every other key kept",
 			worktree: "autonomy: unattended\npull_request: \"on\"\nmax_runs: 3\n",
@@ -1195,12 +1049,9 @@ func TestRenameWorktreeValues(t *testing.T) {
 				markCellsCurrent(t, anchor)
 			}
 
-			lines, held, err := RenameWorktreeValues(board, anchor, tt.letters, tt.holdNumbers)
+			lines, err := RenameWorktreeValues(board, anchor)
 			if err != nil {
 				t.Fatalf("RenameWorktreeValues() error = %v; want nil", err)
-			}
-			if held != tt.wantHeld {
-				t.Errorf("RenameWorktreeValues() held = %v; want %v", held, tt.wantHeld)
 			}
 
 			path := configengine.ConfigFile(anchor, "beam")

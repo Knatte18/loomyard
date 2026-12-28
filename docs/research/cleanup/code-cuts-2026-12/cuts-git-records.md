@@ -11,6 +11,7 @@ outcome: >-
   and cut 8, the engine methods nothing runs (both `cuts-fabric-unused`),
   cut 5, the hand-written atomic file writes (`cuts-one-atomic-write`),
   and cut 7, the ownership check written out by each caller (`cuts-ownership-check`);
+  `Fabric.RecordsFileUncommitted` of cut 8 is gone (`cuts-old-dobby-records`);
   the other cuts stand as written.
 ```
 

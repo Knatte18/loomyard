@@ -25,7 +25,6 @@ const ProgramName = agentname.ProgramRelay
 const StaleAfter = 5 * time.Minute
 
 // The names of the files and directories under the relay's directory.
-// The autonomy module's directory held the same names before the relay took them over.
 const (
 	tickFileName     = "tick.json"
 	tickLockName     = "tick.lock"
@@ -60,17 +59,7 @@ type Paths struct {
 
 // PathsAt answers the relay's paths for the worktree whose anchor is anchorPath.
 func PathsAt(anchorPath string) Paths {
-	return pathsIn(filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.RelayDirName))
-}
-
-// TakeOverPathsAt answers where the autonomy module of an older build kept its relay files in the worktree at anchorPath.
-// The record there is to be taken over, and a tick record left there would still route posts there.
-func TakeOverPathsAt(anchorPath string) Paths {
-	return pathsIn(filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.AutonomyDirName))
-}
-
-// pathsIn answers the paths of the relay files under dir.
-func pathsIn(dir string) Paths {
+	dir := filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.RelayDirName)
 	return Paths{
 		Dir:           dir,
 		TickPath:      filepath.Join(dir, tickFileName),

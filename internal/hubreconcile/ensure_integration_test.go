@@ -343,6 +343,16 @@ func linesHolding(board, text string) []string {
 	return held
 }
 
+// yamlValues returns the top-level values of the YAML document data.
+func yamlValues(t *testing.T, data string) map[string]any {
+	t.Helper()
+	var values map[string]any
+	if err := yaml.Unmarshal([]byte(data), &values); err != nil {
+		t.Fatalf("parse %q: %v", data, err)
+	}
+	return values
+}
+
 // assertMailed fails unless the lines mailed to board's orch hold each of wants.
 func assertMailed(t *testing.T, board string, wants ...string) {
 	t.Helper()
@@ -352,15 +362,6 @@ func assertMailed(t *testing.T, board string, wants ...string) {
 		if !strings.Contains(mailed, want) {
 			t.Errorf("orch mail = %q; want a reconcile notice naming %q", mailed, want)
 		}
-	}
-}
-
-// assertSlackFlagMailedOnce fails unless exactly one line mailed to board's orch holds the flag on slack.yaml.
-func assertSlackFlagMailedOnce(t *testing.T, board string) {
-	t.Helper()
-
-	if flags := linesHolding(board, "slack.yaml remind_after_min 0 needs a decision"); len(flags) != 1 {
-		t.Errorf("reinterpretation flags mailed = %q; want one line", flags)
 	}
 }
 
@@ -375,26 +376,6 @@ func assertReinterpretationDone(t *testing.T, board, slack string) {
 	if got := readOrEmpty(t, configengine.ConfigFile(board, "slack")); got != slack {
 		t.Errorf("board slack.yaml = %q; want %q", got, slack)
 	}
-}
-
-// foldNotice returns the reconcile notice line for the prime's file of module folded into the board's.
-func foldNotice(h *hubforge.Hub, module string) string {
-	return module + ".yaml: the prime's " + configengine.ConfigFile(h.PrimeWorktree(), module) +
-		" folded into " + configengine.ConfigFile(h.BoardDir(), module)
-}
-
-// primeFoldCommits returns how many commits of the records checkout at dir carry the fold subject of the running build.
-func primeFoldCommits(t *testing.T, dir string) int {
-	t.Helper()
-
-	subject := hubreconcile.PrimeFoldCommitSubjectPrefix + fabricengine.BinaryLabel()
-	count := 0
-	for _, got := range strings.Split(gitkit.Git(t, dir, "log", "--format=%s"), "\n") {
-		if got == subject {
-			count++
-		}
-	}
-	return count
 }
 
 // renderedFiles are the heddle file targets a walk renders into each worktree's anchor.
@@ -439,6 +420,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	primeRecords, pairRecords := h.PrimeRecords(), h.PairRecordsSibling("pair-a")
 	beamRel := configengine.ConfigFileRel("beam")
 	slackRel := configengine.ConfigFileRel("slack")
+	// A notifier error must leave the walk done.
+	orchMail.answer(board, mailAnswer{err: errors.New("creel is down")})
 
 	hubforge.SeedFabricConfig(t, h, newerHubWideKey+"\n")
 	gitkit.CommitFile(t, pairRecords, configengine.ConfigFileRel("logger"), newerWorktreeKey+"\n", "fixture: a key the template lacks")
@@ -451,10 +434,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		gitkit.Git(t, records, "commit", "-q", "--allow-empty", "-m", "fixture: delete lenses file")
 	}
 	gitkit.CommitFile(t, board, loomDefaultRel, oldLoomKey, "fixture: an old loom key in the hub base")
-	boardLoom, primeLoom, pairLoomLocal := configengine.ConfigFile(board, "loom"), configengine.ConfigFile(prime, "loom"), configengine.LocalFile(pair, "loom")
-	gitkit.CommitFile(t, primeRecords, loomDefaultRel, oldLoomKey, "fixture: the prime's loom.yaml holds an old key")
+	boardLoom, pairLoomLocal := configengine.ConfigFile(board, "loom"), configengine.LocalFile(pair, "loom")
 	writeFile(t, pairLoomLocal, oldLoomKey)
-	gitkit.CommitFile(t, primeRecords, beamRel, "pull_request: \"off\"\n", "fixture: the prime's beam.yaml sets pull_request")
 	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: false\nmax_runs: 3\nautonomy_cells:\n  task-from-note@full: operator\n  queue-move@off: orch\n",
 		"fixture: the pair's beam.yaml sets a renamed value, a cell of a folded row and one of the earlier level off")
 	// The copied hub's board tracks the markers of the reinterpretations under test.
@@ -563,22 +544,16 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			t.Errorf("%s = %q; want the old key nested", path, got)
 		}
 	}
-	for _, folded := range []string{primeLoom, configengine.ConfigFile(prime, "beam")} {
-		if _, err := os.Stat(folded); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("%s: stat error = %v; want the prime's file folded into the board's and removed", folded, err)
-		}
-	}
 	noteToTaskCells := map[string]any{"note-to-task@on": "operator"}
 	wantPairBeam := map[string]any{"autonomy": "off", "max_runs": 3, "autonomy_cells": noteToTaskCells}
 	for _, tt := range []struct {
 		file string
 		want map[string]any
 	}{
-		// The prime's pull_request is folded into the board's file.
-		// That file holds the level halts, which the reinterpretation rewrites to off.
+		// The board's file holds the level halts, which the reinterpretation rewrites to off.
 		// It also holds cells of folded and removed rows and of the earlier level off.
 		// The reinterpretation leaves the one note-to-task cell of them.
-		{configengine.ConfigFile(board, "beam"), map[string]any{"pull_request": "off", "autonomy": "off", "autonomy_cells": noteToTaskCells}},
+		{configengine.ConfigFile(board, "beam"), map[string]any{"autonomy": "off", "autonomy_cells": noteToTaskCells}},
 		{filepath.Join(pairRecords, beamRel), wantPairBeam},
 		{pairBeamLocal, map[string]any{"autonomy": "on"}},
 		// The hub's drift.yaml loses the false that once had a meaning at the level off only, and keeps judge_interactive.
@@ -622,18 +597,9 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	if base := readOrEmpty(t, configengine.TemplateBaseFile(board, "profiles")); !strings.HasSuffix(base, runprofile.ConfigTemplate()) {
 		t.Errorf("board profiles.template-base = %q; want it to end with the running template", base)
 	}
-	// The prime commits the removal of its two folded files once, and the pair commits its reconciled beam.yaml.
-	if primeAfter, pairAfter := commitCount(t, primeRecords), commitCount(t, pairRecords); primeAfter != primeBefore+1 || pairAfter != pairBefore+1 {
-		t.Errorf("records commits: prime %d -> %d, pair %d -> %d; want one each", primeBefore, primeAfter, pairBefore, pairAfter)
-	}
-	if got := primeFoldCommits(t, primeRecords); got != 1 {
-		t.Errorf("prime commits titled with the fold subject = %d; want 1", got)
-	}
-	foldedFiles := strings.Fields(gitkit.Git(t, primeRecords, "show", "--name-only", "--format=", "HEAD"))
-	for _, rel := range []string{beamRel, loomDefaultRel} {
-		if !slices.Contains(foldedFiles, filepath.ToSlash(rel)) {
-			t.Errorf("the prime's fold commit holds %q; want it to remove %s", foldedFiles, rel)
-		}
+	// The pair commits its reconciled beam.yaml, and the prime, which has no config file of its own, commits nothing.
+	if primeAfter, pairAfter := commitCount(t, primeRecords), commitCount(t, pairRecords); primeAfter != primeBefore || pairAfter != pairBefore+1 {
+		t.Errorf("records commits: prime %d -> %d, pair %d -> %d; want none and one", primeBefore, primeAfter, pairBefore, pairAfter)
 	}
 	cellNamesMarker := filepath.ToSlash(configengine.ReinterpretedMarkerRel(dobbyengine.AutonomyOffOnReinterpretationID))
 	wantPairFiles := []string{filepath.ToSlash(beamRel), cellNamesMarker}
@@ -650,7 +616,6 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	assertConfigDirClean(t, board)
 	assertMailed(t, board,
 		boardLoom+movedLoomKey, pairLoomLocal+movedLoomKey,
-		foldNotice(h, "loom"), foldNotice(h, "beam"),
 		configengine.ConfigFile(pair, "beam")+" beam.autonomy: false is retired; it now reads off",
 		pairBeamLocal+" beam.autonomy: full is retired; it now reads on",
 		"profiles.yaml removed light.darn.loom.code.reviewer_fan",
@@ -878,19 +843,6 @@ func TestEnsure_WalksPairsThatComeAndGo(t *testing.T) {
 	assertStamped(t, geom, true, "although an incomplete pair and a removed pair are stamp-neutral")
 }
 
-// boardBeamSettings is a board beam.yaml holding one per-task beam setting and one worktree-wide key.
-const boardBeamSettings = "autonomy: on\nmax_runs: 5\n"
-
-// commitBoardBeamSettings gives the hub a board beam.yaml for the prime's to be folded into, and no board remote.
-// It returns the beam.yaml path relative to a records or board checkout.
-func commitBoardBeamSettings(t *testing.T, h *hubforge.Hub) string {
-	t.Helper()
-	beamRel := configengine.ConfigFileRel("beam")
-	gitkit.CommitFile(t, h.BoardDir(), beamRel, boardBeamSettings, "fixture: a per-task beam setting in the board's beam.yaml")
-	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
-	return beamRel
-}
-
 // commitOldRunSettings commits a board whose one entry holds a run_settings object with an old loom key.
 func commitOldRunSettings(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
@@ -933,16 +885,14 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	// so the failed walk writes them and must remove them again.
 	gitkit.Git(t, board, "rm", "-q", "--ignore-unmatch", "--", heddleengine.OverviewFileName, filepath.ToSlash(configengine.TemplateBaseFileRel("profiles")))
 	gitkit.Git(t, board, "commit", "-q", "--allow-empty", "-m", "fixture: no heddle overview and no profiles template base")
-	beamRel := commitBoardBeamSettings(t, h)
+	gitkit.Git(t, board, "remote", "remove", "origin")
 	commitOldRunSettings(t, h)
-	const primeBeamSettings = "pull_request: \"off\"\n"
-	gitkit.CommitFile(t, h.PrimeRecords(), beamRel, primeBeamSettings, "fixture: the prime's beam.yaml sets pull_request")
-	boardBeam, primeBeam := filepath.Join(board, beamRel), filepath.Join(h.PrimeRecords(), beamRel)
+	// A mail the notifier reports not posted must still leave the walk done.
+	orchMail.answer(board, mailAnswer{unposted: true})
 	overview := filepath.Join(board, heddleengine.OverviewFileName)
 	filesBefore := configFilesOf(t, board)
 	statusBefore := gitkit.GitStatusPorcelain(t, board)
 	fixtureHead := gitkit.RevParse(t, board, "HEAD")
-	primeCommits := commitCount(t, h.PrimeRecords())
 
 	err := hubreconcile.EnsureFailingAfterHubWideWrite(geom, hubreconcile.Options{}, errors.New("fixture: failure after the hub-wide write"))
 
@@ -961,13 +911,6 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	if status := gitkit.GitStatusPorcelain(t, board); status != statusBefore {
 		t.Errorf("board status changed by the failed walk:\nbefore:\n%s\nafter:\n%s", statusBefore, status)
 	}
-	if got := readOrEmpty(t, primeBeam); got != primeBeamSettings {
-		t.Errorf("prime beam.yaml = %q; want %q, restored with the board's files", got, primeBeamSettings)
-	}
-	if got := commitCount(t, h.PrimeRecords()); got != primeCommits {
-		t.Fatalf("prime records commits %d -> %d; want none after the failed board write", primeCommits, got)
-	}
-	assertClean(t, h.PrimeRecords())
 	assertStamped(t, geom, false, "after a failed walk")
 
 	const old = `{"drift":{"scope":"full"},"loom":{"code_max_bounces":2}}`
@@ -988,18 +931,6 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	if carries := linesHolding(board, "run_settings keys to their new names"); len(carries) != 1 || !strings.Contains(carries[0], "rs"+movedLoomKey) {
 		t.Errorf("run_settings notices = %q; want one holding %q", carries, "rs"+movedLoomKey)
 	}
-	if got, want := yamlValues(t, readOrEmpty(t, boardBeam)), map[string]any{"autonomy": "on", "max_runs": 5, "pull_request": "off"}; !maps.Equal(got, want) {
-		t.Errorf("board beam.yaml = %v; want %v, the prime's pull_request folded in", got, want)
-	}
-	if _, statErr := os.Stat(primeBeam); !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("prime beam.yaml: stat error = %v; want the file folded into the board's and removed", statErr)
-	}
-	if got := commitCount(t, h.PrimeRecords()); got != primeCommits+1 {
-		t.Errorf("prime records commits %d -> %d; want the fold commit alone", primeCommits, got)
-	}
-	if got := primeFoldCommits(t, h.PrimeRecords()); got != 1 {
-		t.Errorf("prime commits titled with the fold subject = %d; want 1", got)
-	}
 	if commits := strings.Fields(gitkit.Git(t, board, "log", "--format=%H", fixtureHead+"..HEAD", "--", fakeMarkerRel())); len(commits) != 1 {
 		t.Errorf("walk commits touching %s = %v; want exactly one", fakeMarkerRel(), commits)
 	}
@@ -1013,235 +944,6 @@ func TestEnsure_AFailedBoardWriteIsRestoredAndCommittedLater(t *testing.T) {
 	}
 	assertConfigDirClean(t, board)
 	assertStamped(t, geom, true, "after the carry")
-}
-
-func TestEnsure_FoldsThePrimesConfigIntoTheBoard(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := newStaleHub(t)
-	geom := geometryOf(h)
-	board, records := h.BoardDir(), h.PrimeRecords()
-	beamRel := commitBoardBeamSettings(t, h)
-	loomRel := configengine.ConfigFileRel("loom")
-	gitkit.CommitFile(t, board, configengine.ConfigFileRel("slack"), "remind_after_min: 0\n", "fixture: slack.yaml holding a value the reinterpretation flags")
-	unmarkReinterpretation(t, board)
-	// A mail the notifier reports not posted must still leave the walk done.
-	orchMail.answer(board, mailAnswer{unposted: true})
-	gitkit.CommitFile(t, records, beamRel, "pull_request: \"off\"\nmax_runs: 6\n", "fixture: the prime's beam.yaml")
-	gitkit.CommitFile(t, records, loomRel, "code:\n  max_bounces: 2\n", "fixture: the prime's loom.yaml")
-	commitsBefore := commitCount(t, records)
-
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure: %v", err)
-	}
-
-	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(board, beamRel))), map[string]any{"autonomy": "on", "pull_request": "off", "max_runs": 6}; !maps.Equal(got, want) {
-		t.Errorf("board beam.yaml = %v; want %v, the prime's max_runs winning", got, want)
-	}
-	if got, found := yamlValueAt(t, []byte(readOrEmpty(t, filepath.Join(board, loomRel))), "code.max_bounces"); !found || got != 2 {
-		t.Errorf("board loom.yaml code.max_bounces = %v (found %v); want 2, the prime's value", got, found)
-	}
-	for _, rel := range []string{beamRel, loomRel} {
-		if _, err := os.Stat(filepath.Join(records, rel)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("prime %s: stat error = %v; want the file folded into the board's and removed", rel, err)
-		}
-	}
-	if got := commitCount(t, records); got != commitsBefore+1 {
-		t.Errorf("prime records commits %d -> %d; want the fold commit alone", commitsBefore, got)
-	}
-	if got, want := gitkit.Git(t, records, "log", "-1", "--format=%s"), hubreconcile.PrimeFoldCommitSubjectPrefix+fabricengine.BinaryLabel(); got != want {
-		t.Errorf("prime's newest commit subject = %q; want %q", got, want)
-	}
-	removed := strings.Fields(gitkit.Git(t, records, "show", "--name-only", "--format=", "HEAD"))
-	for _, rel := range []string{beamRel, loomRel} {
-		if !slices.Contains(removed, filepath.ToSlash(rel)) {
-			t.Errorf("the prime's fold commit holds %q; want it to remove %s", removed, rel)
-		}
-	}
-	assertClean(t, records)
-	assertClean(t, board)
-	assertMailed(t, board, foldNotice(h, "beam"), foldNotice(h, "loom"))
-	assertSlackFlagMailedOnce(t, board)
-	assertReinterpretationDone(t, board, "remind_after_min: 0\n")
-	assertStamped(t, geom, true, "after the fold")
-
-	removeStamp(t, geom)
-	boardCommits := commitCount(t, board)
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("second Ensure: %v", err)
-	}
-	if got := primeFoldCommits(t, records); got != 1 {
-		t.Errorf("prime commits titled with the fold subject after the second walk = %d; want 1", got)
-	}
-	if got := commitCount(t, records); got != commitsBefore+1 {
-		t.Errorf("prime records commits after the second walk = %d; want %d, none added", got, commitsBefore+1)
-	}
-	if got := commitCount(t, board); got != boardCommits {
-		t.Errorf("board commits %d -> %d after the second walk; want none", boardCommits, got)
-	}
-	if folds := linesHolding(board, "folded into"); len(folds) != 1 {
-		t.Errorf("fold notices after both walks = %q; want the first walk's one line alone", folds)
-	}
-	assertSlackFlagMailedOnce(t, board)
-	assertStamped(t, geom, true, "after the second walk")
-
-	// A prime file that an older build's commit restores after the stamp names the running build is folded all the same.
-	gitkit.CommitFile(t, records, beamRel, "max_runs: 7\n", "fixture: an older build restores the prime's beam.yaml")
-	primeGeom := geom
-	primeGeom.PrimeAnchor = records
-	if err := hubreconcile.Ensure(primeGeom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure with the prime's beam.yaml restored: %v", err)
-	}
-	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(board, beamRel))), map[string]any{"autonomy": "on", "pull_request": "off", "max_runs": 7}; !maps.Equal(got, want) {
-		t.Errorf("board beam.yaml after the restored file's walk = %v; want %v, the restored max_runs folded in", got, want)
-	}
-	if _, err := os.Stat(filepath.Join(records, beamRel)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("restored prime beam.yaml: stat error = %v; want it folded and removed", err)
-	}
-}
-
-// TestEnsure_LeavesAPrimeBeamFileItMustNotCommitInto walks a hub whose prime holds a beam.yaml the fold must not commit.
-// The prime is mid-merge, or the file holds an uncommitted edit, is untracked or does not parse.
-// The prime's file and the board's keep their bytes, and the prime gets no commit.
-// Nothing is staged and the stamp stays absent.
-// A file that does not parse fails the walk with an error that names the file to fix or delete.
-func TestEnsure_LeavesAPrimeBeamFileItMustNotCommitInto(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		arrange func(t *testing.T, h *hubforge.Hub, beamRel string)
-		// wantErr is the end of the walk's error; empty means the walk returns none.
-		wantErr string
-	}{
-		{
-			name: "MidMerge",
-			arrange: func(t *testing.T, h *hubforge.Hub, _ string) {
-				markMergeRecord(t, h.PrimeRecords())
-			},
-		},
-		{
-			name: "UncommittedEdit",
-			arrange: func(t *testing.T, h *hubforge.Hub, beamRel string) {
-				gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "max_runs: 2\n", "fixture: the prime's beam.yaml")
-				writeFile(t, filepath.Join(h.PrimeRecords(), beamRel), "max_runs: 4\n")
-			},
-		},
-		{
-			name: "UntrackedFile",
-			arrange: func(t *testing.T, h *hubforge.Hub, beamRel string) {
-				gitkit.Git(t, h.PrimeRecords(), "rm", "-q", "--ignore-unmatch", "--", filepath.ToSlash(beamRel))
-				gitkit.Git(t, h.PrimeRecords(), "commit", "-q", "--allow-empty", "-m", "fixture: no tracked beam.yaml")
-				writeFile(t, filepath.Join(h.PrimeRecords(), beamRel), "max_runs: 4\n")
-			},
-		},
-		{
-			name: "UnparseableFile",
-			arrange: func(t *testing.T, h *hubforge.Hub, beamRel string) {
-				gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "autonomy: [\n", "fixture: a prime beam.yaml that does not parse")
-			},
-			wantErr: "beam.yaml or delete it, then re-run this command",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := newStaleHub(t)
-			geom := geometryOf(h)
-			beamRel := commitBoardBeamSettings(t, h)
-			tt.arrange(t, h, beamRel)
-			primeFile := filepath.Join(h.PrimeRecords(), beamRel)
-			primeBefore, commitsBefore := readOrEmpty(t, primeFile), commitCount(t, h.PrimeRecords())
-
-			err := hubreconcile.Ensure(geom, hubreconcile.Options{})
-			if tt.wantErr == "" && err != nil {
-				t.Fatalf("Ensure: %v", err)
-			}
-			if tt.wantErr != "" && (err == nil || !strings.HasSuffix(err.Error(), tt.wantErr)) {
-				t.Errorf("Ensure = %v; want an error ending %q", err, tt.wantErr)
-			}
-
-			if got := readOrEmpty(t, primeFile); got != primeBefore {
-				t.Errorf("prime beam.yaml = %q; want %q, unchanged", got, primeBefore)
-			}
-			if got := readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel)); got != boardBeamSettings {
-				t.Errorf("board beam.yaml = %q; want %q, unchanged", got, boardBeamSettings)
-			}
-			if got := commitCount(t, h.PrimeRecords()); got != commitsBefore {
-				t.Errorf("prime records commits %d -> %d; want none", commitsBefore, got)
-			}
-			if staged := gitkit.Git(t, h.PrimeRecords(), "diff", "--cached", "--name-only"); staged != "" {
-				t.Errorf("prime records hold %q staged; want nothing", staged)
-			}
-			if folds := linesHolding(h.BoardDir(), "folded into"); len(folds) != 0 {
-				t.Errorf("fold notices = %q; want none for a file left in the prime", folds)
-			}
-			assertStamped(t, geom, false, "although the prime's beam.yaml waits to be folded")
-		})
-	}
-}
-
-// TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected walks a hub whose prime rejects the removal's commit.
-// A held lock on the prime records branch's ref stands for the rejection.
-// The board takes the folded value, and the prime's file is removed on disk with nothing staged.
-// The walk returns no error and the stamp stays absent.
-// Once the lock is released, the next walk commits the removal once and stamps the build.
-func TestEnsure_CommitsAPrimeFoldOnTheNextWalkWhenItsCommitIsRejected(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := newStaleHub(t)
-	geom := geometryOf(h)
-	records := h.PrimeRecords()
-	beamRel := commitBoardBeamSettings(t, h)
-	gitkit.CommitFile(t, records, beamRel, "max_runs: 2\n", "fixture: the prime's beam.yaml")
-	// A held lock on the branch's ref fails the commit after its deletion is staged.
-	ref := gitkit.Git(t, records, "symbolic-ref", "HEAD")
-	refLock := gitkit.Git(t, records, "rev-parse", "--path-format=absolute", "--git-path", ref+".lock")
-	if err := os.MkdirAll(filepath.Dir(refLock), 0o755); err != nil {
-		t.Fatalf("create the ref lock's dir: %v", err)
-	}
-	if err := os.WriteFile(refLock, nil, 0o644); err != nil {
-		t.Fatalf("hold the branch's ref lock: %v", err)
-	}
-	commitsBefore := commitCount(t, records)
-
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure with the prime's commit rejected: %v", err)
-	}
-
-	if got, want := yamlValues(t, readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel))), map[string]any{"autonomy": "on", "max_runs": 2}; !maps.Equal(got, want) {
-		t.Errorf("board beam.yaml = %v; want %v, the prime's max_runs folded in", got, want)
-	}
-	if _, err := os.Stat(filepath.Join(records, beamRel)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("prime beam.yaml: stat error = %v; want the file removed on disk", err)
-	}
-	if got := commitCount(t, records); got != commitsBefore {
-		t.Errorf("prime records commits %d -> %d; want none while the ref lock is held", commitsBefore, got)
-	}
-	if staged := gitkit.Git(t, records, "diff", "--cached", "--name-only"); staged != "" {
-		t.Errorf("prime records hold %q staged; want nothing", staged)
-	}
-	assertStamped(t, geom, false, "although the prime's removal is not committed")
-
-	if err := os.Remove(refLock); err != nil {
-		t.Fatalf("release the branch's ref lock: %v", err)
-	}
-	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
-		t.Fatalf("Ensure once the ref lock is released: %v", err)
-	}
-
-	if got := primeFoldCommits(t, records); got != 1 {
-		t.Errorf("prime commits titled with the fold subject = %d; want 1", got)
-	}
-	if got := commitCount(t, records); got != commitsBefore+1 {
-		t.Errorf("prime records commits %d -> %d; want the removal commit alone", commitsBefore, got)
-	}
-	assertClean(t, records)
-	assertStamped(t, geom, true, "once the prime's removal is committed")
 }
 
 // unpushedHubWide is a hub whose board holds a hub-wide config commit that origin has not taken.
@@ -1409,6 +1111,9 @@ func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
 	pairLoomLocal := configengine.LocalFile(pair, "loom")
 	writeFile(t, pairLoomLocal, oldLoomKey)
 	commitOldRunSettings(t, h)
+	const primeBeamSettings = "max_runs: 4\n"
+	gitkit.CommitFile(t, h.PrimeRecords(), configengine.ConfigFileRel("beam"), primeBeamSettings, "fixture: an older build restores the prime's beam.yaml")
+	primeBeam := configengine.ConfigFile(prime, "beam")
 	gitkit.Git(t, board, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
 	removeConfigWriter(t, geom)
 	// The pair's moved key is recorded as a hub event, which the board commits apart from any config write.
@@ -1452,10 +1157,13 @@ func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
 		t.Fatalf("Ensure() error = %v; want nil whatever the seam, the notifier and the board's remote do", err)
 	}
 
-	for _, want := range []string{"fetch_failed", "no notifier is installed"} {
+	for _, want := range []string{"fetch_failed", "no notifier is installed", primeBeam} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("log lacks %q:\n%s", want, logs.String())
 		}
+	}
+	if got := readOrEmpty(t, primeBeam); got != primeBeamSettings {
+		t.Errorf("prime beam.yaml = %q; want %q, warned about and kept", got, primeBeamSettings)
 	}
 	if got := readOrEmpty(t, pairLoomLocal); strings.Contains(got, "code_max_bounces") {
 		t.Errorf("%s = %q; want the old key moved although the hub-wide write was skipped", pairLoomLocal, got)

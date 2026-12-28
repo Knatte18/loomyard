@@ -21,10 +21,6 @@ type Geometry struct {
 	BoardDir string
 	// WorktreePath is the caller's code worktree root, from which the walk lists the hub's code worktrees.
 	WorktreePath string
-	// PrimeAnchor is the prime's anchor.
-	// A per-worktree module's config file there makes the build stamp stale, so a walk folds it into the board's.
-	// Empty skips that check.
-	PrimeAnchor string
 }
 
 // StampPath returns the build stamp file, in the untracked scratch dir of the hub-wide config.
@@ -54,7 +50,7 @@ type Options struct {
 
 // Ensure reconciles the hub's config once per binary build, under the hub lock, and commits what it wrote.
 // A build stamp naming the running build returns nil with no lock and no git.
-// A per-worktree module with an absent repo default, or with a file in the prime's anchor, makes the stamp stale.
+// A per-worktree module with an absent repo default makes the stamp stale.
 // Options.Pair selects the unconditional single-pair call instead of the stamp-gated walk over the whole hub.
 // A dev build in a hub that is not its sandbox writes nothing and returns nil, with one warning.
 func Ensure(geom Geometry, opts Options) error {

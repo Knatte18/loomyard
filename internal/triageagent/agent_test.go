@@ -86,9 +86,9 @@ func TestStart(t *testing.T) {
 		t.Errorf("ReadRecord() mismatch (-want +got):\n%s", diff)
 	}
 	// A record an earlier build wrote under its name for a level reads under the current name.
-	earlier := filepath.Join(root, "earlier", "triage.json")
-	if err := triageagent.Write(earlier, triageagent.Record{Level: "full"}); err != nil {
-		t.Fatalf("Write(an earlier build's record) = %v; want nil", err)
+	earlier := filepath.Join(root, "earlier.json")
+	if err := os.WriteFile(earlier, []byte(`{"level":"full"}`), 0o644); err != nil {
+		t.Fatalf("WriteFile(an earlier build's record) = %v; want nil", err)
 	}
 	if got, _, err := triageagent.ReadRecord(earlier); err != nil || got.Level != stopclass.LevelOn {
 		t.Errorf("ReadRecord(an earlier build's record) = level %q, %v; want %q", got.Level, err, stopclass.LevelOn)

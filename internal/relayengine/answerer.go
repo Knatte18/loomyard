@@ -148,8 +148,6 @@ func AnswererSpec(prompt, verdictPath, engine string, model shuttleengine.ModelC
 type answererEntry struct {
 	// OriginalID is the id of the question the relay holds.
 	OriginalID int64 `json:"original_id"`
-	// TakenOver reports a question held under the old autonomy module's name, which the relay answers under that name.
-	TakenOver bool `json:"taken_over,omitempty"`
 	// Asker is the strand that asked the question.
 	Asker string `json:"asker"`
 	// Run is the slug of the run the question concerns.
@@ -308,7 +306,7 @@ func (m *Relay) startAnswerer(now time.Time, item Item, orch string) error {
 		return fmt.Errorf("start the answerer: %w", shuttleengine.ModelKey{Module: "beam", Key: "answerer"}.Wrap(err))
 	}
 	entry := answererEntry{
-		OriginalID: item.ID, TakenOver: item.takenOver, Asker: item.Sender, Run: item.Slug, Question: item.Line, Topic: item.Tags.Topic,
+		OriginalID: item.ID, Asker: item.Sender, Run: item.Slug, Question: item.Line, Topic: item.Tags.Topic,
 		Orch: orch, StrandGUID: guid, Dir: dir, Deadline: now.Add(timeout),
 	}
 	if err := m.putAnswerer(entry); err != nil {
@@ -373,7 +371,7 @@ func (m *Relay) settleAnswerer(ctx context.Context, now time.Time, entry answere
 	}
 	if entry.Run != "" && runsKnown && !slices.Contains(runs, entry.Run) {
 		m.stopAnswerer(entry)
-		if err := m.holder(entry.TakenOver).SettleUnanswered(entry.OriginalID); err != nil {
+		if err := m.deps.Creel.SettleUnanswered(entry.OriginalID); err != nil {
 			return fmt.Errorf("settle question #%d unanswered: %w", entry.OriginalID, err)
 		}
 		m.record(entry.Run, fmt.Sprintf("settled question #%d unanswered", entry.OriginalID), "its run is no longer under this dobby")
@@ -455,7 +453,7 @@ func (m *Relay) answererDeadline(entry answererEntry, now time.Time) time.Time {
 	return entry.Deadline.Add(waited)
 }
 
-// relayAnswer answers entry's question with answer, signed as the question's holder, at now, and removes the entry.
+// relayAnswer answers entry's question with answer at now, and removes the entry.
 // The reply opens with the instruction naming the answer as the answerer's reading of the run's records.
 // Under it comes the answer, quoted as data.
 // A refused reply hands the question on to the orch with the answer, since a refusal repeats on every retry.
@@ -466,7 +464,7 @@ func (m *Relay) relayAnswer(ctx context.Context, now time.Time, entry answererEn
 		return fmt.Errorf("read the answerer's reply instruction: %w", err)
 	}
 	text := strings.TrimSpace(stencil.StripLeadingComment(string(instruction))) + "\n\n" + quote(answererLabel, answer)
-	if _, err := m.holder(entry.TakenOver).Reply(entry.OriginalID, text); err != nil {
+	if _, err := m.deps.Creel.Reply(entry.OriginalID, text); err != nil {
 		if !creelengine.IsDaemonRefusal(err) {
 			return fmt.Errorf("reply to #%d for %s: %w", entry.OriginalID, entry.Asker, err)
 		}
@@ -500,14 +498,13 @@ func (m *Relay) handOnQuestion(ctx context.Context, entry answererEntry) error {
 		orch = strand
 	}
 	item := Item{
-		Kind:      KindQuestion,
-		Slug:      entry.Run,
-		Line:      entry.Question,
-		Sender:    entry.Asker,
-		ID:        entry.OriginalID,
-		Tags:      creelengine.PostTags{Run: entry.Run, Topic: entry.Topic},
-		HandOn:    entry.HandOn,
-		takenOver: entry.TakenOver,
+		Kind:   KindQuestion,
+		Slug:   entry.Run,
+		Line:   entry.Question,
+		Sender: entry.Asker,
+		ID:     entry.OriginalID,
+		Tags:   creelengine.PostTags{Run: entry.Run, Topic: entry.Topic},
+		HandOn: entry.HandOn,
 	}
 	if err := m.dispatch(ctx, item, orch); err != nil {
 		return err

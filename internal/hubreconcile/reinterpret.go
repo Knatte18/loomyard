@@ -1,5 +1,5 @@
 // reinterpret.go applies each registered reinterpretation once to the board's base files,
-// carries beam settings and local-layer changes into this machine's worktrees,
+// carries local-layer changes into this machine's worktrees,
 // and mails what was rewritten or flagged to the hub's orch.
 
 package hubreconcile
@@ -163,30 +163,6 @@ func hubWorktrees(worktrees []fabriclayout.CodeWorktree) []configengine.HubWorkt
 		told = append(told, configengine.HubWorktree{Name: filepath.Base(w.Path), Anchor: w.Anchor, Main: w.Main})
 	}
 	return told
-}
-
-// carryBeamTaskSettings writes the board entries' beam settings into this machine's worktrees, once per machine.
-// The local layers it writes are untracked, so the board's shared reinterpretation marker cannot guard it:
-// another machine's walk would mark the hub done while this machine's worktrees still lack the settings.
-// A marker beside the build stamp guards it instead.
-// A failure is only logged, and the next walk tries again.
-// What it carried or flagged goes to the hub's orch.
-func carryBeamTaskSettings(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
-	marker := geom.carriedMarker(dobbyengine.PerTaskSettingsReinterpretationID)
-	if fileExists(marker) {
-		return
-	}
-	before := snapshotAnchors(worktrees)
-	carried, flagged, err := dobbyengine.CarryBeamTaskSettings(geom.BoardDir, hubWorktrees(worktrees))
-	recordAnchorChanges(geom.BoardDir, before)
-	if err != nil {
-		logger.Warn("hubreconcile: the beam settings of the board's entries were not carried, and the next walk tries again", "board", geom.BoardDir, "error", err)
-		return
-	}
-	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
-		logger.Warn("hubreconcile: the marker of the carried beam settings was not written, so the next walk carries them again", "marker", marker, "error", err)
-	}
-	notifyCarried(geom.BoardDir, label, "carried the beam settings of the board's entries into this machine's worktrees", append(carried, flagged...))
 }
 
 // carryAutonomyUnattended renames beam.autonomy's unattended to on in this machine's local beam.yaml files.

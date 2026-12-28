@@ -39,14 +39,11 @@ import (
 
 // dobbyRelay builds the run relay of the dobby of geom, whose worktree is worktree, over the hub of prime.
 // The relay signs as the dobby's scoped RELAY program.
-// autonomyClient is the dobby's client signed as its autonomy module.
-// Through it the relay reads and answers what an older build's module left in that mailbox.
-// The relay takes over that module's relay files and hands their draft offers to the module's cache.
 // It mails the nearest live orch up the beam chain from worktree.
 // autonomy gives the level of a run slug, and the empty slug takes the level of the dobby's own worktree.
 // runs lists the runs under the dobby, and record appends the relay's hub events.
 // dirs are the dobby's config layers, which set the model and timeout of the relay's answerers.
-func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomyClient *creelcli.GoClient, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (*relayengine.Relay, error) {
+func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (*relayengine.Relay, error) {
 	client, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, relayengine.ProgramName)
 	if err != nil {
 		return nil, fmt.Errorf("open the run relay's creel client: %w", err)
@@ -55,17 +52,11 @@ func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dir
 	if err != nil {
 		return nil, fmt.Errorf("name the run relay's sender: %w", err)
 	}
-	anchor := worktree.AnchorPath()
 	var recordFailures logger.EpisodeSet
 	return relayengine.New(relayengine.Deps{
-		Creel:          client,
-		Sender:         sender,
-		TakeOver:       relayengine.TakeOverPathsAt(anchor),
-		TakenOverCreel: autonomyClient,
-		TakeOverOffers: func(offered []string, pending map[string]time.Time) error {
-			return autonomyengine.TakeOverOffers(autonomyengine.PathsAt(anchor), offered, pending)
-		},
-		Orch: nearestLiveOrch(worktree, sender),
+		Creel:  client,
+		Sender: sender,
+		Orch:   nearestLiveOrch(worktree, sender),
 		Level: func(slug string) stopclass.Reading {
 			if slug == "" {
 				reading, _ := hubgeom.AutonomyWithRefusal(worktree, worktree.WorktreeName)
@@ -75,7 +66,7 @@ func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dir
 		},
 		Runs:        lastListedRunSlugs(runs),
 		StencilsDir: fabriclayout.StencilsDir(prime.HubPath),
-		Paths:       relayengine.PathsAt(anchor),
+		Paths:       relayengine.PathsAt(worktree.AnchorPath()),
 		Record: func(draft hubevents.Draft) {
 			if err := record(draft); err != nil {
 				recordFailures.Fail(sender, "beamcli: a run relay event was not recorded", "sender", sender, "error", err)
@@ -268,13 +259,12 @@ type dobbyPrograms struct {
 
 // newDobbyPrograms builds the run relay and the autonomy module of the dobby of geom, whose worktree is worktree,
 // over the hub of prime.
-// Both share one creel client signed as the module's scoped program.
 func newDobbyPrograms(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (dobbyPrograms, error) {
 	autonomyClient, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, autonomyengine.ProgramName)
 	if err != nil {
 		return dobbyPrograms{}, fmt.Errorf("open the autonomy module's creel client: %w", err)
 	}
-	relay, err := dobbyRelay(prime, worktree, geom, dirs, autonomyClient, autonomy, record, runs)
+	relay, err := dobbyRelay(prime, worktree, geom, dirs, autonomy, record, runs)
 	if err != nil {
 		return dobbyPrograms{}, err
 	}

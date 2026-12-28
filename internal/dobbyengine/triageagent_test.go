@@ -1,6 +1,6 @@
 // triageagent_test.go pins when a `[dobby triage]` line goes to the autonomy module in place of the orch's post,
 // what the dobby remembers of each of its outcomes, when an agent whose line never reached its idle session restarts,
-// and how a settle, escalate, unreadable report, deadline, restart or older build's record concludes or removes one.
+// and how a settle, escalate, unreadable report, deadline, restart or incomplete record concludes or removes one.
 
 package dobbyengine
 
@@ -96,8 +96,8 @@ func TestTriageAgent(t *testing.T) {
 		if triage := f.eventsOf(hubevents.KindTriage); len(triage) != 1 {
 			t.Errorf("triage events = %+v; want one", triage)
 		}
-		if memory := h.state(); len(memory.Triage.Seen) != 0 || memory.TriageAgent != nil {
-			t.Errorf("seen while the agent runs = %v, state agent %+v; want none and none", memory.Triage.Seen, memory.TriageAgent)
+		if seen := h.state().Triage.Seen; len(seen) != 0 {
+			t.Errorf("seen while the agent runs = %v; want none", seen)
 		}
 
 		err := UpdateState(h.d.geom.StatePath, func(s *State) error {
@@ -601,25 +601,12 @@ func TestTriageAgent(t *testing.T) {
 
 	t.Run("AnOlderBuildsRecords", func(t *testing.T) {
 		t.Parallel()
-		// bare is the triage record an older build wrote beside its state record's agent: the strand and its listing alone.
-		const bare = `{"strand":"ly:triage","listing":["alpha"]}`
 		tests := []struct {
 			name string
-			// record is the triage record's file, and kept the agent the state record keeps, nil for none.
+			// record is the triage record's file.
 			record string
-			kept   *triageagent.Record
-			// concluded reports that the kept agent's report concludes it with one settle line.
-			concluded bool
 		}{
-			{name: "AnAgentTheStateRecordKeepsIsConcludedFromThatEntry", record: bare, concluded: true, kept: &triageagent.Record{
-				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyOn, Listing: []string{"alpha"}, New: []string{"alpha"},
-				Started: triageMinute(0), Deadline: triageMinute(20),
-			}},
-			{name: "AKeptAgentReplacesARecordThatDoesNotDecode", record: `{"strand":`, concluded: true, kept: &triageagent.Record{
-				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyOn, Listing: []string{"alpha"}, New: []string{"alpha"},
-				Started: triageMinute(0), Deadline: triageMinute(20),
-			}},
-			{name: "ABareRecordWithNoEntryIsRemovedWithNoMail", record: bare},
+			{name: "ABareRecordIsRemovedWithNoMail", record: `{"strand":"ly:triage","listing":["alpha"]}`},
 			{name: "ARecordThatDoesNotDecodeIsRemovedWithNoMail", record: `{"strand":`},
 		}
 		for _, tt := range tests {
@@ -629,34 +616,14 @@ func TestTriageAgent(t *testing.T) {
 				if err := os.WriteFile(h.d.geom.TriageRecord, []byte(tt.record), 0o644); err != nil {
 					t.Fatalf("WriteFile(triage record) = %v; want nil", err)
 				}
-				if tt.kept != nil {
-					tt.kept.Dir = t.TempDir()
-					if err := os.WriteFile(tt.kept.ReportPath(), []byte("verdict: settled\nwhy: alpha alone\nnotes:\n  alpha: task alpha\n"), 0o644); err != nil {
-						t.Fatalf("WriteFile(report) = %v; want nil", err)
-					}
-					err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-						s.TriageAgent = tt.kept
-						return nil
-					})
-					if err != nil {
-						t.Fatalf("UpdateState() = %v; want nil", err)
-					}
-					// The note stays on the board, since the triage step drops a seen note the board no longer holds.
-					h.notes = []NoteView{immediateNote("alpha")}
-				}
 
 				triageTick(h, triageMinute(1))
 
-				memory := h.state()
-				if _, found := standingRecord(t, h); found || memory.TriageAgent != nil {
-					t.Errorf("record standing %t, state agent %+v; want neither", found, memory.TriageAgent)
+				if _, found := standingRecord(t, h); found {
+					t.Error("a triage record stands; want none")
 				}
-				settles := h.postsWith(triageAgentLinePrefix)
-				if tt.concluded != (len(settles) == 1 && slices.Contains(memory.Triage.Seen, "alpha")) || len(h.posts) != len(settles) {
-					t.Errorf("posts %+v, seen %v; want one settle line and alpha seen: %t", h.posts, memory.Triage.Seen, tt.concluded)
-				}
-				if len(f.payloads) != 0 {
-					t.Errorf("starts = %d; want none", len(f.payloads))
+				if len(h.posts) != 0 || len(f.payloads) != 0 {
+					t.Errorf("posts %+v, starts %d; want none", h.posts, len(f.payloads))
 				}
 			})
 		}

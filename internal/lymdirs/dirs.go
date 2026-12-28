@@ -187,7 +187,6 @@ const BeamDirName = "beam"
 
 // AutonomyDirName is the directory under a worktree's `.lym` that holds the autonomy module's files:
 // its cache of the offers it made and its forward files.
-// It may also hold the run relay's files from an older build.
 // It holds caches a fresh machine starts without.
 const AutonomyDirName = "autonomy"
 

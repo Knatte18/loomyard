@@ -12,7 +12,6 @@ import (
 
 // hubreconcileAllowedImports are the only non-stdlib import paths production code in this package may use.
 var hubreconcileAllowedImports = []string{
-	"github.com/Knatte18/loomyard/internal/beamsetting",
 	"github.com/Knatte18/loomyard/internal/boardengine",
 	"github.com/Knatte18/loomyard/internal/buildvcs",
 	"github.com/Knatte18/loomyard/internal/configengine",
@@ -27,7 +26,6 @@ var hubreconcileAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/lock",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/sandboxhub",
-	"github.com/Knatte18/loomyard/internal/yamlengine",
 }
 
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {

@@ -1664,25 +1664,6 @@ func (h *tidyHarness) writeReport() {
 	}
 }
 
-// seedUnflagged writes a baselined record as an older binary left it.
-// The record has no machine flag, the given tidy in flight, and the landed entries since the last tidy.
-func (h *tidyHarness) seedUnflagged(tidy *TidyState, landed []string) {
-	h.t.Helper()
-	err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-		s.LandingsBaselined = true
-		s.CountedLandings = map[string]bool{}
-		for _, slug := range landed {
-			s.CountedLandings[slug] = true
-		}
-		s.LandedSinceTidy = slices.Clone(landed)
-		s.Tidy = tidy
-		return nil
-	})
-	if err != nil {
-		h.t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-}
-
 // teardownFake answers the TearDownLeftovers seam with its next result, delivered at once, and records each call's pairs.
 type teardownFake struct {
 	calls   [][]LeftoverPair
@@ -1907,7 +1888,7 @@ func (h *cacheTrimHarness) trim(context.Context, time.Time) (string, error) {
 func (h *cacheTrimHarness) seed(ago time.Duration) {
 	h.t.Helper()
 	err := UpdateState(h.d.geom.StatePath, func(s *State) error {
-		s.LandingsBaselined, s.LandingsMachineOnly = true, true
+		s.LandingsBaselined = true
 		if ago != 0 {
 			s.CacheTrim.LastStart = h.now.Add(-ago)
 		}

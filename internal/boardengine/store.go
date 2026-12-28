@@ -141,11 +141,8 @@ func NewStore(boardDir string) *Store {
 // Load populates the store from boardDir and never writes.
 // An absent board.json leaves the store empty.
 // An entry without a handle of its own letter gets one in memory, persisted on the next Save.
-// A task written with a retired pull_request or notify_on_land key has the setting it carries folded.
-// The fold goes into its beam run settings.
-// A pull_request of off is dropped with nothing folded, and a project keeps both keys as kept keys.
 // A note with recur under another type label becomes a chore, and the handle rule above then judges it as one.
-// The fold and the chore are in memory, persisted on the next Save.
+// The chore is in memory, persisted on the next Save.
 func (s *Store) Load() error {
 	s.tasks = []Task{}
 	s.primeOwner = ""
@@ -198,7 +195,6 @@ func (s *Store) Load() error {
 		if entries[i].Labels == nil {
 			entries[i].Labels = []string{}
 		}
-		foldLegacyBeamFields(&entries[i])
 		s.settleChore(&entries[i])
 	}
 	assignHandles(entries, s.vocab)
@@ -217,22 +213,8 @@ func BoardFileRel() string {
 
 // ParseBoardTasks decodes board.json bytes read from a board commit.
 // It takes no lock, and an unknown key is ignored.
-// Each task's retired pull_request and notify_on_land keys are folded as a load folds them.
 // A version other than the one this binary reads is an error.
 func ParseBoardTasks(data []byte) ([]Task, error) {
-	entries, err := decodeBoardEntries(data)
-	if err != nil {
-		return nil, err
-	}
-	for i := range entries {
-		foldLegacyBeamFields(&entries[i])
-	}
-	return entries, nil
-}
-
-// decodeBoardEntries decodes the entries of board.json bytes with their unknown keys kept and nothing folded.
-// A version other than the one this binary reads is an error.
-func decodeBoardEntries(data []byte) ([]Task, error) {
 	var file storeFile
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("load store: %w: unmarshal state: %w", state.ErrDecode, err)

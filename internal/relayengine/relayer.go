@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -40,18 +39,6 @@ type Deps struct {
 	Creel Creel
 	// Sender is the relay's program name.
 	Sender string
-	// TakeOver holds the paths the autonomy module of an older build kept its relay files at;
-	// zero takes nothing over.
-	TakeOver Paths
-	// TakenOverCreel is a creel client signed as that module's program.
-	// The relay reads that module's mailbox through it, and answers, settles and marks the originals it took over.
-	// Nil answers them through Creel.
-	TakenOverCreel Creel
-	// TakeOverOffers hands the autonomy module the draft offers the old module's record held:
-	// the slugs it offered, and the start of each waiting offer's wait.
-	// Nil hands none,
-	// and each standing draft is then offered once more.
-	TakeOverOffers func(offered []string, pending map[string]time.Time) error
 	// Orch resolves the dobby's orch strand and reports whether one is recorded.
 	Orch func() (strand string, recorded bool)
 	// Level reads the autonomy reading of the run slug, or of the dobby's own worktree for the empty slug.
@@ -207,7 +194,7 @@ func (m *Relay) send(item Item, orch string, in instruction) error {
 		if err != nil {
 			return fmt.Errorf("ask %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)
 		}
-		entry := relayEntry{OriginalID: item.ID, TakenOver: item.takenOver, Asker: item.Sender, Run: item.Slug, Kind: string(item.Kind), Path: path}
+		entry := relayEntry{OriginalID: item.ID, Asker: item.Sender, Run: item.Slug, Kind: string(item.Kind), Path: path}
 		if err := m.addForward(forwardID, entry); err != nil {
 			return fmt.Errorf("record the forward of question #%d: %w: %w", item.ID, errSentUnrecorded, err)
 		}

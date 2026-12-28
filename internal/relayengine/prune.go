@@ -22,39 +22,25 @@ const forwardRetention = 7 * 24 * time.Hour
 // pruneFiles removes at now the forward files and answerer directories the relay record no longer needs.
 // A forward file a relay entry names stays.
 // Any other goes once its last write is as old as the forward retention bound.
-// An answerer directory goes once no answerer entry names it, under the relay's directory and the old module's alike,
-// one that was never recorded included.
-// The write time of a forward file a taken-over entry names is renewed to now,
-// which keeps it in the old module's forwards directory, where files are pruned by age.
+// An answerer directory goes once no answerer entry names it, one that was never recorded included.
 func (m *Relay) pruneFiles(now time.Time) error {
 	record, err := m.readRecord()
 	if err != nil {
 		return err
 	}
-	var failures []error
 	liveForwards := map[string]bool{}
 	for _, entry := range record.Forwards {
-		if entry.Path == "" {
-			continue
-		}
-		liveForwards[filepath.Base(entry.Path)] = true
-		if entry.TakenOver {
-			if err := os.Chtimes(entry.Path, now, now); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				failures = append(failures, fmt.Errorf("renew the taken-over forward file %s: %w", entry.Path, err))
-			}
+		if entry.Path != "" {
+			liveForwards[filepath.Base(entry.Path)] = true
 		}
 	}
 	liveAnswerers := map[string]bool{}
 	for _, entry := range record.Answerers {
 		liveAnswerers[filepath.Base(entry.Dir)] = true
 	}
-	failures = append(failures,
+	return errors.Join(
 		pruneForwards(m.deps.Paths.ForwardsDir, liveForwards, now),
 		pruneAnswerers(m.deps.Paths.AnswerersDir, liveAnswerers))
-	if m.deps.TakeOver.AnswerersDir != "" {
-		failures = append(failures, pruneAnswerers(m.deps.TakeOver.AnswerersDir, liveAnswerers))
-	}
-	return errors.Join(failures...)
 }
 
 // pruneForwards removes each file under dir whose name live does not hold.

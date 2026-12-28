@@ -46,7 +46,6 @@
 // A draft is offered where the release-draft row gives the orch the release at the draft's own level.
 // The module writes no release itself: the orch judges each offer and releases the draft or leaves it.
 // An offer goes out once until one of its entries is revised.
-// A standing draft whose offer an older build or the relay's takeover stored is not offered again.
 // The waiting offers go out together once no waiting offer's entries have changed for a quiet window, read at each tick.
 // A write within the window starts it again, so a draft the orch edits or releases at once gets no offer.
 // Once one offer has waited three windows, every offer whose own entries have stood a window goes out,

@@ -5,9 +5,7 @@
 // A record holds the pid, the process group when the process leads it, and the start time.
 // It also holds the role, the command line and the registration time.
 // The role is one of the `Role` constants or a fixer strand role.
-// The hub's own roles are `RoleSync` and `RoleSlackRelay`.
-// `RoleBoardServer` is the role the board server of an older lym registered; a record of one is still ended and pruned.
-// `RoleFarmListener` and `RoleActionRunner` are theirs too.
+// The hub's own roles are `RoleSync`, `RoleSlackRelay`, `RoleFarmListener` and `RoleActionRunner`.
 // `RoleViewAction` marks a `lym` verb the hub view runs as the operator's child.
 // Its owner is that of the run the verb acts on, or `HubOwner` for a verb in the prime.
 // The provider process of a worktree's orch session registers through `RegisterOrch` as `RoleOrch`.

@@ -9,7 +9,7 @@
 // The build stamp, `.lym/config/build-stamp.json` in the Bolt checkout, holds a key for the running binary.
 // A stamp naming the running key makes Ensure return without a lock or git;
 // an absent or unreadable stamp counts as stale.
-// So does a per-worktree module whose repo default is absent or whose file the prime's anchor holds.
+// So does a per-worktree module whose repo default is absent.
 // A lock still held after Options' wait returns *LockTimeoutError and touches nothing.
 //
 // A dev build in a hub that is not its sandbox, as `internal/sandboxhub` decides, takes no lock and writes nothing:
@@ -45,9 +45,6 @@
 // An incomplete pair, a worktree whose directory is gone and a mid-merge worktree are skipped.
 // A mid-merge skip leaves the stamp absent, so the next Ensure retries.
 // So do a skipped hub-wide write and a failed carry of the board entries' run_settings.
-// So does a fold whose removal commit in the prime failed.
-// So does a prime config file whose fold was held back.
-// Uncommitted changes, a parse failure or an account number that waits for its letter holds one back.
 // The hub-wide write is skipped, leaving the stamp absent, when the board cannot be brought up to date.
 // A board with no upstream is never skipped.
 // A hub-wide commit that landed locally writes the stamp whether or not its push has landed.
@@ -62,17 +59,6 @@
 // A failed carry leaves board.json as it was and the stamp stale.
 // Each walked worktree's own beam.yaml has such a value renamed too, on every walk, committed with its reconcile;
 // the mail and the pair call treat those lines as moves.
-//
-// An older build's account value takes the same two steps, with no marker:
-// `default` becomes `auto`, and an account number from 1 to 26 the letter at that position.
-// The carry renames it in every board entry's account field, whether or not the entry holds run_settings,
-// and each walked worktree's reconcile renames beam.account and beam.task_account in its own beam.yaml.
-// A number above 26 has no letter and stays.
-// On a hub that sets claude.account_letters, the hub-wide write first adds each missing letter those renames write.
-// The list's commit therefore lands before any rename to that letter.
-// A rename whose letter the list still lacks, as after a skipped hub-wide write, waits and leaves the stamp stale.
-// So does every number rename while the board file holding the list has uncommitted changes.
-// No machine file is read or written for it.
 //
 // Keys that move between modules take the same path.
 // Moving them can create, rewrite or remove a file of a module no longer registered.
@@ -95,12 +81,9 @@
 // Once the commit landed, a `[reconcile notice]` line goes to the hub's orch through the InstallNotifier notifier.
 // A reinterpretation rewrites no machine-local override file, since its marker is shared by every machine of the hub.
 //
-// The beam settings the board's entries hold are carried into this machine's worktrees by a separate step of the walk.
+// A separate step of the walk renames beam.autonomy's unattended to on in local beam.yaml files.
 // It runs once per machine, guarded by the untracked marker `.lym/config/carried-<id>` beside the build stamp,
 // and a walk that skips leaves it for the next walk.
-//
-// Another per-machine step renames beam.autonomy's unattended to on in local beam.yaml files.
-// Its marker and its skip rule are of the same kind.
 // It rewrites that file in each worktree but the prime.
 // It flags each worktree where unattended still decides the value.
 //
@@ -120,19 +103,10 @@
 // # The prime's config
 //
 // The board's file of a module is the prime's tracked config, so the prime keeps no config file of its own.
-// The walk folds each config file the prime's anchor still holds:
-// it lays the file into the board's file of that module and removes it.
-// The prime's file is laid over the board's, so a key both set takes the prime's value, the one the prime ran on.
-// The hub-wide commit carries the board's files.
-// Once it lands, the prime commits the removal under PrimeFoldCommitSubjectPrefix.
-// A failed board write puts the prime's files back, and a failed removal commit leaves the stamp stale,
-// so the next walk commits the removal left on disk.
-// A prime mid-merge leaves its files as they are.
-// So does a prime file with uncommitted changes, which the removal commit would otherwise take in.
-// So do a prime file that does not parse and a beam.yaml whose account number waits for its letter;
-// the walk then leaves the stamp stale.
-// The step runs on every walk.
-// Each file it folded joins the walk's `[reconcile notice]` to the hub's orch.
+// Such a file can come back, as when an older build's commit restores it, and the prime then reads nothing from it.
+// The walk logs a warning that names each one and leaves moving the values worth keeping to the operator.
+// It reconciles the file as it does any worktree's, so an old key or a renamed value in it is rewritten and committed.
+// A default the board lacks is seeded from it.
 //
 // # Events
 //

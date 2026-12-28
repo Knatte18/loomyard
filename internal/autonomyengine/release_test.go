@@ -112,8 +112,6 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		`{"id":15,"slug":"piece","title":"Piece","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"pieces"}`,
 		// A draft feature is the operator's to release, so it is not offered with auto on.
 		`{"id":16,"slug":"novel","title":"Novel","kind":"task","labels":["feature"],"depends_on":[],"status":"draft"}`,
-		// standing is taken over as already offered, so it is never offered again.
-		`{"id":17,"slug":"standing","title":"Standing","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
 		// The approved goal of game is the operator's yes for its draft feature, so game is offered with it.
 		`{"id":18,"slug":"game","title":"Game","kind":"project","labels":["feature"],"depends_on":[],"budget":{"hours":9,"runs":9,"evaluations":9},"goal_approved":"2026-12-06T09:00:00Z"}`,
 		`{"id":19,"slug":"wish","title":"Wish","kind":"task","labels":["feature"],"depends_on":[],"status":"draft","project":"game"}`,
@@ -145,7 +143,6 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 	verbs := &boardVerbs{t: t, board: board, config: config, level: level}
 	var mailed []string
 	worktreeLevel := stopclass.LevelOff
-	paths := autonomyengine.PathsAt(filepath.Join(root, "worktree"))
 	module := autonomyengine.New(autonomyengine.Deps{
 		Sender: moduleSender,
 		Mail: func(receiver, line string) error {
@@ -159,11 +156,8 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		Level:       func() stopclass.Reading { return stopclass.Reading{Level: worktreeLevel, Read: true} },
 		Verb:        verbs.run,
 		StencilsDir: stencilsDir,
-		Paths:       paths,
+		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
 	})
-	if err := autonomyengine.TakeOverOffers(paths, []string{"standing"}, nil); err != nil {
-		t.Fatalf("TakeOverOffers() = %v; want nil", err)
-	}
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	tickAt := func(at time.Time) {
 		t.Helper()
@@ -260,7 +254,7 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 	}
 	tickAt(released.Add(window))
 
-	for _, slug := range []string{"draft", "parked", "first", "second", "blocked", "lone", "slow", "standing"} {
+	for _, slug := range []string{"draft", "parked", "first", "second", "blocked", "lone", "slow"} {
 		if status, _ := statusOf(t, board, slug); status != boardengine.StatusDraft {
 			t.Errorf("%s = status %q; want it still draft, since only the orch releases a draft", slug, status)
 		}

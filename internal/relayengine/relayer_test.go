@@ -1,4 +1,4 @@
-// relayer_test.go pins the relay's mailbox, dispatch, reply relay and takeover over a real creel store driven in process.
+// relayer_test.go pins the relay's mailbox, dispatch and reply relay over a real creel store driven in process.
 
 package relayengine_test
 
@@ -26,11 +26,9 @@ import (
 
 const (
 	relaySender = "ly:RELAY"
-	// oldModuleSender is the program an older build's autonomy module signed as, whose files the relay takes over.
-	oldModuleSender = "ly:AUTONOMY"
-	orchStrand      = "ly:orch"
-	askerStrand     = "ly:p:implementer"
-	runSlug         = "p"
+	orchStrand  = "ly:orch"
+	askerStrand = "ly:p:implementer"
+	runSlug     = "p"
 )
 
 // openRelayStore opens a creel store under root whose delivery knows the orch strand, with a fake clock.
@@ -147,10 +145,6 @@ type relayWorld struct {
 	runState func(slug string) (relayengine.RunStatus, bool, error)
 	// verb runs the relay's `lym` children, nil for a relay that runs none.
 	verb func(ctx context.Context, envelope any, args ...string) error
-	// takeOver is where an older build's module kept its relay files, zero for a relay that takes nothing over.
-	takeOver relayengine.Paths
-	// takeOverOffers receives the draft offers the takeover hands on, nil for a relay that hands none.
-	takeOverOffers func(offered []string, pending map[string]time.Time) error
 }
 
 // newRelayWorld opens a creel store over a fake delivery and clock, with the orch and the asker hooked in.
@@ -190,11 +184,8 @@ func (w *relayWorld) newRelay() *relayengine.Relay {
 			store: w.store, sender: creelengine.ProgramSender(relaySender), refuseReplies: &w.refuseReplies, failAcks: &w.failAcks,
 			failJournal: &w.failJournal, stuck: &w.stuck,
 		},
-		Sender:         relaySender,
-		TakeOver:       w.takeOver,
-		TakenOverCreel: storeCreel{store: w.store, sender: creelengine.ProgramSender(oldModuleSender), refuseReplies: new(bool)},
-		TakeOverOffers: w.takeOverOffers,
-		Orch:           func() (string, bool) { return orchStrand, w.orchRecords },
+		Sender: relaySender,
+		Orch:   func() (string, bool) { return orchStrand, w.orchRecords },
 		Level: func(slug string) stopclass.Reading {
 			if w.onLevel != nil {
 				w.onLevel(slug)
@@ -821,118 +812,6 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 			t.Errorf("the module recorded hub events %+v for %q; want one under entry %q", drops, want, runSlug)
 		}
 	}
-}
-
-func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	w := newRelayWorld(t, stopclass.LevelOff)
-	w.takeOver = relayengine.TakeOverPathsAt(filepath.Join(t.TempDir(), "worktree"))
-	var handedOffered []string
-	var handedPending map[string]time.Time
-	w.takeOverOffers = func(offered []string, pending map[string]time.Time) error {
-		handedOffered, handedPending = offered, pending
-		return nil
-	}
-	oldModule := creelengine.ProgramSender(oldModuleSender)
-
-	// The old module read its mailbox once, which makes its program a receiver creel knows.
-	w.readAsProgram(oldModuleSender)
-
-	// The old module held the asker's question and asked the orch its forward, and has read its mailbox since.
-	question, err := w.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "which schema?",
-		creelengine.PostOptions{ExpectReply: true, Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug}})
-	if err != nil {
-		t.Fatalf("PostWith(question) = %v; want nil", err)
-	}
-	w.readAsProgram(oldModuleSender)
-	forward, err := w.store.PostWith(oldModule, orchStrand, "[autonomy] question p: /old/forward.md",
-		creelengine.PostOptions{ExpectReply: true, Tags: creelengine.PostTags{Run: runSlug}})
-	if err != nil {
-		t.Fatalf("PostWith(forward) = %v; want nil", err)
-	}
-	w.readAll(orchStrand)
-	// A run's post reached the old module before the upgrade and waits unread in its mailbox.
-	if _, err := w.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "p finished its batch",
-		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug}}); err != nil {
-		t.Fatalf("PostWith(waiting run post) = %v; want nil", err)
-	}
-	waitStart := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
-	// The forward file is older than the age the old module's directory is pruned at.
-	forwardPath := filepath.Join(w.takeOver.ForwardsDir, "question-old.md")
-	// The old module never took the question it had read off its sent list.
-	record := fmt.Sprintf(`{"forwards":{"%d":{"original_id":%d,"asker":%q,"run":"p","kind":"question","path":%q}},"sent":[%d],`+
-		`"offered":{"standing":"9f86d081884c"},"pending_offers":{"waiting":{"fingerprint":"60303ae22b99","since":%q}}}`,
-		forward.ID, question.ID, askerStrand, forwardPath, question.ID, waitStart.Format(time.RFC3339))
-	if err := os.MkdirAll(w.takeOver.ForwardsDir, 0o755); err != nil {
-		t.Fatalf("os.MkdirAll(%q) = %v; want nil", w.takeOver.ForwardsDir, err)
-	}
-	if err := os.WriteFile(forwardPath, []byte("which schema?"), 0o644); err != nil {
-		t.Fatalf("os.WriteFile(%q) = %v; want nil", forwardPath, err)
-	}
-	written := w.clock.Now().Add(-8 * 24 * time.Hour)
-	if err := os.Chtimes(forwardPath, written, written); err != nil {
-		t.Fatalf("os.Chtimes(%q) = %v; want nil", forwardPath, err)
-	}
-	for path, content := range map[string]string{w.takeOver.RelayPath: record, w.takeOver.TickPath: `{"at":"2026-12-06T09:59:00Z"}`} {
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("os.WriteFile(%q) = %v; want nil", path, err)
-		}
-	}
-
-	module := w.newRelay()
-	w.tick(module)
-	assertRemoved(t, w.takeOver.TickPath, "an older binary would route a run's post to the old module while its tick record stands")
-	assertRemoved(t, w.takeOver.RelayPath, "the takeover moves the old relay record into the relay's own")
-	if want := []string{"standing"}; !slices.Equal(handedOffered, want) {
-		t.Errorf("the takeover handed the offered drafts %v; want %v", handedOffered, want)
-	}
-	if since, found := handedPending["waiting"]; len(handedPending) != 1 || !found || !since.Equal(waitStart) {
-		t.Errorf("the takeover handed the waiting offers %v; want waiting since %s", handedPending, waitStart)
-	}
-	waiting := w.forwardOf("[relay] run-post p: ")
-	if got := forwardFileOf(t, waiting, "[relay] run-post p: "); !strings.Contains(got, "p finished its batch") {
-		t.Errorf("the forward of the old module's waiting post lacks it:\n%s", got)
-	}
-	if info, err := os.Stat(forwardPath); err != nil || !info.ModTime().Equal(w.clock.Now()) {
-		t.Errorf("os.Stat(%q) = %v, %v; want the taken-over forward file renewed where the orch was told it is", forwardPath, info, err)
-	}
-
-	// The orch answers the old forward after the takeover,
-	// and the asker gets the answer under the old module's name.
-	if _, err := w.store.ReplyWith(creelengine.StrandSender(orchStrand), forward.ID, "use v2"); err != nil {
-		t.Fatalf("ReplyWith(orch) = %v; want nil", err)
-	}
-	w.tick(module)
-	replies := w.readAll(askerStrand)
-	if len(replies) != 1 || replies[0].From != oldModuleSender || replies[0].ReplyTo != question.ID || !strings.Contains(replies[0].Body, "use v2") {
-		t.Errorf("the asker's mail = %+v; want one reply to #%d from %s quoting the answer", replies, question.ID, oldModuleSender)
-	}
-	if w.awaitsReply() {
-		t.Errorf("AwaitsReply(%s) = true after the taken-over answer was read; want false", askerStrand)
-	}
-
-	// With the last taken-over question answered the takeover is done, so the relay reads the old mailbox no more.
-	if _, err := w.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "p started its next batch",
-		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug}}); err != nil {
-		t.Fatalf("PostWith(late run post) = %v; want nil", err)
-	}
-	w.tick(module)
-	if mail := w.readAll(orchStrand); len(mail) != 0 {
-		t.Errorf("the orch got %+v from the old module's mailbox after the takeover; want nothing", mail)
-	}
-
-	// A worktree whose old module left no relay record still has the run post waiting in its mailbox forwarded.
-	bare := newRelayWorld(t, stopclass.LevelOff)
-	bare.takeOver = relayengine.TakeOverPathsAt(filepath.Join(t.TempDir(), "worktree"))
-	bare.readAsProgram(oldModuleSender)
-	if _, err := bare.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "p finished its batch",
-		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug}}); err != nil {
-		t.Fatalf("PostWith(waiting run post) = %v; want nil", err)
-	}
-	bare.tick(bare.newRelay())
-	bare.forwardOf("[relay] run-post p: ")
 }
 
 // assertRemoved checks that path no longer exists, naming why it should not in the failure.

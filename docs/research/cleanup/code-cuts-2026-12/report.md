@@ -18,7 +18,8 @@ outcome: >-
   cut 11, loom paths that can no longer occur (`cuts-loom-dead-paths`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),
-  and cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`);
+  cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),
+  and cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
   and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;

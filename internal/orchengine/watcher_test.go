@@ -1176,28 +1176,6 @@ func TestWatcher_RestartFlow(t *testing.T) {
 		})
 	}
 
-	for _, id := range []int64{0, 77} {
-		rows = append(rows, restartRow{
-			name: fmt.Sprintf("RemovedColorStepQueuesThePluginsStep_id%d", id),
-			arrange: func(e *watchEnv) {
-				e.withSkills()
-				e.reachClearing()
-				e.tick()
-				e.setState(func(st *State) {
-					st.ReloadStep, st.ReloadTypedAt = removedColorReloadStep, e.clock.now
-					st.Pending = &PendingStep{Command: "color", ID: id, PersistedAt: e.clock.now}
-				})
-			},
-			act:       rebuilt(tick),
-			wantPhase: PhaseResuming, wantSent: sends(reloadPluginsCall), holdFirst: true,
-			check: func(t *testing.T, e *watchEnv, _ string) {
-				if st := e.state(); st.ReloadStep != ReloadStepPlugins {
-					t.Errorf("reload step = %d, want the plugins step", st.ReloadStep)
-				}
-			},
-		})
-	}
-
 	rows = append(rows, restartRow{
 		name: "RetryStepRestartNeverRetriesTwice",
 		arrange: func(e *watchEnv) {

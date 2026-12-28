@@ -236,10 +236,6 @@ const (
 	ReloadStepPointer = 1
 )
 
-// removedColorReloadStep is the step an older binary persisted for the removed color step.
-// A state resuming at it loads at the plugins step with nothing queued.
-const removedColorReloadStep = -3
-
 // LoadState reads the persisted state, returning a zero State in phase idle when the file is absent.
 func LoadState(p Paths) (State, error) {
 	s, found, err := state.ReadJSON[State](p.StatePath, p.StateLockPath)
@@ -248,10 +244,6 @@ func LoadState(p Paths) (State, error) {
 	}
 	if !found {
 		return State{Phase: PhaseIdle}, nil
-	}
-	// The pending inject and its first-queue time belong to a command creel no longer takes.
-	if s.Phase == PhaseResuming && s.ReloadStep == removedColorReloadStep {
-		s.ReloadStep, s.ReloadTypedAt, s.Pending = ReloadStepPlugins, time.Time{}, nil
 	}
 	return s, nil
 }

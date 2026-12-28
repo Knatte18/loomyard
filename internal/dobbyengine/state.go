@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
-	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // State is dobby's record of one beam worktree.
@@ -47,9 +46,6 @@ type State struct {
 	LandingsBaselined bool `json:"landings_baselined,omitempty"`
 	// LandedSinceTidy holds the slugs landed since the last board tidy.
 	LandedSinceTidy []string `json:"landed_since_tidy,omitempty"`
-	// LandingsMachineOnly reports whether LandedSinceTidy holds only this machine's landings.
-	// A record without the key decodes as false, and the next landing count empties its list once.
-	LandingsMachineOnly bool `json:"landings_machine_only,omitempty"`
 	// Tidy is the board-tidy agent in flight, nil when none is.
 	Tidy *TidyState `json:"tidy,omitempty"`
 	// LandedSinceDescribe holds the slugs of the member landings the beam's description is not yet rewritten after.
@@ -108,9 +104,6 @@ type State struct {
 	GoalOnlyRead bool `json:"goal_only_read,omitempty"`
 	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
 	Triage TriageState `json:"triage,omitzero"`
-	// TriageAgent is a triage agent an older build kept here, nil when none is.
-	// The triage record keeps the agent now, and the next conclusion carries this one onto it.
-	TriageAgent *triageagent.Record `json:"triage_agent,omitempty"`
 	// CacheTrim is the prime's dobby's memory of its build cache trims.
 	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
 	// BoltSquash is the prime's dobby's memory of its daily squash attempts of the board branch.
@@ -185,9 +178,6 @@ type RunState struct {
 	// KnockOff is what the dobby posted to Slack of the run's halts and chased about the run.
 	// It also records when a pause last covered and left the run.
 	KnockOff KnockOffState `json:"knock_off,omitzero"`
-	// LegacyKnockOff is the same memory as an earlier build recorded it, under the key severe.
-	// Reading the record moves it into KnockOff when that holds nothing, and empties it, so a rewrite drops the key.
-	LegacyKnockOff KnockOffState `json:"severe,omitzero"`
 	// Park is the memory of the run's park: its close and its resumes, zero while the run is not parked.
 	Park ParkState `json:"park,omitzero"`
 	// OperatorPosts are the knock-offs about the run that other senders posted to the hub's Slack program.
@@ -258,7 +248,6 @@ type DrivenDescribeState struct {
 // ReadState reads the record at path under its lock and reports whether it was found.
 // An absent file and a file that does not decode both read as not found; the latter logs one Warn.
 // The autonomy level of the last recorded triage tick reads as the level its stamp names, and an unknown stamp stays.
-// A run's knock-off memory an earlier build recorded under the key severe reads as its KnockOff.
 func ReadState(path string) (State, bool, error) {
 	current, found, err := state.ReadJSON[State](path, lockPath(path))
 	if errors.Is(err, state.ErrDecode) {
@@ -270,38 +259,14 @@ func ReadState(path string) (State, bool, error) {
 			tick.Level = level
 		}
 	}
-	current.adoptLegacyKnockOffs()
 	return current, found, err
-}
-
-// adoptLegacyKnockOffs moves each run's knock-off memory recorded under the key severe into its KnockOff.
-// The memory under severe wins over one under knock_off.
-// Only an earlier build writes severe once this build has run.
-// Every run's LegacyKnockOff is left empty, so the next write drops the key.
-func (s *State) adoptLegacyKnockOffs() {
-	for slug, run := range s.Runs {
-		if knockOffEmpty(run.LegacyKnockOff) {
-			continue
-		}
-		run.KnockOff = run.LegacyKnockOff
-		run.LegacyKnockOff = KnockOffState{}
-		s.Runs[slug] = run
-	}
-}
-
-// knockOffEmpty reports whether memory holds no post, stall, row sight or pause time.
-func knockOffEmpty(memory KnockOffState) bool {
-	return len(memory.Posts) == 0 && len(memory.Stalls) == 0 && memory.Row.Row == "" &&
-		memory.HeldAt.IsZero() && memory.LiftedAt.IsZero()
 }
 
 // UpdateState applies mutate to the record at path under the record's lock and writes the result.
 // It keeps the keys the State type does not declare.
-// A run's knock-off memory recorded under the key severe is moved to its KnockOff before mutate runs.
 // A record that does not decode logs one Warn and is replaced by mutate's result over a fresh State.
 func UpdateState(path string, mutate func(*State) error) error {
 	err := state.UpdateJSON(path, lockPath(path), func(current State, _ bool) (State, error) {
-		current.adoptLegacyKnockOffs()
 		if err := mutate(&current); err != nil {
 			return State{}, err
 		}

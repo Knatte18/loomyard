@@ -8,7 +8,8 @@ status: acted-on
 outcome: >-
   `cuts-batten-decisions` made findings 1 and 4 and the first of 11;
   `cuts-ownership-check` made finding 8;
-  `cuts-process-and-locks` made finding 9.
+  `cuts-process-and-locks` made finding 9;
+  `cuts-old-dobby-records` made findings 12 and 13, the account half of 14 and the old state forms of 11.
 ```
 
 What can go from the packages that run a hub's daemon, its runs, its beams and its orch, with the same behaviour left.

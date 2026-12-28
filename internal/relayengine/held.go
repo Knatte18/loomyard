@@ -55,10 +55,8 @@ type heldHalt struct {
 	NoteOwed bool `json:"note_owed,omitempty"`
 	// OnStep reports that the halt was taken up as an operator's step, which owes it a user note.
 	OnStep bool `json:"on_step,omitempty"`
-	// Refused reports a hold the relay never places: one refused for good, or one over an escalated round.
+	// Refused reports a hold refused for good, which the relay never places.
 	Refused bool `json:"refused,omitempty"`
-	// EscalationOwed reports that the orch has not been sent the line of an escalated round taken over.
-	EscalationOwed bool `json:"escalation_owed,omitempty"`
 }
 
 // stands reports whether the relay's hold of the run succeeded.

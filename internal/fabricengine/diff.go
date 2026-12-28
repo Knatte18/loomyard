@@ -92,16 +92,6 @@ func (f *Fabric) CodeWorktreeChanges() ([]string, error) {
 	return paths, nil
 }
 
-// RecordsUncommittedFiles returns every path of the records checkout with an uncommitted change, untracked included.
-// Each path is relative to the checkout root, with forward slashes.
-func (f *Fabric) RecordsUncommittedFiles() ([]string, error) {
-	paths, err := f.records.WorktreeChangedFiles()
-	if err != nil {
-		return nil, fmt.Errorf("fabricengine: records checkout worktree changes: %w", err)
-	}
-	return paths, nil
-}
-
 // Status reports every uncommitted path on both sides of the warp<->weft pair, merged into one side-labelled slice.
 func (f *Fabric) Status() ([]fabriclayout.ChangeEntry, error) {
 	warpFiles, err := f.code.WorktreeChangedFiles()

@@ -87,19 +87,16 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	var holds []heldHold
 	// holdErr is what the next Hold answers, once, and stateErr what the next RunState answers.
 	var holdErr, stateErr error
-	orchRecorded := false
 	// goalProject is the project whose approved goal the run works towards, "" for none.
 	goalProject := ""
-	takeOver := relayengine.TakeOverPathsAt(filepath.Join(root, "worktree"))
 	board := &boardNotes{t: t, notes: map[string]map[string]any{}}
 	module := relayengine.New(relayengine.Deps{
-		Verb:     board.run,
-		Creel:    storeCreel{store: store, sender: creelengine.ProgramSender(relaySender), refuseReplies: new(bool)},
-		Sender:   relaySender,
-		TakeOver: takeOver,
-		Orch:     func() (string, bool) { return orchStrand, orchRecorded },
-		Level:    func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelOff, Read: true} },
-		Runs:     func() ([]string, bool) { return []string{runSlug}, true },
+		Verb:   board.run,
+		Creel:  storeCreel{store: store, sender: creelengine.ProgramSender(relaySender), refuseReplies: new(bool)},
+		Sender: relaySender,
+		Orch:   func() (string, bool) { return orchStrand, true },
+		Level:  func(string) stopclass.Reading { return stopclass.Reading{Level: stopclass.LevelOff, Read: true} },
+		Runs:   func() ([]string, bool) { return []string{runSlug}, true },
 		RunState: func(string) (relayengine.RunStatus, bool, error) {
 			if err := stateErr; err != nil {
 				stateErr = nil
@@ -136,36 +133,6 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 			t.Fatalf("Tick() = %v; want nil", err)
 		}
 	}
-	// An older build's owed hold over an escalated round is never placed: the takeover sends it to the orch unrelayed.
-	if err := os.MkdirAll(takeOver.Dir, 0o755); err != nil {
-		t.Fatalf("os.MkdirAll(%q) = %v; want nil", takeOver.Dir, err)
-	}
-	legacy := `{"held":{"p Code-Review@4":{"slug":"p","note":"round held","escalated":true,"hold_owed":true}}}`
-	if err := os.WriteFile(takeOver.RelayPath, []byte(legacy), 0o644); err != nil {
-		t.Fatalf("os.WriteFile(%q) = %v; want nil", takeOver.RelayPath, err)
-	}
-	// With no orch strand recorded the takeover still runs,
-	// and the line stays owed until one is.
-	tick()
-	if len(holds) != 0 {
-		t.Fatalf("holds after an older build's escalated entry = %+v; want none", holds)
-	}
-	assertRemoved(t, takeOver.RelayPath, "an owed escalated line does not hold the takeover back")
-	orchRecorded = true
-	tick()
-	tick()
-	legacyMail, err := store.Read(creelengine.StrandSender(orchStrand), "")
-	if err != nil {
-		t.Fatalf("Read(orch) = %v; want nil", err)
-	}
-	if err := legacyMail.Ack(); err != nil {
-		t.Fatalf("Ack(orch) = %v; want nil", err)
-	}
-	if len(legacyMail.Messages) != 1 || !strings.HasPrefix(legacyMail.Messages[0].Body, "p: an escalated round") ||
-		!strings.HasSuffix(legacyMail.Messages[0].Body, "round held") {
-		t.Fatalf("the orch's mail after the takeover = %+v; want one unrelayed line of the escalated round", legacyMail.Messages)
-	}
-
 	// A halt on an operator's step, and the same halt's second notice, hold the run once,
 	// and the hold names the step.
 	hand(haltLine("operator-step", "operator", "Holistic-Fix@1"))

@@ -178,7 +178,7 @@
 // Priority is part of an entry's scope, so the run lock refuses a change to it on a run-held note.
 // An entry may carry run_settings, and a task may carry a profile.
 // Neither is scope, so the run lock lets a run-held entry take a change to them.
-// RewriteEntrySettings rewrites every entry's run_settings and account field in one write.
+// RewriteRunSettings rewrites every entry's run_settings in one write.
 // It puts board.json back when its own step after the save fails.
 //
 // # Owners
@@ -254,16 +254,6 @@
 // An entry's and the store's unknown keys are the board.json keys this binary does not declare.
 // They are kept as raw JSON and written back after the known fields, in key order, on every write.
 // This binary adds, changes or merges none, and a kept value is trusted exactly as far as an entry's body is.
-//
-// The one exception is a pair of retired entry keys.
-// A load folds a task's `pull_request` and `notify_on_land` into the task's `beam` run settings.
-// They become `beam.pull_request` and `beam.land_notice` there, and both keys are dropped.
-// A `pull_request` of `off` carries no value.
-// A value the run settings already hold wins, and the next save writes the fold.
-// A project has no run settings, so its two keys stay among its kept keys and every save writes them back.
-// `BeamSettingsByEntry` reads each entry's beam settings from the file as it is:
-// the run settings' `beam.pull_request` and `beam.land_notice`, and the retired keys while they remain.
-// It also reports a retired `pull_request` of `off`.
 //
 // # README
 //

@@ -64,9 +64,6 @@ type Item struct {
 	// OperatorRelease reports that only the operator releases the failed action the line is about.
 	// It is false for every other kind.
 	OperatorRelease bool
-
-	// takenOver marks a question read from the old autonomy module's mailbox, which the relay answers under that name.
-	takenOver bool
 }
 
 // verdictOf returns the verdict of an item of kind, read at reading where a settlement row decides the kind.

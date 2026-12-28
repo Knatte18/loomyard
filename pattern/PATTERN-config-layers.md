@@ -104,7 +104,7 @@ The exceptions, each with a stance of its own:
 - `modelspec` reads through `StackLayers`, checking each layer strictly, over its built-in registry.
 - The per-task lookup reads each place's own files through `configengine.TopLevelValue` with no template fill,
   and the template only when no file sets the key.
-- The account letter reads, of `claude.account_letters` and each place's `beam.account`, use `TopLevelValue` too.
+- The check of a written `claude.account_letters` reads each place's own `beam.account` through `TopLevelValue` too.
 
 Any caller may read `StackLayers` for which layer holds a value, never for the value it runs with.
 Strictness applies to the base layer only, and an absent upper file adds nothing under either policy.

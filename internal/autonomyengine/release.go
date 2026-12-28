@@ -31,10 +31,6 @@ const planInterval = time.Minute
 // draftOfferKind is the kind of the item that offers the orch releasable drafts, one line each.
 const draftOfferKind = "draft-offer"
 
-// unreadKey is the key stored for a taken-over offer whose entries the module has not yet read.
-// Like a digest an older build stored, it names no slug's revised time, so the next read converts it.
-const unreadKey = "taken-over"
-
 // statusDraft, kindTask and kindNote are the board's draft status and two of its kinds, as `lym board get` prints them.
 const (
 	statusDraft = "draft"
@@ -59,7 +55,7 @@ type cache struct {
 // pendingOffer is an offer the module has not yet mailed for its entries as they stand, and the start of its wait.
 type pendingOffer struct {
 	// Revised is the revised key of the offer's entries as last read.
-	// Its JSON key keeps the name of the digest an older build stored there, which the next read converts.
+	// Its JSON key keeps the name an older build wrote it under.
 	Revised string `json:"fingerprint"`
 	// Since is the tick that first read the entries as Revised holds them.
 	Since time.Time `json:"since"`
@@ -92,37 +88,6 @@ type releasePlan struct {
 	Parked []string `json:"parked"`
 }
 
-// TakeOverOffers records in the cache under paths the draft offers an older build recorded:
-// each slug of offered as offered, and each slug of pending as waiting since the time it maps to.
-// Each takes its entries' revised times at the module's next read of the plan,
-// so the module offers no standing draft again and keeps each wait's start.
-// An offer the cache already holds is kept as it stands.
-func TakeOverOffers(paths Paths, offered []string, pending map[string]time.Time) error {
-	err := state.UpdateJSON(paths.CachePath, paths.CacheLockPath, func(current cache, _ bool) (cache, error) {
-		if current.Offered == nil {
-			current.Offered = map[string]string{}
-		}
-		for _, slug := range offered {
-			if _, kept := current.Offered[slug]; !kept {
-				current.Offered[slug] = unreadKey
-			}
-		}
-		if current.Pending == nil {
-			current.Pending = map[string]pendingOffer{}
-		}
-		for slug, since := range pending {
-			if _, kept := current.Pending[slug]; !kept {
-				current.Pending[slug] = pendingOffer{Revised: unreadKey, Since: since}
-			}
-		}
-		return current, nil
-	})
-	if err != nil {
-		return fmt.Errorf("record the taken-over draft offers: %w", err)
-	}
-	return nil
-}
-
 // offerDrafts mails the orch, at now, one draft offer listing every due releasable draft under the module's worktree.
 // A call soon after the last read of the plan does nothing.
 // It writes no release: the orch judges each offer.
@@ -133,8 +98,6 @@ func TakeOverOffers(paths Paths, offered []string, pending map[string]time.Time)
 // so a draft edited without end holds back no other.
 // An offer the cache holds for the entries as they stand now goes out once;
 // an entry whose revised time changes is offered again, once the window has passed over the change.
-// An offer recorded before its entries were read takes them as the first read finds them,
-// so no standing draft is offered again.
 // An offer, offered or waiting, leaves the cache once its slug names no draft task or project with draft members.
 // One that stops qualifying for a while, such as on a failed level read, is thus not mailed again unchanged,
 // and its wait is not started again.
@@ -165,14 +128,11 @@ func (m *Module) offerDrafts(ctx context.Context, now time.Time) error {
 	for _, offer := range plan.Offers {
 		planned[offer.Slug] = true
 		revised := revisedKey(offer)
-		if key, held := stored.Offered[offer.Slug]; held && (key == revised || isUnread(key)) {
+		if key, held := stored.Offered[offer.Slug]; held && key == revised {
 			standing[offer.Slug] = revised
 			continue
 		}
 		pending, found := stored.Pending[offer.Slug]
-		if found && isUnread(pending.Revised) {
-			pending.Revised = revised
-		}
 		if !found || pending.Revised != revised {
 			pending = pendingOffer{Revised: revised, Since: now}
 		}
@@ -327,12 +287,6 @@ func revisedKey(offer releaseOffer) string {
 		parts[i] = slug + "@" + offer.Revised[slug].UTC().Format(time.RFC3339Nano)
 	}
 	return strings.Join(parts, " ")
-}
-
-// isUnread reports whether key was stored before the module read the offer's entries, and names no slug's revised time:
-// a digest an older build stored, or the key of a taken-over offer.
-func isUnread(key string) bool {
-	return key != "" && !strings.Contains(key, "@")
 }
 
 // offerLine returns the line of offer, which names the task or project that can be released.

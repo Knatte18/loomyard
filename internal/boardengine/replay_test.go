@@ -133,11 +133,6 @@ func wantOriginFile(name, want string) func(t *testing.T, dir string, got map[st
 	}
 }
 
-// withUnknownKey gives the entry one board.json key this binary does not declare, with raw as its JSON value.
-func withUnknownKey(key, raw string) func(*Task) {
-	return func(task *Task) { task.Unknown = map[string]json.RawMessage{key: json.RawMessage(raw)} }
-}
-
 // withBeamColor gives the entry color as its beam colour.
 func withBeamColor(color string) func(*Task) {
 	return func(task *Task) { task.BeamColor = color }
@@ -338,7 +333,6 @@ func TestFabricReplay(t *testing.T) {
 	}
 	oneEntry := []Task{replayEntry("a")}
 	beamEntry := []Task{replayEntry("a", asProject, asBeam)}
-	legacyPullRequest := []Task{replayEntry("a", withUnknownKey("pull_request", `"merge"`))}
 	looserGoal := strings.Replace(replayGoal, "60 frames", "30 frames", 1)
 	unapproved := []Task{replayEntry("a", asProject, withGoal(replayGoal))}
 	approved := []Task{replayEntry("a", asProject, withGoal(replayGoal), asApproved)}
@@ -499,29 +493,6 @@ func TestFabricReplay(t *testing.T) {
 					t.Errorf("entry a ahead_of = %v; want %v", got["a"].AheadOf, want)
 				}
 			},
-		},
-		{
-			name:        "ACommitThatSetsOnlyALegacyNotifyOnLandLandsAsBeamLandNotice",
-			base:        oneEntry,
-			origin:      oneEntry,
-			parent:      oneEntry,
-			commit:      []Task{replayEntry("a", withUnknownKey("notify_on_land", "true"))},
-			wantEntries: map[string]string{"a": "a"},
-			check: func(t *testing.T, _ string, got map[string]Task) {
-				t.Helper()
-				want := map[string]any{"beam": map[string]any{"land_notice": "on"}}
-				if !reflect.DeepEqual(got["a"].RunSettings, want) {
-					t.Errorf("entry a run_settings = %v; want %v", got["a"].RunSettings, want)
-				}
-			},
-		},
-		{
-			name:        "RemovingAnUnchangedEntryThatCarriesALegacyPullRequestMakesNoConflict",
-			base:        legacyPullRequest,
-			origin:      legacyPullRequest,
-			parent:      legacyPullRequest,
-			commit:      nil,
-			wantEntries: map[string]string{"a": ""},
 		},
 		{
 			name:   "ACommitsFactsOnOtherHubsEntriesLandWithoutReopeningALandedWait",

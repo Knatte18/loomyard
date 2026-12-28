@@ -93,7 +93,7 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 		return err
 	}
 	if skipped {
-		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, a prime config file was not folded into the hub's or its removal not committed, the board's run_settings were not carried, a worktree is mid-merge or an account number's rename waits for its letter in the hub's list, so the build stamp stays stale and the next verb that loads a reconciled config retries")
+		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, the board's run_settings were not carried or a worktree is mid-merge, so the build stamp stays stale and the next verb that loads a reconciled config retries")
 		return nil
 	}
 	return writeStamp(geom.StampPath(), running)
@@ -101,19 +101,39 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 
 // configAwaitsWalk reports whether the hub's config holds work for a walk whatever the build stamp names.
 // It does when the board lacks a per-worktree module's repo default, which the walk reseeds.
-// It does too when the prime's anchor holds a per-worktree module's file, which the walk folds.
-// Such a file can come back after a walk, as when an older build's commit restores it.
-// An empty PrimeAnchor skips the prime's check.
 func configAwaitsWalk(geom Geometry) bool {
 	for _, module := range perWorktreeModules() {
 		if _, err := os.Stat(configengine.ConfigFile(geom.BoardDir, module.Name)); errors.Is(err, fs.ErrNotExist) {
 			return true
 		}
-		if geom.PrimeAnchor != "" && fileExists(configengine.ConfigFile(geom.PrimeAnchor, module.Name)) {
-			return true
-		}
 	}
 	return false
+}
+
+// perWorktreeModules returns the registered modules with a worktree layer, the ones the prime may hold a file of.
+func perWorktreeModules() []configreg.Module {
+	var modules []configreg.Module
+	for _, module := range configreg.Modules() {
+		if !module.HubWide {
+			modules = append(modules, module)
+		}
+	}
+	return modules
+}
+
+// warnPrimeConfigFiles logs one warning naming each per-worktree module's config file in the prime's anchor.
+// The prime's tracked config is the board's files, so nothing in such a file applies to it.
+func warnPrimeConfigFiles(primeAnchor string) {
+	var files []string
+	for _, module := range perWorktreeModules() {
+		if file := configengine.ConfigFile(primeAnchor, module.Name); fileExists(file) {
+			files = append(files, file)
+		}
+	}
+	if len(files) > 0 {
+		logger.Warn("hubreconcile: the prime holds config files of its own, which it does not read, since the hub's files are its config", "files", files,
+			"way_forward", "set each value worth keeping with `lym config <module> --layer default --set <key>=<value>` from the prime, then delete the files and commit the removal")
+	}
 }
 
 // readCurrentStamp returns the stamp at path and whether it names key.
@@ -130,9 +150,7 @@ func readCurrentStamp(path, key string) (s stamp, current bool) {
 // walkHub reconciles the hub-wide config, the prime and every pair, including a pair that appears during the walk.
 // It also carries the board entries' run_settings once the hub-wide write is committed.
 // It reports skipped when the board cannot be brought up to date, which leaves the hub-wide config unwritten,
-// or when a worktree is mid-merge, the carry fails, a prime config file's fold is held back or its removal not committed,
-// or an older build's account number waits for its letter in the hub's account letter list
-// or for the file holding that list to be free of uncommitted changes.
+// or when a worktree is mid-merge or the carry fails.
 // It mails the lines of the old keys it moved and the renamed beam values it rewrote once it ends, after a failure too,
 // since the next walk finds neither to report.
 func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err error) {
@@ -147,6 +165,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 	if !found {
 		return false, fmt.Errorf("hubreconcile: no main code worktree among the hub's worktrees listed from %s", geom.WorktreePath)
 	}
+	warnPrimeConfigFiles(prime.Anchor)
 
 	var moved []string
 	defer func() { notifyMovedKeys(geom.BoardDir, fabricengine.BinaryLabel(), moved) }()
@@ -154,7 +173,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 	var outcome walkOutcome
 	var hubMoved []string
 	var entryCarries []entryCarry
-	outcome.hubWideSkipped, outcome.foldDeferred, hubMoved, entryCarries, err = reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
+	outcome.hubWideSkipped, hubMoved, entryCarries, err = reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
 	moved = append(moved, hubMoved...)
 	if err != nil {
 		return false, err
@@ -198,7 +217,6 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 		}
 		if !foundNew {
 			if outcome.runsMachineCarries() {
-				carryBeamTaskSettings(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyUnattended(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyLevels(geom, worktrees, fabricengine.BinaryLabel())
 				carryLocalLayers(geom, worktrees, fabricengine.BinaryLabel())
@@ -240,15 +258,11 @@ var spawnBoardSync = boardengine.SpawnSync
 
 // reconcileHubWide reconciles the board's hub-wide config, seeded from the prime's anchor, and commits what it wrote.
 // The board is pulled first: when it cannot be brought up to date, nothing is written and skipped is true.
-// Each config file in the prime's own tracked layer is folded into the board's file and removed.
-// The prime's value wins on a key both set, and the prime commits the removal once the board's commit lands.
 // A registered reinterpretation whose board marker is absent is judged against the hub's worktrees and applied,
-// but a board with no module's config file after the fold gets every marker instead, so none is applied to it or mailed.
-// The commit takes the folded board files, the markers, each seed-only template base written,
+// but a board with no module's config file gets every marker instead, so none is applied to it or mailed.
+// The commit takes the board files written, the markers, each seed-only template base written,
 // and each heddle file at the board's root whose rendered bytes changed.
-// The hub's account letter list, when set, takes each letter it lacks that an older build's account number is renamed to,
-// so the commit lands before any rename to that letter.
-// A failed board write restores the prime's files and the board's config and heddle files to their prior bytes,
+// A failed board write restores the board's config and heddle files to their prior bytes,
 // and removes each marker or template base it wrote.
 // Once the commit lands, the hub's orch is mailed what the reinterpretations rewrote or flagged,
 // and what the seed-only files took from their template or kept against it.
@@ -256,13 +270,10 @@ var spawnBoardSync = boardengine.SpawnSync
 // so a hub-wide commit an earlier run left unpushed is pushed too.
 // A refused push reaches the orch as a failed-push record, and a sync that does not start is only logged.
 // Once the commit lands, moved lists the lines of the old keys the board's files moved; a skipped write moves none.
-// foldDeferred reports that a prime config file was held back, or that the prime's removal commit failed.
 // Once the commit lands, entryCarries holds the entry carry of each change the commit marked as applied.
-func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, foldDeferred bool, moved []string, entryCarries []entryCarry, err error) {
+func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped bool, moved []string, entryCarries []entryCarry, err error) {
 	bolt := fabricengine.NewBolt(boardDir)
 	var prior map[string][]byte
-	primeBefore := map[string][]byte{}
-	var fold primeFold
 	var notices, followed, movedKeys []string
 	var carries []entryCarry
 	write := fabricengine.BoltWrite{
@@ -278,12 +289,6 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 					return nil, err
 				}
 			}
-			if err := snapshotPrimeConfig(primeBefore, prime); err != nil {
-				return nil, err
-			}
-			if fold, err = foldPrimeConfig(boardDir, prime); err != nil {
-				return nil, err
-			}
 			marked, err := MarkReinterpretationsOnFirstWrite(boardDir)
 			if err != nil {
 				return nil, err
@@ -292,7 +297,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			if err != nil {
 				return nil, err
 			}
-			written := append(append([]string(nil), fold.boardFiles...), marked...)
+			written := slices.Clone(marked)
 			followed, movedKeys = nil, nil
 			for _, result := range results {
 				followed = append(followed, followedLines(result)...)
@@ -309,13 +314,8 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 				return nil, err
 			}
 			carries = applied
-			lettersWritten, letterLines, err := addRenamedAccountLetters(boardDir, worktrees)
-			if err != nil {
-				return nil, err
-			}
-			reinterpreted = append(reinterpreted, lettersWritten...)
 			written = appendMissing(written, reinterpreted...)
-			notices = append(append(lines, fold.lines...), letterLines...)
+			notices = lines
 			written = append(written, renderHeddleFiles(boardDir)...)
 			if hooks.afterHubWideWrite != nil {
 				if err := hooks.afterHubWideWrite(); err != nil {
@@ -327,26 +327,12 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 	}
 	res, err := bolt.PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
 	if err != nil {
-		failure := boardErrorFor(boardDir, err)
-		if restoreErr := restoreConfig(primeBefore); restoreErr != nil {
-			failure.Err = errors.Join(failure.Err, fmt.Errorf("restore the prime's config: %w", restoreErr))
-		}
-		return false, false, nil, nil, failRestoringConfig(prior, failure)
+		return false, nil, nil, failRestoringConfig(prior, boardErrorFor(boardDir, err))
 	}
 	if res.Skipped != "" {
-		if restoreErr := restoreConfig(primeBefore); restoreErr != nil {
-			return false, false, nil, nil, &WorktreeError{Worktree: prime.Path, Err: fmt.Errorf("restore the prime's config: %w", restoreErr)}
-		}
-		return true, false, nil, nil, nil
-	}
-	foldDeferred = fold.deferred
-	if err := commitPrimeFold(prime, fold.primeFiles, label); err != nil {
-		logger.Warn("hubreconcile: the prime's folded config files are removed but not committed, so the build stamp stays stale", "worktree", prime.Path, "error", err,
-			"way_forward", "fix the cause the error names; the next verb that loads a reconciled config commits the removal")
-		foldDeferred = true
+		return true, nil, nil, nil
 	}
 	// The events are recorded here, since the board's write lock is held for the whole write.
-	recordConfigChanges(boardDir, prime.Anchor, configengine.LayerWorktree, primeBefore)
 	recordConfigChanges(boardDir, boardDir, configengine.LayerDefault, prior)
 	recordConfigWriter(boardDir)
 	notifyReinterpretations(boardDir, label, notices)
@@ -354,7 +340,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 	if err := spawnBoardSync(boardDir); err != nil {
 		logger.Warn("hubreconcile: the detached board sync did not start, so the board's commits wait for the board's next push", "board", boardDir, "committed", res.Committed, "error", err)
 	}
-	return false, foldDeferred, movedKeys, carries, nil
+	return false, movedKeys, carries, nil
 }
 
 // recordConfigWriter writes the running build's identity to the config writer file of the hub at boardDir.
@@ -411,9 +397,6 @@ const WorktreeCommitSubjectPrefix = "lym: reconcile config for build "
 // Files in a commit that landed keep their new bytes, even when a later step of the commit fails.
 // A renamed per-task value in the worktree's own beam.yaml is rewritten to the value that now means the same,
 // and the same commit carries the file.
-// So is an older build's account value there, except a number whose letter the hub's account letter list lacks,
-// and every number while the board file holding that list has uncommitted changes.
-// Such a number stays, and the worktree is reported skipped so a later walk renames it.
 // The commit also carries the marker that the file's autonomy cells use the current level names, where it is absent.
 // moved lists the lines of the old keys moved and the values renamed in files that keep their new bytes.
 // A restore leaves none.
@@ -488,13 +471,9 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		}
 		files = appendMissing(files, filepath.Join(anchorRel, configengine.ConfigFileRel(result.Module)))
 	}
-	letters, holdNumbers, err := accountLettersForRename(boardDir)
-	if err != nil {
-		return false, nil, failRestoringConfig(ownWrites(prior, written), &WorktreeError{Worktree: w.Path, Err: err})
-	}
 	beamModule := dobbyengine.ConfigSpec().Name
 	beamFile := configengine.ConfigFile(w.Anchor, beamModule)
-	renamed, held, err := dobbyengine.RenameWorktreeValues(boardDir, w.Anchor, letters, holdNumbers)
+	renamed, err := dobbyengine.RenameWorktreeValues(boardDir, w.Anchor)
 	if err != nil || len(renamed) > 0 {
 		if snapshotErr := snapshotFile(written, beamFile); snapshotErr != nil {
 			return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, File: beamFile, Module: beamModule, Err: errors.Join(err, snapshotErr)})
@@ -502,10 +481,6 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 	}
 	if err != nil {
 		return false, nil, failRestoringConfig(ownWrites(prior, written), &WorktreeError{Worktree: w.Path, File: beamFile, Module: beamModule, Err: err})
-	}
-	if held {
-		logger.Info("hubreconcile: an account number in the worktree's beam.yaml keeps its value until the hub's committed account letter list holds its letter",
-			"worktree", w.Path, "list", accountLettersKeyName, "letters", letters, "list_uncommitted", holdNumbers)
 	}
 	if len(renamed) > 0 {
 		logger.Info("hubreconcile: renamed beam values rewritten", "worktree", w.Path, "lines", renamed)
@@ -531,7 +506,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 	}
 	if len(files) == 0 {
 		recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
-		return held, moved, nil
+		return false, moved, nil
 	}
 	res, err := f.Commit(files, WorktreeCommitSubjectPrefix+revision, nil, fabricengine.SyncOptions{})
 	if err != nil {
@@ -549,57 +524,30 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		return false, nil, failRestoringConfig(ownWritesKeepingCellMarker(prior, written, w.Anchor), &WorktreeError{Worktree: w.Path, Err: err})
 	}
 	recordConfigChanges(boardDir, w.Anchor, configengine.LayerWorktree, prior)
-	return held, moved, nil
+	return false, moved, nil
 }
 
 // carryMovedRunSettings moves the old keys of the run_settings held by the entries of the board at boardDir.
 // It also renames a renamed beam.pull_request or beam.autonomy value there.
 // Every later seed of the entry would refuse such a value.
-// In the same write it renames an older build's value in each entry's account field, run_settings or not:
-// default to auto, and an account number from 1 to 26 to the letter at that position.
-// A number whose letter the hub's account letter list lacks stays.
-// So does every number while the board file holding that list has uncommitted changes.
-// The carry is then reported skipped, so a later walk renames it.
 // It also runs each of carries, the entry carries of the changes this walk applied, over every entry's run_settings.
 // Their markers are already committed, so a failed write leaves those values for the operator.
-// An account letter list that does not read holds every account number and still runs the carries.
 // It mails the hub's orch one line of what it moved and renamed.
 // A failed read or write is logged and reported as skipped, so the next walk tries again.
 func carryMovedRunSettings(boardDir, label string, hooks walkHooks, carries []entryCarry) (skipped bool) {
-	letters, holdNumbers, err := accountLettersForRename(boardDir)
-	lettersUnread := err != nil
-	if lettersUnread {
-		logger.Warn("hubreconcile: the board entries' account numbers were not renamed, since the hub's account letter list does not read", "board", boardDir, "error", err,
-			"way_forward", "fix the cause the error names; the next verb that loads a reconciled config retries the rename")
-		if len(carries) == 0 {
-			return true
+	lines, err := boardengine.RewriteRunSettings(boardDir, func(settings map[string]any) (map[string]any, []string, error) {
+		settings, moved, err := configreg.MoveRunSettings(settings)
+		if err != nil {
+			return nil, nil, err
 		}
-		letters, holdNumbers = nil, true
-	}
-	held := false
-	lines, err := boardengine.RewriteEntrySettings(boardDir, func(_ string, entry boardengine.EntrySettings) (boardengine.EntrySettings, []string, error) {
-		var changes []string
-		if len(entry.RunSettings) > 0 {
-			settings, moved, err := configreg.MoveRunSettings(entry.RunSettings)
-			if err != nil {
-				return boardengine.EntrySettings{}, nil, err
-			}
-			settings, renamed := dobbyengine.RenameRunSettingsValues(settings)
-			changes = append(moved, renamed...)
-			for _, carry := range carries {
-				var carried []string
-				settings, carried = carry(settings)
-				changes = append(changes, carried...)
-			}
-			entry.RunSettings = settings
+		settings, renamed := dobbyengine.RenameRunSettingsValues(settings)
+		changes := append(moved, renamed...)
+		for _, carry := range carries {
+			var carried []string
+			settings, carried = carry(settings)
+			changes = append(changes, carried...)
 		}
-		account, line, accountHeld := dobbyengine.RenameEntryAccount(entry.Account, letters, holdNumbers)
-		held = held || accountHeld
-		if line != "" {
-			entry.Account = account
-			changes = append(changes, line)
-		}
-		return entry, changes, nil
+		return settings, changes, nil
 	}, hooks.afterRunSettingsCarrySave)
 	if err != nil {
 		logger.Warn("hubreconcile: the board entries' run_settings were not carried to their new key names and values", "board", boardDir, "error", err,
@@ -610,17 +558,13 @@ func carryMovedRunSettings(boardDir, label string, hooks walkHooks, carries []en
 		}
 		return true
 	}
-	if held {
-		logger.Info("hubreconcile: an account number in a board entry's account field keeps its value until the hub's committed account letter list holds its letter",
-			"board", boardDir, "list", accountLettersKeyName, "letters", letters, "list_uncommitted", holdNumbers)
-	}
 	if len(lines) == 0 {
-		return held || lettersUnread
+		return false
 	}
-	line := fmt.Sprintf("%s lym build %s moved the board entries' run_settings keys to their new names and renamed their retired values, account fields included: %s", noticePrefix, label, strings.Join(lines, "; "))
+	line := fmt.Sprintf("%s lym build %s moved the board entries' run_settings keys to their new names and renamed their retired values: %s", noticePrefix, label, strings.Join(lines, "; "))
 	logger.Info("hubreconcile: the board entries' run_settings were carried to their new keys and values", "board", boardDir, "lines", lines)
 	mailOrch(boardDir, line)
-	return held || lettersUnread
+	return false
 }
 
 // notifyMovedKeys logs the lines of the old config keys a walk moved to their new names and the values it renamed.

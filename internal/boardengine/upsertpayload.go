@@ -9,6 +9,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 )
 
+// Retired entry keys, which a payload may no longer name.
+const (
+	legacyPullRequestKey  = "pull_request"
+	legacyNotifyOnLandKey = "notify_on_land"
+)
+
 // UpsertPayloadKeys returns the keys a task payload carries on every upsert path:
 // the required keys and the optional ones.
 // "id" and "handle" are assigned by the board and never accepted; "phase" and "group" are retired.

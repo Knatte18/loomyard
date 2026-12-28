@@ -71,16 +71,13 @@ func unmarkReinterpretation(t *testing.T, board string) {
 }
 
 // fakeRewrite reinterprets slack.yaml for tests only.
-// It rewrites a slack.remind_after_min of 10 to 600 and flags a slack.remind_after_min of 0, which it leaves as it is.
+// It rewrites a slack.remind_after_min of 10 to 600.
 func fakeRewrite(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	switch {
-	case bytes.Contains(existing, []byte("remind_after_min: 10\n")):
-		rewritten = bytes.ReplaceAll(existing, []byte("remind_after_min: 10\n"), []byte("remind_after_min: 600\n"))
-		return rewritten, []string{"remind_after_min 10 rewritten to 600"}, nil, nil
-	case bytes.Contains(existing, []byte("remind_after_min: 0\n")):
-		return existing, nil, []string{"remind_after_min 0 needs a decision; way forward: set it with lym config slack"}, nil
+	if !bytes.Contains(existing, []byte("remind_after_min: 10\n")) {
+		return existing, nil, nil, nil
 	}
-	return existing, nil, nil, nil
+	rewritten = bytes.ReplaceAll(existing, []byte("remind_after_min: 10\n"), []byte("remind_after_min: 600\n"))
+	return rewritten, []string{"remind_after_min 10 rewritten to 600"}, nil, nil
 }
 
 // boardSyncRecorder counts the detached board syncs asked for, per board dir.

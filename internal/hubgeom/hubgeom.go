@@ -24,21 +24,13 @@ import (
 )
 
 // ReconcileGeometry builds the hubreconcile.Geometry for l.
-// It names the hub's Bolt checkout, l's worktree root and the prime's anchor.
+// It names the hub's Bolt checkout and l's worktree root.
 // It reports false, with the zero Geometry, when the hub has no board-level lym dir, so a standalone repository never reconciles.
-// A prime that cannot be placed is logged and leaves the prime's anchor empty.
 func ReconcileGeometry(l *lymcwd.Location) (hubreconcile.Geometry, bool) {
 	if !preflight.BoardLymPresent(l) {
 		return hubreconcile.Geometry{}, false
 	}
-	geometry := hubreconcile.Geometry{BoardDir: fabriclayout.BoltDir(l.HubPath), WorktreePath: l.WorktreePath()}
-	prime, err := PrimeWithoutGit(l)
-	if err != nil {
-		logger.Warn("hubgeom: the prime was not placed, so a config file of its own that came back waits for the next build's walk", "worktree", l.WorktreePath(), "error", err)
-		return geometry, true
-	}
-	geometry.PrimeAnchor = prime.AnchorPath()
-	return geometry, true
+	return hubreconcile.Geometry{BoardDir: fabriclayout.BoltDir(l.HubPath), WorktreePath: l.WorktreePath()}, true
 }
 
 // ReconcileBeforeLoad reconciles the config of l's hub when its build stamp is stale, and does nothing outside a hub.

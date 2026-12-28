@@ -47,10 +47,10 @@ func commitBoltConfig(boltDir, message string, configByModule map[string]string)
 }
 
 // SeedConfig writes a sparse worktree layer for one or more modules into h's prime weft, under h.WeftBase, and commits it.
-// The prime loads that file only once a reconcile walk folds it into the Bolt checkout.
+// The prime never loads that file, since its tracked config is the Bolt checkout's.
 // A pair added after the seed forks holding it as its own worktree layer.
-// So the seed fits a test that drives the fold, or one that wants later pairs to carry the layer as their own;
-// a test that needs the prime to read the value at once seeds the Bolt checkout instead.
+// So the seed fits a test that wants later pairs to carry the layer as their own;
+// a test that needs the prime to read the value seeds the Bolt checkout instead.
 func SeedConfig(tb testing.TB, h *Hub, configByModule map[string]string) {
 	tb.Helper()
 

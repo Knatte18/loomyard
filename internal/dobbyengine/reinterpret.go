@@ -1,6 +1,5 @@
 // reinterpret.go carries a hub across changes to which beam values are valid and what they mean.
 // It rewrites or flags them in the hub's and the worktrees' beam.yaml files, the run profiles and the board's entries.
-// It also carries the beam settings of the board's entries into the live worktrees.
 
 package dobbyengine
 
@@ -587,13 +586,27 @@ func renamedReplacement(key, value string) (string, bool) {
 	return "", false
 }
 
+// layerValues returns the top-level values of beam.yaml's one layer file under dirs, nil when that file is absent.
+func layerValues(dirs configengine.Dirs, layer configengine.Layer) (map[string]any, error) {
+	layers, err := configengine.Layers(dirs, ConfigSpec())
+	if err != nil {
+		return nil, err
+	}
+	for _, doc := range layers {
+		if doc.Layer != layer {
+			continue
+		}
+		var values map[string]any
+		if err := yaml.Unmarshal(doc.Bytes, &values); err != nil {
+			return nil, configengine.MarkInvalid(fmt.Errorf("config file %s: %w", doc.Path, err))
+		}
+		return values, nil
+	}
+	return nil, nil
+}
+
 // RenameWorktreeValues rewrites each renamed per-task value that the worktree file of the worktree at anchor holds.
 // The new value is the one that now means the same, and every other key of the file is kept.
-// An older build's account value in beam.account or beam.task_account is renamed too:
-// default to auto, and an account number from 1 to 26 to the letter at that position.
-// A number whose letter letters lacks is held: it stays as it is, and held is true.
-// With holdNumbers every such number is held, whatever letters lists, while default is still renamed.
-// A caller sets it when letters is not the committed list.
 // That file is tracked with the worktree's records.
 // Its beam.autonomy_cells entries of retired rows and level names are folded too.
 // They wait until the hub's own beam.yaml is carried to the current level names.
@@ -601,10 +614,10 @@ func renamedReplacement(key, value string) (string, bool) {
 // boardDir is the hub's Bolt checkout, whose default file the worktree file stacks over.
 // It returns one line per value rewritten or cell folded, naming the file.
 // An absent file, or one with no renamed value or retired cell, is left as it is.
-func RenameWorktreeValues(boardDir, anchor string, letters AccountLetterList, holdNumbers bool) (lines []string, held bool, err error) {
+func RenameWorktreeValues(boardDir, anchor string) (lines []string, err error) {
 	values, err := layerValues(configengine.Dirs{Anchor: anchor}, configengine.LayerWorktree)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	path := configengine.ConfigFile(anchor, ConfigSpec().Name)
 	var pairs []yamlengine.KV
@@ -619,18 +632,6 @@ func RenameWorktreeValues(boardDir, anchor string, letters AccountLetterList, ho
 			lines = append(lines, path+" "+rewriteLine(key, text, replacement))
 		}
 	}
-	for _, key := range accountKeys() {
-		old, replacement, letter, renamed := legacyAccountRename(values[key])
-		if !renamed {
-			continue
-		}
-		if letter != "" && (holdNumbers || !letters.Holds(letter)) {
-			held = true
-			continue
-		}
-		pairs = append(pairs, yamlengine.KV{Key: key, Value: replacement})
-		lines = append(lines, path+" "+rewriteLine(key, old, replacement))
-	}
 	var cellUnset []string
 	if cellNamesCurrent(configengine.ConfigFile(boardDir, ConfigSpec().Name)) {
 		cellPairs, unset, cellLines := foldWorktreeCells(values, path)
@@ -639,21 +640,21 @@ func RenameWorktreeValues(boardDir, anchor string, letters AccountLetterList, ho
 		cellUnset = unset
 	}
 	if len(pairs) == 0 && len(cellUnset) == 0 {
-		return lines, held, nil
+		return lines, nil
 	}
 	dirs := configengine.Dirs{Anchor: anchor, Board: boardDir}
 	if len(cellUnset) > 0 {
 		if err := configengine.Unset(dirs, ConfigSpec(), configengine.LayerWorktree, cellUnset); err != nil {
-			return nil, false, fmt.Errorf("fold the retired autonomy cells in %s: %w", path, err)
+			return nil, fmt.Errorf("fold the retired autonomy cells in %s: %w", path, err)
 		}
 	}
 	if len(pairs) == 0 {
-		return lines, held, nil
+		return lines, nil
 	}
 	if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
-		return nil, false, fmt.Errorf("rename the retired beam values in %s: %w", path, err)
+		return nil, fmt.Errorf("rename the retired beam values in %s: %w", path, err)
 	}
-	return lines, held, nil
+	return lines, nil
 }
 
 // RenameRunSettingsValues replaces a renamed beam.pull_request or beam.autonomy value in run settings.
@@ -821,71 +822,11 @@ func retiredMeaning(key, retired string) string {
 			keyName(AutonomyKey) + " says, since no parent review ends it"
 	case key == AutonomyKey && retired == "false":
 		return autonomyOffWidening
-	case key == PullRequestKey, key == AutonomyKey, key == AccountKey, key == TaskAccountKey:
+	case key == PullRequestKey, key == AutonomyKey:
 		return "which keeps what it meant"
 	case retired == retiredLandNoticeAll:
 		return "so every run still gets the landing notice unless a task or worktree below sets off"
 	default:
-		return "and each board entry that carried notify_on_land carries " + keyName(LandNoticeKey) + " on, so the same runs still get the notice"
+		return "so a run gets the landing notice only where its task or a worktree sets on"
 	}
-}
-
-// CarryBeamTaskSettings writes the beam settings that the board's entries hold into the local layer of their worktrees.
-// An entry's settings are the beam.pull_request and beam.land_notice of its beam run settings,
-// and its retired pull_request and notify_on_land entry keys where it still holds them.
-// A renamed beam.pull_request value is carried as the value that now means the same.
-// A merge-in is not carried, since no layer takes it.
-// They go into the worktree named after the entry, among worktrees, and a project's into its own worktree.
-// A setting the worktree's own files already set is left as it is.
-// It returns one line per setting written.
-// A failed read of a worktree's files and a failed write are flagged lines.
-// So is an entry whose retired pull_request entry key is off, which is not carried.
-// After an error nothing is written, and the call may be repeated.
-func CarryBeamTaskSettings(boardDir string, worktrees []configengine.HubWorktree) (carried, flagged []string, err error) {
-	entries, err := boardengine.BeamSettingsByEntry(boardDir)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read the beam settings of the board in %s: %w", boardDir, err)
-	}
-	for _, worktree := range worktrees {
-		entry, held := entries[worktree.Name]
-		if worktree.Main || !held {
-			continue
-		}
-		label := worktreeLabel(worktree)
-		settings := maps.Clone(entry.Set)
-		if entry.RetiredOff {
-			settings[PullRequestKey] = PullRequestOff
-		}
-		if replacement, renamed := renamedModes()[PullRequestKey][settings[PullRequestKey]]; renamed {
-			settings[PullRequestKey] = replacement
-		}
-		if settings[PullRequestKey] == PullRequestMergeIn {
-			delete(settings, PullRequestKey)
-		}
-		dirs := configengine.Dirs{Anchor: worktree.Anchor}
-		for _, key := range slices.Sorted(maps.Keys(settings)) {
-			_, _, set, err := ownTaskSetting(dirs, key)
-			if err != nil {
-				flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read, so the board entry's %s: %s is not carried: %v; way forward: fix the file the error names, then run `lym config beam --set %s=%s` in %s",
-					label, keyName(key), settings[key], err, key, settings[key], label))
-				continue
-			}
-			if set {
-				continue
-			}
-			if key == PullRequestKey && entry.RetiredOff {
-				flagged = append(flagged, fmt.Sprintf("the board entry of %s asked for %s off, which is not carried: under a required or merge parent it still opened a pull request; way forward: run `lym config beam --set %s=%s` in %s to land it with no pull request",
-					worktree.Name, keyName(key), key, settings[key], label))
-				continue
-			}
-			pairs := []yamlengine.KV{{Key: key, Value: settings[key]}}
-			if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerLocal, pairs); err != nil {
-				flagged = append(flagged, fmt.Sprintf("the board entry of %s carried %s: %s, which could not be written to its worktree: %v; way forward: run `lym config beam --set %s=%s` in %s",
-					worktree.Name, keyName(key), settings[key], err, key, settings[key], label))
-				continue
-			}
-			carried = append(carried, fmt.Sprintf("the board entry of %s carried %s: %s, now set in %s's local beam.yaml", worktree.Name, keyName(key), settings[key], worktree.Name))
-		}
-	}
-	return carried, flagged, nil
 }

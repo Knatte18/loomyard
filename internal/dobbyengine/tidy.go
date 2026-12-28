@@ -171,8 +171,6 @@ func TidySpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice
 // While the driven beams do not read, no fresh landing is counted, so a later tick counts each once they read.
 // Where the dobby is given this machine's landings, one into any beam on it
 // is also marked as one since the last build cache trim started.
-// A baselined record not yet marked machine-only has its landed-since-tidy list emptied once, ahead of the count,
-// since the list may hold other machines' landings.
 func (d *daemon) countLandings(now time.Time) error {
 	if d.deps.Landings == nil {
 		return nil
@@ -200,15 +198,10 @@ func (d *daemon) countLandings(now time.Time) error {
 				s.CountedLandings[slug] = true
 			}
 			s.LandingsBaselined = true
-			s.LandingsMachineOnly = true
 			return nil
 		}
 		if s.Tidy != nil {
 			return nil
-		}
-		if !s.LandingsMachineOnly {
-			s.LandedSinceTidy = nil
-			s.LandingsMachineOnly = true
 		}
 		fresh := slices.DeleteFunc(slices.Clone(landed), func(slug string) bool { return s.CountedLandings[slug] })
 		sort.Strings(fresh)
