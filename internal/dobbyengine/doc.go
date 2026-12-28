@@ -487,9 +487,9 @@
 //     Each lookup also names the place that set the value: the pin, a file, a board entry, or the template.
 //   - LookupAutonomy answers an AutonomyLevel: off or on. An older build's halts and full read as off and on everywhere.
 //     Its unattended, false and true are refused, naming the level to write in their place.
-//     The ReinterpretAutonomy and ReinterpretProfileAutonomy functions carry a hub's files to the current names,
+//     ReinterpretAutonomyOffOn and ReinterpretProfileAutonomyOffOn carry a hub's files to the current names,
 //     RenameRunSettingsValues the board entries, RenameWorktreeValues a worktree's own beam.yaml,
-//     and CarryAutonomyUnattended and CarryAutonomyLevels the local layers.
+//     and CarryAutonomyLevels the local layers.
 //     ReinterpretAutonomyOffOn and RenameWorktreeValues also fold the beam.autonomy_cells entries:
 //     they rename halts and full cells, and drop those of removed rows and of verdicts their cells no longer allow.
 //     The reinterpretation marker of AutonomyOffOnReinterpretationID beside a beam.yaml says its cells use the current names.

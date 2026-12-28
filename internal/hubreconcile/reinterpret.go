@@ -165,26 +165,6 @@ func hubWorktrees(worktrees []fabriclayout.CodeWorktree) []configengine.HubWorkt
 	return told
 }
 
-// carryAutonomyUnattended renames beam.autonomy's unattended to on in this machine's local beam.yaml files.
-// It runs once per machine.
-// Those files are untracked, so the board's shared reinterpretation marker cannot guard the rename,
-// and a marker beside the build stamp guards it instead.
-// What it rewrote or flagged goes to the hub's orch.
-func carryAutonomyUnattended(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
-	marker := geom.carriedMarker(dobbyengine.AutonomyUnattendedReinterpretationID)
-	if fileExists(marker) {
-		return
-	}
-	before := snapshotAnchors(worktrees)
-	carried, flagged := dobbyengine.CarryAutonomyUnattended(hubWorktrees(worktrees))
-	recordAnchorChanges(geom.BoardDir, before)
-	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
-		logger.Warn("hubreconcile: the marker of the renamed autonomy level was not written, so the next walk renames it again", "marker", marker, "error", err)
-	}
-	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's unattended to on into this machine's worktrees,"+
-		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
-}
-
 // carryAutonomyLevels renames beam.autonomy's halts, false and true to off and its full to on.
 // It rewrites this machine's local beam.yaml files.
 // It runs on every walk with no marker, so a value an older build writes into a local file later is carried too.

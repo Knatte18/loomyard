@@ -217,7 +217,6 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 		}
 		if !foundNew {
 			if outcome.runsMachineCarries() {
-				carryAutonomyUnattended(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyLevels(geom, worktrees, fabricengine.BinaryLabel())
 				carryLocalLayers(geom, worktrees, fabricengine.BinaryLabel())
 			}

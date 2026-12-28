@@ -9,6 +9,7 @@ const configModule = "orch"
 
 // The orch.yaml key paths that more than one message cites.
 const (
+	remoteControlKey     = "remote_control"
 	remoteControlNameKey = "remote_control_name"
 	pollIntervalKey      = "poll_interval_ms"
 )

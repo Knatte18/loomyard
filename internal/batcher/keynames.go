@@ -12,12 +12,11 @@ const weaverModule = "weaver"
 
 // The batcher.yaml key paths that messages cite, the last four below one profile's mapping.
 const (
-	retiredActiveKey = "active"
-	profilesKey      = "profiles"
-	batchifierLeaf   = "batchifier"
-	budgetLeaf       = "budget"
-	maxCardsLeaf     = "max_cards"
-	weightsLeaf      = "weights"
+	profilesKey    = "profiles"
+	batchifierLeaf = "batchifier"
+	budgetLeaf     = "budget"
+	maxCardsLeaf   = "max_cards"
+	weightsLeaf    = "weights"
 )
 
 // ChoiceKeyName returns the full name of the implementer config key that chooses a profile.

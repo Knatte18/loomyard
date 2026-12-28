@@ -6,6 +6,7 @@ commit: 30636220d
 by: cuts-state-copies, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
+  `cuts-old-config-rewrites` made cut 1, but for `carryLocalLayers` and the three fields, which stay;
   `cuts-batten-decisions` made cut 6;
   `cuts-ownership-check` made cut 8 and the `pausedExtras` step of cut 9;
   `cuts-board-and-reports` made the `WriteHold` step of cut 9;

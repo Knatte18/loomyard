@@ -84,11 +84,6 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 		wantPreflightErr []string
 	}{
 		{
-			name:             "RetiredActiveKeyFailsPreflightWithItsOwnWayForward",
-			configs:          map[string]string{"batcher": "active: wide\n"},
-			wantPreflightErr: []string{"batcher.active", `"lym config reconcile --layer default --apply" from the hub's prime worktree, which removes a key the template lacks`},
-		},
-		{
 			name:        "UnloadableWeaverConfigRefusesWire",
 			configs:     map[string]string{"weaver": "ladder: [\n"},
 			wantWireErr: []string{"; way forward: fix weaver.yaml with `lym config weaver`"},

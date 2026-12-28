@@ -6,6 +6,8 @@ package hubreconcile_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,7 +45,9 @@ func TestMain(m *testing.M) {
 		modules := configreg.Modules()
 		for i := range modules {
 			if modules[i].Name == "slack" {
-				modules[i].Reinterpretations = []configreg.Reinterpretation{{ID: fakeReinterpretationID, Rewrite: fakeRewrite}}
+				modules[i].Reinterpretations = []configreg.Reinterpretation{
+					{ID: fakeReinterpretationID, Rewrite: fakeRewrite, CarryEntrySettings: fakeCarryEntrySettings, CarryLocal: fakeCarryLocal},
+				}
 			}
 		}
 		return modules
@@ -78,6 +82,43 @@ func fakeRewrite(existing []byte, _ []configengine.HubWorktree) (rewritten []byt
 	}
 	rewritten = bytes.ReplaceAll(existing, []byte("remind_after_min: 10\n"), []byte("remind_after_min: 600\n"))
 	return rewritten, []string{"remind_after_min 10 rewritten to 600"}, nil, nil
+}
+
+// fakeCarryEntrySettings rewrites a slack.remind_after_min of 10 to 600 in one board entry's run settings.
+func fakeCarryEntrySettings(settings map[string]any) (map[string]any, []string) {
+	slack, _ := settings["slack"].(map[string]any)
+	if fmt.Sprint(slack["remind_after_min"]) != "10" {
+		return settings, nil
+	}
+	slack["remind_after_min"] = 600
+	return settings, []string{"slack.remind_after_min 10 rewritten to 600"}
+}
+
+// fakeCarryLocal rewrites a slack.remind_after_min of 10 to 600 in the local slack files of the told worktrees.
+func fakeCarryLocal(worktrees []configengine.HubWorktree) (carried, flagged []string) {
+	for _, worktree := range worktrees {
+		path := configengine.LocalFile(worktree.Anchor, "slack")
+		existing, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		var rewritten []byte
+		var rewrote []string
+		if err == nil {
+			rewritten, rewrote, _, err = fakeRewrite(existing, nil)
+		}
+		if err == nil && len(rewrote) > 0 {
+			err = os.WriteFile(path, rewritten, 0o644)
+		}
+		if err != nil {
+			flagged = append(flagged, fmt.Sprintf("%s was not carried: %v", path, err))
+			continue
+		}
+		for _, line := range rewrote {
+			carried = append(carried, path+" "+line)
+		}
+	}
+	return carried, flagged
 }
 
 // boardSyncRecorder counts the detached board syncs asked for, per board dir.

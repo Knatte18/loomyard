@@ -3,11 +3,9 @@ package preflightshed
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -69,7 +67,6 @@ func TestCall_CancelledAtEntryReturnsErrorNotStuck(t *testing.T) {
 // It does not call t.Parallel, because logcapture.Capture redirects the process-global logger output.
 func TestPreflight_BatcherCheck(t *testing.T) {
 	tiergate.Require(t, 0)
-	retiredErr := fmt.Errorf("batcher.yaml: key master_base is retired; run lym config reconcile --apply: %w", batcher.ErrRetiredKey)
 	plainErr := errors.New("unknown batchifier bogus")
 
 	tests := []struct {
@@ -87,12 +84,6 @@ func TestPreflight_BatcherCheck(t *testing.T) {
 			check:      func(context.CancelFunc) func() error { return func() error { return plainErr } },
 			failure:    plainErr,
 			wantReason: batchifierReasonPrefix + plainErr.Error() + "; way forward: fix batcher.yaml, or the implementer key (weaver.batch_profile) whose profile the error names, then re-step",
-		},
-		{
-			name:       "RetiredKeyClosesWithTheReconcileHandOff",
-			check:      func(context.CancelFunc) func() error { return func() error { return retiredErr } },
-			failure:    retiredErr,
-			wantReason: batchifierReasonPrefix + retiredErr.Error() + ", then re-step",
 		},
 		{
 			name: "CancelledContextWinsOverTheFailure",

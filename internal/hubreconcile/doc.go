@@ -81,18 +81,19 @@
 // Once the commit landed, a `[reconcile notice]` line goes to the hub's orch through the InstallNotifier notifier.
 // A reinterpretation rewrites no machine-local override file, since its marker is shared by every machine of the hub.
 //
-// A separate step of the walk renames beam.autonomy's unattended to on in local beam.yaml files.
-// It runs once per machine, guarded by the untracked marker `.lym/config/carried-<id>` beside the build stamp,
-// and a walk that skips leaves it for the next walk.
-// It rewrites that file in each worktree but the prime.
-// It flags each worktree where unattended still decides the value.
-//
-// Another step renames beam.autonomy's halts, false and true to off and its full to on in those files.
-// It runs on every walk, with no marker, so a value an older build writes there later is carried too.
+// A separate step renames beam.autonomy's halts, false and true to off and its full to on in local beam.yaml files.
+// It runs on every walk that skipped nothing, with no marker,
+// so a value an older build writes there later is carried too.
 // It matches a YAML boolean as it matches text, and flags a file it cannot rewrite with the command that sets the level.
 //
 // A reinterpretation that also carries the local layers runs that carry once per machine.
-// The untracked marker `.lym/config/carried-<id>` of its own ID guards it.
+// The untracked marker `.lym/config/carried-<id>` of its own ID, beside the build stamp, guards it,
+// and a walk that skips leaves it for the next walk.
+//
+// A reinterpretation is removed once every hub holds its marker.
+// One that carries the local layers also waits until every machine holds its `carried-<id>` marker.
+// A hub that lacks one must run a build that still has the reinterpretation first.
+// Its ID is never used again: the markers stay in the hubs, so a new change under that ID would never be applied.
 //
 // The change that renamed beam.autonomy's levels to off and on also marks each worktree but the prime.
 // The marker has the name of the board's and stands beside the worktree's beam.yaml, tracked with it.

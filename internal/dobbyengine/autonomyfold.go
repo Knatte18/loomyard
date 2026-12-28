@@ -1,5 +1,4 @@
 // autonomyfold.go carries a hub across the renames of beam.autonomy's levels to off and on.
-// It words the notice of what the move to two levels changes for the hub.
 // It renames the levels in the hub's beam.yaml and its run profiles.
 // It folds the beam.autonomy_cells entries of retired rows and level names.
 
@@ -20,12 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
-
-// AutonomyTwoLevelsReinterpretationID names the change that left beam.autonomy with two levels.
-const AutonomyTwoLevelsReinterpretationID = "beam-autonomy-two-levels"
-
-// ProfileAutonomyTwoLevelsReinterpretationID names the change to two levels for the hub's run profiles.
-const ProfileAutonomyTwoLevelsReinterpretationID = "profiles-autonomy-two-levels"
 
 // AutonomyOffOnReinterpretationID names the change that renamed beam.autonomy's halts to off and full to on.
 // Its marker beside a beam.yaml says that the file's beam.autonomy_cells entries use the current level names.
@@ -219,58 +212,6 @@ func (f cellFold) foldLines(where string) []string {
 const autonomyOffWidening = "which hands the orch the start queue's moves, the per-worktree and run_settings keys and the capacity keys " +
 	"the operator took at an earlier level off; the orch still reports each queue move and capacity change"
 
-// The fixed lines of the notice, each a change a hub gets with no key set.
-const (
-	// offChangesLine names what a hub at off that sets none of the keys gets.
-	offChangesLine = "at off with none of the keys set, lym settles go to the batched report instead of waking the orch at once, " +
-		"since beam.orch_wake_batched ships as lym-settle and now applies at every level; " +
-		"the answerer, the nudge, the piecer, the knock-off post, the landing re-run, the arbiter's rulings, " +
-		"the escalation to the arbiter of a round past its budget with an open BLOCKING finding, the hard cap's extra round, " +
-		"the tackler's hand-back and the hold on a settle: operator halt now run there"
-	// onChangesLine names what a hub at on gets as new.
-	onChangesLine = "at on, the arbiter now accepts a round past its budget with a green gate and readable inputs " +
-		"whose every open BLOCKING finding the current fixer report defers"
-	// operatorStepLine names what both levels do with a step only the operator can take.
-	operatorStepLine = "at both levels, a run waiting on a step only the operator can take is held, " +
-		"so the stall watch, the piecer and the chase leave it alone; " +
-		"the run relay files one user note on the board naming the step and the commands that close the note, " +
-		"lift the hold and resume the run, and nothing goes to Slack"
-	// noLevelSetLine names the widening a hub whose beam.yaml sets no level gets.
-	noLevelSetLine = "sets no beam.autonomy, so it runs on the template's off, " + autonomyOffWidening
-)
-
-// ReinterpretAutonomyTwoLevels reports what the move of beam.autonomy to two levels changes for a hub.
-// An off in the hub file or in a told worktree's own files is flagged with the steps it now hands the orch.
-// It also flags the changes a hub gets with no key set, and a hub file that sets no level gets a line on that widening.
-// A failed read of a worktree's files is only flagged.
-// The hub file's bytes come back unchanged.
-func ReinterpretAutonomyTwoLevels(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	rewritten, _, flagged, err = flagSetBeamValues(existing, worktrees, AutonomyKey,
-		func(value any) bool { return value == any(earlierOff) },
-		func(bool, string) string { return autonomyOffWidening })
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	var keys map[string]any
-	if err := yaml.Unmarshal(existing, &keys); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
-	}
-	if _, setsLevel := keys[AutonomyKey]; !setsLevel {
-		flagged = append(flagged, noLevelSetLine)
-	}
-	return rewritten, nil, append(flagged, offChangesLine, onChangesLine, operatorStepLine), nil
-}
-
-// ReinterpretProfileAutonomyTwoLevels flags each block of a hub profiles.yaml that sets beam.autonomy to off.
-// Each line names its block and the steps the level now hands the orch, and the bytes come back unchanged.
-// The worktrees argument is unused, as the judgement reads the file alone.
-func ReinterpretProfileAutonomyTwoLevels(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return flagProfileBeamValues(existing, AutonomyKey, func(value string) bool { return value == earlierOff },
-		func(profile, recipe, value string) string {
-			return fmt.Sprintf("%s.%s sets %s: %s, %s", profile, recipe, keyName(AutonomyKey), value, autonomyOffWidening)
-		})
-}
-
 // ReinterpretAutonomyOffOn renames beam.autonomy's halts to off and full to on in the bytes of a hub's beam.yaml.
 // The rename keeps what each value meant.
 // The file's beam.autonomy_cells entries are folded too.
@@ -281,7 +222,7 @@ func ReinterpretProfileAutonomyTwoLevels(existing []byte, _ []configengine.HubWo
 // The worktrees argument is unused: an earlier name in a worktree's files still reads,
 // and the reconcile walk of the worktree rewrites it.
 func ReinterpretAutonomyOffOn(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedAutonomyNames())
+	rewritten, rewrote, err = rewriteHubFile(existing, renamedAutonomyNames())
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -290,11 +231,11 @@ func ReinterpretAutonomyOffOn(existing []byte, _ []configengine.HubWorktree) (re
 		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
 	}
 	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
-		return rewritten, rewrote, flagged, nil
+		return rewritten, rewrote, nil, nil
 	}
 	cells := mappingValue(document.Content[0], beamsetting.AutonomyCellsKey)
 	if cells == nil || cells.Kind != yaml.MappingNode {
-		return rewritten, rewrote, flagged, nil
+		return rewritten, rewrote, nil, nil
 	}
 	entries := map[string]any{}
 	for name, value := range mappingEntries(cells) {
@@ -308,7 +249,7 @@ func ReinterpretAutonomyOffOn(existing []byte, _ []configengine.HubWorktree) (re
 			return nil, nil, nil, fmt.Errorf("write the beam config: %w", err)
 		}
 	}
-	return rewritten, rewrote, flagged, nil
+	return rewritten, rewrote, nil, nil
 }
 
 // ReinterpretProfileAutonomyOffOn renames beam.autonomy's halts to off and full to on in a hub profiles.yaml's bytes.

@@ -14,7 +14,8 @@ outcome: >-
   finding 13, the unused settings of the shuttle and shed fakes, is made (`cuts-session-leftovers`),
   findings 14, 16 and 17, the shared test helpers and the `cmd/lym` guards, are made (`cuts-test-repeats`),
   finding 12 falls away, since `hubforge` keeps its own git setup,
-  `CarryBeamTaskSettings` of finding 1 is gone (`cuts-old-dobby-records`),
+  findings 1 and 3, the config migrations every hub has run and the refusals of retired batcher keys,
+  are made (`cuts-old-config-rewrites`), but for `CarryBeamTaskSettings`, which went before them (`cuts-old-dobby-records`),
   and the other findings stand as written.
 ```
 

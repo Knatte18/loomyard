@@ -41,4 +41,5 @@
 // That happens when the hub tuned another key of that entry.
 // Such a value may instead move forward to the template's new default, and the rewrite reports each such move.
 // Each is applied once per hub, tracked by its ID.
+// An ID is never used again once its change is removed, since the hubs still hold its marker.
 package configreg

@@ -1,5 +1,5 @@
-// reinterpret_test.go pins the rewrite of a hub's retired and renamed beam values, the flags for them in given worktrees,
-// and the rename of unattended in worktrees' local files and of every renamed value in their own files.
+// reinterpret_test.go pins the rewrite of renamed beam values in run profiles, run settings and worktrees' files.
+// It also pins the flags for the values left in those files.
 
 package dobbyengine
 
@@ -11,848 +11,42 @@ import (
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestReinterpretPerTaskSettings(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const requiredFlag = "does not keep what required meant"
-	tests := []struct {
-		name     string
-		existing string
-		// primeWorktree and primeLocal are the prime's own files, written when set.
-		primeWorktree, primeLocal string
-		// wantValues are the top-level scalars the output must decode to.
-		wantValues map[string]any
-		// wantRewrote holds one substring per rewrote line, in order.
-		wantRewrote []string
-		// wantFlagged holds one substring list per flagged line, in order.
-		// {worktree} and {local} stand for the paths of the prime's worktree and local files.
-		wantFlagged [][]string
-		// wantKept are texts the output must still hold, such as comments.
-		wantKept []string
-	}{
-		{
-			name:        "a required pull_request becomes review and is flagged for what review does not keep",
-			existing:    "pull_request: required\n",
-			wantValues:  map[string]any{"pull_request": "review"},
-			wantRewrote: []string{"pull_request: required is retired; it now reads review"},
-			wantFlagged: [][]string{{"pull_request: required", requiredFlag, "lym beam ready", "lym config beam --set pull_request=trail` in the prime's worktree", "GitHub branch rules"}},
-		},
-		{
-			name:        "an all land_notice becomes on",
-			existing:    "land_notice: all\n",
-			wantValues:  map[string]any{"land_notice": "on"},
-			wantRewrote: []string{"land_notice: all is retired; it now reads on"},
-		},
-		{
-			name:        "a per-task land_notice becomes off",
-			existing:    "land_notice: per-task\n",
-			wantValues:  map[string]any{"land_notice": "off"},
-			wantRewrote: []string{"land_notice: per-task is retired; it now reads off"},
-		},
-		{
-			name:        "comments and other keys survive the rewrite of every retired value",
-			existing:    "# the beam's settings\nmax_runs: 3  # at most three\npull_request: required  # how a task lands\nland_notice: all\nadopt_fix_tries: 2\n",
-			wantValues:  map[string]any{"max_runs": 3, "pull_request": "review", "land_notice": "on", "adopt_fix_tries": 2},
-			wantRewrote: []string{"pull_request: required is retired", "land_notice: all is retired"},
-			wantFlagged: [][]string{{"pull_request: required", requiredFlag}},
-			wantKept:    []string{"# the beam's settings", "# at most three", "# how a task lands"},
-		},
-		{
-			name:       "current values are left alone beside a retired one",
-			existing:   "pull_request: trail\nland_notice: per-task\n",
-			wantValues: map[string]any{"pull_request": "trail", "land_notice": "off"},
-			wantRewrote: []string{
-				"land_notice: per-task is retired",
-			},
-		},
-		{
-			name:       "a file with only current values comes back unchanged",
-			existing:   "# keep this\nmax_runs:   3\npull_request: \"off\"\nland_notice: on\n",
-			wantValues: map[string]any{"max_runs": 3, "pull_request": "off", "land_notice": "on"},
-		},
-		{
-			name:       "an empty file comes back unchanged",
-			existing:   "",
-			wantValues: map[string]any{},
-		},
-		{
-			name:          "a retired value in the prime's worktree file is flagged with its file and the way forward",
-			existing:      "max_runs: 3\n",
-			primeWorktree: "pull_request: required\n",
-			wantValues:    map[string]any{"max_runs": 3},
-			wantFlagged: [][]string{
-				{"{worktree}", "pull_request: required", "lym config beam --set pull_request=review", "in the prime", requiredFlag},
-				{"a worktree file's beam.pull_request now decides that worktree's own landing", "{worktree}"},
-			},
-		},
-		{
-			name:        "a retired value in the prime's local file is flagged with its file and the way forward",
-			existing:    "max_runs: 3\n",
-			primeLocal:  "land_notice: per-task\n",
-			wantValues:  map[string]any{"max_runs": 3},
-			wantFlagged: [][]string{{"{local}", "land_notice: per-task", "lym config beam --layer local --set land_notice=off"}},
-		},
-		{
-			name:          "current values in the prime's files flag only that a worktree's pull_request decides its own landing",
-			existing:      "max_runs: 3\n",
-			primeWorktree: "pull_request: trail\n",
-			primeLocal:    "land_notice: \"on\"\n",
-			wantValues:    map[string]any{"max_runs": 3},
-			wantFlagged:   [][]string{{"a worktree file's beam.pull_request now decides that worktree's own landing", "{worktree}"}},
-		},
-		{
-			name:        "a prime file that does not read is flagged and the hub file is still rewritten",
-			existing:    "land_notice: all\n",
-			primeLocal:  "no_such_key: 1\n",
-			wantValues:  map[string]any{"land_notice": "on"},
-			wantRewrote: []string{"land_notice: all is retired"},
-			wantFlagged: [][]string{{"could not be read", "{local}"}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var worktrees []configengine.HubWorktree
-			worktreeFile, localFile := "", ""
-			if tt.primeWorktree != "" || tt.primeLocal != "" {
-				anchor := t.TempDir()
-				worktrees = []configengine.HubWorktree{{Name: "prime", Anchor: anchor, Main: true}}
-				worktreeFile = configengine.ConfigFile(anchor, "beam")
-				localFile = configengine.LocalFile(anchor, "beam")
-				writeBeamLayer(t, anchor, tt.primeWorktree)
-				if tt.primeLocal != "" {
-					writeBeamLocalLayer(t, anchor, tt.primeLocal)
-				}
-			}
-
-			got, rewrote, flagged, err := ReinterpretPerTaskSettings([]byte(tt.existing), worktrees)
-			if err != nil {
-				t.Fatalf("ReinterpretPerTaskSettings() error = %v; want nil", err)
-			}
-			if len(rewrote) != len(tt.wantRewrote) {
-				t.Fatalf("ReinterpretPerTaskSettings() rewrote = %q; want %d lines", rewrote, len(tt.wantRewrote))
-			}
-			for i, want := range tt.wantRewrote {
-				if !strings.Contains(rewrote[i], want) {
-					t.Errorf("rewrote[%d] = %q; want it to contain %q", i, rewrote[i], want)
-				}
-			}
-			if len(tt.wantRewrote) == 0 && string(got) != tt.existing {
-				t.Errorf("ReinterpretPerTaskSettings() = %q; want the input back byte for byte %q", got, tt.existing)
-			}
-			if len(flagged) != len(tt.wantFlagged) {
-				t.Fatalf("ReinterpretPerTaskSettings() flagged = %q; want %d lines", flagged, len(tt.wantFlagged))
-			}
-			for i, wants := range tt.wantFlagged {
-				for _, want := range wants {
-					want = strings.NewReplacer("{worktree}", worktreeFile, "{local}", localFile).Replace(want)
-					if !strings.Contains(flagged[i], want) {
-						t.Errorf("flagged[%d] = %q; want it to contain %q", i, flagged[i], want)
-					}
-				}
-			}
-
-			var decoded map[string]any
-			if err := yaml.Unmarshal(got, &decoded); err != nil {
-				t.Fatalf("output %q does not parse: %v", got, err)
-			}
-			if len(decoded) != len(tt.wantValues) {
-				t.Errorf("output decodes to %v; want %v", decoded, tt.wantValues)
-			}
-			for key, want := range tt.wantValues {
-				if decoded[key] != want {
-					t.Errorf("output %s = %v; want %v\n%s", key, decoded[key], want, got)
-				}
-			}
-			for _, kept := range tt.wantKept {
-				if !strings.Contains(string(got), kept) {
-					t.Errorf("output = %q; want it to keep %q", got, kept)
-				}
-			}
-		})
-	}
-}
-
-//testtiming:keep pins that a directory no told worktree names is never read for a retired value
-func TestReinterpretPerTaskSettings_ToldWorktrees(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	hub := t.TempDir()
-	primeAnchor := filepath.Join(hub, "prime")
-	beamAnchor := filepath.Join(hub, "beam-a", "code")
-	// The directory at the prime's own anchor offset, and a records sibling holding a .git entry, are not told.
-	decoy := filepath.Join(hub, "beam-a")
-	sibling := filepath.Join(hub, "beam-a-records")
-	if err := os.MkdirAll(sibling, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", sibling, err)
-	}
-	if err := os.WriteFile(filepath.Join(sibling, ".git"), []byte("gitdir: elsewhere\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(.git) = %v; want nil", err)
-	}
-	writeBeamLayer(t, primeAnchor, "max_runs: 1\n")
-	writeBeamLayer(t, beamAnchor, "pull_request: required\n")
-	writeBeamLayer(t, decoy, "land_notice: all\n")
-	writeBeamLayer(t, sibling, "land_notice: per-task\n")
-	worktrees := []configengine.HubWorktree{
-		{Name: "prime", Anchor: primeAnchor, Main: true},
-		{Name: "beam-a", Anchor: beamAnchor},
-	}
-
-	_, _, flagged, err := ReinterpretPerTaskSettings(nil, worktrees)
-	if err != nil {
-		t.Fatalf("ReinterpretPerTaskSettings() error = %v; want nil", err)
-	}
-
-	wantFlag := []string{configengine.ConfigFile(beamAnchor, "beam"), "pull_request: required", "lym config beam --set pull_request=review", "in the worktree beam-a"}
-	if !containsLineWith(flagged, wantFlag...) {
-		t.Errorf("flagged = %q; want a line containing every one of %q", flagged, wantFlag)
-	}
-	for _, untold := range []string{configengine.ConfigFile(decoy, "beam"), configengine.ConfigFile(sibling, "beam")} {
-		if containsLineWith(flagged, untold) {
-			t.Errorf("flagged = %q; want %s never read, since it was not told", flagged, untold)
-		}
-	}
-}
-
-func TestReinterpretPullRequestMergeIn(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const existing = "max_runs: 3\npull_request: merge-in\n"
-	tests := []struct {
-		name string
-		// worktreeFile and localFile are the own files of a worktree called beam-a, the local one written when set.
-		worktreeFile, localFile string
-		// wantFlagged holds the flagged lines, in order.
-		// {worktree} and {local} stand for the paths of the worktree's own file and local file.
-		wantFlagged []string
-	}{
-		{
-			name:         "a merge-in in a worktree's own file is flagged with the values the key takes",
-			worktreeFile: "pull_request: merge-in\n",
-			wantFlagged: []string{
-				"{worktree} sets beam.pull_request: merge-in, which no layer takes now, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --set pull_request=<review|off|trail>` in the worktree beam-a",
-			},
-		},
-		{
-			name:      "a merge-in in a worktree's local file is flagged with the local layer's command",
-			localFile: "pull_request: merge-in\n",
-			wantFlagged: []string{
-				"{local} sets beam.pull_request: merge-in, which no layer takes now, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --layer local --set pull_request=<review|off|trail>` in the worktree beam-a",
-			},
-		},
-		{name: "a kept value is not flagged", worktreeFile: "pull_request: trail\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			anchor := t.TempDir()
-			writeBeamLayer(t, anchor, tt.worktreeFile)
-			if tt.localFile != "" {
-				writeBeamLocalLayer(t, anchor, tt.localFile)
-			}
-			worktrees := []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
-
-			got, rewrote, flagged, err := ReinterpretPullRequestMergeIn([]byte(existing), worktrees)
-			if err != nil || string(got) != existing || len(rewrote) != 0 {
-				t.Errorf("ReinterpretPullRequestMergeIn() = %q, rewrote %q, %v; want the hub file back unchanged with nothing rewritten", got, rewrote, err)
-			}
-			replacer := strings.NewReplacer("{worktree}", configengine.ConfigFile(anchor, "beam"), "{local}", configengine.LocalFile(anchor, "beam"))
-			var wantFlagged []string
-			for _, line := range tt.wantFlagged {
-				wantFlagged = append(wantFlagged, replacer.Replace(line))
-			}
-			if !slices.Equal(flagged, wantFlagged) {
-				t.Errorf("ReinterpretPullRequestMergeIn() flagged = %q; want %q", flagged, wantFlagged)
-			}
-		})
-	}
-}
-
-func TestReinterpretPullRequestMergeIn_UnreadableFileIsFlagged(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	anchor := t.TempDir()
-	writeBeamLayer(t, anchor, "pull_request: [unclosed\n")
-
-	_, _, flagged, err := ReinterpretPullRequestMergeIn([]byte("max_runs: 3\n"), []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}})
-
-	const want = "the beam.yaml files of the worktree beam-a could not be read: "
-	if err != nil || len(flagged) != 1 || !strings.HasPrefix(flagged[0], want) {
-		t.Errorf("ReinterpretPullRequestMergeIn() flagged = %q, %v; want one line opening %q", flagged, err, want)
-	}
-}
-
-func TestFlagTriageBatchCap(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const meaning = "which now caps a note's total wait"
-	tests := []struct {
-		name     string
-		existing string
-		// worktreeFile and localFile are the own files of a worktree called beam-a, written when set.
-		worktreeFile, localFile string
-		// wantFlagged holds one substring list per flagged line, in order.
-		// {worktree} and {local} stand for the paths of the worktree's own file and local file.
-		wantFlagged [][]string
-	}{
-		{
-			name:        "a value the hub file sets is flagged",
-			existing:    "triage_batch_min: 15\n",
-			wantFlagged: [][]string{{"sets beam.triage_batch_min: 15", meaning, "`lym config beam --set triage_batch_min=240` from the prime"}},
-		},
-		{name: "files that set none are not flagged", existing: "max_runs: 3\n", worktreeFile: "max_runs: 1\n"},
-		{name: "values at the template's default or above are not flagged", existing: "triage_batch_min: 240\n", worktreeFile: "triage_batch_min: 600\n"},
-		{
-			name:         "a value in a worktree's own file is flagged with no hub file",
-			worktreeFile: "triage_batch_min: 20\n",
-			wantFlagged:  [][]string{{"{worktree} sets beam.triage_batch_min: 20", meaning, "`lym config beam --set triage_batch_min=240` in the worktree beam-a"}},
-		},
-		{
-			name:        "a value in a worktree's local file is flagged with the local layer's command",
-			localFile:   "triage_batch_min: 30\n",
-			wantFlagged: [][]string{{"{local} sets beam.triage_batch_min: 30", "`lym config beam --layer local --set triage_batch_min=240`"}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			anchor := t.TempDir()
-			writeBeamLayer(t, anchor, tt.worktreeFile)
-			if tt.localFile != "" {
-				writeBeamLocalLayer(t, anchor, tt.localFile)
-			}
-			worktrees := []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
-
-			got, rewrote, flagged, err := FlagTriageBatchCap([]byte(tt.existing), worktrees)
-			if err != nil || string(got) != tt.existing || len(rewrote) != 0 {
-				t.Errorf("FlagTriageBatchCap() = %q, rewrote %q, %v; want the hub file back unchanged with nothing rewritten", got, rewrote, err)
-			}
-			if len(flagged) != len(tt.wantFlagged) {
-				t.Fatalf("FlagTriageBatchCap() flagged = %q; want %d lines", flagged, len(tt.wantFlagged))
-			}
-			replacer := strings.NewReplacer("{worktree}", configengine.ConfigFile(anchor, "beam"), "{local}", configengine.LocalFile(anchor, "beam"))
-			for i, wants := range tt.wantFlagged {
-				for _, want := range wants {
-					if want = replacer.Replace(want); !strings.Contains(flagged[i], want) {
-						t.Errorf("flagged[%d] = %q; want it to contain %q", i, flagged[i], want)
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestFlagTriageBatchCapEntries(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	// A plain project is flagged because a note's triage reads its values.
-	const board = `{"version":1,"entries":[` +
-		`{"id":1,"slug":"short-note","title":"N","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_batch_min":30},"drift":{"scope":"full"}}},` +
-		`{"id":2,"slug":"short-project","title":"P","kind":"project","run_settings":{"beam":{"triage_batch_min":20}}},` +
-		`{"id":3,"slug":"long-note","title":"L","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_batch_min":240}}},` +
-		`{"id":4,"slug":"done-note","title":"D","kind":"note","labels":["bug"],"status":"done","run_settings":{"beam":{"triage_batch_min":30}}},` +
-		`{"id":5,"slug":"a-beam","title":"B","kind":"project","beam":true,"run_settings":{"beam":{"triage_batch_min":30}}},` +
-		`{"id":6,"slug":"a-task","title":"T","kind":"task","labels":["bug"],"run_settings":{"beam":{"triage_batch_min":30}}}]}`
-	tests := []struct {
-		name  string
-		board string
-		// wantFlagged holds one substring list per flagged line, in order.
-		wantFlagged [][]string
-	}{
-		{
-			name:  "an open note and a plain project are flagged",
-			board: board,
-			wantFlagged: [][]string{
-				{"the board entry short-note sets beam.triage_batch_min: 30", "which now caps a note's total wait",
-					"`lym board upsert '{\"run_settings\":{\"beam\":{\"triage_batch_min\":240},\"drift\":{\"scope\":\"full\"}},\"slug\":\"short-note\"}'`"},
-				{"the board entry short-project sets beam.triage_batch_min: 20"},
-			},
-		},
-		{name: "a board that does not read is flagged", board: `{not json`, wantFlagged: [][]string{{"the board's entries could not be read"}}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			boardDir, _ := carryHub(t, nil, tt.board)
-
-			flagged := FlagTriageBatchCapEntries(boardDir)
-
-			if len(flagged) != len(tt.wantFlagged) {
-				t.Fatalf("FlagTriageBatchCapEntries() = %q; want %d lines", flagged, len(tt.wantFlagged))
-			}
-			for i, wants := range tt.wantFlagged {
-				for _, want := range wants {
-					if !strings.Contains(flagged[i], want) {
-						t.Errorf("flagged[%d] = %q; want it to contain %q", i, flagged[i], want)
-					}
-				}
-			}
-		})
-	}
-}
-
-func TestFlagTriageFilerWait(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	anchor := t.TempDir()
-	writeBeamLayer(t, anchor, "triage_cadence: batch\n")
-	writeBeamLocalLayer(t, anchor, "triage_cadence: immediate\n")
-	worktrees := []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
-	boardDir, _ := carryHub(t, nil, `{"version":1,"entries":[`+
-		`{"id":1,"slug":"at-once","title":"N","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_cadence":"immediate"}}},`+
-		`{"id":2,"slug":"batched","title":"B","kind":"note","labels":["bug"],"run_settings":{"beam":{"triage_cadence":"batch"}}}]}`)
-
-	_, rewrote, files, err := FlagTriageFilerWait([]byte("triage_cadence: immediate\n"), worktrees)
-	if err != nil || len(rewrote) != 0 {
-		t.Fatalf("FlagTriageFilerWait() rewrote %q, %v; want nothing rewritten", rewrote, err)
-	}
-	_, _, profiles, err := FlagProfileTriageFilerWait([]byte("fast:\n  darn:\n    beam: {triage_cadence: immediate}\n  tapestry:\n    beam: {triage_cadence: batch}\n"), nil)
-	if err != nil {
-		t.Fatalf("FlagProfileTriageFilerWait() = %v; want nil", err)
-	}
-
-	flagged := slices.Concat(files, FlagTriageFilerWaitEntries(boardDir), profiles)
-	wants := [][]string{
-		{"sets beam.triage_cadence: immediate", "`lym config beam --set triage_batch_min=30` from the prime"},
-		{configengine.LocalFile(anchor, "beam"), "`lym config beam --layer local --set triage_batch_min=30` in the worktree beam-a"},
-		{"the board entry at-once", "`lym board upsert '{\"run_settings\":{\"beam\":{\"triage_batch_min\":30,\"triage_cadence\":\"immediate\"}},\"slug\":\"at-once\"}'`"},
-		{"fast.darn sets beam.triage_cadence: immediate", "`lym config profiles --set fast.darn.beam.triage_batch_min=30`"},
-	}
-	if len(flagged) != len(wants) {
-		t.Fatalf("flagged = %q; want %d lines", flagged, len(wants))
-	}
-	for i, line := range wants {
-		for _, want := range line {
-			if !strings.Contains(flagged[i], want) {
-				t.Errorf("flagged[%d] = %q; want it to contain %q", i, flagged[i], want)
-			}
-		}
-	}
-}
-
-func TestFlagProfileTriageBatchCap(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	// The defaults entry, which maps a recipe to a profile name, must be read without error.
-	const existing = "fast:\n  darn:\n    beam: {triage_batch_min: 30}\n  tapestry:\n    beam: {triage_batch_min: 240}\ndefaults:\n  darn: fast\n"
-
-	got, rewrote, flagged, err := FlagProfileTriageBatchCap([]byte(existing), nil)
-
-	if err != nil || string(got) != existing || len(rewrote) != 0 {
-		t.Errorf("FlagProfileTriageBatchCap() = %q, rewrote %q, %v; want the file back unchanged with nothing rewritten", got, rewrote, err)
-	}
-	wants := []string{"fast.darn sets beam.triage_batch_min: 30", "`lym config profiles --set fast.darn.beam.triage_batch_min=240`"}
-	if len(flagged) != 1 || !containsLineWith(flagged, wants...) {
-		t.Errorf("FlagProfileTriageBatchCap() flagged = %q; want one line containing every one of %q", flagged, wants)
-	}
-}
-
-func TestReinterpretPullRequestModes(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const onMeaning = "which keeps what on meant, except that the review now ends only on the operator's word " +
-		"whatever beam.autonomy says, since no parent review ends it"
-	tests := []struct {
-		name     string
-		existing string
-		// worktreeFile and localFile are the own files of a worktree called beam-a, written when set.
-		worktreeFile, localFile string
-		// wantValues are the top-level scalars the output must decode to.
-		wantValues map[string]any
-		// wantRewrote holds the rewrote lines, in order.
-		wantRewrote []string
-		// wantFlagged holds the flagged lines, in order.
-		// {worktree} and {local} stand for the paths of the worktree's own file and local file.
-		wantFlagged []string
-		// wantKept are texts the output must still hold, such as comments.
-		wantKept []string
-	}{
-		{
-			name:        "an on pull_request in the hub file becomes review",
-			existing:    "pull_request: on\n",
-			wantValues:  map[string]any{"pull_request": "review"},
-			wantRewrote: []string{"beam.pull_request: on is retired; it now reads review, " + onMeaning},
-		},
-		{
-			name:        "a merge pull_request in the hub file becomes trail",
-			existing:    "pull_request: merge\n",
-			wantValues:  map[string]any{"pull_request": "trail"},
-			wantRewrote: []string{"beam.pull_request: merge is retired; it now reads trail, which keeps what it meant"},
-		},
-		{
-			name:        "comments and other keys survive the rewrite",
-			existing:    "# the beam's settings\nmax_runs: 3  # at most three\npull_request: merge  # how a task lands\nland_notice: \"on\"\n",
-			wantValues:  map[string]any{"max_runs": 3, "pull_request": "trail", "land_notice": "on"},
-			wantRewrote: []string{"beam.pull_request: merge is retired; it now reads trail, which keeps what it meant"},
-			wantKept:    []string{"# the beam's settings", "# at most three", "# how a task lands"},
-		},
-		{
-			name:       "a hub file with only current values comes back unchanged",
-			existing:   "# keep this\nmax_runs:   3\npull_request: trail\nland_notice: on\n",
-			wantValues: map[string]any{"max_runs": 3, "pull_request": "trail", "land_notice": "on"},
-		},
-		{
-			name:       "a land_notice of on is not a renamed pull_request value",
-			existing:   "land_notice: \"on\"\n",
-			wantValues: map[string]any{"land_notice": "on"},
-		},
-		{
-			name:       "an empty hub file comes back unchanged",
-			existing:   "",
-			wantValues: map[string]any{},
-		},
-		{
-			name:         "a merge in a worktree's own file is flagged as rewritten by that worktree's walk",
-			existing:     "max_runs: 3\n",
-			worktreeFile: "pull_request: merge\n",
-			wantValues:   map[string]any{"max_runs": 3},
-			wantFlagged: []string{
-				"{worktree} sets beam.pull_request: merge, which is retired; " +
-					"the reconcile walk of the worktree beam-a rewrites it to trail and commits the file",
-			},
-		},
-		{
-			name:         "an on in a worktree's own file is flagged as rewritten to review by that worktree's walk",
-			existing:     "max_runs: 3\n",
-			worktreeFile: "pull_request: \"on\"\n",
-			wantValues:   map[string]any{"max_runs": 3},
-			wantFlagged: []string{
-				"{worktree} sets beam.pull_request: on, which is retired; " +
-					"the reconcile walk of the worktree beam-a rewrites it to review and commits the file",
-			},
-		},
-		{
-			name:       "a merge in a worktree's local file is flagged with that file",
-			existing:   "max_runs: 3\n",
-			localFile:  "pull_request: merge\n",
-			wantValues: map[string]any{"max_runs": 3},
-			wantFlagged: []string{
-				"{local} sets beam.pull_request: merge, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --layer local --set pull_request=trail` in the worktree beam-a, which keeps what it meant",
-			},
-		},
-		{
-			name:         "current values in a worktree's files raise no flag",
-			existing:     "max_runs: 3\n",
-			worktreeFile: "pull_request: trail\n",
-			localFile:    "land_notice: \"on\"\n",
-			wantValues:   map[string]any{"max_runs": 3},
-		},
-		{
-			name:         "the hub file is rewritten and a worktree's file is flagged in the same pass",
-			existing:     "pull_request: on\n",
-			worktreeFile: "pull_request: merge\n",
-			wantValues:   map[string]any{"pull_request": "review"},
-			wantRewrote:  []string{"beam.pull_request: on is retired; it now reads review, " + onMeaning},
-			wantFlagged: []string{
-				"{worktree} sets beam.pull_request: merge, which is retired; " +
-					"the reconcile walk of the worktree beam-a rewrites it to trail and commits the file",
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var worktrees []configengine.HubWorktree
-			worktreePath, localPath := "", ""
-			if tt.worktreeFile != "" || tt.localFile != "" {
-				anchor := t.TempDir()
-				worktrees = []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
-				worktreePath = configengine.ConfigFile(anchor, "beam")
-				localPath = configengine.LocalFile(anchor, "beam")
-				writeBeamLayer(t, anchor, tt.worktreeFile)
-				if tt.localFile != "" {
-					writeBeamLocalLayer(t, anchor, tt.localFile)
-				}
-			}
-
-			got, rewrote, flagged, err := ReinterpretPullRequestModes([]byte(tt.existing), worktrees)
-			if err != nil {
-				t.Fatalf("ReinterpretPullRequestModes() error = %v; want nil", err)
-			}
-			if !slices.Equal(rewrote, tt.wantRewrote) {
-				t.Errorf("ReinterpretPullRequestModes() rewrote = %q; want %q", rewrote, tt.wantRewrote)
-			}
-			if len(tt.wantRewrote) == 0 && string(got) != tt.existing {
-				t.Errorf("ReinterpretPullRequestModes() = %q; want the input back byte for byte %q", got, tt.existing)
-			}
-			wantFlagged := make([]string, len(tt.wantFlagged))
-			for i, line := range tt.wantFlagged {
-				wantFlagged[i] = strings.NewReplacer("{worktree}", worktreePath, "{local}", localPath).Replace(line)
-			}
-			if !slices.Equal(flagged, wantFlagged) {
-				t.Errorf("ReinterpretPullRequestModes() flagged = %q; want %q", flagged, wantFlagged)
-			}
-
-			var decoded map[string]any
-			if err := yaml.Unmarshal(got, &decoded); err != nil {
-				t.Fatalf("output %q does not parse: %v", got, err)
-			}
-			if len(decoded) != len(tt.wantValues) {
-				t.Errorf("output decodes to %v; want %v", decoded, tt.wantValues)
-			}
-			for key, want := range tt.wantValues {
-				if decoded[key] != want {
-					t.Errorf("output %s = %v; want %v\n%s", key, decoded[key], want, got)
-				}
-			}
-			for _, kept := range tt.wantKept {
-				if !strings.Contains(string(got), kept) {
-					t.Errorf("output = %q; want it to keep %q", got, kept)
-				}
-			}
-		})
-	}
-}
-
-func TestReinterpretAutonomyUnattended(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// levels runs ReinterpretAutonomyLevels, which renames the booleans, in place of ReinterpretAutonomyUnattended.
-		levels   bool
-		existing string
-		// worktreeFile and localFile are the own files of a worktree called beam-a, written when set.
-		worktreeFile, localFile string
-		// wantValues are the top-level scalars the output must decode to.
-		wantValues map[string]any
-		// wantRewrote holds the rewrote lines, in order.
-		wantRewrote []string
-		// wantFlagged holds the flagged lines, in order.
-		// {worktree} and {local} stand for the paths of the worktree's own file and local file.
-		wantFlagged []string
-		// wantKept are texts the output must still hold, such as comments.
-		wantKept []string
-	}{
-		{
-			name:        "a boolean true in the hub file becomes off and comments stay",
-			levels:      true,
-			existing:    "# the beam's settings\nautonomy: true  # operator settles\nmax_runs: 3\n",
-			wantValues:  map[string]any{"autonomy": "off", "max_runs": 3},
-			wantRewrote: []string{"beam.autonomy: true is retired; it now reads off, which keeps what it meant"},
-			wantKept:    []string{"# the beam's settings", "# operator settles"},
-		},
-		{
-			name:       "a boolean false in the hub file becomes off with the widening meaning",
-			levels:     true,
-			existing:   "autonomy: false\n",
-			wantValues: map[string]any{"autonomy": "off"},
-			wantRewrote: []string{"beam.autonomy: false is retired; it now reads off, which hands the orch the start queue's moves, " +
-				"the per-worktree and run_settings keys and the capacity keys the operator took at an earlier level off; the orch still reports each queue move and capacity change"},
-		},
-		{
-			name:       "the current levels and an unattended come back unchanged under the boolean rename",
-			levels:     true,
-			existing:   "autonomy: unattended\nmax_runs: 3\n",
-			wantValues: map[string]any{"autonomy": "unattended", "max_runs": 3},
-		},
-		{
-			name:         "a false in a worktree's own file is flagged as rewritten by that worktree's walk",
-			levels:       true,
-			existing:     "max_runs: 3\n",
-			worktreeFile: "autonomy: false\n",
-			wantValues:   map[string]any{"max_runs": 3},
-			wantFlagged: []string{
-				"{worktree} sets beam.autonomy: false, which is retired; " +
-					"the reconcile walk of the worktree beam-a rewrites it to off and commits the file",
-			},
-		},
-		{
-			name:       "a true in a worktree's local file is flagged with that file",
-			levels:     true,
-			existing:   "max_runs: 3\n",
-			localFile:  "autonomy: true\n",
-			wantValues: map[string]any{"max_runs": 3},
-			wantFlagged: []string{
-				"{local} sets beam.autonomy: true, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --layer local --set autonomy=off` in the worktree beam-a, which keeps what it meant",
-			},
-		},
-		{
-			name:        "an unattended autonomy in the hub file becomes on and comments stay",
-			existing:    "# the beam's settings\nautonomy: unattended  # no operator\nmax_runs: 3\n",
-			wantValues:  map[string]any{"autonomy": "on", "max_runs": 3},
-			wantRewrote: []string{"beam.autonomy: unattended is retired; it now reads on, which keeps what it meant"},
-			wantKept:    []string{"# the beam's settings", "# no operator"},
-		},
-		{
-			name:       "a boolean autonomy comes back unchanged",
-			existing:   "autonomy: true\npull_request: \"on\"\n",
-			wantValues: map[string]any{"autonomy": true, "pull_request": "on"},
-		},
-		{
-			name:         "an unattended in a worktree's own file is flagged as rewritten by that worktree's walk",
-			existing:     "max_runs: 3\n",
-			worktreeFile: "autonomy: unattended\n",
-			wantValues:   map[string]any{"max_runs": 3},
-			wantFlagged: []string{
-				"{worktree} sets beam.autonomy: unattended, which is retired; " +
-					"the reconcile walk of the worktree beam-a rewrites it to on and commits the file",
-			},
-		},
-		{
-			name:       "an unattended in a worktree's local file is flagged with that file",
-			existing:   "max_runs: 3\n",
-			localFile:  "autonomy: unattended\n",
-			wantValues: map[string]any{"max_runs": 3},
-			wantFlagged: []string{
-				"{local} sets beam.autonomy: unattended, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --layer local --set autonomy=on` in the worktree beam-a, which keeps what it meant",
-			},
-		},
-		{
-			name:         "current values and a renamed pull_request in a worktree's files raise no flag",
-			existing:     "max_runs: 3\n",
-			worktreeFile: "autonomy: \"on\"\npull_request: merge\n",
-			localFile:    "autonomy: true\n",
-			wantValues:   map[string]any{"max_runs": 3},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			var worktrees []configengine.HubWorktree
-			worktreePath, localPath := "", ""
-			if tt.worktreeFile != "" || tt.localFile != "" {
-				anchor := t.TempDir()
-				worktrees = []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
-				worktreePath = configengine.ConfigFile(anchor, "beam")
-				localPath = configengine.LocalFile(anchor, "beam")
-				writeBeamLayer(t, anchor, tt.worktreeFile)
-				if tt.localFile != "" {
-					writeBeamLocalLayer(t, anchor, tt.localFile)
-				}
-			}
-
-			reinterpret := ReinterpretAutonomyUnattended
-			if tt.levels {
-				reinterpret = ReinterpretAutonomyLevels
-			}
-			got, rewrote, flagged, err := reinterpret([]byte(tt.existing), worktrees)
-			if err != nil {
-				t.Fatalf("reinterpret() error = %v; want nil", err)
-			}
-			if !slices.Equal(rewrote, tt.wantRewrote) {
-				t.Errorf("reinterpret() rewrote = %q; want %q", rewrote, tt.wantRewrote)
-			}
-			if len(tt.wantRewrote) == 0 && string(got) != tt.existing {
-				t.Errorf("reinterpret() = %q; want the input back byte for byte %q", got, tt.existing)
-			}
-			wantFlagged := make([]string, len(tt.wantFlagged))
-			for i, line := range tt.wantFlagged {
-				wantFlagged[i] = strings.NewReplacer("{worktree}", worktreePath, "{local}", localPath).Replace(line)
-			}
-			if !slices.Equal(flagged, wantFlagged) {
-				t.Errorf("reinterpret() flagged = %q; want %q", flagged, wantFlagged)
-			}
-
-			var decoded map[string]any
-			if err := yaml.Unmarshal(got, &decoded); err != nil {
-				t.Fatalf("output %q does not parse: %v", got, err)
-			}
-			if len(decoded) != len(tt.wantValues) {
-				t.Errorf("output decodes to %v; want %v", decoded, tt.wantValues)
-			}
-			for key, want := range tt.wantValues {
-				if decoded[key] != want {
-					t.Errorf("output %s = %v; want %v\n%s", key, decoded[key], want, got)
-				}
-			}
-			for _, kept := range tt.wantKept {
-				if !strings.Contains(string(got), kept) {
-					t.Errorf("output = %q; want it to keep %q", got, kept)
-				}
-			}
-		})
-	}
-}
 
 func TestReinterpretProfileRenamedValues(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		reinterpret func([]byte, []configengine.HubWorktree) ([]byte, []string, []string, error)
-		existing    string
-		want        string
+		name     string
+		existing string
+		want     string
 		// wantRewrote holds the opening of each rewrote line, in order.
 		wantRewrote []string
 	}{
 		{
-			name:        "a renamed pull_request of a block is replaced and comments stay",
-			reinterpret: ReinterpretProfilePullRequestModes,
-			existing:    "# profiles\nfast:\n  tapestry:\n    beam:\n      pull_request: merge  # lands at once\n      land_notice: \"on\"\n",
-			want:        "# profiles\nfast:\n  tapestry:\n    beam:\n      pull_request: \"trail\" # lands at once\n      land_notice: \"on\"\n",
-			wantRewrote: []string{"fast.tapestry beam.pull_request: merge is retired; it now reads trail"},
-		},
-		{
-			name:        "a file with only current pull_request values comes back unchanged",
-			reinterpret: ReinterpretProfilePullRequestModes,
-			existing:    "fast:\n  darn:\n    beam: {pull_request: review, autonomy: unattended}\n",
-			want:        "fast:\n  darn:\n    beam: {pull_request: review, autonomy: unattended}\n",
-		},
-		{
-			name:        "an unattended autonomy of a block becomes on",
-			reinterpret: ReinterpretProfileAutonomyUnattended,
-			existing:    "fast:\n  darn:\n    beam:\n      autonomy: unattended\n",
-			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"on\"\n",
-			wantRewrote: []string{"fast.darn beam.autonomy: unattended is retired; it now reads on, which keeps what it meant"},
-		},
-		{
-			name:        "a file with only current autonomy values comes back unchanged",
-			reinterpret: ReinterpretProfileAutonomyUnattended,
-			existing:    "fast:\n  darn:\n    beam: {autonomy: true, pull_request: merge}\n",
-			want:        "fast:\n  darn:\n    beam: {autonomy: true, pull_request: merge}\n",
-		},
-		{
-			name:        "a boolean true and false of two blocks become off",
-			reinterpret: ReinterpretProfileAutonomyLevels,
-			existing:    "fast:\n  darn:\n    beam:\n      autonomy: true\n  tapestry:\n    beam:\n      autonomy: false\n",
-			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"off\"\n  tapestry:\n    beam:\n      autonomy: \"off\"\n",
-			wantRewrote: []string{"fast.darn beam.autonomy: true is retired; it now reads off", "fast.tapestry beam.autonomy: false is retired; it now reads off"},
-		},
-		{
-			name:        "a halts and a full of two blocks become off and on",
-			reinterpret: ReinterpretProfileAutonomyOffOn,
-			existing:    "fast:\n  darn:\n    beam:\n      autonomy: halts\n  tapestry:\n    beam:\n      autonomy: full\n",
-			want:        "fast:\n  darn:\n    beam:\n      autonomy: \"off\"\n  tapestry:\n    beam:\n      autonomy: \"on\"\n",
+			name:        "a halts and a full of two blocks become off and on, and comments and other keys stay",
+			existing:    "# profiles\nfast:\n  darn:\n    beam:\n      autonomy: halts  # the operator decides\n      land_notice: \"on\"\n  tapestry:\n    beam:\n      autonomy: full\n",
+			want:        "# profiles\nfast:\n  darn:\n    beam:\n      autonomy: \"off\" # the operator decides\n      land_notice: \"on\"\n  tapestry:\n    beam:\n      autonomy: \"on\"\n",
 			wantRewrote: []string{"fast.darn beam.autonomy: halts is retired; it now reads off", "fast.tapestry beam.autonomy: full is retired; it now reads on"},
 		},
 		{
-			name:        "a file with only current levels comes back unchanged under the boolean rename",
-			reinterpret: ReinterpretProfileAutonomyLevels,
-			existing:    "fast:\n  darn:\n    beam: {autonomy: on, pull_request: merge}\n",
-			want:        "fast:\n  darn:\n    beam: {autonomy: on, pull_request: merge}\n",
+			name:     "a file with only current levels comes back unchanged",
+			existing: "fast:\n  darn:\n    beam: {autonomy: on, pull_request: review}\ndefaults:\n  darn: fast\n",
+			want:     "fast:\n  darn:\n    beam: {autonomy: on, pull_request: review}\ndefaults:\n  darn: fast\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, rewrote, flagged, err := tt.reinterpret([]byte(tt.existing), nil)
+			got, rewrote, flagged, err := ReinterpretProfileAutonomyOffOn([]byte(tt.existing), nil)
 			if err != nil || len(flagged) != 0 {
-				t.Fatalf("reinterpret() flagged = %q, %v; want neither", flagged, err)
+				t.Fatalf("ReinterpretProfileAutonomyOffOn() flagged = %q, %v; want neither", flagged, err)
 			}
 			if string(got) != tt.want {
-				t.Errorf("reinterpret() = %q; want %q", got, tt.want)
+				t.Errorf("ReinterpretProfileAutonomyOffOn() = %q; want %q", got, tt.want)
 			}
 			if !slices.EqualFunc(rewrote, tt.wantRewrote, strings.HasPrefix) {
 				t.Errorf("rewrote = %q; want lines opening %q", rewrote, tt.wantRewrote)
@@ -862,14 +56,10 @@ func TestReinterpretProfileRenamedValues(t *testing.T) {
 }
 
 // carryHub lays out a hub under a temp dir: a prime and one worktree for each name, each anchored one level down.
-// It writes boardJSON as the board's board.json, and returns the board dir and the hub's worktrees, the prime first.
-func carryHub(t *testing.T, names []string, boardJSON string) (boardDir string, worktrees []configengine.HubWorktree) {
+// It returns the hub's worktrees, the prime first.
+func carryHub(t *testing.T, names ...string) (worktrees []configengine.HubWorktree) {
 	t.Helper()
 	hub := t.TempDir()
-	boardDir = filepath.Join(hub, "board")
-	if err := os.MkdirAll(boardDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", boardDir, err)
-	}
 	for _, name := range append([]string{"prime"}, names...) {
 		anchor := filepath.Join(hub, name, "code")
 		if err := os.MkdirAll(filepath.Join(anchor, "_lym"), 0o755); err != nil {
@@ -877,10 +67,7 @@ func carryHub(t *testing.T, names []string, boardJSON string) (boardDir string, 
 		}
 		worktrees = append(worktrees, configengine.HubWorktree{Name: name, Anchor: anchor, Main: name == "prime"})
 	}
-	if err := os.WriteFile(filepath.Join(boardDir, "board.json"), []byte(boardJSON), 0o644); err != nil {
-		t.Fatalf("WriteFile(board.json) = %v; want nil", err)
-	}
-	return boardDir, worktrees
+	return worktrees
 }
 
 // anchorOf returns the anchor of the worktree called name among worktrees.
@@ -895,65 +82,57 @@ func anchorOf(t *testing.T, worktrees []configengine.HubWorktree, name string) s
 	return ""
 }
 
-func TestCarryAutonomyUnattended(t *testing.T) {
+func TestCarryAutonomyLevels(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	_, worktrees := carryHub(t, []string{"local-holder", "file-holder", "boolean-holder", "halts-holder"}, `{}`)
+	worktrees := carryHub(t, "file-holder", "boolean-holder", "halts-holder", "broken-holder")
 	prime := anchorOf(t, worktrees, "prime")
-	localHolder := anchorOf(t, worktrees, "local-holder")
 	fileHolder := anchorOf(t, worktrees, "file-holder")
 	booleanHolder := anchorOf(t, worktrees, "boolean-holder")
 	haltsHolder := anchorOf(t, worktrees, "halts-holder")
-	writeBeamLocalLayer(t, prime, "autonomy: unattended\n")
-	writeBeamLocalLayer(t, localHolder, "autonomy: unattended\n")
-	writeBeamLayer(t, fileHolder, "autonomy: unattended\n")
+	writeBeamLocalLayer(t, prime, "autonomy: true\n")
+	writeBeamLayer(t, fileHolder, "autonomy: false\n")
 	writeBeamLocalLayer(t, booleanHolder, "autonomy: true\n")
 	writeBeamLocalLayer(t, haltsHolder, "autonomy: halts\n")
+	writeBeamLocalLayer(t, anchorOf(t, worktrees, "broken-holder"), "no_such_key: 1\n")
 
-	carried, flagged := CarryAutonomyUnattended(worktrees)
+	carried, flagged := CarryAutonomyLevels(worktrees)
 
-	wantCarried := []string{configengine.LocalFile(localHolder, "beam") + " beam.autonomy: unattended is retired; it now reads on, which keeps what it meant"}
+	wantCarried := []string{
+		configengine.LocalFile(haltsHolder, "beam") + " beam.autonomy: halts is retired; it now reads off, which keeps what it meant",
+		configengine.LocalFile(booleanHolder, "beam") + " beam.autonomy: true is retired; it now reads off, which keeps what it meant",
+	}
 	if !slices.Equal(carried, wantCarried) {
-		t.Errorf("CarryAutonomyUnattended() carried = %q; want %q", carried, wantCarried)
+		t.Errorf("CarryAutonomyLevels() carried = %q; want %q", carried, wantCarried)
 	}
 	wantFlagged := []string{
-		configengine.LocalFile(prime, "beam") + " sets beam.autonomy: unattended, which is retired, so beam.yaml stops loading there; " +
-			"way forward: run `lym config beam --layer local --set autonomy=on` in the prime, which keeps what it meant",
-		configengine.ConfigFile(fileHolder, "beam") + " sets beam.autonomy: unattended, which is retired; " +
-			"the reconcile walk of the worktree file-holder rewrites it to on and commits the file",
+		configengine.LocalFile(prime, "beam") + " sets beam.autonomy: true, which is retired, so beam.yaml stops loading there; " +
+			"way forward: run `lym config beam --layer local --set autonomy=off` in the prime, which keeps what it meant",
+		configengine.ConfigFile(fileHolder, "beam") + " sets beam.autonomy: false, which is retired; " +
+			"the reconcile walk of the worktree file-holder rewrites it to off and commits the file",
+		"the beam.yaml files of the worktree broken-holder could not be read: ",
 	}
-	if !slices.Equal(flagged, wantFlagged) {
-		t.Errorf("CarryAutonomyUnattended() flagged = %q; want %q", flagged, wantFlagged)
+	if !slices.EqualFunc(flagged, wantFlagged, strings.HasPrefix) {
+		t.Errorf("CarryAutonomyLevels() flagged = %q; want lines opening %q", flagged, wantFlagged)
+	}
+
+	// The prime's local file is rewritten for a level name, where its boolean above is left to the operator.
+	writeBeamLocalLayer(t, prime, "autonomy: full\n")
+
+	carried, _ = CarryAutonomyLevels(worktrees)
+
+	wantCarried = []string{configengine.LocalFile(prime, "beam") + " beam.autonomy: full is retired; it now reads on, which keeps what it meant"}
+	if !slices.Equal(carried, wantCarried) {
+		t.Errorf("second CarryAutonomyLevels() carried = %q; want %q", carried, wantCarried)
 	}
 	for _, want := range []struct {
 		anchor string
 		value  any
-	}{{prime, "unattended"}, {localHolder, "on"}, {fileHolder, "unattended"}, {booleanHolder, true}, {haltsHolder, "halts"}} {
+	}{{prime, "on"}, {fileHolder, false}, {booleanHolder, "off"}, {haltsHolder, "off"}} {
 		value, _, _, err := ownTaskSetting(configengine.Dirs{Anchor: want.anchor}, AutonomyKey)
 		if err != nil || value != want.value {
 			t.Errorf("own autonomy of %s = %v, %v; want %v", want.anchor, value, err, want.value)
-		}
-	}
-
-	writeBeamLocalLayer(t, prime, "autonomy: full\n")
-
-	carriedLevels, flaggedLevels := CarryAutonomyLevels(worktrees)
-
-	wantCarriedLevels := []string{
-		configengine.LocalFile(prime, "beam") + " beam.autonomy: full is retired; it now reads on, which keeps what it meant",
-		configengine.LocalFile(haltsHolder, "beam") + " beam.autonomy: halts is retired; it now reads off, which keeps what it meant",
-		configengine.LocalFile(booleanHolder, "beam") + " beam.autonomy: true is retired; it now reads off, which keeps what it meant",
-	}
-	if !slices.Equal(carriedLevels, wantCarriedLevels) {
-		t.Errorf("CarryAutonomyLevels() carried = %q; want %q", carriedLevels, wantCarriedLevels)
-	}
-	if len(flaggedLevels) != 0 {
-		t.Errorf("CarryAutonomyLevels() flagged = %q; want none", flaggedLevels)
-	}
-	for anchor, want := range map[string]string{prime: "on", booleanHolder: "off", haltsHolder: "off"} {
-		if value, _, _, err := ownTaskSetting(configengine.Dirs{Anchor: anchor}, AutonomyKey); err != nil || value != want {
-			t.Errorf("own autonomy of %s = %v, %v; want %s", anchor, value, err, want)
 		}
 	}
 }
@@ -1121,18 +300,4 @@ func TestRenameRunSettingsValues(t *testing.T) {
 			}
 		})
 	}
-}
-
-// containsLineWith reports whether one line holds every one of wants.
-func containsLineWith(lines []string, wants ...string) bool {
-	for _, line := range lines {
-		matches := true
-		for _, want := range wants {
-			matches = matches && strings.Contains(line, want)
-		}
-		if matches {
-			return true
-		}
-	}
-	return false
 }

@@ -4,7 +4,6 @@ package preflightshed
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
@@ -103,9 +102,6 @@ const batchifierReasonPrefix = "batchifier did not resolve: "
 var batchifierWayForward = "; way forward: fix batcher.yaml, or the implementer key (" +
 	batcher.ChoiceKeyName() + ") whose profile the error names, then re-step"
 
-// retiredKeyWayForward completes the way forward that a retired-key error already ends with.
-const retiredKeyWayForward = ", then re-step"
-
 // stencilsReasonPrefix leads the stuck reason of a failed stencils check;
 // the error text, which carries its own way forward, follows.
 const stencilsReasonPrefix = "seat stencils check failed: "
@@ -132,8 +128,6 @@ func NewPreflightWithChecks(name, cwd string, checks Checks) shedengine.ShedProd
 
 // batcherFailure runs the told batcher check and returns the stuck reason for its failure.
 // It returns "" when the check passed or none is told.
-// A retired-key error closes with the reconcile way forward its own text already carries;
-// any other error closes with the fix-batcher.yaml way forward.
 // A cancelled context wins over the failure and comes back as the error.
 func (p *preflightProducer) batcherFailure(ctx context.Context) (string, error) {
 	if p.checks.Batcher == nil {
@@ -147,11 +141,7 @@ func (p *preflightProducer) batcherFailure(ctx context.Context) (string, error) 
 		return "", cerr
 	}
 	logger.Warn("preflightshed: batcher.yaml did not load", "producer", p.name, "cwd", p.cwd, "cause", berr)
-	wayForward := batchifierWayForward
-	if errors.Is(berr, batcher.ErrRetiredKey) {
-		wayForward = retiredKeyWayForward
-	}
-	return batchifierReasonPrefix + berr.Error() + wayForward, nil
+	return batchifierReasonPrefix + berr.Error() + batchifierWayForward, nil
 }
 
 // stencilsFailure runs the told stencils check and returns the stuck reason for its failure.

@@ -15,61 +15,10 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
-
-// TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne pins a registration of the beam module.
-// The reinterpretation of beam.pull_request's renamed on and merge comes after the per-task one.
-// The one that flags a beam.autonomy of off comes before the one that rewrites the booleans to off,
-// and the one that folds the autonomy cells comes after both.
-// Dropping either leaves a hub's beam.yaml holding a renamed value unloadable.
-// Only the two triage changes, the batch cap's and the filer wait's, judge the board's entries too.
-//
-//testtiming:keep pins the order and shape of the beam module's Reinterpretations entries, which no walk test reads
-func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	module, ok := Lookup("beam")
-	if !ok {
-		t.Fatal("Lookup(beam) found = false; want true")
-	}
-	var ids []string
-	for _, change := range module.Reinterpretations {
-		ids = append(ids, change.ID)
-		if change.Rewrite == nil || !change.RunsWithoutFile {
-			t.Errorf("reinterpretation %q has Rewrite nil %t, RunsWithoutFile %t; want a Rewrite and RunsWithoutFile set", change.ID, change.Rewrite == nil, change.RunsWithoutFile)
-		}
-		if judges, want := change.FlagEntries != nil, change.ID == "beam-triage-batch-cap" || change.ID == "beam-triage-filer-wait"; judges != want {
-			t.Errorf("reinterpretation %q has FlagEntries set %t; want %t", change.ID, judges, want)
-		}
-	}
-	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-two-levels", "beam-autonomy-levels", "beam-autonomy-off-on", "beam-pull-request-merge-in", "beam-triage-batch-cap", "beam-triage-filer-wait"}
-	if !slices.Equal(ids, want) {
-		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
-	}
-}
-
-// Dropping the retired copies reinterpretation or the own scope one
-// leaves a hub's gate.yaml holding the retired copies key or the writer keys at scope diff.
-func TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	module, ok := Lookup("gate")
-	if !ok {
-		t.Fatal("Lookup(gate) found = false; want true")
-	}
-	var ids []string
-	for _, change := range module.Reinterpretations {
-		ids = append(ids, change.ID)
-	}
-	want := []string{gateslot.RetiredCopiesReinterpretationID, gateslot.OwnScopeReinterpretationID, gateslot.RiskProfileSettingsReinterpretationID, gateslot.FarmTierParallelPerFarmReinterpretationID, gateslot.DiffOnlyNarrowingReinterpretationID, gateslot.RustCratesNarrowingReinterpretationID, gateslot.EveryLanguageNarrowingReinterpretationID, gateslot.BurlerFixCommentsLintReinterpretationID, gateslot.FarmEnabledEveryFarmReinterpretationID, gateslot.TmuxTierNamedReinterpretationID}
-	if !slices.Equal(ids, want) {
-		t.Errorf("Lookup(gate).Reinterpretations IDs = %q; want %q", ids, want)
-	}
-}
 
 // The batcher module's load check refuses a broken profile even when no implementer names it.
 func TestLookup_BatcherChecksEveryProfile(t *testing.T) {
@@ -90,34 +39,6 @@ func TestLookup_BatcherChecksEveryProfile(t *testing.T) {
 	err := module.CheckLoad(configengine.Dirs{Anchor: anchor})
 	if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), "bogus") {
 		t.Errorf("CheckLoad() = %v; want ErrInvalid naming %q", err, "bogus")
-	}
-}
-
-// TestLookup_ProfilesMovesTheJacquardBlocksLast pins the profiles reinterpretations.
-// The arras blocks' carry runs after the drops, so it judges the defaults the retired arras and pawl drops left.
-// The retired arras drop removes that recipe's entries, and the pawl drop the default of a recipe with no block.
-// Dropping the carry gives a tuned profile's arras runs the template's values instead of the hub's tapestry ones.
-// The move of the jacquard blocks under arras runs last, so the retired arras drop never judges a moved block.
-//
-//testtiming:keep pins the order of the profiles module's Reinterpretations entries, which no walk test reads
-func TestLookup_ProfilesMovesTheJacquardBlocksLast(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	module, ok := Lookup("profiles")
-	if !ok {
-		t.Fatal("Lookup(profiles) found = false; want true")
-	}
-	var ids []string
-	for _, change := range module.Reinterpretations {
-		ids = append(ids, change.ID)
-		if change.Rewrite == nil {
-			t.Errorf("reinterpretation %q has no Rewrite; want one", change.ID)
-		}
-	}
-	// The per-recipe blocks change runs first, so every later change reads profiles of one block per recipe.
-	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-two-levels", "profiles-autonomy-levels", "profiles-autonomy-off-on", "profiles-drift-judge-ask-parent-default", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras", "profiles-triage-batch-cap", "profiles-triage-filer-wait"}
-	if !slices.Equal(ids, want) {
-		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}
 }
 
@@ -174,9 +95,7 @@ func TestModules_SeedOnlyAndHubWideFlags(t *testing.T) {
 	}
 }
 
-// Only the drift default change carries the board entries' run_settings and the local layers.
-//
-//testtiming:keep pins the orch, loom, motif, drift and batcher rows' Reinterpretations entries, which no walk test reads
+//testtiming:keep pins the IDs and order of the beam, gate, language and profiles rows' Reinterpretations, which no walk test reads
 func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -184,11 +103,10 @@ func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 		module  string
 		wantIDs []string
 	}{
-		{"orch", []string{"orch-remote-control-off-by-default"}},
-		{"loom", []string{"loom-code-auto-accept-escalates-blocking", "loom-raddle-auto-approve-every-level"}},
-		{"motif", []string{"motif-discussion-interactive-every-level"}},
-		{"drift", []string{"drift-skip-file-retired", "drift-judge-ask-parent-default"}},
-		{"batcher", []string{"batcher-active-retired"}},
+		{"beam", []string{"beam-autonomy-off-on"}},
+		{"gate", []string{"gate-narrowing-acts-on-every-language", "gate-farm-enabled-names-every-farm", "gate-hub-names-its-tmux-tier"}},
+		{"language", []string{"language-scribe-code-skills"}},
+		{"profiles", []string{"profiles-autonomy-off-on"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.module, func(t *testing.T) {
@@ -203,10 +121,8 @@ func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 				if change.Rewrite == nil {
 					t.Errorf("%s reinterpretation %q has a nil Rewrite; want the rewrite function", tt.module, change.ID)
 				}
-				carries := change.ID == "drift-judge-ask-parent-default"
-				if (change.CarryEntrySettings != nil) != carries || (change.CarryLocal != nil) != carries {
-					t.Errorf("%s reinterpretation %q has CarryEntrySettings set %t, CarryLocal set %t; want both %t",
-						tt.module, change.ID, change.CarryEntrySettings != nil, change.CarryLocal != nil, carries)
+				if want := tt.module == "beam"; change.RunsWithoutFile != want {
+					t.Errorf("%s reinterpretation %q has RunsWithoutFile %t; want %t", tt.module, change.ID, change.RunsWithoutFile, want)
 				}
 			}
 			if !slices.Equal(ids, tt.wantIDs) {

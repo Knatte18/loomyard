@@ -45,7 +45,7 @@ func TestSnapshotConfig_RestoresTheWalksOwnWritesAndKeepsAnotherProcesss(t *test
 	retiredLocal := configengine.LocalFile(anchor, "tapestry")
 	movedToLocal := configengine.LocalFile(anchor, "arras")
 	override := configengine.LocalFile(anchor, "beam")
-	marker := configengine.ReinterpretedMarker(anchor, dobbyengine.AutonomyLevelsReinterpretationID)
+	marker := configengine.ReinterpretedMarker(anchor, dobbyengine.AutonomyOffOnReinterpretationID)
 	stray := filepath.Join(configengine.ConfigDir(anchor), "stray.yaml")
 	const oldLoom, oldRetired, oldStray = "code_max_bounces: 2\n", "plan:\n  timeout_min: 30\n", "kept: 1\n"
 	writeConfigFile(t, loom, oldLoom)

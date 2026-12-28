@@ -3,7 +3,6 @@
 package dobbyengine
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -12,14 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestReinterpretAutonomyOffOn_AfterTheTwoLevelsNotice(t *testing.T) {
+func TestReinterpretAutonomyOffOn(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const (
-		noLevelFlag  = "sets no beam.autonomy"
-		wideningFlag = "sets beam.autonomy: off, which hands the orch the start queue's moves"
-	)
 	tests := []struct {
 		name     string
 		existing string
@@ -29,20 +24,20 @@ func TestReinterpretAutonomyOffOn_AfterTheTwoLevelsNotice(t *testing.T) {
 		wantCells map[string]string
 		// wantRewrote holds, for each rewrote line in order, the fragments it must contain.
 		wantRewrote [][]string
-		// wantFlag is the one of the two flags the notice holds, empty for neither.
-		wantFlag string
+		// wantKept are texts the rewritten file must still hold.
+		wantKept []string
 	}{
 		{
-			name:         "an earlier off stays and is flagged for the steps it now hands the orch",
-			existing:     "autonomy: off\nmax_runs: 3\n",
+			name:         "an off stays",
+			existing:     "# keep this\nautonomy: off\nmax_runs:   3\n",
 			wantAutonomy: "off",
-			wantFlag:     wideningFlag,
 		},
 		{
-			name:         "a halts becomes off",
-			existing:     "autonomy: halts\n",
+			name:         "a halts becomes off, and comments and other keys stay",
+			existing:     "# the beam's settings\nautonomy: halts  # operator settles\nmax_runs: 3\n",
 			wantAutonomy: "off",
 			wantRewrote:  [][]string{{"beam.autonomy: halts is retired; it now reads off, which keeps what it meant"}},
+			wantKept:     []string{"# the beam's settings", "# operator settles", "max_runs: 3"},
 		},
 		{
 			name:         "a full becomes on",
@@ -116,29 +111,26 @@ func TestReinterpretAutonomyOffOn_AfterTheTwoLevelsNotice(t *testing.T) {
 			wantRewrote:  [][]string{{"steps the operator had kept that the orch now takes", "accept-held@full: held, resume@halts: operator"}},
 		},
 		{
-			name:     "a file that sets no level is flagged with the template's off",
+			name:     "a file that sets no level stays as it is",
 			existing: "max_runs: 3\n",
-			wantFlag: noLevelFlag,
 		},
+		{name: "an empty file stays empty"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			noticed, noticeRewrote, flagged, err := ReinterpretAutonomyTwoLevels([]byte(tt.existing), nil)
-			if err != nil || string(noticed) != tt.existing || len(noticeRewrote) != 0 {
-				t.Fatalf("ReinterpretAutonomyTwoLevels() = %q, rewrote %q, %v; want the file back unchanged", noticed, noticeRewrote, err)
-			}
-			for _, flag := range []string{noLevelFlag, wideningFlag} {
-				flags := slices.ContainsFunc(flagged, func(line string) bool { return strings.Contains(line, flag) })
-				if want := tt.wantFlag == flag; flags != want {
-					t.Errorf("flagged = %q; want a line containing %q: %v", flagged, flag, want)
-				}
-			}
-
-			got, rewrote, flagged, err := ReinterpretAutonomyOffOn(noticed, nil)
+			got, rewrote, flagged, err := ReinterpretAutonomyOffOn([]byte(tt.existing), nil)
 			if err != nil || len(flagged) != 0 {
 				t.Fatalf("ReinterpretAutonomyOffOn() flagged = %q, %v; want neither", flagged, err)
+			}
+			if len(tt.wantRewrote) == 0 && string(got) != tt.existing {
+				t.Errorf("ReinterpretAutonomyOffOn() = %q; want the input back byte for byte %q", got, tt.existing)
+			}
+			for _, kept := range tt.wantKept {
+				if !strings.Contains(string(got), kept) {
+					t.Errorf("output = %q; want it to keep %q", got, kept)
+				}
 			}
 			if len(rewrote) != len(tt.wantRewrote) {
 				t.Fatalf("ReinterpretAutonomyOffOn() rewrote = %q; want %d lines", rewrote, len(tt.wantRewrote))

@@ -40,9 +40,6 @@ func newDAGFromProfile(name string, p profile) (Batcher, error) {
 
 // costParamsFromProfile returns the budget, max_cards and weights of a profile that sets hard limits.
 func costParamsFromProfile(name string, p profile) (CostParams, error) {
-	if p.AloneAbove != nil {
-		return CostParams{}, retiredProfileKeyError(p.file, p.layer, name, "alone_above")
-	}
 	if p.Budget == nil {
 		return CostParams{}, configengine.MarkInvalid(fmt.Errorf("batcher.yaml: %s is missing", profileKeyName(name, budgetLeaf)))
 	}

@@ -151,19 +151,20 @@ Writing a hub base file, from any package: only the units the hub tuned, never a
 Changing a hub config value's meaning: its module carries a `configreg.Reinterpretation`
 that rewrites the value to its old meaning or flags it with a way forward.
 Only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch.
-A board with no module's config file has no earlier value to carry:
+Remove it once every hub holds that marker and, when it has a `CarryLocal`, every machine its `carried-<id>` one.
+Never use its ID again.
+A board with no config file has nothing to carry:
 `fabric clone` marks every reinterpretation there through `hubreconcile.MarkReinterpretationsOnFirstWrite`
-before its first config write, and the walk and `fabric reconcile` do the same.
+before its first config write, as do the walk and `fabric reconcile`.
 
-A hub that holds a whole per-name entry, such as a gate key's tiers, pins values in it that it never chose.
+A hub that holds a whole per-name entry, such as a gate key's tiers, pins values it never chose.
 A reinterpretation may move such a value to the new default, reporting each move;
 a value the hub chose keeps its meaning or is flagged.
 
 Moving a key ships a move table on the module's `ConfigSpec`.
-A change of a file's shape that no move table can say ships an `Upgrade` there instead,
+A file-shape change no move table can say ships an `Upgrade` there instead,
 so no hub stops before its files are rewritten.
-A name that comes back with another meaning needs a mark that tells its old uses from its new ones,
-as the current `beam.autonomy` level `off` does for `beam.autonomy_cells` entries.
+A name reused with another meaning needs a mark that tells its old uses from its new ones.
 A refusal over a newer build's value is a build skew, marked by `configengine.RefusalOfNewerBuild`: use the current binary.
 
 Beyond the two tests named above, review holds this file's rules.

@@ -812,7 +812,6 @@ func TestServerVerbs_TmuxCalls(t *testing.T) {
 		{"LoadConfigModuleArg", testLoadConfigModuleArgIsThreadedThrough},
 		{"LoadConfigUninitialized", testLoadConfigUninitializedFallsBack},
 		{"LoadConfigUnknownKeys", testLoadConfigUnknownKeysAreIgnored},
-		{"RenameBoardPolicySkill", testRenameBoardPolicySkill},
 		{"WatchdogTemplateDefault", testWatchdogTemplateDefault},
 		{"SpawnWatchdogReturnsWithoutSpawning", testSpawnWatchdogReturnsWithoutSpawning},
 		{"LoadStateUnreadableFile", testLoadStateUnreadableFile},

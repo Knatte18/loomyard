@@ -152,6 +152,9 @@ type recipeRename struct {
 	from, to string
 }
 
+// formerArrasRecipe names the arras recipe's former name, jacquard, as a profile block key and a defaults key.
+const formerArrasRecipe = "jacquard"
+
 // recipeRenames lists every recipe lym renamed.
 // No recipe carries a from name, so a block or defaults entry keyed by one is refused, never read.
 var recipeRenames = []recipeRename{{from: "loom", to: shedrun.RecipeTapestry}, {from: formerArrasRecipe, to: shedrun.RecipeArras}}

@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -30,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
@@ -428,40 +426,32 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: false\nmax_runs: 3\nautonomy_cells:\n  task-from-note@full: operator\n  queue-move@off: orch\n",
 		"fixture: the pair's beam.yaml sets a renamed value, a cell of a folded row and one of the earlier level off")
 	// The copied hub's board tracks the markers of the reinterpretations under test.
-	// They move the hub to the autonomy levels off and on and carry drift.judge_ask_parent's new default.
-	// They also flag the settings that now apply at every level, and rename scribe's skills.
-	// This machine has carried the default change into its local drift files.
+	// They move the hub to the autonomy levels off and on, rename scribe's skills and rewrite the test-only slack value.
+	// This machine has carried the slack change into its local slack files.
 	// Every one of those steps is made pending again, so the walk carries each file kind.
 	var pendingMarkers []string
 	for _, id := range []string{
-		dobbyengine.AutonomyLevelsReinterpretationID, dobbyengine.ProfileAutonomyLevelsReinterpretationID,
-		dobbyengine.AutonomyTwoLevelsReinterpretationID, dobbyengine.ProfileAutonomyTwoLevelsReinterpretationID,
 		dobbyengine.AutonomyOffOnReinterpretationID, dobbyengine.ProfileAutonomyOffOnReinterpretationID,
-		driftengine.JudgeAskParentDefaultReinterpretationID, driftengine.ProfileJudgeAskParentDefaultReinterpretationID,
-		loomengine.RaddleAutoApproveEveryLevelReinterpretationID, loomengine.DiscussionInteractiveEveryLevelReinterpretationID,
 		languageconfig.ScribeCodeSkillsReinterpretationID,
 	} {
 		pendingMarkers = append(pendingMarkers, filepath.ToSlash(configengine.ReinterpretedMarkerRel(id)))
 	}
 	gitkit.Git(t, board, append([]string{"rm", "-q", "--"}, pendingMarkers...)...)
 	gitkit.Git(t, board, "commit", "-q", "-m", "fixture: the reinterpretations under test not yet applied")
-	if err := os.Remove(filepath.Join(configengine.ScratchDir(board), "carried-"+driftengine.JudgeAskParentDefaultReinterpretationID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(filepath.Join(configengine.ScratchDir(board), "carried-"+fakeReinterpretationID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("remove the machine's carried marker: %v", err)
 	}
 	pairBeamLocal := configengine.LocalFile(pair, "beam")
 	filekit.Write(t, pairBeamLocal, "autonomy: full\n")
 	gitkit.CommitFile(t, board, beamRel, "autonomy: halts\nautonomy_cells:\n  task-from-note@full: operator\n  release-draft@halts: orch\n  resume@halts: operator\n  cancel@off: operator\n",
 		"fixture: the hub's beam.yaml holds the earlier level name halts and cells of folded and removed rows and of the earlier level off")
-	driftRel, motifRel := configengine.ConfigFileRel("drift"), configengine.ConfigFileRel("motif")
-	pairDriftLocal := configengine.LocalFile(pair, "drift")
-	gitkit.CommitFile(t, board, driftRel, "judge_ask_parent: false\njudge_interactive: true\n", "fixture: the hub's drift.yaml holds an explicit judge_ask_parent false")
-	gitkit.CommitFile(t, board, motifRel, "discussion:\n  interactive: true\n", "fixture: the hub's motif.yaml sets discussion.interactive")
+	pairSlackLocal := configengine.LocalFile(pair, "slack")
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("language"),
 		"skills: ['scribe:golang-comments', 'scribe:golang-testing', 'scribe:golang-code', 'scribe:golang-build', 'scribe:python-comments'] # such as scribe:golang-comments\n",
 		"fixture: the hub's language.yaml names scribe's old skills beside a new one")
-	filekit.Write(t, pairDriftLocal, "judge_ask_parent: false\n")
+	filekit.Write(t, pairSlackLocal, "remind_after_min: 10\n")
 	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
-		`"run_settings":{"beam":{"autonomy":"halts"},"drift":{"judge_ask_parent":false}}}]}`, "fixture: an entry whose run_settings hold the level halts and a judge_ask_parent false")
+		`"run_settings":{"beam":{"autonomy":"halts"},"slack":{"remind_after_min":10}}}]}`, "fixture: an entry whose run_settings hold the level halts and the old slack value")
 	gitkit.CommitFile(t, board, slackRel, "remind_after_min: 10\n", "fixture: slack.yaml holding the value the reinterpretation rewrites")
 	unmarkReinterpretation(t, board)
 	const lightDarn = "  darn:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: \"opus[medium]\"}}\n"
@@ -472,7 +462,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	const solidDarnFollowed = "  darn:\n    loom: {code: {max_bounces: 5, hard_max_bounces: 3, reviewer_model: \"opus[medium]\"}}\n"
 	olderTemplate := strings.Replace(strings.Replace(runprofile.ConfigTemplate(), lightDarn, lightDarnSolo, 1), solidDarn, solidDarnBase, 1)
 	hubProfiles := strings.Replace(olderTemplate, solidDarnBase, solidDarnTuned, 1) +
-		"mine:\n  darn:\n    loom: {code_max_bounces: 3}\n    beam: {autonomy: halts}\n    drift: {judge_ask_parent: false}\n"
+		"mine:\n  darn:\n    loom: {code_max_bounces: 3}\n    beam: {autonomy: halts}\n"
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("profiles"), hubProfiles, "fixture: profiles seeded from an older template, with solid's darn rounds tuned")
 	gitkit.CommitFile(t, board, configengine.TemplateBaseFileRel("profiles"), olderTemplate, "fixture: the older template as the profiles' base")
 	// The stamp names the running build, but the deleted repo default makes it stale.
@@ -545,10 +535,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		{configengine.ConfigFile(board, "beam"), map[string]any{"autonomy": "off", "autonomy_cells": noteToTaskCells}},
 		{filepath.Join(pairRecords, beamRel), wantPairBeam},
 		{pairBeamLocal, map[string]any{"autonomy": "on"}},
-		// The hub's drift.yaml loses the false that once had a meaning at the level off only, and keeps judge_interactive.
-		{configengine.ConfigFile(board, "drift"), map[string]any{"judge_interactive": true}},
-		// The hub's motif.yaml is only flagged.
-		{configengine.ConfigFile(board, "motif"), map[string]any{"discussion": map[string]any{"interactive": true}}},
+		{pairSlackLocal, map[string]any{"remind_after_min": 600}},
 		// The hub's language.yaml names each code skill once and no build skill.
 		{configengine.ConfigFile(board, "language"), map[string]any{"skills": []any{"scribe:golang-code", "scribe:golang-testing", "scribe:python-code"}}},
 	} {
@@ -558,21 +545,15 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			t.Errorf("%s = %q, %v; want %v", tt.file, data, err, tt.want)
 		}
 	}
-	if got := yamlValues(t, readOrEmpty(t, pairDriftLocal)); len(got) != 0 {
-		t.Errorf("pair local drift.yaml values = %v after the walk; want the judge_ask_parent false carried away", got)
-	}
 	if got := readOrEmpty(t, configengine.ConfigFile(board, "slack")); got != "remind_after_min: 600\n" {
 		t.Errorf("board slack.yaml = %q after the walk; want the value rewritten to 600", got)
 	}
-	if got := boardRunSettings(t, h); got != `{"beam":{"autonomy":"off"}}` {
-		t.Errorf("board entry run_settings = %s after the walk; want the level halts rewritten to off and the judge_ask_parent false dropped", got)
+	if got := boardRunSettings(t, h); got != `{"beam":{"autonomy":"off"},"slack":{"remind_after_min":600}}` {
+		t.Errorf("board entry run_settings = %s after the walk; want the level halts rewritten to off and the slack value to 600", got)
 	}
 	profiles := readOrEmpty(t, configengine.ConfigFile(board, "profiles"))
 	if !strings.Contains(profiles, "autonomy: \"off\"") {
 		t.Errorf("board profiles.yaml = %q; want the operator's added profile's level halts rewritten to off", profiles)
-	}
-	if strings.Contains(profiles, "judge_ask_parent") {
-		t.Errorf("board profiles.yaml = %q; want the operator's added profile's judge_ask_parent false dropped", profiles)
 	}
 	if strings.Contains(profiles, lightDarnSolo) || !strings.Contains(profiles, lightDarn) {
 		t.Errorf("board profiles.yaml = %q; want light's darn block to follow the template and drop its solo fan", profiles)
@@ -623,7 +604,6 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			"beam.yaml beam.autonomy: halts is retired; it now reads off",
 			"profiles.yaml mine.darn beam.autonomy: halts is retired; it now reads off",
 			"note-to-task@on", "release-draft@halts", "resume@halts: operator", "cancel@off: operator goes",
-			"judge_ask_parent", "judge_interactive", "discussion.interactive",
 			"language.yaml renamed scribe:<language>-comments", "language.yaml dropped scribe:<language>-build",
 		} {
 			if !strings.Contains(rewrites[0], want) {
@@ -634,19 +614,18 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	if carries := linesHolding(board, "carried the renaming of beam.autonomy's halts, false and true"); len(carries) != 1 || !strings.Contains(carries[0], pairBeamLocal) {
 		t.Errorf("carry notices = %q; want one naming %s", carries, pairBeamLocal)
 	}
-	if carries := linesHolding(board, "carried the change "+driftengine.JudgeAskParentDefaultReinterpretationID); len(carries) != 1 || !strings.Contains(carries[0], pairDriftLocal) {
-		t.Errorf("local drift carry notices = %q; want one naming %s", carries, pairDriftLocal)
+	if carries := linesHolding(board, "carried the change "+fakeReinterpretationID); len(carries) != 1 || !strings.Contains(carries[0], pairSlackLocal) {
+		t.Errorf("local slack carry notices = %q; want one naming %s", carries, pairSlackLocal)
 	}
 	assertStamped(t, geom, true, "after the walk")
 
 	// A second walk lands no commit, leaves every per-worktree file byte-identical and mails nothing.
-	// The reinterpretation's marker is in place, so slack.yaml's old value, committed again, is left alone.
+	// The slack reinterpretation's markers are in place.
+	// The old value, set again in the hub file and the local one, therefore stays.
 	gitkit.CommitFile(t, board, slackRel, "remind_after_min: 10\n", "fixture: the old value again after the marker")
 	// A cell at off set after the pair's marker is one of the current level, so the walk keeps it.
 	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy_cells:\n  queue-move@off: operator\n", "fixture: a cell of the current level off")
-	// A judge_ask_parent false set after the carries is a choice, so the walk keeps it in the hub file and the local one.
-	gitkit.CommitFile(t, board, driftRel, "judge_ask_parent: false\njudge_interactive: true\n", "fixture: the judge_ask_parent false again after the marker")
-	filekit.Write(t, pairDriftLocal, "judge_ask_parent: false\n")
+	filekit.Write(t, pairSlackLocal, "remind_after_min: 10\n")
 	removeStamp(t, geom)
 	boardAfter, primeAfter, pairAfter := commitCount(t, board), commitCount(t, primeRecords), commitCount(t, pairRecords)
 	filesBefore := map[string]map[string]string{"prime": configFilesOf(t, prime), "pair": configFilesOf(t, pair)}
@@ -666,11 +645,8 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	if got := readOrEmpty(t, configengine.ConfigFile(board, "slack")); got != "remind_after_min: 10\n" {
 		t.Errorf("board slack.yaml = %q after the second walk; want it left alone beside the marker", got)
 	}
-	if got, want := yamlValues(t, readOrEmpty(t, configengine.ConfigFile(board, "drift"))), map[string]any{"judge_ask_parent": false, "judge_interactive": true}; !reflect.DeepEqual(got, want) {
-		t.Errorf("board drift.yaml values = %v after the second walk; want %v kept beside the markers", got, want)
-	}
-	if got, want := yamlValues(t, readOrEmpty(t, pairDriftLocal)), map[string]any{"judge_ask_parent": false}; !reflect.DeepEqual(got, want) {
-		t.Errorf("pair local drift.yaml values = %v after the second walk; want %v kept beside the markers", got, want)
+	if got, want := yamlValues(t, readOrEmpty(t, pairSlackLocal)), map[string]any{"remind_after_min": 10}; !reflect.DeepEqual(got, want) {
+		t.Errorf("pair local slack.yaml values = %v after the second walk; want %v kept beside the marker", got, want)
 	}
 	if got := orchMail.lines(board); len(got) != mailedBefore {
 		t.Errorf("orch mail after the second walk = %q; want nothing beyond the first walk's", got[mailedBefore:])

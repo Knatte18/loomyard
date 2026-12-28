@@ -21,26 +21,6 @@ import (
 // chooser is the implementer key the Named calls of these tests cite as the one that chose the profile.
 const chooser = "weaver.batch_profile"
 
-// assertRetiredKey fails the test unless err wraps ErrRetiredKey exactly when want is set.
-// A retired-key error offers the reconcile way forward exactly when handDeleteOnly is not set.
-func assertRetiredKey(t *testing.T, err error, want, handDeleteOnly bool) {
-	t.Helper()
-	if got := errors.Is(err, batcher.ErrRetiredKey); got != want {
-		t.Errorf("error %q wraps ErrRetiredKey = %v; want %v", err.Error(), got, want)
-	}
-	if want {
-		if !errors.Is(err, configengine.ErrInvalid) {
-			t.Errorf("retired-key error %q is not marked configengine.ErrInvalid", err.Error())
-		}
-		if !strings.Contains(err.Error(), "by hand") {
-			t.Errorf("retired-key error %q lacks the hand-delete way forward", err.Error())
-		}
-		if offersReconcile := strings.Contains(err.Error(), `"lym config reconcile --apply"`); offersReconcile == handDeleteOnly {
-			t.Errorf("retired-key error %q offers the reconcile way forward = %v; want %v", err.Error(), offersReconcile, !handDeleteOnly)
-		}
-	}
-}
-
 // assertLoadError fails the test unless err is a load error marked configengine.ErrInvalid holding every wantErrWith.
 func assertLoadError(t *testing.T, call string, err error, wantErrWith []string) {
 	t.Helper()
@@ -75,14 +55,6 @@ func TestNamed(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	template := batcher.ConfigTemplate()
-	var templateKeys map[string]any
-	if err := yaml.Unmarshal([]byte(template), &templateKeys); err != nil {
-		t.Fatalf("ConfigTemplate() does not parse as YAML: %v", err)
-	}
-	if _, held := templateKeys["active"]; held {
-		t.Fatalf("ConfigTemplate() holds the retired active key:\n%s", template)
-	}
-	activeWayForward := []string{"batcher.active", "no longer exists", "weaver.batch_profile"}
 	tests := []struct {
 		name string
 		// seed prepares baseDir; a nil seed leaves it bare, with no _lym/ at all.
@@ -90,10 +62,6 @@ func TestNamed(t *testing.T) {
 		profile     string
 		wantName    string
 		wantErrWith []string
-		// wantRetired asserts the error wraps ErrRetiredKey.
-		wantRetired bool
-		// wantHandDeleteOnly asserts the retired-key way forward offers no reconcile verb.
-		wantHandDeleteOnly bool
 	}{
 		{
 			name:     "templateProfileResolvesByName",
@@ -195,74 +163,12 @@ func TestNamed(t *testing.T) {
 			wantErrWith: []string{"batcher.yaml", "wide", "budget"},
 		},
 		{
-			name: "retiredAloneAboveErrors",
-			seed: func(t *testing.T, baseDir string) {
-				seedConfig(t, baseDir, "batcher", strings.Replace(template, "    budget: ", "    alone_above: 1200000\n    budget: ", 1))
-			},
-			profile:     "wide",
-			wantErrWith: []string{"batcher.yaml", "wide", "alone_above"},
-			wantRetired: true,
-		},
-		{
-			name: "retiredMasterBaseErrors",
-			seed: func(t *testing.T, baseDir string) {
-				seedConfig(t, baseDir, "batcher", strings.Replace(template, "orientation: 31400", "master_base: 52000", 1))
-			},
-			profile:     "wide",
-			wantErrWith: []string{"batcher.yaml", "wide", "master_base"},
-			wantRetired: true,
-		},
-		{
-			name: "retiredAloneAboveInAnOperatorNamedProfileOffersOnlyTheHandDelete",
-			seed: func(t *testing.T, baseDir string) {
-				operatorCopy := strings.Replace(template, "  wide:", "  mine:", 1)
-				seedConfig(t, baseDir, "batcher", strings.Replace(operatorCopy, "    budget: ", "    alone_above: 1200000\n    budget: ", 1))
-			},
-			profile:            "mine",
-			wantErrWith:        []string{"batcher.yaml", "mine", "alone_above"},
-			wantRetired:        true,
-			wantHandDeleteOnly: true,
-		},
-		{
 			name: "maxCardsBelowTwoErrors",
 			seed: func(t *testing.T, baseDir string) {
 				seedConfig(t, baseDir, "batcher", strings.Replace(template, "max_cards: 6", "max_cards: 1", 1))
 			},
 			profile:     "wide",
 			wantErrWith: []string{"batcher.yaml", "wide", "max_cards"},
-		},
-		{
-			name: "retiredActiveIsRefusedNamingTheImplementerKey",
-			seed: func(t *testing.T, baseDir string) {
-				seedConfig(t, baseDir, "batcher", "active: wide\n"+template)
-			},
-			profile:     "wide",
-			wantErrWith: activeWayForward,
-			wantRetired: true,
-		},
-		{
-			name: "retiredActiveInTheLocalFileIsRefusedNamingThatFile",
-			seed: func(t *testing.T, baseDir string) {
-				seedConfig(t, baseDir, "batcher", template)
-				localFile := configengine.LocalFile(baseDir, "batcher")
-				if err := os.MkdirAll(filepath.Dir(localFile), 0o755); err != nil {
-					t.Fatalf("mkdir local config dir: %v", err)
-				}
-				if err := os.WriteFile(localFile, []byte("active: wide\n"), 0o644); err != nil {
-					t.Fatalf("write local config file: %v", err)
-				}
-			},
-			profile:     "wide",
-			wantErrWith: []string{"batcher.local.yaml", "batcher.active", "weaver.batch_profile"},
-			wantRetired: true,
-		},
-		{
-			name: "retiredEmptyActiveIsRefusedToo",
-			seed: func(t *testing.T, baseDir string) {
-				seedConfig(t, baseDir, "batcher", `active: ""`+"\n")
-			},
-			wantErrWith: activeWayForward,
-			wantRetired: true,
 		},
 	}
 	for _, tt := range tests {
@@ -276,7 +182,6 @@ func TestNamed(t *testing.T) {
 			got, err := batcher.Named(configengine.Dirs{Anchor: baseDir}, tt.profile, chooser)
 			if len(tt.wantErrWith) > 0 {
 				assertLoadError(t, "Named", err, tt.wantErrWith)
-				assertRetiredKey(t, err, tt.wantRetired, tt.wantHandDeleteOnly)
 				return
 			}
 			if err != nil {
@@ -295,8 +200,6 @@ func TestNamed(t *testing.T) {
 		profile      string
 		wantName     string
 		wantErrWith  []string
-		// wantDefaultFileInError asserts the error names the repo default's file and wraps ErrRetiredKey.
-		wantDefaultFileInError bool
 	}{
 		{
 			name:         "worktreeProfilesAddToTheDefaults",
@@ -318,22 +221,6 @@ func TestNamed(t *testing.T) {
 			profile:     "wide",
 			wantErrWith: []string{"batcher.yaml", "wide", "max_cards"},
 		},
-		{
-			name:                   "retiredKeyInRepoDefaultNamesDefaultFileAndDefaultLayerReconcile",
-			repoDefault:            strings.Replace(template, "    budget: ", "    alone_above: 1200000\n    budget: ", 1),
-			worktreeFile:           "profiles:\n  mine:\n    batchifier: identity\n",
-			profile:                "wide",
-			wantErrWith:            []string{"alone_above", `or run "lym config reconcile --layer default --apply"`, "the orch runs it"},
-			wantDefaultFileInError: true,
-		},
-		{
-			name:                   "retiredActiveInRepoDefaultNamesDefaultFileAndDefaultLayerReconcile",
-			repoDefault:            "profiles: {}\nactive: wide\n",
-			worktreeFile:           "profiles:\n  mine:\n    batchifier: identity\n",
-			profile:                "mine",
-			wantErrWith:            []string{"batcher.active", "weaver.batch_profile", `or run "lym config reconcile --layer default --apply"`},
-			wantDefaultFileInError: true,
-		},
 	}
 	for _, tt := range hubTests {
 		t.Run("hubStack/"+tt.name, func(t *testing.T) {
@@ -347,14 +234,6 @@ func TestNamed(t *testing.T) {
 			got, err := batcher.Named(configengine.Dirs{Anchor: anchor, Board: boardDir}, tt.profile, chooser)
 			if len(tt.wantErrWith) > 0 {
 				assertLoadError(t, "Named", err, tt.wantErrWith)
-				if tt.wantDefaultFileInError {
-					if wantFile := configengine.ConfigFile(boardDir, "batcher"); !strings.Contains(err.Error(), wantFile) {
-						t.Errorf("Named error = %q; want it to name the repo default %q", err.Error(), wantFile)
-					}
-					if !errors.Is(err, batcher.ErrRetiredKey) {
-						t.Errorf("Named error = %q; want it to wrap ErrRetiredKey", err.Error())
-					}
-				}
 				return
 			}
 			if err != nil {
@@ -376,7 +255,6 @@ func TestLoadProfiles(t *testing.T) {
 		// wantBuilt maps each profile name to the name of the batchifier built for it.
 		wantBuilt   map[string]string
 		wantErrWith []string
-		wantRetired bool
 	}{
 		{
 			name:      "templateBuildsItsProfiles",
@@ -392,12 +270,6 @@ func TestLoadProfiles(t *testing.T) {
 			config:      "profiles:\n  mine:\n    batchifier: bogus\n",
 			wantErrWith: []string{"batcher.yaml", "mine", "bogus"},
 		},
-		{
-			name:        "retiredActiveRefuses",
-			config:      "active: cautious\n",
-			wantErrWith: []string{"batcher.active", "weaver.batch_profile"},
-			wantRetired: true,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -410,7 +282,6 @@ func TestLoadProfiles(t *testing.T) {
 			got, err := batcher.LoadProfiles(configengine.Dirs{Anchor: baseDir})
 			if len(tt.wantErrWith) > 0 {
 				assertLoadError(t, "LoadProfiles", err, tt.wantErrWith)
-				assertRetiredKey(t, err, tt.wantRetired, false)
 				return
 			}
 			if err != nil {
@@ -467,7 +338,6 @@ func TestProfileCoefficients(t *testing.T) {
 		profile     string
 		want        batcher.Weights
 		wantErrWith []string
-		wantRetired bool
 	}{
 		{
 			name:    "validProfile",
@@ -509,20 +379,6 @@ func TestProfileCoefficients(t *testing.T) {
 			wantErrWith: []string{"batcher.yaml", "batch_growth"},
 		},
 		{
-			name:        "retiredStartupContext",
-			config:      valid + "      startup_context: 60000\n",
-			profile:     "tuned",
-			wantErrWith: []string{"batcher.yaml", "tuned", "startup_context"},
-			wantRetired: true,
-		},
-		{
-			name:        "retiredMasterBase",
-			config:      valid + "      master_base: 52000\n",
-			profile:     "tuned",
-			wantErrWith: []string{"batcher.yaml", "tuned", "master_base"},
-			wantRetired: true,
-		},
-		{
 			name:        "unknownKey",
 			config:      valid + "      bogus_weight: 1\n",
 			profile:     "tuned",
@@ -538,7 +394,6 @@ func TestProfileCoefficients(t *testing.T) {
 			got, err := weightsOf(t, configengine.Dirs{Anchor: baseDir}, tt.profile)
 			if len(tt.wantErrWith) > 0 {
 				assertLoadError(t, "Named", err, tt.wantErrWith)
-				assertRetiredKey(t, err, tt.wantRetired, true)
 				return
 			}
 			if err != nil {

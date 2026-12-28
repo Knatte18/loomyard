@@ -100,7 +100,6 @@ var registry = map[string]entry{
 				}
 				return claudeengine.ValidateBatchingNudge(claude)
 			},
-			Reinterpretations: []Reinterpretation{{ID: claudeengine.PacingWeightsRescaledReinterpretationID, Rewrite: claudeengine.FlagRescaledPacingWeights}},
 		},
 	},
 	"codex": {

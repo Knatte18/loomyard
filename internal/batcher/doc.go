@@ -21,8 +21,6 @@
 // A cost or dag profile's budget must be present and positive;
 // max_cards must be at least 2;
 // and every weights coefficient must be present, non-negative and known.
-// The retired keys are the top-level active, a profile's alone_above, and master_base and startup_context in weights:.
-// An error over a retired key wraps ErrRetiredKey.
 //
 // The template's profiles are these:
 //   - wide is the dag batchifier at a larger budget than the other profiles.

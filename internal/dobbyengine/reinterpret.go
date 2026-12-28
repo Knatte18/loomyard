@@ -1,56 +1,23 @@
-// reinterpret.go carries a hub across changes to which beam values are valid and what they mean.
-// It rewrites or flags them in the hub's and the worktrees' beam.yaml files, the run profiles and the board's entries.
+// reinterpret.go names the renamed beam values and what each now reads.
+// It rewrites them in beam.yaml files, run profiles and a board entry's run settings.
+// It flags those it leaves in a worktree's files.
 
 package dobbyengine
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"iter"
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
-
-// PerTaskSettingsReinterpretationID names the per-task lookup change.
-// That change moved beam.pull_request and beam.land_notice onto the lookup.
-const PerTaskSettingsReinterpretationID = "beam-per-task-settings"
-
-// The values the per-task lookup retired, which no layer may hold now.
-const (
-	retiredPullRequestRequired = "required"
-	retiredLandNoticeAll       = "all"
-	retiredLandNoticePerTask   = "per-task"
-)
-
-// requiredLoss says what the review that replaces a retired required no longer does.
-const requiredLoss = "review does not keep what required meant: `lym beam ready` no longer refuses a beam with no pull request" +
-	" recorded, and a task missing an origin fact now lands locally instead of halting"
-
-// requiredWayForward says how to make every landing go through a pull request again.
-const requiredWayForward = "to require a pull request for every landing, require pull requests with GitHub branch rules" +
-	" on the parent branch, which review follows; `lym config beam --set pull_request=trail` in the prime's worktree" +
-	" also demands one for every landing that inherits the prime's value, but it opens and squash-merges that pull request on GitHub at once, with no review"
-
-// retiredReplacements maps each key's value the per-task lookup retired to the value that stands in for it.
-func retiredReplacements() map[string]map[string]string {
-	return map[string]map[string]string{
-		PullRequestKey: {retiredPullRequestRequired: PullRequestReview},
-		LandNoticeKey:  {retiredLandNoticeAll: LandNoticeOn, retiredLandNoticePerTask: LandNoticeOff},
-	}
-}
-
-// PullRequestModesReinterpretationID names the change that renamed beam.pull_request's on to review and merge to trail.
-const PullRequestModesReinterpretationID = "beam-pull-request-modes"
 
 // The beam.pull_request values the mode names replaced.
 const (
@@ -64,55 +31,6 @@ func renamedModes() map[string]map[string]string {
 		PullRequestKey: {renamedPullRequestOn: PullRequestReview, renamedPullRequestMerge: PullRequestTrail},
 	}
 }
-
-// ReinterpretPullRequestModes carries a hub's beam config across the renamed values of beam.pull_request.
-// An on in the hub file becomes review and a merge becomes trail.
-// A merge keeps what it meant.
-// An on does too, except that its review now ends only on the operator's word whatever the beam.autonomy.
-// The own beam.yaml files of each worktree it is told are read too.
-// A renamed value in one is flagged, and the reconcile walk of that worktree rewrites it.
-// Only a value in a worktree's local file is flagged with the way forward.
-// A read that fails is flagged and never fails the reinterpretation.
-// A file with no renamed value is returned unchanged.
-func ReinterpretPullRequestModes(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedModes())
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	worktreeFlags, _ := flagRetiredValues(worktrees, renamedModes())
-	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
-}
-
-// PullRequestMergeInReinterpretationID names the change that took merge-in from the values a layer may set.
-// The key is beam.pull_request.
-const PullRequestMergeInReinterpretationID = "beam-pull-request-merge-in"
-
-// ReinterpretPullRequestMergeIn reports each worktree's own beam.yaml file that still sets beam.pull_request to merge-in.
-// No value stands in for merge-in, so nothing is rewritten:
-// each such file is flagged with the values the key takes and the command that sets one.
-// A merge-in in the hub file is not flagged here, since beam.yaml does not load with it.
-// A worktree whose files cannot be read is flagged too and never fails the reinterpretation.
-// The hub file's bytes come back unchanged.
-func ReinterpretPullRequestMergeIn(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	for _, worktree := range worktrees {
-		label := worktreeLabel(worktree)
-		value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, PullRequestKey)
-		if err != nil {
-			flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
-			continue
-		}
-		if !set || value != PullRequestMergeIn {
-			continue
-		}
-		local := path == configengine.LocalFile(worktree.Anchor, beamsetting.Module)
-		flagged = append(flagged, fmt.Sprintf("%s sets %s: %s, which no layer takes now, so beam.yaml stops loading there; way forward: run `%s --set %s=<%s>` in %s",
-			path, keyName(PullRequestKey), PullRequestMergeIn, beamSetCommand(local), PullRequestKey, strings.Join(beamsetting.PullRequestValues(), "|"), label))
-	}
-	return existing, nil, flagged, nil
-}
-
-// AutonomyUnattendedReinterpretationID names the change that renamed beam.autonomy's unattended, the level now called on.
-const AutonomyUnattendedReinterpretationID = "beam-autonomy-full"
 
 // renamedAutonomyUnattended maps beam.autonomy's unattended to the level that now means the same.
 func renamedAutonomyUnattended() map[string]map[string]string {
@@ -129,264 +47,6 @@ func renamedAutonomyBooleans() map[string]map[string]string {
 	}
 }
 
-// ReinterpretAutonomyUnattended carries a hub's beam config across the renaming of beam.autonomy's unattended to on.
-// An unattended in the hub file becomes on, which keeps what it meant.
-// The own beam.yaml files of each worktree it is told are read too.
-// An unattended in one is flagged, and the reconcile walk of that worktree rewrites it.
-// Only a value in a worktree's local file is flagged with the way forward.
-// A read that fails is flagged and never fails the reinterpretation.
-// A file with no renamed value is returned unchanged.
-func ReinterpretAutonomyUnattended(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedAutonomyUnattended())
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	worktreeFlags, _ := flagRetiredValues(worktrees, renamedAutonomyUnattended())
-	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
-}
-
-// AutonomyLevelsReinterpretationID names the change that renamed beam.autonomy's false and true to levels.
-const AutonomyLevelsReinterpretationID = "beam-autonomy-levels"
-
-// ReinterpretAutonomyLevels carries a hub's beam config across the renaming of beam.autonomy's levels.
-// The renamed levels are false and true, which both become off.
-// A true keeps what it meant, and a false gains the steps off gives the orch where false left them to the operator.
-// A boolean and the text of one are both renamed.
-// The own beam.yaml files of each worktree it is told are read too.
-// A false or true in one is flagged, and the reconcile walk of that worktree rewrites it.
-// Only a value in a worktree's local file is flagged with the way forward.
-// A read that fails is flagged and never fails the reinterpretation.
-// A file with no renamed value is returned unchanged.
-func ReinterpretAutonomyLevels(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedAutonomyBooleans())
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	worktreeFlags, _ := flagRetiredValues(worktrees, renamedAutonomyBooleans())
-	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
-}
-
-// TriageBatchCapReinterpretationID names the change that made beam.triage_batch_min a cap on a note's total wait.
-const TriageBatchCapReinterpretationID = "beam-triage-batch-cap"
-
-// triageBatchCapMeaning says what a set beam.triage_batch_min now does.
-const triageBatchCapMeaning = "which now caps a note's total wait, the wait for the driver run that filed it included, " +
-	"so a driver run's follow-up notes are sent once it passes, whether or not the run has ended"
-
-// triageBatchCapDefault is the template's beam.triage_batch_min.
-const triageBatchCapDefault = 240
-
-// belowTriageBatchCapDefault reports whether a set beam.triage_batch_min is shorter than the template's.
-// A value that is no whole number counts as shorter.
-func belowTriageBatchCapDefault(value any) bool {
-	minutes, err := strconv.Atoi(fmt.Sprint(value))
-	return err != nil || minutes < triageBatchCapDefault
-}
-
-// FlagTriageBatchCap carries a hub's beam config across the change of what beam.triage_batch_min means.
-// beam.triage_batch_min is the wait after which a batch lists a note,
-// and it also bounds a note's wait for its driver run.
-// A set value shorter than the template's is flagged with the command that raises it, and every value is kept.
-// The hub's beam.yaml is read, and so are the own files of each worktree it is told.
-// A read of a worktree's files that fails is flagged and never fails the reinterpretation.
-// The hub file's bytes come back unchanged.
-func FlagTriageBatchCap(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return flagSetBeamValues(existing, worktrees, beamsetting.TriageBatchMinKey, belowTriageBatchCapDefault, func(local bool, where string) string {
-		return fmt.Sprintf("%s; way forward: to let them wait longer, run `%s --set %s=%d` %s",
-			triageBatchCapMeaning, beamSetCommand(local), beamsetting.TriageBatchMinKey, triageBatchCapDefault, where)
-	})
-}
-
-// flagSetBeamValues flags each value of key that flags answers true for.
-// It reads the hub file's bytes and the own files of each told worktree.
-// Each line names the file's setting and ends with what after returns.
-// after is told whether the value sits in a local file, and where the way forward runs.
-// A read of a worktree's files that fails is flagged and never fails the call.
-// The hub file's bytes come back unchanged.
-func flagSetBeamValues(existing []byte, worktrees []configengine.HubWorktree, key string, flags func(value any) bool, after func(local bool, where string) string) (rewritten []byte, rewrote, flagged []string, err error) {
-	var keys map[string]any
-	if err := yaml.Unmarshal(existing, &keys); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
-	}
-	if value, set := keys[key]; set && flags(value) {
-		flagged = append(flagged, fmt.Sprintf("sets %s: %v, %s", keyName(key), value, after(false, "from the prime")))
-	}
-	for _, worktree := range worktrees {
-		label := worktreeLabel(worktree)
-		value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, key)
-		if err != nil {
-			flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
-			continue
-		}
-		if !set || !flags(value) {
-			continue
-		}
-		local := path == configengine.LocalFile(worktree.Anchor, beamsetting.Module)
-		flagged = append(flagged, fmt.Sprintf("%s sets %s: %v, %s", path, keyName(key), value, after(local, "in "+label)))
-	}
-	return existing, nil, flagged, nil
-}
-
-// FlagTriageBatchCapEntries flags the board entries at boardDir that set a short beam.triage_batch_min in run_settings.
-// Short is below the template's value.
-// It judges only a note that is not done, and a plain project.
-// Each line names the command that raises the value, and nothing is written.
-// A board that cannot be read gives one line saying so.
-func FlagTriageBatchCapEntries(boardDir string) []string {
-	return flagNoteTriageEntries(boardDir, beamsetting.TriageBatchMinKey, belowTriageBatchCapDefault, triageBatchCapDefault,
-		func(slug string, value any, payload []byte) string {
-			return fmt.Sprintf("the board entry %s sets %s: %v in its run_settings, %s; way forward: to let them wait longer, run `lym board upsert '%s'`",
-				slug, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning, payload)
-		})
-}
-
-// flagNoteTriageEntries flags each board entry at boardDir whose run_settings value of key flags answers true for.
-// It judges only a note that is not done, and a plain project.
-// Each line is what line returns, given the upsert payload that sets beam.triage_batch_min to batchMin on the entry.
-// A board that cannot be read gives one line saying so.
-func flagNoteTriageEntries(boardDir, key string, flags func(value any) bool, batchMin int, line func(slug string, value any, payload []byte) string) []string {
-	tasks, err := boardengine.ReadTasks(boardDir)
-	if err != nil {
-		return []string{fmt.Sprintf("the board's entries could not be read, so no %s in their run_settings is judged: %v; way forward: fix the file the error names",
-			keyName(key), err)}
-	}
-	var flagged []string
-	for _, task := range tasks {
-		openNote := task.Kind == boardengine.KindNote && !boardengine.IsDoneStatus(task.Status)
-		plainProject := task.Kind == boardengine.KindProject && !task.Beam
-		if !openNote && !plainProject {
-			continue
-		}
-		beam, _ := task.RunSettings[beamsetting.Module].(map[string]any)
-		value, set := beam[key]
-		if !set || !flags(value) {
-			continue
-		}
-		// An upsert replaces run_settings whole, so the command carries every other key the entry holds.
-		changedBeam := maps.Clone(beam)
-		changedBeam[beamsetting.TriageBatchMinKey] = batchMin
-		changed := maps.Clone(task.RunSettings)
-		changed[beamsetting.Module] = changedBeam
-		// The settings were decoded from JSON, so they always encode.
-		payload, _ := json.Marshal(map[string]any{"slug": task.Slug, "run_settings": changed})
-		flagged = append(flagged, line(task.Slug, value, payload))
-	}
-	return flagged
-}
-
-// ProfileTriageBatchCapReinterpretationID names the change of beam.triage_batch_min to a cap.
-// It applies to the hub's run profiles.
-const ProfileTriageBatchCapReinterpretationID = "profiles-triage-batch-cap"
-
-// FlagProfileTriageBatchCap flags each block of a hub profiles.yaml whose beam.triage_batch_min is short.
-// Short is below the template's value.
-// Each line names its block and the command that raises the value, and the bytes come back unchanged.
-// A top-level entry that holds no blocks, such as the defaults entry, is passed over.
-// The worktrees argument is unused, as the judgement reads the file alone.
-func FlagProfileTriageBatchCap(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return flagProfileBeamValues(existing, beamsetting.TriageBatchMinKey, func(value string) bool { return belowTriageBatchCapDefault(value) },
-		func(profile, recipe, value string) string {
-			return fmt.Sprintf("%s.%s sets %s: %s, %s; way forward: to let them wait longer, run `lym config profiles --set %s.%s.%s.%s=%d` from the prime",
-				profile, recipe, keyName(beamsetting.TriageBatchMinKey), value, triageBatchCapMeaning,
-				profile, recipe, beamsetting.Module, beamsetting.TriageBatchMinKey, triageBatchCapDefault)
-		})
-}
-
-// flagProfileBeamValues flags each scalar value of key that flags answers true for.
-// It reads the beam settings of each block of a hub profiles.yaml.
-// Each line is what line returns for the block, and the bytes come back unchanged.
-func flagProfileBeamValues(existing []byte, key string, flags func(value string) bool, line func(profile, recipe, value string) string) (rewritten []byte, rewrote, flagged []string, err error) {
-	var document yaml.Node
-	if err := yaml.Unmarshal(existing, &document); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
-	}
-	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
-		return existing, nil, nil, nil
-	}
-	for profile, recipes := range mappingEntries(document.Content[0]) {
-		for recipe, block := range mappingEntries(recipes) {
-			for module, settings := range mappingEntries(block) {
-				if module != beamsetting.Module {
-					continue
-				}
-				for name, value := range mappingEntries(settings) {
-					if name != key || value.Kind != yaml.ScalarNode || !flags(value.Value) {
-						continue
-					}
-					flagged = append(flagged, line(profile, recipe, value.Value))
-				}
-			}
-		}
-	}
-	return existing, nil, flagged, nil
-}
-
-// TriageFilerWaitReinterpretationID names the change that made an immediate beam.triage_cadence hold an agent's notes.
-const TriageFilerWaitReinterpretationID = "beam-triage-filer-wait"
-
-// ProfileTriageFilerWaitReinterpretationID names that change for the hub's run profiles.
-const ProfileTriageFilerWaitReinterpretationID = "profiles-triage-filer-wait"
-
-// triageFilerWaitMeaning says what an immediate beam.triage_cadence now does.
-const triageFilerWaitMeaning = "under which a note a driver run's agent or the intake agent files now waits for that agent, " +
-	"up to beam.triage_batch_min"
-
-// triageFilerWaitExample is the beam.triage_batch_min the way forward proposes where the wait is longer.
-const triageFilerWaitExample = 30
-
-// setsImmediate reports whether value is beam.triage_cadence's immediate.
-func setsImmediate(value any) bool {
-	return value == any(beamsetting.TriageCadenceImmediate)
-}
-
-// FlagTriageFilerWait flags each beam.yaml in the hub that sets beam.triage_cadence to immediate.
-// Under that value a note a driver run's agent or the intake agent files now waits for the agent.
-// Each line names the command that sets the wait, and every value is kept.
-// The hub's beam.yaml is read, and so are the own files of each worktree it is told.
-// A read of a worktree's files that fails is flagged and never fails the reinterpretation.
-func FlagTriageFilerWait(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return flagSetBeamValues(existing, worktrees, beamsetting.TriageCadenceKey, setsImmediate, func(local bool, where string) string {
-		return fmt.Sprintf("%s; way forward: to cap the wait at %d minutes where it is longer, run `%s --set %s=%d` %s",
-			triageFilerWaitMeaning, triageFilerWaitExample, beamSetCommand(local), beamsetting.TriageBatchMinKey, triageFilerWaitExample, where)
-	})
-}
-
-// FlagTriageFilerWaitEntries flags the board entries at boardDir whose run_settings set beam.triage_cadence to immediate.
-// It judges only a note that is not done, and a plain project.
-// Each line names the command that shortens the wait, and nothing is written.
-// A board that cannot be read gives one line saying so.
-func FlagTriageFilerWaitEntries(boardDir string) []string {
-	return flagNoteTriageEntries(boardDir, beamsetting.TriageCadenceKey, setsImmediate, triageFilerWaitExample,
-		func(slug string, value any, payload []byte) string {
-			return fmt.Sprintf("the board entry %s sets %s: %v in its run_settings, %s; way forward: to cap the wait at %d minutes where it is longer, run `lym board upsert '%s'`",
-				slug, keyName(beamsetting.TriageCadenceKey), value, triageFilerWaitMeaning, triageFilerWaitExample, payload)
-		})
-}
-
-// FlagProfileTriageFilerWait flags each block of a hub profiles.yaml that sets beam.triage_cadence to immediate.
-// Each line names its block and the command that shortens the wait, and the bytes come back unchanged.
-// The worktrees argument is unused, as the judgement reads the file alone.
-func FlagProfileTriageFilerWait(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return flagProfileBeamValues(existing, beamsetting.TriageCadenceKey, func(value string) bool { return setsImmediate(value) },
-		func(profile, recipe, value string) string {
-			return fmt.Sprintf("%s.%s sets %s: %s, %s; way forward: to cap the wait at %d minutes where it is longer, run `lym config profiles --set %s.%s.%s.%s=%d` from the prime",
-				profile, recipe, keyName(beamsetting.TriageCadenceKey), value, triageFilerWaitMeaning, triageFilerWaitExample,
-				profile, recipe, beamsetting.Module, beamsetting.TriageBatchMinKey, triageFilerWaitExample)
-		})
-}
-
-// CarryAutonomyUnattended renames beam.autonomy's unattended to on in the local beam.yaml files of the told worktrees.
-// It leaves the prime's local file as it is.
-// The local layer is untracked, so each machine of a hub holds its own.
-// It returns one line per file rewritten.
-// Every unattended that still decides a worktree's value is flagged.
-// The prime's local value is flagged with the way forward.
-// A value in a worktree's own file is flagged as rewritten by the reconcile walk of that worktree.
-// A failed write and a failed read are flagged too.
-func CarryAutonomyUnattended(worktrees []configengine.HubWorktree) (carried, flagged []string) {
-	return carryAutonomyRenames(worktrees, renamedAutonomyUnattended())
-}
-
 // CarryAutonomyLevels renames beam.autonomy's false, true and halts to off and its full to on.
 // It rewrites the local beam.yaml files of the told worktrees, and returns one line per file rewritten.
 // A boolean in a file is carried as the text of one is.
@@ -398,20 +58,9 @@ func CarryAutonomyUnattended(worktrees []configengine.HubWorktree) (carried, fla
 // A failed read is flagged too.
 func CarryAutonomyLevels(worktrees []configengine.HubWorktree) (carried, flagged []string) {
 	carried, flagged = rewriteLocalAutonomy(worktrees, renamedAutonomyNames())
-	carriedBooleans, flaggedBooleans := carryAutonomyRenames(worktrees, renamedAutonomyBooleans())
-	return append(carried, carriedBooleans...), append(flagged, flaggedBooleans...)
-}
-
-// carryAutonomyRenames renames each beam.autonomy value renames maps in the local beam.yaml files of the told worktrees.
-// It leaves the prime's local file as it is, and returns one line per file rewritten.
-// Every value renames maps that still decides a worktree's value is flagged.
-// A file that cannot be rewritten is flagged with the way forward;
-// no retry follows, and the file does not load until it is rewritten.
-func carryAutonomyRenames(worktrees []configengine.HubWorktree, renames map[string]map[string]string) (carried, flagged []string) {
 	pairs := slices.DeleteFunc(slices.Clone(worktrees), func(worktree configengine.HubWorktree) bool { return worktree.Main })
-	carried, flagged = rewriteLocalAutonomy(pairs, renames)
-	remaining, _ := flagRetiredValues(worktrees, renames)
-	return carried, append(flagged, remaining...)
+	carriedBooleans, flaggedBooleans := rewriteLocalAutonomy(pairs, renamedAutonomyBooleans())
+	return append(carried, carriedBooleans...), slices.Concat(flagged, flaggedBooleans, flagRetiredValues(worktrees, renamedAutonomyBooleans()))
 }
 
 // rewriteLocalAutonomy renames each beam.autonomy value renames maps in the local beam.yaml files of the told worktrees.
@@ -452,47 +101,6 @@ func renamedText(value any) (string, bool) {
 		return strconv.FormatBool(typed), true
 	}
 	return "", false
-}
-
-// ProfilePullRequestModesReinterpretationID names the rename of beam.pull_request's on and merge.
-// It applies to the hub's run profiles.
-const ProfilePullRequestModesReinterpretationID = "profiles-pull-request-modes"
-
-// ReinterpretProfilePullRequestModes renames beam.pull_request's on and merge in the bytes of a hub profiles.yaml.
-// The values sit in the beam settings of each `<profile>.<recipe>` block, and the renamed ones are not valid.
-// It keeps comments and every other key, and returns one rewrote line per replaced value, naming its block.
-// A file with no renamed value is returned unchanged.
-// The worktrees argument is unused, as the rewrite judges the file alone.
-func ReinterpretProfilePullRequestModes(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return renameProfileValues(existing, renamedModes())
-}
-
-// ProfileAutonomyUnattendedReinterpretationID names the rename of beam.autonomy's unattended, the level now called on.
-// It applies to the hub's run profiles.
-const ProfileAutonomyUnattendedReinterpretationID = "profiles-autonomy-full"
-
-// ReinterpretProfileAutonomyUnattended renames beam.autonomy's unattended to on in the bytes of a hub profiles.yaml.
-// The values sit in the beam settings of each `<profile>.<recipe>` block, and unattended is not valid.
-// It keeps comments and every other key, and returns one rewrote line per replaced value, naming its block.
-// A file with no renamed value is returned unchanged.
-// The worktrees argument is unused, as the rewrite judges the file alone.
-func ReinterpretProfileAutonomyUnattended(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return renameProfileValues(existing, renamedAutonomyUnattended())
-}
-
-// ProfileAutonomyLevelsReinterpretationID names the rename of beam.autonomy's false and true to levels.
-// It applies to the hub's run profiles.
-const ProfileAutonomyLevelsReinterpretationID = "profiles-autonomy-levels"
-
-// ReinterpretProfileAutonomyLevels renames beam.autonomy's false and true to off.
-// It rewrites the bytes of a hub profiles.yaml.
-// The values sit in the beam settings of each `<profile>.<recipe>` block, as booleans or as text.
-// Neither form is valid.
-// It keeps comments and every other key, and returns one rewrote line per replaced value, naming its block.
-// A file with no renamed value is returned unchanged.
-// The worktrees argument is unused, as the rewrite judges the file alone.
-func ReinterpretProfileAutonomyLevels(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	return renameProfileValues(existing, renamedAutonomyBooleans())
 }
 
 // renameProfileValues replaces each value renames maps in the beam settings of each block of a hub profiles.yaml.
@@ -573,17 +181,6 @@ func encodeDocument(document *yaml.Node) ([]byte, error) {
 // and each of those to the value that now means the same.
 func renamedValues() []map[string]map[string]string {
 	return []map[string]map[string]string{renamedModes(), renamedAutonomyUnattended(), renamedAutonomyBooleans(), renamedAutonomyNames()}
-}
-
-// renamedReplacement reports whether value is a renamed value of key.
-// It returns the value that now means the same.
-func renamedReplacement(key, value string) (string, bool) {
-	for _, renames := range renamedValues() {
-		if replacement, renamed := renames[key][value]; renamed {
-			return replacement, true
-		}
-	}
-	return "", false
 }
 
 // layerValues returns the top-level values of beam.yaml's one layer file under dirs, nil when that file is absent.
@@ -688,42 +285,18 @@ func RenameRunSettingsValues(settings map[string]any) (map[string]any, []string)
 	return settings, lines
 }
 
-// ReinterpretPerTaskSettings carries a hub's beam config across its retired values.
-// Those are beam.pull_request's required and beam.land_notice's all and per-task.
-// A required beam.pull_request in the hub file becomes review only so that beam.yaml loads.
-// It is flagged, since review does not keep what required meant.
-// An all beam.land_notice becomes on, and a per-task one becomes off.
-// The own beam.yaml files of each worktree it is told are read too.
-// A retired value in one is flagged with the way forward, since only the hub file is rewritten.
-// A worktree file's beam.pull_request now decides that worktree's own landing,
-// and a last line says so when any sets one.
-// A read that fails is flagged and never fails the reinterpretation.
-// A file with no retired value is returned unchanged.
-func ReinterpretPerTaskSettings(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	rewritten, rewrote, flagged, err = rewriteHubFile(existing, retiredReplacements())
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	worktreeFlags, pullRequestFiles := flagRetiredValues(worktrees, retiredReplacements())
-	if len(pullRequestFiles) > 0 {
-		worktreeFlags = append(worktreeFlags, fmt.Sprintf("a worktree file's %s now decides that worktree's own landing, and every task below it inherits it, "+
-			"where it once decided the landings into that branch; it is set in %s", keyName(PullRequestKey), strings.Join(pullRequestFiles, ", ")))
-	}
-	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
-}
-
 // rewriteHubFile replaces each value of the hub's beam.yaml bytes that replacements maps.
 // It keeps comments and every other key.
 // replacements maps a key to its replaced values, each to the value that stands in for it.
-// rewrote has one line per replaced value, and flagged one line for each required that review cannot stand in for.
+// rewrote has one line per replaced value.
 // A file with no replaced value comes back as it was.
-func rewriteHubFile(existing []byte, replacements map[string]map[string]string) (rewritten []byte, rewrote, flagged []string, err error) {
+func rewriteHubFile(existing []byte, replacements map[string]map[string]string) (rewritten []byte, rewrote []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse the beam config: %w", err)
+		return nil, nil, fmt.Errorf("parse the beam config: %w", err)
 	}
 	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
-		return existing, nil, nil, nil
+		return existing, nil, nil
 	}
 	mapping := document.Content[0]
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
@@ -733,19 +306,16 @@ func rewriteHubFile(existing []byte, replacements map[string]map[string]string) 
 			continue
 		}
 		rewrote = append(rewrote, rewriteLine(key, value.Value, replacement))
-		if key == PullRequestKey && value.Value == retiredPullRequestRequired {
-			flagged = append(flagged, fmt.Sprintf("%s: %s is rewritten to %s only so beam.yaml loads, and %s; way forward: %s", keyName(key), value.Value, replacement, requiredLoss, requiredWayForward))
-		}
 		setString(value, replacement)
 	}
 	if len(rewrote) == 0 {
-		return existing, nil, nil, nil
+		return existing, nil, nil
 	}
 	rewritten, err = encodeDocument(&document)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("write the beam config: %w", err)
+		return nil, nil, fmt.Errorf("write the beam config: %w", err)
 	}
-	return rewritten, rewrote, flagged, nil
+	return rewritten, rewrote, nil
 }
 
 // worktreeLabel names a worktree in a way forward: the prime, or the worktree called by its name.
@@ -756,55 +326,32 @@ func worktreeLabel(worktree configengine.HubWorktree) string {
 	return "the worktree " + worktree.Name
 }
 
-// flagRetiredValues returns one line for each value replacements maps that the own beam.yaml files of the worktrees set.
+// flagRetiredValues returns one line for each worktree whose own beam.yaml files set a beam.autonomy replacements maps.
+// A value in a worktree's local file is flagged with the way forward.
+// One in its own file is flagged as rewritten by the reconcile walk of that worktree, with no way forward.
 // A worktree whose files cannot be read gives one line naming the failure, and the rest are still read.
-// It also returns the path of each worktree file that sets beam.pull_request, when replacements maps that key.
-func flagRetiredValues(worktrees []configengine.HubWorktree, replacements map[string]map[string]string) (flagged, pullRequestFiles []string) {
+func flagRetiredValues(worktrees []configengine.HubWorktree, replacements map[string]map[string]string) (flagged []string) {
 	for _, worktree := range worktrees {
 		label := worktreeLabel(worktree)
-		for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey} {
-			if _, mapped := replacements[key]; !mapped {
-				continue
-			}
-			value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, key)
-			if err != nil {
-				flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
-				break
-			}
-			if !set {
-				continue
-			}
-			if key == PullRequestKey {
-				pullRequestFiles = append(pullRequestFiles, path)
-			}
-			text, isText := renamedText(value)
-			if replacement, retired := replacements[key][text]; isText && retired {
-				local := path == configengine.LocalFile(worktree.Anchor, beamsetting.Module)
-				flagged = append(flagged, retiredFlag(label, path, local, key, text, replacement))
-			}
+		value, path, _, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, AutonomyKey)
+		if err != nil {
+			flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
+			continue
 		}
+		text, isText := renamedText(value)
+		replacement, retired := replacements[AutonomyKey][text]
+		if !isText || !retired {
+			continue
+		}
+		if path != configengine.LocalFile(worktree.Anchor, beamsetting.Module) {
+			flagged = append(flagged, fmt.Sprintf("%s sets %s: %s, which is retired; the reconcile walk of %s rewrites it to %s and commits the file",
+				path, keyName(AutonomyKey), text, label, replacement))
+			continue
+		}
+		flagged = append(flagged, fmt.Sprintf("%s sets %s: %s, which is retired, so beam.yaml stops loading there; way forward: run `%s --set %s=%s` in %s, which keeps what it meant",
+			path, keyName(AutonomyKey), text, beamSetCommand(true), AutonomyKey, replacement, label))
 	}
-	return flagged, pullRequestFiles
-}
-
-// retiredFlag returns the line that flags a retired value at path, with the way forward in the worktree called label.
-// local says path is the worktree's local file, which the way forward then writes.
-// A renamed value in a worktree's own file is rewritten by the reconcile walk of that worktree,
-// so its line names no way forward.
-func retiredFlag(label, path string, local bool, key, retired, replacement string) string {
-	if _, renamed := renamedReplacement(key, retired); renamed && !local {
-		return fmt.Sprintf("%s sets %s: %s, which is retired; the reconcile walk of %s rewrites it to %s and commits the file",
-			path, keyName(key), retired, label, replacement)
-	}
-	opening := fmt.Sprintf("%s sets %s: %s, which is retired, so beam.yaml stops loading there; way forward: run `%s --set %s=%s` in %s",
-		path, keyName(key), retired, beamSetCommand(local), key, replacement, label)
-	if key == PullRequestKey && retired == retiredPullRequestRequired {
-		return fmt.Sprintf("%s to load it again, though %s; %s", opening, requiredLoss, requiredWayForward)
-	}
-	if key == PullRequestKey && retired == renamedPullRequestOn {
-		return opening + ", " + retiredMeaning(key, retired)
-	}
-	return opening + ", which keeps what it meant"
+	return flagged
 }
 
 // rewriteLine returns the line that reports a retired value of key as replaced.
@@ -815,18 +362,12 @@ func rewriteLine(key, retired, replacement string) string {
 // retiredMeaning says what the replacement of the retired value of key does for the hub.
 func retiredMeaning(key, retired string) string {
 	switch {
-	case key == PullRequestKey && retired == retiredPullRequestRequired:
-		return "which only lets beam.yaml load, and the flag on required names what it no longer does"
 	case key == PullRequestKey && retired == renamedPullRequestOn:
 		return "which keeps what on meant, except that the review now ends only on the operator's word whatever " +
 			keyName(AutonomyKey) + " says, since no parent review ends it"
 	case key == AutonomyKey && retired == "false":
 		return autonomyOffWidening
-	case key == PullRequestKey, key == AutonomyKey:
-		return "which keeps what it meant"
-	case retired == retiredLandNoticeAll:
-		return "so every run still gets the landing notice unless a task or worktree below sets off"
 	default:
-		return "so a run gets the landing notice only where its task or a worktree sets on"
+		return "which keeps what it meant"
 	}
 }

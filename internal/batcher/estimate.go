@@ -139,13 +139,8 @@ var coefficients = []struct {
 }
 
 // profileWeights reads prof's weights: map into Weights.
-// Every error is marked configengine.ErrInvalid, and a retired key's also wraps ErrRetiredKey.
+// Every error is marked configengine.ErrInvalid.
 func profileWeights(profileName string, prof profile) (Weights, error) {
-	for _, retired := range []string{"master_base", "startup_context"} {
-		if _, ok := prof.Weights[retired]; ok {
-			return Weights{}, retiredProfileKeyError(prof.file, prof.layer, profileName, weightsLeaf+"."+retired)
-		}
-	}
 	known := make(map[string]bool, len(coefficients))
 	for _, c := range coefficients {
 		known[c.key] = true
