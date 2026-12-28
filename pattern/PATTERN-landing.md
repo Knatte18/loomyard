@@ -13,6 +13,8 @@ only in a run's Finalize, under `internal/parentlock`'s lock for that parent.
 - A GitHub landing waits while its parent owes a landing push, so GitHub never merges onto a stale base.
 - A beam whose work the parent's upstream already holds, as `landingshed`'s doc defines it,
   lands by a fast-forward of the local parent under the lock, with no merge-in and no gate.
+- No code takes the land lock while it holds a parent lock.
+  An action's runner takes the land lock and then the parent lock, so the two waits never block each other.
 
 ## Gated pair
 

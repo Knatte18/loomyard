@@ -1,6 +1,7 @@
 // Package shellguard is the one neutral table of every guard lym installs against shell commands an agent runs.
 // A row carries what the guard matches and the deny reason shown to the agent.
 // It also carries the sentence announcing it in the session's system prompt and the config switch it hangs on.
+// A new guard on a shell command is a new row here, never a check of an engine's own, and every engine renders every row.
 //
 // The payload contract is part of the table's interface:
 // every pattern is a grep -E pattern matched against a JSON payload, as the PreToolUse payloads of Claude and Codex are.

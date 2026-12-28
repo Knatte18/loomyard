@@ -7,6 +7,10 @@
 // So does a bare first argument `serve` or `--probe`.
 // A farm server of the separate lymfarm program runs an update in those forms.
 // A farm server of lym restarts in the bare `serve` form too.
+//
+// The farm modes run ahead of the root: the farm machine holds no hub, and the run mode is the init of a PID namespace.
+// They parse their own flags and mount no cobra tree, so the checks that walk the command tree do not see them.
+// That lym is the one program, with no second binary for the farm, is held by review; no test enforces it.
 package main
 
 import (

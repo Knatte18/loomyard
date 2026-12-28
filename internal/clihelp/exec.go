@@ -24,6 +24,51 @@
 // The command index appends a command's index note (IndexNoteAnnotation).
 // It prints the note only in the audience that IndexNoteAudienceAnnotation names;
 // a note without that annotation never prints.
+//
+// # The form of a CLI module
+//
+// A CLI module is a cobra subtree under the one root in cmd/lym/main.go, and exposes `Command() *cobra.Command`.
+// A test runs it in process through Execute or, at an explicit working directory, ExecuteIn;
+// a module carries no wrapper of its own around either.
+// An alias command may delegate into another module's subtree with no seam function of its own.
+//
+//   - Every command has a non-empty Short: one line with a lower-case first letter and no final period.
+//     Its Long stays within the byte cap that `lym loom lint-limits` checks without a test run.
+//   - Every invocable command carries an audience annotation from the closed set Audiences.
+//     A hidden one is internal, and a non-invocable group carries none.
+//     Invocable decides which commands are invocable.
+//     A group that is not prints help on a bare call and refuses a mistyped subcommand.
+//     Behavior meant for the group name belongs on a leaf such as `show`.
+//   - Use is the command name, then argument tokens: `<arg>`, `[<arg>]`, `<arg>...` or `[<arg>...]`.
+//     It may also carry `--flag <value>` for a flag cobra marks required, or a brace-balanced `{...}` payload span.
+//   - Errors are JSON via internal/output, one object per line.
+//   - A pre-run that cannot set its command up writes the error and calls Abort.
+//
+// Over the whole root, the command tree tests in cmd/lym check that every module is mounted.
+// They check the audience, Use, Short and Long form, bare-group help and unknown-subcommand refusal.
+// A module needs no copy of these checks in its own tests.
+// Review holds the rest.
+//
+// The exception to JSON output is narrow and per command, and covers these interactive handoffs and renderings:
+//
+//   - `lym reed attach` and `lym reed watchdog`.
+//   - `lym loom status --watch` and `lym batten status --watch`.
+//   - The terminal rendering of the status verbs.
+//
+// # The name of a CLI module
+//
+// A `<module>cli` package imports `<module>engine`; an engine never imports a cli package or cobra.
+// These packages deviate, and their imports show what they use:
+//
+//   - With another package as the engine: stencilcli (internal/stencilstore, and internal/shedrun
+//     for the stencils a run recorded at its start), peercli (lymnet/peerengine), viewcli (internal/hubview),
+//     reviewcli (internal/reviewtask) and sandboxcli (internal/sandboxhub).
+//   - With no engine package of its own, calling other packages:
+//     adoptcli, battencli, beamcli, claudecli, cleanupcli, gatecli, hardencli, helpcli, machinecli,
+//     quarrycli, shedcli and versioncli.
+//   - tendercli uses tenderengine, and mounts one root command, `tender`.
+//   - shortcutcli mounts one root command per shortcut from its embedded file, with no Command function.
+//     A shortcut is an alias stretched to a sequence of argvs, so the module guards skip its group.
 package clihelp
 
 import (

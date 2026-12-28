@@ -12,6 +12,13 @@
 // Per-CLI variance is carried as data on a Module descriptor each CLI declares in its own package.
 // No production file in this package names a caller.
 //
+// The package is the sole owner of this wiring: a CLI declares its Module and calls in.
+// It never re-implements --target-dir resolution, the repository-root lift or mode-derived state.
+// Nor does it re-implement plan and stencils resolution, the nested-geometry guard or the durable-sink redirect.
+// No other production package calls standalonestate.Derive;
+// a test may, to build fixtures and to assert the real derivation.
+// Tests here enforce both, but the scan for a re-implemented helper knows only the names and packages it lists.
+//
 // cliwire's production dependency set is fixed: the standard library plus these packages:
 //
 //   - internal/standalonestate, internal/standalonegeom, internal/logger, internal/stencilstore

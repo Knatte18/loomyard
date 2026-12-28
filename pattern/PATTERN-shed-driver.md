@@ -30,7 +30,7 @@ Held by `TestToldGeometryInvariant_AllowlistOnly` in `internal/sheddriver`.
 no `<module>cli` reimplements one (review alone).
 A recipe's `run` verb may be `internal/sheddriver`'s body,
 which steps through `shedverbs`' `--until-stop` and goto bodies and restates neither.
-`shedverbs` is no CLI module and is not counted in the cli-cobra entry's tally:
+`shedverbs` is no CLI module, so the naming deviations in `internal/clihelp`'s package doc do not list it:
 it exposes no `Command()`, only `Verbs(texts, spec)`.
 
 `shedverbs` derives no path and imports no resolver: no `lymcwd`, no `os.Getwd`, no `git rev-parse`.

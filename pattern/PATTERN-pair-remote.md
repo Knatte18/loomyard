@@ -8,6 +8,8 @@ A teardown's push of a weft branch it archives and deletes goes with no code bra
 
 `internal/runpusher`'s `doc.go` holds the pusher's targets, timing, retries, stops and pause rules.
 
+- One background pusher runs per target.
+  It pushes records on a milestone of the hub or at their max age, in push rounds the hub's pushers share.
 - A pair's records push carries the code branch rebase-free under fabric's absorbing push lock,
   in `lym fabric push` too (`PushPairAnchored`).
 - The push is never left to an agent, no transition waits for it, and no detached push spawn pushes in its own flow.

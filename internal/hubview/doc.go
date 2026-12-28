@@ -90,4 +90,21 @@
 // so a dev-mode server takes no POST but the one that hands it a hub.
 // It serves on a port that a server without dev mode never binds,
 // and a server without dev mode drops the hubs a dev-mode one took.
+//
+// # What a change here keeps
+//
+// Every browser page is served by this one machine-wide loopback server:
+// no other package starts an HTTP server.
+// The test that holds this sees only the named constructors of net/http, so review must find a server built another way.
+//
+//   - The Content-Security-Policy admits the server's own origin alone.
+//   - An action runs a lym verb as a child from the action table, with checked arguments and no session variable.
+//   - A board write runs in process through Board.Expecting and the board's exported methods,
+//     under the server's action hold.
+//   - A setting is written by an action that runs `lym config` in the hub's prime,
+//     and only when the key's module marks it writable in its ConfigSpec.
+//     A list of keys in this package decides nothing.
+//     The farm panel's two switches are actions of their own.
+//   - The one other write is `beam.autonomy` of the prime or of a local beam.
+//     Review holds that no more writes are added.
 package hubview

@@ -281,6 +281,6 @@ a watchdog process outside the `lym` loop would read the halted or blocked outpu
 - `internal/shedengine`'s and `internal/shedadapters`' package documentation:
   `Shed`'s generic mechanism, which this layer sits on top of: the loop, the producer contract and the engine adapters.
 - `internal/shedbuild`'s and `internal/testkit/shedcheckkit`'s package documentation: the parser and the assembled-list checker.
-- `PATTERN-sole-parsers`, `PATTERN-shed-recipe-registry` and `PATTERN-cwd-resolution`:
-  the rules that directly shape this format.
-  The import seam `internal/shedengine`'s package doc states shapes it too.
+- `PATTERN-sole-parsers` and `PATTERN-cwd-resolution`: the rules that directly shape this format.
+  The registry and row-value rules in `internal/shedrecipe`'s package doc shape it too,
+  and so does the import seam `internal/shedengine`'s package doc states.

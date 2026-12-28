@@ -1,5 +1,11 @@
 // boltsquash.go is the one file that rewrites the board branch's history: the daily squash that folds its old days.
 // It reads the facts the squash rule asks for and runs the rule's squash actions.
+//
+// The prime dobby runs the squash once a day.
+// It does so only with `fabric.bolt_squash` on and where the hub's root is not read as owned elsewhere.
+// The rebuild reuses every tree of the chain it folds, and is checked against that chain before anything is pushed.
+// The push is leased on the tip the squash read,
+// so a branch that moved since is refused and nothing is overwritten.
 
 package fabricengine
 

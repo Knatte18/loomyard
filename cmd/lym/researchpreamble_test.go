@@ -1,6 +1,8 @@
-// researchpreamble_test.go guards `PATTERN-research-preamble`:
-// every report the research index lists opens with the preamble the index defines,
-// and each index entry's outcome agrees with its report's status.
+// researchpreamble_test.go guards that every report the research index lists opens with the preamble the index defines,
+// and that each index entry's outcome agrees with its report's status.
+// A reader so sees what became of a study, and no long-fixed problem passes for an open one.
+// A report the index does not list is not checked, and a stated commit is checked for shape, not for being on `main`.
+// Whether a status is still true, and is updated by a change that acts on the study, is left to review.
 
 package main
 
@@ -213,7 +215,7 @@ func researchOutcomeDisagreement(outcome, status string) string {
 }
 
 // researchPreambleFailures checks the reports that the index at indexPath in fsys lists.
-// It returns one sorted failure line per break of `PATTERN-research-preamble`, and how many reports the index lists.
+// It returns one sorted failure line per break of the index's preamble rules, and how many reports the index lists.
 func researchPreambleFailures(fsys fs.FS, indexPath string) ([]string, int, error) {
 	index, err := fs.ReadFile(fsys, indexPath)
 	if err != nil {
@@ -265,7 +267,7 @@ func TestResearchPreamble_ListedReportsOpenWithThePreamble(t *testing.T) {
 	}
 	scankit.RequireFloor(t, listed, researchMinReports, "research index entries")
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-research-preamble` violated; %s defines the preamble:\n%s", audittask.ResearchIndexRel, strings.Join(failures, "\n"))
+		t.Errorf("a research report or its index entry breaks the preamble rules; %s defines the preamble:\n%s", audittask.ResearchIndexRel, strings.Join(failures, "\n"))
 	}
 }
 

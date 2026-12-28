@@ -9,11 +9,33 @@
 // Config is the portable per-row half: the recipe row's own static, already-decoded configuration,
 // which never contains an absolute path.
 //
+// # Adding an engine or a recipe row
+//
+// Every producer is registered in the one registry map and reached through Lookup.
+// A recipe row's value is looked up by key, and a row never gets an Env field of its own:
+//
+//   - A plain value is a `module.key`, read through Env.Setting.
+//   - An executable value is a `module.key`, read through Env.ExecutableSetting,
+//     over the template and the board default layer.
+//   - A review segment's resolved value is a SegmentSettings field.
+//   - A row's `entry_gate` reads two sources and no other: a `module.key` operand through Env.Setting,
+//     and a `budget.<Segment>` operand as that segment's resolved MaxBounces.
+//
+// A side action added to a recipe is a Command row over config keys.
+// Its command comes from the template and the board default layer only.
+//
+// A row that config leaves out is left out by its `entry_gate`, never by a switch inside the producer.
+// A row whose off reads more than one config key, such as PR-Review's, decides it in its own call.
+// Neither is ever done by a recipe rewrite.
+// Review holds these rules.
+//
 // # The loom engine sets
 //
 // The engines of a loom recipe's rows are named by these identifiers.
 // They are LoomRecordEngines, LoomRecordWriteEngine, LoomSeedEngine, LoomBuildEngines and LoomFinalizeEngine.
-// A recipe declaring `contract: loom` is checked against them.
+// A loom recipe declares `contract: loom`, and is checked against them.
+// The `lym loom` verbs serve loom runs only.
+// A verb for some loom recipes refuses on the others by the recipe's rows, never by its name.
 // A seed row writes a missing record from the board entry's stored record, beside or in place of the record row.
 //
 // # A run's sessions before it starts

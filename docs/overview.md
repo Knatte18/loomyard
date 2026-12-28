@@ -38,7 +38,7 @@ Skills are `ly-*`, distinct from both the binary (`lym`) and every module (`loom
 so no name is shared between a skill and a script or module.
 Internal Go feature packages follow the `<module>cli` / `<module>engine` split,
 e.g. `internal/boardcli` + `internal/boardengine`.
-The package-naming rule is in [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md).
+The package-naming rule is in the `internal/clihelp` package documentation.
 
 ## Principles
 
@@ -524,7 +524,7 @@ Every invocable command also carries an `audience` annotation (`operator`, `role
 `lym help index` renders the operator commands as a one-line-per-command index of the running binary.
 The `ly:cli` skill carries that index.
 Which commands count as invocable, and so carry one,
-is the audience bullet of [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md).
+is in the `internal/clihelp` package documentation.
 A tree walk in `cmd/lym/clitree_test.go` pins the form of `Use`, `Short` and `Long` beside the audience.
 
 `main` and the tests share `run(args, stdout, stderr)`.
@@ -940,7 +940,7 @@ User-facing modules each get one `lym <module>` namespace:
   and exported to its process as `LYM_STRAND_NAME` and `LYM_PARENT`.
   `list` is the hub-wide name directory.
   `reed attach` and `reed watchdog` are this module's registered interactive-handoff exceptions
-  ([PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md)):
+  (see the `internal/clihelp` package documentation):
   `attach` hands the operator's stdio to a `tmux attach-session` child,
   and `watchdog` is the detached per-hub daemon that repairs name drift and reaps.
   Every fallible step of either runs pre-flight, on the envelope,
@@ -2015,7 +2015,7 @@ User-facing modules each get one `lym <module>` namespace:
   `delta` and `name` are absent:
   both are pipeline-internal,
   and `name` in an agent's hands is a glyph-spelling machine, the one thing the copied-verbatim rule exists to prevent.
-  `quarrycli` is a named CLI/Cobra Invariant package-naming deviation:
+  `quarrycli` is a named deviation from the package-naming rule:
   it imports `internal/planglyph`, `internal/linemove` and `internal/reencode`, not a `quarryengine`.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.
@@ -2593,7 +2593,7 @@ User-facing modules each get one `lym <module>` namespace:
   That run also prunes the retired `landing.co_authored_by`, `landing.trailer_text`
   and `landing.engine_trailers` keys.
   `lym loom status --watch` is this module's registered interactive-handoff exception.
-  [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.md) defines the exception.
+  The `internal/clihelp` package documentation defines the exception.
   It self-displays the polled status line, then blocks forever as its own keepalive tail.
   Every fallible step runs pre-flight, on the envelope, and only that tail is exempt from emitting JSON.
   loom's config module is `loom.yaml`, which holds what every loom recipe shares,

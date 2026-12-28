@@ -24,7 +24,7 @@ import (
 //
 // The table arrives as Env.DescribeTable:
 // building it needs the fabric's landing geometry,
-// and the Shed Recipe Registry Invariant bars this package from deriving that geometry.
+// and PATTERN-cwd-resolution bars this package from deriving that geometry.
 // The row's "gates" key guards the lead before the table's own gate entries are consulted.
 // A "clean" entry of the key tells the lead to undo a stray edit, since the lead never commits.
 // A fresh spawn first resets what an earlier session recorded about its review.

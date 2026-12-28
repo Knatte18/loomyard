@@ -32,6 +32,21 @@
 // on every append and every replay, and committed with the record.
 // A report flush's event names the ids of the batched events it reported, worded and read back by this package.
 //
+// # Where an event is written
+//
+// An event is written where the change it reports is made, so no caller can forget it.
+// The board's write section writes it for every board write that changes an entry,
+// and the board's pulls and pushes for a replay's losses.
+// Any other verb or program writes it at the one call site that makes the change.
+// A run's own status writes make no event: Board.SetRunStatus and the pulled writes outside the write section.
+// A config change is one event per changed key, written by the program that rewrote the file, never by configengine.
+// A program with no strand of its own, such as a dobby or hubreconcile, names itself as the actor.
+// Review alone holds these rules.
+//
+// A verb that writes an event takes an optional why.
+// It is a `why` key in a board verb's payload, `--rationale` on `lym loom decision add`, and `--why` elsewhere.
+// The why stands on the event and nowhere else, and a call without one records an empty why.
+//
 // # Appends
 //
 // An append holds the board's write lock, so a machine's lines stand in time order.
@@ -64,6 +79,8 @@
 // Recorder.AppendWeb appends it under the board's write lock and prunes it by the same retention bound.
 // It commits the web log alone, and no digest reads it.
 // Keeping it out of the event record keeps every reader of the record and digest.md free of web traffic.
+// An engine's before-tool hook writes it by running `lym shuttle hook-web` in the background.
+// The call so never waits on the log, and a failed append never blocks it: the hook is a log, never a barrier.
 //
 // # Replay
 //
@@ -72,6 +89,8 @@
 // The result is origin's lines, plus the commit's added lines, less the lines the commit pruned.
 // The lines are ordered by time and then id, so two machines' appends never conflict.
 // The replayer also renders digest.md again from the merged record, in place of the commit's copy.
+// It is registered wherever the board's replayer is.
+// The clocks of a hub's machines may differ: the record orders by each line's own time and corrects no skew.
 //
 // # Reads
 //
@@ -81,4 +100,5 @@
 //
 // The record holds what lym's verbs and programs report;
 // a write made outside lym, such as a hand edit of the board, makes no line.
+// Event text may quote an outsider's issue: the record is data for the operator, and no agent acts on it.
 package hubevents

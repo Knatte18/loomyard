@@ -83,5 +83,9 @@
 //   - an anchor change
 //   - a commit
 //
+// A board checkout realigns onto a rewritten board branch only where the new chain holds the twin of its last-held tip.
+// A board still at that tip also realigns where the new chain has folded the tip's day.
+// Any other divergence keeps the ordinary handling of a diverged board, and the realign drops no commit.
+//
 // It runs no git, starts no process, touches no filesystem and takes no lock.
 package fabriccore

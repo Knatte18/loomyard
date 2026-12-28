@@ -1,5 +1,4 @@
-// browserserver_test.go guards `PATTERN-hub-view`:
-// no production package but internal/hubview starts an HTTP server.
+// browserserver_test.go guards that no production package but internal/hubview starts an HTTP server.
 
 package main
 
@@ -60,7 +59,7 @@ func netHTTPServerUses(fset *token.FileSet, file *ast.File) []string {
 }
 
 // TestBrowserServer_OnlyTheHubViewStartsOne walks the production Go files under the source roots and tools.
-// A use of a `net/http` server name outside internal/hubview fails and names the file, the line and the entry.
+// A use of a `net/http` server name outside internal/hubview fails and names the file and the line.
 // A use inside it must exist, so a scan that stops seeing servers fails too.
 //
 //lym:guard
@@ -117,6 +116,6 @@ func TestBrowserServer_OnlyTheHubViewStartsOne(t *testing.T) {
 		t.Errorf("the scan found no `net/http` server use under %s; it no longer sees servers", browserServerDir)
 	}
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-hub-view` violated:\n%s", strings.Join(failures, "\n"))
+		t.Errorf("a second browser server is started; the package doc of internal/hubview holds the rule:\n%s", strings.Join(failures, "\n"))
 	}
 }

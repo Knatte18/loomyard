@@ -1,4 +1,4 @@
-// clitree_test.go checks the CLI / Cobra Invariant's per-command obligations on every command of the lym command tree.
+// clitree_test.go checks every command of the lym command tree against internal/clihelp's form of a CLI module.
 // Keep no hand-kept list of modules or verbs for these checks, since it would drift.
 
 package main
@@ -50,7 +50,7 @@ func argsFor(cmd *cobra.Command) []string {
 	return strings.Fields(cmd.CommandPath())[1:]
 }
 
-// bareProblems runs a bare group invocation and returns how it breaks the invariant, with its output.
+// bareProblems runs a bare group invocation and returns how it breaks the form, with its output.
 func bareProblems(args []string, children []*cobra.Command) ([]string, string) {
 	var out bytes.Buffer
 	code := run(args, &out, &out)
@@ -70,7 +70,7 @@ func bareProblems(args []string, children []*cobra.Command) ([]string, string) {
 	return problems, got
 }
 
-// bogusProblems runs an unknown-subcommand invocation and returns how it breaks the invariant, with its output.
+// bogusProblems runs an unknown-subcommand invocation and returns how it breaks the form, with its output.
 func bogusProblems(args []string) ([]string, string) {
 	var out bytes.Buffer
 	code := run(args, &out, &out)

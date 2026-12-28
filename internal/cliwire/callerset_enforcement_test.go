@@ -63,10 +63,10 @@ func TestDeriveCallerSet_CliwireOnly(t *testing.T) {
 	scankit.RequireFloor(t, scanned, minDeriveScanFiles, "standalonestate.Derive caller-set scan")
 
 	if len(failures) > 0 {
-		t.Errorf("Cliwire Sole-Wiring Invariant violated: standalonestate.Derive is pinned to %s alone "+
+		t.Errorf("cliwire's sole wiring violated: standalonestate.Derive is pinned to %s alone "+
 			"in production code, but found call sites in: %v -- a <module>cli must derive its state "+
 			"directory through cliwire.Module.ResolveStandalone rather than calling Derive itself "+
-			"(see PATTERN-cli-cobra)",
+			"(see the package doc of internal/cliwire)",
 			allowedDeriveCallerDir, failures)
 	}
 }

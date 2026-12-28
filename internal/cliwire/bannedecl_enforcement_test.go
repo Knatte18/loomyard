@@ -1,4 +1,4 @@
-// bannedecl_enforcement_test.go enforces the other half of the Cliwire Sole-Wiring Invariant:
+// bannedecl_enforcement_test.go enforces the other half of the sole wiring in this package's doc:
 // internal/burlercli may not declare a helper that cliwire's wiring prologue owns,
 // even when it still calls into cliwire for the rest.
 
@@ -69,9 +69,9 @@ func TestBannedDeclarations_CliPackagesCallIntoCliwire(t *testing.T) {
 	scankit.RequireFloor(t, scanned, len(policedCliDirs), "banned wiring declaration scan")
 
 	if len(failures) > 0 {
-		t.Errorf("Cliwire Sole-Wiring Invariant violated: %s re-declares a wiring helper cliwire "+
+		t.Errorf("cliwire's sole wiring violated: %s re-declares a wiring helper cliwire "+
 			"already owns: %v -- a <module>cli must call into internal/cliwire's shared prologue rather "+
-			"than re-implementing part of it (see PATTERN-cli-cobra)",
+			"than re-implementing part of it (see the package doc of internal/cliwire)",
 			strings.Join(policedCliDirs, " and "), failures)
 	}
 }

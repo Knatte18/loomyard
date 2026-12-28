@@ -3,7 +3,7 @@
 // It is the one shell runner for a command lym runs from a plan or the hub's config.
 // So shell selection lives in one place.
 // The quoting of one literal argument for that shell, QuoteArg, sits beside the shell choice so the two cannot differ.
-// It cannot live in internal/shell: that package is stdlib-only under the Shell Mechanics Seam,
+// It cannot live in internal/shell: that package imports only the standard library,
 // and this one logs through internal/logger.
 // RunTied runs a command like Run for a caller that records the shell's process group.
 // That caller wants the shell to die with the calling process.

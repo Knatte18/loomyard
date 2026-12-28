@@ -8,7 +8,7 @@ import (
 )
 
 // Shell is the provider-invariant seam for pane-shell mechanics.
-// Implementations carry no provider-specific knowledge (Shell Mechanics Seam invariant).
+// Implementations carry no provider-specific knowledge.
 type Shell interface {
 	// Quote wraps s so it round-trips as one shell argument.
 	Quote(s string) string

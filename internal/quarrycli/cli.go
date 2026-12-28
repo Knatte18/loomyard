@@ -1,7 +1,7 @@
 // cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, expand, move, reencode and probe.
 // A bare "lym quarry" listing and the probe need no git repository.
 //
-// quarrycli is a named deviation from the CLI/Cobra Invariant's package-naming rule (PATTERN-cli-cobra):
+// quarrycli is a named deviation from the package-naming rule in the package doc of internal/clihelp:
 // its kernel is internal/planglyph, not quarryengine.
 
 package quarrycli

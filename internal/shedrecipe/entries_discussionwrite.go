@@ -20,7 +20,7 @@ import (
 // The table arrives as Env.DiscussionTable, evaluated once per Call, so the seats' stencils are read at call time.
 // It is not recipe Config:
 // building the table needs a *lymcwd.Location,
-// and the Shed Recipe Registry Invariant bars this package from importing lymcwd directly.
+// and PATTERN-cwd-resolution bars this package from importing lymcwd directly.
 // The row's "gates" key guards the lead whatever table Env.DiscussionTable builds.
 // A table with no advisors is the single-agent case: one lead writing the discussion alone.
 //
