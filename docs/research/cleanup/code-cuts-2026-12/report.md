@@ -6,10 +6,14 @@ commit: 30636220d
 by: code-cuts-plan, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
-  each cut made has a file under `measures/`, named for its slug,
+  all 31 cuts are made and on `main`, and `measures/table.md` joins their figures;
+  the last comparison of the old and the new version was dropped by the operator's choice,
+  because the cuts landed one by one among other work and no commit holds `main` without them;
+  each cut has a file under `measures/`, named for its slug,
   among them cut 1, one abort check for all commands (`cuts-abort-guard`),
   cut 2, the copies of the JSON key merge and the file watcher (`cuts-json-keep-watch`),
   cut 3, the arbiter's copy of the tackler's attempt (`cuts-one-attempt`),
+  cut 4, the decision path of a waiting child and the doubled watch states (`cuts-batten-decisions`),
   cut 5, one answer to which machine owns a run (`cuts-ownership-check`),
   cut 6, eleven hand-written atomic writes (`cuts-one-atomic-write`),
   cut 7, the copies of "does it run" and "is it locked" (`cuts-process-and-locks`),
