@@ -264,10 +264,16 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	released = append(released, unparked...)
-	// A merge moves waits by itself, so the rules on who changes a wait judge the entries with those waits moved.
-	waitsMoved := loaded
+	// A merge moves waits and holds by itself, so the rules on who changes one judge the entries with those moved.
+	// The run locks still judge the moved waits as changes.
+	holdsMoved, waitsMoved := loaded, loaded
 	if merge, ok := result.(mergeResult); ok {
-		waitsMoved = slices.Clone(loaded)
+		if err := checkMovedHolds(loaded, store.tasks, merge.removed, merge.task.Slug); err != nil {
+			return nil, "", err
+		}
+		holdsMoved = slices.Clone(loaded)
+		moveHolds(holdsMoved, loaded, merge.removed, merge.task.Slug)
+		waitsMoved = slices.Clone(holdsMoved)
 		moveWaits(waitsMoved, loaded, merge.removed, merge.task.Slug)
 		if err := checkMovedWaits(loaded, store.tasks); err != nil {
 			return nil, "", err
@@ -318,7 +324,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if isFiling {
 		ownWait = func(string) bool { return true }
 	}
-	if err := checkRunLocks(loaded, store.Tasks(), b.vocab, isOperatorOrOrchSession(b.strandName), ownWait); err != nil {
+	if err := checkRunLocks(holdsMoved, store.Tasks(), b.vocab, isOperatorOrOrchSession(b.strandName), ownWait); err != nil {
 		return nil, "", err
 	}
 	if !b.ownStatusWrite {

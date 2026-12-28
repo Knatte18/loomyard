@@ -769,7 +769,8 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 // Every order that names a removed slug names the upserted slug once, in its place.
 // So does every depends_on, bar that of a done entry or a running action.
 // A wait already met is dropped instead, and the upserted entry never waits on itself.
-// A moved wait must close no cycle.
+// The holds of every action not done name the upserted slug in place of each removed open task, a running action's too.
+// A moved wait or hold must close no cycle.
 // A merge may remove a project only when no surviving entry names it in project.
 // A removed entry the merge upserts again keeps its park unless the upsert names parked.
 // A nil setStatus skips the status update.
@@ -818,6 +819,7 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	}
 
 	moveWaits(projected, s.tasks, removeSlugs, slugStr)
+	moveHolds(projected, s.tasks, removeSlugs, slugStr)
 
 	var incoming Task
 	var err error
@@ -869,6 +871,7 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	}
 
 	moveWaits(s.tasks, s.tasks, removeSlugs, slugStr)
+	moveHolds(s.tasks, s.tasks, removeSlugs, slugStr)
 	for _, slug := range removeSlugs {
 		s.removeEntry(slug, slug != slugStr)
 	}

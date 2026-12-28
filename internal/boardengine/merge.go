@@ -1,6 +1,7 @@
 // merge.go — what a merge carries from the entries it removes onto the entry it upserts:
-// the outsider mark, the issues, the creation date, the project, and each wait and project order naming a removed slug.
+// the outsider mark, the issues, the creation date, the project, and each wait, hold and order naming a removed slug.
 // It also holds the refusal of a merge that removes a project a surviving entry still names.
+// It holds the refusal of a merge that would end an action's hold on open work too.
 
 package boardengine
 
@@ -131,6 +132,47 @@ func moveWaits(tasks, standing []Task, removeSlugs []string, into string) {
 			})
 		}
 	}
+}
+
+// moveHolds rewrites the holds of the actions of tasks as a merge that removes removeSlugs and keeps into does.
+// standing holds the entries before the merge.
+// A hold on a removed open task becomes one on into, named once, also under a running action.
+// A done action and the entry into itself keep their holds as they are.
+// The old holds slices are left unchanged.
+func moveHolds(tasks, standing []Task, removeSlugs []string, into string) {
+	removedOpen := removedOpenTasks(standing, removeSlugs, into)
+	for i, t := range tasks {
+		if t.Kind == KindAction && !isDone(t) && t.Slug != into {
+			tasks[i].Holds = mergedSlugs(t.Holds, removedOpen, into)
+		}
+	}
+}
+
+// removedOpenTasks returns the slugs of removeSlugs that name an open task of standing, leaving out into.
+func removedOpenTasks(standing []Task, removeSlugs []string, into string) []string {
+	bySlug := tasksBySlug(standing)
+	return slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool { return slug == into || !isOpenTask(bySlug[slug]) })
+}
+
+// checkMovedHolds refuses a merge when an action it leaves holds a removed open task and cannot hold the kept entry.
+// An action can hold the kept entry into when that is an open task and no front task.
+// standing holds the entries before the merge and after those it leaves.
+func checkMovedHolds(standing, after []Task, removeSlugs []string, into string) error {
+	left := tasksBySlug(after)
+	if kept := left[into]; isOpenTask(kept) && !kept.Front {
+		return nil
+	}
+	for _, slug := range removedOpenTasks(standing, removeSlugs, into) {
+		for _, action := range HoldingActions(standing, slug) {
+			if _, survives := left[action.Slug]; !survives || action.Slug == into {
+				continue
+			}
+			return fmt.Errorf("cannot merge %q into %q: action %q holds the landing of %q, and %q is no open task the action can hold in its place: "+
+				"way forward: merge %q into an open task that is no front task, take it out of %s on the action with `lym board upsert` first, or merge once the action is done",
+				slug, into, action.Slug, slug, into, slug, holdsKey)
+		}
+	}
+	return nil
 }
 
 // mergedSlugs returns the list a merge that removes removeSlugs and keeps into leaves of slugs.

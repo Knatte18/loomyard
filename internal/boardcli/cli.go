@@ -1045,19 +1045,18 @@ Examples:
 		Short:       "remove tasks, upsert one and set a status in one atomic write, to fold entries together",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove tasks, upsert a task, and optionally set status in one atomic write.
-The inner "set_status" object takes what the standalone "set-status" command takes.
 The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
 
 Fields:
-  "remove_slugs" array  — slug strings to remove (optional; omit to skip)
+  "remove_slugs" array  — slug strings to remove (optional)
   "upsert"       object — task to create or update (required; same fields as "lym board upsert")
-  "set_status"   object — status to set after upsert (optional):
-    "slug"   string      — task slug (one of slug, id or handle)
-    "id"     integer     — numeric task ID (one of slug, id or handle)
-    "handle" string      — task handle, such as T4 (one of slug, id or handle)
+  "set_status"   object — status to set after upsert (optional); names the task by one of slug, id or handle:
+    "slug"   string      — task slug
+    "id"     integer     — numeric task ID
+    "handle" string      — task handle, such as T4
     "status" string|null — new status; null releases a draft task
 
-A task the merge creates is "draft", and a "set_status" of null releases it. The upserted entry takes over the removed entries' issues, after its own, whether or not the payload names "issues". An open entry's unmet wait on a removed entry moves to it, bar a running action's, and a move that closes a cycle is refused.
+A task the merge creates is "draft", and a "set_status" of null releases it. The upserted entry takes over the removed entries' issues, after its own, whether or not the payload names "issues". An open entry's unmet wait on a removed entry moves to it, bar a running action's, and a move that closes a cycle is refused. An action's hold on a removed open task moves to the upserted entry too, a running action's included; the merge is refused when the upserted entry is then no open task, or is a front task, unless the merge removes the action too.
 
 Flag:
   --body-file <path>  read the upsert's "body" from the file, or from stdin when the path is "-"; every other field still comes from the payload.

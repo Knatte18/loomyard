@@ -105,6 +105,7 @@ func keptSlugs(slugs []string, loaded, after map[string]Task) []string {
 // commit holds the entries after it.
 // origin holds the entries the commit is applied onto.
 // The board's own waits are those on an entry the commit took off the board, and on the entry a rename of it added.
+// So is a hold that an action not done in parent gained in place of such entries.
 // A wait on an entry that origin changed, or that a task in origin newly waits on,
 // is never the board's own, since origin keeps that entry.
 func replayedOwnWaits(parent, commit, origin []Task) func(slug string) bool {
@@ -132,7 +133,25 @@ func replayedOwnWaits(parent, commit, origin []Task) func(slug string) bool {
 			own[now.Slug] = true
 		}
 	}
+	for _, before := range parent {
+		now, found := kept[before.Slug]
+		if !found || before.Kind != KindAction || isDone(before) {
+			continue
+		}
+		lost := slugsNotIn(before.Holds, now.Holds)
+		if len(lost) == 0 || slices.ContainsFunc(lost, func(slug string) bool { return !own[slug] }) {
+			continue
+		}
+		for _, taker := range slugsNotIn(now.Holds, before.Holds) {
+			own[taker] = true
+		}
+	}
 	return func(slug string) bool { return own[slug] }
+}
+
+// slugsNotIn returns the slugs of slugs that others lacks.
+func slugsNotIn(slugs, others []string) []string {
+	return slices.DeleteFunc(slices.Clone(slugs), func(slug string) bool { return slices.Contains(others, slug) })
 }
 
 // judge checks the write's effect on now against the rules for actions.

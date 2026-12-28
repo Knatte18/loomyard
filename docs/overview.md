@@ -623,6 +623,8 @@ User-facing modules each get one `lym <module>` namespace:
   and none of them lands before the action is done.
   The hold stands from that write until the action is done or removed, or the task is taken off the list;
   a draft, parked or failed action holds too.
+  A merge of a held open task moves the hold to the entry the merge keeps,
+  and is refused when that entry is no open task or is a front task, unless the merge removes the action too.
   A held run works as usual up to `Finalize` and waits there with no lock held, outside the landing queue and every batch.
   It keeps its worktree, its driver and its session, and its board status shows the action's handle.
   It takes no run place, so the tasks the action waits on can start.

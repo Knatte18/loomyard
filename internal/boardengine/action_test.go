@@ -95,6 +95,14 @@ func setActionStatus(status *string) func(b *boardengine.Board) error {
 	return func(b *boardengine.Board) error { return b.SetStatus("a", status) }
 }
 
+// mergeHeldInto returns the merge that removes the task t and keeps the entry slug.
+func mergeHeldInto(slug string) func(b *boardengine.Board) error {
+	return func(b *boardengine.Board) error {
+		_, _, err := b.MergeTasks([]string{"t"}, map[string]any{"slug": slug}, nil)
+		return err
+	}
+}
+
 // actionVerbRows returns the rows on actions.
 func actionVerbRows() []verbRow {
 	rows := append(actionPayloadRows(), actionStatusRows()...)
@@ -325,6 +333,12 @@ func actionHoldRows() []actionRow {
 			_, err := b.Rename("t", "renamed")
 			return err
 		}, status: "running", stamp: "deploy", script: "deploy", holds: "renamed"},
+		{name: "a run agent's merge of a held task moves the hold of a running action and keeps the release", seed: []string{
+			actionEntry(`"running"`, stamped+holding), open, taskEntry("u", "null", ""),
+		}, strand: actionRunAgent, write: mergeHeldInto("u"), status: "running", stamp: "deploy", script: "deploy", holds: "u"},
+		{name: "a merge of a held task into a note is refused", seed: []string{
+			actionEntry(`"draft"`, holding), open, `{"id":901,"slug":"n","title":"N","kind":"note","labels":["bug"],"issues":[]}`,
+		}, write: mergeHeldInto("n"), refusal: `action "a" holds the landing of "t"`},
 		{name: "running refuses a hold", seed: []string{actionEntry(`"running"`, ""), open}, write: hold, refusal: "is running"},
 		{name: "done refuses a hold", seed: []string{actionEntry(`"done"`, ""), open}, write: hold, refusal: "is done"},
 	}

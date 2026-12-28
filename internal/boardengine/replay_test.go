@@ -887,6 +887,32 @@ func TestFabricReplay(t *testing.T) {
 			wantEntries: map[string]string{"a": "a", "t": "", "u": "t"},
 		},
 		{
+			name:        "AMergeOfARunningActionsHeldTaskLands",
+			base:        []Task{replayEntry("a", asAction(StatusRunning), withHolds("t")), replayEntry("t"), replayEntry("u")},
+			origin:      []Task{replayEntry("a", asAction(StatusRunning), withHolds("t")), replayEntry("t"), replayEntry("u")},
+			parent:      []Task{replayEntry("a", asAction(StatusRunning), withHolds("t")), replayEntry("t"), replayEntry("u")},
+			commit:      []Task{replayEntry("a", asAction(StatusRunning), withHolds("u")), replayEntry("u")},
+			wantEntries: map[string]string{"a": "a", "t": "", "u": "u"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if !slices.Equal(got["a"].Holds, []string{"u"}) {
+					t.Errorf("holds of a = %v; want [u], the entry that took over t", got["a"].Holds)
+				}
+			},
+		},
+		{
+			name:        "AMergeOfAHeldTaskLandsOverAnActionStartedSince",
+			base:        []Task{replayEntry("a", asAction(""), withHolds("t")), replayEntry("t"), replayEntry("u")},
+			origin:      []Task{replayEntry("a", asAction(StatusRunning), withHolds("t")), replayEntry("t"), replayEntry("u")},
+			parent:      []Task{replayEntry("a", asAction(""), withHolds("t")), replayEntry("t"), replayEntry("u")},
+			commit:      []Task{replayEntry("a", asAction(""), withHolds("u")), replayEntry("u")},
+			wantEntries: map[string]string{"a": "a", "t": "", "u": "u"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if !slices.Equal(got["a"].Holds, []string{"u"}) {
+					t.Errorf("holds of a = %v; want [u], the entry that took over t", got["a"].Holds)
+				}
+			},
+		},
+		{
 			name:        "AMergeIntoANewEntryMovesTheWaitOfAnEarlierEntry",
 			base:        []Task{replayEntry("a", withDependsOn("t")), replayEntry("t")},
 			origin:      []Task{replayEntry("a", withDependsOn("t")), replayEntry("t"), replayEntry("c")},

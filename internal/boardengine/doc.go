@@ -114,6 +114,7 @@
 // A running action takes no status, no removal, no rename and no change of its script, depends_on or `holds`.
 // A done one takes no change of those three fields.
 // The board's own strip of a removed slug and its rewrite of a renamed one pass both locks.
+// So does the move a merge makes of a running action's hold.
 // On a direct write, so does the move a raddle filing makes of a wait onto the filed parts.
 //
 // A script configured with `operator_release` leaves the release of its actions to the operator.
@@ -139,7 +140,9 @@
 // So is one that adds a front task or a slug that is no open task.
 // A slug already listed is not judged again, but a new script must have `holds_landings` while any is listed.
 // Every strip and rewrite of depends_on treats `holds` alike, bar the moves a raddle filing and a merge make.
-// A merge strips each removed slug from `holds`.
+// A merge names the upserted entry in place of each removed open task, once, a running action's hold included.
+// It is refused when the hold of an action the merge leaves would end so:
+// when the upserted entry is no open task, or is a front task.
 // In the cycle check a held open task waits for the action, and nothing else reads that edge, so no task's start waits.
 // A replay refuses the removal of an entry that an action on origin's board still holds.
 //
