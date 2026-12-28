@@ -5,6 +5,7 @@ package farmlisten_test
 import (
 	"context"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/internal/filelock"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
@@ -71,7 +73,7 @@ func TestSocket(t *testing.T) {
 
 		held := make(chan func(), 1)
 		go func() {
-			resume, err := farmlisten.HoldRuns(t.Context(), paths)
+			resume, err := farmlisten.HoldRuns(t.Context(), paths, time.Minute)
 			if err != nil {
 				t.Errorf("HoldRuns() error = %v", err)
 				resume = func() {}
@@ -101,6 +103,35 @@ func TestSocket(t *testing.T) {
 		requireRefusal(t, run(func(io.Writer) error { return nil }), "restarts")
 		resume()
 		waitState(t, paths, func(farmlisten.State) bool { return leaseRefusal() == "" })
+	})
+
+	t.Run("AHoldOnAListenerThatNeverAnswersEndsByItsRecord", func(t *testing.T) {
+		t.Parallel()
+		paths := farmkit.ShortPaths(t)
+		// A stopped listener still holds its lock and has left a record.
+		_, stop := listen(t, paths)
+		stop()
+		lock, free, err := filelock.TryAcquire(paths.Lock)
+		if err != nil || !free {
+			t.Fatalf("TryAcquire() of the listener lock = %v, %v; want it free", free, err)
+		}
+		t.Cleanup(func() { _ = lock.Release() })
+		// The kernel completes the connection, and no process ever reads it, as with a stopped listener.
+		silent, err := net.Listen("unix", paths.Socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { silent.Close() })
+
+		held := make(chan error, 1)
+		go func() {
+			_, err := farmlisten.HoldRuns(t.Context(), paths, time.Millisecond)
+			held <- err
+		}()
+
+		if err := outcomeOf(t, held); err != nil {
+			t.Errorf("HoldRuns() error = %v; want nil, since the record counts no active run", err)
+		}
 	})
 
 	t.Run("AChangedDrainFileBringsTheNextReadSooner", func(t *testing.T) {

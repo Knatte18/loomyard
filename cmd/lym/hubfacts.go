@@ -70,8 +70,10 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 			OtherRows: languages[1:],
 			Token:     gatecli.FarmToken(prime),
 			Listener:  listener.Farms,
-			HoldRuns:  func(ctx context.Context) (func(), error) { return farmlisten.HoldRuns(ctx, listener) },
-			Calls:     func(peer string) (int, error) { return farmlisten.Calls(listener, peer) },
+			HoldRuns: func(ctx context.Context) (func(), error) {
+				return farmlisten.HoldRuns(ctx, listener, farmlisten.HoldAnswerBound)
+			},
+			Calls: func(peer string) (int, error) { return farmlisten.Calls(listener, peer) },
 		})
 	}
 	slices.SortStableFunc(hubs, func(a, b peerservice.Hub) int {

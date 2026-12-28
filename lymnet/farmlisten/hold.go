@@ -13,7 +13,10 @@ import (
 	"github.com/Knatte18/lymnet/netlog"
 )
 
-// recordedRunsPoll is the wait between two reads of the record of a listener that takes no hold.
+// HoldAnswerBound is how long a hold waits for a listener's first answer, which a working listener sends at once.
+const HoldAnswerBound = 10 * time.Second
+
+// recordedRunsPoll is the wait between two reads of the record of a listener that gave no answer to a hold.
 const recordedRunsPoll = 2 * time.Second
 
 // holdRefusal is why a held listener turns a lease or a run down.
@@ -24,8 +27,9 @@ const holdRefusal = "the farm listener starts no new run, since this machine's p
 // The listener admits them again once resume is called.
 // Where no listener runs there is nothing to hold,
 // and it returns at once.
-// Where a hold gets no answer, as from a listener that takes none, HoldRuns returns once it records no active run.
-func HoldRuns(ctx context.Context, paths Paths) (resume func(), err error) {
+// A listener that takes no hold, or is stopped, gives no answer within answerBound.
+// HoldRuns then returns once that listener's record counts no active run.
+func HoldRuns(ctx context.Context, paths Paths, answerBound time.Duration) (resume func(), err error) {
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", paths.Socket)
 	if err != nil {
@@ -36,7 +40,7 @@ func HoldRuns(ctx context.Context, paths Paths) (resume func(), err error) {
 		return func() {}, nil
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	err = awaitRunless(conn)
+	err = awaitRunless(conn, answerBound)
 	if !stop() {
 		return nil, ctx.Err()
 	}
@@ -52,21 +56,34 @@ func HoldRuns(ctx context.Context, paths Paths) (resume func(), err error) {
 }
 
 // awaitRunless opens a hold over conn and returns once the listener says that no run is active.
-func awaitRunless(conn net.Conn) error {
+// The listener has answerBound to say that it takes the hold, and its runs may then take any time to end.
+func awaitRunless(conn net.Conn, answerBound time.Duration) error {
 	hold := farmwire.SocketMessage{Kind: farmwire.FrameRunHold, Protocol: farmwire.ProtocolVersion}
 	if err := json.NewEncoder(conn).Encode(hold); err != nil {
 		return fmt.Errorf("farmlisten: ask for the hold: %w", err)
 	}
 	decoder := json.NewDecoder(conn)
 	// The first answer says the hold is taken, and the second that no run is active.
-	for range 2 {
-		var answer farmwire.SocketMessage
-		if err := decoder.Decode(&answer); err != nil {
-			return fmt.Errorf("farmlisten: read the hold's answer: %w", err)
-		}
-		if answer.Kind != farmwire.FrameRunHold {
-			return fmt.Errorf("farmlisten: the farm listener answered a hold with a message of kind %d", answer.Kind)
-		}
+	if err := conn.SetReadDeadline(time.Now().Add(answerBound)); err != nil {
+		return fmt.Errorf("farmlisten: bound the wait for the hold's answer: %w", err)
+	}
+	if err := readHoldAnswer(decoder); err != nil {
+		return err
+	}
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		return fmt.Errorf("farmlisten: lift the bound on the hold's answer: %w", err)
+	}
+	return readHoldAnswer(decoder)
+}
+
+// readHoldAnswer reads one message and returns an error unless it answers a hold.
+func readHoldAnswer(decoder *json.Decoder) error {
+	var answer farmwire.SocketMessage
+	if err := decoder.Decode(&answer); err != nil {
+		return fmt.Errorf("farmlisten: read the hold's answer: %w", err)
+	}
+	if answer.Kind != farmwire.FrameRunHold {
+		return fmt.Errorf("farmlisten: the farm listener answered a hold with a message of kind %d", answer.Kind)
 	}
 	return nil
 }

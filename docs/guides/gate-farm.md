@@ -618,6 +618,7 @@ A relay does not wait for the runs it relays between two other machines, which i
 so they end with no verdict and go the way of any failed farm attempt.
 A gate call of such a hub is refused meanwhile, with a refusal that names the restart.
 A hub's listener of an earlier build takes calls on, and the service waits until it records no active run.
+It waits on the record in the same way for a listener that does not answer, such as a stopped one, and its log then says so.
 A peer service that ends in any other way cuts the runs it carries.
 Such a run ends with no verdict and goes the way of any failed farm attempt.
 `lym gate status` shows whether the farm is connected, and `lym peer list` whether the two machines are linked.

@@ -142,7 +142,7 @@
 // A run already asked for goes on, and the hold answers once none is active.
 // The hold ends with its connection.
 // A listener that takes no hold closes the connection.
-// Where a hold gets no answer, HoldRuns waits on the record's count of active runs.
+// Where a hold gets no first answer within the caller's bound, HoldRuns waits on the record's count of active runs.
 //
 // # State record
 //
