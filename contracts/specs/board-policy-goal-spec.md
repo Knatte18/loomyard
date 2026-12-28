@@ -34,7 +34,8 @@ A player finishes the first level with keyboard or gamepad.
   something to do in the program and what then shows.
 - At least one check is a must.
 - A line that continues the one above it is indented.
-- A subheading under either heading is `###` or lower.
+- A subheading under `## Goal` is `###` or lower.
+  `## Checks` holds its checks alone: no subheading and no other text.
 
 `lym board goal <slug>` reads the body back, and refuses a form it cannot read with what is wrong.
 
@@ -235,7 +236,10 @@ and close the note once they have answered.
   the beam's orch also records the operator's change of the goal or a check there with `lym loom decision add <beam-slug>`,
   since the runs in the beam read the record and not the board.
 - The approval ends when the operator withdraws it or the project is done.
-  Only its budget outlives a done project.
+  Two things outlive a done project whose approval was not withdrawn.
+  Its budget still holds the tasks left in it.
+  And still only the operator changes its goal, a check, the budget or `end_pull_request`,
+  since the project may be reopened.
 
 ## Good enough
 

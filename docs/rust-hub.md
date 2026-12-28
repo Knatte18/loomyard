@@ -131,8 +131,8 @@ The rust row names the red-first kind `none`, so `lym gate red-first` leaves a R
 ## Formatting
 
 The row's formatter kind is `rustfmt`.
-Before a run's verify gate, lym runs `rustfmt` from PATH over the `.rs` files the task branch changed
-and commits the rewrite.
+Once the gates of a run's row that writes code have passed,
+lym runs `rustfmt` from PATH over the `.rs` files the task branch changed and commits the rewrite.
 Run on files alone, rustfmt parses them as the 2015 edition,
 so lym passes `--edition` per crate.
 It runs `rustfmt` once per file, on the file's text, from the file's directory.

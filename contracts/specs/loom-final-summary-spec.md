@@ -24,7 +24,7 @@ Each of the following is checked, and each violation is its own distinct error:
 
 `lym loom validate-description` and every gate that checks a change description also require a title of at most 72 characters
 and a non-empty body, and refuse a `Co-Authored-By` line.
-`Publish` and `Finalize` do not check these three.
+`PR-Review` and `Finalize` do not check these three.
 
 Everything after the heading line is the body, carried verbatim.
 
@@ -88,7 +88,7 @@ Either line may stand as a list item, and its value may be in backticks.
 Lines inside a fenced code block are not read: a fenced example is neither the section nor a heading that ends it.
 `lym loom validate-description` and every gate that checks a change description refuse one without the section,
 a door other than those two words, and a blast radius other than one word.
-`Publish` and `Finalize` do not check it: they carry the body as it stands.
+`PR-Review` and `Finalize` do not check it: they carry the body as it stands.
 
 ## Forbidden terms
 
@@ -96,7 +96,7 @@ The same checks refuse each line of the artifact that a `landing.describe_forbid
 The patterns name the tooling that wrote the change, which a reader of the repository never sees.
 The credit block, the regression check and the rulings are appended after the artifact, so the check never reads them.
 A hub whose repository owns those names sets the key to `[]`.
-Neither `Publish` nor `Finalize` runs this check.
+Neither `PR-Review` nor `Finalize` runs this check.
 
 ## Sole declarer, sole parser
 
@@ -111,8 +111,9 @@ the artifact's directory belongs to whichever producer writes it, and the consum
 
 The artifact's consumers are both in `internal/landingshed`:
 
-- **`Publish`** uses the parsed title and body as the pull request's own title and body fields.
+- **`PR-Review`** uses the parsed title and body as the title and body of the pull request it opens and keeps in step.
 - **`Finalize`** uses `LandingMessage` as the landing merge commit's message.
+  It opens the pull request itself, from the same title and body, when the landing merges one at once with no review.
   `LandingMessage` is the title, a blank line, the body with its leading whitespace trimmed, then, after a blank line, the credit block.
   Go composes the credit block from the `landing.credit_*` keys and the engines that ran a session in the task.
   The pull request's body carries the same body and credit block.
@@ -128,10 +129,11 @@ The landing so keeps every ruling the run received.
 It lists each failure of its landing gate that passed when run once more on the same head, and it is absent when there was none.
 
 `Finalize`'s read is unconditional: a missing or malformed artifact there is a hard error.
-`Publish`'s read is reached only when the parent branch requires a pull request:
-it opens one from the artifact, or refreshes an open one's title and body,
-so a re-run Publish carries a rewritten description onto the pull request.
-While its review runs, PR-Review reads the artifact at each status poll of an open pull request.
+`PR-Review`'s read is reached only when the landing waits on a reviewed pull request,
+which `beam.pull_request` and GitHub's rules for the parent branch decide.
+It opens one from the artifact, or refreshes an open one's title and body,
+so a re-run `PR-Review` carries a rewritten description onto the pull request.
+While the review runs, `PR-Review` reads the artifact at each status poll of an open pull request.
 It sets the title and body again when GitHub holds other text than the artifact yields, up to line endings and trailing whitespace,
 so a rewrite of the artifact, or an edit of the body on GitHub, is set right at the next poll.
 `Finalize` does the same before it merges a recorded pull request that is not a beam's.

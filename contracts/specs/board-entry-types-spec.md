@@ -51,13 +51,13 @@ Never change raddle's choice of a part's recipe, arras or darn, on your own judg
 
 Read the change's size in the code before choosing a profile, and set it before the task's run starts.
 A part that looks large raises the task's profile and stays in it.
-`lym board profiles` lists what each profile sets:
+`lym board profiles` lists what each profile sets, those a hub added in its own `profiles.yaml` included.
+The shipped profiles are:
 
 - `speed`: a trivial change.
 - `light`: an ordinary change.
 - `solid`: data risk, a wide change, a bundle, several bugs, or any change that needs more review.
 - `wide`: a change whose errors would cost the most, which needs more review than `solid` gives.
-- `lean`: an `arras` task whose plan is plain, such as mechanical steps in known patterns, with a lighter plan review.
 - `docs`: documentation that writes no report.
 - `research`: a study, bench, spike or measurement, or the analysis of a driver's report, whose writer commits a report.
   Its report keeps its value after the decision it serves.

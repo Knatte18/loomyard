@@ -228,7 +228,7 @@ None sees a command behind a variable or `bash -c`.
   its relative package argument lies in a nested module other than the one the command runs in.
   Way forward: run it as `go -C <module>` with module-relative package paths.
 - `verify-module-wide` — a raw Go test, build or vet command whose package argument holds `...` or is `all`.
-  A raw Go test whose `-tags` names `tmux`, `llm`, `tier2` or `tier3` also raises it.
+  A raw Go test whose `-tags` names `tier2` or `tier3` also raises it.
   An agent's settings deny these commands.
   It runs under `language: none` too.
   Way forward: `lym gate test --wait --tier <n> --card <id>`.

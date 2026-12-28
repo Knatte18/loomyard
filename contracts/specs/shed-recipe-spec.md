@@ -84,8 +84,9 @@ Anything per-row is a relative path or scalar in `Config`.
 The entry that reads it resolves it against one of those roots.
 
 A `Config` key may select among the seams the told `Env` already carries, by name, without carrying one.
-A `Bouncer` row's `commit_seam` key takes one of exactly two literal values, `plan` and `discussion`.
-They resolve to `Env.CommitPlan` and `Env.CommitDiscussion` respectively.
+A `Bouncer` row's `commit_seam` key takes one of exactly three literal values, `plan`, `discussion` and `harden`.
+`plan` and `discussion` resolve to `Env.CommitPlan` and `Env.CommitDiscussion` respectively.
+`harden` requires `Env.Harden` and commits through the hardener campaign's final ledger archive.
 Two rules make it safe: an absent key is a legitimate "no seam configured" and leaves the closure nil;
 a present key naming a closure the `Env` does not carry is a construction error, not a silent nil.
 A nil closure would silently mean "commit nothing," the exact condition the key exists to eliminate.
@@ -120,7 +121,7 @@ and whose ledger holds an open BLOCKING entry of another class escalates with ca
 which the arbiter settles by its budget rules or hands on to the run's parent.
 A `BurlerFix` row's optional boolean `decisions_escalated` key (default false) says its segment's Bouncer does so:
 the fixer is given no `decision` finding and the row posts no parent notice of its own.
-The shipped recipes set both keys on their Discussion-Review, Code-Review, split and Harden-Review rows.
+The shipped recipes set both keys on their Discussion-Review, Code-Review and Harden-Review rows.
 A `Bouncer` row's optional boolean `blocking_escalates` key defaults to true, at every autonomy level.
 When true, a round in the soft-cap window whose ledger holds an open BLOCKING entry, or cannot be read,
 escalates with cause `budget` to the arbiter, which settles it by its budget rules or hands it on to the run's parent;
@@ -161,7 +162,8 @@ The row drives `Env.Seats`, and a nil seam is a construction error.
 A gate-capable row's `gates` key selects validators by name from a closed vocabulary, in order.
 Each element carries its own `attempts` budget (0 means off) and an optional `pass_on_cap`.
 An absent key is ungated, while an empty list, a duplicate name, or a negative budget is a construction error.
-The vocabulary is `clean`, `discussion`, `plan`, `parts`, `description` and `verify`.
+The vocabulary is `clean`, `discussion`, `plan`, `parts`, `raddle`, `description`, `verify`, `drift`, `expectation`,
+`judgement` and `red-first`.
 `clean` fails while git reports an uncommitted or untracked path in the worktree.
 It requires the absolute `Env.WorktreeRoot`.
 `verify` lints the comments, then runs the verify command the wiring tells in `Env.VerifyCommand`, which it requires.

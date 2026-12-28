@@ -892,7 +892,12 @@ and a later run sends what changed since a tree the store holds.
 No commit or history travels.
 The stores count toward the farm's cache bound, and a trim removes a hub's store whole.
 A kept build counts toward the same bound, and a trim removes it whole.
-A worktree whose commit or changes git cannot read, such as one with no commit yet, is sent whole as a tar stream.
+A worktree is sent whole as a tar stream when its pack cannot be made or is over the farm's bound,
+or when the paths it removed make the run request too large.
+The farm runs nothing from a worktree whose commit or changes git cannot read, such as one with no commit yet:
+its tier runs on this machine instead, at times after a try on another peer.
+A tier placed by `--host farm` or `beam.gate_host: farm`, or of a language row this machine keeps off,
+fails once no peer can run it.
 
 A farm run whose packages ran over the package budget is run once more alone under the same lease, on the farm,
 before the lease is released.

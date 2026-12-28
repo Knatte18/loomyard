@@ -126,8 +126,10 @@ Each switch posts its change and redraws from the setting it wrote.
   While on, the row shows when it ends; the machine's runs finish, and a click ends the throttle at once.
 - The queue lists the tier runs waiting for a slot, in order, with tier, wait and where each may run.
 
-At its smallest size the panel keeps the farm switch, one line per machine with its slots and throttle switch,
-one line per peer and the queue's runs; parallelism per tier, slot holders and the placement picker drop out.
+At its smallest size the panel keeps the farm switch, one line per machine with its slots and whether it is throttled,
+and one line per peer;
+the throttle switch, the queue, parallelism per tier, slot holders and the placement picker drop out.
+The 4×2 sketch still draws the throttle switch and the queue.
 
 ## Runs
 

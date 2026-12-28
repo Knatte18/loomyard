@@ -363,8 +363,6 @@ github.com/Knatte18/loomyard/
 ├── internal/orchcli/             the orch CLI command
 ├── internal/orchengine/          the orch domain kernel (config, stencil renders, persisted state, cycle state machine)
 ├── internal/orchroute/           the orch lookups below `orchcli`: the orch paths, the liveness of a worktree's orch, its strand name and the walk to the orch a notice goes to (`Destination`, `Asker`)
-├── internal/ghissuescli/         the ghissues CLI command
-├── internal/ghissuesengine/      the ghissues domain kernel
 ├── internal/selfreportcli/       the selfreport CLI command
 ├── internal/selfreportconfig/    the hub-wide `selfreport.yaml` config: whether agents file LoomYard issues, propose them on the board or do neither
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
@@ -404,7 +402,7 @@ github.com/Knatte18/loomyard/
 ├── internal/driftengine/         regression around a task: the hub-wide `drift.yaml` config, the drift paths and records, the capture and compare runs and the Drift rows' producers
 ├── internal/driftcli/            the `lym drift` commands (`check`, `amend`, `capture`, `defer`, `status` and the hidden `capture-child`) and their worktree wiring over `internal/driftengine`
 ├── internal/envconfig/           the hub-wide `env.yaml` config: the environment variables lym exports to gate tiers and the shared build, Drift capture and compare, and agent sessions, with a machine layer that wins name by name
-├── internal/languageconfig/      the hub-wide `language.yaml` config: the skills every code role loads after its own, the verify tiers the plan, review and implementer prompts render, the hub's structure-aware rename tools the implementer prompts render, and the commands that prove those tools run before a batch with a symbol rename begins
+├── internal/languageconfig/      the hub-wide `language.yaml` config: the skills every code role loads after its own, the hub's structure-aware rename tools the implementer prompts render, and the commands that prove those tools run before a batch with a symbol rename begins
 ├── internal/langtable/           lym's shipped language table: one row per language with its files and gate facts and the adapter kinds behind them, the closed set of kinds per concern, and the sole parser of the embedded table file
 ├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layers a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
@@ -2494,7 +2492,7 @@ User-facing modules each get one `lym <module>` namespace:
   A halt at `Finalize` is handed back to the orch through every driver.
   Its causes are a spent or failed fixer, fix reviews out of rounds and a conflict handed back for a decision.
   The status marks the halt `hand_back`.
-  On a loom run, tapestry, arras, darn, pawl or sampler, a fixer's escalate halts with `EscalateStopPrefix` instead.
+  On a loom run a fixer's escalate halts with `EscalateStopPrefix` instead.
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.
   `Weave` reroutes to `Plan-Burler-Review` after a stuck run leaves a new plan conflict.
   `Describe` writes the change description at `_lym/landing/summary.md`, the single source for the landing commit.
@@ -2976,7 +2974,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym batten status` does not show the reason while the child is halted.
   `lym batten pause <slug>` stops the wait within one check.
   If a halted or awaiting child's reed state holds a dead driver strand, batten revives the pair's strands.
-  It revives them through reed resume, once per halt episode per batten process.
+  It revives them through reed resume, once per halt episode, also across a restart of batten.
   That brings the parked driver back with its own session and leaves the run halted and the park marker in place,
   so a later `lym loom resume` wakes that driver.
   A retiring strand is left to `lym loom start`.

@@ -11,7 +11,6 @@ Never answer one with a goto to Plan-Bouncer.
 
 - **A landing-stop halt** has one of these causes.
   The fixer spent its cap or failed.
-  On a pawl run, the fixer escalated a decision.
   The fixer's attempt record was undecodable.
   Finalize's fix reviews ran out of rounds without approving the fixer's change.
   The halt's reason says which, and names the commits the fixer kept.
@@ -25,7 +24,7 @@ Never answer one with a goto to Plan-Bouncer.
   Either accept the change as it stands or have the findings fixed on the task branch by the run's agents.
   Accepting is `lym loom circling accept <slug>`, which writes those findings into the change description.
   Then run `lym loom resume`, which without an acceptance runs the fix reviews afresh.
-- **A fixer that escalated a decision** on a tapestry, arras, darn or sampler run halts with the landing-escalate prefix instead.
+- **A fixer that escalated a decision** on a loom run halts with the landing-escalate prefix instead.
   It reaches you only as the arbiter's hand-on.
   Record the deciding decision with `lym loom decision add`, then `lym loom resume`.
 - **A beam** lands through its Finalize, which merges the beam's pull request on GitHub.

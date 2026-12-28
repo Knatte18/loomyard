@@ -26,7 +26,7 @@ An empty section is its heading with no bullet under it.
 - `fixed` — the fixer made every change the failure needed, and the row goes on to re-check.
 - `escalate` — the failure's fix needs a decision the decision record does not make, which the fixer does not settle;
   the row halts with the `## Conflict` text:
-  to the arbiter first on a tapestry, arras, darn or sampler run, and to the orch on a pawl run.
+  to the arbiter first on every run `lym loom` serves.
   An `escalate` report with no `## Conflict` section is invalid.
 
 ## Sole parser
