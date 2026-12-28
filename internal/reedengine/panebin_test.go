@@ -159,15 +159,8 @@ func testComposePaneLaunchLine(t *testing.T) {
 			for _, sh := range launchScriptDialects() {
 				buf := logcapture.CaptureVerbose(t)
 
-				got, gotExe := composePaneLaunchLine(sh, executablePath, tt.cmd, guid, tt.strand, tt.parent)
+				got := composePaneLaunchLine(sh, executablePath, tt.cmd, guid, tt.strand, tt.parent)
 
-				wantExe := exe
-				if tt.executable != nil {
-					wantExe = ""
-				}
-				if gotExe != wantExe {
-					t.Errorf("composePaneLaunchLine(...) executable = %q, want %q", gotExe, wantExe)
-				}
 				if want := tt.want(sh); got != want {
 					t.Errorf("composePaneLaunchLine(...) = %q, want %q", got, want)
 				}
@@ -202,8 +195,7 @@ func testComposeLinesDropPreludeForTestBinary(t *testing.T) {
 		compose func(sh shell.Shell) string
 	}{
 		{"PaneLaunchLine", func(sh shell.Shell) string {
-			line, _ := composePaneLaunchLine(sh, os.Executable, "claude --continue", "guid", "tst:wt:driver", "")
-			return line
+			return composePaneLaunchLine(sh, os.Executable, "claude --continue", "guid", "tst:wt:driver", "")
 		}},
 		{"WindowCommand", func(sh shell.Shell) string {
 			return composeWindowCommand(sh, os.Executable, []string{"reed", "attach"})
@@ -377,53 +369,61 @@ func testComposeSwitchCommand(t *testing.T) {
 		socketPath = "/tmp/tmux-1000/it's#socket"
 		tmuxPath   = "/usr/local/it's#bin/tmux"
 	)
+	pinnedOn := func(sh shell.Shell) pinnedLym {
+		return pinnedLym{sh: sh, exe: exe, socketPath: socketPath, tmuxPath: tmuxPath}
+	}
 	for _, next := range []bool{false, true} {
 		direction := "--prev"
 		if next {
 			direction = "--next"
 		}
 		t.Run(direction, func(t *testing.T) {
-			executablePath := func() (string, error) { return exe, nil }
 			sh := shell.Posix()
 
-			got, ok := composeSwitchCommand(sh, executablePath, next, socketPath, tmuxPath)
+			got := composeSwitchCommand(pinnedOn(sh), next)
 
 			want := sh.Invoke(exe) + " reed switch " + direction + " --socket " + sh.Quote(socketPath) + " --client #{q:client_name} --tmux " + sh.Quote(tmuxPath)
 			want = strings.ReplaceAll(want, "#{q:client_name}", "\x00")
 			want = strings.ReplaceAll(want, "#", "##")
 			want = strings.ReplaceAll(want, "\x00", "#{q:client_name}")
-			if !ok || got != want {
-				t.Errorf("composeSwitchCommand(%v) = (%q, %v), want (%q, true)", next, got, ok, want)
+			if got != want {
+				t.Errorf("composeSwitchCommand(%v) = %q, want %q", next, got, want)
 			}
 		})
 	}
 
 	t.Run("unresolvable executable pins nothing", func(t *testing.T) {
-		executablePath := func() (string, error) { return "", errors.New("no executable") }
+		tmuxStandIn := filepath.Join(t.TempDir(), "tmux")
+		if err := os.WriteFile(tmuxStandIn, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatalf("WriteFile tmux stand-in: %v", err)
+		}
+		e := newTestEngine(t)
+		e.cfg.Tmux = tmuxStandIn
+		e.executablePath = func() (string, error) { return "", errors.New("no executable") }
+		installFakeTmux(t, e).answerFormat("#{socket_path}", socketPath, nil)
 		logs := logcapture.CaptureVerbose(t)
 
-		got, ok := composeSwitchCommand(shell.Posix(), executablePath, true, socketPath, tmuxPath)
+		got := e.bindingLinesLocked()
 
-		if ok || got != "" {
-			t.Errorf("composeSwitchCommand with an unresolvable executable = (%q, %v), want (\"\", false)", got, ok)
+		if got != (bindingLines{}) {
+			t.Errorf("bindingLinesLocked with an unresolvable executable = %+v, want no lines", got)
 		}
-		if !strings.Contains(logs.String(), "pinning no session-switch binding") {
-			t.Errorf("log = %q, want a named warning that no switch binding is pinned", logs.String())
+		if count := strings.Count(logs.String(), "could not resolve this binary"); count != 1 {
+			t.Errorf("log = %q, holds %d warnings on the executable, want 1", logs.String(), count)
 		}
 	})
 
 	t.Run("follow", func(t *testing.T) {
-		executablePath := func() (string, error) { return exe, nil }
 		sh := shell.Posix()
 
-		got, ok := composeFollowCommand(sh, executablePath, socketPath, tmuxPath)
+		got := composeFollowCommand(pinnedOn(sh))
 
 		want := sh.Invoke(exe) + " reed follow --socket " + sh.Quote(socketPath) + " --session #{q:session_name} --tmux " + sh.Quote(tmuxPath)
 		want = strings.ReplaceAll(want, "#{q:session_name}", "\x00")
 		want = strings.ReplaceAll(want, "#", "##")
 		want = strings.ReplaceAll(want, "\x00", "#{q:session_name}")
-		if !ok || got != want {
-			t.Errorf("composeFollowCommand = (%q, %v), want (%q, true)", got, ok, want)
+		if got != want {
+			t.Errorf("composeFollowCommand = %q, want %q", got, want)
 		}
 	})
 
@@ -445,12 +445,8 @@ func testComposeSwitchCommand(t *testing.T) {
 	}
 	for _, tt := range buttonTests {
 		t.Run(tt.name, func(t *testing.T) {
-			executablePath := func() (string, error) { return exe, nil }
-
-			got, ok := composeButtonCommand(tt.sh, executablePath, socketPath, tmuxPath)
-
-			if !ok || got != tt.want {
-				t.Errorf("composeButtonCommand = (%q, %v), want (%q, true)", got, ok, tt.want)
+			if got := composeButtonCommand(pinnedOn(tt.sh)); got != tt.want {
+				t.Errorf("composeButtonCommand = %q, want %q", got, tt.want)
 			}
 		})
 	}
@@ -458,169 +454,69 @@ func testComposeSwitchCommand(t *testing.T) {
 	slackTests := []struct {
 		name string
 		sh   shell.Shell
-		got  func(sh shell.Shell, executablePath func() (string, error)) (string, bool)
+		got  func(lym pinnedLym) string
 		want string
 	}{
 		{
 			"slack toggle/posix",
 			shell.Posix(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeSlackToggleCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeSlackToggleCommand,
 			`cd #{@lym_button_dir} >/dev/null 2>&1; '/opt/it'\''s##here/lym' slack toggle #{q:mouse_status_range} --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
 		},
 		{
 			"slack toggle/pwsh",
 			shell.Pwsh(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeSlackToggleCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeSlackToggleCommand,
 			`Set-Location -LiteralPath #{@lym_button_dir} *> $null; & '/opt/it''s##here/lym' slack toggle #{q:mouse_status_range} --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
 		},
 		{
 			"rc click/posix",
 			shell.Posix(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeRemoteControlClickCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeRemoteControlClickCommand,
 			`cd #{@lym_button_dir} >/dev/null 2>&1; '/opt/it'\''s##here/lym' orch rc-on --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
 		},
 		{
 			"rc click/pwsh",
 			shell.Pwsh(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeRemoteControlClickCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeRemoteControlClickCommand,
 			`Set-Location -LiteralPath #{@lym_button_dir} *> $null; & '/opt/it''s##here/lym' orch rc-on --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
 		},
 		{
 			"autonomy click/posix",
 			shell.Posix(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeAutonomyClickCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeAutonomyClickCommand,
 			`cd #{@lym_orch_dir} >/dev/null 2>&1 || exit 0; '/opt/it'\''s##here/lym' beam autonomy-set #{?#{m:*autonomy-inherited*,#{@lym_autonomy_state}},off,#{?#{m:*autonomy-on*,#{@lym_autonomy_state}},#{?#{m:*autonomy-beam*,#{@lym_autonomy_state}},inherit,off},on}} --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
 		},
 		{
 			"autonomy click/pwsh",
 			shell.Pwsh(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeAutonomyClickCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeAutonomyClickCommand,
 			`Set-Location -LiteralPath #{@lym_orch_dir} *> $null || exit 0; & '/opt/it''s##here/lym' beam autonomy-set #{?#{m:*autonomy-inherited*,#{@lym_autonomy_state}},off,#{?#{m:*autonomy-on*,#{@lym_autonomy_state}},#{?#{m:*autonomy-beam*,#{@lym_autonomy_state}},inherit,off},on}} --socket '/tmp/tmux-1000/it''s##socket' --tmux '/usr/local/it''s##bin/tmux' --client #{q:client_name} *> $null; exit 0`,
 		},
 		{
 			"farm click/posix",
 			shell.Posix(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeFarmClickCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeFarmClickCommand,
 			`cd #{@lym_button_dir} >/dev/null 2>&1 || exit 0; '/opt/it'\''s##here/lym' gate farm throttle #{?#{m:*throttled*,#{@lym_farm_status}},off,on} --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
 		},
 		{
 			"copy/posix",
 			shell.Posix(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeCopyCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeCopyCommand,
 			`'/opt/it'\''s#here/lym' reed copy --socket '/tmp/tmux-1000/it'\''s#socket' --tmux '/usr/local/it'\''s#bin/tmux'`,
 		},
 		{
 			"marking copy/posix",
 			shell.Posix(),
-			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
-				return composeMarkingCopyCommand(sh, executablePath, socketPath, tmuxPath)
-			},
+			composeMarkingCopyCommand,
 			`'/opt/it'\''s##here/lym' reed copy --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name}`,
 		},
 	}
 	for _, tt := range slackTests {
 		t.Run(tt.name, func(t *testing.T) {
-			executablePath := func() (string, error) { return exe, nil }
-
-			got, ok := tt.got(tt.sh, executablePath)
-
-			if !ok || got != tt.want {
-				t.Errorf("%s = (%q, %v), want (%q, true)", tt.name, got, ok, tt.want)
+			if got := tt.got(pinnedOn(tt.sh)); got != tt.want {
+				t.Errorf("%s = %q, want %q", tt.name, got, tt.want)
 			}
 		})
 	}
-
-	slackUnresolvable := []struct {
-		name    string
-		got     func(executablePath func() (string, error)) (string, bool)
-		wantLog string
-	}{
-		{
-			"slack toggle",
-			func(executablePath func() (string, error)) (string, bool) {
-				return composeSlackToggleCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
-			},
-			"pinning no Slack toggle click",
-		},
-		{
-			"rc click",
-			func(executablePath func() (string, error)) (string, bool) {
-				return composeRemoteControlClickCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
-			},
-			"pinning no RC click",
-		},
-		{
-			"autonomy click",
-			func(executablePath func() (string, error)) (string, bool) {
-				return composeAutonomyClickCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
-			},
-			"pinning no autonomy click",
-		},
-		{
-			"farm click",
-			func(executablePath func() (string, error)) (string, bool) {
-				return composeFarmClickCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
-			},
-			"pinning no farm click",
-		},
-	}
-	for _, tt := range slackUnresolvable {
-		t.Run(tt.name+" with an unresolvable executable pins nothing", func(t *testing.T) {
-			executablePath := func() (string, error) { return "", errors.New("no executable") }
-			logs := logcapture.CaptureVerbose(t)
-
-			got, ok := tt.got(executablePath)
-
-			if ok || got != "" {
-				t.Errorf("%s with an unresolvable executable = (%q, %v), want (\"\", false)", tt.name, got, ok)
-			}
-			if !strings.Contains(logs.String(), tt.wantLog) {
-				t.Errorf("log = %q, want a named warning containing %q", logs.String(), tt.wantLog)
-			}
-		})
-	}
-
-	t.Run("button with an unresolvable executable pins nothing", func(t *testing.T) {
-		executablePath := func() (string, error) { return "", errors.New("no executable") }
-		logs := logcapture.CaptureVerbose(t)
-
-		got, ok := composeButtonCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
-
-		if ok || got != "" {
-			t.Errorf("composeButtonCommand with an unresolvable executable = (%q, %v), want (\"\", false)", got, ok)
-		}
-		if !strings.Contains(logs.String(), "pinning no button click") {
-			t.Errorf("log = %q, want a named warning that no button click is pinned", logs.String())
-		}
-	})
-
-	t.Run("follow with an unresolvable executable pins nothing", func(t *testing.T) {
-		executablePath := func() (string, error) { return "", errors.New("no executable") }
-		logs := logcapture.CaptureVerbose(t)
-
-		got, ok := composeFollowCommand(shell.Posix(), executablePath, socketPath, tmuxPath)
-
-		if ok || got != "" {
-			t.Errorf("composeFollowCommand with an unresolvable executable = (%q, %v), want (\"\", false)", got, ok)
-		}
-		if !strings.Contains(logs.String(), "pinning no follow jump") {
-			t.Errorf("log = %q, want a named warning that no follow jump is pinned", logs.String())
-		}
-	})
 }

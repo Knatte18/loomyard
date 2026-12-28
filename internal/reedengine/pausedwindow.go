@@ -21,7 +21,7 @@ const (
 	pausedMarkerFormat = "#{window_id} #{?#{@lym_paused},1,0}"
 )
 
-// OpenPausedWindow gives a paused worktree its session back, with a visible window named paused running `lym` lymArgs.
+// OpenPausedWindow gives a paused worktree its session back, with a window named paused running `lym` lymArgs.
 // It reports whether it opened that window.
 // It starts no strand.
 // It opens nothing while a strand of the worktree has a live pane or a paused window is already open.

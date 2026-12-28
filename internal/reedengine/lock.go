@@ -192,7 +192,50 @@ func (e *Engine) ShellPath() string {
 }
 
 // withOpLock acquires the operation lock, runs fn while holding it, and releases the lock before returning.
-// It is the only acquisition point for reed.lock in the package, and it is non-reentrant.
+// It is non-reentrant.
+// Under the lock and before fn, it re-pins the status bar and the navigation bindings an older build pinned.
+// A deployed binary thus reaches a running server at its first op.
+func (e *Engine) withOpLock(fn func() error) error {
+	_, err := e.withOpLockTakenBy(waitForOpLock, func() error {
+		e.repinStaleBindingsLocked()
+		return fn()
+	})
+	return err
+}
+
+// withTryOpLock runs fn under the operation lock when nobody else holds it, and releases the lock before returning.
+// A lock held by someone else is a deferral, not a failure: it is reported as (false, nil) and fn is never called.
+// It re-pins no stale bindings.
+func (e *Engine) withTryOpLock(fn func() error) (acquired bool, err error) {
+	return e.withOpLockTakenBy(lock.TryAcquireWriteLock, fn)
+}
+
+// withSessionState runs fn under the operation lock on this worktree's loaded state.
+// It refuses when the worktree's session does not exist.
+// It does not save the state; fn does.
+func (e *Engine) withSessionState(fn func(st *ReedState) error) error {
+	return e.withOpLock(func() error {
+		if err := e.requireSessionLocked(); err != nil {
+			return err
+		}
+		st, err := e.loadOrInitStateLocked()
+		if err != nil {
+			return err
+		}
+		return fn(st)
+	})
+}
+
+// waitForOpLock acquires the lock file at lockPath, waiting for as long as someone else holds it.
+func waitForOpLock(lockPath string) (*lock.FileLock, bool, error) {
+	held, err := lock.AcquireWriteLock(lockPath)
+	return held, err == nil, err
+}
+
+// withOpLockTakenBy runs fn while holding the operation lock, and releases the lock before returning.
+// take acquires the lock file at the given path, and reports false when someone else holds it.
+// fn is then never called, and the result is (false, nil).
+// It is the only acquisition point for reed.lock in the package.
 //
 // It is the single chokepoint every public engine op passes, so the told-geometry pre-flight runs here.
 // The engine validates no Geometry field when it is built, so this is the first point to refuse an unusable identity.
@@ -203,89 +246,37 @@ func (e *Engine) ShellPath() string {
 // told tmux identity, then told anchor shape, then told worktree-root shape and liveness, then MkdirAll, then the lock.
 // The worktree-root liveness check runs last, because it is the only validator that touches the filesystem.
 // The two cheap contract refusals therefore fire first on a geometry that is wrong in several ways at once.
-// Under the lock and before fn, it re-pins the status bar and the navigation bindings an older build pinned.
-// A deployed binary thus reaches a running server at its first op.
-func (e *Engine) withOpLock(fn func() error) error {
+func (e *Engine) withOpLockTakenBy(take func(lockPath string) (*lock.FileLock, bool, error), fn func() error) (acquired bool, err error) {
 	if err := validateToldTmuxIdentity(e.geom); err != nil {
-		return err
+		return false, err
 	}
 	if err := validateToldAnchorPath(e.geom); err != nil {
-		return err
+		return false, err
 	}
 	if err := validateToldWorktreeRootLive(e.geom); err != nil {
-		return err
+		return false, err
 	}
 
 	dotLym := e.stateDir()
 	// gofrs/flock opens the lock file with O_CREATE but never creates missing parent directories,
 	// so a brand-new worktree's first reed operation, before .lym exists, must create the directory here first.
 	if err := os.MkdirAll(dotLym, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", dotLym, err)
-	}
-
-	lockPath := filepath.Join(dotLym, reedLockFileName)
-	l, err := lock.AcquireWriteLock(lockPath)
-	if err != nil {
-		return fmt.Errorf("acquire reed op lock: %w", err)
-	}
-	defer l.Release()
-
-	// heldLockFile is the identity of the lock file, snapshotted while it is provably at lockPath.
-	// The post-op check uses it to tell whether the lock file is still the file that was held.
-	// A stat failure leaves no baseline, so the check is skipped.
-	heldLockFile, heldErr := os.Stat(lockPath)
-	if heldErr != nil {
-		logger.Debug("reed: could not identify the op lock file, skipping the post-op exclusion check",
-			"socket", e.Socket(), "lock", lockPath, "err", heldErr)
-	}
-
-	e.repinStaleBindingsLocked()
-	opErr := fn()
-	if heldErr != nil {
-		return opErr
-	}
-	if lockErr := opLockCompromisedError(lockPath, heldLockFile); lockErr != nil {
-		if opErr != nil {
-			return fmt.Errorf("%w — and the operation itself failed: %w", lockErr, opErr)
-		}
-		return lockErr
-	}
-	return opErr
-}
-
-// withTryOpLock acquires the operation lock without blocking, runs fn while holding it if acquired,
-// and releases it before returning.
-//
-// A lock held by someone else is a deferral, not a failure: it is reported as (false, nil) and fn is never called.
-//
-// Never skip the three told-geometry pre-flight validations or the post-op lock-compromise check here:
-// an unusable identity, a vanished worktree root, or a compromised lock would pass unchecked.
-func (e *Engine) withTryOpLock(fn func() error) (acquired bool, err error) {
-	if err := validateToldTmuxIdentity(e.geom); err != nil {
-		return false, err
-	}
-	if err := validateToldAnchorPath(e.geom); err != nil {
-		return false, err
-	}
-	if err := validateToldWorktreeRootLive(e.geom); err != nil {
-		return false, err
-	}
-
-	dotLym := e.stateDir()
-	if err := os.MkdirAll(dotLym, 0o755); err != nil {
 		return false, fmt.Errorf("create %s: %w", dotLym, err)
 	}
 
 	lockPath := filepath.Join(dotLym, reedLockFileName)
-	l, locked, err := lock.TryAcquireWriteLock(lockPath)
+	l, locked, err := take(lockPath)
 	if err != nil {
-		return false, fmt.Errorf("try acquire reed op lock: %w", err)
+		return false, fmt.Errorf("acquire reed op lock: %w", err)
 	}
 	if !locked {
 		return false, nil
 	}
 	defer l.Release()
 
+	// heldLockFile is the identity of the lock file, snapshotted while it is provably at lockPath.
+	// The post-op check uses it to tell whether the lock file is still the file that was held.
+	// A stat failure leaves no baseline, so the check is skipped.
 	heldLockFile, heldErr := os.Stat(lockPath)
 	if heldErr != nil {
 		logger.Debug("reed: could not identify the op lock file, skipping the post-op exclusion check",

@@ -55,7 +55,7 @@ func encodeTitledPanes(live []LivePane) string {
 		if p.Dead {
 			dead = "1"
 		}
-		out += strings.Join([]string{p.ID, dead, strconv.Itoa(p.Top), strconv.Itoa(p.Width), strconv.Itoa(p.Height), strconv.Itoa(p.PID), p.Title}, " ") + "\n"
+		out += strings.Join([]string{p.ID, dead, strconv.Itoa(p.Top), strconv.Itoa(p.PID), p.Title}, " ") + "\n"
 	}
 	return out
 }

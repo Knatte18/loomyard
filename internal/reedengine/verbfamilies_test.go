@@ -67,7 +67,6 @@ func TestStrandVerbs_TmuxCalls(t *testing.T) {
 
 	runFamilySubtests(t, []familySubtest{
 		{"AddStrandLocked", testAddStrandLocked},
-		{"UpdateStrandLocked", testUpdateStrandLocked},
 		{"RemoveStrandLocked", testRemoveStrandLocked},
 		{"AddStrandAdds", testAddStrandAdds},
 		{"AddStrandFailedHolderListing", testAddStrandFailedHolderListing},
@@ -136,7 +135,7 @@ func TestStrandVerbs_TmuxCalls(t *testing.T) {
 			t.Parallel()
 
 			e := newTestEngine(t)
-			fake := installLiveSessionTmux(t, e, "%7 0 0 100 20 4321\n")
+			fake := installLiveSessionTmux(t, e, "%7 0 0 4321\n")
 			st := &ReedState{Strands: []Strand{
 				{GUID: "a", PaneID: "%7", Display: render.Display{Anchor: render.AnchorOwnWindow}},
 				{GUID: "hidden", Display: render.Display{Anchor: render.AnchorHidden}},
@@ -221,14 +220,13 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 	tiergate.Require(t, 0)
 
 	runFamilySubtests(t, []familySubtest{
-		{"OpenWindow", testOpenWindow},
+		{"OpenPausedWindow", testOpenPausedWindow},
 		{"OpenOwnWindow", testOpenOwnWindowLocked},
 		{"SelectStrandWindow", testSelectStrandWindowLocked},
 		{"NewAgentWindowSelected", testNewAgentWindowSelected},
 		{"JoinGroupWindow", testJoinGroupWindowLocked},
 		{"CreateOwnWindowPaneSizeMismatch", testCreateOwnWindowPaneSizeMismatch},
 		{"RelayoutSharedWindows", testRelayoutSharedWindowsLocked},
-		{"FindWindowAdoptsOnlyHidden", testFindWindowAdoptsOnlyHidden},
 		{"FollowRun", testFollowRun},
 		{"FollowSessionVia", testFollowSessionVia},
 		{"EnsureSelvagePaneRejectsSilentSplit", testEnsureSelvagePaneRejectsSilentSplit},
@@ -257,119 +255,104 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 		wantCalls []string
 	}{
 		{
-			name: "a correct shell after every visible window and before hidden ones issues neither", selvage: selvageInSession,
-			windows:   "@1 0 0 0 explore\n@0 1 0 0 shell\n@5 2 1 0 batten:other\n",
+			name: "a correct shell after every other window issues neither", selvage: selvageInSession,
+			windows:   "@1 0 0 explore\n@0 1 0 shell\n",
 			wantCalls: []string{"list-panes", "list-windows"},
 		},
 		{
-			name: "a misnamed shell window is renamed and pinned", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n", wantRename: true,
+			name: "a misnamed shell window is renamed and pinned", selvage: selvageInSession, windows: "@0 0 0 tmux\n", wantRename: true,
 			wantCalls: []string{"list-panes", "list-windows", "rename-window", "pin-name"},
 		},
 		{
-			name: "a shell window before a visible window is moved behind it", selvage: selvageInSession,
-			windows: "@0 0 0 0 shell\n@1 1 0 0 explore\n@5 2 1 0 batten:other\n", wantMoveBehind: "@1",
+			name: "a shell window before another window is moved behind it", selvage: selvageInSession,
+			windows: "@0 0 0 shell\n@1 1 0 explore\n", wantMoveBehind: "@1",
 			wantCalls: []string{"list-panes", "list-windows", "move-window"},
 		},
 		{
-			name: "a misnamed shell window before a visible window is renamed and moved", selvage: selvageInSession,
-			windows: "@0 0 0 0 tmux\n@1 1 0 0 explore\n", wantRename: true, wantMoveBehind: "@1",
+			name: "a misnamed shell window before another window is renamed and moved", selvage: selvageInSession,
+			windows: "@0 0 0 tmux\n@1 1 0 explore\n", wantRename: true, wantMoveBehind: "@1",
 			wantCalls: []string{"list-panes", "list-windows", "rename-window", "pin-name", "move-window"},
 		},
 		{
-			name: "a failed rename logs one Warn and sets the episode option", selvage: selvageInSession, windows: "@0 0 0 0 tmux\n",
+			name: "a failed rename logs one Warn and sets the episode option", selvage: selvageInSession, windows: "@0 0 0 tmux\n",
 			renameErr: errors.New("boom"), wantRename: true, wantWarn: 1, wantSet: true,
 			wantCalls: []string{"list-panes", "list-windows", "rename-window", "set-episode"},
 		},
 		{
 			name: "a repair that succeeds with the episode open logs the recovery and unsets the option", selvage: selvageInSession,
-			windows: "@0 0 0 1 tmux\n", wantRename: true, wantInfo: 1, wantUnset: true,
+			windows: "@0 0 1 tmux\n", wantRename: true, wantInfo: 1, wantUnset: true,
 			wantCalls: []string{"list-panes", "list-windows", "rename-window", "pin-name", "unset-episode"},
 		},
 	}
 	for _, tt := range tests {
-		for _, via := range []string{"OpenWindow", "AttachArgv"} {
-			t.Run("ShellWindow/"+tt.name+"/"+via, func(t *testing.T) {
-				buf := logcapture.CaptureVerbose(t)
-				e := newTestEngine(t)
-				e.executablePath = func() (string, error) { return "/opt/lym/bin/lym", nil }
-				if err := SaveState(e.stateDir(), &ReedState{SelvagePaneID: tt.selvage}); err != nil {
-					t.Fatalf("SaveState: %v", err)
-				}
-				fake := installFakeTmux(t, e)
-				fake.answer("list-panes", goodAttachListPanes, nil)
-				fake.answer("list-windows", tt.windows, nil)
-				if tt.renameErr != nil {
-					fake.answer("rename-window", "", tt.renameErr)
-				}
-				fake.answer("-V", fakeVersionOutput, nil)
-				fake.answer("list-commands", fakeFullCommandsOutput(), nil)
-				fake.answer("display-message", "$0|4321|1700000000", nil)
-				fake.answerFormat(windowReadBackFormat, "@9 off\n", nil)
-				fake.answer("new-window", "@9\n", nil)
+		t.Run("ShellWindow/"+tt.name, func(t *testing.T) {
+			buf := logcapture.CaptureVerbose(t)
+			e := newTestEngine(t)
+			if err := SaveState(e.stateDir(), &ReedState{SelvagePaneID: tt.selvage}); err != nil {
+				t.Fatalf("SaveState: %v", err)
+			}
+			fake := installFakeTmux(t, e)
+			fake.answer("list-panes", goodAttachListPanes, nil)
+			fake.answer("list-windows", tt.windows, nil)
+			if tt.renameErr != nil {
+				fake.answer("rename-window", "", tt.renameErr)
+			}
+			fake.answer("display-message", "$0|4321|1700000000", nil)
 
-				if via == "OpenWindow" {
-					if _, err := e.OpenWindow("batten:one", []string{"300"}); err != nil {
-						t.Fatalf("OpenWindow: %v", err)
-					}
-					// OpenWindow's chained rename-window rides inside its one new-window call, so the verb count below is the check's alone.
-				} else {
-					e.AttachArgv(80, 24)
-				}
+			e.AttachArgv(80, 24)
 
-				// OpenWindow and AttachArgv each list the session's windows right after the check,
-				// to place or to select a window.
-				wantCalls := append(slices.Clone(tt.wantCalls), "list-windows")
-				got := shellWindowCalls(fake.Calls())
-				if via == "AttachArgv" && len(got) > len(wantCalls) {
-					got = got[:len(wantCalls)]
+			// The attach lists the session's windows right after the check, to select a window.
+			wantCalls := append(slices.Clone(tt.wantCalls), "list-windows")
+			got := shellWindowCalls(fake.Calls())
+			if len(got) > len(wantCalls) {
+				got = got[:len(wantCalls)]
+			}
+			if !slices.Equal(got, wantCalls) {
+				t.Errorf("shell window calls = %v, want %v", got, wantCalls)
+			}
+			if got := fake.Count("rename-window") > 0; got != tt.wantRename {
+				t.Errorf("rename-window issued = %v, want %v: %v", got, tt.wantRename, fake.Sequence())
+			}
+			pins := 0
+			for _, argv := range fake.ArgvFor("set-option") {
+				if slices.Contains(argv, "automatic-rename") && slices.Contains(argv, "off") {
+					pins++
 				}
-				if !slices.Equal(got, wantCalls) {
-					t.Errorf("shell window calls = %v, want %v", got, wantCalls)
+			}
+			if (pins > 0) != (tt.wantRename && tt.renameErr == nil) {
+				t.Errorf("automatic-rename pins = %d, want one exactly when the rename succeeds", pins)
+			}
+			var wantMoves [][]string
+			if tt.wantMoveBehind != "" {
+				wantMoves = [][]string{{"move-window", "-a", "-s", "@0", "-t", tt.wantMoveBehind}}
+			}
+			if moves := fake.ArgvFor("move-window"); !slices.EqualFunc(moves, wantMoves, slices.Equal[[]string]) {
+				t.Errorf("move-window calls = %v, want %v", moves, wantMoves)
+			}
+			if got := countLogLines(buf.String(), "WARN", "could not repair the shell window"); got != tt.wantWarn {
+				t.Errorf("repair Warn lines = %d, want %d; log:\n%s", got, tt.wantWarn, buf.String())
+			}
+			if got := countLogLines(buf.String(), "INFO", "the shell window is in place again"); got != tt.wantInfo {
+				t.Errorf("recovery Info lines = %d, want %d; log:\n%s", got, tt.wantInfo, buf.String())
+			}
+			var set, unset bool
+			for _, argv := range fake.ArgvFor("set-option") {
+				if !strings.Contains(strings.Join(argv, " "), shellCheckFailedOption) {
+					continue
 				}
-				if got := fake.Count("rename-window") > 0; got != tt.wantRename {
-					t.Errorf("rename-window issued = %v, want %v: %v", got, tt.wantRename, fake.Sequence())
+				if at := slices.Index(argv, "-t"); at < 0 || at+1 >= len(argv) || argv[at+1] != exactSessionWindowTarget(e.SessionName()) {
+					t.Errorf("episode option argv = %v, want -t %s", argv, exactSessionWindowTarget(e.SessionName()))
 				}
-				pins := 0
-				for _, argv := range fake.ArgvFor("set-option") {
-					if slices.Contains(argv, "automatic-rename") && slices.Contains(argv, "off") {
-						pins++
-					}
+				if slices.Contains(argv, "-u") {
+					unset = true
+					continue
 				}
-				if (pins > 0) != (tt.wantRename && tt.renameErr == nil) {
-					t.Errorf("automatic-rename pins = %d, want one exactly when the rename succeeds", pins)
-				}
-				var wantMoves [][]string
-				if tt.wantMoveBehind != "" {
-					wantMoves = [][]string{{"move-window", "-a", "-s", "@0", "-t", tt.wantMoveBehind}}
-				}
-				if moves := fake.ArgvFor("move-window"); !slices.EqualFunc(moves, wantMoves, slices.Equal[[]string]) {
-					t.Errorf("move-window calls = %v, want %v", moves, wantMoves)
-				}
-				if got := countLogLines(buf.String(), "WARN", "could not repair the shell window"); got != tt.wantWarn {
-					t.Errorf("repair Warn lines = %d, want %d; log:\n%s", got, tt.wantWarn, buf.String())
-				}
-				if got := countLogLines(buf.String(), "INFO", "the shell window is in place again"); got != tt.wantInfo {
-					t.Errorf("recovery Info lines = %d, want %d; log:\n%s", got, tt.wantInfo, buf.String())
-				}
-				var set, unset bool
-				for _, argv := range fake.ArgvFor("set-option") {
-					if !strings.Contains(strings.Join(argv, " "), shellCheckFailedOption) {
-						continue
-					}
-					if at := slices.Index(argv, "-t"); at < 0 || at+1 >= len(argv) || argv[at+1] != exactSessionWindowTarget(e.SessionName()) {
-						t.Errorf("episode option argv = %v, want -t %s", argv, exactSessionWindowTarget(e.SessionName()))
-					}
-					if slices.Contains(argv, "-u") {
-						unset = true
-						continue
-					}
-					set = true
-				}
-				if set != tt.wantSet || unset != tt.wantUnset {
-					t.Errorf("episode option set = %v, unset = %v, want %v and %v", set, unset, tt.wantSet, tt.wantUnset)
-				}
-			})
-		}
+				set = true
+			}
+			if set != tt.wantSet || unset != tt.wantUnset {
+				t.Errorf("episode option set = %v, unset = %v, want %v and %v", set, unset, tt.wantSet, tt.wantUnset)
+			}
+		})
 	}
 
 	t.Run("Geometry", func(t *testing.T) {
@@ -483,7 +466,7 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 			}
 			// The follow branch lives inside the one click argv, so only the argv itself shows that no jump is bound.
 			var wantClick []string
-			for _, argv := range bindingArgvs("", "", false, false, false, false, false, false) {
+			for _, argv := range bindingArgvs("", "", false) {
 				if argv[2] == "MouseDown1Status" {
 					wantClick = argv
 				}
@@ -667,7 +650,7 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 
 		// An add reads the strands marker when the recorded console pane is not listed.
 		e = newTestEngine(t)
-		fake = installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
+		fake = installLiveSessionTmux(t, e, "%1 0 0 4321\n")
 		if err := SaveState(e.stateDir(), &ReedState{SelvagePaneID: "%9"}); err != nil {
 			t.Fatalf("SaveState: %v", err)
 		}

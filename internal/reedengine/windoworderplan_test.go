@@ -23,7 +23,7 @@ func testOpenOwnWindowLocked(t *testing.T) {
 	own := render.Display{Anchor: render.AnchorOwnWindow}
 	overview := render.Display{Anchor: render.AnchorOverview}
 	const (
-		shellLast       = "@1 0 0 0 alpha\n@0 1 0 0 shell\n"
+		shellLast       = "@1 0 0 alpha\n@0 1 0 shell\n"
 		shellPaneInZero = "%1 @0\n"
 	)
 	tests := []struct {
@@ -110,8 +110,8 @@ func testOpenOwnWindowLocked(t *testing.T) {
 			panes: "%1 @0\n%5 @1\n", wantPlacement: []string{"-a", "-t", "@1"}, wantName: "agent", wantOptions: []string{"@lym_own=1", "@lym_unseen=1"},
 		},
 		{
-			name: "with no console pane recorded an agent opens after the highest visible window", display: own, follow: "off", noShell: true,
-			windows: "@1 0 0 0 alpha\n@2 1 0 0 beta\n", wantPlacement: []string{"-a", "-t", "@2"}, wantName: "agent",
+			name: "with no console pane recorded an agent opens after the highest window", display: own, follow: "off", noShell: true,
+			windows: "@1 0 0 alpha\n@2 1 0 beta\n", wantPlacement: []string{"-a", "-t", "@2"}, wantName: "agent",
 			wantOptions: []string{"@lym_own=1", "@lym_unseen=1"},
 		},
 		{
@@ -122,7 +122,7 @@ func testOpenOwnWindowLocked(t *testing.T) {
 		{
 			name:    "a titled overview with a higher key opens after the overview before it",
 			display: render.Display{Anchor: render.AnchorOverview, Title: "pawl", Order: 1},
-			follow:  "on", panes: "%1 @0\n%4 @4\n", windows: "@4 0 0 0 beam: prime\n@1 1 0 0 alpha\n@0 2 0 0 shell\n",
+			follow:  "on", panes: "%1 @0\n%4 @4\n", windows: "@4 0 0 beam: prime\n@1 1 0 alpha\n@0 2 0 shell\n",
 			strands:       []Strand{{GUID: "prime", PaneID: "%4", Display: render.Display{Anchor: render.AnchorOverview, Title: "beam: prime"}}},
 			wantPlacement: []string{"-a", "-t", "@4"}, wantName: "pawl", wantOptions: []string{"@lym_own=1", "@lym_overview=1"},
 		},

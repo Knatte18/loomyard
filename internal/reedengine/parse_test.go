@@ -17,52 +17,52 @@ func TestParsePaneList(t *testing.T) {
 	}{
 		{
 			name: "two panes, second dead, out of vertical order",
-			out:  "%3 1 32 220 18 4242\n%1 0 0 220 15 1717\n",
+			out:  "%3 1 32 4242\n%1 0 0 1717\n",
 			want: []LivePane{
-				{ID: "%3", Dead: true, Top: 32, Width: 220, Height: 18, PID: 4242},
-				{ID: "%1", Dead: false, Top: 0, Width: 220, Height: 15, PID: 1717},
+				{ID: "%3", Dead: true, Top: 32, PID: 4242},
+				{ID: "%1", Dead: false, Top: 0, PID: 1717},
 			},
 		},
 		{
 			name: "title with spaces survives",
-			out:  "%1 0 0 220 15 1717 tst:slug:my worker\n",
+			out:  "%1 0 0 1717 tst:slug:my worker\n",
 			want: []LivePane{
-				{ID: "%1", Top: 0, Width: 220, Height: 15, PID: 1717, Title: "tst:slug:my worker"},
+				{ID: "%1", Top: 0, PID: 1717, Title: "tst:slug:my worker"},
 			},
 		},
 		{
 			name: "empty title",
-			out:  "%1 0 0 220 15 1717 \n",
+			out:  "%1 0 0 1717 \n",
 			want: []LivePane{
-				{ID: "%1", Top: 0, Width: 220, Height: 15, PID: 1717},
+				{ID: "%1", Top: 0, PID: 1717},
 			},
 		},
 		{
 			name: "tail with a spaced title, current command and spaced start command",
-			out:  "%1 0 0 220 15 1717 tst:slug:my worker\tnode\t/bin/bash -l\n",
+			out:  "%1 0 0 1717 tst:slug:my worker\tnode\t/bin/bash -l\n",
 			want: []LivePane{
-				{ID: "%1", Width: 220, Height: 15, PID: 1717, Title: "tst:slug:my worker", CurrentCommand: "node", StartCommand: "/bin/bash -l"},
+				{ID: "%1", PID: 1717, Title: "tst:slug:my worker", CurrentCommand: "node", StartCommand: "/bin/bash -l"},
 			},
 		},
 		{
 			name: "tail with an empty title and both commands",
-			out:  "%1 0 0 220 15 1717 \tbash\tbash\n",
+			out:  "%1 0 0 1717 \tbash\tbash\n",
 			want: []LivePane{
-				{ID: "%1", Width: 220, Height: 15, PID: 1717, CurrentCommand: "bash", StartCommand: "bash"},
+				{ID: "%1", PID: 1717, CurrentCommand: "bash", StartCommand: "bash"},
 			},
 		},
 		{
 			name: "tail ending in an empty start command",
-			out:  "%1 0 0 220 15 1717 t\tbash\t\n",
+			out:  "%1 0 0 1717 t\tbash\t\n",
 			want: []LivePane{
-				{ID: "%1", Width: 220, Height: 15, PID: 1717, Title: "t", CurrentCommand: "bash"},
+				{ID: "%1", PID: 1717, Title: "t", CurrentCommand: "bash"},
 			},
 		},
 		{
 			name: "line with no separator is a title alone",
-			out:  "%1 0 0 220 15 1717 just a title\n",
+			out:  "%1 0 0 1717 just a title\n",
 			want: []LivePane{
-				{ID: "%1", Width: 220, Height: 15, PID: 1717, Title: "just a title"},
+				{ID: "%1", PID: 1717, Title: "just a title"},
 			},
 		},
 		{
@@ -72,27 +72,17 @@ func TestParsePaneList(t *testing.T) {
 		},
 		{
 			name:    "missing fields",
-			out:     "%1 0 0 220 15",
+			out:     "%1 0 0",
 			wantErr: true,
 		},
 		{
 			name:    "non-numeric top",
-			out:     "%1 0 abc 220 15 4242",
-			wantErr: true,
-		},
-		{
-			name:    "non-numeric width",
-			out:     "%1 0 0 abc 15 4242",
-			wantErr: true,
-		},
-		{
-			name:    "non-numeric height",
-			out:     "%1 0 0 220 xyz 4242",
+			out:     "%1 0 abc 4242",
 			wantErr: true,
 		},
 		{
 			name:    "non-numeric pid",
-			out:     "%1 0 0 220 15 pid",
+			out:     "%1 0 0 pid",
 			wantErr: true,
 		},
 	}

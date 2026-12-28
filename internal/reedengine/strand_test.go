@@ -1,9 +1,8 @@
 // strand_test.go drives the strand-mutation *Locked helpers directly against a fixture .lym.
-// It covers guid generation and uniqueness, unknown and cyclic parent rejection, and the hidden-add no-launch path.
-// It covers the launch-path decision seam, needsLaunchOnAdd and needsLaunchOnSurface.
-// It covers UpdateStrand's visible-to-hidden rejection, and RemoveStrand's non-leaf guard and cascade.
+// It covers guid generation and uniqueness, unknown parent rejection, and the hidden-add no-launch path.
+// It covers the launch-path decision needsLaunchOnAdd, and RemoveStrand's non-leaf guard and cascade.
 // The real-tmux launch is out of hermetic reach here.
-// addStrandLocked and updateStrandLocked reach tmux only through launchStrandLocked.
+// addStrandLocked reaches tmux only through launchStrandLocked.
 // Every case here either stays hidden or is a rejection that never reaches that launch.
 // removeStrandLocked never touches tmux.
 // The pane-targeting half of RemoveStrand and the transport ops are tmux-facing by definition.
@@ -21,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -156,35 +154,6 @@ func testAddStrandLocked(t *testing.T) {
 	})
 }
 
-func TestWouldFormCycle(t *testing.T) {
-	tiergate.Require(t, 0)
-	strands := []Strand{
-		{GUID: "root", Parent: ""},
-		{GUID: "mid", Parent: "root"},
-		{GUID: "leaf", Parent: "mid"},
-	}
-
-	tests := []struct {
-		name   string
-		guid   string
-		parent string
-		want   bool
-	}{
-		{"NoCycle_LeafParentsRoot", "new", "root", false},
-		{"NoCycle_UnrelatedParent", "new", "leaf", false},
-		{"Cycle_ParentIsGuidItself", "mid", "mid", true},
-		{"Cycle_ParentChainWalksBackToGuid", "root", "leaf", true},
-		{"NoCycle_EmptyParent", "new", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := wouldFormCycle(strands, tt.guid, tt.parent); got != tt.want {
-				t.Errorf("wouldFormCycle(strands, %q, %q) = %v, want %v", tt.guid, tt.parent, got, tt.want)
-			}
-		})
-	}
-}
-
 //testtiming:keep pins the add-time launch decision: a hidden add never launches and an own-window add does; its covering tests run this code without asserting it
 func TestNeedsLaunchOnAdd(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -201,96 +170,6 @@ func TestNeedsLaunchOnAdd(t *testing.T) {
 			got := needsLaunchOnAdd(render.Display{Anchor: tt.anchor})
 			if got != tt.want {
 				t.Errorf("needsLaunchOnAdd(anchor=%v) = %v, want %v", tt.anchor, got, tt.want)
-			}
-		})
-	}
-}
-
-//testtiming:keep pins the surface-time launch decision: only a hidden strand turned visible launches, a hidden-to-hidden or visible-to-visible update never does; its covering tests run this code without asserting it
-func TestNeedsLaunchOnSurface(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name      string
-		wasHidden bool
-		anchor    render.Anchor
-		want      bool
-	}{
-		{"HiddenToVisible_Surfaces", true, render.AnchorOwnWindow, true},
-		{"HiddenToHidden_NoOpNotASurface", true, render.AnchorHidden, false},
-		{"VisibleToVisible_NotASurface", false, render.AnchorOwnWindow, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := needsLaunchOnSurface(tt.wasHidden, render.Display{Anchor: tt.anchor})
-			if got != tt.want {
-				t.Errorf("needsLaunchOnSurface(%v, anchor=%v) = %v, want %v", tt.wasHidden, tt.anchor, got, tt.want)
-			}
-		})
-	}
-}
-
-// testUpdateStrandLocked pins UpdateStrand's engine-boundary rules.
-// A visible->hidden update, a mistyped anchor, and an unknown guid are rejected with the strand's display unchanged.
-// A move into or out of the own-window anchor, or between window groups, is rejected the same way.
-// A persisted display the pane does not match would poison every later apply.
-// A hidden->hidden update and a focus-only change of an own-window strand are accepted and launch nothing.
-// An overview strand's order change is rejected too, while a focus-only change of an overview strand is accepted.
-// A window-move refusal names the way forward, lym reed remove.
-func testUpdateStrandLocked(t *testing.T) {
-	visible := render.Display{Anchor: render.AnchorOwnWindow}
-	hidden := render.Display{Anchor: render.AnchorHidden}
-	own := render.Display{Anchor: render.AnchorOwnWindow, Window: "pair", WindowSize: 2}
-	overview := render.Display{Anchor: render.AnchorOverview}
-	const moveWayForward = "way forward: lym reed remove"
-	tests := []struct {
-		name    string
-		strand  Strand
-		guid    string
-		display render.Display
-		wantErr string
-	}{
-		{"VisibleToHiddenRejected", Strand{GUID: "g1", PaneID: "%1", Display: visible}, "g1", hidden, "cannot move between"},
-		{"MistypedAnchorRejected", Strand{GUID: "g1", PaneID: "%1", Display: visible}, "g1", render.Display{Anchor: render.Anchor("sideways")}, "invalid anchor"},
-		{"UnknownGuidRejected", Strand{GUID: "g1", PaneID: "%1", Display: visible}, "does-not-exist", render.Display{}, "invalid anchor"},
-		{"UngroupedToGroupedOwnWindowRejected", Strand{GUID: "g1", PaneID: "%1", Display: visible}, "g1", own, moveWayForward},
-		{"GroupedToUngroupedOwnWindowRejected", Strand{GUID: "g1", PaneID: "%1", Display: own}, "g1", visible, moveWayForward},
-		{"OverviewToOwnWindowRejected", Strand{GUID: "g1", PaneID: "%1", Display: overview}, "g1", render.Display{Anchor: render.AnchorOwnWindow}, moveWayForward},
-		{"OwnWindowToOverviewRejected", Strand{GUID: "g1", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}, "g1", overview, moveWayForward},
-		{"OverviewOrderChangeRejected", Strand{GUID: "g1", Name: "status", PaneID: "%1", Display: overview}, "g1", render.Display{Anchor: render.AnchorOverview, Order: 1}, moveWayForward + " --name status, then have its spawner add it again with the new order"},
-		{"OverviewFocusOnlyChangeAccepted", Strand{GUID: "g1", PaneID: "%1", Display: overview}, "g1", render.Display{Anchor: render.AnchorOverview, Focus: true}, ""},
-		{"HiddenToOwnWindowRejected", Strand{GUID: "g1", Display: hidden, Cmd: "claude"}, "g1", own, moveWayForward},
-		{"OwnWindowGroupChangeRejected", Strand{GUID: "g1", PaneID: "%1", Display: own}, "g1", render.Display{Anchor: render.AnchorOwnWindow, Window: "other", WindowSize: 2}, moveWayForward},
-		{"OwnWindowSizeChangeRejected", Strand{GUID: "g1", PaneID: "%1", Display: own}, "g1", render.Display{Anchor: render.AnchorOwnWindow, Window: "pair", WindowSize: 3}, moveWayForward},
-		{"HiddenToHiddenIsANoOpWithNoLaunch", Strand{GUID: "g1", Display: hidden, Cmd: "claude"}, "g1", render.Display{Anchor: render.AnchorHidden, Focus: true}, ""},
-		{"OwnWindowFocusOnlyChangeAccepted", Strand{GUID: "g1", PaneID: "%1", Display: own}, "g1", render.Display{Anchor: render.AnchorOwnWindow, Window: "pair", WindowSize: 2, Focus: true}, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := newTestEngine(t)
-			st := &ReedState{Strands: []Strand{tt.strand}}
-
-			strand, err := e.updateStrandLocked(st, tt.guid, tt.display)
-
-			if tt.wantErr != "" {
-				if err == nil {
-					t.Fatal("updateStrandLocked = nil error, want rejection")
-				}
-				if !strings.Contains(err.Error(), tt.wantErr) {
-					t.Errorf("error = %q, want it to contain %q", err, tt.wantErr)
-				}
-				if st.Strands[0].Display != tt.strand.Display {
-					t.Errorf("strand Display = %+v, want unchanged %+v after a rejected update", st.Strands[0].Display, tt.strand.Display)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("updateStrandLocked: %v", err)
-			}
-			if strand.PaneID != tt.strand.PaneID {
-				t.Errorf("strand.PaneID = %q, want %q (no launch)", strand.PaneID, tt.strand.PaneID)
-			}
-			if strand.Display != tt.display {
-				t.Errorf("strand.Display = %+v, want %+v", strand.Display, tt.display)
 			}
 		})
 	}
@@ -428,7 +307,7 @@ func testAddStrandAdds(t *testing.T) {
 			t.Parallel()
 
 			e := newTestEngine(t)
-			installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
+			installLiveSessionTmux(t, e, "%1 0 0 4321\n")
 			if err := SaveState(e.stateDir(), &ReedState{Strands: tt.persisted}); err != nil {
 				t.Fatalf("SaveState: %v", err)
 			}
@@ -440,15 +319,15 @@ func testAddStrandAdds(t *testing.T) {
 			if got.Name != "tc:tslug:claude" {
 				t.Errorf("added strand name = %q, want tc:tslug:claude", got.Name)
 			}
-			if got.Segment != "review" || got.Color != segmentcolor.Orange {
-				t.Errorf("added strand segment/color = %q/%q, want review/orange", got.Segment, got.Color)
+			if got.Segment != "review" {
+				t.Errorf("added strand segment = %q, want review", got.Segment)
 			}
 			loaded, err := LoadState(e.stateDir())
 			if err != nil {
 				t.Fatalf("LoadState: %v", err)
 			}
-			if saved, ok := strandByGUID(loaded.Strands, got.GUID); !ok || saved.Segment != "review" || saved.Color != "" {
-				t.Errorf("persisted strand = %+v (found %v), want Segment review persisted and Color never persisted", saved, ok)
+			if saved, ok := strandByGUID(loaded.Strands, got.GUID); !ok || saved.Segment != "review" {
+				t.Errorf("persisted strand = %+v (found %v), want Segment review persisted", saved, ok)
 			}
 			if len(loaded.Strands) != len(tt.persisted)+1 {
 				t.Errorf("strand count = %d, want %d", len(loaded.Strands), len(tt.persisted)+1)
@@ -459,7 +338,7 @@ func testAddStrandAdds(t *testing.T) {
 
 func testAddStrandFailedHolderListing(t *testing.T) {
 	e := newTestEngine(t)
-	fake := installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
+	fake := installLiveSessionTmux(t, e, "%1 0 0 4321\n")
 	// The pane listing decides whether a name's holder is dead.
 	fake.answerWindowPanes("", errors.New("list-panes failed"))
 	holder := Strand{GUID: "holder-guid", Name: "tc:tslug:fix", PaneID: "%9", Display: render.Display{Anchor: render.AnchorOwnWindow}}
@@ -794,10 +673,6 @@ func testWriteOpsRefuseRetiredAnchor(t *testing.T) {
 			_, err := e.AddStrand(AddSpec{NameOverride: "fresh", Cmd: "x", Display: display})
 			return err
 		}},
-		{"UpdateStrand", func(e *Engine, display render.Display) error {
-			_, err := e.UpdateStrand(persistedGUID, display)
-			return err
-		}},
 		// ReplaceStrand removes the old strand and kills its pane before it adds,
 		// so its refusal has to come at its head.
 		{"ReplaceStrand", func(e *Engine, display render.Display) error {
@@ -811,7 +686,7 @@ func testWriteOpsRefuseRetiredAnchor(t *testing.T) {
 				t.Parallel()
 
 				e := newTestEngine(t)
-				fake := installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
+				fake := installLiveSessionTmux(t, e, "%1 0 0 4321\n")
 				fake.mustNotCall("split-window", "new-window", "kill-pane")
 				persisted := Strand{GUID: persistedGUID, Name: "tc:tslug:keep", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}
 				if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{persisted}}); err != nil {

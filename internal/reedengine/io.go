@@ -61,6 +61,18 @@ func (e *Engine) resolvePaneInThisSessionLocked(st *ReedState, guid string) (str
 	return paneID, nil
 }
 
+// withStrandPane runs fn under the operation lock on the id of guid's live pane in this worktree's session.
+// It does not reconcile, re-render, or persist state.
+func (e *Engine) withStrandPane(guid string, fn func(paneID string) error) error {
+	return e.withSessionState(func(st *ReedState) error {
+		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
+		if err != nil {
+			return err
+		}
+		return fn(paneID)
+	})
+}
+
 // refuseOperatorCommand returns an error for a text that opens with the sign of the operator's commands to lym.
 func refuseOperatorCommand(text string) error {
 	if !operatorcommand.IsAddressed(text) {
@@ -76,21 +88,7 @@ func (e *Engine) SendText(guid, text string, submit bool) error {
 	if err := refuseOperatorCommand(text); err != nil {
 		return err
 	}
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
-		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
-		if err != nil {
-			return err
-		}
-
+	return e.withStrandPane(guid, func(paneID string) error {
 		if err := e.tmux.run("send-keys", "-t", paneID, "-l", sendKeysLiteralArg(text)); err != nil {
 			return fmt.Errorf("send text: %w", err)
 		}
@@ -112,21 +110,7 @@ func (e *Engine) PasteSubmit(guid, text string, submit bool) error {
 	if err := refuseOperatorCommand(text); err != nil {
 		return err
 	}
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
-		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
-		if err != nil {
-			return err
-		}
-
+	return e.withStrandPane(guid, func(paneID string) error {
 		return e.pasteSubmitLocked(paneID, text, submit)
 	})
 }
@@ -180,21 +164,8 @@ func injectBufferName() (string, error) {
 // It also returns that quiet window.
 // It is read-only: it does not reconcile, re-render, or persist.
 func (e *Engine) OperatorActive(guid string) (active bool, quiet time.Duration, err error) {
-	err = e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
-		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
-		if err != nil {
-			return err
-		}
-
+	err = e.withStrandPane(guid, func(paneID string) error {
+		var err error
 		active, quiet, err = e.operatorActiveLocked(paneID)
 		return err
 	})
@@ -247,21 +218,7 @@ func operatorQuiet(cfg Config) time.Duration {
 // SendKey sends a named key (e.g. "Enter") into guid's live pane.
 // It does not reconcile, re-render, or persist state.
 func (e *Engine) SendKey(guid, key string) error {
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
-		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
-		if err != nil {
-			return err
-		}
-
+	return e.withStrandPane(guid, func(paneID string) error {
 		if err := e.tmux.run("send-keys", "-t", paneID, key); err != nil {
 			return fmt.Errorf("send key %q: %w", key, err)
 		}
@@ -274,21 +231,7 @@ func (e *Engine) SendKey(guid, key string) error {
 // They die with the pane.
 // Nothing is persisted.
 func (e *Engine) SetWaitMark(guid, label string, start time.Time) error {
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
-		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
-		if err != nil {
-			return err
-		}
-
+	return e.withStrandPane(guid, func(paneID string) error {
 		if label == "" {
 			for _, option := range []string{waitOption, waitStartOption} {
 				if err := e.tmux.run("set-option", "-p", "-u", "-t", paneID, option); err != nil {
@@ -323,21 +266,7 @@ func (e *Engine) CapturePaneStyled(guid string) (string, error) {
 // capturePane reads guid's live pane, with its SGR attributes when styled.
 func (e *Engine) capturePane(guid string, styled bool) (string, error) {
 	var captured string
-	err := e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
-		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
-		if err != nil {
-			return err
-		}
-
+	err := e.withStrandPane(guid, func(paneID string) error {
 		args := []string{"capture-pane", "-p", "-t", paneID}
 		if styled {
 			args = []string{"capture-pane", "-e", "-p", "-t", paneID}

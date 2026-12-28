@@ -1,5 +1,5 @@
 // windoworder.go fixes the order of a session's windows: overview windows in ascending order key;
-// agent windows in start order; the window named shell; then the hidden windows.
+// agent windows in start order; then the window named shell.
 // It lists the session's windows, computes where a new window goes and puts the shell window in its place.
 
 package reedengine
@@ -36,24 +36,22 @@ const shellCheckFailedOption = "@lym_shell_check_failed"
 type sessionWindow struct {
 	ID    string
 	Index int
-	// Hidden reports whether the window carries @lym_hidden.
-	Hidden bool
 	// ShellCheckFailed reports whether the session's shell-check episode option is set, shared by every window.
 	ShellCheckFailed bool
 	Name             string
 }
 
 // sessionWindowFormat is the tmux list-windows format that prints one window per line.
-// The fields are the window id, the index, the hidden flag, the shell-check flag, then the window name.
-const sessionWindowFormat = "#{window_id} #{window_index} #{?#{@lym_hidden},1,0} #{?#{@lym_shell_check_failed},1,0} #{window_name}"
+// The fields are the window id, the index, the shell-check flag, then the window name.
+const sessionWindowFormat = "#{window_id} #{window_index} #{?#{@lym_shell_check_failed},1,0} #{window_name}"
 
 // parseSessionWindows parses the lines of a session window listing into windows in listing order.
 // It skips a line it cannot parse.
 func parseSessionWindows(out string) []sessionWindow {
 	var windows []sessionWindow
 	for _, line := range strings.Split(out, "\n") {
-		fields := strings.SplitN(strings.TrimSpace(line), " ", 5)
-		if len(fields) != 5 {
+		fields := strings.SplitN(strings.TrimSpace(line), " ", 4)
+		if len(fields) != 4 {
 			continue
 		}
 		index, err := strconv.Atoi(fields[1])
@@ -63,9 +61,8 @@ func parseSessionWindows(out string) []sessionWindow {
 		windows = append(windows, sessionWindow{
 			ID:               fields[0],
 			Index:            index,
-			Hidden:           fields[2] == "1",
-			ShellCheckFailed: fields[3] == "1",
-			Name:             fields[4],
+			ShellCheckFailed: fields[2] == "1",
+			Name:             fields[3],
 		})
 	}
 	return windows
@@ -100,15 +97,11 @@ func findSessionWindow(windows []sessionWindow, id string) (sessionWindow, bool)
 	return sessionWindow{}, false
 }
 
-// highestWindow returns the window with the highest index, among the non-hidden ones when visibleOnly is set,
-// and reports whether one was found.
-func highestWindow(windows []sessionWindow, visibleOnly bool) (sessionWindow, bool) {
+// highestWindow returns the window with the highest index, and reports whether one was found.
+func highestWindow(windows []sessionWindow) (sessionWindow, bool) {
 	var highest sessionWindow
 	found := false
 	for _, w := range windows {
-		if visibleOnly && w.Hidden {
-			continue
-		}
 		if !found || w.Index > highest.Index {
 			highest, found = w, true
 		}
@@ -119,7 +112,7 @@ func highestWindow(windows []sessionWindow, visibleOnly bool) (sessionWindow, bo
 // ownWindowInsertArgs returns the placement arguments for a new own window.
 // A relaunch whose previous window is listed goes after it, so it keeps its place;
 // otherwise a listed shell window gets the new window just before it;
-// otherwise it goes after the highest-index non-hidden window.
+// otherwise it goes after the highest-index window.
 // With no window to place against it returns nothing, which opens the plain form.
 func ownWindowInsertArgs(windows []sessionWindow, shellWindow, previousWindow string) []string {
 	if _, ok := findSessionWindow(windows, previousWindow); ok {
@@ -128,7 +121,7 @@ func ownWindowInsertArgs(windows []sessionWindow, shellWindow, previousWindow st
 	if _, ok := findSessionWindow(windows, shellWindow); ok {
 		return []string{"-b", "-t", shellWindow}
 	}
-	if last, ok := highestWindow(windows, true); ok {
+	if last, ok := highestWindow(windows); ok {
 		return []string{"-a", "-t", last.ID}
 	}
 	return nil
@@ -154,7 +147,7 @@ func overviewWindowKeys(strands []Strand, windowByPane map[string]string) map[st
 // keys maps the overview windows to their order keys.
 // The window goes after the highest-index listed overview window whose key is not higher than order.
 // Equal keys therefore sit in the order they last opened.
-// With no such window, it goes before the lowest-index window, hidden ones included, so it holds the lowest index.
+// With no such window, it goes before the lowest-index window, so it holds the lowest index.
 // With no window listed it returns nothing, which opens the plain form.
 func overviewWindowInsertArgs(windows []sessionWindow, keys map[string]int, order int) []string {
 	var lowest, after sessionWindow
@@ -177,26 +170,16 @@ func overviewWindowInsertArgs(windows []sessionWindow, keys map[string]int, orde
 	}
 }
 
-// hiddenWindowInsertArgs returns the placement arguments for a new hidden window:
-// after the highest-index window, hidden ones included.
-// With no window listed it returns nothing, which opens the plain form.
-func hiddenWindowInsertArgs(windows []sessionWindow) []string {
-	if last, ok := highestWindow(windows, false); ok {
-		return []string{"-a", "-t", last.ID}
-	}
-	return nil
-}
-
 // planShellWindowFix decides how to repair the window shellWindow.
 // rename is set when its name is not shell;
-// after is the id of the highest-index non-hidden window when one sits behind it, else empty.
+// after is the id of the highest-index window when one sits behind it, else empty.
 // A shellWindow that windows does not list plans nothing.
 func planShellWindowFix(windows []sessionWindow, shellWindow string) (rename bool, after string) {
 	shell, ok := findSessionWindow(windows, shellWindow)
 	if !ok {
 		return false, ""
 	}
-	if last, ok := highestWindow(windows, true); ok && last.Index > shell.Index {
+	if last, ok := highestWindow(windows); ok && last.Index > shell.Index {
 		after = last.ID
 	}
 	return shell.Name != shellWindowName, after
@@ -230,7 +213,7 @@ func planShellEpisode(failed, episodeOpen, windows bool) shellEpisode {
 }
 
 // ensureShellWindowLocked brings the window that holds the recorded console pane into its place.
-// That window is named shell and sits behind every non-hidden window.
+// That window is named shell and sits behind every other window.
 // A failure is only logged, and a later call retries.
 // A failed repair logs at Warn once per failure episode, and at Debug while the episode stays open or on Windows.
 // A session option records that an episode is open.

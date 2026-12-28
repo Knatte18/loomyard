@@ -67,7 +67,7 @@ func TestParseClientList(t *testing.T) {
 	}
 }
 
-const goodAttachListPanes = "%1 0 0 40 20 4321\n%2 0 20 40 20 4322\n"
+const goodAttachListPanes = "%1 0 0 4321\n%2 0 20 4322\n"
 
 // goodAttachSelvagePane is the id of the console pane:
 // the first pane of the fixture's pane listing, in the shell window.
@@ -197,8 +197,7 @@ func testAttachArgvPreflight(t *testing.T) {
 	// They also include the status interval.
 	// They also unset the Slack toggle pin, the RC pin and the auto toggle's pin.
 	// The farm field's pin is unset too, and so are the two copy lines'.
-	// The console marker goes on the recorded Selvage pane.
-	wantSetOptionCalls := 24 + wantShellPins
+	wantSetOptionCalls := 23 + wantShellPins
 	if setOptions := fake.ArgvFor("set-option"); len(setOptions) != wantSetOptionCalls {
 		t.Fatalf("AttachArgv() issued %d set-option calls, want %d: %v", len(setOptions), wantSetOptionCalls, setOptions)
 	}
@@ -288,7 +287,7 @@ func relevantWindowFixture() (strands []Strand, windows, panes string) {
 		Strand{GUID: "runs", Name: "runs", PaneID: "%13", Display: render.Display{Anchor: render.AnchorOverview}},
 		Strand{GUID: "status", Name: "status", PaneID: "%12", Display: render.Display{Anchor: render.AnchorOverview, Order: 1}},
 	)
-	windows = "@4 0 0 0 runs\n@3 1 0 0 overview\n@1 2 0 0 alpha\n@2 3 0 0 beta\n@0 4 0 0 shell\n"
+	windows = "@4 0 0 runs\n@3 1 0 overview\n@1 2 0 alpha\n@2 3 0 beta\n@0 4 0 shell\n"
 	panes = "@0 0 - %1 0 4321 a\n" +
 		"@1 1 - %10 0 5001 alpha\n" +
 		"@2 1 - %11 0 5002 beta\n" +

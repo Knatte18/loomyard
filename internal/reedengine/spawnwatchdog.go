@@ -6,13 +6,15 @@ package reedengine
 import (
 	"os"
 	"os/exec"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
+
+// watchdogScrub names the environment key the watchdog daemon must not inherit: the operator's log file.
+var watchdogScrub = EnvScrub{Names: []string{"LYM_LOG_FILE"}}
 
 // SpawnWatchdog attempts to spawn the per-hub watchdog daemon detached, best-effort.
 // A spawn failure is only logged, and is never fatal to the caller's own operation.
@@ -50,7 +52,7 @@ func SpawnWatchdog(hubPath, tmuxPath, shellPath string, suppress bool) {
 	// On Windows a held cwd handle on a worktree directory blocks that directory's deletion.
 	// That would break fabric teardown, so the daemon's cwd is the hub.
 	cmd.Dir = hubPath
-	cmd.Env = spawnWatchdogEnv(os.Environ())
+	cmd.Env, _ = watchdogScrub.Apply(os.Environ())
 	// Leave stdin/stdout/stderr nil so no parent handles are inherited.
 	proc.Detach(cmd)
 
@@ -61,16 +63,4 @@ func SpawnWatchdog(hubPath, tmuxPath, shellPath string, suppress bool) {
 		return
 	}
 	proc.Reap(cmd)
-}
-
-// spawnWatchdogEnv returns environ without any entry whose key is exactly LYM_LOG_FILE.
-func spawnWatchdogEnv(environ []string) []string {
-	out := make([]string, 0, len(environ))
-	for _, entry := range environ {
-		if strings.SplitN(entry, "=", 2)[0] == "LYM_LOG_FILE" {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return out
 }

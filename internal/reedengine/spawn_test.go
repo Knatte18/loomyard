@@ -202,7 +202,7 @@ func TestValidateSplitCreatedNewPane(t *testing.T) {
 func launchFake(t *testing.T, e *Engine, onEnter func()) *fakeTmux {
 	t.Helper()
 	fake := installFakeTmux(t, e)
-	fake.answer("list-panes", "%selvage 0 0 100 20 4321\n", nil)
+	fake.answer("list-panes", "%selvage 0 0 4321\n", nil)
 	fake.answer("new-window", "%new @9\n", nil)
 	if onEnter != nil {
 		fake.answerFunc("send-keys", func(args []string) (string, error) {
@@ -283,7 +283,7 @@ func testLaunchStrandLaunchScript(t *testing.T) {
 			name: "PreludeAheadOfTheStrandCommand",
 			cmds: []string{"claude --continue"},
 			want: func(sh shell.Shell, s Strand, e *Engine) string {
-				line, _ := composePaneLaunchLine(sh, e.executablePath, "claude --continue", s.GUID, s.Name, e.geom.ParentName)
+				line := composePaneLaunchLine(sh, e.executablePath, "claude --continue", s.GUID, s.Name, e.geom.ParentName)
 				return line + "\n"
 			},
 		},
@@ -292,7 +292,7 @@ func testLaunchStrandLaunchScript(t *testing.T) {
 			cmds:    []string{"claude --continue"},
 			paneEnv: func() (map[string]string, error) { return map[string]string{"MODE": "ci"}, nil },
 			want: func(sh shell.Shell, s Strand, e *Engine) string {
-				line, _ := composePaneLaunchLine(sh, e.executablePath, sh.Chain(sh.ExportEnv("MODE", "ci"), "claude --continue"), s.GUID, s.Name, e.geom.ParentName)
+				line := composePaneLaunchLine(sh, e.executablePath, sh.Chain(sh.ExportEnv("MODE", "ci"), "claude --continue"), s.GUID, s.Name, e.geom.ParentName)
 				return line + "\n"
 			},
 		},
@@ -300,7 +300,7 @@ func testLaunchStrandLaunchScript(t *testing.T) {
 			name: "RelaunchRegeneratesTheScript",
 			cmds: []string{"first cmd", "second cmd"},
 			want: func(sh shell.Shell, s Strand, e *Engine) string {
-				line, _ := composePaneLaunchLine(sh, e.executablePath, "second cmd", s.GUID, s.Name, e.geom.ParentName)
+				line := composePaneLaunchLine(sh, e.executablePath, "second cmd", s.GUID, s.Name, e.geom.ParentName)
 				return line + "\n"
 			},
 		},
@@ -377,13 +377,6 @@ func testLaunchStrandLaunchScript(t *testing.T) {
 			if got, want := readLaunchScript(t, e, s.GUID), tt.want(sh, *s, e); got != want {
 				t.Errorf("launch script = %q, want %q", got, want)
 			}
-			wantBin := exe
-			if tt.executable != nil {
-				wantBin = ""
-			}
-			if s.LymBin != wantBin {
-				t.Errorf("strand LymBin = %q, want %q", s.LymBin, wantBin)
-			}
 		})
 	}
 }
@@ -411,7 +404,7 @@ func testLaunchStrandWriteFailureSendsFullLine(t *testing.T) {
 	if err := e.launchStrandLocked(st, &st.Strands[0], launchCmd); err != nil {
 		t.Fatalf("launchStrandLocked: %v", err)
 	}
-	line, _ := composePaneLaunchLine(shell.ForGOOS(), e.executablePath, launchCmd, "guid-w", st.Strands[0].Name, e.geom.ParentName)
+	line := composePaneLaunchLine(shell.ForGOOS(), e.executablePath, launchCmd, "guid-w", st.Strands[0].Name, e.geom.ParentName)
 	want := sendKeysLiteralArg(line)
 	sends := fake.ArgvFor("send-keys")
 	if literal := sends[len(sends)-2]; literal[len(literal)-1] != want {

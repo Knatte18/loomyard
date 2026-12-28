@@ -251,7 +251,7 @@ func testKillStrandPanes(t *testing.T) {
 		sharedC   = "@5 1 pair %20 0 0 c\n"
 		sharedD   = "@5 1 pair %21 0 0 d\n"
 		// The shell window has the highest index, so a switch that falls back on it would show.
-		windowList = "@1 1 0 0 a\n@2 2 0 0 b\n@5 3 0 0 pair\n@0 9 0 0 shell\n"
+		windowList = "@1 1 0 a\n@2 2 0 b\n@5 3 0 pair\n@0 9 0 shell\n"
 	)
 	own := render.Display{Anchor: render.AnchorOwnWindow}
 	shared := render.Display{Anchor: render.AnchorOwnWindow, Window: "pair", WindowSize: 2}

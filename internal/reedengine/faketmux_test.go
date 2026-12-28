@@ -325,15 +325,15 @@ func sessionListingOf(windowListing string) string {
 func windowPaneListingOf(windowListing string) string {
 	out := ""
 	for _, line := range strings.Split(windowListing, "\n") {
-		fields := strings.SplitN(strings.TrimSpace(line), " ", 7)
-		if len(fields) < 6 {
+		fields := strings.SplitN(strings.TrimSpace(line), " ", 5)
+		if len(fields) < 4 {
 			continue
 		}
 		title := ""
-		if len(fields) == 7 {
-			title = " " + fields[6]
+		if len(fields) == 5 {
+			title = " " + fields[4]
 		}
-		out += fakeStrandWindow + " 0 - " + fields[0] + " " + fields[1] + " " + fields[5] + title + "\n"
+		out += fakeStrandWindow + " 0 - " + fields[0] + " " + fields[1] + " " + fields[3] + title + "\n"
 	}
 	return out
 }
@@ -341,7 +341,7 @@ func windowPaneListingOf(windowListing string) string {
 // encodeLivePanes renders live in the wire format list-panes prints.
 // A fake server's answer then parses the same way a real one does.
 // A pane with either command set gets the tail field of title, current command and start command;
-// a pane with neither writes the six leading fields alone, with no title.
+// a pane with neither writes the four leading fields alone, with no title.
 func encodeLivePanes(live []LivePane) string {
 	out := ""
 	for _, p := range live {
@@ -349,7 +349,7 @@ func encodeLivePanes(live []LivePane) string {
 		if p.Dead {
 			dead = "1"
 		}
-		out += p.ID + " " + dead + " " + strconv.Itoa(p.Top) + " " + strconv.Itoa(p.Width) + " " + strconv.Itoa(p.Height) + " " + strconv.Itoa(p.PID)
+		out += p.ID + " " + dead + " " + strconv.Itoa(p.Top) + " " + strconv.Itoa(p.PID)
 		if p.CurrentCommand != "" || p.StartCommand != "" {
 			out += " " + p.Title + paneTailSeparator + p.CurrentCommand + paneTailSeparator + p.StartCommand
 		}

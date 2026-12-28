@@ -10,6 +10,7 @@ outcome: >-
   finding 4, one atomic file write, is made (`cuts-one-atomic-write`),
   findings 5 to 9, on config keys, the config registry, `lymdirs` and `logger`, are made (`cuts-config-loading`),
   and so is the one pattern for a redirect into a source file among the small ones,
+  finding 10, one reader of `/proc/<pid>/stat`, is made (`cuts-reed-dead-code`),
   finding 11, one prompt renderer, is made (`cuts-launch-wiring`),
   finding 13, the unused settings of the shuttle and shed fakes, is made (`cuts-session-leftovers`),
   findings 14, 16 and 17, the shared test helpers and the `cmd/lym` guards, are made (`cuts-test-repeats`),

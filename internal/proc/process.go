@@ -27,6 +27,8 @@ type StatEntry struct {
 	PPID int
 	// PGID is the process-group id.
 	PGID int
+	// SessionID is the id of the POSIX session the process is in.
+	SessionID int
 	// StartTime is the process's start time in the form Claude's session registry records.
 	StartTime string
 	// Zombie reports whether the process has ended and awaits its parent's wait.

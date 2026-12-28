@@ -12,6 +12,8 @@ outcome: >-
   `cuts-launch-wiring` made finding 5, but for four places in `reedcli`, whose differences cost as much as the copy;
   `cuts-config-and-reed-options` removed `lym ide menu`, `--if-absent` and `--unless-name` of `lym reed add`,
   and `tmux_conf` and `window_split` of `reed.yaml`;
+  `cuts-reed-dead-code` made findings 1, 2, 3, 4 and 7, but for `AttachArgv` in finding 3,
+  which warns about a client between the session check and the state read;
   nothing else has yet acted on the study.
 ```
 

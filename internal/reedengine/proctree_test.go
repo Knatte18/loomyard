@@ -90,67 +90,6 @@ func testProcessAge(t *testing.T) {
 	})
 }
 
-func TestParseStat(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name        string
-		stat        string
-		wantPPID    int
-		wantSession int
-		wantErr     bool
-	}{
-		{
-			name:        "comm with embedded space and paren",
-			stat:        "1234 (a) b) S 42 1234 1200 0 -1 4194304 100 0 0 0",
-			wantPPID:    42,
-			wantSession: 1200,
-		},
-		{
-			name:        "normal comm",
-			stat:        "99 (bash) S 1 99 98 0 -1 4194304 100 0 0 0",
-			wantPPID:    1,
-			wantSession: 98,
-		},
-		{
-			name:    "malformed: no closing paren",
-			stat:    "1234 bash S 42",
-			wantErr: true,
-		},
-		{
-			name:    "malformed: too few fields after comm",
-			stat:    "1234 (bash) S 42 1234",
-			wantErr: true,
-		},
-		{
-			name:    "malformed: non-numeric ppid",
-			stat:    "1234 (bash) S notanumber 1234 1234",
-			wantErr: true,
-		},
-		{
-			name:    "malformed: non-numeric session",
-			stat:    "1234 (bash) S 42 1234 notanumber",
-			wantErr: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ppid, session, err := parseStat(tt.stat)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("parseStat(%q): expected error, got nil", tt.stat)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("parseStat(%q): unexpected error: %v", tt.stat, err)
-			}
-			if ppid != tt.wantPPID || session != tt.wantSession {
-				t.Errorf("parseStat(%q) = (%d, %d); want (%d, %d)", tt.stat, ppid, session, tt.wantPPID, tt.wantSession)
-			}
-		})
-	}
-}
-
 //testtiming:keep pins the fixed-point walk over a straight chain, a parent missing from the map, a pid re-parented to init and a self or cyclic entry; its covering tests run this code without asserting it
 func TestDescendantClosure(t *testing.T) {
 	tiergate.Require(t, 0)

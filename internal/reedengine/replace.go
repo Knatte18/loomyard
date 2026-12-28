@@ -40,28 +40,20 @@ func moveStrandTo(strands []Strand, guid string, idx int) []Strand {
 // Any other replacement that ends that window moves the operator's view to the strands window.
 // A replacement whose old strand shared a window that stays open ends no window and switches nothing.
 func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
+	if _, err := e.validateNaming(spec); err != nil {
+		return Strand{}, err
+	}
+	// Refuse an invalid display before the old strand is removed and its pane killed.
+	// A check that runs later, once the old strand is gone, could not keep it.
+	if err := validateDisplay(spec.Display); err != nil {
+		return Strand{}, err
+	}
+	if err := validateWindowConfig(e.cfg); err != nil {
+		return Strand{}, err
+	}
+
 	var result Strand
-	err := e.withOpLock(func() error {
-		if _, err := e.validateNaming(spec); err != nil {
-			return err
-		}
-		// Refuse an invalid display before the old strand is removed and its pane killed.
-		// A check that runs later, once the old strand is gone, could not keep it.
-		if err := validateDisplay(spec.Display); err != nil {
-			return err
-		}
-		if err := validateWindowConfig(e.cfg); err != nil {
-			return err
-		}
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
+	err := e.withSessionState(func(st *ReedState) error {
 		slot := strandIndex(st.Strands, guid)
 		removed, paneIDs, err := e.removeStrandLocked(st, guid, false)
 		if err != nil {
@@ -126,5 +118,5 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		result, _ = strandByGUID(st.Strands, strand.GUID)
 		return nil
 	})
-	return e.withColor(result), err
+	return result, err
 }

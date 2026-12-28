@@ -20,7 +20,7 @@ func (c *reedCLI) resumeCmd() *cobra.Command {
 is not currently live, it recreates the pane and runs the strand's stored
 resumeCmd (or cmd, when resumeCmd is empty). The line names the session a
 resume of the strand's run continues when that differs from the stored one.
-Anchor:hidden strands are skipped — they are pending first surface, not dead.
+Anchor:hidden strands are skipped — they never have a pane.
 Already-live strands are
 left untouched (no double send-keys). A not-live strand whose done-when paths
 all exist is finished: it is dropped from state instead of relaunched, and

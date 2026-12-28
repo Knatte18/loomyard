@@ -45,32 +45,13 @@ func (e *Engine) descendantClosurePIDs(roots []int) []int {
 	if len(roots) == 0 {
 		return nil
 	}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
+	stats, err := proc.ListStats()
+	if err != nil || len(stats) == 0 {
 		return roots
 	}
-	pidToPPID := make(map[int]int, len(entries))
-	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil {
-			// /proc holds many non-numeric entries (self, cpuinfo, ...);
-			// skip them rather than treating them as a read failure.
-			continue
-		}
-		stat, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "stat"))
-		if err != nil {
-			// A pid can exit between the ReadDir snapshot and this read —
-			// a benign race, not a fatal condition for the whole probe.
-			continue
-		}
-		ppid, _, err := parseStat(string(stat))
-		if err != nil {
-			continue
-		}
-		pidToPPID[pid] = ppid
-	}
-	if len(pidToPPID) == 0 {
-		return roots
+	pidToPPID := make(map[int]int, len(stats))
+	for _, stat := range stats {
+		pidToPPID[stat.PID] = stat.PPID
 	}
 	return descendantClosure(pidToPPID, roots)
 }
@@ -81,7 +62,7 @@ func sessionMemberPIDs(sessions []int) []int {
 	if len(sessions) == 0 {
 		return nil
 	}
-	entries, err := os.ReadDir("/proc")
+	stats, err := proc.ListStats()
 	if err != nil {
 		return nil
 	}
@@ -90,17 +71,9 @@ func sessionMemberPIDs(sessions []int) []int {
 		wanted[sid] = true
 	}
 	var members []int
-	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil {
-			continue
-		}
-		stat, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "stat"))
-		if err != nil {
-			continue
-		}
-		if _, session, err := parseStat(string(stat)); err == nil && wanted[session] {
-			members = append(members, pid)
+	for _, stat := range stats {
+		if wanted[stat.SessionID] {
+			members = append(members, stat.PID)
 		}
 	}
 	return members

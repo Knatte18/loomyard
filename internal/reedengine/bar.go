@@ -108,12 +108,11 @@ const (
 
 	// statusFormatButtons is status-format[0]: one run of buttons per window, in window index order.
 	// A window carrying @lym_strands gives the shell button alone.
-	// A window carrying @lym_own and not @lym_hidden gives one own-window button, with or without other windows.
+	// A window carrying @lym_own gives one own-window button, with or without other windows.
 	// An overview window is an own window with no @strand_color, so its button takes the plain window style.
-	// When the session has more than one window:
-	// a window carrying none of @lym_strands, @lym_own and @lym_hidden gives one window button.
+	// When the session has more than one window, a window carrying neither gives one window button.
 	statusFormatButtons = listPrologueFormat +
-		"#{W:#{?#{@lym_strands}," + shellButtonFormat + ",#{?#{&&:#{@lym_own},#{!=:#{@lym_hidden},1}}," + ownWindowButtonFormat + ",#{?#{&&:#{>:#{session_windows},1},#{!=:#{@lym_hidden},1}}," + windowButtonFormat + ",}}}}"
+		"#{W:#{?#{@lym_strands}," + shellButtonFormat + ",#{?#{@lym_own}," + ownWindowButtonFormat + ",#{?#{>:#{session_windows},1}," + windowButtonFormat + ",}}}}"
 
 	// unseenClearHookName is the session hook that fires when the client moves to another window.
 	unseenClearHookName = "session-window-changed"

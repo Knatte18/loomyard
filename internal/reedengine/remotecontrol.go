@@ -87,18 +87,7 @@ func markPaneRemoteControlOnVia(cmd TmuxCmd, paneID string) error {
 // Call it once the strand's session records its remote control connecting.
 // Nothing is persisted.
 func (e *Engine) MarkRemoteControlOn(guid string) error {
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-		paneID, err := e.resolvePaneInThisSessionLocked(st, guid)
-		if err != nil {
-			return err
-		}
+	return e.withStrandPane(guid, func(paneID string) error {
 		return markPaneRemoteControlOnVia(e.tmux, paneID)
 	})
 }

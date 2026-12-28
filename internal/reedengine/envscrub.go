@@ -1,5 +1,5 @@
-// envscrub.go defines EnvScrub, the filter that removes environment keys before a tmux server spawns,
-// so no child inherits a stale session identity from its launcher.
+// envscrub.go defines EnvScrub, the filter that removes environment keys before a long-lived process spawns,
+// so no child inherits what belongs to its launcher alone, such as a stale session identity.
 
 package reedengine
 

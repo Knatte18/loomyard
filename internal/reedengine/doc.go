@@ -142,9 +142,8 @@
 //   - overview windows by ascending order key
 //   - agents' own windows in start order
 //   - the window named shell
-//   - hidden windows
 //
-// Reed ends only a window carrying @lym_own and reuses only one carrying @lym_hidden; a window opened by hand stays.
+// Reed ends only a window carrying @lym_own; a window opened by hand stays.
 //
 // Strands declaring a window group (Display.Window, Display.WindowSize) share one window.
 // That holds while the declared size is at most reed.window_share_max.
@@ -153,11 +152,8 @@
 // An invalid reed.window_share_max never refuses a removal;
 // it is reported in Removed.ConfigWarning.
 //
-// OpenWindow opens a detached, hidden, named window running a `lym` command in the worktree's reed session.
-// It never adopts, kills or replaces an own window or a window the operator opened by hand.
-//
 // OpenPausedWindow gives a paused worktree its session back after a server restart, and starts no strand.
-// It opens a visible window named paused, marked @lym_paused, just before the shell window.
+// It opens a window named paused, marked @lym_paused, just before the shell window.
 // The window runs a `lym` command that shows the pause, and closes when that command exits.
 // It is no strand, so a resume never replays it.
 //
@@ -166,7 +162,7 @@
 // The follow state is the session option @lym_follow; it is off only while it reads off.
 // An automatic window switch happens only at three points:
 // attach, a new own-window strand's window, and a viewed window ending.
-// No such switch depends on @lym_unseen, @lym_hidden or a wait mark.
+// No such switch depends on @lym_unseen or a wait mark.
 // A new agent window takes a viewer who stands on the paused window, or on the shell window having typed nothing there.
 // Neither the follow state nor the strand's KeepViewer changes that.
 // Windows records no time of typing, so there a viewer on the shell window stays on it.

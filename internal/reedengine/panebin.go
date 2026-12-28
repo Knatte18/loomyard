@@ -90,19 +90,17 @@ func buildServerExports(sh shell.Shell) string {
 // the pane-binary prelude, the build-server exports, the name exports, then launchCmd.
 // An empty launchCmd yields the statements alone, with no trailing separator and no empty command fragment.
 // executablePath returns the running process's own path.
-// It also returns the executable path the prelude exports.
-// When that path does not resolve, or names the running test binary, exe is empty and the line has no prelude,
+// When that path does not resolve, or names the running test binary, the line has no prelude,
 // while the build-server and name exports stay.
-func composePaneLaunchLine(sh shell.Shell, executablePath func() (string, error), launchCmd, strandGUID, name, parent string) (line, exe string) {
+func composePaneLaunchLine(sh shell.Shell, executablePath func() (string, error), launchCmd, strandGUID, name, parent string) string {
 	prelude := ""
 	exe, err := selfexec.ResolveLymBinary(executablePath)
 	if err != nil {
-		exe = ""
 		logger.Warn("reed: could not resolve this binary, launching strand pane with no lym-bin prelude", "strand", strandGUID, "err", err)
 	} else {
 		prelude = paneBinPrelude(sh, exe)
 	}
-	return sh.Chain(prelude, buildServerExports(sh), nameExports(sh, name, parent), launchCmd), exe
+	return sh.Chain(prelude, buildServerExports(sh), nameExports(sh, name, parent), launchCmd)
 }
 
 // composeWindowCommand returns the shell line a detached reed window runs:
@@ -126,237 +124,158 @@ func composeWindowCommand(sh shell.Shell, executablePath func() (string, error),
 	return sh.Chain(prelude, strings.Join(words, " "))
 }
 
-// composeSwitchCommand returns the shell line a key binding's run-shell runs to move the client one session along,
-// on sh's dialect: to the next one when next is true, else to the previous one.
-// The line runs `reed switch` on the absolute path of this binary,
-// with the told socket and tmux paths and the key-press client.
-// executablePath returns the running process's own path,
-// so the binding names the `lym` that pinned it, never the one PATH resolves.
-// Every pinned token is quoted once and then has each # doubled,
-// which keeps run-shell's format expansion at key press from touching it.
-// #{q:client_name} is the one value left for that expansion, as its own unquoted word.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeSwitchCommand(sh shell.Shell, executablePath func() (string, error), next bool, socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no session-switch binding", "err", err)
-		return "", false
-	}
+// pinnedLym is what a shell line pinned on a tmux server runs, and the dialect the line is written in.
+// Its paths are absolute, so a line names the `lym` that pinned it, never the one PATH resolves.
+type pinnedLym struct {
+	sh shell.Shell
+	// exe is the lym binary, socketPath the server's socket and tmuxPath the tmux binary.
+	exe, socketPath, tmuxPath string
+}
+
+// escapeFormat doubles each # of text, which keeps tmux's format expansion from touching it.
+func escapeFormat(text string) string {
+	return strings.ReplaceAll(text, "#", "##")
+}
+
+// invocation returns the word that runs the binary, for a line tmux format-expands.
+func (l pinnedLym) invocation() string {
+	return escapeFormat(l.sh.Invoke(l.exe))
+}
+
+// quoted returns token quoted as one word, for a line tmux format-expands.
+func (l pinnedLym) quoted(token string) string {
+	return escapeFormat(l.sh.Quote(token))
+}
+
+// clientCommand returns the line that runs the binary with args, then the socket, the tmux path and the acting client.
+// tmux format-expands the line, so an argument may hold a format, and the client's name is one.
+func (l pinnedLym) clientCommand(args ...string) string {
+	words := append([]string{l.invocation()}, args...)
+	words = append(words,
+		"--socket", l.quoted(l.socketPath),
+		"--tmux", l.quoted(l.tmuxPath),
+		"--client", "#{q:client_name}",
+	)
+	return strings.Join(words, " ")
+}
+
+// quietAfter returns the line that runs changeDir and then command, whose output it discards.
+// The line ends with status zero, so tmux opens no view mode whatever command does.
+func (l pinnedLym) quietAfter(changeDir, command string) string {
+	return l.sh.Chain(changeDir, l.sh.DiscardOutput(command), l.sh.ExitSuccess())
+}
+
+// changeDir returns the statement that changes into the directory the session option dirOption holds, without output.
+// The option holds the directory already quoted in the line's dialect, so its word stays unquoted.
+func (l pinnedLym) changeDir(dirOption string) string {
+	return l.sh.DiscardOutput(l.sh.ChangeDirToWord("#{" + dirOption + "}"))
+}
+
+// changeDirOrEnd returns the same statement, which ends the line with status zero when the directory cannot be entered.
+func (l pinnedLym) changeDirOrEnd(dirOption string) string {
+	return l.sh.OrElse(l.changeDir(dirOption), l.sh.ExitSuccess())
+}
+
+// composeSwitchCommand returns the shell line a key binding's run-shell runs to move the client one session along:
+// to the next one when next is true, else to the previous one.
+// The line runs `reed switch` with the socket and tmux paths and the key-press client.
+func composeSwitchCommand(lym pinnedLym, next bool) string {
 	direction := "--prev"
 	if next {
 		direction = "--next"
 	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
 	words := []string{
-		pinned(sh.Invoke(exe)), "reed", "switch", direction,
-		"--socket", pinned(sh.Quote(socketPath)),
+		lym.invocation(), "reed", "switch", direction,
+		"--socket", lym.quoted(lym.socketPath),
 		"--client", "#{q:client_name}",
-		"--tmux", pinned(sh.Quote(tmuxPath)),
+		"--tmux", lym.quoted(lym.tmuxPath),
 	}
-	return strings.Join(words, " "), true
+	return strings.Join(words, " ")
 }
 
-// composeFollowCommand returns the shell line the follow button's run-shell runs to jump back to the run,
-// on sh's dialect.
-// The line runs `reed follow` on the absolute path of this binary,
-// with the told socket and tmux paths and the clicking client's session.
-// executablePath returns the running process's own path,
-// so the button names the `lym` that pinned it, never the one PATH resolves.
-// Every pinned token is quoted once and then has each # doubled,
-// which keeps the format expansion at the click from touching it.
-// #{q:session_name} is the one value left for that expansion, as its own unquoted word,
-// so the session reaches the verb as one quoted argument.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeFollowCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no follow jump", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
+// composeFollowCommand returns the shell line the follow button's run-shell runs to jump back to the run.
+// The line runs `reed follow` with the socket and tmux paths and the clicking client's session.
+// #{q:session_name} is its own unquoted word, so the session reaches the verb as one quoted argument.
+func composeFollowCommand(lym pinnedLym) string {
 	words := []string{
-		pinned(sh.Invoke(exe)), "reed", "follow",
-		"--socket", pinned(sh.Quote(socketPath)),
+		lym.invocation(), "reed", "follow",
+		"--socket", lym.quoted(lym.socketPath),
 		"--session", "#{q:session_name}",
-		"--tmux", pinned(sh.Quote(tmuxPath)),
+		"--tmux", lym.quoted(lym.tmuxPath),
 	}
-	return strings.Join(words, " "), true
+	return strings.Join(words, " ")
 }
 
-// composeButtonCommand returns the shell line the click binding runs for a button range, on sh's dialect.
-// The line changes into the session's run directory, then runs `reed button` on the absolute path of this binary,
-// with the told socket and tmux paths and the clicked session, range and client.
+// composeButtonCommand returns the shell line the click binding runs for a button range.
+// The line changes into the session's run directory, then runs `reed button`.
+// It carries the socket and tmux paths and the clicked session, range and client.
 // The run directory rides in the line because run-shell format-expands its command but not its start directory.
-// It comes from the session option #{@lym_button_dir}, which holds it already quoted in sh's dialect,
-// so that word must stay unquoted.
-// Every pinned token is quoted once and then has each # doubled,
-// which keeps the format expansion at the click from touching it.
-// #{q:session_name}, #{q:mouse_status_range} and #{q:client_name} are left for that expansion, each as its own word.
-// The output of the directory change and of the verb is discarded,
-// and the line ends with status zero, so tmux opens no view mode whatever either does, a gone run directory included.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeButtonCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no button click", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
+// tmux opens no view mode whatever the line does, a gone run directory included.
+func composeButtonCommand(lym pinnedLym) string {
 	words := []string{
-		pinned(sh.Invoke(exe)), "reed", "button",
-		"--socket", pinned(sh.Quote(socketPath)),
-		"--tmux", pinned(sh.Quote(tmuxPath)),
+		lym.invocation(), "reed", "button",
+		"--socket", lym.quoted(lym.socketPath),
+		"--tmux", lym.quoted(lym.tmuxPath),
 		"--session", "#{q:session_name}",
 		"--range", "#{q:mouse_status_range}",
 		"--client", "#{q:client_name}",
 	}
-	return sh.Chain(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
+	return lym.quietAfter(lym.changeDir(buttonDirOption), strings.Join(words, " "))
 }
 
-// composeSlackToggleCommand returns the shell line the click binding runs for a Slack toggle, on sh's dialect.
-// The line changes into the session's run directory,
-// then runs `slack toggle` on the absolute path of this binary with the clicked range, slack or away.
-// It also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
-// Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
-// #{q:mouse_status_range} and #{q:client_name} are left for that expansion, each as its own word.
-// The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeSlackToggleCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no Slack toggle click", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
-	words := []string{
-		pinned(sh.Invoke(exe)), "slack", "toggle", "#{q:mouse_status_range}",
-		"--socket", pinned(sh.Quote(socketPath)),
-		"--tmux", pinned(sh.Quote(tmuxPath)),
-		"--client", "#{q:client_name}",
-	}
-	return sh.Chain(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
+// composeSlackToggleCommand returns the shell line the click binding runs for a Slack toggle.
+// The line changes into the session's run directory, then runs `slack toggle` with the clicked range, slack or away.
+// It also carries the clicking client, so the verb can redraw its bar.
+func composeSlackToggleCommand(lym pinnedLym) string {
+	return lym.quietAfter(lym.changeDir(buttonDirOption), lym.clientCommand("slack", "toggle", "#{q:mouse_status_range}"))
 }
 
-// composeRemoteControlClickCommand returns the shell line the click binding runs for the RC button, on sh's dialect.
-// The line changes into the session's run directory, then runs `orch rc-on` on the absolute path of this binary,
-// which turns remote control on for the agent of the clicking client's active pane.
-// It also carries the told socket and tmux paths and the clicking client, so the verb can find the pane and redraw.
-// Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
-// #{q:client_name} is left for that expansion as its own word.
-// The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeRemoteControlClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no RC click", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
-	words := []string{
-		pinned(sh.Invoke(exe)), "orch", RemoteControlOnVerb,
-		"--socket", pinned(sh.Quote(socketPath)),
-		"--tmux", pinned(sh.Quote(tmuxPath)),
-		"--client", "#{q:client_name}",
-	}
-	return sh.Chain(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
+// composeRemoteControlClickCommand returns the shell line the click binding runs for the RC button.
+// The line changes into the session's run directory, then runs `orch rc-on`.
+// That verb turns remote control on for the agent of the clicking client's active pane.
+// The line also carries the clicking client, so the verb can find the pane and redraw.
+func composeRemoteControlClickCommand(lym pinnedLym) string {
+	return lym.quietAfter(lym.changeDir(buttonDirOption), lym.clientCommand("orch", RemoteControlOnVerb))
 }
 
-// composeAutonomyClickCommand returns the shell line the click binding runs for the auto toggle, on sh's dialect.
+// composeAutonomyClickCommand returns the shell line the click binding runs for the auto toggle.
 // The line changes into the session's orch directory, the worktree whose level the toggle shows,
-// then runs the level-setting `beam` verb on the absolute path of this binary.
+// then runs the level-setting `beam` verb.
 // The click's expansion picks the value after the one the toggle shows: off, on and, in a beam, inherit.
 // Naming the value keeps a second click, made before the bar shows the first one's value, from going one further.
-// The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
-// Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
-// The value's condition and #{q:client_name} are left for that expansion, each as its own word.
+// The line also carries the clicking client, so the verb can redraw its bar.
 // A failed directory change ends the line before the verb, which writes the level of whatever worktree it starts in.
-// The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no autonomy click", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
-	words := []string{
-		pinned(sh.Invoke(exe)), "beam", AutonomySetVerb,
-		autonomyNextValue,
-		"--socket", pinned(sh.Quote(socketPath)),
-		"--tmux", pinned(sh.Quote(tmuxPath)),
-		"--client", "#{q:client_name}",
-	}
-	changeDir := sh.OrElse(sh.DiscardOutput(sh.ChangeDirToWord("#{"+orchDirOption+"}")), sh.ExitSuccess())
-	return sh.Chain(changeDir, sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
+func composeAutonomyClickCommand(lym pinnedLym) string {
+	return lym.quietAfter(lym.changeDirOrEnd(orchDirOption), lym.clientCommand("beam", AutonomySetVerb, autonomyNextValue))
 }
 
-// composeFarmClickCommand returns the shell line the click binding runs for the farm field, on sh's dialect.
-// The line changes into the session's run directory,
-// then runs the throttle verb of `gate farm` on the absolute path of this binary.
+// composeFarmClickCommand returns the shell line the click binding runs for the farm field.
+// The line changes into the session's run directory, then runs the throttle verb of `gate farm`.
 // The verb names no farm machine, and so acts only while one is paired with this machine.
 // The click's expansion picks the leaf: off while the field shows the throttle, else on.
-// The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
-// Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
-// The leaf's condition and #{q:client_name} are left for that expansion, each as its own word.
+// The line also carries the clicking client, so the verb can redraw its bar.
 // A failed directory change ends the line before the verb.
-// The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeFarmClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no farm click", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
-	words := []string{
-		pinned(sh.Invoke(exe)), "gate", "farm", FarmThrottleVerb,
-		"#{?" + farmThrottledCondition + "," + FarmThrottleOffVerb + "," + FarmThrottleOnVerb + "}",
-		"--socket", pinned(sh.Quote(socketPath)),
-		"--tmux", pinned(sh.Quote(tmuxPath)),
-		"--client", "#{q:client_name}",
-	}
-	changeDir := sh.OrElse(sh.DiscardOutput(sh.ChangeDirToWord("#{"+buttonDirOption+"}")), sh.ExitSuccess())
-	return sh.Chain(changeDir, sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
+func composeFarmClickCommand(lym pinnedLym) string {
+	leaf := "#{?" + farmThrottledCondition + "," + FarmThrottleOffVerb + "," + FarmThrottleOnVerb + "}"
+	return lym.quietAfter(lym.changeDirOrEnd(buttonDirOption), lym.clientCommand("gate", "farm", FarmThrottleVerb, leaf))
 }
 
-// composeCopyCommand returns the shell line tmux pipes copied text to, on sh's dialect.
-// The line runs `reed copy` on the absolute path of this binary, with the told socket and tmux paths.
+// composeCopyCommand returns the shell line tmux pipes copied text to.
+// The line runs `reed copy` with the socket and tmux paths.
 // No # is doubled, since tmux expands no format in the option that holds the line.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeCopyCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no copy line", "err", err)
-		return "", false
-	}
+func composeCopyCommand(lym pinnedLym) string {
 	words := []string{
-		sh.Invoke(exe), "reed", "copy",
-		"--socket", sh.Quote(socketPath),
-		"--tmux", sh.Quote(tmuxPath),
+		lym.sh.Invoke(lym.exe), "reed", "copy",
+		"--socket", lym.sh.Quote(lym.socketPath),
+		"--tmux", lym.sh.Quote(lym.tmuxPath),
 	}
-	return strings.Join(words, " "), true
+	return strings.Join(words, " ")
 }
 
-// composeMarkingCopyCommand returns the shell line the end of a mouse drag pipes the marked text to, on sh's dialect.
-// The line runs `reed copy` on the absolute path of this binary,
-// with the told socket and tmux paths and the marking client.
-// Every pinned token is quoted once and then has each # doubled, since the key press format-expands the line.
-// #{q:client_name} is left for that expansion as its own word.
-// It returns false when the executable path does not resolve or names the running test binary.
-func composeMarkingCopyCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
-	exe, err := selfexec.ResolveLymBinary(executablePath)
-	if err != nil {
-		logger.Warn("reed: could not resolve this binary, pinning no copy line for a mouse marking", "err", err)
-		return "", false
-	}
-	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
-	words := []string{
-		pinned(sh.Invoke(exe)), "reed", "copy",
-		"--socket", pinned(sh.Quote(socketPath)),
-		"--tmux", pinned(sh.Quote(tmuxPath)),
-		"--client", "#{q:client_name}",
-	}
-	return strings.Join(words, " "), true
+// composeMarkingCopyCommand returns the shell line the end of a mouse drag pipes the marked text to.
+// The line runs `reed copy` with the socket and tmux paths and the marking client.
+func composeMarkingCopyCommand(lym pinnedLym) string {
+	return lym.clientCommand("reed", "copy")
 }
 
 // The flags a button's prompt re-enters the click verb with.

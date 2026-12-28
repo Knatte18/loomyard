@@ -34,7 +34,6 @@ func testSaveStateThenLoadStateRoundTrips(t *testing.T) {
 				SessionID:  "abc",
 				Provider:   "claude",
 				CreelHooks: true,
-				LymBin:     "/opt/lym/bin/lym",
 				PaneID:     "%1",
 				Display: render.Display{
 					Anchor: render.AnchorOwnWindow,

@@ -1,6 +1,6 @@
-// strand.go implements the strand-mutation engine ops AddStrand, UpdateStrand and RemoveStrand.
+// strand.go implements the strand-mutation engine ops AddStrand and RemoveStrand.
 // It also holds the pure helpers they compose:
-// parent validation, display-name resolution, hidden/visible transitions, and the recursive-removal cascade.
+// parent validation, display-name resolution and the recursive-removal cascade.
 
 package reedengine
 
@@ -76,23 +76,6 @@ func validateDisplay(display render.Display) error {
 	}
 }
 
-// refuseWindowMove refuses an update that moves a strand into, out of, or between the own-window and overview anchors.
-// It also refuses an update that changes an overview strand's order or an own-window strand's window group.
-// A strand's pane lives in a window of its own from launch on.
-// Such a move would strand the pane where the new display does not expect it.
-func refuseWindowMove(name string, current, next render.Display) error {
-	if isOwnWindow(current) != isOwnWindow(next) || isOverview(current) != isOverview(next) {
-		return fmt.Errorf("strand %q cannot move between own-window, overview and another anchor; way forward: lym reed remove --name %s, then add it again with the new anchor", name, name)
-	}
-	if isOverview(current) && current.Order != next.Order {
-		return fmt.Errorf("strand %q cannot change its overview order; way forward: lym reed remove --name %s, then have its spawner add it again with the new order", name, name)
-	}
-	if isOwnWindow(current) && (current.Window != next.Window || current.WindowSize != next.WindowSize) {
-		return fmt.Errorf("strand %q cannot change its window group; way forward: lym reed remove --name %s, then add it again with the new group", name, name)
-	}
-	return nil
-}
-
 // strandIndex returns the index of the strand with the given guid, or -1.
 func strandIndex(strands []Strand, guid string) int {
 	for i, s := range strands {
@@ -109,27 +92,6 @@ func strandByGUID(strands []Strand, guid string) (Strand, bool) {
 		return strands[i], true
 	}
 	return Strand{}, false
-}
-
-// wouldFormCycle reports whether making guid a child of parent would create a cycle.
-func wouldFormCycle(strands []Strand, guid, parent string) bool {
-	byGUID := make(map[string]Strand, len(strands))
-	for _, s := range strands {
-		byGUID[s.GUID] = s
-	}
-
-	cur := parent
-	for cur != "" {
-		if cur == guid {
-			return true
-		}
-		s, ok := byGUID[cur]
-		if !ok {
-			return false
-		}
-		cur = s.Parent
-	}
-	return false
 }
 
 // directChildren returns the GUIDs of strands whose Parent equals guid.
@@ -292,11 +254,6 @@ func needsLaunchOnAdd(display render.Display) bool {
 	return display.Anchor != render.AnchorHidden
 }
 
-// needsLaunchOnSurface reports whether a hidden strand that becomes visible under display must realize a pane.
-func needsLaunchOnSurface(wasHidden bool, display render.Display) bool {
-	return wasHidden && display.Anchor != render.AnchorHidden
-}
-
 // addStrandLocked builds and registers a new Strand from spec.
 // It writes the strand's identity record.
 // It realizes each non-hidden strand into a live pane.
@@ -318,9 +275,6 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 	if spec.Parent != "" {
 		if _, ok := strandByGUID(st.Strands, spec.Parent); !ok {
 			return Strand{}, fmt.Errorf("unknown parent %q", spec.Parent)
-		}
-		if wouldFormCycle(st.Strands, guid, spec.Parent) {
-			return Strand{}, fmt.Errorf("parent %q would form a cycle", spec.Parent)
 		}
 	}
 
@@ -347,39 +301,6 @@ func (e *Engine) addStrandLocked(st *ReedState, spec AddSpec) (Strand, error) {
 			// The record is never persisted, so a script or identity record the add already wrote has no owner.
 			e.removeLaunchScripts([]string{guid})
 			e.deleteStrandIdentitiesLocked([]string{guid})
-			return Strand{}, fmt.Errorf("launch strand: %w", err)
-		}
-	}
-
-	return *strand, nil
-}
-
-// updateStrandLocked mutates guid's Display.
-// It realizes a hidden-to-visible transition into a pane.
-func (e *Engine) updateStrandLocked(st *ReedState, guid string, display render.Display) (Strand, error) {
-	if err := validateDisplay(display); err != nil {
-		return Strand{}, err
-	}
-
-	idx := strandIndex(st.Strands, guid)
-	if idx == -1 {
-		return Strand{}, fmt.Errorf("unknown strand %q", guid)
-	}
-	strand := &st.Strands[idx]
-
-	if err := refuseWindowMove(strand.Name, strand.Display, display); err != nil {
-		return Strand{}, err
-	}
-
-	wasHidden := strand.Display.Anchor == render.AnchorHidden
-	if !wasHidden && display.Anchor == render.AnchorHidden {
-		return Strand{}, fmt.Errorf("cannot hide a live strand in v1")
-	}
-
-	strand.Display = display
-
-	if needsLaunchOnSurface(wasHidden, display) {
-		if err := e.launchStrandLocked(st, strand, strand.Cmd); err != nil {
 			return Strand{}, fmt.Errorf("launch strand: %w", err)
 		}
 	}
@@ -517,41 +438,6 @@ func (e *Engine) AddStrand(spec AddSpec) (Strand, error) {
 		}
 
 		result, _ = strandByGUID(st.Strands, strand.GUID)
-		return nil
-	})
-	return e.withColor(result), err
-}
-
-// UpdateStrand mutates guid's display settings, then reconciles and re-applies the layout.
-// A hidden-to-visible transition surfaces the strand, which creates its pane and runs its cmd.
-// It requires a live session and does not self-heal a cold worktree.
-func (e *Engine) UpdateStrand(guid string, display render.Display) (Strand, error) {
-	var result Strand
-	err := e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
-		if _, err := e.updateStrandLocked(st, guid, display); err != nil {
-			return err
-		}
-
-		// Persist after a possible surface launch and before the layout apply,
-		// so a launched pane is tracked even if the apply then fails.
-		if err := SaveState(e.stateDir(), st); err != nil {
-			return fmt.Errorf("persist strand: %w", err)
-		}
-
-		if _, err := e.reconcileApplyPersistLocked(st); err != nil {
-			return err
-		}
-
-		result, _ = strandByGUID(st.Strands, guid)
 		return nil
 	})
 	return result, err
@@ -699,16 +585,7 @@ func (e *Engine) MarkRetiring(guid string, retiring bool) error {
 // Returning before that reap could leave a removed strand's grandchild alive and the worktree directory busy.
 func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 	var result Removed
-	err := e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
+	err := e.withSessionState(func(st *ReedState) error {
 		removed, paneIDs, err := e.removeStrandLocked(st, guid, recursive)
 		if err != nil {
 			return err

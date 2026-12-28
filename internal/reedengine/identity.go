@@ -375,7 +375,7 @@ func restoreRecordBindings(strands []Strand, records []StrandIdentity, anchor st
 		if record.Worktree != anchor || record.Binding == nil || !livePanes[record.Binding.PaneID] {
 			continue
 		}
-		idx := strandIndexByGUID(strands, record.GUID)
+		idx := strandIndex(strands, record.GUID)
 		if idx == -1 || strands[idx].PaneID == record.Binding.PaneID {
 			continue
 		}
@@ -388,16 +388,6 @@ func restoreRecordBindings(strands []Strand, records []StrandIdentity, anchor st
 		restored = append(restored, record.GUID)
 	}
 	return restored
-}
-
-// strandIndexByGUID returns the index of the strand with guid in strands, or -1.
-func strandIndexByGUID(strands []Strand, guid string) int {
-	for i := range strands {
-		if strands[i].GUID == guid {
-			return i
-		}
-	}
-	return -1
 }
 
 // restoreRecordBindingsLocked restores into st the pane binding of every strand whose identity record binds a live pane.

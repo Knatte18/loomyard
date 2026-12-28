@@ -105,7 +105,7 @@ func testStrandRemoteControlVia(t *testing.T) {
 
 func testMarkRemoteControlOnUnknownGUID(t *testing.T) {
 	e := newTestEngine(t)
-	fake := installLiveSessionTmux(t, e, "%7 0 0 100 20 4321\n")
+	fake := installLiveSessionTmux(t, e, "%7 0 0 4321\n")
 	st := &ReedState{Strands: []Strand{{GUID: "a", PaneID: "%7", Display: render.Display{Anchor: render.AnchorOwnWindow}}}}
 	if err := SaveState(e.stateDir(), st); err != nil {
 		t.Fatalf("SaveState: %v", err)

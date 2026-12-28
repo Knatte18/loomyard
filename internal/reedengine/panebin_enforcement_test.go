@@ -45,7 +45,7 @@ var paneCreationAllowlist = []scankit.Entry{
 var windowCreationAllowlist = []scankit.Entry{
 	{
 		Key: "internal/reedengine/spawn.go",
-		Why: "the one window-creation helper, newWindowLocked: own windows open through it with a bare shell pane that then runs the same prelude-composing tail as every strand pane, and OpenWindow opens its `lym` command through it, composed by composeWindowCommand, which carries the pane-binary prelude; Selvage's new window opens through it with the operator's plain shell, exempt as Selvage's split is",
+		Why: "the one window-creation helper, newWindowLocked: own windows open through it with a bare shell pane that then runs the same prelude-composing tail as every strand pane, and OpenPausedWindow opens its `lym` command through it, composed by composeWindowCommand, which carries the pane-binary prelude; Selvage's new window opens through it with the operator's plain shell, exempt as Selvage's split is",
 	},
 	{
 		Key: "internal/reedengine/probe.go",
@@ -62,7 +62,7 @@ func TestPaneCreationSitesRouteThroughThePreludeChokepoint(t *testing.T) {
 		advice    string
 	}{
 		{`"split-window"`, paneCreationAllowlist, "route the split through launchStrandLocked instead"},
-		{`"new-window"`, windowCreationAllowlist, "route the window through OpenWindow instead"},
+		{`"new-window"`, windowCreationAllowlist, "route the window through newWindowLocked instead"},
 	}
 	for _, scan := range scans {
 		allow := scankit.NewAllowlist(scan.allowlist)

@@ -1,6 +1,6 @@
 // windowflow_integration_test.go drives a session's windows and layout against a real tmux server.
 // It covers own and shared windows, window order, the Selvage pane and follow.
-// It also covers the strands' window, opened windows, the session listing, the session reap and own-window status.
+// It also covers the strands' window, the paused window, the session listing, the session reap and own-window status.
 
 package reedengine
 
@@ -33,7 +33,6 @@ func TestWindowsAndLayout_RealTmux(t *testing.T) {
 	runBound(t, onLinux, "Follow", followMovesTheAttachedClient)
 	t.Run("StrandWindowTarget", strandWindowTargetReadsTheSession)
 	runBound(t, onPOSIX, "SharedWindowResizeHook", sharedWindowResizeKeepsItsLayout)
-	t.Run("OpenWindow", openWindowStartsOneDetachedWindow)
 	t.Run("ListSessions", sessionListingTellsServersApart)
 	t.Run("ReapSessionPanes", reapListsEveryPaneOfEveryWindow)
 	t.Run("ReapSessionCallOrdering", reapListsThePanesBeforeTheKill)
@@ -209,8 +208,8 @@ func ownWindowSurvivesItsLifecycle(t *testing.T) {
 			t.Fatalf("OpenPausedWindow = (%v, %v), want (%v, nil)", opened, err, wantOpened)
 		}
 	}
-	if got := display(currentWindow, "#{window_name} #{@lym_paused}"); got != "paused 1" {
-		t.Errorf("current window's name and paused mark = %q after the restart, want paused 1", got)
+	if got := display(currentWindow, "#{window_name} #{@lym_paused} #{remain-on-exit}"); got != "paused 1 off" {
+		t.Errorf("current window's name, paused mark and remain-on-exit = %q after the restart, want paused 1 off", got)
 	}
 	if status, ok := statusOf(explorer.GUID); !ok || status.Live || status.Present {
 		t.Errorf("Status of the own-window strand beside the paused window = %+v (found %v), want it kept and not started", status, ok)
@@ -295,7 +294,7 @@ func groupWindowJoinSplitsItsFirstPaneDetached(t *testing.T) {
 }
 
 // nextOpenRenamesAndMovesAnOldShellWindow pins what an own-window open does to a misnamed shell window:
-// it renames that window and moves it from before a visible window to the end of the index order.
+// it renames that window and moves it from before another window to the end of the index order.
 func nextOpenRenamesAndMovesAnOldShellWindow(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
@@ -416,7 +415,7 @@ func paneGeometries(t *testing.T, e *Engine, window string) map[string]paneGeome
 // so the new pane lands below every other pane and spans the whole window's width.
 // The pane starts in Geometry.PaneCwd, not AnchorPath, which the test makes differ.
 // The shell is the trailing shell-command argument of split-window, never typed with send-keys.
-// The new pane's id is recorded onto the state and persisted, and the pane carries the console marker.
+// The new pane's id is recorded onto the state and persisted.
 func selvageSplitsOnceBelowTheBottommostPane(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
@@ -485,9 +484,6 @@ func selvageSplitsOnceBelowTheBottommostPane(t *testing.T) {
 		out, err := e.tmux.output("display-message", "-p", "-t", st.SelvagePaneID, "#{pane_current_path}")
 		return err == nil && strings.TrimSpace(out) == wantPath
 	})
-	if got := paneField(t, e, st.SelvagePaneID, "#{"+consolePaneOption+"}"); got != "1" {
-		t.Errorf("Selvage pane %s = %q, want the console marker 1", consolePaneOption, got)
-	}
 	persisted, err := LoadState(e.stateDir())
 	if err != nil || persisted == nil || persisted.SelvagePaneID != st.SelvagePaneID {
 		t.Errorf("persisted state = (%+v, %v), want SelvagePaneID %q", persisted, err, st.SelvagePaneID)
@@ -618,8 +614,9 @@ func assertOnlySelvageFillsTheWindow(t *testing.T, e *Engine, selvagePaneID, ste
 	if live[0].Dead {
 		t.Errorf("(%s) Selvage pane %s reports dead", step, selvagePaneID)
 	}
-	if windowHeight := ownWindowNumber(t, e, target, "#{window_height}"); live[0].Height != windowHeight {
-		t.Errorf("(%s) Selvage pane %s height = %d, want the window's height %d", step, selvagePaneID, live[0].Height, windowHeight)
+	paneHeight, windowHeight := ownWindowNumber(t, e, selvagePaneID, "#{pane_height}"), ownWindowNumber(t, e, target, "#{window_height}")
+	if paneHeight != windowHeight {
+		t.Errorf("(%s) Selvage pane %s height = %d, want the window's height %d", step, selvagePaneID, paneHeight, windowHeight)
 	}
 }
 
@@ -917,112 +914,6 @@ func sharedWindowResizeKeepsItsLayout(t *testing.T) {
 	})
 }
 
-// openWindowStartsOneDetachedWindow runs its steps in order on one session of the shared server.
-// The window opens detached without moving the current window.
-// It carries @lym_hidden and reads remain-on-exit off while the session's other windows keep their value.
-// It closes when its command exits, also when it exits at once.
-// A second call while it is live starts nothing.
-// A dead hidden window of its name is killed and replaced, and the new window starts in the told directory.
-// It overrides the executable path so the window's `lym` is a stub that sleeps for its first argument's seconds.
-func openWindowStartsOneDetachedWindow(t *testing.T) {
-	t.Parallel()
-	e := newSharedServerEngine(t)
-	stub := lymSleepStub(t)
-	e.executablePath = func() (string, error) { return stub, nil }
-	strandWindow := windowOfPane(t, e, firstPaneOf(t, e))
-	mustTmuxOutput(t, e, "set-option", "-w", "-t", strandWindow, "remain-on-exit", "on")
-	currentWindow := func() string {
-		t.Helper()
-		return paneField(t, e, exactSessionWindowTarget(e.SessionName()), "#{window_id}")
-	}
-	remainOnExit := func(window string) string {
-		t.Helper()
-		return paneField(t, e, window, "#{remain-on-exit}")
-	}
-
-	var opened WindowResult
-	t.Run("OpensDetachedWithRemainOnExitOffAndLeavesTheOtherWindowAlone", func(t *testing.T) {
-		var err error
-		opened, err = e.OpenWindow("batten:one", []string{"300"})
-		if err != nil {
-			t.Fatalf("OpenWindow = %v, want nil", err)
-		}
-		if opened.Existing || opened.Name != "batten:one" || !strings.HasPrefix(opened.WindowID, "@") {
-			t.Fatalf("OpenWindow = %+v, want a started window named batten:one with a window id", opened)
-		}
-		if got := currentWindow(); got != strandWindow {
-			t.Errorf("current window = %q after opening, want it left on the first window %q", got, strandWindow)
-		}
-		if got := remainOnExit(opened.WindowID); got != "off" {
-			t.Errorf("new window remain-on-exit = %q, want off", got)
-		}
-		if got := remainOnExit(strandWindow); got != "on" {
-			t.Errorf("first window remain-on-exit = %q, want on", got)
-		}
-		if got := paneField(t, e, opened.WindowID, "#{@lym_hidden}"); got != "1" {
-			t.Errorf("new window @lym_hidden = %q, want 1", got)
-		}
-	})
-
-	t.Run("ASecondCallWhileLiveStartsNothing", func(t *testing.T) {
-		again, err := e.OpenWindow("batten:one", []string{"300"})
-		if err != nil {
-			t.Fatalf("OpenWindow (second) = %v, want nil", err)
-		}
-		if !again.Existing || again.WindowID != opened.WindowID {
-			t.Errorf("OpenWindow (second) = %+v, want the existing window %q", again, opened.WindowID)
-		}
-	})
-
-	t.Run("ADeadHiddenWindowOfThatNameIsKilledAndReplacedInTheToldDirectory", func(t *testing.T) {
-		const name = "batten:dead"
-		deadWindow, deadPane := openRawWindow(t, e, name)
-		mustTmuxOutput(t, e, "set-option", "-w", "-t", deadWindow, "@lym_hidden", "1")
-		leaveCorpse(t, e, deadWindow, deadPane)
-		dir := t.TempDir()
-
-		got, err := e.OpenWindowIn(name, dir, []string{"300"})
-
-		if err != nil {
-			t.Fatalf("OpenWindowIn = %v, want nil", err)
-		}
-		if got.Existing || got.WindowID == deadWindow || !strings.HasPrefix(got.WindowID, "@") {
-			t.Fatalf("OpenWindowIn = %+v, want a started window other than the dead one %q", got, deadWindow)
-		}
-		listed := sessionWindowIDs(t, e)
-		if slices.Contains(listed, deadWindow) || !slices.Contains(listed, got.WindowID) {
-			t.Errorf("windows = %v, want the dead window %s gone and the new window %s listed", listed, deadWindow, got.WindowID)
-		}
-		wantPath, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			t.Fatalf("resolve %s: %v", dir, err)
-		}
-		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the new window's pane to report "+wantPath, func() bool {
-			out, err := e.tmux.output("display-message", "-p", "-t", got.WindowID, "#{pane_current_path}")
-			return err == nil && strings.TrimSpace(out) == wantPath
-		})
-	})
-
-	for _, tt := range []struct{ name, seconds string }{{"ClosesWhenItsCommandExits", "1"}, {"ClosesWhenItsCommandExitsAtOnce", "0"}} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			res, err := e.OpenWindow("batten:"+tt.seconds, []string{tt.seconds})
-			if err != nil {
-				t.Fatalf("OpenWindow = %v, want nil", err)
-			}
-			pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "window "+res.WindowID+" to close after its command exited", func() bool {
-				return !slices.Contains(sessionWindowIDs(t, e), res.WindowID)
-			})
-		})
-	}
-}
-
-// sessionWindowIDs returns the ids of the windows of e's session.
-func sessionWindowIDs(t *testing.T, e *Engine) []string {
-	t.Helper()
-	return strings.Fields(mustTmuxOutput(t, e, "list-windows", "-t", exactSessionTarget(e.SessionName()), "-F", "#{window_id}"))
-}
-
 // sessionListingTellsServersApart runs its steps in order on one server of its own.
 // It asserts the server's whole session set.
 // It tells an empty server, a server with sessions and a missing server apart.
@@ -1080,14 +971,14 @@ func sessionListingTellsServersApart(t *testing.T) {
 func livePanesOfSession(t *testing.T, e *Engine) []LivePane {
 	t.Helper()
 	out := mustTmuxOutput(t, e, "list-panes", "-s", "-t", exactSessionTarget(e.SessionName()),
-		"-F", "#{pane_id} #{pane_dead} #{pane_top} #{pane_width} #{pane_height} #{pane_pid}")
+		"-F", "#{pane_id} #{pane_dead} #{pane_top} #{pane_pid}")
 	var panes []LivePane
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) != 6 {
-			t.Fatalf("list-panes line %q, want six fields", line)
+		if len(fields) != 4 {
+			t.Fatalf("list-panes line %q, want four fields", line)
 		}
-		numbers := make([]int, 4)
+		numbers := make([]int, 2)
 		for i, field := range fields[2:] {
 			n, err := strconv.Atoi(field)
 			if err != nil {
@@ -1095,7 +986,7 @@ func livePanesOfSession(t *testing.T, e *Engine) []LivePane {
 			}
 			numbers[i] = n
 		}
-		panes = append(panes, LivePane{ID: fields[0], Dead: fields[1] == "1", Top: numbers[0], Width: numbers[1], Height: numbers[2], PID: numbers[3]})
+		panes = append(panes, LivePane{ID: fields[0], Dead: fields[1] == "1", Top: numbers[0], PID: numbers[1]})
 	}
 	return panes
 }
@@ -1117,8 +1008,7 @@ func reapListsEveryPaneOfEveryWindow(t *testing.T) {
 		t.Fatalf("reapSessionPanes() = %+v, want the %d panes of two windows: %+v", got, len(want), want)
 	}
 	for i := range want {
-		if got[i].ID != want[i].ID || got[i].Dead != want[i].Dead || got[i].Top != want[i].Top ||
-			got[i].Width != want[i].Width || got[i].Height != want[i].Height || got[i].PID != want[i].PID {
+		if got[i].ID != want[i].ID || got[i].Dead != want[i].Dead || got[i].Top != want[i].Top || got[i].PID != want[i].PID {
 			t.Errorf("reapSessionPanes()[%d] = %+v, want the fields of %+v", i, got[i], want[i])
 		}
 	}

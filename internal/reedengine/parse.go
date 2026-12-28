@@ -10,12 +10,10 @@ import (
 
 // LivePane represents the state of a single tmux pane from list-panes.
 type LivePane struct {
-	ID     string `json:"id"`
-	Dead   bool   `json:"dead"`
-	Top    int    `json:"top"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-	PID    int    `json:"pid"`
+	ID   string `json:"id"`
+	Dead bool   `json:"dead"`
+	Top  int    `json:"top"`
+	PID  int    `json:"pid"`
 	// Title is the pane title, a display mirror of the strand's full name; empty when unset.
 	Title string `json:"title,omitempty"`
 	// CurrentCommand is the name of the pane's foreground process group leader; empty when the listing did not carry it.
@@ -59,14 +57,14 @@ func parsePaneList(out string) ([]LivePane, error) {
 			continue
 		}
 
-		// The tail field may hold spaces, so everything after the sixth field is the tail.
-		parts := strings.SplitN(line, " ", 7)
-		if len(parts) < 6 {
+		// The tail field may hold spaces, so everything after the fourth field is the tail.
+		parts := strings.SplitN(line, " ", 5)
+		if len(parts) < 4 {
 			return nil, fmt.Errorf("invalid pane format: %q", line)
 		}
 		tail := ""
-		if len(parts) == 7 {
-			tail = parts[6]
+		if len(parts) == 5 {
+			tail = parts[4]
 		}
 		title, currentCommand, startCommand := splitPaneTail(tail)
 
@@ -77,25 +75,15 @@ func parsePaneList(out string) ([]LivePane, error) {
 		if err != nil {
 			return nil, fmt.Errorf("invalid pane top: %s", parts[2])
 		}
-		width, err := strconv.Atoi(parts[3])
+		pid, err := strconv.Atoi(parts[3])
 		if err != nil {
-			return nil, fmt.Errorf("invalid pane width: %s", parts[3])
-		}
-		height, err := strconv.Atoi(parts[4])
-		if err != nil {
-			return nil, fmt.Errorf("invalid pane height: %s", parts[4])
-		}
-		pid, err := strconv.Atoi(parts[5])
-		if err != nil {
-			return nil, fmt.Errorf("invalid pane pid: %s", parts[5])
+			return nil, fmt.Errorf("invalid pane pid: %s", parts[3])
 		}
 
 		panes = append(panes, LivePane{
 			ID:             parts[0],
 			Dead:           dead,
 			Top:            top,
-			Width:          width,
-			Height:         height,
 			PID:            pid,
 			Title:          title,
 			CurrentCommand: currentCommand,

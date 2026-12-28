@@ -14,22 +14,17 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 const (
-	// hiddenWindowCondition is true in a window that carries @lym_hidden.
-	hiddenWindowCondition = "#{@lym_hidden}"
-
 	// viewWindowID expands, at click time, to the id of the window carrying @lym_strands, and to nothing when no window does.
 	viewWindowID = "#{W:#{?#{@lym_strands},#{window_id},}}"
 
-	// selectStrandsWindowCommand selects the strands' window as found at click time,
+	// shellClickCommand selects the strands' window, the shell window, as found at click time,
 	// and does nothing when no window carries the marker.
-	selectStrandsWindowCommand = "run-shell -C \"#{?" + viewWindowID + ",select-window -t " + viewWindowID + ",}\""
-
-	// shellClickCommand selects the strands' window, the shell window.
-	shellClickCommand = selectStrandsWindowCommand
+	shellClickCommand = "run-shell -C \"#{?" + viewWindowID + ",select-window -t " + viewWindowID + ",}\""
 )
 
 // followCommandOption is the server-global user option holding the shell line the follow button runs.
@@ -120,28 +115,30 @@ func followClickCommand(followJump bool) string {
 	return "if-shell -F '#{==:#{" + followSessionOption + "},off}' '" + turnOn + "' '" + followOffCommand + "'"
 }
 
+// pinnedLineClicks lists the clicks that run a shell line held in a server-global option, in the order they are bound:
+// a button range, a Slack toggle, the RC button, the auto toggle and the farm field.
+var pinnedLineClicks = []struct{ condition, option string }{
+	{"#{m:" + buttonRangePrefix + "*,#{mouse_status_range}}", buttonCommandOption},
+	{slackToggleCondition, slackToggleCommandOption},
+	{"#{==:#{mouse_status_range}," + remoteControlRange + "}", remoteControlClickCommandOption},
+	{"#{==:#{mouse_status_range}," + autonomyToggleRange + "}", autonomyClickCommandOption},
+	{"#{==:#{mouse_status_range}," + farmFieldRange + "}", farmClickCommandOption},
+}
+
 // bindingArgvs returns the `bind-key -n` argvs, in the root table, of the Alt keys and the left click on the status bar.
 // switchPrev and switchNext are the shell lines M-Left and M-Right run in the background;
 // an empty one leaves its key unbound.
 // M-Up and M-Down write follow off, also when the step wraps onto the current window,
 // and step to the previous and next window from every window, wrapping at the ends.
-// Hidden windows, those carrying @lym_hidden, sit after the shell window,
-// so a step that lands on one goes on to a visible window:
-// M-Down to the session's first window, the lowest-index overview, and M-Up to the strands' window, the shell.
 // The click always covers the shell, window and session ranges and the follow button.
-// followJump, buttonClick, slackClick, remoteControlClick, autonomyClick and farmClick
-// each report that a click's shell line is pinned.
-// With followJump, a click that turns follow on also runs the follow jump line.
-// With buttonClick or slackClick, a click on a button range or a Slack toggle runs its line,
-// resolved through the session's own options.
-// With remoteControlClick, autonomyClick or farmClick,
-// a click on the RC button, the auto toggle or the farm field runs its line.
-// Without its flag, a click on a button range, a Slack toggle, the RC button, the auto toggle or the farm field
-// is not bound.
-func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick, farmClick bool) [][]string {
+// linesPinned reports that the shell lines of the clicks are pinned.
+// With it, a click that turns follow on also runs the follow jump line.
+// It also binds a click on a button range, a Slack toggle, the RC button, the auto toggle and the farm field.
+// Each of those clicks runs its line, resolved through the session's own options.
+func bindingArgvs(switchPrev, switchNext string, linesPinned bool) [][]string {
 	argvs := [][]string{
-		{"bind-key", "-n", "M-Up", "set-option", followSessionOption, "off", `\;`, "previous-window", `\;`, "if-shell", "-F", "-t", ":", hiddenWindowCondition, selectStrandsWindowCommand},
-		{"bind-key", "-n", "M-Down", "set-option", followSessionOption, "off", `\;`, "next-window", `\;`, "if-shell", "-F", "-t", ":", hiddenWindowCondition, "select-window -t :^"},
+		{"bind-key", "-n", "M-Up", "set-option", followSessionOption, "off", `\;`, "previous-window"},
+		{"bind-key", "-n", "M-Down", "set-option", followSessionOption, "off", `\;`, "next-window"},
 	}
 	if switchPrev != "" {
 		argvs = append(argvs, []string{"bind-key", "-n", "M-Left", "run-shell", "-b", switchPrev})
@@ -157,21 +154,11 @@ func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackC
 		}
 		click = append(click, "if-shell", "-F", "#{==:#{mouse_status_range},"+branch.rangeType+"}", branch.command)
 	}
-	click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},follow}", followClickCommand(followJump))
-	if buttonClick {
-		click = append(click, `\;`, "if-shell", "-F", "#{m:"+buttonRangePrefix+"*,#{mouse_status_range}}", `run-shell -b "#{E:`+buttonCommandOption+`}"`)
-	}
-	if slackClick {
-		click = append(click, `\;`, "if-shell", "-F", slackToggleCondition, `run-shell -b "#{E:`+slackToggleCommandOption+`}"`)
-	}
-	if remoteControlClick {
-		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+remoteControlRange+"}", `run-shell -b "#{E:`+remoteControlClickCommandOption+`}"`)
-	}
-	if autonomyClick {
-		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+autonomyToggleRange+"}", `run-shell -b "#{E:`+autonomyClickCommandOption+`}"`)
-	}
-	if farmClick {
-		click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},"+farmFieldRange+"}", `run-shell -b "#{E:`+farmClickCommandOption+`}"`)
+	click = append(click, `\;`, "if-shell", "-F", "#{==:#{mouse_status_range},follow}", followClickCommand(linesPinned))
+	if linesPinned {
+		for _, line := range pinnedLineClicks {
+			click = append(click, `\;`, "if-shell", "-F", line.condition, `run-shell -b "#{E:`+line.option+`}"`)
+		}
 	}
 	return append(argvs, click)
 }
@@ -258,7 +245,7 @@ func (e *Engine) pinBindingsLocked() {
 	} else if err := e.tmux.run("set-option", "-gu", bindingsBuildOption); err != nil {
 		logger.Warn("reed: failed to unset the bindings' build stamp", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 	}
-	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "", lines.button != "", lines.slackToggle != "", lines.remoteControlClick != "", lines.autonomyClick != "", lines.farmClick != "") {
+	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "") {
 		if err := e.tmux.run(argv...); err != nil {
 			logger.Warn("reed: failed to pin a key binding", "socket", e.Socket(), "session", e.SessionName(), "binding", argv[2], "err", err)
 		}
@@ -349,7 +336,9 @@ type bindingLines struct {
 }
 
 // bindingLinesLocked returns the shell lines of the bindings and of `copy-command`.
-// A line that cannot be built is empty, and the switch, follow and button lines are empty together.
+// The lines are all empty when the server's socket, the tmux binary or this binary cannot be resolved.
+// The failure is logged once.
+// This binary does not resolve when it is a test binary.
 func (e *Engine) bindingLinesLocked() bindingLines {
 	socketPath, err := e.tmux.output("display-message", "-p", "#{socket_path}")
 	socketPath = strings.TrimSpace(socketPath)
@@ -365,34 +354,26 @@ func (e *Engine) bindingLinesLocked() bindingLines {
 		logger.Warn("reed: could not resolve the tmux binary, pinning no session-switch binding", "tmux", e.cfg.Tmux, "err", err)
 		return bindingLines{}
 	}
-	sh := shell.ForGOOS()
-	var lines bindingLines
-	if slackToggle, ok := composeSlackToggleCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
-		lines.slackToggle = slackToggle
+	exe, err := selfexec.ResolveLymBinary(e.executablePath)
+	if err != nil {
+		logger.Warn("reed: could not resolve this binary, pinning no line for a key, a click or a copy", "err", err)
+		return bindingLines{}
 	}
-	if remoteControlClick, ok := composeRemoteControlClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
-		lines.remoteControlClick = remoteControlClick
-	}
-	if autonomyClick, ok := composeAutonomyClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
-		lines.autonomyClick = autonomyClick
-	}
-	if farmClick, ok := composeFarmClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
-		lines.farmClick = farmClick
+
+	lym := pinnedLym{sh: shell.ForGOOS(), exe: exe, socketPath: socketPath, tmuxPath: tmuxPath}
+	lines := bindingLines{
+		switchPrev:         composeSwitchCommand(lym, false),
+		switchNext:         composeSwitchCommand(lym, true),
+		follow:             composeFollowCommand(lym),
+		button:             composeButtonCommand(lym),
+		slackToggle:        composeSlackToggleCommand(lym),
+		remoteControlClick: composeRemoteControlClickCommand(lym),
+		autonomyClick:      composeAutonomyClickCommand(lym),
+		farmClick:          composeFarmClickCommand(lym),
 	}
 	if runtime.GOOS != "windows" {
-		if clipboard, ok := composeCopyCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
-			lines.clipboard = clipboard
-		}
-		if markingCopy, ok := composeMarkingCopyCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
-			lines.markingCopy = markingCopy
-		}
-	}
-	prev, prevOK := composeSwitchCommand(sh, e.executablePath, false, socketPath, tmuxPath)
-	next, nextOK := composeSwitchCommand(sh, e.executablePath, true, socketPath, tmuxPath)
-	follow, followOK := composeFollowCommand(sh, e.executablePath, socketPath, tmuxPath)
-	button, buttonOK := composeButtonCommand(sh, e.executablePath, socketPath, tmuxPath)
-	if prevOK && nextOK && followOK && buttonOK {
-		lines.switchPrev, lines.switchNext, lines.follow, lines.button = prev, next, follow, button
+		lines.clipboard = composeCopyCommand(lym)
+		lines.markingCopy = composeMarkingCopyCommand(lym)
 	}
 	return lines
 }

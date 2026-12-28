@@ -184,7 +184,7 @@ func (e *Engine) replaceSelvagePaneLocked(st *ReedState, window string, live []L
 	return e.recordSelvagePaneLocked(st, paneID)
 }
 
-// openSelvageWindowLocked opens a new shell window behind the last visible window, with Selvage as its only pane.
+// openSelvageWindowLocked opens a new shell window behind the last window, with Selvage as its only pane.
 // The client's current window stays as it is.
 func (e *Engine) openSelvageWindowLocked(st *ReedState) error {
 	session := e.SessionName()
@@ -210,26 +210,13 @@ func (e *Engine) openSelvageWindowLocked(st *ReedState) error {
 	return e.recordSelvagePaneLocked(st, paneID)
 }
 
-// recordSelvagePaneLocked makes paneID the recorded Selvage pane of st, marks the pane and saves st.
+// recordSelvagePaneLocked makes paneID the recorded Selvage pane of st and saves st.
 func (e *Engine) recordSelvagePaneLocked(st *ReedState, paneID string) error {
 	st.SelvagePaneID = paneID
-	e.markSelvagePaneLocked(st)
 	if err := SaveState(e.stateDir(), st); err != nil {
 		return fmt.Errorf("persist Selvage pane id: %w", err)
 	}
 	return nil
-}
-
-// markSelvagePaneLocked sets the display-only console marker on the recorded Selvage pane.
-// It does nothing when no Selvage pane is recorded.
-// A failure is only logged.
-func (e *Engine) markSelvagePaneLocked(st *ReedState) {
-	if st.SelvagePaneID == "" {
-		return
-	}
-	if err := e.tmux.run("set-option", "-p", "-t", st.SelvagePaneID, consolePaneOption, "1"); err != nil {
-		logger.Warn("reed: could not set the console marker", "pane", st.SelvagePaneID, "err", err)
-	}
 }
 
 // bottommostPaneID returns the id of the physically lowest pane in the window, the one with the largest pane_top.

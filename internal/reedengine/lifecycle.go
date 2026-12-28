@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 )
 
 // stateDir returns the path of this worktree's ephemeral tree, which holds reed.json and reed.lock.
@@ -74,11 +73,6 @@ type StrandStatus struct {
 	// Held reports that a caller ended the strand's process on purpose and means to relaunch it.
 	// Resume leaves a held strand down.
 	Held bool
-	// Color is the palette color the strand's segment resolves to, empty when it has none.
-	Color segmentcolor.Color
-	// LymBin is the absolute lym path the strand's pane prelude exported as LYM_BIN at its latest launch.
-	// It is empty when no prelude was composed.
-	LymBin string
 	// Provider is the strand's opaque tag, set at spawn.
 	// It selects the session namer, and reed never reads what it means.
 	Provider string
@@ -769,17 +763,7 @@ func (e *Engine) requireSessionLocked() error {
 // It is read-only.
 func (e *Engine) Status() (StatusResult, error) {
 	var result StatusResult
-	err := e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-		session := e.SessionName()
-
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
-
+	err := e.withSessionState(func(st *ReedState) error {
 		live, windows, err := e.listStrandAndWindowPanes(st)
 		if err != nil {
 			return fmt.Errorf("list panes: %w", err)
@@ -805,10 +789,10 @@ func (e *Engine) Status() (StatusResult, error) {
 		elsewhere, unread := e.strandsElsewhereLocked(st.Strands, windows)
 		strands := make([]StrandStatus, len(st.Strands))
 		for i, s := range st.Strands {
-			strands[i] = StrandStatus{GUID: s.GUID, Name: s.Name, PaneID: s.PaneID, PanePID: alivePIDs[s.PaneID], Live: aliveIDs[s.PaneID], Present: presentIDs[s.PaneID], OwnWindow: isOwnWindow(s.Display), Elsewhere: elsewhere[s.PaneID], Down: downCause(s.PaneID, aliveIDs, runningIDs, presentIDs, elsewhere[s.PaneID], unread[s.PaneID]), Retiring: s.Retiring, Held: s.Held, Color: e.withColor(s).Color, LymBin: s.LymBin, Provider: s.Provider}
+			strands[i] = StrandStatus{GUID: s.GUID, Name: s.Name, PaneID: s.PaneID, PanePID: alivePIDs[s.PaneID], Live: aliveIDs[s.PaneID], Present: presentIDs[s.PaneID], OwnWindow: isOwnWindow(s.Display), Elsewhere: elsewhere[s.PaneID], Down: downCause(s.PaneID, aliveIDs, runningIDs, presentIDs, elsewhere[s.PaneID], unread[s.PaneID]), Retiring: s.Retiring, Held: s.Held, Provider: s.Provider}
 		}
 
-		result = StatusResult{Session: session, Socket: e.Socket(), Strands: strands}
+		result = StatusResult{Session: e.SessionName(), Socket: e.Socket(), Strands: strands}
 		return nil
 	})
 	return result, err

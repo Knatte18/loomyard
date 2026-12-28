@@ -1,6 +1,6 @@
 // resume.go implements the engine op Resume,
 // and the pure planning helpers that decide which strands it relaunches, drops and holds.
-// Resume is the only replayer; it skips anchor:hidden strands, which are pending their first surface rather than dead.
+// Resume is the only replayer; it skips anchor:hidden strands, which have no pane rather than a dead one.
 
 package reedengine
 

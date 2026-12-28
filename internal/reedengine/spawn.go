@@ -95,8 +95,7 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	// Such input includes a viewer's keystrokes or a terminal reply that arrives while a window switch lands on the pane.
 	sh := shell.ForGOOS()
 	launchCmd = sh.Chain(e.paneEnvExports(sh, s.GUID), launchCmd)
-	composedLine, exe := composePaneLaunchLine(sh, e.executablePath, launchCmd, s.GUID, s.Name, e.geom.ParentName)
-	s.LymBin = exe
+	composedLine := composePaneLaunchLine(sh, e.executablePath, launchCmd, s.GUID, s.Name, e.geom.ParentName)
 	payload := composedLine
 	launchDir, launchDirErr := e.launchScriptDir()
 	if launchDirErr != nil {
@@ -263,7 +262,7 @@ func (e *Engine) newWindowLocked(placement []string, argv []string) (string, err
 // Its pane runs the default login shell.
 // An overview strand's window is named by its display's Title, or by the name "overview" when that is empty.
 // It opens after the last overview window whose order key is not higher than its own.
-// Failing that, it opens before the lowest-index window, hidden ones included.
+// Failing that, it opens before the lowest-index window.
 // It carries the own marker and the overview marker, but neither @strand_color nor @lym_unseen.
 // A non-empty group is recorded on the window, which identifies it as that group's shared window.
 // A window option that fails to set is logged and never fails the open.
@@ -283,7 +282,7 @@ func (e *Engine) openOwnWindowLocked(st *ReedState, s *Strand, name, group strin
 		logger.Debug("reed: could not list the session's windows to place the new window", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 	}
 	if _, listed := findSessionWindow(windows, shellWindow); !listed {
-		logger.Debug("reed: no shell window is listed, placing the new window after the last visible one", "socket", e.Socket(), "session", e.SessionName())
+		logger.Debug("reed: no shell window is listed, placing the new window after the last one", "socket", e.Socket(), "session", e.SessionName())
 	}
 	overview := isOverview(s.Display)
 	placement := ownWindowInsertArgs(windows, shellWindow, previousWindow)

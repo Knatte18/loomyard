@@ -51,9 +51,9 @@ func TestSpawnWatchdogEnv_DropsLogFileOnly(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := spawnWatchdogEnv(tt.environ)
+			got, _ := watchdogScrub.Apply(tt.environ)
 			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("spawnWatchdogEnv(%q) = %q, want %q", tt.environ, got, tt.want)
+				t.Fatalf("watchdogScrub.Apply(%q) = %q, want %q", tt.environ, got, tt.want)
 			}
 		})
 	}

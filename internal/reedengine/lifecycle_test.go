@@ -172,7 +172,7 @@ func testStatusPlacementUnread(t *testing.T) {
 	fake.answer(serverListVerb, "", errors.New("list-panes -a failed"))
 	fake.answer("display-message", "$0|4321|1787000000", nil)
 	fake.answer("list-sessions", "worktree\n", nil)
-	fake.answer("list-panes", "%1 0 0 100 3 4322\n%2 0 3 100 20 4323\n", nil)
+	fake.answer("list-panes", "%1 0 0 4322\n%2 0 3 4323\n", nil)
 	fake.answerWindowPanes("@0 0 - %1 0 4322 t\n@0 0 - %2 0 4323 t\n@3 1 - %5 0 4325 t\n@3 1 - %6 1 4326 t\n@4 1 - %7 0 4327 t\tbash\t/bin/bash\n@5 1 - %8 0 4328 t\tclaude\t/bin/bash\n", nil)
 	e.paneAge = func(pid int) (time.Duration, bool) { return 31 * time.Second, true }
 	st := &ReedState{
@@ -232,24 +232,24 @@ func testServerBootEnvExcludesTraceID(t *testing.T) {
 		t.Fatalf("testScrub.Apply(os.Environ()) does not contain LYM_TRACE_ID; test fixture assumption broken")
 	}
 
-	got := stripTraceID(clean)
+	got := StripSpawnIdentity(clean)
 	for _, entry := range got {
 		if strings.HasPrefix(entry, logger.TraceIDEnv+"=") {
-			t.Errorf("stripTraceID(clean) = %v, want no LYM_TRACE_ID entry", got)
+			t.Errorf("StripSpawnIdentity(clean) = %v, want no LYM_TRACE_ID entry", got)
 		}
 	}
 }
 
 //testtiming:keep pins the pane env dropping exactly LYM_STRAND_NAME, LYM_PARENT and LYM_RUN_PROCESS and keeping a longer key sharing the prefix; its covering tests run this code without asserting it
-func TestStripIdentityEnv_DropsNameParentAndRunMarkOnly(t *testing.T) {
+func TestStripSpawnIdentity_DropsNameParentAndRunMarkOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	env := []string{"LYM_STRAND_NAME=ly:task:driver", "LYM_PARENT=ly:orch", "LYM_RUN_PROCESS=1", "LYM_PARENTAL=keep", "PATH=/bin"}
 
-	got := stripIdentityEnv(env)
+	got := StripSpawnIdentity(env)
 
 	want := []string{"LYM_PARENTAL=keep", "PATH=/bin"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("stripIdentityEnv(%v) = %v, want %v", env, got, want)
+		t.Errorf("StripSpawnIdentity(%v) = %v, want %v", env, got, want)
 	}
 }
 

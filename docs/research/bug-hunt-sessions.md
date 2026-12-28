@@ -67,7 +67,7 @@ Each is narrow, documented as intended, overtaken, or ranked below the twelve fi
 - `internal/reedengine/panebin.go:349-351`: a strand GUID read from the session-writable `reed.json` names a launch script path unchecked.
   Unfiled: a change being landed at the time of the hunt adds a plain-file-name check before the GUID names a file.
 - `internal/reedengine/strand.go:459-461`: surfacing a hidden strand launches its stored command without the revival rewrite.
-  Unfiled: `UpdateStrand` has no production caller.
+  Unfiled: `UpdateStrand` had no production caller, and it has since been removed.
 - `internal/reedengine/spawn.go:84-150`: a launch that fails after its pane opened leaves the pane with no state record, reaped only when a live strand or Selvage authorizes the reap.
 - `internal/reedengine/lifecycle.go:236-252`: `Resume` drops strands without deleting their launch scripts.
 - `internal/reedengine/spawn.go:157-175`: a relaunch kills the old own-window pane without reaping its process tree, unlike every other kill path.

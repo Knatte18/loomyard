@@ -25,14 +25,7 @@ type RelaunchSpec struct {
 // The caller ends the hold with ReleaseStrandHold or RelaunchStrand.
 // It requires a live session, and an unknown guid wraps ErrUnknownStrand.
 func (e *Engine) EndStrandProcess(guid string) error {
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
+	return e.withSessionState(func(st *ReedState) error {
 		idx := strandIndex(st.Strands, guid)
 		if idx == -1 {
 			return fmt.Errorf("%w %q", ErrUnknownStrand, guid)
@@ -90,14 +83,7 @@ func (e *Engine) ReleaseStrandHold(guid string) error {
 // A strand removed in the meantime stays removed, and an unknown guid wraps ErrUnknownStrand.
 // It requires a live session.
 func (e *Engine) RelaunchStrand(guid string, spec RelaunchSpec) error {
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
+	return e.withSessionState(func(st *ReedState) error {
 		idx := strandIndex(st.Strands, guid)
 		if idx == -1 {
 			return fmt.Errorf("%w %q", ErrUnknownStrand, guid)
@@ -118,7 +104,7 @@ func (e *Engine) RelaunchStrand(guid string, spec RelaunchSpec) error {
 		if err := SaveState(e.stateDir(), st); err != nil {
 			return fmt.Errorf("persist strand: %w", err)
 		}
-		_, err = e.reconcileApplyPersistLocked(st)
+		_, err := e.reconcileApplyPersistLocked(st)
 		return err
 	})
 }

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -289,9 +291,34 @@ func TestProcessTreeReads(t *testing.T) {
 		}
 		return StatEntry{}, false
 	}
+	ownSession, err := unix.Getsid(0)
+	if err != nil {
+		t.Fatalf("Getsid(0): %v", err)
+	}
 	stat, found := findStat(childPID)
-	if !found || stat.PPID != os.Getpid() || stat.StartTime == "" || stat.StartTime != wantStart || stat.Zombie {
-		t.Errorf("ListStats child = %+v, found %v; want PPID %d, start time %q and no zombie", stat, found, os.Getpid(), wantStart)
+	if !found || stat.PPID != os.Getpid() || stat.SessionID != ownSession || stat.StartTime == "" || stat.StartTime != wantStart || stat.Zombie {
+		t.Errorf("ListStats child = %+v, found %v; want PPID %d, session %d, start time %q and no zombie", stat, found, os.Getpid(), ownSession, wantStart)
+	}
+
+	// The kernel names a process after the file it was started from, so this one's stat line holds a space and parentheses.
+	link := filepath.Join(t.TempDir(), "sl) e(ep")
+	if err := os.Symlink("/bin/sh", link); err != nil {
+		t.Fatalf("Symlink(%s): %v", link, err)
+	}
+	named := exec.Command(link, "-c", "read line")
+	// The open pipe keeps the shell reading.
+	if _, err := named.StdinPipe(); err != nil {
+		t.Fatalf("StdinPipe: %v", err)
+	}
+	if err := named.Start(); err != nil {
+		t.Fatalf("start %s: %v", link, err)
+	}
+	t.Cleanup(func() {
+		_ = named.Process.Kill()
+		_ = named.Wait()
+	})
+	if stat, found := findStat(named.Process.Pid); !found || stat.PPID != os.Getpid() || stat.SessionID != ownSession {
+		t.Errorf("ListStats child named %q = %+v, found %v; want PPID %d and session %d", filepath.Base(link), stat, found, os.Getpid(), ownSession)
 	}
 
 	if err := SignalProcess(childPID, false); err != nil {

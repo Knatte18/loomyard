@@ -1,6 +1,6 @@
 // ownwindowplan_test.go pins the own-window decisions that read the session's pane listing.
 // It pins which own windows end with a removal and how many members of a group hold a pane.
-// It also pins which panes read present to a liveness check and which window of a name an open window adopts.
+// It also pins which panes read present to a liveness check.
 
 package reedengine
 
@@ -162,38 +162,6 @@ func TestPresentPanes(t *testing.T) {
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("presentPanes() = %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-func testFindWindowAdoptsOnlyHidden(t *testing.T) {
-	// An open never adopts, kills or replaces an own window or a hand-made window of the same name.
-	tests := []struct {
-		name    string
-		listing string
-		want    *namedWindow
-	}{
-		{"OwnWindowOfTheSameNameIsNotAdopted", "@2 %5 0 0 explore\n", nil},
-		{"HiddenWindowOfTheSameNameIsFound", "@3 %6 0 1 explore\n", &namedWindow{windowID: "@3", paneID: "%6"}},
-		{"DeadHiddenWindowIsFoundDead", "@3 %6 1 1 explore\n", &namedWindow{windowID: "@3", paneID: "%6", paneDead: true}},
-		{"HiddenWindowOfAnotherNameIsNotFound", "@3 %6 0 1 other\n", nil},
-		{"HiddenWindowIsFoundBesideAnOwnWindowOfTheName", "@2 %5 0 0 explore\n@3 %6 0 1 explore\n", &namedWindow{windowID: "@3", paneID: "%6"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newTestEngine(t)
-			fake := installFakeTmux(t, e)
-			fake.answer(sessionListVerb, tt.listing, nil)
-
-			got, err := e.findWindowLocked("explore")
-
-			if err != nil {
-				t.Fatalf("findWindowLocked: %v", err)
-			}
-			if (got == nil) != (tt.want == nil) || got != nil && *got != *tt.want {
-				t.Errorf("findWindowLocked() = %+v, want %+v", got, tt.want)
 			}
 		})
 	}

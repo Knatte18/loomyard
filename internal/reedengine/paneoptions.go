@@ -1,6 +1,5 @@
 // paneoptions.go sets the tmux user options that identify strands:
 // @strand, @strand_color and @lym_strand_name on each strand pane, and @lym_strands on the strand window.
-// It also names @lym_console, the marker of the operator console pane.
 
 package reedengine
 
@@ -9,11 +8,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 )
-
-// consolePaneOption is the pane option marking the operator console pane with the value 1.
-// The key bindings read it so the console joins the Alt+Up/Alt+Down cycle;
-// no Go decision reads it.
-const consolePaneOption = "@lym_console"
 
 // strandLabel returns the role segment of a strand name, or the full name when it does not parse.
 func strandLabel(name string) string {
@@ -90,10 +84,4 @@ func (e *Engine) markResolvedStrandWindowLocked(st *ReedState) {
 	}
 	e.markStrandWindowLocked(windowTarget)
 	e.ensureShellWindowLocked(st)
-}
-
-// withColor returns s with Color filled from its segment's configured color.
-func (e *Engine) withColor(s Strand) Strand {
-	s.Color, _ = e.segmentColor(s.Segment)
-	return s
 }

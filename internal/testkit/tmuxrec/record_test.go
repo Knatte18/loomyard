@@ -13,7 +13,7 @@ import (
 func TestPlaceholdCall_ReplacesBoundPathsAndFormatPIDs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const paneFormat = "#{pane_id} #{pane_dead} #{pane_top} #{pane_width} #{pane_height} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
+	const paneFormat = "#{pane_id} #{pane_dead} #{pane_top} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
 	bindings := Bindings{"{tmp}": "/tmp/run", "{hub}": "/tmp/run/001"}
 	tests := []struct {
 		name    string
@@ -21,7 +21,7 @@ func TestPlaceholdCall_ReplacesBoundPathsAndFormatPIDs(t *testing.T) {
 		out     string
 		wantOut string
 	}{
-		{"APanePIDField", paneFormat, "%0 0 0 220 50 4711 host\tbash\tbash\n", "%0 0 0 220 50 {pid:1} host\tbash\tbash\n"},
+		{"APanePIDField", paneFormat, "%0 0 0 4711 host\tbash\tbash\n", "%0 0 0 {pid:1} host\tbash\tbash\n"},
 		{"TheServerPIDBesideANumberThatIsNoPID", "#{pid} #{start_time}", "812 1795807440\n", "{pid:1} 1795807440\n"},
 		{"APathUnderANestedBoundPath", "#{socket_path}", "/tmp/run/001/pr-session\n", "{hub}/pr-session\n"},
 	}

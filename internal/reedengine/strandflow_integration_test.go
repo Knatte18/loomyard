@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
@@ -50,7 +49,6 @@ func TestStrandLifecycle_RealTmux(t *testing.T) {
 	t.Run("StrandOps", strandOpsOnOneSession)
 	t.Run("StatusNoSession", statusWithoutASessionWrapsErrNoSession)
 	t.Run("MarkRetiring", markRetiringRoundTrips)
-	t.Run("StatusSegmentColor", statusCarriesSegmentColors)
 	runBound(t, onLinux, "RepairNames", repairNamesOnRealPanes)
 	runBound(t, onLinux, "WatchNames", watchNamesWaitsFollowRepairs)
 	t.Run("RevivalTrigger", bootReturnsTheRevivalSentinel)
@@ -548,7 +546,7 @@ func statusReportsOnePaneLiveForOneOwner(t *testing.T) {
 			}
 			names := []string{"first", "second"}
 			for i, owner := range tt.strandPanes {
-				st.Strands = append(st.Strands, Strand{GUID: names[i], Name: names[i], PaneID: panes[owner], LymBin: "/opt/lym/bin/lym-" + names[i]})
+				st.Strands = append(st.Strands, Strand{GUID: names[i], Name: names[i], PaneID: panes[owner]})
 			}
 			if err := SaveState(e.stateDir(), st); err != nil {
 				t.Fatalf("SaveState: %v", err)
@@ -563,9 +561,6 @@ func statusReportsOnePaneLiveForOneOwner(t *testing.T) {
 			}
 			for i, want := range tt.wantLive {
 				got := result.Strands[i]
-				if wantBin := "/opt/lym/bin/lym-" + got.Name; got.LymBin != wantBin {
-					t.Errorf("Status strand %q LymBin = %q; want the recorded %q", got.GUID, got.LymBin, wantBin)
-				}
 				if got.Live != want {
 					t.Errorf("Status strand %q live = %v on pane %q; want %v, since a pane has exactly one owner", got.GUID, got.Live, got.PaneID, want)
 				}
@@ -607,7 +602,7 @@ func launchScriptRunsInThePaneShellScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read launch script %q: %v", scriptPath, err)
 	}
-	line, _ := composePaneLaunchLine(sh, e.executablePath, cmd, strand.GUID, strand.Name, e.geom.ParentName)
+	line := composePaneLaunchLine(sh, e.executablePath, cmd, strand.GUID, strand.Name, e.geom.ParentName)
 	if want := line + "\n"; string(got) != want {
 		t.Errorf("launch script = %q, want %q", got, want)
 	}
@@ -1265,37 +1260,6 @@ func markRetiringRoundTrips(t *testing.T) {
 	}
 	if loaded.Strands[0].Retiring {
 		t.Fatal("Retiring still set after MarkRetiring(false)")
-	}
-}
-
-// statusCarriesSegmentColors pins that Status carries each strand's resolved segment color.
-// A strand recorded without a segment gets none.
-func statusCarriesSegmentColors(t *testing.T) {
-	t.Parallel()
-	e := newSharedServerEngine(t)
-	e.cfg.SegmentColors = map[string]string{"review": "orange"}
-	selvagePane := firstPaneOf(t, e)
-	strandPane := splitPane(t, e, selvagePane, foregroundPaneCommand)
-	st := &ReedState{
-		SelvagePaneID: selvagePane,
-		Strands: []Strand{
-			{GUID: "colored", Name: "colored", PaneID: strandPane, Segment: "review"},
-			{GUID: "plain", Name: "plain"},
-		},
-	}
-	if err := SaveState(e.stateDir(), st); err != nil {
-		t.Fatalf("SaveState: %v", err)
-	}
-
-	result, err := e.Status()
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	if got := result.Strands[0].Color; got != segmentcolor.Orange {
-		t.Errorf("Status color of the review strand = %q, want orange", got)
-	}
-	if got := result.Strands[1].Color; got != "" {
-		t.Errorf("Status color of the strand without a segment = %q, want none", got)
 	}
 }
 

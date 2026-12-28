@@ -2195,7 +2195,6 @@ Kept:
 - `TestStatusLineText`: pins the embedded default template rendering the repo, worktree and hub values and a configured template rendering from the config; its covering tests run this code without asserting it
 - `TestValidateStatusLine`: pins a template with an unknown top-level token being an error and a good template validating; its covering tests run this code without asserting it
 - `TestNeedsLaunchOnAdd`: pins the add-time launch decision: a hidden add never launches and a below-parent add does; its covering tests run this code without asserting it
-- `TestNeedsLaunchOnSurface`: pins the surface-time launch decision: only a hidden strand turned visible launches, a hidden-to-hidden or visible-to-visible update never does; its covering tests run this code without asserting it
 - `TestValidateIfAbsent`: pins --if-absent requiring a name: rejected naming --name when IfAbsent is set without one, accepted otherwise; its covering tests run this code without asserting it
 - `TestLiveStrandNamed`: pins which strand counts as the live named one: the live visible match chosen among others by index, and none for a dead pane, an empty pane id, a hidden strand, an absent strand or another name; its covering tests run this code without asserting it
 - `TestAddStrandUnless_NotLiveAdds`: pins the add going ahead when the named strand is dead or absent, with the new strand named from the told geometry and persisted after the existing ones; its covering tests run this code without asserting it

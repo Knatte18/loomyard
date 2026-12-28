@@ -23,7 +23,7 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 	t.Helper()
 	e := newTestEngine(t)
 	fake := installFakeTmux(t, e)
-	fake.answer("list-panes", "%1 1 0 80 24 4242\n", nil)
+	fake.answer("list-panes", "%1 1 0 4242\n", nil)
 	fake.answer("list-sessions", sessionListing, nil)
 	return e, fake
 }

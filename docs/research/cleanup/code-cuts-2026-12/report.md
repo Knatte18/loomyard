@@ -22,6 +22,7 @@ outcome: >-
   cut 14, one reading of a gate run's result (`cuts-gate-reports`),
   cut 15, the repeated rules for what a gate runs (`cuts-gate-scopes`),
   cut 16, shared steps for a farm's releases and languages (`cuts-farm-releases`),
+  cut 17, terminal operations nothing calls (`cuts-reed-dead-code`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),
   cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),

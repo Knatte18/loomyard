@@ -1,4 +1,4 @@
-// proctree.go holds the build-tag-free process-tree logic: /proc stat and auxiliary vector parsing, process ages,
+// proctree.go holds the build-tag-free process-tree logic: auxiliary vector parsing, process ages,
 // descendant closures over a pid-to-ppid map, and socket cmdline matching.
 // None of it touches the OS, so it is unit-testable on the Windows host.
 
@@ -57,28 +57,6 @@ func listeningSocketPaths(table string) map[string]string {
 		}
 	}
 	return paths
-}
-
-// parseStat extracts the parent pid (field 4) and the session id (field 6) from /proc/<pid>/stat.
-// A comm with embedded parens or spaces parses.
-func parseStat(stat string) (ppid, session int, err error) {
-	idx := strings.LastIndex(stat, ")")
-	if idx == -1 {
-		return 0, 0, fmt.Errorf("parse stat line: no closing paren found: %q", stat)
-	}
-	fields := strings.Fields(stat[idx+1:])
-	if len(fields) < 4 {
-		return 0, 0, fmt.Errorf("parse stat line: expected state, ppid, pgrp and session after comm, got %d fields: %q", len(fields), stat)
-	}
-	ppid, err = strconv.Atoi(fields[1])
-	if err != nil {
-		return 0, 0, fmt.Errorf("parse stat line: non-numeric ppid %q: %w", fields[1], err)
-	}
-	session, err = strconv.Atoi(fields[3])
-	if err != nil {
-		return 0, 0, fmt.Errorf("parse stat line: non-numeric session %q: %w", fields[3], err)
-	}
-	return ppid, session, nil
 }
 
 // processAge returns how long a process has run, from the system uptime and the process's /proc/<pid>/stat line.

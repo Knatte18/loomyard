@@ -188,7 +188,7 @@ func attachSelectsDetachesAndExits(t *testing.T) {
 }
 
 // barFixture is a session with a Selvage pane, two strand panes, a second window, and a second session.
-// One window carries @lym_hidden, and a client is attached.
+// A client is attached.
 // The strand panes are alpha, in the review segment, and beta, in plan.
 type barFixture struct {
 	e                         *Engine
@@ -218,12 +218,6 @@ func newBarFixture(t *testing.T) *barFixture {
 	}
 	if err := e.tmux.run("new-window", "-d", "-t", exactSessionWindowTarget(e.SessionName()), "-n", "extra"); err != nil {
 		t.Fatalf("new-window: %v", err)
-	}
-	if err := e.tmux.run("new-window", "-d", "-t", exactSessionWindowTarget(e.SessionName()), "-n", "hidden"); err != nil {
-		t.Fatalf("new-window hidden: %v", err)
-	}
-	if err := e.tmux.run("set-option", "-w", "-t", exactSessionWindowTarget(e.SessionName())+"=hidden", "@lym_hidden", "1"); err != nil {
-		t.Fatalf("set-option @lym_hidden: %v", err)
 	}
 	if err := e.tmux.run("new-session", "-d", "-s", "a-very-long-session-name"); err != nil {
 		t.Fatalf("new-session: %v", err)
@@ -255,7 +249,7 @@ func (f *barFixture) expand(t *testing.T, format string) string {
 }
 
 // barExpandsAsAClientRendersIt pins the window, session and toggle lines of the bar for one attached client.
-// Line 1 lights the shell button or the current window's button, and gives every visible window one button.
+// Line 1 lights the shell button or the current window's button, and gives every window one button.
 // Own windows take their segment's color, are underscored until first selected, and carry their strands' wait marks.
 // The overview window's button comes first in the plain unlit style.
 // Line 2 lists each session once, also with none marked: the client's lit with its full name,
@@ -288,13 +282,10 @@ func barExpandsAsAClientRendersIt(t *testing.T) {
 		t.Errorf("line 1 = %q, want no VIEW button", line)
 	}
 	if strings.Index(line, " extra ") > strings.Index(line, shellLit) {
-		t.Errorf("line 1 = %q, want the shell button after the extra window's button, the last visible window", line)
+		t.Errorf("line 1 = %q, want the shell button after the extra window's button", line)
 	}
 	if !strings.Contains(line, "range=window|"+f.otherWindowIndex+" bg=colour236 fg=white] extra ") {
 		t.Errorf("line 1 = %q, want the non-current window button unlit", line)
-	}
-	if strings.Contains(line, " hidden ") {
-		t.Errorf("line 1 = %q, want no button for the window carrying @lym_hidden", line)
 	}
 
 	// Zooming a strand pane leaves the shell button lit, since the button follows the active window alone.
@@ -339,11 +330,8 @@ func barExpandsAsAClientRendersIt(t *testing.T) {
 	if line = f.expand(t, "#{T:status-format[0]}"); !strings.Contains(line, scoutUnseen) {
 		t.Errorf("line 1 with a new own window = %q, want it to contain the unseen button %q", line, scoutUnseen)
 	}
-	if strings.Contains(line, " hidden ") {
-		t.Errorf("line 1 with an own window = %q, want still no button for the window carrying @lym_hidden", line)
-	}
 	if strings.Index(line, "range=user|shell") < strings.Index(line, scoutUnseen) || strings.Index(line, "range=user|shell") < strings.Index(line, " extra ") {
-		t.Errorf("line 1 with an own window = %q, want the shell button after every own-window button and the extra window's, the last visible window", line)
+		t.Errorf("line 1 with an own window = %q, want the shell button after every own-window button and the extra window's", line)
 	}
 
 	if err := e.SetWaitMark(scout.GUID, "verify loom", time.Now().Add(-3*time.Minute)); err != nil {
@@ -601,11 +589,6 @@ func newBindingsFixture(t *testing.T) *bindingsFixture {
 	if err != nil || st == nil {
 		t.Fatalf("LoadState = (%+v, %v)", st, err)
 	}
-	// The console marker is unset before attaching,
-	// so every bindings step passes only when the attach pre-flight re-asserts it.
-	if err := e.tmux.run("set-option", "-p", "-u", "-t", st.SelvagePaneID, consolePaneOption); err != nil {
-		t.Fatalf("unset the console marker: %v", err)
-	}
 
 	toolDir := t.TempDir()
 	clipboardPath := filepath.Join(toolDir, "clipboard")
@@ -767,20 +750,6 @@ func (f *bindingsFixture) barCell(t *testing.T, row int, label string) (column, 
 	return len([]rune(text[:at])) + 2, bindingsClientRows - (len(statusFormats) - 1) + row
 }
 
-// addHiddenWindow adds a detached window after the session's last one and marks it @lym_hidden.
-func (f *bindingsFixture) addHiddenWindow(t *testing.T) {
-	t.Helper()
-	windows, err := f.e.tmux.listSessionWindows(f.e.SessionName())
-	if err != nil {
-		t.Fatalf("list windows: %v", err)
-	}
-	last, _ := highestWindow(windows, false)
-	id := strings.TrimSpace(mustTmuxOutput(t, f.e, "new-window", "-d", "-a", "-t", last.ID, "-n", "hidden", "-P", "-F", "#{window_id}"))
-	if err := f.e.tmux.run("set-option", "-w", "-t", id, "@lym_hidden", "1"); err != nil {
-		t.Fatalf("mark the hidden window: %v", err)
-	}
-}
-
 // useButtonRow gives the shell window one button, HALT, whose verb runs in dir.
 func (f *bindingsFixture) useButtonRow(t *testing.T, dir string) {
 	t.Helper()
@@ -809,7 +778,7 @@ func (f *bindingsFixture) useButtonRow(t *testing.T, dir string) {
 
 // bindingsActThroughARealClient pins what each binding does when an operator's terminal sends it:
 // ESC [1;3A..D and SGR mouse clicks at the bar's cells, written into the client's pty.
-// Alt+Up and Alt+Down step across windows and write follow off, past a window carrying @lym_hidden.
+// Alt+Up and Alt+Down step across windows, wrap at the ends and write follow off.
 // Alt+Right and Alt+Left run the switch line with the told socket, client and tmux path.
 // The status bar's clicks select a window, return to the shell, and toggle follow.
 // A click on the lit follow button keeps the window and runs no jump.
@@ -827,15 +796,13 @@ func bindingsActThroughARealClient(t *testing.T) {
 	session := f.e.SessionName()
 	socketPath := strings.TrimSpace(mustTmuxOutput(t, f.e, "display-message", "-p", "#{socket_path}"))
 
-	f.addHiddenWindow(t)
 	if err := f.e.tmux.run("select-window", "-t", f.strandWindow); err != nil {
 		t.Fatalf("select-window shell: %v", err)
 	}
 	f.setFollow(t, session, "on")
 
-	// The windows run alpha, beta, extra, shell, hidden.
-	// The step forward from the shell lands on the hidden window, so it goes on to the first window.
-	// The step back from the first window lands on the hidden one, so it goes on to the shell.
+	// The windows run alpha, beta, extra, shell.
+	// The step forward from the shell wraps to the first window, and the step back from there wraps to the shell.
 	for i, step := range []struct{ key, want string }{
 		{"\x1b[1;3B", "alpha"},
 		{"\x1b[1;3B", "beta"},

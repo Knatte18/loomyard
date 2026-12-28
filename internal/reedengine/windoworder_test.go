@@ -17,7 +17,7 @@ func TestWindowOrder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const agentsBeforeShell = "@1 0 0 0 alpha\n@2 1 0 0 gamma\n@3 2 0 0 delta\n@0 3 0 0 shell\n"
+	const agentsBeforeShell = "@1 0 0 alpha\n@2 1 0 gamma\n@3 2 0 delta\n@0 3 0 shell\n"
 	tests := []struct {
 		name     string
 		listing  string
@@ -27,13 +27,11 @@ func TestWindowOrder(t *testing.T) {
 		overview bool
 		keys     map[string]int
 		order    int
-		// hidden selects the hidden window placement, which reads the listing alone.
-		hidden bool
-		want   []string
+		want     []string
 	}{
 		{
-			name:     "the overview goes before the lowest window, hidden ones included",
-			listing:  "@4 3 0 0 explore\n@7 1 1 0 batten:one\n@2 5 0 0 shell\n",
+			name:     "the overview goes before the lowest window",
+			listing:  "@4 3 0 explore\n@7 1 0 plan\n@2 5 0 shell\n",
 			overview: true,
 			want:     []string{"-b", "-t", "@7"},
 		},
@@ -43,7 +41,7 @@ func TestWindowOrder(t *testing.T) {
 		},
 		{
 			name:     "an overview with a lower key than the listed one goes before the lowest window",
-			listing:  "@4 0 0 0 pawl\n@2 1 0 0 shell\n",
+			listing:  "@4 0 0 pawl\n@2 1 0 shell\n",
 			overview: true,
 			keys:     map[string]int{"@4": 1},
 			order:    0,
@@ -51,7 +49,7 @@ func TestWindowOrder(t *testing.T) {
 		},
 		{
 			name:     "an overview with a key equal to the last listed one goes after it",
-			listing:  "@0 0 0 0 beam: prime\n@1 1 0 0 pawl\n@2 2 0 0 shell\n",
+			listing:  "@0 0 0 beam: prime\n@1 1 0 pawl\n@2 2 0 shell\n",
 			overview: true,
 			keys:     map[string]int{"@0": 0, "@1": 1},
 			order:    1,
@@ -59,7 +57,7 @@ func TestWindowOrder(t *testing.T) {
 		},
 		{
 			name:     "an overview between two keys goes after the lower one",
-			listing:  "@0 0 0 0 beam: prime\n@1 1 0 0 pawl\n@2 2 0 0 shell\n",
+			listing:  "@0 0 0 beam: prime\n@1 1 0 pawl\n@2 2 0 shell\n",
 			overview: true,
 			keys:     map[string]int{"@0": 0, "@1": 1},
 			order:    0,
@@ -80,19 +78,19 @@ func TestWindowOrder(t *testing.T) {
 			want:     []string{"-b", "-t", "@0"},
 		},
 		{
-			name:    "a shell window the listing lacks falls back to after the highest non-hidden window",
-			listing: "@1 0 0 0 alpha\n@2 1 0 0 beta\n@5 2 1 0 batten:one\n",
+			name:    "a shell window the listing lacks falls back to after the highest window",
+			listing: "@1 0 0 alpha\n@2 1 0 beta\n",
 			shell:   "@7",
 			want:    []string{"-a", "-t", "@2"},
 		},
 		{
-			name:    "no shell window goes after the highest non-hidden window",
-			listing: "@0 0 0 0 explore\n@3 2 0 0 review\n@5 4 1 0 batten:one\n@1 1 0 0 plan\n",
+			name:    "no shell window goes after the highest window",
+			listing: "@0 0 0 explore\n@3 2 0 review\n@1 1 0 plan\n",
 			want:    []string{"-a", "-t", "@3"},
 		},
 		{
 			name:    "a line it cannot parse is skipped",
-			listing: "garbage\n@0 x 0 0 explore\n@2 1 0 0 plan\n",
+			listing: "garbage\n@0 x 0 explore\n@2 1 0 plan\n",
 			want:    []string{"-a", "-t", "@2"},
 		},
 		{
@@ -100,33 +98,14 @@ func TestWindowOrder(t *testing.T) {
 			listing: "",
 			shell:   "@0",
 		},
-		{
-			name:    "only hidden windows give the plain form",
-			listing: "@4 0 1 0 batten:one\n",
-		},
-		{
-			name:    "a hidden window goes after the highest window, hidden ones included",
-			listing: "@0 0 0 0 shell\n@5 1 1 0 batten:one\n",
-			hidden:  true,
-			want:    []string{"-a", "-t", "@5"},
-		},
-		{
-			name:   "a hidden window with no window listed gives the plain form",
-			hidden: true,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			windows := parseSessionWindows(tt.listing)
-			var got []string
-			switch {
-			case tt.hidden:
-				got = hiddenWindowInsertArgs(windows)
-			case tt.overview:
+			got := ownWindowInsertArgs(windows, tt.shell, tt.previous)
+			if tt.overview {
 				got = overviewWindowInsertArgs(windows, tt.keys, tt.order)
-			default:
-				got = ownWindowInsertArgs(windows, tt.shell, tt.previous)
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("placement arguments = %v, want %v", got, tt.want)
@@ -165,9 +144,8 @@ func TestPlanShellWindowFix(t *testing.T) {
 		wantAfter  string
 	}{
 		{"a shell window named otherwise is renamed", []sessionWindow{{ID: "@0", Name: "tmux"}}, true, ""},
-		{"a shell window behind every non-hidden window is not moved", []sessionWindow{{ID: "@1", Name: "explore"}, {ID: "@0", Index: 1, Name: "shell"}}, false, ""},
-		{"a non-hidden window after it moves it behind that window", []sessionWindow{{ID: "@0", Name: "shell"}, {ID: "@1", Index: 1, Name: "explore"}}, false, "@1"},
-		{"a hidden window after it does not move it", []sessionWindow{{ID: "@0", Name: "shell"}, {ID: "@5", Index: 1, Hidden: true, Name: "batten:one"}}, false, ""},
+		{"a shell window behind every other window is not moved", []sessionWindow{{ID: "@1", Name: "explore"}, {ID: "@0", Index: 1, Name: "shell"}}, false, ""},
+		{"a window after it moves it behind that window", []sessionWindow{{ID: "@0", Name: "shell"}, {ID: "@1", Index: 1, Name: "explore"}}, false, "@1"},
 		{"a shell window the listing lacks plans nothing", []sessionWindow{{ID: "@7", Name: "tmux"}}, false, ""},
 		{"an empty listing plans nothing", nil, false, ""},
 	}

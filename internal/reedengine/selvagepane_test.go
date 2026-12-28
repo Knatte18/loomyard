@@ -188,7 +188,7 @@ func testEnsureSelvagePaneRejectsSilentSplit(t *testing.T) {
 	// The one live pane, %0, is the new-session initial pane a fresh boot leaves before Selvage exists.
 	// It is the only pane, so it is both the bottommost split target and the id that psmux's silent-split shape re-prints.
 	const existingPaneID = "%0"
-	listPanesOut := existingPaneID + " 0 0 100 20 4321\n"
+	listPanesOut := existingPaneID + " 0 0 4321\n"
 
 	// Other verbs (send-keys, kill-pane) are reached only if the guard is bypassed.
 	// The fake answers them empty, so a missing guard returns nil and this test's error assertion catches it.

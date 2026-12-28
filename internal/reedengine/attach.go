@@ -111,7 +111,6 @@ func (e *Engine) reassertShellWindowLocked(st *ReedState, shellWindow string) {
 		return
 	}
 	e.reassertStrandPaneOptionsLocked(st, panes)
-	e.markSelvagePaneLocked(st)
 }
 
 // attachedClient is one line of a `list-clients -F '#{client_name} #{client_width} #{client_height}'` answer:

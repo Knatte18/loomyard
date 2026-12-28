@@ -62,7 +62,7 @@ func TestMultiplexerContract(t *testing.T) {
 	// This section pins the exact list-panes -F output shape and its parsePaneList parse.
 	// The raw format string is called directly, not through listPanes.
 	// Drift in the literal itself fails here, not only in parsePaneList's tolerance of the output.
-	const paneFormat = "#{pane_id} #{pane_dead} #{pane_top} #{pane_width} #{pane_height} #{pane_pid}"
+	const paneFormat = "#{pane_id} #{pane_dead} #{pane_top} #{pane_pid}"
 	rawOut, err := reed.output("list-panes", "-t", session, "-F", paneFormat)
 	if err != nil {
 		t.Fatalf("list-panes: %v", err)
@@ -71,8 +71,8 @@ func TestMultiplexerContract(t *testing.T) {
 	if len(rawLines) != 1 {
 		t.Fatalf("list-panes -F %q = %d line(s), want exactly 1 for a freshly created session:\n%s", paneFormat, len(rawLines), rawOut)
 	}
-	if fields := strings.Fields(rawLines[0]); len(fields) != 6 {
-		t.Fatalf("list-panes line %q has %d field(s), want 6 (#{pane_id} #{pane_dead} #{pane_top} #{pane_width} #{pane_height} #{pane_pid})", rawLines[0], len(fields))
+	if fields := strings.Fields(rawLines[0]); len(fields) != 4 {
+		t.Fatalf("list-panes line %q has %d field(s), want 4 (#{pane_id} #{pane_dead} #{pane_top} #{pane_pid})", rawLines[0], len(fields))
 	}
 
 	parsed, err := parsePaneList(rawOut)
@@ -86,8 +86,12 @@ func TestMultiplexerContract(t *testing.T) {
 	if initialPane.Dead {
 		t.Errorf("initial pane reports Dead = true, want false (freshly created pane's command has not exited)")
 	}
-	if initialPane.Width != 80 || initialPane.Height != 24 {
-		t.Errorf("initial pane size = %dx%d, want 80x24 (the -x/-y new-session args)", initialPane.Width, initialPane.Height)
+	initialSize, err := reed.output("display-message", "-p", "-t", initialPane.ID, "#{pane_width}x#{pane_height}")
+	if err != nil {
+		t.Fatalf("display-message for the initial pane's size: %v", err)
+	}
+	if got := strings.TrimSpace(initialSize); got != "80x24" {
+		t.Errorf("initial pane size = %s, want 80x24 (the -x/-y new-session args)", got)
 	}
 	if initialPane.PID <= 0 {
 		t.Errorf("initial pane PID = %d, want a positive OS pid", initialPane.PID)
@@ -195,33 +199,35 @@ func TestMultiplexerContract(t *testing.T) {
 	if err := reed.run("resize-window", "-t", windowTarget, "-x", "80", "-y", "60"); err != nil {
 		t.Fatalf("resize-window -t %q -x 80 -y 60: %v", windowTarget, err)
 	}
-	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "listPanes to report the window fully laid out at 60 rows", func() bool {
-		live, err := reed.listPanes(exactSessionWindowTarget(session))
+	// paneRows returns the height of each pane of the window by id, and the row below its lowest pane.
+	paneRows := func() (heights map[string]int, bottom int, err error) {
+		out, err := reed.output("list-panes", "-t", windowTarget, "-F", "#{pane_id} #{pane_top} #{pane_height}")
 		if err != nil {
-			return false
+			return nil, 0, err
 		}
-		maxBottom := 0
-		for _, p := range live {
-			if bottom := p.Top + p.Height; bottom > maxBottom {
-				maxBottom = bottom
+		heights = map[string]int{}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			var id string
+			var top, height int
+			if _, err := fmt.Sscan(line, &id, &top, &height); err != nil {
+				return nil, 0, fmt.Errorf("list-panes line %q: %w", line, err)
 			}
+			heights[id] = height
+			bottom = max(bottom, top+height)
 		}
-		return maxBottom == 60
+		return heights, bottom, nil
+	}
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "list-panes to report the window fully laid out at 60 rows", func() bool {
+		_, bottom, err := paneRows()
+		return err == nil && bottom == 60
 	})
-	afterResizeLive, err := reed.listPanes(exactSessionWindowTarget(session))
+	heights, _, err := paneRows()
 	if err != nil {
-		t.Fatalf("listPanes after resize-window: %v", err)
+		t.Fatalf("list-panes after resize-window: %v", err)
 	}
-	var pinnedHeight int
-	var pinnedFound bool
-	for _, p := range afterResizeLive {
-		if p.ID == initialPane.ID {
-			pinnedHeight = p.Height
-			pinnedFound = true
-		}
-	}
+	pinnedHeight, pinnedFound := heights[initialPane.ID]
 	if !pinnedFound {
-		t.Fatalf("listPanes after resize-window = %+v, want pane %s still present", afterResizeLive, initialPane.ID)
+		t.Fatalf("pane heights after resize-window = %v, want pane %s still present", heights, initialPane.ID)
 	}
 	if pinnedHeight != 1 {
 		t.Errorf("pane %s height after resize-window = %d, want exactly 1 (the resize-pane -y entry [1] fired after tmux's own resize and pinned it)", initialPane.ID, pinnedHeight)

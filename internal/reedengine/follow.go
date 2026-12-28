@@ -33,14 +33,7 @@ func (e *Engine) followingLocked() bool {
 // and a failed listing or select is only logged.
 // It sets one session option and selects one window of the engine's own session, and persists no state.
 func (e *Engine) FollowRun() error {
-	return e.withOpLock(func() error {
-		if err := e.requireSessionLocked(); err != nil {
-			return err
-		}
-		st, err := e.loadOrInitStateLocked()
-		if err != nil {
-			return err
-		}
+	return e.withSessionState(func(st *ReedState) error {
 		if err := e.tmux.run("set-option", "-t", exactSessionWindowTarget(e.SessionName()), followSessionOption, "on"); err != nil {
 			logger.Warn("reed: could not turn the follow state on", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 		}

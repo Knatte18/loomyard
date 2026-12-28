@@ -498,7 +498,7 @@ func agentWindowPanes(st *ReedState, panes []windowPane, skip map[string]bool) (
 // It is the highest-index agent window holding a pane that is not dead;
 // else the lowest-index window holding an overview strand's pane; else the empty string.
 // An agent window is a window holding a pane bound to an own-window strand.
-// The overview, the shell and hidden windows are never one.
+// The overview and the shell window are never one.
 // By start order the highest index is the newest live agent.
 func relevantWindow(st *ReedState, windows []sessionWindow, panes []windowPane, ending map[string]bool) string {
 	live, _, overview := agentWindowPanes(st, panes, ending)

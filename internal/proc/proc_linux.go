@@ -367,7 +367,7 @@ func ReadProcess(pid int) (Process, bool) {
 	return Process{PID: pid, StartTime: startTime, Exe: exe, Cwd: cwd, Argv: argv}, true
 }
 
-// ListStats returns every process in /proc with its parent, group, start time and zombie state, read from its stat alone.
+// ListStats returns every process in /proc, each read from its stat alone.
 // A process that ends before it can be read is skipped.
 func ListStats() ([]StatEntry, error) {
 	entries, err := os.ReadDir("/proc")
@@ -385,14 +385,16 @@ func ListStats() ([]StatEntry, error) {
 		if !ok {
 			continue
 		}
-		// The remainder starts at field 3, so the state is entry 0, the parent entry 1 and the group entry 2.
+		// The remainder starts at field 3, so entry 0 is the state.
+		// Entries 1, 2 and 3 are the parent, the group and the session.
 		// The start time, field 22, is entry 19.
 		parent, parentErr := strconv.Atoi(fields[1])
 		group, groupErr := strconv.Atoi(fields[2])
-		if parentErr != nil || groupErr != nil {
+		session, sessionErr := strconv.Atoi(fields[3])
+		if parentErr != nil || groupErr != nil || sessionErr != nil {
 			continue
 		}
-		stats = append(stats, StatEntry{PID: pid, PPID: parent, PGID: group, StartTime: fields[19], Zombie: fields[0] == "Z"})
+		stats = append(stats, StatEntry{PID: pid, PPID: parent, PGID: group, SessionID: session, StartTime: fields[19], Zombie: fields[0] == "Z"})
 	}
 	return stats, nil
 }

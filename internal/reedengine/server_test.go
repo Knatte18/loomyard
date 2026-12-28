@@ -413,7 +413,7 @@ func testWithOpLockRefusesUnusableAnchorPath(t *testing.T) {
 func testWithOpLockToldGeometry(t *testing.T) {
 	// The test engine's tmux and shell paths do not exist, so an op that reached tmux would fail with an exec error.
 	// Asserting the told-geometry refusal instead pins that the check runs first.
-	// withOpLock and withTryOpLock have separate rows, so a fix to only one of the two helpers fails.
+	// withTryOpLock has a row of its own, so that a refusal only withOpLock makes fails.
 	tests := []struct {
 		name         string
 		try          bool
