@@ -43,5 +43,6 @@
 // KeepWarm resolves a strand's keep-warm caps on the default engine, and KeepWarmOn on a named one.
 // A numbered role such as implementer-2 resolves as its base role, implementer.
 // ReadDialogWaits returns the sessions of a worktree that wait on a dialog.
+// CurrentSessionRevival rewrites a strand's stored resume line to name the session a resume of its run continues.
 // The package is told its Config and never imports internal/lymcwd.
 package shuttleengines

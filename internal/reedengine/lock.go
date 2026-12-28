@@ -80,14 +80,16 @@ type Engine struct {
 	executablePath func() (string, error)
 	// reviveRewrite rewrites a stored command line of a strand before a resume or a relaunch replays it;
 	// nil keeps the line.
-	reviveRewrite func(line string) string
+	reviveRewrite func(strand Strand, line string) string
 }
 
 // SetRevival installs the rewrite of each stored command line a resume or an absent-pane relaunch replays.
-// The rewrite drops from the line what the current configuration no longer allows.
+// The rewrite is given the strand and its line, and brings the line up to date.
+// It drops what the current configuration no longer allows, and names the session the strand has now.
 // A nil rewrite replays the line as stored.
 // It runs on the line chosen for replay, the resume command or its fallback command, and never on a fresh launch.
-func (e *Engine) SetRevival(rewrite func(line string) string) {
+// The strand's record keeps the stored line.
+func (e *Engine) SetRevival(rewrite func(strand Strand, line string) string) {
 	e.reviveRewrite = rewrite
 }
 
@@ -101,7 +103,7 @@ func (e *Engine) revivalCmd(strand Strand) string {
 	if e.reviveRewrite == nil {
 		return line
 	}
-	return e.reviveRewrite(line)
+	return e.reviveRewrite(strand, line)
 }
 
 // Outside holds what an Engine reaches outside the repository, and the source of the guids it mints.

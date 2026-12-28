@@ -548,7 +548,7 @@ func (r *Runner) StartGated(spec Spec, gate GateSpec) (*Run, error) {
 // It also gets settings, shell guards, its skills, and its startup gates.
 // The caller owns stopping it, through StopStrand, which records the stop.
 // A spec that sets EndsWithSession needs no such stop: its strand removes itself when the provider exits.
-// A spec with ResumeSessionID set resumes that session.
+// A spec with ResumeSessionID set resumes that session, or the newer one its run continues.
 // There is no timeout classification, since nothing waits on the session.
 func (r *Runner) StartSession(spec Spec) (OpenResult, error) {
 	if !spec.Unawaited {
@@ -597,7 +597,7 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 		}
 	}
 
-	resumeWarning, transcriptCopied, err := r.checkResume(spec, engine)
+	spec, resumeWarning, transcriptCopied, err := r.checkStartResume(spec, engine)
 	if err != nil {
 		return nil, Result{}, err
 	}
@@ -732,7 +732,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		PromptPath:           filepath.Join(runDir, promptFileName),
 		EventsPath:           filepath.Join(runDir, eventsFileName),
 		CreatedAt:            time.Now().UTC().Format(time.RFC3339),
-		SessionStartedAt:     resumedSessionStart(spec),
+		SessionStartedAt:     resumedSessionStart(engine, spec),
 		Outcome:              runOutcomeRunning,
 		StartPending:         true,
 		RecordsSessionStarts: launch.RecordsSessionStarts,
@@ -1041,7 +1041,7 @@ func (run *Run) SessionHolder() (pid int, found bool, err error) {
 	if !ok || run.state.SessionID == "" {
 		return 0, false, nil
 	}
-	return finder.SessionHolder(run.state.SessionID)
+	return finder.SessionHolder(run.currentSessionID())
 }
 
 // CarriedInstructions returns the operator instructions the run carried over from an unfinished predecessor.

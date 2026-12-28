@@ -24,6 +24,8 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	died := RunState{Outcome: string(OutcomeDied), SessionID: interruptedSession}
+	const loadTurn = "PROMPT:skill load\n"
+	const newIDTurn = "END@2026-11-23T08:10:00Z|66666666-7777-8888-9999-000000000000\n"
 	tests := []struct {
 		name        string
 		predecessor RunState
@@ -35,8 +37,22 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 		wantResumed bool
 		// carried seeds the earlier run's carried operator instructions.
 		carried []string
+		// events follow the earlier run's load turn, on an engine that reads session signals; empty for none.
+		events string
+		// wantSession is the session a resuming start resumes, the recorded one when empty.
+		wantSession string
+		// heldSession is a session a live process holds.
+		heldSession string
 	}{
 		{name: "a run that died is resumed", predecessor: died, wantResumed: true},
+		{name: "a session the provider gave a new id is resumed under it", predecessor: died, wantResumed: true, events: newIDTurn, wantSession: "66666666-7777-8888-9999-000000000000"},
+		{name: "an id only a session start names is not resumed", predecessor: died, wantResumed: true, events: "SESSION@2026-11-23T08:10:00Z|66666666-7777-8888-9999-000000000000\n"},
+		{name: "a process holding the run's newer id starts fresh", predecessor: died, events: "SESSION@2026-11-23T08:10:00Z|66666666-7777-8888-9999-000000000000\n", heldSession: "66666666-7777-8888-9999-000000000000"},
+		{
+			name:        "an id from before the latest launch is not resumed",
+			predecessor: RunState{Outcome: string(OutcomeDied), SessionID: interruptedSession, LaunchOffset: int64(len(loadTurn + newIDTurn))},
+			wantResumed: true, events: newIDTurn,
+		},
 		{name: "a resumed run keeps its carried instructions out of the prompt and tells no one", predecessor: died, wantResumed: true, carried: []string{"keep the branch"}},
 		{name: "a run that itself resumed the session is resumed", predecessor: RunState{Outcome: string(OutcomeDied), SessionID: interruptedSession, SessionStartedAt: "2026-11-22T20:00:00Z"}, wantResumed: true},
 		{name: "a run whose stop was recorded as interrupted is resumed", predecessor: RunState{Outcome: runOutcomeStopped, Interrupted: true, SessionID: interruptedSession}, wantResumed: true},
@@ -56,9 +72,16 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1", Name: "hub:task:darn"}}
 			fake := &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-new"}}
 			readyStart(reed, fake)
-			var engine Engine = &resumeFakeEngine{fakeEngine: fake, Err: tt.checkErr}
+			resumer := &resumeFakeEngine{fakeEngine: fake, Err: tt.checkErr}
+			var engine Engine = resumer
 			if tt.plainEngine {
 				engine = fake
+			}
+			if tt.events != "" {
+				engine = &resumeSignalsEngine{resumer}
+			}
+			if tt.heldSession != "" {
+				engine = &heldSessionEngine{resumeSignalsEngine: &resumeSignalsEngine{resumer}, held: tt.heldSession}
 			}
 			fx := newFixture(t, reed, engine, withConfig(fastConfig))
 			var notices []string
@@ -77,7 +100,7 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 			if tt.otherOutputs {
 				predecessor.OutputFiles = []string{filepath.Join(t.TempDir(), "other.md")}
 			}
-			seedPredecessor(t, fx, predecessor, "PROMPT:skill load\n")
+			seedPredecessor(t, fx, predecessor, loadTurn+tt.events)
 
 			run, err := fx.Runner.Start(Spec{Prompt: "do the task", OutputFiles: []string{outputFile}, Role: "darn"})
 			if err != nil {
@@ -87,6 +110,9 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 			wantSession, wantPrompt, wantSkip := "", "do the task", false
 			if tt.wantResumed {
 				wantSession, wantPrompt, wantSkip = interruptedSession, interruptedResumePreamble+"do the task", true
+			}
+			if tt.wantSession != "" {
+				wantSession = tt.wantSession
 			}
 			if len(fake.PrepareCalls) != 1 {
 				t.Fatalf("Prepare calls = %d; want 1", len(fake.PrepareCalls))

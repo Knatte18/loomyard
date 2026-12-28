@@ -1260,7 +1260,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return err
 				}
-				reedEngine.SetRevival(orchengine.RevivalFilter(fabricengine.ConfigDirs(taskLocation)))
+				reedEngine.SetRevival(shuttleengines.CurrentSessionRevival(fabricengine.ConfigDirs(taskLocation), reedGeom.AnchorPath, orchengine.RevivalFilter(fabricengine.ConfigDirs(taskLocation))))
 				rows, err := reedEngine.Directory()
 				if err != nil {
 					return err

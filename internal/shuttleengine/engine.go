@@ -49,7 +49,8 @@ func EndedOnAPIErrorStall(outcome Outcome, deathCause string) bool {
 // Launch carries the opaque, provider-specific command strings that a provider's preparation step produces.
 // Cmd is typed into a fresh pane to start the session, and ResumeCmd reattaches an existing one;
 // both name the session via SessionID.
-// Cmd/ResumeCmd are sent verbatim, never parsed or modified.
+// A launch sends Cmd verbatim.
+// A replay of ResumeCmd may put a newer session id in place of SessionID, so the line holds that text only as the id.
 type Launch struct {
 	Cmd       string
 	ResumeCmd string

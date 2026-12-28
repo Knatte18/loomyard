@@ -153,7 +153,7 @@ func (r *Runner) stopStepRunsWhere(selects func(RunState) bool, listUntied bool)
 	return report, nil
 }
 
-// sessionMayBeHeld reports whether a live process may hold the session rs records.
+// sessionMayBeHeld reports whether a live process may hold the session the run of rs has now.
 // It is false only when rs's engine can name the process holding a session, and finds none for a recorded session.
 // A record with no session reads held.
 // So does an engine the set no longer holds, an engine that cannot name a holder, and a failed lookup.
@@ -166,6 +166,6 @@ func (r *Runner) sessionMayBeHeld(rs RunState) bool {
 	if !ok || rs.SessionID == "" {
 		return true
 	}
-	_, held, err := finder.SessionHolder(rs.SessionID)
+	_, held, err := finder.SessionHolder(currentSessionID(engine, rs))
 	return err != nil || held
 }

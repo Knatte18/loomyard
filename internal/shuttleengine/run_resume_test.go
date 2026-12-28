@@ -5,6 +5,7 @@ package shuttleengine
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,11 +29,15 @@ func TestRunnerStart_Resume_ChecksSessionAgainstPaneCwdBeforePrepare(t *testing.
 	tiergate.Require(t, 0)
 	reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 	engine := newResumeTestEngine()
-	fx := newFixture(t, reed, engine, withConfig(fastConfig))
+	fx := newFixture(t, reed, &resumeSignalsEngine{engine}, withConfig(fastConfig))
 	runner, anchorPath := fx.Runner, fx.Anchor
 	readyStart(reed, engine.fakeEngine)
 
+	// The resumed run's record names the spec's session, and a turn has ended under a newer id since.
+	const newer = "66666666-7777-8888-9999-000000000000"
 	spec := resumeSpec()
+	seedPredecessor(t, fx, RunState{RunID: "run-old", SessionID: spec.ResumeSessionID}, "END@2026-11-23T08:10:00Z|"+newer+"\n")
+	spec.ResumeRunDir = filepath.Join(fx.RunRoot, "run-old")
 	if _, err := runner.Start(spec); err != nil {
 		t.Fatalf("Start() error: %v", err)
 	}
@@ -41,8 +46,8 @@ func TestRunnerStart_Resume_ChecksSessionAgainstPaneCwdBeforePrepare(t *testing.
 		t.Fatalf("CheckResume calls = %d, want 1", len(engine.CheckResumeCalls))
 	}
 	got := engine.CheckResumeCalls[0]
-	if got.SessionID != spec.ResumeSessionID || got.Workdir != anchorPath {
-		t.Errorf("CheckResume called with (%q, %q), want (%q, %q)", got.SessionID, got.Workdir, spec.ResumeSessionID, anchorPath)
+	if got.SessionID != newer || got.Workdir != anchorPath {
+		t.Errorf("CheckResume called with (%q, %q), want (%q, %q)", got.SessionID, got.Workdir, newer, anchorPath)
 	}
 	if len(engine.Order) < 3 || engine.Order[1] != "CheckResume" || engine.Order[2] != "Prepare" {
 		t.Errorf("call order = %v, want CheckResume before Prepare", engine.Order)

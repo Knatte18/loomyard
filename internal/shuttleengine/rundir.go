@@ -112,7 +112,9 @@ const runOutcomeRunning = "running"
 
 // RunState is the persisted record for one shuttle run, written as <runDir>/run.json.
 // It holds what interrupting the run, sending to it and post-hoc diagnosis need.
-// SessionID is the session the engine resumed or produced, and OutputFiles are the files the caller expects.
+// SessionID is the session the run's latest launch resumed or produced.
+// The provider may have given that session another id since, which the events file names and this field does not.
+// OutputFiles are the files the caller expects.
 // A resumed or re-attached session reads the prompt and event file paths from it instead of recomputing them.
 // CreatedAt is an RFC3339 string the caller supplies, so RunState does no clock I/O.
 // It also records whether the run has ever ended.

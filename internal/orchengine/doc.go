@@ -282,8 +282,9 @@
 //
 //   - Creel mail handed over between the handoff turn's end and `/clear` is lost from context like any text of that turn.
 //   - The transcript and Stop-payload shapes are Claude Code internals, so usage degrades to unknown rather than failing.
-//   - In clear mode, reed's resume path replays the launch's `--resume <session-id>`,
-//     so after a cycle a reed server rebirth resumes the pre-clear context, and a start then resumes it too.
+//   - In clear mode, reed's resume path names the session the run's events show,
+//     so it resumes the pre-clear context only when the cleared session's id cannot be read,
+//     or that session has neither ended a turn nor edited a file.
 //
 // # Open risks
 //

@@ -116,7 +116,7 @@ func markForkEnd(runDir string) error {
 
 // auditForks audits the run's forks through auditor and adds what became of the run's target while they ran.
 func (run *Run) auditForks(auditor ForkAuditor) (ForkAudit, error) {
-	audit, err := auditor.AuditForks(run.state.SessionID, run.runner.paneCwd)
+	audit, err := auditor.AuditForks(run.currentSessionID(), run.runner.paneCwd)
 	if err != nil {
 		return ForkAudit{}, err
 	}

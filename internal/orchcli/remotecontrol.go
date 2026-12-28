@@ -118,13 +118,15 @@ func (c *orchCLI) launchRemoteControlCheckpoint(sessionID, remoteControlName str
 
 // markLaunchedRemoteControl marks the pane of the strand started, which was asked to start with remote control on.
 // It marks only once the session records its remote control connecting, so the RC button shows the orch lit only then.
-// The record counts past checkpoint when started resumed the session resumed, and whole when it started another session.
+// The record counts past checkpoint when started resumed the session previous, and whole for a fresh launch.
+// A resume that continued another session than previous marks nothing.
 // A failure is only logged at Warn, since the mark is display only.
-func (c *orchCLI) markLaunchedRemoteControl(started startedSession, resumed string, checkpoint int64) {
-	if c.markRemoteControl == nil {
+func (c *orchCLI) markLaunchedRemoteControl(started startedSession, resume bool, previous string, checkpoint int64) {
+	// The record of a session a resume moved to may hold earlier connections, and checkpoint does not reach into it.
+	if c.markRemoteControl == nil || resume && started.SessionID != previous {
 		return
 	}
-	if started.SessionID != resumed {
+	if started.SessionID != previous {
 		checkpoint = 0
 	}
 	connected, err := c.awaitRemoteControl(started.SessionID, checkpoint)

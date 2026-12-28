@@ -18,8 +18,10 @@ func (c *reedCLI) resumeCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `resume is the only replayer: for every persisted, non-hidden strand that
 is not currently live, it recreates the pane and runs the strand's stored
-resumeCmd (or cmd, when resumeCmd is empty). Anchor:hidden strands are
-skipped — they are pending first surface, not dead. Already-live strands are
+resumeCmd (or cmd, when resumeCmd is empty). The line names the session a
+resume of the strand's run continues when that differs from the stored one.
+Anchor:hidden strands are skipped — they are pending first surface, not dead.
+Already-live strands are
 left untouched (no double send-keys). A not-live strand whose done-when paths
 all exist is finished: it is dropped from state instead of relaunched, and
 counted in the envelope's dropped. A strand left down on purpose is neither

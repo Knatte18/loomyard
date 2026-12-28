@@ -20,16 +20,16 @@ func TestRevivalCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	// The test reaches the rewrite through the package, since a replay through a public verb needs a real tmux server.
-	rewrite := func(line string) string { return "rewritten " + line }
+	rewrite := func(strand Strand, line string) string { return "rewritten " + strand.SessionID + " " + line }
 	tests := []struct {
 		name    string
 		strand  Strand
-		rewrite func(string) string
+		rewrite func(Strand, string) string
 		want    string
 	}{
 		{name: "ResumeCommandAsStored", strand: Strand{Cmd: "c", ResumeCmd: "r"}, want: "r"},
 		{name: "CommandWithNoResumeCommand", strand: Strand{Cmd: "c"}, want: "c"},
-		{name: "ResumeCommandRewritten", strand: Strand{Cmd: "c", ResumeCmd: "r"}, rewrite: rewrite, want: "rewritten r"},
+		{name: "ResumeCommandRewritten", strand: Strand{Cmd: "c", ResumeCmd: "r", SessionID: "s"}, rewrite: rewrite, want: "rewritten s r"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

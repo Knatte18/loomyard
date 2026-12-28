@@ -2119,24 +2119,50 @@ var (
 
 // signalingFakeEngine is a resumableFakeEngine that reads events lines as session signals.
 // SESSION_START is a session start, TURN_START is a turn start and a "STOP:" line is a turn end.
+// A line may end in |<session id>.
 type signalingFakeEngine struct{ *resumableFakeEngine }
 
 func (e *signalingFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
 	var signals []SessionSignal
 	for _, line := range strings.Split(string(data), "\n") {
-		switch line = strings.TrimSpace(line); {
+		line, sessionID, _ := strings.Cut(strings.TrimSpace(line), "|")
+		switch {
 		case line == "SESSION_START":
-			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart})
+			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart, SessionID: sessionID})
 		case line == "TURN_START":
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart})
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart, SessionID: sessionID})
 		case strings.HasPrefix(line, "STOP:"):
-			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd})
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd, SessionID: sessionID})
 		}
 	}
 	return signals, len(data)
 }
 
 var _ SessionSignalParser = (*signalingFakeEngine)(nil)
+
+// resumeSignalsEngine is a resumeFakeEngine that reads events lines the way readEngine does.
+type resumeSignalsEngine struct{ *resumeFakeEngine }
+
+func (e *resumeSignalsEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
+	return (&readEngine{}).ParseSessionSignals(data)
+}
+
+var _ SessionSignalParser = (*resumeSignalsEngine)(nil)
+
+// heldSessionEngine is a resumeSignalsEngine with one session that a live process holds.
+type heldSessionEngine struct {
+	*resumeSignalsEngine
+	held string
+}
+
+func (e *heldSessionEngine) SessionHolder(sessionID string) (int, bool, error) {
+	if sessionID != e.held {
+		return 0, false, nil
+	}
+	return 4242, true, nil
+}
+
+var _ SessionHolderFinder = (*heldSessionEngine)(nil)
 
 // backgroundWakeEngine is an engine meeting RequirementBackgroundWake and no other requirement.
 type backgroundWakeEngine struct{ bareEngine }
@@ -2373,7 +2399,7 @@ var (
 )
 
 // readEngine is a fakeEngine that parses session signals from lines of the form <kind>@<time>.
-// The kinds are START, END, SESSION, ASK and ASKEND, and a line may end in |<session id>.
+// The kinds are START, END, SESSION, ASK, ASKEND and EDIT, and a line may end in |<session id>.
 // It answers liveness, the interrupt marker and the transcript API-error marker from its fields.
 type readEngine struct {
 	*fakeEngine
@@ -2404,6 +2430,8 @@ func (e *readEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
 			signal.Kind = SessionSignalAsk
 		case "ASKEND":
 			signal.Kind = SessionSignalAskEnd
+		case "EDIT":
+			signal.Kind = SessionSignalFileEdit
 		}
 		signals = append(signals, signal)
 	}

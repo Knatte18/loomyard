@@ -94,6 +94,7 @@ type Spec struct {
 	PermissionMode string
 	// ResumeSessionID, when non-empty, names an existing session the engine launches instead of minting one.
 	// The run takes that session over.
+	// When the record in ResumeRunDir holds this id, the run may take over a newer one of the same run.
 	// Validation does not inspect the field.
 	// Whether the session can be resumed at all is decided through the optional SessionResumer capability.
 	ResumeSessionID string

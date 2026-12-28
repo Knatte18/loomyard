@@ -851,7 +851,7 @@ func (c *orchCLI) relaunchStrand(st orchengine.State, strand reedengine.StrandSt
 		return "", "", err
 	}
 	if remoteControlName != "" && checkpointRead {
-		c.markLaunchedRemoteControl(started, st.SessionID, checkpoint)
+		c.markLaunchedRemoteControl(started, source == orchengine.SourceResume, st.SessionID, checkpoint)
 	}
 	logger.Info("orch: launched orchestrator session", "strandGUID", started.GUID, "sessionID", started.SessionID, "promptSource", source, "abandonedSessionID", abandoned)
 	if source == orchengine.SourceResume {

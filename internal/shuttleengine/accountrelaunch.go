@@ -254,7 +254,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	}
 	spec, copied, err := run.relaunchSpec(launch)
 	if errors.Is(err, ErrNoTranscript) && launch != relaunchFresh {
-		logger.Warn("shuttle: the session's transcript is in no known directory; relaunching it fresh", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "error", err)
+		logger.Warn("shuttle: the session's transcript is in no known directory; relaunching it fresh", "strandGUID", run.state.StrandGUID, "sessionID", run.resumableSessionID(), "error", err)
 		spec, copied, err = run.relaunchSpec(relaunchFresh)
 	}
 	if err != nil {
@@ -337,11 +337,14 @@ func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
 		if run.state.SessionID == "" {
 			return Spec{}, false, errors.New("the run records no session to resume")
 		}
-		spec.ResumeSessionID = run.state.SessionID
+		spec.ResumeSessionID = run.resumableSessionID()
 		spec.ResumeRunDir = run.runDir
 		spec.Prompt = accountSwitchContinueLine
 		spec.SkipSkillLoadTurn = true
 		spec.TranscriptCopied = false
+		if err := checkNewerSessionUnheld(run.engine, run.state, spec.ResumeSessionID); err != nil {
+			return Spec{}, false, err
+		}
 	case relaunchFresh:
 		spec.ResumeSessionID = ""
 		spec.ResumeRunDir = ""

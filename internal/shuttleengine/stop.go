@@ -276,14 +276,17 @@ func (r *Runner) recordStop(runDir, guid string, interrupted bool) error {
 // It is the unknown reading when the set no longer holds the engine, or the engine has no UsageReader.
 func (r *Runner) reportRecordedSession(rs RunState, outcome Outcome) {
 	engine, engineName, err := r.engineFor(rs)
-	usage := SessionUsage{}
+	sessionID, usage := rs.SessionID, SessionUsage{}
 	if err != nil {
 		engineName = rs.Engine
-	} else if reader, ok := engine.(UsageReader); ok {
-		usage = reader.SessionUsage(rs.SessionID, r.paneCwd)
+	} else {
+		sessionID = currentSessionID(engine, rs)
+		if reader, ok := engine.(UsageReader); ok {
+			usage = reader.SessionUsage(sessionID, r.paneCwd)
+		}
 	}
 	r.reportSessionEnd(SessionEnd{
-		SessionID: rs.SessionID,
+		SessionID: sessionID,
 		Engine:    engineName,
 		Role:      rs.Role,
 		Model:     rs.Model,

@@ -212,7 +212,7 @@ func ifAbsentAddRelaunchesAShellOnlyPane(t *testing.T) {
 		t.Fatalf("SaveState: %v", err)
 	}
 
-	e.SetRevival(func(string) string { return ": revived" })
+	e.SetRevival(func(Strand, string) string { return ": revived" })
 	got, err := e.AddStrand(AddSpec{IfAbsent: true, NameOverride: "claude", Cmd: "sleep 600", Display: render.Display{Anchor: render.AnchorOwnWindow}})
 	if err != nil {
 		t.Fatalf("AddStrand(--if-absent): %v", err)
@@ -1328,7 +1328,7 @@ func strandOpsOnOneSession(t *testing.T) {
 			}
 		}
 
-		e.SetRevival(func(string) string { return ": revived" })
+		e.SetRevival(func(Strand, string) string { return ": revived" })
 		t.Cleanup(func() { e.SetRevival(nil) })
 		result, err := e.Resume()
 		if err != nil {

@@ -26,24 +26,25 @@ import (
 // and when a stop had already made the record terminal:
 // that record is left as it is, and the new strand and a removable old one are removed.
 func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, err error) {
-	if run.state.SessionID == "" {
+	sessionID := run.currentSessionID()
+	if sessionID == "" {
 		return Result{}, false, errors.New("the run records no session to resume")
 	}
 	finder, ok := run.engine.(SessionHolderFinder)
 	if !ok {
 		return Result{}, false, fmt.Errorf("engine %q cannot name the process holding a session, so a resume could run the session twice", run.engineName)
 	}
-	holder, held, err := finder.SessionHolder(run.state.SessionID)
+	holder, held, err := finder.SessionHolder(sessionID)
 	if err != nil {
-		return Result{}, false, fmt.Errorf("look for a process holding session %q: %w", run.state.SessionID, err)
+		return Result{}, false, fmt.Errorf("look for a process holding session %q: %w", sessionID, err)
 	}
 	if held {
-		return Result{}, false, fmt.Errorf("process %d still holds session %q in a pane reed cannot address", holder, run.state.SessionID)
+		return Result{}, false, fmt.Errorf("process %d still holds session %q in a pane reed cannot address", holder, sessionID)
 	}
 
 	runner := run.runner
 	spec := run.launchSpec()
-	spec.ResumeSessionID = run.state.SessionID
+	spec.ResumeSessionID = run.resumableSessionID()
 	spec.ResumeRunDir = run.runDir
 	spec.Prompt = text
 	// The resumed session keeps the skills it loaded, so its first turn is the re-prompt itself.
@@ -54,7 +55,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 		return Result{}, false, err
 	}
 	if warning != "" {
-		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", run.state.SessionID, warning)
+		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", spec.ResumeSessionID, warning)
 	}
 	startupEventsOffset := eventsSize(run.state.EventsPath)
 	launch, err := run.engine.Prepare(run.runDir, spec, runner.cfg)

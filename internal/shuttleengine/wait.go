@@ -1546,7 +1546,7 @@ func (run *Run) finishedDespiteMechanismFailure() (Result, error, bool) {
 // the caller keeps the handles it needs to diagnose, resume, or tear down the run.
 func (run *Run) identity() Result {
 	return Result{
-		SessionID:  run.state.SessionID,
+		SessionID:  run.currentSessionID(),
 		StrandGUID: run.state.StrandGUID,
 		RunDir:     run.runDir,
 		Engine:     run.engineName,
@@ -1733,7 +1733,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	run.logSessionState(true)
 	result := Result{
 		Outcome:     outcome,
-		SessionID:   run.state.SessionID,
+		SessionID:   run.currentSessionID(),
 		StrandGUID:  run.state.StrandGUID,
 		RunDir:      run.runDir,
 		Engine:      run.engineName,
@@ -1783,7 +1783,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	}
 
 	if reader, ok := run.engine.(UsageReader); ok {
-		result.Usage = reader.SessionUsage(run.state.SessionID, run.runner.paneCwd)
+		result.Usage = reader.SessionUsage(result.SessionID, run.runner.paneCwd)
 	}
 	// An attached run's spec is rebuilt without its role and model, which its record still holds.
 	role, model := run.spec.Role, run.spec.Model
@@ -1816,7 +1816,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 			// Do not return identity() here: it is for the mechanism-failure exits, where no outcome was reached.
 			// Here one was, and the identity fields alone would make a run that finished look like one that never classified.
 			// ForkAudit stays nil, which means "not audited".
-			return result, fmt.Errorf("shuttle: audit forks for session %q: %w", run.state.SessionID, err)
+			return result, fmt.Errorf("shuttle: audit forks for session %q: %w", result.SessionID, err)
 		}
 		result.ForkAudit = &audit
 	}
@@ -1834,7 +1834,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	}
 
 	run.logEndedShells(result.EndedShells, strandRemoved)
-	logger.Info("shuttle: run finished", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "outcome", string(outcome), "deathCause", result.DeathCause, "cleanedUp", cleaned)
+	logger.Info("shuttle: run finished", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", result.SessionID, "outcome", string(outcome), "deathCause", result.DeathCause, "cleanedUp", cleaned)
 	return result, nil
 }
 

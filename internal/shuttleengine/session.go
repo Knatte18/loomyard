@@ -271,6 +271,7 @@ func (r *Runner) RenewAccount(guid string, always bool) (RunAccountRenewal, erro
 	if err != nil {
 		return renewal, err
 	}
+	renewal.SessionID = resumableSessionID(engine, state)
 	keeper, ok := engine.(AccountKeeper)
 	if !ok {
 		return renewal, nil
@@ -484,7 +485,8 @@ func (r *Runner) TurnOnRemoteControl(guid, name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	checkpoint, err := r.remoteControlCheckpoint(engine, state.SessionID)
+	sessionID := currentSessionID(engine, state)
+	checkpoint, err := r.remoteControlCheckpoint(engine, sessionID)
 	if err != nil {
 		return false, err
 	}
@@ -503,9 +505,9 @@ func (r *Runner) TurnOnRemoteControl(guid, name string) (bool, error) {
 	if err != nil && !errors.Is(err, ErrSubmissionNotLanded) {
 		return false, err
 	}
-	connected, awaitErr := r.awaitRemoteControl(engine, state.SessionID, checkpoint)
+	connected, awaitErr := r.awaitRemoteControl(engine, sessionID, checkpoint)
 	if awaitErr != nil {
-		logger.Warn("shuttle: could not read whether the session's remote control connected after its command landed", "strandGUID", guid, "sessionID", state.SessionID, "err", awaitErr)
+		logger.Warn("shuttle: could not read whether the session's remote control connected after its command landed", "strandGUID", guid, "sessionID", sessionID, "err", awaitErr)
 		return false, err
 	}
 	return connected, err

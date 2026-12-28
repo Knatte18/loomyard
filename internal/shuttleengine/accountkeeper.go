@@ -127,7 +127,7 @@ type RunAccountRenewal struct {
 	AccountRenewal
 	// RunDir is the run's directory, whose record names the account a resume of the run takes.
 	RunDir string
-	// SessionID is the session the run records, which a resume continues.
+	// SessionID is the session a resume of the run continues, which may differ from the one the run's record holds.
 	SessionID string
 }
 

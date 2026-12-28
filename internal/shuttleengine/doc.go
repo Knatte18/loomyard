@@ -135,6 +135,7 @@
 // A Spec that also sets EndsWithSession needs no stop:
 // as an opened session does, its strand removes itself when the provider exits, and a resume drops it.
 // A Spec with ResumeSessionID resumes that session through the engine's resume capability.
+// When the run it names holds that session under an older id, the start resumes the newer one.
 // Its ResumeRunDir names the run directory whose record holds the account the session ran under.
 // The resume stays on that account.
 // Once the resumed session is up, the run that directory holds is set aside.
@@ -169,6 +170,18 @@
 // Once a start of those output files is up, the earlier run is set aside and never resumed again.
 // Runner.RetireInterruptedRuns sets aside every interrupted run, for a deliberate restart.
 // A run that timed out, ended on API errors or was stopped on purpose is never resumed.
+//
+// A provider may give a session a new id, as at a resume, while RunState.SessionID keeps the id the launch named.
+// Every holder lookup, usage read and fork read of a run therefore takes the newest id its events name.
+// Forks and usage recorded only under an earlier id of the same run are not read.
+// Usage may therefore be short,
+// and a cluster round whose forks ran before the new id fails its fork count when the new session's record lacks them.
+// A resume takes the newest id a turn end or a file edit names, else the recorded one.
+// The provider keeps no transcript for a session that never took a turn.
+// A live holder of a newer id than the resumed one refuses a resume that shuttle launches;
+// the replay of a stored line makes no holder check.
+// Only events past RunState.LaunchOffset count, since earlier ones may name a session a relaunch replaced.
+// CurrentSessionRevival puts the resumed id into a strand's stored resume line when that line is replayed.
 //
 // # Attach
 //

@@ -274,7 +274,11 @@ func TestRunner_StopStepRuns_StopsOnlyTheStepsRuns(t *testing.T) {
 	}
 	fake := &fakeReed{StatusQueue: []reedengine.StatusResult{{Strands: strands}}}
 	engine := &resumableFakeEngine{fakeEngine: &fakeEngine{}, heldSessions: map[string]int{"session-held": 4242}}
-	fx := newFixture(t, fake, engine, withConfig(fastConfig), withSeparateRunDir())
+	fx := newFixture(t, fake, &signalingFakeEngine{engine}, withConfig(fastConfig), withSeparateRunDir())
+	renamedEvents := filepath.Join(t.TempDir(), eventsFileName)
+	if err := os.WriteFile(renamedEvents, []byte("TURN_START|session-held\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	finishedFile := filepath.Join(t.TempDir(), "finished.md")
 	touchOutputFile(t, finishedFile)
 	seed := func(id string, record RunState) string {
@@ -304,6 +308,8 @@ func TestRunner_StopStepRuns_StopsOnlyTheStepsRuns(t *testing.T) {
 		"cleared":      seed("run-9", RunState{StrandGUID: "guid-cleared", StrandName: "name-cleared", SessionID: "session-free", Outcome: runOutcomeRunning, Step: &tie}),
 		"held":         seed("run-91", RunState{StrandGUID: "guid-held", StrandName: "name-held", SessionID: "session-held", Outcome: runOutcomeRunning, Step: &tie}),
 		"finished":     seed("run-92", RunState{StrandGUID: "guid-finished", StrandName: "name-finished", SessionID: "session-free", OutputFiles: []string{finishedFile}, Outcome: runOutcomeRunning, Step: &tie}),
+		// Its session runs on under an id the record does not hold.
+		"renamed": seed("run-96", RunState{StrandGUID: "guid-renamed", StrandName: "name-renamed", SessionID: "session-free", EventsPath: renamedEvents, Outcome: runOutcomeRunning, Step: &tie}),
 		// Its session is one a live process holds, which a run with no relaunching mark would be left running for.
 		"relaunching": seed("run-94", RunState{
 			StrandGUID: "guid-relaunching", StrandName: "name-relaunching", SessionID: "session-held", Outcome: runOutcomeRunning, Step: &tie,
@@ -321,15 +327,15 @@ func TestRunner_StopStepRuns_StopsOnlyTheStepsRuns(t *testing.T) {
 		t.Fatalf("StopStepRuns() error = %v", err)
 	}
 	if !slices.Equal(report.Stopped, []string{"name-tied", "name-dead-own", "name-dead-window0", "name-untracked", "name-cleared", "name-relaunching", "name-relaunching-past"}) ||
-		!slices.Equal(report.Held, []string{"name-held"}) || !slices.Equal(report.Finished, []string{"name-finished"}) ||
+		!slices.Equal(report.Held, []string{"name-held", "name-renamed"}) || !slices.Equal(report.Finished, []string{"name-finished"}) ||
 		!slices.Equal(report.Untied, []string{"name-untied"}) || len(report.Failed) != 0 {
-		t.Errorf("report = %+v; want the unheld tied runs stopped, the held one and the finished one listed, and the untied one listed", report)
+		t.Errorf("report = %+v; want the unheld tied runs stopped, the held ones and the finished one listed, and the untied one listed", report)
 	}
 	if len(fake.RemoveStrandCalls) != 4 || fake.RemoveStrandCalls[0].GUID != "guid-tied" || fake.RemoveStrandCalls[1].GUID != "guid-dead-own" ||
 		fake.RemoveStrandCalls[2].GUID != "guid-relaunching" || fake.RemoveStrandCalls[3].GUID != "guid-relaunching-past" {
 		t.Errorf("RemoveStrand calls = %v; want the removals of guid-tied, guid-dead-own, guid-relaunching and guid-relaunching-past", fake.RemoveStrandCalls)
 	}
-	for name, wantOutcome := range map[string]string{"tied": runOutcomeStopped, "other": runOutcomeRunning, "untied": runOutcomeRunning, "terminal": "died", "dead-own": runOutcomeStopped, "dead-window0": runOutcomeStopped, "untracked": runOutcomeStopped, "cleared": runOutcomeStopped, "held": runOutcomeRunning, "finished": runOutcomeRunning, "relaunching": runOutcomeStopped, "relaunching-past": runOutcomeStopped} {
+	for name, wantOutcome := range map[string]string{"tied": runOutcomeStopped, "other": runOutcomeRunning, "untied": runOutcomeRunning, "terminal": "died", "dead-own": runOutcomeStopped, "dead-window0": runOutcomeStopped, "untracked": runOutcomeStopped, "cleared": runOutcomeStopped, "held": runOutcomeRunning, "renamed": runOutcomeRunning, "finished": runOutcomeRunning, "relaunching": runOutcomeStopped, "relaunching-past": runOutcomeStopped} {
 		record, _, err := loadRunState(dirs[name])
 		if err != nil {
 			t.Fatalf("loadRunState %s: %v", name, err)
