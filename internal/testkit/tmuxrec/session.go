@@ -187,7 +187,7 @@ func RecordSession(t testing.TB, rec *Recorder, startupTimeoutS int) *Session {
 // PlaySession builds a session whose reed answers from the package's recording named name.
 // The runner's startup timeout is the one the recording was made under.
 // It skips the test on an operating system other than the recording's, whose tmux calls differ.
-// A call the recording holds no answer to fails in reed; the returned replay lists those calls for the test to check.
+// A call the recording holds no answer to fails in reed, and the test fails at cleanup, naming each such call.
 func PlaySession(t testing.TB, name string) (*Session, *Replay) {
 	t.Helper()
 	rec, err := Embedded(name)
@@ -197,7 +197,9 @@ func PlaySession(t testing.TB, name string) (*Session, *Replay) {
 	if rec.Source.OS != runtime.GOOS {
 		t.Skipf("tmuxrec: no recording %s made on %s; the stored one was made on %s", name, runtime.GOOS, rec.Source.OS)
 	}
-	return replaySession(t, name, rec)
+	session, replay := replaySession(t, name, rec)
+	t.Cleanup(func() { replay.CheckAnswered(t) })
+	return session, replay
 }
 
 // IdleSession builds a session whose reed answers from the package's recording named name.
@@ -231,9 +233,8 @@ func PlayOutside(t testing.TB, name, session string) reedengine.Outside {
 	}
 	replay := NewReplay(name, rec, Bindings{sessionPlaceholder: session})
 	t.Cleanup(func() {
-		if unanswered := replay.Unanswered(); len(unanswered) > 0 {
-			t.Errorf("recording %s holds no answer to %q", name, unanswered)
-		} else if replay.answeredCount() == 0 {
+		replay.CheckAnswered(t)
+		if len(replay.Unanswered()) == 0 && replay.answeredCount() == 0 {
 			t.Errorf("recording %s answered no call", name)
 		}
 	})

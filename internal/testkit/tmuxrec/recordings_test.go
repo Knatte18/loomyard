@@ -20,11 +20,6 @@ func TestRecordings_Replay(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			session, replay := tmuxrec.PlaySession(t, name)
-			t.Cleanup(func() {
-				if unanswered := replay.Unanswered(); len(unanswered) > 0 {
-					t.Errorf("recording %s holds no answer to %q", name, unanswered)
-				}
-			})
 			rec, err := tmuxrec.Embedded(name)
 			if err != nil {
 				t.Fatalf("Embedded(%q) error = %v", name, err)
@@ -37,7 +32,7 @@ func TestRecordings_Replay(t *testing.T) {
 				t.Errorf("readings over the replay mismatch (-recorded +got):\n%s", diff)
 			}
 			if remaining := replay.Remaining(); len(remaining) > 0 {
-				t.Errorf("recorded changes the scenario never made: %q", remaining)
+				t.Errorf("recorded changes the scenario never made: %q; to write every recording again: %s", remaining, tmuxrec.RecordCommand)
 			}
 		})
 	}

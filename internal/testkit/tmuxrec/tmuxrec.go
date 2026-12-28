@@ -19,7 +19,8 @@
 // The package's tier0 test replays every scenario over its recording.
 // Its tier2 test drives each scenario over real tmux and compares what reed read with the recording.
 // Run with -tmuxrec.write, the tier2 test writes each recording again instead.
-// It writes them only on the machine that holds the directory, so its command runs the tier there.
+// RecordCommand is the command that does so, for every recording in one run.
+// A change to the calls reed makes outside needs that one run, and a replay it breaks names the command.
 package tmuxrec
 
 import (
@@ -34,11 +35,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
+
+// RecordCommand writes every recording of the package again, in one run from the repository root.
+// It runs on this machine, since a run on another host cannot reach the directory it writes into.
+const RecordCommand = "lym gate test --tier 2 --host local ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write=testdata"
 
 // Call kinds: a tmux subcommand, a pane-age read of the process table and a memory-scope move of the user manager.
 const (
@@ -310,6 +316,16 @@ func (r *Replay) Unanswered() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.unanswered)
+}
+
+// CheckAnswered fails t when the recording held no answer for a call.
+// The failure lists each such call and names the command that writes every recording again.
+func (r *Replay) CheckAnswered(t testing.TB) {
+	t.Helper()
+	if unanswered := r.Unanswered(); len(unanswered) > 0 {
+		t.Errorf("recording %s holds no answer to %q; if the change means to make these calls, write every recording again with one run of: %s",
+			r.name, unanswered, RecordCommand)
+	}
 }
 
 // answeredCount returns how many calls were answered from the recording.

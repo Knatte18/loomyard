@@ -3631,6 +3631,7 @@ Seeded files carry production's hash stamp.
 `internal/testkit/shedcheckkit` checks an assembled OnDone/OnStuck producer graph for structural defects.
 `internal/testkit/tmuxrec` replays recorded tmux, process-table and user-manager answers below `reedengine`,
 through `reedengine.NewOver`.
+Its `RecordCommand` writes every recording again in one run, and a replay that lacks an answer names it.
 `internal/testkit/ghrec` replays recorded GitHub answers below `pullrequest.Client`,
 through the go-github client its replay hands `pullrequest.NewWithClient`.
 `internal/testkit/issuerec` holds recorded GitHub answers to the read of an issue's edits.

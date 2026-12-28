@@ -84,6 +84,11 @@ A test may stand in for one, under these rules.
   the fields, the event kinds and how a screen is classified, never free text.
   It lives in the tier that needs the real thing, as [PATTERN-test-speed](PATTERN-test-speed.md) names them.
 
+A change to the calls `reedengine` makes to tmux, the process table or the user manager
+when it starts, reads, lists, pastes into or stops a session
+breaks the replays of `internal/testkit/tmuxrec` in every package that makes those calls over one.
+The same change writes all its recordings again, with one run of the command `tmuxrec.RecordCommand` holds.
+
 The network module's boundaries:
 
 - systemd (`systemctl` and `loginctl`): `farmkit.Systemd` replays the recordings in `lymnet/testkit/farmkit/testdata/`,

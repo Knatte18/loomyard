@@ -70,12 +70,7 @@ func (c *countedSessions) StopStrand(guid string) error {
 // newPRSessionWorld builds a session world and fails the test when its reed asks what the recording cannot answer.
 func newPRSessionWorld(t testing.TB) *prSessionWorld {
 	t.Helper()
-	session, replay := tmuxrec.PlaySession(t, recordingStartStop)
-	t.Cleanup(func() {
-		if unanswered := replay.Unanswered(); len(unanswered) > 0 {
-			t.Errorf("recording %s holds no answer to %q", recordingStartStop, unanswered)
-		}
-	})
+	session, _ := tmuxrec.PlaySession(t, recordingStartStop)
 	return &prSessionWorld{
 		session:     session,
 		counted:     &countedSessions{Runner: session.Runner},

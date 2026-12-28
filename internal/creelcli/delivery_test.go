@@ -222,11 +222,7 @@ func replayRunningStrand(t *testing.T, session string) reedengine.Outside {
 	}
 	recording.Calls = recording.Calls[listing : listing+2]
 	replay := tmuxrec.NewReplay(name, recording, tmuxrec.Bindings{"{session}": session})
-	t.Cleanup(func() {
-		if unanswered := replay.Unanswered(); len(unanswered) > 0 {
-			t.Errorf("recording %s holds no answer to %q", name, unanswered)
-		}
-	})
+	t.Cleanup(func() { replay.CheckAnswered(t) })
 	return replay.Outside(nil)
 }
 

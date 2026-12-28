@@ -23,10 +23,6 @@ import (
 // writeDir, when set, is the directory the real-tmux test writes each scenario's recording into, instead of comparing.
 var writeDir = flag.String("tmuxrec.write", "", "write the recordings again from real tmux into this directory")
 
-// recordCommand is the command a recording names as its source.
-// It runs the tier on this machine, since a run on another host cannot reach the directory it writes into.
-const recordCommand = "lym gate test --tier 2 --host local ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write <dir>"
-
 // realTmux returns the run of tmuxPath on the server of the -L socket key socket:
 // a server it starts reads no operator config,
 // and a failure carries tmux's standard error in its text.
@@ -67,7 +63,7 @@ func TestRecordings_RealTmux(t *testing.T) {
 			got := scenario.run(t, session)
 			checkListingAgrees(t, got)
 
-			rec, err := recorder.Recording(recordCommand, session, got)
+			rec, err := recorder.Recording(tmuxrec.RecordCommand, session, got)
 			if err != nil {
 				t.Fatalf("Recording() error = %v", err)
 			}
@@ -82,7 +78,7 @@ func TestRecordings_RealTmux(t *testing.T) {
 				t.Fatalf("Load() error = %v", err)
 			}
 			if diff := cmp.Diff(stored.Readings, rec.Readings); diff != "" {
-				t.Errorf("readings over real tmux mismatch (-recorded +got):\n%s", diff)
+				t.Errorf("readings over real tmux mismatch (-recorded +got):\n%s\nto write every recording again: %s", diff, tmuxrec.RecordCommand)
 			}
 		})
 	}

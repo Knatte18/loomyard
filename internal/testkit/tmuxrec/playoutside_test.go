@@ -41,7 +41,9 @@ func TestPlayOutside_FailsAtCleanup(t *testing.T) {
 		{
 			"ACallTheRecordingCannotAnswer",
 			[]string{"pr-other"},
-			[]string{`recording session-not-started holds no answer to ["tmux has-session -t =pr-other"]`},
+			[]string{`recording session-not-started holds no answer to ["tmux has-session -t =pr-other"]; ` +
+				"if the change means to make these calls, write every recording again with one run of: " +
+				"lym gate test --tier 2 --host local ./internal/testkit/tmuxrec -- -run TestRecordings_RealTmux -tmuxrec.write=testdata"},
 		},
 		{"NoCallAtAll", nil, []string{"recording session-not-started answered no call"}},
 	}
