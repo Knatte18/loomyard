@@ -678,6 +678,7 @@ func (h *noticeHarness) newProducer() shedengine.ShedProducer {
 			return h.notifyQueued, nil
 		},
 		OrchStrandRecorded: func() (bool, error) { return h.strand, nil },
+		NoticeOrch:         func() (string, error) { return "ly:orch", nil },
 		StopReport: func() (string, time.Time, bool, error) {
 			return h.reportPath, h.reportAt, h.reportFound, nil
 		},

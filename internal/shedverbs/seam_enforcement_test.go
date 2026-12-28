@@ -23,7 +23,9 @@ import (
 // the only path sources admitted into this package, which name the logger's own sink location.
 // gopanic is admitted so a panic on a goroutine this package starts reaches the catcher its context carries;
 // it brings no path resolution with it.
+// agentname is admitted to read the strand name in a pause's caller label; it imports the standard library only.
 var shedverbsAllowedImports = []string{
+	"github.com/Knatte18/loomyard/internal/agentname",
 	"github.com/Knatte18/loomyard/internal/buildvcs",
 	"github.com/Knatte18/loomyard/internal/clihelp",
 	"github.com/Knatte18/loomyard/internal/fsx",

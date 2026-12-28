@@ -244,6 +244,13 @@ func TestKnockOffs_StallChase(t *testing.T) {
 			},
 		},
 		{
+			name: "APauseATrialAskedForIsNotChased",
+			setup: func(_ *passHarness, f *noticeFake, _ *knockOffFake) {
+				f.child.State, f.child.Pause = "paused", PauseAsked
+			},
+			act: chaseThrice,
+		},
+		{
 			name:  "AParentDecisionAfterTheHaltNamesLymLoomResume",
 			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake) { s.decision = true },
 			act:   func(h *passHarness, _ *noticeFake, _ *knockOffFake) { h.probeAfter(11 * time.Minute) },

@@ -142,16 +142,33 @@ func TestNotice_DeliveryIsRecordedOnlyWhenQueuedAndRetriedWithinItsCaps(t *testi
 		return h
 	}
 
-	t.Run("AQueuedNoticeIsRecordedSent", func(t *testing.T) {
-		h := ready(t)
-		h.run(h.producer(), 7)
-		if len(h.notified) != 1 {
-			t.Errorf("notified = %v; want one notice over seven checks", h.notified)
-		}
-		if keys := readNoticeKeys(noticeEpisodeFile(h.scratch, "Run-Shed")); len(keys) != 1 || !strings.HasPrefix(keys[0], noticeStateChanged+"|blocked|") {
-			t.Errorf("episode keys = %v; want the sent notice's key", keys)
-		}
-	})
+	for _, tt := range []struct {
+		name        string
+		state       shedengine.State
+		pauseReason string
+		wantNotices int
+	}{
+		{name: "AQueuedNoticeIsRecordedSent", state: shedengine.StateBlocked, wantNotices: 1},
+		{name: "SoIsThatOfAPauseTheOperatorAskedFor", state: shedengine.StatePaused, pauseReason: "paused before Publish, as requested by operator", wantNotices: 1},
+		{name: "APauseTheReceivingOrchAskedForSendsNone", state: shedengine.StatePaused, pauseReason: "paused before Publish, as requested by ly:orch"},
+		{name: "APauseAnotherOrchAskedForIsSent", state: shedengine.StatePaused, pauseReason: "paused before Publish, as requested by ly:my-beam:orch", wantNotices: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := ready(t)
+			status := parked(tt.state)
+			status.PauseReason = tt.pauseReason
+			h.setStatus(status)
+			h.writeReport(h.clock.Now())
+			h.run(h.producer(), 7)
+			if len(h.notified) != tt.wantNotices {
+				t.Errorf("notified = %v; want %d notices over seven checks", h.notified, tt.wantNotices)
+			}
+			keys := readNoticeKeys(noticeEpisodeFile(h.scratch, "Run-Shed"))
+			if len(keys) != tt.wantNotices || (len(keys) == 1 && !strings.HasPrefix(keys[0], noticeStateChanged+"|"+string(tt.state)+"|")) {
+				t.Errorf("episode keys = %v; want the key of each sent notice", keys)
+			}
+		})
+	}
 
 	for _, tt := range []struct {
 		name  string

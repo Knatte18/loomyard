@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 )
 
 // driveNoticeTail ends every message the driver sends its parent.
@@ -45,6 +46,8 @@ type driveHandBack struct {
 	Relay      string
 	Judged     bool
 	Stamp      string
+	// NoticeOrch is the strand name of the orch the notices go to, empty when it is not known.
+	NoticeOrch string
 }
 
 // driveNotices returns the messages a hand-back sends its parent, each ending in driveNoticeTail.
@@ -52,6 +55,7 @@ type driveHandBack struct {
 // The parent notice and a question are sent, watched or not.
 // When neither applies, a line naming the run-id and the stop report is sent for a stop that is not done,
 // if the run is unwatched or the stop is a blocked one the tackler or the arbiter was asked to judge.
+// A pause a trial or the receiving orch asked for gets no such line.
 // A question and a run-id line also carry reason, the stop's own, on one line.
 // Every notice ends with h.Stamp.
 func driveNotices(h driveHandBack, reason string, watched bool) []string {
@@ -65,13 +69,32 @@ func driveNotices(h driveHandBack, reason string, watched bool) []string {
 	}
 	done := h.Stop.Key().State == string(shedengine.StateDone)
 	judgedBlocked := h.Judged && h.Stop.Key().State == string(shedengine.StateBlocked)
-	if (!watched || judgedBlocked) && len(notices) == 0 && !done {
+	if (!watched || judgedBlocked) && len(notices) == 0 && !done && !pausedAsAsked(h.Stop, h.NoticeOrch) {
 		notices = append(notices, fmt.Sprintf("Run %s stopped; stop report %s. Reason: %s. %s", h.RunID, h.ReportPath, reason, driveNoticeTail))
 	}
 	for i := range notices {
 		notices[i] += h.Stamp
 	}
 	return notices
+}
+
+// pausedAsAsked reports whether stop is a pause a trial or the orch receiver asked for.
+func pausedAsAsked(stop Stop, receiver string) bool {
+	return stop.Key().State == string(shedengine.StatePaused) && shedverbs.PausedAsAsked(stop.Reason, receiver)
+}
+
+// noticeOrch returns the strand name of the orch the notices go to.
+// It is empty for a nil seam and for a name that does not read.
+func noticeOrch(d HandBackDeps, runID string) string {
+	if d.NoticeOrch == nil {
+		return ""
+	}
+	name, err := d.NoticeOrch()
+	if err != nil {
+		logger.Warn("sheddriver: drive: orch name lookup failed; an orch's pause is told", "run", runID, "error", err)
+		return ""
+	}
+	return name
 }
 
 // driveReport is the content of a stop report.
@@ -136,6 +159,9 @@ type HandBackDeps struct {
 	Notify func(stop Stop, line string) (sent bool, err error)
 	// OrchRecorded reports whether an orch strand is recorded to receive a notice.
 	OrchRecorded func() (bool, error)
+	// NoticeOrch returns the strand name of the orch a notice goes to, which is not told of a pause it asked for.
+	// An error or an empty name is an orch that is not known, and so is a nil NoticeOrch.
+	NoticeOrch func() (string, error)
 	// Park records the stop report at reportPath as the run's park.
 	Park func(reportPath string) error
 	// Now is the clock.
@@ -145,13 +171,20 @@ type HandBackDeps struct {
 // handBackRun sends the hand-back's notices, writes the stop report and parks the run.
 // Each notice goes to the recipe's notify seam when an orch strand is recorded;
 // otherwise the line is logged and posted nowhere, and the report alone carries it.
+// A pause a trial or the receiving orch asked for that sends no notice is logged, and the report says so.
 // Every send, declined send, failed send and unqueued line is one line of the report.
 // The report is written at ReportPath, creating its directory.
 // The run is parked after the report is written.
 // Releasing the driver lock and exiting are the caller's.
 func handBackRun(d HandBackDeps, h driveHandBack, report driveReport, watched bool) error {
 	report.At = d.Now()
-	if notices := driveNotices(h, report.Reason, watched); len(notices) > 0 {
+	h.NoticeOrch = noticeOrch(d, h.RunID)
+	notices := driveNotices(h, report.Reason, watched)
+	if len(notices) == 0 && pausedAsAsked(h.Stop, h.NoticeOrch) {
+		logger.Info("sheddriver: drive: the run paused as a trial or the receiving orch asked; no notice", "run", h.RunID, "reason", h.Stop.Reason)
+		report.Sends = append(report.Sends, "none, a trial or the receiving orch asked for the pause")
+	}
+	if len(notices) > 0 {
 		orchRecorded, err := d.OrchRecorded()
 		if err != nil {
 			logger.Warn("sheddriver: drive: orch strand lookup failed; queueing no notice", "run", h.RunID, "error", err)

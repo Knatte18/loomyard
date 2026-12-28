@@ -314,6 +314,35 @@ func TestModule_CarriesTheBoardPathWithAutoOn(t *testing.T) {
 	}
 	hand(autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: "board tidy after 1 landing: report " + noneReport, ReportPath: noneReport},
 		autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed})
+	// One that also says it leaves nothing to decide is mailed to no one, however often it is handed.
+	unasked := filepath.Join(root, "tidy-unasked.md")
+	if err := os.WriteFile(unasked, []byte("# Board tidy\n\n## Removals\n\n- none\n\n## Left to decide\n\n- none\n"), 0o644); err != nil {
+		t.Fatalf("os.WriteFile(%s) = %v; want nil", unasked, err)
+	}
+	for range 2 {
+		hand(autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: "board tidy after 1 landing: report " + unasked, ReportPath: unasked},
+			autonomyengine.Outcome{Kind: autonomyengine.OutcomeNothingAsked})
+	}
+	// Anything a report holds under either heading asks, in whatever form it stands there.
+	for _, tt := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"nothing-asked", "# Board tidy\n\nAmended `x`.\n\n## Removals\n\n- none\n\n## Left to decide\n\n- none\n", true},
+		{"matter-left", "# Board tidy\n\n## Removals\n\n- none\n\n## Left to decide\n\n- `x` changes scope\n", false},
+		{"removal", "# Board tidy\n\n## Removals\n\n- `y` revised `2026-10-25T12:00:00Z` commit `abc123`\n\n## Left to decide\n\n- none\n", false},
+		{"removal-under-another-marker", "# Board tidy\n\n## Removals\n\n* `y` revised `2026-10-25T12:00:00Z` commit `abc123`\n\n## Left to decide\n\n- none\n", false},
+		{"matter-under-a-subheading", "# Board tidy\n\n## Removals\n\n- none\n\n## Left to decide\n\n- none\n\n### Scope\n\n- `x` changes scope\n", false},
+	} {
+		path := filepath.Join(root, "tidy-"+tt.name+".md")
+		if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
+			t.Fatalf("os.WriteFile(%s) = %v; want nil", path, err)
+		}
+		if got := autonomyengine.TidyReportAsksNothing(path); got != tt.want {
+			t.Errorf("TidyReportAsksNothing(%s) = %t; want %t", tt.name, got, tt.want)
+		}
+	}
 	// The tidy report's removals: only the unchanged plain note goes,
 	// and its waiter no longer waits on it.
 	report := filepath.Join(root, "tidy.md")
@@ -324,7 +353,7 @@ func TestModule_CarriesTheBoardPathWithAutoOn(t *testing.T) {
 		"- `edited` revised `" + agentRead + "` commit `abc123`\n" +
 		"- `kept-by-cell` revised `" + agentRead + "` commit `abc123`\n" +
 		"- `studied` revised `" + agentRead + "` commit `abc123`\n" +
-		"\n## Filed\n\n- none\n"
+		"\n## Left to decide\n\n- none\n"
 	if err := os.WriteFile(report, []byte(body), 0o644); err != nil {
 		t.Fatalf("os.WriteFile(%s) = %v; want nil", report, err)
 	}

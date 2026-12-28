@@ -193,6 +193,9 @@ type InnerRunDeps struct {
 	// and the record is checked again once per notice probe.
 	// A nil OrchStrandRecorded resolves to reporting one recorded in NewInnerRun.
 	OrchStrandRecorded func() (bool, error)
+	// NoticeOrch returns the strand name of the orch the notices go to, which is not told of a pause it asked for.
+	// An error or an empty name is an orch that is not known, and so is a nil NoticeOrch.
+	NoticeOrch func() (string, error)
 	// StopReport returns the path of the stop report the child's driver parked on, and when its park marker was written.
 	// It reports found == false when the driver has not parked.
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.

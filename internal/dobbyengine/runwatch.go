@@ -54,6 +54,10 @@ type WatchReading struct {
 	ChildState string `json:"child_state,omitempty"`
 	ChildRow   string `json:"child_row,omitempty"`
 	ChildError string `json:"child_error,omitempty"`
+	// ChildPause is who asked for the pause the child stands at.
+	ChildPause PauseOrigin `json:"child_pause,omitempty"`
+	// AskedPause reports that the run is held by nothing but pauses a trial or the receiving orch asked for.
+	AskedPause bool `json:"asked_pause,omitempty"`
 	// WaitDied reports that a driver died while it waited out a network failure.
 	WaitDied bool `json:"wait_died,omitempty"`
 	// ChildEpisode is the child's history length plus its newest entry's folded repeats.
@@ -68,9 +72,11 @@ type WatchReading struct {
 }
 
 // compared returns the reading without the parts that make no change of their own:
-// its time, its reason texts, the pair directory, and the child's episode, which Episode carries while it counts.
+// its time, its reason texts, who asked for the child's pause and the pair directory.
+// The child's episode is left out too, since Episode carries it while it counts.
 func (r WatchReading) compared() WatchReading {
 	r.Since, r.BattenError, r.ChildError, r.PairDir, r.ChildEpisode = time.Time{}, "", "", "", 0
+	r.ChildPause = PauseNone
 	return r
 }
 
@@ -162,6 +168,7 @@ func (d *daemon) recordWatches(watches map[string]RunWatchState) bool {
 }
 
 // watchRun returns run's memory after this tick's reading, with the line it owes, if any.
+// A pause a trial or the receiving orch asked for owes none, and its line goes to the log alone.
 func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWatchState {
 	// Past Land the task's worktree, where its own setting lives, is torn down, so a read would answer a parent's.
 	if !run.PastLand || watch.Level == "" {
@@ -184,23 +191,28 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 		return watch
 	}
 	reading.WaitDied = run.WaitDied
+	reading.AskedPause = pausedAsAsked(run, reading)
 	last := watch.Last
 	watch.Last = &reading
 	if last != nil && reading.compared() == last.compared() {
 		return watch
 	}
 	// beam.land_notice is the one setting for landing mail, so the watch tells no landing at any level.
-	if watch.Level == RunWatchOff || reading.Run == string(runfsm.Landed) {
+	if reading.Run == string(runfsm.Landed) {
 		return watch
 	}
-	if watch.Level == RunWatchStops {
-		if !watchStop(reading, childCurrent) {
-			return watch
+	if watch.Level == RunWatchOff {
+		if reading.AskedPause {
+			d.logUnsentPause(now, run.Slug, reading)
 		}
-		if last != nil && reading.Run == last.Run && reading.BattenState == last.BattenState && reading.ChildState == last.ChildState &&
-			reading.ChildRead == last.ChildRead && reading.Episode == last.Episode && reading.WaitDied == last.WaitDied {
-			return watch
-		}
+		return watch
+	}
+	if watch.Level == RunWatchStops && (!watchStop(reading, childCurrent) || last != nil && sameWatchStop(reading, *last)) {
+		return watch
+	}
+	if reading.AskedPause {
+		d.logUnsentPause(now, run.Slug, reading)
+		return watch
 	}
 	// A held stop keeps no reading, so the tick after the hold ends reads it again and tells it.
 	// A resume of the run leaves no stop to tell.
@@ -216,6 +228,17 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 	return watch
 }
 
+// sameWatchStop reports whether the two readings show one stop.
+func sameWatchStop(a, b WatchReading) bool {
+	return a.Run == b.Run && a.BattenState == b.BattenState && a.ChildState == b.ChildState &&
+		a.ChildRead == b.ChildRead && a.Episode == b.Episode && a.WaitDied == b.WaitDied && a.AskedPause == b.AskedPause
+}
+
+// logUnsentPause logs the watch line of a pause a trial or the receiving orch asked for, which is sent to no one.
+func (d *daemon) logUnsentPause(now time.Time, slug string, reading WatchReading) {
+	d.logLine(now, "run watch "+slug+": "+watchLine(slug, reading)+"; not sent, since a trial or the receiving orch asked for the pause")
+}
+
 // readWatchedRun returns the reading of run.
 // The child part is read anew only when watch has no reading yet or a status file was written since the last child read;
 // otherwise, and when the child yields no status, it is that of the last reading.
@@ -228,7 +251,7 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 	reading = WatchReading{Run: string(run.Run), BattenState: run.State, BattenRow: run.Producer, BattenError: run.Error}
 	if last := watch.Last; last != nil {
 		reading.ChildRead, reading.ChildState, reading.ChildRow, reading.ChildError = last.ChildRead, last.ChildState, last.ChildRow, last.ChildError
-		reading.ChildEpisode, reading.PairDir = last.ChildEpisode, last.PairDir
+		reading.ChildPause, reading.ChildEpisode, reading.PairDir = last.ChildPause, last.ChildEpisode, last.PairDir
 	}
 	childModified := run.ChildStatusModified
 	written := watch.Last == nil || !run.StatusModified.Equal(watch.StatusSeen) || !run.ChildStatusModified.Equal(watch.ChildSeen)
@@ -252,7 +275,7 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 			if found {
 				childCurrent = true
 				reading.ChildRead, reading.ChildState, reading.ChildRow, reading.ChildError = true, child.State, child.CurrentProducer, child.Error
-				reading.ChildEpisode = child.HistoryLen + child.LastRepeats
+				reading.ChildPause, reading.ChildEpisode = child.Pause, child.HistoryLen+child.LastRepeats
 			}
 		}
 	}

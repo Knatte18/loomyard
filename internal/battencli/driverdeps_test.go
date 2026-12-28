@@ -77,6 +77,7 @@ func TestBattenDriverDeps(t *testing.T) {
 		"BoardSync":             deps.BoardSync != nil,
 		"HandBack.Notify":       deps.HandBack.Notify != nil,
 		"HandBack.OrchRecorded": deps.HandBack.OrchRecorded != nil,
+		"HandBack.NoticeOrch":   deps.HandBack.NoticeOrch != nil,
 		"HandBack.Park":         deps.HandBack.Park != nil,
 		"HandBack.Now":          deps.HandBack.Now != nil,
 	}

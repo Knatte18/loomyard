@@ -157,6 +157,7 @@
 //   - A front task is a task entry whose `front` is true, filed ahead of the worktree's other starts.
 //     While one is open, the worktree starts no other task, and the view shows those behind it as `front_first`.
 //     Deps.SettleFronts records an open front entry and runs the land action of one that landed.
+//     Its RetriedFaultError is posted once it has lasted 15 awake minutes, and any other error of it at once.
 //   - A released task whose slug has a finished run record carries the refusal in TaskView.StartRefusal,
 //     except a done motif run of a task whose recipe resolves to raddle, which the start clears.
 //   - Across machines only the owner machine's dobby of the parent runs.
@@ -573,7 +574,7 @@
 //     That part then tells the stop.
 //     A finished child is no stop, so a normal landing tells no stop,
 //     while a failed Land or Worktree-Teardown row stops batten and tells its own.
-//     A stop is new when the derived state, batten's or the child's state, whether the child is read or the episode changed.
+//     A stop is new when the derived, batten's or child's state, the child's being read, the episode or AskedPause changed.
 //     The episode is a history length plus its newest entry's folded repeats, so a repeated block at one row counts.
 //   - A halted child's stop that Deps.RunWatch.ArbiterHolds reads as held by its arbiter keeps no reading and owes no line.
 //     A resume by the arbiter then leaves no stop to tell, and its hand-on or a passed deadline tells the stop.
@@ -588,6 +589,8 @@
 //   - A run listed WaitDied, whose driver died while it waited, reads as one stop,
 //     and its line names the producer and failure class the wait record holds.
 //   - A landed run owes no line at any level, since `beam.land_notice` is the one setting for landing mail.
+//   - A run held only by pauses a trial or the receiving orch asked for owes no line: its line stands in the dobby log alone,
+//     and the paused child's halt is never chased. A halt under such a pause, and any other pause, is told.
 //   - The memory is State.Watches, keyed by slug, which outlives the run's entry in the pass records.
 //     It is dropped once the run is no longer listed, owes nothing and has no batten status.
 //   - An owed line stays in the memory until Deps.RunWatch.Post posts it, oldest first.
@@ -636,6 +639,7 @@
 //     The module removes each listed note the tidy-remove-note row gives it after reading it again.
 //     It mails the orch the rest.
 //     A no-report line goes to the module the same way.
+//   - A report with nothing in it for the orch or the operator is sent to no one and stands in the dobby log alone.
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
 //     Deps.UpkeepCall renders their gate call, and the agent files a board note for each failure they report.
 //     A dead-code note is labelled `enhancement`, and every other failure's note `bug`.
@@ -723,14 +727,18 @@
 //
 // The login keep:
 //
-//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, right after the archive tag expiry,
-//     at most once a minute.
+//   - Only the dobby wired with Deps.Logins.Accounts, the prime's, runs it, at most once a minute.
 //   - An account whose login runs out within two days, or ran out, posts one line to the orch through Deps.Notice,
 //     naming the step that logs it in again.
 //     State.Logins keeps the login end each notice named, so a restarted dobby posts no account twice;
 //     a new login moves the end, and the account is noticed anew once it nears that one.
 //     An account whose login end is not known posts nothing and keeps the notice it got.
 //     A failed post records nothing, so the next keep posts again.
+//
+// The farm thread watch:
+//
+//   - The prime's dobby tells the operator once of each change in the threads a farm names in its gate records.
+//     The line goes to Slack while the operator is away and Slack reaches them, else to the orch through Deps.Notice.
 //
 // The description rewrite:
 //
@@ -802,9 +810,9 @@
 //     Deps.CatchUp with no PullBolt means no catch-up.
 //   - While the catch-up is owed the tick spawns no pass, starts no task, takes no landing step and runs no tidy step.
 //     A failure retries with a doubling delay and records State.CatchUp as a CatchUpWait,
-//     which keeps when failures of its reason began.
-//     A wait on origin posts no notice of its own;
-//     the prime's push summary reports every live dobby's wait on origin past its threshold.
+//     which keeps when failures of its reason began and whether its notice went out.
+//     A refused registration is noticed at once, and any other failure once, after 15 awake minutes, fresh starts included.
+//     A wait on origin posts no notice of its own, since the push summary below reports it.
 //
 // The push summary:
 //

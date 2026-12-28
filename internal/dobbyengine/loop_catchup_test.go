@@ -203,31 +203,55 @@ func TestRun_CatchUp(t *testing.T) {
 		}
 	})
 
-	t.Run("any other failure records failed with its detail, posts one notice and a later success clears the wait", func(t *testing.T) {
+	t.Run("any other failure is logged at once, posts one notice after 15 awake minutes and a later success clears the wait", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, runningRun("r1"))
-		pulls := 0
-		h.d.deps.CatchUp = fakeCatchUpDeps(func() error {
-			pulls++
-			if pulls <= 2 {
-				return errors.New("the board diverged")
-			}
-			return nil
-		})
+		failure := errors.New("the board diverged")
+		h.d.deps.CatchUp = fakeCatchUpDeps(func() error { return failure })
 		h.d.catchUpOwed = true
+		logged := h.recordLog()
 
 		h.tick(false)
-		h.tick(false)
+		if !slices.Contains(*logged, "catch-up failed: dobbyengine: the catch-up could not pull Bolt: the board diverged") {
+			t.Errorf("log lines = %q; want the failure at its first tick", *logged)
+		}
+		h.clock.suspend(time.Hour)
+		h.tickAfter(14 * time.Minute)
+		if len(h.fake.notices) != 0 {
+			t.Errorf("notices after 14 awake minutes = %q; want none", h.fake.notices)
+		}
+		h.tickAfter(time.Minute)
+		h.tickAfter(time.Minute)
+		freshStart := func() {
+			t.Helper()
+			h.restartDobby()
+			// Another process's pid in the record makes the start read as fresh.
+			if err := UpdateState(h.d.geom.StatePath, func(s *State) error { s.PID = 1; return nil }); err != nil {
+				t.Fatalf("UpdateState() = %v; want nil", err)
+			}
+			if err := h.d.recordStart(); err != nil {
+				t.Fatalf("recordStart() = %v; want nil", err)
+			}
+		}
+		freshStart()
+		h.tickAfter(time.Minute)
+		freshStart()
+		failure = ErrOriginUnreachable
+		h.tickAfter(time.Minute)
+		failure = errors.New("the board diverged")
+		h.tickAfter(time.Minute)
+		h.tickAfter(16 * time.Minute)
 
 		wait := h.stateRecord().CatchUp
 		if wait == nil || wait.Reason != CatchUpWaitFailed || !strings.Contains(wait.Detail, "the board diverged") {
 			t.Errorf("recorded wait = %+v; want the failed wait with its detail", wait)
 		}
 		if len(h.fake.spawned) != 0 || len(h.fake.notices) != 1 || !strings.Contains(h.fake.notices[0], "the board diverged") {
-			t.Errorf("passes, notices = %d, %q; want no pass and one notice naming the detail", len(h.fake.spawned), h.fake.notices)
+			t.Errorf("passes, notices = %d, %q; want no pass and one notice naming the detail, a restart included", len(h.fake.spawned), h.fake.notices)
 		}
 
-		h.tick(false)
+		failure = nil
+		h.tickAfter(time.Minute)
 
 		if h.stateRecord().CatchUp != nil {
 			t.Errorf("recorded wait after the success = %+v; want it cleared", h.stateRecord().CatchUp)

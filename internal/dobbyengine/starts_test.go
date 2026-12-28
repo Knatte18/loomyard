@@ -1621,5 +1621,26 @@ func TestStartReady_FrontTask(t *testing.T) {
 		if !slices.Equal(h.fake.notices, wantBoth) {
 			t.Errorf("notices after a clean tick and a new failure = %q; want %q", h.fake.notices, wantBoth)
 		}
+
+		// A fault the dobby retries by itself is posted only once it has lasted, and a restart posts it no second time.
+		h.fake.settleErr = nil
+		h.tick(true)
+		h.fake.settleErr = &RetriedFaultError{Err: errors.New("read the board: locked")}
+		h.tick(true)
+		h.tickAfter(14 * time.Minute)
+		if len(h.fake.notices) != 2 {
+			t.Fatalf("notices after 14 minutes of a retried fault = %q; want the two from before", h.fake.notices)
+		}
+		h.tickAfter(time.Minute)
+		h.restartDobby()
+		h.tickAfter(time.Minute)
+		if len(h.fake.notices) != 3 || !strings.Contains(h.fake.notices[2], "read the board: locked") {
+			t.Fatalf("notices after 16 minutes and a restart = %q; want one more, naming the fault", h.fake.notices)
+		}
+		h.fake.settleErr = nil
+		h.tickAfter(time.Minute)
+		if fault := h.stateRecord().FrontFault; fault != nil {
+			t.Errorf("recorded fault after a clean settle = %+v; want none", fault)
+		}
 	})
 }

@@ -67,6 +67,11 @@ func TestWriteRunRecord(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(read, []RunRecord{want}) {
 			t.Errorf("ReadRunRecords() = %+v, %v; want the written record, call id and abandoned mark included", read, err)
 		}
+		for since, want := range map[time.Time]int{now: 1, now.Add(time.Second): 0} {
+			if read, err := ReadRunRecordsSince(dir, since); err != nil || len(read) != want {
+				t.Errorf("ReadRunRecordsSince(%v) = %d records, %v; want %d of the one written at %v", since, len(read), err, want, now)
+			}
+		}
 		logData, err := os.ReadFile(strings.TrimSuffix(path, ".json") + ".log")
 		if err != nil {
 			t.Fatalf("read log: %v", err)

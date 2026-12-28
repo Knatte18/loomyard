@@ -211,7 +211,7 @@ func TestDobbyRunNotices_NewestAgentEndReadsOnlyTheTaskWorktreesEndedRuns(t *tes
 	t.Parallel()
 	const slug = "run-a"
 	prime := noticeTaskWorktree(t, slug)
-	notices := DobbyRunNotices(prime, filepath.Join(prime.HubPath, "pause.json"), time.Minute)
+	notices := DobbyRunNotices(prime, dobbyengine.Geometry{}, filepath.Join(prime.HubPath, "pause.json"), time.Minute)
 
 	if ended, err := notices.NewestAgentEnd(context.Background(), slug); err != nil || !ended.IsZero() {
 		t.Fatalf("NewestAgentEnd() = %v, %v with no run record; want the zero time, nil", ended, err)
@@ -275,7 +275,11 @@ func TestReadNoticeChild(t *testing.T) {
 		progressWritten time.Time
 		// repeats is the folded repeats of the child status's newest history entry.
 		repeats int
+		// pauseReason makes the child paused for that reason, running when empty.
+		pauseReason string
+		wantPause   dobbyengine.PauseOrigin
 	}{
+		{name: "APauseATrialAskedForReadsAsked", pauseReason: "paused after Plan-Write, as requested by trial", wantPause: dobbyengine.PauseAsked},
 		{name: "ARepeatedNewestHistoryEntryCarriesItsRepeats", repeats: 2},
 		{name: "ACappedChildCarriesTheRespawnCap", memory: writeMemory(statusWritten), wantCapped: true},
 		{name: "AStatusWriteSinceTheLastRespawnIsNotCapped", memory: writeMemory(statusWritten.Add(-time.Minute))},
@@ -306,7 +310,7 @@ func TestReadNoticeChild(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			absent, found, err := readNoticeChild(prime, slug, locateTask)
+			absent, found, err := readNoticeChild(prime, slug, locateTask, func() string { return "" })
 			if err != nil || found || absent.PairDir != taskLocation.WorktreePath() {
 				t.Fatalf("readNoticeChild() with no status = %+v, %v, %v; want not found with the task worktree root %q", absent, found, err, taskLocation.WorktreePath())
 			}
@@ -318,6 +322,9 @@ func TestReadNoticeChild(t *testing.T) {
 					{Producer: "Worktree-Create", At: newestHistory.Add(-time.Hour).Format(time.RFC3339)},
 					{Producer: "Seed-Child", At: newestHistory.Format(time.RFC3339), Repeats: tt.repeats},
 				},
+			}
+			if tt.pauseReason != "" {
+				status.State, status.PauseReason = shedengine.StatePaused, tt.pauseReason
 			}
 			if err := state.WriteJSON(statusPath, statusLockPath, status); err != nil {
 				t.Fatal(err)
@@ -339,12 +346,15 @@ func TestReadNoticeChild(t *testing.T) {
 				writeProgressRecord(t, taskLocation, tt.progressWritten)
 			}
 
-			child, found, err := readNoticeChild(prime, slug, locateTask)
+			child, found, err := readNoticeChild(prime, slug, locateTask, func() string { return "" })
 			if err != nil || !found {
 				t.Fatalf("readNoticeChild() found=%v, error=%v; want the child found", found, err)
 			}
-			if child.State != "running" || child.CurrentProducer != "Plan-Write" || child.Error != "waits on the plan" || child.HistoryLen != 2 {
+			if child.State != string(status.State) || child.CurrentProducer != "Plan-Write" || child.Error != "waits on the plan" || child.HistoryLen != 2 {
 				t.Errorf("readNoticeChild() = %+v; want the status file's state, producer, error and history length", child)
+			}
+			if child.Pause != tt.wantPause {
+				t.Errorf("readNoticeChild() Pause = %q; want %q", child.Pause, tt.wantPause)
 			}
 			if child.Recipe != "darn" {
 				t.Errorf("readNoticeChild() Recipe = %q; want the recorded child recipe \"darn\"", child.Recipe)
@@ -476,7 +486,7 @@ func TestReadNoticeChild_HaltFacts(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			child, found, err := readNoticeChild(prime, slug, locateTask)
+			child, found, err := readNoticeChild(prime, slug, locateTask, func() string { return "" })
 			if err != nil || !found {
 				t.Fatalf("readNoticeChild() found=%v, error=%v; want the child found", found, err)
 			}

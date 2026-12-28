@@ -47,8 +47,8 @@ type cache struct {
 	Pending map[string]pendingOffer `json:"pending_offers,omitempty"`
 	// Intake is the intake timer's memory.
 	Intake intakeMemory `json:"intake,omitzero"`
-	// Tidy maps the path of each board-tidy report the module took removals of to what it did with them.
-	// A mailed report's entry stays until its file is gone.
+	// Tidy maps the path of each board-tidy report the module settled, or took removals of, to what it did with it.
+	// A settled report's entry stays until its file is gone.
 	Tidy map[string]tidyMemory `json:"tidy,omitempty"`
 }
 

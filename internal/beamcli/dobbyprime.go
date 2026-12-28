@@ -1,6 +1,5 @@
-// dobbyprime.go fills seams only the prime's dobby is given: its Tick, the upkeep checks' gate call,
-// the build cache trim, the keep of the hub's account logins, the daily squash of the board branch,
-// and the daily expiry of the records store's archive tags on origin.
+// dobbyprime.go fills the seams only the prime's dobby is given, such as its Tick, the upkeep checks' gate call,
+// the watches over the hub's caches, logins and farms, and the daily jobs on the board branch and origin.
 
 package beamcli
 
@@ -40,6 +39,11 @@ func hubLogins(prime *lymcwd.Location) dobbyengine.LoginDeps {
 			return overview.Accounts, err
 		},
 	}
+}
+
+// hubFarmThreads returns the watch of the farms' threads over the gate run records of prime's hub.
+func hubFarmThreads(prime *lymcwd.Location) dobbyengine.FarmThreadDeps {
+	return dobbyengine.FarmThreadDeps{RunLogDir: gateslot.RunLogDir(hubgeom.GateDir(prime))}
 }
 
 // primeTick returns the prime dobby's Tick.

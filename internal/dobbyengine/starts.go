@@ -569,26 +569,6 @@ func (d *daemon) opensReadyBeam(task TaskView, listed map[string]bool) bool {
 	return task.Parent == d.geom.WorktreeName || (d.geom.Slug != "" && task.Project == d.geom.Slug)
 }
 
-// settleFronts settles the worktree's front tasks and stops nothing on its error.
-// The first error of an episode is logged and posted once to the nearest live orch;
-// a tick that settles cleanly ends the episode.
-func (d *daemon) settleFronts(ctx context.Context) {
-	if d.deps.SettleFronts == nil {
-		return
-	}
-	err := d.deps.SettleFronts()
-	if err == nil {
-		d.frontFailures.Recover("dobbyengine: the front tasks settle again", "worktree", d.geom.WorktreeName)
-		d.frontNoticed = false
-		return
-	}
-	d.frontFailures.Fail("dobbyengine: settling the front tasks failed", "worktree", d.geom.WorktreeName, "error", err)
-	if !d.frontNoticed {
-		d.frontNoticed = true
-		d.post(ctx, runNoticePrefix+" front task: "+err.Error())
-	}
-}
-
 // taskLimitHolds reports whether the cgroup task limit holds a start: fewer than headroom tasks are free under it.
 // A new run under such a limit could take the host to where every fork fails.
 // A headroom of 0, a missing limit reader and a limit that does not read hold nothing.

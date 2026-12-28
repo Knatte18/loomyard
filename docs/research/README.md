@@ -75,7 +75,11 @@ and leaves the rest of the report as it was.
   Also fixed are the installed build writing over a dev build's stencils, the driver's gate resolving to the installed binary
   and the notice naming a plain `lym` (`installed-lym-reseeds-dev-hub`).
 - [full-auto-stretch-2026-12-28](autonomy/full-auto-stretch-2026-12-28.md) — thirteen hours of runs on their own: the stops, the unused capacity, the orch's choices and what woke it, with five proposals.
-  Outcome: open; the timing report now gives halted stops their time and counts their waits, `lym hindsight` answers the study's table of questions but the one on tests not run (`hindsight-verb`), and the five proposals stand.
+  Outcome: open; the timing report now gives halted stops their time and counts their waits,
+  `lym hindsight` answers the study's table of questions but the one on tests not run (`hindsight-verb`),
+  lym tells the operator when a farm's threads change, with the time limits as they were,
+  and the orch gets no mail of the three kinds proposal 4 names, but for a retried fault that lasts 15 minutes;
+  proposals 2, 3 and 5 stand.
 
 ## board — the rendered board and the policy for keeping it
 

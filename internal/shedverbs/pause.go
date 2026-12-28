@@ -120,8 +120,9 @@ func pauseCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 					if spec.Hooks.BarePause != nil {
 						return cur, spec.Hooks.BarePause(cur)
 					}
-					// A repeat request without --by keeps the label the earlier request recorded.
-					if flags.by != "" || !cur.PauseRequested {
+					// A repeat request without --by keeps the label the earlier request recorded, bar a trial's or an orch's:
+					// those label their own requests, so an unlabelled repeat comes from someone else.
+					if flags.by != "" || !cur.PauseRequested || AsksForOwnPause(cur.PauseRequestedBy) {
 						cur.PauseRequestedBy = flags.by
 					}
 					cur.PauseRequested = true

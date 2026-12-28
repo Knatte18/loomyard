@@ -332,6 +332,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 				return battenHandBackNotice(rowNotices(location, slug), slug, c.env.ScratchDir, stop, line, reportPath), nil
 			},
 			OrchRecorded: func() (bool, error) { return runParentRecorded(location, slug) },
+			NoticeOrch:   func() (string, error) { return runNoticeOrch(location, slug) },
 			Park: func(reportPath string) error {
 				// A failed commit leaves the records for the next one and still parks the run.
 				if err := commitRunRecords(c.runRecordsDeps(), slug); err != nil {

@@ -142,6 +142,7 @@ const (
 	failTacklerMarker         = "battenshed: tackler marker unreadable; holding nothing"
 	failStopReport            = "battenshed: stop report unreadable; reading it as none"
 	failOrchStateUnreadable   = "battenshed: notice held back; the orch state is unreadable"
+	failNoticeOrchUnreadable  = "battenshed: the orch the notices go to is unreadable; telling it of an orch's pause"
 	failRestepDriverStrand    = "battenshed: binary re-step check skipped; could not read the child's driver strand"
 	failRestepLocks           = "battenshed: binary re-step check skipped; could not read the child's locks"
 	failRestepBuild           = "battenshed: binary re-step check skipped; could not read the on-disk build"
@@ -166,6 +167,7 @@ func logAttempt(first bool, msg string, args ...any) {
 // A nil deps.Now resolves to time.Now.
 // A nil deps.Notify resolves to a no-op and switches the notice step off.
 // A nil deps.OrchStrandRecorded resolves to reporting a strand recorded.
+// A nil deps.NoticeOrch resolves to an orch that is not known.
 // A nil deps.StopReport resolves to reporting no stop report.
 // A nil deps.DriverStrand resolves to reporting no driver strand.
 // A nil deps.ChildRunLockHeld or deps.ChildDriverLockHeld resolves to reporting no held lock.
@@ -215,6 +217,9 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 	}
 	if deps.OrchStrandRecorded == nil {
 		deps.OrchStrandRecorded = func() (bool, error) { return true, nil }
+	}
+	if deps.NoticeOrch == nil {
+		deps.NoticeOrch = func() (string, error) { return "", nil }
 	}
 	if deps.PairDir == nil {
 		deps.PairDir = func() (string, error) { return "", errors.New("no pair directory wired") }

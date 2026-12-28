@@ -1383,6 +1383,9 @@ User-facing modules each get one `lym <module>` namespace:
   A landing gets no `[run watch]` line.
   A stop is told only once the run's arbiter no longer holds it,
   and a stop of batten's own only once its live batten driver lets go of the run, unless a pause or a cancel covers it.
+  A pause a trial asked for is told to no orch, and one an orch asked for to every orch but that one,
+  by the dobby and by the run's drivers alike:
+  an untold pause's line stands in the dobby's log alone.
   Dobby also spawns the board-tidy agent every few landings.
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line.
   Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent,
@@ -1401,6 +1404,9 @@ User-facing modules each get one `lym <module>` namespace:
   and records each changed outcome as a hub event.
   It also tells the orch once per account whose login runs out within two days,
   with a `[login]` line naming `lym claude login` for it.
+  It also tells the operator once when the threads a farm lets gate runs use change, up or down,
+  with a `[farm threads]` line naming the farm and both counts, as the farm names them in the gate records.
+  The line goes to Slack while the operator is away and the slack button is on, else to the orch, which says it in its pane.
   Every dobby sends its own orch `[dobby triage]` lines on its beam's cadence,
   listing the covered notes under its beam, one line per level:
   with auto on the line asks for tasks, and with auto off the orch proposes the tasks.
@@ -3453,9 +3459,11 @@ no `recur` and the `revised` time the agent read.
 The agent's reading alone stands behind the commit, and the board's history is the way back from a wrong removal.
 The module keeps each removal and skip in its cache as it goes,
 then mails the orch the report with what it removed and skipped,
-and the orch takes the rest of the report;
+and the orch takes what the report lists under `## Left to decide`;
 a timed-out tidy and a removal list that does not read go to the orch with no removal.
-With auto off the report goes to the orch through the run relay, with each removal for the operator.
+With auto off the report goes to the orch through the run relay, with each removal and undecided matter for the operator.
+The report names what the orch or the operator must decide under `## Left to decide`.
+One that leaves nothing there, and no removal undone, is sent to no one: it stands in the dobby's log alone.
 
 The run relay starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
 in place of the orch.

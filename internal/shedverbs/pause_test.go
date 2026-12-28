@@ -79,6 +79,20 @@ func TestPauseCmd_SetsPauseRequested(t *testing.T) {
 	if st.PauseRequestedBy != "operator" {
 		t.Errorf("PauseRequestedBy = %q after a repeat bare pause; want the earlier request's operator", st.PauseRequestedBy)
 	}
+
+	// An orch's request does not stay the orch's once someone repeats it unlabelled.
+	for _, args := range [][]string{{"--by", "orch"}, nil} {
+		if _, code = execEnvelope(t, pauseCmd(pauseTexts(), spec), args); code != 0 {
+			t.Fatalf("exit code of pause %q = %d; want 0", args, code)
+		}
+	}
+	st, _, err = state.ReadJSON[shedengine.Status](paths.StatusPath, paths.StatusLockPath)
+	if err != nil {
+		t.Fatalf("re-read status after the repeat over an orch's pause: %v", err)
+	}
+	if st.PauseRequestedBy != "" {
+		t.Errorf("PauseRequestedBy = %q after a bare repeat of an orch's pause; want none", st.PauseRequestedBy)
+	}
 }
 
 func TestPauseCmd_AbsentFile(t *testing.T) {

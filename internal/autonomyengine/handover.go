@@ -67,6 +67,8 @@ const (
 	OutcomeStarted OutcomeKind = "started"
 	// OutcomeMailed is a line mailed to the orch.
 	OutcomeMailed OutcomeKind = "mailed"
+	// OutcomeNothingAsked is a board-tidy report with nothing in it for the orch or the operator, so it is mailed to no one.
+	OutcomeNothingAsked OutcomeKind = "nothing-asked"
 	// OutcomeDroppedAgentLive is a line dropped because a triage agent lives.
 	OutcomeDroppedAgentLive OutcomeKind = "dropped-agent-live"
 	// OutcomeDroppedNoNote is a line dropped because the triage agent's start left out every note.

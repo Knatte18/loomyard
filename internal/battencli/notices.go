@@ -8,11 +8,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -45,29 +47,65 @@ func runNotifyTags(slug string) creelengine.PostTags {
 
 // runParentRecorded reports whether the orch a notice about the run slug goes to records an orch strand.
 func runParentRecorded(prime *lymcwd.Location, slug string) (bool, error) {
+	_, recorded, err := runParentStrand(prime, slug)
+	return recorded, err
+}
+
+// runNoticeOrch returns the strand name of the orch a notice about the run slug goes to.
+func runNoticeOrch(prime *lymcwd.Location, slug string) (string, error) {
+	name, _, err := runParentStrand(prime, slug)
+	return name, err
+}
+
+// runParentStrand returns the name of the strand that a notice about the run slug goes to.
+// It also reports whether the state of that strand's orch records one.
+func runParentStrand(prime *lymcwd.Location, slug string) (name string, recorded bool, err error) {
 	site, isPair, err := runNoticeSite(prime, slug)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if isPair {
-		return orchcli.ParentOrchRecorded(site)
+		return orchcli.ParentStrand(site)
 	}
-	destination, err := orchcli.NoticeDestination(site)
+	return noticeStrand(prime, site)
+}
+
+// noticeStrand returns the name of the orch strand that a notice starting at the worktree from goes to.
+// It also reports whether the state of that strand's orch records one.
+func noticeStrand(prime, from *lymcwd.Location) (name string, recorded bool, err error) {
+	destination, err := orchcli.NoticeDestination(from)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	worktree := prime
 	if destination.Worktree != "" {
 		beam, found, err := presentWorktree(prime, destination.Worktree)
 		if err != nil {
-			return false, err
+			return "", false, err
 		}
 		if found {
 			worktree = beam
 		}
 	}
-	_, recorded, err := orchcli.OrchStrandOf(worktree)
-	return recorded, err
+	return orchcli.OrchStrandOf(worktree)
+}
+
+// noticeReceiver returns a read of the strand name of the orch that receives a worktree's notices.
+// The argument worktree names the hub worktree the notices start at.
+// The read answers an empty name when the orch does not resolve.
+// The name is resolved at the first call and kept.
+func noticeReceiver(prime *lymcwd.Location, worktree string) func() string {
+	return sync.OnceValue(func() string {
+		from, err := lymcwd.NamedWorktree(prime.HubPath, worktree)
+		if err == nil {
+			var name string
+			if name, _, err = noticeStrand(prime, from); err == nil {
+				return name
+			}
+		}
+		logger.Debug("battencli: the orch a notice goes to does not resolve; a pause an orch asked for is told", "worktree", worktree, "error", err)
+		return ""
+	})
 }
 
 // battenWatchedInStep reports whether the batten-watched marker of slug's run in its task worktree is in step.

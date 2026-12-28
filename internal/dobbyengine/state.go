@@ -73,6 +73,8 @@ type State struct {
 	ReadyHold *ReadyHoldState `json:"ready_hold,omitempty"`
 	// CatchUp is the catch-up from origin the dobby waits on, nil while none is owed or the last one succeeded.
 	CatchUp *CatchUpWait `json:"catch_up,omitempty"`
+	// FrontFault is the failure of the front settle step the dobby retries by itself, nil while there is none.
+	FrontFault *FrontFaultState `json:"front_fault,omitempty"`
 	// PushPeriod is the owed period of the push summary, nil while nothing is owed.
 	PushPeriod *PushPeriod `json:"push_period,omitempty"`
 	// SlackReachWarned reports whether the current episode's warning that lym's Slack posts reach no operator went out.
@@ -112,6 +114,8 @@ type State struct {
 	ArchiveTagExpiry ArchiveTagExpiryState `json:"archive_tag_expiry,omitzero"`
 	// Logins is the prime's dobby's memory of the login notices it posted.
 	Logins LoginsState `json:"logins,omitzero"`
+	// FarmThreads is the prime's dobby's memory of the thread count of each farm.
+	FarmThreads FarmThreadsState `json:"farm_threads,omitzero"`
 	// ForeignWaits is the state, done or gone, each wait on another hub's entry last told the orch of.
 	// It is keyed by the wait's depends_on value.
 	ForeignWaits map[string]string `json:"foreign_waits,omitempty"`

@@ -1106,9 +1106,9 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			Notify: func(ctx context.Context, line string) (bool, error) {
 				return notifyRunParent(location, slug, line)
 			},
-			// OrchStrandRecorded reads whether the nearest live orch above the run records a strand for this run.
-			// The same fact keeps the run marked as watched.
+			// OrchStrandRecorded reads whether the nearest live orch above the run records a strand, which marks it watched.
 			OrchStrandRecorded: func() (bool, error) { return runParentRecorded(location, slug) },
+			NoticeOrch:         func() (string, error) { return runNoticeOrch(location, slug) },
 			// StopReport reads the driver's park marker in the task worktree.
 			// It returns the stop report path the marker holds and the time it was written.
 			StopReport: func() (string, time.Time, bool, error) {

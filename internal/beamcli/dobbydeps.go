@@ -435,7 +435,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	if err != nil {
 		return dobbyengine.Deps{}, err
 	}
-	runNotices := battencli.DobbyRunNotices(prime, pause.RecordPath, quiet)
+	runNotices := battencli.DobbyRunNotices(prime, geom, pause.RecordPath, quiet)
 	runNotices.Post = handRunLine(programs.relay, relayengine.KindRunNotice, runNoticeTags)
 	deps := dobbyengine.Deps{
 		Now:   time.Now,
@@ -606,6 +606,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	}
 	if geom.Slug == "" {
 		deps.UpkeepCall = hubUpkeepCall(prime)
+		deps.FarmThreads = hubFarmThreads(prime)
 		deps.TrimBuildCache, deps.Logins, deps.BoltSquash, deps.ArchiveTagExpiry = hubCacheTrim(prime), hubLogins(prime), hubBoltSquash(prime, geom), hubArchiveTagExpiry(prime)
 		deps.MachineLandings = machineLandings(thisMachineNames(prime.HubPath), func(machines []string) ([]string, error) {
 			return battencli.MachineLandings(prime, parents, machines)

@@ -168,7 +168,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		reportPath := h.state().Tidy.ReportPath
 		h.step()
 		h.step()
-		want := "board tidy after 5 landings: report " + reportPath + "; put each removal or scope change the report lists to the operator"
+		want := "board tidy after 5 landings: report " + reportPath + "; put each removal and each matter under `## Left to decide` to the operator"
 		if !slices.Equal(h.notices, []string{want}) {
 			t.Errorf("notices = %q; want the one %q", h.notices, want)
 		}
@@ -228,6 +228,16 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		if len(h.notices) != 0 || !slices.Equal(h.shuttle.stopped, []string{"strand-1"}) || h.state().Tidy != nil {
 			t.Errorf("notices, strands stopped, Tidy = %q, %v, %+v; want none, [strand-1] and no agent", h.notices, h.shuttle.stopped, h.state().Tidy)
 		}
+
+		// A report the module finds nothing asked in is settled too.
+		outcome = autonomyengine.Outcome{Kind: autonomyengine.OutcomeNothingAsked}
+		h.now, h.landed = h.now.Add(time.Minute), append(slices.Clone(five), "f", "g", "h", "i", "j")
+		h.step()
+		h.writeReport()
+		h.step()
+		if len(h.notices) != 0 || h.state().Tidy != nil || !strings.Contains(h.logged[len(h.logged)-1], "; not sent, ") {
+			t.Errorf("notices, Tidy, log = %q, %+v, %q; want none, no agent and the report logged as not sent", h.notices, h.state().Tidy, h.logged)
+		}
 	})
 
 	t.Run("a report whose notice fails holds no later step of the tick, and the next tick posts it", func(t *testing.T) {
@@ -268,7 +278,7 @@ func TestCountLandingsAndTidy(t *testing.T) {
 
 		noticeErr = nil
 		h.tick(false)
-		want := "board tidy after 0 landings: report " + reportPath + "; put each removal or scope change the report lists to the operator"
+		want := "board tidy after 0 landings: report " + reportPath + "; put each removal and each matter under `## Left to decide` to the operator"
 		if !slices.Equal(h.fake.notices, []string{want}) || !slices.Equal(shuttle.stopped, []string{"strand-1"}) || h.stateRecord().Tidy != nil {
 			t.Errorf("notices, strands stopped, Tidy = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.fake.notices, shuttle.stopped, h.stateRecord().Tidy, want)
 		}

@@ -3,6 +3,7 @@ The module read each listed note again and removed it, or skipped it and names w
 Remove no note yourself.
 A skipped note stays on the board,
 bar one skipped because the `tidy-remove-note` row gives the module no removal at its level, whose removal you put to the operator.
-Take the rest of the report as the settlement table gives it: its amendments, its scope changes, the notes it filed and each note it lists as partly done.
+Take each matter the report lists under `## Left to decide` as the settlement table gives it.
+The rest of the report, its amendments, the notes it filed and the notes partly done, asks nothing of you.
 A line that says the tidy gave no report, or that its removal list does not read, has you remove no note:
-put each removal the report lists to the operator, and take the rest of the report as above.
+put each removal the report lists to the operator, and take what it leaves to decide as above.

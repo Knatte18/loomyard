@@ -337,17 +337,23 @@ func (d *daemon) upkeepCall() string {
 // While the autonomy module runs, the module is handed the report with every open note's reading;
 // otherwise the line goes to the orch as a notice.
 // The line of a tidy that gave no report goes the same way.
+// A report with nothing in it for the orch or the operator goes to no one, and stands in the log alone.
 // The line goes out before the state record is cleared, so a line not sent is handed or posted again on the next tick.
 func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (waiting bool, err error) {
 	tidy := current.Tidy
 	landings := len(current.LandedSinceTidy)
 	if _, statErr := os.Stat(tidy.ReportPath); statErr == nil {
-		line := fmt.Sprintf("board tidy after %d landings: report %s; put each removal or scope change the report lists to the operator", landings, tidy.ReportPath)
+		line := fmt.Sprintf("board tidy after %d landings: report %s; put each removal and each matter under `## Left to decide` to the operator", landings, tidy.ReportPath)
 		handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: fmt.Sprintf("board tidy after %d landings: report %s", landings, tidy.ReportPath), ReportPath: tidy.ReportPath}
-		if err := d.postTidyLine(ctx, line, handed); err != nil {
+		asked, err := d.postTidyLine(ctx, line, handed)
+		if err != nil {
 			return false, fmt.Errorf("post the board-tidy report: %w", err)
 		}
-		d.logLine(now, "board tidy report "+tidy.ReportPath)
+		logged := "board tidy report " + tidy.ReportPath
+		if !asked {
+			logged += "; not sent, since nothing in it is for the orch or the operator"
+		}
+		d.logLine(now, logged)
 		d.stopTidyStrand(tidy.StrandGUID)
 		return false, UpdateState(d.geom.StatePath, func(s *State) error {
 			s.Tidy, s.LandedSinceTidy = nil, nil
@@ -359,7 +365,7 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 	}
 	d.stopTidyStrand(tidy.StrandGUID)
 	line := fmt.Sprintf("board tidy after %d landings gave no report; its slugs carry to the next tidy: %s", landings, strings.Join(current.LandedSinceTidy, ", "))
-	if err := d.postTidyLine(ctx, line, autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: line}); err != nil {
+	if _, err := d.postTidyLine(ctx, line, autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: line}); err != nil {
 		return false, fmt.Errorf("post the board-tidy timeout: %w", err)
 	}
 	d.logLine(now, "board tidy timed out: "+strings.Join(current.LandedSinceTidy, ", "))
@@ -371,15 +377,24 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 
 // postTidyLine sends a board-tidy line: handed to the autonomy module while it runs, and else text as a notice.
 // A handed report carries every open note's reading.
-func (d *daemon) postTidyLine(ctx context.Context, text string, handed autonomyengine.Line) error {
-	if d.moduleRuns() && handed.ReportPath != "" {
-		readings, err := d.openNoteReadings()
-		if err != nil {
-			return err
+// asked is false, with nothing sent, for a report that has nothing in it for the orch or the operator.
+func (d *daemon) postTidyLine(ctx context.Context, text string, handed autonomyengine.Line) (asked bool, err error) {
+	if !d.moduleRuns() {
+		if handed.ReportPath != "" && autonomyengine.TidyReportAsksNothing(handed.ReportPath) {
+			return false, nil
 		}
-		handed.NoteReadings = readings
+		return true, d.deps.Notice(ctx, text)
 	}
-	return d.handOrPost(ctx, handed, func(ctx context.Context) error { return d.deps.Notice(ctx, text) })
+	if handed.ReportPath != "" {
+		if handed.NoteReadings, err = d.openNoteReadings(); err != nil {
+			return true, err
+		}
+	}
+	outcome := d.deps.Module.Hand(ctx, handed)
+	if outcome.Kind == autonomyengine.OutcomeNothingAsked {
+		return false, nil
+	}
+	return true, unmailed(handed, outcome)
 }
 
 // stopTidyStrand ends the board-tidy agent's strand;

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -390,9 +391,11 @@ func TestSettle(t *testing.T) {
 	t.Parallel()
 
 	type step struct {
-		runErr error
+		runErr, ownerErr, tasksErr error
 		// wantErr is a substring that the error of Settle must contain; empty means no error.
 		wantErr string
+		// wantRetried says the error is a fault the dobby retries by itself.
+		wantRetried bool
 	}
 	tests := []struct {
 		name        string
@@ -449,6 +452,12 @@ func TestSettle(t *testing.T) {
 			wantRecords: nil,
 		},
 		{
+			name:        "UnreadOwnerOrBoardIsARetriedFaultAndKeepsTheRecord",
+			records:     map[string]RecordEntry{"fix": {OnLand: ActionAdoptCheck}},
+			steps:       []step{{ownerErr: errors.New("no owner"), wantErr: "no owner", wantRetried: true}, {tasksErr: errors.New("board locked"), wantErr: "board locked", wantRetried: true}},
+			wantRecords: map[string]RecordEntry{"fix": {OnLand: ActionAdoptCheck}},
+		},
+		{
 			name:        "NotOwnedHereDropsTheProjectsRecordsAndRunsNone",
 			records:     map[string]RecordEntry{"fix": {OnLand: ActionAdoptCheck}, "other": {OnLand: ActionAdoptCheck, Project: "elsewhere"}},
 			notOwned:    true,
@@ -472,28 +481,34 @@ func TestSettle(t *testing.T) {
 			}
 			board := &fakeBoard{tasks: slices.Clone(tt.tasks)}
 			runs := 0
-			var runErr error
+			var current step
 			deps := SettleDeps{
-				Subject:    "root",
-				Tasks:      board.deps(path).Tasks,
-				OwnedHere:  func() (bool, error) { return !tt.notOwned, nil },
+				Subject: "root",
+				Tasks: func() ([]boardengine.Task, error) {
+					if current.tasksErr != nil {
+						return nil, current.tasksErr
+					}
+					return board.deps(path).Tasks()
+				},
+				OwnedHere:  func() (bool, error) { return !tt.notOwned, current.ownerErr },
 				RecordPath: path,
 				RunAction: func(action, subject string) error {
 					runs++
 					if action != ActionAdoptCheck || subject != "root" {
 						t.Errorf("RunAction(%q, %q); want (%q, %q)", action, subject, ActionAdoptCheck, "root")
 					}
-					return runErr
+					return current.runErr
 				},
 			}
 			for i, s := range tt.steps {
-				runErr = s.runErr
+				current = s
 				err := Settle(deps)
+				var retried *dobbyengine.RetriedFaultError
 				switch {
 				case s.wantErr == "" && err != nil:
 					t.Fatalf("Settle() call %d = %v; want nil", i+1, err)
-				case s.wantErr != "" && (err == nil || !strings.Contains(err.Error(), s.wantErr) || !strings.Contains(err.Error(), "fix")):
-					t.Fatalf("Settle() call %d = %v; want an error naming fix and %q", i+1, err, s.wantErr)
+				case s.wantErr != "" && (err == nil || !strings.Contains(err.Error(), s.wantErr) || errors.As(err, &retried) != s.wantRetried):
+					t.Fatalf("Settle() call %d = %v; want an error holding %q, retried %t", i+1, err, s.wantErr, s.wantRetried)
 				}
 			}
 			if runs != tt.wantRuns {

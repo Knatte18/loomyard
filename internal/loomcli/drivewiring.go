@@ -317,8 +317,12 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		HandBack: sheddriver.HandBackDeps{
 			Notify:       handBackNotify(location),
 			OrchRecorded: func() (bool, error) { return orchcli.ParentOrchRecorded(location) },
-			Park:         loomPark(loomCommitStatusDeps(location, c.runID), shedrun.ParkMarker(location, runID)),
-			Now:          time.Now,
+			NoticeOrch: func() (string, error) {
+				name, _, err := orchcli.ParentStrand(location)
+				return name, err
+			},
+			Park: loomPark(loomCommitStatusDeps(location, c.runID), shedrun.ParkMarker(location, runID)),
+			Now:  time.Now,
 		},
 		CommitRecords: func() error {
 			var envelope bytes.Buffer

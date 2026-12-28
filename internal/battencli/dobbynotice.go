@@ -32,7 +32,8 @@ import (
 
 // DobbyRunNotices returns the seams of the run notices a dobby of prime's hub sends for the runs it drives.
 // The seams read the pause record at pauseRecordPath, and quiet is the quiet window.
-func DobbyRunNotices(prime *lymcwd.Location, pauseRecordPath string, quiet time.Duration) dobbyengine.RunNoticeDeps {
+// geom is the dobby's own, and its worktree is where the walk to the orch its notices go to starts.
+func DobbyRunNotices(prime *lymcwd.Location, geom dobbyengine.Geometry, pauseRecordPath string, quiet time.Duration) dobbyengine.RunNoticeDeps {
 	locators := map[string]func() (*lymcwd.Location, error){}
 	locate := func(slug string) func() (*lymcwd.Location, error) {
 		if locator, ok := locators[slug]; ok {
@@ -44,7 +45,7 @@ func DobbyRunNotices(prime *lymcwd.Location, pauseRecordPath string, quiet time.
 	}
 	return dobbyengine.RunNoticeDeps{
 		ReadChild: func(slug string) (dobbyengine.ChildReading, bool, error) {
-			return readNoticeChild(prime, slug, locate(slug))
+			return readNoticeChild(prime, slug, locate(slug), noticeReceiver(prime, geom.WorktreeName))
 		},
 		DriverAlive: func(_ context.Context, slug string) (bool, error) {
 			return noticeDriverAlive(prime, slug, locate(slug))
@@ -79,7 +80,8 @@ func DobbyRunNotices(prime *lymcwd.Location, pauseRecordPath string, quiet time.
 // and the halt facts of the child's current halt.
 // An absent task worktree or child status reads as not found.
 // A present worktree with no child status still reports its directory.
-func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) (dobbyengine.ChildReading, bool, error) {
+// receiver returns the strand name of the orch a notice goes to, by which the child's pause reads.
+func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error), receiver func() string) (dobbyengine.ChildReading, bool, error) {
 	present, err := taskWorktreePresent(prime, slug)
 	if err != nil || !present {
 		return dobbyengine.ChildReading{}, false, err
@@ -123,6 +125,7 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 		LastRepeats:     lastRepeats(status.History),
 		Modified:        info.ModTime(),
 		PairDir:         taskLocation.WorktreePath(),
+		Pause:           pauseOrigin(status, receiver),
 	}
 	if capped {
 		child.RespawnCap = battenshed.RespawnCap

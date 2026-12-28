@@ -98,6 +98,7 @@ var intentionallyNil = map[string]string{
 	"InnerRun.PauseRequested":             "batten-only seam, filled by battencli",
 	"InnerRun.MarkWatched":                "batten-only seam, filled by battencli",
 	"InnerRun.OrchStrandRecorded":         "batten-only seam, filled by battencli",
+	"InnerRun.NoticeOrch":                 "batten-only seam, filled by battencli",
 	"InnerRun.StopReport":                 "batten-only seam, filled by battencli",
 	"InnerRun.ChildProgress":              "batten-only seam, filled by battencli",
 	"SeedChild.ReadBoardType":             "batten-only seam, filled by battencli",

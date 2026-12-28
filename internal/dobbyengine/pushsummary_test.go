@@ -127,9 +127,11 @@ func TestPushSummary(t *testing.T) {
 		tests := []struct {
 			name string
 			err  error
+			// wantNotices counts the catch-up's own notices, which a refusal alone sends at its first try.
+			wantNotices int
 		}{
-			{"Refused", &boardengine.RegistrationError{Reason: "the name is taken", WayForward: "rename this machine"}},
-			{"Failed", errors.New("the board diverged")},
+			{"Refused", &boardengine.RegistrationError{Reason: "the name is taken", WayForward: "rename this machine"}, 1},
+			{"Failed", errors.New("the board diverged"), 0},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -139,9 +141,8 @@ func TestPushSummary(t *testing.T) {
 				h.d.oweCatchUp()
 				h.d.catchUp(h.t.Context(), h.start)
 
-				// The one notice is the catch-up's own.
-				h.tickAt(10, 1)
-				h.tickAt(60, 1)
+				h.tickAt(10, tt.wantNotices)
+				h.tickAt(60, tt.wantNotices)
 			})
 		}
 	})

@@ -1,4 +1,4 @@
-// runviewstatus_test.go pins what a run's dobby view reads from its batten status and its pause coverage alone.
+// runviewstatus_test.go pins what a run's dobby view reads from its status, pause coverage and receiving orch.
 
 package battencli
 
@@ -36,7 +36,9 @@ func TestStatusRunView(t *testing.T) {
 		name   string
 		status string
 		pauses pauserecord.Record
-		want   dobbyengine.RunView
+		// receiver is the orch the run's notices go to, empty for one that does not resolve.
+		receiver string
+		want     dobbyengine.RunView
 	}{
 		{name: "CoveredByAHoldReadsThePauseTimeTheHoldTheLastLiftAndTheNewestFoldedCall",
 			status: timed(`"at":"2026-11-15T08:00:00Z","last_at":"2026-11-15T08:30:00Z"`),
@@ -53,6 +55,20 @@ func TestStatusRunView(t *testing.T) {
 			want: told("failed", dobbyengine.RunView{PauseRefusal: true})},
 		{name: "FailedWithNoRefusalReadsNone", status: `{"state":"failed","current_producer":"Run-Shed",` + history + `}`,
 			want: told("failed", dobbyengine.RunView{})},
+		{name: "APauseIntentOfTheReceivingOrchReadsAsked", status: `{"state":"running","current_producer":"Run-Shed",` + history + `,"pause_intent":{"by":"ly:orch"}}`,
+			receiver: "ly:orch", want: told("running", dobbyengine.RunView{Pause: dobbyengine.PauseAsked})},
+		{name: "APauseIntentOfAnotherOrchReadsOther", status: `{"state":"running","current_producer":"Run-Shed",` + history + `,"pause_intent":{"by":"ly:orch"}}`,
+			receiver: "ly:my-beam:orch", want: told("running", dobbyengine.RunView{Pause: dobbyengine.PauseOther})},
+		{name: "APauseIntentOfABareOrchReadsOther", status: `{"state":"running","current_producer":"Run-Shed",` + history + `,"pause_intent":{"by":"orch"}}`,
+			receiver: "ly:orch", want: told("running", dobbyengine.RunView{Pause: dobbyengine.PauseOther})},
+		{name: "AnOrchsPauseBeforeAnUnreadReceiverReadsOther", status: `{"state":"running","current_producer":"Run-Shed",` + history + `,"pause_intent":{"by":"ly:orch"}}`,
+			want: told("running", dobbyengine.RunView{Pause: dobbyengine.PauseOther})},
+		{name: "APauseIntentOfTheOperatorReadsOther", status: `{"state":"running","current_producer":"Run-Shed",` + history + `,"pause_intent":{"by":"operator"}}`,
+			want: told("running", dobbyengine.RunView{Pause: dobbyengine.PauseOther})},
+		{name: "ARequestedPauseOfABeamsOrchReadsAsked", status: `{"state":"paused","current_producer":"Run-Shed",` + history + `,"pause_reason":"pause requested by ly:my-beam:orch-2"}`,
+			receiver: "ly:my-beam:orch-2", want: told("paused", dobbyengine.RunView{Pause: dobbyengine.PauseAsked})},
+		{name: "APauseWithNoLabelReadsOther", status: `{"state":"paused","current_producer":"Run-Shed",` + history + `,"pause_reason":"pause requested"}`,
+			want: told("paused", dobbyengine.RunView{Pause: dobbyengine.PauseOther})},
 		{name: "AnEmptyHistoryReadsNoRepeatsAndNoStop", status: `{"state":"running","current_producer":"Plan"}`,
 			want: dobbyengine.RunView{Slug: "subject", State: "running", Producer: "Plan"}},
 	}
@@ -64,7 +80,7 @@ func TestStatusRunView(t *testing.T) {
 				t.Fatalf("ParseStatusTolerant(%s) error = %v; want nil", tt.status, err)
 			}
 
-			got := statusRunView("subject", status, tt.pauses.CoverageOf("subject", now))
+			got := statusRunView("subject", status, tt.pauses.CoverageOf("subject", now), func() string { return tt.receiver })
 
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("statusRunView() mismatch (-want +got):\n%s", diff)

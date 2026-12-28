@@ -100,7 +100,7 @@ func (m *Module) Tick(ctx context.Context, in TickInput) (TickOutcome, error) {
 		m.noteStep("offer the draft tasks", m.offerDrafts(ctx, in.Now)),
 		m.noteStep("run the intake timer", intakeErr),
 		m.noteStep("prune the forwards", pruneForwards(m.deps.Paths.ForwardsDir, in.Now)),
-		m.noteStep("forget the mailed tidy reports", m.forgetMailedTidies()),
+		m.noteStep("forget the settled tidy reports", m.forgetSettledTidies()),
 	)
 }
 

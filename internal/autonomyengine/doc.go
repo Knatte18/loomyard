@@ -33,6 +33,8 @@
 //     and only while it is an unparked note, no Sketch and no dossier,
 //     with no outsider text and no recurrence, and with the revised time the agent read.
 //     The orch is then mailed the report with each note removed and each note skipped with why.
+//     It is mailed to no one when no note was skipped, its `## Left to decide` section holds the one item `- none`
+//     and its `## Removals` section holds no line but the removals read.
 //     A line handed again before its mail went out is mailed with the removals and skips already made.
 //     A tidy that gave no report, and a removal list that does not read, are mailed with no removal.
 //

@@ -328,6 +328,8 @@ type Deps struct {
 	// It is set on the prime's dobby alone.
 	// A nil Logins.Accounts keeps nothing.
 	Logins LoginDeps
+	// FarmThreads reads the farms' gate runs, set on the prime's dobby alone; an empty FarmThreads.RunLogDir watches none.
+	FarmThreads FarmThreadDeps
 	// BoltSquash squashes the board branch's history daily behind the hub's squash switch.
 	// It is set on the prime's dobby alone.
 	// A nil BoltSquash.Squash runs no job.
@@ -685,9 +687,11 @@ type daemon struct {
 	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.
 	cacheTrim         <-chan cacheTrimOutcome
 	cacheTrimFailures logger.Episode
-	// lastLoginKeep is when the hub's logins were last kept, and loginKeepFailures guards that step.
-	lastLoginKeep     time.Time
-	loginKeepFailures logger.Episode
+	// The times are when the hub's logins were last kept and the farms' runs last read; the episodes guard those steps.
+	lastLoginKeep      time.Time
+	loginKeepFailures  logger.Episode
+	lastFarmThreadRead time.Time
+	farmThreadFailures logger.Episode
 	// lastRecurCheck is when the recurring filing last ran, and recurFailures guards that step.
 	lastRecurCheck time.Time
 	recurFailures  logger.Episode
@@ -746,7 +750,7 @@ func (d *daemon) post(ctx context.Context, line string) bool {
 // A start under the recorded pid and start ticks owes nothing, one under the recorded pid with no ticks a full pass,
 // and any other the catch-up from origin and a full pass.
 // A re-exec follows no absence, so it owes the catch-up only while the record holds a wait, which only a success clears.
-// A fresh start drops the recorded wait, so a wait recorded after it counts from its own first failure.
+// A fresh start keeps a front fault or failed catch-up wait only if told; any other counts from its own failure.
 func (d *daemon) recordStart() error {
 	record, found, err := ReadState(d.geom.StatePath)
 	if err != nil {
@@ -756,7 +760,7 @@ func (d *daemon) recordStart() error {
 	// A recorded wait is a catch-up that has not succeeded,
 	// and a re-exec forgets that it is owed.
 	if record.CatchUp != nil {
-		d.oweCatchUp()
+		d.oweRecordedCatchUp(record.CatchUp)
 	}
 	own := found && record.PID == os.Getpid()
 	if own && record.StartTicks == d.startTicks {
@@ -779,7 +783,7 @@ func (d *daemon) recordStart() error {
 	d.oweCatchUp()
 	return UpdateState(d.geom.StatePath, func(s *State) error {
 		s.PID, s.StartTime, s.StartTicks, s.Cgroup = os.Getpid(), now.UTC().Format(time.RFC3339), d.startTicks, d.cgroup
-		s.CatchUp = nil
+		s.CatchUp, s.FrontFault = toldCatchUpFailure(s.CatchUp), toldFrontFault(s.FrontFault)
 		return nil
 	})
 }
@@ -931,7 +935,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		d.reportFlush(ctx, now)
 		d.runWatch(ctx, now)
 		d.gateHolds(ctx, now)
-		d.settleFronts(ctx)
+		d.settleFronts(ctx, now)
 		if err := d.settleParkedRuns(ctx, now); err != nil {
 			return err
 		}
@@ -954,6 +958,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	stepFailed(&d.boltSquashFailures, d.geom.WorktreeName, "squash the board branch", d.squashBoard(ctx, now))
 	stepFailed(&d.archiveTagExpiryFailures, d.geom.WorktreeName, "expire origin's archive tags", d.expireArchiveTags(ctx, now))
 	stepFailed(&d.loginKeepFailures, d.geom.WorktreeName, "keep the hub's logins", d.keepLogins(ctx, now))
+	stepFailed(&d.farmThreadFailures, d.geom.WorktreeName, "watch the farms' threads", d.watchFarmThreads(ctx, now))
 	if scheduling {
 		d.clearDoneRuns(now)
 		if err := d.describeStep(ctx, now); err != nil {

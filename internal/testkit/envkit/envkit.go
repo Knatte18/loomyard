@@ -762,6 +762,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			PauseRequested:     func() (bool, error) { return false, nil },
 			MarkWatched:        func(context.Context) (bool, error) { return false, nil },
 			OrchStrandRecorded: func() (bool, error) { return true, nil },
+			NoticeOrch:         func() (string, error) { return "", nil },
 			ParentLock:         &battenshed.ChildParentLock{},
 			StopReport:         func() (string, time.Time, bool, error) { return "", time.Time{}, false, nil },
 			HandBack:           func(shedengine.Status) bool { return false },

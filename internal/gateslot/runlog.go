@@ -23,6 +23,9 @@ import (
 const (
 	runLogDirName = "runs"
 
+	// runStampLayout is the form of the UTC time a run's file names open with, whose text order is time order.
+	runStampLayout = "20060102T150405Z"
+
 	// runRecordMaxAge is how long a run record is kept; reports over the run log read the records alone.
 	runRecordMaxAge = 14 * 24 * time.Hour
 	// runOutputMaxAge is how long a run's full output is kept, which is read only to diagnose a recent run.
@@ -290,7 +293,7 @@ func WriteRunRecord(dir string, record RunRecord, output []byte, now time.Time) 
 	if record.Build {
 		name = buildTierName
 	}
-	stem := fmt.Sprintf("%s-%s-%d", now.UTC().Format("20060102T150405Z"), name, os.Getpid())
+	stem := fmt.Sprintf("%s-%s-%d", now.UTC().Format(runStampLayout), name, os.Getpid())
 	if err := fsx.AtomicWriteBytes(filepath.Join(dir, stem+".log"), output); err != nil {
 		return "", fmt.Errorf("write gate run log: %w", err)
 	}
@@ -309,6 +312,13 @@ func WriteRunRecord(dir string, record RunRecord, output []byte, now time.Time) 
 // A file that does not decode is logged and skipped.
 // A directory that does not exist, as on a machine that has run no gate, reads as no records.
 func ReadRunRecords(dir string) ([]RunRecord, error) {
+	return ReadRunRecordsSince(dir, time.Time{})
+}
+
+// ReadRunRecordsSince reads the `.json` records in dir written at or after since, to the second, in file-name order.
+// A file that does not decode is logged and skipped, and a directory that does not exist reads as no records.
+func ReadRunRecordsSince(dir string, since time.Time) ([]RunRecord, error) {
+	oldest := since.UTC().Format(runStampLayout)
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -318,7 +328,7 @@ func ReadRunRecords(dir string) ([]RunRecord, error) {
 	}
 	var records []RunRecord
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" || entry.Name() < oldest {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))

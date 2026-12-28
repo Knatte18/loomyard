@@ -157,7 +157,7 @@ Leave it out when there is nothing to tell.
    A run the operator has held waits for the operator's word.
    A halted child (blocked, paused or failed) resumes with `lym loom resume` in the task worktree;
    when that refuses, take the way forward its message names.
-3. Hold a run with `lym batten pause <slug>`, and send it to a producer with `lym batten goto <slug> --to <producer>`;
+3. Hold a run with `lym batten pause <slug> --by <your full strand name>`, and send it to a producer with `lym batten goto <slug> --to <producer>`;
    both leave it paused for the hand pass.
    Hold a run whose work already reached its parent with `lym tender pause <slug>` instead.
    To give a run up for good, end it with `lym batten cancel <slug>` from the prime, only as the `cancel` row gives you.
@@ -187,8 +187,9 @@ Only these reach you:
   A way out that clears a pane's input box, closes a menu or answers in a pane is the operator's: relay it.
 - Dobby's own lines, from the same senders:
   a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
+  a `[farm threads]` line, which names its own step,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
-  Put the report's removals and scope changes to the operator.
+  Put the report's removals and what it lists under `## Left to decide` to the operator.
   A line on a goal project's setup steps, its hold for the operator, its standstill or an evaluation
   is settled as `lym board policy goal` says.
   Follow up a Sketch line, a dossier line and an empty landing's line under After landing.
@@ -199,6 +200,8 @@ Only these reach you:
   a stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
   a `rows` progress line asks for nothing.
 
+A pause a trial asked for, or one you labelled with your own full strand name, reaches you in no notice:
+read it in the run's status.
 A halt the driver hands back may also stamp `class:`, `settle:`, `halts_at_row:` and `halt:`;
 Knock-offs says how they bear on a relay.
 

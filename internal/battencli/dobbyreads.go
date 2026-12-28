@@ -299,13 +299,14 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	}
 	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
 	now := time.Now()
+	receiver := noticeReceiver(prime, geom.WorktreeName)
 	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
 	parentLocks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(prime.HubPath))}
 	views := make([]dobbyengine.RunView, 0, len(runs))
 	for _, run := range runs {
 		slug := run.slug
 		entry, onBoard := entryOf[slug]
-		view := statusRunView(slug, run.status, record.CoverageOf(slug, now))
+		view := statusRunView(slug, run.status, record.CoverageOf(slug, now), receiver)
 		view.NoSlot, view.EntryEnded, view.Review = runTakesNoSlot(entries, entry), entryEnded(entry, onBoard), entry.OriginBranch != ""
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded

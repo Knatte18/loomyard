@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 )
 
 // noticePrefix is the literal every notice begins with, so the orch can tell a notice from operator input.
@@ -273,15 +274,31 @@ func (p *innerRunProducer) noticeStep(ctx context.Context, w *childWait) {
 // A halted or awaiting child reports its state change first.
 // Once that notice is among sent, it reports the driver-dead condition.
 // It does so when a revive of its driver strand failed in the episode.
+// A child paused as a trial or the receiving orch asked reports no state change, and the driver-dead condition at once.
 func (p *innerRunProducer) noticeCondition(w *childWait, sent []string) noticeFinding {
 	if w.status.State == shedengine.StateDone || w.status.State == shedengine.StateRunning {
 		return noticeFinding{}
 	}
 	stamp := p.episode.Since.UnixNano()
-	if slices.Contains(sent, noticeKey(noticeStateChanged, w.status.State, stamp)) && p.reviveFailed() {
+	asked := w.status.State == shedengine.StatePaused && shedverbs.PausedAsAsked(w.status.PauseReason, p.noticeOrch())
+	if (asked || slices.Contains(sent, noticeKey(noticeStateChanged, w.status.State, stamp))) && p.reviveFailed() {
 		return noticeFinding{condition: noticeDriverDead, stamp: stamp, text: driverNotRevivedText}
 	}
+	if asked {
+		return noticeFinding{}
+	}
 	return noticeFinding{condition: noticeStateChanged, stamp: stamp}
+}
+
+// noticeOrch returns the strand name of the orch the notices go to, empty when it does not read.
+func (p *innerRunProducer) noticeOrch() string {
+	name, err := p.deps.NoticeOrch()
+	if err != nil {
+		p.seamFailed(failNoticeOrchUnreadable, err)
+		return ""
+	}
+	p.seamRecovered(failNoticeOrchUnreadable)
+	return name
 }
 
 // loomStartRemedy is the step the operator takes to bring a driver back.

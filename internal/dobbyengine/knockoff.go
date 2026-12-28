@@ -318,6 +318,7 @@ func (d *daemon) knockOffs(ctx context.Context, now time.Time) {
 // A halt whose verdict is operator is posted at once.
 // One that waits on a step no text reply can settle is held and put on the board instead.
 // So is every such halt of a run under an approved goal.
+// A pause a trial or the receiving orch asked for is no halt here, so it is neither posted nor chased.
 // A stall is chased once it has stood beam.halt_chase_min, an arbiter stall once it has stood the driver start grace,
 // and a gate or verify stall on the tick it opens.
 // A stall still standing beam.halt_chase_min after its last chase is chased again.
@@ -342,7 +343,7 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, re
 	}
 	d.knockOffFailures.Recover(slug+"|pause", "dobbyengine: the pause record reads again for the knock-off posts", "slug", slug)
 	haltKey := ""
-	if child.State != childStateRunning {
+	if child.State != childStateRunning && child.Pause != PauseAsked {
 		haltKey = child.Halt.Key
 	}
 

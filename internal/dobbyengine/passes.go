@@ -98,6 +98,8 @@ type RunView struct {
 	PausedSince time.Time
 	// PauseHold reports whether a live entry covering the run carries a hold reason: the orch holds the run.
 	PauseHold bool
+	// Pause is who asked for the pause batten's own record holds.
+	Pause PauseOrigin
 	// HoldLiftedAt is when a hold covering the run was last lifted, zero when the pause record keeps none.
 	HoldLiftedAt time.Time
 	// StoppedAt is when batten recorded its newest history entry, zero for an empty history.

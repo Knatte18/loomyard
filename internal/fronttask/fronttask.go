@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -263,6 +264,8 @@ func Remove(deps Deps, slug string) error {
 // then it runs the action of each record whose entry is gone or done, and drops that record.
 // A record whose entry stands in any other status is left;
 // a record naming an action outside the table is dropped with a warning, and a failed action keeps its record.
+// The next call retries a failed read of the owner, the board or the record, and a failed write of the record.
+// Such an error is typed apart from a failed action.
 func Settle(deps SettleDeps) error {
 	var failures []error
 	err := state.UpdateJSON(deps.RecordPath, lockPathOf(deps.RecordPath), func(cur records, _ bool) (records, error) {
@@ -319,7 +322,7 @@ func Settle(deps SettleDeps) error {
 		return cur, nil
 	})
 	if err != nil {
-		return fmt.Errorf("settle the front tasks of %s: %w", deps.Subject, err)
+		return &dobbyengine.RetriedFaultError{Err: fmt.Errorf("settle the front tasks of %s: %w", deps.Subject, err)}
 	}
 	return errors.Join(failures...)
 }

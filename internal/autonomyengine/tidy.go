@@ -44,6 +44,8 @@ type removal struct {
 type tidyMemory struct {
 	// Mailed reports that the orch was mailed the report's line.
 	Mailed bool `json:"mailed,omitempty"`
+	// Unasked reports that the report was mailed to no one, since nothing in it asked for anything.
+	Unasked bool `json:"unasked,omitempty"`
 	// Removed maps each removed note to the commit its why named.
 	Removed map[string]string `json:"removed,omitempty"`
 	// Skipped maps each note the re-check kept to why.
@@ -64,6 +66,7 @@ type boardEntry struct {
 // It removes each note the report lists as done, or skips it with why,
 // and mails the orch the report with what was removed and what was skipped.
 // A tidy that gave no report, and a report whose removal list does not read, are mailed with no removal.
+// A report that leaves nothing to decide is not mailed when no note was skipped either: its removals stand on the record.
 // A line handed again takes no note twice, and one handed again after the mail is answered mailed with no second mail.
 func (m *Module) handTidy(ctx context.Context, line Line, reading stopclass.Reading) Outcome {
 	it := item{kind: tidyKind, line: line.Text, reach: stopclass.OperatorReach(reading)}
@@ -95,17 +98,12 @@ func (m *Module) handTidy(ctx context.Context, line Line, reading stopclass.Read
 		if err != nil {
 			return Outcome{Kind: OutcomeNotSent, Err: err}
 		}
-		err = m.updateCache(func(c *cache) {
-			memory := c.Tidy[line.ReportPath]
+		err = m.updateTidy(line.ReportPath, func(memory *tidyMemory) {
 			if why == "" {
 				memory.Removed = setKey(memory.Removed, listed.Slug, listed.Commit)
 			} else {
 				memory.Skipped = setKey(memory.Skipped, listed.Slug, why)
 			}
-			if c.Tidy == nil {
-				c.Tidy = map[string]tidyMemory{}
-			}
-			c.Tidy[line.ReportPath] = memory
 		})
 		if err != nil {
 			return Outcome{Kind: OutcomeNotSent, Err: err}
@@ -115,33 +113,39 @@ func (m *Module) handTidy(ctx context.Context, line Line, reading stopclass.Read
 	if err != nil {
 		return Outcome{Kind: OutcomeNotSent, Err: err}
 	}
+	if len(taken.Skipped) == 0 && leavesNothing(line.ReportPath, len(removals)) {
+		err := m.updateTidy(line.ReportPath, func(memory *tidyMemory) { memory.Unasked = true })
+		return Outcome{Kind: OutcomeNothingAsked, Err: err}
+	}
 	it.line += "; " + taken.text()
 	outcome := m.mailOutcome(it, stopclass.VerdictOrch)
 	if outcome.Kind == OutcomeMailed {
-		err := m.updateCache(func(c *cache) {
-			memory := c.Tidy[line.ReportPath]
-			memory.Mailed = true
-			if c.Tidy == nil {
-				c.Tidy = map[string]tidyMemory{}
-			}
-			c.Tidy[line.ReportPath] = memory
-		})
-		if err != nil {
-			return Outcome{Kind: OutcomeMailed, Err: err}
-		}
+		outcome.Err = m.updateTidy(line.ReportPath, func(memory *tidyMemory) { memory.Mailed = true })
 	}
 	return outcome
 }
 
-// forgetMailedTidies drops the memory of each mailed report whose file is gone.
-func (m *Module) forgetMailedTidies() error {
+// updateTidy changes what the cache holds of the report at path.
+func (m *Module) updateTidy(path string, change func(memory *tidyMemory)) error {
+	return m.updateCache(func(c *cache) {
+		memory := c.Tidy[path]
+		change(&memory)
+		if c.Tidy == nil {
+			c.Tidy = map[string]tidyMemory{}
+		}
+		c.Tidy[path] = memory
+	})
+}
+
+// forgetSettledTidies drops the memory of each report whose file is gone, once it was mailed or found to ask nothing.
+func (m *Module) forgetSettledTidies() error {
 	memory, err := readCacheField(m.deps.Paths, func(c cache) map[string]tidyMemory { return c.Tidy })
 	if err != nil {
 		return err
 	}
 	var gone []string
 	for path, taken := range memory {
-		if _, statErr := os.Stat(path); taken.Mailed && errors.Is(statErr, os.ErrNotExist) {
+		if _, statErr := os.Stat(path); (taken.Mailed || taken.Unasked) && errors.Is(statErr, os.ErrNotExist) {
 			gone = append(gone, path)
 		}
 	}

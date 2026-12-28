@@ -337,6 +337,33 @@ func TestRunWatch(t *testing.T) {
 			want: []string{"[run watch] task: paused; batten running at Land; child done at Finalize"},
 		},
 		{
+			name: "APauseATrialAskedForIsLoggedOnceAndNotPosted",
+			act:  askedPauseIsLogged(RunWatchStops),
+		},
+		{
+			name: "APauseATrialAskedForIsLoggedWithTheWatchOff",
+			act:  askedPauseIsLogged(RunWatchOff),
+		},
+		{
+			name: "APauseTheOrchAskedForPostsNoLineAndAHaltUnderItDoes",
+			act: func(_ *testing.T, w *watchFake) {
+				paused := func(r *RunView) { r.Run, r.Pause = runfsm.Paused, PauseAsked }
+				w.tick(paused)
+				w.writeChild("blocked", "Plan-Write")
+				w.tick(paused)
+			},
+			want: []string{"[run watch] task: paused; batten running at Run-Shed; child blocked at Plan-Write"},
+		},
+		{
+			name: "AnotherPauseBesideTheOneATrialAskedForPostsItsLine",
+			act: func(_ *testing.T, w *watchFake) {
+				w.writeChild("paused", "Finalize", func(c *ChildReading) { c.Pause = PauseAsked })
+				w.tick(func(r *RunView) { r.Run = runfsm.Paused })
+				w.tick(func(r *RunView) { r.Run, r.Pause = runfsm.Paused, PauseOther })
+			},
+			want: []string{"[run watch] task: paused; batten running at Run-Shed; child paused at Finalize"},
+		},
+		{
 			name: "BattenBlockedAtLandOverADoneChildPostsItsLine",
 			act: func(_ *testing.T, w *watchFake) {
 				refused := func(r *RunView) { r.State, r.Producer, r.Error = "blocked", "Land", "the land refused" }
@@ -659,6 +686,22 @@ func TestRunWatch(t *testing.T) {
 				t.Errorf("lines posted = %q; want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// askedPauseIsLogged pauses the run as a trial does, at the watch level level, and expects its one log line.
+func askedPauseIsLogged(level string) func(*testing.T, *watchFake) {
+	return func(t *testing.T, w *watchFake) {
+		w.level = level
+		logged := w.h.recordLog()
+		paused := func(r *RunView) { r.Run = runfsm.Paused }
+		w.writeChild("paused", "Finalize", func(c *ChildReading) { c.Pause = PauseAsked })
+		w.tick(paused)
+		w.tick(paused)
+		told := slices.DeleteFunc(slices.Clone(*logged), func(line string) bool { return !strings.HasPrefix(line, "run watch task: ") })
+		if len(told) != 1 || !strings.Contains(told[0], "child paused at Finalize") {
+			t.Errorf("run watch log lines = %q; want one naming the paused child", told)
+		}
 	}
 }
 

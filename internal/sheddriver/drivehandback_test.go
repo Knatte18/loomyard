@@ -39,6 +39,8 @@ func TestDriveHandBack(t *testing.T) {
 		wantErr string
 		// noFrictionDir leaves the report's friction directory empty.
 		noFrictionDir bool
+		// unwatched has no batten watch the run.
+		unwatched bool
 	}{
 		{
 			name: "report holds the run, reason, rules, attempts, question and directories", h: baseHandBack, orchRecorded: true,
@@ -75,6 +77,26 @@ func TestDriveHandBack(t *testing.T) {
 			name: "a park that fails is the hand-back's error after the report is written", h: baseHandBack, orchRecorded: true, parkErr: errors.New("marker unwritable"),
 			wantReport: []string{"sent: Run run-1 stopped with a question"}, wantSent: 1, wantErr: "marker unwritable",
 		},
+		{
+			name: "a pause a trial asked for sends nothing",
+			h:    driveHandBack{RunID: "run-1", Stop: Stop{OK: true, State: "paused", Reason: "paused after Weave, as requested by trial"}}, orchRecorded: true, unwatched: true,
+			wantReport: []string{"- none, a trial or the receiving orch asked for the pause"},
+		},
+		{
+			name: "a pause the receiving orch asked for sends nothing",
+			h:    driveHandBack{RunID: "run-1", Stop: Stop{OK: true, State: "paused", Reason: "paused after Weave, as requested by ly:orch"}}, orchRecorded: true, unwatched: true,
+			wantReport: []string{"- none, a trial or the receiving orch asked for the pause"},
+		},
+		{
+			name: "a pause another orch asked for tells the parent",
+			h:    driveHandBack{RunID: "run-1", Stop: Stop{OK: true, State: "paused", Reason: "paused after Weave, as requested by ly:my-beam:orch"}}, orchRecorded: true, unwatched: true,
+			wantReport: []string{"sent: Run run-1 stopped; stop report "}, wantSent: 1,
+		},
+		{
+			name: "a pause the operator asked for tells the parent",
+			h:    driveHandBack{RunID: "run-1", Stop: Stop{OK: true, State: "paused", Reason: "paused after Weave, as requested by operator"}}, orchRecorded: true, unwatched: true,
+			wantReport: []string{"sent: Run run-1 stopped; stop report "}, wantSent: 1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,6 +111,7 @@ func TestDriveHandBack(t *testing.T) {
 					return !tt.notifyDeclines, tt.notifyErr
 				},
 				OrchRecorded: func() (bool, error) { return tt.orchRecorded, nil },
+				NoticeOrch:   func() (string, error) { return "ly:orch", nil },
 				Park: func(reportPath string) error {
 					if _, err := os.Stat(reportPath); err != nil {
 						t.Errorf("Park ran before the stop report was written: %v", err)
@@ -116,7 +139,7 @@ func TestDriveHandBack(t *testing.T) {
 				report.FrictionDir = ""
 			}
 
-			err := handBackRun(deps, h, report, true)
+			err := handBackRun(deps, h, report, !tt.unwatched)
 
 			if tt.wantErr == "" && err != nil {
 				t.Fatalf("handBackRun() error = %v; want nil", err)

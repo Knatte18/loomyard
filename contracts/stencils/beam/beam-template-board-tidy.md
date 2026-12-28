@@ -7,7 +7,7 @@
      {{.parent_directive}} the parent directive rendered by internal/parentdirective, naming the nearest live orch when there is one,
      {{.edit_directive}} the edit directive of the engine the prompt launches on, rendered by internal/editdirective,
      and {{.upkeep}} step 3, the upkeep fragment when there is an upkeep call and the no-upkeep fragment when there is none.
-     internal/autonomyengine reads the report's `## Removals` section, in the form step 4 gives it. -->
+     internal/autonomyengine reads the report's `## Removals` and `## Left to decide` sections, in the form step 4 gives them. -->
 
 # Board tidy
 
@@ -37,9 +37,13 @@ These tasks landed since the last tidy:
    A note whose work is only partly done is not listed; the report names it apart.
 {{.upkeep}}
 4. Write the report to `{{.report_path}}`, then end your turn.
-   The report lists what you changed, each note you filed,
-   each note only partly done, and each note a landing superseded whole or changed in scope or design that you left standing, with why.
-   It holds a section headed exactly `## Removals`, with one list item per note step 2 lists, in this form:
+   The report lists what you changed, each note you filed and each note only partly done.
+   It holds a section headed exactly `## Left to decide`, with one list item per matter the orch or the operator must decide, with why:
+   each note a landing superseded whole or changed in scope or design that you left standing,
+   and each note that needs one of the acts under What you never do, but for the removals step 2 lists.
+   With no such matter, the section holds the one item `- none`, and the report then reaches no one unless a removal is left:
+   leave no matter outside the section.
+   It also holds a section headed exactly `## Removals`, with one list item per note step 2 lists, in this form:
 
    ```
    - `<slug>` revised `<revised>` commit `<commit>`
@@ -55,6 +59,6 @@ These tasks landed since the last tidy:
 - Change a task's scope.
 - File or promote a task.
 
-A note that needs one of these is listed in the report for the nearest live orch to put to the operator.
+The nearest live orch puts a note that needs one of these to the operator, from the report's section on it.
 
 {{template "loom-fragment-no-record-later"}}
