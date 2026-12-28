@@ -405,7 +405,47 @@ func TestChannelKeeper(t *testing.T) {
 				if _, held := k.entry(primeOrch); held {
 					t.Errorf("the map holds an entry for %s; want none", primeOrch)
 				}
+
+				// The channel made under the freed name ends the episode, so a later refusal mails again.
+				if err := k.slack.Rename(ctx, "CX", "freed"); err != nil {
+					t.Fatalf("Rename = %v", err)
+				}
+				created, err := k.keeper.Ensure(ctx, primeOrch)
+				if err != nil || created.ID == "CX" {
+					t.Fatalf("Ensure of the freed name = %+v, %v; want a new channel", created, err)
+				}
+				k.seedEntry(k.other, primeOrch, slackengine.ChannelEntry{ID: created.ID, Name: primeChannelName})
+				if err := k.keeper.Join(ctx, primeOrch); !errors.Is(err, slackengine.ErrChannelRefused) {
+					t.Fatalf("Join = %v; want an error wrapping the refusal", err)
+				}
+				if got := len(k.notices()); got != 2 {
+					t.Errorf("notices after the later refusal = %d; want 2", got)
+				}
 			})
+		}
+	})
+
+	t.Run("ARefusedJoinMailsOneNoticePerEpisodeAndAJoinThatSucceedsEndsIt", func(t *testing.T) {
+		t.Parallel()
+		k := newKeeperHarness(t)
+		k.seedEntry(k.geom, paymentsOrch, slackengine.ChannelEntry{ID: "CP", Name: paymentsChannelName})
+		otherHubHolds := func(channelID string) {
+			k.seedEntry(k.other, paymentsOrch, slackengine.ChannelEntry{ID: channelID, Name: paymentsChannelName})
+		}
+		for episode := 1; episode <= 2; episode++ {
+			otherHubHolds("CP")
+			for attempt := 1; attempt <= 2; attempt++ {
+				if err := k.keeper.Join(ctx, paymentsOrch); !errors.Is(err, slackengine.ErrChannelRefused) {
+					t.Fatalf("Join #%d of episode %d = %v; want an error wrapping the refusal", attempt, episode, err)
+				}
+			}
+			if got := len(k.notices()); got != episode {
+				t.Errorf("notices after episode %d = %d; want one per episode", episode, got)
+			}
+			otherHubHolds("CO")
+			if err := k.keeper.Join(ctx, paymentsOrch); err != nil {
+				t.Fatalf("Join of the freed channel after episode %d = %v", episode, err)
+			}
 		}
 	})
 

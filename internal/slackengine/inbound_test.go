@@ -647,22 +647,52 @@ func TestInboundRead(t *testing.T) {
 			h.wantAway(primeOrch)
 		})
 
-		t.Run("PastFiveMinutesIsAnsweredOnceAndPassed", func(t *testing.T) {
-			t.Parallel()
-			h := newHarness(t)
-			h.startAt("100.000000")
-			h.say("101.000001", "m1")
-			h.mailbox.setPostErr(errors.New("creel down"))
-			if _, err := h.readC1(); err == nil {
-				t.Fatalf("Drain = nil; want the post error")
-			}
-			h.clock.Advance(5 * time.Minute)
-			h.retry()
-			h.retry()
-			h.wantAnswers("your message was not delivered; send it again: creel down")
-			h.wantCursorTS("101.000001")
-			h.wantPosts()
-		})
+		const givenUp = "your message was not delivered; send it again: creel down"
+		rows := []struct {
+			name string
+			// alongside adds another message, read in the same rounds as the failing one, and hints its read.
+			alongside   func(h *harness)
+			wantAnswers []string
+		}{
+			{"PastFiveMinutesIsAnsweredOnceAndPassed", func(*harness) {}, []string{givenUp}},
+			{"PastFiveMinutesWhileAnotherChannelFailsToo", func(h *harness) {
+				h.sayIn(paymentsChannel, h.ago(10*time.Minute), "m2")
+				h.hint(paymentsChannel)
+			}, []string{givenUp, givenUp}},
+			{"PastFiveMinutesWhileAnotherChannelSucceeds", func(h *harness) {
+				h.sayIn(paymentsChannel, h.ago(10*time.Minute), "lym status")
+				h.hint(paymentsChannel)
+			}, []string{"you are present at " + paymentsOrch + "; this machine's app id is A1", givenUp}},
+			{"PastFiveMinutesWhileAThreadReplyInItsChannelFailsToo", func(h *harness) {
+				parent, reply := h.ago(2*time.Hour), h.ago(time.Hour)
+				h.slack.add(testChannel, slackengine.Message{TS: parent, User: testOperator, Text: "parent", LatestReply: reply})
+				h.slack.add(testChannel, slackengine.Message{TS: reply, ThreadTS: parent, User: testOperator, Text: "reply"})
+				h.hint(testChannel + "_" + parent)
+			}, []string{givenUp, givenUp}},
+		}
+		for _, row := range rows {
+			t.Run(row.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t)
+				start, failing := h.ago(30*time.Minute), h.ago(10*time.Minute)
+				h.startAt(start)
+				row.alongside(h)
+				h.say(failing, "m1")
+				h.mailbox.setPostErr(errors.New("creel down"))
+				if _, err := h.readC1(); err == nil {
+					t.Fatalf("Drain = nil; want the post error")
+				}
+				h.clock.Advance(5*time.Minute - time.Second)
+				h.retry()
+				h.wantCursorTS(start)
+				h.clock.Advance(time.Second)
+				h.retry()
+				h.retry()
+				h.wantAnswers(row.wantAnswers...)
+				h.wantCursorTS(failing)
+				h.wantPosts()
+			})
+		}
 	})
 
 	t.Run("BodyOverCreelsCapIsAnsweredNotPosted", func(t *testing.T) {

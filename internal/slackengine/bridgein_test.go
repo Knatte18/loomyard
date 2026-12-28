@@ -525,30 +525,46 @@ func TestBridgeReceive(t *testing.T) {
 		r := newReceiveRun(t, testMachine)
 		r.unpin()
 		refused := &slackengine.APIError{Method: "users.list", Code: "not_authed"}
-		r.slack.failNext("BotUsersNamed", refused, refused, refused)
+		r.slack.failNext("BotUsersNamed", refused, refused, refused, refused, refused, refused)
+		err := slackengine.UpdateBridgeMap(r.geom.BridgeMapPath, func(bridgeMap *slackengine.BridgeMap) error {
+			second := bridgeMap.Channels[bridgeChannelID]
+			second.LocalOrch = paymentsOrch
+			bridgeMap.Channels[foundChannelID] = second
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("UpdateBridgeMap = %v", err)
+		}
+		channels := []string{bridgeChannelID, foundChannelID}
 		ts := r.minutesAgo(10)
-		r.operatorSays(ts, "lym approve osl")
+		for _, channel := range channels {
+			r.sayIn(channel, ts, "lym approve osl")
+		}
 
 		for call := 1; call <= 2; call++ {
 			if _, err := r.read(); !errors.Is(err, refused) {
 				t.Errorf("Read #%d = %v; want the refusal", call, err)
 			}
-			if got := r.entry().OperatorCursor; got != "" {
-				t.Errorf("operator cursor after read #%d = %q; want it held", call, got)
+			for _, channel := range channels {
+				if got, _ := r.bridgeEntryOf(channel); got.OperatorCursor != "" {
+					t.Errorf("operator cursor of %s after read #%d = %q; want it held", channel, call, got.OperatorCursor)
+				}
 			}
 		}
 		r.clock.Advance(retryFor)
 		if _, err := r.read(); err != nil {
 			t.Fatalf("Read after the retry window = %v", err)
 		}
-		if got := countIn(r.postsIn(bridgeChannelID), "could not be carried out"); got != 1 {
-			t.Errorf("answers naming the failure = %d; want 1", got)
-		}
-		if got := r.entry().OperatorCursor; got != ts {
-			t.Errorf("operator cursor after the answer = %q; want %q", got, ts)
+		for _, channel := range channels {
+			if got := countIn(r.postsIn(channel), "could not be carried out"); got != 1 {
+				t.Errorf("answers naming the failure in %s = %d; want 1", channel, got)
+			}
+			if got, _ := r.bridgeEntryOf(channel); got.OperatorCursor != ts {
+				t.Errorf("operator cursor of %s after the answer = %q; want %q", channel, got.OperatorCursor, ts)
+			}
 		}
 		r.mustRead()
-		if calls := len(r.slack.logged("BotUsersNamed")); calls != 3 {
+		if calls := len(r.slack.logged("BotUsersNamed")); calls != 6 {
 			t.Errorf("BotUsersNamed calls = %d; want no retry once the message is answered", calls)
 		}
 	})

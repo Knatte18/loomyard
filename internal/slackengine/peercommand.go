@@ -74,7 +74,6 @@ func (in *inbound) handlePeerCommand(ctx context.Context, channel string, messag
 		return strings.EqualFold(name, command.Machine)
 	})
 	if named {
-		in.settle()
 		in.answer(ctx, channel, fmt.Sprintf("lym approve and lym revoke name another machine; type lym approve %s in a channel of that other machine", current))
 		return true, nil
 	}
@@ -82,7 +81,6 @@ func (in *inbound) handlePeerCommand(ctx context.Context, channel string, messag
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "the "+command.Verb+" command could not be carried out", err)
 	}
-	in.settle()
 	in.answer(ctx, channel, line)
 	return true, nil
 }

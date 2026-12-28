@@ -32,9 +32,6 @@ const RelayNoticePrefix = "[slack relay]"
 const (
 	// creelBodyLimit is the largest body creel posts, in bytes.
 	creelBodyLimit = 4096
-	// retryWindow is how long a message that cannot be handled is retried;
-	// after it, the relay answers in Slack and moves past the message.
-	retryWindow = 5 * time.Minute
 	// notInChannelCode is the code Slack answers a read or a post in a channel the bot is no member of with.
 	notInChannelCode = "not_in_channel"
 	// fileShareSubtype and threadBroadcastSubtype are the subtypes of a message the relay forwards besides a plain one.
@@ -185,9 +182,7 @@ type inbound struct {
 	awayKnown bool
 	// refusedOrchs holds the orchs whose current episode of a Slack refusal posted its notice.
 	refusedOrchs map[string]bool
-	// failingKey and failingSince name the message that cannot be handled yet and when it first failed.
-	failingKey   string
-	failingSince time.Time
+	failing      failingMessages
 	episodes     logger.EpisodeSet
 	// bridgeChannelHinted is set by a hint that names a bridge channel.
 	// bridgeResyncHinted is set by a hint that asks for a bridge resync.
@@ -201,6 +196,7 @@ func newInbound(geom Geometry, mailbox Mailbox, slack SlackClient, hub Hub, cloc
 	return &inbound{
 		geom: geom, mailbox: mailbox, slack: slack, hub: hub, clock: clock, keeper: keeper,
 		refusedOrchs: map[string]bool{},
+		failing:      failingMessages{},
 	}
 }
 
@@ -603,6 +599,7 @@ func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, sc
 		if err != nil {
 			return activity, err
 		}
+		in.settle(entry.ID, message.TS)
 		if err := in.advance(orch, entry.ID, func(current *ChannelEntry) { current.Advance(message.TS) }); err != nil {
 			return activity, err
 		}
@@ -694,6 +691,7 @@ func (in *inbound) readThread(ctx context.Context, setup Setup, orch, thread str
 			if err != nil {
 				return activity, err
 			}
+			in.settle(entry.ID, reply.TS)
 		}
 		if err := in.advance(orch, entry.ID, func(current *ChannelEntry) { current.AdvanceThread(thread, reply.TS) }); err != nil {
 			return activity, err
@@ -759,7 +757,6 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 		return in.retryOrGiveUp(ctx, channel, message, "the orch's slack button could not be read", err)
 	}
 	if !on {
-		in.settle()
 		in.answer(ctx, channel, fmt.Sprintf("the slack button of %s is off, so this message was not forwarded; press it on that orch's status bar", orch))
 		return true, nil
 	}
@@ -816,7 +813,6 @@ func (in *inbound) setAway(ctx context.Context, orch, channel string, message Me
 		return in.retryOrGiveUp(ctx, channel, message, "whether you are away was not set", err)
 	}
 	in.awayChanged()
-	in.settle()
 	answer := awayAnswer(orch, on)
 	changes.TellOthers(orch, in.mailNotice)
 	if changes.Hold(orch) {
@@ -849,7 +845,6 @@ func (in *inbound) status(ctx context.Context, orch, channel string, message Mes
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "the app id could not be read", err)
 	}
-	in.settle()
 	appID := "unknown, run lym slack login"
 	if credentials.AppID != "" {
 		appID = credentials.AppID
@@ -882,7 +877,6 @@ func (in *inbound) forward(ctx context.Context, orch, channel string, message Me
 	if _, err := in.mailbox.Post(orch, body); err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "your message was not delivered; send it again", err)
 	}
-	in.settle()
 	paused, err := in.hub.Paused(orch)
 	switch {
 	case err != nil:
@@ -901,34 +895,20 @@ func (in *inbound) forward(ctx context.Context, orch, channel string, message Me
 // then it answers in the channel with reason and err and reports the message handled,
 // so it holds the channel's later messages no longer than that.
 func (in *inbound) retryOrGiveUp(ctx context.Context, channel string, message Message, reason string, err error) (bool, error) {
-	now := in.clock.Now()
-	key := channel + " " + message.TS
-	since, givenUp := failingWindow(in.failingKey, key, in.failingSince, now)
-	in.failingKey, in.failingSince = key, since
-	if givenUp {
-		in.settle()
+	key := messageKey(channel, message.TS)
+	if in.failing.fail(key, in.clock.Now()) {
 		in.answer(ctx, channel, fmt.Sprintf("%s: %v", reason, err))
 		return true, nil
 	}
-	in.episodes.Fail("message", "slackengine: a message could not be handled and is retried", "ts", message.TS, "error", err)
+	in.episodes.Fail("message:"+key, "slackengine: a message could not be handled and is retried", "channel", channel, "ts", message.TS, "error", err)
 	return false, err
 }
 
-// failingWindow returns when the retry window of the failing message key started and whether it is given up at now.
-// failingKey and failingSince are the last failure on record;
-// another key starts a new window at now.
-func failingWindow(failingKey, key string, failingSince, now time.Time) (since time.Time, givenUp bool) {
-	since = failingSince
-	if failingKey != key {
-		since = now
-	}
-	return since, now.Sub(since) >= retryWindow
-}
-
-// settle ends the episode of a message that could not be handled.
-func (in *inbound) settle() {
-	in.failingKey = ""
-	in.episodes.Recover("message", "slackengine: the message was handled")
+// settle ends the retry window and the log episode of the message with timestamp ts in channel, which is done with.
+func (in *inbound) settle(channel, ts string) {
+	key := messageKey(channel, ts)
+	in.failing.settle(key)
+	in.episodes.Recover("message:"+key, "slackengine: the message was handled", "channel", channel, "ts", ts)
 }
 
 // answer posts text to the channel, escaped.

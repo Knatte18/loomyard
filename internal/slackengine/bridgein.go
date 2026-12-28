@@ -68,10 +68,8 @@ type bridgeReader struct {
 	bot        Identity
 	// botApps caches the app each bot id belongs to.
 	botApps map[string]string
-	// failingKey names the operator message whose command cannot be carried out yet.
-	// failingSince is when it first failed.
-	failingKey   string
-	failingSince time.Time
+	// failing holds the operator messages whose command cannot be carried out yet.
+	failing failingMessages
 }
 
 // newBridgeReader returns a reader over the seams.
@@ -79,7 +77,7 @@ type bridgeReader struct {
 func newBridgeReader(geom Geometry, mailbox Mailbox, slack SlackClient, hub Hub, liveHubs LiveHubs, clock Clock, keeper *channelKeeper, in *inbound) *bridgeReader {
 	return &bridgeReader{
 		geom: geom, mailbox: mailbox, slack: slack, hub: hub, liveHubs: liveHubs, clock: clock, keeper: keeper, in: in,
-		botApps: map[string]string{},
+		botApps: map[string]string{}, failing: failingMessages{},
 	}
 }
 
@@ -484,7 +482,7 @@ func (r *bridgeReader) handleOperator(ctx context.Context, channelID string, ent
 	if err := r.operator(ctx, channelID, "", entry, message); err != nil && !r.givenUp(ctx, channelID, "", message, err) {
 		return false, false, err
 	}
-	r.failingKey = ""
+	r.failing.settle(messageKey(channelID, message.TS))
 	if err := r.moveOperatorCursor(channelID, message.TS); err != nil {
 		return false, false, err
 	}
@@ -547,11 +545,8 @@ func pastMachineRetention(posted, now time.Time) bool {
 // A message whose failure answer the end of ctx cut off is not given up on.
 // When the message is given up on, the caller must move the cursor that holds it past it.
 func (r *bridgeReader) givenUp(ctx context.Context, channelID, thread string, message Message, err error) bool {
-	now := r.clock.Now()
-	key := channelID + " " + message.TS
-	since, givenUp := failingWindow(r.failingKey, key, r.failingSince, now)
-	r.failingKey, r.failingSince = key, since
-	if !givenUp {
+	key := messageKey(channelID, message.TS)
+	if !r.failing.fail(key, r.clock.Now()) {
 		logger.Debug("slackengine: an operator command in a bridge channel could not be carried out and is retried", "key", key, "error", err)
 		return false
 	}
@@ -648,7 +643,7 @@ func (r *bridgeReader) readThread(ctx context.Context, channelID string, entry B
 			if err := r.operator(ctx, channelID, thread, entry, reply); err != nil && !r.givenUp(ctx, channelID, thread, reply, err) {
 				return handled, err
 			}
-			r.failingKey = ""
+			r.failing.settle(messageKey(channelID, reply.TS))
 			handled = true
 		}
 		err := UpdateBridgeMap(r.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {

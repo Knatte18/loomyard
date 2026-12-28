@@ -166,6 +166,7 @@ func (k *channelKeeper) create(ctx context.Context, orch string) (ChannelEntry, 
 	if err := k.record(orch, ChannelEntry{ID: info.ID, Name: info.Name}); err != nil {
 		return ChannelEntry{}, err
 	}
+	k.endNotice(refusalNoticeKey(orch))
 	if err := k.inviteOperator(ctx, orch); err != nil {
 		logger.Debug("slackengine: could not invite the operator into a new channel", "orch", orch, "error", err)
 	}
@@ -194,7 +195,7 @@ func (k *channelKeeper) adopt(ctx context.Context, orch, name string) (ChannelEn
 	if !found {
 		return ChannelEntry{}, fmt.Errorf("slack: the channel name %s is taken but the channel list does not show it; the next trigger tries again", name)
 	}
-	refusalKey := "refused:" + orch
+	refusalKey := refusalNoticeKey(orch)
 	if info.IsArchived {
 		return ChannelEntry{}, k.refuse(refusalKey, name, fmt.Sprintf(
 			"the channel %s (%s) is archived, and the relay never unarchives; way forward: rename that channel in Slack, which frees the name", name, info.ID))
@@ -243,6 +244,11 @@ func (k *channelKeeper) adopt(ctx context.Context, orch, name string) (ChannelEn
 		logger.Debug("slackengine: could not invite the operator into an adopted channel", "orch", orch, "error", err)
 	}
 	return k.openEntry(orch)
+}
+
+// refusalNoticeKey returns the key of the notice that the orch's channel was refused.
+func refusalNoticeKey(orch string) string {
+	return "refused:" + orch
 }
 
 // refuse mails the notice of a refused channel once per episode and returns the error that wraps errChannelRefused.
@@ -315,14 +321,16 @@ func (k *channelKeeper) join(ctx context.Context, orch string) error {
 	if err != nil {
 		return err
 	}
+	refusalKey := refusalNoticeKey(orch)
 	if holder != "" {
-		return k.refuse("refused:"+orch, entry.Name, fmt.Sprintf(
+		return k.refuse(refusalKey, entry.Name, fmt.Sprintf(
 			"the channel %s (%s) is also held by %s; way forward: rename that channel in Slack, which frees the name",
 			entry.Name, entry.ID, strings.TrimPrefix(strings.TrimPrefix(holder, heldByOrchPrefix), heldByHubPrefix)))
 	}
 	if err := k.slack.Join(ctx, entry.ID); err != nil {
 		return fmt.Errorf("slack: join the channel %s: %w", entry.Name, err)
 	}
+	k.endNotice(refusalKey)
 	return nil
 }
 

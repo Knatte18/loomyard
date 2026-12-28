@@ -1,4 +1,4 @@
-// retryrules_test.go tables the retry window, the owed read, the refusal cap and the retention of a machine message.
+// retryrules_test.go tables the owed read, the refusal cap and the retention of a machine message.
 
 package slackengine
 
@@ -17,31 +17,6 @@ func TestRetryRules(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
-
-	t.Run("FailingWindow", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name        string
-			failingKey  string
-			since       time.Time
-			wantSince   time.Time
-			wantGivenUp bool
-		}{
-			{"NewKey", "", time.Time{}, now, false},
-			{"SameKeyInside", "C1 1", now.Add(-5*time.Minute + time.Second), now.Add(-5*time.Minute + time.Second), false},
-			{"SameKeyAtEnd", "C1 1", now.Add(-5 * time.Minute), now.Add(-5 * time.Minute), true},
-			{"KeyChangeRestarts", "C1 0", now.Add(-time.Hour), now, false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				since, givenUp := failingWindow(tt.failingKey, "C1 1", tt.since, now)
-				if !since.Equal(tt.wantSince) || givenUp != tt.wantGivenUp {
-					t.Errorf("failingWindow(%q, since %v) = %v, %v; want %v, %v", tt.failingKey, tt.since, since, givenUp, tt.wantSince, tt.wantGivenUp)
-				}
-			})
-		}
-	})
 
 	t.Run("OwedAfterFailure", func(t *testing.T) {
 		t.Parallel()
