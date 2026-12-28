@@ -62,6 +62,8 @@ type tierResult struct {
 	failures []runFailure
 	causes   []string
 	unparsed []string
+	// notes are lines the failure report prints that state no cause of the failure.
+	notes []string
 	// strayLine is the stray-file line the run failed on, empty when it left no new untracked file.
 	strayLine string
 	// copies holds the result of each copy when the tier ran as --copies copies; empty for a tier run that ran once.

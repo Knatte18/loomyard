@@ -5,6 +5,7 @@
 package gatecli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -70,7 +71,7 @@ func newJUnitCounter(runner junitRunner, out io.Writer) *junitCounter {
 // A file that was read gives 0 when exit is the runner's no-tests code and the file holds no test.
 // It gives 1 when it records a failure that a runner which may hide failures exited 0 over.
 // Any other file that was read gives exit.
-// A file that is missing or cannot be decoded gives 1, so the tier fails,
+// A file that is missing, cannot be decoded or is XML of another format gives 1, so the tier fails,
 // when exit is 0 or the runner's no-tests code; otherwise it gives exit.
 // An unread file is kept with its cause for the run's messages.
 // Each code it returns that is not 0 is kept too, except the 1 an unread file or a hidden failure gives.
@@ -143,7 +144,7 @@ func (c *junitCounter) judgedExit(exit int, results junitResults) int {
 
 // RunMessages returns the lines naming why the run's invocations failed, as the tier named tier ran them.
 // The exit codes that failed an invocation come first, and then the failures an exit code of 0 hid.
-// The JUnit files that could not be read come last.
+// The JUnit files that could not be read come last, and one of another XML format names the setting to change.
 func (c *junitCounter) RunMessages(tier string) []string {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
@@ -159,7 +160,12 @@ func (c *junitCounter) RunMessages(tier string) []string {
 		messages = append(messages, fmt.Sprintf("gate test: %s of %s exited with code 0, but its JUnit XML file records %s", c.runner.name, tier, recorded))
 	}
 	for _, file := range c.unread {
-		messages = append(messages, fmt.Sprintf("gate test: %s wrote no readable JUnit XML file at %s: %v", tier, file.path, file.cause))
+		message := fmt.Sprintf("gate test: %s wrote no readable JUnit XML file at %s: %v", tier, file.path, file.cause)
+		var foreign foreignRootError
+		if errors.As(file.cause, &foreign) {
+			message += fmt.Sprintf("; way forward: change %s so that its test runner writes its results as JUnit XML", tierKeyName(tier, tierCommandLeaf))
+		}
+		messages = append(messages, message)
 	}
 	return messages
 }

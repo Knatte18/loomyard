@@ -77,12 +77,31 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 		},
 		{
 			name: "ACompileErrorOutsideTheTestProjectJudgedNoneAsNoTestRan", exitCode: 1,
-			captured: compileError(filepath.Join(string(filepath.Separator)+"c", "base", "Calc", "Calc.cs")),
+			captured: compileError(filepath.Join(string(filepath.Separator)+"c", "base", "Calc", "Calc.cs")) + tierSummary(0, 1),
 			want:     dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
 		},
 		{
-			name: "ARunWithNoSummaryLineReportAndCompileErrorJudgedNoneAsNoTestRan", exitCode: 1, captured: "restore failed\n",
-			want: dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
+			name: "AFailedSharedBuildJudgedNoneAsNoTestRan", exitCode: 1,
+			captured: "restore failed\n" + gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 0, ExitCode: 1}, "/l/build.log") + "\n",
+			want:     dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
+		},
+		{
+			name: "ARefusedRunIsNoRunWithoutTests", exitCode: 1,
+			captured: `{"error":"gate test: tier0 got no slot; way forward: re-run the same command","ok":false}` + "\n",
+			want:     dotnetVerdict{outcome: redFirstUnjudged},
+		},
+		{
+			name: "ARunRefusedAfterItsBuildPassedIsNoRunWithoutTests", exitCode: 1,
+			captured: gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 0}, "/l/build.log") + "\n" +
+				`{"error":"gate test: tier0 got no slot; way forward: re-run the same command","ok":false}` + "\n",
+			want: dotnetVerdict{outcome: redFirstUnjudged},
+		},
+		{
+			name: "ARunRefusedAfterACrashedBuildAndItsRerunIsNoRunWithoutTests", exitCode: 1,
+			captured: gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 0, ExitCode: 134}, "/l/build.log") + "\n" +
+				gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 0}, "/l/build.log") + "\n" +
+				`{"error":"gate test: tier0 got no slot; way forward: re-run the same command","ok":false}` + "\n",
+			want: dotnetVerdict{outcome: redFirstUnjudged},
 		},
 		{
 			name: "ARunThatTimedOutWithNoTestDiscoveredRanTests", exitCode: 1,
@@ -198,11 +217,16 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit: 1, wantContains: []string{"judged none of"},
 		},
 		{
-			name: "ARunThatFailedBeforeAnyTestRanCannotBeJudged", tierExit: 1, tierOutput: "restore failed\n", wantRuns: addsTwoRun,
+			name: "ARunThatFailedBeforeAnyTestRanCannotBeJudged", tierExit: 1, tierOutput: "restore failed\n" + tierSummary(0, 1), wantRuns: addsTwoRun,
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"before any test ran", "a red-first gate passes this exit"},
 		},
 		{
-			name: "ARunWhoseToolchainCrashedBeforeAnyTestRanNamesTheCrash", tierExit: 134, tierOutput: "Internal CLR error. (0x80131506)\n", wantRuns: addsTwoRun,
+			name: "ARefusedRunExitsOne", tierExit: 1, wantRuns: addsTwoRun,
+			tierOutput: `{"error":"gate test: tier0 got no slot; way forward: re-run the same command","ok":false}` + "\n",
+			wantExit:   1, wantContains: []string{"judged none of"},
+		},
+		{
+			name: "ARunWhoseToolchainCrashedBeforeAnyTestRanNamesTheCrash", tierExit: 134, tierOutput: "Internal CLR error. (0x80131506)\n" + tierSummary(0, 134), wantRuns: addsTwoRun,
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"ended with exit 134 before any test ran, as its toolchain crashed (SIGABRT)"},
 		},
 		{

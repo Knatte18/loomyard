@@ -27,6 +27,7 @@ type junitResults struct {
 // junitFile is the part of a JUnit XML results file the gate reads.
 // The root is a testsuites element holding testsuite elements, or a testsuite element itself.
 type junitFile struct {
+	XMLName  xml.Name
 	Failures int             `xml:"failures,attr"`
 	Errors   int             `xml:"errors,attr"`
 	Suites   []junitSuite    `xml:"testsuite"`
@@ -59,6 +60,14 @@ type junitProblem struct {
 	Text    string `xml:",chardata"`
 }
 
+// foreignRootError is the root element of an XML results file of another format than JUnit's, such as a runner's own.
+type foreignRootError string
+
+// Error implements error.
+func (e foreignRootError) Error() string {
+	return fmt.Sprintf("its root element is <%s>, and a JUnit XML file's is <testsuites> or <testsuite>", string(e))
+}
+
 // readJUnitResults returns what the JUnit XML results file at path reports: the test counts, the failed tests,
 // and the names of the test cases that were not skipped.
 // It also returns the names of the suites that record a failure or an error, and whether the root element counts one.
@@ -69,6 +78,7 @@ type junitProblem struct {
 // vitest's classname is the test file's path and its name the test's full title.
 // Each failure keeps the first failureKeptLines non-empty lines of the element's message and text,
 // and counts the rest as dropped.
+// An XML file of another format gives a foreignRootError.
 func readJUnitResults(path string) (junitResults, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -77,6 +87,9 @@ func readJUnitResults(path string) (junitResults, error) {
 	var file junitFile
 	if err := xml.Unmarshal(data, &file); err != nil {
 		return junitResults{}, fmt.Errorf("decode %s: %w", path, err)
+	}
+	if root := file.XMLName.Local; root != "testsuites" && root != "testsuite" {
+		return junitResults{}, foreignRootError(root)
 	}
 	results := junitResults{cases: file.Cases, rootFailed: file.Failures > 0 || file.Errors > 0}
 	for _, suite := range file.Suites {

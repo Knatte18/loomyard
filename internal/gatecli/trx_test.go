@@ -154,6 +154,18 @@ running: A</Text></RunInfo>
 			wantFailures: []runFailure{{test: "i.b", lines: []string{"boom"}}},
 		},
 		{name: "JUnit file that is no XML", reader: "junit", path: "not-xml.xml", files: map[string]string{"not-xml.xml": "this is not xml"}, wantErr: true},
+		{
+			name: "JUnit file in NUnit3's format", reader: "junit", path: "nunit.xml", wantErr: true,
+			files: map[string]string{"nunit.xml": `<test-run total="1" failed="1" result="Failed"><test-suite><test-case name="A" result="Failed"/></test-suite></test-run>`},
+		},
+		{
+			name: "JUnit file in xUnit's format", reader: "junit", path: "xunit.xml", wantErr: true,
+			files: map[string]string{"xunit.xml": `<assemblies><assembly total="1" failed="1"><collection><test name="A" result="Fail"/></collection></assembly></assemblies>`},
+		},
+		{
+			name: "JUnit file in TRX format", reader: "junit", path: "results.trx", wantErr: true,
+			files: map[string]string{"results.trx": `<TestRun><Results><UnitTestResult testName="A" outcome="Failed"/></Results></TestRun>`},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

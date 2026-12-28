@@ -151,8 +151,7 @@
 // # Tree stream
 //
 // A copy of a checkout is made elsewhere without its history.
-// WriteWorktreeTar writes the worktree's tracked and untracked, non-ignored files as one tar stream.
-// WriteFilesTar writes the files at the paths it is given the same way.
+// WriteFilesTar writes the worktree's files at the paths it is given as one tar stream.
 // ExcludePatterns returns the ignore patterns that live outside those files.
 // HasUncommittedChanges reports whether the checkout differs from its commit, as git itself judges it.
 //

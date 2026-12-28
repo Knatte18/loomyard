@@ -22,6 +22,7 @@ const (
 	// The keys of one tier's mapping that texts cite.
 	scoperKey          = gateslot.ScoperKey
 	tierDirLeaf        = "dir"
+	tierCommandLeaf    = "command"
 	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf
 	tierTimeoutMinLeaf = "timeout_min"
 	tierFilterLeaf     = "filter"

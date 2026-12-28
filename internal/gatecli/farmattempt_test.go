@@ -32,11 +32,15 @@ import (
 type sourcedTree struct {
 	// sources holds the source of each language, the run's own under the empty language.
 	sources map[farmwire.Language]farmcaller.DependencySource
+	// keptHome are the files the tree says never travel.
+	keptHome []string
 }
 
 func (sourcedTree) Identity() (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
 
 func (sourcedTree) Excludes() (info, global []string, err error) { return nil, nil, nil }
+
+func (s sourcedTree) KeptHome() ([]string, error) { return s.keptHome, nil }
 
 func (sourcedTree) Delta([]string) (treeDelta, error) { return treeDelta{}, nil }
 
@@ -83,6 +87,8 @@ type endedLease struct {
 	missing []farmwire.Dependency
 	output  string
 	result  farmwire.RunResult
+	// written are the chunks of written files the run sends.
+	written []farmwire.WrittenChunk
 	// end replaces how the run ends, under the run's own context; nil ends it with result and no error.
 	end func(ctx context.Context) (result farmwire.RunResult, finished bool, err error)
 }
@@ -99,6 +105,14 @@ func (l endedLease) Run(ctx context.Context, _ farmwire.RunRequest, tree func(io
 	}
 	if _, err := io.WriteString(output, l.output); err != nil {
 		return farmwire.RunResult{}, false, err
+	}
+	for _, chunk := range l.written {
+		receiver := output.(interface {
+			ReceiveWritten(farmwire.WrittenChunk) error
+		})
+		if err := receiver.ReceiveWritten(chunk); err != nil {
+			return farmwire.RunResult{}, false, err
+		}
 	}
 	if l.end != nil {
 		return l.end(ctx)
@@ -319,6 +333,25 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 					"copied into the run's output: dotnet-crash-7.crashreport.json, dotnet-crash-9.crashreport.json"
 				if !strings.Contains(stderr, want+"\n") || !strings.Contains(string(got.log), want+"\n") || !slices.Contains(got.causes, want) {
 					t.Errorf("stderr %q, log %q, causes %q; want each to hold %q", stderr, got.log, got.causes, want)
+				}
+			},
+		},
+		{
+			name: "a written file under a kept-home name is held back, and the kept-home line is a note and no cause",
+			lease: endedLease{
+				result:  farmwire.RunResult{Started: true, Written: []string{"credentials.json"}},
+				written: []farmwire.WrittenChunk{{Path: "credentials.json", Mode: 0o644, Data: []byte("x"), Last: true}},
+			},
+			tree: sourcedTree{
+				sources:  map[farmwire.Language]farmcaller.DependencySource{"": {Language: farmwire.LanguageGo, Languages: gateslot.FarmFacts(langtable.Shipped())}},
+				keptHome: []string{"credentials.json"},
+			},
+			check: func(t *testing.T, got tierResult, _ string) {
+				if len(got.causes) != 1 || !strings.Contains(got.causes[0], `not copied back: "credentials.json"`) {
+					t.Errorf("causes = %q; want one naming credentials.json as not copied back", got.causes)
+				}
+				if len(got.notes) != 1 || !strings.Contains(got.notes[0], `without "credentials.json"`) {
+					t.Errorf("notes = %q; want the kept-home line", got.notes)
 				}
 			},
 		},

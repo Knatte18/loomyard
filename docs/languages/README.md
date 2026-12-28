@@ -62,7 +62,7 @@ What is left to decide is the hub's tests:
   The gate gives the command a fresh path outside the worktree and reads the file once the command ends.
   It counts the tests and names the failed ones.
   The run fails when the command exits with another code than 0, writes no file,
-  or exits 0 over a file that records a failure.
+  writes XML of another format than JUnit's, or exits 0 over a file that records a failure.
 - **A check that reports no count, such as a build, a linter or a spelling check of a text.**
   Give it a tier with counter `exit-code` and no results.
   Exit code 0 passes and any other fails, and the gate's line for the tier says `no tests counted`:

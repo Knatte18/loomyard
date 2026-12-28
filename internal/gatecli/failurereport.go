@@ -94,6 +94,8 @@ type failedRun struct {
 	// unparsed are the lines of the run's output its counter kept outside any test, listed when no failure was read.
 	// A silent run that read no test lists its log's error lines instead.
 	unparsed []string
+	// notes are lines listed with the run that state no cause of its failure.
+	notes []string
 }
 
 // tierFailedRun returns the failed run of the tier, vet or guard run that ended as result.
@@ -105,7 +107,7 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string, languag
 	if result.record.TimedOut {
 		outcome = "timed out"
 	}
-	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed}
+	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed, notes: result.notes}
 	if result.failedHere {
 		failed.host = ""
 	}
@@ -435,6 +437,9 @@ func (run failedRun) reportLines(shortened bool) []string {
 		}
 	case len(run.causes) == 0:
 		body = append(body, "  no failing test or error line was read from its output; its log holds the cause")
+	}
+	for _, note := range run.notes {
+		body = append(body, "  "+note)
 	}
 	return body
 }

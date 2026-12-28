@@ -14,6 +14,7 @@
 // and its failure report shows the last lines of the output.
 // A tier that sets no `results` keeps the console counts.
 // With `results: junit`, the counts and failed tests come from one JUnit XML file per invocation.
+// A missing or cut file, and an XML file whose root element is neither `testsuites` nor `testsuite`, fails the tier.
 // With `results: trx`, they come from the TRX files the gate asks for, and replace the console counts.
 // An invocation that wrote no readable TRX file keeps the console counts.
 // A run-level error message in those files, such as a test host crash, is listed among the causes.

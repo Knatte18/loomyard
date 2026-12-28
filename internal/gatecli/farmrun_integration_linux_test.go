@@ -1462,6 +1462,7 @@ func main() {
 }
 
 // seeTheWorktree checks that a farm run sees the prime's edited, removed, untracked and linked files.
+// It checks that a file with a secret's name travels only when it is committed, and that the call names the one left.
 // It checks that the run sees the prime's ignore rules.
 // It also checks that the run's new file comes back to the caller's worktree, as a run there leaves it.
 // The run's ignored files do not come back, and the run removes its run directory.
@@ -1469,8 +1470,15 @@ func (r *farmRig) seeTheWorktree(t *testing.T) {
 	t.Helper()
 	r.write(t, "data.txt", "committed\n")
 	r.write(t, "gone.txt", "committed\n")
-	gitkit.Git(t, r.prime, "add", "data.txt", "gone.txt")
+	r.write(t, "credentials.txt", "committed\n")
+	gitkit.Git(t, r.prime, "add", "data.txt", "gone.txt", "credentials.txt")
 	gitkit.Git(t, r.prime, "commit", "-m", "fixture data")
+	r.write(t, ".env", "DB_PASSWORD=made-up\n")
+	t.Cleanup(func() {
+		if err := os.Remove(filepath.Join(r.prime, ".env")); err != nil {
+			t.Error(err)
+		}
+	})
 	r.write(t, "data.txt", "edited\n")
 	if err := os.Remove(filepath.Join(r.prime, "gone.txt")); err != nil {
 		t.Fatal(err)
@@ -1506,7 +1514,7 @@ import (
 )
 
 func TestSeesTheWorktree(t *testing.T) {
-	for name, want := range map[string]string{"../data.txt": "edited\n", "../extra.txt": "untracked\n"} {
+	for name, want := range map[string]string{"../data.txt": "edited\n", "../extra.txt": "untracked\n", "../credentials.txt": "committed\n"} {
 		if got, err := os.ReadFile(name); err != nil || string(got) != want {
 			t.Errorf("%%s = %%q, %%v; want %%q", name, got, err, want)
 		}
@@ -1525,6 +1533,9 @@ func TestSeesTheWorktree(t *testing.T) {
 		if _, err := os.Stat("../gone.txt"); err == nil {
 			t.Errorf("gone.txt exists; want the committed file the worktree lacks removed")
 		}
+		if _, err := os.Stat("../.env"); err == nil {
+			t.Errorf(".env exists; want the uncommitted secret file left on the caller's machine")
+		}
 		os.WriteFile(%q, []byte(dir), 0o644)
 		os.WriteFile("left.txt", nil, 0o644)
 		os.WriteFile("left.by-info", nil, 0o644)
@@ -1539,6 +1550,17 @@ func TestSeesTheWorktree(t *testing.T) {
 	want := `gate test: tier7 left new untracked files in the worktree: "wt/left.txt";`
 	if !strings.Contains(out, want) {
 		t.Errorf("gate test = %s; want %q, naming that file alone", out, want)
+	}
+	if !strings.Contains(out, `without ".env":`) {
+		t.Errorf("gate test = %s; want it to name .env as the one file not sent", out)
+	}
+	// A worktree whose pack cannot travel is sent whole, by a stream of its own.
+	var whole bytes.Buffer
+	if err := (worktreeTree{root: r.prime}).Write(&whole, treeDelta{}); err != nil {
+		t.Fatalf("Write() of the whole worktree = %v", err)
+	}
+	if names := tarNames(t, whole.Bytes()); slices.Contains(names, ".env") || !slices.Contains(names, "credentials.txt") || !slices.Contains(names, "extra.txt") {
+		t.Errorf("the whole worktree's stream holds %q; want credentials.txt and extra.txt, and no .env", names)
 	}
 	if _, err := os.Stat(filepath.Join(r.prime, "wt", "left.txt")); err != nil {
 		t.Errorf("stat of the stray file in the caller's worktree = %v; want it copied back, as a run there leaves it", err)

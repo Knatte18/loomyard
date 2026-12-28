@@ -72,12 +72,16 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
   The login installs only a release the trusted key signed, running no `lym`
   (`TestAProbedReleaseIsInstalled` in `internal/farmlive`).
   Keepalive and the service's own start rest on sshd(8), held by review alone.
-- Which of the caller's files travel: held by review alone; no test enforces it.
+- Of the caller's worktree, no ignored file travels,
+  and no uncommitted file whose name `internal/secretpath` matches, `fabric.secret_paths` included:
+  `TestFarmWorktreeFlowsOnOneLiveFarm` in `internal/gatecli` holds the second, for the shipped names.
+  Which other files of the caller travel is held by review alone.
 - What travels back is the run's output, result, JUnit file and the files its commands wrote in the tree.
   The caller copies those files into its worktree through an `os.Root` of it, so no write leaves the worktree.
   It refuses a name that could run code there: a hidden path, a name that is no clean local path,
   and a source, runner, build, project or test configuration file of a language lym knows, fixtures apart.
-  `TestFarmWrittenFilesCopyBack` in `internal/gatecli` holds both.
+  It never writes an uncommitted secret file that was kept home, since the caller's has no other copy.
+  `TestFarmWrittenFilesCopyBack` in `internal/gatecli` holds all three.
   Bound: any other file a tool runs, such as a shell script or a makefile, is still copied.
 
 ## Gate calls on the listener's socket

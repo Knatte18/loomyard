@@ -155,13 +155,17 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	}
 
 	stream.Reset()
-	if err := repo.WriteWorktreeTar(&stream); err != nil {
-		t.Fatalf("WriteWorktreeTar() error = %v", err)
+	all, err := repo.Files(gitrepo.FileQuery{Tracked: true, Untracked: true})
+	if err != nil {
+		t.Fatalf("Files() error = %v", err)
+	}
+	if err := repo.WriteFilesTar(&stream, all); err != nil {
+		t.Fatalf("WriteFilesTar() of every file: %v", err)
 	}
 	headers, contents := readTar(t, &stream)
 	maps.Copy(want, map[string]string{".gitignore": "ignored.txt\n", "d/b.txt": "second\n", "link": "", "run.sh": "#!/bin/sh\n"})
 	if !maps.Equal(contents, want) {
-		t.Fatalf("WriteWorktreeTar() entries = %q; want %q", contents, want)
+		t.Fatalf("WriteFilesTar() of every file: entries = %q; want %q", contents, want)
 	}
 	if run, edited := headers["run.sh"].Mode, headers["edited.txt"].Mode; run != 0o755 || edited != 0o644 {
 		t.Errorf("modes of run.sh and edited.txt = %o, %o; want 755, 644", run, edited)

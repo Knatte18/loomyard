@@ -1942,7 +1942,7 @@ User-facing modules each get one `lym <module>` namespace:
   and a red test of any one of them exits 0.
   It cannot judge changed tests of a language the key has no tier of.
   Nor can it judge those of a row that names the red-first kind none, C# tests no filter or tier can reach,
-  a C# test file whose project cannot be told, a C# run that discovered no test,
+  a C# test file whose project cannot be told, a C# run that started and discovered no test,
   a Python key with no tier that holds `{targets}` and sets results `junit`,
   or a Python run in which a changed test ran in no tier.
   A run inside a slot an enclosing gate run holds takes no second one,

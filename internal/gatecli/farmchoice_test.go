@@ -16,6 +16,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -711,11 +714,14 @@ func TestPlacement(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			var out, stderr strings.Builder
+			// A farm run reads the hub's fabric config, and a hub without one sends no run.
+			hub := t.TempDir()
+			filekit.Write(t, configengine.ConfigFile(fabriclayout.BoltDir(hub), "fabric"), fabricengine.ConfigTemplate())
 			e := &execution{
 				ctx:          ctx,
 				out:          &out,
 				cfg:          gateslot.Config{Scoper: "go", Languages: langtable.Shipped()},
-				location:     &lymcwd.Location{HubPath: t.TempDir()},
+				location:     &lymcwd.Location{HubPath: hub},
 				request:      testRequest{root: t.TempDir(), stderr: &stderr},
 				pool:         &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil }},
 				placeOn:      tt.placeOn,

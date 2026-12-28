@@ -18,7 +18,7 @@ const RedFirstNoTestExit = 4
 // RedFirstUnjudgedExit is the exit code of a `lym gate red-first` call that cannot judge the diff's tests on the base.
 // The cause is a test of a language whose row names the red-first kind none or that no tier of the gate key is of,
 // or a C# change whose tests no filter selects by name or no tier of the gate key can run.
-// It is also a C# change whose tier run discovered no test.
+// It is also a C# change whose tier run or its build ran and discovered no test; a refused run is no such run.
 // No test of another language of the hub was red in that call.
 // It counts as a pass, since no check can show the test red there and the writer cannot change that.
 const RedFirstUnjudgedExit = 5

@@ -58,7 +58,12 @@
 // A `vstest` tier, and one with `results: junit`, runs one invocation at most.
 // A `vstest` tier requests no TRX file.
 // A tier with `results: junit` gets its JUnit XML file back from the farm.
+// A farm run is sent the worktree's files that git does not ignore.
+// A file that is not committed and whose name `fabric.secret_paths` or a shipped pattern matches stays here,
+// and a line names it.
+// A hub whose fabric config cannot be read sends no run.
 // Files that a farm run writes in its tree, new or changed and not git-ignored, come back to the worktree.
+// One written under the name of a file that stayed here is not copied back, and a line names it.
 // Writes to git-ignored paths, tracked files an ignore pattern matches included, neither come back nor get named.
 // A local run leaves such writes in the worktree.
 // A tier with `gate.tiers.<tier>.farm` false stays here, unless `--host` names the farm

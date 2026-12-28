@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/output"
 )
 
 // csharpCompileError matches an MSBuild line that reports a C# compile error.
@@ -43,6 +44,7 @@ type projectTests struct {
 // It exits so too when no tier of the key takes {targets}.
 // It exits so too when a project's tier run discovered no test, as its filter selected none or a restore or build failed.
 // A run that started tests and judged none of them exits 1.
+// So does a refused one, whatever failed before the refusal.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
 func (c checkoutRedFirstCall) runDotnet(ctx context.Context) redFirstReport {
 	tests, err := c.changedDotnetTests()
@@ -217,6 +219,7 @@ type dotnetVerdict struct {
 	buildError string
 	// noTestRan is set for an unjudged run whose tiers discovered no test, unless a tier timed out,
 	// crashed its runner, was stopped for memory pressure, got no farm verdict or lacked a program.
+	// A failing run sets it only when a tier or a build of it ran and failed, and no refusal ended the run.
 	noTestRan bool
 }
 
@@ -229,10 +232,11 @@ type dotnetVerdict struct {
 // and the verdict carries the first such error as its build error.
 // A test that reads a member only the change adds does not build on the base.
 // A failing run that makes no test red judges none of them.
-// It reports noTestRan when the output reports no test discovered or holds no such report,
-// unless the run timed out, crashed its runner, was stopped for memory pressure or got no farm verdict.
+// It reports noTestRan when the output's summary lines show a failed tier or build and no test discovered.
+// It does not when the run timed out, crashed its runner, was stopped for memory pressure or got no farm verdict.
 // Such a tier may have started tests before it ended.
 // A run that lacked a program reports none either, since it says nothing about the tests.
+// Nor does a refused run, whose output holds an error envelope, even beside an earlier failed tier or build.
 func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.ChangedTest, projectDir string) dotnetVerdict {
 	discovered, summarized := gateslot.TierDiscovered(captured)
 	if exitCode == 0 {
@@ -259,7 +263,9 @@ func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.Cha
 	_, pressured := gateslot.FindMemoryPressureStop(captured)
 	_, faulted := gateslot.FindFarmFault(captured)
 	_, lacking := gateslot.FindMissingToolchain(captured)
-	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: (!summarized || discovered == 0) && !timedOut && !crashed && !pressured && !faulted && !lacking}
+	_, _, commandFailed := gateslot.FailedTier(captured)
+	_, refused := output.ErrorEnvelopeLine(captured)
+	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: commandFailed && !refused && discovered == 0 && !timedOut && !crashed && !pressured && !faulted && !lacking}
 }
 
 // failedNameMatches reports whether name, a failed test's name in a VSTest result, names the test method method.

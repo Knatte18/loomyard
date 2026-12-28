@@ -11,8 +11,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -24,12 +22,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/lymnet/farmcaller"
-	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
@@ -67,12 +62,15 @@ type farmTree interface {
 	Identity() (buildvcs.Identity, error)
 	// Excludes returns the patterns of the worktree's `info/exclude` and of its `core.excludesFile`.
 	Excludes() (info, global []string, err error)
-	// Delta returns the worktree as the tree of its commit and the files that differ from it.
+	// KeptHome returns the slash paths of the files that never travel:
+	// those with a secret's name that the worktree's commit lacks and git does not ignore.
+	KeptHome() ([]string, error)
+	// Delta returns the worktree as the tree of its commit and the files that differ from it, bar those kept home.
 	// The result is for a farm whose store holds the trees held.
 	// An error leaves the worktree to travel whole.
 	Delta(held []string) (treeDelta, error)
-	// Write writes delta to w: its pack and then a tar stream of its changed files,
-	// or the worktree's every file as a tar stream for a delta that names no base tree.
+	// Write writes delta to w: its pack and then a tar stream of its changed files.
+	// For a delta that names no base tree, it writes the worktree's every file as a tar stream, bar those kept home.
 	Write(w io.Writer, delta treeDelta) error
 	// Dependencies returns the stream of the dependency cache files of missing, which are of language;
 	// an empty language is the run's own.
@@ -83,146 +81,15 @@ type farmTree interface {
 }
 
 // treeDelta is the worktree as the tree of its commit and the files that differ.
-// The zero treeDelta sends every file of the worktree instead.
+// The zero treeDelta sends every file of the worktree instead, bar those kept home.
 type treeDelta struct {
 	// base is the tree of the worktree's commit.
 	base string
 	// pack holds the objects of base that none of the farm's held trees reaches; nil when they reach every one.
 	pack []byte
-	// changed holds the slash paths of the files that differ from base or that base lacks.
+	// changed holds the slash paths of the files to send that differ from base or that base lacks.
 	// removed holds the slash paths of base's files that the worktree lacks.
 	changed, removed []string
-}
-
-// worktreeTree is the farmTree of the git worktree at root.
-type worktreeTree struct {
-	root string
-	// language is the farm language of the run's tier, whose toolchain and dependencies the worktree sends.
-	language farmwire.Language
-	// languages is the language table whose farm blocks say how the worktree's toolchain and dependencies are read.
-	languages langtable.Table
-	// goBinary is the call's own go binary, which finds and fetches Go dependencies.
-	goBinary string
-	// env is the environment of the toolchain program that finds and fetches dependencies; nil means this process's.
-	env []string
-	// toolchains returns the reader of the worktree's toolchain of the language given.
-	// Nil reads that of the run's own language at each call and gives any other no version.
-	toolchains func(language farmwire.Language) farmcaller.ToolchainReader
-	// commands returns the commands whose directories name the lock files of the language given that hold for the run.
-	// Nil takes those at root.
-	commands func(language farmwire.Language) []farmcaller.RunCommand
-	// listener names the farm listener's state record, whose toolchains decide whether the worktree's may go to the farm.
-	listener farmlisten.Paths
-	// fetchRoot is this machine's fetch root, which keeps the dependencies fetched for the farm.
-	// Its parent may still hold the retired fetch root, which Dependencies removes before it fetches.
-	fetchRoot string
-	// build is the build command of the run's language.
-	// A toolchain cause names it when the build makes the toolchain's source.
-	build string
-}
-
-// toolchainStaysLocal is why the farm can run no attempt with the worktree's toolchain, with the way forward.
-type toolchainStaysLocal string
-
-// Error implements error.
-func (c toolchainStaysLocal) Error() string {
-	return string(c)
-}
-
-// Identity implements farmTree.
-func (t worktreeTree) Identity() (buildvcs.Identity, error) {
-	repo := gitrepo.New(t.root)
-	revision, err := repo.CurrentSHA()
-	if err != nil {
-		return buildvcs.Identity{}, fmt.Errorf("read the commit of %s: %w", t.root, err)
-	}
-	modified, err := repo.HasUncommittedChanges()
-	if err != nil {
-		return buildvcs.Identity{}, fmt.Errorf("read the changes of %s: %w", t.root, err)
-	}
-	return buildvcs.Identity{Revision: revision, Modified: modified}, nil
-}
-
-// Excludes implements farmTree.
-func (t worktreeTree) Excludes() (info, global []string, err error) {
-	return gitrepo.New(t.root).ExcludePatterns()
-}
-
-// Delta implements farmTree.
-func (t worktreeTree) Delta(held []string) (treeDelta, error) {
-	repo := gitrepo.New(t.root)
-	base, err := repo.HeadTree()
-	if err != nil {
-		return treeDelta{}, err
-	}
-	present, err := repo.PresentTrees(held)
-	if err != nil {
-		return treeDelta{}, err
-	}
-	pack, err := repo.TreePack(base, present)
-	if err != nil {
-		return treeDelta{}, err
-	}
-	changed, removed, err := repo.WorktreeChanges(base)
-	if err != nil {
-		return treeDelta{}, err
-	}
-	return treeDelta{base: base, pack: pack, changed: changed, removed: removed}, nil
-}
-
-// Write implements farmTree.
-func (t worktreeTree) Write(w io.Writer, delta treeDelta) error {
-	repo := gitrepo.New(t.root)
-	if delta.base == "" {
-		return repo.WriteWorktreeTar(w)
-	}
-	if _, err := w.Write(delta.pack); err != nil {
-		return err
-	}
-	return repo.WriteFilesTar(w, delta.changed)
-}
-
-// dependencyHeaderTimeout bounds the wait for a server's response headers to a fetch of a dependency file the farm lacks.
-// A caching proxy may hold the headers while it pulls a large file upstream, so the bound allows a few minutes.
-const dependencyHeaderTimeout = 3 * time.Minute
-
-// dependencyFetchClient fetches the dependency files the farm lacks.
-// A server that sends no response headers within its bound is cut off,
-// and a body still arriving is never cut short, so a large download completes.
-var dependencyFetchClient = newDependencyFetchClient()
-
-// newDependencyFetchClient returns a client on the default transport that bounds the wait for response headers.
-func newDependencyFetchClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = dependencyHeaderTimeout
-	return &http.Client{Transport: transport}
-}
-
-// Dependencies implements farmTree.
-func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error) {
-	if language == "" {
-		language = t.language
-	}
-	facts := gateslot.FarmFacts(t.languages)
-	program := farmcaller.DependencyProgram(facts, language, t.goBinary)
-	toolchain := t.toolchainReader(ctx, language)
-	if language == t.language {
-		toolchain = func() (farmwire.Toolchain, error) { return t.Toolchain(ctx) }
-	}
-	if t.fetchRoot != "" {
-		retired := filepath.Join(filepath.Dir(t.fetchRoot), lymdirs.FarmRetiredFetchRootName)
-		if err := os.RemoveAll(retired); err != nil {
-			logger.Warn("gate test: could not remove the retired fetch root of the farm's dependencies", "dir", retired, "cause", err)
-		}
-	}
-	source := farmcaller.DependencySource{
-		Language: language, Languages: facts, Program: program, Dir: t.root, Env: t.env, Toolchain: toolchain, FetchRoot: t.fetchRoot,
-		Client: dependencyFetchClient,
-	}
-	if t.commands != nil {
-		source.Commands = t.commands(language)
-	}
-	return source.Archive(ctx, missing)
 }
 
 // dependencyGroup is the missing dependencies of one language other than the run's.
@@ -249,42 +116,6 @@ func splitMissingDependencies(missing []farmwire.Dependency) ([]farmwire.Depende
 		groups[at].missing = append(groups[at].missing, dep)
 	}
 	return own, groups
-}
-
-// toolchainReader returns the reader of the worktree's toolchain of language.
-func (t worktreeTree) toolchainReader(ctx context.Context, language farmwire.Language) farmcaller.ToolchainReader {
-	switch {
-	case t.toolchains != nil:
-		return t.toolchains(language)
-	case language != t.language:
-		return unversionedToolchain(language)
-	}
-	return func() (farmwire.Toolchain, error) {
-		toolchain, _, err := farmcaller.CallerToolchain(ctx, gateslot.FarmFacts(t.languages), language, t.root)
-		return toolchain, err
-	}
-}
-
-// Toolchain implements farmTree.
-// It returns a toolchainStaysLocal naming why for a toolchain the farm neither holds nor is provisioned with.
-// The farm listener's state record names those.
-// A record that cannot be read leaves the farm to judge the toolchain.
-func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error) {
-	toolchain, err := t.toolchainReader(ctx, t.language)()
-	if err != nil {
-		return farmwire.Toolchain{}, err
-	}
-	if t.listener.State == "" {
-		return toolchain, nil
-	}
-	record, found, err := farmlisten.ReadState(t.listener)
-	if err != nil || !found {
-		return toolchain, nil
-	}
-	if cause := farmcaller.ToolchainCause(record, gateslot.FarmFacts(t.languages), toolchain, t.build); cause != "" {
-		return farmwire.Toolchain{}, toolchainStaysLocal(cause)
-	}
-	return toolchain, nil
 }
 
 // farmBuildStep is the build step of a run's tier as a farm run runs it before the tier's commands;
@@ -566,6 +397,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // With a whole file, the run's exit code is the one judged from that file and the farm's exit code.
 // The files the run's commands wrote in the farm's tree are copied into the worktree, as a run here leaves them.
 // A line names those the farm dropped.
+// Another names the files kept home, which the run's tests do not find on the farm.
+// A file the run wrote under one of those names is not copied back.
 func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, build farmBuildStep, lease farmLease, tree farmTree) tierResult {
 	granted := time.Now()
 	answer := lease.Answer()
@@ -575,6 +408,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return tierResult{fallback: err.Error()}
 	}
 	info, global, err := tree.Excludes()
+	if err != nil {
+		return tierResult{fallback: err.Error()}
+	}
+	keptHome, err := tree.KeptHome()
 	if err != nil {
 		return tierResult{fallback: err.Error()}
 	}
@@ -689,6 +526,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	if trimpathNote != "" {
 		logBuffer.WriteString(trimpathNote + "\n")
+	}
+	keptHomeNote := keptHomeLine(tierName(run.number), answer.Machine, keptHome)
+	if keptHomeNote != "" {
+		printLine(request.stderr, keptHomeNote)
+		logBuffer.WriteString(keptHomeNote + "\n")
 	}
 
 	timeout := farmTimeout(run, request, build.step)
@@ -814,8 +656,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		farm.log = append(farm.log, line+"\n"...)
 		farm.causes = append(farm.causes, line)
 	}
+	if keptHomeNote != "" {
+		farm.notes = append(farm.notes, keptHomeNote)
+	}
 	if finished {
-		copyBackWritten(&farm, request.stderr, request.root, tierName(run.number), answer.Machine, written, result)
+		copyBackWritten(&farm, request.stderr, request.root, tierName(run.number), answer.Machine, written, result, keptHome)
 	}
 	farm.record.Host, farm.record.FarmCPUs = answer.Machine, result.CPUs
 	farm.record.TransferSec = transfer.Seconds()

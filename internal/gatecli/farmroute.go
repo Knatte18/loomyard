@@ -345,9 +345,13 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if e.request.observer.Started != nil {
 		e.request.observer.Started(run.number)
 	}
+	secrets, err := farmSecrets(e.location)
+	if err != nil {
+		return runEnd{fallback: err.Error(), localOnly: true}
+	}
 	language := farmLanguage(e.cfg, run.tier)
 	tree := worktreeTree{
-		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
+		root: e.request.root, secrets: secrets, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
 		toolchains: func(read farmwire.Language) farmcaller.ToolchainReader { return e.dependencyToolchain(language, read) },
 		commands:   func(read farmwire.Language) []farmcaller.RunCommand { return e.dependencyCommands(run, read) },
 		listener:   farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),

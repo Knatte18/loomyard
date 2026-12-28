@@ -75,9 +75,12 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 		held   map[string]string
 		chunks []farmwire.WrittenChunk
 		// names are the files the run's result names as written.
-		names       []string
+		names []string
+		// keptHome are the uncommitted secret files the machine did not send.
+		keptHome    []string
 		wantCopied  []string
 		wantRefused []string
+		wantSecret  []string
 		wantDropped []string
 		// want are the worktree's files after the copy, by slash path.
 		want map[string]string
@@ -106,6 +109,13 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 			chunks: []farmwire.WrittenChunk{whole("same.txt", "same\n")},
 			names:  []string{"same.txt"},
 			want:   map[string]string{"same.txt": "same\n"},
+		},
+		{
+			name:   "ASecretFileKeptHomeIsNotOverwritten",
+			held:   map[string]string{"credentials.json": "mine\n"},
+			chunks: []farmwire.WrittenChunk{whole("credentials.json", "the farm's\n")},
+			names:  []string{"credentials.json"}, keptHome: []string{"credentials.json"}, wantSecret: []string{"credentials.json"},
+			want: map[string]string{"credentials.json": "mine\n"},
 		},
 		{
 			name: "AFileWithAGapIsDropped",
@@ -209,11 +219,12 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 				}
 			}
 
-			copied, refused, dropped := written.copyBack(root, tt.names)
+			copied, refused, secret, dropped := written.copyBack(root, tt.names, tt.keptHome)
 
-			if !slices.Equal(copied, tt.wantCopied) || !slices.Equal(refused, tt.wantRefused) || !slices.Equal(dropped, tt.wantDropped) {
-				t.Errorf("copyBack(%q) = copied %q, refused %q, dropped %q; want %q, %q, %q",
-					tt.names, copied, refused, dropped, tt.wantCopied, tt.wantRefused, tt.wantDropped)
+			if !slices.Equal(copied, tt.wantCopied) || !slices.Equal(refused, tt.wantRefused) ||
+				!slices.Equal(secret, tt.wantSecret) || !slices.Equal(dropped, tt.wantDropped) {
+				t.Errorf("copyBack(%q, %q) = copied %q, refused %q, secret %q, dropped %q; want %q, %q, %q, %q",
+					tt.names, tt.keptHome, copied, refused, secret, dropped, tt.wantCopied, tt.wantRefused, tt.wantSecret, tt.wantDropped)
 			}
 			got := map[string]string{}
 			err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -307,7 +318,7 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 			farm.record.Outcome = "passed"
 			var stderr bytes.Buffer
 
-			copyBackWritten(&farm, &stderr, t.TempDir(), "tier0", "box", &written, tt.result)
+			copyBackWritten(&farm, &stderr, t.TempDir(), "tier0", "box", &written, tt.result, nil)
 
 			want := strings.Join(tt.wantLines, "\n") + "\n"
 			if stderr.String() != want || string(farm.log) != want {

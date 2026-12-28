@@ -1,5 +1,5 @@
 // treestream.go carries a checkout's files and ignore patterns to a copy without history.
-// It writes the files, all of them or those at given paths, as one tar stream and reads the exclude patterns.
+// It writes the files at given paths as one tar stream and reads the exclude patterns.
 // It also reports uncommitted changes.
 
 package gitrepo
@@ -14,29 +14,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
-
-// WriteWorktreeTar writes the checkout's files to w as a tar stream, each under its repo-relative slash path.
-// It holds every tracked file and every untracked file git does not ignore, with the bytes the worktree holds now.
-// A regular file keeps its executable bit,
-// and a symlink is written as a symlink.
-// A tracked file the worktree no longer holds and a submodule's directory are left out.
-// So is a tracked file below a directory the worktree replaced with a symlink.
-func (r *Repo) WriteWorktreeTar(w io.Writer) error {
-	out, err := r.runChecked("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	if err != nil {
-		return fmt.Errorf("gitrepo: git ls-files: %w", err)
-	}
-	paths := strings.Split(out, "\x00")
-	// A path with a merge conflict is listed once per index stage.
-	slices.Sort(paths)
-	return r.WriteFilesTar(w, slices.Compact(paths))
-}
 
 // WriteFilesTar writes the checkout's files at the repo-relative slash paths given to w as a tar stream.
 // Each file is written under its path, with the bytes the worktree holds now.
@@ -50,11 +32,11 @@ func (r *Repo) WriteFilesTar(w io.Writer, paths []string) error {
 		if path == "" {
 			continue
 		}
-		linked, err := behindSymlink(r.path, path)
+		carried, err := r.TarCarries(path)
 		if err != nil {
-			return fmt.Errorf("gitrepo: tar %s: %w", path, err)
+			return err
 		}
-		if linked {
+		if !carried {
 			continue
 		}
 		if err := writeTarEntry(tw, filepath.Join(r.path, filepath.FromSlash(path)), path); err != nil {
@@ -65,6 +47,26 @@ func (r *Repo) WriteFilesTar(w io.Writer, paths []string) error {
 		return fmt.Errorf("gitrepo: close tar stream: %w", err)
 	}
 	return nil
+}
+
+// TarCarries reports whether WriteFilesTar writes an entry for the file at path, a non-empty repo-relative slash path.
+// It does for a regular file or a symlink that lies below no directory the worktree replaced with a symlink.
+func (r *Repo) TarCarries(path string) (bool, error) {
+	linked, err := behindSymlink(r.path, path)
+	if err != nil {
+		return false, fmt.Errorf("gitrepo: tar %s: %w", path, err)
+	}
+	if linked {
+		return false, nil
+	}
+	info, err := os.Lstat(filepath.Join(r.path, filepath.FromSlash(path)))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("gitrepo: tar %s: %w", path, err)
+	}
+	return info.Mode().IsRegular() || info.Mode()&fs.ModeSymlink != 0, nil
 }
 
 // behindSymlink reports whether a directory on the way from root to the slash path name is a symlink.

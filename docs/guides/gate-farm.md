@@ -900,10 +900,18 @@ The stores count toward the farm's cache bound, and a trim removes a hub's store
 A kept build counts toward the same bound, and a trim removes it whole.
 A worktree is sent whole as a tar stream when its pack cannot be made or is over the farm's bound,
 or when the paths it removed make the run request too large.
+Either way, a file with a secret's name, such as `.env`, stays on the hub's machine while it is not committed.
+The names are those a push refuses: the shipped patterns and those of `fabric.secret_paths`.
+A stderr line, also in a failed run's report, names each file left behind;
+a tier whose tests need one runs with `--host local`.
+A file the farm run writes under one of those names is not copied back, so the hub's own stays as it is,
+and a cause of a failed run names it.
 The farm runs nothing from a worktree whose commit or changes git cannot read, such as one with no commit yet:
 its tier runs on this machine instead, at times after a try on another peer.
 A tier placed by `--host farm` or `beam.gate_host: farm`, or of a language row this machine keeps off,
 fails once no peer can run it.
+A hub whose fabric config cannot be read sends no run either, since its secret names are then unknown,
+and such a tier runs on this machine.
 
 A farm run whose packages ran over the package budget is run once more alone under the same lease, on the farm,
 before the lease is released.
@@ -1286,6 +1294,8 @@ A stderr line, also a cause of the call, names or counts what was dropped, and o
 Another says when the farm could not list the run's files.
 The way forward of each is tests that write outside the tree,
 or those files made in the worktree without a gate call.
+Nor does a file written under the name of an uncommitted secret file that stayed on the hub's machine.
+A line of its own, also a cause of the call, names it, and its way forward is `--host local`.
 A write to a git-ignored path neither comes back nor shows in any stderr line,
 and that covers a tracked file that an ignore pattern matches.
 A run on the hub's machine leaves such a write in the worktree.
