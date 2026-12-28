@@ -74,6 +74,8 @@ type recordingLeaser struct {
 	requested farmwire.LeaseRequest
 	ran       bool
 	released  atomic.Bool
+	// measuredLoad says, per run under the lease, whether its request asks for the farm's load.
+	measuredLoad []bool
 	// runs counts the runs under the lease, and ranAfterRelease says one started once the lease was released.
 	runs            int
 	ranAfterRelease bool
@@ -100,6 +102,7 @@ type recordingLease struct {
 func (l recordingLease) Run(ctx context.Context, request farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
 	l.leaser.ran = true
 	l.leaser.runs++
+	l.leaser.measuredLoad = append(l.leaser.measuredLoad, request.MeasuresLoad)
 	l.leaser.ranAfterRelease = l.leaser.ranAfterRelease || l.leaser.released.Load()
 	if marker := l.leaser.localMarker; marker != "" && l.leaser.runs == 1 {
 		send := tree
@@ -193,6 +196,8 @@ type fallbackCase struct {
 	refusedRerun bool
 	// noVerdictRerun ends the budget re-run's farm run with no verdict.
 	noVerdictRerun bool
+	// wantLoaded says the farm reports a load around the budget re-run that leaves its time unconfirmed.
+	wantLoaded bool
 	// rerunBuildFails says the build the local budget re-run needs fails.
 	rerunBuildFails bool
 	// noLocalSlots fails every acquire of local slots once the farm lease is released.
@@ -375,6 +380,11 @@ func fallbackCases() []fallbackCase {
 					`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Elapsed":5}'`
 			},
 			wantLine: "running it once more alone with the test cache off", wantRecords: []string{"failed"},
+		},
+		{
+			name: "a farm run over the package budget in its re-run on a loaded farm too passes unconfirmed", overBudget: true, wantLoaded: true,
+			wantPlacements: []wantPlacement{farmed}, farm: &endedLease{output: slowOnTheFarm.output, result: farmwire.RunResult{BusyShare: 0.8}},
+			wantLine: "so that time is unconfirmed and is no finding", wantRecords: []string{"passed"},
 		},
 		{
 			name: "a farm run over the package budget whose re-run the farm refuses, re-run on this machine within it", overBudget: true, refusedRerun: true,
@@ -833,10 +843,13 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			t.Errorf("farm runs = %d, one after the release %v; want the attempt and its budget re-run under the held lease",
 				leaser.runs, leaser.ranAfterRelease)
 		}
+		if want := []bool{false, true}; !slices.Equal(leaser.measuredLoad, want) {
+			t.Errorf("farm runs that ask for the load = %v; want the budget re-run alone, %v", leaser.measuredLoad, want)
+		}
 		// The tier run's record is the last; a local build for its re-run writes one before it.
 		findings, notices := records[len(records)-1].BudgetFindings, records[len(records)-1].BudgetNotices
 		_, greenErr := os.Stat(filepath.Join(greenDir, greenFileName))
-		if recorded, want := greenErr == nil, end.code == 0 && tt.wantRerunVoid == ""; recorded != want {
+		if recorded, want := greenErr == nil, end.code == 0 && tt.wantRerunVoid == "" && !tt.wantLoaded; recorded != want {
 			t.Errorf("green record written = %v (%v); want %v", recorded, greenErr, want)
 		}
 		if tt.rerunBuildFails && (end.code == 0 || !records[0].Build) {
@@ -848,6 +861,11 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 				!strings.Contains(notices[0].RerunVoid, leaser.refuseFollowUp) || !strings.Contains(notices[0].RerunVoid, tt.wantRerunVoid) {
 				t.Errorf("BudgetFindings = %+v, BudgetNotices = %+v; want no finding and a notice of %s, 5 s on the farm, whose void holds %q and %q",
 					findings, notices, gateslot.BudgetNoticeRerunVoid, leaser.refuseFollowUp, tt.wantRerunVoid)
+			}
+		case tt.wantLoaded:
+			if len(findings) != 0 || len(notices) != 1 || notices[0].Kind != gateslot.BudgetNoticeRerunLoaded || notices[0].HostBusyShare != 0.8 {
+				t.Errorf("BudgetFindings = %+v, BudgetNotices = %+v; want no finding and a notice of %s with the farm's busy share of 0.8",
+					findings, notices, gateslot.BudgetNoticeRerunLoaded)
 			}
 		case tt.refusedRerun, tt.noVerdictRerun:
 			if len(findings) != 0 || len(notices) != 1 || notices[0].Kind != gateslot.BudgetNoticeRerunUnder ||

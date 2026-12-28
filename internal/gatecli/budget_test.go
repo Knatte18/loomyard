@@ -150,7 +150,7 @@ func TestBudgetJudgment(t *testing.T) {
 		// first is the tier run's output, and rerun the budget re-run's; a nil rerun fails the test when one runs.
 		first []string
 		rerun func(t *testing.T) (tierResult, string)
-		// hostBusy are the busy shares of this machine's CPU time the load probe reads, in order; it reads 0 past them.
+		// hostBusy are the loads the probe reads on this machine, in order; it reads 0 past them.
 		hostBusy []float64
 		// wantRerunTargets are the targets the re-run is narrowed to; nil when none runs.
 		wantRerunTargets []string
@@ -230,6 +230,18 @@ func TestBudgetJudgment(t *testing.T) {
 				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunSeconds: 2.5, RerunHost: "kiln", SlowestTests: slowestA(2.4),
 			}},
 			wantExit: 1, wantBudgetOnly: true,
+		},
+		{
+			name: "a touched package over in both runs passes unconfirmed when other work kept the farm busy around its re-run", first: slowA(3, 2.9),
+			firstHost: "septim",
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{record: gateslot.RunRecord{Host: "septim"}, farmBusyShare: 0.8, packageTimes: measuredTimes(t, slowA(2.5, 2.4)...)}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantNotices: []gateslot.BudgetNotice{{
+				Package: pkgA, Kind: gateslot.BudgetNoticeRerunLoaded, Seconds: 3, Host: "septim", RerunSeconds: 2.5, RerunHost: "septim", HostBusyShare: 0.8, BudgetSec: 1,
+			}},
+			wantUnconfirmed: true,
 		},
 		{
 			name: "a re-run killed by the tier timeout leaves the first time standing", first: slowA(3, 2.9),

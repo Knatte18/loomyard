@@ -9,6 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/lymnet/cpuload"
 )
 
 // TierObserver hears the tiers of one gate run.
@@ -29,7 +30,7 @@ type TierObserver struct {
 func RunGate(ctx context.Context, dir, gate string, out, stderr io.Writer, observer TierObserver) int {
 	request := testRequest{
 		goBinary: defaultGoBinary, samplePeriod: defaultSamplePeriod, preTierCeiling: defaultPreTierCeiling, timeoutUnit: time.Minute, rerunDelay: defaultRerunDelay, pipeWaitDelay: defaultPipeWaitDelay,
-		farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, hostLoad: probeHostLoad,
+		farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, hostLoad: cpuload.BusyShare,
 		stderr: stderr, gate: gate, observer: observer,
 	}
 	return runTest(lymcwd.WithCwd(ctx, dir), out, request)

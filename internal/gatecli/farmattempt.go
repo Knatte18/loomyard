@@ -387,6 +387,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		BuildKey:         buildKey,
 		ResultsFormat:    format.String(),
 		ResultsConfig:    resultsConfig,
+		MeasuresLoad:     run.measuresLoad,
 	}, commands, ""
 }
 
@@ -807,7 +808,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	farm.record.Host, farm.record.FarmCPUs = answer.Machine, result.CPUs
 	farm.record.TransferSec = transfer.Seconds()
-	farm.farmExtraToolchains = result.ExtraToolchains
+	farm.farmExtraToolchains, farm.farmBusyShare = result.ExtraToolchains, result.BusyShare
 	if dependenciesSent {
 		for _, dep := range sentMissing {
 			farm.record.SentDependencies = append(farm.record.SentDependencies, dep.Name+"@"+dep.Version)

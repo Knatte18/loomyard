@@ -373,12 +373,19 @@ func TestRunSession(t *testing.T) {
 			readings = readings[1:]
 			return read
 		}
+		shares := []float64{0.7, 0.2}
+		session.busyShare = func(context.Context) float64 {
+			read := shares[0]
+			shares = shares[1:]
+			return read
+		}
 
 		request := session.requestOf("sleep 600")
+		request.MeasuresLoad = true
 		got := session.runWithin(t, context.Background(), sessionDeadline, request, tarOf(t))
 
-		if !got.ok || !got.result.TimedOut || got.result.CPUs.Allowed != 16 || !got.result.CPUs.Held() {
-			t.Errorf("run = %+v; want a result with the timeout flag and the 16 CPUs of 32 the run was left with", got)
+		if !got.ok || !got.result.TimedOut || got.result.CPUs.Allowed != 16 || !got.result.CPUs.Held() || got.result.BusyShare != 0.7 {
+			t.Errorf("run = %+v; want a result with the timeout flag, the 16 CPUs of 32 the run was left with and the larger busy share, 0.7", got)
 		}
 		// The commands' timeout counts from their start, which a farm with few CPUs reaches seconds after the runner's.
 		commands := time.Duration(request.TimeoutSeconds+2*request.GraceSeconds) * time.Second

@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Knatte18/lymnet/cpuload"
 	"github.com/Knatte18/lymnet/farmjob"
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -554,6 +555,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		RAMRootSize:      fmt.Sprintf("%dm", peerengine.FarmRAMRootLeastMB),
 		Threads:          runtime.NumCPU(),
 		CPUs:             currentCPUs,
+		BusyShare:        cpuload.BusyShare,
 		Steps:            DefaultMountSteps(),
 		Probes:           probes,
 		AheadOfUnit:      *aheadOfUnit,
@@ -591,6 +593,8 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		opts.PolicyRecheck = *testPolicyRecheck
 		// A test's server never takes the release the machine running the test shares.
 		opts.ReleaseShare = *testReleaseShare
+		// Nor does what a test's run gets back depend on how busy that machine is.
+		opts.BusyShare = nil
 	}
 	return opts, *failStart, true
 }

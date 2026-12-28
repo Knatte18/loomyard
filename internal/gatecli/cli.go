@@ -250,7 +250,7 @@ type testRequest struct {
 	timeoutUnit time.Duration
 	// rerunDelay is how long a tier waits before its one rerun.
 	rerunDelay time.Duration
-	// hostLoad reads the busy share of this machine's CPU time that a budget re-run on it is judged against.
+	// hostLoad reads the load that a budget re-run on this machine is judged against.
 	// A nil hostLoad reads none, so no re-run counts as loaded.
 	hostLoad hostLoadProbe
 	// pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.

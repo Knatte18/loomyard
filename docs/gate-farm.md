@@ -901,6 +901,10 @@ fails once no peer can run it.
 
 A farm run whose packages ran over the package budget is run once more alone under the same lease, on the farm,
 before the lease is released.
+The farm reads how busy the CPUs its runs may use are, just before that re-run and just after it.
+When other work kept them at least half busy, a time still over the budget is unconfirmed:
+the package gets a notice instead of a budget finding, and the run's pass is not carried to a later call.
+A farm of an earlier build reads no load, so there the time still makes a finding.
 A re-run the farm cannot start, such as one a draining listener refuses,
 gives the lease up and runs on this machine in slots of its own.
 So does one that ends with no verdict on the farm.

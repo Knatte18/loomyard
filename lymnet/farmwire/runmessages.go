@@ -222,6 +222,8 @@ type RunRequest struct {
 	// nil for a run whose words name the JUnit file itself.
 	// The farm reads it only for a request that names the JUnit format.
 	ResultsConfig *ResultsConfig `json:"results_config,omitempty"`
+	// MeasuresLoad asks the farm to read the load of its CPUs just before the commands and just after them.
+	MeasuresLoad bool `json:"measures_load,omitempty"`
 }
 
 // AsksForJUnitFile reports whether the request names the JUnit results format.
@@ -304,6 +306,10 @@ type RunResult struct {
 	// CPUs are the fewest CPUs the farm read the run to have.
 	// The caller judges the run's CPU time by them.
 	CPUs CPUs `json:"cpus,omitzero"`
+	// BusyShare is the share, from 0 to 1, of the time of the CPUs the run may use that other work kept busy.
+	// It is the larger of those read just before and just after a run whose request asks for it.
+	// It is 0 when none was read, as from a farm of an earlier build.
+	BusyShare float64 `json:"busy_share,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

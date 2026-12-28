@@ -161,6 +161,8 @@ type runSession struct {
 	after func(time.Duration) <-chan time.Time
 	// cpus reads which CPUs the run may use now.
 	cpus func() farmwire.CPUs
+	// busyShare reads the busy share of the time of those CPUs, for a request that asks for it.
+	busyShare func(ctx context.Context) float64
 	// overdueAfter waits for the runner to be overdue; nil means time.After.
 	overdueAfter func(time.Duration) <-chan time.Time
 	// unpack writes the stream of a whole tree into dir; nil means the tar unpack.
@@ -365,6 +367,8 @@ func (s *runSession) layOutFromStore(request farmwire.RunRequest, tree io.Reader
 // What the run left or found damaged in its peer's caches is dropped, and the result names the damaged file it found.
 // The result also names the CPUs the run had: of those read before and after it, the reading with the fewest allowed.
 // A reading that failed never stands in for one that did not.
+// For a request that asks for the load, the result also holds the busy share of the time of those CPUs.
+// It is the larger of the shares read before and after the run, while no process of the run is alive.
 // It reports false when ctx ended or the runner gave no result.
 func (s *runSession) runCommands(ctx context.Context, request farmwire.RunRequest) (farmwire.RunResult, bool) {
 	resultReader, resultWriter, err := os.Pipe()
@@ -374,6 +378,10 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	}
 	defer resultReader.Close()
 
+	var busy float64
+	if request.MeasuresLoad {
+		busy = s.busyShare(ctx)
+	}
 	started, cpus := time.Now(), s.cpus()
 	watcher := newCacheFaultWatcher(s.output, cacheMenders())
 	cmd, stdin, err := s.startRunner(request, watcher, resultWriter)
@@ -413,10 +421,13 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	if ended := s.cpus(); ended.Allowed > 0 && (cpus.Allowed == 0 || ended.Allowed < cpus.Allowed) {
 		cpus = ended
 	}
+	if request.MeasuresLoad {
+		busy = max(busy, s.busyShare(ctx))
+	}
 
 	var result farmwire.RunResult
 	resultErr := json.Unmarshal(data, &result)
-	result.LowFreeSpace, result.CPUs = low, cpus
+	result.LowFreeSpace, result.CPUs, result.BusyShare = low, cpus, busy
 	// A run cut off from its caller or its result leaves its peer's caches as damaged as any other.
 	result.CacheFault = s.mendCaches(result, watcher, started)
 	if ctx.Err() != nil {

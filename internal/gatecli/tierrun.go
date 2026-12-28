@@ -81,6 +81,8 @@ type tierResult struct {
 	sentBase string
 	// farmExtraToolchains are the toolchains of languages besides the run's own that a farm attempt's run had on PATH.
 	farmExtraToolchains []farmwire.Toolchain
+	// farmBusyShare is the busy share of its CPUs' time a farm read around a run that asks for it; 0 when it read none.
+	farmBusyShare float64
 	// packageTimes holds the measured time of each package the run's counter read; nil for a counter that reads none.
 	packageTimes map[string]packageTime
 	// budgetOnly is set when the run's only failure is a budget finding.

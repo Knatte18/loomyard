@@ -97,6 +97,8 @@ type tierRun struct {
 	// noGoExtras marks a listed run of a tier Go's extras do not act on.
 	// Its {test_targets} takes every target, a tier asking for a prebuilt `lym` builds it, and it gets no line about Go.
 	noGoExtras bool
+	// measuresLoad has a farm read the load of its CPUs around the run.
+	measuresLoad bool
 }
 
 // greenArgs returns the args a green entry of run records and matches on: args without the held tests' skip.

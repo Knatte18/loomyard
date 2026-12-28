@@ -92,7 +92,7 @@ const lymImportPath = "github.com/Knatte18/loomyard"
 // A farm-layer package builds on the network layer, and no network-layer package builds on a farm-layer one.
 var (
 	networkLayerPackages = []string{
-		"farmlisten", "farmwire", "filewatch", "jsonkeep", "lymrelease", "netdirs", "netlog",
+		"cpuload", "farmlisten", "farmwire", "filewatch", "jsonkeep", "lymrelease", "netdirs", "netlog",
 		"peerengine", "peerservice", "spawn", "sshdest", "tailnet",
 	}
 	farmLayerPackages = []string{"farmcaller", "farmcore", "farmjob", "farmlang", "farmserve"}

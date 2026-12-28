@@ -23,8 +23,11 @@
 // When the re-run cannot run on this machine either,
 // the farm time is unconfirmed, with a notice naming both causes and no finding.
 // A re-run whose build fails still fails the run, with the build's exit code.
-// A re-run on this machine is unconfirmed too when other work kept half its CPU time busy just after it,
-// or just before it when the first run was on this machine.
+// A re-run's time is unconfirmed too when other work kept its machine busy around it, whichever machine that is.
+// That is when at least half the time of the CPUs a run may use there was busy just after the re-run or just before it.
+// The farm reads its own load, and a farm of an earlier build reads none.
+// A re-run on this machine after a farm run is read just after it alone.
+// Bound: load that a virtual machine's host puts on those CPUs is not seen.
 // A package's time is the lower of its two;
 // a re-run that was stopped or killed judged no time, so the first time stands.
 // A touched package still over is a budget finding, and one under passes with a notice.
@@ -102,7 +105,7 @@
 // A re-run that cannot judge the CPU time leaves it standing, as one on a machine with no CPU baseline of the package.
 // On another machine that holds one, the re-run is judged against it.
 // A CPU time still past its allowance in a re-run on the same machine is unconfirmed, as a time over budget is.
-// That holds when other work kept half that machine's CPU time busy around the re-run.
+// That holds when other work kept that machine busy around the re-run, as the time budget reads it.
 // It passes with a notice line, and the run's pass is not carried.
 // A cost finding's line names each rise and joins the run's causes.
 // It says whether the re-run measured each rise again, so a stopped run's note tells a repeated rise from one sample.

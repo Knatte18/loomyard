@@ -43,6 +43,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/verifytree"
+	"github.com/Knatte18/lymnet/cpuload"
 )
 
 // The production values of a front's bounds.
@@ -96,7 +97,7 @@ type detachSeams struct {
 	pollPeriod time.Duration
 	// slotPoll is the pause between a call's slot acquire attempts while every slot is held; zero takes the pool's own.
 	slotPoll time.Duration
-	// hostLoad reads the busy share of this machine's CPU time for a `test` call's budget re-run; nil reads none.
+	// hostLoad reads this machine's load for a `test` call's budget re-run; nil reads none.
 	hostLoad hostLoadProbe
 	// leaseReadPeriod is how often a runner reads its lease; zero takes the production period.
 	leaseReadPeriod time.Duration
@@ -119,7 +120,7 @@ func defaultDetachSeams() detachSeams {
 		cardFixer:    newCardFixer,
 		fixerStopper: newFixerStopper,
 		treeIdentity: treeIdentityAt,
-		hostLoad:     probeHostLoad,
+		hostLoad:     cpuload.BusyShare,
 
 		pollPeriod:      frontPollPeriod,
 		leaseReadPeriod: leaseReadPeriod,

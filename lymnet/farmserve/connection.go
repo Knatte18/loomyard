@@ -712,6 +712,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		freeMB:       func() (int64, error) { return dir.freeMB(root) },
 		after:        c.served.opts.After,
 		cpus:         c.served.opts.CPUs,
+		busyShare:    c.served.opts.BusyShare,
 		trees:        run.stores.trees,
 		builds:       run.stores.builds,
 		release:      func(emptied bool) { c.endRun(runID, run, emptied) },

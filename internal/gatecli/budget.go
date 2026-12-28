@@ -101,9 +101,9 @@ type measurement struct {
 	void string
 	// farmUnconfirmed is set on a void re-run of a farm run that neither the farm nor this machine could run.
 	farmUnconfirmed bool
-	// hostBusy is the larger busy share of this machine's CPU time read around a re-run on it:
-	// just after it, and just before it when the first run was on this machine too.
-	// It is 0 for a run elsewhere and where the share does not read.
+	// hostBusy is the larger busy share of the time of the CPUs a run may use on its machine, read around a re-run:
+	// just after it, and just before it unless it ran on this machine after a farm run.
+	// It is 0 where the share does not read, as on a farm of an earlier build.
 	hostBusy float64
 }
 
@@ -116,7 +116,7 @@ type measurement struct {
 // A touched package whose lower time is over its budget is a finding;
 // a re-run that judged no time of it leaves the first time standing.
 // A farm time whose re-run neither machine could run is unconfirmed, and gets a notice instead.
-// So is a re-run time over the budget on this machine while other work kept at least half its CPU time busy.
+// So is a re-run time over the budget when other work kept the CPUs a run may use there at least half busy.
 // An exempt package a droppable policy measured within the default budget gets a notice that its exemption can go.
 // Both lists come sorted by package.
 func judgeBudget(policy budgetPolicy, first measurement, touched map[string]bool, rerun *measurement) ([]gateslot.BudgetFinding, []gateslot.BudgetNotice) {
@@ -241,7 +241,7 @@ func (p budgetPolicy) noticeLine(run string, notice gateslot.BudgetNotice) strin
 		return fmt.Sprintf("%s, over its budget of %ds, %s, and its re-run judged no time, since %s, so that time is unconfirmed and is no finding",
 			took, notice.BudgetSec, source, notice.RerunVoid)
 	case gateslot.BudgetNoticeRerunLoaded:
-		return fmt.Sprintf("%s, over its budget of %ds, %s, and %.1fs on %s in its re-run, around which other work kept %.0f%% of that host's CPU time busy, so that time is unconfirmed and is no finding",
+		return fmt.Sprintf("%s, over its budget of %ds, %s, and %.1fs on %s in its re-run, around which other work kept the CPUs a run may use there %.0f%% busy, so that time is unconfirmed and is no finding",
 			took, notice.BudgetSec, source, notice.RerunSeconds, notice.RerunHost, notice.HostBusyShare*100)
 	}
 	return fmt.Sprintf("%s, over its budget of %ds, %s; the change touches no file of it, so it passes", took, notice.BudgetSec, source)
@@ -327,8 +327,8 @@ func (e *execution) checkTimes(run tierRun, result tierResult, first measurement
 
 // budgetRerun runs packages, the touched packages of run that past names, once more alone with the test cache off.
 // It returns their measurement, which names why it judged no time when the re-run could not run or was stopped.
-// A re-run on this machine also carries the load other work put on it, read just after the re-run.
-// It is read just before the re-run too when the run of result was on this machine.
+// It also carries the load other work put on the re-run's machine, read just after the re-run.
+// The load is read just before the re-run too, unless the re-run came to this machine from a farm run.
 // The re-run's log and launches join result's.
 // A re-run that failed, or any re-run that left a file, fails result as a failure of its own.
 // So does a failed build the re-run needed, with the build's exit code.
@@ -337,6 +337,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 	if !ok {
 		return measurement{void: "the tier's command takes no package targets, so the package could not run alone"}
 	}
+	narrowed.measuresLoad = true
 	const rerunLine = "gate test: %s ran %s %s, and the change touches it; running it once more alone with the test cache off"
 	printLine(e.request.stderr, fmt.Sprintf(rerunLine, runLabel(run), renderTargetList(packages, ", ", "packages"), past))
 	result.log = append(result.log, fmt.Sprintf(rerunLine, runLabel(run), strings.Join(packages, ", "), past)+"\n"...)
@@ -381,6 +382,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 	}
 	measured := measurement{
 		times: again.packageTimes, host: e.hostOf(again.record), farm: again.record.Host != "", farmCPUs: again.record.FarmCPUs,
+		hostBusy: again.farmBusyShare,
 	}
 	if again.record.Host == "" {
 		measured.hostBusy = max(busyBefore, e.hostBusyShare())
@@ -388,7 +390,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 	return measured
 }
 
-// hostBusyShare returns the busy share of this machine's CPU time the call's load probe reads, 0 for a call with none.
+// hostBusyShare returns the busy share the call's load probe reads on this machine, 0 for a call with none.
 // The call runs no command of its own while the probe reads, so the share is other work's.
 func (e *execution) hostBusyShare() float64 {
 	if e.request.hostLoad == nil {

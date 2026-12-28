@@ -559,6 +559,8 @@
 // The entries that lead to the damaged object are then dropped, or every entry when the message does not name the object,
 // so the next run builds it anew.
 // A result names the CPUs the run had, read before and after it, the fewer of the two.
+// When the request asks for the load, the result also holds the busy share of the time of the CPUs the runs may use.
+// The farm reads it for a second before the runner starts and a second after it ended, and names the larger share.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
