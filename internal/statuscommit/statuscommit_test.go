@@ -1,4 +1,5 @@
-// statuscommit_test.go pins the status commit closure's commit, push and skip behavior, and Message's format.
+// statuscommit_test.go pins the status commit closure's commit, push and skip behavior,
+// and the format Message writes and ParseMessage reads.
 
 package statuscommit
 
@@ -70,7 +71,7 @@ func TestNew_OrdinaryPath(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins Message's format for any prefix, which the commit-error test covering its blocks never reads
+//testtiming:keep pins the format Message writes and ParseMessage reads, for any prefix, which the commit-error test covering its blocks never reads
 func TestMessage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -92,6 +93,9 @@ func TestMessage(t *testing.T) {
 			t.Parallel()
 			if got := Message(tt.prefix, tt.producer, tt.state); got != tt.want {
 				t.Errorf("Message(%q, %q, %q) = %q; want %q", tt.prefix, tt.producer, tt.state, got, tt.want)
+			}
+			if producer, state, ok := ParseMessage(tt.want + "\n\nTrailer: a: b -> c"); !ok || producer != tt.producer || state != tt.state {
+				t.Errorf("ParseMessage of %q = %q, %q, %t; want %q, %q, true", tt.want, producer, state, ok, tt.producer, tt.state)
 			}
 		})
 	}

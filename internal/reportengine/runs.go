@@ -111,7 +111,17 @@ type RunRow struct {
 	// batchWaits are the stretches a batch of the run's implementer waited on the run's parent.
 	batchWaits []batchWait
 
-	// changes are the child state changes batten recorded.
+	// haltNotes are the halt notes that decoded, in the order they were written.
+	haltNotes []haltNote
+
+	// missedResumes holds the changes read from the run's own transition commits, which batten did not record.
+	// Each maps to the time the run moved on, zero while it has not.
+	missedResumes map[battenshed.StateChange]time.Time
+
+	// haltStarts maps a change batten recorded to the earlier time its halt started by the run's transition commits.
+	haltStarts map[battenshed.StateChange]time.Time
+
+	// changes are the child state changes batten recorded, and in a timing report also the halts it recorded none for.
 	// accountedChild holds the indexes of childHistory entries that an automatic step accounts for.
 	changes        []battenshed.StateChange
 	automaticSteps []battenshed.AutomaticStep

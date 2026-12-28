@@ -4,12 +4,14 @@
 // No transition waits for a push, a fetch or the network.
 //
 // It offers the status commit as a closure, with a commit-message prefix and a log prefix that the caller chooses.
+// It also reads the transition back from such a commit's message.
 //
 // The package derives no path.
 package statuscommit
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -30,6 +32,18 @@ type Deps struct {
 // It names the transition: identical messages would make the log unreadable to an operator resuming a run.
 func Message(prefix, producer, state string) string {
 	return fmt.Sprintf("%s: %s -> %s", prefix, producer, state)
+}
+
+// ParseMessage reads the producer and the state from the first line of a per-transition status commit's message.
+// ok is false when that line is no such message.
+func ParseMessage(message string) (producer, state string, ok bool) {
+	subject, _, _ := strings.Cut(message, "\n")
+	_, transition, prefixed := strings.Cut(subject, ": ")
+	producer, state, parted := strings.Cut(transition, " -> ")
+	if !prefixed || !parted {
+		return "", "", false
+	}
+	return producer, state, true
 }
 
 // New builds the status commit closure from deps.

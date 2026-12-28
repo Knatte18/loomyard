@@ -33,6 +33,8 @@ A consumer of a format reads only the model its sole parser returns.
 - The farm server's status record, `peer-runs.json` (`netdirs.FarmStatusRecordName`):
   `lymnet/farmserve`, through `ReadPeerStatus`.
 - A run's landing wait record: `internal/landingwait`, through `Parse`, with `Append` its one writer.
+- The `<prefix>: <producer> -> <state>` message of a per-transition status commit:
+  `internal/statuscommit`, through `ParseMessage`, with `Message` its one writer.
 - A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer;
   the landing record through `ReadLandingRecord` and `WriteLandingRecord`.
 - The hub's event record: `internal/hubevents`, through `ReadSpan`,

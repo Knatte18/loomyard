@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -37,7 +38,7 @@ const (
 )
 
 // TimingStop is one stop of a run and who settled it.
-// At is nil for a stop with no time of its own: a halt note that no batten change recorded.
+// At is nil for a stop with no time of its own: a halt note that no state change recorded.
 type TimingStop struct {
 	Kind     string     `json:"kind"`
 	Producer string     `json:"producer"`
@@ -45,8 +46,11 @@ type TimingStop struct {
 	At       *time.Time `json:"at"`
 	Settler  string     `json:"settler"`
 
-	// changed marks a stop batten recorded as a child state change.
+	// changed marks a stop recorded as a child state change.
 	changed bool
+
+	// began is when a changed stop's halt started: At, or earlier where the run's own records show it.
+	began time.Time
 
 	// position is the index of the history entry the stop is read from:
 	// batten's for a batten-row halt, the loom's for a bounce and for a halt note no change recorded;
@@ -78,7 +82,9 @@ func (row *RunRow) readSettles(records Reader, tag gitrepo.TagRef) ([]Finding, e
 		for _, skip := range skipped {
 			findings = append(findings, Finding{Tag: tag.Name, File: rels.SettleRecords, Error: label + skip.Error()})
 		}
-		return slices.DeleteFunc(parsed, func(record shedrun.SettleRecord) bool { return record.Action == shedrun.SettleOpened }), nil
+		return slices.DeleteFunc(parsed, func(record shedrun.SettleRecord) bool {
+			return record.Action == shedrun.SettleOpened
+		}), nil
 	}
 
 	if row.childSettles, err = read(tag.Commit, ""); err != nil {
@@ -107,11 +113,11 @@ func stampPointer(entry shedengine.HistoryEntry) *time.Time {
 func runStops(row RunRow, rows []timedRow) ([]TimingStop, []Finding) {
 	var stops []TimingStop
 	if row.Stops != nil {
-		var changes []time.Time
+		var changes []battenshed.StateChange
 		for _, change := range row.changes {
 			switch change.To {
 			case shedengine.StateAwaiting, shedengine.StateBlocked, shedengine.StateFailed:
-				changes = append(changes, change.At)
+				changes = append(changes, change)
 			}
 		}
 		claimed := map[int]bool{}
@@ -119,9 +125,12 @@ func runStops(row RunRow, rows []timedRow) ([]TimingStop, []Finding) {
 		for _, held := range row.Stops {
 			stop := TimingStop{Kind: StopKindStop, Producer: held.Producer, State: held.State, changed: held.Change, position: -1}
 			if held.Change {
-				if next < len(changes) && !changes[next].IsZero() {
-					at := changes[next]
-					stop.At = &at
+				if next < len(changes) && !changes[next].At.IsZero() {
+					at := changes[next].At
+					stop.At, stop.began = &at, at
+					if began, held := row.haltStarts[changes[next]]; held {
+						stop.began = began
+					}
 				}
 				next++
 			} else {
@@ -181,21 +190,34 @@ func namesStop(record shedrun.SettleRecord, stop TimingStop) bool {
 }
 
 // countedBefore reports whether the last history entry the record counts is stamped at or before at.
+// An entry that stands for repeated halts counts from the first of them.
 func countedBefore(history []shedengine.HistoryEntry, record shedrun.SettleRecord, at time.Time) bool {
 	length := record.StopKey.HistoryLength
 	if length < 1 || length > len(history) {
 		return false
 	}
-	stamp, ok := entryStamp(history[length-1])
-	return ok && !stamp.After(at)
+	stamp, err := time.Parse(time.RFC3339, history[length-1].At)
+	return err == nil && !stamp.After(at)
+}
+
+// nextChangeAt returns when the first stop after stops[index] that has a change and a time began.
+// It returns false when there is none.
+func nextChangeAt(stops []TimingStop, index int) (time.Time, bool) {
+	for _, stop := range stops[index+1:] {
+		if stop.Kind == StopKindStop && stop.changed && stop.At != nil {
+			return stop.began, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // matchChildRecords matches the loom file's records to the stops of kind StopKindStop by index.
 // A stop with a change and a producer takes the record naming its producer and state with the greatest history length.
 // It is chosen among the records whose last counted entry is stamped at or before the change.
+// A record that an earlier stop took, or that was made at or after the next stop with a change began, is left out.
 // Every earlier such record folds into it.
 // A note-only stop takes the earliest record naming its producer and state that no stop took.
-// Any other record is a finding, which is left out when the run lists no StopKindStop.
+// Any other record of a run that is not paused is a finding, which is left out when the run lists no StopKindStop.
 func matchChildRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleRecord, []Finding) {
 	matched := map[int]shedrun.SettleRecord{}
 	taken := make([]bool, len(row.childSettles))
@@ -203,10 +225,14 @@ func matchChildRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleRe
 		if stop.Kind != StopKindStop || !stop.changed || stop.At == nil || stop.Producer == "" {
 			continue
 		}
+		next, followed := nextChangeAt(stops, i)
 		best := -1
 		var candidates []int
 		for j, record := range row.childSettles {
-			if !namesStop(record, stop) || !countedBefore(row.childHistory, record, *stop.At) {
+			if taken[j] || !namesStop(record, stop) || !countedBefore(row.childHistory, record, *stop.At) {
+				continue
+			}
+			if followed && !record.At.Before(next) {
 				continue
 			}
 			candidates = append(candidates, j)
@@ -245,7 +271,7 @@ func matchChildRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleRe
 // matchBattenRecords matches batten's file records to the batten-row halts by index.
 // A record names a halt when its producer and state equal the halt's,
 // and its history length is the 1-based position of the halt's entry in batten's history.
-// A record naming no halt is a finding.
+// A record naming no halt is a finding, unless it is a paused run's.
 func matchBattenRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleRecord, []Finding) {
 	matched := map[int]shedrun.SettleRecord{}
 	taken := make([]bool, len(row.battenSettles))
@@ -265,6 +291,7 @@ func matchBattenRecords(stops []TimingStop, row RunRow) (map[int]shedrun.SettleR
 }
 
 // unmatchedRecords returns a finding for each record that `taken` does not mark.
+// A paused run's record is no finding, since a pause is no stop.
 // The finding names the settle-record file and the record's key, and its message starts with `label`.
 func unmatchedRecords(row RunRow, records []shedrun.SettleRecord, taken []bool, label string) []Finding {
 	file := ""
@@ -273,7 +300,7 @@ func unmatchedRecords(row RunRow, records []shedrun.SettleRecord, taken []bool, 
 	}
 	var findings []Finding
 	for j, record := range records {
-		if !taken[j] {
+		if !taken[j] && record.StopKey.State != string(shedengine.StatePaused) {
 			key := record.StopKey
 			findings = append(findings, Finding{Tag: row.Tag, File: file, Error: fmt.Sprintf("%ssettle record at %s %s, history length %d, matches no stop", label, key.CurrentProducer, key.State, key.HistoryLength)})
 		}

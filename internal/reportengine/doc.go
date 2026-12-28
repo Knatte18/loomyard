@@ -50,6 +50,7 @@
 // A run whose directory batten cleaned up still reads its batten status, from the last records-branch commit that held it.
 // A run's batten source starts at the newest fresh seed committed after the slug's previous tag.
 // That seed is at or before this tag.
+// A run's first status may hold an empty history, before its worktree-create row is done.
 // The span ends at the slug's next fresh seed or the branch tip.
 // The run keeps every snapshot of that span, the last being its batten record.
 // No fresh seed in that interval leaves the batten source absent.
@@ -135,6 +136,9 @@
 //
 // A wait is time the run spent on someone else, of kind parent_review, escalation, halt or batch_waiting,
 // or a landing wait of the run's landing wait record: landing_batch, lock_queue or parent_lock.
+// The escalation and halt waits come from batten's record of the run's state changes.
+// A halt batten recorded no change for takes its time from the run's own transition commit,
+// and the run's next transition ends it; a run whose seed carries no start stamp gets none of these.
 // A batch_waiting wait opens at a commit of Weaver's state file holding a batch recorded waiting on the parent.
 // The file's next commit closes it, or the span's close when none follows.
 // An attempt of a waiting batch that the next copy of the file records as begun in between closes it at that start.
@@ -148,7 +152,8 @@
 // Its time is reported beside the waits, never added to them.
 // An attempt whose time cannot be fixed still counts as a spawn.
 //
-// A stop is counted under one of three kinds: stop as convergence lists it, bounce, or batten-halt.
+// A stop is counted under one of three kinds: stop, bounce, or batten-halt.
+// Kind stop holds the stops convergence lists and the halts only the run's own transition commits show.
 // A bounce is settled by the judge.
 // Any other stop's settler comes from batten's automatic steps, the Go driver's settle records,
 // applied arbiter attempts and alignment verdicts, and otherwise from the history's caller labels.

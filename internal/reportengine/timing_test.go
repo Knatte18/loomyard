@@ -179,6 +179,21 @@ func wantSettlers(t *testing.T, run TimingRun, kind string, want ...string) {
 	}
 }
 
+// wantStopTimes asserts the run's stops of kind StopKindStop began exactly at the times want, in order.
+func wantStopTimes(t *testing.T, run TimingRun, want ...time.Time) {
+	t.Helper()
+	stops := stopsOfKind(run, StopKindStop)
+	if len(stops) != len(want) {
+		t.Errorf("run %s stops = %+v; want %d", run.Slug, stops, len(want))
+		return
+	}
+	for i, stop := range stops {
+		if stop.At == nil || !stop.At.Equal(want[i]) {
+			t.Errorf("run %s stop %d at %s began at %v; want %v", run.Slug, i, stop.Producer, stop.At, want[i])
+		}
+	}
+}
+
 // wantWaits asserts the run's waits hold exactly want seconds, every kind not in want being zero,
 // and that its active, wait and sleep seconds sum to its span.
 func wantWaits(t *testing.T, run TimingRun, want map[string]int64) {
@@ -1712,6 +1727,108 @@ func TestComputeTiming(t *testing.T) {
 				if len(got.Findings) != 3 {
 					t.Errorf("findings = %+v; want exactly three", got.Findings)
 				}
+			},
+		},
+		{
+			name: "a run whose batten record opens with an empty history times its stops and waits, and gives each halt of a repeated entry its own settle record",
+			setup: func(w *world) {
+				w.battenRecord("opening", 1, "emptyopen", shedengine.Status{State: shedengine.StateRunning, CurrentProducer: battenrecipe.NameWorktreeCreate})
+				awaited := entryAt(loomshed.NameCodeBouncer, secondsAfter(run, 390))
+				awaited.Outcome = shedengine.Awaiting
+				repeated := stuckAt(loomshed.NameFinalize, secondsAfter(run, 990))
+				repeated.Repeats, repeated.LastAt = 1, secondsAfter(run, 1590).Format(time.RFC3339)
+				handedBack := settleRecord(loomshed.NameFinalize, 4, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep)
+				handedBack.At = secondsAfter(run, 1601)
+				stopRun(w, "emptyopen", []shedengine.HistoryEntry{
+					entryAt(loomshed.NamePreflight, secondsAfter(run, 100)),
+					awaited,
+					entryAt(loomshed.NameCodeBouncer, secondsAfter(run, 800)),
+					repeated,
+					gotoAt(loomshed.NameFinalize, secondsAfter(run, 1690), "orch"),
+					entryAt(loomshed.NameFinalize, secondsAfter(run, 2900)),
+				}, []shedengine.HistoryEntry{
+					entryAt(battenrecipe.NameWorktreeCreate, run),
+					changeAt("child running → awaiting at "+loomshed.NameCodeBouncer, secondsAfter(run, 400)),
+					changeAt("child awaiting → running at "+loomshed.NameCodeBouncer, secondsAfter(run, 700)),
+					changeAt("child running → blocked at "+loomshed.NameFinalize, secondsAfter(run, 1000)),
+					changeAt("child blocked → running at "+loomshed.NameFinalize, secondsAfter(run, 1060)),
+					changeAt("child running → blocked at "+loomshed.NameFinalize, secondsAfter(run, 1600)),
+					changeAt("child blocked → running at "+loomshed.NameFinalize, secondsAfter(run, 1700)),
+					entryAt(battenrecipe.NameLand, secondsAfter(run, 3000)),
+				}, []shedrun.SettleRecord{
+					settleRecord(loomshed.NameCodeBouncer, 2, "awaiting", shedrun.SettlerArbiter, shedrun.SettleRestep),
+					settleRecord(loomshed.NameFinalize, 4, "blocked", shedrun.SettlerGoRule, shedrun.SettleLandingRerun),
+					handedBack,
+					settleRecord(loomshed.NameFinalize, 5, "paused", shedrun.SettlerParent, shedrun.SettleHandBack),
+				}, nil, mergeFiles(
+					blockedNote("loom-halt.md", loomshed.NameFinalize),
+					blockedNote("loom-halt-2.md", loomshed.NameFinalize),
+				))
+			},
+			check: func(t *testing.T, got TimingReport) {
+				got1 := runOf(t, got, "emptyopen")
+				wantStopTimes(t, got1, secondsAfter(run, 400), secondsAfter(run, 1000), secondsAfter(run, 1600))
+				wantWaits(t, got1, map[string]int64{WaitEscalation: 300, WaitHalt: 60 + 90})
+				wantSettlers(t, got1, StopKindStop, SettledByUnknown, SettledByShed, SettledByTackler)
+				wantFindings(t, got)
+			},
+		},
+		{
+			name: "a halt batten recorded no change for takes its time and its end from the run's own transition commits, and one batten did record is not listed twice",
+			setup: func(w *world) {
+				awaited := entryAt(loomshed.NameCodeBouncer, secondsAfter(run, 1990))
+				awaited.Outcome = shedengine.Awaiting
+				loom := []shedengine.HistoryEntry{
+					entryAt(loomshed.NamePreflight, secondsAfter(run, 100)),
+					stuckAt(loomshed.NamePlanWrite, secondsAfter(run, 990)),
+					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1400)),
+					stuckAt(loomshed.NameWeave, secondsAfter(run, 1490)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 1900)),
+					awaited,
+					entryAt(loomshed.NameCodeBouncer, secondsAfter(run, 2700)),
+					entryAt(loomshed.NameFinalize, secondsAfter(run, 2900)),
+				}
+				w.battenRecord("missed-b", 2, "missed", battenRecordOf(
+					entryAt(battenrecipe.NameWorktreeCreate, run),
+					changeAt("child running → blocked at "+loomshed.NameWeave, secondsAfter(run, 1498)),
+					changeAt("child blocked → running at "+loomshed.NameWeave, secondsAfter(run, 1600)),
+					entryAt(battenrecipe.NameLand, secondsAfter(run, 3000)),
+				))
+				last := ""
+				for i, transition := range []struct {
+					slug, producer string
+					state          shedengine.State
+					seconds        int
+				}{
+					{"other", loomshed.NameWeave, shedengine.StateFailed, 50},
+					{"missed", loomshed.NamePlanWrite, shedengine.StateRunning, 100},
+					{"missed", loomshed.NamePlanWrite, shedengine.StateBlocked, 1000},
+					{"missed", loomshed.NamePlanWrite, shedengine.StateRunning, 1060},
+					{"missed", loomshed.NameWeave, shedengine.StateBlocked, 1500},
+					{"missed", loomshed.NameWeave, shedengine.StateRunning, 1600},
+					{"missed", loomshed.NameCodeBouncer, shedengine.StateAwaiting, 2000},
+					{"missed", loomshed.NameCodeBouncer, shedengine.StateRunning, 2200},
+				} {
+					sha := fmt.Sprintf("transition-%d", i)
+					message := fmt.Sprintf("loom: %s -> %s\n\n%s: %s", transition.producer, transition.state, fabriclayout.TransitionTrailerKey, transition.slug)
+					w.repo.commitOffChainOn(sha, last, secondsAfter(run, transition.seconds), message, nil)
+					last = sha
+				}
+				w.tagOver("missed", "t1", last, at(3), seedStartedAt(run), statusJSON(w.t, shedengine.Status{State: shedengine.StateDone, History: loom}), mergeFiles(
+					blockedNote("loom-halt.md", loomshed.NamePlanWrite),
+					blockedNote("loom-halt-2.md", loomshed.NameWeave),
+					map[string]string{recordPaths(w.t, "missed").SettleRecords: settleFile(w.t,
+						settleRecord(loomshed.NamePlanWrite, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
+						settleRecord(loomshed.NameCodeBouncer, 6, "awaiting", shedrun.SettlerArbiter, shedrun.SettleRestep),
+					)},
+				))
+			},
+			check: func(t *testing.T, got TimingReport) {
+				got1 := runOf(t, got, "missed")
+				wantStopTimes(t, got1, secondsAfter(run, 1000), secondsAfter(run, 1498), secondsAfter(run, 2000))
+				wantWaits(t, got1, map[string]int64{WaitEscalation: 200, WaitHalt: 60 + 102})
+				wantSettlers(t, got1, StopKindStop, SettledByShed, SettledByUnknown, SettledByUnknown)
+				wantFindings(t, got)
 			},
 		},
 		{

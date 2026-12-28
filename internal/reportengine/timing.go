@@ -202,9 +202,14 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 	landed := len(scratch.Runs)
 	rows := append(scratch.Runs, pairRuns...)
 	for i := range rows {
+		tag := gitrepo.TagRef{Name: rows[i].Tag, Commit: rows[i].Commit, Committed: rows[i].Committed}
+		halts, err := rows[i].readChildHalts(src.Records, tag)
+		if err != nil {
+			return TimingReport{}, err
+		}
+		rows[i].addMissedHalts(halts)
 		var readFindings []Finding
 		if i < landed {
-			tag := gitrepo.TagRef{Name: rows[i].Tag, Commit: rows[i].Commit, Committed: rows[i].Committed}
 			waitFindings, err := rows[i].readLandingWaits(src.Records, tag)
 			if err != nil {
 				return TimingReport{}, err

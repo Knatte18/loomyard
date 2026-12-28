@@ -168,7 +168,7 @@ func noteStop(held haltNote, change bool) Stop {
 	}
 }
 
-// readStops matches the run's recorded halts to its halt notes and fills Stops and Failures.
+// readStops reads the run's halt notes and fills Stops and Failures from them and the run's recorded halts.
 // Both stay absent when the tree holds neither the friction directory nor an archived sibling.
 // This holds whatever state changes the run recorded.
 func (row *RunRow) readStops(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
@@ -180,7 +180,14 @@ func (row *RunRow) readStops(records Reader, tag gitrepo.TagRef) ([]Finding, err
 	if !present {
 		return nil, nil
 	}
+	row.haltNotes = notes
+	row.matchStops()
+	return findings, nil
+}
 
+// matchStops sets Stops and Failures from the run's state changes, each halt matched to its halt note.
+func (row *RunRow) matchStops() {
+	notes := row.haltNotes
 	row.Stops = []Stop{}
 	matched := make([]bool, len(notes))
 	for _, change := range row.changes {
@@ -215,5 +222,4 @@ func (row *RunRow) readStops(records Reader, tag gitrepo.TagRef) ([]Finding, err
 			row.Failures[stop.Failure]++
 		}
 	}
-	return findings, nil
 }

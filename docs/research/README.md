@@ -75,7 +75,7 @@ and leaves the rest of the report as it was.
   Also fixed are the installed build writing over a dev build's stencils, the driver's gate resolving to the installed binary
   and the notice naming a plain `lym` (`installed-lym-reseeds-dev-hub`).
 - [full-auto-stretch-2026-12-28](autonomy/full-auto-stretch-2026-12-28.md) — thirteen hours of runs on their own: the stops, the unused capacity, the orch's choices and what woke it, with five proposals.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the timing report now gives halted stops their time and counts their waits, and the five proposals stand.
 
 ## board — the rendered board and the policy for keeping it
 

@@ -75,6 +75,23 @@ func selectionCases() []computeCase {
 			},
 		},
 		{
+			name: "a batten record that opens with an empty history starts its run there, after an earlier run's record too",
+			setup: func(w *world) expectation {
+				opening := shedengine.Status{State: shedengine.StateRunning, CurrentProducer: create}
+				w.battenRecord("b0", 0, "reused", opening)
+				w.battenStatus("b1", 1, "reused", create)
+				w.battenStatus("b2", 2, "reused", create, runShed)
+				w.finishedRun("reused", "t1", 3)
+				w.battenRecord("b4", 4, "reused", opening)
+				w.battenStatus("b5", 5, "reused", create, runShed, land)
+				w.finishedRun("reused", "t2", 6)
+				return expectation{runs: []wantRun{
+					{tag: tagName("reused", "t1"), week: "2026-W02", batten: true, snapshots: []int{0, 1, 2}},
+					{tag: tagName("reused", "t2"), week: "2026-W02", batten: true, snapshots: []int{0, 3}},
+				}}
+			},
+		},
+		{
 			name: "a run batten never seeded reports the batten source absent and takes no snapshots of the earlier run",
 			setup: func(w *world) expectation {
 				w.battenStatus("b1", 0, "reused", create)

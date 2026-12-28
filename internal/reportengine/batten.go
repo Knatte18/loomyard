@@ -33,10 +33,14 @@ type battenStatusRead struct {
 	decodeErr error
 }
 
-// opensRun reports whether the status read opens with the worktree-create row, as a run's first status does.
+// opensRun reports whether the status read opens with the worktree-create row, as a run's first statuses do.
+// A status with an empty history opens with the row it is at.
 func (r battenStatusRead) opensRun() bool {
-	history := r.status.History
-	return r.holds && len(history) > 0 && history[0].Producer == battenrecipe.NameWorktreeCreate
+	opening := r.status.CurrentProducer
+	if history := r.status.History; len(history) > 0 {
+		opening = history[0].Producer
+	}
+	return r.holds && opening == battenrecipe.NameWorktreeCreate
 }
 
 // battenIndex lists the records commits that touched each slug's status file, oldest first.

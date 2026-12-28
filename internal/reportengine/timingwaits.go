@@ -218,6 +218,7 @@ func stampAfter(rows []timedRow, from, end time.Time) time.Time {
 // They also include its implementer's waiting batches and the landing waits its landing wait record holds.
 // A change's or halt's wait runs from its entry to the next row of either history stamped after it,
 // and a wait with no such row runs to end.
+// A change batten did not record waits until the run's own next transition instead.
 // A parent-review round with no verdict, and an open waiting batch, run to end as well.
 func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 	var waits []waitInterval
@@ -246,7 +247,14 @@ func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 			continue
 		}
 		at := change.At.Truncate(time.Second)
-		waits = append(waits, waitInterval{kind: kind, Interval: Interval{From: at, To: stampAfter(rows, at, end)}})
+		to, missed := row.missedResumes[change]
+		switch {
+		case !missed:
+			to = stampAfter(rows, at, end)
+		case to.IsZero():
+			to = end
+		}
+		waits = append(waits, waitInterval{kind: kind, Interval: Interval{From: at, To: to}})
 	}
 
 	history := latestBattenHistory(row)
