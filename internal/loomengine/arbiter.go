@@ -1,9 +1,6 @@
-// arbiter.go declares the records of a run's arbiter and their readers and writers:
-// the role name, the stop an attempt arbitrates, and the ephemeral in-flight marker.
-// An attempt directory holds attempt.json, prompt.md, verdict.yaml and envelope.json.
-// It also holds the applied mark and the overridden mark.
-// Every function takes the directory or path it works on; internal/shedrun declares where those live.
-// The records live here, not in a CLI package, so other packages read them without importing one.
+// arbiter.go declares what only an arbiter's attempt holds:
+// the role name, the verdict file and its rulings, the envelope and the overridden mark.
+// It also parses an attempt directory as it sits in a git tree, and drafts the hub events of a settled stop.
 
 package loomengine
 
@@ -14,15 +11,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -33,18 +27,12 @@ const ArbiterRole = "arbiter"
 
 // ArbiterVerdictResume and ArbiterVerdictHandOn are the two verdict words an arbiter writes.
 const (
-	ArbiterVerdictResume = "resume"
+	ArbiterVerdictResume = sheddriver.ResumeVerdict
 	ArbiterVerdictHandOn = "hand-on"
 )
 
-const (
-	arbiterAttemptFileName    = "attempt.json"
-	arbiterPromptFileName     = "prompt.md"
-	arbiterVerdictFileName    = "verdict.yaml"
-	arbiterEnvelopeFileName   = "envelope.json"
-	arbiterAppliedFileName    = "applied"
-	arbiterOverriddenFileName = "overridden"
-)
+// arbiterOverriddenMark is the overridden mark's file name in an attempt directory.
+const arbiterOverriddenMark = "overridden"
 
 // IsArbiterStrand reports whether name is a valid agent name whose role is the arbiter role, plain or numbered.
 func IsArbiterStrand(name string) bool {
@@ -79,72 +67,10 @@ func SettlementEventDraft(slug string, record sheddriver.SettleRecord) hubevents
 	return draft
 }
 
-// ArbiterAttempt is attempt.json: the record of an attempt, written before its arbiter is spawned;
-// the attempt counts against the spawn budget whatever happens next.
-type ArbiterAttempt struct {
-	Number       int                `json:"number"`
-	StopKey      sheddriver.StopKey `json:"stop_key"`
-	PauseBefore  string             `json:"pause_before"`
-	PauseAfter   string             `json:"pause_after"`
-	SpawnedAt    time.Time          `json:"spawned_at"`
-	Deadline     time.Time          `json:"deadline"`
-	StrandGUID   string             `json:"strand_guid"`
-	EnvelopePath string             `json:"envelope_path"`
-	ReportPath   string             `json:"report_path"`
-	// CaseBriefPath is the case brief the tackler was given, so a re-run names the same one; empty when there was none.
-	CaseBriefPath string `json:"case_brief_path,omitempty"`
-	// Snapshot is the task's code worktree as the arbiter found it, for reading what the arbiter changed;
-	// nil when the run's driver lets its arbiter edit nothing.
-	Snapshot *sheddriver.WorktreeSnapshot `json:"snapshot,omitempty"`
-	// Changes maps every uncommitted path of the task's code worktree at spawn to the SHA-256 of its content.
-	// Untracked files are included, paths are relative to the worktree, and a file that is gone maps to "deleted".
-	// It is for comparison with the worktree the arbiter left, since the snapshot's dirty map never lists a new file.
-	Changes map[string]string `json:"changes,omitempty"`
-
-	// Dir is the attempt's directory, filled by the readers and never serialized.
-	Dir string `json:"-"`
-}
-
-// WriteArbiterAttempt creates the attempt directory dir and writes a as its attempt.json.
-func WriteArbiterAttempt(dir string, a ArbiterAttempt) error {
-	return writeArbiterJSON(filepath.Join(dir, arbiterAttemptFileName), a)
-}
-
-// ReadArbiterAttempt reads the attempt.json in dir, and sets the result's Dir to dir.
-func ReadArbiterAttempt(dir string) (ArbiterAttempt, error) {
-	a, found, err := findArbiterAttempt(dir)
-	if err != nil {
-		return ArbiterAttempt{}, err
-	}
-	if !found {
-		return ArbiterAttempt{}, fmt.Errorf("loom: arbiter attempt directory %q has no %s", dir, arbiterAttemptFileName)
-	}
-	return a, nil
-}
-
-// findArbiterAttempt reads the attempt.json in dir, and sets the result's Dir to dir;
-// an absent file returns found false.
-func findArbiterAttempt(dir string) (a ArbiterAttempt, found bool, err error) {
-	found, err = readArbiterJSON(filepath.Join(dir, arbiterAttemptFileName), &a)
-	if err != nil || !found {
-		return ArbiterAttempt{}, false, err
-	}
-	a.Dir = dir
-	return a, true, nil
-}
-
-// ListArbiterAttempts reads every subdirectory of arbiterDir as an attempt, sorted by Number.
-// An absent arbiterDir lists none.
-// A subdirectory without attempt.json holds an attempt that never began, and is skipped.
-// The count of attempts is what the run has used of its spawn budget.
-func ListArbiterAttempts(arbiterDir string) ([]ArbiterAttempt, error) {
-	return sheddriver.ListAttempts(arbiterDir, findArbiterAttempt, func(a ArbiterAttempt) int { return a.Number })
-}
-
 // ArbiterRecord is one attempt directory's parsed content.
 // Verdict is nil when the directory holds no verdict.yaml.
 type ArbiterRecord struct {
-	Attempt ArbiterAttempt
+	Attempt sheddriver.Attempt
 	Verdict *ArbiterVerdict
 	Applied bool
 }
@@ -153,32 +79,23 @@ type ArbiterRecord struct {
 // An unknown key in attempt.json or verdict.yaml is ignored, and the verdict is not validated.
 func ParseArbiterAttemptDir(files map[string][]byte) (ArbiterRecord, error) {
 	var record ArbiterRecord
-	attemptData, ok := files[arbiterAttemptFileName]
+	attemptData, ok := files[sheddriver.AttemptFileName]
 	if !ok {
-		return ArbiterRecord{}, fmt.Errorf("loom: arbiter attempt directory has no %s", arbiterAttemptFileName)
+		return ArbiterRecord{}, fmt.Errorf("loom: arbiter attempt directory has no %s", sheddriver.AttemptFileName)
 	}
 	if err := json.Unmarshal(attemptData, &record.Attempt); err != nil {
-		return ArbiterRecord{}, fmt.Errorf("loom: parse arbiter %s: %w", arbiterAttemptFileName, err)
+		return ArbiterRecord{}, fmt.Errorf("loom: parse arbiter %s: %w", sheddriver.AttemptFileName, err)
 	}
-	if verdictData, ok := files[arbiterVerdictFileName]; ok {
+	if verdictData, ok := files[sheddriver.AttemptVerdictFileName]; ok {
 		var verdict ArbiterVerdict
 		if err := yaml.NewDecoder(bytes.NewReader(verdictData)).Decode(&verdict); err != nil {
-			return ArbiterRecord{}, fmt.Errorf("loom: parse arbiter %s: %w", arbiterVerdictFileName, err)
+			return ArbiterRecord{}, fmt.Errorf("loom: parse arbiter %s: %w", sheddriver.AttemptVerdictFileName, err)
 		}
 		record.Verdict = &verdict
 	}
-	_, record.Applied = files[arbiterAppliedFileName]
+	_, record.Applied = files[sheddriver.AttemptAppliedMark]
 	return record, nil
 }
-
-// ArbiterPromptPath names the prompt.md of the attempt directory dir.
-func ArbiterPromptPath(dir string) string { return filepath.Join(dir, arbiterPromptFileName) }
-
-// ArbiterVerdictPath names the verdict.yaml of the attempt directory dir.
-func ArbiterVerdictPath(dir string) string { return filepath.Join(dir, arbiterVerdictFileName) }
-
-// ArbiterEnvelopePath names the envelope.json of the attempt directory dir.
-func ArbiterEnvelopePath(dir string) string { return filepath.Join(dir, arbiterEnvelopeFileName) }
 
 // ArbiterVerdict is verdict.yaml, the agent's own result.
 // Verdict is the verdict word: resume or hand-on.
@@ -286,125 +203,14 @@ type ArbiterEnvelope struct {
 	Rulings     []ArbiterRuling `json:"rulings,omitempty"`
 }
 
-// WriteArbiterEnvelope writes e at path, creating its directory.
-func WriteArbiterEnvelope(path string, e ArbiterEnvelope) error {
-	return writeArbiterJSON(path, e)
-}
-
-// ReadArbiterEnvelope reads the envelope at path; an absent file returns found false.
-func ReadArbiterEnvelope(path string) (ArbiterEnvelope, bool, error) {
-	var e ArbiterEnvelope
-	found, err := readArbiterJSON(path, &e)
-	if err != nil || !found {
-		return ArbiterEnvelope{}, false, err
-	}
-	return e, true, nil
-}
-
-// MarkArbiterApplied writes the applied mark in the attempt directory dir;
-// the mark records that the re-launch consumed the attempt.
-func MarkArbiterApplied(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("loom: create arbiter attempt directory: %w", err)
-	}
-	if err := os.WriteFile(ArbiterAppliedPath(dir), nil, 0o644); err != nil {
-		return fmt.Errorf("loom: write arbiter applied mark: %w", err)
-	}
-	return nil
-}
-
-// ArbiterAppliedPath names the applied mark of the attempt directory dir.
-func ArbiterAppliedPath(dir string) string { return filepath.Join(dir, arbiterAppliedFileName) }
-
-// ArbiterApplied reports whether the attempt directory dir carries the applied mark.
-func ArbiterApplied(dir string) (bool, error) {
-	return arbiterMarkPresent(ArbiterAppliedPath(dir), "applied")
-}
-
 // MarkArbiterOverridden writes the overridden mark in the attempt directory dir.
 // The mark records that the run's parent settled the attempt's stop itself while the arbiter judged it,
 // so the attempt ends as a hand-on whatever verdict its arbiter leaves.
 func MarkArbiterOverridden(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("loom: create arbiter attempt directory: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, arbiterOverriddenFileName), nil, 0o644); err != nil {
-		return fmt.Errorf("loom: write arbiter overridden mark: %w", err)
-	}
-	return nil
+	return sheddriver.MarkAttempt(dir, arbiterOverriddenMark)
 }
 
 // ArbiterOverridden reports whether the attempt directory dir carries the overridden mark.
 func ArbiterOverridden(dir string) (bool, error) {
-	return arbiterMarkPresent(filepath.Join(dir, arbiterOverriddenFileName), "overridden")
-}
-
-// arbiterMarkPresent reports whether the mark file at path exists; kind names the mark in an error.
-func arbiterMarkPresent(path, kind string) (bool, error) {
-	_, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("loom: stat arbiter %s mark: %w", kind, err)
-	}
-	return true, nil
-}
-
-// ArbiterMarker is the ephemeral in-flight marker: it exists while an arbiter of the run may be live.
-type ArbiterMarker struct {
-	Attempt    int       `json:"attempt"`
-	StrandGUID string    `json:"strand_guid"`
-	Deadline   time.Time `json:"deadline"`
-}
-
-// WriteArbiterMarker writes m at path, creating its directory.
-func WriteArbiterMarker(path string, m ArbiterMarker) error {
-	return writeArbiterJSON(path, m)
-}
-
-// ReadArbiterMarker reads the marker at path; an absent file reports found as false.
-func ReadArbiterMarker(path string) (ArbiterMarker, bool, error) {
-	var m ArbiterMarker
-	found, err := readArbiterJSON(path, &m)
-	if err != nil || !found {
-		return ArbiterMarker{}, false, err
-	}
-	return m, true, nil
-}
-
-// RemoveArbiterMarker removes the marker at path; an absent one is not an error.
-func RemoveArbiterMarker(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("loom: remove arbiter marker: %w", err)
-	}
-	return nil
-}
-
-// writeArbiterJSON creates path's directory and writes v there as indented JSON.
-// It replaces the file whole, so a kill or a full disk mid-write leaves the prior record and never a torn one.
-func writeArbiterJSON(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return fmt.Errorf("loom: encode arbiter record %q: %w", path, err)
-	}
-	if err := fsx.AtomicWriteBytes(path, append(data, '\n')); err != nil {
-		return fmt.Errorf("loom: write arbiter record %q: %w", path, err)
-	}
-	return nil
-}
-
-// readArbiterJSON decodes the JSON file at path into v; an absent file reports found as false.
-func readArbiterJSON(path string, v any) (found bool, err error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("loom: read arbiter record %q: %w", path, err)
-	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return false, fmt.Errorf("loom: parse arbiter record %q: %w", path, err)
-	}
-	return true, nil
+	return sheddriver.AttemptMarked(dir, arbiterOverriddenMark)
 }

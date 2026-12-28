@@ -97,11 +97,11 @@ func (c *Call) budgetPrecondition() string {
 // It returns the sentence a hand-on's question ends with, empty when there was nothing to withdraw.
 // A stop whose facts do not read is not known to be a budget escalation, and its decision is left alone.
 // An attempt that already saved its envelope is left alone: a decision recorded since then is not the arbiter's.
-func (c *Call) withdrawClosedDecision(attempt loomengine.ArbiterAttempt) (string, error) {
+func (c *Call) withdrawClosedDecision(attempt sheddriver.Attempt) (string, error) {
 	if c.status.State != shedengine.StateAwaiting {
 		return "", nil
 	}
-	_, settled, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(attempt.Dir))
+	_, settled, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](attempt.Dir)
 	if err != nil || settled {
 		return "", err
 	}

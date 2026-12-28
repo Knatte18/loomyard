@@ -367,22 +367,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 			})
 		},
 		OpenAttempts: func(key sheddriver.StopKey) (string, string, bool, error) {
-			tackler, applied, err := sheddriver.NewestTacklerAttempt(shedrun.TacklerDir(location, slug), key)
-			if err != nil {
-				return "", "", false, err
-			}
-			arbiters, err := loomengine.ListArbiterAttempts(shedrun.ArbiterDir(location, slug))
-			if err != nil {
-				return "", "", false, err
-			}
-			arbiter := ""
-			for i := len(arbiters) - 1; i >= 0; i-- {
-				if arbiters[i].StopKey == key {
-					arbiter = arbiters[i].Dir
-					break
-				}
-			}
-			return tackler, arbiter, applied, nil
+			return sheddriver.NewestAttempts(shedrun.TacklerDir(location, slug), shedrun.ArbiterDir(location, slug), key)
 		},
 		CommitRecords: func() error {
 			return commitRunRecords(c.runRecordsDeps(), slug)

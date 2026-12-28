@@ -676,7 +676,7 @@ func clearRunClaim(read func() (status *string, found bool, err error), write fu
 // stopRecordedTackler stops the tackler strand that the marker at markerPath names.
 // It returns the strand's guid, or "" when no marker is there.
 func stopRecordedTackler(markerPath string, stop func(guid string) error) (string, error) {
-	marker, found, err := sheddriver.ReadTacklerMarker(markerPath)
+	marker, found, err := sheddriver.ReadAttemptMarker(markerPath)
 	if err != nil || !found {
 		return "", err
 	}

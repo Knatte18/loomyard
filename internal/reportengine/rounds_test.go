@@ -29,8 +29,8 @@ func roundFiguresOf(run RunRow) roundFigures {
 }
 
 // arbiterAt returns an arbiter attempt that stopped at producer in state, spawned at hour.
-func arbiterAt(producer, state string, hour int) loomengine.ArbiterAttempt {
-	return loomengine.ArbiterAttempt{StopKey: sheddriver.StopKey{CurrentProducer: producer, State: state}, SpawnedAt: at(hour)}
+func arbiterAt(producer, state string, hour int) sheddriver.Attempt {
+	return sheddriver.Attempt{StopKey: sheddriver.StopKey{CurrentProducer: producer, State: state}, SpawnedAt: at(hour)}
 }
 
 // repairCases returns the Compute rows of the repair split, review rounds and parent decisions.

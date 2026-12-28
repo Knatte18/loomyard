@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -84,7 +85,7 @@ func parentRoundTimed(number int, opened, verdict, spawned time.Time) map[string
 
 // arbiterSpawnedFiles returns the files of arbiter attempt number of slug, spawned at spawned.
 func arbiterSpawnedFiles(t *testing.T, slug string, number int, spawned time.Time) map[string]string {
-	return arbiterAttemptFiles(t, slug, number, loomengine.ArbiterAttempt{SpawnedAt: spawned}, "", false)
+	return arbiterAttemptFiles(t, slug, number, sheddriver.Attempt{SpawnedAt: spawned}, "", false)
 }
 
 // alignmentSpawnedFiles returns the files of attempt number of slug's alignment agent at point.
@@ -1499,7 +1500,7 @@ func TestComputeTiming(t *testing.T) {
 				}
 				halted := []string{loomshed.NamePlanWrite, loomshed.NameWeave, legacyParentAlignRow, loomshed.NamePartsWrite, loomshed.NamePartsPlanWrite, loomshed.NamePreflight, loomshed.NameDiscussionWrite, loomshed.NameDescribe}
 				batten := []shedengine.HistoryEntry{entryAt(battenrecipe.NameWorktreeCreate, run)}
-				extra := arbiterAttemptFiles(w.t, "settlers", 1, loomengine.ArbiterAttempt{
+				extra := arbiterAttemptFiles(w.t, "settlers", 1, sheddriver.Attempt{
 					StopKey:   shedrun.StopKey{CurrentProducer: legacyParentAlignRow, State: "blocked"},
 					SpawnedAt: secondsAfter(run, 3100),
 				}, "", true)

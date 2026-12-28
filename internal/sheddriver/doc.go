@@ -164,7 +164,11 @@
 //
 // # Judge attempts
 //
-// `ListAttempts` and `RelaunchOnAttempt` hold what the attempts of every judge of a stop share.
+// `Judge` is the call every judge of a stop makes:
+// it reuses or spawns an attempt, waits its agent out and saves the envelope.
+// A role fills in its prompt, launch, verdict reading, resume checks and texts, and where its answers differ:
+// what a failed start gives, which cause an agent that is gone gets, and whether the marker stands before the start.
+// `Attempt`, `AttemptMarker` and `RelaunchOnAttempt` hold the records and the re-launch the roles share.
 // An attempt directory without its record holds an attempt that never began, and no listing counts it.
 // A re-launch whose status write fails leaves the attempt unapplied, so it can be made again.
 //

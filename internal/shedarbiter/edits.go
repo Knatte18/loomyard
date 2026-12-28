@@ -8,7 +8,6 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 )
 
@@ -41,7 +40,7 @@ type attemptEdits struct {
 // So is any move of a HEAD that was detached at spawn, since no branch holds a commit made there.
 // An uncommitted change is any uncommitted path, tracked or untracked.
 // It counts when it was absent at spawn or its content differs from the spawn's.
-func (c *Call) readEdits(attempt loomengine.ArbiterAttempt) attemptEdits {
+func (c *Call) readEdits(attempt sheddriver.Attempt) attemptEdits {
 	seam, spawned := c.deps.Worktree, attempt.Snapshot
 	if seam == nil || spawned == nil {
 		return attemptEdits{}

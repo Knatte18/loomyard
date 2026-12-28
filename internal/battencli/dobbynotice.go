@@ -168,13 +168,13 @@ func ArbiterAttempts(prime *lymcwd.Location, slug string, battenRun bool) ([]dob
 	if err != nil || !found {
 		return nil, err
 	}
-	attempts, err := loomengine.ListArbiterAttempts(shedrun.ArbiterDir(location, runID))
+	attempts, err := sheddriver.ListAttempts(shedrun.ArbiterDir(location, runID))
 	if err != nil {
 		return nil, err
 	}
 	readings := make([]dobbyengine.ArbiterAttemptReading, 0, len(attempts))
 	for _, attempt := range attempts {
-		_, settled, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(attempt.Dir))
+		_, settled, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](attempt.Dir)
 		if err != nil {
 			return nil, err
 		}

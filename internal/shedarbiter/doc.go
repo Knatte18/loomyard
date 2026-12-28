@@ -4,7 +4,8 @@
 //
 // It is a told-geometry package: every path, clock, shuttle and reader reaches it through Deps,
 // and it imports no cwd resolver and no CLI package.
-// The records an attempt leaves (attempt, marker, verdict, envelope) stay in loomengine.
+// The records an attempt leaves are the ones every judge of a stop leaves;
+// only the verdict, the envelope and the overridden mark are the arbiter's own.
 //
 // # The call
 //

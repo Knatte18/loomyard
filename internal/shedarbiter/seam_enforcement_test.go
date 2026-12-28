@@ -20,7 +20,6 @@ var shedarbiterAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/arbiterstop",
 	"github.com/Knatte18/loomyard/internal/discussionparser",
 	"github.com/Knatte18/loomyard/internal/editdirective",
-	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/loomengine",
 	"github.com/Knatte18/loomyard/internal/parentdirective",
 	"github.com/Knatte18/loomyard/internal/segmentcolor",

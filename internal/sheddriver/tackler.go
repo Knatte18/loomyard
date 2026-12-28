@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -99,7 +99,6 @@ type TacklerCall struct {
 	deps   TacklerDeps
 	in     TacklerInput
 	status shedengine.Status
-	key    StopKey
 }
 
 // tacklerRefusal builds an error whose way forward is the hand-back to the run's parent.
@@ -116,7 +115,7 @@ func NewTacklerCall(deps TacklerDeps, in TacklerInput) (*TacklerCall, error) {
 	if !found {
 		return nil, tacklerRefusal("status unreadable: the run has no status file")
 	}
-	return &TacklerCall{deps: deps, in: in, status: status, key: StopKeyOf(status)}, nil
+	return &TacklerCall{deps: deps, in: in, status: status}, nil
 }
 
 // Settle returns the validated envelope for the call's stop.
@@ -125,116 +124,59 @@ func NewTacklerCall(deps TacklerDeps, in TacklerInput) (*TacklerCall, error) {
 // It returns ErrTacklerUnavailable when the tackler is off or its spawn budget is spent.
 // It returns ErrTacklerResumeReturned when the stop's attempt was applied and the run stopped at the same place.
 func (c *TacklerCall) Settle() (TacklerEnvelope, error) {
-	attempts, err := ListTacklerAttempts(c.deps.TacklerDir)
-	if err != nil {
-		return TacklerEnvelope{}, err
-	}
-	for i := len(attempts) - 1; i >= 0; i-- {
-		if attempts[i].StopKey != c.key {
-			continue
-		}
-		closed, err := c.deps.Closed(c.key, attempts[i].SpawnedAt)
-		if err != nil {
-			return TacklerEnvelope{}, err
-		}
-		if closed {
-			continue
-		}
-		return c.settleExisting(attempts[i])
-	}
-	return c.settleFresh(attempts)
-}
-
-// settleExisting settles the stop from attempt, the newest open one for it, spawning nothing.
-func (c *TacklerCall) settleExisting(attempt TacklerAttempt) (TacklerEnvelope, error) {
-	applied, err := TacklerApplied(attempt.Dir)
-	if err != nil {
-		return TacklerEnvelope{}, err
-	}
-	if applied {
-		return TacklerEnvelope{}, fmt.Errorf("%w: attempt %d was applied and the run stopped at the same place", ErrTacklerResumeReturned, attempt.Number)
-	}
-	if _, found, verdictErr := ReadTacklerVerdict(TacklerVerdictPath(attempt.Dir)); found || verdictErr != nil {
-		// An owned marker's strand outranks the attempt record's, which a driver that died after the start may hold empty.
-		guid := attempt.StrandGUID
-		if marker, markerFound, markerErr := ReadTacklerMarker(c.deps.MarkerPath); markerErr == nil && markerFound && marker.Attempt == attempt.Number && marker.StrandGUID != "" {
-			guid = marker.StrandGUID
-		}
-		return c.stopAndConclude(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
-	}
-	marker, markerFound, err := ReadTacklerMarker(c.deps.MarkerPath)
-	if err != nil {
-		return TacklerEnvelope{}, err
-	}
-	markerOwned := markerFound && marker.Attempt == attempt.Number
-	guid := attempt.StrandGUID
-	if markerOwned {
-		guid = marker.StrandGUID
-	}
-	extended, err := c.extendDeadline(&attempt, guid, markerOwned)
-	if err != nil {
-		return TacklerEnvelope{}, err
-	}
-	if extended && markerOwned {
-		marker.Deadline = attempt.Deadline
-	}
-	now := c.deps.Now()
-	switch {
-	case markerOwned && !now.Before(marker.Deadline):
-		return c.stopRunAndHandBack(attempt, func() error { return c.deps.Shuttle.StopStrand(marker.StrandGUID) }, marker.StrandGUID, CauseTimeout, "the tackler ran past its deadline")
-	case markerOwned:
-		return c.attachAndConclude(attempt, marker.StrandGUID, marker.Deadline.Sub(now))
-	case attempt.Deadline.After(now):
-		return c.attachAndConclude(attempt, attempt.StrandGUID, attempt.Deadline.Sub(now))
-	}
-	return c.handBack(attempt, CauseMissing, "the tackler left no verdict")
-}
-
-// attachAndConclude waits on the live tackler of attempt for at most remaining and concludes the attempt.
-// guid is the strand a failed wait stops; when it is empty the attached run's own strand is stopped.
-func (c *TacklerCall) attachAndConclude(attempt TacklerAttempt, guid string, remaining time.Duration) (TacklerEnvelope, error) {
-	result, found, err := c.attach(attempt, remaining)
-	if guid == "" {
-		guid = result.StrandGUID
-	}
-	if err == nil && !found {
-		return c.stopAndConclude(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
-	}
-	return c.concludeWait(attempt, result, err, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
-}
-
-// attach waits on a live tackler of attempt for at most remaining and reports whether it found one.
-func (c *TacklerCall) attach(attempt TacklerAttempt, remaining time.Duration) (shuttleengine.Result, bool, error) {
-	engine := c.deps.Shuttle.EngineName(c.deps.Settings.ModelChoice)
-	spec := tacklerSpec("", TacklerVerdictPath(attempt.Dir), TacklerCaseBriefPath(attempt.Dir), engine, c.deps.Settings)
-	spec.Timeout = remaining
-	return c.deps.Shuttle.AttachIfLive(spec, nil)
-}
-
-// settleFresh spawns a new tackler for the stop, within the spawn budget, and concludes its attempt.
-func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, error) {
 	settings := c.deps.Settings
-	if settings.MaxSpawns == 0 {
-		// The budget may be the run's own module's key rather than shed.yaml's, so the text names both.
-		return TacklerEnvelope{}, fmt.Errorf("%w: the run's tackler spawn budget is 0, which turns the tackler off; the run's own module key sets it, else %s", ErrTacklerUnavailable, configengine.KeyName(configModule, "tackler_max_spawns"))
-	}
-	if len(attempts) >= settings.MaxSpawns {
-		return TacklerEnvelope{}, fmt.Errorf("%w: spawn budget spent: the run has used %d of its %d tackler spawns", ErrTacklerUnavailable, len(attempts), settings.MaxSpawns)
-	}
+	return Judge[TacklerEnvelope]{
+		Role:         TacklerRole,
+		RunID:        c.in.RunID,
+		Status:       c.status,
+		AttemptsRoot: c.deps.TacklerDir,
+		AttemptDir:   c.deps.AttemptDir,
+		MarkerPath:   c.deps.MarkerPath,
+		ModelChoice:  settings.ModelChoice,
+		Timeout:      settings.Timeout,
+		Shuttle:      c.deps.Shuttle,
+		Now:          c.deps.Now,
+		Closed:       c.deps.Closed,
+		PausedWithin: c.deps.PausedWithin,
+		WayForward:   HandBackWayForward,
+		Prepare:      c.prepare,
+		Spec: func(prompt, dir, engine string) shuttleengine.Spec {
+			return tacklerSpec(prompt, AttemptVerdictPath(dir), c.status.CurrentProducer, engine, settings)
+		},
+		Gate: func(string) shuttleengine.GateSpec { return nil },
+		HasVerdict: func(dir string) bool {
+			_, found, err := ReadTacklerVerdict(AttemptVerdictPath(dir))
+			return found || err != nil
+		},
+		Conclude: c.conclude,
+		HandBack: c.handBack,
+		AppliedAgain: func(attempt Attempt) error {
+			return fmt.Errorf("%w: attempt %d was applied and the run stopped at the same place", ErrTacklerResumeReturned, attempt.Number)
+		},
+		StartFailed: func(attempt Attempt, err error) (TacklerEnvelope, error) {
+			return c.handBack(attempt, CauseDied, fmt.Sprintf("starting the tackler failed: %v", err))
+		},
+	}.Settle()
+}
 
-	number := 1
-	if len(attempts) > 0 {
-		number = attempts[len(attempts)-1].Number + 1
+// prepare returns the inputs and prompt of a fresh attempt whose files belong in dir, within the spawn budget.
+func (c *TacklerCall) prepare(dir, engine string, used int) (Attempt, string, error) {
+	maxSpawns := c.deps.Settings.MaxSpawns
+	if maxSpawns == 0 {
+		// The budget may be the run's own module's key rather than shed.yaml's, so the text names both.
+		return Attempt{}, "", fmt.Errorf("%w: the run's tackler spawn budget is 0, which turns the tackler off; the run's own module key sets it, else %s", ErrTacklerUnavailable, configengine.KeyName(configModule, "tackler_max_spawns"))
+	}
+	if used >= maxSpawns {
+		return Attempt{}, "", fmt.Errorf("%w: spawn budget spent: the run has used %d of its %d tackler spawns", ErrTacklerUnavailable, used, maxSpawns)
 	}
 	var snapshot WorktreeSnapshot
 	if c.deps.Snapshot != nil {
 		var err error
 		snapshot, err = c.deps.Snapshot()
 		if err != nil {
-			return TacklerEnvelope{}, tacklerRefusal("the worktree snapshot: %v", err)
+			return Attempt{}, "", tacklerRefusal("the worktree snapshot: %v", err)
 		}
 	}
-	dir := c.deps.AttemptDir(number)
 
 	promptInput := c.deps.Prompt
 	promptInput.RunID = c.in.RunID
@@ -244,170 +186,18 @@ func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, e
 	promptInput.ReportPath = c.in.ReportPath
 	promptInput.TraceCopy = c.in.TraceCopy
 	promptInput.StderrPath = c.in.StderrPath
-	promptInput.VerdictPath = TacklerVerdictPath(dir)
+	promptInput.VerdictPath = AttemptVerdictPath(dir)
 	promptInput.CaseBriefPath = TacklerCaseBriefPath(dir)
-	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
-	// The prompt must be rendered before the attempt is recorded:
-	// a render failure then leaves no attempt a later call reads as open and spends none of the spawn budget.
 	prompt, err := RenderTacklerPrompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
-		return TacklerEnvelope{}, err
+		return Attempt{}, "", err
 	}
-
-	now := c.deps.Now()
-	attempt := TacklerAttempt{
-		Number:       number,
-		StopKey:      c.key,
-		PauseBefore:  c.status.PauseBefore,
-		PauseAfter:   c.status.PauseAfter,
-		Snapshot:     snapshot,
-		SpawnedAt:    now,
-		Deadline:     now.Add(settings.Timeout),
-		EnvelopePath: c.in.EnvelopePath,
-		ReportPath:   c.in.ReportPath,
-		Dir:          dir,
-	}
-	if err := WriteTacklerAttempt(dir, attempt); err != nil {
-		return TacklerEnvelope{}, err
-	}
-	if err := os.WriteFile(TacklerPromptPath(dir), []byte(prompt), 0o644); err != nil {
-		return TacklerEnvelope{}, fmt.Errorf("tackler: write the attempt's prompt: %w", err)
-	}
-
-	logger.Info("sheddriver: tackler spawn", "run", c.in.RunID, "attempt", number, "producer", c.status.CurrentProducer, "deadline", attempt.Deadline)
-	spec := tacklerSpec(prompt, promptInput.VerdictPath, promptInput.CaseBriefPath, engine, settings)
-	spec.RowName = c.status.CurrentProducer
-	run, err := c.deps.Shuttle.Start(spec, nil)
-	if err != nil {
-		return c.handBack(attempt, CauseDied, fmt.Sprintf("starting the tackler failed: %v", err))
-	}
-	attempt.StrandGUID = run.StrandGUID()
-	if err := c.recordStartedTackler(attempt); err != nil {
-		// The run must not proceed beside a live tackler nothing tracks.
-		if stopErr := run.Stop(); stopErr != nil {
-			return TacklerEnvelope{}, fmt.Errorf("%w; stopping the tackler strand %s also failed: %v", err, attempt.StrandGUID, stopErr)
-		}
-		return TacklerEnvelope{}, err
-	}
-
-	result, waitErr := run.Wait()
-	return c.concludeWait(attempt, result, waitErr, run.Stop, attempt.StrandGUID)
+	return Attempt{EnvelopePath: c.in.EnvelopePath, ReportPath: c.in.ReportPath, Snapshot: &snapshot}, prompt, nil
 }
 
-// recordStartedTackler saves the started tackler's strand in its attempt record and writes the in-flight marker.
-func (c *TacklerCall) recordStartedTackler(attempt TacklerAttempt) error {
-	if err := WriteTacklerAttempt(attempt.Dir, attempt); err != nil {
-		return err
-	}
-	marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: attempt.StrandGUID, Deadline: attempt.Deadline}
-	return WriteTacklerMarker(c.deps.MarkerPath, marker)
-}
-
-// concludeWait concludes attempt after a wait ended with result and waitErr.
-// A verdict on disk wins whatever the wait reported,
-// and the strand is stopped through stop.
-// A timeout extends the deadline by the time a pause covered the run and the time the run waited at usage limits.
-// When that moves it past now, the wait goes on for the remainder.
-// A run that ended on an API error is stopped and reads as a hand-back naming the error.
-// Any other run that did not finish is stopped through stop and reads as a hand-back.
-func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (TacklerEnvelope, error) {
-	for {
-		if _, found, verdictErr := ReadTacklerVerdict(TacklerVerdictPath(attempt.Dir)); found || verdictErr != nil {
-			return c.stopAndConclude(attempt, stop, guid)
-		}
-		switch {
-		case waitErr != nil:
-			return c.stopRunAndHandBack(attempt, stop, guid, CauseDied, fmt.Sprintf("waiting on the tackler failed: %v", waitErr))
-		case result.Outcome == shuttleengine.OutcomeTimeout:
-			extended, err := c.extendDeadline(&attempt, guid, true)
-			if err != nil {
-				return TacklerEnvelope{}, err
-			}
-			if !extended {
-				return c.stopRunAndHandBack(attempt, stop, guid, CauseTimeout, "the tackler ran past its deadline")
-			}
-			var found bool
-			result, found, waitErr = c.attach(attempt, attempt.Deadline.Sub(c.deps.Now()))
-			if guid == "" {
-				guid = result.StrandGUID
-			}
-			stop = func() error { return c.deps.Shuttle.StopStrand(guid) }
-			if waitErr == nil && !found {
-				return c.stopAndConclude(attempt, stop, guid)
-			}
-		case result.Outcome == shuttleengine.OutcomeAPIError:
-			return c.stopRunAndHandBack(attempt, stop, guid, CauseAPIError, fmt.Sprintf("the tackler's session failed on an API error: %s", result.APIError))
-		case result.Outcome != shuttleengine.OutcomeDone:
-			return c.stopRunAndHandBack(attempt, stop, guid, CauseDied, fmt.Sprintf("the tackler ended %s without a verdict", result.Outcome))
-		default:
-			return c.handBack(attempt, CauseMissing, "the tackler finished without writing a verdict")
-		}
-	}
-}
-
-// extendDeadline moves attempt's deadline out so the tackler's working time, not the wall time, bounds its run.
-// The time since the spawn that the hub's pause record covered the run counts toward no deadline.
-// Neither does the time the run of strand guid waited at usage limits.
-// A pause record or usage-limit wait that cannot be read counts as none and is only logged;
-// an empty guid has no wait to read.
-// It reports false and changes nothing when the extended deadline is not later than the current deadline or than now.
-// Otherwise it rewrites the attempt record with the new deadline, and with writeMarker the in-flight marker too.
-func (c *TacklerCall) extendDeadline(attempt *TacklerAttempt, guid string, writeMarker bool) (bool, error) {
-	now := c.deps.Now()
-	paused, err := c.deps.PausedWithin(attempt.SpawnedAt, now)
-	if err != nil {
-		logger.Warn("sheddriver: tackler paused time unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
-		paused = 0
-	}
-	var waited time.Duration
-	if guid != "" {
-		waited, err = c.deps.Shuttle.UsageLimitWaitWithin(guid, attempt.SpawnedAt, now)
-		if err != nil {
-			logger.Warn("sheddriver: tackler usage-limit wait unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
-			waited = 0
-		}
-	}
-	deadline := attempt.SpawnedAt.Add(c.deps.Settings.Timeout + paused + waited)
-	if !deadline.After(attempt.Deadline) || !deadline.After(now) {
-		return false, nil
-	}
-	attempt.Deadline = deadline
-	if err := WriteTacklerAttempt(attempt.Dir, *attempt); err != nil {
-		return false, err
-	}
-	if !writeMarker {
-		return true, nil
-	}
-	marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: guid, Deadline: deadline}
-	if err := WriteTacklerMarker(c.deps.MarkerPath, marker); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// stopRunAndHandBack runs stop, logs it and reads the attempt as a hand-back with cause.
-// A stop that fails is returned as an error, since the tackler may still be live and the run must not proceed beside it.
-func (c *TacklerCall) stopRunAndHandBack(attempt TacklerAttempt, stop func() error, guid, cause, detail string) (TacklerEnvelope, error) {
-	logger.Warn("sheddriver: tackler stopped", "run", c.in.RunID, "attempt", attempt.Number, "strand", guid, "cause", cause)
-	if err := stop(); err != nil {
-		return TacklerEnvelope{}, fmt.Errorf("tackler: stop the tackler strand %s: %w; %s", guid, err, HandBackWayForward)
-	}
-	return c.handBack(attempt, cause, detail)
-}
-
-// stopAndConclude runs stop to end the strand guid names, then concludes attempt from its verdict file.
-// A tackler that wrote its verdict has no work left, and its idle session would otherwise stand until removed by hand.
-// A stop that fails is logged and the verdict still stands, since the strand then stays as it would without the stop.
-func (c *TacklerCall) stopAndConclude(attempt TacklerAttempt, stop func() error, guid string) (TacklerEnvelope, error) {
-	if err := stop(); err != nil {
-		logger.Warn("sheddriver: tackler strand not ended after its verdict", "run", c.in.RunID, "attempt", attempt.Number, "strand", guid, "error", err)
-	}
-	return c.conclude(attempt)
-}
-
-// conclude validates the attempt's verdict file and finishes the call with it.
-func (c *TacklerCall) conclude(attempt TacklerAttempt) (TacklerEnvelope, error) {
-	verdict, found, err := ReadTacklerVerdict(TacklerVerdictPath(attempt.Dir))
+// conclude returns the envelope of the attempt's verdict file, once the verdict is validated.
+func (c *TacklerCall) conclude(attempt Attempt) (TacklerEnvelope, error) {
+	verdict, found, err := ReadTacklerVerdict(AttemptVerdictPath(attempt.Dir))
 	if err != nil {
 		return c.handBack(attempt, CauseUnparseable, err.Error())
 	}
@@ -421,7 +211,7 @@ func (c *TacklerCall) conclude(attempt TacklerAttempt) (TacklerEnvelope, error) 
 		Goto:        verdict.Goto,
 		Attempt:     attempt.Number,
 		AttemptDir:  attempt.Dir,
-		VerdictPath: TacklerVerdictPath(attempt.Dir),
+		VerdictPath: AttemptVerdictPath(attempt.Dir),
 	}
 	switch verdict.Verdict {
 	case TacklerVerdictHandBack:
@@ -439,7 +229,7 @@ func (c *TacklerCall) conclude(attempt TacklerAttempt) (TacklerEnvelope, error) 
 			return c.handBack(attempt, CausePrecondition, problem)
 		}
 	}
-	return c.finish(envelope)
+	return envelope, nil
 }
 
 // gotoRows lists the rows a resume may name: the status's current row.
@@ -468,12 +258,7 @@ func (c *TacklerCall) resumePrecondition(verdict TacklerVerdict) string {
 		}
 		return ""
 	}
-	rows := c.gotoRows()
-	named := false
-	for _, row := range rows {
-		named = named || verdict.Goto == row
-	}
-	if !named {
+	if rows := c.gotoRows(); !slices.Contains(rows, verdict.Goto) {
 		return fmt.Sprintf("a tackler goto names only %s, and %q is none of them", formatGotoRows(rows), verdict.Goto)
 	}
 	if err := shedengine.CheckGotoTarget(c.deps.Producers, c.status, verdict.Goto, c.in.RunID); err != nil {
@@ -498,27 +283,16 @@ func formatGotoRows(rows []string) string {
 	return strings.Join(quoted, " or ")
 }
 
-// handBack finishes the call with a hand-back the call made itself.
+// handBack returns the envelope of a hand-back the call made itself.
 // The question names cause, and for an API error also the error itself.
-func (c *TacklerCall) handBack(attempt TacklerAttempt, cause, detail string) (TacklerEnvelope, error) {
-	return c.finish(TacklerEnvelope{
+func (c *TacklerCall) handBack(attempt Attempt, cause, detail string) (TacklerEnvelope, error) {
+	return TacklerEnvelope{
 		Verdict:     TacklerVerdictHandBack,
 		Reason:      detail,
-		Question:    fmt.Sprintf("The tackler could not settle this stop (%s); decide it yourself and report the choice in the stop report.", HandBackQuestionCause(cause, detail)),
+		Question:    HandBackQuestion(TacklerRole, cause, detail),
 		Cause:       cause,
 		Attempt:     attempt.Number,
 		AttemptDir:  attempt.Dir,
-		VerdictPath: TacklerVerdictPath(attempt.Dir),
-	})
-}
-
-// finish removes the in-flight marker and saves envelope in its attempt directory.
-func (c *TacklerCall) finish(envelope TacklerEnvelope) (TacklerEnvelope, error) {
-	if err := RemoveTacklerMarker(c.deps.MarkerPath); err != nil {
-		return TacklerEnvelope{}, err
-	}
-	if err := WriteTacklerEnvelope(TacklerEnvelopePath(envelope.AttemptDir), envelope); err != nil {
-		return TacklerEnvelope{}, err
-	}
-	return envelope, nil
+		VerdictPath: AttemptVerdictPath(attempt.Dir),
+	}, nil
 }

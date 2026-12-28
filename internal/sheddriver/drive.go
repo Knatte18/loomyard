@@ -589,7 +589,7 @@ func (d *goDriver) resumeOpenAttempt(ctx context.Context, status shedengine.Stat
 
 	envelopePath := ""
 	if tacklerDir != "" {
-		if attempt, err := ReadTacklerAttempt(tacklerDir); err != nil {
+		if attempt, err := ReadAttempt(tacklerDir); err != nil {
 			logger.Warn("sheddriver: drive: the tackler attempt is unreadable", "run", d.deps.RunID, "path", tacklerDir, "error", err)
 		} else if !handedBackAfter(records, key, attempt.SpawnedAt) {
 			envelopePath = attempt.EnvelopePath

@@ -6,9 +6,10 @@ commit: 30636220d
 by: cuts-loom-shed, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the first two differences in cut 1's table are fixed (tackler-arbiter-fix-each-lacks),
-  as is the missing event of a goto through lym shed, met on the way (shed-goto-records-no-event),
-  and no numbered cut is made.
+  open; cut 1, the tackler and the arbiter as one attempt, is made (`cuts-one-attempt`),
+  after the differences in its table were fixed (`tackler-arbiter-fix-each-lacks`, `arbiter-lacks-tackler-fixes`);
+  the missing event of a goto through `lym shed`, met on the way, is fixed (`shed-goto-records-no-event`),
+  and the other cuts stand as written.
 ```
 
 What can go from the packages that carry a task's run, with the same behaviour left.

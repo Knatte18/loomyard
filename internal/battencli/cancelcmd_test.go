@@ -192,23 +192,23 @@ func TestStopRecordedTackler(t *testing.T) {
 	errStop := errors.New("stop failed")
 	tests := []struct {
 		name      string
-		marker    *sheddriver.TacklerMarker
+		marker    *sheddriver.AttemptMarker
 		stopErr   error
 		wantGUID  string
 		wantStops []string
 		wantErr   error
 	}{
 		{name: "NoMarkerStopsNothing"},
-		{name: "MarkerStopsItsStrand", marker: &sheddriver.TacklerMarker{StrandGUID: "guid-1"}, wantGUID: "guid-1", wantStops: []string{"guid-1"}},
-		{name: "StopErrorIsReturned", marker: &sheddriver.TacklerMarker{StrandGUID: "guid-2"}, stopErr: errStop, wantStops: []string{"guid-2"}, wantErr: errStop},
+		{name: "MarkerStopsItsStrand", marker: &sheddriver.AttemptMarker{StrandGUID: "guid-1"}, wantGUID: "guid-1", wantStops: []string{"guid-1"}},
+		{name: "StopErrorIsReturned", marker: &sheddriver.AttemptMarker{StrandGUID: "guid-2"}, stopErr: errStop, wantStops: []string{"guid-2"}, wantErr: errStop},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			markerPath := filepath.Join(t.TempDir(), "scratch", "tackler-marker.json")
 			if tt.marker != nil {
-				if err := sheddriver.WriteTacklerMarker(markerPath, *tt.marker); err != nil {
-					t.Fatalf("WriteTacklerMarker: %v", err)
+				if err := sheddriver.WriteAttemptMarker(markerPath, *tt.marker); err != nil {
+					t.Fatalf("WriteAttemptMarker: %v", err)
 				}
 			}
 			var stops []string

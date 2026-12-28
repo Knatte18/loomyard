@@ -634,7 +634,7 @@ func readChecklistArbiters(arbiterDir string) []checklistArbiter {
 			continue
 		}
 		dir := filepath.Join(arbiterDir, entry.Name())
-		attempt, err := loomengine.ReadArbiterAttempt(dir)
+		attempt, err := sheddriver.ReadAttempt(dir)
 		if err != nil {
 			arbiters = append(arbiters, checklistArbiter{dir: entry.Name(), unreadable: true})
 			continue
@@ -646,7 +646,7 @@ func readChecklistArbiters(arbiterDir string) []checklistArbiter {
 			historyLength: attempt.StopKey.HistoryLength,
 			deadline:      attempt.Deadline,
 		}
-		envelope, found, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(dir))
+		envelope, found, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](dir)
 		arbiter.envelope, arbiter.hasEnvelope, arbiter.envelopeErr = envelope, found, err != nil
 		arbiters = append(arbiters, arbiter)
 	}

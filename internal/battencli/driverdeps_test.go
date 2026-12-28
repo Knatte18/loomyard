@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -96,8 +95,8 @@ func TestBattenDriverDeps(t *testing.T) {
 	}
 	key := sheddriver.StopKey{CurrentProducer: battenrecipe.NameLand, HistoryLength: 3, State: string(shedengine.StateBlocked)}
 	arbiterDir := shedrun.ArbiterAttemptDir(c.location, c.slug, 1)
-	if err := loomengine.WriteArbiterAttempt(arbiterDir, loomengine.ArbiterAttempt{Number: 1, StopKey: key}); err != nil {
-		t.Fatalf("WriteArbiterAttempt: %v", err)
+	if err := sheddriver.WriteAttempt(arbiterDir, sheddriver.Attempt{Number: 1, StopKey: key}); err != nil {
+		t.Fatalf("WriteAttempt: %v", err)
 	}
 	if _, arbiter, _, err := deps.OpenAttempts(key); arbiter != arbiterDir || err != nil {
 		t.Errorf("OpenAttempts(%+v) arbiter = %q, %v; want %q", key, arbiter, err, arbiterDir)

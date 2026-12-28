@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
@@ -144,10 +145,10 @@ func (f *circlingFake) deps() circlingDeps {
 		},
 		arbiterCaller:    f.arbiterCaller,
 		arbiterCallerErr: f.arbiterCallerErr,
-		arbiterHold: func() (loomengine.ArbiterMarker, bool, error) {
-			return loomengine.ArbiterMarker{Attempt: 2, Deadline: arbiterDeadline}, f.arbiterMarker, f.arbiterErr
+		arbiterHold: func() (sheddriver.AttemptMarker, bool, error) {
+			return sheddriver.AttemptMarker{Attempt: 2, Deadline: arbiterDeadline}, f.arbiterMarker, f.arbiterErr
 		},
-		endArbiterAttempt: func(marker loomengine.ArbiterMarker) (string, error) {
+		endArbiterAttempt: func(marker sheddriver.AttemptMarker) (string, error) {
 			if f.endErr != nil {
 				return "", f.endErr
 			}

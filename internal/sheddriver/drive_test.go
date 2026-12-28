@@ -872,8 +872,8 @@ func TestGoDriver_Settle(t *testing.T) {
 				if err := os.WriteFile(envelopePath, blocked(t), 0o644); err != nil {
 					t.Fatalf("write the open attempt's stop envelope: %v", err)
 				}
-				attempt := TacklerAttempt{Number: 1, StopKey: blockedKey, EnvelopePath: envelopePath, SpawnedAt: driveTestEpoch}
-				if err := WriteTacklerAttempt(openTackler, attempt); err != nil {
+				attempt := Attempt{Number: 1, StopKey: blockedKey, EnvelopePath: envelopePath, SpawnedAt: driveTestEpoch}
+				if err := WriteAttempt(openTackler, attempt); err != nil {
 					t.Fatalf("write the open attempt: %v", err)
 				}
 			}

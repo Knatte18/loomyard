@@ -234,9 +234,9 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		key := sheddriver.StopKeyOf(halted)
 		_, maxSpawns := sheddriver.ArbiterLimits(shedConfig, sheddriver.Override{})
 		for number := 1; number <= maxSpawns; number++ {
-			attempt := loomengine.ArbiterAttempt{Number: number, StopKey: key, SpawnedAt: spawned, Deadline: spawned}
-			if err := loomengine.WriteArbiterAttempt(shedrun.ArbiterAttemptDir(location, shedrun.SelfRunID, number), attempt); err != nil {
-				t.Fatalf("WriteArbiterAttempt(%d) = %v; want nil", number, err)
+			attempt := sheddriver.Attempt{Number: number, StopKey: key, SpawnedAt: spawned, Deadline: spawned}
+			if err := sheddriver.WriteAttempt(shedrun.ArbiterAttemptDir(location, shedrun.SelfRunID, number), attempt); err != nil {
+				t.Fatalf("WriteAttempt(%d) = %v; want nil", number, err)
 			}
 		}
 		handBack := sheddriver.SettleRecord{StopKey: key, Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: spawned.Add(time.Minute)}

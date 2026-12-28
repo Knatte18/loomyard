@@ -103,7 +103,7 @@ func (f *holdFixture) attempt(key sheddriver.StopKey, deadline time.Time) string
 	f.t.Helper()
 	f.attempts++
 	dir := filepath.Join(shedrun.ArbiterDir(f.location, shedrun.SelfRunID), "attempt-"+string(rune('0'+f.attempts)))
-	if err := loomengine.WriteArbiterAttempt(dir, loomengine.ArbiterAttempt{Number: f.attempts, StopKey: key, Deadline: deadline}); err != nil {
+	if err := sheddriver.WriteAttempt(dir, sheddriver.Attempt{Number: f.attempts, StopKey: key, Deadline: deadline}); err != nil {
 		f.t.Fatal(err)
 	}
 	return dir
@@ -112,20 +112,19 @@ func (f *holdFixture) attempt(key sheddriver.StopKey, deadline time.Time) string
 // envelope writes the attempt directory's envelope with verdict, then sets the file's times to at.
 func (f *holdFixture) envelope(dir, verdict string, at time.Time) {
 	f.t.Helper()
-	path := loomengine.ArbiterEnvelopePath(dir)
-	if err := loomengine.WriteArbiterEnvelope(path, loomengine.ArbiterEnvelope{Verdict: verdict}); err != nil {
+	if err := sheddriver.WriteAttemptEnvelope(dir, loomengine.ArbiterEnvelope{Verdict: verdict}); err != nil {
 		f.t.Fatal(err)
 	}
-	f.chtimes(path, at)
+	f.chtimes(sheddriver.AttemptEnvelopePath(dir), at)
 }
 
 // applied marks the attempt directory applied, and sets the applied file's times to at.
 func (f *holdFixture) applied(dir string, at time.Time) {
 	f.t.Helper()
-	if err := loomengine.MarkArbiterApplied(dir); err != nil {
+	if err := sheddriver.MarkAttemptApplied(dir); err != nil {
 		f.t.Fatal(err)
 	}
-	f.chtimes(loomengine.ArbiterAppliedPath(dir), at)
+	f.chtimes(sheddriver.AttemptAppliedPath(dir), at)
 }
 
 // chtimes sets the access and modification times of the file at path to at.

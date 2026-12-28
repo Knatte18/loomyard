@@ -32,7 +32,7 @@ import (
 // fakeShuttle is a scripted sheddriver.AgentShuttle: it records every call except the usage-limit wait reads.
 // It runs the scripted hooks inside Wait and AttachIfLive, where the real arbiter would write its verdict.
 // It runs onStart inside Start, where the real arbiter may already run its first commands.
-// Every usage-limit wait read answers usageLimitWait and usageLimitWaitErr, whatever the strand and window.
+// Every usage-limit wait read answers usageLimitWait, whatever the strand and window.
 type fakeShuttle struct {
 	starts   []shuttleengine.Spec
 	attaches []shuttleengine.Spec
@@ -54,8 +54,7 @@ type fakeShuttle struct {
 	attachResult shuttleengine.Result
 	onAttach     func(spec shuttleengine.Spec)
 
-	usageLimitWait    time.Duration
-	usageLimitWaitErr error
+	usageLimitWait time.Duration
 }
 
 // EngineName names the choice's own engine, and claude for a choice naming none.
@@ -102,7 +101,7 @@ func (f *fakeShuttle) StopStrand(guid string) error {
 }
 
 func (f *fakeShuttle) UsageLimitWaitWithin(_ string, _, _ time.Time) (time.Duration, error) {
-	return f.usageLimitWait, f.usageLimitWaitErr
+	return f.usageLimitWait, nil
 }
 
 // fakeRun is one agent run a fake shuttle started, with the spec it was started from.
@@ -150,10 +149,6 @@ type callFixture struct {
 	// slug replaces the task slug the prompt inputs carry when non-empty.
 	slug            string
 	circlingPending bool
-	// handedBack answers whether an earlier attempt was already handed to the run's parent.
-	handedBack bool
-	// paused is how long a pause covered the run, whatever the window.
-	paused time.Duration
 	// withdrawErr is what withdrawing the circling decision fails with.
 	withdrawErr      error
 	settings         sheddriver.ArbiterSettings
@@ -169,8 +164,6 @@ type callFixture struct {
 	wayForward       string
 	// worktree, when set, is the worktree seam the call reads; nil leaves Deps.Worktree unset.
 	worktree *fakeWorktree
-	// stencilsDir, when set, is where the call reads its stencils; empty reads a seeded copy.
-	stencilsDir string
 }
 
 // fakeWorktree is a scripted worktree seam over one current snapshot and changed-path list.
@@ -282,12 +275,8 @@ func (f *callFixture) deps() Deps {
 	if f.slug != "" {
 		prompt.Slug = f.slug
 	}
-	stencilsDir := f.stencilsDir
-	if stencilsDir == "" {
-		stencilsDir = seededStencils(f.t)
-	}
 	return Deps{
-		Closed:   func(sheddriver.StopKey, time.Time) (bool, error) { return f.handedBack, nil },
+		Closed:   func(sheddriver.StopKey, time.Time) (bool, error) { return false, nil },
 		Worktree: worktree,
 		ReadStatus: func() (shedengine.Status, bool, error) {
 			if f.statusErr != nil {
@@ -325,9 +314,9 @@ func (f *callFixture) deps() Deps {
 			return nil
 		},
 		ScopeClosed:        func(string) (bool, error) { return f.scopeClosed, nil },
-		PausedWithin:       func(_, _ time.Time) (time.Duration, error) { return f.paused, nil },
+		PausedWithin:       func(_, _ time.Time) (time.Duration, error) { return 0, nil },
 		Prompt:             prompt,
-		StencilsDir:        stencilsDir,
+		StencilsDir:        seededStencils(f.t),
 		AmendmentTarget:    amendmentTarget,
 		Shuttle:            f.fake,
 		Now:                func() time.Time { return f.now },
@@ -385,16 +374,16 @@ func (f *callFixture) run() (loomengine.ArbiterEnvelope, error) {
 
 // priorAttempt writes an attempt for the fixture's current stop, with its deadline offset from now.
 // The attempt was spawned one arbiter timeout before its deadline, as a real spawn records it.
-func (f *callFixture) priorAttempt(number int, deadlineIn time.Duration) loomengine.ArbiterAttempt {
+func (f *callFixture) priorAttempt(number int, deadlineIn time.Duration) sheddriver.Attempt {
 	f.t.Helper()
-	attempt := loomengine.ArbiterAttempt{
+	attempt := sheddriver.Attempt{
 		Number:     number,
 		StopKey:    sheddriver.StopKeyOf(f.status),
 		SpawnedAt:  f.now.Add(deadlineIn - f.settings.Timeout),
 		Deadline:   f.now.Add(deadlineIn),
 		StrandGUID: "old-guid",
 	}
-	if err := loomengine.WriteArbiterAttempt(f.attemptDir(number), attempt); err != nil {
+	if err := sheddriver.WriteAttempt(f.attemptDir(number), attempt); err != nil {
 		f.t.Fatal(err)
 	}
 	attempt.Dir = f.attemptDir(number)
@@ -407,7 +396,7 @@ func writeVerdictFile(t *testing.T, dir, text string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(loomengine.ArbiterVerdictPath(dir), []byte(text), 0o644); err != nil {
+	if err := os.WriteFile(sheddriver.AttemptVerdictPath(dir), []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -575,8 +564,8 @@ func TestCall_SpawnPath(t *testing.T) {
 			name: "spent budget refused, counted from the attempt records on disk", producer: "Plan-Write", state: shedengine.StateBlocked,
 			setup: func(f *callFixture) {
 				f.settings.MaxSpawns = 1
-				other := loomengine.ArbiterAttempt{Number: 1, StopKey: sheddriver.StopKey{CurrentProducer: "Plan-Bouncer", HistoryLength: 1, State: "awaiting"}}
-				if err := loomengine.WriteArbiterAttempt(f.attemptDir(1), other); err != nil {
+				other := sheddriver.Attempt{Number: 1, StopKey: sheddriver.StopKey{CurrentProducer: "Plan-Bouncer", HistoryLength: 1, State: "awaiting"}}
+				if err := sheddriver.WriteAttempt(f.attemptDir(1), other); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -594,19 +583,19 @@ func TestCall_SpawnPath(t *testing.T) {
 				tt.setup(f)
 			}
 			var captured struct {
-				markerAtStart      loomengine.ArbiterMarker
+				markerAtStart      sheddriver.AttemptMarker
 				markerAtStartFound bool
-				marker             loomengine.ArbiterMarker
-				attempt            loomengine.ArbiterAttempt
+				marker             sheddriver.AttemptMarker
+				attempt            sheddriver.Attempt
 				prompt             string
 			}
 			f.fake.onStart = func(shuttleengine.Spec) {
-				captured.markerAtStart, captured.markerAtStartFound, _ = loomengine.ReadArbiterMarker(f.markerPath())
+				captured.markerAtStart, captured.markerAtStartFound, _ = sheddriver.ReadAttemptMarker(f.markerPath())
 			}
 			f.fake.onWait = func(spec shuttleengine.Spec) {
-				captured.marker, _, _ = loomengine.ReadArbiterMarker(f.markerPath())
-				captured.attempt, _ = loomengine.ReadArbiterAttempt(f.attemptDir(1))
-				data, _ := os.ReadFile(loomengine.ArbiterPromptPath(f.attemptDir(1)))
+				captured.marker, _, _ = sheddriver.ReadAttemptMarker(f.markerPath())
+				captured.attempt, _ = sheddriver.ReadAttempt(f.attemptDir(1))
+				data, _ := os.ReadFile(sheddriver.AttemptPromptPath(f.attemptDir(1)))
 				captured.prompt = string(data)
 				writeVerdictFile(t, f.attemptDir(1), handOnVerdict)
 			}
@@ -643,7 +632,7 @@ func TestCall_SpawnPath(t *testing.T) {
 				t.Fatalf("starts = %d; want exactly one", len(f.fake.starts))
 			}
 			spec := f.fake.starts[0]
-			verdictPath := loomengine.ArbiterVerdictPath(f.attemptDir(1))
+			verdictPath := sheddriver.AttemptVerdictPath(f.attemptDir(1))
 			if spec.Role != loomengine.ArbiterRole || !reflect.DeepEqual(spec.OutputFiles, []string{verdictPath}) || spec.Model != "claude-resolved" || spec.Timeout != 30*time.Minute {
 				t.Errorf("spec = role %q, outputs %v, model %q, timeout %v; want the arbiter role over %q, the resolved model and 30m", spec.Role, spec.OutputFiles, spec.Model, spec.Timeout, verdictPath)
 			}
@@ -672,7 +661,7 @@ func TestCall_SpawnPath(t *testing.T) {
 			if f.caseBriefPath == "" && !strings.Contains(spec.Prompt, "case brief `none`") {
 				t.Errorf("prompt reads a case brief at a stop given none; want none")
 			}
-			wantAttempt := loomengine.ArbiterAttempt{
+			wantAttempt := sheddriver.Attempt{
 				Number: 1, StopKey: sheddriver.StopKeyOf(f.status), SpawnedAt: f.now, Deadline: f.now.Add(30 * time.Minute),
 				StrandGUID: "guid-1", EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath, Dir: f.attemptDir(1),
 			}
@@ -682,13 +671,13 @@ func TestCall_SpawnPath(t *testing.T) {
 			if !reflect.DeepEqual(captured.attempt, wantAttempt) {
 				t.Errorf("attempt.json = %+v; want %+v", captured.attempt, wantAttempt)
 			}
-			if want := (loomengine.ArbiterMarker{Attempt: 1, Deadline: f.now.Add(30 * time.Minute)}); !captured.markerAtStartFound || captured.markerAtStart != want {
+			if want := (sheddriver.AttemptMarker{Attempt: 1, Deadline: f.now.Add(30 * time.Minute)}); !captured.markerAtStartFound || captured.markerAtStart != want {
 				t.Errorf("marker while the agent starts = %+v (found %v); want %+v", captured.markerAtStart, captured.markerAtStartFound, want)
 			}
-			if want := (loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: f.now.Add(30 * time.Minute)}); captured.marker != want {
+			if want := (sheddriver.AttemptMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: f.now.Add(30 * time.Minute)}); captured.marker != want {
 				t.Errorf("marker = %+v; want %+v", captured.marker, want)
 			}
-			if _, found, _ := loomengine.ReadArbiterMarker(f.markerPath()); found {
+			if _, found, _ := sheddriver.ReadAttemptMarker(f.markerPath()); found {
 				t.Error("marker still present after the call finished; want it removed")
 			}
 		})
@@ -706,36 +695,8 @@ func TestCall_StartFailureReleasesTheHold(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "start the arbiter agent: reed refused the strand") {
 		t.Fatalf("Settle() error = %v; want the failed start named", err)
 	}
-	if _, found, readErr := loomengine.ReadArbiterMarker(f.markerPath()); found || readErr != nil {
+	if _, found, readErr := sheddriver.ReadAttemptMarker(f.markerPath()); found || readErr != nil {
 		t.Errorf("marker after the failed start: found %v, read error %v; want none", found, readErr)
-	}
-}
-
-func TestCall_RenderFailureSpendsNoSpawn(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	f := newCallFixture(t, "Plan-Write", shedengine.StateBlocked)
-	f.settings.MaxSpawns = 1
-	f.stencilsDir = t.TempDir()
-
-	if _, err := f.run(); err == nil {
-		t.Fatal("Settle() over an empty stencils directory error = nil; want the render's error")
-	}
-
-	if _, err := os.Stat(f.attemptDir(1)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("attempt directory after the render failure: stat error %v; want none", err)
-	}
-	if len(f.fake.starts) != 0 {
-		t.Errorf("starts after the render failure = %d; want none", len(f.fake.starts))
-	}
-	f.stencilsDir = ""
-	f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(1), handOnVerdict) }
-	envelope, err := f.run()
-	if err != nil {
-		t.Fatalf("second Settle() error = %v; want nil", err)
-	}
-	if len(f.fake.starts) != 1 || envelope.Attempt != 1 {
-		t.Errorf("second call starts, attempt = %d, %d; want one fresh spawn as attempt 1", len(f.fake.starts), envelope.Attempt)
 	}
 }
 
@@ -745,7 +706,7 @@ func TestCall_Rerun(t *testing.T) {
 
 	tests := []struct {
 		name            string
-		setup           func(f *callFixture, attempt loomengine.ArbiterAttempt)
+		setup           func(f *callFixture, attempt sheddriver.Attempt)
 		deadlineIn      time.Duration
 		wantStarts      int
 		wantAttaches    int
@@ -756,79 +717,17 @@ func TestCall_Rerun(t *testing.T) {
 		wantAttachAfter time.Duration
 		// usageLimitWait is how long the attempt's run waited at a usage limit.
 		usageLimitWait time.Duration
-		// paused is how long a pause covered the attempt's run.
-		paused time.Duration
 		// wantExtendedDeadline, when non-zero, is the deadline from now that the attempt record carries at the attach.
 		wantExtendedDeadline time.Duration
 		// wantExtendedMarker expects the in-flight marker to carry that deadline at the attach.
 		wantExtendedMarker bool
 	}{
 		{
-			name: "a live attempt is attached without starting", deadlineIn: 20 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
-					t.Fatal(err)
-				}
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
-			},
-			wantAttaches: 1, wantAttachAfter: 20 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
-			name: "a marker past its deadline stops the strand without attaching", deadlineIn: -time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout,
-		},
-		{
-			name: "a marker past its deadline whose run waited at a usage limit attaches for the extended remainder", deadlineIn: -time.Minute,
-			usageLimitWait: 5 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
-					t.Fatal(err)
-				}
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
-			},
-			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute, wantExtendedMarker: true,
-			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
-			name: "a marker past its deadline whose run a pause covered attaches for the extended remainder", deadlineIn: -time.Minute,
-			paused: 5 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
-					t.Fatal(err)
-				}
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
-			},
-			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute, wantExtendedMarker: true,
-			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
-			name: "an attempt with no marker past its deadline whose run waited at a usage limit attaches for the extended remainder", deadlineIn: -time.Minute,
-			usageLimitWait: 5 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
-			},
-			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute,
-			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
 			name: "a strandless marker past its deadline whose run waited at a usage limit is extended with the attempt", deadlineIn: -time.Minute,
 			usageLimitWait: 5 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *callFixture, attempt sheddriver.Attempt) {
+				marker := sheddriver.AttemptMarker{Attempt: 1, Deadline: attempt.Deadline}
+				if err := sheddriver.WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 				f.fake.attachFound = true
@@ -839,9 +738,9 @@ func TestCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "an attach error stops the strand and reads died", deadlineIn: 20 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *callFixture, attempt sheddriver.Attempt) {
+				marker := sheddriver.AttemptMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
+				if err := sheddriver.WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 				f.fake.attachErr = errors.New("reed unreachable")
@@ -850,62 +749,27 @@ func TestCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "a marked attempt with no live strand reads died", deadlineIn: 20 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *callFixture, attempt sheddriver.Attempt) {
+				marker := sheddriver.AttemptMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
+				if err := sheddriver.WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 			},
 			wantAttaches: 1, wantAttachAfter: 20 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseDied,
 		},
 		{
-			name: "an attempt with no marker whose strand is live attaches and waits", deadlineIn: 5 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
-			},
-			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
-			name: "a live attempt is attached under the codex engine", deadlineIn: 5 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				f.settings.ModelChoice.Engine = "codex"
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
-			},
-			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
 			name: "an attempt with no marker, no live strand and no verdict reads missing", deadlineIn: 5 * time.Minute,
-			setup:        func(f *callFixture, attempt loomengine.ArbiterAttempt) {},
+			setup:        func(f *callFixture, attempt sheddriver.Attempt) {},
 			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseMissing,
 		},
 		{
 			name: "an attempt past its deadline with no marker reads missing without attaching", deadlineIn: -time.Minute,
-			setup:       func(f *callFixture, attempt loomengine.ArbiterAttempt) {},
+			setup:       func(f *callFixture, attempt sheddriver.Attempt) {},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseMissing,
 		},
 		{
-			name: "a finished unapplied verdict returns without starting", deadlineIn: -time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				writeVerdictFile(t, attempt.Dir, handOnVerdict)
-			},
-			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
-			name: "a finished verdict stops the strand its marker names over the one its attempt records", deadlineIn: 20 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "marker-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
-					t.Fatal(err)
-				}
-				writeVerdictFile(t, attempt.Dir, handOnVerdict)
-			},
-			wantStopped: []string{"marker-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
 			name: "an overridden attempt hands on as overridden over its arbiter's resume", deadlineIn: -time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+			setup: func(f *callFixture, attempt sheddriver.Attempt) {
 				writeVerdictFile(t, attempt.Dir, resumeVerdict)
 				if err := loomengine.MarkArbiterOverridden(attempt.Dir); err != nil {
 					t.Fatal(err)
@@ -915,9 +779,9 @@ func TestCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "an overridden attempt whose strand is live stops it without attaching", deadlineIn: 20 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
-				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *callFixture, attempt sheddriver.Attempt) {
+				marker := sheddriver.AttemptMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
+				if err := sheddriver.WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 				if err := loomengine.MarkArbiterOverridden(attempt.Dir); err != nil {
@@ -929,9 +793,9 @@ func TestCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "an applied resume is refused", deadlineIn: -time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+			setup: func(f *callFixture, attempt sheddriver.Attempt) {
 				writeVerdictFile(t, attempt.Dir, resumeVerdict)
-				if err := loomengine.MarkArbiterApplied(attempt.Dir); err != nil {
+				if err := sheddriver.MarkAttemptApplied(attempt.Dir); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -939,20 +803,11 @@ func TestCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "an attempt for another stop key does not match", deadlineIn: 20 * time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+			setup: func(f *callFixture, attempt sheddriver.Attempt) {
 				attempt.StopKey.HistoryLength++
-				if err := loomengine.WriteArbiterAttempt(attempt.Dir, attempt); err != nil {
+				if err := sheddriver.WriteAttempt(attempt.Dir, attempt); err != nil {
 					t.Fatal(err)
 				}
-				f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(2), handOnVerdict) }
-			},
-			wantStarts: 1, wantStopped: []string{"guid-1"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
-		},
-		{
-			name: "an attempt handed to the parent does not settle a later stop at the same key", deadlineIn: -time.Minute,
-			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
-				writeVerdictFile(t, attempt.Dir, handOnVerdict)
-				f.handedBack = true
 				f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(2), handOnVerdict) }
 			},
 			wantStarts: 1, wantStopped: []string{"guid-1"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
@@ -964,15 +819,14 @@ func TestCall_Rerun(t *testing.T) {
 			f := newCallFixture(t, "Plan-Write", shedengine.StateBlocked)
 			attempt := f.priorAttempt(1, tt.deadlineIn)
 			f.fake.usageLimitWait = tt.usageLimitWait
-			f.paused = tt.paused
 			tt.setup(f, attempt)
-			var attachedAttempt loomengine.ArbiterAttempt
-			var attachedMarker loomengine.ArbiterMarker
+			var attachedAttempt sheddriver.Attempt
+			var attachedMarker sheddriver.AttemptMarker
 			var markerFoundAtAttach bool
 			scriptedOnAttach := f.fake.onAttach
 			f.fake.onAttach = func(spec shuttleengine.Spec) {
-				attachedAttempt, _ = loomengine.ReadArbiterAttempt(attempt.Dir)
-				attachedMarker, markerFoundAtAttach, _ = loomengine.ReadArbiterMarker(f.markerPath())
+				attachedAttempt, _ = sheddriver.ReadAttempt(attempt.Dir)
+				attachedMarker, markerFoundAtAttach, _ = sheddriver.ReadAttemptMarker(f.markerPath())
 				if scriptedOnAttach != nil {
 					scriptedOnAttach(spec)
 				}
@@ -1065,7 +919,7 @@ func TestVerdictGate(t *testing.T) {
 			if entry.Attempts == 0 || !entry.PassOnCap {
 				t.Errorf("gate entry attempts, pass-on-cap = %d, %v; want a re-prompt budget that lets the run through once spent", entry.Attempts, entry.PassOnCap)
 			}
-			verdictPath := loomengine.ArbiterVerdictPath(f.attemptDir(1))
+			verdictPath := sheddriver.AttemptVerdictPath(f.attemptDir(1))
 			for _, file := range files {
 				if err := os.Remove(verdictPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 					t.Fatal(err)
@@ -1289,7 +1143,7 @@ func TestCall_Edits(t *testing.T) {
 			if len(f.fake.starts) != 1 || !strings.Contains(f.fake.starts[0].Prompt, tt.wantPrompt) {
 				t.Errorf("the spawned prompt lacks %q", tt.wantPrompt)
 			}
-			saved, _, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(f.attemptDir(1)))
+			saved, _, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](f.attemptDir(1))
 			if err != nil || !slices.Equal(saved.Commits, tt.wantCommits) {
 				t.Errorf("envelope.json commits = %q, err %v; want %q", saved.Commits, err, tt.wantCommits)
 			}
@@ -1300,9 +1154,9 @@ func TestCall_Edits(t *testing.T) {
 					t.Errorf("Judge commits = %q, err %v; want %q", outcome.Commits, err, tt.wantCommits)
 				}
 			}
-			attempt, err := loomengine.ReadArbiterAttempt(f.attemptDir(1))
+			attempt, err := sheddriver.ReadAttempt(f.attemptDir(1))
 			if err != nil {
-				t.Fatalf("ReadArbiterAttempt: %v", err)
+				t.Fatalf("ReadAttempt: %v", err)
 			}
 			switch {
 			case tt.noSeam && attempt.Snapshot != nil:
@@ -1509,7 +1363,7 @@ func TestSeam_JudgeRulings(t *testing.T) {
 			if !outcome.Resume || outcome.Cause != "" {
 				t.Fatalf("Judge() resume, cause = %v, %q; want the arbiter's own resume", outcome.Resume, outcome.Cause)
 			}
-			saved, _, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(f.attemptDir(1)))
+			saved, _, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](f.attemptDir(1))
 			if wantRelaunch := "lym shed step " + testRun + " --until-stop --arbiter-attempt 1"; err != nil || saved.Relaunch != wantRelaunch {
 				t.Errorf("envelope.json relaunch = %q, %v; want %q", saved.Relaunch, err, wantRelaunch)
 			}
@@ -1736,21 +1590,6 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			wantReason: "the Plan-Review verdict is settled",
 		},
 		{
-			name: "a timeout stops the run and reads hand-on", producer: "Plan-Write", state: shedengine.StateBlocked,
-			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout,
-		},
-		{
-			name: "a timeout after a usage-limit wait attaches again for the remainder and concludes from that attach", producer: "Plan-Write", state: shedengine.StateBlocked,
-			waitResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
-			setup: func(f *callFixture) {
-				f.fake.usageLimitWait = 10 * time.Minute
-				f.fake.attachFound = true
-				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(1), handOnVerdict) }
-			},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantAttachTimeouts: []time.Duration{40 * time.Minute},
-		},
-		{
 			name: "a timeout after a usage-limit wait whose attach finds no live arbiter reads missing", producer: "Plan-Write", state: shedengine.StateBlocked,
 			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
 			setup:       func(f *callFixture) { f.fake.usageLimitWait = 10 * time.Minute },
@@ -1766,24 +1605,9 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantAttachTimeouts: []time.Duration{40 * time.Minute},
 		},
 		{
-			name: "a timeout whose usage-limit wait cannot be read stops the run and reads timeout", producer: "Plan-Write", state: shedengine.StateBlocked,
-			waitResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
-			setup: func(f *callFixture) {
-				f.fake.usageLimitWait = 10 * time.Minute
-				f.fake.usageLimitWaitErr = errors.New("reed unreachable")
-			},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout,
-		},
-		{
 			name: "a died run stops and reads hand-on", producer: "Plan-Write", state: shedengine.StateBlocked,
 			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeDied},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseDied,
-		},
-		{
-			name: "a run ended on an API error stops and reads hand-on naming the error", producer: "Plan-Write", state: shedengine.StateBlocked,
-			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeAPIError, APIError: "server_error"},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseAPIError,
-			wantReason: "server_error", wantQuestion: "server_error",
 		},
 	}
 	for _, tt := range tests {
@@ -1834,7 +1658,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			if envelope.Relaunch != tt.wantRelaunch {
 				t.Errorf("relaunch = %q; want %q", envelope.Relaunch, tt.wantRelaunch)
 			}
-			if envelope.Attempt != 1 || envelope.AttemptDir != f.attemptDir(1) || envelope.VerdictPath != loomengine.ArbiterVerdictPath(f.attemptDir(1)) {
+			if envelope.Attempt != 1 || envelope.AttemptDir != f.attemptDir(1) || envelope.VerdictPath != sheddriver.AttemptVerdictPath(f.attemptDir(1)) {
 				t.Errorf("attempt, attempt_dir, verdict_path = %v, %v, %v; want 1 and the attempt's paths", envelope.Attempt, envelope.AttemptDir, envelope.VerdictPath)
 			}
 			if tt.wantVerdict == loomengine.ArbiterVerdictHandOn && envelope.Question == "" {
@@ -1847,7 +1671,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			if !slices.Equal(attachTimeouts, tt.wantAttachTimeouts) {
 				t.Errorf("attach timeouts = %v; want %v", attachTimeouts, tt.wantAttachTimeouts)
 			}
-			saved, found, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(f.attemptDir(1)))
+			saved, found, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](f.attemptDir(1))
 			if err != nil || !found || saved.Verdict != tt.wantVerdict || saved.Cause != tt.wantCause || saved.Relaunch != tt.wantRelaunch {
 				t.Errorf("envelope.json = %+v, found %v, err %v; want the settled verdict, cause and relaunch", saved, found, err)
 			}

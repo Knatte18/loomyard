@@ -63,7 +63,7 @@ func Seam(deps Deps, runID string, escalationEligible func(producer string) bool
 			return outcome, nil
 		},
 		AttemptEnvelope: func(attemptDir string) (string, time.Time, error) {
-			attempt, err := loomengine.ReadArbiterAttempt(attemptDir)
+			attempt, err := sheddriver.ReadAttempt(attemptDir)
 			return attempt.EnvelopePath, attempt.SpawnedAt, err
 		},
 	}

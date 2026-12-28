@@ -24,17 +24,18 @@ func writeRecordJSON(path string, v any) error {
 	return nil
 }
 
-// readRecordJSON decodes the JSON file at path into v and reports whether the file was present.
-func readRecordJSON(path string, v any) (found bool, err error) {
+// readRecordJSON decodes the JSON file at path as a T and reports whether the file was present.
+func readRecordJSON[T any](path string) (record T, found bool, err error) {
+	var none T
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return none, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("sheddriver: read record %q: %w", path, err)
+		return none, false, fmt.Errorf("sheddriver: read record %q: %w", path, err)
 	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return false, fmt.Errorf("sheddriver: parse record %q: %w", path, err)
+	if err := json.Unmarshal(data, &record); err != nil {
+		return none, false, fmt.Errorf("sheddriver: parse record %q: %w", path, err)
 	}
-	return true, nil
+	return record, true, nil
 }

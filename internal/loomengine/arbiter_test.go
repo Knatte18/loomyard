@@ -9,10 +9,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -36,7 +34,7 @@ type arbiterRow struct {
 // TestArbiterRecords does not run in parallel: its rows with a strand set the process environment.
 func TestArbiterRecords(t *testing.T) {
 	tiergate.Require(t, 0)
-	rows := slices.Concat(arbiterStrandRows(), arbiterEventRows(), arbiterAttemptRows(), arbiterVerdictRows(), arbiterMarkRows())
+	rows := slices.Concat(arbiterStrandRows(), arbiterEventRows(), arbiterAttemptRows(), arbiterVerdictRows())
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			if row.strand != nil {
@@ -134,21 +132,6 @@ func arbiterEventRows() []arbiterRow {
 	return rows
 }
 
-// testAttempt returns the attempt record numbered n.
-func testAttempt(n int) ArbiterAttempt {
-	return ArbiterAttempt{
-		Number:       n,
-		StopKey:      sheddriver.StopKey{CurrentProducer: "B", HistoryLength: n, State: "blocked"},
-		PauseBefore:  "C",
-		PauseAfter:   "A",
-		SpawnedAt:    time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-		Deadline:     time.Date(2026, 1, 2, 3, 34, 5, 0, time.UTC),
-		StrandGUID:   "guid",
-		EnvelopePath: "/e",
-		ReportPath:   "/r",
-	}
-}
-
 // parsedAttempt is the compared summary of a parsed attempt directory;
 // verdict is "none" when the directory holds none.
 type parsedAttempt struct {
@@ -157,109 +140,9 @@ type parsedAttempt struct {
 	verdict string
 }
 
-// arbiterAttemptRows covers how attempt records are written, read, listed and parsed.
+// arbiterAttemptRows covers how an attempt directory is parsed from a git tree.
 func arbiterAttemptRows() []arbiterRow {
-	rows := []arbiterRow{
-		{
-			name: "WriteArbiterAttempt round trip fills Dir and serializes no Dir",
-			call: func(_ *testing.T, dir string) (any, error) {
-				if err := WriteArbiterAttempt(dir, testAttempt(1)); err != nil {
-					return nil, err
-				}
-				got, err := ReadArbiterAttempt(dir)
-				if err != nil {
-					return nil, err
-				}
-				raw, err := os.ReadFile(filepath.Join(dir, "attempt.json"))
-				if err != nil {
-					return nil, err
-				}
-				filled := got.Dir == dir
-				got.Dir = ""
-				return []any{filled, strings.Contains(string(raw), dir), got}, nil
-			},
-			want: []any{true, false, testAttempt(1)},
-		},
-		{
-			name: "WriteArbiterAttempt rewrite swaps in a new attempt.json",
-			call: func(_ *testing.T, dir string) (any, error) {
-				path := filepath.Join(dir, "attempt.json")
-				if err := WriteArbiterAttempt(dir, testAttempt(1)); err != nil {
-					return nil, err
-				}
-				// A path stat on Windows reads the file ID only when compared, after the swap,
-				// so the ID is read through a handle, closed before the swap.
-				record, err := os.Open(path)
-				if err != nil {
-					return nil, err
-				}
-				before, err := record.Stat()
-				record.Close()
-				if err != nil {
-					return nil, err
-				}
-				extended := testAttempt(1)
-				extended.Deadline = extended.Deadline.Add(time.Hour)
-				if err := WriteArbiterAttempt(dir, extended); err != nil {
-					return nil, err
-				}
-				after, err := os.Stat(path)
-				if err != nil {
-					return nil, err
-				}
-				got, err := ReadArbiterAttempt(dir)
-				return []any{os.SameFile(before, after), got.Deadline}, err
-			},
-			want: []any{false, time.Date(2026, 1, 2, 4, 34, 5, 0, time.UTC)},
-		},
-		{
-			name: "ListArbiterAttempts of an absent directory lists none",
-			call: func(_ *testing.T, dir string) (any, error) {
-				got, err := ListArbiterAttempts(filepath.Join(dir, "arbiter"))
-				return got == nil, err
-			},
-			want: true,
-		},
-		{
-			name: "ListArbiterAttempts sorts by number and ignores files",
-			call: func(_ *testing.T, dir string) (any, error) {
-				for _, n := range []int{10, 2, 1} {
-					if err := WriteArbiterAttempt(filepath.Join(dir, "attempt-"+strconv.Itoa(n)), testAttempt(n)); err != nil {
-						return nil, err
-					}
-				}
-				if err := os.WriteFile(filepath.Join(dir, "stray.txt"), nil, 0o644); err != nil {
-					return nil, err
-				}
-				got, err := ListArbiterAttempts(dir)
-				var numbers []int
-				for _, attempt := range got {
-					numbers = append(numbers, attempt.Number)
-				}
-				return numbers, err
-			},
-			want: []int{1, 2, 10},
-		},
-		{
-			name: "ListArbiterAttempts skips a subdirectory without attempt.json",
-			call: func(_ *testing.T, dir string) (any, error) {
-				if err := WriteArbiterAttempt(filepath.Join(dir, "attempt-1"), testAttempt(1)); err != nil {
-					return nil, err
-				}
-				if err := os.MkdirAll(filepath.Join(dir, "attempt-2"), 0o755); err != nil {
-					return nil, err
-				}
-				got, err := ListArbiterAttempts(dir)
-				var dirs []string
-				for _, attempt := range got {
-					dirs = append(dirs, filepath.Base(attempt.Dir))
-				}
-				return dirs, err
-			},
-			want: []string{"attempt-1"},
-		},
-	}
-
+	var rows []arbiterRow
 	for _, tt := range []struct {
 		name    string
 		files   map[string][]byte
@@ -386,93 +269,4 @@ func arbiterVerdictRows() []arbiterRow {
 		},
 		want: false,
 	})
-}
-
-// arbiterMarkRows covers the applied mark, the marker's removal and the file paths of an attempt directory.
-func arbiterMarkRows() []arbiterRow {
-	return []arbiterRow{
-		{
-			name: "ArbiterApplied is false before MarkArbiterApplied and true after",
-			call: func(_ *testing.T, dir string) (any, error) {
-				attempt := filepath.Join(dir, "attempt-1")
-				before, beforeErr := ArbiterApplied(attempt)
-				markErr := MarkArbiterApplied(attempt)
-				after, afterErr := ArbiterApplied(attempt)
-				return []bool{before, after}, errors.Join(beforeErr, markErr, afterErr)
-			},
-			want: []bool{false, true},
-		},
-		{
-			name: "RemoveArbiterMarker removes the marker and accepts an absent one",
-			call: func(_ *testing.T, dir string) (any, error) {
-				path := filepath.Join(dir, "arbiter-inflight.json")
-				absentErr := RemoveArbiterMarker(path)
-				writeErr := WriteArbiterMarker(path, ArbiterMarker{Attempt: 1})
-				removeErr := RemoveArbiterMarker(path)
-				_, found, readErr := ReadArbiterMarker(path)
-				return found, errors.Join(absentErr, writeErr, removeErr, readErr)
-			},
-			want: false,
-		},
-		{
-			name: "the four files of an attempt directory",
-			call: func(*testing.T, string) (any, error) {
-				dir := filepath.Join("a", "attempt-1")
-				return []string{ArbiterPromptPath(dir), ArbiterVerdictPath(dir), ArbiterEnvelopePath(dir), ArbiterAppliedPath(dir)}, nil
-			},
-			want: []string{
-				filepath.Join("a", "attempt-1", "prompt.md"),
-				filepath.Join("a", "attempt-1", "verdict.yaml"),
-				filepath.Join("a", "attempt-1", "envelope.json"),
-				filepath.Join("a", "attempt-1", "applied"),
-			},
-		},
-	}
-}
-
-func TestArbiterJSONRecords(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	envelope := ArbiterEnvelope{Verdict: "resume", Reason: "r", Goto: "B", Verbs: []string{"v"}, Attempt: 2, AttemptDir: "/d", VerdictPath: "/d/verdict.yaml", Relaunch: "lym loom ..."}
-	marker := ArbiterMarker{Attempt: 2, StrandGUID: "guid", Deadline: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	tests := []struct {
-		name  string
-		write func(path string) error
-		read  func(path string) (any, bool, error)
-		want  any
-	}{
-		{
-			name:  "envelope",
-			write: func(path string) error { return WriteArbiterEnvelope(path, envelope) },
-			read:  func(path string) (any, bool, error) { return ReadArbiterEnvelope(path) },
-			want:  envelope,
-		},
-		{
-			name:  "marker",
-			write: func(path string) error { return WriteArbiterMarker(path, marker) },
-			read:  func(path string) (any, bool, error) { return ReadArbiterMarker(path) },
-			want:  marker,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "nested", "record.json")
-			if _, found, err := tt.read(path); found || err != nil {
-				t.Errorf("read(absent) = _, %v, %v; want false, nil", found, err)
-			}
-			if err := tt.write(path); err != nil {
-				t.Fatalf("write = %v; want nil", err)
-			}
-			if got, found, err := tt.read(path); err != nil || !found || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("read = %+v, %v, %v; want %+v, true, nil", got, found, err, tt.want)
-			}
-			if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
-				t.Fatalf("corrupt record: %v", err)
-			}
-			if _, _, err := tt.read(path); err == nil {
-				t.Error("read(unparseable) = nil error; want an error")
-			}
-		})
-	}
 }

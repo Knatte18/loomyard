@@ -1231,12 +1231,12 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return battenshed.ChildArbiter{}, false, err
 				}
 				return arbiterInFlightFrom(present,
-					func() (loomengine.ArbiterMarker, bool, error) {
+					func() (sheddriver.AttemptMarker, bool, error) {
 						taskLocation, err := locateTask()
 						if err != nil {
-							return loomengine.ArbiterMarker{}, false, err
+							return sheddriver.AttemptMarker{}, false, err
 						}
-						return loomengine.ReadArbiterMarker(shedrun.ArbiterMarker(taskLocation, shedrun.SelfRunID))
+						return sheddriver.ReadAttemptMarker(shedrun.ArbiterMarker(taskLocation, shedrun.SelfRunID))
 					},
 					readReedDirectory)
 			},
@@ -1248,12 +1248,12 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return battenshed.ChildArbiter{}, false, err
 				}
 				return arbiterInFlightFrom(present,
-					func() (loomengine.ArbiterMarker, bool, error) {
+					func() (sheddriver.AttemptMarker, bool, error) {
 						taskLocation, err := locateTask()
 						if err != nil {
-							return loomengine.ArbiterMarker{}, false, err
+							return sheddriver.AttemptMarker{}, false, err
 						}
-						return readTacklerAsArbiterMarker(shedrun.TacklerMarker(taskLocation, shedrun.SelfRunID))
+						return sheddriver.ReadAttemptMarker(shedrun.TacklerMarker(taskLocation, shedrun.SelfRunID))
 					},
 					readReedDirectory)
 			},

@@ -1112,8 +1112,8 @@ func TestRenderChecklist(t *testing.T) {
 	t.Run("readChecklistArbiters reads each attempt directory on its own", func(t *testing.T) {
 		t.Parallel()
 		arbiterDir := t.TempDir()
-		attempt := func(number int) loomengine.ArbiterAttempt {
-			return loomengine.ArbiterAttempt{
+		attempt := func(number int) sheddriver.Attempt {
+			return sheddriver.Attempt{
 				Number:    number,
 				StopKey:   sheddriver.StopKey{HistoryLength: 2},
 				SpawnedAt: checklistClock,
@@ -1122,18 +1122,18 @@ func TestRenderChecklist(t *testing.T) {
 		}
 		writeAttempt := func(name string, number int) string {
 			dir := filepath.Join(arbiterDir, name)
-			if err := loomengine.WriteArbiterAttempt(dir, attempt(number)); err != nil {
-				t.Fatalf("WriteArbiterAttempt(%s) = %v", name, err)
+			if err := sheddriver.WriteAttempt(dir, attempt(number)); err != nil {
+				t.Fatalf("WriteAttempt(%s) = %v", name, err)
 			}
 			return dir
 		}
 		withEnvelope := writeAttempt("a1", 1)
-		if err := loomengine.WriteArbiterEnvelope(loomengine.ArbiterEnvelopePath(withEnvelope), loomengine.ArbiterEnvelope{Verdict: "resume"}); err != nil {
-			t.Fatalf("WriteArbiterEnvelope = %v", err)
+		if err := sheddriver.WriteAttemptEnvelope(withEnvelope, loomengine.ArbiterEnvelope{Verdict: "resume"}); err != nil {
+			t.Fatalf("WriteAttemptEnvelope = %v", err)
 		}
 		writeAttempt("a2", 2)
 		garbled := writeAttempt("a3", 3)
-		if err := os.WriteFile(loomengine.ArbiterEnvelopePath(garbled), []byte("{not json"), 0o644); err != nil {
+		if err := os.WriteFile(sheddriver.AttemptEnvelopePath(garbled), []byte("{not json"), 0o644); err != nil {
 			t.Fatalf("write garbled envelope: %v", err)
 		}
 		if err := os.Mkdir(filepath.Join(arbiterDir, "a4"), 0o755); err != nil {

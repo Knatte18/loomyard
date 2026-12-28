@@ -4,6 +4,7 @@
 package sheddriver
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -27,13 +28,13 @@ const (
 // It holds its stop alone, and hands that stop on to a parent that can act on the api-error cause.
 const SettlerAPIErrorRetries = 3
 
-// HandBackQuestionCause returns the cause that a judge call's hand-back question names.
-// For CauseAPIError it appends the error detail after the cause, separated by a colon.
-func HandBackQuestionCause(cause, detail string) string {
-	if cause != CauseAPIError {
-		return cause
+// HandBackQuestion returns the question for the run's parent of a hand-back the call of role made itself.
+// It names cause, and for CauseAPIError also detail, the error itself.
+func HandBackQuestion(role, cause, detail string) string {
+	if cause == CauseAPIError {
+		cause += ": " + detail
 	}
-	return cause + ": " + detail
+	return fmt.Sprintf("The %s could not settle this stop (%s); decide it yourself and report the choice in the stop report.", role, cause)
 }
 
 // HandBackWayForward is the way-forward clause that ends every refusal of a judge call.

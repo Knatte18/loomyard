@@ -130,7 +130,7 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 		const slug = "cancel-blocked"
 		seedCancelRun(t, h, slug, battenrecipe.NameWorktreeCreate, shedengine.StateBlocked, "running · Worktree-Create")
 		const guid = "guid-no-strand-holds"
-		if err := sheddriver.WriteTacklerMarker(shedrun.TacklerMarker(h.Location, slug), sheddriver.TacklerMarker{Attempt: 1, StrandGUID: guid}); err != nil {
+		if err := sheddriver.WriteAttemptMarker(shedrun.TacklerMarker(h.Location, slug), sheddriver.AttemptMarker{Attempt: 1, StrandGUID: guid}); err != nil {
 			t.Fatalf("write the tackler marker: %v", err)
 		}
 		if !overviewListsSlug(t, h, slug) {

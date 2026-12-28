@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -585,7 +586,7 @@ func TestArbiterAttempts_BattenRun(t *testing.T) {
 	t.Parallel()
 	const slug = "run-a"
 	deadline := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	attempt := loomengine.ArbiterAttempt{
+	attempt := sheddriver.Attempt{
 		Number: 2, StopKey: shedrun.StopKey{CurrentProducer: "Land", HistoryLength: 7, State: "blocked"},
 		StrandGUID: "g1", Deadline: deadline,
 	}
@@ -616,12 +617,12 @@ func TestArbiterAttempts_BattenRun(t *testing.T) {
 			arbiterDir := shedrun.ArbiterDir(prime, slug)
 			attemptDir := filepath.Join(arbiterDir, "attempt-2")
 			if tt.written {
-				if err := loomengine.WriteArbiterAttempt(attemptDir, attempt); err != nil {
+				if err := sheddriver.WriteAttempt(attemptDir, attempt); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tt.envelope {
-				if err := loomengine.WriteArbiterEnvelope(loomengine.ArbiterEnvelopePath(attemptDir), loomengine.ArbiterEnvelope{Verdict: loomengine.ArbiterVerdictResume}); err != nil {
+				if err := sheddriver.WriteAttemptEnvelope(attemptDir, loomengine.ArbiterEnvelope{Verdict: loomengine.ArbiterVerdictResume}); err != nil {
 					t.Fatal(err)
 				}
 			}

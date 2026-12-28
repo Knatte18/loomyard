@@ -32,14 +32,14 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 	arbiterDir := shedrun.ArbiterDir(location, shedrun.SelfRunID)
 	settlePath := shedrun.SettleRecords(location, shedrun.SelfRunID)
 
-	var attempts []loomengine.ArbiterAttempt
+	var attempts []sheddriver.Attempt
 	listed := false
 	listAttempts := func() error {
 		if listed {
 			return nil
 		}
 		var err error
-		attempts, err = loomengine.ListArbiterAttempts(arbiterDir)
+		attempts, err = sheddriver.ListAttempts(arbiterDir)
 		listed = err == nil
 		return err
 	}
@@ -57,7 +57,7 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 				return battenshed.ChildArbiterStop{}, err
 			}
 			if found {
-				applied, err := loomengine.ArbiterApplied(newest.Dir)
+				applied, err := sheddriver.AttemptApplied(newest.Dir)
 				if err != nil {
 					return battenshed.ChildArbiterStop{}, err
 				}
@@ -94,7 +94,7 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 		if reading.HandOnAt, err = handOnTime(newest.Dir); err != nil {
 			return battenshed.ChildArbiterStop{}, err
 		}
-		if reading.AppliedAt, err = modTimeIfPresent(loomengine.ArbiterAppliedPath(newest.Dir)); err != nil {
+		if reading.AppliedAt, err = modTimeIfPresent(sheddriver.AttemptAppliedPath(newest.Dir)); err != nil {
 			return battenshed.ChildArbiterStop{}, err
 		}
 	}
@@ -116,43 +116,42 @@ func HoldReading(location *lymcwd.Location, status shedengine.Status) (battenshe
 
 // newestOpenAttempt returns the newest attempt at key.
 // It returns none when that attempt is applied and the records at settlePath show it handed to the run's parent.
-func newestOpenAttempt(attempts []loomengine.ArbiterAttempt, settlePath string, key sheddriver.StopKey) (loomengine.ArbiterAttempt, bool, error) {
+func newestOpenAttempt(attempts []sheddriver.Attempt, settlePath string, key sheddriver.StopKey) (sheddriver.Attempt, bool, error) {
 	newest, found := newestAttemptAt(attempts, key)
 	if !found {
-		return loomengine.ArbiterAttempt{}, false, nil
+		return sheddriver.Attempt{}, false, nil
 	}
-	applied, err := loomengine.ArbiterApplied(newest.Dir)
+	applied, err := sheddriver.AttemptApplied(newest.Dir)
 	if err != nil {
-		return loomengine.ArbiterAttempt{}, false, err
+		return sheddriver.Attempt{}, false, err
 	}
 	if !applied {
 		return newest, true, nil
 	}
 	handedBack, err := sheddriver.HandedBackSince(settlePath, key, newest.SpawnedAt)
 	if err != nil || handedBack {
-		return loomengine.ArbiterAttempt{}, false, err
+		return sheddriver.Attempt{}, false, err
 	}
 	return newest, true, nil
 }
 
 // newestAttemptAt returns the highest-numbered attempt of attempts, which are sorted by number, whose stop key is key.
-func newestAttemptAt(attempts []loomengine.ArbiterAttempt, key sheddriver.StopKey) (loomengine.ArbiterAttempt, bool) {
+func newestAttemptAt(attempts []sheddriver.Attempt, key sheddriver.StopKey) (sheddriver.Attempt, bool) {
 	for i := len(attempts) - 1; i >= 0; i-- {
 		if attempts[i].StopKey == key {
 			return attempts[i], true
 		}
 	}
-	return loomengine.ArbiterAttempt{}, false
+	return sheddriver.Attempt{}, false
 }
 
 // handOnTime returns the write time of the attempt directory's envelope when it carries verdict hand-on, and zero otherwise.
 func handOnTime(attemptDir string) (time.Time, error) {
-	path := loomengine.ArbiterEnvelopePath(attemptDir)
-	envelope, found, err := loomengine.ReadArbiterEnvelope(path)
+	envelope, found, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](attemptDir)
 	if err != nil || !found || envelope.Verdict != loomengine.ArbiterVerdictHandOn {
 		return time.Time{}, err
 	}
-	return modTimeIfPresent(path)
+	return modTimeIfPresent(sheddriver.AttemptEnvelopePath(attemptDir))
 }
 
 // modTimeIfPresent returns path's modification time, and zero when path is absent.

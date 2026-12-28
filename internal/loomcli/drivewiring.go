@@ -339,7 +339,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 			return sheddriver.ConsumeTacklerAttempt(attemptDir, c.relaunchRequest(runID, gotoGuard))
 		},
 		OpenAttempts: func(key sheddriver.StopKey) (string, string, bool, error) {
-			return newestAttemptsFor(shedrun.TacklerDir(location, c.runID), shedrun.ArbiterDir(location, c.runID), key)
+			return sheddriver.NewestAttempts(shedrun.TacklerDir(location, c.runID), shedrun.ArbiterDir(location, c.runID), key)
 		},
 		Now: time.Now,
 		Watched: func() bool {
@@ -361,8 +361,11 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		Tamper: &sheddriver.TamperSeam{
 			Snapshot: func() (sheddriver.WorktreeSnapshot, error) { return shedworktree.Snapshot(location) },
 			AttemptSnapshot: func(tacklerDir string) (sheddriver.WorktreeSnapshot, error) {
-				attempt, err := sheddriver.ReadTacklerAttempt(tacklerDir)
-				return attempt.Snapshot, err
+				attempt, err := sheddriver.ReadAttempt(tacklerDir)
+				if err != nil || attempt.Snapshot == nil {
+					return sheddriver.WorktreeSnapshot{}, err
+				}
+				return *attempt.Snapshot, nil
 			},
 		},
 		StartCheck: c.finalizeGuard(),
@@ -440,26 +443,6 @@ func writeDrivePausedNote(frictionDir, runID string, stop sheddriver.Stop) error
 		return fmt.Errorf("loom: write go-driver-paused note %s: %w", path, err)
 	}
 	return nil
-}
-
-// newestAttemptsFor names the newest tackler and arbiter attempt directories recorded for key.
-// Both are empty when there is none; tacklerApplied reports whether the tackler attempt has the applied mark.
-func newestAttemptsFor(tacklerDir, arbiterDir string, key sheddriver.StopKey) (tackler, arbiter string, tacklerApplied bool, err error) {
-	tackler, tacklerApplied, err = sheddriver.NewestTacklerAttempt(tacklerDir, key)
-	if err != nil {
-		return "", "", false, err
-	}
-	arbiters, err := loomengine.ListArbiterAttempts(arbiterDir)
-	if err != nil {
-		return "", "", false, err
-	}
-	for i := len(arbiters) - 1; i >= 0; i-- {
-		if arbiters[i].StopKey == key {
-			arbiter = arbiters[i].Dir
-			break
-		}
-	}
-	return tackler, arbiter, tacklerApplied, nil
 }
 
 // spawnDetachedDrive starts `lym loom drive` from the lym at exe for the task worktree l as a detached process;

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -114,10 +113,10 @@ func TestArbiterInFlightFrom(t *testing.T) {
 
 	boom := errors.New("boom")
 	deadline := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	marker := func(m loomengine.ArbiterMarker, found bool, err error) func() (loomengine.ArbiterMarker, bool, error) {
-		return func() (loomengine.ArbiterMarker, bool, error) { return m, found, err }
+	marker := func(m sheddriver.AttemptMarker, found bool, err error) func() (sheddriver.AttemptMarker, bool, error) {
+		return func() (sheddriver.AttemptMarker, bool, error) { return m, found, err }
 	}
-	held := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: deadline}
+	held := sheddriver.AttemptMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: deadline}
 	rows := func(rs ...reedengine.DirectoryRow) func() ([]reedengine.DirectoryRow, error) {
 		return func() ([]reedengine.DirectoryRow, error) { return rs, nil }
 	}
@@ -125,33 +124,26 @@ func TestArbiterInFlightFrom(t *testing.T) {
 		t.Error("directory read although there is no marker to check")
 		return nil, nil
 	}
-	tacklerPath := filepath.Join(t.TempDir(), "tackler-marker.json")
-	if err := sheddriver.WriteTacklerMarker(tacklerPath, sheddriver.TacklerMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: deadline}); err != nil {
-		t.Fatalf("WriteTacklerMarker: %v", err)
-	}
-	tacklerMark := func() (loomengine.ArbiterMarker, bool, error) { return readTacklerAsArbiterMarker(tacklerPath) }
 	tests := []struct {
 		name      string
 		present   bool
-		readMark  func() (loomengine.ArbiterMarker, bool, error)
+		readMark  func() (sheddriver.AttemptMarker, bool, error)
 		directory func() ([]reedengine.DirectoryRow, error)
 		want      battenshed.ChildArbiter
 		wantFound bool
 		wantErr   error
 	}{
-		{"WorktreeAbsentReadsNothing", false, func() (loomengine.ArbiterMarker, bool, error) {
+		{"WorktreeAbsentReadsNothing", false, func() (sheddriver.AttemptMarker, bool, error) {
 			t.Error("marker read although the task worktree is absent")
-			return loomengine.ArbiterMarker{}, false, nil
+			return sheddriver.AttemptMarker{}, false, nil
 		}, noDirectory, battenshed.ChildArbiter{}, false, nil},
-		{"MarkerAbsent", true, marker(loomengine.ArbiterMarker{}, false, nil), noDirectory, battenshed.ChildArbiter{}, false, nil},
-		{"MarkerErrorReturned", true, marker(loomengine.ArbiterMarker{}, false, boom), noDirectory, battenshed.ChildArbiter{}, false, boom},
+		{"MarkerAbsent", true, marker(sheddriver.AttemptMarker{}, false, nil), noDirectory, battenshed.ChildArbiter{}, false, nil},
+		{"MarkerErrorReturned", true, marker(sheddriver.AttemptMarker{}, false, boom), noDirectory, battenshed.ChildArbiter{}, false, boom},
 		{"DirectoryErrorReturned", true, marker(held, true, nil), func() ([]reedengine.DirectoryRow, error) { return nil, boom }, battenshed.ChildArbiter{}, false, boom},
 		{"LiveStrandRow", true, marker(held, true, nil), rows(reedengine.DirectoryRow{Name: "ly:task:arbiter", GUID: "guid-1", Live: true}), battenshed.ChildArbiter{Deadline: deadline, Alive: true}, true, nil},
 		{"DeadStrandRow", true, marker(held, true, nil), rows(reedengine.DirectoryRow{Name: "ly:task:arbiter", GUID: "guid-1"}), battenshed.ChildArbiter{Deadline: deadline}, true, nil},
 		{"StrandRowMissing", true, marker(held, true, nil), rows(reedengine.DirectoryRow{Name: "ly:task:arbiter", GUID: "guid-2", Live: true}), battenshed.ChildArbiter{Deadline: deadline}, true, nil},
-		{"StrandlessMarkerReadsAlive", true, marker(loomengine.ArbiterMarker{Attempt: 1, Deadline: deadline}, true, nil), noDirectory, battenshed.ChildArbiter{Deadline: deadline, Alive: true}, true, nil},
-		{"TacklerMarkerWithItsLiveStrandRow", true, tacklerMark, rows(reedengine.DirectoryRow{Name: "ly:task:tackler", GUID: "guid-1", Live: true}), battenshed.ChildArbiter{Deadline: deadline, Alive: true}, true, nil},
-		{"TacklerMarkerWithoutItsStrandRow", true, tacklerMark, rows(), battenshed.ChildArbiter{Deadline: deadline}, true, nil},
+		{"StrandlessMarkerReadsAlive", true, marker(sheddriver.AttemptMarker{Attempt: 1, Deadline: deadline}, true, nil), noDirectory, battenshed.ChildArbiter{Deadline: deadline, Alive: true}, true, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -96,11 +96,11 @@ type circlingDeps struct {
 	arbiterCallerErr error
 	// arbiterHold reads the run's arbiter in-flight marker;
 	// found is false when no marker stands.
-	arbiterHold func() (marker loomengine.ArbiterMarker, found bool, err error)
+	arbiterHold func() (marker sheddriver.AttemptMarker, found bool, err error)
 	// endArbiterAttempt ends the arbiter attempt marker names, once the parent has recorded its decision over it.
 	// It marks the attempt overridden and stops its strand.
 	// concluded is the verdict of a conclusion the attempt had saved before the mark landed, empty when it had none.
-	endArbiterAttempt func(marker loomengine.ArbiterMarker) (concluded string, err error)
+	endArbiterAttempt func(marker sheddriver.AttemptMarker) (concluded string, err error)
 	// decisionPending reports whether the latest round at subdir carries a recorded circling decision not yet settled.
 	decisionPending func(subdir string) (bool, error)
 	// now reads the clock the marker's deadline is judged against.
@@ -384,7 +384,7 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 // it checks no identity beyond whether the caller is the run's arbiter strand.
 // overrides reports that such a caller settles over a standing hold, whose marker hold is:
 // its call then ends that attempt, so the arbiter's verdict never races the parent's decision.
-func settlerRefusal(deps circlingDeps, row string) (refusal string, hold loomengine.ArbiterMarker, overrides bool) {
+func settlerRefusal(deps circlingDeps, row string) (refusal string, hold sheddriver.AttemptMarker, overrides bool) {
 	if deps.arbiterCallerErr != nil {
 		return fmt.Sprintf("read the run's reed geometry to tell whether the caller is the run's arbiter: %s; %s", deps.arbiterCallerErr, circlingWayRetry), hold, false
 	}
@@ -407,13 +407,13 @@ func settlerRefusal(deps circlingDeps, row string) (refusal string, hold loomeng
 // It marks the attempt overridden, then stops its strand:
 // the one marker names, or the one the arbiter's call has recorded in the in-flight marker since.
 // concluded is the verdict of a conclusion the attempt had saved before the mark landed, empty when it had none.
-func endArbiterAttemptAt(target *lymcwd.Location, markerPath string, marker loomengine.ArbiterMarker) (concluded string, err error) {
+func endArbiterAttemptAt(target *lymcwd.Location, markerPath string, marker sheddriver.AttemptMarker) (concluded string, err error) {
 	dir := shedrun.ArbiterAttemptDir(target, shedrun.SelfRunID, marker.Attempt)
 	if err := loomengine.MarkArbiterOverridden(dir); err != nil {
 		return "", err
 	}
 	guid := marker.StrandGUID
-	current, found, err := loomengine.ReadArbiterMarker(markerPath)
+	current, found, err := sheddriver.ReadAttemptMarker(markerPath)
 	if err != nil {
 		return "", err
 	}
@@ -429,7 +429,7 @@ func endArbiterAttemptAt(target *lymcwd.Location, markerPath string, marker loom
 			return "", err
 		}
 	}
-	envelope, settled, err := loomengine.ReadArbiterEnvelope(loomengine.ArbiterEnvelopePath(dir))
+	envelope, settled, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](dir)
 	if err != nil || !settled || envelope.Cause == sheddriver.CauseOverridden {
 		return "", err
 	}
@@ -542,10 +542,10 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 		},
 		arbiterCaller:    arbiterCaller,
 		arbiterCallerErr: arbiterCallerErr,
-		arbiterHold: func() (loomengine.ArbiterMarker, bool, error) {
-			return loomengine.ReadArbiterMarker(markerPath)
+		arbiterHold: func() (sheddriver.AttemptMarker, bool, error) {
+			return sheddriver.ReadAttemptMarker(markerPath)
 		},
-		endArbiterAttempt: func(marker loomengine.ArbiterMarker) (string, error) {
+		endArbiterAttempt: func(marker sheddriver.AttemptMarker) (string, error) {
 			return endArbiterAttemptAt(target, markerPath, marker)
 		},
 		decisionPending: func(subdir string) (bool, error) {

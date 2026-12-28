@@ -1,4 +1,4 @@
-// tacklerconsume_test.go — tier 0 tests for consuming a tackler's resume verdict, over a real status file in a temp dir.
+// relaunch_test.go — tier 0 tests for a re-launch on a recorded attempt, over a real status file in a temp dir.
 
 package sheddriver
 
@@ -29,19 +29,26 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 		State:           shedengine.StateBlocked,
 		History:         []shedengine.HistoryEntry{{Producer: "Plan-Write", Outcome: shedengine.Done}, {Producer: "Plan-Bouncer", Outcome: shedengine.Done}},
 	}
-	resumeEnvelope := TacklerEnvelope{Verdict: TacklerVerdictResume, Reason: "safe"}
-	gotoPlanWriteEnvelope := TacklerEnvelope{Verdict: TacklerVerdictResume, Reason: "safe", Goto: "Plan-Write"}
+	const (
+		resumeEnvelope        = `{"verdict":"resume","reason":"safe"}`
+		gotoPlanWriteEnvelope = `{"verdict":"resume","reason":"safe","goto":"Plan-Write"}`
+	)
 	// verdictInEffect leaves the run as the verdict's own goto to Plan-Write would.
 	verdictInEffect := func(st *shedengine.Status) {
 		st.History = append(st.History, shedengine.HistoryEntry{Producer: "Plan-Write", Outcome: shedengine.OutcomeGoto})
 		st.CurrentProducer = "Plan-Write"
 		st.State = shedengine.StatePaused
 	}
+	pausedBefore := func(a *Attempt) { a.PauseBefore = "Plan-Bouncer" }
 	type consumeCase struct {
 		name string
-		// envelope is written as envelope.json unless nil.
-		envelope *TacklerEnvelope
-		applied  bool
+		// envelope is written as envelope.json unless empty.
+		envelope string
+		// verdictYAML is written as the agent's own verdict.yaml unless empty.
+		verdictYAML string
+		applied     bool
+		// spawn changes the attempt record before it is written.
+		spawn func(a *Attempt)
 		// statusWriteFails has a first call fail on the status write, so the asserted call is its retry.
 		statusWriteFails bool
 		// mutate changes the status file after the attempt recorded its stop key and pause conditions.
@@ -56,42 +63,85 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 	}
 	tests := []consumeCase{
 		{name: "missing envelope", wantErr: "unusable: the tackler call left no envelope"},
+		{name: "unparseable envelope", envelope: "{", wantErr: "unusable"},
+		{name: "hand-back envelope", envelope: `{"verdict":"hand-back","reason":"r","question":"q"}`, wantErr: "not a resume"},
 		{
-			name:     "hand-back envelope",
-			envelope: &TacklerEnvelope{Verdict: TacklerVerdictHandBack, Reason: "r", Question: "q"}, wantErr: "not a resume",
+			name:        "verdict file says resume under a precondition hand-back envelope",
+			envelope:    `{"verdict":"hand-back","reason":"r","question":"q","cause":"precondition"}`,
+			verdictYAML: tacklerResumeVerdict, wantErr: "not a resume",
 		},
-		{name: "already applied", envelope: &resumeEnvelope, applied: true, wantErr: "already applied"},
+		{name: "already applied", envelope: resumeEnvelope, applied: true, wantErr: "already applied"},
 		{
-			name: "stop key moved since the spawn", envelope: &resumeEnvelope,
+			name: "stop key moved since the spawn", envelope: resumeEnvelope,
 			mutate: func(st *shedengine.Status) {
 				st.History = append(st.History, shedengine.HistoryEntry{Producer: "Plan-Write", Outcome: shedengine.OutcomeGoto})
 			},
 			wantErr: "the run moved since the tackler spawned",
 		},
 		{
-			name: "pause condition added since the spawn", envelope: &resumeEnvelope,
+			name: "a plain pause left by an older binary is carried through", envelope: resumeEnvelope,
+			mutate:      func(st *shedengine.Status) { st.PauseRequested = true },
+			wantProduce: "Plan-Bouncer",
+		},
+		{
+			name: "pause condition added since the spawn", envelope: resumeEnvelope,
 			mutate:  func(st *shedengine.Status) { st.PauseBefore = "Plan-Bouncer" },
 			wantErr: "paused since the tackler spawned",
 		},
 		{
-			name: "verdict already in effect is consumed with no second goto", envelope: &gotoPlanWriteEnvelope,
+			name: "pause after a row added since the spawn", envelope: resumeEnvelope,
+			mutate:  func(st *shedengine.Status) { st.PauseAfter = "Plan-Write" },
+			wantErr: "paused since the tackler spawned",
+		},
+		{
+			name: "an unmoved run whose pause was cleared by hand is refused", envelope: resumeEnvelope,
+			spawn: pausedBefore, wantErr: "paused since the tackler spawned",
+		},
+		{
+			name: "verdict already in effect is consumed with no second goto", envelope: gotoPlanWriteEnvelope,
 			mutate: verdictInEffect, wantProduce: "Plan-Write", wantHistory: 3,
 		},
 		{
-			name: "a refusing guard refuses the goto and writes no applied mark", envelope: &gotoPlanWriteEnvelope,
+			name: "a pause the goto cleared does not refuse the in-effect admit", envelope: gotoPlanWriteEnvelope,
+			spawn: pausedBefore, mutate: verdictInEffect, wantProduce: "Plan-Write", wantHistory: 3,
+		},
+		{
+			name: "a pause added since the spawn refuses the in-effect admit", envelope: gotoPlanWriteEnvelope,
+			mutate: func(st *shedengine.Status) {
+				verdictInEffect(st)
+				st.PauseAfter = "Plan-Write"
+			},
+			wantErr: "paused since the tackler spawned",
+		},
+		{
+			name: "moved by a goto to another row is refused", envelope: gotoPlanWriteEnvelope,
+			mutate: func(st *shedengine.Status) {
+				st.History = append(st.History, shedengine.HistoryEntry{Producer: "Plan-Bouncer", Outcome: shedengine.OutcomeGoto})
+				st.State = shedengine.StatePaused
+			},
+			wantErr: "the run moved",
+		},
+		{
+			name: "moved by a goto and then stepped is refused", envelope: gotoPlanWriteEnvelope,
+			mutate: func(st *shedengine.Status) {
+				verdictInEffect(st)
+				st.History = append(st.History, shedengine.HistoryEntry{Producer: "Plan-Write", Outcome: shedengine.Stuck})
+				verdictInEffect(st)
+			},
+			wantErr: "the run moved",
+		},
+		{
+			name: "a refusing guard refuses the goto and writes no applied mark", envelope: gotoPlanWriteEnvelope,
 			guard:   func(string) (string, error) { return "a settled review would re-run", nil },
 			wantErr: "a settled review would re-run",
 		},
-		{name: "resume without a goto leaves the status as it was", envelope: &resumeEnvelope, wantProduce: "Plan-Bouncer"},
-		{
-			name:     "resume with a goto moves the run",
-			envelope: &TacklerEnvelope{Verdict: TacklerVerdictResume, Reason: "safe", Goto: "Plan-Write"}, wantProduce: "Plan-Write",
-		},
+		{name: "resume without a goto leaves the status as it was", envelope: resumeEnvelope, wantProduce: "Plan-Bouncer"},
+		{name: "resume with a goto moves the run", envelope: gotoPlanWriteEnvelope, wantProduce: "Plan-Write"},
 	}
 	// Windows and root both ignore the permission bits that make the status write fail.
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		tests = append(tests, consumeCase{
-			name: "a retry after a failed status write moves the run", envelope: &gotoPlanWriteEnvelope,
+			name: "a retry after a failed status write moves the run", envelope: gotoPlanWriteEnvelope,
 			statusWriteFails: true, wantProduce: "Plan-Write", wantHistory: 3,
 		})
 	}
@@ -107,28 +157,30 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(statusLock), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := state.WriteJSON(statusPath, statusLock, baseStatus); err != nil {
+			attempt := Attempt{Number: 1, StopKey: StopKeyOf(baseStatus)}
+			if tt.spawn != nil {
+				tt.spawn(&attempt)
+			}
+			if err := WriteAttempt(attemptDir, attempt); err != nil {
 				t.Fatal(err)
 			}
-			if err := WriteTacklerAttempt(attemptDir, TacklerAttempt{Number: 1, StopKey: StopKeyOf(baseStatus)}); err != nil {
-				t.Fatal(err)
+			if tt.envelope != "" {
+				writeTacklerFile(t, AttemptEnvelopePath(attemptDir), tt.envelope)
 			}
-			if tt.envelope != nil {
-				if err := WriteTacklerEnvelope(TacklerEnvelopePath(attemptDir), *tt.envelope); err != nil {
-					t.Fatal(err)
-				}
+			if tt.verdictYAML != "" {
+				writeTacklerFile(t, AttemptVerdictPath(attemptDir), tt.verdictYAML)
 			}
 			if tt.applied {
-				if err := MarkTacklerApplied(attemptDir); err != nil {
+				if err := MarkAttemptApplied(attemptDir); err != nil {
 					t.Fatal(err)
 				}
 			}
+			written := baseStatus
 			if tt.mutate != nil {
-				written := baseStatus
 				tt.mutate(&written)
-				if err := state.WriteJSON(statusPath, statusLock, written); err != nil {
-					t.Fatal(err)
-				}
+			}
+			if err := state.WriteJSON(statusPath, statusLock, written); err != nil {
+				t.Fatal(err)
 			}
 			producers := []shedengine.ProducerDef{{Name: "Plan-Write"}, {Name: "Plan-Bouncer"}, {Name: "Publish"}}
 
@@ -144,8 +196,8 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 					t.Fatalf("consume error with an unwritable status directory = %v; want the status write's permission error", err)
 				}
 				permkit.Chmod(t, root, 0o755)
-				if applied, err := TacklerApplied(attemptDir); err != nil || applied {
-					t.Errorf("TacklerApplied() after the failed status write = %v, %v; want false, nil", applied, err)
+				if applied, err := AttemptApplied(attemptDir); err != nil || applied {
+					t.Errorf("AttemptApplied() after the failed status write = %v, %v; want false, nil", applied, err)
 				}
 			}
 
@@ -161,7 +213,7 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 				if statusAfter, readErr := os.ReadFile(statusPath); readErr != nil || !bytes.Equal(statusBefore, statusAfter) {
 					t.Errorf("status file changed on a refusal: %s -> %s (read error %v)", statusBefore, statusAfter, readErr)
 				}
-				if applied, _ := TacklerApplied(attemptDir); applied != tt.applied {
+				if applied, _ := AttemptApplied(attemptDir); applied != tt.applied {
 					t.Errorf("applied mark = %v after a refusal; want %v, as before the call", applied, tt.applied)
 				}
 				return
@@ -170,7 +222,7 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 			if err != nil {
 				t.Fatalf("consume error = %v; want nil", err)
 			}
-			if applied, _ := TacklerApplied(attemptDir); !applied {
+			if applied, _ := AttemptApplied(attemptDir); !applied {
 				t.Error("applied mark is absent after a consumed attempt; want it written")
 			}
 			got, _, readErr := state.ReadJSON[shedengine.Status](statusPath, statusLock)
@@ -179,6 +231,9 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 			}
 			if got.CurrentProducer != tt.wantProduce {
 				t.Errorf("current producer = %q; want %q", got.CurrentProducer, tt.wantProduce)
+			}
+			if got.PauseRequested != written.PauseRequested {
+				t.Errorf("pause_requested = %v; want %v, as before the call", got.PauseRequested, written.PauseRequested)
 			}
 			if tt.wantHistory != 0 && len(got.History) != tt.wantHistory {
 				t.Errorf("history length = %d; want %d", len(got.History), tt.wantHistory)

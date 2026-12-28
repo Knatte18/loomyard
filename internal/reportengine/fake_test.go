@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/haltnote"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -369,7 +370,7 @@ func parentRoundFiles(number int, delivered bool, pings int, alignmentState, ver
 // The attempt.json file holds attempt,
 // and a verdict.yaml file holds verdictYAML unless that is empty.
 // An applied mark is written when applied is true.
-func arbiterAttemptFiles(t *testing.T, slug string, number int, attempt loomengine.ArbiterAttempt, verdictYAML string, applied bool) map[string]string {
+func arbiterAttemptFiles(t *testing.T, slug string, number int, attempt sheddriver.Attempt, verdictYAML string, applied bool) map[string]string {
 	t.Helper()
 
 	attempt.Number = number

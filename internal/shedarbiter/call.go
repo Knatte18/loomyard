@@ -5,14 +5,12 @@ package shedarbiter
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -109,7 +107,6 @@ type Call struct {
 	in     Input
 	status shedengine.Status
 	stop   stopEnvelope
-	key    sheddriver.StopKey
 }
 
 // wayForward returns the clause deps' refusals end with.
@@ -142,7 +139,7 @@ func NewCall(deps Deps, in Input) (*Call, error) {
 	if err := json.Unmarshal(data, &stop); err != nil {
 		return nil, refusal(deps, "status or envelope unreadable: the stop envelope %s: %v", in.EnvelopePath, err)
 	}
-	return &Call{deps: deps, in: in, status: status, stop: stop, key: sheddriver.StopKeyOf(status)}, nil
+	return &Call{deps: deps, in: in, status: status, stop: stop}, nil
 }
 
 // Settle returns the validated verdict for the call's stop:
@@ -151,214 +148,79 @@ func NewCall(deps Deps, in Input) (*Call, error) {
 // It spawns at most the run's arbiter spawn budget of agents, a count no restart resets,
 // and it moves no run itself.
 func (c *Call) Settle() (loomengine.ArbiterEnvelope, error) {
-	attempts, err := loomengine.ListArbiterAttempts(c.deps.ArbiterDir)
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
-	for i := len(attempts) - 1; i >= 0; i-- {
-		if attempts[i].StopKey != c.key {
-			continue
-		}
-		// A row that halts again after the parent's resume can leave the stop key unchanged.
-		closed, err := c.deps.Closed(c.key, attempts[i].SpawnedAt)
-		if err != nil {
-			return loomengine.ArbiterEnvelope{}, err
-		}
-		if closed {
-			continue
-		}
-		return c.settleExisting(attempts[i])
-	}
-	return c.settleFresh(attempts)
+	settings := c.deps.Settings
+	return sheddriver.Judge[loomengine.ArbiterEnvelope]{
+		Role:         loomengine.ArbiterRole,
+		RunID:        c.in.RunID,
+		Status:       c.status,
+		AttemptsRoot: c.deps.ArbiterDir,
+		AttemptDir:   c.deps.AttemptDir,
+		MarkerPath:   c.deps.MarkerPath,
+		ModelChoice:  settings.ModelChoice,
+		Timeout:      settings.Timeout,
+		Shuttle:      c.deps.Shuttle,
+		Now:          c.deps.Now,
+		Closed:       c.deps.Closed,
+		PausedWithin: c.deps.PausedWithin,
+		WayForward:   wayForward(c.deps),
+		Prepare:      c.prepare,
+		Spec: func(prompt, dir, engine string) shuttleengine.Spec {
+			return Spec(prompt, sheddriver.AttemptVerdictPath(dir), engine, settings)
+		},
+		Gate: func(dir string) shuttleengine.GateSpec { return VerdictGate(sheddriver.AttemptVerdictPath(dir)) },
+		HasVerdict: func(dir string) bool {
+			_, found, err := loomengine.ReadArbiterVerdict(sheddriver.AttemptVerdictPath(dir))
+			return found || err != nil
+		},
+		Conclude: c.conclude,
+		HandBack: c.handOn,
+		AppliedAgain: func(attempt sheddriver.Attempt) error {
+			return refusal(c.deps, "an applied resume left the stop key unchanged: attempt %d was applied and the run stopped at the same place", attempt.Number)
+		},
+		StartFailed: func(_ sheddriver.Attempt, err error) (loomengine.ArbiterEnvelope, error) {
+			return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: start the arbiter agent: %w; %s", err, wayForward(c.deps))
+		},
+		// The marker is the hold on the settling verbs, so it stands before the agent can run its first command:
+		// the start can return as late as the session's end.
+		MarksBeforeStart: true,
+		Overridden:       loomengine.ArbiterOverridden,
+		AbsentCause: func(marked bool) string {
+			if marked {
+				return sheddriver.CauseDied
+			}
+			return sheddriver.CauseMissing
+		},
+	}.Settle()
 }
 
-// settleExisting settles the stop from attempt, the newest one for it, spawning nothing.
-func (c *Call) settleExisting(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
-	applied, err := loomengine.ArbiterApplied(attempt.Dir)
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
-	if applied {
-		return loomengine.ArbiterEnvelope{}, refusal(c.deps, "an applied resume left the stop key unchanged: attempt %d was applied and the run stopped at the same place", attempt.Number)
-	}
-	marker, markerFound, markerErr := loomengine.ReadArbiterMarker(c.deps.MarkerPath)
-	// A marker with no strand was written before a start that never recorded its strand,
-	// so it tells nothing the attempt record does not.
-	markerOwned := markerErr == nil && markerFound && marker.Attempt == attempt.Number && marker.StrandGUID != ""
-	guid := attempt.StrandGUID
-	if markerOwned {
-		guid = marker.StrandGUID
-	}
-	if _, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir)); found || verdictErr != nil {
-		if guid == "" {
-			return c.conclude(attempt)
-		}
-		return c.stopAndConclude(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
-	}
-	if markerErr != nil {
-		return loomengine.ArbiterEnvelope{}, markerErr
-	}
-	// The run's parent settled the stop while this attempt's strand ran, so the strand is stopped rather than waited on.
-	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
-	if overridden && guid != "" {
-		return c.stopAndHandOn(attempt, guid, sheddriver.CauseOverridden, overriddenReason)
-	}
-	markerOfAttempt := markerFound && marker.Attempt == attempt.Number
-	extended, err := c.extendDeadline(&attempt, guid, markerOfAttempt)
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
-	if extended && markerOwned {
-		marker.Deadline = attempt.Deadline
-	}
-	now := c.deps.Now()
-	switch {
-	case markerOwned && !now.Before(marker.Deadline):
-		return c.stopAndHandOn(attempt, marker.StrandGUID, sheddriver.CauseTimeout, "the arbiter ran past its deadline")
-	case markerOwned:
-		return c.attachAndConclude(attempt, marker.StrandGUID, marker.Deadline.Sub(now), sheddriver.CauseDied)
-	case attempt.Deadline.After(now):
-		return c.attachAndConclude(attempt, attempt.StrandGUID, attempt.Deadline.Sub(now), sheddriver.CauseMissing)
-	}
-	return c.handOn(attempt, sheddriver.CauseMissing, "the arbiter left no verdict")
-}
-
-// attachAndConclude waits on the live arbiter of attempt for at most remaining and concludes the attempt.
-// guid is the strand a failed wait stops; when it is empty the attached run's own strand is stopped.
-// absentCause is the cause of the hand-on when no arbiter is live and none left a verdict.
-func (c *Call) attachAndConclude(attempt loomengine.ArbiterAttempt, guid string, remaining time.Duration, absentCause string) (loomengine.ArbiterEnvelope, error) {
-	result, found, err := c.attach(attempt, remaining)
-	if err == nil && !found {
-		return c.concludeUnattached(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid, absentCause)
-	}
-	if guid == "" {
-		guid = result.StrandGUID
-	}
-	return c.concludeWait(attempt, result, err, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
-}
-
-// concludeUnattached concludes attempt when there is no live arbiter to wait on.
-// A verdict on disk wins, else the attempt reads as a hand-on with absentCause.
-// The strand guid names is stopped through stop either way; an empty guid stops nothing.
-func (c *Call) concludeUnattached(attempt loomengine.ArbiterAttempt, stop func() error, guid, absentCause string) (loomengine.ArbiterEnvelope, error) {
-	const detail = "no arbiter is live for the attempt and it left no verdict"
-	_, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir))
-	hasVerdict := found || verdictErr != nil
-	switch {
-	case hasVerdict && guid != "":
-		return c.stopAndConclude(attempt, stop, guid)
-	case hasVerdict:
-		return c.conclude(attempt)
-	case guid != "":
-		return c.stopRunAndHandOn(attempt, stop, guid, absentCause, detail)
-	}
-	return c.handOn(attempt, absentCause, detail)
-}
-
-// attach waits on a live arbiter of attempt for at most remaining.
-func (c *Call) attach(attempt loomengine.ArbiterAttempt, remaining time.Duration) (shuttleengine.Result, bool, error) {
-	verdictPath := loomengine.ArbiterVerdictPath(attempt.Dir)
-	spec := Spec("", verdictPath, c.deps.Shuttle.EngineName(c.deps.Settings.ModelChoice), c.deps.Settings)
-	spec.Timeout = remaining
-	return c.deps.Shuttle.AttachIfLive(spec, VerdictGate(verdictPath))
-}
-
-// extendDeadline moves attempt's deadline out so the arbiter's working time, not the wall time, bounds its run.
-// The time since the spawn that a pause covered the run counts toward no deadline.
-// Neither does the time the run of strand guid waited at usage limits.
-// A paused time or usage-limit wait that cannot be read counts as none and is only logged;
-// an empty guid has no wait to read.
-// It reports false and changes nothing when the extended deadline is not later than the current deadline or than now.
-// Otherwise it rewrites the attempt record with the new deadline, and with writeMarker the in-flight marker too.
-func (c *Call) extendDeadline(attempt *loomengine.ArbiterAttempt, guid string, writeMarker bool) (bool, error) {
-	now := c.deps.Now()
-	paused, err := c.deps.PausedWithin(attempt.SpawnedAt, now)
-	if err != nil {
-		logger.Warn("loom: arbiter paused time unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
-		paused = 0
-	}
-	var waited time.Duration
-	if guid != "" {
-		waited, err = c.deps.Shuttle.UsageLimitWaitWithin(guid, attempt.SpawnedAt, now)
-		if err != nil {
-			logger.Warn("loom: arbiter usage-limit wait unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
-			waited = 0
-		}
-	}
-	deadline := attempt.SpawnedAt.Add(c.deps.Settings.Timeout + paused + waited)
-	if !deadline.After(attempt.Deadline) || !deadline.After(now) {
-		return false, nil
-	}
-	attempt.Deadline = deadline
-	if err := loomengine.WriteArbiterAttempt(attempt.Dir, *attempt); err != nil {
-		return false, err
-	}
-	if !writeMarker {
-		return true, nil
-	}
-	marker := loomengine.ArbiterMarker{Attempt: attempt.Number, StrandGUID: guid, Deadline: deadline}
-	if err := c.writeMarker(marker, "deadline extended"); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// writeMarker writes marker as the in-flight marker and logs the write with why,
-// so the run's log shows when the hold on the settling verbs stood, and with which strand and deadline.
-func (c *Call) writeMarker(marker loomengine.ArbiterMarker, why string) error {
-	if err := loomengine.WriteArbiterMarker(c.deps.MarkerPath, marker); err != nil {
-		return err
-	}
-	logger.Info("loom: arbiter marker written", "run", c.in.RunID, "attempt", marker.Attempt, "strand", marker.StrandGUID, "deadline", marker.Deadline, "why", why)
-	return nil
-}
-
-// removeMarker removes the in-flight marker and logs the removal with why.
-func (c *Call) removeMarker(why string) error {
-	if err := loomengine.RemoveArbiterMarker(c.deps.MarkerPath); err != nil {
-		return err
-	}
-	logger.Info("loom: arbiter marker removed", "run", c.in.RunID, "why", why)
-	return nil
-}
-
-// settleFresh spawns a new arbiter for an eligible stop within the spawn budget, and settles the stop from it.
-func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
+// prepare returns the inputs and prompt of a fresh attempt whose files belong in dir.
+// The stop must be one the arbiter may settle, and used must be within the spawn budget.
+func (c *Call) prepare(dir, engine string, used int) (sheddriver.Attempt, string, error) {
+	var none sheddriver.Attempt
 	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.deps.Stop)
 	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
+		return none, "", err
 	}
-	settings := c.deps.Settings
-	if settings.MaxSpawns == 0 {
+	maxSpawns := c.deps.Settings.MaxSpawns
+	if maxSpawns == 0 {
 		// The budget may be the run's own module's key rather than shed.yaml's, so the text names both.
-		return loomengine.ArbiterEnvelope{}, refusal(c.deps, "off: the run's arbiter spawn budget is 0; the run's own module key sets it, else %s", sheddriver.ArbiterMaxSpawnsName())
+		return none, "", refusal(c.deps, "off: the run's arbiter spawn budget is 0; the run's own module key sets it, else %s", sheddriver.ArbiterMaxSpawnsName())
 	}
-	if len(attempts) >= settings.MaxSpawns {
-		return loomengine.ArbiterEnvelope{}, refusal(c.deps, "spawn budget spent: the run has used %d of its %d arbiter spawns", len(attempts), settings.MaxSpawns)
+	if used >= maxSpawns {
+		return none, "", refusal(c.deps, "spawn budget spent: the run has used %d of its %d arbiter spawns", used, maxSpawns)
 	}
-
-	var snapshot *sheddriver.WorktreeSnapshot
-	var changes map[string]string
+	attempt := sheddriver.Attempt{EnvelopePath: c.in.EnvelopePath, ReportPath: c.in.ReportPath, CaseBriefPath: c.in.CaseBriefPath}
 	if c.deps.Worktree != nil {
-		read, err := c.deps.Worktree.Snapshot()
+		snapshot, err := c.deps.Worktree.Snapshot()
 		if err != nil {
-			return loomengine.ArbiterEnvelope{}, refusal(c.deps, "the worktree could not be read before the spawn: %v", err)
+			return none, "", refusal(c.deps, "the worktree could not be read before the spawn: %v", err)
 		}
-		snapshot = &read
-		changes, err = c.deps.Worktree.Changes()
+		attempt.Snapshot = &snapshot
+		attempt.Changes, err = c.deps.Worktree.Changes()
 		if err != nil {
-			return loomengine.ArbiterEnvelope{}, refusal(c.deps, "the worktree's uncommitted paths could not be read before the spawn: %v", err)
+			return none, "", refusal(c.deps, "the worktree's uncommitted paths could not be read before the spawn: %v", err)
 		}
 	}
-
-	number := 1
-	if len(attempts) > 0 {
-		number = attempts[len(attempts)-1].Number + 1
-	}
-	dir := c.deps.AttemptDir(number)
 
 	promptInput := c.deps.Prompt
 	promptInput.RunID = c.in.RunID
@@ -367,151 +229,26 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 	promptInput.BriefPath = briefPath
 	promptInput.CaseBriefPath = c.in.CaseBriefPath
 	promptInput.HandBackPath = c.in.HandBackPath
-	promptInput.VerdictPath = loomengine.ArbiterVerdictPath(dir)
+	promptInput.VerdictPath = sheddriver.AttemptVerdictPath(dir)
 	promptInput.AmendmentTarget = c.deps.AmendmentTarget()
 	promptInput.MayEdit = c.deps.Worktree != nil
 	if stop.EscalationCause == shedadapters.EscalationBudget {
 		promptInput.BudgetFacts = c.budgetPromptFacts()
 	}
 	promptInput.ExtraRound = c.extraRoundReading()
-	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
 	prompt, err := Prompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
+		return none, "", err
 	}
-
-	now := c.deps.Now()
-	attempt := loomengine.ArbiterAttempt{
-		Number:        number,
-		StopKey:       c.key,
-		PauseBefore:   c.status.PauseBefore,
-		PauseAfter:    c.status.PauseAfter,
-		SpawnedAt:     now,
-		Deadline:      now.Add(settings.Timeout),
-		EnvelopePath:  c.in.EnvelopePath,
-		ReportPath:    c.in.ReportPath,
-		CaseBriefPath: c.in.CaseBriefPath,
-		Snapshot:      snapshot,
-		Changes:       changes,
-		Dir:           dir,
-	}
-	if err := loomengine.WriteArbiterAttempt(dir, attempt); err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
-	if err := os.WriteFile(loomengine.ArbiterPromptPath(dir), []byte(prompt), 0o644); err != nil {
-		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: write the attempt's prompt: %w", err)
-	}
-
-	// The marker is the hold on the settling verbs, so it stands before the agent can run its first command:
-	// the start can return as late as the session's end.
-	if err := c.writeMarker(loomengine.ArbiterMarker{Attempt: number, Deadline: attempt.Deadline}, "before the start"); err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
-	logger.Info("loom: arbiter spawn", "run", c.in.RunID, "attempt", number, "producer", c.status.CurrentProducer, "state", string(c.status.State), "deadline", attempt.Deadline)
-	run, err := c.deps.Shuttle.Start(Spec(prompt, promptInput.VerdictPath, engine, settings), VerdictGate(promptInput.VerdictPath))
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: start the arbiter agent: %w; %s", errors.Join(err, c.removeMarker("the start failed")), wayForward(c.deps))
-	}
-	attempt.StrandGUID = run.StrandGUID()
-	if err := c.recordStartedArbiter(dir, attempt); err != nil {
-		// The run must not proceed beside a live arbiter nothing tracks,
-		// and the hold stays while the arbiter may still be live.
-		if stopErr := run.Stop(); stopErr != nil {
-			return loomengine.ArbiterEnvelope{}, fmt.Errorf("%w; stopping the arbiter strand %s also failed: %v", err, attempt.StrandGUID, stopErr)
-		}
-		return loomengine.ArbiterEnvelope{}, errors.Join(err, c.removeMarker("the started strand was not recorded"))
-	}
-	// The run's parent may have settled the stop before the start recorded a strand it could stop.
-	// A mark that does not read is left to the conclusion, which reads it again and returns the error.
-	if overridden, err := loomengine.ArbiterOverridden(dir); err == nil && overridden {
-		return c.stopRunAndHandOn(attempt, run.Stop, attempt.StrandGUID, sheddriver.CauseOverridden, overriddenReason)
-	}
-
-	result, waitErr := run.Wait()
-	return c.concludeWait(attempt, result, waitErr, run.Stop, attempt.StrandGUID)
+	return attempt, prompt, nil
 }
 
-// recordStartedArbiter saves the started arbiter's strand in its attempt record and in the in-flight marker.
-func (c *Call) recordStartedArbiter(dir string, attempt loomengine.ArbiterAttempt) error {
-	if err := loomengine.WriteArbiterAttempt(dir, attempt); err != nil {
-		return err
-	}
-	marker := loomengine.ArbiterMarker{Attempt: attempt.Number, StrandGUID: attempt.StrandGUID, Deadline: attempt.Deadline}
-	return c.writeMarker(marker, "the start returned")
-}
-
-// concludeWait concludes attempt after a wait ended with result and waitErr.
-// A verdict on disk wins whatever the wait reported, and the strand is stopped through stop.
-// A timeout extends the deadline by the time a pause covered the run and the time the run waited at usage limits;
-// when that moves it past now, the arbiter gets the remainder.
-// Otherwise a run that did not finish is stopped through stop and reads as a hand-on.
-func (c *Call) concludeWait(attempt loomengine.ArbiterAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (loomengine.ArbiterEnvelope, error) {
-	for {
-		if _, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir)); found || verdictErr != nil {
-			return c.stopAndConclude(attempt, stop, guid)
-		}
-		switch {
-		case waitErr != nil:
-			return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseDied, fmt.Sprintf("waiting on the arbiter failed: %v", waitErr))
-		case result.Outcome == shuttleengine.OutcomeTimeout:
-			extended, err := c.extendDeadline(&attempt, guid, true)
-			if err != nil {
-				return loomengine.ArbiterEnvelope{}, err
-			}
-			if !extended {
-				return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseTimeout, "the arbiter ran past its deadline")
-			}
-			var found bool
-			result, found, waitErr = c.attach(attempt, attempt.Deadline.Sub(c.deps.Now()))
-			if waitErr == nil && !found {
-				return c.concludeUnattached(attempt, stop, guid, sheddriver.CauseMissing)
-			}
-			if guid == "" {
-				guid = result.StrandGUID
-			}
-			stop = func() error { return c.deps.Shuttle.StopStrand(guid) }
-		case result.Outcome == shuttleengine.OutcomeAPIError:
-			return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseAPIError, fmt.Sprintf("the arbiter's session failed on an API error: %s", result.APIError))
-		case result.Outcome != shuttleengine.OutcomeDone:
-			return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseDied, fmt.Sprintf("the arbiter ended %s without a verdict", result.Outcome))
-		default:
-			return c.handOn(attempt, sheddriver.CauseMissing, "the arbiter finished without writing a verdict")
-		}
-	}
-}
-
-// stopAndHandOn stops strand guid, logs it and reads the attempt as a hand-on with cause.
-func (c *Call) stopAndHandOn(attempt loomengine.ArbiterAttempt, guid, cause, detail string) (loomengine.ArbiterEnvelope, error) {
-	return c.stopRunAndHandOn(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid, cause, detail)
-}
-
-// stopRunAndHandOn runs stop, logs it and reads the attempt as a hand-on with cause.
-// A failed stop is returned as an error:
-// the arbiter may still be live, and the run must not proceed beside it.
-func (c *Call) stopRunAndHandOn(attempt loomengine.ArbiterAttempt, stop func() error, guid, cause, detail string) (loomengine.ArbiterEnvelope, error) {
-	logger.Warn("loom: arbiter stopped", "run", c.in.RunID, "attempt", attempt.Number, "strand", guid, "cause", cause)
-	if err := stop(); err != nil {
-		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: stop the arbiter strand %s: %w; %s", guid, err, wayForward(c.deps))
-	}
-	return c.handOn(attempt, cause, detail)
-}
-
-// stopAndConclude runs stop to end the strand guid names, then concludes attempt from its verdict file.
-// An arbiter that wrote its verdict has no work left, and its idle session would otherwise stand until removed by hand.
-// A stop that fails is logged and the verdict still stands, since the strand then stays as it would without the stop.
-func (c *Call) stopAndConclude(attempt loomengine.ArbiterAttempt, stop func() error, guid string) (loomengine.ArbiterEnvelope, error) {
-	if err := stop(); err != nil {
-		logger.Warn("loom: arbiter strand not ended after its verdict", "run", c.in.RunID, "attempt", attempt.Number, "strand", guid, "error", err)
-	}
-	return c.conclude(attempt)
-}
-
-// conclude validates the attempt's verdict file and finishes the call with it.
+// conclude returns the envelope of the attempt's verdict file, once the verdict is validated.
 // A resume is handed on when the worktree the arbiter left fails readEdits or the resume's precondition;
 // an agent's own hand-on keeps its question, followed by the arbiter's commits and any problem with the worktree.
 // Every hand-on also withdraws a recorded decision the budget rules close.
 // An attempt the run's parent overrode is handed on with cause overridden, whatever its verdict.
-func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
+func (c *Call) conclude(attempt sheddriver.Attempt) (loomengine.ArbiterEnvelope, error) {
 	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
@@ -519,7 +256,7 @@ func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEn
 	if overridden {
 		return c.handOn(attempt, sheddriver.CauseOverridden, overriddenReason)
 	}
-	verdict, found, err := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir))
+	verdict, found, err := loomengine.ReadArbiterVerdict(sheddriver.AttemptVerdictPath(attempt.Dir))
 	if err != nil {
 		return c.handOn(attempt, sheddriver.CauseUnparseable, err.Error())
 	}
@@ -550,14 +287,14 @@ func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEn
 		Verbs:       verdict.Verbs,
 		Attempt:     attempt.Number,
 		AttemptDir:  attempt.Dir,
-		VerdictPath: loomengine.ArbiterVerdictPath(attempt.Dir),
+		VerdictPath: sheddriver.AttemptVerdictPath(attempt.Dir),
 		Commits:     edits.commits,
 	}
 	if verdict.Verdict == loomengine.ArbiterVerdictResume {
 		envelope.Relaunch = fmt.Sprintf("lym shed step %s --until-stop --arbiter-attempt %d", c.deps.RelaunchRunID, attempt.Number)
 		envelope.Rulings = verdict.Rulings
 	}
-	return c.finish(envelope)
+	return envelope, nil
 }
 
 // resumePrecondition returns what stops a resume from being sound at the call's stop, or empty when nothing does.
@@ -604,57 +341,38 @@ func (c *Call) resumePrecondition(verdict loomengine.ArbiterVerdict, commits []s
 	return ""
 }
 
-// handOn finishes the call with a hand-on the call made itself, over the edits the arbiter left in the worktree.
-func (c *Call) handOn(attempt loomengine.ArbiterAttempt, cause, detail string) (loomengine.ArbiterEnvelope, error) {
+// handOn returns the envelope of a hand-on the call made itself, over the edits the arbiter left in the worktree.
+func (c *Call) handOn(attempt sheddriver.Attempt, cause, detail string) (loomengine.ArbiterEnvelope, error) {
 	return c.handOnWith(attempt, c.readEdits(attempt), cause, detail)
 }
 
-// handOnWith finishes the call with a hand-on the call made itself.
+// handOnWith returns the envelope of a hand-on the call made itself.
 // Its question names cause and, for an API error, the error itself;
 // it then names the arbiter's commits and any problem with the worktree, which the envelope also lists.
 // On an attempt the run's parent overrode, the hand-on carries cause overridden.
 // It then withdraws no decision, since the decision on record is the parent's own.
-func (c *Call) handOnWith(attempt loomengine.ArbiterAttempt, edits attemptEdits, cause, detail string) (loomengine.ArbiterEnvelope, error) {
+func (c *Call) handOnWith(attempt sheddriver.Attempt, edits attemptEdits, cause, detail string) (loomengine.ArbiterEnvelope, error) {
+	envelope := loomengine.ArbiterEnvelope{
+		Verdict:     loomengine.ArbiterVerdictHandOn,
+		Attempt:     attempt.Number,
+		AttemptDir:  attempt.Dir,
+		VerdictPath: sheddriver.AttemptVerdictPath(attempt.Dir),
+		Commits:     edits.commits,
+	}
 	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
 	if overridden {
-		return c.finish(loomengine.ArbiterEnvelope{
-			Verdict:     loomengine.ArbiterVerdictHandOn,
-			Reason:      overriddenReason,
-			Question:    edits.appendTo(overriddenQuestion),
-			Cause:       sheddriver.CauseOverridden,
-			Attempt:     attempt.Number,
-			AttemptDir:  attempt.Dir,
-			VerdictPath: loomengine.ArbiterVerdictPath(attempt.Dir),
-			Commits:     edits.commits,
-		})
+		envelope.Reason, envelope.Cause = overriddenReason, sheddriver.CauseOverridden
+		envelope.Question = edits.appendTo(overriddenQuestion)
+		return envelope, nil
 	}
-	question := fmt.Sprintf("The arbiter could not settle this stop (%s); decide it yourself and report the choice in the stop report.", sheddriver.HandBackQuestionCause(cause, detail))
 	withdrawn, err := c.withdrawClosedDecision(attempt)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
-	return c.finish(loomengine.ArbiterEnvelope{
-		Verdict:     loomengine.ArbiterVerdictHandOn,
-		Reason:      detail,
-		Question:    edits.appendTo(question) + withdrawn,
-		Cause:       cause,
-		Attempt:     attempt.Number,
-		AttemptDir:  attempt.Dir,
-		VerdictPath: loomengine.ArbiterVerdictPath(attempt.Dir),
-		Commits:     edits.commits,
-	})
-}
-
-// finish removes the in-flight marker and saves envelope in its attempt directory.
-func (c *Call) finish(envelope loomengine.ArbiterEnvelope) (loomengine.ArbiterEnvelope, error) {
-	if err := c.removeMarker("the stop is settled"); err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
-	if err := loomengine.WriteArbiterEnvelope(loomengine.ArbiterEnvelopePath(envelope.AttemptDir), envelope); err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
+	envelope.Reason, envelope.Cause = detail, cause
+	envelope.Question = edits.appendTo(sheddriver.HandBackQuestion(loomengine.ArbiterRole, cause, detail)) + withdrawn
 	return envelope, nil
 }

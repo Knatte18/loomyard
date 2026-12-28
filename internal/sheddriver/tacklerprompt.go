@@ -96,18 +96,17 @@ func pathOrNone(path string) string {
 
 // tacklerSpec composes the shuttleengine.Spec the tackler session launches from.
 // engine is the engine the prompt was rendered for, and must be the engine settings' model choice resolves to.
-// settings are the resolved tackler settings.
+// settings are the resolved tackler settings, and rowName is the row the run stopped at.
 //
 // The prompt is the tackler's whole procedure.
-// The verdict file is the only output file.
-// The case brief is not an output file, since only an escalate writes it;
-// caseBriefPath reaches the prompt input alone, which is why it is not read here.
+// The verdict file is the only output file; the case brief is none, since only an escalate writes it.
 // NameOverride is left empty so a second attempt numbers its role.
 // Segment is the coordinator, the driver's, because the tackler acts for the driver.
 // Interactive is false, the autonomous posture, which adds the operator-prompt deny an unattended session needs.
 // ForkSubagents is false and Parent is empty: the tackler spawns nothing and has no session to message.
-func tacklerSpec(prompt, verdictPath, caseBriefPath, engine string, settings TacklerSettings) shuttleengine.Spec {
+func tacklerSpec(prompt, verdictPath, rowName, engine string, settings TacklerSettings) shuttleengine.Spec {
 	return shuttleengine.Spec{
+		RowName:         rowName,
 		Prompt:          prompt,
 		PromptEngine:    engine,
 		ConfigRole:      agentconfig.RoleTackler,

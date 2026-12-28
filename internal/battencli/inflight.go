@@ -5,7 +5,6 @@ package battencli
 
 import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 )
@@ -18,7 +17,7 @@ import (
 // a directory with no live row, as with no reed session, reads as not alive.
 // A marker with no strand guid also reads alive:
 // it is written before the agent starts and gets its strand only once the start returns.
-func arbiterInFlightFrom(present bool, readMarker func() (loomengine.ArbiterMarker, bool, error), directory func() ([]reedengine.DirectoryRow, error)) (battenshed.ChildArbiter, bool, error) {
+func arbiterInFlightFrom(present bool, readMarker func() (sheddriver.AttemptMarker, bool, error), directory func() ([]reedengine.DirectoryRow, error)) (battenshed.ChildArbiter, bool, error) {
 	if !present {
 		return battenshed.ChildArbiter{}, false, nil
 	}
@@ -39,13 +38,4 @@ func arbiterInFlightFrom(present bool, readMarker func() (loomengine.ArbiterMark
 		}
 	}
 	return battenshed.ChildArbiter{Deadline: marker.Deadline}, true, nil
-}
-
-// readTacklerAsArbiterMarker reads the tackler marker at path as an arbiter marker of its attempt, strand and deadline.
-func readTacklerAsArbiterMarker(path string) (loomengine.ArbiterMarker, bool, error) {
-	marker, found, err := sheddriver.ReadTacklerMarker(path)
-	if err != nil || !found {
-		return loomengine.ArbiterMarker{}, false, err
-	}
-	return loomengine.ArbiterMarker{Attempt: marker.Attempt, StrandGUID: marker.StrandGUID, Deadline: marker.Deadline}, true, nil
 }

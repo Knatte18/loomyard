@@ -57,9 +57,9 @@ func TestArbiterVerb_RecordsNotesAndRulings(t *testing.T) {
 			status := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: loomshed.NameCodeBouncer}
 			attemptDir := func(number int) string { return filepath.Join(root, "arbiter", "attempt-"+strconv.Itoa(number)) }
 			// The stop's attempt already left its verdict, so the verb settles it with no spawn.
-			attempt := loomengine.ArbiterAttempt{Number: 1, StopKey: sheddriver.StopKeyOf(status)}
-			if err := loomengine.WriteArbiterAttempt(attemptDir(1), attempt); err != nil {
-				t.Fatalf("WriteArbiterAttempt() = %v; want nil", err)
+			attempt := sheddriver.Attempt{Number: 1, StopKey: sheddriver.StopKeyOf(status)}
+			if err := sheddriver.WriteAttempt(attemptDir(1), attempt); err != nil {
+				t.Fatalf("WriteAttempt() = %v; want nil", err)
 			}
 			verdict := "verdict: resume\nreason: the accept is recorded\nverbs:\n  - lym loom circling accept task-a\n"
 			facts := shedadapters.EscalationFacts{
@@ -71,7 +71,7 @@ func TestArbiterVerb_RecordsNotesAndRulings(t *testing.T) {
 				verdict += "rulings:\n  - finding: D1\n    call: keep the guard\n    follow_up:\n      title: Set the hub key\n      body: the guard needs the key\n      labels: [config]\n"
 				facts = shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision, Decision: shedadapters.CirclingAccept}
 			}
-			if err := os.WriteFile(loomengine.ArbiterVerdictPath(attemptDir(1)), []byte(verdict), 0o644); err != nil {
+			if err := os.WriteFile(sheddriver.AttemptVerdictPath(attemptDir(1)), []byte(verdict), 0o644); err != nil {
 				t.Fatalf("WriteFile(verdict) = %v; want nil", err)
 			}
 			envelopePath := filepath.Join(root, "stop-envelope.json")

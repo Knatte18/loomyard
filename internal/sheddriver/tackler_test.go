@@ -260,16 +260,16 @@ func (f *tacklerFixture) settle() (TacklerEnvelope, error) {
 }
 
 // priorAttempt writes an attempt for the fixture's current stop, with its deadline offset from now.
-func (f *tacklerFixture) priorAttempt(number int, deadlineIn time.Duration) TacklerAttempt {
+func (f *tacklerFixture) priorAttempt(number int, deadlineIn time.Duration) Attempt {
 	f.t.Helper()
-	attempt := TacklerAttempt{
+	attempt := Attempt{
 		Number:     number,
 		StopKey:    StopKeyOf(f.status),
 		SpawnedAt:  f.now.Add(-5 * time.Minute),
 		Deadline:   f.now.Add(deadlineIn),
 		StrandGUID: "old-guid",
 	}
-	if err := WriteTacklerAttempt(f.attemptDir(number), attempt); err != nil {
+	if err := WriteAttempt(f.attemptDir(number), attempt); err != nil {
 		f.t.Fatal(err)
 	}
 	attempt.Dir = f.attemptDir(number)
@@ -321,8 +321,8 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			name: "spent budget starts nothing",
 			setup: func(f *tacklerFixture) {
 				f.settings.MaxSpawns = 1
-				other := TacklerAttempt{Number: 1, StopKey: StopKey{CurrentProducer: "PR-Gate", HistoryLength: 1, State: "awaiting"}}
-				if err := WriteTacklerAttempt(f.attemptDir(1), other); err != nil {
+				other := Attempt{Number: 1, StopKey: StopKey{CurrentProducer: "PR-Gate", HistoryLength: 1, State: "awaiting"}}
+				if err := WriteAttempt(f.attemptDir(1), other); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -405,19 +405,19 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			tt.setup(f)
 
 			type captured struct {
-				attempt TacklerAttempt
-				marker  TacklerMarker
+				attempt Attempt
+				marker  AttemptMarker
 				prompt  string
 			}
 			var atWait captured
 			var attachSpec shuttleengine.Spec
 			writeVerdict := func() {
-				writeTacklerFile(t, TacklerVerdictPath(f.attemptDir(1)), tacklerResumeVerdict)
+				writeTacklerFile(t, AttemptVerdictPath(f.attemptDir(1)), tacklerResumeVerdict)
 			}
 			f.fake.onWait = func(shuttleengine.Spec) {
-				atWait.attempt, _ = ReadTacklerAttempt(f.attemptDir(1))
-				atWait.marker, _, _ = ReadTacklerMarker(f.markerPath())
-				data, _ := os.ReadFile(TacklerPromptPath(f.attemptDir(1)))
+				atWait.attempt, _ = ReadAttempt(f.attemptDir(1))
+				atWait.marker, _, _ = ReadAttemptMarker(f.markerPath())
+				data, _ := os.ReadFile(AttemptPromptPath(f.attemptDir(1)))
 				atWait.prompt = string(data)
 				if f.fake.waitResult.Outcome == "" {
 					writeVerdict()
@@ -465,10 +465,10 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 					t.Errorf("gate of start or attach %d = %d entries; want an ungated tackler", i, len(gate))
 				}
 			}
-			if _, found, _ := ReadTacklerMarker(f.markerPath()); found {
+			if _, found, _ := ReadAttemptMarker(f.markerPath()); found {
 				t.Error("marker still present after the call finished; want it removed")
 			}
-			if stored, found, err := ReadTacklerEnvelope(TacklerEnvelopePath(f.attemptDir(1))); err != nil || !found || stored != envelope {
+			if stored, found, err := ReadAttemptEnvelope[TacklerEnvelope](f.attemptDir(1)); err != nil || !found || stored != envelope {
 				t.Errorf("envelope.json = %+v, found %v, error %v; want the returned envelope %+v", stored, found, err, envelope)
 			}
 			if tt.wantStarts == 0 {
@@ -476,7 +476,7 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			}
 
 			spec := f.fake.starts[0]
-			verdictPath := TacklerVerdictPath(f.attemptDir(1))
+			verdictPath := AttemptVerdictPath(f.attemptDir(1))
 			if spec.Role != TacklerRole || !reflect.DeepEqual(spec.OutputFiles, []string{verdictPath}) || spec.ModelChoice != f.settings.ModelChoice || spec.Timeout != 10*time.Minute {
 				t.Errorf("spec = role %q, outputs %v, model %+v, timeout %v; want the tackler role over %q, the resolved model and 10m", spec.Role, spec.OutputFiles, spec.ModelChoice, spec.Timeout, verdictPath)
 			}
@@ -520,14 +520,14 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			if f.noSnapshot {
 				wantSnapshot = WorktreeSnapshot{}
 			}
-			wantAttempt := TacklerAttempt{
-				Number: 1, StopKey: StopKeyOf(f.status), Snapshot: wantSnapshot, SpawnedAt: f.now, Deadline: f.now.Add(10 * time.Minute),
+			wantAttempt := Attempt{
+				Number: 1, StopKey: StopKeyOf(f.status), Snapshot: &wantSnapshot, SpawnedAt: f.now, Deadline: f.now.Add(10 * time.Minute),
 				StrandGUID: "guid-1", EnvelopePath: f.envelope, ReportPath: f.reportPath, Dir: f.attemptDir(1),
 			}
 			if !reflect.DeepEqual(atWait.attempt, wantAttempt) {
 				t.Errorf("attempt.json at the wait = %+v; want %+v", atWait.attempt, wantAttempt)
 			}
-			if want := (TacklerMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: f.now.Add(10 * time.Minute)}); atWait.marker != want {
+			if want := (AttemptMarker{Attempt: 1, StrandGUID: "guid-1", Deadline: f.now.Add(10 * time.Minute)}); atWait.marker != want {
 				t.Errorf("marker at the wait = %+v; want %+v", atWait.marker, want)
 			}
 			if atWait.prompt != spec.Prompt || !strings.Contains(spec.Prompt, verdictPath) || !strings.Contains(spec.Prompt, f.envelope) {
@@ -541,7 +541,7 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 				if attachSpec.Timeout != wantDeadline.Sub(f.now) {
 					t.Errorf("re-attach timeout = %v; want %v, the deadline moved out by the paused and usage-limit wait time", attachSpec.Timeout, wantDeadline.Sub(f.now))
 				}
-				if moved, _ := ReadTacklerAttempt(f.attemptDir(1)); !moved.Deadline.Equal(wantDeadline) {
+				if moved, _ := ReadAttempt(f.attemptDir(1)); !moved.Deadline.Equal(wantDeadline) {
 					t.Errorf("attempt.json deadline = %v; want %v", moved.Deadline, wantDeadline)
 				}
 			}
@@ -568,7 +568,7 @@ func TestTacklerCall_RenderFailureSpendsNoSpawn(t *testing.T) {
 	}
 	f.stencilsDir = ""
 	f.fake.onWait = func(shuttleengine.Spec) {
-		writeTacklerFile(t, TacklerVerdictPath(f.attemptDir(1)), tacklerResumeVerdict)
+		writeTacklerFile(t, AttemptVerdictPath(f.attemptDir(1)), tacklerResumeVerdict)
 	}
 	envelope, err := f.settle()
 	if err != nil {
@@ -585,7 +585,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		setup func(f *tacklerFixture, attempt TacklerAttempt)
+		setup func(f *tacklerFixture, attempt Attempt)
 		// wantErr is the sentinel the call returns;
 		// empty rows expect an envelope.
 		wantErr error
@@ -604,17 +604,17 @@ func TestTacklerCall_Rerun(t *testing.T) {
 	}{
 		{
 			name: "verdict on disk is returned with no start and its strand ended",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+			setup: func(f *tacklerFixture, attempt Attempt) {
+				writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerResumeVerdict)
 			},
 			wantAttempt: 1, wantStopped: []string{"old-guid"},
 		},
 		{
 			name: "verdict on disk with an owned marker ends the marker's strand",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
-				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(time.Minute)}
-				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *tacklerFixture, attempt Attempt) {
+				writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerResumeVerdict)
+				marker := AttemptMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(time.Minute)}
+				if err := WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -622,17 +622,17 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "live attempt within its deadline is attached for the remaining time",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+			setup: func(f *tacklerFixture, attempt Attempt) {
 				f.fake.attachFound = true
 				f.fake.onAttach = func(shuttleengine.Spec) {
-					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+					writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerResumeVerdict)
 				}
 			},
 			wantAttempt: 1, wantAttaches: 1, wantTimeout: 5 * time.Minute, wantStopped: []string{"old-guid"},
 		},
 		{
 			name: "attempt with no live run and no verdict reads hand-back missing",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+			setup: func(f *tacklerFixture, attempt Attempt) {
 				f.fake.attachFound = false
 			},
 			wantAttempt: 1, wantAttaches: 1, wantTimeout: 5 * time.Minute, wantCause: CauseMissing,
@@ -640,9 +640,9 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "marker past its deadline is stopped and reads hand-back timeout",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
-				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *tacklerFixture, attempt Attempt) {
+				marker := AttemptMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
+				if err := WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -651,15 +651,15 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "marker past its deadline over a long usage-limit wait is attached for the extended remainder",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
-				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *tacklerFixture, attempt Attempt) {
+				marker := AttemptMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
+				if err := WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 				f.fake.usageWait = 8 * time.Minute
 				f.fake.attachFound = true
 				f.fake.onAttach = func(shuttleengine.Spec) {
-					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+					writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerResumeVerdict)
 				}
 			},
 			deadlinePassed: true,
@@ -668,11 +668,11 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "attempt past its deadline with no marker over paused time extends the attempt record only",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+			setup: func(f *tacklerFixture, attempt Attempt) {
 				f.paused = 8 * time.Minute
 				f.fake.attachFound = true
 				f.fake.onAttach = func(shuttleengine.Spec) {
-					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+					writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerResumeVerdict)
 				}
 			},
 			deadlinePassed: true,
@@ -681,16 +681,16 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "marker past its deadline with an unreadable pause record still extends by the usage-limit wait",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
-				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+			setup: func(f *tacklerFixture, attempt Attempt) {
+				marker := AttemptMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
+				if err := WriteAttemptMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
 				f.pausedErr = errors.New("pause record unreadable")
 				f.fake.usageWait = 8 * time.Minute
 				f.fake.attachFound = true
 				f.fake.onAttach = func(shuttleengine.Spec) {
-					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+					writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerResumeVerdict)
 				}
 			},
 			deadlinePassed: true,
@@ -699,9 +699,9 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "applied attempt returns ErrTacklerResumeReturned",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
-				if err := MarkTacklerApplied(attempt.Dir); err != nil {
+			setup: func(f *tacklerFixture, attempt Attempt) {
+				writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerResumeVerdict)
+				if err := MarkAttemptApplied(attempt.Dir); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -709,18 +709,18 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		},
 		{
 			name: "attempt already handed to the parent is skipped for a fresh one",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
-				writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerHandBackVerdict)
+			setup: func(f *tacklerFixture, attempt Attempt) {
+				writeTacklerFile(t, AttemptVerdictPath(attempt.Dir), tacklerHandBackVerdict)
 				f.closed = func(time.Time) bool { return true }
 				f.fake.onWait = func(shuttleengine.Spec) {
-					writeTacklerFile(t, TacklerVerdictPath(f.attemptDir(2)), tacklerResumeVerdict)
+					writeTacklerFile(t, AttemptVerdictPath(f.attemptDir(2)), tacklerResumeVerdict)
 				}
 			},
 			wantAttempt: 2, wantStarts: 1,
 		},
 		{
 			name: "attempt already handed to the parent still counts toward the budget",
-			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+			setup: func(f *tacklerFixture, attempt Attempt) {
 				f.settings.MaxSpawns = 1
 				f.closed = func(time.Time) bool { return true }
 			},
@@ -738,14 +738,14 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			}
 			tt.setup(f, f.priorAttempt(1, deadlineIn))
 			var atAttach struct {
-				attempt     TacklerAttempt
-				marker      TacklerMarker
+				attempt     Attempt
+				marker      AttemptMarker
 				markerFound bool
 			}
 			setupOnAttach := f.fake.onAttach
 			f.fake.onAttach = func(spec shuttleengine.Spec) {
-				atAttach.attempt, _ = ReadTacklerAttempt(f.attemptDir(1))
-				atAttach.marker, atAttach.markerFound, _ = ReadTacklerMarker(f.markerPath())
+				atAttach.attempt, _ = ReadAttempt(f.attemptDir(1))
+				atAttach.marker, atAttach.markerFound, _ = ReadAttemptMarker(f.markerPath())
 				if setupOnAttach != nil {
 					setupOnAttach(spec)
 				}
@@ -881,7 +881,7 @@ func TestTacklerCall_VerdictOutcomes(t *testing.T) {
 			}
 			f.fake.onWait = func(shuttleengine.Spec) {
 				dir := f.attemptDir(1)
-				writeTacklerFile(t, TacklerVerdictPath(dir), tt.verdict)
+				writeTacklerFile(t, AttemptVerdictPath(dir), tt.verdict)
 				if strings.HasPrefix(tt.verdict, "verdict: escalate") {
 					writeTacklerFile(t, TacklerCaseBriefPath(dir), tt.caseBrief)
 				}
@@ -908,7 +908,7 @@ func TestTacklerCall_VerdictOutcomes(t *testing.T) {
 			if tt.wantCause != "" && envelope.Question == "" {
 				t.Error("a hand-back the call made carries no question for the run's parent")
 			}
-			prompt, readErr := os.ReadFile(TacklerPromptPath(f.attemptDir(1)))
+			prompt, readErr := os.ReadFile(AttemptPromptPath(f.attemptDir(1)))
 			if readErr != nil {
 				t.Fatalf("read the spawn's prompt file: %v", readErr)
 			}

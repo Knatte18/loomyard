@@ -1,6 +1,6 @@
-// tacklerrecords.go declares the records a run's tackler leaves on disk.
-// The records are the role name, the verdict words, the worktree snapshot, the attempt's files and the in-flight marker.
-// Every function takes the directory or path it works on.
+// tacklerrecords.go declares what only a tackler's attempt holds:
+// the role name, the verdict file and its words, the case brief and the envelope.
+// It also declares the worktree snapshot.
 
 package sheddriver
 
@@ -12,7 +12,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -23,19 +22,13 @@ const TacklerRole = "tackler"
 
 // The three verdict words a tackler writes.
 const (
-	TacklerVerdictResume   = "resume"
+	TacklerVerdictResume   = ResumeVerdict
 	TacklerVerdictHandBack = "hand-back"
 	TacklerVerdictEscalate = "escalate"
 )
 
-const (
-	tacklerAttemptFileName   = "attempt.json"
-	tacklerPromptFileName    = "prompt.md"
-	tacklerVerdictFileName   = "verdict.yaml"
-	tacklerCaseBriefFileName = "case-brief.md"
-	tacklerEnvelopeFileName  = "envelope.json"
-	tacklerAppliedFileName   = "applied"
-)
+// tacklerCaseBriefFileName is the case brief's file name in an attempt directory.
+const tacklerCaseBriefFileName = "case-brief.md"
 
 // WorktreeSnapshot is the state of a worktree a tackler must leave as it found it:
 // the HEAD commit, the branch, and the content hash of every dirty path.
@@ -52,94 +45,8 @@ func (s WorktreeSnapshot) Equal(other WorktreeSnapshot) bool {
 	return s.Head == other.Head && s.Branch == other.Branch && maps.Equal(s.Dirty, other.Dirty)
 }
 
-// TacklerAttempt is attempt.json: the record of an attempt, written before its tackler spawns,
-// so the attempt counts against the spawn budget whatever happens next.
-type TacklerAttempt struct {
-	Number       int              `json:"number"`
-	StopKey      StopKey          `json:"stop_key"`
-	PauseBefore  string           `json:"pause_before"`
-	PauseAfter   string           `json:"pause_after"`
-	Snapshot     WorktreeSnapshot `json:"snapshot"`
-	SpawnedAt    time.Time        `json:"spawned_at"`
-	Deadline     time.Time        `json:"deadline"`
-	EnvelopePath string           `json:"envelope_path"`
-	ReportPath   string           `json:"report_path"`
-	StrandGUID   string           `json:"strand_guid"`
-
-	// Dir is the attempt's directory, filled by the readers and never serialized.
-	Dir string `json:"-"`
-}
-
-// WriteTacklerAttempt creates the attempt directory dir and writes a as its attempt.json.
-func WriteTacklerAttempt(dir string, a TacklerAttempt) error {
-	return writeRecordJSON(filepath.Join(dir, tacklerAttemptFileName), a)
-}
-
-// ReadTacklerAttempt reads the attempt.json in dir, and sets the result's Dir to dir.
-func ReadTacklerAttempt(dir string) (TacklerAttempt, error) {
-	a, found, err := findTacklerAttempt(dir)
-	if err != nil {
-		return TacklerAttempt{}, err
-	}
-	if !found {
-		return TacklerAttempt{}, fmt.Errorf("sheddriver:tackler attempt directory %q has no %s", dir, tacklerAttemptFileName)
-	}
-	return a, nil
-}
-
-// findTacklerAttempt reads the attempt.json in dir, and sets the result's Dir to dir;
-// an absent file returns found false.
-func findTacklerAttempt(dir string) (a TacklerAttempt, found bool, err error) {
-	found, err = readRecordJSON(filepath.Join(dir, tacklerAttemptFileName), &a)
-	if err != nil || !found {
-		return TacklerAttempt{}, false, err
-	}
-	a.Dir = dir
-	return a, true, nil
-}
-
-// ListTacklerAttempts reads every subdirectory of tacklerDir as an attempt, sorted by Number.
-// An absent tacklerDir lists none.
-// A subdirectory without attempt.json holds an attempt that never began, and is skipped.
-func ListTacklerAttempts(tacklerDir string) ([]TacklerAttempt, error) {
-	return ListAttempts(tacklerDir, findTacklerAttempt, func(a TacklerAttempt) int { return a.Number })
-}
-
-// NewestTacklerAttempt returns the newest attempt directory recorded for key under tacklerDir.
-// The directory is empty when there is none;
-// applied reports whether that attempt carries the applied mark.
-func NewestTacklerAttempt(tacklerDir string, key StopKey) (dir string, applied bool, err error) {
-	attempts, err := ListTacklerAttempts(tacklerDir)
-	if err != nil {
-		return "", false, err
-	}
-	for i := len(attempts) - 1; i >= 0; i-- {
-		if attempts[i].StopKey == key {
-			dir = attempts[i].Dir
-			break
-		}
-	}
-	if dir == "" {
-		return "", false, nil
-	}
-	applied, err = TacklerApplied(dir)
-	if err != nil {
-		return "", false, err
-	}
-	return dir, applied, nil
-}
-
-// TacklerPromptPath names the prompt.md of the attempt directory dir.
-func TacklerPromptPath(dir string) string { return filepath.Join(dir, tacklerPromptFileName) }
-
-// TacklerVerdictPath names the verdict.yaml of the attempt directory dir.
-func TacklerVerdictPath(dir string) string { return filepath.Join(dir, tacklerVerdictFileName) }
-
 // TacklerCaseBriefPath names the case-brief.md of the attempt directory dir, which only an escalate writes.
 func TacklerCaseBriefPath(dir string) string { return filepath.Join(dir, tacklerCaseBriefFileName) }
-
-// TacklerEnvelopePath names the envelope.json of the attempt directory dir.
-func TacklerEnvelopePath(dir string) string { return filepath.Join(dir, tacklerEnvelopeFileName) }
 
 // TacklerVerdict is verdict.yaml, the agent's own result.
 // Verdict is TacklerVerdictResume, TacklerVerdictHandBack or TacklerVerdictEscalate.
@@ -188,78 +95,4 @@ type TacklerEnvelope struct {
 	AttemptDir    string `json:"attempt_dir"`
 	VerdictPath   string `json:"verdict_path"`
 	CaseBriefPath string `json:"case_brief_path"`
-}
-
-// WriteTacklerEnvelope writes e at path, creating its directory.
-func WriteTacklerEnvelope(path string, e TacklerEnvelope) error {
-	return writeRecordJSON(path, e)
-}
-
-// ReadTacklerEnvelope reads the envelope at path;
-// an absent file returns found false.
-func ReadTacklerEnvelope(path string) (TacklerEnvelope, bool, error) {
-	var e TacklerEnvelope
-	found, err := readRecordJSON(path, &e)
-	if err != nil || !found {
-		return TacklerEnvelope{}, false, err
-	}
-	return e, true, nil
-}
-
-// MarkTacklerApplied writes the applied mark in attempt directory dir, recording that the re-launch consumed it.
-func MarkTacklerApplied(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("sheddriver:create tackler attempt directory: %w", err)
-	}
-	if err := os.WriteFile(tacklerAppliedPath(dir), nil, 0o644); err != nil {
-		return fmt.Errorf("sheddriver:write tackler applied mark: %w", err)
-	}
-	return nil
-}
-
-// tacklerAppliedPath names the applied mark of the attempt directory dir.
-func tacklerAppliedPath(dir string) string { return filepath.Join(dir, tacklerAppliedFileName) }
-
-// TacklerApplied reports whether the attempt directory dir carries the applied mark.
-func TacklerApplied(dir string) (bool, error) {
-	_, err := os.Stat(tacklerAppliedPath(dir))
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("sheddriver:stat tackler applied mark: %w", err)
-	}
-	return true, nil
-}
-
-// TacklerMarker is the ephemeral in-flight marker: it exists while a tackler of the run may be live.
-type TacklerMarker struct {
-	Attempt    int       `json:"attempt"`
-	StrandGUID string    `json:"strand_guid"`
-	Deadline   time.Time `json:"deadline"`
-}
-
-// WriteTacklerMarker writes m at path, creating its directory.
-func WriteTacklerMarker(path string, m TacklerMarker) error {
-	return writeRecordJSON(path, m)
-}
-
-// ReadTacklerMarker reads the marker at path;
-// an absent file returns found false.
-func ReadTacklerMarker(path string) (TacklerMarker, bool, error) {
-	var m TacklerMarker
-	found, err := readRecordJSON(path, &m)
-	if err != nil || !found {
-		return TacklerMarker{}, false, err
-	}
-	return m, true, nil
-}
-
-// RemoveTacklerMarker removes the marker at path;
-// an absent one is not an error.
-func RemoveTacklerMarker(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("sheddriver:remove tackler marker: %w", err)
-	}
-	return nil
 }
