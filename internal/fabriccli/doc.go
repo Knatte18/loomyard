@@ -153,6 +153,7 @@
 // A merge task's darn writer may run these verbs in its own worktree:
 // `merge-in`, `merge-stage`, `merge --continue` and `merge --abort`.
 // A sampler session may run the same four in its own worktree.
+// Either is refused them in any other worktree of the real hub.
 // The in-flight warning on `merge-in` names the Weaver run.
 // An already-up-to-date `merge-in` and a hard failure carry no `warnings` key.
 //

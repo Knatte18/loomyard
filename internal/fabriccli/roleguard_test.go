@@ -231,28 +231,64 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		}
 	})
 
-	t.Run("a merge task's writer and a sampler session run the merge verbs and no other mutating form", func(t *testing.T) {
+	t.Run("a merge task's writer and a sampler session run only the merge verbs, in their own worktree alone", func(t *testing.T) {
 		mergeVerbs := [][]string{{"merge-in", "main"}, {"merge-stage", "path"}, {"merge", "--continue"}, {"merge", "--abort"}}
-		refusedForms := [][]string{{"merge", "branch"}, {"push"}, {"commit"}}
+		otherForms := [][]string{{"merge", "branch"}, {"push"}, {"commit"}}
 
-		for _, strand := range []string{"ly:beam-merge-in:darn", "ly:beam-merge-in-2:darn", "ly:rewrite:sampler"} {
-			t.Setenv(agentname.StrandNameEnv, strand)
-			for _, args := range mergeVerbs {
-				if _, out := runUnderParent(t, args...); strings.Contains(out, refusalMarker) {
-					t.Errorf("%v under %s was refused: %s", args, strand, out)
-				}
-			}
-			for _, args := range refusedForms {
-				if code, out := runUnderParent(t, args...); code != 1 || !strings.Contains(out, refusalMarker) {
-					t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, strand, code, out)
-				}
+		hub := t.TempDir()
+		recordShortname(t, hub, "ly")
+		mergeTask := fakeWorktree(t, hub, "beam-merge-in")
+		numberedMergeTask := fakeWorktree(t, hub, "beam-merge-in-2")
+		sampler := fakeWorktree(t, hub, "rewrite")
+		plainTask := fakeWorktree(t, hub, "beam-task")
+		otherHub := t.TempDir()
+		recordShortname(t, otherHub, "zz")
+		sameSlugInOtherHub := fakeWorktree(t, otherHub, "beam-merge-in")
+
+		// A worktree anchored at its subdirectory sub, the one directory the merge verbs run from there.
+		anchoredHub := t.TempDir()
+		recordShortname(t, anchoredHub, "ly")
+		anchored := fakeWorktree(t, anchoredHub, "beam-merge-in")
+		for _, dir := range []string{anchored + weftname.Suffix, filepath.Join(anchored, "sub")} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
 			}
 		}
-		for _, strand := range []string{"ly:beam-task:darn", "ly:beam-merge-in:code-fix"} {
-			t.Setenv(agentname.StrandNameEnv, strand)
-			for _, args := range mergeVerbs {
-				if code, out := runUnderParent(t, args...); code != 1 || !strings.Contains(out, refusalMarker) {
-					t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, strand, code, out)
+		if err := os.WriteFile(filepath.Join(anchored+weftname.Suffix, lymcwd.AnchorFileName), []byte("sub\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		nestedRepository := fakeWorktree(t, mergeTask, "nested")
+
+		tests := []struct {
+			name    string
+			strand  string
+			cwd     string
+			forms   [][]string
+			refused bool
+		}{
+			{"WriterInOwnWorktree", "ly:beam-merge-in:darn", mergeTask, mergeVerbs, false},
+			{"NumberedMergeTasksWriterInOwnWorktree", "ly:beam-merge-in-2:darn", numberedMergeTask, mergeVerbs, false},
+			{"SamplerInOwnWorktree", "ly:rewrite:sampler", sampler, mergeVerbs, false},
+			{"WriterAtASubfolderAnchor", "ly:beam-merge-in:darn", filepath.Join(anchored, "sub"), mergeVerbs, false},
+			{"WriterInAnotherWorktree", "ly:beam-merge-in:darn", plainTask, mergeVerbs, true},
+			{"SamplerInAnotherWorktree", "ly:rewrite:sampler", mergeTask, mergeVerbs, true},
+			{"WriterInASameSlugWorktreeOfAnotherHub", "ly:beam-merge-in:darn", sameSlugInOtherHub, mergeVerbs, true},
+			{"WriterInARepositoryInsideItsWorktree", "ly:beam-merge-in:darn", nestedRepository, mergeVerbs, true},
+			{"WritersOtherForms", "ly:beam-merge-in:darn", mergeTask, otherForms, true},
+			{"NumberedMergeTasksWritersOtherForms", "ly:beam-merge-in-2:darn", numberedMergeTask, otherForms, true},
+			{"SamplersOtherForms", "ly:rewrite:sampler", sampler, otherForms, true},
+			{"WriterOfAPlainTask", "ly:beam-task:darn", plainTask, mergeVerbs, true},
+			{"AnotherRoleOfAMergeTask", "ly:beam-merge-in:code-fix", mergeTask, mergeVerbs, true},
+		}
+		for _, tt := range tests {
+			t.Setenv(agentname.StrandNameEnv, tt.strand)
+			for _, args := range tt.forms {
+				code, out := runUnderParentIn(t, tt.cwd, args...)
+				if refused := strings.Contains(out, refusalMarker); refused != tt.refused {
+					t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, tt.strand, refused, tt.refused, out)
+				}
+				if tt.refused && code != 1 {
+					t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, args, tt.strand, code)
 				}
 			}
 		}

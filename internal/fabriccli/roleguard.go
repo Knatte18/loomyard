@@ -135,14 +135,18 @@ func ownWorktreeLocation(worktree string, name agentname.Name) (*lymcwd.Location
 }
 
 // ownPairLocation returns the location of the strand name's own worktree for dir.
-// It reports false unless dir is that worktree or its records sibling.
+// It reports false unless the worktree nearest at or above dir is that worktree or its records sibling.
 // dir is judged where it lands, with the symlinks of its deepest existing ancestor resolved.
 func ownPairLocation(dir string, name agentname.Name) (*lymcwd.Location, bool) {
 	current, ok := resolveThroughExistingAncestor(dir)
 	if !ok {
 		return nil, false
 	}
-	return ownWorktreeLocation(worktreeOwningRecordsDir(current), name)
+	worktree := worktreeOwningRecordsDir(current)
+	if enclosing, err := lymcwd.ResolveWorktree(worktree); err == nil {
+		worktree = worktreeOwningRecordsDir(enclosing.WorktreePath())
+	}
+	return ownWorktreeLocation(worktree, name)
 }
 
 // benchPairProfiles are the run profiles whose darn writer makes its own bench pairs.
@@ -240,7 +244,26 @@ func taskSessionRefusal(verb, strandName string) string {
 		verb, strandName, sandboxRootRel, sandboxRootRel)
 }
 
-// mergeTaskVerb reports whether this invocation of cmd is one a merge in the session's own worktree needs:
+// mergeWayForward is the clause the refusal of a merge verb carries for a role that may run it in its own worktree.
+const mergeWayForward = "; a merge task's writer and a sampler session run merge-in, merge-stage, merge --continue and " +
+	"merge --abort themselves, from their own task worktree"
+
+// mergeRole reports whether name is a role that merges in its own worktree: a merge task's writer or a sampler session.
+func mergeRole(name agentname.Name) bool {
+	return darnengine.IsMergeTaskWriter(name) || agentname.MatchesRole(name.Role, samplerengine.Role)
+}
+
+// inOwnPair reports whether this invocation of cmd acts in the strand name's own worktree or its records sibling.
+func inOwnPair(cmd *cobra.Command, name agentname.Name) bool {
+	cwd, err := lymcwd.CwdFrom(cmd.Context())
+	if err != nil {
+		return false
+	}
+	_, own := ownPairLocation(cwd, name)
+	return own
+}
+
+// mergeTaskVerb reports whether this invocation of cmd is one a merge task needs:
 // merge-in, merge-stage, and merge in its --continue and --abort forms.
 func mergeTaskVerb(cmd *cobra.Command) bool {
 	switch cmd.Name() {
@@ -277,7 +300,7 @@ func readerVerb(cmd *cobra.Command) bool {
 // A sandboxed role is a name that parses with a slug and a role other than the orch.
 // An unset, empty, unparseable or slug-free name passes.
 // The hidden teardown child of a removal passes, and so does a push by hand, which the shell guard refuses instead.
-// A merge task's writer and a sampler session pass on the merge verbs.
+// A merge task's writer and a sampler session pass on the merge verbs in their own worktree.
 // A darn writer on a research, groundwork or driver run passes on adding and removing its own bench pairs.
 // It does so from its task worktree.
 // Any verb passes when the directory it acts in lies under the sandbox root of the role's own worktree.
@@ -297,7 +320,8 @@ func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 		return ""
 	}
 	benchAdmitted, benchErr := benchPairVerb(cmd, name)
-	if readerVerb(cmd) || ((darnengine.IsMergeTaskWriter(name) || agentname.MatchesRole(name.Role, samplerengine.Role)) && mergeTaskVerb(cmd)) || benchAdmitted {
+	merges := mergeRole(name) && mergeTaskVerb(cmd)
+	if readerVerb(cmd) || benchAdmitted || (merges && inOwnPair(cmd, name)) {
 		return ""
 	}
 	if target, err := verbTargetDir(cmd); err == nil && inOwnSandboxRoot(target, name) {
@@ -310,6 +334,14 @@ func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 		refusal += "; " + benchErr.Error()
 	case darnengine.IsWriter(name) && slices.Contains(benchPairVerbs, cmd.Name()):
 		refusal += benchPairWayForward(name.Slug)
+	case merges:
+		refusal += mergeWayForward
+		// A worktree that cannot be resolved is refused even when it is the role's own, so the cause goes with it.
+		if target, err := verbTargetDir(cmd); err == nil {
+			if _, err := lymcwd.ResolveInside(target); err != nil {
+				refusal += "; " + err.Error()
+			}
+		}
 	}
 	return refusal
 }
