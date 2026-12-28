@@ -1,6 +1,8 @@
 // taskguard.go holds the guards that judge which session a board write comes from.
 // It refuses a run agent's task creation or promotion, bar the triage strand's and those of a sandbox owner's run,
 // and stamps the notes a run of the board's own hub adds with the slug its agent's name carries.
+// It refuses a run agent, with the same exceptions, a release of a draft task, a change of a run status but to done,
+// and a change of a done task or project to another status or kind.
 // It refuses a dobby's run relay every write but a user note, and its autonomy module every write but a note's removal.
 
 package boardengine
@@ -172,26 +174,64 @@ func checkTaskCreation(strandName, triageStrand string, sandboxOwnerRun func() (
 	}
 	for _, task := range after {
 		if task.Kind == KindTask && !wasTask[task.Slug] {
-			return refuseTaskCreation(strandName, task.Slug, sandboxOwnerRun)
+			return refuseUnlessSandboxOwner(sandboxOwnerRun,
+				fmt.Sprintf("the run session %s cannot make %q a task: only the operator decides what becomes a task", strandName, task.Slug),
+				"file the follow-up as a note with `lym board upsert` and \"kind\":\"note\", which the operator may promote")
 		}
 	}
 	return nil
 }
 
-// refuseTaskCreation refuses the run session strandName making slug a task.
+// checkStatusChanges refuses a net change of a status that is not a run agent's to make, for a run agent's strandName.
+// Such a change takes a task out of draft or replaces a run status by any other status but done.
+// Giving a done task or project another status or kind is such a change too.
+// triageStrand names the triage strand, whose status changes pass, or "" for none.
+// The changes also pass when sandboxOwnerRun reports the session a run of a hub that owns this hub as a sandbox.
+// sandboxOwnerRun is only called once such a change is found.
+// It returns the first refusal in after's order.
+func checkStatusChanges(strandName, triageStrand string, sandboxOwnerRun func() (bool, error), loaded, after []Task) error {
+	if !IsRunAgentSession(strandName) || (triageStrand != "" && strandName == triageStrand) {
+		return nil
+	}
+	before := tasksBySlug(loaded)
+	for _, task := range after {
+		prior, existed := before[task.Slug]
+		if !existed {
+			continue
+		}
+		moved := statusText(prior.Status) != statusText(task.Status)
+		switch {
+		case moved && prior.Kind == KindTask && task.Kind == KindTask && isDraft(prior):
+			return refuseUnlessSandboxOwner(sandboxOwnerRun,
+				fmt.Sprintf("the run session %s cannot take the task %q out of draft: only the operator decides what starts", strandName, task.Slug),
+				"leave the task a draft and name it to the orch, which releases it on the operator's word")
+		case (moved || task.Kind != prior.Kind) && isDone(prior) && (prior.Kind == KindTask || prior.Kind == KindProject):
+			return refuseUnlessSandboxOwner(sandboxOwnerRun,
+				fmt.Sprintf("the run session %s cannot reopen or recast the done entry %q: only the operator decides what starts again",
+					strandName, task.Slug),
+				"leave the entry done and name it to the orch, which reopens it on the operator's word")
+		case moved && IsRunStatus(prior.Status) && !isDone(task):
+			return refuseUnlessSandboxOwner(sandboxOwnerRun,
+				fmt.Sprintf("the run session %s cannot change the status of %q from %q to %q: a run's status keeps the entry's scope fixed, and only the run's own steps move it",
+					strandName, task.Slug, statusText(prior.Status), statusText(task.Status)),
+				"leave the status as it stands, and file a finding as a note with `lym board upsert` and \"kind\":\"note\"")
+		}
+	}
+	return nil
+}
+
+// refuseUnlessSandboxOwner returns the refusal opening states, with wayForward as its way forward.
 // It passes when sandboxOwnerRun reports the session a run of a hub that owns this hub as a sandbox.
 // A sandboxOwnerRun that fails refuses, and the refusal wraps its error.
-func refuseTaskCreation(strandName, slug string, sandboxOwnerRun func() (bool, error)) error {
-	opening := fmt.Sprintf("the run session %s cannot make %q a task: only the operator decides what becomes a task", strandName, slug)
-	const fileNote = "file the follow-up as a note with `lym board upsert` and \"kind\":\"note\""
-	refusal := opening + "; way forward: " + fileNote + ", which the operator may promote"
+func refuseUnlessSandboxOwner(sandboxOwnerRun func() (bool, error), opening, wayForward string) error {
+	refusal := opening + "; way forward: " + wayForward
 	if sandboxOwnerRun == nil {
 		return errors.New(refusal)
 	}
 	permitted, err := sandboxOwnerRun()
 	if err != nil {
 		return fmt.Errorf("%s; whether the session's hub owns this hub as a sandbox cannot be settled: %w; way forward: resolve the cause above, or %s",
-			opening, err, fileNote)
+			opening, err, wayForward)
 	}
 	if permitted {
 		return nil

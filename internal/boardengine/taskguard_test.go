@@ -1,6 +1,7 @@
 // taskguard_test.go pins which board writes each kind of session may make, and which are refused.
 // The refusals live in `taskguard.go`.
-// A run agent may not create or promote a task, unless its hub owns the board's hub as a sandbox.
+// A run agent may not create, promote or release a task, unless its hub owns the board's hub as a sandbox.
+// Nor may it change a run status but to done.
 // A run relay or the autonomy module may not write beyond its one write.
 // It also pins the project a run agent's new note goes into.
 
@@ -32,6 +33,14 @@ func TestTaskCreationGuard(t *testing.T) {
 		{"slug": "closed", "title": "Closed", "kind": "project", "labels": []string{"bug"}},
 		{"slug": "home-task", "title": "Home task", "kind": "task", "labels": []string{"bug"}, "project": "home"},
 		{"slug": "closed-task", "title": "Closed task", "kind": "task", "labels": []string{"bug"}, "project": "closed"},
+		{"slug": "held", "title": "Held", "kind": "task", "labels": []string{"bug"}, "status": "running · Weave"},
+		{"slug": "finished", "title": "Finished", "kind": "task", "labels": []string{"bug"}, "status": "done"},
+	}
+	setStatus := func(slug string, status *string) func(b *boardengine.Board) error {
+		return func(b *boardengine.Board) error {
+			_, _, err := b.SetStatusReleasingProject(slug, status)
+			return err
+		}
 	}
 	upsertFinding := func(b *boardengine.Board) error {
 		_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
@@ -53,6 +62,8 @@ func TestTaskCreationGuard(t *testing.T) {
 		refused string
 		// moduleRefusal marks a refusal of the autonomy module's session, whose message differs from the others'.
 		moduleRefusal bool
+		// draftRefusal marks a refusal only the operator's word lifts, whose way forward is the orch and not a note.
+		draftRefusal bool
 		// filedBy maps the slug of each entry a passed write leaves to the filed_by it must carry.
 		filedBy map[string]string
 		// projects maps the slug of each entry a passed write leaves to the project it must name, "" for the root.
@@ -87,6 +98,40 @@ func TestTaskCreationGuard(t *testing.T) {
 				_, err := b.UpsertTask(newTask)
 				return err
 			}},
+
+		{name: "a run agent releases a draft task", strandName: runAgent, refused: "existing", draftRefusal: true, act: setStatus("existing", nil)},
+		{name: "a run agent marks a draft task done", strandName: runAgent, refused: "existing", draftRefusal: true, act: setStatus("existing", strPtr("done"))},
+		{name: "a run agent releases a project's draft member", strandName: runAgent, refused: "home-task", draftRefusal: true, act: setStatus("home", nil)},
+		{name: "a run agent's batch releases a draft task", strandName: runAgent, refused: "existing", draftRefusal: true, act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTasksBatch([]map[string]any{{"slug": "idea", "body": "new"}, {"slug": "existing", "status": nil}})
+			return err
+		}},
+		{name: "a run agent's merge releases a draft task", strandName: runAgent, refused: "existing", draftRefusal: true, act: func(b *boardengine.Board) error {
+			_, _, err := b.MergeTasks(nil, map[string]any{"slug": "idea", "body": "new"}, &boardengine.MergeStatusUpdate{Selector: "existing"})
+			return err
+		}},
+		{name: "a run agent clears its run status", strandName: "ly:held:weaver", refused: "held", act: setStatus("held", nil)},
+		{name: "a run agent replaces its run status by a word", strandName: "ly:held:weaver", refused: "held", act: setStatus("held", strPtr("active"))},
+		{name: "a run agent moves its run status to another row", strandName: "ly:held:weaver", refused: "held", act: setStatus("held", strPtr("running · Preflight"))},
+		{name: "a run agent's upsert clears its run status", strandName: "ly:held:weaver", refused: "held", act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "held", "status": nil})
+			return err
+		}},
+		{name: "a run agent marks its entry done", strandName: "ly:held:weaver", act: setStatus("held", strPtr("done"))},
+		{name: "a run agent releases a done task", strandName: runAgent, refused: "finished", draftRefusal: true, act: setStatus("finished", nil)},
+		{name: "a run agent gives a done task a run status", strandName: runAgent, refused: "finished", draftRefusal: true,
+			act: setStatus("finished", strPtr("running · Weave"))},
+		{name: "a run agent makes a done task a note", strandName: runAgent, refused: "finished", draftRefusal: true,
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "finished", "kind": "note"})
+				return err
+			}},
+		{name: "lym releases a draft task and ends a run in a run agent's session", strandName: runAgent, act: func(b *boardengine.Board) error {
+			return errors.Join(b.SetStatus("existing", nil), b.SetStatus("held", nil))
+		}},
+		{name: "a run of a hub that owns this hub as a sandbox releases a draft task", strandName: runAgent,
+			sandboxOwnerRun: func() (bool, error) { return true, nil }, act: setStatus("existing", nil)},
+		{name: "an orch thread releases a draft task", strandName: "ly:some-task:orch", act: setStatus("existing", nil)},
 
 		{name: "a run agent files a note", strandName: runAgent, filedBy: map[string]string{"finding": "some-task"}, act: func(b *boardengine.Board) error {
 			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
@@ -245,6 +290,9 @@ func TestTaskCreationGuard(t *testing.T) {
 			refusalMark := `"kind":"note"`
 			if tt.moduleRefusal {
 				refusalMark = "the autonomy module"
+			}
+			if tt.draftRefusal {
+				refusalMark = "name it to the orch"
 			}
 			for _, want := range []string{tt.strandName, `"` + tt.refused + `"`, refusalMark} {
 				if !strings.Contains(err.Error(), want) {

@@ -75,6 +75,7 @@ type Board struct {
 	goalWrite bool
 	// ownStatusWrite marks the status writes lym makes itself, such as the draft that ends a cancelled run.
 	// The refusal of a draft on an entry that has a run judges the writes of others.
+	// So do the refusals of a run agent's status changes.
 	ownStatusWrite bool
 	// recordReplaced is the slug of the entry whose stored decision record the write changes, empty for none.
 	recordReplaced string
@@ -160,6 +161,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
 // It refuses to set an entry that has a run to draft, bar in lym's own status write.
+// Bar in such a write, it also refuses a run agent that takes a task out of draft or changes a run status but to done.
+// Bar in such a write too, it refuses a run agent that gives a done task or project another status or kind.
 // It refuses a new wait on a raddle task, and a new wait on another hub's entry of a hub `lym creel hubs` does not list.
 // It records what that hub's board holds of each new wait it passes.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
@@ -340,6 +343,11 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkTaskCreation(b.strandName, triageStrand, b.sandboxOwnerRun, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
+	if !b.ownStatusWrite {
+		if err := checkStatusChanges(b.strandName, triageStrand, b.sandboxOwnerRun, loaded, store.Tasks()); err != nil {
+			return nil, "", err
+		}
+	}
 	if err := checkRelayWrite(b.strandName, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
@@ -467,6 +475,7 @@ func (b *Board) UpsertTask(fields map[string]any) (Task, error) {
 // SetStatus sets or clears the status field of the task identified by idOrSlug under the write lock,
 // and renders the outputs.
 // It is lym's own write: unlike one made for a user, it may set an entry that has a run to draft.
+// In a run agent's session it may also release a draft task, change a run status and reopen a done task or project.
 func (b *Board) SetStatus(idOrSlug any, status *string) error {
 	own := *b
 	own.ownStatusWrite = true

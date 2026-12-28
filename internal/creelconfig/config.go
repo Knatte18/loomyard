@@ -36,7 +36,9 @@ type Config struct {
 	// No entry is validated: a malformed one matches no sender.
 	TrustedHubs []string `yaml:"trusted_hubs"`
 	// SandboxHubs lists the shortnames of the hubs of the machine this hub owns as sandboxes.
-	// This hub's run sessions may write their hub-wide config, bar their creel.yaml, and create tasks on their boards.
+	// This hub's run sessions may write their hub-wide config, bar their creel.yaml.
+	// On their boards they may create tasks and set a task's profile.
+	// They may also release a draft task, change a run status and reopen a done task or project there.
 	// A dev build made in this hub may bring them up.
 	SandboxHubs []string `yaml:"sandbox_hubs"`
 }

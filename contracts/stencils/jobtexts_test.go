@@ -183,7 +183,7 @@ var jobPhraseRows = []jobPhraseRow{
 		job:     "what a run is refused",
 		owner:   "loom-fragment-run-limits",
 		owns:    ownedBy("loom-fragment-run-limits"),
-		phrases: []string{"lists as hub-wide", "refuses a run's agent that creates or promotes", "holds the tmux tests"},
+		phrases: []string{"lists as hub-wide", "refuses a run's agent that creates, promotes", "holds the tmux tests"},
 	},
 	{
 		job:     "the change description's content",

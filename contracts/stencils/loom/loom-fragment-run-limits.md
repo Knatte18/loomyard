@@ -1,5 +1,5 @@
 <!-- This is the one text of what a run's session is refused, and who acts in its place:
-     a change of the task's own board entry, a task filed or promoted, a hub-wide config write, a whole run of the tmux tier,
+     a change of the task's own board entry, a task filed, promoted or released, a hub-wide config write, a whole run of the tmux tier,
      a run of more than one test of a `tier3` that is not billed,
      and a script in a language the repository is not written in or a read of lym's record files in place of its verb.
      The writers of a design, a plan or code include it with the bare {{template "loom-fragment-run-limits"}},
@@ -14,13 +14,19 @@ A step, decision, card or fix that crosses one is refused, and the one who acts 
 
 - **The task's own board entry.**
   A run never changes its own task's board entry's body or scope, through `lym board` or otherwise, because the run's board lock refuses such a change.
-  The landing's status write, a `run_settings` write, a write of another board entry and a change to the board module's code stay allowed.
+  The board also refuses a run's agent that changes the status a run gave an entry to anything but `done`,
+  or that gives a done task or project another status or kind,
+  with the exception the next bullet names.
+  The landing's status write, a `run_settings` write and a change to the board module's code stay allowed,
+  as does a write of another board entry that changes no run status but to `done`, releases no draft task
+  and reopens no done task or project.
   A step the board entry or the decision record asks for that would make such a change is never made.
   The run's parent records its drop as an `Added after Discussion` entry with `lym loom decision add`;
   once a Code-Review round has run, the record takes no such entry, and the parent rules on the drop with `lym loom decision rule`.
-- **A task filed or promoted.**
-  A follow-up goes on the board as a note, never as a task, and a run promotes no note:
-  only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one,
+- **A task filed, promoted or released.**
+  A follow-up goes on the board as a note, never as a task, and a run promotes no note and releases no draft task:
+  only the operator decides what becomes a task and what starts,
+  and the board refuses a run's agent that creates, promotes or releases one,
   except on the board of a hub its own hub lists in `creel.sandbox_hubs`.
   A note written with no `project` goes into the project of the run's task, or into the beam on the beam's own run.
   It stays in the root on another hub's board, when there is no such project, or when that project is done or held by a run.

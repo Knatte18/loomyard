@@ -11,6 +11,7 @@
 // creel.sandbox_hubs lists, by shortname, the hubs of the machine this hub owns as sandboxes.
 // This hub's run sessions may write their hub-wide config, bar creel.yaml, and create tasks on their boards.
 // They may also set a task's profile there.
+// They may release a draft task, change a run status and reopen a done task or project there too.
 // They may also pause, resume and revive any of their runs, or the whole hub.
 // They may do none of these on another hub.
 // A dev build made in this hub brings up, and writes the hub-wide files of, the listed hubs,

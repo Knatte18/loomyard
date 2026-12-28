@@ -380,6 +380,8 @@
 // It covers every entry with a run status and every entry Config.RunUnfinished reports a run for,
 // so a status cleared or replaced by another word does not lift it.
 // It leaves out the draft lym itself writes as it ends a run.
+// A run agent's change of a run status to anything but done is refused too, as "Run agents file notes, never tasks" says:
+// with the status gone, the agent's next write could change the scope its run is judged against.
 // ClaimRunStart is how a start takes its entry: it leaves a draft task alone, so a draft set before the claim stands.
 // The discussed flag is no scope either, and only StoreDecisionRecord writes it.
 // The plan-ahead mark, ahead_of, is no scope, as run_settings and profile are not.
@@ -638,6 +640,11 @@
 // Board.SandboxOwnerRun gives the same report, for judging a write the board does not guard.
 // The write critical section refuses a run agent's net change that leaves a task whose slug held no task before.
 // The refusal names the session, the entry and the way forward, a note with "kind":"note".
+// It also refuses a run agent's net change that takes a task out of draft, a project's release of its members included.
+// It refuses one that replaces a run status by any other status but done.
+// It refuses one that gives a done task or project another status or kind.
+// The triage strand and a sandbox owner's run are excepted as above.
+// So are the status writes lym makes itself, through SetStatus, SetRunStatus and ClaimRunStart.
 // A dobby's run relay, signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`, writes only a user note:
 // the write critical section refuses its net change of any other entry, or of a note into one.
 // A dobby's autonomy module, signed `<shortname>:AUTONOMY` or scoped to a beam, only removes notes:
@@ -839,6 +846,7 @@
 // The exception is a hub its own hub lists in `creel.sandbox_hubs`:
 // the run may write that hub's hub-wide config, bar its `creel.yaml`, and create tasks on its board.
 // It may also set a task's profile there, but adding or removing a worktree there stays refused.
+// It may release a draft task, change a run status and reopen a done task or project there too.
 // Every write that files a task or changes one reports a steps warning in its result:
 // the upserts, the batch upsert, the merge, the promote and the raddle filing.
 // A task warns when a paragraph of its body holds the words of such a step, such as a form of clone beside the word hub,

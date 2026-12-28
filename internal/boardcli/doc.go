@@ -73,6 +73,9 @@
 // `set-status` and `prune` never change scope.
 // A run agent's session does not create or promote tasks through `upsert`, `upsert-batch`, `merge` or `promote`,
 // except the triage agent's, and one of another hub that lists this board's hub in `creel.sandbox_hubs`.
+// With the same exceptions, it takes no task out of draft and changes no run status but to done.
+// Nor does it give a done task or project another status or kind.
+// That holds for `set-status` too.
 // A note it adds through `upsert`, `upsert-batch` or `merge` with no `project` key goes into the project of its run,
 // and the `notice` names that project and how to choose another.
 // The guards stop a mistaken write, not a determined one.

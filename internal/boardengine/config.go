@@ -66,14 +66,16 @@ type Config struct {
 	// nil checks nothing.
 	ValidateSlug func(slug string) error `yaml:"-"`
 	// StrandName is the full agent name of the session making the writes, "" for the operator at a terminal;
-	// a run agent's name makes every write that creates or promotes a task refused.
+	// a run agent's name makes every write that creates, promotes or releases a task refused,
+	// and every change of a run status but to done, or of a done task or project to another status or kind.
 	StrandName string `yaml:"-"`
 	// HubShortname is the shortname of the board's hub, "" for none.
 	// A note a run agent adds carries filed_by only when StrandName carries this shortname.
 	// Its run's project is its default only then too.
 	HubShortname string `yaml:"-"`
 	// SandboxOwnerRun reports whether the session is a run of another hub that owns this board's hub as a sandbox.
-	// Such a run may create and promote tasks; nil reports false.
+	// Such a run may create, promote and release tasks, change a run status and reopen a done task or project;
+	// nil reports false.
 	SandboxOwnerRun func() (bool, error) `yaml:"-"`
 	// IntakeListing returns the intake agent's record, and false when none stands.
 	// Set it only in a session of the intake agent's role; leave it nil in every other session.

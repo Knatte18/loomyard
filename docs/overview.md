@@ -475,7 +475,7 @@ github.com/Knatte18/loomyard/
 ├── internal/viewcli/             the `lym view` CLI command (`open`, `serve`) and the hubs it hands the hub view
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
-├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks and set a task's profile on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, the deferral also admitted to the owning hub's orch, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; which hubs a dev build may bring up and write the hub-wide files of; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row and its config write rules, the host runner of a row's lym child and the in-process reader of a sandbox task's records
+├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks, set a task's profile, release a draft task, change a run status and reopen a done task or project on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, the deferral also admitted to the owning hub's orch, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; which hubs a dev build may bring up and write the hub-wide files of; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row and its config write rules, the host runner of a row's lym child and the in-process reader of a sandbox task's records
 ├── internal/sandboxcli/          the `lym sandbox` command, which reads its command line into a request of `internal/sandboxhub`'s table and runs the admitted row
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, and the shortnames of the hubs of the machine this hub owns as sandboxes
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `read`, `inbox`, `log`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
@@ -1713,7 +1713,9 @@ User-facing modules each get one `lym <module>` namespace:
   and the orch of a hub `creel.trusted_hubs` lists is obeyed.
   Mail from the orch of another machine is obeyed over the Slack relay when `%lym approve` let that machine through,
   and over a peer link only when `lym peer join --trust-orch` named it.
-  A hub's run sessions may write the hub-wide config of, create tasks on and set a task's profile on the board of,
+  A hub's run sessions may write the hub-wide config of,
+  create tasks, set a task's profile, release a draft task, change a run status and reopen a done task or project
+  on the board of,
   and pause, resume and revive the runs of,
   each hub of the machine its `creel.sandbox_hubs` lists,
   as `internal/sandboxhub` decides, while every other hub refuses them those writes.
