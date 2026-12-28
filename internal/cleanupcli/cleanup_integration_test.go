@@ -83,7 +83,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	hubforge.AddPairWith(t, h, beamSlug, fabricengine.AddOptions{Beam: true})
 
 	// logs: a one-day trace bound in the Bolt checkout, the tracked config layer the prime loads.
-	// It is seeded and pushed before the board steps, so its commit takes no board write along and Bolt starts level with origin.
+	// It is seeded and pushed before the board steps, so Bolt starts level with origin.
 	hubforge.SeedBoltConfig(t, h, map[string]string{"logger": "trace_retention_count: 100\ntrace_retention_days: 1\n"})
 	gitkit.Git(t, h.BoardDir(), "push", "origin", "main")
 

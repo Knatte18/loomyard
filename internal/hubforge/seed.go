@@ -8,7 +8,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 )
 
@@ -16,26 +15,35 @@ import (
 // The seed loads at once in the prime, whose own tracked config that file is,
 // and in every pair, below the pair's own worktree layer.
 //
-// The commit leaves the Bolt checkout clean, as a real clone does;
+// The commit leaves the seeded files clean, as a real clone does;
 // an uncommitted seed would silently change the outcome of a verb under test that checks the checkout for changes.
+// It holds only the seeded files, and other uncommitted files stay as they are.
+// The seed waits its turn while another process writes to the Bolt checkout, so a hub with a live session can be seeded.
 func SeedBoltConfig(tb testing.TB, h *Hub, configByModule map[string]string) {
 	tb.Helper()
 
-	boardDir := h.BoardDir()
-	if err := os.MkdirAll(configengine.ConfigDir(boardDir), 0o755); err != nil {
-		tb.Fatalf("hubforge.SeedBoltConfig: mkdir config dir: %v", err)
+	if err := commitBoltConfig(h.BoardDir(), "hubforge: seed config", configByModule); err != nil {
+		tb.Fatalf("hubforge.SeedBoltConfig: %v", err)
 	}
+}
 
-	for module, content := range configByModule {
-		configPath := configengine.ConfigFile(boardDir, module)
-		if err := os.WriteFile(configPath, []byte(content), 0o644); err != nil {
-			tb.Fatalf("hubforge.SeedBoltConfig: write %s: %v", configPath, err)
+// commitBoltConfig writes each module's config file into the Bolt checkout at boltDir and commits those files alone.
+// It holds the board write lock for both steps.
+func commitBoltConfig(boltDir, message string, configByModule map[string]string) error {
+	_, _, err := fabricengine.NewBolt(boltDir).CommitWritten(message, func() ([]string, error) {
+		if err := os.MkdirAll(configengine.ConfigDir(boltDir), 0o755); err != nil {
+			return nil, err
 		}
-	}
-
-	if _, _, err := fabricengine.NewBolt(boardDir).Commit("hubforge: seed config", fabricengine.SyncOptions{}); err != nil {
-		tb.Fatalf("hubforge.SeedBoltConfig: commit: %v", err)
-	}
+		var written []string
+		for module, content := range configByModule {
+			if err := os.WriteFile(configengine.ConfigFile(boltDir, module), []byte(content), 0o644); err != nil {
+				return nil, err
+			}
+			written = append(written, configengine.ConfigFileRel(module))
+		}
+		return written, nil
+	}, fabricengine.SyncOptions{})
+	return err
 }
 
 // SeedConfig writes a sparse worktree layer for one or more modules into h's prime weft, under h.WeftBase, and commits it.
@@ -75,22 +83,14 @@ func SeedConfig(tb testing.TB, h *Hub, configByModule map[string]string) {
 // SeedFabricConfig writes an override for the repo-wide fabric.yaml into h's Bolt checkout and commits it.
 // The Bolt checkout is the weft:main checkout.
 //
-// The commit leaves the Bolt checkout clean, as a real clone does;
+// The commit leaves the seeded file clean, as a real clone does;
 // an uncommitted seed would silently change the outcome of a verb under test that checks the checkout for changes.
+// It holds only the seeded file, and other uncommitted files stay as they are.
+// The seed waits its turn while another process writes to the Bolt checkout, so a hub with a live session can be seeded.
 func SeedFabricConfig(tb testing.TB, h *Hub, yaml string) {
 	tb.Helper()
 
-	boltDir := fabriclayout.BoltDir(h.Path)
-	if err := os.MkdirAll(configengine.ConfigDir(boltDir), 0o755); err != nil {
-		tb.Fatalf("hubforge.SeedFabricConfig: mkdir config dir: %v", err)
-	}
-
-	fabricConfigPath := configengine.ConfigFile(boltDir, "fabric")
-	if err := os.WriteFile(fabricConfigPath, []byte(yaml), 0o644); err != nil {
-		tb.Fatalf("hubforge.SeedFabricConfig: write %s: %v", fabricConfigPath, err)
-	}
-
-	if _, _, err := fabricengine.NewBolt(boltDir).Commit("hubforge: seed repo-wide fabric config", fabricengine.SyncOptions{}); err != nil {
-		tb.Fatalf("hubforge.SeedFabricConfig: commit: %v", err)
+	if err := commitBoltConfig(h.BoardDir(), "hubforge: seed repo-wide fabric config", map[string]string{"fabric": yaml}); err != nil {
+		tb.Fatalf("hubforge.SeedFabricConfig: %v", err)
 	}
 }

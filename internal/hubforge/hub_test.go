@@ -150,7 +150,7 @@ func TestNewHub(t *testing.T) {
 
 			// Steps run serially in this order, and none calls t.Parallel, because they share the one hub.
 			// The config steps come before the steps that add pairs,
-			// and the fabric-config seed comes last because it changes the branch prefix later pairs would inherit.
+			// and the steps that seed the fabric config come last because they change the branch prefix later pairs would inherit.
 			steps := []struct {
 				name string
 				run  func(t *testing.T)
@@ -310,6 +310,34 @@ func TestNewHub(t *testing.T) {
 						t.Errorf("git status --porcelain at %s = %q; want empty after SeedFabricConfig commits", h.BoardDir(), status)
 					}
 				}},
+				{"SeedsOfTheBoltCheckoutTakeTurnsWithABoardWriter", func(t *testing.T) {
+					// A live session's lym processes commit to the Bolt checkout while a test seeds it.
+					// Both sides make a fixed number of commits, so neither can keep the other from the lock for good.
+					const rounds = 5
+					writerDone := make(chan error, 1)
+					go func() { writerDone <- commitBoardNotes(h.BoardDir(), rounds) }()
+					t.Cleanup(func() {
+						if err := <-writerDone; err != nil {
+							t.Errorf("board writer beside the seeds: %v", err)
+						}
+						if status := gitkit.GitStatusPorcelain(t, h.BoardDir()); status != "" {
+							t.Errorf("git status --porcelain at %s = %q; want empty after the seeds and the writer", h.BoardDir(), status)
+						}
+					})
+
+					for round := range rounds {
+						loom := fmt.Sprintf("review:\n  max_bounces: %d\n", round+1)
+						SeedBoltConfig(t, h, map[string]string{"loom": loom})
+						fabric := fmt.Sprintf("pathspec: []\nbranch_prefix: seeded-%d\n", round)
+						SeedFabricConfig(t, h, fabric)
+
+						for module, want := range map[string]string{"loom": loom, "fabric": fabric} {
+							if got := gitkit.Git(t, h.BoardDir(), "show", "HEAD:"+filepath.ToSlash(configengine.ConfigFileRel(module))); got != strings.TrimSpace(want) {
+								t.Errorf("committed %s config = %q; want the seed %q", module, got, want)
+							}
+						}
+					}
+				}},
 			}
 			for _, step := range steps {
 				if !t.Run(step.name, step.run) {
@@ -318,6 +346,21 @@ func TestNewHub(t *testing.T) {
 			}
 		})
 	}
+}
+
+// commitBoardNotes makes count commits of one file to the Bolt checkout at boardDir, as a board writer does.
+// It stops at the first commit that fails.
+func commitBoardNotes(boardDir string, count int) error {
+	const note = "seed-neighbour.md"
+	for i := range count {
+		_, _, err := fabricengine.NewBolt(boardDir).CommitWritten("test: board note", func() ([]string, error) {
+			return []string{note}, os.WriteFile(filepath.Join(boardDir, note), fmt.Appendf(nil, "note %d\n", i), 0o644)
+		}, fabricengine.SyncOptions{})
+		if err != nil {
+			return fmt.Errorf("commit note %d: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // assertRealHub runs the real-hub assertions against h.
