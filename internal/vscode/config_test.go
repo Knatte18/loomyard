@@ -248,6 +248,12 @@ func TestWriteConfigOwnsMarkdownPreviewEntry(t *testing.T) {
 			want:     map[string]any{"*.png": "imagePreview.previewEditor", "*.md": "vscode.markdown.preview.editor"},
 		},
 		{
+			name:     "RenderReadsFileWithByteOrderMark",
+			existing: "\xEF\xBB\xBF" + `{"workbench.editorAssociations": {"*.png": "imagePreview.previewEditor"}}`,
+			render:   true,
+			want:     map[string]any{"*.png": "imagePreview.previewEditor", "*.md": "vscode.markdown.preview.editor"},
+		},
+		{
 			name:     "OffRemovesPreviewAndEmptyMap",
 			existing: `{"workbench.editorAssociations": {"*.md": "vscode.markdown.preview.editor"}}`,
 			render:   false,

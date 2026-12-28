@@ -80,10 +80,10 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[stri
 // Settings holding no JSON value yield the look's keys alone;
 // settings that do not decode as a JSONC object are returned unchanged with a warning.
 func WorkspaceSettings(settings []byte, title string) ([]byte, error) {
-	value := bytes.TrimPrefix(settings, utf8BOM)
+	value := stripJSONC(settings)
 	decoded := map[string]any{}
 	if holdsValue(value) {
-		if err := json.Unmarshal(stripJSONC(value), &decoded); err != nil || decoded == nil {
+		if err := json.Unmarshal(value, &decoded); err != nil || decoded == nil {
 			logger.Warn("vscode: workspace settings are not a JSON object; splicing them without the workspace title and colours", "error", err)
 			return settings, nil
 		}
@@ -104,12 +104,12 @@ func WorkspaceSettings(settings []byte, title string) ([]byte, error) {
 // Settings holding no value yield nil.
 // Settings that do not decode as a JSONC object yield nil too.
 func RelativeSettingKeys(settings []byte) []string {
-	value := bytes.TrimPrefix(settings, utf8BOM)
+	value := stripJSONC(settings)
 	if !holdsValue(value) {
 		return nil
 	}
 	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(stripJSONC(value), &doc); err != nil {
+	if err := json.Unmarshal(value, &doc); err != nil {
 		return nil
 	}
 	var keys []string
@@ -126,8 +126,10 @@ func RelativeSettingKeys(settings []byte) []string {
 	return keys
 }
 
-// stripJSONC removes comments and trailing commas from a JSONC document, leaving string contents untouched.
+// stripJSONC returns a JSONC document without its leading byte order mark, comments and trailing commas.
+// String contents are left untouched.
 func stripJSONC(b []byte) []byte {
+	b = bytes.TrimPrefix(b, utf8BOM)
 	out := make([]byte, 0, len(b))
 	for i := 0; i < len(b); {
 		switch {

@@ -58,7 +58,7 @@ type Look struct {
 // A missing settings.json is created with look and lym's defaults.
 // In an existing one only the keys lym owns are set from look:
 // window.title and the title-bar and activity-bar keys of workbench.colorCustomizations.
-// Every other key is kept, though comments are not;
+// Every other key is kept, though comments and a leading byte order mark are not;
 // a file that does not decode as JSONC is left untouched with a warning.
 // With renderMarkdown on, settings.json's "*.md" editor association is set to the markdown preview.
 // A setting held in its array form is left as it is.

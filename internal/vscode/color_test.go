@@ -112,6 +112,7 @@ func TestSiblingWorktreeColorsTakesSameProjectActivityColors(t *testing.T) {
 	const anchor = "sub"
 	writeSettingsFile(t, hub, "prime", anchor, barSettings(t, PrimeColor, PrimeColor))
 	writeSettingsFile(t, hub, "sibling", anchor, "{\n  // JSONC\n  "+barSettings(t, PrimeColor, "#7D2D6B")[1:])
+	writeSettingsFile(t, hub, "byte-order-mark", anchor, "\xEF\xBB\xBF"+barSettings(t, PrimeColor, palette[5]))
 	writeSettingsFile(t, hub, "self", anchor, barSettings(t, PrimeColor, palette[2]))
 	writeSettingsFile(t, hub, "beam-member", anchor, barSettings(t, palette[3], palette[4]))
 	writeSettingsFile(t, hub, "old-style", anchor, `{"workbench.colorCustomizations":{"titleBar.activeBackground":"#1b5e20"}}`)
@@ -122,7 +123,7 @@ func TestSiblingWorktreeColorsTakesSameProjectActivityColors(t *testing.T) {
 
 	got := SiblingWorktreeColors(&lymcwd.Location{HubPath: hub, AnchorRel: anchor}, PrimeColor, "self")
 	slices.Sort(got)
-	want := []string{PrimeColor, palette[1]}
+	want := []string{PrimeColor, palette[1], palette[5]}
 	slices.Sort(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("SiblingWorktreeColors = %v; want %v", got, want)
