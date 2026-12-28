@@ -6,10 +6,12 @@ commit: 30636220d
 by: cuts-gate, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; under "Faults seen", the fault of a quote in an f-string's format is fixed (`python-fstring-quote-fill`),
+  open; the gate and `impactset` share one `//go:embed` reader, which reads a quoted pattern that holds a space,
+  and a cold fixer's stray edit is named before the gate runs again (`verified-tree-skips-gate-config`);
+  under "Faults seen", the fault of a quote in an f-string's format is fixed (`python-fstring-quote-fill`),
   the two `testtiming` faults are fixed (`testtiming-retired-tags`),
   the fault of a cancelled start through `proc.StartTied` is fixed (`tied-start-cancel-kills-caller`),
-  and the findings stand as written.
+  and the other findings stand as written.
 ```
 
 What can go from the gate's packages with the same behaviour left.

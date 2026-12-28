@@ -187,8 +187,7 @@ func landingDeps(
 			}
 			return parentFailedPushWayForward(parent, true)
 		},
-		// These seams read the pair's merge state, abort the row's own parked merge-in
-		// and stop the run's conflict sessions, for use before the merge.
+		// These seams read the pair's merge state, abort the row's own parked merge-in and stop the run's conflict sessions.
 		MergeState: func() (fabriclayout.MidMergeState, error) {
 			return fabricengine.MidMerge(l)
 		},
@@ -305,6 +304,7 @@ func landingDeps(
 		WokeRecently:         wokeRecently(l),
 		VerifyCommand:        verify.command,
 		BaseCommand:          verify.baseCommand,
+		GateConfig:           geom.GateConfig,
 		GateTiers:            verify.gateTiers,
 		GateRunsWhole:        verify.gateRunsWhole,
 		GateNarrowingTrusted: verify.gateNarrowingTrusted,

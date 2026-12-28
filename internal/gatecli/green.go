@@ -7,9 +7,6 @@ package gatecli
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -126,42 +123,6 @@ func runsCovering(entries []greenEntry, packages []string) []string {
 // greenRecord is the content of green.json.
 type greenRecord struct {
 	Entries []greenEntry `json:"entries"`
-}
-
-// tierFingerprint hashes tier's declaration without its parallel, timeouts and slots.
-// A changed command, env, targets, counter, results, filter or carry setting therefore never carries a pass over.
-// build is hashed only for a tier with shared_build, and inert only when non-empty.
-// Optional keys are hashed only at a non-default value, so a tier that sets none of them keeps its fingerprint.
-func tierFingerprint(tier gateslot.Tier, build gateslot.BuildStep, inert []string) string {
-	declaration := struct {
-		About       string
-		Command     string
-		Dir         string
-		Env         map[string]string
-		AllTargets  string
-		Counter     string
-		Covers      []int
-		PrebuiltLym bool
-		Manual      bool
-		Results     string              `json:",omitempty"`
-		Filter      string              `json:",omitempty"`
-		SharedBuild bool                `json:",omitempty"`
-		NoCarry     bool                `json:",omitempty"`
-		Build       *gateslot.BuildStep `json:",omitempty"`
-		Inert       []string            `json:",omitempty"`
-	}{
-		About: tier.About, Command: tier.Command, Dir: tier.Dir, Env: tier.Env, AllTargets: tier.AllTargets, Counter: tier.Counter, Covers: tier.Covers, PrebuiltLym: tier.PrebuiltLym, Manual: tier.Manual,
-		Results: tier.Results, Filter: tier.Filter, SharedBuild: tier.SharedBuild, NoCarry: tier.NoCarry, Inert: inert,
-	}
-	if tier.SharedBuild {
-		declaration.Build = &build
-	}
-	data, err := json.Marshal(declaration)
-	if err != nil {
-		panic(fmt.Sprintf("gate test: encode a tier declaration: %v", err))
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 // readGreen reads the green record at path.
@@ -465,7 +426,7 @@ func (g *greenRun) wholeBase(tier gateslot.Tier, heldTests []string, isAncestor 
 
 // fingerprint returns the fingerprint a pass of tier is recorded and looked up under.
 func (g *greenRun) fingerprint(tier gateslot.Tier) string {
-	return tierFingerprint(tier, g.cfg.BuildOf(tier), g.cfg.InertPaths)
+	return gateslot.TierFingerprint(tier, g.cfg.BuildOf(tier), g.cfg.InertPaths)
 }
 
 // carriesPackages reports whether a package entry of tier carries its packages, which Go's extras decide.

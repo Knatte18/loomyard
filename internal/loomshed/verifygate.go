@@ -48,6 +48,9 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // command answers the told verify command: the site's own `lym gate test --wait --gate <key>` call.
 // It is read at each arrival and runs as it is.
 // A pass keeps its record entry, so a later arrival on the same tree skips.
+// gateConfig is the told reader of the hub's gate config, and nil reads none.
+// An arrival skips only while that config declares the same tiers and gate keys for the command.
+// It never skips for a key that sets reuse to false.
 // hold is the told pause hold of the worktree's scope.
 // A non-nil hold holds the verify under a pause covering the worktree, and nil holds nothing.
 // commentExtensions answers the extensions of the source files the comment lint reads, and is read at each lint.
@@ -107,7 +110,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
-func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, farmWait *verifytree.FarmWait, commentExtensions func() ([]string, error), budget VerifyBudget, mergeParent verifytree.ParentMerge, recordsUnrun bool) shuttleengine.Gate {
+func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, gateConfig func() (gateslot.Config, error), farmWait *verifytree.FarmWait, commentExtensions func() ([]string, error), budget VerifyBudget, mergeParent verifytree.ParentMerge, recordsUnrun bool) shuttleengine.Gate {
 	attempt := 0
 	// waited is the time the current arrival has waited for the farm.
 	var waited time.Duration
@@ -213,7 +216,7 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 			}
 		}
 
-		site := verifytree.Site{Label: siteLabel, Attempt: attempt, BaseCommand: told, Hold: hold}
+		site := verifytree.Site{Label: siteLabel, Attempt: attempt, BaseCommand: told, Hold: hold, GateConfig: gateConfig}
 		if darnForm && len(failedBefore) > 0 {
 			rerun := failedBefore
 			failedBefore = nil

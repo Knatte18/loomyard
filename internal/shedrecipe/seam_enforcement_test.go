@@ -44,6 +44,8 @@ var shedrecipeAllowedImports = []string{
 	// internal/verifytree is imported for the told PauseHold type of Env.VerifyHold and for the ParentMerge the entries bind.
 	// It resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/verifytree",
+	// internal/gateslot is imported for the Config type that Env.GateConfig reads; it resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/gateslot",
 	// internal/darnengine is imported for the setting naming the darn writer's model; it resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/darnengine",
 	// internal/driftengine is imported for the Drift producers and the told Deps type of Env.Drift; it resolves no geometry.

@@ -170,7 +170,7 @@ func TestDerive_OverARepository(t *testing.T) {
 		gitkit.Git(t, embedding, "init", "-q")
 		writeRepoFile(t, embedding, "go.mod", "module example.com/m\n\ngo 1.26\n")
 		writeRepoFile(t, embedding, "assets/assets.go",
-			"package assets\n\nimport _ \"embed\"\n\n//go:embed texts/a.md\nvar A []byte\n\n//go:embed texts/b.md\nvar B []byte\n")
+			"package assets\n\nimport _ \"embed\"\n\n//go:embed texts/a.md\nvar A []byte\n\n//go:embed texts/b.md\nvar B []byte\n\n//go:embed \"texts/two words.md\"\nvar C []byte\n")
 		writeRepoFile(t, embedding, "assets/texts/a.md", "a\n")
 		writeRepoFile(t, embedding, "assets/texts/b.md", "b\n")
 		writeRepoFile(t, embedding, "user/user.go", "package user\n")
@@ -179,14 +179,19 @@ func TestDerive_OverARepository(t *testing.T) {
 		writeRepoFile(t, embedding, "other/other.go", "package other\n")
 		writeRepoFile(t, embedding, "other/other_test.go",
 			"package other\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/assets\"\n)\n\nfunc TestB(t *testing.T) { _ = assets.B }\n")
+		writeRepoFile(t, embedding, "assets/texts/two words.md", "c\n")
+		writeRepoFile(t, embedding, "quoted/quoted.go", "package quoted\n")
+		writeRepoFile(t, embedding, "quoted/quoted_test.go",
+			"package quoted\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/assets\"\n)\n\nfunc TestC(t *testing.T) { _ = assets.C }\n")
 		embedBase := commitAll(t, embedding, "base")
 		writeRepoFile(t, embedding, "assets/texts/a.md", "a changed\n")
+		writeRepoFile(t, embedding, "assets/texts/two words.md", "c changed\n")
 		got, err := DeriveChangedTargets(context.Background(), embedding, embedBase, PathRules{})
 		if err != nil {
 			t.Fatalf("DeriveChangedTargets() error = %v; want nil", err)
 		}
-		if got.Whole || packagesOf(got) != "./assets ./user" {
-			t.Errorf("DeriveChangedTargets() = %+v; want packages ./assets ./user", got)
+		if got.Whole || packagesOf(got) != "./assets ./quoted ./user" {
+			t.Errorf("DeriveChangedTargets() = %+v; want packages ./assets ./quoted ./user", got)
 		}
 	})
 

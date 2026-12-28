@@ -537,7 +537,7 @@ func stoppedBatchGatePasses(deps RunDeps, batch batcher.Batch) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	res, err := deps.verify()(verifytree.Site{Label: reentrySite, Attempt: 1, Hold: deps.Geom.VerifyHold}, call)
+	res, err := deps.verify()(verifytree.Site{Label: reentrySite, Attempt: 1, Hold: deps.Geom.VerifyHold, GateConfig: deps.Geom.GateConfig}, call)
 	if err != nil {
 		return false, fmt.Errorf("weaver: re-entry gate %q: %w", call, err)
 	}

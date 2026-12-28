@@ -71,6 +71,9 @@ func TestVerifiedTree_PlanVerifySitesCallVerify(t *testing.T) {
 				if !callsAny(f.Data, "Hold:") && !callsAny(f.Data, ".Hold =") {
 					t.Errorf("`PATTERN-gate-slot` violated: %s is a plan-verify site and does not pass a Hold to verifytree.Verify", site)
 				}
+				if !callsAny(f.Data, "GateConfig:") {
+					t.Errorf("`PATTERN-gate-slot` violated: %s is a plan-verify site and does not pass a GateConfig to verifytree.Verify", site)
+				}
 			}
 		}
 	})

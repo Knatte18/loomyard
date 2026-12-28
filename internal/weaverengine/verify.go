@@ -259,7 +259,7 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 	}
 
 	verify := timedVerify(deps.verify(), deps.clock(), spans)
-	site := verifytree.Site{Label: verifySite, Attempt: evaluation, Hold: deps.Geom.VerifyHold}
+	site := verifytree.Site{Label: verifySite, Attempt: evaluation, Hold: deps.Geom.VerifyHold, GateConfig: deps.Geom.GateConfig}
 	res, err := verify(site, call)
 	if err != nil {
 		return verifyOutcome{}, fmt.Errorf("weaver: plan-level verify: %w", err)

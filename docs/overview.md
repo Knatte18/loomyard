@@ -2480,7 +2480,8 @@ User-facing modules each get one `lym <module>` namespace:
   It lands on the parent with the credit block and releases the lock on every exit.
   It frees the lock while its fixer or fix review works.
   It then runs both passes again and retakes the lock at the front of the queue.
-  It merges the parent anew and verifies under the lock before it lands; a tree already verified skips the verify.
+  It merges the parent anew and verifies under the lock before it lands;
+  a tree already verified under the same gate config skips the verify, unless a gate key the verify runs sets `reuse` to false.
   Finalize never reroutes.
   A fixer change over the caps goes to its fix review, which reads only the fixer's commits.
   A rejection hands the findings back to the fixer to fix in place,

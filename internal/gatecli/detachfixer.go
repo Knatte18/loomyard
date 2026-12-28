@@ -49,13 +49,25 @@ const earlierFixerChanges = "the files changed since the cold fixer of an earlie
 const earlierReplyLine = "The cold fixer wrote this reply before the run reported above: " +
 	"it describes the earlier, failed run and the tree of that time, not the run above."
 
-// Returns the text appended to a re-run's stderr for this outcome.
-// It is the fixer's reply, marked as older than the re-run, or why the fixer ended without one.
+// Returns the fixer's reply, or why the fixer ended without one.
 func (o fixerOutcome) note() string {
 	if o.status == gatefixer.StatusDone {
-		return earlierReplyLine + "\n\n" + o.reply
+		return o.reply
 	}
 	return fmt.Sprintf("The cold fixer ended without a reply (%s); any change it left uncommitted is in the worktree.", o.deadReason)
+}
+
+// Returns the note for a reader who has the output of a re-run above it, with a reply marked as older than that run.
+func (o fixerOutcome) noteAfterRerun() string {
+	if o.status == gatefixer.StatusDone {
+		return earlierReplyLine + "\n\n" + o.note()
+	}
+	return o.note()
+}
+
+// Returns the section of a call's stderr that holds note and then changes, the text naming the fixer's changed files.
+func fixerReplySection(note, changes string) string {
+	return "\n## Cold fixer reply\n\n" + note + "\n" + changes
 }
 
 // Returns how rec's fixer ended, waiting until it does, or ctx's error when ctx is cancelled first.
@@ -110,8 +122,9 @@ func (d detachRun) watchPhase(ctx context.Context, leaseRead time.Duration) (con
 // runWithFixer runs request, and adds the card fixer around a `test` request.
 // A live fixer record in the key directory from an earlier run is waited on and marked terminal before the gate runs,
 // or its strand is stopped when the card fixer is off or the wait fails.
-// A red verdict goes to a cold fixer, and the re-run's stderr carries the fixer's reply.
-// The re-run's exit is the call's, raised to 1 when the fixer's changes conflict with the card's uncommitted work.
+// A red verdict goes to a cold fixer, and the call's stderr carries the fixer's reply.
+// The re-run's exit is the call's.
+// When the fixer's changes conflict with the card's uncommitted work, the first run's exit ends the call with no re-run.
 // The first run's result ends the call when it passes, is abandoned,
 // or exits non-zero with nothing on stderr, as a refusal does.
 // It also ends the call for a red verdict no failed run judged: a crashed test runner,
@@ -182,7 +195,8 @@ func (d detachRun) endedBudgetOnly() bool {
 // It is empty when the call ends there, when the card fixer is off, or when the record has no report path.
 // The run's phase is fixing while the record is settled.
 // A record that cannot be read is only logged, and the gate runs without a wait.
-// A wait that succeeds marks the record terminal.
+// A wait that succeeds marks the record terminal, after the check of the tree the fixer left,
+// so a run that dies during the check leaves the record live.
 // When the record has a report path and the kit formats, the files the fixer left are formatted before the gate runs.
 // With a report path, the call ends with exit 1
 // when the fixer's changes would get into the card's commit or undo the card's work.
@@ -209,9 +223,6 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 		return exit, "", true
 	}
 	if on && waitErr == nil {
-		if err := store.markTerminal(outcome.status, outcome.deadReason); err != nil {
-			logger.Warn("gate run-detached: could not mark the fixer record terminal", "dir", d.dir, "cause", err)
-		}
 		if live.ReportPath != "" {
 			earlier := detachRun{dir: filepath.Dir(live.ReportPath)}
 			changes = earlier.fixerChangesText(kit, earlierFixerChanges)
@@ -219,10 +230,13 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 			left, settled := kit.settledTree(ctx, seams.treeIdentity, before)
 			if d.appendFixerTreeFindings(before, left, settled) {
 				d.appendStderr(changes)
+				d.markFixerEnded(store, outcome)
+				d.rewriteTreeIdentity(settled)
 				return detachExit{Code: 1}, "", true
 			}
 			d.rewriteTreeIdentity(settled)
 		}
+		d.markFixerEnded(store, outcome)
 		d.writePhase(runPhase{State: phaseStarting})
 		return detachExit{}, changes, false
 	}
@@ -245,14 +259,23 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 	return detachExit{}, changes, false
 }
 
+// markFixerEnded marks the store's fixer record with how the fixer ended; a failure is only logged.
+func (d detachRun) markFixerEnded(store keyFixerStore, outcome fixerOutcome) {
+	if err := store.markTerminal(outcome.status, outcome.deadReason); err != nil {
+		logger.Warn("gate run-detached: could not mark the fixer record terminal", "dir", d.dir, "cause", err)
+	}
+}
+
 // fixAndRerun hands a red verdict to a cold fixer, then runs request again over the tree the fixer left.
 // The run's phase is fixing from before the spawn until the re-run starts.
 // The fixer's report is the first run's stderr without its budget lines, so it never acts on budget findings.
-// A fixer edit left uncommitted outside the card's uncommitted work fails the call and is named on stderr;
+// A fixer edit left uncommitted outside the card's uncommitted work ends the call with the first run's exit.
+// The gate does not run again, and stderr names the edit;
 // the card's commit would otherwise take that edit in.
 // The same holds for a path of the card's uncommitted work that the fixer committed or reverted.
+// The run's tree record is then the tree the fixer left.
 // When the kit formats, the files the fixer left are formatted before the re-run.
-// The re-run's stderr names every file the fixer changed, committed or not, whatever its reply says.
+// The call's stderr names every file the fixer changed, committed or not, whatever its reply says.
 // If no fixer runs, the call ends with the first run's exit and a stderr line saying no cold fixer ran,
 // unless the call was abandoned first.
 // A passed lease or a terminating signal during the phase stops a started fixer and ends the call as abandoned.
@@ -300,20 +323,21 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 	changes := d.fixerChangesText(kit, "the files the cold fixer changed")
 	before, _ := readRunFile[treeRecord](d.path(treeFile))
 	left, settled := kit.settledTree(ctx, seams.treeIdentity, before)
+	// A re-run that is abandoned or dies loses what it would have reported, so the findings are written before one starts.
+	if d.appendFixerTreeFindings(before, left, settled) {
+		d.appendStderr(fixerReplySection(outcome.note(), changes))
+		d.markFixerEnded(store, outcome)
+		d.rewriteTreeIdentity(settled)
+		return first
+	}
 	d.rewriteTreeIdentity(settled)
 	d.writePhase(runPhase{State: phaseStarting})
 	rerun := d.runRequest(ctx, request, gateTree, seams.leaseRead())
 	// Marked only once the re-run has a result over the fixer's finished tree;
 	// a restart during the re-run still finds the record live.
-	if err := store.markTerminal(outcome.status, outcome.deadReason); err != nil {
-		logger.Warn("gate run-detached: could not mark the fixer record terminal", "dir", d.dir, "cause", err)
-	}
-	if rerun.Abandoned {
-		return rerun
-	}
-	d.appendStderr("\n## Cold fixer reply\n\n" + outcome.note() + "\n" + changes)
-	if d.appendFixerTreeFindings(before, left, settled) {
-		rerun.Code = max(rerun.Code, 1)
+	d.markFixerEnded(store, outcome)
+	if !rerun.Abandoned {
+		d.appendStderr(fixerReplySection(outcome.noteAfterRerun(), changes))
 	}
 	return rerun
 }

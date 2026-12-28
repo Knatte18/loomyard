@@ -89,6 +89,9 @@ and Finalize's reruns and tier0 narrowing in `internal/landingshed`'s.
 - Only Finalize writes or removes the landing failure record.
 - Each row runs its own gate key's call, and records are per command,
   so a pass carries only to a site running the same command.
+- Every site tells `Site.GateConfig`, the reader of the hub's gate config.
+  A pass carries only while the config declares the same tiers and gate keys for the command,
+  and never for a key whose `gate.gates.<key>.reuse` is false.
 - The failed-tests rerun from `gateslot.FailedTestsCall` is the one call a site spells with tiers and targets.
 
 A direct `verifyrun.Run` caller is no verify site and tells no hold;
@@ -97,7 +100,7 @@ A direct `verifyrun.Run` caller is no verify site and tells no hold;
 #### Enforcement
 
 `cmd/lym/verifiedtree_test.go`, a tripwire rather than a completeness proof.
-Each file in `planVerifySites` names `verifytree.Verify` and a `Hold` it passes;
+Each file in `planVerifySites` names `verifytree.Verify` and a `Hold` and a `GateConfig` it passes;
 outside `internal/verifytree`, only the files `verifyRunAllowed` names call `verifyrun.Run`;
 and no production file names the retired `verify-pending` marker.
 

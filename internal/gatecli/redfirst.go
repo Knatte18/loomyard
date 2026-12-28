@@ -14,7 +14,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -521,10 +520,6 @@ func baseOverlay(dir, root string, module goModule, changed []string, base sourc
 	return replace, nil
 }
 
-// goEmbedDirective opens the comment line that names the files a Go package embeds.
-// A space or a tab separates it from its patterns.
-const goEmbedDirective = "//go:embed"
-
 // embeddedAtBase reports whether a production Go file of base embeds the worktree-relative slash path rel.
 // The Go files that count are those in rel's directory
 // and in each directory above it, up to the module's root at moduleRel.
@@ -545,7 +540,7 @@ func embeddedAtBase(base sourceTree, moduleRel, rel string) (bool, error) {
 			if err != nil {
 				return false, fmt.Errorf("read %s at the base: %w", path.Join(dir, name), err)
 			}
-			if slices.ContainsFunc(embedPatterns(source), func(pattern embedPattern) bool { return embedPatternMatches(pattern, below) }) {
+			if slices.ContainsFunc(impactset.EmbedPatterns(source), func(pattern impactset.EmbedPattern) bool { return pattern.Matches(below) }) {
 				return true, nil
 			}
 		}
@@ -554,70 +549,6 @@ func embeddedAtBase(base sourceTree, moduleRel, rel string) (bool, error) {
 		}
 		dir = path.Dir(dir)
 	}
-}
-
-// embedPattern is one pattern of an embed directive.
-type embedPattern struct {
-	// glob is the pattern, unquoted and without its `all:` prefix.
-	glob string
-	// all is whether the pattern carried the `all:` prefix.
-	// Such a pattern embeds the files of a directory whose names open with a dot or an underscore too.
-	all bool
-}
-
-// embedPatterns returns the patterns of every embed directive in the Go source.
-// It reads a directive's arguments as Go does:
-// a double-quoted or backtick-quoted argument runs to its closing quote, and any other argument ends at whitespace.
-// An argument with a malformed quote ends the directive's patterns.
-func embedPatterns(source []byte) []embedPattern {
-	var patterns []embedPattern
-	for line := range strings.Lines(string(source)) {
-		rest, found := strings.CutPrefix(strings.TrimSpace(line), goEmbedDirective)
-		if !found || rest == "" || (rest[0] != ' ' && rest[0] != '\t') {
-			continue
-		}
-		for rest = strings.TrimLeft(rest, " \t"); rest != ""; rest = strings.TrimLeft(rest, " \t") {
-			var field string
-			if rest[0] == '"' || rest[0] == '`' {
-				quoted, err := strconv.QuotedPrefix(rest)
-				if err == nil {
-					field, err = strconv.Unquote(quoted)
-				}
-				if err != nil {
-					break
-				}
-				rest = rest[len(quoted):]
-			} else {
-				end := strings.IndexAny(rest, " \t")
-				if end < 0 {
-					end = len(rest)
-				}
-				field, rest = rest[:end], rest[end:]
-			}
-			glob, all := strings.CutPrefix(field, "all:")
-			patterns = append(patterns, embedPattern{glob: glob, all: all})
-		}
-	}
-	return patterns
-}
-
-// embedPatternMatches reports whether the embed pattern matches the slash path below, or a directory below lies under.
-// A directory's subtree leaves out the names that open with a dot or an underscore, unless the pattern carries `all:`.
-// A malformed pattern matches nothing, since the build that reads it fails anyway.
-func embedPatternMatches(pattern embedPattern, below string) bool {
-	for candidate := below; candidate != "."; candidate = path.Dir(candidate) {
-		if matched, _ := path.Match(pattern.glob, candidate); !matched {
-			continue
-		}
-		if candidate == below || pattern.all {
-			return true
-		}
-		inside := strings.Split(strings.TrimPrefix(below, candidate+"/"), "/")
-		if !slices.ContainsFunc(inside, func(name string) bool { return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") }) {
-			return true
-		}
-	}
-	return false
 }
 
 // writeOverlay writes the Go build overlay file that holds replace into dir and returns its path.

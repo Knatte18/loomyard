@@ -324,7 +324,8 @@ type testRequest struct {
 	// runAgent is true when the call comes from a run agent's session, which the strand name in its environment shows.
 	// Only the verb's flag parsing sets it.
 	runAgent bool
-	// orch is true when that session is an orch's, which may run more than one test of a tier3 that is not billed.
+	// orch is true when that session is an orch's.
+	// An orch may run the whole tmux tier, and more than one test of a tier3 that is not billed.
 	orch bool
 	// targets are the arguments before `--`.
 	targets []string

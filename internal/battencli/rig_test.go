@@ -218,6 +218,7 @@ func requireNoStatus(t *testing.T, c *battenCLI) {
 var intentionallyNil = map[string]string{
 	"VerifyCommand":                       "loom-only seam, batten runs no verify gate",
 	"VerifyHold":                          "loom-only seam, batten runs no verify gate",
+	"GateConfig":                          "loom-only seam, batten runs no verify gate",
 	"GuardCommand":                        "loom-only seam, batten runs no guard pass",
 	"CommentLintExtensions":               "loom-only seam, batten runs no verify gate",
 	"FormatStep":                          "loom-only seam, batten runs no row whose agents write code",
@@ -263,6 +264,7 @@ var intentionallyNil = map[string]string{
 	"SeedDiscussedRecord":                 "loom-only seam, batten has no Motif block",
 	"Landing.BaseCommand":                 "loom-only seam, batten lands no branch",
 	"Landing.VerifyHold":                  "loom-only seam, batten lands no branch",
+	"Landing.GateConfig":                  "loom-only seam, batten lands no branch",
 	"Landing.GateTiers":                   "loom-only seam, batten lands no branch",
 	"Landing.GateRunsWhole":               "loom-only seam, batten lands no branch",
 	"Landing.GateNarrowingTrusted":        "loom-only seam, batten lands no branch",

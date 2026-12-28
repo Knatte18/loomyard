@@ -42,46 +42,46 @@ func TestGreenRecord(t *testing.T) {
 		same := base
 		same.Parallel, same.TimeoutMin, same.TestTimeoutMin, same.Slots = 8, 90, 45, 0
 		noBuild := gateslot.BuildStep{}
-		if tierFingerprint(base, noBuild, nil) != tierFingerprint(same, noBuild, nil) {
-			t.Error("tierFingerprint changed with parallel, timeout_min, test_timeout_min and slots; want them ignored")
+		if gateslot.TierFingerprint(base, noBuild, nil) != gateslot.TierFingerprint(same, noBuild, nil) {
+			t.Error("gateslot.TierFingerprint changed with parallel, timeout_min, test_timeout_min and slots; want them ignored")
 		}
 		// wantBase pins the fingerprint of the base tier, so any change to what the fingerprint hashes fails here.
 		const wantBase = "a3839b7915cd21ad432412c4d7cb98e94605df7f6d1beb7f17c0515b7a6dd1af"
-		if got := tierFingerprint(base, noBuild, nil); got != wantBase {
-			t.Errorf("tierFingerprint(greenTier(), BuildStep{}, nil) = %s; want %s", got, wantBase)
+		if got := gateslot.TierFingerprint(base, noBuild, nil); got != wantBase {
+			t.Errorf("gateslot.TierFingerprint(greenTier(), BuildStep{}, nil) = %s; want %s", got, wantBase)
 		}
 		sharedBuild := base
 		sharedBuild.SharedBuild = true
 		build := gateslot.BuildStep{Command: "dotnet build", TimeoutMin: 5}
 		otherBuild := gateslot.BuildStep{Command: "dotnet build -m", TimeoutMin: 5}
 		for name, changed := range map[string]string{
-			"command":      tierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Command = "go test -count=1 {targets} {args}" }), noBuild, nil),
-			"env":          tierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Env = map[string]string{"GOFLAGS": "-trimpath"} }), noBuild, nil),
-			"all_targets":  tierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.AllTargets = "./internal/..." }), noBuild, nil),
-			"counter":      tierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Counter = "vstest" }), noBuild, nil),
-			"results":      tierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Results = resultsTRX }), noBuild, nil),
-			"filter":       tierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Filter = "Category!=Slow" }), noBuild, nil),
-			"shared_build": tierFingerprint(sharedBuild, noBuild, nil),
-			"carry":        tierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.NoCarry = true }), noBuild, nil),
-			"build":        tierFingerprint(sharedBuild, build, nil),
-			"inert_paths":  tierFingerprint(base, noBuild, []string{"*.md"}),
+			"command":      gateslot.TierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Command = "go test -count=1 {targets} {args}" }), noBuild, nil),
+			"env":          gateslot.TierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Env = map[string]string{"GOFLAGS": "-trimpath"} }), noBuild, nil),
+			"all_targets":  gateslot.TierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.AllTargets = "./internal/..." }), noBuild, nil),
+			"counter":      gateslot.TierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Counter = "vstest" }), noBuild, nil),
+			"results":      gateslot.TierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Results = resultsTRX }), noBuild, nil),
+			"filter":       gateslot.TierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.Filter = "Category!=Slow" }), noBuild, nil),
+			"shared_build": gateslot.TierFingerprint(sharedBuild, noBuild, nil),
+			"carry":        gateslot.TierFingerprint(withTier(base, func(tier *gateslot.Tier) { tier.NoCarry = true }), noBuild, nil),
+			"build":        gateslot.TierFingerprint(sharedBuild, build, nil),
+			"inert_paths":  gateslot.TierFingerprint(base, noBuild, []string{"*.md"}),
 		} {
 			if changed == wantBase {
-				t.Errorf("tierFingerprint is unchanged by a changed %s; want it to differ", name)
+				t.Errorf("gateslot.TierFingerprint is unchanged by a changed %s; want it to differ", name)
 			}
 		}
-		if tierFingerprint(sharedBuild, build, nil) == tierFingerprint(sharedBuild, otherBuild, nil) {
-			t.Error("tierFingerprint is unchanged by a changed build under shared_build; want it to differ")
+		if gateslot.TierFingerprint(sharedBuild, build, nil) == gateslot.TierFingerprint(sharedBuild, otherBuild, nil) {
+			t.Error("gateslot.TierFingerprint is unchanged by a changed build under shared_build; want it to differ")
 		}
-		if tierFingerprint(base, build, nil) != tierFingerprint(base, otherBuild, nil) {
-			t.Error("tierFingerprint changed with the build of a tier without shared_build; want it ignored")
+		if gateslot.TierFingerprint(base, build, nil) != gateslot.TierFingerprint(base, otherBuild, nil) {
+			t.Error("gateslot.TierFingerprint changed with the build of a tier without shared_build; want it ignored")
 		}
 	})
 
 	t.Run("a pass carries to a tree formatting alone made from its tree, keeping whether a run passed it", func(t *testing.T) {
 		t.Parallel()
 		gateDir := t.TempDir()
-		fingerprint := tierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
+		fingerprint := gateslot.TierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
 		passed := greenEntry{Fingerprint: fingerprint, Tree: "unformatted", Commit: "c1", ModuleDir: ".", Whole: true, Runs: []string{"run.log"}, RanOnTree: true}
 		now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 		if err := recordGreen(filepath.Join(gateDir, greenFileName), passed, now); err != nil {
@@ -203,7 +203,7 @@ func TestGreenRecord(t *testing.T) {
 				t.Parallel()
 				runTier := tier
 				runTier.NoCarry, runTier.Manual = tt.noCarry, tt.manual
-				tt.entry.Fingerprint, tt.entry.Tree, tt.entry.ModuleDir = tierFingerprint(runTier, gateslot.BuildStep{}, nil), "t", "."
+				tt.entry.Fingerprint, tt.entry.Tree, tt.entry.ModuleDir = gateslot.TierFingerprint(runTier, gateslot.BuildStep{}, nil), "t", "."
 				run := tierRun{number: tt.number, tier: runTier, invocations: []invocation{{dir: ".", targets: []string{"./a", "./b"}}}}
 				cfg := gateslot.Config{Scoper: cmp.Or(tt.scoper, "none"), Languages: langtable.Shipped()}
 				green := &greenRun{root: root, tree: "t", record: greenRecord{Entries: []greenEntry{tt.entry}}, cfg: cfg, noReuse: tt.noReuse}
@@ -391,7 +391,7 @@ func TestGreenRun_WholeBase(t *testing.T) {
 	// A tier with a nested module may diff only from a commit whose pass was whole in every module,
 	// since an older base runs more and a newer one skips code.
 
-	fingerprint := tierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
+	fingerprint := gateslot.TierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
 	whole := func(commit, module string) greenEntry {
 		return greenEntry{Fingerprint: fingerprint, Commit: commit, ModuleDir: module, Whole: true}
 	}
@@ -430,7 +430,7 @@ func TestGreenRecord_NewestWholeAncestor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	fingerprint := tierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
+	fingerprint := gateslot.TierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
 	at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	whole := func(commit string, age time.Duration) greenEntry {
 		return greenEntry{Fingerprint: fingerprint, Commit: commit, ModuleDir: ".", Whole: true, Written: at.Add(age)}

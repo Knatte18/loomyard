@@ -109,6 +109,9 @@ Follow the gate rule in {{template "engine-standing-instructions"}} for every ga
 You never run a Bash call in the background.
 
 A card's gate or the batch gate that fails may hand its failures to a cold fixer, a separate agent, and then answers with the result of a second run.
+When the fixer left an edit uncommitted outside your card work, or committed or reverted your card work, there is no second run.
+The output then has a line that names the paths and the way forward, and any failures in it are from before the fixer's edits.
+Take that way forward, then run the same gate call again.
 The fixer commits on your branch before the call answers, with the subject `fix: <summary>` and never a card's subject;
 a commit that only formats the files it changed may follow.
 The output then ends with a section `## Cold fixer reply`, which the gate writes, and names every file the fixer changed.

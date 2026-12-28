@@ -10,6 +10,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -438,6 +439,10 @@ type Deps struct {
 	// It holds a verify while a pause covers the run, and stops its command past the grace end.
 	// Nil holds nothing.
 	VerifyHold *verifytree.PauseHold
+	// GateConfig is the told reader of the hub's gate config, read before each verify.
+	// A verify is skipped on an earlier pass only while that config declares what it declared then.
+	// Nil skips on the same command and tree alone.
+	GateConfig func() (gateslot.Config, error)
 
 	// Shuttle is the told session-runner seam of the conflict resolver.
 	Shuttle mergeresolve.Shuttle

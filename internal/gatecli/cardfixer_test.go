@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -197,6 +198,8 @@ type fixerRig struct {
 	silent bool
 	// closing is written after the failure report of every gate call, as the closing line a call ends with.
 	closing string
+	// abandonRerun makes the lease pass during the second gate call, which then runs until it is cancelled.
+	abandonRerun bool
 
 	stopperErr   error
 	stoppedGuids []string
@@ -241,6 +244,12 @@ func (r *fixerRig) gateTree() *cobra.Command {
 			if !r.silent {
 				_, _ = cmd.ErrOrStderr().Write([]byte("failure report " + string(rune('0'+call)) + "\n" + r.closing))
 			}
+			if r.abandonRerun && call == 2 {
+				if err := r.run.expireLease(time.Now()); err != nil {
+					r.t.Error(err)
+				}
+				<-cmd.Context().Done()
+			}
 			code := r.codes[min(call, len(r.codes))-1]
 			clihelp.SetExit(cmd.Context(), code)
 			return nil
@@ -251,7 +260,12 @@ func (r *fixerRig) gateTree() *cobra.Command {
 
 // Returns the run's seams, backed by the rig's fields: the card fixer lookup, the fixer stopper and the tree identity.
 func (r *fixerRig) seams() detachSeams {
+	var leaseReadPeriod time.Duration
+	if r.abandonRerun {
+		leaseReadPeriod = 10 * time.Millisecond
+	}
 	return detachSeams{
+		leaseReadPeriod: leaseReadPeriod,
 		cardFixer: func(detachRequest) (cardFixerKit, bool, error) {
 			if r.kitErr != nil || !r.on {
 				return cardFixerKit{}, false, r.kitErr
@@ -476,23 +490,38 @@ func TestRunWithFixer(t *testing.T) {
 		name string
 		// cardWork is the dirty paths of the tree the red run judged.
 		cardWork []string
-		want     detachExit
+		// abandonRerun makes the lease pass during a re-run.
+		abandonRerun bool
+		want         detachExit
+		// wantCalls is how many gate calls run; one means the fixer's edits end the call before a re-run.
+		wantCalls int32
 		// wantLine reports whether stderr names the fixer's uncommitted edit outside the card's work.
 		wantLine bool
 		// wantGoneLine reports whether stderr names card work the fixer committed or reverted.
 		wantGoneLine bool
 	}{
-		{name: "FixerEditLeftUncommittedOutsideTheCardsWorkFailsAPassingRerun", cardWork: nil, want: detachExit{Code: 1}, wantLine: true},
-		{name: "FixerEditInsideTheCardsWorkLeavesThePassStanding", cardWork: []string{"fixed.go"}, want: detachExit{}},
-		{name: "CardWorkTheFixerCommittedOrRevertedFailsAPassingRerun", cardWork: []string{"fixed.go", "gone.go"}, want: detachExit{Code: 1}, wantGoneLine: true},
+		{name: "FixerEditLeftUncommittedOutsideTheCardsWorkEndsTheCall", cardWork: nil, want: detachExit{Code: 1}, wantCalls: 1, wantLine: true},
+		{name: "FixerEditLeftUncommittedIsNamedWhenARerunWouldBeAbandoned", cardWork: nil, abandonRerun: true, want: detachExit{Code: 1}, wantCalls: 1, wantLine: true},
+		{name: "FixerEditInsideTheCardsWorkLeavesThePassStanding", cardWork: []string{"fixed.go"}, want: detachExit{}, wantCalls: 2},
+		{name: "CardWorkTheFixerCommittedOrRevertedEndsTheCall", cardWork: []string{"fixed.go", "gone.go"}, want: detachExit{Code: 1}, wantCalls: 1, wantGoneLine: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			rig := newFixerRig(t, 1, 0)
+			rig.abandonRerun = tt.abandonRerun
 			rig.run.rewriteTreeIdentity(treeRecord{Tree: "tree-before-fix", Dirty: tt.cardWork})
 
 			if exit := rig.runRequest(request); exit != tt.want {
 				t.Errorf("exit = %+v; want %+v", exit, tt.want)
+			}
+			if calls := rig.calls.Load(); calls != tt.wantCalls {
+				t.Errorf("gate calls = %d; want %d", calls, tt.wantCalls)
+			}
+			if tree, _ := readRunFile[treeRecord](rig.run.path(treeFile)); !reflect.DeepEqual(tree, identityAfterFix) {
+				t.Errorf("tree record after the run = %+v; want the tree the fixer left, %+v", tree, identityAfterFix)
+			}
+			if stderr := rig.stderr(); !strings.Contains(stderr, "FIXER REPLY") || strings.Contains(stderr, earlierReplyLine) != (tt.wantCalls == 2) {
+				t.Errorf("stderr = %q; want the fixer's reply, marked as older than the report only after a re-run", stderr)
 			}
 			line := "the cold fixer left edits uncommitted outside the card's uncommitted work: `fixed.go`"
 			if got := strings.Contains(rig.stderr(), line); got != tt.wantLine {
@@ -522,6 +551,9 @@ func TestRunWithFixer(t *testing.T) {
 		}
 		if rig.calls.Load() != 0 {
 			t.Errorf("gate calls = %d; want the gate not to run over a fixer's uncommitted edits", rig.calls.Load())
+		}
+		if tree, _ := readRunFile[treeRecord](rig.run.path(treeFile)); !reflect.DeepEqual(tree, identityAfterFix) {
+			t.Errorf("tree record after the run = %+v; want the tree the fixer left, %+v", tree, identityAfterFix)
 		}
 		line := "the cold fixer left edits uncommitted outside the card's uncommitted work: `fixed.go`"
 		if stderr := rig.stderr(); !strings.Contains(stderr, line) {

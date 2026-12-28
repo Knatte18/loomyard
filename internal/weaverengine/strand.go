@@ -181,7 +181,7 @@ func batchGateClosure(deps RunDeps, name, call, reportPath string, unmerged *unm
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)
 	attempt := 0
 	verify := func() (verifytree.Result, error) {
-		site := verifytree.Site{Label: batchGateSite, Attempt: attempt, Hold: geom.VerifyHold}
+		site := verifytree.Site{Label: batchGateSite, Attempt: attempt, Hold: geom.VerifyHold, GateConfig: geom.GateConfig}
 		res, err := verifytree.Verify(context.Background(), paths, site, call)
 		if err != nil {
 			return res, fmt.Errorf("weaver: batch gate %s: %w", name, err)

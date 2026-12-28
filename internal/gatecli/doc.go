@@ -191,7 +191,7 @@
 // `-C` without explicit targets; `--gate` beside `--tier`, `--upto`, `--all` or `--base`;
 // more than one scope form; and `--main-packages` without `--card`.
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
-// Once the config is loaded, its call is refused in two cases.
+// Once the config is loaded, its call is refused in two cases, neither of which refuses an orch's call.
 // The first is for a tier whose `gate.tiers.<tier>.tmux` is true, whatever its number:
 // `--tier` or a reaching `--upto` lists it,
 // and the call names no explicit target free of `...`; a filter after `--` alone does not open the call.
@@ -204,7 +204,6 @@
 // `--tier` or a reaching `--upto` lists tier3, and the call does not name exactly one test in full.
 // Each counter kind says how its runner names one, such as `--filter FullyQualifiedName=<name>` for `vstest`,
 // and the refusal names that form.
-// An orch's call is not refused so.
 // A call that passes with no target, `--base` or `--card` runs as `--all` does.
 // Its diff scope could leave the named test out.
 // On a hub whose tier3 is billed the gate refuses no such call, and the agents' prompts leave the tier to the operator.
@@ -846,7 +845,7 @@
 // # Card fixer
 //
 // A red `lym gate test --gate <key>` agent call hands its failure to a cold fixer when the key's `fixer` is set.
-// The call answers with the re-run's result.
+// The call answers with the re-run's result, unless the fixer's edits would get into the card's commit or undo its work.
 // `fixer` is allowed on the `card` key alone, so only the card gate hands off;
 // only a capped call reaches a runner;
 // an operator's call, a `--wait` call and a call inside an enclosing slot never do.
@@ -869,8 +868,10 @@
 // `fixer-start.json` holds the worktree's content from before the fixer, which that line compares with.
 // The fixer commits its edits outside the caller's uncommitted card work, so the card's commit holds only the card.
 // Such a commit's subject is `fix: <summary>`, which the verb's help states.
-// An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, fails the call:
-// a line names the paths and the way forward, and the exit is the re-run's or 1 when the re-run passed.
+// An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, ends the call:
+// the gate does not run again, a line names the paths and the way forward, and the exit is the first run's.
+// The fixer's reply then follows the first run's report, with no line calling it older.
+// The same holds for a path of the card's uncommitted work that the fixer committed or reverted.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
 // So does a failed spawn.
 // So does a red verdict holding the line of a failure that judged no code:

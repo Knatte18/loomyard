@@ -71,6 +71,7 @@ func TestCallRefusals(t *testing.T) {
 		{name: "filter_after_dashes_alone", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, args: []string{"-run", "TestAttach"}}, want: wantRefusal},
 		{name: "package_and_filter", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}, args: []string{"-run", "TestAttach"}}},
 		{name: "operator_call", cfg: goHub, request: testRequest{tiers: []int{2}}},
+		{name: "whole_run_of_an_orch", cfg: goHub, request: testRequest{runAgent: true, orch: true, upto: 2, uptoGiven: true, all: true}},
 		{name: "tier_below_the_tmux_tier", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{1}}},
 		{name: "upto_below_the_tmux_tier", cfg: goHub, request: testRequest{runAgent: true, upto: 1, uptoGiven: true}},
 		{name: "default_tier", cfg: goHub, request: testRequest{runAgent: true}},

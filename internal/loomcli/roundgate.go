@@ -32,6 +32,11 @@ func commentLintExtensionsSource(dirs configengine.Dirs) func() ([]string, error
 	}
 }
 
+// gateConfigSource returns a function that reads the gate config over dirs as it stands at each call.
+func gateConfigSource(dirs configengine.Dirs) func() (gateslot.Config, error) {
+	return func() (gateslot.Config, error) { return gateslot.LoadConfig(dirs) }
+}
+
 // gateCallSource returns a function that reads the call of a gate key,
 // from the config over dirs as it stands at each call.
 func gateCallSource(dirs configengine.Dirs) func(key string) (string, error) {

@@ -414,14 +414,14 @@ func flagShapeRefusal(request testRequest) string {
 }
 
 // tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
-// It returns "" for any other call, and for every call on a hub that names no tmux tier.
+// It returns "" for any other call, an orch's included, and for every call on a hub that names no tmux tier.
 // A call that runs a tmux tier and names no package is refused.
 // A call that asks for the farm is refused too:
 // tests a passing farm run skipped for what the farm lacks still run on this machine.
 // The refusal names the parent as the way to a whole run of the tier,
 // so an agent that needs one hands it on instead of stalling.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
-	if !request.runAgent || namesPackage(request) {
+	if !request.runAgent || request.orch || namesPackage(request) {
 		return ""
 	}
 	numbers := cfg.TierNumbers()

@@ -101,6 +101,41 @@ func TestRunVerify_OverARealHub(t *testing.T) {
 		}
 	}
 
+	// A pass stands for the same call on the same tree only while the gate config the call runs under stands too.
+	ranPath := filepath.Join(t.TempDir(), "ran.txt")
+	gateCfg := testGateConfig()
+	configDeps := deps
+	configDeps.Geom.GateConfig = func() (gateslot.Config, error) { return gateCfg, nil }
+	configGate, _ := weaverengine.BatchGate(configDeps, "echo --gate card >> '"+filepath.ToSlash(ranPath)+"'", filepath.Join(t.TempDir(), "report.yaml"))
+	noReuse := false
+	for _, step := range []struct {
+		name     string
+		change   func()
+		wantRuns int
+	}{
+		{"the first arrival", func() {}, 1},
+		{"an unchanged config", func() {}, 1},
+		{"a tier added to the key", func() { gateCfg.Gates["card"] = gateslot.GateKey{Tiers: []int{0, 1}, Scope: "card"} }, 2},
+		{"a changed tier command", func() { gateCfg.Tiers["tier0"] = gateslot.Tier{About: "unit", Command: "go test ./..."} }, 3},
+		{"the changed config again", func() {}, 3},
+		{"reuse turned off", func() {
+			gateCfg.Gates["card"] = gateslot.GateKey{Tiers: []int{0, 1}, Scope: "card", Reuse: &noReuse}
+		}, 4},
+		{"reuse still off", func() {}, 5},
+	} {
+		step.change()
+		if got, err := configGate(); err != nil || !got.Passed {
+			t.Fatalf("batch gate after %s = %+v, %v; want a pass", step.name, got, err)
+		}
+		ran, err := os.ReadFile(ranPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runs := strings.Count(string(ran), "\n"); runs != step.wantRuns {
+			t.Errorf("the gate call ran %d times after %s; want %d", runs, step.name, step.wantRuns)
+		}
+	}
+
 	// The subtests and their steps run in order over one pair, so none is parallel.
 	if !t.Run("the plan-level verify passes on the merged tree, and halts with the merged tip when the finding stands", func(t *testing.T) {
 		// run runs the plan-level verify once; command stands in for the hub's gate call.

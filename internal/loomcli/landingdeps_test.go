@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -53,6 +54,7 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 	geom := weaverengine.Geometry{
 		RunDir:      "/weaver",
 		StencilsDir: "/stencils",
+		GateConfig:  func() (gateslot.Config, error) { return gateslot.Config{}, nil },
 	}
 	registry := modelspec.Registry{"claude/sonnet-5": {}}
 	runner := &shuttleengine.Runner{}

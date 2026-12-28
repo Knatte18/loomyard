@@ -777,12 +777,12 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		VerifyMergeBase: verifyMergeBase,
 		ReviewBase:      verifyMergeBase,
 		VerifyHold:      verifytree.NewPauseHold(pauseGeom, nil),
+		GateConfig:      gateConfigSource(fabricengine.ConfigDirs(location)),
 		FormatStep:      formatStepOf(location),
 		// EntryLabels opens the board on a call, never at wire time.
 		EntryLabels:     entryLabels(location),
 		RedFirstCommand: gateslot.RedFirstCall,
-		// GateFixer wraps a pair run's Darn-Write, Plan-Write and Discussion-Write gates with a cold fixer.
-		// It wraps Weave's guard pass the same way.
+		// GateFixer puts a cold fixer on a pair run's Darn-Write, Plan-Write and Discussion-Write gates and Weave's guard pass.
 		// It reads every value here at wire time and opens nothing.
 		GateFixer: gateFixerSeam(gateFixerInputs{
 			pairSlug:           pairSlug,

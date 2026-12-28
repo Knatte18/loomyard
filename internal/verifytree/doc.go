@@ -3,7 +3,12 @@
 //
 // Verify checks that the worktree is clean.
 // It skips a run when the verified-tree record holds an entry of the same command naming HEAD's tree.
-// Otherwise it runs the command; only Verify writes an entry, and only after a pass.
+// The gate config must then also declare for the command what it declared at that pass.
+// Site.GateConfig reads that config, and an entry keeps the fingerprint gateslot.Config.VerifyFingerprint gives it.
+// So a tier added to a gate key or a changed tier command brings a new run.
+// A command naming a key with `gate.gates.<key>.reuse` false is never skipped, nor is one whose config does not load.
+// A site that tells no config compares the command and the tree alone.
+// Otherwise Verify runs the command; only it writes an entry, and only after a pass.
 // A record in an older format, or a malformed one, reads as no record.
 // Every site of one worktree shares one directory, Dir(anchorRoot).
 //

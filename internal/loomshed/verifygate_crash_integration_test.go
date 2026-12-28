@@ -55,7 +55,7 @@ func TestVerifyGate_TerminalOnlyWhenNoTestJudgedTheCode(t *testing.T) {
 				return nil
 			}}
 
-			got, err := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler gate", func() (string, error) { return command, nil }, nil, nil, nil, farmWait, goComments, VerifyBudget{}, nil, false)()
+			got, err := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler gate", func() (string, error) { return command, nil }, nil, nil, nil, nil, farmWait, goComments, VerifyBudget{}, nil, false)()
 
 			if err != nil {
 				t.Fatalf("gate() error = %v; want nil", err)

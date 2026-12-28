@@ -47,7 +47,7 @@ func TestGreenRunRecordPass(t *testing.T) {
 		if second == nil || second.tree != tree {
 			t.Fatalf("openGreen(other worktree) = %+v; want a clean call on tree %s", second, tree)
 		}
-		fingerprint := tierFingerprint(greenTier(false), gateslot.BuildStep{}, nil)
+		fingerprint := gateslot.TierFingerprint(greenTier(false), gateslot.BuildStep{}, nil)
 		if whole, _ := second.record.covered(fingerprint, tree, ".", nil, nil, true); whole == nil {
 			t.Errorf("covered(exact tree) in the other worktree over %+v = no whole entry; want the first worktree's pass", second.record.Entries)
 		}
@@ -156,7 +156,7 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 				}
 				committed = tt.changed
 			}
-			entry := greenEntry{Fingerprint: tierFingerprint(tt.tier, gateslot.BuildStep{}, cfg.InertPaths), Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
+			entry := greenEntry{Fingerprint: gateslot.TierFingerprint(tt.tier, gateslot.BuildStep{}, cfg.InertPaths), Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
 			green := &greenRun{root: root, tree: tree, commit: commit, record: greenRecord{Entries: []greenEntry{entry}}, cfg: cfg, exactTreeOnly: tt.exactTreeOnly}
 
 			plan := green.subtract(context.Background(), tierRun{number: 1, tier: tt.tier, invocations: tt.invocations}, nil)

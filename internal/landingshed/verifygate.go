@@ -35,7 +35,10 @@ type verifyGate struct {
 	tiers    func(gate string) ([]int, error)
 	waitMark func(label string, start time.Time) error
 	// hold is the told pause hold the verifies run under; nil holds nothing.
-	hold   *verifytree.PauseHold
+	hold *verifytree.PauseHold
+	// gateConfig is the told reader of the gate config the verifies run under; nil reads none.
+	gateConfig func() (gateslot.Config, error)
+
 	paths  verifytree.Paths
 	dirty  func(worktree string) ([]string, error)
 	verify func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error)
@@ -193,6 +196,7 @@ func newVerifyGate(deps Deps) verifyGate {
 		tiers:       deps.GateTiers,
 		waitMark:    deps.VerifyWaitMark,
 		hold:        deps.VerifyHold,
+		gateConfig:  deps.GateConfig,
 		paths:       paths,
 		dirty:       verifytree.DirtyPaths,
 		now:         time.Now,
@@ -300,7 +304,7 @@ func (g verifyGate) gateCall(producer, skipped string, fields ...any) (command s
 	if g.tier0Base != "" {
 		command = gateslot.Tier0BaseCall(command, g.tier0Base)
 	}
-	site = verifytree.Site{Label: producer, Hold: g.hold}
+	site = verifytree.Site{Label: producer, Hold: g.hold, GateConfig: g.gateConfig}
 	if g.baseCommand != nil {
 		if site.BaseCommand, err = g.baseCommand(); err != nil {
 			return "", verifytree.Site{}, false, fmt.Errorf("landingshed: %s: read base command: %w", producer, err)
@@ -320,8 +324,10 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 
 // checkResult runs the call of the row's gate key for producer after a merge of parentBranch.
 // It returns the verify result it judged beside its verdict, zero when no command ran.
-// The verify runs exactly when the tree is not already recorded as passed for the same command:
+// The verify runs exactly when no recorded pass of the same command on the tree stands for it:
 // after a resolved conflict, after new parent commits and after a crash between a merge and its verify.
+// It also runs after a change of what the gate config declares for the command.
+// It always runs for a key that sets reuse to false.
 // A pass keeps the base command's record entry, which the next round diffs from.
 //
 // It returns a non-empty Stuck reason naming the gate when the call fails or the tree is dirty.

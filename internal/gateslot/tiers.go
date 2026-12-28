@@ -231,7 +231,8 @@ type GateKey struct {
 	// empty turns it off.
 	// Only the card key may hold one.
 	Fixer string `yaml:"fixer"`
-	// Reuse, when false, keeps the key's call from carrying a tier on an earlier green pass;
+	// Reuse, when false, keeps the key's call from carrying a tier on an earlier green pass,
+	// and a verify of the call from being skipped on an earlier pass of it;
 	// absent reads as true.
 	// The call still records its own passes.
 	Reuse *bool `yaml:"reuse,omitempty"`

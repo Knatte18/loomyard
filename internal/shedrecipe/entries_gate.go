@@ -305,7 +305,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		}
 		mergeParent := parentMergeOf(env.Landing, row, landingshed.MergeParentIntoWork)
 		// true: the changed tests a verify call leaves unrun are recorded, for the description.
-		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, verifytree.NewFarmWait(), env.CommentLintExtensions, env.VerifyBudget, mergeParent, true), nil
+		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.GateConfig, verifytree.NewFarmWait(), env.CommentLintExtensions, env.VerifyBudget, mergeParent, true), nil
 	case gateDrift:
 		d := env.Drift
 		err := requireDriftSeams(entry, driftSeams{
@@ -365,5 +365,5 @@ func resolveRedFirstGate(entry, row, gateKey string, env Env) (loomshed.RedFirst
 	if err := requireSeam(entry, "RedFirstCommand", env.RedFirstCommand); err != nil {
 		return loomshed.RedFirstGate{}, err
 	}
-	return loomshed.NewRedFirstGate(env.WorktreeRoot, env.VerifyDir, row+" red-first gate", env.RedFirstCommand(gateKey), env.EntryLabels, env.DecisionRecordPath, env.VerifyMergeBase, env.VerifyHold, verifytree.NewFarmWait()), nil
+	return loomshed.NewRedFirstGate(env.WorktreeRoot, env.VerifyDir, row+" red-first gate", env.RedFirstCommand(gateKey), env.EntryLabels, env.DecisionRecordPath, env.VerifyMergeBase, env.VerifyHold, env.GateConfig, verifytree.NewFarmWait()), nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/driftengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -123,6 +124,10 @@ type Env struct {
 	// VerifyHold is the told pause hold of the worktree's verify sites, read by the gate resolver's "verify" gate.
 	// Nil holds nothing.
 	VerifyHold *verifytree.PauseHold
+	// GateConfig is the told reader of the hub's gate config, read by the "verify" and "red-first" gates at each arrival.
+	// An arrival is skipped on an earlier pass only while that config declares what it declared then.
+	// Nil skips on the same command and tree alone.
+	GateConfig func() (gateslot.Config, error)
 	// CommentLintExtensions is the told reader of the extensions of the source files the comment lint reads.
 	// The "verify" gate reads it at each lint, and nil lints no comments.
 	CommentLintExtensions func() ([]string, error)

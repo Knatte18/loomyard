@@ -49,7 +49,7 @@ const (
 	// StatusPassed means the command ran and exited 0.
 	// The record names the tree the run started on, unless HEAD moved during the run.
 	StatusPassed Status = "passed"
-	// StatusSkipped means the record already named HEAD's tree and the same command, so nothing ran.
+	// StatusSkipped means the record already held a pass that stands for this call, so nothing ran.
 	StatusSkipped Status = "skipped"
 	// StatusFailed means the command exited non-zero or its shell could not start.
 	StatusFailed Status = "failed"
@@ -67,8 +67,26 @@ type Site struct {
 	BaseCommand string
 	// Hold is the site's pause hold; nil runs Verify with no hold.
 	Hold *PauseHold
+	// GateConfig reads the gate config the command's calls run under, as it stands at each call.
+	// Nil lets a pass stand for a later run whatever the config says.
+	GateConfig func() (gateslot.Config, error)
 	// FarmWait is the site's wait for a farm that gives no verdict; nil returns the first such result.
 	FarmWait *FarmWait
+}
+
+// gateDeclaration returns the fingerprint of what the site's gate config has command run,
+// and whether a recorded pass with that fingerprint may stand for the run.
+// No pass may stand for a run under a config that does not load, so that the call itself reports the fault.
+func (s Site) gateDeclaration(command string) (fingerprint string, reuses bool) {
+	if s.GateConfig == nil {
+		return "", true
+	}
+	cfg, err := s.GateConfig()
+	if err != nil {
+		logger.Warn("verifytree: could not read the gate config, so the verify command runs", "command", command, "cause", err)
+		return "", false
+	}
+	return cfg.VerifyFingerprint(command)
 }
 
 // Pass is one recorded pass of a command.
@@ -241,22 +259,24 @@ type record struct {
 
 // entry is the pass of one command.
 type entry struct {
-	Command    string    `yaml:"command"`
-	Tree       string    `yaml:"tree"`
-	Commit     string    `yaml:"commit"`
-	VerifiedAt time.Time `yaml:"verified_at"`
+	Command string `yaml:"command"`
+	Tree    string `yaml:"tree"`
+	Commit  string `yaml:"commit"`
+	// GateFingerprint identifies what the gate config had the command run; empty for a site told no gate config.
+	GateFingerprint string    `yaml:"gate_fingerprint,omitempty"`
+	VerifiedAt      time.Time `yaml:"verified_at"`
 }
 
-// withPass returns the record after command passed on pass.
-// Its own entry is replaced;
+// withPass returns the record after the pass passed describes.
+// The entry of its command is replaced;
 // every entry of another command naming a different tree is dropped, except the entry of baseCommand.
-func (r record) withPass(command, baseCommand string, pass Pass) record {
-	next := record{Entries: []entry{{Command: command, Tree: pass.Tree, Commit: pass.Commit, VerifiedAt: pass.VerifiedAt}}}
+func (r record) withPass(passed entry, baseCommand string) record {
+	next := record{Entries: []entry{passed}}
 	for _, e := range r.Entries {
-		if e.Command == command {
+		if e.Command == passed.Command {
 			continue
 		}
-		if e.Tree == pass.Tree || e.Command == baseCommand {
+		if e.Tree == passed.Tree || e.Command == baseCommand {
 			next.Entries = append(next.Entries, e)
 		}
 	}
@@ -435,7 +455,9 @@ func parsePorcelainZ(out string) []string {
 }
 
 // Verify runs command in p.Worktree unless the tree is dirty, which returns StatusDirty,
-// or a record entry of the same command names HEAD's tree, which returns StatusSkipped.
+// or a recorded pass stands for the run, which returns StatusSkipped.
+// A pass stands for a run of the same command on the same tree.
+// For that, site.GateConfig must declare the same tiers and gate keys for it, and no key it names may set reuse to false.
 // command is one `lym gate test --wait` call, or such calls joined by `&&`, or one `lym gate red-first` call.
 // Those calls take their own slots and bound themselves, so Verify takes no slot and applies no timeout.
 //
@@ -490,7 +512,8 @@ func Verify(ctx context.Context, p Paths, site Site, command string) (verified R
 		if err != nil {
 			return Result{}, err
 		}
-		if e, ok := readRecord(p.Record).find(command); ok && e.Tree == tree {
+		fingerprint, reuses := site.gateDeclaration(command)
+		if e, ok := readRecord(p.Record).find(command); ok && reuses && e.Tree == tree && e.GateFingerprint == fingerprint {
 			return Result{Status: StatusSkipped, Tree: tree}, nil
 		}
 
@@ -504,7 +527,7 @@ func Verify(ctx context.Context, p Paths, site Site, command string) (verified R
 			}
 		}
 
-		result, stopped, err := runAndRecord(ctx, p, site, command, tree, commit)
+		result, stopped, err := runAndRecord(ctx, p, site, entry{Command: command, Tree: tree, Commit: commit, GateFingerprint: fingerprint})
 		if !stopped {
 			if err != nil || !result.FarmFault {
 				return result, err
@@ -542,11 +565,13 @@ func waitOutPause(ctx context.Context, p Paths, site Site, command string) (bool
 	return held, markerErr
 }
 
-// runAndRecord runs command on the tree and commit the caller read.
-// It writes the running marker for the run and removes it after, and records a pass unless a commit landed mid-run.
+// runAndRecord runs the command of run, whose tree, commit and gate fingerprint the caller read.
+// It writes the running marker for the run and removes it after.
+// It records a pass as run, stamped with its time, unless a commit landed mid-run.
 // stopped is true when the site's hold stopped the command past a pause's grace end, while ctx itself had not ended.
 // The result then names only the stopped run's log.
-func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit string) (result Result, stopped bool, err error) {
+func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Result, stopped bool, err error) {
+	command, tree := run.Command, run.Tree
 	if err := os.MkdirAll(filepath.Dir(p.Marker), 0o755); err != nil {
 		return Result{}, false, fmt.Errorf("verifytree: create verify directory: %w", err)
 	}
@@ -621,12 +646,12 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 	if err != nil {
 		return Result{}, false, err
 	}
-	if afterTree != tree || afterCommit != commit {
+	if afterTree != tree || afterCommit != run.Commit {
 		return Result{Status: StatusPassed, Tree: tree, Log: logPath}, false, nil
 	}
 
-	next := readRecord(p.Record).withPass(command, site.BaseCommand, Pass{Tree: tree, Commit: commit, VerifiedAt: time.Now()})
-	if err := writeRecord(p.Record, next); err != nil {
+	run.VerifiedAt = time.Now()
+	if err := writeRecord(p.Record, readRecord(p.Record).withPass(run, site.BaseCommand)); err != nil {
 		return Result{}, false, err
 	}
 	return Result{Status: StatusPassed, Tree: tree, Log: logPath}, false, nil

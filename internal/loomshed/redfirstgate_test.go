@@ -119,7 +119,7 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 			command := "cat " + filepath.ToSlash(checkLogPath) + "; exit $(cat " + filepath.ToSlash(exitCodePath) + ")"
 			bugLabels := func() ([]string, error) { return []string{"area", gateslot.BugLabel}, nil }
 			farmWait := &verifytree.FarmWait{Limit: time.Minute, Sleep: func(context.Context, time.Duration) error { return nil }}
-			gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", command, bugLabels, recordPath, mergeBase, nil, farmWait)
+			gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", command, bugLabels, recordPath, mergeBase, nil, nil, farmWait)
 
 			for _, step := range tt.steps {
 				if step.exitCode != "" {

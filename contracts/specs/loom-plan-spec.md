@@ -387,7 +387,8 @@ so a plan names no gate, tier list or target list.
 - Tier 3 tests drive a real LLM or a real desktop session, and no gate runs them,
   unless the hub sets `gate.tiers.tier3.billed` to false, which makes tier 3 an ordinary tier.
 
-Finalize runs its own gate key whenever the tree differs from the last verified tree.
+Finalize runs its own gate key whenever the tree differs from the last verified tree, or the gate config declares something else for the key than it did at that pass.
+A key whose `gate.gates.<key>.reuse` is false always runs.
 `internal/verifytree` records that tree.
 On a failure it runs the merge fixer before anything lands.
 Both halt Stuck on a dirty tree.

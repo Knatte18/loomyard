@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingshed"
@@ -232,6 +233,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 		Rulings:              func() (string, error) { return "", nil },
 		TaskHead:             func() (string, error) { return "head", nil },
 		BaseCommand:          func() (string, error) { return "lym gate test --wait --tier 0 --all", nil },
+		GateConfig:           func() (gateslot.Config, error) { return gateslot.Config{}, nil },
 		GateTiers:            fixedGateTiers,
 		GateRunsWhole:        func(string) (bool, error) { return true, nil },
 		GateNarrowingTrusted: func([]string) (bool, error) { return true, nil },
@@ -476,6 +478,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		CommentLintExtensions: func() ([]string, error) { return []string{".go"}, nil },
 		VerifyTreeScope:       func(string) (string, bool, error) { return "", false, nil },
 		VerifyHold:            verifytree.NewPauseHold(pauserecord.Geometry{}, nil),
+		GateConfig:            func() (gateslot.Config, error) { return gateslot.Config{}, nil },
 		FormatStep:            func(context.Context, string) ([]string, error) { return nil, nil },
 		EntryLabels:           func() ([]string, error) { return nil, nil },
 		RedFirstCommand:       func(key string) string { return "lym gate red-first --gate " + key },
