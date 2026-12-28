@@ -112,7 +112,8 @@ In `internal/planparser`, `TestRefKindScan_RealTreeClean` and `TestPlanOpScan_Re
 with their exempt files in `refKindScanExempt` and `planOpScanExempt`.
 `TestSoleParser_NoOtherProductionFileSpellsTheNoteTitle` covers the halt note's title.
 The discussion, summary, halt note and raddle parsers have import allowlist tests:
-the first three import the standard library only, bar `internal/codefence` in the discussion's and the summary's,
+the first three import the standard library only, bar `internal/codefence` in the discussion's and the summary's
+and `internal/fsx`, for its atomic write, in the discussion's,
 and `internal/raddleparser` adds `internal/discussionparser` only,
 through which alone it reads the Sketch's decision record.
 Review alone holds the rest.

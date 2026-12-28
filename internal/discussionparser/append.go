@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/codefence"
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // decisionsHeading is the H2 heading that new decision entries are inserted under.
@@ -80,7 +81,7 @@ func AppendDecisions(decisionRecordPath, supportLogPath string, ds []AddedDecisi
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(decisionRecordPath, []byte(updated), info.Mode().Perm()); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(decisionRecordPath, []byte(updated), info.Mode().Perm()); err != nil {
 		return nil, err
 	}
 
@@ -88,7 +89,7 @@ func AppendDecisions(decisionRecordPath, supportLogPath string, ds []AddedDecisi
 	if err == nil && len(findings) == 0 {
 		return nil, nil
 	}
-	if restoreErr := os.WriteFile(decisionRecordPath, prior, info.Mode().Perm()); restoreErr != nil {
+	if restoreErr := fsx.AtomicWriteInExistingDir(decisionRecordPath, prior, info.Mode().Perm()); restoreErr != nil {
 		return nil, errors.Join(err, restoreErr)
 	}
 	return findings, err

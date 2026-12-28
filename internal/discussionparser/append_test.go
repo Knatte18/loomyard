@@ -9,11 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -45,6 +47,17 @@ func readFile(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(data)
+}
+
+// linkWitness gives the file at path a second name and returns that name.
+// The second name sees every byte written into the file in place, and nothing of a new file renamed over path.
+func linkWitness(t *testing.T, path string) string {
+	t.Helper()
+	witness := path + ".witness"
+	if err := os.Link(path, witness); err != nil {
+		t.Fatalf("link %s: %v", path, err)
+	}
+	return witness
 }
 
 // AppendDecision appends d to the decision record as a batch of one.
@@ -195,6 +208,7 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 				}
 			}
 
+			witness := linkWitness(t, decisionPath)
 			d := addedDecision()
 			d.PatternChange = tt.patternChange
 			if tt.decision != "" {
@@ -206,6 +220,9 @@ func TestAppendDecision_AppendsAtEndOfDecisionsSection(t *testing.T) {
 			}
 			if got := readFile(t, decisionPath); got != tt.want {
 				t.Errorf("record =\n%q\nwant\n%q", got, tt.want)
+			}
+			if got := readFile(t, witness); got != tt.prior {
+				t.Errorf("the old record was rewritten in place, now %d bytes; want it left whole and a new file renamed over it", len(got))
 			}
 			if got := readFile(t, supportPath); got != "log" {
 				t.Errorf("support log = %q; want it unchanged", got)
@@ -391,6 +408,11 @@ func TestAppendDecision_FindingRestoresRecord(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			decisionPath, supportPath := writeFixture(t, t.TempDir(), tt.prior, "log")
+			// A read-only record refuses a write in place and allows a new file renamed over it.
+			// Windows may refuse that rename too, so the record stays writable there.
+			if runtime.GOOS != "windows" {
+				permkit.Chmod(t, decisionPath, 0o444)
+			}
 			d := addedDecision()
 			d.PatternChange = tt.patternChange
 

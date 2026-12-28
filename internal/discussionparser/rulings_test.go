@@ -66,6 +66,7 @@ func TestWriteRuling(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			path := writeRecord(t, base)
+			witness := linkWitness(t, path)
 			for _, ruling := range tt.rulings {
 				if err := WriteRuling(path, ruling); err != nil {
 					t.Fatalf("WriteRuling(%q) error = %v; want nil", ruling.ID, err)
@@ -74,6 +75,9 @@ func TestWriteRuling(t *testing.T) {
 			got := readFile(t, path)
 			if got != tt.want {
 				t.Errorf("record after WriteRuling() =\n%s\nwant\n%s", got, tt.want)
+			}
+			if old := readFile(t, witness); old != base {
+				t.Errorf("the old record was rewritten in place, now %d bytes; want it left whole and a new file renamed over it", len(old))
 			}
 			lines, err := RulingLines([]byte(got))
 			if err != nil || !slices.Equal(lines, tt.wantLines) {

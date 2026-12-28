@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/codefence"
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // rulingsHeading is the H2 heading of the section that holds ruling blocks, written last in the record.
@@ -108,7 +109,7 @@ func writeRuling(path string, ruling Ruling) error {
 	if _, found := findMarkerBlock(written, ruling.ID); !found {
 		return fmt.Errorf("refusing to write: the splice left no block for ruling %q", ruling.ID)
 	}
-	return os.WriteFile(path, []byte(strings.Join(next, "\n")), info.Mode().Perm())
+	return fsx.AtomicWriteInExistingDir(path, []byte(strings.Join(next, "\n")), info.Mode().Perm())
 }
 
 // RulingLines returns the text lines of every ruling block of record's `## Rulings` section in record order.

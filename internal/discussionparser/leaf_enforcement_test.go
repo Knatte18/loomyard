@@ -10,8 +10,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedImports is the allowlist of non-stdlib imports: the fence scanner, itself standard library only.
-var allowedImports = []string{"github.com/Knatte18/loomyard/internal/codefence"}
+// allowedImports is the allowlist of non-stdlib imports: the fence scanner and the atomic file write.
+var allowedImports = []string{
+	"github.com/Knatte18/loomyard/internal/codefence",
+	"github.com/Knatte18/loomyard/internal/fsx",
+}
 
 func TestLeafInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)

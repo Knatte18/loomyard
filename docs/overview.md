@@ -2034,7 +2034,7 @@ User-facing modules each get one `lym <module>` namespace:
   it imports `internal/planglyph`, `internal/linemove` and `internal/reencode`, not a `quarryengine`.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.
-  This leaf, which imports only the standard library and `internal/codefence`,
+  This leaf, which imports only the standard library, `internal/codefence` and `internal/fsx`,
   takes told absolute paths and declares no location of its own.
   `loomshed.ValidateDiscussion` consumes it, and through it `loomshed.NewDiscussionGate`:
   the own gates of the Discussion-Write and Discussion-Burler-Fix rows.

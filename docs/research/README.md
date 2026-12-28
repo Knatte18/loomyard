@@ -97,7 +97,7 @@ and leaves the rest of the report as it was.
 - [bug-hunt-2026-12/guards](bug-hunt-2026-12/guards.md) — rules and guards an agent passes by accident in ordinary work, and private content that can leave the machine, with the fifteen shown by a test and filed as bug notes, those shown but left unfiled, the suspicions not shown and the places found sound.
   Outcome: open; nothing has yet acted on the study.
 - [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together, with the fifteen weaknesses filed as bug notes, those left unfiled, the suspicions not shown and the places found sound.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `decision-record-torn-write` is fixed.
 - [bug-hunt-fabric](bug-hunt-fabric.md) — faults read in the fabric, board, push and hub reconcile packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; every filed fault is fixed, except that in `board-write-error-after-save` a file write failing after the save still returns an error; of the unfiled faults, the prime half of the hub-wide write's rollback is gone with the fold of the prime's config (`cuts-old-dobby-records`).
 - [bug-hunt-gate](bug-hunt-gate.md) — faults read in the gate, gate slot, cold fixer, farm and drift packages, with the eleven filed as bug notes, those left unfiled and the places found sound.
@@ -557,7 +557,7 @@ and leaves the rest of the report as it was.
 - [retro-20261223-153109](retro/retro-20261223-153109/report.md) — 17 runs landed up to 2026-12-23T15:31:09Z, audited from their records and transcripts, with six proposals to the agent environment, most severe first.
   Outcome: open; proposal 1 is acted on (`retro-reads-every-account`), as `retro.sh` now reads every account's transcripts and fails when it finds none; proposal 2 is done: Code-Review no longer reviews the change description's text, and Describe is told the changed tests left unrun (`code-review-skips-description`); proposal 3 is done: `lym loom lint-limits` checks help text length and test counts before a commit; nothing has yet acted on the other three.
 - [bug-hunt-runs](bug-hunt-runs.md) — a read-only hunt for faults that break a run or lose data in the run engine's packages, the most harmful filed as bug notes and the rest listed with why they were left.
-  Outcome: open; arbiter-attempt-torn-record and decision-record-inplace-write are fixed, the arbiter records and the decision record now written through an atomic replace.
+  Outcome: open; arbiter-attempt-torn-record and decision-record-inplace-write are fixed, the arbiter records and the decision record now written through an atomic replace; for the decision record that first covered the replace verb alone, and added decisions and rulings followed with `decision-record-torn-write`.
 
 ## rewrite — clean-room rewrites
 

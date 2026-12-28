@@ -6,7 +6,7 @@ commit: fb6988314
 by: weak-interrupted-midway, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `decision-record-torn-write` is fixed.
 ```
 
 A stop between two steps can still lose work, let unchecked work go on, or leave a run or a hub standing.

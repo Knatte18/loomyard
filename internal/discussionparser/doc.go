@@ -1,6 +1,7 @@
 // Package discussionparser is the sole reader and sole writer of the on-disk format of `_lym/discussion/`:
 // the decision record's required H2 sections, the support log's existence and the relevant list's format.
-// It also holds the two write paths into the record.
+// It also holds the write paths into the record.
+// Each replaces the file in one step, so a stopped write leaves the earlier record whole.
 //
 // CheckRecordSections runs Validate's record checks on a record's bytes alone, with no support log.
 // CheckRelevant checks a present relevant list of the code that a discussion read.
@@ -52,5 +53,6 @@
 // It refuses an `adds` or `changes` bullet whose rule text would run past the PATTERN format's rule-text cap.
 //
 // The package takes told absolute paths and declares no on-disk location of its own.
-// It must import only the standard library and `internal/codefence`, so any consumer can reuse it for section parsing.
+// It must import only the standard library, `internal/codefence` and `internal/fsx`,
+// so any consumer can reuse it for section parsing.
 package discussionparser
