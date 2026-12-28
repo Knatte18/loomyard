@@ -799,6 +799,7 @@ User-facing modules each get one `lym <module>` namespace:
   For example, `lym config gate --unset gates.harden-live-copies` removes a retired gate key.
   A `--set` or `--unset` value the module's own loader refuses, such as a list given to the single-model `arras.plan.model`,
   is refused with the key named, and the file is left as it was.
+  A task session's `--set` or `--unset` of `beam.autonomy` or `beam.autonomy_cells` is refused in every layer of its hub.
   A module resolves key by key through its layers.
   The embedded template comes first, then the repo default at `<BoltDir>/_lym/config/<module>.yaml`.
   The worktree's sparse file follows, and the untracked local override at `<anchor>/.lym/config/<module>.local.yaml` is last.

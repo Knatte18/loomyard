@@ -18,7 +18,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -36,6 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // fakeEditor stands in for the editor: it writes validYAML to the path, or returns returnErr when it is set.
@@ -2218,6 +2221,66 @@ func TestDispatchLayers(t *testing.T) {
 				row.check(t, fx, out.String())
 			}
 		})
+	}
+	for _, layer := range []configengine.Layer{configengine.LayerWorktree, configengine.LayerLocal} {
+		checkSetsAtOnceKeepBoth(t, layer)
+	}
+}
+
+// checkSetsAtOnceKeepBoth makes two sets of the beam module's file of layer at once.
+// Two sets of two keys must keep both keys, and a set that is refused must not undo one that succeeds beside it.
+func checkSetsAtOnceKeepBoth(t *testing.T, layer configengine.Layer) {
+	t.Helper()
+	fx := newHubFixture(t)
+	dirs := dirsOf(fx.layout)
+	dirs.layer = string(layer)
+	path := configengine.ConfigFile(fx.worktree, "beam")
+	if layer == configengine.LayerLocal {
+		path = configengine.LocalFile(fx.worktree, "beam")
+	}
+	apply := func(write layerWrite) int {
+		return setModule(dirs, &bytes.Buffer{}, "beam", write, nil, (&fakeSyncTracker{}).syncFunc(), nil)
+	}
+	set := func(key, value string) {
+		if code := apply(setPairs([]yamlengine.KV{{Key: key, Value: value}})); code != 0 {
+			t.Errorf("the %s layer's set of %s=%s exits %d; want 0", layer, key, value, code)
+		}
+	}
+	read := func() map[string]int {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read the %s layer's beam file: %v", layer, err)
+		}
+		var values map[string]int
+		if err := yaml.Unmarshal(data, &values); err != nil {
+			t.Fatalf("the %s layer's beam file %q does not parse: %v", layer, data, err)
+		}
+		return values
+	}
+
+	const rounds = 10
+	for round := 1; round <= rounds; round++ {
+		var both sync.WaitGroup
+		for _, key := range []string{"max_runs", "board_tidy_every"} {
+			both.Go(func() { set(key, strconv.Itoa(round)) })
+		}
+		both.Wait()
+		if got, want := read(), map[string]int{"max_runs": round, "board_tidy_every": round}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("round %d of two sets at once in the %s layer left %v; want %v", round, layer, got, want)
+		}
+	}
+
+	var other sync.WaitGroup
+	refused := func(engine configengine.Dirs, spec configengine.Spec, layer configengine.Layer) error {
+		other.Go(func() { set("board_tidy_every", "7") })
+		return configengine.Set(engine, spec, layer, []yamlengine.KV{{Key: "max_runs", Value: "1.5"}})
+	}
+	if code := apply(refused); code == 0 {
+		t.Errorf("the %s layer's set of max_runs=1.5 exits 0; want it refused", layer)
+	}
+	other.Wait()
+	if got, want := read(), map[string]int{"max_runs": rounds, "board_tidy_every": 7}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a refused set beside another in the %s layer left %v; want %v", layer, got, want)
 	}
 }
 

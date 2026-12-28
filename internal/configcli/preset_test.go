@@ -183,6 +183,42 @@ func TestApplyPreset(t *testing.T) {
 	}
 	checkPresetBesideHandSetTiers(t)
 	checkPresetBesideUnnamedTier(t)
+	checkPresetsAtOnceKeepBoth(t)
+}
+
+// checkPresetsAtOnceKeepBoth writes the python preset where the typescript one is about to take the hub's lock.
+// The hub must then have both languages, each with its tier and skills.
+func checkPresetsAtOnceKeepBoth(t *testing.T) {
+	t.Helper()
+	h := presetHub{t: t, fx: newHubFixture(t)}
+	h.write("gate", "scoper: go\nbuild: {command: first build, timeout_min: 1}\ntiers:\n  tier0: {command: \"first {args}\", timeout_min: 5, counter: go-json}\n")
+	locked := (&fakeHubCommit{}).commitFunc()
+	started := false
+	commit := func(module string, write func() error) error {
+		if !started {
+			started = true
+			h.apply("python")
+		}
+		return locked(module, write)
+	}
+
+	var out bytes.Buffer
+	if code, _ := applyPreset(dirsOf(h.fx.layout), &out, langtable.Shipped(), "typescript", commit); code != 0 {
+		t.Fatalf("applyPreset(typescript) = %d, output %q; want 0", code, out.String())
+	}
+
+	got := h.load()
+	var scopers []string
+	for _, tier := range got.gate.Tiers {
+		scopers = append(scopers, tier.Scoper)
+	}
+	slices.Sort(scopers)
+	if want := []string{"go", "python", "typescript"}; !slices.Equal(scopers, want) {
+		t.Errorf("two presets at once left tiers of %q; want one of each of %q", scopers, want)
+	}
+	if want := []string{"scribe:python-code", "scribe:python-testing", "scribe:typescript-code", "scribe:typescript-testing"}; !slices.Equal(got.skills, want) {
+		t.Errorf("two presets at once left the skills %q; want %q", got.skills, want)
+	}
 }
 
 // checkPresetBesideHandSetTiers adds the python preset to a go hub whose Python tiers are set by hand.

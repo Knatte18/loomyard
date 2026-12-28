@@ -114,14 +114,11 @@ func touchesAutonomyCells(module string, keys []string) bool {
 
 // admitCellWrite prepares a write of keys of module that touches beam.autonomy_cells, and does nothing for any other.
 // It carries the hub's and the worktree's beam.yaml to the current names of the autonomy levels.
-// A write the calling session may not make is refused first.
+// A hub-wide write the calling session may not make is refused first.
 // It returns the file such a write addresses, and "" for keys that do not touch the cells.
 func admitCellWrite(dirs configDirs, module string, keys []string) (path string, err error) {
 	if !touchesAutonomyCells(module, keys) {
 		return "", nil
-	}
-	if err := refuseTaskStrandCellWrite(dirs, module); err != nil {
-		return "", err
 	}
 	// The module is the beam's, which is registered.
 	mod, _ := configreg.Lookup(module)
@@ -167,29 +164,34 @@ func refuseUncarriedOffCells(dirs configDirs, module, dir string, before, after 
 		strings.Join(names, ", "), strings.Join(commands, " and "))
 }
 
-// refuseTaskStrandCellWrite refuses a worktree-layer write of beam.autonomy_cells from a task strand.
-// The beam's tracked beam.yaml decides cells for the runs below it,
-// so a run's agents must not widen their own calls there.
-// The keys must be ones of beam.autonomy_cells.
-// It refuses when the write lands in the worktree layer,
+// refuseTaskStrandAutonomyWrite refuses a write of beam.autonomy or beam.autonomy_cells from a task strand.
+// The two decide which steps agents take without asking, so a run's agents must not widen their own calls there.
+// It refuses when the write lands in the worktree or the local layer,
 // and the strand name in the environment carries a slug and is no orch strand.
+// A write to either hub-wide layer passes, since the hub-wide write guard judges it.
 // The refusal guards a mistaken write, not a determined agent: it reads the strand name the environment holds.
-func refuseTaskStrandCellWrite(dirs configDirs, module string) error {
-	mod, ok := configreg.Lookup(module)
-	if !ok {
+func refuseTaskStrandAutonomyWrite(dirs configDirs, module string, keys []string) error {
+	key := beamsetting.AutonomyKey
+	switch {
+	case touchesAutonomyCells(module, keys):
+		key = beamsetting.AutonomyCellsKey
+	case module != beamsetting.Module || !slices.Contains(keys, key):
 		return nil
 	}
-	// A layer that does not resolve is no worktree layer; resolving it refuses with its own way forward.
+	// The module is the beam's, which is registered.
+	mod, _ := configreg.Lookup(module)
+	// A layer that does not resolve passes here; resolving it for the write refuses with its own way forward.
 	_, layer, err := dirs.layerFile(mod)
-	if err != nil || layer != configengine.LayerWorktree {
+	if err != nil || (layer != configengine.LayerWorktree && layer != configengine.LayerLocal) {
 		return nil
 	}
 	strandName := os.Getenv(agentname.StrandNameEnv)
 	if agentname.TaskSlug(strandName) == "" || creelengine.IsOrchStrand(strandName) {
 		return nil
 	}
-	return fmt.Errorf("a worktree-layer write of %s is refused from the task session %s; way forward: the operator or the beam's orch runs the write in the beam's worktree",
-		configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey), strandName)
+	return fmt.Errorf("a %s-layer write of %s is refused from the task session %s, since only the operator decides what agents may do without asking; "+
+		"way forward: the operator runs the write in a shell outside any lym session",
+		layer, configengine.KeyName(module, key), strandName)
 }
 
 // refuseAgentTrustedLoginsWrite refuses a write of board.intake_trusted_logins, or an entry under it,

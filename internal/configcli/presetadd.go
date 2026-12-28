@@ -27,80 +27,76 @@ const (
 	inertPathsKey = "inert_paths"
 )
 
-// hubPreset is a row's preset as one hub takes it.
-type hubPreset struct {
-	langtable.Preset
+// hubPresetModule is one module's part of a language's preset as one hub takes it.
+type hubPresetModule struct {
+	langtable.PresetModule
 	// beside names the hub's other languages; empty for a hub that has none.
 	beside []string
-	// tiers names the hub's tiers the preset writes, in order; nil when beside is empty.
+	// tiers names the hub's tiers the part writes, in order; nil when beside is empty or the module is not the gate's.
 	tiers []string
-	// wholeHub names the preset's single-value keys outside the gate module, which act for every language;
+	// wholeHub names the part's single-value keys outside the gate module, which act for every language;
 	// nil when beside is empty.
 	wholeHub []string
 }
 
-// presetForHub returns the preset of row as the hub whose board dir is board takes it.
-// A hub with no other language takes the whole preset, with the language as the only one listed.
+// presetModuleForHub returns part, of the preset of language, as the hub whose board dir is board takes it now.
+// It holds for the hub's config files as they stand, so the caller keeps other writers out until part is written.
+// A hub with no other language takes the part whole, with the language as the only one listed.
 // Otherwise the language joins the listed ones with its build, and gets tiers of its own that name it.
 // The gate keys that run the hub's lowest tier, itself or through a tier that covers it, list them too.
 // The other languages keep their tests and builds; a list both have holds the entries of both.
-func presetForHub(board string, row langtable.Row) (hubPreset, error) {
+func presetModuleForHub(board, language string, part langtable.PresetModule) (hubPresetModule, error) {
 	dirs := configengine.Dirs{Board: board}
 	gate, err := gateslot.LoadConfig(dirs)
 	if errors.Is(err, gateslot.ErrConfigAbsent) {
-		return hubPreset{Preset: presetAlone(row)}, nil
+		return hubPresetModule{PresetModule: presetModuleAlone(language, part)}, nil
 	}
 	if err != nil {
-		return hubPreset{}, err
+		return hubPresetModule{}, err
 	}
-	fitted := hubPreset{beside: languagesBeside(gate, row.Name)}
+	fitted := hubPresetModule{beside: languagesBeside(gate, language)}
 	if len(fitted.beside) == 0 {
-		return hubPreset{Preset: presetAlone(row)}, nil
+		return hubPresetModule{PresetModule: presetModuleAlone(language, part)}, nil
 	}
-	for _, part := range row.Preset {
-		module, _ := configreg.Lookup(part.Module)
-		spec := module.Spec()
-		settings := slices.Clone(part.Settings)
-		if spec.Name == gateslot.ConfigSpec().Name {
-			build, err := declaredBuild(dirs, spec, gate.Scoper)
-			if err != nil {
-				return hubPreset{}, err
-			}
-			settings, fitted.tiers = gateSettingsBeside(gate, row.Name, settings, build)
+	module, _ := configreg.Lookup(part.Module)
+	spec := module.Spec()
+	settings := slices.Clone(part.Settings)
+	if spec.Name == gateslot.ConfigSpec().Name {
+		build, err := declaredBuild(dirs, spec, gate.Scoper)
+		if err != nil {
+			return hubPresetModule{}, err
 		}
-		for i, setting := range settings {
-			list := takesList(spec, setting)
-			if !list && spec.Name != gateslot.ConfigSpec().Name {
-				fitted.wholeHub = append(fitted.wholeHub, configengine.KeyName(spec.Name, setting.Key))
-			}
-			// The dotted lists are the gate keys' tiers, which already hold the hub's own.
-			if !list || strings.Contains(setting.Key, ".") {
-				continue
-			}
-			if settings[i], err = joinedWithHub(dirs, spec, setting); err != nil {
-				return hubPreset{}, err
-			}
-		}
-		fitted.Preset = append(fitted.Preset, langtable.PresetModule{Module: part.Module, Settings: settings})
+		settings, fitted.tiers = gateSettingsBeside(gate, language, settings, build)
 	}
+	for i, setting := range settings {
+		list := takesList(spec, setting)
+		if !list && spec.Name != gateslot.ConfigSpec().Name {
+			fitted.wholeHub = append(fitted.wholeHub, configengine.KeyName(spec.Name, setting.Key))
+		}
+		// The dotted lists are the gate keys' tiers, which already hold the hub's own.
+		if !list || strings.Contains(setting.Key, ".") {
+			continue
+		}
+		if settings[i], err = joinedWithHub(dirs, spec, setting); err != nil {
+			return hubPresetModule{}, err
+		}
+	}
+	fitted.PresetModule = langtable.PresetModule{Module: part.Module, Settings: settings}
 	return fitted, nil
 }
 
-// presetAlone returns the preset of row for a hub of that language alone.
+// presetModuleAlone returns part, of the preset of language, for a hub of that language alone.
 // Its build setting becomes one of the whole gate.languages, so no language the hub listed before stays on it.
-func presetAlone(row langtable.Row) langtable.Preset {
-	preset := slices.Clone(row.Preset)
-	for i, part := range preset {
-		preset[i].Settings = slices.Clone(part.Settings)
-		for j, setting := range part.Settings {
-			if setting.Key == gateslot.LanguagesKey+"."+row.Name+"."+gateslot.BuildKey {
-				preset[i].Settings[j] = langtable.PresetSetting{
-					Key: gateslot.LanguagesKey, Value: "{" + row.Name + ": {" + gateslot.BuildKey + ": " + setting.Value + "}}",
-				}
+func presetModuleAlone(language string, part langtable.PresetModule) langtable.PresetModule {
+	settings := slices.Clone(part.Settings)
+	for i, setting := range settings {
+		if setting.Key == gateslot.LanguagesKey+"."+language+"."+gateslot.BuildKey {
+			settings[i] = langtable.PresetSetting{
+				Key: gateslot.LanguagesKey, Value: "{" + language + ": {" + gateslot.BuildKey + ": " + setting.Value + "}}",
 			}
 		}
 	}
-	return preset
+	return langtable.PresetModule{Module: part.Module, Settings: settings}
 }
 
 // languagesBeside returns the names of the languages of gate's hub other than language.

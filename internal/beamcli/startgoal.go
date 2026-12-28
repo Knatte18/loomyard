@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -236,7 +237,16 @@ func hubStartGoalDeps(prime *lymcwd.Location, acting string) (startGoalDeps, err
 			if err != nil {
 				return err
 			}
-			return setBeamAuto(beam, autonomy, startGoalWhy)
+			// A task session that is no orch may not write the level, so its write goes under the dobby's name.
+			// The reason then names the session, which the record would otherwise lose.
+			why := startGoalWhy
+			var env []string
+			strand := os.Getenv(agentname.StrandNameEnv)
+			if agentname.TaskSlug(strand) != "" && !creelengine.IsOrchStrand(strand) {
+				env = environNamingStrand(dobbyActor(prime.HubPath, slug))
+				why += ", written for the session " + strand
+			}
+			return setBeamAuto(beam, autonomy, why, env)
 		},
 		SetAway: func(slug string, setting slackengine.AwaySetting) error {
 			return slackcli.SetBeamAway(prime, slug, setting)
@@ -286,8 +296,9 @@ func beamMovedOff(prime, beam *lymcwd.Location, slug string, level stopclass.Bea
 }
 
 // setBeamAuto gives the beam at location the autonomy level as its own, recording why, and refreshes the hub's bar.
-func setBeamAuto(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why string) error {
-	if err := hubgeom.SetAutonomy(location, level, why, selfexec.LymBinary, nil, nil); err != nil {
+// The write runs with env as its environment, or this process's when env is nil.
+func setBeamAuto(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why string, env []string) error {
+	if err := hubgeom.SetAutonomy(location, level, why, selfexec.LymBinary, env, nil); err != nil {
 		return err
 	}
 	reedengine.RequestBarRefresh(location.HubPath)
@@ -295,13 +306,21 @@ func setBeamAuto(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why
 }
 
 // beamAutoAndAwayOff returns the seam that turns auto and away off for the beam slug at worktree, as its own values.
+// The write of auto carries the name of the beam's dobby, never that of a session this process was started from.
 func beamAutoAndAwayOff(prime, worktree *lymcwd.Location, slug string) func(why string) error {
 	return func(why string) error {
-		if err := setBeamAuto(worktree, dobbyengine.AutonomyOff, why); err != nil {
+		env := environNamingStrand(dobbyActor(prime.HubPath, slug))
+		if err := setBeamAuto(worktree, dobbyengine.AutonomyOff, why, env); err != nil {
 			return err
 		}
 		return slackcli.SetBeamAway(prime, slug, slackengine.AwayOff)
 	}
+}
+
+// environNamingStrand returns this process's environment with name as its strand name.
+func environNamingStrand(name string) []string {
+	// The last value of a key wins, so this replaces an inherited strand name.
+	return append(os.Environ(), agentname.StrandNameEnv+"="+name)
 }
 
 // startGoalCmd returns the `beam start-goal` verb.

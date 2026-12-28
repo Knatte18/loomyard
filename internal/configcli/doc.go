@@ -36,6 +36,11 @@
 // A print, a worktree write and a local write never consult that guard.
 // It stops a mistaken write, not a determined agent.
 //
+// `beam.autonomy` and `beam.autonomy_cells` decide which steps agents take without asking.
+// So a `--set` or `--unset` of either in the worktree or the local layer is refused from a task session,
+// and the guard above covers the other two layers.
+// An orch's session passes.
+//
 // `board.intake_trusted_logins` says whose GitHub issues reach the board with no vetting.
 // It also says whose pull request comments a run's PR-Review session acts on.
 // So only the operator's own shell writes it with `--set` or `--unset`.
@@ -82,6 +87,10 @@
 // A `--set` or `--unset` write on any layer and a hub-wide editor save are then checked by the module's own loader.
 // A hub-wide write of some modules is also checked against the hub's places.
 //
+// Two `--set` or `--unset` writes of one file at once wait for one another, on every layer.
+// So neither replaces the other's keys, and a refused one undoes only its own.
+// An editor save of a worktree, machine or local file does not wait with them.
+//
 // A write that succeeds through `--set`, `--unset` or the editor, on any layer, re-renders the board.
 // It does so only when the write may change a value the board's settings show.
 // An editor save counts as a write of every key of its module.
@@ -119,6 +128,8 @@
 // The preset is the hub config a new hub of the language starts from, such as its shared build and a tier.
 // Each module of the preset is one write to its hub file, in the preset's order.
 // The write is checked by the module's loader and committed as a `--set` at that layer is.
+// Its values are fitted to the languages the hub has once the write holds the hub's lock.
+// Two presets written at once so leave the hub with both languages.
 // A key's value replaces the one the hub file held, and a module the preset does not name is left as it was.
 // It takes the default-layer write guard.
 // Running it again writes every key anew.

@@ -292,7 +292,7 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		return setLocal(dirs, out, mod, path, write)
 	}
 
-	if err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(module, configengine.LayerWorktree), path, write); err != nil {
+	if err := setLocked(dirs, mod, configengine.LayerWorktree, path, write); err != nil {
 		return output.Err(out, err.Error())
 	}
 
@@ -373,6 +373,30 @@ func refuseLocalWriteBeforeSeedChild(dirs configDirs) error {
 		"way forward: retry once the %s row is Done", dirs.location.WorktreeName, producer, battenrecipe.NameSeedChild, battenrecipe.NameSeedChild)
 }
 
+// setLocked applies write to module's file of layer at path as setChecked does, holding the file's lock throughout.
+// Concurrent calls for one file wait for one another, so none of them replaces or undoes what another wrote.
+// An editor save of the file does not wait with them.
+func setLocked(dirs configDirs, module configreg.Module, layer configengine.Layer, path string, write layerWrite) error {
+	owner := dirs.worktree
+	if layer == configengine.LayerMachine {
+		owner = dirs.board
+	}
+	// The write refuses such a directory too, but only after the lock would have left its file behind there.
+	if _, err := configengine.FindBaseDir(owner); err != nil {
+		return err
+	}
+	lockPath := lock.TrackedFileLockPath(path, ".lock")
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		return fmt.Errorf("create the directory of the lock of %s: %w", path, err)
+	}
+	held, err := lock.AcquireWriteLock(lockPath)
+	if err != nil {
+		return fmt.Errorf("lock %s: %w", path, err)
+	}
+	defer func() { _ = held.Release() }()
+	return setChecked(dirs.engineDirs(), module, dirs.layerEvents(module.Name, layer), path, write)
+}
+
 // setChecked applies write to the layer's file of module at path and checks the result with the module's own loader.
 // A write that leaves the stack failing to load with a new error is undone, and path is put back as it was.
 // A stack that already failed to load lets a write through that leaves that same failure in place.
@@ -431,7 +455,7 @@ func newLoadFailure(module configreg.Module, before, after error) error {
 // A local override is never committed and runs no fabric sync.
 // A key the local layer refuses, or a value the module's loader refuses, leaves the file as it was.
 func setLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string, write layerWrite) int {
-	if err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerLocal), path, write); err != nil {
+	if err := setLocked(dirs, mod, configengine.LayerLocal, path, write); err != nil {
 		return output.Err(out, err.Error())
 	}
 	return output.Ok(out, map[string]any{
@@ -444,18 +468,8 @@ func setLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string,
 // A machine override is never committed and runs no fabric sync.
 // A key the machine layer refuses leaves the file as it was.
 // So does a value the module's loader refuses over the prime's worktree stack.
-// Concurrent calls for one file wait for one another, so none of them replaces what another wrote.
-// An editor save of the file does not wait with them.
 func setMachine(dirs configDirs, out io.Writer, mod configreg.Module, path string, write layerWrite) int {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return output.Err(out, fmt.Sprintf("create the directory of %s: %v", path, err))
-	}
-	held, err := lock.AcquireWriteLock(lock.TrackedFileLockPath(path, ".lock"))
-	if err != nil {
-		return output.Err(out, fmt.Sprintf("lock %s: %v", path, err))
-	}
-	defer func() { _ = held.Release() }()
-	if err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerMachine), path, write); err != nil {
+	if err := setLocked(dirs, mod, configengine.LayerMachine, path, write); err != nil {
 		return output.Err(out, err.Error())
 	}
 	return output.Ok(out, map[string]any{
@@ -552,7 +566,11 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 		return output.Err(out, "module required with "+writeFlag)
 	}
 	if writeFlag != "" {
-		if err := refuseAgentTrustedLoginsWrite(args[0], writtenKeys(setFlags, unsetFlags)); err != nil {
+		keys := writtenKeys(setFlags, unsetFlags)
+		if err := refuseAgentTrustedLoginsWrite(args[0], keys); err != nil {
+			return output.Err(out, err.Error())
+		}
+		if err := refuseTaskStrandAutonomyWrite(dirs, args[0], keys); err != nil {
 			return output.Err(out, err.Error())
 		}
 	}

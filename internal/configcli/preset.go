@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -93,6 +94,8 @@ func presetLanguages(languages langtable.Table) []string {
 
 // applyPreset writes the preset of the row named language into the hub's default layer, module by module in its order.
 // Each module's keys are one write to its hub file, checked and committed as a --set there is.
+// Their values are fitted to the hub's config as it stands inside that write,
+// so a language another writer added since the call began stays.
 // In a hub that has other languages, the language is added beside them,
 // and the envelope names them, its tiers and the keys that act on the whole hub.
 // It stops at the first module whose write fails or is not committed,
@@ -122,24 +125,28 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 			return exitCode, nil
 		}
 	}
-	preset, err := presetForHub(dirs.board, row)
-	if err != nil {
-		return output.Err(out, fmt.Sprintf("the %s preset wrote nothing, since the languages the hub has cannot be read: %v; "+
-			"way forward: take the step the error names, then run lym config preset %s again", language, err, language)), nil
-	}
 	var written []langtable.PresetModule
-	for i, part := range preset.Preset {
-		pairs := make([]yamlengine.KV, len(part.Settings))
-		for j, setting := range part.Settings {
-			pairs[j] = yamlengine.KV{Key: setting.Key, Value: setting.Value}
-		}
-		result := writeHubWide(dirs, modules[i], setPairs(pairs), commit)
+	var beside, tiers, wholeHub []string
+	for i, part := range row.Preset {
+		var fitted hubPresetModule
+		result := writeHubWide(dirs, modules[i], func(boardDirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) error {
+			var err error
+			if fitted, err = presetModuleForHub(dirs.board, language, part); err != nil {
+				return fmt.Errorf("fit the preset to the languages the hub has: %w", err)
+			}
+			return setPairs(pairsOf(fitted.PresetModule))(boardDirs, spec, layer)
+		}, commit)
 		if failure := result.failure(); failure != "" {
 			return output.ErrFields(out, fmt.Sprintf("the %s preset stopped at the %s config: %s; "+
 				"way forward: correct what the error names, then run lym config preset %s again, which writes every key of the preset anew",
 				language, part.Module, failure, language), map[string]any{"written": moduleNames(written)}), written
 		}
-		written = append(written, part)
+		written = append(written, fitted.PresetModule)
+		// Only the gate's part has tiers, and the languages it was fitted beside are the ones those tiers stand beside.
+		if len(fitted.tiers) > 0 {
+			beside, tiers = fitted.beside, fitted.tiers
+		}
+		wholeHub = append(wholeHub, fitted.wholeHub...)
 	}
 	envelope := map[string]any{
 		"language": language,
@@ -147,16 +154,25 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 			language, strings.Join(moduleNames(written), ", "), fabriclayout.BoltDirName),
 		"written": moduleNames(written),
 	}
-	if len(preset.beside) > 0 {
-		envelope["beside"], envelope["tiers"] = preset.beside, preset.tiers
+	if len(beside) > 0 {
+		envelope["beside"], envelope["tiers"] = beside, tiers
 		message := fmt.Sprintf("%s beside %s, with its tests in %s; the tests and builds of %s are unchanged",
-			envelope["message"], strings.Join(preset.beside, ", "), strings.Join(preset.tiers, ", "), strings.Join(preset.beside, ", "))
-		if len(preset.wholeHub) > 0 {
-			message += "; set for the whole hub: " + strings.Join(preset.wholeHub, ", ")
+			envelope["message"], strings.Join(beside, ", "), strings.Join(tiers, ", "), strings.Join(beside, ", "))
+		if len(wholeHub) > 0 {
+			message += "; set for the whole hub: " + strings.Join(wholeHub, ", ")
 		}
 		envelope["message"] = message
 	}
 	return output.Ok(out, envelope), written
+}
+
+// pairsOf returns the settings of module as the pairs a config set takes, in order.
+func pairsOf(module langtable.PresetModule) []yamlengine.KV {
+	pairs := make([]yamlengine.KV, len(module.Settings))
+	for i, setting := range module.Settings {
+		pairs[i] = yamlengine.KV{Key: setting.Key, Value: setting.Value}
+	}
+	return pairs
 }
 
 // moduleNames returns the names of modules in order, an empty list for none.

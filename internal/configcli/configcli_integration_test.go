@@ -186,7 +186,10 @@ func TestConfigOverRealHub(t *testing.T) {
 		{name: "prime under no strand name is allowed setting the logins intake trusts", module: "board", set: "intake_trusted_logins=[work-login]", cwd: primeWorktreePath, wantWritten: "work-login"},
 		{name: "task pair is refused writing a machine file naming the prime", module: "gate", layer: "machine", set: "tier_parallel.tier0=8", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "an autonomy_cells verdict its row does not allow is refused naming the allowed verdicts", module: "beam", layer: "default", set: "autonomy_cells.queue-move@off=lym", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
-		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@off=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "the beam's orch"},
+		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the operator", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@off=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "the operator runs the write"},
+		{name: "a task strand is refused setting the autonomy level in its worktree's file", module: "beam", layer: "worktree", set: "autonomy=on", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "beam.autonomy is refused"},
+		{name: "a task strand is refused setting the autonomy level in the prime's local file", module: "beam", layer: "local", set: "autonomy=on", cwd: primeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "beam.autonomy is refused"},
+		{name: "a task strand is refused unsetting the autonomy level in its worktree's file", module: "beam", layer: "worktree", unset: "autonomy", cwd: codeWorktreePath, strand: "ly:" + slug + ":weaver", wantCode: 1, wantErr: "beam.autonomy is refused"},
 		{name: "a beam orch's worktree-layer autonomy_cells write is allowed", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@off=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":orch", wantWritten: "queue-move@off: operator"},
 		// The entry of the removed deploy row sorts first and is skipped, so the refusal is the one of the second entry.
 		{name: "a write over a file holding a refused autonomy_cells verdict is refused", module: "beam", layer: "default", set: "autonomy=on", seed: "autonomy_cells: {deploy@on: operator, queue-move@on: lym}\n", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
@@ -195,14 +198,13 @@ func TestConfigOverRealHub(t *testing.T) {
 		t.Run("hub-wide write guard: "+row.name, func(t *testing.T) {
 			t.Setenv(agentname.StrandNameEnv, row.strand)
 			checkedFile := configengine.ConfigFile(boardDir, row.module)
-			if row.layer == string(configengine.LayerWorktree) {
+			switch row.layer {
+			case string(configengine.LayerWorktree):
 				// A worktree write syncs fabric; the push it would spawn cannot run in-process.
 				t.Setenv("FABRIC_SKIP_PUSH", "1")
-				l, err := lymcwd.Resolve(row.cwd)
-				if err != nil {
-					t.Fatalf("lymcwd.Resolve(%q): %v", row.cwd, err)
-				}
-				checkedFile = configengine.ConfigFile(baseDirOf(l), row.module)
+				checkedFile = configengine.ConfigFile(row.cwd, row.module)
+			case string(configengine.LayerLocal):
+				checkedFile = configengine.LocalFile(row.cwd, row.module)
 			}
 			if row.seed != "" {
 				earlier, err := os.ReadFile(checkedFile)
