@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -39,8 +38,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
@@ -306,7 +303,7 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 		},
 		StopTackler: func() (string, error) {
 			return stopRecordedTackler(shedrun.TacklerMarker(location, slug), func(guid string) error {
-				runner, err := primeShuttleRunner(location)
+				runner, err := ShuttleRunner(location)
 				if err != nil {
 					return err
 				}
@@ -575,43 +572,6 @@ func pairSessionLive(location *lymcwd.Location, slug string) (bool, error) {
 		return false, fmt.Errorf("list the hub's live sessions: %w", err)
 	}
 	return slices.Contains(live, reedengine.SessionName(fabricengine.WorktreePath(location, slug))), nil
-}
-
-// primeAccess builds the reed access over the reed geometry of the worktree location names.
-func primeAccess(location *lymcwd.Location, dirs configengine.Dirs) (shuttleengines.ReedAccess, error) {
-	reedConfig, err := reedengine.LoadConfig(dirs, "reed")
-	if err != nil {
-		return shuttleengines.ReedAccess{}, err
-	}
-	shuttleConfig, err := shuttleengine.LoadConfig(dirs, "shuttle")
-	if err != nil {
-		return shuttleengines.ReedAccess{}, err
-	}
-	reedGeometry, err := hubgeom.ReedGeometry(location)
-	if err != nil {
-		return shuttleengines.ReedAccess{}, err
-	}
-	return shuttleengines.Access(shuttleengines.AccessSpec{
-		ReedConfig:    reedConfig,
-		ReedGeometry:  reedGeometry,
-		ShuttleConfig: shuttleConfig,
-		Dirs:          dirs,
-		Worktree:      hubgeom.EngineWorktree(location),
-	})
-}
-
-// primeShuttleRunner builds the shuttle runner over the prime's reed geometry, which stops a strand by guid.
-func primeShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
-	access, err := primeAccess(location, fabricengine.ConfigDirs(location))
-	if err != nil {
-		return nil, err
-	}
-	pauseGeometry, err := hubgeom.PauseGeometry(location)
-	if err != nil {
-		return nil, err
-	}
-	access.Runner.SetPause(pauseGeometry)
-	return access.Runner, nil
 }
 
 // hubPauseLive reports whether record holds a live hub-scope entry, the one pause that refuses a cancel.

@@ -86,21 +86,8 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 		return err
 	}
 
-	// Both configs anchor at loc.AnchorPath(), the worktree the operator is standing in.
-	// They never anchor at WorktreeRoot or at a fabric sibling.
-	// hubgeom.BurlerGeometry reports that same anchor path as its WorktreeRoot.
-	shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(loc), "shuttle")
-	if err != nil {
-		return err
-	}
-
 	// An absent lenses.yaml is not an error: the template applies.
 	lensesCfg, err := lenses.Load(fabricengine.ConfigDirs(loc))
-	if err != nil {
-		return err
-	}
-
-	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(loc), "reed")
 	if err != nil {
 		return err
 	}
@@ -122,26 +109,11 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 		stencilsDir = stencilsDirOverride
 	}
 
-	reedGeom, err := hubgeom.ReedGeometry(loc)
-	if err != nil {
-		return err
-	}
-	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
-		ReedConfig:    reedCfg,
-		ReedGeometry:  reedGeom,
-		ShuttleConfig: shuttleCfg,
-		Dirs:          fabricengine.ConfigDirs(loc),
-		Worktree:      hubgeom.EngineWorktree(loc),
-	})
+	access, err := hubgeom.NewPausingReedAccess(loc)
 	if err != nil {
 		return err
 	}
 	runner := access.Runner
-	pauseGeom, err := hubgeom.PauseGeometry(loc)
-	if err != nil {
-		return err
-	}
-	runner.SetPause(pauseGeom)
 	runner.SetNotifier(func(line string) error {
 		_, err := orchcli.NotifyAsker(loc, loc.WorktreeName, burlerProgram, line)
 		return err
@@ -153,7 +125,7 @@ func (c *burlerCLI) wireHub(loc *lymcwd.Location, stencilsDirOverride, targetDir
 	if err != nil {
 		return err
 	}
-	burlerGeom.DefaultEngine = shuttleCfg.Engine
+	burlerGeom.DefaultEngine = access.ShuttleConfig.Engine
 	c.engine = burlerengine.New(seatengine.RunnerShuttle(runner), burlerGeom, lensesCfg, stencilsDir, "", languageSkills)
 	c.runner = runner
 	c.languageSkills = languageSkills

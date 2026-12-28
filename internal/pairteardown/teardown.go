@@ -877,7 +877,7 @@ func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 
 	var driver string
 	if !fileExists(shedrun.ParkMarker(task, shedrun.SelfRunID)) {
-		eng, err := t.reedEngine(task)
+		eng, _, err := hubgeom.ReedEngine(task)
 		if err != nil {
 			return quietState{}, err
 		}

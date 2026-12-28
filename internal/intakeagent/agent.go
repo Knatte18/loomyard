@@ -12,14 +12,12 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
 const (
@@ -137,14 +135,6 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
-	}
-	template, err := stencilstore.Read(stencilsDir, stencilName)
-	if err != nil {
-		return "", fmt.Errorf("intakeagent: read stencil %q: %w", stencilName, err)
-	}
 	var issues strings.Builder
 	var waiting []int
 	for _, issue := range in.Issues {
@@ -157,16 +147,20 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	if len(waiting) > 0 {
 		fmt.Fprintf(&issues, "- waiting for the operator's vetting: %s\n", WaitingSummary(waiting))
 	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"issues":                   strings.TrimSuffix(issues.String(), "\n"),
-		"report_path":              in.ReportPath,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         stencilName,
+		ParentDirective: directive,
+	}
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"issues":      strings.TrimSuffix(issues.String(), "\n"),
+		"report_path": in.ReportPath,
 	})
 	if err != nil {
-		return "", fmt.Errorf("intakeagent: fill stencil %q: %w", stencilName, err)
+		return "", fmt.Errorf("intakeagent: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // Spec composes the shuttle spec the intake agent launches from.

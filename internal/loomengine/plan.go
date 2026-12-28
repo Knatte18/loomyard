@@ -69,7 +69,7 @@ const planAheadStencil = "loom-fragment-plan-ahead"
 // aheadSnapshots are the snapshot directories of the dependencies the run plans ahead of:
 // the prompt names them as design context, never scope, and none renders nothing.
 func PlanTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDir, specsDir string, cfg Config, reg modelspec.Registry, gateTiers string, fixerOn bool, aheadSnapshots []string) (seatengine.Table, error) {
-	choice, err := resolveModelChoice(cfg.Plan.Model, reg)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.Plan.Model, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: PlanTable: plan role model-spec: %w", err)
 	}

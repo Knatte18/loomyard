@@ -52,19 +52,6 @@ func discussionModeRules(autonomous, advisors bool) string {
 	return rules
 }
 
-// resolveModelChoice returns the engine, model, effort and version of the model-spec raw, resolved through reg.
-func resolveModelChoice(raw string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
-	spec, err := modelspec.Parse(raw)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	resolved, err := reg.Resolve(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
-}
-
 // DiscussionTable builds the seatengine.Table of one Discussion-Write run.
 // The lead writes the decision record, the support log and the relevant list.
 // Each entry of cfg.Discussion.Advisors adds one advisor, named by the entry,
@@ -93,7 +80,7 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 			FullKeyName(DiscussionGoalInterviewKey), interactive, interactive, "lym loom start")
 	}
 
-	chairChoice, err := resolveModelChoice(cfg.Discussion.Model, reg)
+	chairChoice, err := shuttleengine.ResolveModelChoice(cfg.Discussion.Model, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: discussion role model-spec: %w", err)
 	}
@@ -136,7 +123,7 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 	seats := make([]seatengine.Seat, 0, 1+len(cfg.Discussion.Advisors))
 	var notes []string
 	for n, advisor := range cfg.Discussion.Advisors {
-		choice, err := resolveModelChoice(advisor.Model, reg)
+		choice, err := shuttleengine.ResolveModelChoice(advisor.Model, reg)
 		if err != nil {
 			return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: %s entry %d: %w; set the entry's model to a model-spec the registry defines", FullKeyName(discussionAdvisorsKey), n+1, err)
 		}

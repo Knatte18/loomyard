@@ -10,6 +10,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
@@ -19,7 +20,8 @@ func (t *Teardown) ReedEngineForTest(slug string) (*reedengine.Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.reedEngine(task)
+	reed, _, err := hubgeom.ReedEngine(task)
+	return reed, err
 }
 
 // SetIntervalForTest sets the quiet wait's interval.

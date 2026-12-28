@@ -14,14 +14,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -89,26 +87,22 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         stencilName,
+		ParentDirective: directive,
 	}
-	template, err := stencilstore.Read(stencilsDir, stencilName)
-	if err != nil {
-		return "", fmt.Errorf("triageagent: read stencil %q: %w", stencilName, err)
-	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"notes":                    in.Notes,
-		"writes":                   in.Writes,
-		"date":                     in.Date,
-		"report_path":              in.ReportPath,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"notes":       in.Notes,
+		"writes":      in.Writes,
+		"date":        in.Date,
+		"report_path": in.ReportPath,
 	})
 	if err != nil {
-		return "", fmt.Errorf("triageagent: fill stencil %q: %w", stencilName, err)
+		return "", fmt.Errorf("triageagent: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // Spec composes the shuttle spec a triage agent launches from, with reportPath as its only output file.

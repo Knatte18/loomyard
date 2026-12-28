@@ -1,4 +1,4 @@
-// modelchoice_test.go verifies NewModelChoice maps a resolved model spec onto the neutral choice.
+// modelchoice_test.go verifies that a model spec, resolved or as text, maps onto the neutral choice.
 
 package shuttleengine
 
@@ -45,17 +45,12 @@ func TestNewModelChoice(t *testing.T) {
 
 	t.Run("EscapeFormResolvesThroughEmptyRegistry", func(t *testing.T) {
 		t.Parallel()
-		parsed, err := modelspec.Parse("claude:some-model[high]")
+		got, err := ResolveModelChoice("claude:some-model[high]", modelspec.Registry{})
 		if err != nil {
-			t.Fatalf("Parse error: %v", err)
+			t.Fatalf("ResolveModelChoice(escape form) error: %v", err)
 		}
-		resolved, err := modelspec.Registry{}.Resolve(parsed)
-		if err != nil {
-			t.Fatalf("Resolve error: %v", err)
-		}
-		want := ModelChoice{Engine: "claude", Model: "some-model", Effort: "high"}
-		if got := NewModelChoice(resolved); got != want {
-			t.Errorf("NewModelChoice(Resolve(Parse(escape form))) = %+v; want %+v", got, want)
+		if want := (ModelChoice{Engine: "claude", Model: "some-model", Effort: "high"}); got != want {
+			t.Errorf("ResolveModelChoice(escape form) = %+v; want %+v", got, want)
 		}
 	})
 }

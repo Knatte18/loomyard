@@ -10,7 +10,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/editdirective"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -50,11 +49,7 @@ const reportNamePrefix = "conflict-resolution-r"
 //
 // The spec runs in the landing segment, because the session resolves a merge while the run lands.
 func buildConflictSpec(deps Deps, paths []string, attempt int) (shuttleengine.Spec, error) {
-	parsed, err := modelspec.Parse(deps.ConflictSpec)
-	if err != nil {
-		return shuttleengine.Spec{}, fmt.Errorf("mergeresolve: buildConflictSpec: conflict model-spec: %w", err)
-	}
-	resolved, err := deps.Registry.Resolve(parsed)
+	choice, err := shuttleengine.ResolveModelChoice(deps.ConflictSpec, deps.Registry)
 	if err != nil {
 		return shuttleengine.Spec{}, fmt.Errorf("mergeresolve: buildConflictSpec: conflict model-spec: %w", err)
 	}
@@ -65,7 +60,6 @@ func buildConflictSpec(deps Deps, paths []string, attempt int) (shuttleengine.Sp
 
 	reportPath := filepath.Join(deps.ScratchDir, fmt.Sprintf("%s%d.md", reportNamePrefix, attempt))
 
-	choice := shuttleengine.NewModelChoice(resolved)
 	engine := deps.Shuttle.EngineName(choice)
 	prompt, err := RenderConflictPrompt(deps, paths, reportPath, engine)
 	if err != nil {

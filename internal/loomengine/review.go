@@ -254,17 +254,13 @@ func resolveSegmentBouncerModels(segment, segmentJudge, segmentSeed string, cfg 
 	return BouncerModels{Seed: seed, Judge: judge}, nil
 }
 
-// resolveKeyedModelChoice parses and resolves one model-spec through reg, naming key in an error.
+// resolveKeyedModelChoice resolves one model-spec through reg, naming key in an error.
 func resolveKeyedModelChoice(key, raw string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
-	spec, err := modelspec.Parse(raw)
+	choice, err := shuttleengine.ResolveModelChoice(raw, reg)
 	if err != nil {
 		return shuttleengine.ModelChoice{}, fmt.Errorf("loom: ResolveJudge: %s role model-spec: %w", key, err)
 	}
-	resolved, err := reg.Resolve(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, fmt.Errorf("loom: ResolveJudge: %s role model-spec: %w", key, err)
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
+	return choice, nil
 }
 
 // ResolveReview resolves every entry of the shared reviewer and fixer model-spec lists through reg.
@@ -371,16 +367,12 @@ func resolveModelChoices(key shuttleengine.ModelKey, specs burlerengine.ModelSpe
 	return choices, nil
 }
 
-// resolveModelEntry parses and resolves the entry raw at the 0-based index of key's list.
+// resolveModelEntry resolves the entry raw at the 0-based index of key's list.
 // Its error names key, its file and the 1-based entry index.
 func resolveModelEntry(key shuttleengine.ModelKey, index int, raw string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
-	spec, err := modelspec.Parse(raw)
+	choice, err := shuttleengine.ResolveModelChoice(raw, reg)
 	if err != nil {
 		return shuttleengine.ModelChoice{}, fmt.Errorf("loom: ResolveReview: %s entry %d: %w; set that entry in %s.yaml to a model-spec the registry defines", configengine.KeyName(key.Module, key.Key), index+1, err, key.Module)
 	}
-	resolved, err := reg.Resolve(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, fmt.Errorf("loom: ResolveReview: %s entry %d: %w; set that entry in %s.yaml to a model-spec the registry defines", configengine.KeyName(key.Module, key.Key), index+1, err, key.Module)
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
+	return choice, nil
 }

@@ -17,13 +17,11 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
 const (
@@ -102,32 +100,28 @@ func BeamDescribePrompt(stencilsDir, engine string, in BeamDescribePromptInput) 
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
-	}
-	template, err := stencilstore.Read(stencilsDir, beamDescribeStencilName)
-	if err != nil {
-		return "", fmt.Errorf("dobby: describer prompt: read stencil %q: %w", beamDescribeStencilName, err)
-	}
 	changes := in.Facts.Changes
 	if strings.TrimSpace(changes) == "" {
 		changes = noBeamChanges
 	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"slug":                     in.Slug,
-		"description_path":         in.Facts.DescriptionPath,
-		"draft_path":               in.DraftPath,
-		"beam_branch":              in.Facts.Branch,
-		"parent_branch":            in.Facts.ParentBranch,
-		"changes":                  changes,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         beamDescribeStencilName,
+		ParentDirective: directive,
+	}
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"slug":             in.Slug,
+		"description_path": in.Facts.DescriptionPath,
+		"draft_path":       in.DraftPath,
+		"beam_branch":      in.Facts.Branch,
+		"parent_branch":    in.Facts.ParentBranch,
+		"changes":          changes,
 	})
 	if err != nil {
-		return "", fmt.Errorf("dobby: describer prompt: fill stencil %q: %w", beamDescribeStencilName, err)
+		return "", fmt.Errorf("dobby: describer prompt: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // BeamDescribeSpec composes the shuttle spec the describer agent launches from.

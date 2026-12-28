@@ -1,7 +1,7 @@
-// waitshadow.go logs the session state beside the wait loop's own classification, in shadow mode:
-// the loop never branches on it, and a failure to read it changes nothing.
-// The fold's states also reach the caller on Result.SessionStates,
-// and a died run's Result names the API-error stall they show its session died in.
+// waitshadow.go keeps and logs the history of a run's session state while the run waits.
+// The wait never branches on it, and a failure to read it changes nothing.
+// The history reaches the caller on Result.SessionStates,
+// and a died run's Result names the API-error stall it shows the session died in.
 
 package shuttleengine
 
@@ -10,29 +10,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
-
-// Classifications the wait loop gives a run, logged beside the session state.
-const (
-	// loopRunning: no turn end is recorded as waiting or held.
-	loopRunning = "running"
-	// loopWaiting: a recorded waiting turn end or a pending gate entry.
-	loopWaiting = "waiting"
-	// loopHeld: the held wait is on show.
-	loopHeld = "held"
-	// loopDone: the run finalizes done.
-	loopDone = "done"
-	// loopDied: the run finalizes died.
-	loopDied = "died"
-	// loopAPIError: the run finalizes api-error.
-	loopAPIError = "api-error"
-)
-
-// shadowPair pairs the loop's classification with a session state, the unit a disagreement is logged once for.
-type shadowPair struct {
-	loop  string
-	name  SessionStateName
-	cause string
-}
 
 // sessionShadow is what a Run keeps to log its session state while it waits.
 type sessionShadow struct {
@@ -55,9 +32,7 @@ type sessionShadow struct {
 	logged    SessionState
 	hasLogged bool
 	// states is every state logged, in order, which Result.SessionStates reports.
-	states          []SessionState
-	disagreement    shadowPair
-	hasDisagreement bool
+	states []SessionState
 	// unavailableLogged is true once a missing capability or an unreadable events file was logged.
 	unavailableLogged bool
 }
@@ -80,58 +55,11 @@ func apiErrorStallBeforeDeath(states []SessionState) (SessionState, bool) {
 	return SessionState{}, false
 }
 
-// loopClassification returns the wait loop's classification of the run.
-// A terminal outcome of done, died or api-error is its own classification;
-// otherwise the classification is held, waiting or running, by what the loop currently waits on.
-func (run *Run) loopClassification(outcome Outcome) string {
-	switch {
-	case outcome == OutcomeDone:
-		return loopDone
-	case outcome == OutcomeDied:
-		return loopDied
-	case outcome == OutcomeAPIError:
-		return loopAPIError
-	case !run.wait.heldStart.IsZero():
-		return loopHeld
-	case len(run.waitingTasks) > 0 || run.gatePending:
-		return loopWaiting
-	}
-	return loopRunning
-}
-
-// loopAgreesWithState reports whether the fixed mapping allows the loop classification beside the session state:
-// waiting and running read busy, held reads idle-stalled, idle-fresh or asking;
-// done reads idle-done, died reads dead, api-error reads idle-stalled.
-// Further pairings are expected:
-// a pending gate entry waiting beside idle-done once every output exists,
-// and a done or held run beside busy on background work that the loop no longer waits on.
-func loopAgreesWithState(loop string, state SessionState, gatePending bool) bool {
-	busyOnBackground := state.Name == SessionBusy && state.Cause == SessionCauseBackground
-	switch loop {
-	case loopRunning:
-		return state.Name == SessionBusy
-	case loopWaiting:
-		return state.Name == SessionBusy || (gatePending && state.Name == SessionIdleDone)
-	case loopHeld:
-		return state.Name == SessionIdleStalled || state.Name == SessionIdleFresh || state.Name == SessionAsking || busyOnBackground
-	case loopDone:
-		return state.Name == SessionIdleDone || busyOnBackground
-	case loopDied:
-		return state.Name == SessionDead
-	case loopAPIError:
-		return state.Name == SessionIdleStalled
-	}
-	return false
-}
-
-// logSessionState logs a changed session state and a new disagreement with the loop's classification.
-// outcome is the outcome about to be finalized, empty on an ordinary tick;
-// refreshFacts re-reads the liveness and the transcript markers of the newest turn start and turn end folded so far;
+// logSessionState adds a changed session state to the run's state history and logs it.
+// refreshFacts re-reads the liveness and the transcript markers of the newest turn start and turn end;
 // otherwise they are reused until new signals arrive.
-// A disagreement logs `stands=loop`: the loop's classification is the one every decision follows,
-// and no action follows a disagreement.
 // A failure to read the session state changes nothing and is only logged, once per Wait at Debug.
-func (run *Run) logSessionState(outcome Outcome, refreshFacts bool) {
+func (run *Run) logSessionState(refreshFacts bool) {
 	shadow := &run.shadow
 	if !shadow.active {
 		return
@@ -188,23 +116,11 @@ func (run *Run) logSessionState(outcome Outcome, refreshFacts bool) {
 	shadow.fold.Fold(signals, facts)
 
 	state := shadow.fold.State()
-	loop := run.loopClassification(outcome)
 	if !shadow.hasLogged || state.Name != shadow.logged.Name || state.Cause != shadow.logged.Cause {
 		shadow.logged, shadow.hasLogged = state, true
 		shadow.states = append(shadow.states, state)
-		logger.Info("shuttle: session state", "strandGUID", run.state.StrandGUID, "state", string(state.Name), "cause", state.Cause, "since", state.Since.Format(time.RFC3339), "loop", loop)
+		logger.Info("shuttle: session state", "strandGUID", run.state.StrandGUID, "state", string(state.Name), "cause", state.Cause, "since", state.Since.Format(time.RFC3339))
 	}
-
-	if loopAgreesWithState(loop, state, run.gatePending) {
-		shadow.hasDisagreement = false
-		return
-	}
-	pair := shadowPair{loop: loop, name: state.Name, cause: state.Cause}
-	if shadow.hasDisagreement && shadow.disagreement == pair {
-		return
-	}
-	shadow.disagreement, shadow.hasDisagreement = pair, true
-	logger.Warn("shuttle: session state disagrees", "strandGUID", run.state.StrandGUID, "loop", loop, "state", string(state.Name), "cause", state.Cause, "stands", "loop")
 }
 
 // logSessionUnavailable logs at Debug, once per Wait, why the session state could not be read.

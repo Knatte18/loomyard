@@ -189,18 +189,14 @@ func resolveSeatPaths(root, key string, i int, paths []string) ([]string, error)
 	return resolved, nil
 }
 
-// resolveSeatModel parses the model-spec string of the i-th seat of entry and resolves it against reg.
+// resolveSeatModel resolves the model-spec string of the i-th seat of entry against reg.
 // It returns the resolved engine and provider model with the spec's effort and version parameters.
 func resolveSeatModel(entry string, i int, spec string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(spec)
+	choice, err := shuttleengine.ResolveModelChoice(spec, reg)
 	if err != nil {
 		return shuttleengine.ModelChoice{}, fmt.Errorf("shedrecipe: %s: seat %d: model %q: %w", entry, i, spec, err)
 	}
-	resolved, err := reg.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, fmt.Errorf("shedrecipe: %s: seat %d: model %q: %w", entry, i, spec, err)
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
+	return choice, nil
 }
 
 // colorSegmentKey reads the optional color_segment key of cfg as the segment that colors a row's sessions.

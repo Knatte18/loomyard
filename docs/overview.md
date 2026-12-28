@@ -323,6 +323,7 @@ github.com/Knatte18/loomyard/
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
+├── internal/agentprompt/         the launch prompt of a spawned agent, composed from its opening stencil with the edit directive of its engine and the parent directive its caller chose
 ├── internal/audittask/           what the verbs that file an audit share: the prime-only rule, the audit task's body from its stencil, its board fields, and the filing and release
 ├── internal/autonomyengine/      the autonomy module each dobby runs with auto on, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
@@ -371,7 +372,7 @@ github.com/Knatte18/loomyard/
 ├── internal/selfreportcli/       the selfreport CLI command
 ├── internal/selfreportconfig/    the hub-wide `selfreport.yaml` config: whether agents file LoomYard issues, propose them on the board or do neither
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
-├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine, and the wiring that gives a verb its reed engine and the runner over it
+├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine
 ├── internal/operatoragent/       the spec and opening prompt of the agent session a status-bar agent button starts through `lym shuttle agent`
 ├── internal/operatorcommand/     the `%lym` sign, the closed set of commands the operator gives lym in a conversation, and their parser
 ├── internal/shuttleparity/       the per-seat comparison of the engines' launch manifests: the seat catalog, the manifest report behind `lym shuttle manifest`, and the parity tests over every seat and launch-spec producer
@@ -414,7 +415,7 @@ github.com/Knatte18/loomyard/
 ├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layers a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
 ├── internal/frictionengine/      the friction reflection agent's launch spec and prompt over the notes several runs handed on, and the scan of the hub friction directory's `runs/<slug>/` layout; a dobby starts and settles the agent, and no loom row, halt or stop runs one
-├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct
+├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct, and builds a worktree's reed engine and the shuttle runner over it
 ├── internal/standalonegeom/      the told-mode geometry teller that builds each engine's geometry struct from told absolute path strings
 ├── internal/cliwire/             the shared standalone/hub wiring resolver for the standalone-capable CLIs, the layer that runs after `preflight.ResolveMode` has chosen a mode
 ├── internal/hubreconcile/        the hub config walk run once after a binary change, by the first start verb, verb outside `lym config` that loads the loom, arras or motif config, or `lym config` `--set` or `--unset` of an autonomy cell that needs it: build stamp, hub lock, reconcile and commit of every worktree's config

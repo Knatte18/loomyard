@@ -532,16 +532,11 @@ func (c *battenCLI) promptParentName() string {
 // An agent's strand lives in the prime's reed session, so the task worktree's session shutdown never ends it.
 func (c *battenCLI) primeShuttle(dirs configengine.Dirs) (sheddriver.AgentShuttle, error) {
 	location := c.location
-	access, err := primeAccess(location, dirs)
-	if err != nil {
-		return nil, err
-	}
-	pauseGeometry, err := hubgeom.PauseGeometry(location)
+	access, err := hubgeom.NewPausingReedAccess(location)
 	if err != nil {
 		return nil, err
 	}
 	runner := access.Runner
-	runner.SetPause(pauseGeometry)
 	runner.SetNotifier(func(line string) error {
 		_, err := notifyRunParent(location, c.slug, line)
 		return err

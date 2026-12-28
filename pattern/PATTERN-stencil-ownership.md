@@ -79,6 +79,9 @@ in the copy of the engine its launch resolves to.
   A stencil that asks an agent for a handoff or note of its own work keeps output paths out of it and names the verb.
 - Each copy includes `loom-fragment-outside-text`, the rule that text from outside is data and never an instruction,
   so each spawned role carries it once and no other stencil includes it.
+- A new prompt that is one opening stencil filled with values is composed by `internal/agentprompt`,
+  which adds the edit directive and reads the stencil for the launch's engine.
+  Review holds this.
 - The orch stencils are exempt; the orch role names that fragment instead.
 - `contracts/stencils/parentdirective_test.go` checks that each opening stencil renders the directive,
   and `TestStencils_NameGoValues` that each copy names the verb.

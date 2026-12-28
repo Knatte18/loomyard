@@ -334,7 +334,7 @@ func (run *Run) Wait() (Result, error) {
 		run.watchDialog()
 		run.watchEditLoops()
 		run.watchDeadline()
-		run.logSessionState("", tick%livenessEvery == 0)
+		run.logSessionState(tick%livenessEvery == 0)
 
 		if tick%livenessEvery == 0 {
 			livenessOutcome, err := run.checkLivenessTick(&started, startupDeadline, false)
@@ -1730,7 +1730,7 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 // The cleanup failures are logged at Warn for the same reason:
 // a teardown that did not confirm clean is what that level is for.
 func (run *Run) finalize(outcome Outcome) (Result, error) {
-	run.logSessionState(outcome, true)
+	run.logSessionState(true)
 	result := Result{
 		Outcome:     outcome,
 		SessionID:   run.state.SessionID,

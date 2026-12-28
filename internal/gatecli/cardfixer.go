@@ -129,39 +129,21 @@ type strandRig struct {
 
 // newStrandRig builds the rig over the reed and pause geometry of location's worktree.
 func newStrandRig(location *lymcwd.Location) (strandRig, error) {
-	dirs := fabricengine.ConfigDirs(location)
-	shuttleCfg, err := shuttleengine.LoadConfig(dirs, "shuttle")
-	if err != nil {
-		return strandRig{}, err
-	}
-	reedCfg, err := reedengine.LoadConfig(dirs, "reed")
-	if err != nil {
-		return strandRig{}, err
-	}
-	reedGeom, err := hubgeom.ReedGeometry(location)
-	if err != nil {
-		return strandRig{}, err
-	}
-	pauseGeom, err := hubgeom.PauseGeometry(location)
-	if err != nil {
-		return strandRig{}, err
-	}
-	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
-		ReedConfig:    reedCfg,
-		ReedGeometry:  reedGeom,
-		ShuttleConfig: shuttleCfg,
-		Dirs:          dirs,
-		Worktree:      hubgeom.EngineWorktree(location),
-	})
+	access, err := hubgeom.NewPausingReedAccess(location)
 	if err != nil {
 		return strandRig{}, err
 	}
 	runner := access.Runner
-	runner.SetPause(pauseGeom)
 	runner.SetGateWaits(CallWaitsIn(location.AnchorPath()))
-	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(dirs))
+	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, cardFixerProgram))
-	return strandRig{runner: runner, reed: access.Reed, engines: access.Engines, shuttleCfg: shuttleCfg, anchorRoot: reedGeom.AnchorPath}, nil
+	return strandRig{
+		runner:     runner,
+		reed:       access.Reed,
+		engines:    access.Engines,
+		shuttleCfg: access.ShuttleConfig,
+		anchorRoot: access.ReedGeometry.AnchorPath,
+	}, nil
 }
 
 // newCardFixer returns the kit that hands request's red verdict to a cold fixer, and true.

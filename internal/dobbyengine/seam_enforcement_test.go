@@ -17,6 +17,7 @@ import (
 var dobbyengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentconfig",
 	"github.com/Knatte18/loomyard/internal/agentname",
+	"github.com/Knatte18/loomyard/internal/agentprompt",
 	"github.com/Knatte18/loomyard/internal/autonomyengine",
 	"github.com/Knatte18/loomyard/internal/beamsetting",
 	"github.com/Knatte18/loomyard/internal/boardengine",
@@ -24,7 +25,6 @@ var dobbyengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/creelengine",
 	"github.com/Knatte18/loomyard/internal/desktoplauncher",
 	"github.com/Knatte18/loomyard/internal/durfmt",
-	"github.com/Knatte18/loomyard/internal/editdirective",
 	"github.com/Knatte18/loomyard/internal/envsource",
 	"github.com/Knatte18/loomyard/internal/friction",
 	"github.com/Knatte18/loomyard/internal/frictionengine",

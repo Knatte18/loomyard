@@ -128,15 +128,11 @@ func requireTold(builder string, fields []struct{ field, value string }) error {
 
 // resolveModel returns the seat's model choice for the model-spec, resolved against reg.
 func resolveModel(builder, spec string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(spec)
+	choice, err := shuttleengine.ResolveModelChoice(spec, reg)
 	if err != nil {
 		return shuttleengine.ModelChoice{}, fmt.Errorf("drift: %s: model-spec: %w", builder, err)
 	}
-	resolved, err := reg.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, fmt.Errorf("drift: %s: model-spec: %w", builder, err)
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
+	return choice, nil
 }
 
 // ExpectInputs are the told values one Drift-Expect agent spawn is composed from.

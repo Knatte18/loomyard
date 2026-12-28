@@ -21,6 +21,7 @@ outcome: >-
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),
   cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),
+  cut 21, the repeated steps to build an engine, a model and a prompt (`cuts-launch-wiring`),
   cut 22, the second copy of mail that leaves the hub (`cuts-mail-and-slack`),
   cut 25, plan and Weaver code nothing reads (`cuts-plan-weaver`),
   cut 26, one reader of code fences and of record sections (`cuts-record-parsers`),
@@ -31,7 +32,8 @@ outcome: >-
   the choice of which request instructions the orch's role text names (`cuts-orch-instructions`),
   the table that sorts plan references with the log lines on bound plan handles (`cuts-ref-shape-table`),
   and fabric's hub-wide pull, three flags, stored commit pairs, records side of a merge, second status reader
-  and rewrite of `fabric.warp_exclude` (`cuts-fabric-choices`);
+  and rewrite of `fabric.warp_exclude` (`cuts-fabric-choices`),
+  and the wait loop's check on itself (`cuts-launch-wiring`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```

@@ -956,7 +956,6 @@ type sessionFakeEngine struct {
 
 	liveness       Liveness
 	interrupted    bool
-	interruptAt    time.Time
 	apiErrorLine   string
 	usageLimitLine string
 	// usageLimitLanded reports whether what the usage-limit reading is taken from has been written.
@@ -1050,7 +1049,7 @@ func (e *sessionFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, i
 func (e *sessionFakeEngine) ProcessLiveness(string) Liveness { return e.liveness }
 
 func (e *sessionFakeEngine) TurnStartInterrupt(SessionSignal) (time.Time, bool) {
-	return e.interruptAt, e.interrupted
+	return time.Time{}, e.interrupted
 }
 
 func (e *sessionFakeEngine) TurnStartProgress(SessionSignal) TurnProgress { return e.progress }

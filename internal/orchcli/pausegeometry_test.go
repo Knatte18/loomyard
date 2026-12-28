@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,8 @@ func TestCLI_OrchRunnerReadsNoPause(t *testing.T) {
 	// the runner the orch command wires must read every target uncovered,
 	// so that `lym beam start` types its start lines under a pause entry.
 	// That runner is built inside the command's pre-run and is unreachable from a test,
-	// so the pin is a scan for the call that would give it a geometry.
+	// so the pin is a scan for the calls that would give it a geometry.
+	pausingCalls := []string{"SetPause", "NewPausingReedAccess"}
 
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -41,7 +43,7 @@ func TestCLI_OrchRunnerReadsNoPause(t *testing.T) {
 			if !isCall {
 				return true
 			}
-			if selector, isSelector := call.Fun.(*ast.SelectorExpr); isSelector && selector.Sel.Name == "SetPause" {
+			if selector, isSelector := call.Fun.(*ast.SelectorExpr); isSelector && slices.Contains(pausingCalls, selector.Sel.Name) {
 				t.Errorf("%s: %s tells a runner a pause geometry; the orch runner must read no pause", fset.Position(call.Pos()), selector.Sel.Name)
 			}
 			return true

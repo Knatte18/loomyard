@@ -111,8 +111,10 @@ func nearestLiveOrch(worktree *lymcwd.Location, sender string) func() (string, b
 // A run's records are read from its task worktree over the hub of prime.
 func relayAnswererDeps(prime, worktree *lymcwd.Location, dirs configengine.Dirs) relayengine.AnswererDeps {
 	return relayengine.AnswererDeps{
-		Shuttle:    &runnerAgentShuttle{worktree: worktree},
-		Resolve:    func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+		Shuttle: &runnerAgentShuttle{worktree: worktree},
+		Resolve: func(spec string) (shuttleengine.ModelChoice, error) {
+			return shuttleengine.LoadModelChoice(dirs, spec)
+		},
 		LoadConfig: func() (dobbyengine.Config, error) { return dobbyengine.LoadConfig(dirs) },
 		Run: func(slug string) (relayengine.AnswererRun, error) {
 			pair, err := pairLocation(prime, slug)

@@ -67,16 +67,11 @@ func SessionSpec(in SessionInputs, cfg Config, reg modelspec.Registry) (shuttlee
 		return shuttleengine.Spec{}, errors.New("sampler: SessionSpec: Engines must not be nil")
 	}
 
-	parsed, err := modelspec.Parse(cfg.Agent)
-	if err != nil {
-		return shuttleengine.Spec{}, fmt.Errorf("sampler: SessionSpec: agent model-spec: %w", err)
-	}
-	resolved, err := reg.Resolve(parsed)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.Agent, reg)
 	if err != nil {
 		return shuttleengine.Spec{}, fmt.Errorf("sampler: SessionSpec: agent model-spec: %w", err)
 	}
 
-	choice := shuttleengine.NewModelChoice(resolved)
 	engine := in.Engines.EngineName(choice)
 	prompt, err := RenderSessionPrompt(in, engine)
 	if err != nil {

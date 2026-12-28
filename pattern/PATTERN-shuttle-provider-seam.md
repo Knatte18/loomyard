@@ -33,6 +33,9 @@ An engine takes a role by its model key alone, since the engine, model, effort a
   `Resolved.Engine`, `Resolved.Model` or `Resolved.Params`.
 - Every function that resolves a model key, whichever module owns it,
   returns a `ModelChoice` built by `NewModelChoice`, or a list or map of them.
+- A model-spec's text becomes a `ModelChoice` through `shuttleengine.ResolveModelChoice`,
+  or `LoadModelChoice` where the caller holds no registry, and the caller wraps the error once in its own words.
+  A caller that needs the parsed spec, or words the parse and the lookup apart, calls the two steps itself.
 - A timeout or spawn budget the same resolver also resolves stays beside the choice, never inside it.
 
 `TestModelChoiceMappingRule` in `internal/shuttleengine` enforces the field reads.

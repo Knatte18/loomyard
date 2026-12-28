@@ -9,6 +9,7 @@ outcome: >-
   `cuts-process-and-locks` made step 2 of finding 6, and one function in `internal/lock` for the copies of `Live`,
   save the one in `loomcli/entryobservation.go`, whose answer to a missing directory differs;
   `cuts-test-repeats` made the counted part of finding 9, but for the waiting loops in `carrier_test.go`;
+  `cuts-launch-wiring` made finding 5, but for four places in `reedcli`, whose differences cost as much as the copy;
   nothing else has yet acted on the study.
 ```
 

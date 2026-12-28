@@ -59,11 +59,11 @@ func PartsPlanTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg C
 		return seatengine.Table{}, err
 	}
 
-	chairChoice, err := resolveModelChoice(cfg.Parts.Chair, reg)
+	chairChoice, err := shuttleengine.ResolveModelChoice(cfg.Parts.Chair, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: PartsPlanTable: %s role model-spec: %w", FullKeyName(partsChairKey), err)
 	}
-	writerChoice, err := resolveModelChoice(cfg.Parts.Writer, reg)
+	writerChoice, err := shuttleengine.ResolveModelChoice(cfg.Parts.Writer, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: PartsPlanTable: %s role model-spec: %w", FullKeyName(partsWriterKey), err)
 	}

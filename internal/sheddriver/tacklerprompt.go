@@ -6,12 +6,10 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
 // tacklerStencilName is the registered name of the tackler's opening stencil.
@@ -55,35 +53,31 @@ func RenderTacklerPrompt(stencilsDir, engine string, in TacklerPromptInput) (str
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         tacklerStencilName,
+		ParentDirective: directive,
 	}
-	template, err := stencilstore.Read(stencilsDir, tacklerStencilName)
-	if err != nil {
-		return "", fmt.Errorf("sheddriver: tackler prompt: read stencil %q: %w", tacklerStencilName, err)
-	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"run_id":                   in.RunID,
-		"slug":                     in.Slug,
-		"recipe":                   in.Recipe,
-		"goto_rows":                in.GotoRows,
-		"worktree":                 in.Worktree,
-		"envelope_path":            in.EnvelopePath,
-		"report_path":              pathOrNone(in.ReportPath),
-		"trace_copy":               pathOrNone(in.TraceCopy),
-		"stderr_path":              pathOrNone(in.StderrPath),
-		"trace_dir":                pathOrNone(in.TraceDir),
-		"driver_log":               pathOrNone(in.DriverLog),
-		"verdict_path":             in.VerdictPath,
-		"case_brief_path":          in.CaseBriefPath,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"run_id":          in.RunID,
+		"slug":            in.Slug,
+		"recipe":          in.Recipe,
+		"goto_rows":       in.GotoRows,
+		"worktree":        in.Worktree,
+		"envelope_path":   in.EnvelopePath,
+		"report_path":     pathOrNone(in.ReportPath),
+		"trace_copy":      pathOrNone(in.TraceCopy),
+		"stderr_path":     pathOrNone(in.StderrPath),
+		"trace_dir":       pathOrNone(in.TraceDir),
+		"driver_log":      pathOrNone(in.DriverLog),
+		"verdict_path":    in.VerdictPath,
+		"case_brief_path": in.CaseBriefPath,
 	})
 	if err != nil {
-		return "", fmt.Errorf("sheddriver: tackler prompt: fill stencil %q: %w", tacklerStencilName, err)
+		return "", fmt.Errorf("sheddriver: tackler prompt: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // pathOrNone returns path, or the literal "none" for an empty one.

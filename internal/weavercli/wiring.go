@@ -15,10 +15,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
@@ -26,24 +24,7 @@ import (
 func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 	geom := hubgeom.WeaverGeometry(loc)
 
-	shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(loc), "shuttle")
-	if err != nil {
-		return weaverengine.ResetDeps{}, err
-	}
-	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(loc), "reed")
-	if err != nil {
-		return weaverengine.ResetDeps{}, err
-	}
-	reedGeom, err := hubgeom.ReedGeometry(loc)
-	if err != nil {
-		return weaverengine.ResetDeps{}, err
-	}
-	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
-		ReedConfig:    reedCfg,
-		ReedGeometry:  reedGeom,
-		ShuttleConfig: shuttleCfg,
-		Dirs:          fabricengine.ConfigDirs(loc),
-	})
+	access, err := hubgeom.NewReedAccess(loc, shuttleengine.Worktree{})
 	if err != nil {
 		return weaverengine.ResetDeps{}, err
 	}

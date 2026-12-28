@@ -64,19 +64,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// taskReed builds the in-process reed engine of the task worktree at taskLocation, and answers its geometry with it.
-func taskReed(taskLocation *lymcwd.Location) (*reedengine.Engine, reedengine.Geometry, error) {
-	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "reed")
-	if err != nil {
-		return nil, reedengine.Geometry{}, err
-	}
-	reedGeom, err := hubgeom.ReedGeometry(taskLocation)
-	if err != nil {
-		return nil, reedengine.Geometry{}, err
-	}
-	return reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub()), reedGeom, nil
-}
-
 // spawnPairPush launches the detached push of a task pair.
 // Tests replace it, since a detached push forks the running binary.
 var spawnPairPush = fabricengine.SpawnPairPush
@@ -115,7 +102,7 @@ func childDriverAlive(prime *lymcwd.Location, slug string, locateTask func() (*l
 		if err != nil {
 			return reedengine.StatusResult{}, err
 		}
-		reed, _, err := taskReed(taskLocation)
+		reed, _, err := hubgeom.ReedEngine(taskLocation)
 		if err != nil {
 			return reedengine.StatusResult{}, err
 		}
@@ -908,7 +895,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		if err != nil {
 			return nil, err
 		}
-		reed, _, err := taskReed(taskLocation)
+		reed, _, err := hubgeom.ReedEngine(taskLocation)
 		if err != nil {
 			return nil, err
 		}
@@ -1217,7 +1204,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					if err != nil {
 						return nil, err
 					}
-					reed, _, err := taskReed(taskLocation)
+					reed, _, err := hubgeom.ReedEngine(taskLocation)
 					if err != nil {
 						return nil, err
 					}
@@ -1265,7 +1252,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return err
 				}
-				reedEngine, reedGeom, err := taskReed(taskLocation)
+				reedEngine, reedGeom, err := hubgeom.ReedEngine(taskLocation)
 				if err != nil {
 					return err
 				}
@@ -1529,7 +1516,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		if err != nil {
 			return false, err
 		}
-		reed, _, err := taskReed(taskLocation)
+		reed, _, err := hubgeom.ReedEngine(taskLocation)
 		if err != nil {
 			return false, err
 		}

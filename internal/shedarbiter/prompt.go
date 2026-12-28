@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -83,42 +83,38 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
-	}
 	editScope, err := editScope(stencilsDir, engine, in)
 	if err != nil {
 		return "", err
 	}
-	template, err := stencilstore.ReadForEngine(stencilsDir, engine, stencilName)
-	if err != nil {
-		return "", fmt.Errorf("loom: arbiter prompt: read stencil %q: %w", stencilName, err)
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         stencilName,
+		ParentDirective: directive,
 	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"recipe":                   pathOrNone(in.Recipe),
-		"run_id":                   in.RunID,
-		"slug":                     in.Slug,
-		"worktree":                 in.Worktree,
-		"envelope_path":            in.EnvelopePath,
-		"report_path":              pathOrNone(in.ReportPath),
-		"brief_path":               pathOrNone(in.BriefPath),
-		"case_brief_path":          pathOrNone(in.CaseBriefPath),
-		"tackler_hand_back":        pathOrNone(in.HandBackPath),
-		"decision_record_path":     pathOrNone(in.DecisionRecordPath),
-		"support_log_path":         pathOrNone(in.SupportLogPath),
-		"verdict_path":             in.VerdictPath,
-		"amendment_target":         pathOrNone(in.AmendmentTarget),
-		"budget_facts":             pathOrNone(in.BudgetFacts),
-		"extra_round":              pathOrNone(in.ExtraRound),
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
-		editScopeMarker:            editScope,
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"recipe":               pathOrNone(in.Recipe),
+		"run_id":               in.RunID,
+		"slug":                 in.Slug,
+		"worktree":             in.Worktree,
+		"envelope_path":        in.EnvelopePath,
+		"report_path":          pathOrNone(in.ReportPath),
+		"brief_path":           pathOrNone(in.BriefPath),
+		"case_brief_path":      pathOrNone(in.CaseBriefPath),
+		"tackler_hand_back":    pathOrNone(in.HandBackPath),
+		"decision_record_path": pathOrNone(in.DecisionRecordPath),
+		"support_log_path":     pathOrNone(in.SupportLogPath),
+		"verdict_path":         in.VerdictPath,
+		"amendment_target":     pathOrNone(in.AmendmentTarget),
+		"budget_facts":         pathOrNone(in.BudgetFacts),
+		"extra_round":          pathOrNone(in.ExtraRound),
+		editScopeMarker:        editScope,
 	})
 	if err != nil {
-		return "", fmt.Errorf("loom: arbiter prompt: fill stencil %q: %w", stencilName, err)
+		return "", fmt.Errorf("loom: arbiter prompt: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // editScope returns the arbiter's edit rules for engine.

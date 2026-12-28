@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -195,29 +194,11 @@ func (c *loomCLI) stepStopRunner() (*shuttleengine.Runner, error) {
 // pairShuttleRunner builds the shuttle runner of the pair at location from its reed and shuttle config.
 // It wires no pause and no notifier.
 func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
-	configDirs := fabricengine.ConfigDirs(location)
-	reedCfg, err := reedengine.LoadConfig(configDirs, "reed")
+	access, err := hubgeom.NewReedAccess(location, shuttleengine.Worktree{})
 	if err != nil {
 		return nil, err
 	}
-	shuttleCfg, err := shuttleengine.LoadConfig(configDirs, "shuttle")
-	if err != nil {
-		return nil, err
-	}
-	reedGeom, err := hubgeom.ReedGeometry(location)
-	if err != nil {
-		return nil, err
-	}
-	access, err := shuttleengines.Access(shuttleengines.AccessSpec{
-		ReedConfig:    reedCfg,
-		ReedGeometry:  reedGeom,
-		ShuttleConfig: shuttleCfg,
-		Dirs:          configDirs,
-	})
-	if err != nil {
-		return nil, err
-	}
-	shedadapters.TrackSessionUsage(access.Runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(configDirs))
+	shedadapters.TrackSessionUsage(access.Runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 	return access.Runner, nil
 }
 

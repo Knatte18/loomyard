@@ -499,10 +499,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
-	if err != nil {
-		return err
-	}
 	shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(location), "shuttle")
 	if err != nil {
 		return err
@@ -550,12 +546,11 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	reedGeom, err := hubgeom.ReedGeometry(location)
+	reedEngine, reedGeom, err := hubgeom.ReedEngine(location)
 	if err != nil {
 		return err
 	}
 	c.parentName = reedGeom.ParentName
-	reedEngine := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 	engines, err := shuttleengines.NewForWorktree(shuttleCfg, fabricengine.ConfigDirs(location), hubgeom.EngineWorktree(location))
 	if err != nil {
 		return err

@@ -37,14 +37,9 @@ func ResolveDriver(cfg Config, reg modelspec.Registry) (shuttleengine.ModelChoic
 		return shuttleengine.ModelChoice{}, nil
 	}
 
-	spec, err := modelspec.Parse(cfg.Driver)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.Driver, reg)
 	if err != nil {
 		return shuttleengine.ModelChoice{}, fmt.Errorf("loom: ResolveDriver: driver role model-spec: %w", err)
 	}
-	resolved, err := reg.Resolve(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, fmt.Errorf("loom: ResolveDriver: driver role model-spec: %w", err)
-	}
-
-	return shuttleengine.NewModelChoice(resolved), nil
+	return choice, nil
 }

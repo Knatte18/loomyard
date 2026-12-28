@@ -407,7 +407,7 @@ type Run struct {
 	// Both live in memory for one Wait.
 	holdGuard         bool
 	promptTurnStarted bool
-	// shadow is the session-state logging Wait keeps beside its classification, display only.
+	// shadow is the session-state history Wait keeps and logs, for reports only.
 	shadow sessionShadow
 	// apiErrors is the API-error re-send watch of one Wait, in memory.
 	apiErrors apiErrorWatch

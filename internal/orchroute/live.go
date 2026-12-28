@@ -6,13 +6,11 @@ package orchroute
 import (
 	"errors"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // The causes an orch reads as down for that lie outside its strand's own reed reading.
@@ -44,15 +42,10 @@ func Live(worktree *lymcwd.Location) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(worktree), "reed")
+	reed, _, err := hubgeom.ReedEngine(worktree)
 	if err != nil {
 		return false, err
 	}
-	reedGeom, err := hubgeom.ReedGeometry(worktree)
-	if err != nil {
-		return false, err
-	}
-	reed := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 	reading, err := readingFrom(st, func() ([]reedengine.StrandStatus, error) {
 		result, err := reed.Status()
 		if err != nil {

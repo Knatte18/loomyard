@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/shuttleparity"
 	"github.com/spf13/cobra"
 )
@@ -93,49 +92,14 @@ provider specifics.`,
 				return nil
 			}
 
-			// Both configs must be anchored at layout.AnchorPath(), the worktree the operator is standing in,
-			// never at WorktreeRoot or any fabric sibling.
-			shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(layout), "shuttle")
+			access, err := hubgeom.NewPausingReedAccess(layout)
 			if err != nil {
 				output.Err(out, err.Error())
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
-
-			reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(layout), "reed")
-			if err != nil {
-				output.Err(out, err.Error())
-				clihelp.Abort(ctx, 1)
-				return nil
-			}
-
-			reedGeom, err := hubgeom.ReedGeometry(layout)
-			if err != nil {
-				output.Err(out, err.Error())
-				clihelp.Abort(ctx, 1)
-				return nil
-			}
-			access, err := shuttleengines.Access(shuttleengines.AccessSpec{
-				ReedConfig:    reedCfg,
-				ReedGeometry:  reedGeom,
-				ShuttleConfig: shuttleCfg,
-				Dirs:          fabricengine.ConfigDirs(layout),
-				Worktree:      hubgeom.EngineWorktree(layout),
-			})
-			if err != nil {
-				output.Err(out, err.Error())
-				clihelp.Abort(ctx, 1)
-				return nil
-			}
-			c.cfg, c.anchorPath, c.engines, c.reed, c.reedGeometry = shuttleCfg, reedGeom.AnchorPath, access.Engines, access.Reed, reedGeom
-			c.runner = access.Runner
-			pauseGeom, err := hubgeom.PauseGeometry(layout)
-			if err != nil {
-				output.Err(out, err.Error())
-				clihelp.Abort(ctx, 1)
-				return nil
-			}
-			c.runner.SetPause(pauseGeom)
+			c.runner, c.engines, c.reed, c.cfg = access.Runner, access.Engines, access.Reed, access.ShuttleConfig
+			c.reedGeometry, c.anchorPath = access.ReedGeometry, access.ReedGeometry.AnchorPath
 			c.configDirs = fabricengine.ConfigDirs(layout)
 			c.manifestReport = func(name string) (shuttleparity.ManifestReport, error) {
 				return manifestReportOf(layout, c.cfg, c.configDirs, name)

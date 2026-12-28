@@ -1,6 +1,6 @@
 // dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy,
 // among them a beam's describer, the piecer of a run notice or a chase, and the triage agent of a `[dobby triage]` line.
-// It also holds the shuttle those agents start on and the model resolution their specs go through.
+// It also holds the shuttle those agents start on.
 
 package beamcli
 
@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -90,25 +89,10 @@ func dobbyFrictionReflectDeps(worktree *lymcwd.Location, dirs configengine.Dirs)
 				Model:       cfg.Friction.Model, TimeoutMin: timeoutMin, ReflectEvery: cfg.Friction.ReflectEvery,
 			}, nil
 		},
-		Resolve: func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+		Resolve: func(spec string) (shuttleengine.ModelChoice, error) {
+			return shuttleengine.LoadModelChoice(dirs, spec)
+		},
 	}
-}
-
-// resolveModel resolves the model spec through the hub's model registry.
-func resolveModel(dirs configengine.Dirs, spec string) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	registry, err := modelspec.LoadRegistry(dirs)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	resolved, err := registry.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
 }
 
 // runnerAgentShuttle adapts the shuttle runner over a worktree to dobbyengine.AgentShuttle, for the agents dobby spawns.
@@ -191,8 +175,10 @@ func (s *runnerAgentShuttle) StartNamed(spec shuttleengine.Spec) (guid, name str
 // and its model-spec is resolved against the hub's registry at each start.
 func dobbyPiecerDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.PiecerDeps {
 	return dobbyengine.PiecerDeps{
-		Shuttle:     &runnerAgentShuttle{worktree: worktree},
-		Resolve:     func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+		Shuttle: &runnerAgentShuttle{worktree: worktree},
+		Resolve: func(spec string) (shuttleengine.ModelChoice, error) {
+			return shuttleengine.LoadModelChoice(dirs, spec)
+		},
 		KeepWarmCap: func(engine string) time.Duration { return piecerKeepWarmCap(worktree, dirs, engine) },
 	}
 }
@@ -220,7 +206,7 @@ func beamDescribeDeps(prime, beam *lymcwd.Location, slug string, dirs configengi
 	if err != nil {
 		return dobbyengine.BeamDescribeDeps{}, err
 	}
-	choice, err := resolveModel(dirs, cfg.Describe)
+	choice, err := shuttleengine.LoadModelChoice(dirs, cfg.Describe)
 	if err != nil {
 		return dobbyengine.BeamDescribeDeps{}, err
 	}

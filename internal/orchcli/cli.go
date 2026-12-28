@@ -266,16 +266,10 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 	if err != nil {
 		return err
 	}
-	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
+	reed, reedGeom, err := hubgeom.ReedEngine(location)
 	if err != nil {
 		return err
 	}
-
-	reedGeom, err := hubgeom.ReedGeometry(location)
-	if err != nil {
-		return err
-	}
-	reed := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 
 	c.location = location
 	c.runsWindowTitle = func() string { return runsWindowTitleIn(location, beam) }

@@ -393,7 +393,7 @@ type shuttlePair struct {
 // newShuttlePair returns the shuttlePair of the worktree at location.
 func newShuttlePair(location *lymcwd.Location) (shuttlePair, error) {
 	configDirs := fabricengine.ConfigDirs(location)
-	reedCfg, err := reedengine.LoadConfig(configDirs, "reed")
+	reed, reedGeom, err := hubgeom.ReedEngine(location)
 	if err != nil {
 		return shuttlePair{}, err
 	}
@@ -401,15 +401,10 @@ func newShuttlePair(location *lymcwd.Location) (shuttlePair, error) {
 	if err != nil {
 		return shuttlePair{}, err
 	}
-	reedGeom, err := hubgeom.ReedGeometry(location)
-	if err != nil {
-		return shuttlePair{}, err
-	}
 	pauseGeom, err := hubgeom.PauseGeometry(location)
 	if err != nil {
 		return shuttlePair{}, err
 	}
-	reed := reedengine.New(reedCfg, reedGeom, shuttleengines.EnvScrub())
 	engines, err := shuttleengines.New(shuttleCfg, configDirs)
 	if err != nil {
 		return shuttlePair{}, err

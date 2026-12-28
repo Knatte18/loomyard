@@ -145,7 +145,7 @@ func (s soloSession) table(reg modelspec.Registry) (seatengine.Table, error) {
 	if _, err := stencilstore.Read(s.stencilsDir, s.stencil); err != nil {
 		return seatengine.Table{}, err
 	}
-	choice, err := resolveModelChoice(s.modelSpec, reg)
+	choice, err := shuttleengine.ResolveModelChoice(s.modelSpec, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("%s model-spec: %w", s.modelKey, err)
 	}
@@ -164,19 +164,6 @@ func (s soloSession) table(reg modelspec.Registry) (seatengine.Table, error) {
 			Skills:      s.skills,
 		}},
 	}, nil
-}
-
-// resolveModelChoice parses the model-spec text spec and resolves it against reg into the choice a session runs on.
-func resolveModelChoice(spec string, reg modelspec.Registry) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	resolved, err := reg.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
 }
 
 // requireValues returns an error naming the first of fields, each a name and its value, whose value is empty.

@@ -120,15 +120,12 @@ func resolveHardenModels(key shuttleengine.ModelKey, specs []string, registry mo
 
 // resolveHardenModel resolves one model-spec through registry; key is the config key it comes from.
 func resolveHardenModel(key shuttleengine.ModelKey, raw string, registry modelspec.Registry) (shuttleengine.ModelChoice, error) {
-	spec, err := modelspec.Parse(raw)
-	if err == nil {
-		var resolved modelspec.Resolved
-		if resolved, err = registry.Resolve(spec); err == nil {
-			return shuttleengine.NewModelChoice(resolved), nil
-		}
+	choice, err := shuttleengine.ResolveModelChoice(raw, registry)
+	if err != nil {
+		return shuttleengine.ModelChoice{}, fmt.Errorf("hardener: %s key %q entry %q: %w; way forward: set the entry in lym config %s to a model-spec the registry defines, %s",
+			hardenConfigFile, key.Key, raw, err, hardenshed.ConfigModule, hardenResumeClause)
 	}
-	return shuttleengine.ModelChoice{}, fmt.Errorf("hardener: %s key %q entry %q: %w; way forward: set the entry in lym config %s to a model-spec the registry defines, %s",
-		hardenConfigFile, key.Key, raw, err, hardenshed.ConfigModule, hardenResumeClause)
+	return choice, nil
 }
 
 // hardenCampaign builds the run's campaign over cfg.

@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -22,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -251,7 +249,7 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 	startRefused := func(message string) int {
 		return output.ErrFields(out, message, map[string]any{"waiting": waiting, "waiting_summary": summary, "left_out": leftOut})
 	}
-	model, err := resolveModel(fabricengine.ConfigDirs(places.prime), intakeagent.ModelSpec)
+	model, err := shuttleengine.LoadModelChoice(fabricengine.ConfigDirs(places.prime), intakeagent.ModelSpec)
 	if err != nil {
 		return startRefused(fmt.Sprintf("the intake agent's model %s does not resolve: %v", intakeagent.ModelSpec, err))
 	}
@@ -309,21 +307,4 @@ func refuseOffPrimeOwner(prime *lymcwd.Location) error {
 	}
 	return fmt.Errorf("the prime is owned by %s, and only its owner machine starts the intake agent; "+
 		"way forward: ask the prime's orch there, %s, to run `lym board intake start`", owners.Prime, agentname.FormatMachineAddress(owners.Prime, orch))
-}
-
-// resolveModel returns the model choice that spec names in the model registry under dirs.
-func resolveModel(dirs configengine.Dirs, spec string) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(spec)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	registry, err := modelspec.LoadRegistry(dirs)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	resolved, err := registry.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
 }

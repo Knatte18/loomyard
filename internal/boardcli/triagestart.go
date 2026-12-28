@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/triageagent"
 )
@@ -240,7 +241,7 @@ func startTriageAgent(location *lymcwd.Location, slug string, level stopclass.Le
 	if err != nil {
 		return triageagent.Record{}, fmt.Errorf("load the beam settings for the triage agent's model: %w", err)
 	}
-	model, err := resolveModel(dirs, cfg.TriageAgent)
+	model, err := shuttleengine.LoadModelChoice(dirs, cfg.TriageAgent)
 	if err != nil {
 		return triageagent.Record{}, fmt.Errorf("the triage agent's model %s does not resolve: %w", cfg.TriageAgent, err)
 	}

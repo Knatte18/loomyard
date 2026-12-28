@@ -20,9 +20,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -102,28 +102,24 @@ func AnswererPrompt(stencilsDir, engine string, in AnswererPromptInput) (string,
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         answererStencilName,
+		ParentDirective: directive,
 	}
-	template, err := stencilstore.Read(stencilsDir, answererStencilName)
-	if err != nil {
-		return "", fmt.Errorf("autonomy: answerer prompt: read stencil %q: %w", answererStencilName, err)
-	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"slug":                     in.Slug,
-		"worktree_dir":             in.Run.WorktreeDir,
-		"decision_record":          in.Run.DecisionRecordPath,
-		"plan_dir":                 in.Run.PlanDir,
-		"question":                 strings.TrimSpace(in.Question),
-		"verdict_path":             in.VerdictPath,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"slug":            in.Slug,
+		"worktree_dir":    in.Run.WorktreeDir,
+		"decision_record": in.Run.DecisionRecordPath,
+		"plan_dir":        in.Run.PlanDir,
+		"question":        strings.TrimSpace(in.Question),
+		"verdict_path":    in.VerdictPath,
 	})
 	if err != nil {
-		return "", fmt.Errorf("autonomy: answerer prompt: fill stencil %q: %w", answererStencilName, err)
+		return "", fmt.Errorf("autonomy: answerer prompt: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // AnswererSpec composes the shuttle spec an answerer launches from.

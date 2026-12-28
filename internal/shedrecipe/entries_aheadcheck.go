@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -95,16 +94,12 @@ func aheadCheckEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProdu
 		if err != nil {
 			return seatengine.Table{}, err
 		}
-		parsed, err := modelspec.Parse(spec)
-		if err != nil {
-			return seatengine.Table{}, fmt.Errorf("shedrecipe: %s: row %q: setting %s: %w", entry, row.Name, configengine.KeyName(ref.Module, ref.Key), err)
-		}
-		resolved, err := env.Models.Resolve(parsed)
+		choice, err := shuttleengine.ResolveModelChoice(spec, env.Models)
 		if err != nil {
 			return seatengine.Table{}, fmt.Errorf("shedrecipe: %s: row %q: setting %s: %w", entry, row.Name, configengine.KeyName(ref.Module, ref.Key), err)
 		}
 		return AheadCheckTable(env.DecisionRecordPath, deps.SnapshotsDir, deps.VerdictPath,
-			shuttleengine.NewModelChoice(resolved), shuttleengine.ModelKey{Module: ref.Module, Key: ref.Key}), nil
+			choice, shuttleengine.ModelKey{Module: ref.Module, Key: ref.Key}), nil
 	}
 	session := shedadapters.NewMultiLLMProducerSourced(row.Name, tables, env.Seats, env.Now, nil).KeepGateFindings(env.gateFindingsPath(row.Name))
 	return loomshed.NewAheadCheck(row.Name, session, deps), nil

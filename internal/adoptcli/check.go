@@ -33,9 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -427,7 +425,7 @@ func hubCheckDeps(prime *lymcwd.Location, subject string, terminal io.Writer) (c
 	}
 	pid := os.Getpid()
 	ticks, _ := proc.StartReading(pid)
-	reed, reedErr := primeReed(prime)
+	reed, _, reedErr := hubgeom.ReedEngine(prime)
 	dir := subjectDir(prime.HubPath, subject)
 	return checkDeps{
 		Subject:    subject,
@@ -472,19 +470,6 @@ func runOfSubject(subject string) string {
 		return ""
 	}
 	return subject
-}
-
-// primeReed returns the reed engine of the prime's session.
-func primeReed(prime *lymcwd.Location) (*reedengine.Engine, error) {
-	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(prime), "reed")
-	if err != nil {
-		return nil, err
-	}
-	geom, err := hubgeom.ReedGeometry(prime)
-	if err != nil {
-		return nil, err
-	}
-	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()), nil
 }
 
 // checkCmd returns the hidden `check <subject>` verb, which runs from anywhere in the hub.

@@ -27,8 +27,8 @@ history of states the reading passed through, and whether the run is being
 relaunched (relaunching), in which case its state is unknown.
 
 The states are busy, idle-done, idle-stalled, idle-fresh, asking, dead and unknown.
-The state model is in shadow mode: it is read here and logged beside the wait
-loop's own judgment, and no stop, notice or return depends on it yet.
+The state model is in shadow mode: it is read here and logged while a run
+waits, and no stop, notice or return depends on it yet.
 
 --strand narrows the list to the run whose strand name or guid equals the
 value; a value that matches no running run prints an empty list, since a

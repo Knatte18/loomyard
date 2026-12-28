@@ -234,7 +234,7 @@ func (t *Teardown) stopPairStrands(slug string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	reed, err := t.reedEngine(task)
+	reed, geom, err := hubgeom.ReedEngine(task)
 	if err != nil {
 		return nil, err
 	}
@@ -253,10 +253,6 @@ func (t *Teardown) stopPairStrands(slug string) ([]string, error) {
 		return nil, err
 	}
 	engines, err := shuttleengines.New(shuttleCfg, configDirs)
-	if err != nil {
-		return nil, err
-	}
-	geom, err := hubgeom.ReedGeometry(task)
 	if err != nil {
 		return nil, err
 	}

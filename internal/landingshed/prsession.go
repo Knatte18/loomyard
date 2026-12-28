@@ -129,7 +129,7 @@ func RenderPRReviewPrompt(deps Deps, prURL, engine string) (string, error) {
 // sessionSpec builds the spec the PR-Review session starts under for the pull request rec records.
 // The prompt is rendered for the engine the session's model choice resolves to.
 func (p *PRReview) sessionSpec(rec pullrequest.Record) (shuttleengine.Spec, error) {
-	choice, err := resolveModelChoice(p.deps.Config.PRReviewer, p.deps.Registry)
+	choice, err := shuttleengine.ResolveModelChoice(p.deps.Config.PRReviewer, p.deps.Registry)
 	if err != nil {
 		return shuttleengine.Spec{}, fmt.Errorf("landingshed: %s: %s model-spec: %w", p.name, keyName(prReviewerKey), err)
 	}

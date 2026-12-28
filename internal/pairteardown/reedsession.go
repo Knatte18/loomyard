@@ -1,5 +1,5 @@
 // reedsession.go holds the teardown's reads and writes of the hub's reed sessions:
-// it builds a present pair's reed engine, lists the other pairs' live sessions, and ends the pair's own session,
+// it lists the other pairs' live sessions, and ends the pair's own session,
 // deleting a gone worktree's launch scripts and strand identity records with it.
 
 package pairteardown
@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
@@ -63,19 +62,6 @@ func sessionsOfOtherPairs(live, pairSessions []string) []string {
 	return others
 }
 
-// reedEngine builds the reed engine for the present task worktree.
-func (t *Teardown) reedEngine(task *lymcwd.Location) (*reedengine.Engine, error) {
-	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(task), "reed")
-	if err != nil {
-		return nil, err
-	}
-	geom, err := hubgeom.ReedGeometry(task)
-	if err != nil {
-		return nil, err
-	}
-	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()), nil
-}
-
 // endReedSession ends the pair's session, whether the task worktree is present or gone.
 // Once it is gone, the launch scripts kept for it outside the worktree are deleted too.
 func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) {
@@ -84,7 +70,7 @@ func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) 
 		if err != nil {
 			return false, "", err
 		}
-		eng, err := t.reedEngine(task)
+		eng, _, err := hubgeom.ReedEngine(task)
 		if err != nil {
 			return false, "", err
 		}

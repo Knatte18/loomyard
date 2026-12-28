@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -198,7 +198,7 @@ func ArbiterStrandLive(prime *lymcwd.Location, slug string, battenRun bool) (boo
 	if err != nil || !found {
 		return false, err
 	}
-	access, err := primeAccess(location, fabricengine.ConfigDirs(location))
+	access, err := hubgeom.NewReedAccess(location, hubgeom.EngineWorktree(location))
 	if err != nil {
 		return false, err
 	}

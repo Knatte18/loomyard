@@ -32,6 +32,8 @@
 // HubConfigChecks holds the checks of a hub-wide config write.
 // OrchAway returns the hub's away record and the name of a beam's orch in it.
 // EngineWorktree tells an engine its worktree, with its kind and account.
+// ReedEngine builds the reed engine of a worktree's session.
+// NewReedAccess adds the shuttle runner and its engine set, and NewPausingReedAccess also has the runner heed pauses.
 //
 // The package serves hub mode only: a standalone CLI has no Location to convert.
 package hubgeom

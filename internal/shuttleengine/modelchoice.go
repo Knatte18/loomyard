@@ -1,8 +1,12 @@
 // modelchoice.go defines ModelChoice, the engine-neutral form of one resolved model choice.
+// It also resolves the text of a model-spec into one.
 
 package shuttleengine
 
-import "github.com/Knatte18/loomyard/internal/modelspec"
+import (
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/modelspec"
+)
 
 // ModelChoice is one resolved choice of engine and model, with the provider's effort and version.
 // An empty field means the provider default.
@@ -31,4 +35,27 @@ func NewModelChoice(resolved modelspec.Resolved) ModelChoice {
 		Effort:  resolved.Params["effort"],
 		Version: resolved.Params["version"],
 	}
+}
+
+// ResolveModelChoice returns the ModelChoice the model-spec text spec names in registry.
+func ResolveModelChoice(spec string, registry modelspec.Registry) (ModelChoice, error) {
+	parsed, err := modelspec.Parse(spec)
+	if err != nil {
+		return ModelChoice{}, err
+	}
+	resolved, err := registry.Resolve(parsed)
+	if err != nil {
+		return ModelChoice{}, err
+	}
+	return NewModelChoice(resolved), nil
+}
+
+// LoadModelChoice returns the ModelChoice the model-spec text spec names in the model registry under dirs.
+// It reads the registry at each call.
+func LoadModelChoice(dirs configengine.Dirs, spec string) (ModelChoice, error) {
+	registry, err := modelspec.LoadRegistry(dirs)
+	if err != nil {
+		return ModelChoice{}, err
+	}
+	return ResolveModelChoice(spec, registry)
 }

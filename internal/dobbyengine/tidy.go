@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
-	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -92,30 +92,25 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
-	}
-	template, err := stencilstore.ReadForEngine(stencilsDir, engine, tidyStencilName)
-	if err != nil {
-		return "", fmt.Errorf("dobby: board-tidy prompt: read stencil %q: %w", tidyStencilName, err)
-	}
 	var landed strings.Builder
 	for _, slug := range in.Landed {
 		fmt.Fprintf(&landed, "- `%s`\n", slug)
 	}
-	values := map[string]string{
-		"landed":                   strings.TrimSuffix(landed.String(), "\n"),
-		"report_path":              in.ReportPath,
-		"upkeep":                   upkeep,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         tidyStencilName,
+		ParentDirective: directive,
 	}
-	filled, err := stencil.Fill(template, values)
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"landed":      strings.TrimSuffix(landed.String(), "\n"),
+		"report_path": in.ReportPath,
+		"upkeep":      upkeep,
+	})
 	if err != nil {
-		return "", fmt.Errorf("dobby: board-tidy prompt: fill stencil %q: %w", tidyStencilName, err)
+		return "", fmt.Errorf("dobby: board-tidy prompt: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // tidyUpkeepStep returns the board-tidy prompt's upkeep step.

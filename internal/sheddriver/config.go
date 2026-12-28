@@ -243,11 +243,7 @@ func ResolveTackler(cfg Config, o Override, reg modelspec.Registry) (TacklerSett
 	if specText == "" {
 		specText = tacklerDefaultModelSpec
 	}
-	spec, err := modelspec.Parse(specText)
-	if err != nil {
-		return TacklerSettings{}, fmt.Errorf("sheddriver: ResolveTackler: tackler role model-spec: %w", err)
-	}
-	resolved, err := reg.Resolve(spec)
+	choice, err := shuttleengine.ResolveModelChoice(specText, reg)
 	if err != nil {
 		return TacklerSettings{}, fmt.Errorf("sheddriver: ResolveTackler: tackler role model-spec: %w", err)
 	}
@@ -263,7 +259,7 @@ func ResolveTackler(cfg Config, o Override, reg modelspec.Registry) (TacklerSett
 		maxSpawns = *o.TacklerMaxSpawns
 	}
 	return TacklerSettings{
-		ModelChoice: shuttleengine.NewModelChoice(resolved),
+		ModelChoice: choice,
 		Timeout:     timeout,
 		MaxSpawns:   maxSpawns,
 	}, nil
@@ -307,17 +303,13 @@ func ResolveArbiter(cfg Config, o Override, reg modelspec.Registry) (ArbiterSett
 	if specText == "" {
 		specText = arbiterDefaultModelSpec
 	}
-	spec, err := modelspec.Parse(specText)
-	if err != nil {
-		return ArbiterSettings{}, fmt.Errorf("sheddriver: ResolveArbiter: arbiter role model-spec: %w", err)
-	}
-	resolved, err := reg.Resolve(spec)
+	choice, err := shuttleengine.ResolveModelChoice(specText, reg)
 	if err != nil {
 		return ArbiterSettings{}, fmt.Errorf("sheddriver: ResolveArbiter: arbiter role model-spec: %w", err)
 	}
 	timeout, maxSpawns := ArbiterLimits(cfg, o)
 	return ArbiterSettings{
-		ModelChoice: shuttleengine.NewModelChoice(resolved),
+		ModelChoice: choice,
 		Timeout:     timeout,
 		MaxSpawns:   maxSpawns,
 	}, nil

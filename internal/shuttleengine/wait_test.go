@@ -189,6 +189,8 @@ func TestRun_Wait_Classification(t *testing.T) {
 		// wantDeathCause and wantAPIError are the Result's stall report; empty means the run reports none.
 		wantDeathCause string
 		wantAPIError   string
+		// wantStates is the name/cause of every state in Result.SessionStates, in order; a row leaving it empty is not checked.
+		wantStates []string
 	}{
 		{
 			name: "a session that stalled on an API error and then died reports the stall", status: liveStrands, startup: ready,
@@ -196,6 +198,7 @@ func TestRun_Wait_Classification(t *testing.T) {
 			death:       &deathScript{liveness: LivenessAlive, steps: []deathStep{{liveness: LivenessDead}}},
 			wantOutcome: OutcomeDied, wantCleanup: cleanupSkipped,
 			wantDeathCause: "api-error", wantAPIError: "overloaded",
+			wantStates: []string{"idle-stalled/api-error", "dead/process-gone"},
 		},
 		{
 			name: "a process-ending session end past the first tick with the registry unproven ends the run died", status: liveStrands, startup: ready,
@@ -412,6 +415,15 @@ func TestRun_Wait_Classification(t *testing.T) {
 			}
 			if result.DeathCause != tt.wantDeathCause || result.APIError != tt.wantAPIError {
 				t.Errorf("DeathCause, APIError = %q, %q; want %q, %q", result.DeathCause, result.APIError, tt.wantDeathCause, tt.wantAPIError)
+			}
+			if tt.wantStates != nil {
+				var states []string
+				for _, state := range result.SessionStates {
+					states = append(states, string(state.Name)+"/"+state.Cause)
+				}
+				if !reflect.DeepEqual(states, tt.wantStates) {
+					t.Errorf("SessionStates = %q; want %q", states, tt.wantStates)
+				}
 			}
 
 			// A row that wants an error fails before finalize, so only a finalized run is stamped and records its outcome.

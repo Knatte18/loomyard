@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
@@ -45,7 +46,7 @@ var partsDepthFragments = map[string]string{
 // The decision record need not exist.
 // It creates no `_lym/parts/` directory and spawns nothing.
 func PartsTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
-	choice, err := resolveModelChoice(cfg.Parts.Model, reg)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.Parts.Model, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: PartsTable: parts role model-spec: %w", err)
 	}

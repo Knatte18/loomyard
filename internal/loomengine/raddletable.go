@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // raddleRole is the agent-name role that the Raddle-Write spawn carries.
@@ -116,7 +117,7 @@ func RaddleTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Conf
 	if slug == "" {
 		return seatengine.Table{}, fmt.Errorf("loom: RaddleTable: slug must not be empty")
 	}
-	choice, err := resolveModelChoice(cfg.Raddle.Model, reg)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.Raddle.Model, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: RaddleTable: raddle role model-spec: %w", err)
 	}

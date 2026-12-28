@@ -21,14 +21,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
 const (
@@ -182,29 +180,25 @@ func PiecerPrompt(stencilsDir, engine string, in PiecerPromptInput) (string, err
 	if err != nil {
 		return "", err
 	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
+	opening := agentprompt.Opening{
+		StencilsDir:     stencilsDir,
+		Engine:          engine,
+		Stencil:         piecerStencilName,
+		ParentDirective: directive,
 	}
-	template, err := stencilstore.ReadForEngine(stencilsDir, engine, piecerStencilName)
-	if err != nil {
-		return "", fmt.Errorf("dobby: piecer prompt: read stencil %q: %w", piecerStencilName, err)
-	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"slug":                     in.Slug,
-		"pair_dir":                 in.PairDir,
-		"stop_class":               in.Class,
-		"stop_line":                in.Line,
-		"verbs":                    in.Verbs,
-		"verb_names":               in.VerbNames,
-		"verdict_path":             in.VerdictPath,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
+	prompt, err := agentprompt.Compose(opening, map[string]string{
+		"slug":         in.Slug,
+		"pair_dir":     in.PairDir,
+		"stop_class":   in.Class,
+		"stop_line":    in.Line,
+		"verbs":        in.Verbs,
+		"verb_names":   in.VerbNames,
+		"verdict_path": in.VerdictPath,
 	})
 	if err != nil {
-		return "", fmt.Errorf("dobby: piecer prompt: fill stencil %q: %w", piecerStencilName, err)
+		return "", fmt.Errorf("dobby: piecer prompt: %w", err)
 	}
-	return string(filled), nil
+	return prompt, nil
 }
 
 // PiecerSpec composes the shuttle spec a piecer launches from.

@@ -180,11 +180,7 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		}
 	}
 
-	parsed, err := modelspec.Parse(cfg.Writer)
-	if err != nil {
-		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: writer model-spec: %w", err)
-	}
-	resolved, err := reg.Resolve(parsed)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.Writer, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: writer model-spec: %w", err)
 	}
@@ -198,12 +194,11 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		logger.Warn("darn: friction directive failed, continuing without one", "role", darnRole, "stencil", darnStencilName, "error", err)
 		frictionDirective = ""
 	}
-	engine := shuttleengine.NewModelChoice(resolved).Engine
-	makeChange, err := makeChangeList(in, engine)
+	makeChange, err := makeChangeList(in, choice.Engine)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: Step 4 list: %w", err)
 	}
-	reportDirective, err := reportPassage(in, engine, cfg)
+	reportDirective, err := reportPassage(in, choice.Engine, cfg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: report passage: %w", err)
 	}
@@ -252,7 +247,7 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		Optional: []string{"pattern_directive", "project_directive", "report_directive", "sealed_expectation", "bug_entry", "test_rules", friction.MarkerName},
 		Seats: []seatengine.Seat{{
 			Stencil:     darnStencilName,
-			ModelChoice: shuttleengine.NewModelChoice(resolved),
+			ModelChoice: choice,
 			Outputs:     outputs,
 			ConfigRole:  agentconfig.RoleDarn,
 			Skills:      in.LanguageSkills,

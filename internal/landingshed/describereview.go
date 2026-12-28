@@ -128,7 +128,7 @@ func describeReviewSeat(cfg Config, reg modelspec.Registry, writer shuttleengine
 		seat.SkipReason = keyName(describeReviewKey) + " is empty, so no reviewer runs"
 		return seat, nil
 	}
-	choice, err := resolveModelChoice(cfg.DescribeReview, reg)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.DescribeReview, reg)
 	if err != nil {
 		return seatengine.Seat{}, fmt.Errorf("%s model-spec: %w", keyName(describeReviewKey), err)
 	}

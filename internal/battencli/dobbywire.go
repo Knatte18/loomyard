@@ -6,7 +6,6 @@
 package battencli
 
 import (
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
@@ -44,33 +43,27 @@ func ReleaseRunParentLock(prime *lymcwd.Location, slug string) error {
 // ShuttleRunner builds a shuttle runner over the reed geometry of the worktree location names,
 // so a strand it starts opens a window in that worktree's session.
 func ShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
-	return primeShuttleRunner(location)
+	access, err := hubgeom.NewPausingReedAccess(location)
+	if err != nil {
+		return nil, err
+	}
+	return access.Runner, nil
 }
 
 // IntakeShuttle builds the shuttle the intake agent runs through over the prime, with reed over the prime's session.
 func IntakeShuttle(prime *lymcwd.Location) (*intakeagent.Shuttle, error) {
-	access, err := primeAccess(prime, fabricengine.ConfigDirs(prime))
+	access, err := hubgeom.NewPausingReedAccess(prime)
 	if err != nil {
 		return nil, err
 	}
-	pauseGeometry, err := hubgeom.PauseGeometry(prime)
-	if err != nil {
-		return nil, err
-	}
-	access.Runner.SetPause(pauseGeometry)
 	return intakeagent.NewShuttle(access.Runner, access.Reed), nil
 }
 
 // TriageShuttle builds the shuttle the triage agent runs through over worktree, with reed over the worktree's session.
 func TriageShuttle(worktree *lymcwd.Location) (*triageagent.RunnerShuttle, error) {
-	access, err := primeAccess(worktree, fabricengine.ConfigDirs(worktree))
+	access, err := hubgeom.NewPausingReedAccess(worktree)
 	if err != nil {
 		return nil, err
 	}
-	pauseGeometry, err := hubgeom.PauseGeometry(worktree)
-	if err != nil {
-		return nil, err
-	}
-	access.Runner.SetPause(pauseGeometry)
 	return triageagent.NewShuttle(access.Runner, access.Reed), nil
 }

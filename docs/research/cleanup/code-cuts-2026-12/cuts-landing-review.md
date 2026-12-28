@@ -6,7 +6,8 @@ commit: 30636220d
 by: cuts-landing-review, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the conflict-marker scan that failed on a line over 1 MiB is fixed,
+  open; finding 1, one function that turns a model spec into a model choice, is made (`cuts-launch-wiring`),
+  the conflict-marker scan that failed on a line over 1 MiB is fixed,
   the landed commit handed on after a merge on GitHub is now the one the landing record settles on,
   finding 2, the shared atomic file write, is made (`cuts-one-atomic-write`),
   as is finding 4, the session code of the PR review and the sampler (`cuts-one-paced-wait`),

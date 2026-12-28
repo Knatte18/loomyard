@@ -16,9 +16,9 @@ import (
 // sheddriverAllowedImports are the only non-stdlib import paths production code in this package may use.
 var sheddriverAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentconfig",
+	"github.com/Knatte18/loomyard/internal/agentprompt",
 	"github.com/Knatte18/loomyard/internal/buildvcs",
 	"github.com/Knatte18/loomyard/internal/configengine",
-	"github.com/Knatte18/loomyard/internal/editdirective",
 	// fsx replaces an attempt's records atomically.
 	"github.com/Knatte18/loomyard/internal/fsx",
 	"github.com/Knatte18/loomyard/internal/lock",
@@ -37,7 +37,6 @@ var sheddriverAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	// state writes the driver's wait record at the path the caller tells.
 	"github.com/Knatte18/loomyard/internal/state",
-	"github.com/Knatte18/loomyard/internal/stencil",
 	"github.com/Knatte18/loomyard/internal/stencilstore",
 	// stopclass holds the settlement table a hand-back's verdict reads.
 	"github.com/Knatte18/loomyard/internal/stopclass",

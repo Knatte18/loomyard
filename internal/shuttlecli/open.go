@@ -127,19 +127,11 @@ Example:
 // against the configured model registry.
 // It returns the engine, model, effort and version the spec names, the alias's engine for an alias.
 func (c *shuttleCLI) resolveModelSpec(model string) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(model)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
 	registry, err := modelspec.LoadRegistry(c.configDirs)
 	if err != nil {
 		return shuttleengine.ModelChoice{}, fmt.Errorf("load the model registry: %w", err)
 	}
-	resolved, err := registry.Resolve(parsed)
-	if err != nil {
-		return shuttleengine.ModelChoice{}, err
-	}
-	return shuttleengine.NewModelChoice(resolved), nil
+	return shuttleengine.ResolveModelChoice(model, registry)
 }
 
 // registryRows returns one row per alias of registry, sorted by alias,

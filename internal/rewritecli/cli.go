@@ -37,7 +37,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/rewriteengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -327,19 +326,10 @@ func agentSettings(dirs configengine.Dirs, round rewriteengine.Round, workerMode
 
 // agentChoice resolves the model spec of a block's agent.
 func agentChoice(dirs configengine.Dirs, spec string) (none shuttleengine.ModelChoice, err error) {
-	parsed, err := modelspec.Parse(spec)
+	choice, err := shuttleengine.LoadModelChoice(dirs, spec)
 	if err != nil {
 		return none, err
 	}
-	registry, err := modelspec.LoadRegistry(dirs)
-	if err != nil {
-		return none, err
-	}
-	resolved, err := registry.Resolve(parsed)
-	if err != nil {
-		return none, err
-	}
-	choice := shuttleengine.NewModelChoice(resolved)
 	if choice.Effort == "" || choice.Version != "" {
 		return none, fmt.Errorf("the model spec %q must name an effort and no version, such as sonnet[medium]", spec)
 	}

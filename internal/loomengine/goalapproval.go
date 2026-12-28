@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 const (
@@ -39,7 +40,7 @@ func GoalApproval(l *lymcwd.Location) string {
 // The table holds one interactive seat, on the Discussion lead's model and timeout, that ends on the approval note.
 // stencilsDir holds the seat's opening stencil, and the prompt points at the record's format spec under specsDir.
 func GoalApprovalTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Config, reg modelspec.Registry, project string) (seatengine.Table, error) {
-	choice, err := resolveModelChoice(cfg.Discussion.Model, reg)
+	choice, err := shuttleengine.ResolveModelChoice(cfg.Discussion.Model, reg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: GoalApprovalTable: discussion role model-spec: %w", err)
 	}

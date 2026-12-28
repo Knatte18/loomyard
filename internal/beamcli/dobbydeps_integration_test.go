@@ -35,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
@@ -68,9 +69,9 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 	if beamDeps.BeamDescribe.Timeout != 30*time.Minute {
 		t.Errorf("beam BeamDescribe.Timeout = %v; want the landing config's describe_timeout_min, 30 minutes", beamDeps.BeamDescribe.Timeout)
 	}
-	wantModel, err := resolveModel(fabricengine.ConfigDirs(prime), "sonnet[medium]")
+	wantModel, err := shuttleengine.LoadModelChoice(fabricengine.ConfigDirs(prime), "sonnet[medium]")
 	if err != nil {
-		t.Fatalf("resolveModel(sonnet[medium]) = %v; want nil", err)
+		t.Fatalf("LoadModelChoice(sonnet[medium]) = %v; want nil", err)
 	}
 	if got := beamDeps.BeamDescribe.Model; got.Engine != wantModel.Engine || got.Model != wantModel.Model || got.Effort != wantModel.Effort {
 		t.Errorf("beam BeamDescribe.Model = %+v; want the landing config's describe model %+v", got, wantModel)

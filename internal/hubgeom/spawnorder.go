@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // spawnCandidate is one worktree of the hub with what its place in spawn order is decided by.
@@ -102,13 +101,9 @@ func spawnOrder(l *lymcwd.Location) func() ([]reedengine.ReviveEntry, error) {
 
 // reviveWorktree revives l's recorded session under l's own reed.yaml and geometry.
 func reviveWorktree(l *lymcwd.Location) (bool, error) {
-	cfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(l), "reed")
+	reed, _, err := ReedEngine(l)
 	if err != nil {
 		return false, err
 	}
-	geom, err := ReedGeometry(l)
-	if err != nil {
-		return false, err
-	}
-	return reedengine.New(cfg, geom, shuttleengines.EnvScrub()).Revive()
+	return reed.Revive()
 }
