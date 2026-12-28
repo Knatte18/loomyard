@@ -106,6 +106,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — faults read in the session, mail, orch, autonomy, dobby and beam packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; `creel-cross-hub-reply-sender`, `creel-journal-torn-mid-file`, `creel-machine-dedup-loses-mail`, `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode`, `dobby-watch-drop-hides-stop`, `beam-ready-skips-owner-check`, `beam-merge-parent-after-ready`, `orch-usage-limit-lost-on-save` and `shuttle-run-record-stale-save` are fixed, and the other filed faults are not yet acted on; of the unfiled faults, the autonomy module's forward files are now pruned.
+- [hidden-failures](bug-hunt-2026-12/hidden-failures.md) — places where something went wrong or never ran and lym reports success, nothing or a wrong cause, with the fifteen filed as bug notes, those not shown and the places found sound.
+  Outcome: open; fifteen weaknesses are filed as bug notes and none is fixed yet.
 - [concurrent](bug-hunt-2026-12/concurrent.md) — faults that show when two processes, runs or machines touch the same thing at once, fifteen filed with a failing test each, with the suspicions not shown and the places found sound.
   Outcome: open; fifteen faults are filed as bug notes, none of them fixed yet.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the cuts of 2026-12-28 removed or merged, with the five weaknesses filed as bug notes, those left unfiled and the places found sound.
