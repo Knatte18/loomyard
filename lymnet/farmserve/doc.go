@@ -479,7 +479,8 @@
 //
 // # Provisioning
 //
-// The Hello names the toolchains each language's toolchain directory holds a distribution of.
+// The Hello names the toolchains each language's toolchain directory holds a distribution of,
+// those unused for too long left out.
 // It also names the Go versions alone.
 // It also names the machine's git and tmux version lines.
 // It names the packages the dpkg status holds as installed too, of those the caller's last connection asked for.
@@ -504,6 +505,23 @@
 // A start removes the staging directories an earlier server left only when no other live server shares the parent,
 // so no server removes a distribution another is still unpacking.
 // Two servers never replace a distribution the other just kept.
+//
+// A distribution no run has used for a week leaves the farm, one under the name an earlier build gave it too.
+// Its last use is its directory's modification time.
+// A Provision that names it and the start of a run that uses it set that time.
+// So does each hourly look of a server, for what the callers connected then were provisioned with.
+// A Hello leaves out a distribution past the week,
+// so a caller that needs one it provisions sends it again, and the farm keeps it.
+// A look closes each connection whose Hello named such a distribution.
+// The caller then connects again and reads what is held.
+// It leaves one open that has a lease or whose Provision is under way.
+// A connection with a lease keeps what its Hello named, since a run of a version its Provision did not name may use it.
+// Two looks in a row leave the distribution in place, and the next one removes it.
+// Any other server on the parent looks meanwhile, and keeps what its own callers need by setting the last use.
+// A start with no other live server on the parent removes such distributions at once, since no caller is connected.
+// A link in a toolchain directory is left alone.
+// Bound: a server of a build that sets no last use may lose a distribution its runs use to one that shares its parent.
+//
 // The server installs no package, since an install needs root.
 // The farm machine's peer setup script installs git, tmux and the packages of the hubs its peers named.
 // `lym peer start` writes and prints that script.

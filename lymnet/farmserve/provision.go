@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -143,6 +144,9 @@ type machine struct {
 	ownUser bool
 	// floors are the oldest git and tmux the farm takes runs on.
 	floors ToolFloors
+	// unused holds, by directory, what the last look at the toolchain distributions found unused and left.
+	// It belongs to the goroutine that looks.
+	unused map[string]unusedToolchain
 
 	// mu guards the tool lines.
 	mu        sync.Mutex
@@ -217,11 +221,16 @@ func (m *machine) releaseProvisions() {
 
 // state returns the machine's provisioning as a Hello reports it, with the installed packages of named.
 // It names the toolchains of every language, and the Go versions alone too.
+// A toolchain whose distribution counts as unused is left out, since it may be removed.
 func (m *machine) state(named []string) farmwire.Hello {
 	hello := farmwire.Hello{GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{}}
+	unused := unusedToolchains(m.toolchains, time.Now().Add(-toolchainKeep))
 	for _, lang := range servedLanguages() {
 		hello.Languages = append(hello.Languages, lang.name)
 		for _, toolchain := range heldToolchains(m.toolchains, lang) {
+			if slices.ContainsFunc(unused, func(u unusedToolchain) bool { return u.toolchain == toolchain }) {
+				continue
+			}
 			hello.Toolchains = append(hello.Toolchains, toolchain)
 			if lang.farm.Toolchain == farmlang.ToolchainGoEnv && !slices.Contains(hello.GoVersions, toolchain.Version) {
 				hello.GoVersions = append(hello.GoVersions, toolchain.Version)
@@ -290,6 +299,7 @@ func readTmuxLine() string {
 // provision brings the machine to what request names.
 // streams are the distributions of request's toolchains that the caller sends, in order.
 // Each is kept in its language's toolchain directory.
+// The distribution of each toolchain request names counts as used now.
 // Each stream's staging directory is removed before it returns.
 // It returns why the farm takes no run of the caller when a step fails, and "" otherwise.
 // refused says the failed step was the keeping of a distribution the caller sent.
@@ -311,6 +321,7 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 				stream.toolchain.Language, stream.toolchain.Version, err), true
 		}
 	}
+	m.markToolchainsUsed(append([]farmwire.Toolchain{request.Toolchain}, request.ExtraToolchains...))
 	named := provisionPackages(request)
 	lacking := lackingPackages(m.state(named), named, m.floors)
 	if len(lacking) == 0 {
@@ -354,8 +365,9 @@ func (m *machine) toolBelowFloor() string {
 
 // holdToolchainParent creates the toolchain parent and marks this server live on it.
 // It returns the release of the mark.
-// Only a start with no other live server on the parent removes the staging directories an earlier server left.
-// A start beside a live server leaves them, since one may hold a distribution that server is still unpacking.
+// Only a start with no other live server on the parent removes the staging directories an earlier server left,
+// and the distributions that count as unused.
+// A start beside a live server leaves them, since that server may still unpack or use one.
 // A failure is only logged.
 func holdToolchainParent(parent string) func() {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -366,14 +378,15 @@ func holdToolchainParent(parent string) func() {
 	sole, ok, err := filelock.TryAcquire(path)
 	switch {
 	case err != nil:
-		netlog.Warn("farmserve: the toolchain parent's live lock is not taken, so no staging directory is removed", "lock", path, "err", err)
+		netlog.Warn("farmserve: the toolchain parent's live lock is not taken, so no staging directory or unused distribution is removed", "lock", path, "err", err)
 	case ok:
 		removeToolchainStaging(parent)
+		removeUnusedToolchains(parent)
 		if err := sole.Release(); err != nil {
 			netlog.Warn("farmserve: the toolchain parent's live lock is not released", "lock", path, "err", err)
 		}
 	default:
-		netlog.Info("farmserve: another live server shares the toolchain parent, so its staging directories stay", "dir", parent)
+		netlog.Info("farmserve: another live server shares the toolchain parent, so its staging directories and unused distributions stay", "dir", parent)
 	}
 	shared, err := filelock.AcquireShared(path)
 	if err != nil {
@@ -430,7 +443,7 @@ func (m *machine) openToolchainStream(toolchain farmwire.Toolchain) (string, *sp
 // So it stands beside another distribution of the same version, which other callers' runs may use.
 // A stream whose content has another digest than toolchain names is refused.
 // Every user may read the kept distribution and run its programs, whatever the server's umask.
-// A distribution already held with its program is kept, opened the same way;
+// A distribution already held with its program is kept, opened the same way and counted as used now;
 // a kept copy that cannot be opened is replaced by the sent one, as is a directory without a program.
 // It removes staging, which holds the stream's spool, before it returns.
 func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadCloser, staging string) error {
@@ -472,7 +485,9 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 	if isRegularFile(lang.binaryIn(target)) {
 		err := openToEveryUser(target)
 		if err == nil {
-			return nil
+			// The caller may send one the farm no longer reports as held, which must not be removed now.
+			now := time.Now()
+			return os.Chtimes(target, now, now)
 		}
 		netlog.Warn("farmserve: a kept toolchain distribution cannot be opened, the sent one replaces it",
 			"dir", target, "err", err)
@@ -553,6 +568,21 @@ func heldToolchains(parent string, lang *language) []farmwire.Toolchain {
 		}
 	}
 	return held
+}
+
+// asHeld returns toolchain, one of lang, with the digest of the distribution under parent that a run of it uses.
+// That is the first one held of its version when toolchain names no digest.
+// A toolchain that names one, or whose version is not held, is returned as it is.
+func asHeld(parent string, lang *language, toolchain farmwire.Toolchain) farmwire.Toolchain {
+	if toolchain.Digest != "" {
+		return toolchain
+	}
+	for _, held := range heldToolchains(parent, lang) {
+		if held.Version == toolchain.Version {
+			return held
+		}
+	}
+	return toolchain
 }
 
 // asProvisioned returns toolchain with the digest provisioned names for its language and version.

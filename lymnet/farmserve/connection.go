@@ -47,6 +47,8 @@ type connection struct {
 	// reported is closed once the first queue report was sent, before which no lease answer goes out.
 	// A nil channel never holds an answer back.
 	reported chan struct{}
+	// told are the toolchains the connection's Hello named as held.
+	told []farmwire.Toolchain
 
 	// provisioned is closed once the caller's Provision is met or has failed and no lease waits for it any more;
 	// down then says why it failed.
@@ -56,6 +58,7 @@ type connection struct {
 	// whether the caller's Provision arrived, the toolchains it names with their digests,
 	// and the spools its toolchain distributions' streams fill, in order.
 	// A spool leaves the list once its stream's end frame arrives.
+	// That goroutine sets toolchains under mu, so any other reads it under mu.
 	provisionSeen   bool
 	toolchains      []farmwire.Toolchain
 	toolchainSpools []*spool
@@ -113,7 +116,8 @@ type callerRun struct {
 // It also sends it again when the policy's verdict changes.
 // A connection whose Provision was refused for a kept-off row ends once the policy no longer keeps the row off.
 // A release the farm stores meanwhile has a caller that reported what it holds judged anew.
-func (h *servedHub) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
+// told are the toolchains the caller was told the farm holds.
+func (h *servedHub) serveRuns(ctx context.Context, conn *farmwire.Conn, told []farmwire.Toolchain) error {
 	h.connections++
 	serverCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
@@ -122,9 +126,12 @@ func (h *servedHub) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 		served: h, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx, serverCtx: serverCtx,
 		caller:      connectionCaller(h.key, h.connections),
 		reported:    make(chan struct{}),
+		told:        told,
 		provisioned: make(chan struct{}),
 		runs:        map[uint32]*callerRun{},
 	}
+	h.setLive(c)
+	defer h.setLive(nil)
 	changed, unwatch := h.sched.watch()
 	defer unwatch()
 	stored, unwatchStored := h.updates.releases.watch()
@@ -418,7 +425,9 @@ func (c *connection) beginProvision(body []byte) {
 		return
 	}
 	c.served.rememberPackages(provisionPackages(request))
+	c.mu.Lock()
 	c.toolchains = append([]farmwire.Toolchain{request.Toolchain}, request.ExtraToolchains...)
+	c.mu.Unlock()
 	var sent []farmwire.Toolchain
 	if request.SendsToolchain {
 		sent = append(sent, request.Toolchain)
@@ -729,6 +738,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	c.served.running.Go(func() {
 		defer cancel()
 		defer tree.Close()
+		c.served.machine.markToolchainsUsed(append([]farmwire.Toolchain{request.Toolchain}, request.ExtraToolchains...))
 		result, ok := session.run(ctx, request, tree)
 		c.sendRunEnd(runID, result, ok)
 	})

@@ -56,6 +56,8 @@ type servedHub struct {
 	pairing farmwire.Pairing
 	// newest is the connection that arrived last, nil before the first.
 	newest net.Conn
+	// live is the connection whose runs are served now, nil while there is none.
+	live *connection
 	// named are the packages the caller's last Provision asked for, its language's own included.
 	// The next Hello reports on them.
 	named []string
@@ -178,6 +180,13 @@ func (h *servedHub) namedPackages() []string {
 	return h.named
 }
 
+// setLive makes c the connection whose runs are served now, or none for a nil c.
+func (h *servedHub) setLive(c *connection) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.live = c
+}
+
 // current returns the pairing of the connection served now, or of the last one.
 func (h *servedHub) current() farmwire.Pairing {
 	h.mu.Lock()
@@ -252,7 +261,7 @@ func (h *servedHub) serve(ctx context.Context, conn *farmwire.Conn, pairing farm
 		panic(err)
 	}
 	if err = conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err == nil {
-		err = h.serveRuns(ctx, conn)
+		err = h.serveRuns(ctx, conn, state.Toolchains)
 	}
 	netlog.Info("farmserve: the connection ended", "peer", pairing.Peer, "hub", h.hub, "err", err)
 }

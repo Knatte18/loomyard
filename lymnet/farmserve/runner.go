@@ -381,13 +381,7 @@ func findToolchain(parent string, toolchain farmwire.Toolchain) (*language, stri
 		return nil, "", fmt.Sprintf("farm runner: %q is no digest of a toolchain distribution; "+
 			"way forward: run the gate with a lym of the farm's build", toolchain.Digest)
 	}
-	if toolchain.Digest == "" {
-		held := heldToolchains(parent, lang)
-		if at := slices.IndexFunc(held, func(one farmwire.Toolchain) bool { return one.Version == toolchain.Version }); at >= 0 {
-			toolchain = held[at]
-		}
-	}
-	binary := lang.binaryIn(distributionDir(parent, toolchain))
+	binary := lang.binaryIn(distributionDir(parent, asHeld(parent, lang, toolchain)))
 	if _, err := os.Stat(binary); err != nil {
 		return nil, "", fmt.Sprintf("farm runner: the farm holds no %s %s: %v; "+
 			"way forward: the farm's next connection to its caller sends it", toolchain.Language, toolchain.Version, err)

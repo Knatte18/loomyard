@@ -129,7 +129,8 @@ type Hello struct {
 	Machine string `json:"machine"`
 	// PeerName is the caller's name for the farm machine, as the pairing the server serves under names it.
 	PeerName string `json:"peer_name,omitempty"`
-	// GoVersions are the Go versions the farm holds, as `go env GOVERSION` prints them.
+	// GoVersions are the held Go versions a caller may count on, as `go env GOVERSION` prints them.
+	// A held one the farm may soon remove is left out.
 	GoVersions []string `json:"go_versions"`
 	// Git and Tmux are the lines `git --version` and `tmux -V` print on the farm, empty when the tool does not run.
 	Git  string `json:"git_version"`
@@ -139,7 +140,8 @@ type Hello struct {
 	Packages []string `json:"packages"`
 	// Threads is the farm machine's hardware thread count; 0 from a farm of a build that names none.
 	Threads int `json:"threads"`
-	// Toolchains are the toolchains the farm holds, of every language it runs; none from a farm of a build that names none.
+	// Toolchains are the held toolchains a caller may count on, of every language the farm runs.
+	// A held one the farm may soon remove is left out, and a farm of a build that names none sends none.
 	Toolchains []Toolchain `json:"toolchains"`
 	// ReleaseRunning is the serial of the release the farm runs, 0 for none.
 	ReleaseRunning uint64 `json:"release_running,omitempty"`

@@ -154,8 +154,9 @@ func BuildID(path string) (string, error) {
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
 // Their pool is the policy's, read again at every lease and resized live.
 // It holds the toolchain parent's live lock shared while it serves.
-// It removes the staging directories an earlier server left in any language's toolchain directory
-// only when no other live server shares that parent.
+// When no other live server shares that parent, it removes two things from every language's toolchain directory:
+// the staging directories an earlier server left, and the distributions unused for a week.
+// While it serves it removes the distributions that go unused so long, whoever shares the parent.
 // A RAM root it can neither find mounted nor mount is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
 // It keeps the status record of the runs for peers while it serves.
@@ -367,6 +368,7 @@ func serveHubs(ctx context.Context, opts Options, roots farmRoots, listener net.
 	} else if opts.ReleaseShare != "" {
 		s.loops.Go(s.updates.followShared)
 	}
+	s.loops.Go(s.keepToolchains)
 	if roots.ram != nil {
 		s.loops.Go(s.keepLogBounded)
 	}

@@ -97,7 +97,9 @@
 //
 // # Provisioning
 //
-// The farm's Hello names the toolchains it holds, of every language it runs, and its git and tmux version lines.
+// The farm's Hello names the held toolchains a caller may count on, of every language it runs,
+// and its git and tmux version lines.
+// A held one the farm may soon remove is left out.
 // Each is named by its version and the digest of its distribution's content, which DistributionDigest gives.
 // It still names its Go versions alone too, a field of the frozen Hello.
 // It names the OS packages it has of those its caller asked for before, its language's own included.

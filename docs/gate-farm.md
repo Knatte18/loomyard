@@ -986,6 +986,15 @@ and the runs of its language alone stay on the hub's machine;
 the farm's next connection reads it again.
 Bound: a worktree whose version is not the anchor's, but one the farm holds, runs the first distribution held of that version,
 since the hub's machine names no digest for it.
+
+A farm removes a distribution of any language once no run has used it for a week, at the server's start and while it runs.
+The distribution a connected hub's machine provisioned counts as used for as long as the connection lasts.
+One of another version stays past the week while a hub that was told of it has a run granted or under way.
+A hub's machine that needs a removed distribution it provisions sends it again at its next connection.
+A worktree of another version whose distribution was removed runs its tiers on the hub's machine until the farm holds that version again.
+While the server runs, it removes one within about three hours past the week,
+and first closes each idle connection whose hub was told of it, so the hub's machine connects again and reads what is held.
+
 A worktree whose toolchain the listener neither provisions nor finds on the farm runs its tiers on the hub's machine.
 The line names both versions and the way forward:
 remake the worktree's toolchain as the anchor's, or rebuild the anchor's.
@@ -1371,7 +1380,7 @@ its hub's runs keep their temporary files on disk from then on, until the farm s
 `TMPDIR` in the RAM root is on another file system than the run's tree and home,
 so a rename or hard link from one to the other fails there, and a program must copy instead.
 
-The farm drops from its disk what no run has used for a day, at the server's start and while it runs.
+The farm drops from its disk root what no run has used for a day, at the server's start and while it runs.
 It keeps what a run under way may use.
 A hub that changes to `ram` has what it left on disk removed at its next run on that farm.
 The farm cannot tell the caches of one machine's hubs apart,

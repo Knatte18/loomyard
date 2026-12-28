@@ -86,6 +86,7 @@ func FarmToolchainDirName(language string) string {
 
 // FarmToolchainIncomingPattern is the os.MkdirTemp pattern of a staging directory under a farm's toolchain directory.
 // A toolchain distribution a caller sends is unpacked there before it takes its version's name.
+// One that leaves the farm is moved there before it is removed.
 const FarmToolchainIncomingPattern = ".incoming-*"
 
 // FarmToolchainLiveLockName is a lock file under the farm's toolchain parent.
@@ -94,8 +95,8 @@ const FarmToolchainIncomingPattern = ".incoming-*"
 const FarmToolchainLiveLockName = "lymfarm-toolchains.lock"
 
 // FarmToolchainStoreLockName is a lock file under the farm's toolchain parent.
-// A farm server holds it while it keeps a toolchain distribution there.
-// So servers that share the parent keep one version at a time.
+// A farm server holds it while it keeps a toolchain distribution there, records a use of one or takes one away.
+// So servers that share the parent do one of these at a time.
 const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
 
 // FarmRunTreeName is the directory under a run's directory, in either farm root, that holds the run's source tree.

@@ -551,9 +551,9 @@ func TestRun(t *testing.T) {
 		// liveServer has another live server share the toolchain parent.
 		liveServer bool
 	}{
-		{"AGoStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.LanguageGo, "go1.99.0", false},
-		{"ADotnetStagingDirectoryAnEarlierServerLeftIsRemoved", farmwire.Language("dotnet"), "8.0.100", false},
-		{"AStagingDirectoryStaysWhileAnotherLiveServerSharesTheToolchainParent", farmwire.LanguageGo, "go1.99.0", true},
+		{"AStartRemovesTheStagingDirectoriesAndUnusedDistributionsOfGo", farmwire.LanguageGo, "go1.99.0", false},
+		{"AStartRemovesTheStagingDirectoriesAndUnusedDistributionsOfDotnet", farmwire.Language("dotnet"), "8.0.100", false},
+		{"AStartBesideAnotherLiveServerOfTheToolchainParentRemovesNeither", farmwire.LanguageGo, "go1.99.0", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -564,9 +564,15 @@ func TestRun(t *testing.T) {
 				t.Cleanup(func() { _ = live.Release() })
 			}
 			toolchains := filepath.Join(dir, netdirs.FarmToolchainDirName(string(tt.language)))
-			staging, kept := filepath.Join(toolchains, ".incoming-x"), filepath.Join(toolchains, tt.version)
-			for _, made := range []string{staging, kept} {
+			staging, kept := filepath.Join(toolchains, ".incoming-x"), filepath.Join(toolchains, tt.version+"@"+strings.Repeat("a", 64))
+			// One lies under the name an earlier build gave it, which holds no digest.
+			unused := []string{filepath.Join(toolchains, tt.version), filepath.Join(toolchains, tt.version+"@"+strings.Repeat("b", 64))}
+			for _, made := range append([]string{staging, kept}, unused...) {
 				mustDo(t, os.MkdirAll(made, 0o755))
+			}
+			lastUse := time.Now().Add(-8 * 24 * time.Hour)
+			for _, dir := range unused {
+				mustDo(t, os.Chtimes(dir, lastUse, lastUse))
 			}
 			mustDo(t, os.WriteFile(filepath.Join(staging, "toolchain.tar"), []byte("partial"), 0o600))
 
@@ -576,7 +582,12 @@ func TestRun(t *testing.T) {
 				t.Errorf("staging directory stat error = %v; want it removed only with no other live server", err)
 			}
 			if _, err := os.Stat(kept); err != nil {
-				t.Errorf("kept version stat error = %v; want it kept", err)
+				t.Errorf("stat of the distribution used of late = %v; want it kept", err)
+			}
+			for _, dir := range unused {
+				if _, err := os.Stat(dir); os.IsNotExist(err) != !tt.liveServer {
+					t.Errorf("stat of %s, unused for eight days = %v; want it removed only with no other live server", filepath.Base(dir), err)
+				}
 			}
 		})
 	}
