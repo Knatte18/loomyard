@@ -30,7 +30,7 @@ func TestSpliceReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const tags = "integration,tmux"
+	const tags = "tier1,tier2"
 	a, c, e := spliceFixtureSection("internal/a", 1), spliceFixtureSection("internal/c", 2), spliceFixtureSection("internal/e", 3)
 	existing := renderReport(tags, []pkgReport{a, c, e})
 
@@ -40,11 +40,14 @@ func TestSpliceReport(t *testing.T) {
 	z := spliceFixtureSection("internal/z", 5)
 
 	rows := []struct {
-		name     string
+		name string
+		// existing is the report spliced into, the one over a, c and e when empty.
+		existing string
 		tags     string
 		measured []measuredPackage
 		want     []pkgReport
-		wantErr  bool
+		// wantErr is the way forward the refusal names.
+		wantErr string
 	}{
 		{
 			name:     "replaces the section of a measured package",
@@ -76,19 +79,30 @@ func TestSpliceReport(t *testing.T) {
 		},
 		{
 			name:     "refuses a different tag set",
-			tags:     "integration",
+			tags:     "tier1",
 			measured: []measuredPackage{spliceMeasured(newC)},
-			wantErr:  true,
+			wantErr:  "rerun with -tags tier1,tier2",
+		},
+		{
+			name:     "refuses a report whose tags name no tier",
+			existing: renderReport("integration,tmux", []pkgReport{a, c, e}),
+			tags:     tags,
+			measured: []measuredPackage{spliceMeasured(newC)},
+			wantErr:  "rerun without -pkg",
 		},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := spliceReport(existing, row.tags, row.measured)
-			if row.wantErr {
-				if err == nil || got != "" {
-					t.Fatalf("spliceReport = (%q, %v), want an error and no text", got, err)
+			report := existing
+			if row.existing != "" {
+				report = row.existing
+			}
+			got, err := spliceReport(report, row.tags, row.measured)
+			if row.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), row.wantErr) || got != "" {
+					t.Fatalf("spliceReport = (%q, %v), want an error holding %q and no text", got, err, row.wantErr)
 				}
 				return
 			}

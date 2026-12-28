@@ -13,7 +13,7 @@ not_measured: [llm]
 
 The `llm` tier is not measured.
 Its tests run live model sessions, so a run spends tokens, and its wall time and CPU are the model's rather than the suite's.
-`go run ./cmd/testtiming -resources -tags llm` measures it for an operator who wants the figures.
+`go run ./cmd/testtiming -resources -tags tier3` measures it for an operator who wants the figures.
 
 Each tier ran once, serially, package by package, inside one gate slot.
 The columns and their sources are documented in the package comment of `cmd/testtiming`; [running-tests.md](running-tests.md) names the regeneration commands.
@@ -23,9 +23,13 @@ The columns and their sources are documented in the package comment of `cmd/test
 
 ```
 go run ./cmd/testtiming -resources
-go run ./cmd/testtiming -resources -tags integration
-go run ./cmd/testtiming -resources -tags tmux
+go run ./cmd/testtiming -resources -tags tier1
+go run ./cmd/testtiming -resources -tags tier2
 ```
+
+The figures below were taken under the tier names of their time:
+untagged is now `tier0`, `integration` is `tier1`, `tmux` is `tier2` and `llm` is `tier3`.
+The headings and text below number the tiers from one, so their tier 1, 2 and 3 are `tier0`, `tier1` and `tier2`.
 
 ## Before
 

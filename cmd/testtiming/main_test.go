@@ -106,7 +106,8 @@ func TestTierSelection(t *testing.T) {
 		{name: "one tier", tags: "tier2", want: "2"},
 		{name: "a range", tags: "tier0,tier1,tier2", want: "0-2"},
 		{name: "unordered with a platform tag", tags: "tier2,linux,tier1", want: "1-2"},
-		{name: "no tier tag", tags: "linux", want: "0"},
+		{name: "no tier tag", tags: "linux", wantErr: true},
+		{name: "retired tier names", tags: "integration,tmux", wantErr: true},
 		{name: "a gap", tags: "tier0,tier2", wantErr: true},
 	}
 	for _, row := range rows {

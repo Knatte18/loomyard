@@ -40,6 +40,9 @@ func requireSameTags(report, tags string) error {
 		return fmt.Errorf("the existing report has no tags header line, so its tag set cannot be checked")
 	}
 	if m[1] != tags {
+		if _, err := tierSelection(m[1]); err != nil {
+			return fmt.Errorf("the existing report was made under the tags %q, which no run accepts: rerun without -pkg to remake the report over every package", m[1])
+		}
 		return fmt.Errorf("the existing report was made under the tags %q and this run uses %q: rerun with -tags %s, or delete the report to write it whole", m[1], tags, m[1])
 	}
 	return nil

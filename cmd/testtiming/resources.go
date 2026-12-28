@@ -68,7 +68,10 @@ const cgroupRoot = "/sys/fs/cgroup"
 // runResources measures every package matching pkgFlag, one at a time, inside one gate slot.
 // It prints the resource table.
 func runResources(tags, pkgFlag string) error {
-	patterns := strings.Split(pkgFlag, ",")
+	patterns := splitPatterns(pkgFlag)
+	if len(patterns) == 0 {
+		return errors.New("-pkg names no package pattern")
+	}
 	goTags := goTestTags(tags)
 	packages, err := listPackages(goTags, patterns)
 	if err != nil {

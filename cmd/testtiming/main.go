@@ -5,11 +5,11 @@
 //
 //	go run ./cmd/testtiming                  # tier0 — offline, fast (no git subprocesses); runs -tags tier0
 //	go run ./cmd/testtiming -full            # tier1 — slow (real git); runs -tags tier1
-//	go run ./cmd/testtiming -tags tier1,tier2 # any tag set; -full means -tags tier1
+//	go run ./cmd/testtiming -tags tier1,tier2 # several tiers; -full means -tags tier1
 //
 // Every mode sets LYM_TEST_TIER from the tags: tier1 alone runs none of tier0's tests,
 // and a run that wants several tiers names every tag.
-// The tags must name one range of tiers, such as tier0,tier1,tier2.
+// The tags must name one range of tiers, such as tier0,tier1,tier2, and tags that name no tier are refused.
 //
 // It runs `go test ./... -json -count=1 -tags <tags>`, with tier0 when no tags are given.
 // It prints per-package times, the measured wall-clock, and the slowest top-level tests.
@@ -221,7 +221,7 @@ func isOfflineRun(tags string) bool {
 const tierSelectorEnv = "LYM_TEST_TIER"
 
 // tierSelection returns the LYM_TEST_TIER value that selects the tiers tags name: one tier number, or `<low>-<high>` for several.
-// Tags that name no tier are ignored; when no tier is left, the selection is tier0.
+// At least one tag must name a tier; a tag that names none, such as a platform's, is ignored beside one that does.
 func tierSelection(tags string) (string, error) {
 	var tiers []int
 	for _, tag := range strings.Split(tags, ",") {
@@ -232,7 +232,7 @@ func tierSelection(tags string) (string, error) {
 		tiers = append(tiers, number)
 	}
 	if len(tiers) == 0 {
-		return "0", nil
+		return "", fmt.Errorf("-tags %s names no tier; name the tiers to run, such as tier1 or tier1,tier2", tags)
 	}
 	low, high := slices.Min(tiers), slices.Max(tiers)
 	if high-low+1 != len(tiers) {
