@@ -720,19 +720,13 @@ func (c *reedCLI) watchdogCmd() *cobra.Command {
 		Use:         "watchdog",
 		Short:       "run the blocking, single-instance, per-hub watchdog daemon",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `watchdog is the detached, single-instance, per-hub daemon that hosts reed's
-session-name repair for every worktree session on the hub named by
---hub-path. It is told its hub path, the tmux binary to use, and (optionally)
-the shell it should spawn to walk a reaped session's descendant pids on its
-command line — it opts out of reed's normal cwd/location/config resolution
-entirely and must never derive any of them from its own environment.
+		Long: `Can be used to have a hub's sessions kept correct, and their troubles reported, with nobody watching.
 
-up, resume and attach each attempt to spawn this daemon detached after
-their own engine op returns without error; a spawn that finds the lock
-already held exits 0 immediately. Running it directly in the foreground
-is a real diagnosis path: its diagnostics land in the hub's durable log
-directory, and the foreground run honours -v, -vv, LYM_LOG_LEVEL and
-LYM_LOG_FILE like every other verb.
+The daemon takes everything from its flags, never from its cwd or config.
+up, resume and attach each spawn it detached after they succeed; a spawn
+that finds the lock already held exits 0 immediately. To diagnose it, run it
+in the foreground: it logs to the hub's durable log directory and honours
+-v, -vv, LYM_LOG_LEVEL and LYM_LOG_FILE.
 
 The daemon retires when the lym binary it was started from is replaced, once
 two discovery ticks in a row read the same new binary, so never on one still

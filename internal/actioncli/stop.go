@@ -26,13 +26,14 @@ func stopCommand() *cobra.Command {
 		Use:         "stop <slug>",
 		Short:       "stop a running action: end its script, so it settles as failed",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `stop ends the script of a running action, with every process below it, and
-frees the locks its run holds. The prime's dobby then settles the action as
-failed, naming who stopped it. What the script had already done stays done.
+		Long: `Can be used to call off an action that hangs or should not have been started.
 
-It runs on the machine the action runs on, and refuses an action whose run has
-already ended. The operator and an orch may stop an action; a run's agent is
-refused.
+Ends the action's script, with every process below it, and frees the run's locks.
+The prime's dobby then settles the action as failed, naming who stopped it. What
+the script had done stays done.
+
+Run it on the action's machine. It refuses an ended run, and a run's agent; the
+operator and an orch may stop.
 
 Example:
   lym action stop ship-release`,

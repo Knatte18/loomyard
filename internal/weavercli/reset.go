@@ -19,14 +19,14 @@ func (c *weaverCLI) resetCmd() *cobra.Command {
 		Use:         "reset",
 		Short:       "start the weaver run over from its start commit and the plan it started with",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `reset starts a stopped Weaver run over. It moves the task branch back to the
+		Long: `Can be used to abandon a stopped Weaver run's work and run its plan again from the start.
+
+It moves the task branch back to the
 run's start commit, discarding the commits above it and the uncommitted changes
 the run left. It restores the plan directory to its content when the run began,
 renames the run record under a UTC-stamped name inside _lym/weaver/, clears the
 run's scratch files but its locks, and commits the plan restore and the
-archived record together. That commit marks the run's transition at the start
-commit, so the next resume checks origin for the start commit and not for a
-commit the reset dropped.
+archived record together.
 
 It refuses, changing nothing, while the row's run lock is held (wait for the row
 to stop, or pause it with "lym loom pause --after" the implementer row), while a

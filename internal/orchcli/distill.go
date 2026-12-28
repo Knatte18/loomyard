@@ -15,11 +15,12 @@ func (c *orchCLI) distillCmd() *cobra.Command {
 		Use:         "distill",
 		Short:       "ask the watcher to compact the orchestrator session now",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `distill writes a compact-cycle request the watcher picks up at the session's
-next idle moment, whatever ` + orchKeyName("cycle_mode") + ` says. The session writes a handoff first;
-only then does the watcher compact it in place. The envelope's watcher_live
-tells you at once when no watcher is running to act on it; the request is then
-withdrawn. While a hub pause holds the watcher the request waits for the
+		Long: `Can be used to free up the orch's context before it runs full, keeping the same conversation.
+
+The watcher acts at the session's next idle moment, whatever ` + orchKeyName("cycle_mode") + ` says:
+after a handoff it compacts the session in place.
+With no watcher running the request is withdrawn, and watcher_live says so.
+While a hub pause holds the watcher the request waits for the
 resume, and the envelope adds held_by_pause true with a note. A request the
 watcher has not started within the handoff timeout is abandoned; once it
 starts, the session gets the full handoff timeout from when it reads the

@@ -35,6 +35,7 @@ func newDiffCmd(loc func() *lymcwd.Location) *cobra.Command {
 		Use:         "diff [<name>]",
 		Short:       "show upstream changes not yet taken, or (--all) board edits not yet ported back",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long:        `Can be used to decide what to merge or port back when a stencil changed in one place and not another.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			l := loc()
 			out := cmd.OutOrStdout()

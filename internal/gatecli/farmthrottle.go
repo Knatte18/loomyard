@@ -348,8 +348,8 @@ and ` + "`lym gate farm throttle status`" + ` lists each paired farm machine's.`
 		Use:         farmThrottleStatusVerb,
 		Short:       "show each paired farm machine's throttle",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status prints, for each farm machine this machine is paired with, whether a throttle is on and when it ends.
-A machine whose throttle record cannot be read is listed with the cause and the way forward instead.`,
+		Long: `Can be used to find out whether a throttle holds a farm machine back, and until when.
+A machine whose throttle record cannot be read is listed with the cause and the way forward.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clihelp.SetExit(cmd.Context(), runFarmThrottleStatus(cmd.OutOrStdout()))
@@ -365,12 +365,13 @@ func farmThrottleSetCmd(on bool) *cobra.Command {
 	var duration time.Duration
 	var click throttleClick
 	verb, short := reedengine.FarmThrottleOffVerb, "end a farm machine's throttle"
-	long := `off ends the throttle of the farm machine named, so the farm machine's pool of slots and the gate config's ` +
-		keyName(gateslot.FarmTierParallelKey) + ` apply again to the runs placed after it.`
+	long := `Can be used to give a farm machine its full load back before its throttle runs out.
+Its pool of slots and ` + keyName(gateslot.FarmTierParallelKey) + ` apply again to the runs placed after it.`
 	if on {
 		verb, short = reedengine.FarmThrottleOnVerb, "hold a farm machine at one slot and a parallel of 2 for a while"
-		long = `on holds the farm machine named at one run slot and a parallel of 2 for every tier this machine sends there,
-from every hub on this machine, until --for runs out or ` + "`lym gate farm throttle off`" + ` ends it.
+		long = `Can be used to ease the load on a farm machine that is also in use for other work.
+It holds for every tier this machine sends there, from every hub on this machine,
+until --for runs out or ` + "`lym gate farm throttle off`" + ` ends it.
 A run already on the farm keeps its settings; the runs placed after it wait for this machine's one slot there.
 A gate call placed while the throttle is on says so in its placement record and its summary line.`
 	}
@@ -379,9 +380,8 @@ A gate call placed while the throttle is on says so in its placement record and 
 		Short:       short,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: long + `
-The farm machine is named by its machine name, as ` + "`lym gate farm throttle status`" + ` lists it.
-With one farm machine paired the name may be left out.
-A click on the farm field of reed's status bar runs this verb, and shows its outcome there.`,
+<farm-machine> is the name ` + "`lym gate farm throttle status`" + ` lists.
+With one farm machine paired it may be left out.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := ""

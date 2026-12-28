@@ -24,13 +24,12 @@ func (c *reedCLI) listCmd() *cobra.Command {
 		Use:         "list",
 		Short:       "list every strand in the hub with its full name, pane and title drift",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `list enumerates the hub's worktrees and reports every strand tracked in
-each: full name, guid, worktree, pane id, the pane's current title, whether
-the strand is live, and whether its title has drifted from its name. It is
-read-only; the watchdog repairs drift, this verb only shows it.
+		Long: `Can be used to find what runs where across the hub, and what to call each strand by.
 
-A worktree that cannot be read is skipped with a warning in the log, so one
-broken worktree never hides the rest.
+It reports per strand: full name, guid, worktree, pane id, the pane's current
+title, whether it is live, and whether the title has drifted from the name.
+It is read-only; the watchdog repairs drift.
+A worktree that cannot be read is skipped with a warning in the log.
 
 Example:
   lym reed list`,

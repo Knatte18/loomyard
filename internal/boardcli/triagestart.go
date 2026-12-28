@@ -78,8 +78,8 @@ The dobby of the worktree concludes the agent from the triage record start write
 		Use:         "start {notes, sweep?, level?}",
 		Short:       "start the triage agent over the notes of one triage line",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator, clihelp.SharedTraceAnnotation: clihelp.SharedTracePerCommand},
-		Long: `Start the triage agent in its own window over the notes of one triage line, in the worktree the verb runs in:
-the prime or a beam, whose dobby concludes the agent.
+		Long: `Can be used to have a batch of notes turned into tasks without doing the bundling oneself.
+The agent runs in its own window, in the prime or beam the verb runs in, whose dobby concludes it.
 
 Fields:
   "notes" array  — the line's notes, each {"slug", "new"?, "due"?}, new and due marking the note so (required)
@@ -91,8 +91,7 @@ gives the autonomy module no step, one under another beam or no longer an open n
 a note with outsider text or a triage_skip, a user or setup step, a feature note the operator keeps and a note titled "Decision for <slug>:".
 It names the notes it left out under "left_out" and starts the agent over the others.
 The prompt opens the release write where the release-draft row gives the orch the release at every note's level.
-It writes the triage record naming the strand, the notes with their marks, the level, the start, the deadline,
-the attempt directory and the release flag.
+It writes the triage record its dobby concludes the agent from.
 Prints {"strand", "report", "listing", "left_out"}.
 
 It refuses while any triage record stands in the worktree, "refusal" naming agent-live while its strand lives

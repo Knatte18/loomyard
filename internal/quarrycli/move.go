@@ -40,22 +40,22 @@ func newMoveCmd(root, scratchLink func() string) *cobra.Command {
 		Use:         "move <source> <destination>",
 		Short:       "move a declaration or a span of lines to another file, or within one, without retyping it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `move cuts the lines source names out of their file and inserts them, byte for byte,
-where destination names, so a block changes files without being retyped.
+		Long: `Can be used to restructure files without retyping a block, which can change it by mistake.
+
+It cuts the lines source names and inserts them, byte for byte, where
+destination names, in another file or the same one.
 
 source is path:start-end, a repository-relative file and a 1-based inclusive line
-span, or a glyph naming one declaration, whose lines run from its doc comment to
-its end as lym quarry resolve reports them. A glyph naming a member of a grouped
-declaration, one name of a multi-name declaration, or a declaration sharing a line
-with another is refused: move it by path:start-end.
+span, or a glyph naming one declaration, from its doc comment to its end as
+lym quarry resolve reports. A glyph for a grouped member, a name of a multi-name
+declaration or a declaration sharing a line is refused: use path:start-end.
 
 destination is a repository-relative path, where the block goes after the last
 line and which is created when missing, or path:line, where the block goes before
 that line. A destination in the source's own file moves the block within it, with
 line counted in the file as it stands before the move.
 
-Either file may lie under the worktree's .scratch link, to take a block out of the
-code or back into it. Name it from the repository root too: sub/.scratch/x.go when
+Either file may lie under the worktree's .scratch link. Name it from the repository root too: sub/.scratch/x.go when
 the worktree is anchored at sub. Name a source there by path:start-end: a glyph
 works for a Go package in a directory below .scratch, but not in .scratch itself.
 

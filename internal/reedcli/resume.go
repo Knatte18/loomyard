@@ -16,13 +16,13 @@ func (c *reedCLI) resumeCmd() *cobra.Command {
 		Use:         "resume",
 		Short:       "replay stored commands for not-live strands",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `resume is the only replayer: for every persisted, non-hidden strand that
-is not currently live, it recreates the pane and runs the strand's stored
+		Long: `Can be used to bring a worktree's work back after a restart or a crashed pane.
+
+For every persisted, non-hidden strand that
+is not live, resume recreates the pane and runs the strand's stored
 resumeCmd (or cmd, when resumeCmd is empty). The line names the session a
 resume of the strand's run continues when that differs from the stored one.
-Anchor:hidden strands are skipped — they never have a pane.
-Already-live strands are
-left untouched (no double send-keys). A not-live strand whose done-when paths
+Live strands are left untouched. A not-live strand whose done-when paths
 all exist is finished: it is dropped from state instead of relaunched, and
 counted in the envelope's dropped. A strand left down on purpose is neither
 relaunched nor dropped, and is named in the envelope's held: one a covering pause

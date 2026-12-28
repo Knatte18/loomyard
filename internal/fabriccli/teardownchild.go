@@ -47,10 +47,10 @@ func teardownChildCmd() *cobra.Command {
 		Short:       "hold a pair's teardown lock and run the remote steps of its teardown",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.SharedTraceAnnotation: clihelp.SharedTracePerCommand},
-		Long: `remote-teardown takes the named slug's teardown lock exclusive, answers held or busy on one line,
-reads the remote teardown job its parent writes to stdin and runs it, then releases the lock.
-lym fabric remove, a task-branch discard and lym fabric cleanup --apply start it from the hub's Bolt checkout;
-it is not a verb to run by hand.`,
+		Long: `Can be used to let a teardown's steps on the remote finish after the command that asked for them has exited.
+It takes the --slug teardown lock exclusive, answers held or busy on one line,
+runs the job its parent writes to stdin, then releases the lock.
+lym starts it itself; it is not a verb to run by hand.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			slug, _ := cmd.Flags().GetString(fabriclayout.TeardownChildSlugFlag)

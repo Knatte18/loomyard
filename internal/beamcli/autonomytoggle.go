@@ -80,20 +80,20 @@ func autonomySetCmd() *cobra.Command {
 		Short:       "set the autonomy level of this worktree's orch, for a click on the auto toggle of reed's bar",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `autonomy-set is what a click on the auto toggle of reed's bar runs, from the
-clicked session's orch worktree, the prime's or a beam's. <level> is off, on or,
+		Long: `Can be used to change how much an orch decides on its own with one click, without editing config.
+
+A click on the auto toggle of reed's bar runs it, from the clicked session's orch
+worktree, the prime's or a beam's. <level> is off, on or,
 in a beam, inherit: the one after the toggle's own in that order. For off and on
 the verb writes the worktree's own level through "lym config beam --set
 autonomy=<level>", and for inherit it removes that level through "lym config beam
---unset autonomy", so the beam follows the level above it. Both are the writes a
-hand edit makes, so the change is committed and the orch reads it at its next
-decision. A value the worktree already holds writes nothing.
+--unset autonomy", so the beam follows the level above it. The change is
+committed, as a hand edit's is, and the orch reads it at its next decision.
+A value the worktree already holds writes nothing.
 
-It then asks reed's watchdog to push the level to the bar at once, and shows the
-level, with the worktree an inherited one comes from, or the failure, on the
-clicking client's status bar on the server at
---socket and redraws it. The click discards what the verb prints, so the bar and
-the lym log are the only places the outcome shows.`,
+It then updates the bar at once and shows the level, with where an inherited one
+comes from, or the failure, on the clicking client's status bar. The click
+discards output, so only the bar and the lym log show the outcome.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			message, err := switchAutonomyHere(args[0])

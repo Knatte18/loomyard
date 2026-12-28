@@ -16,14 +16,15 @@ func hookBatchingCmd() *cobra.Command {
 	return hookCommand(&cobra.Command{
 		Use:   shuttleengine.BatchingHookVerb + " <engine> <state-file>",
 		Short: "print the engine's batching nudge for the tool call on standard input (run by the hook)",
-		Long: `hook-batching reads the engine's after-tool-call hook input from standard
-input, judges the call and the calling chain's recent messages against the
-run's batching nudge state file, and prints the engine's hook output that adds one
-line naming the breach and the rule to the session's context. With no breach,
-below the state file's context threshold or past its nudge cap it prints
-nothing. It needs no hub and reads no config: the state file carries the
-settings the run started with. A failure goes to standard error, and the exit
-code is always 0.`,
+		Long: `Can be used to make an agent that stopped batching its calls batch again.
+
+It judges the after-tool-call hook input on standard input, and the calling
+chain's recent messages, against the run's batching nudge state file, and prints
+hook output adding one line naming the breach and the rule to the session's
+context. With no breach, below the state file's context
+threshold or past its nudge cap it prints nothing. It needs no hub or config: the
+state file holds the run's settings. A failure goes to standard error, and the
+exit code is always 0.`,
 		Args: cobra.ExactArgs(2),
 	}, func(cmd *cobra.Command, args []string) error {
 		nudger, payload, err := hookInput(cmd, args[0], shuttleengines.BatchingNudger, "batching nudge")

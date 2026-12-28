@@ -24,30 +24,28 @@ func Command() *cobra.Command {
 		// ArbitraryArgs lets the command pass a subject to RunE, where cobra would reject it as an unknown command.
 		Args:        cobra.ArbitraryArgs,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Records this machine as the owner of each subject named, a beam or the word root, and
-carries on the runs under it here. A beam is a project entry whose beam flag is set: it
-moves with its pair and the runs whose parent is its worktree; a nested beam keeps its owner. root moves the prime and the runs whose parent is the prime. A task
-is never named: it moves with its beam or with root. --all names root and every open
-self-driven beam. It runs from the prime and from any beam.
+		Long: `Can be used to carry on work on this machine that another of the operator's machines was running.
 
-It prints each step as it ends: one pushed Bolt commit writes
-the hold, the owners and this machine's registry entry; each beam's pair is added from origin and
-each run another machine left is taken over from origin with a pushed takeover entry; the catch-up
-over the hub, the deploy when root is a subject and the workspace follow; the hub's adopt gate then
-runs in each subject's worktree. Each subject is brought up after the check, and --no-orch leaves
-each orch down; an orch session passes it by default. The envelope then names
+Records this machine as the owner of each subject named, a beam or the word root, and
+carries on the runs under it here. A beam moves with its pair and the runs whose parent
+is its worktree; a nested beam keeps its owner. root moves the prime and the runs whose
+parent is the prime. A task is never named: it moves with its beam or with root.
+It runs from the prime and from any beam.
+
+It prints each step as it ends: a pushed Bolt commit writes the hold, the owners and
+this machine's registry entry, each pair is added from origin, each run another machine
+left is taken over with a pushed entry, the hub catches up, root also deploys, the
+workspace follows, and the hub's adopt gate runs in each subject's worktree. Each subject is brought up after the check;
+an orch session passes --no-orch by default. The envelope then names
 "lym beam start <subject>" for each orch that is down. A green check clears the hold. A failing
-one files a fix task and keeps the hold, with its try counts, under it, and the call exits
-non-zero. A re-run goes on from the tracked state. While another machine holds the hub, a plain
+one keeps the hold, with its try counts, and files a fix task unless the refusal says why none
+was filed; the call exits non-zero. A re-run goes on from the tracked state. While another machine holds the hub, a plain
 adopt refuses, naming it and its time. --take-hold moves that hold here and is the operator's alone.
 A dev build refuses outside its sandbox hubs.
 
---here adopts the subject of the worktree it runs in, root in the prime and the beam in a
-beam: it pulls Bolt and ends owned_here when no other machine owns the subject; in any other
-worktree it does nothing. --archives <subject>... lists the archive-owner/ tags the old owner
-pushed whose commit the slug's branch on origin lacks, and runs no step.
-
-The package doc holds the steps, the hold and every field of the envelope.
+--here pulls Bolt and ends owned_here when no other machine owns the subject,
+and does nothing in a worktree that is neither the prime nor a beam.
+--archives runs no step.
 
 Example:
   lym adopt payments

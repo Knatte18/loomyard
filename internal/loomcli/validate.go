@@ -56,14 +56,13 @@ func (c *loomCLI) validateDiscussionCmd() *cobra.Command {
 		Use:         "validate-discussion",
 		Short:       "run the checks Discussion-Write's and Discussion-Burler-Fix's own gate runs standalone against the current discussion files",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `validate-discussion runs the loom gate's check against the current
-worktree's discussion files -- the identical check Discussion-Write's and
-Discussion-Burler-Fix's own gate runs: the decision record and support log
+		Long: `Can be used to find what the discussion gate would refuse before handing the discussion files on.
+
+It runs the check Discussion-Write's and Discussion-Burler-Fix's own gate
+runs on the worktree's discussion files: the decision record and support log
 check, the decision-id and acceptance checks, and the check that the record
 keeps every "Added after Discussion" entry and appended PATTERN bullet its
-commit history held -- and reports the result as one JSON envelope. It takes
-no arguments and no flags; it always checks the worktree's own discussion
-files, and it commits nothing.
+commit history held. It commits nothing.
 
 On a run whose record Discussion-Write writes, it also runs the citation check,
 which refuses a path or symbol the decision record cites that does not exist in
@@ -108,11 +107,9 @@ func (c *loomCLI) validateDescriptionCmd() *cobra.Command {
 		Use:         validateDescriptionVerb,
 		Short:       "run the check the Describe row's own gate runs standalone against the current change description",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `validate-description runs summaryparser.ValidateDescription against the
-current worktree's change description -- the identical check the Describe
-row's own gate runs -- and reports the result as one JSON envelope. It takes
-no arguments and no flags; it always checks the worktree's own description.
-It sits beside validate-discussion and validate-plan.
+		Long: `Can be used to find what the Describe row's gate would refuse before handing the description on.
+
+It checks the worktree's own change description.
 
 Example:
   lym loom validate-description`,
@@ -174,12 +171,13 @@ func (c *loomCLI) validatePlanCmd() *cobra.Command {
 		Use:         "validate-plan",
 		Short:       "run the checks Plan-Write's, a twill Plan-Write run's, or Plan-Burler-Fix's own gate runs standalone against the current plan",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `validate-plan parses the current worktree's plan and checks it in one of
-five modes, reporting one JSON envelope that carries informational findings
-under their own key even on success. It takes no arguments.
+		Long: `Can be used to find what a plan gate would refuse before handing the plan on.
+
+It parses the worktree's plan and checks it in one of five modes.
+Informational findings stand under their own key, even on success.
 
 No flag: the format-only check set Plan-Write's and Plan-Burler-Fix's own gate
-runs, which the plan writer calls before handoff. Cards of batches Weaver's
+runs. Cards of batches Weaver's
 run record holds done are history, and their tree-dependent checks are skipped.
 --require-approved: the same set plus the plan-unapproved check no gate runs.
 --lens-review: the no-flag checks plus a check that lens-review.md holds a
@@ -402,15 +400,14 @@ func (c *loomCLI) validatePartsCmd() *cobra.Command {
 		Use:         "validate-parts",
 		Short:       "run the check the parts gate runs standalone against the current parts file",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `validate-parts runs partsparser.Validate against the current worktree's
-parts file -- the identical check the Parts-Write row's own gate runs: the
+		Long: `Can be used to find what the parts gate would refuse before handing the parts file on.
+
+It runs the check the Parts-Write row's own gate runs on the parts file: the
 file's format, the part and shared-spot rules, the decision ids each part
 names against the decision record, the most parts arras.parts.max allows, and that
 each export is new to the worktree, a plan: handle passing the name checks a
-part's plan runs on it -- and
-reports the result as one JSON envelope. It takes no arguments and no flags,
-and it changes nothing. It sits beside validate-plan, whose --part checks one
-part's plan.
+part's plan runs on it.
+It changes nothing.
 
 Example:
   lym loom validate-parts`,

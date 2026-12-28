@@ -34,7 +34,9 @@ func Command() *cobra.Command {
 		Use:         "hindsight",
 		Short:       "file and release a darn task that audits what the hub did in a stretch of time and proposes fixes",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: fmt.Sprintf(`hindsight files one darn task that audits everything the hub did in a stretch
+		Long: fmt.Sprintf(`Can be used to find why work in the hub stalled or waited, and what would make it flow better.
+
+hindsight files one darn task that audits everything the hub did in a stretch
 of time, and releases it. It covers what lies between the runs too: the stops
 and what they held, the orch's turns, the gate's slots and queue, the places
 used and the starts held back. lym retro audits what the agents of landed runs
@@ -44,10 +46,6 @@ The task's writer computes the figures with lym report stretch, reads what they
 point at, and writes a report of proposals, most severe first, under
 %s. It files nothing on the board, and the report
 never quotes the operator's messages.
-
-  --since <when>     an RFC 3339 time, or a duration back from now such as 8h,
-                     at which the stretch opens (needed)
-  --until <when>     the same, at which it ends (default: now)
 
 It runs from the hub's prime worktree only.
 

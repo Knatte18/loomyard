@@ -35,8 +35,9 @@ func (c *orchCLI) rulesCmd() *cobra.Command {
 		Use:         "rules --from <file>",
 		Short:       "replace the repository's orch rules, kept in heddle under the orch-prompt target",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: fmt.Sprintf(`rules replaces the repository's orch rules with the content of --from. The
-rules are the heddle entry %s, aimed at the %s target, whose text is
+		Long: fmt.Sprintf(`Can be used to tell every orch of a repository what holds for that repository alone.
+
+The rules are the heddle entry %s, aimed at the %s target, whose text is
 appended to the system prompt of every orch session launched afterwards. A
 draft therefore starts as a copy of the current text, which
 "lym heddle get %s" prints, and an empty file clears the rules.
@@ -44,9 +45,7 @@ draft therefore starts as a copy of the current text, which
 A hub whose rules still sit in the entry %s keeps them rendering. The next
 rules write removes that entry, and a new entry takes its render order and condition.
 
-A rules file kept at _lym/orch/rules.md, hub-wide on Bolt or per orch, is no
-longer read. Its content carries over by copying it to a draft file and running
-lym orch rules --from on that draft.
+A rules file at _lym/orch/rules.md is no longer read: pass a copy of it as --from.
 
 The entry is saved through heddle's write path: under the Bolt write lock,
 followed by the board's detached Bolt sync, which commits and pushes it. A new

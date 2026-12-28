@@ -75,12 +75,10 @@ func newCommand() *cobra.Command {
 		Use:         "new",
 		Short:       "file a draft task that rewrites the repository's comments and docs with the operator",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `new files a sampler task whose agent coordinates a rewrite of the repository's
-comments and doc files with the operator. The task is a draft: nothing starts
-before it is released. Run it from the anchor of any worktree of the hub.
+		Long: `Can be used to get stale or wordy comments and docs across a whole repository rewritten.
 
-Example:
-  lym rewrite new`,
+The task it files is a draft: nothing starts before it is released.
+Run it from the anchor of any worktree of the hub.`,
 		Args: cobra.NoArgs,
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, _ []string) int {
 			if err := fileTask(ctx, slug); err != nil {
@@ -147,11 +145,13 @@ func divideCommand() *cobra.Command {
 		Use:         "divide <round>",
 		Short:       "divide one round of a rewrite into blocks for workers and areas for leads",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: fmt.Sprintf(`divide packs the files of a round into blocks, one per worker, and neighbouring
-blocks into areas, one per lead. It stores the plan in the worktree, in place
-of the round's earlier one, and prints its path and each block with the
-prompt, model and effort of its worker. The prompt is short and names the
-prompt_file, which holds the full one. It changes no file of the repository.
+		Long: fmt.Sprintf(`Can be used to plan a rewrite round so that no agent gets more text than it can handle well.
+
+It packs a round's files into blocks, one per worker, and neighbouring blocks
+into areas, one per lead. It stores the plan in the worktree, in place of the
+round's earlier one, and prints its path and each block with its worker's model,
+effort and prompt, a short one naming the full prompt_file. It changes no file
+of the repository.
 
 short takes comment blocks of at most 5 lines, long the longer ones and missing
 docstrings, doc the doc files. Generated files are left out. A block's context
@@ -169,16 +169,12 @@ written to.
 
 A source file over %d bytes is a large file. It gets a block of its own,
 large_file, for one worker on %s that takes the text of short and long in one
-pass, with no reviewer, and the other round then leaves the file out. Its block's
-tokens follow a fixed rate.
+pass, with no reviewer, and the other round then leaves the file out.
 
 With --model naming another model than the round's default, the reviewers run on
 that model too, and a large file runs as any other. The default target and rate
 fit the default model alone, so pass --target, and --rate until check has
-measured a block on the other model.
-
-Example:
-  lym rewrite divide short --include internal --exclude internal/legacy`,
+measured a block on the other model.`,
 			rewriteengine.StartTokens, strings.Join(defaults, "\n"), rewriteengine.LargeFileBytes, rewriteengine.Rounds[0].LargeFileModel),
 		Args: cobra.ExactArgs(1),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
@@ -345,8 +341,10 @@ func checkCommand() *cobra.Command {
 		Use:         "check <block>",
 		Short:       "check one finished block of a rewrite and format its source files",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `check prints the peak context of a block's worker in tokens, and whether the
-block passes or each reason it fails:
+		Long: `Can be used to accept or reject a rewrite agent's work on facts, not on its own word.
+
+It prints the worker's peak context in tokens, and whether the block passes or
+each reason it fails:
   - no reviewer of a block that gets one started after its worker
   - a message of the worker or the reviewer ran on another model or effort
   - one of them did not load a skill before its first edit
@@ -364,11 +362,8 @@ repository declares no formatter for gets no note. One check of the hub formats
 at a time and the others wait; a note says when the wait ended too early or the
 lock could not be taken, and that no file was formatted.
 
-The peak of a block that passes is stored in the worktree, in place of the
-block's earlier one, and divide takes its rate from the stored peaks.
-
-Example:
-  lym rewrite check short-001`,
+A passing block's peak is stored in the worktree, replacing its earlier one, for
+divide's rate.`,
 		Args: cobra.ExactArgs(1),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			verdict, err := check(ctx, args[0])

@@ -34,16 +34,17 @@ func rootDriveCmd() *cobra.Command {
 		Use:         "root-drive <slug>",
 		Short:       "make a self-driven beam root-driven again, so the dobby and orch above it drive its tasks",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Makes the self-driven beam <slug> root-driven again, the reverse of
+		Long: `Can be used when a beam no longer needs a dobby and orch of its own but its tasks should go on.
+
+Makes the self-driven beam <slug> root-driven again, the reverse of
 "lym adopt <slug>". It takes the beam's orch and dobby down as "lym beam stop <slug>"
 does, then clears the beam's owner on the board and sets its root-driven mark in one
 pushed commit. The beam then reads the owner of the worktree above it, and the dobby
 and orch of the nearest self-driven worktree above it, the prime's at the top, drive
-its tasks and ask its landing, as for a beam "lym beam create" made. Runs in flight
-keep going: the dobby above picks them up, and nothing is restarted.
+its tasks and ask its landing. Runs in flight keep going.
 
-It runs from the hub's prime worktree or from any beam, on the machine that owns the
-beam, and refuses, each naming its way forward:
+It runs from the hub's prime worktree or from any beam,
+and refuses, each naming its way forward:
   - root, a task pair, or a slug with no beam pair on this machine
   - an entry the board does not hold as an open beam project
   - a beam that is root-driven already

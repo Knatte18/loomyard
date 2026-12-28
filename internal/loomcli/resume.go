@@ -240,16 +240,16 @@ func (c *loomCLI) resumeCmd() *cobra.Command {
 		Use:         "resume",
 		Short:       "put a driver back to work on this task's halted run and restore its status pane",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `resume spawns a driver for a halted run that has none, and the driver re-steps
+		Long: `Can be used to carry a halted run on once what stopped it has been dealt with.
+
+resume spawns a driver for a halted run that has none, and the driver re-steps
 the run. Before that it brings the worktree's tmux session up, also one closed
 when the run paused at its own condition, and restores the run's status pane; a
 restore that fails never fails the resume, and the envelope's "status_pane"
 names the failure.
 
-Reach for it in the task worktree after "lym loom circling accept" or
-"lym loom circling continue", or whenever a run halted at a hand-back should
-carry on. A done run, and a running run whose driver is at work, are a no-op
-success.
+Run it in the task worktree. A done run, and a running run whose driver is at
+work, are a no-op success.
 
 While the driver finishes its post-run work or still settles the stop, resume
 waits for it and then acts. The wait lasts at most the keep-warm cap of the

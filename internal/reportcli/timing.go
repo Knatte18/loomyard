@@ -32,16 +32,13 @@ func timingCommand() *cobra.Command {
 		Use:         "timing",
 		Short:       "report where run time went, per run, per phase and per day or week, with machine sleep and waits apart",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `timing reads the hub's runs, the finished ones and the ones in flight, and
+		Long: `Can be used to find why runs take as long as they do and what would make them faster.
+
+timing reads the hub's runs, the finished ones and the ones in flight, and
 reports where their time went: per run, per phase, and per day or week, with
 machine sleep and the time spent waiting on someone else counted apart, and who
 settled each stop. The JSON also gives each stop's class and how long it held
 the run. A phase a run holds no row of is reported absent, never as zero.
-
-  --since <date>      UTC date (YYYY-MM-DD) the window opens at
-                      (default: seven days ago)
-  --by <width>        day (default) or week, the bucket width
-  --format <form>     json (default) or markdown
 
 It runs from the hub's prime worktree only and reads the systemd journal and
 git history, with the archive tags the records repository or its origin holds,

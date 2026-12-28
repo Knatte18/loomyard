@@ -26,8 +26,10 @@ func commandSweepingTemp(sweepTemp tempSweep) *cobra.Command {
 		Use:         "cleanup",
 		Short:       "remove the hub prime's routine leftovers: finished batten runs, done board entries, unused raddle stores, old handoffs, scratch, logs and temp",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Without --apply, cleanup is a dry run: it lists, per segment, what --apply would
-remove, prints "applied": false and changes nothing. With --apply it removes it.
+		Long: `Can be used to keep the hub from filling up with finished work's leftovers.
+
+Without --apply it is a dry run: it lists, per segment, what --apply would
+remove, prints "applied": false and changes nothing.
 It runs from the hub's prime worktree and from any beam, and refuses elsewhere.
 
 Before its segments it reconciles the hub's branches against origin and prints the
@@ -39,7 +41,7 @@ over the reconciled state. A stop on Bolt or the prime's records branch, or a
 reconcile error, refuses --apply with the report and runs no segment; a stop on a
 pair is only reported, and an unreachable origin is a warning.
 
-Segments, in order, each calling its owner's own cleanup in-process:
+Segments, in order:
   batten      done runs' records and scratch, and aged orphan scratch (lym batten cleanup);
               push_spawned says its records push was started, not that origin took it
   board       done board entries and unused raddle stores (lym board prune)

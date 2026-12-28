@@ -228,8 +228,10 @@ trusts.`,
 		Use:         "start [<shortname>]",
 		Short:       "bring back every hub this machine owns, or the hub shortname names",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `start brings back what this machine owns in every hub the machine record lists
-as live, or in the one hub shortname names. In each hub it
+		Long: `Can be used to get work going again after a reboot, a crash or a stop.
+
+It covers every hub the machine record lists as live, or the one shortname names.
+In each hub it
 pulls the board and starts, through lym beam start in the hub's prime, the prime
 and every beam this machine owns: the prime with --all when this machine owns it,
 else each owned beam by its slug. A prime or beam another machine owns is
@@ -258,11 +260,7 @@ user, each run confined. A machine that cannot confine a run serves no peer, and
 the result names what to check.
 
 A hub that does not read, or a worktree that does not start, makes it exit
-non-zero; fix the cause it names and run it again.
-
-Example:
-  lym machine start
-  lym machine start ly`,
+non-zero; fix the cause it names and run it again.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			shortname := ""
@@ -278,9 +276,9 @@ Example:
 		Use:         "setup",
 		Short:       "report what this machine lacks for lym and its live hubs, and install it after a yes at a terminal",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `setup checks every program and credential that lym and the hubs the machine
-record lists as live need on this machine, from any directory. It
-prints one line per item: present, missing, below its floor or refused, the hubs
+		Long: `Can be used to get a new or changed machine ready to work in its hubs.
+
+From any directory, it prints one line per item: present, missing, below its floor or refused, the hubs
 that need it and its fix. A hub needs the programs of the language rows its
 gate.languages lists and its farm toolchains name; --language adds a row's
 programs for a hub not on this machine yet. A program found only in its install directory is present,
@@ -313,7 +311,9 @@ Example:
 		Use:         "name [<name>]",
 		Short:       "show this machine's name, set it and sweep the owners recorded under its former names, or forget a former name",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `name with no argument shows this machine's name, whether it comes from the
+		Long: `Can be used to give this machine a name you recognize, and keep what it owns through a rename.
+
+name with no argument shows this machine's name, whether it comes from the
 machine file or from the hostname, the file's path and the former names the file
 records. It writes nothing.
 
@@ -326,21 +326,19 @@ and a name another registered machine holds. A hub whose registration or sweep
 fails or keeps an owner makes it exit non-zero; re-run it with the same name. The
 result lists the recoveries each state needs.
 
-name --forget-former <name> drops a former name the machine file holds: the name
-leaves the file's names and joins its forgotten names, the id stays, and this
+name --forget-former <name> moves a former name in the machine file to its
+forgotten names, the id stays, and this
 machine's entry in the registry of every swept hub drops it, so a registration
 that another machine's current name refused goes through. It lists every record
 it can see that still names the dropped name, each with the lym adopt subject
 that takes it back once the registration has landed: the owners on each hub's
 local board, and the takeover entries and unfinished cancel intents in the batten
-records of the runs whose pair stands on this machine. It changes only this
-machine's file and its own registry entry: it writes no other machine's entry and
-no owner, so a record under the dropped name reads as the other machine from the
+records of the runs whose pair stands on this machine. It writes no other
+machine's entry and no owner, so a record under the dropped name reads as the other machine from the
 registration on. A hub whose registration fails makes it exit non-zero; re-run it
 with the same name.
 
 Example:
-  lym machine name
   lym machine name laptop
   lym machine name --forget-former old-laptop`,
 		Args: cobra.MaximumNArgs(1),
@@ -388,12 +386,10 @@ the pinned key; a machine that holds a key and no pin trusts its own.`,
 		Use:         "key",
 		Short:       "create this machine's release key when it has none and print its public key",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `key creates this machine's release key when it has none and prints its public
-key, which lym machine release trust takes on a receiving machine. It refuses on
-a machine that pins another machine's key.
+		Long: `Can be used to set up this machine as one whose lym releases other machines accept.
 
-Example:
-  lym machine release key`,
+lym machine release trust takes the public key on a receiving machine.
+It refuses on a machine that pins another machine's key.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clihelp.SetExit(cmd.Context(), runReleaseKey(cmd.OutOrStdout(), d))
@@ -405,13 +401,13 @@ Example:
 		Use:         "trust [<machine>] [<public-key>]",
 		Short:       "pin the release key of the machine whose releases this machine accepts, or remove the pin",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `trust <machine> <public-key> pins the public key that lym machine release key
-printed on machine. It replaces an earlier pin and forgets the refused release.
-trust --clear removes the pin.
+		Long: `Can be used to choose which machine's releases this machine accepts.
+
+<public-key> is what lym machine release key printed on <machine>.
+Pinning replaces an earlier pin and forgets the refused release.
 
 Example:
-  lym machine release trust laptop <public-key>
-  lym machine release trust --clear`,
+  lym machine release trust laptop <public-key>`,
 		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

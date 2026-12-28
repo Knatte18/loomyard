@@ -20,18 +20,17 @@ func (c *loomCLI) stripNotebooksCmd() *cobra.Command {
 		Use:         "strip-notebooks",
 		Short:       "clear the outputs and execution counts of the Jupyter notebooks the current change touches",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `strip-notebooks runs notebooklint.StripChanged over the current worktree and
-reports the result as one JSON envelope. It clears every code cell's outputs
-and execution count in each .ipynb file the working tree changes, committed
-or not and untracked files included: against HEAD without --base, and
-against that commit with --base. A notebook the change does not touch is
+		Long: `Can be used to keep the output of notebook runs out of a change, where the verify gate refuses it.
+
+It clears every code cell's outputs and execution count in each .ipynb file
+the working tree changes, committed or not and untracked files included:
+against HEAD without --base, and against that commit with --base. A notebook the change does not touch is
 never rewritten, whatever outputs it holds, and a notebook that held none
 keeps its bytes. The envelope lists the notebooks it cleared under
 "stripped"; commit them afterwards. A changed notebook that is not a
 notebook's JSON, or is older than nbformat 4, fails the call before any
 notebook is rewritten. A failed
-write still lists the notebooks already cleared under "stripped". It takes no
-arguments.
+write still lists the notebooks already cleared under "stripped".
 
 Example:
   lym loom strip-notebooks

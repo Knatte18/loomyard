@@ -19,10 +19,9 @@ func (c *loomCLI) lintLimitsCmd() *cobra.Command {
 		Use:         "lint-limits",
 		Short:       "find help texts over their byte cap and packages that declare more tests than at the merge base",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `lint-limits checks the current worktree against two limits its source alone
-can break, runs no test, and reports the result as one JSON envelope. It reads
-the working tree, uncommitted edits and untracked files included, so a break
-is found before it is committed.
+		Long: `Can be used to find, before a commit and with no test run, a help text over its cap or a rise in test count.
+
+It reads the working tree, uncommitted edits and untracked files included.
 
 A finding is a command's help text over the cap the repository declares on a
 constant marked //lym:help-cap, read from the source and not from the
@@ -33,7 +32,7 @@ rise this task stated with lym gate baseline raise passes it.
 A help text known whole only at run time is measured as far as its source
 tells it; the "partly_read" field names each such text within the cap, with
 the bytes read and the cap. A repository with no such constant, no Go tests
-or no parent branch passes that part. It takes no arguments. It runs from the worktree's anchored
+or no parent branch passes that part. It runs from the worktree's anchored
 directory, any directory below it, or anywhere in the worktree's records
 sibling, and checks the same worktree from each.
 

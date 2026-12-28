@@ -36,9 +36,10 @@ func Command() *cobra.Command {
 		Use:         "review <branch-or-pull-request-number>",
 		Short:       "review someone else's branch in a worktree and a session of its own",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Files a sampler task that reviews a branch origin already holds, and releases
-it. The dobby starts it at once, ahead of the queue, and it takes no run slot.
-Its pair's code branch tracks origin's at its tip, and its agent runs in the
+		Long: `Can be used to get a branch or a pull request reviewed without checking it out in your own work.
+
+It files a sampler task and releases it. The dobby starts it at once, ahead of
+the queue, and it takes no run slot. Its agent runs in the
 pair's own session: attach with "lym reed attach" from the pair.
 
 A number names a pull request, whose title and description go into the task;
@@ -57,7 +58,6 @@ It runs anywhere in the hub and refuses, each naming its way forward:
   - a slug the board already holds
 
 Example:
-  lym review 325
   lym review hanf/login --slug login-review`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

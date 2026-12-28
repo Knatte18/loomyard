@@ -75,22 +75,23 @@ func requestCmd() *cobra.Command {
 		Use:         "request",
 		Short:       "queue a hibernate that the prime's dobby carries out",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `request records the hub's one hibernate request and returns. The prime's dobby
+		Long: `Can be used to put the machine to sleep when work is done, without cutting any session off mid-step.
+
+Records the hub's one hibernate request and returns. The prime's dobby
 takes it up: it waits for the trigger, pauses the hub, confirms every session
 paused, hibernates the machine, and on wake reconciles the hub with origin. It
-posts creel mail to the orch when it is done or failed. The request stays on
-disk, so a prime's dobby that is not running takes it up once it starts; the
-envelope says whether it runs and names "lym beam start root" when it does not.
+posts creel mail to the orch when it is done or failed. A prime's dobby that is
+down takes it up once started; the envelope says whether it runs, and else names
+"lym beam start root".
 
 The wake lifts the request's pause only when ` + resumeOnWakeName + ` is
 on or --resume-on-wake is given; --resume-on-wake=false keeps the pause for this
 request whatever the config holds. A kept pause stands until "lym tender resume"
 or "lym hibernate cancel" lifts it, and a new request is refused meanwhile.
 
-With no trigger flag the trigger holds at once. --after <slug> waits until that
-batten run has finished its Land row; --after-all waits until no batten run is
-in flight. The two are exclusive. Only the orch or an external caller may
-request; an agent asks its parent session.
+With no trigger flag the trigger holds at once; --after and --after-all are
+exclusive. Only the orch or an external caller may request; an agent asks its
+parent session.
 
 Example:
   lym hibernate request
@@ -132,12 +133,13 @@ func cancelCmd() *cobra.Command {
 		Use:         "cancel",
 		Short:       "withdraw the pending hibernate request and lift the pause it added",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `cancel ends the pending request and lifts the pause entry the request added; the
-prime's dobby stops carrying it at its next step. No request, and one that has
-ended, succeed with nothing cancelled, and one that has ended still has the
-pause entry it added lifted when it was left live or its wake kept it. Once the machine is
-going into hibernation cancel is refused until the wake. Only the orch or an
-external caller may cancel.
+		Long: `Can be used to keep the machine awake after all, once a hibernate has been asked for.
+
+Ends the pending request and lifts the pause it added; the prime's dobby drops
+it at its next step. With no request, or an ended one, it succeeds with nothing
+cancelled, still lifting a pause an ended one left or kept. Once the machine is
+going into hibernation it is refused until the wake. Only the orch or an external
+caller may cancel.
 
 Example:
   lym hibernate cancel`,
@@ -156,9 +158,10 @@ func statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "print the hibernate request and whether the dobby that carries it runs",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status prints the hub's hibernate request, its phase and last reason, and
-whether the daemon that carries it, the prime's dobby, runs. It changes nothing.
-Any caller may run it.
+		Long: `Can be used to see why the machine has not slept.
+
+Prints the request, its phase and last reason, and
+whether the prime's dobby runs. Writes nothing; any caller may run it.
 
 Example:
   lym hibernate status`,

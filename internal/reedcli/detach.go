@@ -21,13 +21,14 @@ func (c *reedCLI) detachCmd() *cobra.Command {
 		Use:         "detach <worktree-dir>",
 		Short:       "detach every terminal attached to a worktree's reed session",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `detach detaches every client attached to the reed session of the
-worktree holding the told directory: the operator's own terminals, and a
-client switched in from another session too. A switched-in client loses its
+		Long: `Can be used to clear the terminals off a worktree's session while its work keeps running.
+
+detach detaches every client of the reed session of the worktree holding the
+told directory, one switched in from another session too, which loses its
 whole attach. It ends no process, session, strand or server and types
-nothing into a pane. With no client attached, or no session, it does
-nothing. A terminal window whose attach exits on the detach closes. A
-multiplexer lacking detach-client reports the failure.
+nothing into a pane. With no client or no session it does nothing. A window
+whose attach exits on the detach closes. A multiplexer lacking detach-client
+fails it.
 
 Example:
   lym reed detach /path/to/hub/my-task`,

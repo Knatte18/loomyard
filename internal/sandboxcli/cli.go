@@ -22,20 +22,20 @@ func Command() *cobra.Command {
 	return &cobra.Command{
 		Use:   "sandbox <shortname> <verb>... [<slug>] [<payload>]",
 		Short: "run one admitted lym verb on a hub your hub owns as a sandbox",
-		Long: fmt.Sprintf(`sandbox runs one row of a closed table of lym verbs on the sandbox hub
+		Long: fmt.Sprintf(`Can be used to try a change against another hub set aside for testing, without touching one's own.
+
+It runs one row of a closed table of lym verbs on the sandbox hub
 <shortname>, which %s of the caller's hub lists. Only a run
 session of that hub may call it, never on its own hub; an orch of that hub,
 numbered or not, may send the drift defer row alone.
 
 A flag the row does not declare, a flag naming a file, and a slug that is no
-started task's worktree are refused. Config writes of the creel and env
-modules, of the engines' launch-prepared homes, of a value holding an
-environment marker, and of any key a module classifies outside none are refused.
+started task's worktree are refused.
 
-The row runs as a lym child on the host, in the sandbox's prime or in the task
-worktree <slug> names, with no standard input, no terminal and a closed
-environment; the records row reads the task's records and logs in process.
-The verb prints the child's output and exits with its status.
+The row runs on the host, in the sandbox's prime or in the task worktree
+<slug> names, with no standard input or terminal and a closed environment;
+the records row reads the task's records and logs.
+It prints the row's output and exits with its status.
 
 --help lists every row of the table and the refused config writes.`, creelconfig.KeyName(creelconfig.SandboxHubsKey)),
 		Annotations:        map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},

@@ -51,7 +51,7 @@ func openCommand(location func() *lymcwd.Location) *cobra.Command {
 		Use:         "open",
 		Short:       "open the Board layout of the hub view in the default browser, starting the hub view server when none runs",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Open the Board layout of the hub view in the default browser, starting the hub view server when none runs.
+		Long: `Can be used to look over and follow the board in a browser rather than in a terminal.
 Run it from a worktree of a hub; the server is handed that hub, as "lym view open" hands it.
 The browser opens a launcher page in the server's state directory, which carries the page's access token;
 the printed address does not.

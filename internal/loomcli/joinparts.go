@@ -128,17 +128,18 @@ func (c *loomCLI) joinPartsCmd() *cobra.Command {
 		Use:         "join-parts",
 		Short:       "join the parts' plans into the plan directory, from the chair of the running Parts-Plan-Write row",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `join-parts re-checks every part's plan with the part check, then numbers the
+		Long: `Can be used to turn the plans that part writers wrote side by side into the one plan the run builds from.
+
+It re-checks every part's plan with the part check, then numbers the
 cards of the parts into one plan in the parts file's order and writes it to the
-plan directory, overview last. It takes no arguments and no flags, and reports
+plan directory, overview last. It reports
 the joined cards, one {part, from, to, file} each, under cards.
 
 It renumbers the references each part's text makes to its own cards, such as
 card 1. A line it cannot judge, such as one naming a number the part has no
 card of, is left as is and reported under prose_mentions, for you to check.
 
-It runs only from the chair of a running Parts-Plan-Write row. A halted or
-later run, a part writer, a Plan-Burler-Fix fixer and Weaver cannot reach it.
+It runs only from the chair of a running Parts-Plan-Write row.
 It overwrites the plan directory, so a rerun within the row discards whatever
 the chair added after the last join; run it again only after fixing a part, and
 add nothing to the plan directory before the join succeeds.

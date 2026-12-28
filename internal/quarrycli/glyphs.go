@@ -19,13 +19,13 @@ func newGlyphsCmd(root func() string) *cobra.Command {
 		Use:         "glyphs <dir>",
 		Short:       "list every glyph under a repository-relative directory, flat and depth-first",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `glyphs answers a glyphs query for dir -- a repository-relative directory path, with
-"" and "." both meaning the repository root -- under quarry's own frozen preset
-(depth all, symbols on), and emits quarry's own JSON rendering unchanged. This is
-the flat index a plan's Create/Rename/Delete targets copy their glyph spellings
-out of, verbatim.
+		Long: `Can be used to get the exact glyph spellings of a directory's symbols instead of composing them.
 
-With --text, glyphs emits quarry's own text view instead, one line per symbol ("<file>:<start>-<end> <kind> <id>", followed by "[incomplete] <path>" lines when present).
+dir is a repository-relative directory, with "" and "." both the root. It emits
+quarry's own JSON rendering unchanged, under its frozen preset (depth all,
+symbols on). A plan's targets copy these spellings verbatim.
+
+With --text it emits quarry's own text view instead, one line per symbol ("<file>:<start>-<end> <kind> <id>", followed by "[incomplete] <path>" lines when present).
 Use it before any line filter such as grep: a line carries one whole symbol,
 so the filter drops symbols rather than single JSON fields.
 The glyph to copy from a line is its last field, the id.

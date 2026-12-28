@@ -144,15 +144,14 @@ func newVerb(deps cliDeps) *cobra.Command {
 		Use:         "new",
 		Short:       "build a throwaway sandbox hub under the worktree's sandbox root",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `new builds a throwaway hub under the worktree's sandbox root, with no GitHub
-remote, and records it in the root's hub list. By default the hub is a
-two-repository hub cloned from two local bare repositories; with --single-repo
-it is a one-repository hub cloned from one local bare repository, which then
-holds the code on its branches and the records and board under refs/lym/. Its
-Bolt checkout commits a loom.yaml with Tier 2 self-reporting off. The worktree's
-.dev-bin lym is rebuilt only when it is not built from the worktree's HEAD or is
-modified. It prints the hub's path, the absolute path of the .dev-bin lym and
-whether the hub is a one-repository hub.`,
+		Long: `Can be used to get a disposable hub where the worktree's own lym can be tried without touching a real one.
+
+The hub is under the worktree's sandbox root, has no GitHub remote and is
+recorded in the root's hub list. It is cloned from two local bare repositories,
+or with --single-repo from one. Its Bolt checkout commits a loom.yaml with
+Tier 2 self-reporting off. The worktree's .dev-bin lym is rebuilt only when it
+is not built from the worktree's HEAD or is modified. It prints the hub's path,
+the absolute path of the .dev-bin lym and whether the hub is a one-repository hub.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target, ok := resolveTarget(cmd, false)
@@ -179,7 +178,7 @@ func listVerb() *cobra.Command {
 		Use:         "list",
 		Short:       "list the sandbox hubs under the worktree's sandbox root",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long:        `list prints the hubs the worktree's sandbox root records, in the order they were made.`,
+		Long:        `Can be used to find the sandbox hubs already made here, listed oldest first.`,
 		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target, ok := resolveTarget(cmd, false)
@@ -204,10 +203,11 @@ func clearVerb() *cobra.Command {
 		Use:         "clear",
 		Short:       "end what the sandbox hubs left running and empty the sandbox root",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `clear ends the processes the sandbox hubs registered, stops the reed servers of
-the hubs the root's list records, ends the processes that name the root, and
-removes the root's contents. A hub made outside the root is outside it. It
-prints what it ended.`,
+		Long: `Can be used to leave no process or file behind after sandbox testing.
+
+It stops the listed hubs' reed servers, ends the processes the hubs registered
+or that name the root, empties the root and prints what it ended.
+A hub made outside the root is left.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target, ok := resolveTarget(cmd, true)

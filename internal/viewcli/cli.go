@@ -94,11 +94,10 @@ func serveCommand() *cobra.Command {
 		Use:         "serve",
 		Short:       "run the machine's hub view server until it is idle",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `Serve the hub view on a loopback port.
-"lym view open" starts it, so run it by hand only to watch it.
+		Long: `Can be used to make this machine's hubs visible in a browser.
+It serves on a loopback port; "lym view open" starts it, so run it by hand only to watch it.
 At most one server runs per machine and user: a second serve is refused.
 The server replaces itself when its binary is replaced, and exits when no request comes for a long time.
-With --dev it is in dev mode, on the files of that directory, and takes no action.
 Takes no argument, and is refused from a run's agent session.`,
 		Args: cobra.NoArgs,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {

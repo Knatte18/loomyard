@@ -31,13 +31,10 @@ func newChangedCmd(loc func() *lymcwd.Location) *cobra.Command {
 		Use:         "changed <slug>",
 		Short:       "list the stencils whose board copies changed since a task's run started",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `changed lists each stencil whose board copy changed or went missing since the
-run of the named task worktree started. "by_hand" is false for a copy lym wrote
-itself, as after an update or when it seeds a removed copy again, and true for
-one that was edited away from the shipped default or is still missing.
-
-Example:
-  lym stencil changed <slug>`,
+		Long: `Can be used to learn whether the prompts a task's run reads were edited after it started.
+It lists each stencil whose board copy changed or went missing since then.
+"by_hand" is false for a copy lym wrote itself, as after an update or a re-seed,
+and true for one edited away from the shipped default or still missing.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clihelp.SetExit(cmd.Context(), runChanged(cmd.OutOrStdout(), loc(), args[0]))

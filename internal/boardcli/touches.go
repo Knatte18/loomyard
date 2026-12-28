@@ -55,12 +55,12 @@ func depsCommand(board func() *boardengine.Board) *cobra.Command {
 		Use:         "audit",
 		Short:       "list depends_on links whose two tasks share no expected path",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `List each open task's depends_on links to an open task of this board whose expected paths
-share none: no path of one is equal to or under a path of the other. A task's expected paths
+		Long: `Can be used to find waits between tasks that may hold work back without need.
+A listed link joins two open tasks of this board whose expected paths share none: no path of one
+is equal to or under a path of the other. A task's expected paths
 are its "` + boardengine.TouchesKey + `", or, once its run has started on this machine, the paths its branch
-changed and its plan's cards target. A link where either task has no paths is left out, and so
-is a link to a project, a note, another hub's entry or a done task. Each link carries both
-tasks' paths. Takes no payload, and writes nothing: a task that builds on another's result
+changed and its plan's cards target. A link where either task has no paths is left out.
+Each link carries both tasks' paths. Takes no payload, and writes nothing: a task that builds on another's result
 needs its link whatever paths the two share, so drop a listed link with "lym board set-deps"
 only when the waiting task needs nothing the other makes.
 

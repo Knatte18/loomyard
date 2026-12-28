@@ -42,7 +42,8 @@ func reportCmd() *cobra.Command {
 		Use:         "report",
 		Short:       "total this machine's tier runs per slug, gate key and host",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug, gate key and host, the machine the tiers ran on; a record that names no host counts as this machine's.
+		Long: `Can be used to find where gate time goes, and which tests or packages are worth speeding up.
+It reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug, gate key and host; a record that names no host counts as this machine's.
 A row holds the tier runs, carried and partly carried tiers, slot wait, wall time and launch time.
 Runs with no verdict, cancelled calls and build steps count apart from those totals.
 calls gives each gate call's test counts, oldest first.
@@ -56,7 +57,7 @@ slowest_tests gives per tier the slowest top-level tests of the newest whole-tre
 droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec.
 package_costs gives each Go test package's baseline per tier inside a hub, its stated rises and its newest cost.
 Inside a hub, fixers tallies the gate fixers of each reported slug, and fixer_findings lists what that tally cannot read.
---slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.
+--since also drops the fixers spawned before its day.
 The fixer tally fetches the commits only the records repository's origin holds.
 It takes no slot and changes no branch or tag.`,
 		Args: cobra.NoArgs,

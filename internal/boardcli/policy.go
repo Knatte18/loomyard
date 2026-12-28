@@ -21,20 +21,30 @@ type boardPolicyTopic struct {
 	use string
 	// covers finishes the sentence "print the board policy's rules for ...".
 	covers string
+	// purpose is the sentence the verb's long help opens with: what the topic's rules can be used for.
+	purpose string
 	// spec is the registered name of the topic's spec.
 	spec string
 }
 
 // boardPolicyTopics lists the board policy's topics, one verb each, in the order the group's help lists them.
 var boardPolicyTopics = []boardPolicyTopic{
-	{"notes", "filing, writing and curating a note, and what any entry's labels, waits and body hold", specs.BoardPolicyNotesSpecName},
-	{"tasks", "making, promoting, bundling and releasing a task", specs.BoardPolicyTasksSpecName},
-	{"benches", "the entry of a bench, spike, trial or measurement", specs.BoardPolicyBenchesSpecName},
-	{"operator-word", "what counts as the operator's go-ahead, and where a decision made in chat is written", specs.BoardPolicyOperatorWordSpecName},
-	{"goal", "a project's goal, its checks and its budget, and who may change them", specs.BoardPolicyGoalSpecName},
-	{"levels", "the levels manual, auto and full auto of a beam, and how a goal takes one", specs.BoardPolicyLevelsSpecName},
-	{"evaluation", "the run that evaluates a project's approved goal", specs.BoardPolicyEvaluationSpecName},
-	{"session", "a session the prime's board status-bar button opens", specs.BoardPolicySessionSpecName},
+	{"notes", "filing, writing and curating a note, and what any entry's labels, waits and body hold",
+		"Can be used to file or curate a note the way whoever keeps the board for the operator should.", specs.BoardPolicyNotesSpecName},
+	{"tasks", "making, promoting, bundling and releasing a task",
+		"Can be used to learn when a note may become a task and a task be released, before doing either.", specs.BoardPolicyTasksSpecName},
+	{"benches", "the entry of a bench, spike, trial or measurement",
+		"Can be used to write the entry of a measurement so that its run knows what to do and where to stop.", specs.BoardPolicyBenchesSpecName},
+	{"operator-word", "what counts as the operator's go-ahead, and where a decision made in chat is written",
+		"Can be used to tell whether the operator has said yes to a step, and to record what they decided.", specs.BoardPolicyOperatorWordSpecName},
+	{"goal", "a project's goal, its checks and its budget, and who may change them",
+		"Can be used to write a project's goal in the form lym reads, without overstepping who may change it.", specs.BoardPolicyGoalSpecName},
+	{"levels", "the levels manual, auto and full auto of a beam, and how a goal takes one",
+		"Can be used to learn what may be decided without the operator, before choosing or working at a level.", specs.BoardPolicyLevelsSpecName},
+	{"evaluation", "the run that evaluates a project's approved goal",
+		"Can be used to judge a project's result against the checks of its goal, by one who did not build it.", specs.BoardPolicyEvaluationSpecName},
+	{"session", "a session the prime's board status-bar button opens",
+		"Can be used to work through board cases with the operator in a session opened for that.", specs.BoardPolicySessionSpecName},
 }
 
 // policyCommand builds the `policy` verb group.
@@ -50,12 +60,12 @@ so a skill, a stencil and the orch read the same text. Run the topic's verb befo
 	}
 	for _, topic := range boardPolicyTopics {
 		short := "print the board policy's rules for " + topic.covers
-		long := fmt.Sprintf(`Print the hub's copy of the board policy's rules for %s.
-The rules are the spec %s, read at call time from the hub's specs directory.
+		long := fmt.Sprintf(`%s
+Prints the hub's spec %s, read at call time.
 It prints as markdown, not JSON; an error prints as JSON. Takes no payload.
 
 Example:
-  lym board policy %s`, topic.covers, topic.spec, topic.use)
+  lym board policy %s`, topic.purpose, topic.spec, topic.use)
 		cmd.AddCommand(specverb.Command(topic.use, short, long, topic.spec, specHubOf(location)))
 	}
 	return cmd
@@ -66,10 +76,9 @@ Example:
 func withIntakeRules(intake *cobra.Command, location func() *lymcwd.Location) *cobra.Command {
 	intake.AddCommand(specverb.Command("rules",
 		"print which issues intake takes in, who runs it, and how an untrusted account's issue is vetted",
-		`Print the hub's copy of the intake rule set: which issues intake takes in, who runs it,
-and how an issue from an account the hub does not trust is vetted, with a section for the orch
-and one for the intake agent.
-The rule set is the spec `+specs.BoardIntakeSpecName+`, read at call time from the hub's specs directory.
+		`Can be used to learn how GitHub issues are to be taken in, before taking part in it.
+The rule set has a section for the orch and one for the intake agent.
+It is the spec `+specs.BoardIntakeSpecName+`, read from the hub's specs directory at call time.
 It prints as markdown, not JSON; an error prints as JSON. Takes no payload.
 
 Example:

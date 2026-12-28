@@ -596,13 +596,14 @@ func anchorCommand() *cobra.Command {
 		Args:        cobra.MaximumNArgs(1),
 		Short:       "print a worktree's anchor, or move it to another directory of the warp",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `anchor prints the anchor of <slug>, the acting worktree when it is left out, which
-is the directory of the warp checkout lym works in for it. <slug> names the prime by
-its worktree name, or a pair present on this machine.
+		Long: `Can be used to see or change which directory of the code lym works in, as when a project moves in its repository.
 
-With --set <dir> it moves the worktree's anchor there: its junctions,
-and the content of its records branch, which a single commit on that branch re-roots
-and whose marker names the new directory. <dir> must be a directory the warp checkout
+It prints the anchor of <slug> (default: the acting worktree), the directory of
+the warp checkout lym works in for it. <slug> names the prime by its worktree name,
+or a pair present on this machine.
+
+With --set <dir> it moves the anchor there: the junctions and the content of the
+records branch, re-rooted by one commit whose marker names the new directory. <dir> must be a directory the warp checkout
 tracks, so commit it there first when it is new.
 
 The commit is shared by every machine that checks the records branch out. Their
@@ -615,13 +616,12 @@ The move is refused, naming its way forward, while the board names another machi
 the owner, while the worktree's reed session or strands, its run driver, a batten run or
 an unfinished run are live, and, on Windows, while its dobby is. For the prime it is
 refused while any reed session, batten run or gate slot of the hub is live, or a
-hibernate request is pending in the prime's dobby. It waits out the passes of the
-dobbies it ends, takes the parent lock of the worktree's branch, ends the worktree's
-dobby, or every dobby of this machine for the prime, and starts it again afterwards,
-reporting a start that failed as dobby_start_error with the way forward
-"lym beam start". The prime's move starts the Slack relay again too, which ending
-the dobbies ends, reporting a failed start as relay_start_error.
-It also waits for those owners' hub view actions and board-action runners.
+hibernate request is pending in the prime's dobby. It waits out the passes, hub view
+actions and board-action runners of the dobbies it ends, takes the parent lock of the
+worktree's branch, ends the worktree's dobby, or every dobby of this machine for the
+prime, and starts it again afterwards, reporting a failed start as dobby_start_error
+(way forward "lym beam start"). The prime's move restarts the Slack relay too,
+reporting a failure as relay_start_error.
 
 Start no session, hand pass or "lym beam dobby" in the worktree while it runs, and for
 the prime none in the hub: the verb holds no lock against them.

@@ -23,14 +23,14 @@ func hookWebCmd() *cobra.Command {
 	return hookCommand(&cobra.Command{
 		Use:   shuttleengine.WebHookVerb + " <engine>",
 		Short: "log the web search or page fetch on standard input in the hub's web log (run by the hook)",
-		Long: `hook-web reads the engine's before-tool hook input from standard input. For a
-web search or a page fetch it appends one line to the hub's web log, beside the
-hub's event record in the Bolt checkout: the query or the URL, the calling
-strand, the task that strand serves and the provider's id of the session. It
-finds the hub from the working directory, anywhere under a worktree's anchored
-directory. Any other tool call logs nothing. It prints nothing on success; a
-failure, such as a working directory in no hub, goes to standard error, and the
-exit code is always 0.`,
+		Long: `Can be used to trace afterwards what the hub's agents looked up online, and for which task.
+
+For a web search or page fetch in the before-tool hook input on standard input
+it appends a line to the hub's web log, beside the event record in the Bolt
+checkout: the query or URL, the calling strand, its task and the provider's
+session id. It finds the hub from the working directory, anywhere under a
+worktree's anchored directory. Other tool calls log nothing. A failure, such as
+a directory in no hub, goes to standard error, and the exit code is always 0.`,
 		Args: cobra.ExactArgs(1),
 	}, func(cmd *cobra.Command, args []string) error { return hookWeb(cmd, args[0]) })
 }

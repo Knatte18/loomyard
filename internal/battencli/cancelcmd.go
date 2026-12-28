@@ -52,9 +52,11 @@ func (c *battenCLI) cancelCmd() *cobra.Command {
 		Use:         "cancel <slug>",
 		Short:       "end a run for good, whatever its state, and optionally remove its pair",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `cancel ends the batten run of one slug for good, from the prime or a beam, whatever its state.
-It commits and pushes its intent in batten's record first, so another machine reads a cancel under way.
-It then ends the run's registered processes and strands, stops the tackler strand its marker names,
+		Long: `Can be used to give up on a task whose run is not to be finished, so that nothing goes on working on it.
+
+It runs from the prime or a beam.
+It first commits and pushes its intent in batten's record,
+then ends the run's registered processes and strands, stops its tackler strand,
 clears the board claim, lifts the slug's own pause entries and pushes the records.
 The pair and batten's record are kept by default; the record gains the cancel's finish and the state
 cancelled, and "lym batten cancel <slug> --remove" must run before the slug runs again.

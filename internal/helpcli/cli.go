@@ -20,9 +20,9 @@ func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "help [<command>...]",
 		Short: "print a command's help, or the command index",
-		Long: `Prints the help of the named command; bare "lym help" prints the root's help.
-A word that names no subcommand of the command reached so far is refused.
-"lym help index" prints the command index of this binary.`,
+		Long: `Can be used to learn how a command is called before calling it.
+Bare "lym help" prints the root's help.
+A word that names no subcommand of the command reached so far is refused.`,
 		Annotations: map[string]string{
 			clihelp.AudienceAnnotation:        clihelp.AudienceOperator,
 			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
@@ -79,8 +79,8 @@ func indexCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "index",
 		Short: "print the one-line-per-command index of this binary",
-		Long: `Prints a nested markdown list with one line per command, filtered by the audience annotation each command carries.
-The default audience is operator.`,
+		Long: `Can be used to find the command that does what one needs.
+It prints a nested markdown list, filtered by each command's audience annotation.`,
 		Annotations: map[string]string{
 			clihelp.AudienceAnnotation:        clihelp.AudienceOperator,
 			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,

@@ -83,13 +83,13 @@ func (c *loomCLI) samplerDoneCmd() *cobra.Command {
 		Use:         "sampler-done",
 		Short:       "end a sampler run's build, so the run goes on to its review and description",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `sampler-done sets the run's done flag in its Sampler-Session record. The
-operator, or the sampler agent when the operator asks it to, runs it in the task
-worktree once the work is committed. The Sampler-Session row then ends the
-session and the run goes on through the Code-Review perch, when it is on, and
-Describe. It takes no arguments, and is refused until the row has started its
-session and while the run stands at another row or the worktree has uncommitted
-paths.
+		Long: `Can be used to hand work built in a live session over to the run's review once it is finished.
+
+It sets the done flag of the Sampler-Session record. The operator, or the
+sampler agent when the operator asks it to, runs it in the task worktree once
+the work is committed. The row then ends the session. It is refused until the
+row has started its session, while the run stands at another row and while the
+worktree has uncommitted paths.
 
 Example:
   lym loom sampler-done`,

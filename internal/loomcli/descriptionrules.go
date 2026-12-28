@@ -17,9 +17,10 @@ const descriptionRulesVerb = "description-rules"
 func descriptionRulesCmd() *cobra.Command {
 	return specverb.Command(descriptionRulesVerb,
 		"print the format and content rules every change description follows, a beam's included",
-		`Print the hub's copy of the final-summary spec: the format of a change description,
-the content rules its writers follow and its reviewers check, and a section on a beam's description.
-The rules are the spec `+specs.LoomFinalSummarySpecName+`, read at call time from the hub's specs directory.
+		`Can be used to write or review a change description by the hub's own rules.
+
+It prints the hub's copy of the spec `+specs.LoomFinalSummarySpecName+`: the format,
+the content rules writers follow and reviewers check, and a section on a beam's description.
 It prints as markdown, not JSON; an error prints as JSON.
 It runs from any worktree of the hub, arms no run and writes nothing.
 

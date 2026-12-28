@@ -336,7 +336,9 @@ func postCmd() *cobra.Command {
 		Use:         "post [<receiver>] <text>",
 		Short:       "leave a message for a strand, or reply to one",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `post leaves the text as a message for the receiver strand and prints its id.
+		Long: `Can be used to tell or ask another agent something, or to answer what it asked you.
+
+It prints the message's id.
 A strand shuttle launched with creel's hooks gets the message in full at its
 next tool call or turn end.
 Any other strand gets a typed notice or reminder and reads it with "lym creel read".
@@ -344,17 +346,16 @@ Any other strand gets a typed notice or reminder and reads it with "lym creel re
 lym creel post --reply <id> "<text>" answers message <id> and goes to its
 sender, so no receiver is given. Answer mail from EXTERNAL in your own reply
 text, since such a reply reaches only a waiting post --wait-reply.
-With --wait-reply the call waits for the reply, up to
---timeout, and exits 5 if the message returns undelivered and 1 if creel
+A --wait-reply call exits 5 if the message returns undelivered and 1 if creel
 recorded it unanswered after chasing its holder.
 
-With --parent the text goes to your parent orch, so no receiver is given: from a
-pair its recorded parent's, from a beam or the prime its own, even when down.
+With --parent no receiver is given. The parent orch is, from a pair, its recorded
+parent's, and from a beam or the prime its own, even when down.
 A stopped or unstarted one passes it to a live orch above, else the prime's.
 A run's post goes to its dobby's run relay while the relay tends it.
 
---interrupt stops the receiver's running turn first; it needs a receiver
-shuttle launched with creel's hooks, and the answer says whether it stopped one.
+--interrupt needs a receiver shuttle launched with creel's hooks, and the answer
+says whether it stopped a turn.
 
 A post to a strand or the Slack relay, ly:SLACK, answers receiver_live (and
 delivered for the relay); one not live gets a "creel: warning:" line.
@@ -482,23 +483,23 @@ func injectCmd() *cobra.Command {
 		Use:         "inject <receiver> <text>",
 		Short:       "type a line into an idle strand's pane",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `inject queues the text to be typed into the receiver's pane the moment it is
-idle, and prints the inject's id. EXTERNAL callers, programs and orch strands
-may inject into and interrupt any strand, and any other strand its own only.
+		Long: `Can be used to make an idle agent act on a line at once, or to run a command in it.
 
-The line is typed as [creel] inject #<id> from "<sender>": <text>, so the
-receiver can tell it from the operator's own typing. Only a slash command with
+The text is queued until the receiver's pane is idle, and the inject's id is
+printed. EXTERNAL callers, programs and orch strands may inject into and
+interrupt any strand, and any other strand its own only.
+
+The line is typed as [creel] inject #<id> from "<sender>": <text>.
+Only a slash command with
 no argument, such as /clear, whose name holds only ASCII letters, digits, "-",
 "_" and ":", is typed as it is and runs as a command. Any other text, a command
 with an argument included, is typed under its sender and does not run.
 
---interrupt stops the receiver's running turn first. A receiver a pause covers
-is claimed into the pause and interrupted, so "lym tender resume" gives it its
-resume line, and the inject is held until the resume; an unreadable pause
-record and another sender's hold still refuse it. --ttl sets how long the
-inject waits for an idle receiver before it expires. With --wait the call
-waits for the outcome, up to --timeout: exit 0 when injected, 2 when typed
-but unconfirmed, 3 when expired.
+With --interrupt, a receiver a pause covers is claimed into the pause and
+interrupted, so "lym tender resume" gives it its resume line, and the inject is
+held until the resume; an unreadable pause record and another sender's hold still
+refuse it. With --wait it exits 0 when injected, 2 when typed but unconfirmed,
+3 when expired.
 
 Example:
   lym creel inject ly:impl "stop and run the tests" --interrupt --wait`,
@@ -548,14 +549,15 @@ func interruptCmd() *cobra.Command {
 		Use:         "interrupt <receiver>",
 		Short:       "stop the receiver's running turn",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `interrupt sends the guarded interrupt to the receiver's running turn and
-prints whether it stopped one. A receiver with no running turn is sent
-nothing. EXTERNAL callers, programs and orch strands may inject into and
-interrupt any strand, and any other strand its own only.
+		Long: `Can be used to stop an agent that is working on the wrong thing before it goes further.
 
-A receiver a pause covers is claimed into that pause and then interrupted, so
-"lym tender resume" gives it its resume line. An unreadable pause record and
-another sender's hold refuse the interrupt.
+It prints whether it stopped a turn; a receiver with none running is sent
+nothing. EXTERNAL callers, programs and orch strands may inject into and
+interrupt any strand, any other strand its own only.
+
+A receiver a pause covers is claimed into it first, so "lym tender resume" gives
+it its resume line. An unreadable pause record and another sender's hold refuse
+the interrupt.
 
 Example:
   lym creel interrupt ly:impl`,
@@ -635,15 +637,12 @@ func readCmd() *cobra.Command {
 		Use:         "read",
 		Short:       "print the messages left for the caller and mark them read",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `read prints every unread message left for the caller, oldest first, and then
-marks them read. Each message is a header line naming its id, its sender and
-the reply command, and then its body. The time it was posted is shown once it
-is more than five minutes old. With nothing unread it prints "nothing unread"
-and exits 0.
+		Long: `Can be used to get mail the hooks could not hand you, or to wait for mail to arrive.
 
---from prints only the unread messages from one sender, --wait waits for unread
-mail, up to --timeout, before it reads, and --envelope prints the messages as
-one JSON envelope line with every field, for programs.
+It prints every unread message, oldest first, and then marks them read. Each is a
+header line naming its id, its sender and the reply command, and then its body.
+The posting time is shown once a message is more than five minutes old. With
+nothing unread it prints "nothing unread" and exits 0.
 
 Example:
   lym creel read
@@ -695,8 +694,7 @@ func inboxCmd() *cobra.Command {
 		Use:         "inbox",
 		Short:       "count the caller's unread messages by sender",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `inbox prints how many unread messages each sender has left for the caller,
-without marking anything read.
+		Long: `Can be used to see who has mail waiting for you without marking it read.
 
 Example:
   lym creel inbox`,
@@ -729,13 +727,11 @@ func logCmd() *cobra.Command {
 		Use:         "log",
 		Short:       "show the events of the message journal, without bodies",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `log prints the journal's events, oldest first: who posted, read, injected
-or held, and when. A text inject's line is its subject, and a command inject
-shows its command and argument. It never prints a message body.
+		Long: `Can be used to find out what became of a message: whether it was posted, read or held, and when.
 
---id limits it to one message and the reminders that list it, --from and --to to a sender and a receiver,
-and --since to events after a time: an RFC 3339 timestamp, or a duration
-such as 2h meaning that long ago.
+The journal's events are listed oldest first, never with a message body.
+A text inject's line is its subject, and a command inject shows its command and
+argument.
 
 Example:
   lym creel log --id 12
@@ -833,9 +829,10 @@ func daemonCmd() *cobra.Command {
 		Use:         "daemon --hub-path <path>",
 		Short:       "run the message daemon of one hub",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `daemon serves the hub at --hub-path until it is stopped or its binary is
-replaced, and is what the first creel verb starts. Run beside a live daemon of
-the same hub it says so and exits 0.`,
+		Long: `Can be used to let a hub's agents message each other.
+
+The first creel verb starts it. It ends when stopped or its binary is
+replaced. Beside a live one of its hub it says so and exits 0.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !filepath.IsAbs(hubPath) {

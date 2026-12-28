@@ -28,13 +28,15 @@ func hookPythonAllowedCmd() *cobra.Command {
 		Short:       "exit 0 when the shuttle config allows Python now (run by the python guard hook)",
 		Hidden:      true,
 		Annotations: hookAnnotations(),
-		Long: `hook-python-allowed loads the shuttle config the session's launch read, from the
-working directory, anywhere under the worktree's anchored directory. In a hub with
-a Bolt checkout holding _lym that is the hub's layers; otherwise, as in a standalone
-run, it is the state directory derived for the target. It exits 0 when shuttle.deny_python is false and 1 when
-it is true. It also exits 1 when the config cannot be found, so a guard that
-cannot ask keeps denying. It prints nothing on standard output; a failure goes to
-standard error as a JSON error object.`,
+		Long: `Can be used to let a running session's guard follow the Python setting.
+
+It exits 0 when shuttle.deny_python is false and 1 when it is true or the config
+cannot be found, so such a guard keeps denying. It reads the session launch's
+shuttle config from the working directory, anywhere under the worktree's
+anchored directory: the hub's layers when its Bolt checkout holds
+_lym, and otherwise the state directory derived for the target, as in a
+standalone run. It prints nothing on standard output; a failure goes to standard error
+as a JSON error object.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			allowed, err := pythonAllowed(cmd.Context())

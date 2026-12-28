@@ -16,11 +16,12 @@ func hookAskEndCmd() *cobra.Command {
 	return hookCommand(&cobra.Command{
 		Use:   shuttleengine.AskEndHookVerb + " <engine> <events-file>",
 		Short: "record the end of a call that waited on an answer in a run's events file (run by the hook)",
-		Long: `hook-ask-end reads the engine's after-tool-call hook input from standard input.
-When the call that ended had a permission dialog or question open, it appends that
-end to the run's events file, so the session no longer reads as asking.
-It needs no hub and reads no config. A failure goes to standard error, and the
-exit code is always 0.`,
+		Long: `Can be used to stop a session reading as asking once its question is settled.
+
+When the ended call in the after-tool-call hook input on standard input had a
+permission dialog or question open, it records that end in the run's events
+file. It needs no hub or config. A failure goes to standard error; the exit code
+is always 0.`,
 		Args: cobra.ExactArgs(2),
 	}, func(cmd *cobra.Command, args []string) error {
 		recorder, payload, err := hookInput(cmd, args[0], shuttleengines.AskEndRecorder, "ask-end hook")

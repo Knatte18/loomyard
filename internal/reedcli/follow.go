@@ -34,12 +34,11 @@ func (c *reedCLI) followCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "follow",
 		Short: "turn follow on for a tmux session and select its relevant window",
-		Long: `follow turns the follow state of the told session on and selects the
-session's relevant window: the newest live agent window, else the
-lowest-index overview window.
-It reads no working directory, no config and no state, and prints nothing
-on success: the status bar's follow button calls it through tmux's
-run-shell.
+		Long: `Can be used to keep a session's view on its newest work without picking windows by hand.
+
+It selects the newest live agent window, else the lowest-index overview
+window. It prints nothing on success: the status bar's follow button
+calls it through tmux's run-shell.
 
 Example:
   lym reed follow --socket /tmp/tmux-1000/default --session my-worktree --tmux /usr/bin/tmux`,

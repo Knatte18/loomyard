@@ -30,19 +30,18 @@ func hookWaitCmd() *cobra.Command {
 		Short:       "hold the caller strand's idle waiter until the daemon wakes it with its mail (run by the hook)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `hook-wait reads the engine's hook input from standard input and holds the
-caller strand's idle waiter open on the daemon, with no timeout of its own: the
-hook entry's timeout bounds it. When the daemon wakes the idle strand with its
-mail, hook-wait writes the claimed [creel] lines to standard error as the
-engine's wake text, acknowledges them and exits with the engine's wake code, 2
-for Claude, which wakes the session with the mail. An engine no hook exit wakes,
-Codex, starts the woken turn with the lines itself before they are
-acknowledged, and hook-wait then exits 0. The wait is never resumed
-once a ring reached it. A call from a subagent or fork, a waiter a newer one
-superseded, an unreachable daemon, any refusal, a ring whose lines could not be
-written and a ring whose acknowledgement could not be sent exit 0 and print
-nothing more, so the waiter exits with the wake code only once it wrote the
-lines and sent the acknowledgement, whether or not the daemon confirmed it.`,
+		Long: `Can be used to wake an idle agent with its mail as soon as it arrives.
+
+It reads the engine's hook input on standard input and waits with no timeout of
+its own: the hook entry's bounds it. On the daemon's wake it writes the claimed
+[creel] lines to standard error as the wake text, acknowledges them and exits
+with the engine's wake code, 2 for Claude. For an engine no hook exit wakes,
+Codex, it starts the woken turn with the lines before acknowledging them, and
+exits 0. The wait is never resumed once a ring reached it. A call from a
+subagent or fork, a superseded waiter, an unreachable daemon, any refusal, and a
+ring whose lines or acknowledgement could not be sent exit 0 and print nothing
+more, so it exits with the wake code only after writing the lines and sending the
+acknowledgement, confirmed or not.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clihelp.SetExit(cmd.Context(), hookWait(cmd, args[0]))

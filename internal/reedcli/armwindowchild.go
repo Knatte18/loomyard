@@ -32,7 +32,9 @@ func (c *reedCLI) armWindowCmd() *cobra.Command {
 		Short:       "plan a terminal window's desktop before its launch, so it opens there",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Args:        cobra.NoArgs,
+		Long: `Can be used to have a new terminal window appear on the right desktop, with no jump after it opens.
+It succeeds even when it set no desktop, and then names no script.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

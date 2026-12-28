@@ -254,9 +254,11 @@ func (c *orchCLI) watchCmd() *cobra.Command {
 		Short:       "run the orchestrator watcher daemon (launched by start)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `watch polls the orchestrator session and runs the handoff cycle until the strand
-is gone or it is signalled. start launches it detached with its output in watch.log.
-A second watcher finding the first alive reports already_running and exits.`,
+		Long: `Can be used to keep an orch going past what one context holds, unattended.
+
+It runs until the strand is gone or it is signalled.
+Its detached launch logs to watch.log.
+A second watcher reports already_running and exits.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

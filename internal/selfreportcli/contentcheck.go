@@ -37,14 +37,11 @@ const contentRuleCommand = "lym selfreport " + contentRuleVerb
 func contentRuleCmd() *cobra.Command {
 	return specverb.Command(contentRuleVerb,
 		"print the rule on what a report to LoomYard's public repository may hold",
-		`Print the hub's copy of the rule on what a report may hold, which create and
-propose follow: what it describes, what it may quote and what it never names.
-The rule is the spec `+specs.SelfreportContentSpecName+`, read at call time from the hub's specs directory.
-It prints as markdown, not JSON; an error prints as JSON.
-It runs from any directory of a hub, and from anywhere in an agent's session, and writes nothing.
+		`Can be used to learn what must stay out of a report before writing one that becomes public.
 
-Example:
-  `+contentRuleCommand,
+It prints the hub's copy of the spec `+specs.SelfreportContentSpecName+`, which create and
+propose follow. It prints as markdown, not JSON; an error prints as JSON.
+It runs from any directory of a hub, and from anywhere in an agent's session, and writes nothing.`,
 		specs.SelfreportContentSpecName, hubOfContentRule)
 }
 

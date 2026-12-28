@@ -419,15 +419,17 @@ func (c *loomCLI) peersCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   peersGroup,
 		Short: "list the other in-flight runs of this hub and the parent's landed commits",
-		Long: `peers lists every other run in flight in this hub: each board task holding
-a run status, whatever its state, except this worktree's own. Each peer line
+		Long: `Can be used to see other work under way, so a task neither collides with it nor repeats it.
+
+It lists each board task holding a run status, whatever its state, except this
+worktree's own. Each peer line
 carries the slug, title, status, row (the 1-based position of its producer in
 the peer's own recipe, 0 when the recipe has no such row), parent branch, the paths
 the peer changed since it forked, whether it holds a decision record and a
-plan, and what could not be read. From a task worktree the output also gives
-own_row, this run's own position by the same rule, and lists the commits on
-this worktree's parent branch since it forked, as short SHA and subject,
-newest first. It reads and writes nothing else, and refuses in a hub with no board.
+plan, and what could not be read. From a task worktree it also gives own_row,
+this run's row, and parent_commits, the commits on its parent branch since it
+forked, as short SHA and subject, newest first.
+It writes nothing and refuses in a hub with no board.
 
 Outside a lym worktree, a bare call lists the verbs instead.
 
@@ -451,11 +453,11 @@ Example:
 		Use:         "show <slug> --record <value>",
 		Short:       "print one peer's decision record or plan",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `show prints the named peer's record under a content key: the decision record
-for --record decision, the plan's 00-overview.md for --record plan. It refuses
-an unknown slug, a task holding no run status, this worktree's own slug, an
-unknown record name and a record the peer does not have yet, each naming its
-way forward.
+		Long: `Can be used to check another run's choices where its work may overlap yours.
+
+It prints the record under content; the plan is its 00-overview.md.
+It refuses an unknown slug, a task with no run status, this worktree's own slug,
+an unknown record and one the peer does not have yet.
 
 Example:
   lym loom peers show <slug> --record plan`,

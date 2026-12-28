@@ -131,17 +131,17 @@ func (c *loomCLI) autorunApproveCmd() *cobra.Command {
 		Use:         "autorun-approve",
 		Short:       "approve, from a host shell, the editor and direnv autorun files the task's change lands",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `autorun-approve approves the autorun files the task's change adds or
-changes, as they stand at the task head: files an editor or direnv runs on its
-own when a directory is opened or entered, such as .vscode/tasks.json,
+		Long: `Can be used to let a change that adds files which run on their own land, after a person has read them.
+
+It approves, as they stand at the task head, the files the change adds or changes
+that an editor or direnv runs on its own, such as .vscode/tasks.json,
 .vscode/settings.json, .envrc and .idea/. Finalize halts such a change until
 the operator approves it, so review each listed file in the task worktree first.
 
-Run it in the task worktree from a host shell, then lym loom resume. It is
+Run it in the task worktree, then lym loom resume. It is
 refused in a lym agent session and while the worktree has uncommitted paths.
 A later change to any autorun file needs a new approval, and an approval of a
 symlink or a nested repository holds at its head alone.
-It takes no arguments.
 
 Example:
   lym loom autorun-approve`,

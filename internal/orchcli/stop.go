@@ -168,15 +168,14 @@ func (c *orchCLI) stopCmd() *cobra.Command {
 		Use:         "stop",
 		Short:       "remove the orchestrator strand",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `stop removes the recorded orchestrator strand when reed tracks it. An untracked
+		Long: `Can be used to take the orch down while keeping its session for a later start.
+
+It removes the recorded strand when reed tracks it. An untracked
 or unrecorded strand reports removed: false rather than an error. So does a
 worktree with no reed session. The watcher
 exits on its own once the strand is gone, and the next start resumes the
-recorded session under the account it ran on: stop first records the session's
-run as interrupted, which keeps its run directory until that resume. stop
-holds start.lock around the removal, so a status
-restart (watcher_restarted) never binds a watcher to a strand stop is removing;
-it waits for a running start or orch relaunch up to a minute, then refuses and
+recorded session under the account it ran on.
+stop waits for a running start or orch relaunch up to a minute, then refuses and
 names the lock.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

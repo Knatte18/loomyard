@@ -33,21 +33,20 @@ func proposeCommand() *cobra.Command {
 		Use:         "propose <title>",
 		Short:       "put a LoomYard issue on the hub's board for the operator to file",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `propose files a report as a user note on the board of the calling agent's own
+		Long: `Can be used to hand the operator a report ready to file, where agents may not file one themselves.
+
+It files a user note on the board of the calling agent's own
 hub, with the exact title and text and the command that files it as an issue on
 the ` + selfreportengine.TargetRepo + ` GitHub repository. It sends nothing to GitHub.
 
-It is for an agent's session in a hub whose ` + selfreportconfig.KeyName() + ` is "ask", where
-create is refused, and it takes the flags create takes. The same title, text and
+It is for an agent's session where ` + selfreportconfig.KeyName() + ` is "ask";
+it takes create's flags. The same title, text and
 labels give one note. A note the operator has closed stays closed until a board
 prune removes it, and the report can be proposed anew after that.
 
 Before you write a report, read what it may hold: ` + contentRuleCommand + `
 A report that holds a secret, a home path, the login name or a name of the hub
-is refused.
-
-Example:
-  lym selfreport propose "Crash on empty board" --body-file report.md`,
+is refused.`,
 		Args: cobra.ExactArgs(1),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			return runPropose(out, args[0], cmd)

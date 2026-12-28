@@ -134,15 +134,13 @@ func (c *heddleCLI) listCmd() *cobra.Command {
 		Use:         "list",
 		Short:       "list every entry in render order with its layer, order and targets",
 		Annotations: operatorAnnotation,
-		Long: `Prints every entry in render order with its slug, layer, order, targets and
-condition, without its text: the entries lym ships first, layer shipped, then
-the repository's, layer repository. A shipped entry whose text the hub's
+		Long: `Can be used to see which instructions the hub's agents get, and where each comes from.
+
+Entries come without their text, those lym ships first (layer shipped), then the
+repository's (layer repository). A shipped entry whose text the hub's
 override replaces is marked overridden. An override file that does not load is
 reported in warnings and ignored. file_targets names each file target and the files it renders into at a
-worktree's anchor.
-
-Example:
-  lym heddle list`,
+worktree's anchor.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			layers, err := heddleengine.ReadLayers(c.boltDir)
@@ -169,13 +167,11 @@ func (c *heddleCLI) getCmd() *cobra.Command {
 		Use:         "get <slug>",
 		Short:       "print one entry in full",
 		Annotations: operatorAnnotation,
-		Long: `Prints the entry with the given slug in full, its layer and text included,
-a shipped entry with the text renders use now. A repository entry that shares
-the slug of a shipped one is printed in shadowed, and an override file that does
-not load is reported in warnings and ignored.
+		Long: `Can be used to read one instruction in full, as before changing or overriding it.
 
-Example:
-  lym heddle get house-rules`,
+A shipped entry has the text renders use now. A repository entry sharing a
+shipped slug is printed in shadowed, and an override file that does not load is
+ignored and named in warnings.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			layers, err := heddleengine.ReadLayers(c.boltDir)
@@ -215,20 +211,14 @@ func (c *heddleCLI) setCmd() *cobra.Command {
 		Use:         "set <slug>",
 		Short:       "create an entry or change the fields given",
 		Annotations: operatorAnnotation,
-		Long: `Creates the repository entry with the given slug, or changes the fields given
+		Long: `Can be used to give the repository's agents a rule of your own, or to change one.
+
+It creates the repository entry with the given slug, or changes the fields given
 of an existing one. A new entry needs --text-file, --order and --targets, and
 none may take a slug lym ships.
 
-  --text-file <path>     the entry's text from a file, or from stdin for -
-  --order <n>            the entry's place in render order
-  --targets <a,b>        the targets the entry is delivered to
-  --when-tracks <glob>   render the entry only in a repository that tracks a
-                         file matching glob, such as *.ipynb; an empty glob
-                         clears the condition
-  --layer lym            override the text of the shipped entry with the given
-                         slug instead; it takes --text-file alone, and only a
-                         hub that sets ` + lymOverrideName() + ` takes it
-  --no-render            skip the render into the hub's worktrees
+--layer lym overrides the text of the shipped entry with the given slug instead;
+it takes --text-file alone, and only a hub that sets ` + lymOverrideName() + ` takes it.
 
 ` + fileTargetHelp() + `
 claude-file reaches Claude sessions alone, codex-file Codex sessions alone, and
@@ -313,17 +303,16 @@ func (c *heddleCLI) removeCmd() *cobra.Command {
 		Use:         "remove <slug>",
 		Short:       "remove an entry",
 		Annotations: operatorAnnotation,
-		Long: `Removes the repository entry with the given slug, saves the store under the
-Bolt write lock with HEDDLE.md and the files it indexes rendered beside it, renders every file target
-into every live worktree of the hub and prints the worktrees rendered and
-failed and render_warnings, and lets the board's detached Bolt sync commit and push the store
-and those files. --no-render skips the render into the worktrees.
+		Long: `Can be used to stop giving agents an instruction, or to undo an override of one lym ships.
+
+It removes the repository entry, saves the store with its HEDDLE.md files,
+renders every file target into every live worktree and prints the worktrees
+rendered and failed and render_warnings. The detached Bolt sync commits and pushes those files.
 A slug lym ships is refused unless the repository holds an entry under it.
 With --layer lym it removes the hub's override of the shipped entry instead,
 whatever ` + lymOverrideName() + ` holds.
 
 Examples:
-  lym heddle remove house-rules
   lym heddle remove lym-batching --layer lym`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -348,15 +337,13 @@ func (c *heddleCLI) showCmd() *cobra.Command {
 		Use:         "show <target>",
 		Short:       "print what a target renders to now for the current worktree",
 		Annotations: operatorAnnotation,
-		Long: `Prints the text the named target renders to now for the current worktree and
-writes nothing. codex-file opens with the anchor's AGENTS.md when there is one
-and never carries its CLAUDE.md; claude-file imports the anchor's AGENTS.md
-when it holds no CLAUDE.md. agents-file and agents-prompt are refused, since their entries
-render into other targets: claude-file and codex-file, or claude-prompt and
-codex-prompt; show one of those instead.
+		Long: `Can be used to check what an agent is told, as after an entry changes.
 
-Example:
-  lym heddle show claude-file`,
+It writes nothing. codex-file opens with the anchor's AGENTS.md when there is one
+and never carries its CLAUDE.md; claude-file imports the anchor's AGENTS.md
+when it holds no CLAUDE.md. agents-file and agents-prompt are refused: their
+entries render into claude-file and codex-file, or claude-prompt and
+codex-prompt.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			text, err := c.renderer.Show(c.boltDir, args[0], c.location.AnchorPath())
@@ -375,13 +362,11 @@ func (c *heddleCLI) renderCmd() *cobra.Command {
 		Use:         "render [<worktree>]",
 		Short:       "render every file target into a worktree of the hub",
 		Annotations: operatorAnnotation,
-		Long: `Renders every file target into the anchor directory of the named worktree of
-the current hub, the current one by default. The name is the last element of a path lym fabric list
-prints. The worktree's exclude lines are seeded first, and the files written
-and removed and the render's warnings are printed.
+		Long: `Can be used to give a running worktree the current instruction files, as after a failed render.
 
-Example:
-  lym heddle render`,
+<worktree> is the last element of a path lym fabric list prints, by default the
+current one. It seeds the exclude lines and prints the files written and removed
+and the warnings.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			location := c.location
@@ -420,13 +405,11 @@ func glossaryCmd() *cobra.Command {
 		Use:         glossaryVerb,
 		Short:       "print lym's full glossary",
 		Annotations: operatorAnnotation,
-		Long: `Prints lym's full glossary, which lym ships in its binary: one line per lym
-term, with its meaning and the words never to use for it. An orch session's
-prompt carries only the core of the glossary, the terms in everyday use, so a
-session reads the rest here. It needs no hub and writes nothing.
+		Long: `Can be used to find out what a lym term means and which word to write for it.
 
-Example:
-  lym heddle glossary`,
+It prints one line per term, with its meaning and the words never to use for it.
+An orch session's prompt carries only the terms in everyday use.
+It needs no hub and writes nothing.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, _ = io.WriteString(cmd.OutOrStdout(), heddleengine.Glossary())

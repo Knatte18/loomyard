@@ -17,10 +17,11 @@ const callRulesVerb = "call-rules"
 func callRulesCmd() *cobra.Command {
 	return specverb.Command(callRulesVerb,
 		"print the rules of the calls made on a run: escalation causes, recording a call, a closed scope",
-		`Print the hub's copy of the run-calls spec: what each cause of a review escalation means,
-who settles a run-level call, how a call is recorded before and after the task's scope closes,
-and what the run's parent and the arbiter each do at a review escalation.
-The rules are the spec `+specs.LoomRunCallsSpecName+`, read at call time from the hub's specs directory.
+		`Can be used to settle or record a call on a run by the same rules as every other session.
+
+It prints the hub's copy of the spec `+specs.LoomRunCallsSpecName+`: what each
+review escalation cause means, who settles a run-level call, how one is recorded before and after
+the task's scope closes, and what parent and arbiter do at an escalation.
 It prints as markdown, not JSON; an error prints as JSON.
 It runs from any worktree of the hub, arms no run and writes nothing.
 
