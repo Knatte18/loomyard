@@ -45,7 +45,7 @@
 // and the call then fails with that context's error.
 // Cancelled work is therefore never left waiting on a pause.
 //
-// The package imports the standard library and `internal/state` only.
+// The package imports the standard library, `internal/fsx` and `internal/state` only.
 // Update keeps every key of the file that the record types do not declare,
 // so such a key survives a rewrite by an older binary.
 package pauserecord

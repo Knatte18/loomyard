@@ -48,7 +48,7 @@ func TestCopyNotes_CopiesOnlyNotesNotSkipped(t *testing.T) {
 	writeFile(t, filepath.Join(src, ReportFileName), "report")
 	writeFile(t, filepath.Join(src, "covered.json"), "{}")
 	writeFile(t, filepath.Join(src, "nested", "c.md"), "nested note")
-	writeFile(t, filepath.Join(dst, "a.md"+copyTempSuffix), "partial")
+	writeFile(t, filepath.Join(dst, ".tmp-123"), "partial")
 
 	var renamed []string
 	if err := CopyNotes(src, dst, []string{"handed.md"}, func(name string) { renamed = append(renamed, name) }); err != nil {
@@ -95,7 +95,8 @@ func TestIsCopyTempName(t *testing.T) {
 		file string
 		want bool
 	}{
-		{"TempName", "note.md.copying", true},
+		{"TempName", ".tmp-123", true},
+		{"EarlierTempName", "note.md.copying", true},
 		{"Note", "note.md", false},
 		{"Report", ReportFileName, false},
 	}

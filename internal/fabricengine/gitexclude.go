@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 )
@@ -63,8 +64,8 @@ func mutateGitExclude(repo *gitrepo.Repo, repoDir string, rewrite func(content s
 		return excludePath, false, nil
 	}
 
-	if err := writeFileAtomically(excludePath, []byte(updated), 0o644); err != nil {
-		return excludePath, false, err
+	if err := fsx.AtomicWriteInExistingDir(excludePath, []byte(updated), 0o644); err != nil {
+		return excludePath, false, fmt.Errorf("write exclude file: %w", err)
 	}
 	return excludePath, true, nil
 }
@@ -99,32 +100,3 @@ func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath str
 // scratchDirName is the directory name agents keep scratch files under, at a warp worktree's anchor.
 // It is agent scratch, not lym state, so it does not belong among the names of lym's state directories.
 const scratchDirName = ".scratch"
-
-// writeFileAtomically replaces path with content at mode.
-// A concurrent reader observes either the whole old file or the whole new one.
-func writeFileAtomically(path string, content []byte, mode os.FileMode) error {
-	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".lym-*")
-	if err != nil {
-		return fmt.Errorf("create temp file beside %s: %w", path, err)
-	}
-	tempPath := temp.Name()
-
-	if _, err := temp.Write(content); err != nil {
-		_ = temp.Close()
-		_ = os.Remove(tempPath)
-		return fmt.Errorf("write temp file %s: %w", tempPath, err)
-	}
-	if err := temp.Close(); err != nil {
-		_ = os.Remove(tempPath)
-		return fmt.Errorf("close temp file %s: %w", tempPath, err)
-	}
-	if err := os.Chmod(tempPath, mode); err != nil {
-		_ = os.Remove(tempPath)
-		return fmt.Errorf("chmod temp file %s: %w", tempPath, err)
-	}
-	if err := os.Rename(tempPath, path); err != nil {
-		_ = os.Remove(tempPath)
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return nil
-}

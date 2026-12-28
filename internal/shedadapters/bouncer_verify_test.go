@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -66,7 +68,7 @@ func TestBouncer_FixVerification(t *testing.T) {
 		closedByJudge bool
 		// spawnError makes the verifier's run fail.
 		spawnError bool
-		// blockLedgerRewrite makes the ledger's temporary sibling unwritable.
+		// blockLedgerRewrite makes the run directory read-only from the verifier's run until the escalation's halt.
 		blockLedgerRewrite bool
 		wantOutcome        shedengine.Outcome
 		wantCause          EscalationCause
@@ -125,6 +127,9 @@ func TestBouncer_FixVerification(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if tt.blockLedgerRewrite && (runtime.GOOS == "windows" || os.Geteuid() == 0) {
+				t.Skip("permission bits do not block a write in a directory on Windows or for root")
+			}
 			hardNames := tt.hardNames
 			if hardNames == "" {
 				hardNames = "F1"
@@ -151,6 +156,9 @@ func TestBouncer_FixVerification(t *testing.T) {
 					return shuttleengine.Result{}, errors.New("the verifier could not start")
 				case tt.verification != "":
 					_ = os.WriteFile(spec.OutputFiles[0], []byte(tt.verification), 0o644)
+					if tt.blockLedgerRewrite {
+						permkit.Chmod(t, filepath.Dir(spec.OutputFiles[0]), 0o555)
+					}
 				}
 				return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
 			}
@@ -192,9 +200,7 @@ func TestBouncer_FixVerification(t *testing.T) {
 				}
 			}
 			if tt.blockLedgerRewrite {
-				if err := os.Mkdir(ledgerPath(cfg.RunDir, 2)+".tmp", 0o755); err != nil {
-					t.Fatalf("Mkdir(ledger temporary) = %v; want nil", err)
-				}
+				cfg.OnHalt = func() error { return os.Chmod(cfg.RunDir, 0o755) }
 			}
 			b, err := NewBouncer(cfg)
 			if err != nil {

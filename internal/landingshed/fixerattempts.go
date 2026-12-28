@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -155,7 +156,10 @@ func WriteFixerAttempts(path string, rec FixerAttempts) error {
 	if err != nil {
 		return fmt.Errorf("landingshed: encode fixer attempts: %w", err)
 	}
-	return writeBytesAtomic(path, "fixer-attempts", data)
+	if err := fsx.AtomicWriteBytes(path, data); err != nil {
+		return fmt.Errorf("landingshed: write fixer attempts: %w", err)
+	}
+	return nil
 }
 
 // RemoveFixerAttempts removes the record at path; an absent file is no error.

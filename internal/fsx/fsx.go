@@ -47,16 +47,21 @@ func PathGuard(relPath string) error {
 	return nil
 }
 
-// AtomicWriteBytes writes data to an absolute file path atomically.
+// AtomicWriteBytes writes data to an absolute file path atomically, creating the file's directory when it is missing.
+// Only the user may read or write the file.
 // Concurrent readers never see a partial write.
 func AtomicWriteBytes(absPath string, data []byte) error {
-	dir := filepath.Dir(absPath)
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
 		return fmt.Errorf("mkdir: %w", err)
 	}
+	return AtomicWriteInExistingDir(absPath, data, 0o600)
+}
 
-	tmpFile, err := os.CreateTemp(dir, TempPrefix)
+// AtomicWriteInExistingDir writes data to an absolute file path atomically and gives the file exactly mode.
+// The file's directory must exist: it is never created, so a write never brings a removed directory back.
+// Concurrent readers never see a partial write.
+func AtomicWriteInExistingDir(absPath string, data []byte, mode os.FileMode) error {
+	tmpFile, err := os.CreateTemp(filepath.Dir(absPath), TempPrefix)
 	if err != nil {
 		return fmt.Errorf("create temp: %w", err)
 	}
@@ -69,6 +74,9 @@ func AtomicWriteBytes(absPath string, data []byte) error {
 	}
 	if err := tmpFile.Close(); err != nil {
 		return fmt.Errorf("close: %w", err)
+	}
+	if err := os.Chmod(tmpPath, mode); err != nil {
+		return fmt.Errorf("chmod: %w", err)
 	}
 
 	if err := os.Rename(tmpPath, absPath); err != nil {

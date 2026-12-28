@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/planparser"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -402,7 +402,7 @@ func restorePlan(deps ResetDeps, rev string) error {
 		}
 	}
 	for name, data := range names {
-		if err := runplan.WriteFileAtomic(planDir, filepath.Join(planDir, name), data); err != nil {
+		if err := fsx.AtomicWriteInExistingDir(filepath.Join(planDir, name), data, 0o644); err != nil {
 			return fmt.Errorf("weaver: reset: restore plan file %s: %w", name, err)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -179,21 +180,7 @@ func writeJSONAtomic(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	_, writeErr := temp.Write(data)
-	closeErr := temp.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		_ = os.Remove(temp.Name())
-		return err
-	}
-	if err := os.Rename(temp.Name(), path); err != nil {
-		_ = os.Remove(temp.Name())
-		return err
-	}
-	return nil
+	return fsx.AtomicWriteInExistingDir(path, data, 0o600)
 }
 
 // readRecordFile returns the record at path, found false when none exists.

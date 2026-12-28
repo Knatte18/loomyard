@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -247,7 +248,7 @@ func (r *describeReview) check() (shuttleengine.GateResult, error) {
 // RecordReprompt writes the sent record once the findings reached the writer.
 // A failed write is logged, and the findings may then reach the writer a second time.
 func (r *describeReview) RecordReprompt() {
-	if err := writeBytesAtomic(r.files.sent, "describe-review-sent", []byte("sent\n")); err != nil {
+	if err := fsx.AtomicWriteBytes(r.files.sent, []byte("sent\n")); err != nil {
 		logger.Warn("landingshed: the describe review's sent record could not be written", "path", r.files.sent, "error", err)
 	}
 }
@@ -256,7 +257,10 @@ func (r *describeReview) RecordReprompt() {
 func (r *describeReview) releaseReviewer() error {
 	_, err := os.Stat(r.files.ready)
 	if errors.Is(err, fs.ErrNotExist) {
-		return writeBytesAtomic(r.files.ready, "describe-review-ready", []byte("ready\n"))
+		if err := fsx.AtomicWriteBytes(r.files.ready, []byte("ready\n")); err != nil {
+			return fmt.Errorf("landingshed: write the describe review's ready record: %w", err)
+		}
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("landingshed: stat the describe review's ready record %s: %w", r.files.ready, err)

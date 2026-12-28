@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -386,14 +387,8 @@ func writeLedger(runDir string, round int, ledger ledgerFile) error {
 	if err != nil {
 		return err
 	}
-	path := ledgerPath(runDir, round)
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, content, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(ledgerPath(runDir, round), content, 0o644); err != nil {
 		return fmt.Errorf("write ledger of round %d: %w", round, err)
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		_ = os.Remove(temporary)
-		return fmt.Errorf("replace ledger of round %d: %w", round, err)
 	}
 	return nil
 }

@@ -113,8 +113,6 @@ var destructiveGuardAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/destroy.go", Why: "the gate's own file — the one file the invariant permits to perform a destructive primitive"},
 	{Key: "internal/fabricengine/boltsquash.go", Why: "its one .UpdateRemoteBranchLeased( call is the leased push of the board's squashed history, " +
 		"which git refuses whenever origin moved off the tip the verb read and verified"},
-	{Key: "internal/fabricengine/gitexclude.go", Why: "writeFileAtomically's os.Remove(tempPath) cleans up a temp file the same function created " +
-		"under a repo-wide flock, never operator content"},
 	{Key: "internal/fabricengine/pendingflags.go", Why: "takePending's os.Remove(taken) deletes the pending-push flag file it renamed to a name private to the call one line earlier, " +
 		"a fabric-internal marker in the records worktree's untracked lock directory, never operator content"},
 	{Key: "internal/fabricengine/pushlockholder.go", Why: "holdPushLock's release os.Remove(path) deletes the holder record the same function wrote beside fabric.push.lock, " +

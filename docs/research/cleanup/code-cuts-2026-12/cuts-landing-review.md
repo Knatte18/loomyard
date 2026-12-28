@@ -8,6 +8,7 @@ status: open
 outcome: >-
   open; the conflict-marker scan that failed on a line over 1 MiB is fixed,
   the landed commit handed on after a merge on GitHub is now the one the landing record settles on,
+  finding 2, the shared atomic file write, is made (`cuts-one-atomic-write`),
   and the other findings stand as written.
 ```
 

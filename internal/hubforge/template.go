@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -622,25 +623,10 @@ func copyLooseObjects(src, dst string) error {
 // writeFileAtomically writes data to path and creates its directory as needed.
 // A reader sees the old file or the whole new one.
 func writeFileAtomically(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(dir, "tmp_write_*")
-	if err != nil {
-		return err
-	}
-	_, writeErr := temp.Write(data)
-	closeErr := temp.Close()
-	if err := errors.Join(writeErr, closeErr, os.Chmod(temp.Name(), perm)); err != nil {
-		_ = os.Remove(temp.Name())
-		return err
-	}
-	if err := os.Rename(temp.Name(), path); err != nil {
-		_ = os.Remove(temp.Name())
-		return err
-	}
-	return nil
+	return fsx.AtomicWriteInExistingDir(path, data, perm)
 }
 
 // SharedHub returns the template's own hub for a test that only reads it:

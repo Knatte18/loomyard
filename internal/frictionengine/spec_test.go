@@ -99,7 +99,7 @@ func TestScanRuns(t *testing.T) {
 	t.Run("NotesBySlugThenName", func(t *testing.T) {
 		t.Parallel()
 		runs := filepath.Join(t.TempDir(), "runs")
-		for _, rel := range []string{"beta/z.md", "beta/a.md", "alpha/n.md", "alpha/n.md.copying", "gamma/.keep"} {
+		for _, rel := range []string{"beta/z.md", "beta/a.md", "alpha/n.md", "alpha/.tmp-123", "gamma/.keep"} {
 			path := filepath.Join(runs, rel)
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -476,38 +477,11 @@ func (e *Engine) removeLaunchScripts(guids []string) {
 	}
 }
 
-// writeLaunchScript atomically writes content to path with mode 0o644.
+// writeLaunchScript atomically writes content to path with mode 0o644, creating the directory when it is missing.
 // The file is sourced, never executed, so it carries no exec bit.
 func writeLaunchScript(path, content string) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	renamed := false
-	defer func() {
-		if !renamed {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.WriteString(content); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	// os.CreateTemp creates the file with mode 0o600.
-	if err := os.Chmod(tmpName, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return err
-	}
-	renamed = true
-	return nil
+	return fsx.AtomicWriteInExistingDir(path, []byte(content), 0o644)
 }

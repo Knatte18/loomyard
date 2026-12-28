@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
@@ -39,7 +40,7 @@ func InstallPostCheckoutHook() error {
 	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
 		return fmt.Errorf("create lym's git hooks directory %s: %w", hooksDir, err)
 	}
-	if err := writeFileAtomically(hookPath, []byte(postCheckoutScript), 0o755); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(hookPath, []byte(postCheckoutScript), 0o755); err != nil {
 		return fmt.Errorf("write the post-checkout hook %s: %w", hookPath, err)
 	}
 	return nil

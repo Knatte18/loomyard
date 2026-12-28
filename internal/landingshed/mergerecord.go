@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/pattern"
 )
@@ -84,33 +85,8 @@ func WriteMergeRecord(path string, rec MergeRecord) error {
 	if err != nil {
 		return fmt.Errorf("landingshed: encode merge record: %w", err)
 	}
-	return writeBytesAtomic(path, "merge-record", data)
-}
-
-// writeBytesAtomic writes data to path atomically.
-// It creates the parent directory, and kind names the record in error messages.
-func writeBytesAtomic(path, kind string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("landingshed: create %s directory: %w", kind, err)
-	}
-	tmp, err := os.CreateTemp(dir, "."+kind+"-*.tmp")
-	if err != nil {
-		return fmt.Errorf("landingshed: create %s temp file: %w", kind, err)
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmpName)
-		return fmt.Errorf("landingshed: write %s: %w", kind, err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("landingshed: close %s temp file: %w", kind, err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		os.Remove(tmpName)
-		return fmt.Errorf("landingshed: replace %s: %w", kind, err)
+	if err := fsx.AtomicWriteBytes(path, data); err != nil {
+		return fmt.Errorf("landingshed: write merge record: %w", err)
 	}
 	return nil
 }

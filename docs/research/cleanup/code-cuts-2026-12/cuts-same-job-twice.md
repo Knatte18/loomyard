@@ -12,7 +12,8 @@ outcome: >-
   and a record with no start time is read by its id;
   both faults of `early-merge-leaves-ignored-files` are fixed: the early merge removes ignored leftovers,
   and the PR-Review gate reruns once and names a watchdog quit;
-  `gatecli`, `slackengine` and `adoptcli` keep their own copies, and the other cuts stand as written.
+  `gatecli`, `slackengine` and `adoptcli` keep their own copies;
+  cut 5, one atomic file write, is made (`cuts-one-atomic-write`), and the other cuts stand as written.
 ```
 
 This study looked across the whole program for mechanisms that exist more than once:

@@ -9,19 +9,20 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // NoteExtension is the file extension of every friction note.
 const NoteExtension = ".md"
 
-// copyTempSuffix ends the temp name of a note while it is being copied.
-// The temp name has no note extension, so it is not read as a note.
-const copyTempSuffix = ".copying"
+// earlierCopyTempSuffix ends the temp name an earlier build gave a note being copied.
+const earlierCopyTempSuffix = ".copying"
 
 // IsCopyTempName reports whether name is the temp name of a note being copied.
 // A file under such a name may hold a partial copy.
 func IsCopyTempName(name string) bool {
-	return strings.HasSuffix(name, copyTempSuffix)
+	return strings.HasPrefix(name, fsx.TempPrefix) || strings.HasSuffix(name, earlierCopyTempSuffix)
 }
 
 // CopyNotes copies every note of srcDir into dstDir, creating dstDir when it is absent.
@@ -85,12 +86,9 @@ func copyNote(srcPath, dstDir, name string) error {
 	if err != nil {
 		return fmt.Errorf("friction: read note %s: %w", srcPath, err)
 	}
-	tempPath := filepath.Join(dstDir, name+copyTempSuffix)
-	if err := os.WriteFile(tempPath, data, 0o644); err != nil {
-		return fmt.Errorf("friction: write note copy %s: %w", tempPath, err)
-	}
-	if err := os.Rename(tempPath, filepath.Join(dstDir, name)); err != nil {
-		return fmt.Errorf("friction: rename note copy %s into place: %w", tempPath, err)
+	path := filepath.Join(dstDir, name)
+	if err := fsx.AtomicWriteInExistingDir(path, data, 0o644); err != nil {
+		return fmt.Errorf("friction: write note copy %s: %w", path, err)
 	}
 	return nil
 }

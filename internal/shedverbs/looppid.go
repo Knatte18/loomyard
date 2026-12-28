@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
@@ -66,7 +66,10 @@ func WriteLoopPIDRecord(path string, rec LoopPIDRecord) error {
 	if err != nil {
 		return fmt.Errorf("shedverbs: encode the loop pid record: %w", err)
 	}
-	return writeFileAtomically(path, data)
+	if err := fsx.AtomicWriteBytes(path, data); err != nil {
+		return fmt.Errorf("shedverbs: write the loop pid file %q: %w", path, err)
+	}
+	return nil
 }
 
 // loopEnvelopeFile is the content of the loop envelope file and of a delivered record: the loop's id beside its envelope.
@@ -96,28 +99,8 @@ func writeLoopEnvelopeFile(path, loopID string, envelope []byte) error {
 	if err != nil {
 		return fmt.Errorf("shedverbs: encode the loop envelope: %w", err)
 	}
-	return writeFileAtomically(path, data)
-}
-
-// writeFileAtomically writes data to path atomically, creating the directory when it is missing.
-func writeFileAtomically(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("shedverbs: create %q: %w", dir, err)
-	}
-	temp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("shedverbs: create a temporary file for %q: %w", path, err)
-	}
-	_, writeErr := temp.Write(data)
-	closeErr := temp.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
-		_ = os.Remove(temp.Name())
-		return fmt.Errorf("shedverbs: write %q: %w", path, err)
-	}
-	if err := os.Rename(temp.Name(), path); err != nil {
-		_ = os.Remove(temp.Name())
-		return fmt.Errorf("shedverbs: replace %q: %w", path, err)
+	if err := fsx.AtomicWriteBytes(path, data); err != nil {
+		return fmt.Errorf("shedverbs: write the loop envelope file %q: %w", path, err)
 	}
 	return nil
 }

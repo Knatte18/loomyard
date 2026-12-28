@@ -6,7 +6,9 @@ commit: 30636220d
 by: cuts-git-records, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
-  `cuts-ownership-check` made cut 7.
+  cut 5, the hand-written atomic file writes, is made (`cuts-one-atomic-write`),
+  and so is cut 7, the ownership check written out by each caller (`cuts-ownership-check`);
+  the other cuts stand as written.
 ```
 
 Eight cuts leave the behaviour as it is and take out about 1,130 lines of production and test-support code

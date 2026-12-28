@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // ErrNoFixReviewHalt reports a Finalize entry that is not halted at its fix review round cap.
@@ -48,8 +50,8 @@ func AcceptFixReview(recordsDir string, entry int, descriptionPath string, taskH
 	}
 	if !strings.Contains(string(description), "\n"+fixAcceptHeading+"\n") {
 		appended := strings.TrimRight(string(description), "\n") + "\n\n" + fixAcceptSection(rec)
-		if err := writeBytesAtomic(descriptionPath, "change description", []byte(appended)); err != nil {
-			return err
+		if err := fsx.AtomicWriteBytes(descriptionPath, []byte(appended)); err != nil {
+			return fmt.Errorf("landingshed: write the change description %s: %w", descriptionPath, err)
 		}
 	}
 	rec.AcceptedHead = head

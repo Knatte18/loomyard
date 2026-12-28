@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
@@ -72,7 +73,7 @@ func WriteVerifyGateReport(path string, r VerifyGateReport) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("runplan: create verify-gate report dir %s: %w", dir, err)
 	}
-	if err := WriteFileAtomic(dir, path, data); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, data, 0o644); err != nil {
 		return fmt.Errorf("runplan: write verify-gate report %s: %w", path, err)
 	}
 	return nil

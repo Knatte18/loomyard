@@ -3,6 +3,8 @@
 package fsx_test
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,6 +102,42 @@ func TestAtomicWrite(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestAtomicWriteInExistingDir_KeepsTheModeAndLeavesAMissingDirectoryAlone(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file")
+	for _, mode := range []os.FileMode{0o600, 0o644, 0o755, 0o444} {
+		content := mode.String()
+		if err := fsx.AtomicWriteInExistingDir(path, []byte(content), mode); err != nil {
+			t.Fatalf("AtomicWriteInExistingDir(mode %v) = %v; want nil", mode, err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("Stat after a write with mode %v = %v; want nil", mode, err)
+		}
+		if got := info.Mode().Perm(); got != mode {
+			t.Errorf("mode after a write with mode %v = %v", mode, got)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != content {
+			t.Errorf("content after a write with mode %v = %q, %v; want %q, nil", mode, got, err, content)
+		}
+	}
+
+	missing := filepath.Join(dir, "missing")
+	if err := fsx.AtomicWriteInExistingDir(filepath.Join(missing, "file"), []byte("x"), 0o644); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("AtomicWriteInExistingDir(missing directory) = %v; want fs.ErrNotExist", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir = %v; want nil", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "file" {
+		t.Errorf("directory holds %v after the writes; want the file alone", entries)
+	}
 }
 
 //testtiming:keep pins the exported byte writer's absolute-path, binary-data and overwrite contract, which AtomicWrite's string subtests reach only through delegation

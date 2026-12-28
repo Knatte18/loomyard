@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -75,7 +76,7 @@ func (r *stepRecorder) begin() {
 	}
 	data, err := json.Marshal(inflightRecord{TraceID: r.traceID, PID: os.Getpid(), StartedAt: time.Now().UTC(), Identity: r.build})
 	if err == nil {
-		err = writeFileAtomically(filepath.Join(r.dir, r.traceID+inflightSuffix), data)
+		err = fsx.AtomicWriteBytes(filepath.Join(r.dir, r.traceID+inflightSuffix), data)
 	}
 	if err != nil {
 		logger.Warn("shed: step record: write in-flight record failed", "dir", r.dir, "error", err.Error())
@@ -90,7 +91,7 @@ func (r *stepRecorder) write(envelope []byte) (string, bool) {
 		return "", false
 	}
 	path := filepath.Join(r.dir, r.traceID+envelopeSuffix)
-	if err := writeFileAtomically(path, envelope); err != nil {
+	if err := fsx.AtomicWriteBytes(path, envelope); err != nil {
 		logger.Warn("shed: step record: write envelope record failed", "dir", r.dir, "error", err.Error())
 		return "", false
 	}

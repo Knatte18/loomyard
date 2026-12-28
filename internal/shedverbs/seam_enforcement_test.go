@@ -26,6 +26,7 @@ import (
 var shedverbsAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/buildvcs",
 	"github.com/Knatte18/loomyard/internal/clihelp",
+	"github.com/Knatte18/loomyard/internal/fsx",
 	"github.com/Knatte18/loomyard/internal/fswatch",
 	"github.com/Knatte18/loomyard/internal/gopanic",
 	"github.com/Knatte18/loomyard/internal/lock",

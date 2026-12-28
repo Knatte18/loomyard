@@ -97,7 +97,7 @@ func TestFrictionReflectStep(t *testing.T) {
 		h.step(prime)
 		record := h.record(prime)
 		h.handOn("beta", "b-late.md")
-		h.handOn("alpha", "a-2.md.copying")
+		h.handOn("alpha", ".tmp-123")
 		h.writeReport(prime)
 		h.step(prime)
 

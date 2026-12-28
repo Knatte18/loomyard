@@ -7,6 +7,7 @@ by: cuts-base, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; finding 2, one abort check for all commands, is made (`cuts-abort-guard`),
+  finding 4, one atomic file write, is made (`cuts-one-atomic-write`),
   finding 13, the unused settings of the shuttle and shed fakes, is made (`cuts-session-leftovers`),
   and the other findings stand as written.
 ```

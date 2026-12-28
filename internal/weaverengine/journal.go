@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/runplan"
 )
 
@@ -106,7 +107,7 @@ func AppendJournal(path, heading, text string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("weaver: create journal dir %s: %w", dir, err)
 	}
-	if err := runplan.WriteFileAtomic(dir, path, []byte(content+entry)); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, []byte(content+entry), 0o644); err != nil {
 		return fmt.Errorf("weaver: write journal %s: %w", path, err)
 	}
 	return nil

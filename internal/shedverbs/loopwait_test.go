@@ -422,8 +422,10 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		if err := os.WriteFile(w.spec.Loop.LogPath, []byte(loopLog), 0o644); err != nil {
 			t.Fatalf("write the loop log: %v", err)
 		}
-		// The name is short enough to read as absent and too long for the temporary file a write makes beside it.
-		w.spec.Loop.EnvelopePath = filepath.Join(w.stepsDir, strings.Repeat("e", 250))
+		// A directory at the envelope's path reads as an absent envelope, and no file can be renamed onto it.
+		if err := os.MkdirAll(w.spec.Loop.EnvelopePath, 0o755); err != nil {
+			t.Fatalf("block the envelope path with a directory: %v", err)
+		}
 
 		env, _ := w.wait()
 

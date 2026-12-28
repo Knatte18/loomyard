@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -45,8 +46,8 @@ func (l mergeLeftovers) keepBase(producer, head string) error {
 	case !errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("landingshed: %s: read the merge-in base file: %w", producer, err)
 	}
-	if err := writeBytesAtomic(l.basePath, "merge-in-base", []byte(head+"\n")); err != nil {
-		return fmt.Errorf("landingshed: %s: %w", producer, err)
+	if err := fsx.AtomicWriteBytes(l.basePath, []byte(head+"\n")); err != nil {
+		return fmt.Errorf("landingshed: %s: write the merge-in base file: %w", producer, err)
 	}
 	return nil
 }

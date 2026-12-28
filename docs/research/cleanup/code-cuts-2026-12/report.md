@@ -11,6 +11,7 @@ outcome: >-
   cut 2, the copies of the JSON key merge and the file watcher (`cuts-json-keep-watch`),
   cut 3, the arbiter's copy of the tackler's attempt (`cuts-one-attempt`),
   cut 5, one answer to which machine owns a run (`cuts-ownership-check`),
+  cut 6, eleven hand-written atomic writes (`cuts-one-atomic-write`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   and cut 19, the typed send path no engine takes (`cuts-one-send-path`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`);

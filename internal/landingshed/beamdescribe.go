@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -179,13 +180,13 @@ func ReplaceBeamDescription(slug, draftPath, path string, forbidden []*regexp.Re
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fail("read the recorded description", err)
 	}
-	if err := writeBytesAtomic(path, "description", draft); err != nil {
+	if err := fsx.AtomicWriteBytes(path, draft); err != nil {
 		return fail("write the description", err)
 	}
 	if err := commit(); err != nil {
 		var restoreErr error
 		if stood {
-			restoreErr = writeBytesAtomic(path, "description", previous)
+			restoreErr = fsx.AtomicWriteBytes(path, previous)
 		} else {
 			restoreErr = os.Remove(path)
 		}

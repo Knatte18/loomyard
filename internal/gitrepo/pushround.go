@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -30,8 +31,6 @@ const (
 	roundRequestSuffix = ".push"
 	// roundOutcomeSuffix ends the name of the file a round answers a queued push with.
 	roundOutcomeSuffix = ".outcome"
-	// roundTempSuffix ends the name of a round file while it is written.
-	roundTempSuffix = ".tmp"
 	// staleRoundFileAge is the age past which a round drops an outcome or a temp file whose process never came back for it.
 	staleRoundFileAge = time.Hour
 	// pushRoundGateOp names the pause-gate operation a process marks while it waits for or runs a push round.
@@ -442,12 +441,7 @@ func writeRoundFile(path string, value any) error {
 	if err != nil {
 		return fmt.Errorf("gitrepo: encode the push round file %s: %w", path, err)
 	}
-	temp := path + roundTempSuffix
-	if err := os.WriteFile(temp, data, 0o644); err != nil {
-		return fmt.Errorf("gitrepo: write the push round file %s: %w", path, err)
-	}
-	if err := os.Rename(temp, path); err != nil {
-		_ = os.Remove(temp)
+	if err := fsx.AtomicWriteInExistingDir(path, data, 0o644); err != nil {
 		return fmt.Errorf("gitrepo: write the push round file %s: %w", path, err)
 	}
 	return nil

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
@@ -280,37 +281,9 @@ func StorePlanBaseline(runDir, planDir string, hashes map[string]string) error {
 		if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != hashes[name] {
 			return fmt.Errorf("runplan: store plan baseline: %s changed since its hash was recorded; way forward: transient, re-run the verb once nothing else is editing the plan", name)
 		}
-		if err := WriteFileAtomic(dir, dst, data); err != nil {
+		if err := fsx.AtomicWriteInExistingDir(dst, data, 0o644); err != nil {
 			return fmt.Errorf("runplan: store plan baseline: %s: %w", name, err)
 		}
-	}
-	return nil
-}
-
-// WriteFileAtomic writes data to dst so that a reader never observes a half-written file.
-// It uses dir for its temporary file.
-func WriteFileAtomic(dir, dst string, data []byte) error {
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
-		_ = os.Remove(tmpName)
-		return err
 	}
 	return nil
 }

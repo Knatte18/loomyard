@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -92,7 +93,7 @@ func writeOutcome(path string, rec outcomeRecord) error {
 	if err != nil {
 		return fmt.Errorf("weaver: marshal the outcome record: %w", err)
 	}
-	if err := runplan.WriteFileAtomic(filepath.Dir(path), path, data); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, data, 0o644); err != nil {
 		return fmt.Errorf("weaver: write %s: %w", path, err)
 	}
 	return nil

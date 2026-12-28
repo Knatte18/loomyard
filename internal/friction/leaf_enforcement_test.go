@@ -13,6 +13,7 @@ import (
 
 // allowedImports are the only non-stdlib import paths production code in this package may use.
 var allowedImports = []string{
+	"github.com/Knatte18/loomyard/internal/fsx",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/stencil",
 	"github.com/Knatte18/loomyard/internal/stencilstore",

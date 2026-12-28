@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -265,8 +266,8 @@ func RunAheadAlign(ctx context.Context, deps Deps, in AheadAlignInputs) (AheadAl
 	if err != nil {
 		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: encode the plan gate findings: %w", in.Row, err)
 	}
-	if err := writeBytesAtomic(findingsPath, "ahead-align-findings", findings); err != nil {
-		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: %w", in.Row, err)
+	if err := fsx.AtomicWriteBytes(findingsPath, findings); err != nil {
+		return AheadAlignOutcome{}, fmt.Errorf("landingshed: %s: write the plan gate findings: %w", in.Row, err)
 	}
 	table, err := AheadAlignTable(AheadAlignTableInputs{
 		StencilsDir:        deps.StencilsDir,
