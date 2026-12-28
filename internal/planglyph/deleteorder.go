@@ -11,9 +11,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -133,7 +133,8 @@ func buildEditRegions(edits []editTarget, index map[string]quarry.ResolveResult,
 // Only Go files outside the directories the go tool ignores are searched, so a comment, a string literal and a non-Go target never match.
 // A reference is found the way a caller of the deleted member is: a package-level member by its bare identifier inside its own package and elsewhere through an import of its path, a method by its name after a dot.
 // No type load runs, so a package-level reference is blocking and a method matched by name alone is informational, since its receiver is not resolved.
-// A package self glyph Delete is referenced by a quoted import of its path, which is blocking.
+// A package self glyph Delete is referenced by an import of its whole import path, which is blocking;
+// a package no go.mod covers has no import path and is not checked.
 // The fix every finding names, moving the delete to a card after the later one, is always available; code outside a later card's Edit targets is never searched.
 // For a plan with no Go code it returns no findings and opens no repository.
 // An infrastructure error is wrapped in ErrQuarryUnavailable.
@@ -327,34 +328,21 @@ func unrewrittenLaterEditRegions(regions, allRegions []editRegion, cardNumber in
 	return laterEditRegions(regions, cardNumber, file, line)
 }
 
-// laterImportFindings returns a blocking delete-before-reference finding
-// for each quoted import of a package that a card in deleting deletes,
-// found in the code of a later card's region.
-// A package is deleted by a package self glyph in a Delete group.
-// Only regions in Go files outside the directories the go tool ignores are searched,
-// and a region file absent from disk is skipped.
-func laterImportFindings(plan *planparser.Plan, deleting []planparser.Card, regions []editRegion, worktreeRoot string) ([]Finding, error) {
-	linesOf := make(map[string][]string)
-	readLines := func(file string) ([]string, error) {
-		if lines, ok := linesOf[file]; ok {
-			return lines, nil
-		}
-		data, err := os.ReadFile(filepath.Join(worktreeRoot, filepath.FromSlash(file)))
-		if errors.Is(err, os.ErrNotExist) {
-			linesOf[file] = nil
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%w: read %q: %v", ErrQuarryUnavailable, file, err)
-		}
-		lines := strings.Split(string(data), "\n")
-		linesOf[file] = lines
-		return lines, nil
-	}
+// deletedPackage is one package self glyph a card deletes, with the import path of its package.
+type deletedPackage struct {
+	card       planparser.Card
+	ref        string
+	importPath string
+}
 
-	var findings []Finding
-	reported := make(map[string]bool)
-	for _, c := range sortedCards(deleting) {
+// deletedPackages returns, in card and body order, the packages that a Delete group of cards names by self glyph.
+// A package that no go.mod under worktreeRoot covers has no import path and is left out.
+func deletedPackages(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]deletedPackage, error) {
+	// modules is read on the first package, since the walk costs a tree read.
+	var modules []string
+	modulesRead := false
+	var packages []deletedPackage
+	for _, c := range sortedCards(cards) {
 		for _, group := range c.TargetGroups {
 			if group.Type != planparser.CardTypeDelete {
 				continue
@@ -364,39 +352,99 @@ func laterImportFindings(plan *planparser.Plan, deleting []planparser.Card, regi
 				if shape != shapePackage {
 					continue
 				}
-				quoted := regexp.MustCompile(`"(?:[^"]*/)?` + regexp.QuoteMeta(unitPath) + `"`)
-				for _, region := range regions {
-					if region.card.Number <= c.Number || !isGoToolSource(region.file) {
-						continue
-					}
-					lines, err := readLines(region.file)
-					if err != nil {
-						return findings, err
-					}
-					first, last := 1, len(lines)
-					if region.end != 0 {
-						first, last = region.start, min(region.end, len(lines))
-					}
-					for n := first; n <= last; n++ {
-						if !quoted.MatchString(lines[n-1]) {
-							continue
-						}
-						key := fmt.Sprintf("%s|%s|%s:%d", c.ID(), ref, region.file, n)
-						if reported[key] {
-							continue
-						}
-						reported[key] = true
-						findings = append(findings, Finding{
-							Check: planindex.CheckDeleteBeforeReference,
-							Card:  c.ID(),
-							Detail: fmt.Sprintf(
-								"card %d deletes %q, but card %s still references it at %s:%d in its Edit code — move the delete to a card after card %d",
-								c.Number, ref, region.card.ID(), region.file, n, region.card.Number,
-							),
-							Severity: SeverityBlocking,
-						})
-					}
+				if !modulesRead {
+					modules, modulesRead = planparser.NestedModules(plan, 0, worktreeRoot), true
 				}
+				importPath, err := importPathOf(worktreeRoot, modules, unitPath)
+				if err != nil {
+					return nil, fmt.Errorf("%w: read module path for %q: %v", ErrQuarryUnavailable, unitPath, err)
+				}
+				if importPath != "" {
+					packages = append(packages, deletedPackage{card: c, ref: ref, importPath: importPath})
+				}
+			}
+		}
+	}
+	return packages, nil
+}
+
+// importLine is one import of a Go file: the path it names and the line that path stands on.
+type importLine struct {
+	path string
+	line int
+}
+
+// importLinesOf returns the imports of the Go file at filePath, in source order.
+// A file absent from disk has none, and one that does not parse past its imports yields what was read.
+func importLinesOf(filePath string) ([]importLine, error) {
+	source, err := os.ReadFile(filePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	fileSet := token.NewFileSet()
+	file, _ := parser.ParseFile(fileSet, filePath, source, parser.ImportsOnly)
+	var imports []importLine
+	for _, spec := range file.Imports {
+		importPath, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		// A //line directive must not move the line, since regions count the file's own lines.
+		imports = append(imports, importLine{path: importPath, line: fileSet.PositionFor(spec.Path.Pos(), false).Line})
+	}
+	return imports, nil
+}
+
+// laterImportFindings returns a blocking delete-before-reference finding
+// for each import of a package that a card in deleting deletes,
+// found in the code of a later card's region.
+// A package is deleted by a package self glyph in a Delete group,
+// and an import names it when the two import paths are equal.
+// Only regions in Go files outside the directories the go tool ignores are searched,
+// and a region file absent from disk is skipped.
+func laterImportFindings(plan *planparser.Plan, deleting []planparser.Card, regions []editRegion, worktreeRoot string) ([]Finding, error) {
+	packages, err := deletedPackages(plan, deleting, worktreeRoot)
+	if err != nil {
+		return nil, err
+	}
+
+	importsByFile := make(map[string][]importLine)
+	var findings []Finding
+	reported := make(map[string]bool)
+	for _, deleted := range packages {
+		for _, region := range regions {
+			if region.card.Number <= deleted.card.Number || !isGoToolSource(region.file) {
+				continue
+			}
+			imports, read := importsByFile[region.file]
+			if !read {
+				imports, err = importLinesOf(filepath.Join(worktreeRoot, filepath.FromSlash(region.file)))
+				if err != nil {
+					return findings, fmt.Errorf("%w: read %q: %v", ErrQuarryUnavailable, region.file, err)
+				}
+				importsByFile[region.file] = imports
+			}
+			for _, imported := range imports {
+				if imported.path != deleted.importPath || !region.holds(region.file, imported.line) {
+					continue
+				}
+				key := fmt.Sprintf("%s|%s|%s:%d", deleted.card.ID(), deleted.ref, region.file, imported.line)
+				if reported[key] {
+					continue
+				}
+				reported[key] = true
+				findings = append(findings, Finding{
+					Check: planindex.CheckDeleteBeforeReference,
+					Card:  deleted.card.ID(),
+					Detail: fmt.Sprintf(
+						"card %d deletes %q, but card %s still references it at %s:%d in its Edit code — move the delete to a card after card %d",
+						deleted.card.Number, deleted.ref, region.card.ID(), region.file, imported.line, region.card.Number,
+					),
+					Severity: SeverityBlocking,
+				})
 			}
 		}
 	}

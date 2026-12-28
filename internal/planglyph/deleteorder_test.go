@@ -15,10 +15,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// deleteOrderFixture declares Foo and Thing.Run in package sub,
+// deleteOrderFixture is a module x that declares Foo and Thing.Run in package sub,
 // and uses them from sub, from another package through the import and from a same-named local.
 // Line numbers matter: the table names the reference lines.
 var deleteOrderFixture = map[string]string{
+	"go.mod":     "module x\n\ngo 1.26\n",
 	"sub/a.go":   "package sub\n\nfunc Foo() {}\n\ntype Thing struct{}\n\nfunc (t Thing) Run() {}\n",
 	"sub/b.go":   "package sub\n\nfunc Bar() { Foo() }\n\nfunc Baz() {}\n",
 	"sub/d.go":   "package sub\n\nfunc Call(t Thing) { t.Run() }\n",
@@ -134,6 +135,23 @@ func TestLaterDeleteReferences(t *testing.T) {
 			deleting: groupCard(1, "del", planparser.CardTypeDelete, "sub#"),
 			later:    groupCard(2, "edit", planparser.CardTypeEdit, "other/c.go#"),
 			wantRefs: []string{"blocking other/c.go:3"},
+		},
+		{
+			name:     "a standard library import named like the deleted package does not match",
+			deleting: groupCard(1, "del", planparser.CardTypeDelete, "log#"),
+			later:    groupCard(2, "edit", planparser.CardTypeEdit, "other/l.go#"),
+			extraFiles: map[string]string{
+				"log/log.go": "package log\n\nfunc Print() {}\n",
+				"other/l.go": "package other\n\nimport \"log\"\n\nfunc Note() { log.Print() }\n",
+			},
+		},
+		{
+			name:     "a string literal spelling the deleted package's path does not match",
+			deleting: groupCard(1, "del", planparser.CardTypeDelete, "sub#"),
+			later:    groupCard(2, "edit", planparser.CardTypeEdit, "other/s.go#"),
+			extraFiles: map[string]string{
+				"other/s.go": "package other\n\nfunc Name() string {\n\tx := \"sub\"\n\treturn x\n}\n",
+			},
 		},
 		{
 			name:     "a file-path Delete target is not checked",

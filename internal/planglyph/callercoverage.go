@@ -445,9 +445,6 @@ func importsOf(relative string, source []byte, subjectClauses map[string]string)
 	imports := make(map[string]string)
 	dotImports := make(map[string]bool)
 	file, _ := parser.ParseFile(token.NewFileSet(), relative, source, parser.ImportsOnly)
-	if file == nil {
-		return imports, dotImports
-	}
 	for _, spec := range file.Imports {
 		importPath, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
