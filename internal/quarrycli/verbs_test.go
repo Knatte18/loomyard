@@ -339,6 +339,7 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 
 	const twoFuncs = "package sub\n\n// Foo does.\nfunc Foo() {}\n\nfunc Bar() {}\n"
 	const oneFunc = "package sub\n\nfunc Baz() {}\n"
+	const scratchFuncs = "package out\n\n// Qux does.\nfunc Qux() {}\n\nfunc Keep() {}\n"
 	const grouped = "package sub\n\nconst (\n\tA = 1\n\tB = 2\n)\n\nvar x, y = 1, 2\n\ntype R interface {\n\tRead()\n}\n"
 	// The records sibling of the worktree w, as a path from the fixture's root.
 	sibling := fabricengine.RecordsWorktreePath(&lymcwd.Location{}, "w")
@@ -355,6 +356,8 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 		hard bool
 		// scratch makes .scratch a link to a directory outside the fixture.
 		scratch bool
+		// scratchFile is the content of .scratch/out/block.go; it needs scratch.
+		scratchFile string
 		// dir is the directory the command runs in, from the fixture's root.
 		dir  string
 		args []string
@@ -428,6 +431,35 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			wantFiles: map[string]string{
 				"sub/a.go":            "package sub\n\nfunc Bar() {}\n",
 				".scratch/dropped.go": "// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name:        "SpanFromScratchLink",
+			scratch:     true,
+			scratchFile: scratchFuncs,
+			args:        []string{"move", ".scratch/out/block.go:3-4", "sub/c.go"},
+			wantFiles: map[string]string{
+				".scratch/out/block.go": "package out\n\nfunc Keep() {}\n",
+				"sub/c.go":              "package sub\n\nfunc Baz() {}\n\n// Qux does.\nfunc Qux() {}\n",
+			},
+		},
+		{
+			name:        "SpanWithinFileUnderScratchLink",
+			scratch:     true,
+			scratchFile: scratchFuncs,
+			args:        []string{"move", ".scratch/out/block.go:3-4", ".scratch/out/block.go"},
+			wantFiles: map[string]string{
+				".scratch/out/block.go": "package out\n\nfunc Keep() {}\n\n// Qux does.\nfunc Qux() {}\n",
+			},
+		},
+		{
+			name:        "GlyphFromDirectoryBelowScratchLink",
+			scratch:     true,
+			scratchFile: scratchFuncs,
+			args:        []string{"move", ".scratch/out#Qux", "sub/c.go"},
+			wantFiles: map[string]string{
+				".scratch/out/block.go": "package out\n\nfunc Keep() {}\n",
+				"sub/c.go":              "package sub\n\nfunc Baz() {}\n\n// Qux does.\nfunc Qux() {}\n",
 			},
 		},
 		{
@@ -653,6 +685,15 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			if tt.scratch {
 				if err := os.Symlink(t.TempDir(), filepath.Join(root, ".scratch")); err != nil {
 					t.Fatalf("linking .scratch failed: %v", err)
+				}
+			}
+			if tt.scratchFile != "" {
+				dir := filepath.Join(root, ".scratch", "out")
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatalf("making %s failed: %v", dir, err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "block.go"), []byte(tt.scratchFile), 0o644); err != nil {
+					t.Fatalf("writing block.go failed: %v", err)
 				}
 			}
 			if tt.link[0] != "" {

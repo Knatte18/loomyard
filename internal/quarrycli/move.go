@@ -52,9 +52,12 @@ with another is refused: move it by path:start-end.
 destination is a repository-relative path, where the block goes after the last
 line and which is created when missing, or path:line, where the block goes before
 that line. A destination in the source's own file moves the block within it, with
-line counted in the file as it stands before the move. A destination under the
-worktree's .scratch link takes a block you want out of the code. Name it from the
-repository root too: sub/.scratch/x.go when the worktree is anchored at sub.
+line counted in the file as it stands before the move.
+
+Either file may lie under the worktree's .scratch link, to take a block out of the
+code or back into it. Name it from the repository root too: sub/.scratch/x.go when
+the worktree is anchored at sub. Name a source there by path:start-end: a glyph
+works for a Go package in a directory below .scratch, but not in .scratch itself.
 
 A blank line sets the block off from each new neighbour, and the gap it leaves
 closes to at most one blank line. Package clauses, imports and file headers stay
@@ -80,7 +83,7 @@ Examples:
 }
 
 // moveLines moves the lines source names to destination and returns the answer's fields.
-// Both lie under the repository at repoRoot; destination may also lie under the link at scratchLink.
+// Each lies under the repository at repoRoot or under the link at scratchLink.
 func moveLines(repoRoot, scratchLink, source, destination string) (map[string]any, error) {
 	sourceFile, span, symbol, err := moveSourceOf(repoRoot, source)
 	if err != nil {
@@ -99,15 +102,24 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 		return nil, err
 	}
 
-	repo, err := os.OpenRoot(repoRoot)
+	sourceDir, sourceName, err := openConfiningDir(repoRoot, scratchLink, sourceFile)
 	if err != nil {
 		return nil, err
 	}
-	defer repo.Close()
+	defer sourceDir.Close()
 
-	sourceContent, err := repo.ReadFile(sourceFile)
+	// A file error inside sourceDir or destinationDir names a path relative to it,
+	// so the source and the destination are named by their paths from repoRoot.
+	sourceError := func(err error) error {
+		return fmt.Errorf("source %s: %w", sourceFile, err)
+	}
+	destinationError := func(err error) error {
+		return fmt.Errorf("destination %s: %w", destinationFile, err)
+	}
+
+	sourceContent, err := sourceDir.ReadFile(sourceName)
 	if err != nil {
-		return nil, err
+		return nil, sourceError(err)
 	}
 
 	if symbol != nil {
@@ -116,19 +128,13 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 		}
 	}
 
-	destinationDir, destinationName, err := openDestinationDir(repoRoot, scratchLink, destinationFile)
+	destinationDir, destinationName, err := openConfiningDir(repoRoot, scratchLink, destinationFile)
 	if err != nil {
 		return nil, err
 	}
 	defer destinationDir.Close()
 
-	// A file error inside destinationDir names a path relative to it,
-	// so the destination is named by its path from repoRoot.
-	destinationError := func(err error) error {
-		return fmt.Errorf("destination %s: %w", destinationFile, err)
-	}
-
-	same, err := sameFile(repo, sourceFile, destinationDir, destinationName)
+	same, err := sameFile(sourceDir, sourceName, destinationDir, destinationName)
 	if err != nil {
 		return nil, destinationError(err)
 	}
@@ -137,11 +143,11 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 		if err != nil {
 			return nil, err
 		}
-		if err := replaceFile(repo, sourceFile, moved); err != nil {
-			return nil, err
+		if err := replaceFile(sourceDir, sourceName, moved); err != nil {
+			return nil, sourceError(err)
 		}
 		// A second hard-linked name still holds the old file after the rename, so it is replaced too.
-		same, err = sameFile(repo, sourceFile, destinationDir, destinationName)
+		same, err = sameFile(sourceDir, sourceName, destinationDir, destinationName)
 		if err != nil {
 			return nil, destinationError(err)
 		}
@@ -169,7 +175,7 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 	if err := replaceFile(destinationDir, destinationName, newDestination); err != nil {
 		return nil, destinationError(err)
 	}
-	if err := replaceFile(repo, sourceFile, newSource); err != nil {
+	if err := replaceFile(sourceDir, sourceName, newSource); err != nil {
 		return nil, fmt.Errorf("the block was written to %s, but removing it from %s failed: %w", destinationFile, sourceFile, err)
 	}
 	return moveAnswer(sourceFile, span, destinationFile, at), nil
@@ -190,10 +196,10 @@ func moveAnswer(sourceFile string, span linemove.Span, destinationFile string, a
 	return fields
 }
 
-// openDestinationDir opens the directory a move to file is confined to, and returns it with file's path inside it.
+// openConfiningDir opens the directory a move's use of file is confined to, and returns it with file's path inside it.
 // That is the target of the link at scratchLink for a file at or below the link, and repoRoot for any other file.
 // The caller closes the directory.
-func openDestinationDir(repoRoot, scratchLink, file string) (*os.Root, string, error) {
+func openConfiningDir(repoRoot, scratchLink, file string) (*os.Root, string, error) {
 	dir, name := repoRoot, file
 
 	inScratch, err := filepath.Rel(scratchLink, filepath.Join(repoRoot, file))
