@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pusherspawn"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -37,7 +39,7 @@ type starter struct {
 	refusedPushStands func(t Target) (bool, error)
 	// pause reads what the pause record says of the push of the pair t.
 	pause func(t Target) (pauseState, error)
-	// handedOver reports whether a hand-over mark names the target's run.
+	// handedOver reports whether a hand-over mark names the target's run and still holds.
 	handedOver func(t Target) (bool, error)
 	// ahead reports whether the target holds commits origin lacks.
 	ahead func(t Target) (bool, error)
@@ -53,7 +55,8 @@ type starter struct {
 // For an hour after a takeover that could not end the holder, the start counts that lock as held.
 // A pair's refusal of a branch origin moved past, rewound or no longer has holds no start.
 // The pair's pusher pushes the pair's tips to rescue branches instead.
-// A pair also needs no hand-over mark naming it, and no Bolt hold of its run.
+// A pair also needs no hand-over mark naming it that still holds, and no Bolt hold of its run.
+// A mark from before this machine took the run back is removed and holds no start.
 // A pause of the hub or of its run holds no start, unless the pre-push check stopped the target's last pusher:
 // then a pause of its run holds the start until it lifts.
 // A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.
@@ -319,8 +322,11 @@ func readPause(t Target) (pauseState, error) {
 	return pauseState{holds: coverage.Held, runPaused: coverage.Covered}, nil
 }
 
-// handedOver reports whether this machine's hand-over mark names the run of the pair t.
+// handedOver reports whether a hand-over mark of this machine names the run of the pair t and still holds.
+// A mark from before this machine took the run back is removed and does not hold.
+// It reports true beside the error when such a mark could not be removed.
 func handedOver(t Target) (bool, error) {
-	_, found, err := fabricengine.ReadHandOverMark(t.Location.HubPath, t.Slug)
-	return found, err
+	return fabricengine.HandOverMarkStands(t.Location, t.Slug, func() (fabriclayout.MachineNames, error) {
+		return pairteardown.ThisMachine(t.Location.HubPath)
+	})
 }

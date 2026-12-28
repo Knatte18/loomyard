@@ -243,6 +243,11 @@ var unsettledCodeTip logger.EpisodeSet
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableRunWait logger.EpisodeSet
 
+// unjudgedHandOverMark keeps one failure episode per run with a hand-over mark that does not settle:
+// it cannot be compared with its takeover entry, or it is stale and cannot be removed.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unjudgedHandOverMark logger.EpisodeSet
+
 // readRunWait records on view the network wait of its run.
 // That is the child driver's wait in a pair that stands here, or else batten's own wait in the prime.
 // A child whose status failed on the network under a held driver lock waits too.
@@ -341,7 +346,10 @@ type runActs struct {
 // It carries whether its pair is present, which means its task worktree's path exists.
 // It also carries whether a cancel kept its pair and when that cancel finished.
 // It carries whether the registry reads its owner as another machine and whether a Bolt hold holds it.
-// It carries whether this machine's hand-over mark names it.
+// It carries whether this machine's hand-over mark names it and still holds.
+// A mark from before this machine took the run back is removed.
+// A mark that cannot be compared or removed holds, with one Warn per episode,
+// and a mark that does not read fails the call.
 // It carries whether a driver of the run waits out a network failure, or died while it did;
 // a wait that does not read leaves the run not waiting, with one Warn per episode.
 // A paused run also carries whether its work already reached its parent, by the child's status in the task worktree.
@@ -351,7 +359,7 @@ func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dob
 }
 
 // dobbyRunViews builds the RunView of each batten run among slugs that geom's worktree drives, as DobbyRunsOf does.
-// A nil acts starts no pusher and settles no code tip, and leaves in every run it judges.
+// A nil acts starts no pusher, settles no code tip and removes no hand-over mark, and leaves in every run it judges.
 func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, acts *runActs, slugs []string) ([]dobbyengine.RunView, error) {
 	entries, err := boardengine.ReadTasks(geom.BoardDir)
 	if err != nil {
@@ -447,9 +455,18 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 				return err
 			},
 			func() (err error) { view.PairPresent, err = markerExists(pair.WorktreePath()); return },
-			func() (err error) {
-				_, view.HandOverMarked, err = fabricengine.ReadHandOverMark(prime.HubPath, slug)
-				return
+			func() error {
+				stands, err := handOverMarkStands(pair, slug, prime.HubPath, acts == nil)
+				if err != nil && !stands {
+					return err
+				}
+				view.HandOverMarked = stands
+				if err != nil {
+					unjudgedHandOverMark.Fail(slug, "battencli: a run's hand-over mark cannot be compared with its takeover entry or removed, so the mark stands", "slug", slug, "error", err)
+					return nil
+				}
+				unjudgedHandOverMark.Recover(slug, "battencli: a run's hand-over mark is judged again", "slug", slug)
+				return nil
 			},
 			func() error {
 				if !view.Landed {
@@ -515,6 +532,18 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// handOverMarkStands reports whether this machine's hand-over mark of slug's run, whose pair is pair, still holds.
+// A stale mark is removed unless readOnly is set.
+// It reports true beside the error when there is a mark that could not be judged or removed.
+func handOverMarkStands(pair *lymcwd.Location, slug, hubPath string, readOnly bool) (bool, error) {
+	here := func() (fabriclayout.MachineNames, error) { return pairteardown.ThisMachine(hubPath) }
+	if readOnly {
+		stands, _, err := fabricengine.JudgeHandOverMark(pair, slug, here)
+		return stands, err
+	}
+	return fabricengine.HandOverMarkStands(pair, slug, here)
 }
 
 // unreadableChildDriving keeps one failure episode per running run whose driving child does not read.

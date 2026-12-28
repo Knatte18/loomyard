@@ -77,6 +77,61 @@ func ReadHandOverMark(hubPath, slug string) (mark fabriclayout.HandOverMark, fou
 	return mark, found, nil
 }
 
+// HandOverMarkStands reports whether this machine's hand-over mark of the run slug still holds.
+// pair is the run's pair, whose worktrees may be gone.
+// here names this machine and is asked only when there is a mark to judge.
+// A mark from before this machine took the run back, by the takeover entry of the pair's fetched records, is stale:
+// it is removed and does not stand, while a mark a hand-over writes during the call stands.
+// With the pair's records worktree gone, the mark stands unjudged.
+// It reports true beside the error when a mark could not be judged, or a stale mark could not be removed.
+// It reports false beside the error when the mark does not read.
+func HandOverMarkStands(pair *lymcwd.Location, slug string, here func() (fabriclayout.MachineNames, error)) (bool, error) {
+	stands, stale, err := JudgeHandOverMark(pair, slug, here)
+	if stale == nil {
+		return stands, err
+	}
+	unchanged := func() (bool, error) { return handOverMarkUnchanged(pair.HubPath, slug, *stale) }
+	if err := dropHandOverMarkIf(pair.HubPath, slug, unchanged); err != nil {
+		return true, fmt.Errorf("fabricengine: remove the stale hand-over mark of %q: %w", slug, err)
+	}
+	_, found, err := ReadHandOverMark(pair.HubPath, slug)
+	return found, err
+}
+
+// JudgeHandOverMark reports whether this machine's hand-over mark of the run slug still holds, and removes nothing.
+// pair is the run's pair, whose worktrees may be gone.
+// here names this machine and is asked only when there is a mark to judge.
+// A mark from before this machine took the run back, by the takeover entry of the pair's fetched records, is stale:
+// it does not stand and is returned in stale, which is nil otherwise.
+// With the pair's records worktree gone, the mark stands unjudged.
+// It reports true beside the error when a mark could not be judged.
+// It reports false beside the error when the mark does not read.
+func JudgeHandOverMark(pair *lymcwd.Location, slug string, here func() (fabriclayout.MachineNames, error)) (stands bool, stale *fabriclayout.HandOverMark, err error) {
+	mark, found, err := ReadHandOverMark(pair.HubPath, slug)
+	if err != nil || !found {
+		return false, nil, err
+	}
+	records := RecordsWorktree(pair)
+	if !pathPresent(records) {
+		return true, nil, nil
+	}
+	entry, found, err := ReadUpstreamTakeover(pair, records, slug)
+	if err != nil {
+		return true, nil, fmt.Errorf("fabricengine: judge the hand-over mark of %q: %w", slug, err)
+	}
+	if !found {
+		return true, nil, nil
+	}
+	names, err := here()
+	if err != nil {
+		return true, nil, fmt.Errorf("fabricengine: judge the hand-over mark of %q: %w", slug, err)
+	}
+	if !fabriccore.HandOverMarkStale(mark, entry, names) {
+		return true, nil, nil
+	}
+	return false, &mark, nil
+}
+
 // ReadUpstreamTakeover reads the takeover entry of the run slug at a fetched upstream tip.
 // The tip is that of the records worktree at weftPath.
 // The entry comes from the run's status file under the anchor that tip records.

@@ -5,6 +5,7 @@ package battencli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -411,6 +412,39 @@ func dobbyFlowWriteHandOverMark(t *testing.T, h *hubforge.Hub, slug string) {
 	if err := fabricengine.WriteHandOverMark(h.Path, slug, mark); err != nil {
 		t.Fatalf("write the hand-over mark: %v", err)
 	}
+}
+
+// dobbyFlowTakeBack puts a takeover entry of this machine into the status of slug's run on origin.
+// The entry stands on the records branch of the run's pair, which fetches it.
+// It is dated after the mark dobbyFlowWriteHandOverMark writes.
+// Its cleanup moves origin's branch back.
+func dobbyFlowTakeBack(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	machine, err := machinename.Name()
+	if err != nil {
+		t.Fatalf("machine name: %v", err)
+	}
+	_, statusRel, err := shedrun.TreeRunFileRels(slug)
+	if err != nil {
+		t.Fatalf("TreeRunFileRels(%q) = %v; want nil", slug, err)
+	}
+	status, err := json.Marshal(shedengine.Status{
+		State:    shedengine.StateRunning,
+		Takeover: &shedengine.Takeover{Machine: machine, Subject: "root", At: "2026-11-16T09:00:00Z"},
+	})
+	if err != nil {
+		t.Fatalf("encode the run status: %v", err)
+	}
+	records := h.PairRecordsSibling(slug)
+	branch := gitkit.CurrentBranch(t, records)
+	ref := "refs/heads/" + branch
+	before := gitkit.RevParse(t, h.RecordsBare, ref)
+	gitkit.CommitOnBare(t, h.RecordsBare, branch, statusRel, string(status), "takeover of "+slug)
+	gitkit.Git(t, records, "fetch", "origin")
+	t.Cleanup(func() {
+		gitkit.Git(t, h.RecordsBare, "update-ref", ref, before)
+		gitkit.Git(t, records, "fetch", "origin")
+	})
 }
 
 // dobbyFlowForgetRunAtCleanup registers the removal of every record of slug's run that a reading of it leaves behind:

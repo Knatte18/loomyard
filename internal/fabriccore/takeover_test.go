@@ -54,6 +54,23 @@ func TestJudgeTakeover(t *testing.T) {
 			}
 		})
 	}
+
+	mark := fabriclayout.HandOverMark{Machine: "oslo", Written: time.Date(2026, 11, 16, 10, 0, 0, 500, time.UTC)}
+	for _, tt := range []struct {
+		name, machine, at string
+		want              bool
+	}{
+		{"TakenBackLater", "neve", "2026-11-16T11:00:00Z", true},
+		{"TakenBackLaterUnderAFormerName", "neve-old", "2026-11-16T11:00:00Z", true},
+		{"TakenBackInTheSecondOfTheMark", "neve", "2026-11-16T10:00:00Z", true},
+		{"TakenBackBeforeTheMark", "neve", "2026-11-16T09:59:59Z", false},
+		{"HeldByAnotherMachine", "oslo", "2026-11-16T11:00:00Z", false},
+		{"UnreadableTime", "neve", "", false},
+	} {
+		if got := fabriccore.HandOverMarkStale(mark, fabriclayout.TakeoverEntry{Machine: tt.machine, At: tt.at}, here); got != tt.want {
+			t.Errorf("%s: HandOverMarkStale() = %v; want %v", tt.name, got, tt.want)
+		}
+	}
 }
 
 func TestTakeOverFlows(t *testing.T) {

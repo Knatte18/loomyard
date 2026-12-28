@@ -5,8 +5,11 @@ package fabricengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -363,8 +366,41 @@ func WriteHandOverMark(hubPath, slug string, mark fabriclayout.HandOverMark) err
 // so an earlier mark never stops the pushes of a run taken back.
 // An absent mark is no error.
 func DropHandOverMark(hubPath, slug string) error {
+	return dropHandOverMarkIf(hubPath, slug, func() (bool, error) { return true, nil })
+}
+
+// handOverMarkUnchanged reports whether the hand-over mark of slug on disk is still judged.
+// The caller must hold the mark's lock.
+func handOverMarkUnchanged(hubPath, slug string, judged fabriclayout.HandOverMark) (bool, error) {
+	data, err := os.ReadFile(fabriclayout.HandOverMarkPath(hubPath, slug))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var current fabriclayout.HandOverMark
+	if err := json.Unmarshal(data, &current); err != nil {
+		return false, err
+	}
+	return current.Machine == judged.Machine && current.At == judged.At && current.Written.Equal(judged.Written), nil
+}
+
+// dropHandOverMarkIf removes this machine's hand-over mark of slug when confirm, asked under the mark's lock, says so.
+// An absent mark is no error, and confirm is then not asked.
+func dropHandOverMarkIf(hubPath, slug string, confirm func() (bool, error)) error {
 	markPath := fabriclayout.HandOverMarkPath(hubPath, slug)
 	if !pathPresent(markPath) {
+		return nil
+	}
+	held, err := lock.AcquireWriteLock(markPath + ".lock")
+	if err != nil {
+		return fmt.Errorf("fabricengine: lock the hand-over mark of %q: %w", slug, err)
+	}
+	defer func() { _ = held.Release() }()
+	if confirmed, err := confirm(); err != nil {
+		return fmt.Errorf("fabricengine: read the hand-over mark of %q again: %w", slug, err)
+	} else if !confirmed {
 		return nil
 	}
 	req := pathRequest{

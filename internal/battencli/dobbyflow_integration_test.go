@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -92,6 +93,8 @@ func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 		status   string
 		members  string
 		markMade bool
+		// takenBack puts a takeover entry of this machine, later than the mark, into the run's status on origin.
+		takenBack bool
 		// livePause writes a live pause entry of the run's own scope with a hold reason into the pause record.
 		livePause bool
 		// waitAt, when set, is the row of a wait record batten's driver left in the prime.
@@ -117,6 +120,7 @@ func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 			want: told(reading{pairKept: true, keptSince: "2026-11-15T09:30:00Z"})},
 		{name: "HandedOverRunOwnedByAnotherRegisteredMachineReadsMarkedAndElsewhere", status: running, members: dobbyFlowOwnedByRegisteredMachine, markMade: true,
 			want: told(reading{handOverMarked: true, ownedElsewhere: true})},
+		{name: "RunTakenBackSinceItsMarkReadsUnmarked", status: running, markMade: true, takenBack: true, want: told(reading{})},
 		{name: "RunUnderABoltHoldReadsHeld", status: running, members: adoptHold,
 			want: told(reading{boltHeld: true})},
 		{name: "RunCoveredByALivePauseWithAHoldReadsCoveredSincePausedWithTheHold", status: running, livePause: true,
@@ -129,6 +133,9 @@ func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 			writeHubBoard(t, h, `{"version":1,`+tt.members+`"entries":[`+dobbyFlowAlphaEntry+`]}`)
 			if tt.markMade {
 				dobbyFlowWriteHandOverMark(t, h, "alpha")
+			}
+			if tt.takenBack {
+				dobbyFlowTakeBack(t, h, "alpha")
 			}
 			if tt.waitAt != "" {
 				recordPath := shedrun.DriveWaitRecord(h.Location, "alpha")
@@ -191,12 +198,14 @@ func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 }
 
 // dobbyFlowPusherRows asks for the pusher of the run alpha's pair under each owner a listing reads.
-// A read-only listing lists the owned run and acts on none.
+// A read-only listing lists the owned run and acts on none, and keeps a stale hand-over mark.
 func dobbyFlowPusherRows(t *testing.T, h *hubforge.Hub) {
 	tests := []struct {
 		name     string
 		members  string
 		markMade bool
+		// takenBack puts a takeover entry of this machine, later than the mark, into the run's status on origin.
+		takenBack bool
 		// readOnly lists the run through readDobbyRuns, which takes no pusher.
 		readOnly bool
 		want     []string
@@ -204,6 +213,7 @@ func dobbyFlowPusherRows(t *testing.T, h *hubforge.Hub) {
 		{name: "RunOwnedHereStartsThePusherOfItsPair", want: []string{"alpha/alpha"}},
 		{name: "ReadOnlyListingOfARunOwnedHereStartsNone", readOnly: true},
 		{name: "RunOwnedByAnotherMachineStartsNone", members: dobbyFlowOwnedByRegisteredMachine, markMade: true},
+		{name: "ReadOnlyListingOfARunTakenBackKeepsItsMark", markMade: true, takenBack: true, readOnly: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -212,6 +222,9 @@ func dobbyFlowPusherRows(t *testing.T, h *hubforge.Hub) {
 			writeHubBoard(t, h, `{"version":1,`+tt.members+`"entries":[`+dobbyFlowAlphaEntry+`]}`)
 			if tt.markMade {
 				dobbyFlowWriteHandOverMark(t, h, "alpha")
+			}
+			if tt.takenBack {
+				dobbyFlowTakeBack(t, h, "alpha")
 			}
 			var started []string
 			start := func(target runpusher.Target) (bool, error) {
@@ -233,10 +246,16 @@ func dobbyFlowPusherRows(t *testing.T, h *hubforge.Hub) {
 				t.Fatalf("listing the runs error = %v; want nil", err)
 			}
 			if len(views) != 1 || views[0].Slug != "alpha" {
-				t.Errorf("listed runs = %+v; want the run alpha alone", views)
+				t.Fatalf("listed runs = %+v; want the run alpha alone", views)
+			}
+			if want := tt.markMade && !tt.takenBack; views[0].HandOverMarked != want {
+				t.Errorf("HandOverMarked = %v; want %v", views[0].HandOverMarked, want)
 			}
 			if !slices.Equal(started, tt.want) {
 				t.Errorf("pushers asked for = %q; want %q", started, tt.want)
+			}
+			if _, marked, err := fabricengine.ReadHandOverMark(h.Path, "alpha"); err != nil || marked != tt.markMade {
+				t.Errorf("ReadHandOverMark() after the listing = found %v, %v; want found %v", marked, err, tt.markMade)
 			}
 		})
 	}

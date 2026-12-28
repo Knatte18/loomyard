@@ -42,7 +42,8 @@
 // Start and StartIfAhead start it when every start condition holds:
 // the lock is free, and no refused push of the target's branch stands, as TargetRefused reads it.
 // A pair reads no refusal of a branch origin moved past, rewound or no longer has.
-// For a pair, no hand-over mark may name the run, and no Bolt hold of it may stand.
+// For a pair, no hand-over mark naming the run may hold, and no Bolt hold of it may stand.
+// A mark older than a takeover entry of this machine in the run's status is removed and holds nothing.
 // A pause of the hub or of the run stops its agents and not its push, so the run's commits still reach origin.
 // It holds the start only after the pre-push check stopped the target's last pusher, until the pause lifts.
 // A refused push, a hand-over mark and a holding pause are written into an owed target's entry as why it is not pushed.

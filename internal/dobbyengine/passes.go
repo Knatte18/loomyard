@@ -127,7 +127,7 @@ type RunView struct {
 	OwnedElsewhere bool
 	// BoltHeld reports whether an adopt hold in Bolt holds the run.
 	BoltHeld bool
-	// HandOverMarked reports whether this machine's hand-over mark names the run, which this machine handed over.
+	// HandOverMarked reports whether this machine's hand-over mark names the run and still holds.
 	HandOverMarked bool
 	// PastLand reports whether the run is past its Land row, and Landed whether it landed there rather than ending without landing.
 	PastLand bool

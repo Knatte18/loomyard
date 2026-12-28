@@ -259,6 +259,21 @@ func JudgeTakeover(facts TakeoverFacts) TakeoverVerdict {
 	return TakeoverPending
 }
 
+// HandOverMarkStale reports whether entry took the run of mark back to the machine here after mark was written.
+// An entry naming here from before the mark leaves it standing, since the run was handed over again since.
+// So does an entry whose time does not parse.
+func HandOverMarkStale(mark fabriclayout.HandOverMark, entry fabriclayout.TakeoverEntry, here fabriclayout.MachineNames) bool {
+	if !here.Holds(entry.Machine) {
+		return false
+	}
+	takenBack, err := time.Parse(time.RFC3339, entry.At)
+	if err != nil {
+		return false
+	}
+	// The entry's time holds whole seconds.
+	return !takenBack.Before(mark.Written.Truncate(time.Second))
+}
+
 // TakeoverSlugs returns the runs whose takeover entries a push of the prime's records branch reads.
 // trailers holds the run each commit origin lacks names, oldest first and empty for a commit that names none.
 // The result is the non-empty values in that order, each once.
