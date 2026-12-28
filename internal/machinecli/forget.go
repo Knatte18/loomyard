@@ -70,8 +70,63 @@ func forgetRerun(name string) string {
 	return fmt.Sprintf("re-run `lym machine name --forget-former %s`", name)
 }
 
+// forgetFile returns onDisk with name moved from its names to its forgotten names.
+// A file with no id gets id.
+func forgetFile(onDisk machinename.File, name, id string) machinename.File {
+	file := onDisk
+	file.Names = slices.DeleteFunc(slices.Clone(onDisk.Names), func(entry string) bool { return entry == name })
+	file.Forgotten = slices.Clone(onDisk.Forgotten)
+	if !slices.Contains(file.Forgotten, name) {
+		file.Forgotten = append(file.Forgotten, name)
+	}
+	if file.ID == "" {
+		file.ID = id
+	}
+	return file
+}
+
+// writeForgetFile writes the machine file of a forget of name, and reports whether the file on disk differed from it.
+// The forget builds on the file on disk at the write.
+// A name, an id and forgotten names added since cur was read are so kept.
+// A file with no id gets id.
+func writeForgetFile(cur current, name, id string) (machinename.File, bool, error) {
+	var file machinename.File
+	var refusal error
+	latest := cur
+	err := state.UpdateJSON(cur.file, cur.lock, func(onDisk machinename.File, found bool) (machinename.File, error) {
+		latest.exists = found
+		if found {
+			latest.decoded = onDisk
+		}
+		if nameErr := machinename.CheckName(latest.decoded.Name); nameErr != nil {
+			refusal = fmt.Errorf("the machine file %s holds no valid name: %w; way forward: run `lym machine name <name>`, which rewrites the file, or remove the file", cur.file, nameErr)
+			return onDisk, refusal
+		}
+		if latest.decoded.Name == name {
+			refusal = fmt.Errorf("%q is the current name of this machine in the machine file %s, so it is not forgotten; way forward: give the machine another name with `lym machine name <name>`, then %s", name, cur.file, forgetRerun(name))
+			return onDisk, refusal
+		}
+		file = forgetFile(latest.decoded, name, id)
+		if !needsWrite(latest, file) {
+			return onDisk, errFileStands
+		}
+		return file, nil
+	})
+	switch {
+	case refusal != nil:
+		return machinename.File{}, false, refusal
+	case errors.Is(err, errFileStands):
+		return file, false, nil
+	case errors.Is(err, state.ErrDecode):
+		return machinename.File{}, false, fmt.Errorf("the machine file %s does not decode: %w; way forward: run `lym machine name <name>`, which rewrites the file, or remove the file", cur.file, err)
+	case err != nil:
+		return machinename.File{}, false, fmt.Errorf("write the machine file %s: %w; way forward: fix the file's directory, then %s", cur.file, err, forgetRerun(name))
+	}
+	return file, true, nil
+}
+
 // forgetFormer drops name from the machine file's names into its forgotten names.
-// The file keeps its id, also one added while the hubs are listed.
+// The file keeps its id, and every name and id another writer adds while the hubs are listed.
 // It then registers this machine on each swept hub with name forgotten, so the name leaves its registry entry.
 // It lists every reference to name it can see on those hubs.
 // A name the file already forgot is accepted, so the re-run of a registration that failed finishes it.
@@ -105,28 +160,13 @@ func forgetFormer(d deps, cwd, name string) (forgetResult, error) {
 		return forgetResult{}, err
 	}
 
-	file := cur.decoded
-	file.Names = slices.DeleteFunc(slices.Clone(cur.decoded.Names), func(entry string) bool { return entry == name })
-	file.Forgotten = slices.Clone(cur.decoded.Forgotten)
-	if !slices.Contains(file.Forgotten, name) {
-		file.Forgotten = append(file.Forgotten, name)
+	file, written, err := writeForgetFile(cur, name, id)
+	if err != nil {
+		return forgetResult{}, err
 	}
-	file.ID = id
-	result := forgetResult{Name: name, File: cur.file, Names: file.Names, Forgotten: file.Forgotten, Hubs: []hubOutcome{}, References: []formerReference{}}
-	if needsWrite(cur, file) {
-		err := state.UpdateJSON(cur.file, cur.lock, func(onDisk machinename.File, _ bool) (machinename.File, error) {
-			if onDisk.ID != "" {
-				file.ID = onDisk.ID
-			}
-			return file, nil
-		})
-		if errors.Is(err, state.ErrDecode) {
-			return forgetResult{}, fmt.Errorf("the machine file %s does not decode: %w; way forward: run `lym machine name <name>`, which rewrites the file, or remove the file", cur.file, err)
-		}
-		if err != nil {
-			return forgetResult{}, fmt.Errorf("write the machine file %s: %w; way forward: fix the file's directory, then %s", cur.file, err, forgetRerun(name))
-		}
-		result.Written = true
+	result := forgetResult{
+		Name: name, File: cur.file, Names: file.Names, Forgotten: file.Forgotten, Written: written,
+		Hubs: []hubOutcome{}, References: []formerReference{},
 	}
 
 	identity := identityOf(file)

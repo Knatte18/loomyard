@@ -126,7 +126,10 @@
 // `lym machine name --forget-former <name>` is exclusive with a positional name.
 // It drops a name the machine file holds as a former name.
 // The name leaves the file's names and joins its forgotten names.
-// The file keeps its id, also one another writer adds before the verb writes; a file with none gets one.
+// The forget builds on the machine file as it stands at its write.
+// A name set, another name forgotten or an id added after the read is so kept.
+// A name that is the machine's current name by then is refused, and nothing is written or registered.
+// A file with no id gets one.
 // A name the file already forgot passes, so the re-run of a registration that failed finishes it.
 // The name then leaves this machine's registry entry on each swept hub.
 // A hub whose registration fails is reported with the re-run, the other hubs go on, and the verb exits non-zero.
