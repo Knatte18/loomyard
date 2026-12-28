@@ -11,10 +11,6 @@ import (
 // sourceNames lists every source a run can hold, in report order.
 var sourceNames = []string{SourceBatten, SourceParentReview, SourceAlignment, SourceLandReadyTasks, SourceHaltNotes, SourceArbiter, SourceDriveReports, SourceDecisions}
 
-// meanWakeSources are the wake sources a run must hold to enter a week's wake mean.
-// land-ready-tasks is absent for every run, so it takes no part in the test.
-var meanWakeSources = []string{SourceBatten, SourceParentReview, SourceAlignment}
-
 // ClassCount counts one stop or failure class over a week: its stops, and the number of the week's runs it occurred in.
 type ClassCount struct {
 	Class string `json:"class"`
@@ -47,7 +43,8 @@ type SegmentWeek struct {
 // Week is the figures of one ISO week.
 // Recipes counts the week's runs per recipe.
 // Lacking counts the runs lacking each source.
-// WakeRuns counts the runs the wake mean covers.
+// WakesPerRun averages the wakes of every source a run holds, over the runs holding the batten source.
+// WakeRuns counts those runs.
 type Week struct {
 	Week    string         `json:"week"`
 	Runs    int            `json:"runs"`
@@ -145,27 +142,21 @@ func computeWeeks(report Report) []Week {
 }
 
 // fillWakes sums the wakes, automatic steps and paused changes of the runs.
-// It takes the wake mean over the runs holding every wake source.
+// It takes the wake mean over the runs holding the batten source, counting every wake source such a run holds.
 func (w *Week) fillWakes(runs []RunRow) {
 	var total, counted int
 	for _, run := range runs {
-		holdsAll := true
-		runTotal := 0
-		for _, source := range meanWakeSources {
-			if run.Wakes[source] == nil {
-				holdsAll = false
-				continue
-			}
-			runTotal += run.Wakes[source].Total
-		}
-		if holdsAll {
+		inMean := run.Wakes[SourceBatten] != nil
+		if inMean {
 			counted++
-			total += runTotal
 		}
 
 		for source, wakes := range run.Wakes {
 			if wakes == nil {
 				continue
+			}
+			if inMean {
+				total += wakes.Total
 			}
 			if w.Wakes == nil {
 				w.Wakes = map[string]map[string]int{}

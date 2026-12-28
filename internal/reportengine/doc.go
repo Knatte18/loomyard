@@ -107,6 +107,8 @@
 // A run buckets by its tag's week, a landing by its own commit's week,
 // and a partial run counts in Partial alone.
 // A week sums a figure over the runs holding its source and states in Lacking how many of its runs do not.
+// The wake mean covers the runs holding the batten source, and counts every wake source such a run holds.
+// The parent-review and alignment sources exist only in the records of older runs, so a run lacking them still enters it.
 // A figure no run holds, and a mean or share nothing carries, is nil and never 0.
 // Report.Absent counts, per source, the selected runs lacking it.
 //
