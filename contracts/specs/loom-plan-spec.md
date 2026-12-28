@@ -99,6 +99,15 @@ A card file holds, in this order:
 
 A field with no content is omitted; the format has no `none` sentinel.
 A missing required field is `card-missing-field`, and a present label with nothing under it is `card-field-empty`.
+A card does not parse when the parser would otherwise drop part of it:
+
+- a line under a type label, `**Uses:**` or `**After:**` that is no `- ` bullet, such as a `* ` bullet or a note;
+- a `**Commit:**` or `**Verify:**` with no value on its label line;
+- text below a `**Verify:**` line, since the field is one command on that line;
+- text outside a fenced code block before the first label or below a `**Commit:**` line;
+- a second `**Uses:**`, `**After:**`, `**Intent:**`, `**ImpactSummary:**`, `**Commit:**` or `**Verify:**`.
+  A type label may repeat, and each one is a target group of its own.
+
 A label inside a fenced code block is text of the field it stands in, so an `Intent` may quote an example card.
 A fence that is never closed runs to the end of the card, and a card with a label after it does not parse.
 Nor does a card with a label in an earlier block while a later fence is never closed,

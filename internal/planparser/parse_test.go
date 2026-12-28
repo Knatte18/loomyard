@@ -788,6 +788,46 @@ func TestParsePlan_CardErrors(t *testing.T) {
 			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `README.md`\n\n**Intent:** example:\n\n```\ntool run\n\n**Verify:** go test ./x\n\n- ```go\n  x\n  ```\n",
 			wantIn: []string{"list-item line", "line 8", "line 13", "**Verify:** go test ./x"},
 		},
+		{
+			name:   "a Verify command in a fence below its label",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `a.md`\n**Intent:** placeholder.\n**Verify:**\n```\ngo test ./a\n```\n",
+			wantIn: []string{"**Verify:**", "line 6"},
+		},
+		{
+			name:   "a Verify command in a bullet below its label",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `a.md`\n**Intent:** placeholder.\n**Verify:**\n- `go test ./a`\n",
+			wantIn: []string{"**Verify:**", "line 6"},
+		},
+		{
+			name:   "a second Verify command on the next line",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `a.md`\n**Intent:** placeholder.\n**Verify:** go test ./a\ngo test ./b\n",
+			wantIn: []string{"**Verify:**", "line 7", "go test ./b"},
+		},
+		{
+			name:   "a mistyped label below the Commit line",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `a.md`\n**Intent:** placeholder.\n**Commit:** `1: placeholder`\n**Verify**: go test ./a\n",
+			wantIn: []string{"line 7", "**Verify**: go test ./a"},
+		},
+		{
+			name:   "a Verify value of empty backticks",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `a.md`\n**Intent:** placeholder.\n**Verify:** ``\n",
+			wantIn: []string{"**Verify:**", "line 6"},
+		},
+		{
+			name:   "a target under another bullet mark",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `a.md`\n* `b.md`\n**Intent:** placeholder.\n",
+			wantIn: []string{"**Prosa:**", "line 5", "* `b.md`"},
+		},
+		{
+			name:   "a target after a note line",
+			body:   "# Card 1 — placeholder\n\n**Edit:**\n- `a.go`\n  (the caller)\n- `b.go`\n**Intent:** placeholder.\n",
+			wantIn: []string{"**Edit:**", "line 5", "(the caller)"},
+		},
+		{
+			name:   "a dependency under a repeated label",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `a.md`\n**After:**\n- `1-first`\n**After:**\n- `2-second`\n**Intent:** placeholder.\n",
+			wantIn: []string{"**After:**", "line 5", "line 7"},
+		},
 	}
 
 	for _, tt := range tests {

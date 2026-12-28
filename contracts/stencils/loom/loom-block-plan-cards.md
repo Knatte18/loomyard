@@ -18,7 +18,9 @@ optionally `**Uses:**`, in the same bullet shape, for what the card reads but do
 optionally `**After:**`, in the same bullet shape, for the ids `N-<slug>` of earlier cards whose result the card needs;
 a required, multi-line `**Intent:**` (prose — what, and why);
 `**ImpactSummary:**` on `Edit`/`Extends`/`Delete` cards only, taking its value inline on the label line;
-optionally `**Commit:**` (must start `N: `) and `**Verify:**`.
+optionally `**Commit:**` (must start `N: `) and `**Verify:**`, each taking its value on the label line alone.
+Only the type labels may repeat, and only `- ` bullets, one line each, stand under a label that takes bullets.
+No text outside a fenced code block stands before the first label or below a `**Commit:**` line.
 
 An implementation card lists the implementation's member glyphs under `**Edit:**`, beside the test members it changes or the `**Create:**` handles of the tests it adds.
 A new test file is a `**Create:**` path, and a card plans a new test file or function only as `## Test economy` allows.

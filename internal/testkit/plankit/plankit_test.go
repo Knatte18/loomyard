@@ -100,12 +100,9 @@ func TestRender_BytesCanBeCorrupted(t *testing.T) {
 		}
 	}
 
-	plan, err := planparser.ParsePlan(langtable.HubWithLanguages, root)
-	if err != nil {
-		t.Fatalf("ParsePlan returned error: %v", err)
-	}
-	if got := planparser.ValidateFormat(plan, root); len(got) == 0 {
-		t.Fatal("ValidateFormat found nothing in a corrupted card")
+	_, err := planparser.ParsePlan(langtable.HubWithLanguages, root)
+	if err == nil || !strings.Contains(err.Error(), `line 3, "**Frobnicate:**"`) {
+		t.Fatalf("ParsePlan error = %v, want it to name line 3 and the corrupted label", err)
 	}
 }
 

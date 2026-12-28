@@ -71,6 +71,10 @@
 // ParsePlan fails loud only on document-structure errors.
 // A card label in a code fence that lost its closing line is one of them, when the card's fences show the loss.
 // A card's code fence opened on a list-item line is another.
+// So is a line of a list field that is no `- ` bullet, and so is text below a `**Verify:**` line.
+// So is a `**Commit:**` or `**Verify:**` with no value on its label line.
+// So is a second label of a field a card holds once.
+// So is text outside a fenced code block before the first label or below a `**Commit:**` line.
 // Validate (validate.go) implements the plan format's validation checks; ParsePlan implements none of them.
 //
 // A line in a fenced code block is text.

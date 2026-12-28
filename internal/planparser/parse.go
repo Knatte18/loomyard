@@ -487,6 +487,9 @@ var cardLabels = []string{
 	whatLabel, contextLabel, editsLabel, createsLabel, deletesLabel, movesLabel, dependsOnLabel, legacyVerifyLabel,
 }
 
+// onceLabels lists the field labels a card carries at most once.
+var onceLabels = []string{usesLabel, afterLabel, intentLabel, impactSummaryLabel, commitLabel, cardVerifyLabel}
+
 // isCardLabelLine reports whether line begins one of the card's recognized bold-label fields.
 func isCardLabelLine(line string) bool {
 	trimmed := strings.TrimSpace(line)
@@ -590,6 +593,27 @@ func innerFenceOpener(lines []string, block codefence.Block) int {
 	return -1
 }
 
+// refuseRepeatedLabel returns an error when a label a card carries at most once stands on a second line.
+// fenced marks the lines that belong to a fenced code block, where no line is a label.
+func refuseRepeatedLabel(lines []string, fenced []bool) error {
+	first := make(map[string]int, len(onceLabels))
+	for i, line := range lines {
+		if fenced[i] {
+			continue
+		}
+		at := slices.IndexFunc(onceLabels, func(label string) bool { return strings.HasPrefix(strings.TrimSpace(line), label) })
+		if at < 0 {
+			continue
+		}
+		label := onceLabels[at]
+		if earlier, ok := first[label]; ok {
+			return fmt.Errorf("the card carries %s on line %d and again on line %d, and a card holds that field once; way forward: join the two under one %s label", label, cardFileLine(earlier), cardFileLine(i), label)
+		}
+		first[label] = i
+	}
+	return nil
+}
+
 // cardFileLine returns the 1-based line number in the card file of index i of the lines after its title line.
 func cardFileLine(i int) int {
 	return i + 2
@@ -599,6 +623,8 @@ func cardFileLine(i int) int {
 // A label in a fenced code block is text of the field it stands in.
 // A fence that lost its closing line may hold no label.
 // No fence may open on a list-item line.
+// Every label but the type labels and the retired ones may stand once.
+// No text outside a fenced code block may stand before the first label or below a **Commit:** line.
 // No label in cardLabels is a prefix of another (**Edit:**/**Edits:**, **Create:**/**Creates:**,
 // **Delete:**/**Deletes:**, and **Move:**/**Moves:** each differ at their seventh byte), so this
 // switch's case order carries no semantics — do not reorder it under the assumption that an
@@ -609,6 +635,9 @@ func parseCardBody(card *Card, lines []string) error {
 	}
 	fenced := codefence.Lines(lines)
 	if err := refuseListItemFence(lines, fenced); err != nil {
+		return err
+	}
+	if err := refuseRepeatedLabel(lines, fenced); err != nil {
 		return err
 	}
 	i := 0
@@ -660,18 +689,12 @@ func parseCardBody(card *Card, lines []string) error {
 			}
 			i = next
 		case strings.HasPrefix(trimmed, commitLabel):
-			card.Commit = stripBackticks(strings.TrimSpace(strings.TrimPrefix(trimmed, commitLabel)))
+			var subject string
+			subject, fieldErr = inlineValue(trimmed, commitLabel, i)
+			card.Commit = stripBackticks(subject)
 			i++
 		case strings.HasPrefix(trimmed, cardVerifyLabel):
-			card.HasVerify = true
-			card.Verify = strings.TrimSpace(strings.TrimPrefix(trimmed, cardVerifyLabel))
-			// An even number of backticks inside, above zero, belongs to spans such as two joined ones.
-			// An odd number holds a literal backtick of the command.
-			command := stripBackticks(card.Verify)
-			if inner := strings.Count(command, "`"); inner == 0 || inner%2 == 1 {
-				card.Verify = command
-			}
-			i++
+			i, fieldErr = parseVerifyField(card, lines, fenced, i)
 		case strings.HasPrefix(trimmed, whatLabel):
 			card.RetiredLabels = append(card.RetiredLabels, whatLabel)
 			i = nextCardLabel(lines, fenced, i+1)
@@ -697,13 +720,50 @@ func parseCardBody(card *Card, lines []string) error {
 			card.RetiredLabels = append(card.RetiredLabels, legacyVerifyLabel)
 			i = nextCardLabel(lines, fenced, i+1)
 		default:
-			i++
+			fieldErr = fmt.Errorf("line %d, %q, stands under no card field; way forward: write a label in its exact form, such as \"%s <command>\", or move the text to %s", cardFileLine(i), trimmed, cardVerifyLabel, intentLabel)
 		}
 		if fieldErr != nil {
 			return fieldErr
 		}
 	}
 	return nil
+}
+
+// inlineValue returns the value labelLine carries after label, which must not be blank, also inside backticks.
+// at is the label line's index in the lines after the card's title line.
+func inlineValue(labelLine, label string, at int) (string, error) {
+	value := strings.TrimSpace(strings.TrimPrefix(labelLine, label))
+	if strings.TrimSpace(stripBackticks(value)) == "" {
+		return "", fmt.Errorf("card field %s on line %d carries no value on its own line; way forward: write the value on the label's line, as in \"%s <value>\", or drop the label", label, cardFileLine(at), label)
+	}
+	return value, nil
+}
+
+// parseVerifyField parses the "**Verify:**" field whose label stands at lines[at] into card.
+// It returns the index of the first line not consumed.
+// The field is its label line alone, so only blank lines may stand between it and the next label.
+// fenced marks the lines that belong to a fenced code block.
+func parseVerifyField(card *Card, lines []string, fenced []bool, at int) (next int, err error) {
+	value, err := inlineValue(strings.TrimSpace(lines[at]), cardVerifyLabel, at)
+	if err != nil {
+		return at, err
+	}
+	next = nextCardLabel(lines, fenced, at+1)
+	for i := at + 1; i < next; i++ {
+		if text := strings.TrimSpace(lines[i]); text != "" {
+			return at, fmt.Errorf("line %d, %q, stands below card field %s, which is one command on the label's line; way forward: join the commands on that line, as in \"%s <command> && <command>\", and move other text to %s", cardFileLine(i), text, cardVerifyLabel, cardVerifyLabel, intentLabel)
+		}
+	}
+
+	card.HasVerify = true
+	card.Verify = value
+	// An even number of backticks inside, above zero, belongs to spans such as two joined ones.
+	// An odd number holds a literal backtick of the command.
+	command := stripBackticks(value)
+	if inner := strings.Count(command, "`"); inner == 0 || inner%2 == 1 {
+		card.Verify = command
+	}
+	return next, nil
 }
 
 // parseTypeLabelCase parses one occurrence of the type label label into card and returns the index of the first line
@@ -783,32 +843,49 @@ func nextCardLabel(lines []string, fenced []bool, start int) int {
 	return i
 }
 
-// parseRefField parses one of a card's ref-list fields (a type label's own target list, or
-// **Uses:**), returning the field's raw ref list and the index of the first line not consumed.
-// A label present with zero bullets under it returns a non-nil empty slice, distinguishing it
-// from an absent label.
-func parseRefField(labelLine, label string, lines []string, start int) ([]string, int, error) {
-	rest := strings.TrimSpace(strings.TrimPrefix(labelLine, label))
-	if rest != "" {
-		return nil, start, fmt.Errorf("card field %s carries an inline value %q; plan-format admits only \"- `ref`\" sub-bullets on the following lines", label, rest)
+// The bullets a card's list fields take.
+const (
+	refBullet  = "- `ref`"
+	pairBullet = "- `old` -> `new`"
+)
+
+// listFieldBullets returns the text after the "- " marker of each bullet at lines[start:] up to the next card label,
+// and the index of the first line not consumed.
+// labelLine holds label alone, and only blank lines may stand between the bullets.
+// form spells the bullet the field takes.
+func listFieldBullets(labelLine, label, form string, lines []string, start int) (bullets []string, next int, err error) {
+	if rest := strings.TrimSpace(strings.TrimPrefix(labelLine, label)); rest != "" {
+		return nil, start, fmt.Errorf("card field %s carries an inline value %q; plan-format admits only %q sub-bullets on the following lines", label, rest, form)
 	}
 
-	refs := []string{}
 	i := start
-	for i < len(lines) {
+	for ; i < len(lines) && !isCardLabelLine(lines[i]); i++ {
 		trimmed := strings.TrimSpace(lines[i])
 		if trimmed == "" {
-			i++
 			continue
 		}
-		if isCardLabelLine(lines[i]) || !strings.HasPrefix(trimmed, "- ") {
-			break
+		bullet, ok := strings.CutPrefix(trimmed, "- ")
+		if !ok {
+			return nil, start, fmt.Errorf("line %d, %q, stands in card field %s and is no bullet opening with \"- \", such as %q; way forward: write each entry as such a bullet on one line, and move other text to %s", cardFileLine(i), trimmed, label, form, intentLabel)
 		}
-		payload := stripBackticks(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")))
-		refs = append(refs, payload)
-		i++
+		bullets = append(bullets, strings.TrimSpace(bullet))
 	}
-	return refs, i, nil
+	return bullets, i, nil
+}
+
+// parseRefField parses one of a card's ref-list fields: a type label's own target list, **Uses:** or **After:**.
+// It returns the field's raw ref list and the index of the first line not consumed.
+// A label present with zero bullets under it returns a non-nil empty slice, distinguishing it from an absent label.
+func parseRefField(labelLine, label string, lines []string, start int) ([]string, int, error) {
+	bullets, next, err := listFieldBullets(labelLine, label, refBullet, lines, start)
+	if err != nil {
+		return nil, start, err
+	}
+	refs := []string{}
+	for _, bullet := range bullets {
+		refs = append(refs, stripBackticks(bullet))
+	}
+	return refs, next, nil
 }
 
 // parseRenameField parses a Rename card's "**Rename:**" field from labelLine and the sub-bullets at lines[start:].
@@ -818,30 +895,18 @@ func parseRefField(labelLine, label string, lines []string, start int) ([]string
 // a symbol rename's own new side is expected to be a `plan:` handle,
 // so do not read the pairs accepted here as all valid.
 func parseRenameField(labelLine string, lines []string, start int) (pairs []MovePair, raw []string, next int, err error) {
-	rest := strings.TrimSpace(strings.TrimPrefix(labelLine, renameLabel))
-	if rest != "" {
-		return nil, nil, start, fmt.Errorf("card field %s carries an inline value %q; plan-format admits only \"- `old` -> `new`\" sub-bullets on the following lines", renameLabel, rest)
+	bullets, next, err := listFieldBullets(labelLine, renameLabel, pairBullet, lines, start)
+	if err != nil {
+		return nil, nil, start, err
 	}
-
-	i := start
-	for i < len(lines) {
-		trimmed := strings.TrimSpace(lines[i])
-		if trimmed == "" {
-			i++
-			continue
-		}
-		if isCardLabelLine(lines[i]) || !strings.HasPrefix(trimmed, "- ") {
-			break
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
-		if m := moveLineRe.FindStringSubmatch(payload); m != nil {
+	for _, bullet := range bullets {
+		if m := moveLineRe.FindStringSubmatch(bullet); m != nil {
 			pairs = append(pairs, MovePair{Old: m[1], New: m[2]})
 		} else {
-			raw = append(raw, payload)
+			raw = append(raw, bullet)
 		}
-		i++
 	}
-	return pairs, raw, i, nil
+	return pairs, raw, next, nil
 }
 
 // parseCreateField parses a "**Create:**" field from labelLine and the sub-bullets at lines[start:].
@@ -851,65 +916,41 @@ func parseRenameField(labelLine string, lines []string, start int) (pairs []Move
 // Any other sub-bullet is a plain ref with one surrounding backtick pair removed.
 // next is the index of the first line not consumed.
 func parseCreateField(labelLine string, lines []string, start int) (refs []string, decls []CardDeclaration, raw []string, next int, err error) {
-	rest := strings.TrimSpace(strings.TrimPrefix(labelLine, createLabel))
-	if rest != "" {
-		return nil, nil, nil, start, fmt.Errorf("card field %s carries an inline value %q; plan-format admits only \"- `ref`\" sub-bullets on the following lines", createLabel, rest)
+	bullets, next, err := listFieldBullets(labelLine, createLabel, refBullet, lines, start)
+	if err != nil {
+		return nil, nil, nil, start, err
 	}
-
 	refs = []string{}
-	i := start
-	for i < len(lines) {
-		trimmed := strings.TrimSpace(lines[i])
-		if trimmed == "" {
-			i++
-			continue
-		}
-		if isCardLabelLine(lines[i]) || !strings.HasPrefix(trimmed, "- ") {
-			break
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
+	for _, bullet := range bullets {
 		// Do not strip backticks before this match: that removes the outer pair the arrow grammar needs.
-		if handle, decl, ok := splitHandleDeclaration(payload); ok {
+		if handle, decl, ok := splitHandleDeclaration(bullet); ok {
 			decls = append(decls, CardDeclaration{Handle: handle, Decl: decl})
 			refs = append(refs, handle)
-		} else if strings.Contains(payload, " -> ") {
-			raw = append(raw, payload)
+		} else if strings.Contains(bullet, " -> ") {
+			raw = append(raw, bullet)
 		} else {
-			refs = append(refs, stripBackticks(payload))
+			refs = append(refs, stripBackticks(bullet))
 		}
-		i++
 	}
-	return refs, decls, raw, i, nil
+	return refs, decls, raw, next, nil
 }
 
 // parseEditField parses an "**Edit:**" or "**Extends:**" field's sub-bullets, label naming which, recognizing the re-sign arrow grammar `<glyph>` -> `<new declaration head>` alongside the plain backtick-wrapped ref form.
 // A well-formed re-sign bullet contributes a CardResign and its left token to refs, so the member stays an ordinary target;
 // any other bullet, a malformed arrow included, is a plain ref with one surrounding backtick pair removed.
 func parseEditField(labelLine, label string, lines []string, start int) (refs []string, resigns []CardResign, next int, err error) {
-	rest := strings.TrimSpace(strings.TrimPrefix(labelLine, label))
-	if rest != "" {
-		return nil, nil, start, fmt.Errorf("card field %s carries an inline value %q; plan-format admits only \"- `ref`\" sub-bullets on the following lines", label, rest)
+	bullets, next, err := listFieldBullets(labelLine, label, refBullet, lines, start)
+	if err != nil {
+		return nil, nil, start, err
 	}
-
 	refs = []string{}
-	i := start
-	for i < len(lines) {
-		trimmed := strings.TrimSpace(lines[i])
-		if trimmed == "" {
-			i++
-			continue
-		}
-		if isCardLabelLine(lines[i]) || !strings.HasPrefix(trimmed, "- ") {
-			break
-		}
-		payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
-		if m := moveLineRe.FindStringSubmatch(payload); m != nil {
+	for _, bullet := range bullets {
+		if m := moveLineRe.FindStringSubmatch(bullet); m != nil {
 			resigns = append(resigns, CardResign{Target: m[1], Decl: m[2]})
 			refs = append(refs, m[1])
 		} else {
-			refs = append(refs, stripBackticks(payload))
+			refs = append(refs, stripBackticks(bullet))
 		}
-		i++
 	}
-	return refs, resigns, i, nil
+	return refs, resigns, next, nil
 }
