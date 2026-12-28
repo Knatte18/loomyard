@@ -101,9 +101,10 @@ type attribute struct {
 }
 
 var (
-	typeAttributes   = []string{"TestFixture", "TestClass"}
-	methodAttributes = []string{"Test", "TestCase", "TestCaseSource", "Theory", "Fact", "TestMethod", "DataTestMethod"}
-	typeKeywords     = []string{"class", "struct", "interface", "enum", "record"}
+	typeAttributes = []string{"TestFixture", "TestClass"}
+	// frameworkMethodAttributes are the test-method attributes whose arguments are known to name a test or not.
+	frameworkMethodAttributes = []string{"Test", "TestCase", "TestCaseSource", "Theory", "Fact", "TestMethod", "DataTestMethod"}
+	typeKeywords              = []string{"class", "struct", "interface", "enum", "record"}
 	// categoryAttributes are the attributes that give categories to every test of an assembly or module they target.
 	categoryAttributes = []string{"Category", "TestCategory", "Trait", "AssemblyTrait", "Property"}
 	// categoryAttributeBases are the base types of a custom category attribute type.
@@ -112,7 +113,7 @@ var (
 	// A base list spells them in full.
 	traitAttributeAncestors = []string{"ITraitAttribute", "PropertyAttribute"}
 	// namedTestAttributes are the attributes whose named argument may name a test or fixture.
-	namedTestAttributes = slices.Concat(methodAttributes, typeAttributes, []string{"DataRow", "DynamicData"})
+	namedTestAttributes = slices.Concat(frameworkMethodAttributes, typeAttributes, []string{"DataRow", "DynamicData"})
 	// dataSourceAttributes are the attributes whose source data can give a test or fixture categories.
 	dataSourceAttributes = []string{"TestCaseSource", "TestFixtureSource"}
 )
@@ -142,16 +143,20 @@ type sourceParser struct {
 	i      int
 	file   sourceFile
 	frames []frame
+	// testAttributes are the test-method attributes the project declares.
+	testAttributes testAttributeNames
 	// fileNamespace is the file-scoped `namespace X;`, which applies to the rest of the file.
 	fileNamespace string
 	// pending are the attribute names collected since the last member boundary.
 	pending map[string]bool
 	// pendingTraits are the categories those attributes give.
+	// A test-method attribute that is no framework's own leaves them unknown, since its code may give one.
 	pendingTraits traits
 	// pendingOpen reports a fixture attribute among them that takes arguments.
 	pendingOpen bool
 	// pendingRenamed reports a test or fixture attribute among them whose argument names the test or fixture.
 	// A data source among them sets it too, since its data may name the test.
+	// So does a test-method attribute that is no framework's own, since its code may name the test.
 	pendingRenamed bool
 	// attributeEnd is the token index just past the last attribute list, where a following list is still an attribute list.
 	attributeEnd int
@@ -164,14 +169,24 @@ type sourceParser struct {
 // parseSource reads the C# source data of the file rel into its identifier set, type declarations and extension members.
 // A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
 // The attributes of every branch count, since which branch builds cannot be told.
+// A method is a test when an attribute's name alone says so.
 func parseSource(rel string, data []byte) sourceFile {
+	return parseSourceMarking(rel, data, nil)
+}
+
+// parseSourceMarking reads the C# source data of the file rel into its identifiers, types and extension members.
+// An attribute marks a test method by its name alone or by being in declared.
+// A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
+// The attributes of every branch count, since which branch builds cannot be told.
+func parseSourceMarking(rel string, data []byte, declared testAttributeNames) sourceFile {
 	tokens, conditional := lex(data)
 	p := &sourceParser{
-		src:          string(data),
-		tokens:       tokens,
-		file:         sourceFile{Rel: rel, Identifiers: map[string]bool{}},
-		pending:      map[string]bool{},
-		attributeEnd: -1,
+		src:            string(data),
+		tokens:         tokens,
+		file:           sourceFile{Rel: rel, Identifiers: map[string]bool{}},
+		testAttributes: declared,
+		pending:        map[string]bool{},
+		attributeEnd:   -1,
 	}
 	for _, t := range p.tokens {
 		if t.ident {
@@ -276,12 +291,17 @@ func (p *sourceParser) attributeList() {
 		if (a.name == "TestFixture" && a.hasArgs) || a.name == "TestFixtureSource" {
 			p.pendingOpen = true
 		}
+		marksTest := p.testAttributes.marksTest(a.name)
 		// MSTest's `TestMethod("x")` takes the display name as its one positional argument.
 		if (a.namesTest && slices.Contains(namedTestAttributes, a.name)) || slices.Contains(dataSourceAttributes, a.name) ||
 			((a.name == "TestMethod" || a.name == "DataTestMethod") && a.hasArgs) {
 			p.pendingRenamed = true
 		}
-		if slices.Contains(methodAttributes, a.name) {
+		if marksTest && !slices.Contains(frameworkMethodAttributes, a.name) {
+			p.pendingRenamed = true
+			p.pendingTraits.Unknown = true
+		}
+		if marksTest {
 			p.markTestMethod()
 			p.testMember = p.inTypeBody()
 		}

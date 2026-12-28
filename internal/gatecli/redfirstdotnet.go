@@ -47,7 +47,7 @@ type projectTests struct {
 func (c checkoutRedFirstCall) runDotnet(ctx context.Context) redFirstReport {
 	tests, err := c.changedDotnetTests()
 	if err != nil {
-		return redFirstRefusal("find the tests the diff changes: %v; way forward: re-run the same command", err)
+		return redFirstRefusal("find the tests the diff changes: %v; way forward: fix what the error names, then re-run the same command", err)
 	}
 	selectable := slices.DeleteFunc(slices.Clone(tests), func(test dotnetimpact.ChangedTest) bool { return test.Abstract })
 	if len(selectable) == 0 {
@@ -160,6 +160,18 @@ func (c checkoutRedFirstCall) changedDotnetTests() ([]dotnetimpact.ChangedTest, 
 			headFiles[rel] = data
 		case !errors.Is(err, fs.ErrNotExist):
 			return nil, fmt.Errorf("read %s: %w", rel, err)
+		}
+	}
+	if len(headFiles) == 0 {
+		return nil, nil
+	}
+	declaring, err := dotnetimpact.TestAttributeFiles(c.root)
+	if err != nil {
+		return nil, fmt.Errorf("read the test attributes the project declares: %w", err)
+	}
+	for rel, data := range declaring {
+		if !slices.Contains(c.changed, rel) {
+			baseFiles[rel], headFiles[rel] = data, data
 		}
 	}
 	return dotnetimpact.ChangedTests(baseFiles, headFiles), nil

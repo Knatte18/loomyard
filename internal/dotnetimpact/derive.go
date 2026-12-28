@@ -4,6 +4,7 @@ package dotnetimpact
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -122,11 +123,11 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 // scanAndNarrow returns the Scope that s selects in the tier's tree at dir, relative to worktree.
 // A tree that cannot be read gives the Whole Scope naming the failure.
 func scanAndNarrow(worktree, dir string, s seed) Scope {
-	sources, projects, err := scanTree(filepath.Join(worktree, filepath.FromSlash(dir)))
+	files, projects, err := readTree(filepath.Join(worktree, filepath.FromSlash(dir)))
 	if err != nil {
 		return wholeScope(fmt.Sprintf("scan failed: %v", err))
 	}
-	return narrow(sources, projects, s)
+	return narrow(parseSources(files), projects, s)
 }
 
 // readFallback turns a failed git or source read into the Whole Scope naming the failure,
@@ -181,10 +182,11 @@ func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (
 	return names, "", nil
 }
 
-// scanTree returns a sourceFile for every `.cs` file under dir, whose path is relative to dir and slash-separated.
+// readTree returns the text of every `.cs` file under dir by its path, which is relative to dir and slash-separated.
 // It lists every `.csproj` in path order.
-// It skips build output, git, scratch and record directories below dir.
-func scanTree(dir string) (sources []sourceFile, projects []string, err error) {
+// It skips build output, git, scratch and record directories below dir, and a link to a file that does not exist.
+func readTree(dir string) (files map[string][]byte, projects []string, err error) {
+	files = map[string][]byte{}
 	err = filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -203,14 +205,17 @@ func scanTree(dir string) (sources []sourceFile, projects []string, err error) {
 		switch path.Ext(rel) {
 		case ".cs":
 			data, err := os.ReadFile(p)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
-			sources = append(sources, parseSource(rel, data))
+			files[rel] = data
 		case ".csproj":
 			projects = append(projects, rel)
 		}
 		return nil
 	})
-	return sources, projects, err
+	return files, projects, err
 }

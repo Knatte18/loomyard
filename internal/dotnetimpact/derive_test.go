@@ -41,6 +41,34 @@ func TestDeriveCards(t *testing.T) {
 			want:  circleScope(),
 		},
 		{
+			name: "TestAttributesOfOtherLibrariesAndTheProject_SelectTheirClasses",
+			extra: map[string]string{
+				"cs/Lib.Tests/HostTests.cs": "namespace Lib.Tests;\n" +
+					"class SkippableTests { [SkippableFact] void M() { new Circle(); } }\n" +
+					"class StaTests { [StaFact] void M() { new Circle(); } }\n" +
+					"class RetryTests { [RetryTheory(3)] void M(int x) { new Circle(); } }\n" +
+					"class UiTests { [UITestMethod] void M() { new Circle(); } }\n" +
+					"class DockerTests { [Docker] void M() { new Circle(); } }\n" +
+					"class SmokeTests { [SmokeAttribute] void M() { new Circle(); } }\n" +
+					"class Helper { [Obsolete] void M() { new Circle(); } }\n",
+				"cs/Lib.Tests/DockerAttribute.cs": "namespace Lib.Tests; class DockerAttribute : FactAttribute { }",
+				"cs/Lib.Tests/SmokeAttribute.cs":  "namespace Lib.Tests; class SmokeAttribute : DockerAttribute { }",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{{
+				Path: "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{
+					"FullyQualifiedName~Lib.Tests.CircleTests",
+					"FullyQualifiedName~Lib.Tests.DockerTests",
+					"FullyQualifiedName~Lib.Tests.RetryTests",
+					"FullyQualifiedName~Lib.Tests.SkippableTests",
+					"FullyQualifiedName~Lib.Tests.SmokeTests",
+					"FullyQualifiedName~Lib.Tests.StaTests",
+					"FullyQualifiedName~Lib.Tests.UiTests",
+				},
+			}}},
+		},
+		{
 			name: "InertSeedDroppedBesideRealOne",
 			seeds: []planparser.Seed{
 				{Ref: "docs/readme.md", File: "docs/readme.md"},

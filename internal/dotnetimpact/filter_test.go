@@ -96,6 +96,18 @@ func TestProject_TermsUnderFilter(t *testing.T) {
 			want:   []string{"Named", "Sourced", "Remote"},
 		},
 		{
+			name:   "NameEqual_KeepsATestWhoseAttributeIsNoFrameworksOwn",
+			extra:  map[string]string{"Tests/Ui.cs": `namespace Ns; class Ui { [UITestMethod("Nice")] void M() { } }`},
+			filter: "Name=Nice",
+			want:   []string{"Ui", "Sourced", "Remote"},
+		},
+		{
+			name:   "CategoryEqual_KeepsATestWhoseAttributeIsNoFrameworksOwn",
+			extra:  map[string]string{"Tests/Ui.cs": "namespace Ns; class Ui { [UITestMethod] void M() { } }"},
+			filter: "Category=Slow",
+			want:   append(slices.Clone(slow), "Ui"),
+		},
+		{
 			name:   "NameEqual_KeepsAClassWhoseBaseIsOutsideTheScan",
 			extra:  map[string]string{"Tests/Own.cs": "namespace Ns; class Own : External.Base { [Test] void M() { } }"},
 			filter: "Name=Inherited",

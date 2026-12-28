@@ -38,10 +38,12 @@ type methodIdentity struct {
 // A head test method is changed when no base test method of the same class and name, in any file, has the same text.
 // So a test moved to another file unchanged is not returned.
 // An overload is compared with every same-named base method.
+// An attribute the project derives from a test attribute marks a test only when its file is in the map,
+// so both maps also take the unchanged files that declare one.
 func ChangedTests(base, head map[string][]byte) []ChangedTest {
 	known := map[methodIdentity]bool{}
-	for _, rel := range sortedKeys(base) {
-		for _, decl := range parseSource(rel, base[rel]).Types {
+	for _, source := range parseSources(base) {
+		for _, decl := range source.Types {
 			for _, method := range decl.TestMethods {
 				known[methodIdentity{qualifiedName(decl), method.Name, method.Text}] = true
 			}
@@ -49,15 +51,15 @@ func ChangedTests(base, head map[string][]byte) []ChangedTest {
 	}
 
 	var changed []ChangedTest
-	for _, rel := range sortedKeys(head) {
-		for _, decl := range parseSource(rel, head[rel]).Types {
+	for _, source := range parseSources(head) {
+		for _, decl := range source.Types {
 			if decl.Kind != "class" {
 				continue
 			}
 			class := qualifiedName(decl)
 			for _, method := range decl.TestMethods {
 				if !known[methodIdentity{class, method.Name, method.Text}] {
-					changed = append(changed, ChangedTest{File: rel, Class: class, Method: method.Name, Abstract: decl.Abstract})
+					changed = append(changed, ChangedTest{File: source.Rel, Class: class, Method: method.Name, Abstract: decl.Abstract})
 				}
 			}
 		}

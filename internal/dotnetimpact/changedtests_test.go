@@ -86,6 +86,15 @@ func TestChangedTests(t *testing.T) {
 			want: []ChangedTest{{File: "T.cs", Class: "A.B.T", Method: "M"}},
 		},
 		{
+			name: "AttributeOfAnotherLibraryOrTheProject_Returned",
+			base: map[string]string{"SmokeAttribute.cs": "class SmokeAttribute : Xunit.FactAttribute { }"},
+			head: map[string]string{
+				"SmokeAttribute.cs": "class SmokeAttribute : Xunit.FactAttribute { }",
+				"T.cs":              "class T { [SkippableFact] void Reads() { } [Smoke] void Starts() { } [Obsolete] void Helper() { } }",
+			},
+			want: []ChangedTest{{File: "T.cs", Class: "T", Method: "Reads"}, {File: "T.cs", Class: "T", Method: "Starts"}},
+		},
+		{
 			name: "NonClassKind_Skipped",
 			head: map[string]string{"T.cs": "struct S { [Test] void M() { } } interface I { [Test] void N(); }"},
 		},

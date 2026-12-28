@@ -178,6 +178,13 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit: 0, wantContains: []string{`"ok":true`, `"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
 		},
 		{
+			name: "ATestMarkedByAnAttributeAnUnchangedFileDeclaresIsRun", tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
+			headTests:  strings.Replace(dotnetHeadTests, "[Test]\n    public void AddsTwo", "[Smoke]\n    public void AddsTwo", 1),
+			extraFiles: map[string]string{"Testing/SmokeAttribute.cs": "class SmokeAttribute : TestAttribute { }\n"},
+			extraBase:  map[string]string{"Testing/SmokeAttribute.cs": "class SmokeAttribute : TestAttribute { }\n"},
+			wantExit:   0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
+		},
+		{
 			name: "ATestThatPassesOnTheBaseExitsWithTheGreenCode", tierExit: 0, tierOutput: tierSummary(2, 0), wantRuns: addsTwoRun,
 			wantExit: gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug", gateslot.NoBugFixedTitle},
 		},
