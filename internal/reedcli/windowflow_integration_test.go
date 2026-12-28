@@ -269,7 +269,7 @@ func placementAndRetileReadTheHub(t *testing.T) {
 	// The prime records the task as its parent, so a prime read under its own name would take the task's mode.
 	// The mode is therefore set in the parent's own worktree files, where such a read finds it.
 	taskDirs := configengine.Dirs{Board: fabriclayout.BoltDir(h.Location.HubPath), Anchor: h.PairCodeWorktree("task")}
-	if _, err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
+	if err := configengine.Set(taskDirs, dobbyengine.ConfigSpec(), configengine.LayerWorktree,
 		[]yamlengine.KV{{Key: dobbyengine.WindowPlacementKey, Value: "next"}}); err != nil {
 		t.Fatalf("set the task's beam key: %v", err)
 	}
@@ -680,7 +680,7 @@ func setMachineDesktop(t *testing.T, h *hubforge.Hub, pairs ...yamlengine.KV) {
 		t.Fatalf("MkdirAll(%q) = %v", configengine.ScratchDir(board), err)
 	}
 	dirs := configengine.Dirs{Board: board, Anchor: h.Location.AnchorPath()}
-	if _, err := configengine.Set(dirs, desktophook.ConfigSpec(), configengine.LayerMachine, pairs); err != nil {
+	if err := configengine.Set(dirs, desktophook.ConfigSpec(), configengine.LayerMachine, pairs); err != nil {
 		t.Fatalf("set the machine's desktop keys: %v", err)
 	}
 }

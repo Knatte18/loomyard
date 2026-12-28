@@ -6,7 +6,6 @@ package reedengine
 
 import (
 	"fmt"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -203,7 +202,7 @@ func (e *Engine) classifyRecordedSessionLocked(recorded PaneGeneration) (recorde
 		return recordedSessionAbsent, nil
 	}
 
-	listed, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
+	listed, err := e.tmux.output("list-sessions", "-F", "#{session_name}")
 	if !recordedSessionListedOn(listed, err, recorded) {
 		return recordedSessionAbsent, nil
 	}

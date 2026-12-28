@@ -304,12 +304,11 @@ func (e *Engine) repinStaleBindingsLocked() {
 // repinSessionLineCountsLocked gives one status line per status format to every reed session pinned to another count.
 // A session whose status is not a number, such as `on` or `off`, is left as it is:
 // no build gave it a multi-line bar.
-// Off Windows it leaves alone the bar of a session an operator tmux config created.
 // A failure is only logged.
 // Assumes the op lock is already held.
 func (e *Engine) repinSessionLineCountsLocked() {
 	lineCount := strconv.Itoa(len(statusFormats))
-	listing, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{status}\t#{session_name}")...)
+	listing, err := e.tmux.output("list-sessions", "-F", "#{status}\t#{session_name}")
 	if err != nil {
 		logger.Warn("reed: could not list the sessions to re-pin their status line count", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 		return

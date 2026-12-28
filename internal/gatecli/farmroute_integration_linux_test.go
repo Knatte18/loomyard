@@ -568,7 +568,7 @@ func checkSharedShortnameCause(t *testing.T, h *hubforge.Hub) {
 		t.Errorf("sharedShortnameCause() with the clone's farm off = %q; want none", cause)
 	}
 	on := []yamlengine.KV{{Key: gateslot.FarmEnabledKey, Value: "true"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(clone.Location), gateslot.ConfigSpec(), configengine.LayerDefault, on); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(clone.Location), gateslot.ConfigSpec(), configengine.LayerDefault, on); err != nil {
 		t.Fatal(err)
 	}
 	cause := sharedShortnameCause(live, live[at])

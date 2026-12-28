@@ -568,7 +568,7 @@ func TestWire_RecipeSeams(t *testing.T) {
 		writeConfigFile(t, boardConfigFile(loc.HubPath, "darn"), darnConfig("5"))
 		writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), gateConfigWithTwoTiers())
 		writeConfigFile(t, boardConfigFile(loc.HubPath, "sampler"), samplerengine.ConfigTemplate())
-		if _, err := configengine.Set(configengine.Dirs{Board: fabriclayout.BoardDir(loc.HubPath)}, samplerengine.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "land", Value: "false"}}); err != nil {
+		if err := configengine.Set(configengine.Dirs{Board: fabriclayout.BoardDir(loc.HubPath)}, samplerengine.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "land", Value: "false"}}); err != nil {
 			t.Fatalf("configengine.Set(sampler.land) = %v; want nil", err)
 		}
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeSampler}

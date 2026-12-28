@@ -105,7 +105,7 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		}
 
 		review := []yamlengine.KV{{Key: beamsetting.PullRequestKey, Value: "review"}}
-		if _, err := configengine.Set(fabricengine.ConfigDirs(beam), dobbyengine.ConfigSpec(), configengine.LayerWorktree, review); err != nil {
+		if err := configengine.Set(fabricengine.ConfigDirs(beam), dobbyengine.ConfigSpec(), configengine.LayerWorktree, review); err != nil {
 			t.Fatalf("set %s on the marked beam: %v", beamsetting.PullRequestKey, err)
 		}
 		if err := deps.MarkBeam(); err != nil {

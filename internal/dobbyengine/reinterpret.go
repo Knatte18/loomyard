@@ -80,7 +80,7 @@ func rewriteLocalAutonomy(worktrees []configengine.HubWorktree, renames map[stri
 			continue
 		}
 		pairs := []yamlengine.KV{{Key: AutonomyKey, Value: replacement}}
-		if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerLocal, pairs); err != nil {
+		if err := configengine.Set(dirs, ConfigSpec(), configengine.LayerLocal, pairs); err != nil {
 			flagged = append(flagged, fmt.Sprintf("%s could not be rewritten: %v; way forward: run `%s --set %s=%s` in %s",
 				localFile, err, beamSetCommand(true), AutonomyKey, replacement, worktreeLabel(worktree)))
 			continue
@@ -248,7 +248,7 @@ func RenameWorktreeValues(boardDir, anchor string) (lines []string, err error) {
 	if len(pairs) == 0 {
 		return lines, nil
 	}
-	if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
+	if err := configengine.Set(dirs, ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
 		return nil, fmt.Errorf("rename the retired beam values in %s: %w", path, err)
 	}
 	return lines, nil

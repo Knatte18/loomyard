@@ -67,9 +67,6 @@ func testLoadConfigTemplateDefaultsResolve(t *testing.T) {
 	if cfg.WindowShareMax != 2 {
 		t.Errorf("WindowShareMax = %d, want 2", cfg.WindowShareMax)
 	}
-	if cfg.WindowSplit != "width" {
-		t.Errorf("WindowSplit = %q, want %q", cfg.WindowSplit, "width")
-	}
 	if cfg.PaneMemoryMaxMiB != 8192 {
 		t.Errorf("PaneMemoryMaxMiB = %d, want 8192", cfg.PaneMemoryMaxMiB)
 	}
@@ -81,11 +78,6 @@ func testLoadConfigTemplateDefaultsResolve(t *testing.T) {
 	// For an interactive producer, an operator's scroll gesture types into the interview.
 	if cfg.Mouse != "on" {
 		t.Errorf("Mouse = %q, want %q", cfg.Mouse, "on")
-	}
-	// The test run unsets LYM_REED_TMUX_CONF,
-	// so an operator's own value cannot reach this.
-	if cfg.TmuxConf != "" {
-		t.Errorf("TmuxConf = %q, want empty", cfg.TmuxConf)
 	}
 	if !maps.Equal(cfg.SegmentColors, wantSegmentColors) {
 		t.Errorf("SegmentColors = %v, want %v", cfg.SegmentColors, wantSegmentColors)
@@ -283,7 +275,6 @@ func testLoadConfigMissingSegmentColors(t *testing.T) {
 func testLoadConfigEnvOverride(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("LYM_REED_TMUX", `D:\tools\tmux.exe`)
-	t.Setenv("LYM_REED_TMUX_CONF", "/home/operator/tmux.conf")
 	seedLymConfig(t, tmpDir, "reed", ConfigTemplate())
 
 	cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
@@ -292,10 +283,6 @@ func testLoadConfigEnvOverride(t *testing.T) {
 	}
 	if cfg.Tmux != `D:\tools\tmux.exe` {
 		t.Errorf("Tmux = %q, want env override", cfg.Tmux)
-	}
-	// Loading applies no validation, so the value arrives verbatim.
-	if cfg.TmuxConf != "/home/operator/tmux.conf" {
-		t.Errorf("TmuxConf = %q, want env override", cfg.TmuxConf)
 	}
 }
 
@@ -352,6 +339,7 @@ func testLoadConfigUnknownKeysAreIgnored(t *testing.T) {
 		{"RetiredStrandNameKey", "\nstrand_name: '<ROLE>:<ROUND>:<SHORT_GUID>'\n"},
 		{"RetiredStatusLineBlock", "\nstatus_line:\n  template: \"{{.repo}}\"\n"},
 		{"RetiredLayoutKeys", "\ncollapsed_rows: 3\nmin_full_rows: 3\nselvage:\n  height_rows: 1\n"},
+		{"RetiredSplitAndTmuxConfKeys", "\nwindow_split: height\ntmux_conf: /home/operator/tmux.conf\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

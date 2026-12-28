@@ -452,11 +452,7 @@ func testBindingsBuildStamp(t *testing.T) {
 			t.Fatalf("withOpLock() = %v; want nil", err)
 		}
 
-		const listFormat = "#{status}\t#{session_name}"
-		wantListing := []string{"list-sessions", "-f", reedSessionFilter, "-F", listFormat}
-		if runtime.GOOS == "windows" {
-			wantListing = []string{"list-sessions", "-F", listFormat}
-		}
+		wantListing := []string{"list-sessions", "-F", "#{status}\t#{session_name}"}
 		if got := fake.LastArgv("list-sessions"); !slices.Equal(got, wantListing) {
 			t.Errorf("withOpLock session listing = %q; want %q", got, wantListing)
 		}

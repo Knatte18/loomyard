@@ -5,7 +5,6 @@ package configengine_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -31,12 +30,11 @@ func TestSet(t *testing.T) {
 		// perNameMaps is the spec's per-name maps.
 		perNameMaps []string
 		// wantErr is a substring of the refusal; empty means Set must succeed.
-		wantErr       string
-		wantPreserved []string
-		contains      []string
+		wantErr  string
+		contains []string
 		// layer is the layer written; empty means the worktree layer.
 		layer configengine.Layer
-		// board tells the call a board dir, which makes the worktree layer sparse.
+		// board tells the call a board dir, which puts the worktree layer above the base.
 		board bool
 		// categories classify the template for a local or machine write.
 		categories map[string]configengine.Category
@@ -52,8 +50,6 @@ func TestSet(t *testing.T) {
 		jsonEntries bool
 		// wantExact is the written file's whole content; empty skips the check.
 		wantExact string
-		// seedOnly marks the spec seed-only, so a hub's default layer keeps its full scaffold.
-		seedOnly bool
 		// overlay replaces the row's spec with the overlay spec, named testmod;
 		// the row's layer, board and state still apply.
 		overlay bool
@@ -138,32 +134,7 @@ func TestSet(t *testing.T) {
 			wantExact: "name: n\n",
 		},
 		{
-			name:      "an overlay base scaffold holds no per-name entry and takes the selector",
-			state:     baseLym,
-			overlay:   true,
-			pairs:     []yamlengine.KV{{Key: "pick", Value: "x"}},
-			contains:  []string{`pick: "x"`},
-			fileLacks: []string{"a: A"},
-		},
-		{
-			name:      "a write of the selector with a lens the picked layer holds leaves that lens out",
-			state:     baseLym,
-			overlay:   true,
-			pairs:     []yamlengine.KV{{Key: "pick", Value: "x"}, {Key: "lenses.a", Value: "X"}},
-			contains:  []string{`pick: "x"`},
-			fileLacks: []string{"a: X"},
-		},
-		{
-			name:      "the selector is read from the file when no pair sets it",
-			state:     baseWithFile,
-			existing:  "pick: x\n",
-			overlay:   true,
-			pairs:     []yamlengine.KV{{Key: "lenses.a", Value: "X"}},
-			contains:  []string{"pick: x"},
-			fileLacks: []string{"a: X"},
-		},
-		{
-			name:    "an unknown selector value is refused and removes the scaffold",
+			name:    "an unknown selector value is refused and creates no file",
 			state:   baseLym,
 			overlay: true,
 			pairs:   []yamlengine.KV{{Key: "pick", Value: "nope"}},
@@ -225,40 +196,6 @@ func TestSet(t *testing.T) {
 			wantExact:     "key2: mine\nkey1: set1\n",
 		},
 		{
-			name:      "seed-only hub default write into an absent file still scaffolds the template",
-			state:     baseLym,
-			template:  "key1: value1\nkey2: value2\n",
-			pairs:     []yamlengine.KV{{Key: "key1", Value: "set1"}},
-			layer:     configengine.LayerDefault,
-			board:     true,
-			seedOnly:  true,
-			wantExact: "key1: set1\nkey2: value2\n",
-		},
-		{
-			name:     "missing file is scaffolded then set",
-			state:    baseLym,
-			template: "key1: value1\nkey2: value2\n",
-			pairs:    []yamlengine.KV{{Key: "key1", Value: "set1"}},
-			contains: []string{"key1: set1", "key2: value2"},
-		},
-		{
-			name:     "other keys keep their values",
-			state:    baseWithFile,
-			existing: "key1: original_value1\nkey2: original_value2\n",
-			template: "key1: default1\nkey2: default2\n",
-			pairs:    []yamlengine.KV{{Key: "key1", Value: "new_value1"}},
-			contains: []string{"key1: new_value1", "key2: original_value2"},
-		},
-		{
-			name:          "key absent from the template is preserved and reported",
-			state:         baseWithFile,
-			existing:      "key1: original_value1\nlegacy: keepme\n",
-			template:      "key1: default1\n",
-			pairs:         []yamlengine.KV{{Key: "key1", Value: "new_value1"}},
-			wantPreserved: []string{"legacy"},
-			contains:      []string{"key1: new_value1", "legacy: keepme"},
-		},
-		{
 			name:     "declared open map gains an entry beside the existing ones",
 			state:    baseWithFile,
 			existing: labelsTemplate,
@@ -266,15 +203,6 @@ func TestSet(t *testing.T) {
 			pairs:    []yamlengine.KV{{Key: "labels.x", Value: "an x"}},
 			openMaps: []string{"labels"},
 			contains: []string{"x: an x", "bug: a bug"},
-		},
-		{
-			name:        "per-name map gains a name the template lacks on the base layer and sheds a template-equal one",
-			state:       baseWithFile,
-			existing:    "name: x\nlenses:\n  a: A\n",
-			template:    "name: x\nlenses:\n  a: A\n",
-			pairs:       []yamlengine.KV{{Key: "lenses.new", Value: "a new lens"}},
-			perNameMaps: []string{"lenses"},
-			wantExact:   "name: x\nlenses:\n    new: a new lens\n",
 		},
 		{
 			name:        "per-name map gains a name the template lacks on a sparse layer",
@@ -286,7 +214,7 @@ func TestSet(t *testing.T) {
 			wantExact:   "lenses:\n    new: a new lens\n",
 		},
 		{
-			name:     "unknown key removes the scaffolded file",
+			name:     "unknown key creates no file",
 			state:    baseLym,
 			template: "key1: value1\n",
 			pairs:    []yamlengine.KV{{Key: "bogus", Value: "x"}},
@@ -353,14 +281,6 @@ func TestSet(t *testing.T) {
 			board:      true,
 			categories: map[string]configengine.Category{"conf": configengine.CategorySourcedFile},
 			wantErr:    `"testmod.conf" is sourced-file`,
-		},
-		{
-			name:       "a standalone worktree base takes an executable key",
-			state:      baseLym,
-			template:   "name: x\nrun: y\n",
-			pairs:      []yamlengine.KV{{Key: "run", Value: "sh"}},
-			categories: map[string]configengine.Category{"run": configengine.CategoryExecutable},
-			contains:   []string{"run: sh"},
 		},
 		{
 			name:       "local write of an open key creates the local file",
@@ -507,7 +427,7 @@ func TestSet(t *testing.T) {
 			if layer == "" {
 				layer = configengine.LayerWorktree
 			}
-			previous, scaffolded := tt.existing, tt.state == baseLym
+			previous, absent := tt.existing, tt.state == baseLym
 			if layer == configengine.LayerLocal || layer == configengine.LayerMachine || layer == configengine.LayerDefault {
 				path = configengine.LocalFile(baseDir, "testmod")
 				if layer == configengine.LayerMachine {
@@ -516,7 +436,7 @@ func TestSet(t *testing.T) {
 				if layer == configengine.LayerDefault {
 					path = configengine.ConfigFile(dirs.Board, "testmod")
 				}
-				previous, scaffolded = tt.localExisting, tt.localExisting == ""
+				previous, absent = tt.localExisting, tt.localExisting == ""
 				if tt.localExisting != "" {
 					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 						t.Fatalf("mkdir: %v", err)
@@ -526,19 +446,18 @@ func TestSet(t *testing.T) {
 					}
 				}
 			}
-			spec := configengine.Spec{Name: "testmod", Template: []byte(tt.template), OpenMaps: tt.openMaps, ListMaps: tt.listMaps, PerNameMaps: tt.perNameMaps, Categories: tt.categories, HubWide: tt.hubWide, JSONEntries: tt.jsonEntries, SeedOnly: tt.seedOnly, MovedKeys: tt.movedKeys, Upgrade: tt.upgrade}
+			spec := configengine.Spec{Name: "testmod", Template: []byte(tt.template), OpenMaps: tt.openMaps, ListMaps: tt.listMaps, PerNameMaps: tt.perNameMaps, Categories: tt.categories, HubWide: tt.hubWide, JSONEntries: tt.jsonEntries, MovedKeys: tt.movedKeys, Upgrade: tt.upgrade}
 			if tt.overlay {
 				spec = overlaySpec()
 				spec.Name = "testmod"
 			}
 
 			before, beforeErr := os.Stat(path)
-			var preserved []string
 			var err error
 			if tt.unset != nil {
 				err = configengine.Unset(dirs, spec, layer, tt.unset)
 			} else {
-				preserved, err = configengine.Set(dirs, spec, layer, tt.pairs)
+				err = configengine.Set(dirs, spec, layer, tt.pairs)
 			}
 
 			if tt.wantErr != "" {
@@ -550,9 +469,9 @@ func TestSet(t *testing.T) {
 						t.Errorf("Set() error = %q; want it to lack %q", err, lacks)
 					}
 				}
-				if scaffolded {
+				if absent {
 					if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-						t.Errorf("config file still exists after the refusal; want the scaffold removed")
+						t.Errorf("config file exists after the refusal; want none created")
 					}
 					return
 				}
@@ -561,9 +480,6 @@ func TestSet(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("Set() = %v; want nil", err)
-			}
-			if !slices.Equal(preserved, tt.wantPreserved) {
-				t.Errorf("Set() preserved = %v; want %v", preserved, tt.wantPreserved)
 			}
 			data, readErr := os.ReadFile(path)
 			if readErr != nil {

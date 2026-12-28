@@ -142,7 +142,7 @@ func TestListLanguages(t *testing.T) {
 			}
 
 			// A set of any key writes the file in its new shape.
-			if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "slots", Value: "3"}}); err != nil {
+			if err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "slots", Value: "3"}}); err != nil {
 				t.Fatalf("Set(slots) = %v; want nil", err)
 			}
 			written, err := os.ReadFile(configengine.ConfigFile(dirs.Board, "gate"))

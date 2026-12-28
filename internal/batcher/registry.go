@@ -16,17 +16,7 @@ var constructors = map[string]func(name string, p profile) (Batcher, error){
 	"identity": func(string, profile) (Batcher, error) {
 		return Identity(), nil
 	},
-	"cost": newCostFromProfile,
-	"dag":  newDAGFromProfile,
-}
-
-// newCostFromProfile builds the cost batchifier that a `batchifier: cost` profile describes.
-func newCostFromProfile(name string, p profile) (Batcher, error) {
-	params, err := costParamsFromProfile(name, p)
-	if err != nil {
-		return nil, err
-	}
-	return NewCost(name, params), nil
+	"dag": newDAGFromProfile,
 }
 
 // newDAGFromProfile builds the dag batchifier that a `batchifier: dag` profile describes.

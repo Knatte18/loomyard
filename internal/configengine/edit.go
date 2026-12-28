@@ -197,7 +197,7 @@ func Edit(dirs Dirs, spec Spec, layer Layer, edit EditorFunc) error {
 	if err != nil {
 		return fmt.Errorf("read config file after edit: %w", err)
 	}
-	refusal := validateOverride(spec, layer, false, saved)
+	refusal := validateOverride(spec, layer, saved)
 	if refusal == nil && selectorGuarded {
 		_, previousHeld, _ := selectorValue(spec, previous)
 		refusal = worktreeSelectorRefusal(dirs, spec, path, saved, previousHeld)

@@ -47,9 +47,7 @@ The network module `lymnet` cannot import `internal/`, so it uses its own counte
   The registration sits in that test or a helper only such tests call,
   never in one a `tier1` test calls, since that would start a server in `tier1`.
 - A test registers after reed's first boot instead, so that reed starts its own server,
-  when it pins reed's own server start, teardown or recovery, asserts on that server's log files
-  or exercises `reed.tmux_conf`.
-  For the latter it sets `LYM_REED_TMUX_CONF`, which `Main` unsets, to a file it wrote.
+  when it pins reed's own server start, teardown or recovery, or asserts on that server's log files.
 - A test that builds a subprocess environment from scratch passes `TMUX_TMPDIR` through.
 - `TestServerEnviron_MatchesEveryEnginesScrub` pins `tmuxkit.ServerEnviron` to the engines' environment scrub.
 - Reed's one production accommodation is that a session-less server answering `@lym_test_server on` is never stale.

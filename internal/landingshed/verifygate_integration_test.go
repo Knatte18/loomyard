@@ -37,7 +37,7 @@ func gateLookupsOver(t *testing.T, scope string) (runsWhole func(string) (bool, 
 			{Key: "gates.finalize", Value: "{tiers: [0], scope: " + scope + "}"},
 			{Key: gateslot.LanguagesKey, Value: "{go: {}}"},
 		}
-		if _, err := configengine.Set(dirs, gateslot.ConfigSpec(), configengine.LayerDefault, keys); err != nil {
+		if err := configengine.Set(dirs, gateslot.ConfigSpec(), configengine.LayerDefault, keys); err != nil {
 			t.Fatalf("configengine.Set() error = %v", err)
 		}
 	}

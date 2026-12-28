@@ -113,7 +113,7 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 		t.Errorf("prime UpkeepCall() with no language listed = %q, %v; want no call and nil", call, err)
 	}
 	languages := []yamlengine.KV{{Key: gateslot.LanguagesKey, Value: "{go: {}}"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), gateslot.ConfigSpec(), configengine.LayerDefault, languages); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(prime), gateslot.ConfigSpec(), configengine.LayerDefault, languages); err != nil {
 		t.Fatalf("set the hub's languages: %v", err)
 	}
 	if call, err := primeDeps.UpkeepCall(); call != "lym gate test --gate upkeep" || err != nil {
@@ -820,7 +820,7 @@ func TestDobbyGateHolders(t *testing.T) {
 		{Key: "slots", Value: "3"},
 		{Key: "tiers.tier1", Value: `{command: "true", all_targets: ./pkg, timeout_min: 35, counter: go-json}`},
 	}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, declared); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, declared); err != nil {
 		t.Fatalf("declare the gate tier: %v", err)
 	}
 	acquired := []gateslot.Holder{

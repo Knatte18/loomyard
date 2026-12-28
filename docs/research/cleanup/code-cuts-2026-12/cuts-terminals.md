@@ -10,6 +10,8 @@ outcome: >-
   save the one in `loomcli/entryobservation.go`, whose answer to a missing directory differs;
   `cuts-test-repeats` made the counted part of finding 9, but for the waiting loops in `carrier_test.go`;
   `cuts-launch-wiring` made finding 5, but for four places in `reedcli`, whose differences cost as much as the copy;
+  `cuts-config-and-reed-options` removed `lym ide menu`, `--if-absent` and `--unless-name` of `lym reed add`,
+  and `tmux_conf` and `window_split` of `reed.yaml`;
   nothing else has yet acted on the study.
 ```
 

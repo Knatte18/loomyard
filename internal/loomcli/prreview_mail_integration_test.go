@@ -71,7 +71,7 @@ func prReviewGateFailureMailRows(t *testing.T, h *hubforge.Hub, pair *lymcwd.Loc
 	t.Helper()
 	const slug = hubforge.TemplatePairSlug
 	mode := []yamlengine.KV{{Key: dobbyengine.PullRequestKey, Value: dobbyengine.PullRequestReview}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(pair), dobbyengine.ConfigSpec(), configengine.LayerWorktree, mode); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(pair), dobbyengine.ConfigSpec(), configengine.LayerWorktree, mode); err != nil {
 		t.Fatalf("configengine.Set(beam) = %v; want nil", err)
 	}
 	gitkit.Git(t, pair.WorktreePath(), "remote", "set-url", "origin", "https://github.com/acme/widgets.git")

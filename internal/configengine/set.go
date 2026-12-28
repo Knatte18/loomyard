@@ -32,14 +32,10 @@ func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error
 
 // Set writes pairs into the layer's file of spec under dirs.
 // It never opens an editor and never loops on validation failure.
-// A standalone or seed-only base layer is scaffolded from the template when absent;
-// an overlay module's base scaffold holds empty per-name maps.
-// A hub's base layer and every layer above the base are sparse:
-// only the keys set are written, and nothing is scaffolded.
+// Only the keys set are written, so a key the file lacks stays absent.
 // A default or worktree file of an older shape is written in the present one, as the spec's Upgrade rewrites it.
-// A local-layer write is checked against the local rule, and a machine-layer write against the machine rule.
-// A worktree-layer write above a hub's default file is checked against the worktree rule.
-// A refused write writes nothing, and a freshly scaffolded file is removed when the write fails.
+// A write to the local, machine or worktree layer is checked against that layer's rule.
+// A refused write writes nothing.
 // A spec with an overlay is judged against its effective template:
 // the one the written base document picks, or for a layer above the base the one the base file picks.
 // A spec with JSONEntries writes a pair with an undotted key as one whole top-level entry on every layer,
@@ -49,83 +45,42 @@ func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error
 // It takes only keys the type holds.
 // There a dotted key into a missing entry starts from the one in the layers below or in the spec's FallbackEntries.
 // A document that newly fails the spec's CheckEntries is refused.
-// Returns the sorted list of pre-existing keys not in the template that were preserved verbatim.
-// The list is always nil for a spec with JSONEntries or an EntryType, and on any error.
-func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, error) {
+func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) error {
 	path, owner, err := layerPath(dirs, spec, layer)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, err := FindBaseDir(owner); err != nil {
-		return nil, err
+		return err
 	}
 	for _, pair := range pairs {
 		newPath, moved := spec.MovedKeys[pair.Key]
 		setsNewArea := strings.HasPrefix(newPath, pair.Key+".") && strings.HasPrefix(strings.TrimSpace(pair.Value), "{")
 		if moved && !setsNewArea {
-			return nil, movedKeyError(spec.Name, pair.Key, newPath, fmt.Sprintf(`run "lym config %s --layer %s --set %s=%s"`, spec.Name, layer, newPath, pair.Value))
+			return movedKeyError(spec.Name, pair.Key, newPath, fmt.Sprintf(`run "lym config %s --layer %s --set %s=%s"`, spec.Name, layer, newPath, pair.Value))
 		}
 		if newName, movedAway := MovedAwayName(spec, pair.Key); movedAway {
 			newModule, newPath := splitFullName(newName)
-			return nil, movedAwayError(spec.Name, pair.Key, newName, fmt.Sprintf(`run "lym config %s --layer %s --set %s=%s"`, newModule, layer, newPath, pair.Value))
+			return movedAwayError(spec.Name, pair.Key, newName, fmt.Sprintf(`run "lym config %s --layer %s --set %s=%s"`, newModule, layer, newPath, pair.Value))
 		}
 	}
 	effective, err := writeTemplate(dirs, spec, layer, path, pairs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	spec.Template = effective
 
 	if spec.JSONEntries {
-		return nil, setEntries(spec, layer, path, layer == BaseLayer(dirs, spec), func(existing []byte) ([]byte, error) {
+		return setEntries(spec, layer, path, layer == BaseLayer(dirs, spec), func(existing []byte) ([]byte, error) {
 			return yamlengine.SetEntries(existing, pairs)
 		})
 	}
 	if spec.EntryType != nil {
-		return nil, setEntries(spec, layer, path, layer == BaseLayer(dirs, spec), func(existing []byte) ([]byte, error) {
+		return setEntries(spec, layer, path, layer == BaseLayer(dirs, spec), func(existing []byte) ([]byte, error) {
 			return mergeTypedEntries(dirs, spec, layer, path, existing, pairs)
 		})
 	}
-	if layer != BaseLayer(dirs, spec) || sparseBase(dirs, spec) {
-		return setSparse(dirs, spec, layer, path, pairs)
-	}
-
-	scaffolded, err := scaffoldIfMissing(path, filepath.Dir(path), BaseScaffold(dirs, spec))
-	if err != nil {
-		return nil, err
-	}
-	removeIfScaffolded := func() {
-		if scaffolded {
-			_ = os.Remove(path)
-		}
-	}
-
-	existingBytes, err := os.ReadFile(path)
-	if err == nil && spec.Upgrade != nil {
-		existingBytes, _, err = spec.Upgrade(existingBytes)
-	}
-	if err != nil {
-		removeIfScaffolded()
-		return nil, err
-	}
-
-	result, err := yamlengine.SetValues(spec.Template, existingBytes, pairs, spec.PerNameMaps, spec.OpenMapShapes, spec.OpenMaps...)
-	if err != nil {
-		removeIfScaffolded()
-		return nil, err
-	}
-
-	if len(result.Unknown) > 0 {
-		removeIfScaffolded()
-		return nil, fmt.Errorf("unknown config key(s): %s (known: %s)", strings.Join(result.Unknown, ", "), strings.Join(result.Known, ", "))
-	}
-
-	if err := fsx.AtomicWriteBytes(path, result.Merged); err != nil {
-		removeIfScaffolded()
-		return nil, err
-	}
-
-	return result.Preserved, nil
+	return setSparse(dirs, spec, layer, path, pairs)
 }
 
 // Unset removes each dotted key from the layer's file of spec under dirs, with no editor,
@@ -259,7 +214,7 @@ func entriesBelow(dirs Dirs, spec Spec, layer Layer) ([]byte, error) {
 
 // setEntries writes the document merge makes of the layer file at path back to it.
 // An absent base file starts from the template and any other absent file from nothing;
-// a write above the base is checked against its layer's rule first, and a refused write leaves the file as it was.
+// the write is checked against its layer's rule first, and a refused write leaves the file as it was.
 func setEntries(spec Spec, layer Layer, path string, base bool, merge func(existing []byte) ([]byte, error)) error {
 	existing, err := os.ReadFile(path)
 	switch {
@@ -272,7 +227,7 @@ func setEntries(spec Spec, layer Layer, path string, base bool, merge func(exist
 	if err != nil {
 		return err
 	}
-	if err := validateOverride(spec, layer, base, merged); err != nil {
+	if err := validateOverride(spec, layer, merged); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -281,13 +236,10 @@ func setEntries(spec Spec, layer Layer, path string, base bool, merge func(exist
 	return fsx.AtomicWriteBytes(path, merged)
 }
 
-// validateOverride checks doc against the rule of layer, and checks nothing when layer is the base.
+// validateOverride checks doc against the rule of layer.
 // The machine layer takes the machine rule, the local layer the local rule and the worktree layer the worktree rule;
 // any other layer takes none.
-func validateOverride(spec Spec, layer Layer, base bool, doc []byte) error {
-	if base {
-		return nil
-	}
+func validateOverride(spec Spec, layer Layer, doc []byte) error {
 	switch layer {
 	case LayerMachine:
 		return ValidateMachine(spec, doc)
@@ -330,39 +282,36 @@ func writeTemplate(dirs Dirs, spec Spec, layer Layer, path string, pairs []yamle
 // The merged document is checked against the layer's rule before it is written,
 // so a refused write leaves the file as it was.
 // A hub's worktree-layer write is refused if it leaves the overlay selector with a value other than the default file's.
-func setSparse(dirs Dirs, spec Spec, layer Layer, path string, pairs []yamlengine.KV) ([]string, error) {
+func setSparse(dirs Dirs, spec Spec, layer Layer, path string, pairs []yamlengine.KV) error {
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return err
 	}
 	if spec.Upgrade != nil && (layer == LayerDefault || layer == LayerWorktree) {
 		if existing, _, err = spec.Upgrade(existing); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
 	result, err := yamlengine.SetSparse(spec.Template, existing, pairs, spec.PerNameMaps, spec.OpenMapShapes, spec.OpenMaps...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(result.Unknown) > 0 {
-		return nil, fmt.Errorf("unknown config key(s): %s (known: %s)", strings.Join(result.Unknown, ", "), strings.Join(result.Known, ", "))
+		return fmt.Errorf("unknown config key(s): %s (known: %s)", strings.Join(result.Unknown, ", "), strings.Join(result.Known, ", "))
 	}
 	if hubWorktreeGuardsSelector(dirs, spec, layer) {
 		_, heldBefore, _ := selectorValue(spec, existing)
 		if err := worktreeSelectorRefusal(dirs, spec, path, result.Merged, heldBefore); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := validateOverride(spec, layer, layer == BaseLayer(dirs, spec), result.Merged); err != nil {
-		return nil, err
+	if err := validateOverride(spec, layer, result.Merged); err != nil {
+		return err
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("create config directory: %w", err)
+		return fmt.Errorf("create config directory: %w", err)
 	}
-	if err := fsx.AtomicWriteBytes(path, result.Merged); err != nil {
-		return nil, err
-	}
-	return result.Preserved, nil
+	return fsx.AtomicWriteBytes(path, result.Merged)
 }

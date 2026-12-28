@@ -424,7 +424,7 @@ func closedToWorktree(category Category) bool {
 // Every other unit passes, a retired key and a key the template lacks included, since no loader reads those.
 // A failure is marked [ErrInvalid] and names the key, the unset that removes it and the default-layer set;
 // an empty or comment-only document passes.
-// A standalone worktree's file is its base layer, which this rule never judges.
+// A load of a standalone worktree's file, which is its base layer, never applies this rule.
 func ValidateWorktree(spec Spec, doc []byte) error {
 	paths, err := yamlengine.LeafPaths(doc, spec.OpenMaps, spec.WholeEntries)
 	if err != nil {

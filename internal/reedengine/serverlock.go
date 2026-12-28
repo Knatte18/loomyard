@@ -38,7 +38,7 @@ func acquireServerLockIn(dir string) (*lock.FileLock, error) {
 	return l, nil
 }
 
-// noReedSessionLeftLocked reports whether the server that probe reads holds no session that counts as reed's,
+// noReedSessionLeftLocked reports whether the server that probe reads holds no session,
 // so that ending it strands no worktree's session.
 // It also returns the reading that says so.
 // A server that may still host one is left up, with a warning.

@@ -217,7 +217,7 @@ func requireSlotsFree(t *testing.T, pool *gateslot.Pool, waitDir string) {
 // setGateKey writes one gate.yaml key of the hub into layer.
 func setGateKey(t *testing.T, h *hubforge.Hub, layer configengine.Layer, key, value string) {
 	t.Helper()
-	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), layer, []yamlengine.KV{{Key: key, Value: value}}); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), layer, []yamlengine.KV{{Key: key, Value: value}}); err != nil {
 		t.Fatal(err)
 	}
 }

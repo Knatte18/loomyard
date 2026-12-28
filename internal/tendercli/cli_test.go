@@ -788,7 +788,7 @@ func TestPauseAndResume_ApplyTheCallerRules(t *testing.T) {
 		t.Errorf("run of a hub listing no sandbox, hub-wide resume: ok=%v error=%q; want a refusal naming the parent session", unlisted.OK, unlisted.Error)
 	}
 	sandboxes := []yamlengine.KV{{Key: creelconfig.SandboxHubsKey, Value: "[" + hubforge.TestShortname + "]"}}
-	if _, err := configengine.Set(configengine.Dirs{Board: ownerBolt}, creelconfig.ConfigSpec(), configengine.LayerDefault, sandboxes); err != nil {
+	if err := configengine.Set(configengine.Dirs{Board: ownerBolt}, creelconfig.ConfigSpec(), configengine.LayerDefault, sandboxes); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"resume"}, {"pause", pairSlug}, {"resume", pairSlug}, {"revive", pairSlug}} {

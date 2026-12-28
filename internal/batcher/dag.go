@@ -14,6 +14,18 @@ import (
 	"github.com/Knatte18/quarry/glyph"
 )
 
+// CostParams are the hard limits and weights of a batchifier that estimates a batch's cost.
+type CostParams struct {
+	// Budget is the estimated peak context above which a batch of two or more cards is not formed.
+	Budget float64
+
+	// MaxCards is the most cards one batch holds.
+	MaxCards int
+
+	// Weights are the estimator's coefficients.
+	Weights Weights
+}
+
 // dagBatcher batches cards by dependency order and shared code rather than by plan adjacency.
 type dagBatcher struct {
 	name   string

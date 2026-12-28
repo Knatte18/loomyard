@@ -364,8 +364,7 @@ func TestLoadConfig(t *testing.T) {
 		seedDriftConfig(t, baseDir, withKey(t, "capture", `capture: {command: "profile --out {baseline_dir}", timeout_min: 30}`))
 		dirs := configengine.Dirs{Board: baseDir}
 		set := func(pairs ...yamlengine.KV) error {
-			_, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs)
-			return err
+			return configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs)
 		}
 		writes := []struct {
 			pairs            []yamlengine.KV

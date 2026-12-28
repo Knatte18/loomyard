@@ -175,41 +175,23 @@ and keeps every value the operator set.
 **Returns:** the followed bytes and a `FollowReport`, or an error.
 The report lists the `Added`, `Updated` and `Removed` units and the kept `Differs`, each sorted.
 
-### `SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error)`
+### `SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error)`
 
-Applies an explicit list of key=value pairs to a template-shaped YAML document.
+Applies an explicit list of key=value pairs to a sparse layer's document.
 This is the write path of the non-interactive `lym config <module> --set key=value`.
-It mutates only the requested keys, and it routes every write through the template-shaped working tree.
+It writes only the requested keys, and `template` decides which keys are known and how their values are written.
 
 **Behavior:**
 
-1. Unmarshals `template` into the `yaml.Node` tree that is mutated and, on success, marshalled.
-   This tree, never a bare parse of `existing`, is the one written, so every template leaf has a settable node:
-   a stale or partial existing file cannot hide a valid key behind a missing node.
-2. If `existing` is non-empty, layers its leaf values onto the matching template leaves.
-   It then grafts onto the template's root mapping any of `existing`'s top-level keys that the template lacks;
-   see "Orphan-key preservation" below.
-3. Validates every `pairs[i].Key`.
+1. Validates every `pairs[i].Key`.
    A known key is a leaf or list key of the template, a declared open map or a key under one,
    or a key a per-name map takes.
    If any requested key is unknown, the whole call is rejected and no mutation occurs.
    The result then holds `SetResult.Unknown` and `SetResult.Known`, and `SetResult.Merged` is nil.
-4. Otherwise applies every pair to the working tree in order, so a later pair for a repeated key wins.
-   It then marshals the mutated tree into `SetResult.Merged`.
+2. Otherwise applies every pair to `existing`'s own tree in order, so a later pair for a repeated key wins.
+   It creates each missing mapping on the way and marshals the tree into `SetResult.Merged`.
 
-**Orphan-key preservation:**
-
-Any existing top-level key absent from the template is carried through into `Merged` verbatim, never dropped.
-Its value may be a scalar, a mapping or a sequence.
-Preservation works at top-level key granularity:
-the whole value subtree of an orphaned key is grafted onto the template's root mapping as-is,
-so a nested or indexed orphan needs no special-case detection.
-Grafted keys are appended after all template keys, in sorted key-name order.
-Each carries the fixed comment `# preserved (not in current template)`.
-The comment is set by direct assignment on every call, never appended,
-so a repeat call against a file that already carries the marker adds nothing.
-This is what makes a preserving `--set` idempotent:
-calling `SetValues` again with the previous call's `Merged` as `existing` reproduces byte-identical output.
+Every other key of `existing` stays as it is, one the template lacks included.
 
 **Key properties:**
 
@@ -221,8 +203,7 @@ calling `SetValues` again with the previous call's `Merged` as `existing` reprod
   `Merged` is the new file bytes, valid only when `Unknown` is empty;
   `Unknown` is the sorted, deduplicated list of requested keys that are not known;
   `Known` is the sorted set of keys the template knows, open-map and per-name keys included,
-  for building a "known keys are..." error message;
-  `Preserved` is the sorted list of orphaned top-level keys carried through, nil or empty when none.
+  for building a "known keys are..." error message.
 
 **Returns:** A `SetResult`,
 or an error if YAML parsing or marshaling fails.

@@ -374,7 +374,7 @@ func lockHeldBy(t *testing.T, deps landingshed.Deps, branch, slug string) bool {
 func (q *queueHub) setPullRequestMode(slug, mode string) {
 	q.t.Helper()
 	pairs := []yamlengine.KV{{Key: dobbyengine.PullRequestKey, Value: mode}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(q.location(slug)), dobbyengine.ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(q.location(slug)), dobbyengine.ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
 		q.t.Errorf("configengine.Set(beam): %v", err)
 	}
 }

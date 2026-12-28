@@ -274,39 +274,32 @@ With no layer file present, an error is keyed on the module: `<module> config te
 **Returns:** On success, the resolved YAML bytes: the on-disk config, or the resolved template on proven absence.
 On error, nil bytes and an error message.
 
-### `Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, error)`
+### `Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) error`
 
 Writes a list of key=value pairs into one layer of a module's config.
 It is the non-interactive path of the `lym config <module> --set key=value` CLI, with no editor and no validation loop.
+That command refuses a worktree of no hub.
 
 **Behavior:**
 
 1. Checks that the layer applies and that `_lym/` exists at the layer's owner directory.
-   Then scaffolds the file from the template when it is an absent standalone or seed-only base layer.
 2. For a spec with `JSONEntries`, writes every layer through `yamlengine.SetEntries`, with no template key check.
    For a spec with an `EntryType`, writes every layer through `yamlengine.SetTypedEntries`,
    which takes any entry name and only the keys that type holds,
    and refuses a document that newly fails the spec's `CheckEntries`.
-   Otherwise writes a standalone or seed-only base through `yamlengine.SetValues`,
-   which validates every requested pair's key against the keys the template knows.
-   When all keys are known, it applies the pairs and marshals the merged result.
-   A hub's base layer and every layer above the base are sparse:
-   only the keys set are written, through `yamlengine.SetSparse`, and nothing is scaffolded.
-3. Through `SetValues` or `SetSparse`, rejects the whole call when any *requested* pair's key is unknown,
-   removing a freshly scaffolded file and leaving an existing file untouched;
-   see `internal/yamlengine`'s `SetValues` documentation for the full validation and preservation mechanism.
-4. Checks a write to the local layer with `ValidateLocal`, one to the machine layer with `ValidateMachine`
-   and one to a hub worktree file with `ValidateWorktree`.
+   In both, an absent base file starts from the template.
+   Otherwise writes only the keys set, through `yamlengine.SetSparse`, and scaffolds nothing.
+   It rejects the whole call when any *requested* pair's key is unknown to the template;
+   see `internal/yamlengine`'s `SetSparse` documentation.
+3. Checks a write to the local layer with `ValidateLocal`, one to the machine layer with `ValidateMachine`
+   and one to a worktree file with `ValidateWorktree`.
    A hub worktree write may also not give the overlay selector a value other than the default file's.
    A refused write writes nothing.
-5. Removes a freshly scaffolded file before returning any error, as `Edit` does on abort:
-   a failed `--set` never leaves a new default-valued file on disk.
 
 **Error cases:**
 
 - **Not initialized:** Propagates `FindBaseDir`'s error.
 - **Layer does not apply:** an error saying the layer of the module's config does not apply here.
-- **Scaffold failure:** Propagates the underlying filesystem error.
 - **Unknown config key(s):** `unknown config key(s): <requested keys> (known: <template's known keys>)`.
 - **Key the entry type cannot hold:** `unknown config key <key>: <entry> holds no key <name>; it holds <keys>`,
   `unknown config key <key>: <name> holds one value, so no key lies under it`,
@@ -314,13 +307,6 @@ It is the non-interactive path of the `lym config <module> --set key=value` CLI,
 - **Document newly fails `CheckEntries`:** `the <module> config would not load after this write: ...`,
   when a line of the check's error was not in its error before the write.
 - **Read/write failure:** Propagates the underlying filesystem error.
-
-**Returns:** On success, a nil error
-and the sorted list of pre-existing top-level config keys not in the spec's template, which were preserved verbatim
-(see `internal/yamlengine`'s `SetValues` documentation).
-The list is nil/empty when there is no such key,
-and always nil for a spec with `JSONEntries` or an `EntryType`.
-On any error return, the returned `[]string` is always nil.
 
 ### `Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error`
 

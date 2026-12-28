@@ -5,7 +5,6 @@ package reedengine
 
 import (
 	"fmt"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +23,7 @@ func SwitchClient(tmuxPath, socketPath, client string, next bool) error {
 
 // switchClientVia moves the client over an already-built TmuxCmd.
 func switchClientVia(cmd TmuxCmd, client string, next bool) error {
-	listing, err := cmd.output(listSessionsArgv(runtime.GOOS, "#{session_id} #{session_name}")...)
+	listing, err := cmd.output("list-sessions", "-F", "#{session_id} #{session_name}")
 	if err != nil {
 		return fmt.Errorf("list sessions: %w", err)
 	}

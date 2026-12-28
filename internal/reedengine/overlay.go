@@ -11,7 +11,6 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -176,8 +175,6 @@ func exactSessionWindowTarget(session string) string {
 
 // ListSessions returns the name of every session live on the -L socket socketKey, using the binary tmuxPath,
 // which every session on one hub socket shares.
-// Off Windows it lists only reed's sessions.
-// When the server's starter sourced an operator tmux config, a session that config creates is not listed.
 //
 // An empty slice with a nil error means tmux exited 0 with no sessions, a normal empty hub.
 // A non-nil error means the round trip itself failed.
@@ -205,7 +202,7 @@ func IsNoServer(err error) bool {
 
 // listSessionsVia lists the sessions of the server that cmd addresses, and returns their names.
 func listSessionsVia(cmd TmuxCmd) ([]string, error) {
-	out, err := cmd.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
+	out, err := cmd.output("list-sessions", "-F", "#{session_name}")
 	if err != nil {
 		return nil, err
 	}

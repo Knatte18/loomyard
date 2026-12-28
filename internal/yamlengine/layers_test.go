@@ -92,12 +92,12 @@ func TestStrip(t *testing.T) {
 	}
 }
 
-const sparseTemplate = "name: tmpl\nport: 80\nsquash: false\nnested:\n    deep: 1\nlabels: {}\nlist: [a]\nplan_max_bounces: ~\nrounds: \"\"\nnames:\n    a: default a\nlists:\n    l: [x]\nprofiles:\n    plain:\n        kind: identity\n    costed:\n        kind: cost\n        budget: 200\ntiers: {}\nspec:\n    vars: {}\npages:\n    - name: a\n      tiles: [{panel: x}]\n"
+const sparseTemplate = "name: tmpl\nport: 80\nsquash: false\nnested:\n    deep: 1\nlabels: {}\nlist: [a]\nplan_max_bounces: ~\nrounds: \"\"\nnames:\n    a: default a\nlists:\n    l: [x]\nprofiles:\n    plain:\n        kind: identity\n    costed:\n        kind: cost\n        budget: 200\ntiers: {}\nbuild: {}\nspec:\n    vars: {}\npages:\n    - name: a\n      tiles: [{panel: x}]\n"
 
 func TestSetSparse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	openMaps := []string{"labels", "pages", "rounds", "spec.vars", "tiers"}
+	openMaps := []string{"build", "labels", "pages", "rounds", "spec.vars", "tiers"}
 	perNameMaps := []string{"lists", "names", "profiles"}
 	tests := []struct {
 		name        string
@@ -126,6 +126,9 @@ func TestSetSparse(t *testing.T) {
 		{name: "open-map entry beside another", existing: "labels:\n    a: x\n", pairs: []KV{{Key: "labels.bug", Value: "desc"}}, want: "labels:\n    a: x\n    bug: desc\n"},
 		{name: "open-map flow mapping entry keeps its scalar tags", pairs: []KV{{Key: "labels.t0", Value: "{timeout_min: 60, counter: go-json}"}}, want: "labels:\n    t0:\n        timeout_min: 60\n        counter: go-json\n"},
 		{name: "open-map unterminated flow mapping is refused", pairs: []KV{{Key: "labels.t0", Value: "{a: 1"}}, wantErr: true, wantErrText: []string{"labels.t0", "double-quote"}},
+		{name: "open-map entry set to a flow list", pairs: []KV{{Key: "labels.push", Value: "[0, 1, 2]"}}, want: "labels:\n    push: [0, 1, 2]\n"},
+		{name: "a dotted rest under an unshaped open map is one entry name", pairs: []KV{{Key: "labels.a.b", Value: "v"}}, want: "labels:\n    a.b: v\n"},
+		{name: "open-map flow mapping refuses text after its closing brace", pairs: []KV{{Key: "labels.t0", Value: "{a: 1} x"}}, wantErr: true, wantErrText: []string{"labels.t0", "double-quote"}},
 		{name: "list value", pairs: []KV{{Key: "list", Value: "[x, y]"}}, want: "list: [x, y]\n"},
 		{name: "empty list value", pairs: []KV{{Key: "list", Value: "[]"}}, want: "list: []\n"},
 		{name: "unknown key is reported and nothing written", pairs: []KV{{Key: "name", Value: "x"}, {Key: "nope", Value: "1"}}, wantUnknown: []string{"nope"}},
@@ -145,7 +148,7 @@ func TestSetSparse(t *testing.T) {
 		{name: "per-name entry beside another", existing: "names:\n    a: mine\n", pairs: []KV{{Key: "names.x", Value: "prose"}}, want: "names:\n    a: mine\n    x: prose\n"},
 		{name: "per-name list entry refuses a plain value", pairs: []KV{{Key: "lists.m", Value: "plain"}}, wantErr: true},
 		{name: "per-name map holding a list is refused", existing: "names: [a]\n", pairs: []KV{{Key: "names.x", Value: "prose"}}, wantErr: true, wantErrText: []string{"names", "sequence", "rewrite names as a map of name to value"}},
-		{name: "per-name deeper key is unknown", pairs: []KV{{Key: "names.x.y", Value: "v"}}, wantUnknown: []string{"names.x.y"}},
+		{name: "a per-name map itself and a deeper key under it are unknown", pairs: []KV{{Key: "names.x.y", Value: "v"}, {Key: "lists", Value: "[a]"}}, wantUnknown: []string{"lists", "names.x.y"}},
 		{name: "one key of a per-name mapping entry the template holds is written alone", pairs: []KV{{Key: "profiles.costed.budget", Value: "300"}}, want: "profiles:\n    costed:\n        budget: 300\n"},
 		{name: "one key of a per-name mapping entry the template lacks takes the template entry's tag", existing: "profiles:\n    wide:\n        kind: cost\n", pairs: []KV{{Key: "profiles.wide.budget", Value: "250"}, {Key: "profiles.plain.budget", Value: "9"}}, want: "profiles:\n    wide:\n        kind: cost\n        budget: 250\n    plain:\n        budget: 9\n"},
 		{name: "per-name mapping entry is written whole from a flow mapping", pairs: []KV{{Key: "profiles.wide", Value: "{kind: identity}"}}, want: "profiles:\n    wide:\n        kind: identity\n"},
@@ -157,6 +160,14 @@ func TestSetSparse(t *testing.T) {
 		{name: "a key inside a shaped flow entry keeps the entry's keys", existing: "tiers:\n    t0: {command: x}\n", pairs: []KV{{Key: "tiers.t0.env.NAME", Value: "a"}}, want: "tiers:\n    t0: {command: x, env: {NAME: a}}\n"},
 		{name: "a whole shaped open-map entry is written from a flow mapping", pairs: []KV{{Key: "tiers.t0", Value: "{command: x}"}}, want: "tiers:\n    t0:\n        command: x\n"},
 		{name: "a key a shaped open-map entry lacks is refused naming it", pairs: []KV{{Key: "tiers.t0.nope", Value: "1"}}, wantErr: true, wantErrText: []string{"tiers.t0.nope", "tiers.t0 holds no key nope"}},
+		{name: "a shaped open map of fixed keys writes each value in the form its field takes", pairs: []KV{{Key: "build.timeout_min", Value: "5"}, {Key: "build.command", Value: "42"}, {Key: "build.slots", Value: "all"}, {Key: "build.covers", Value: "[0, 1]"}, {Key: "build.plain", Value: "7"}, {Key: "build.retries", Value: "3"}}, want: "build:\n    timeout_min: 5\n    command: \"42\"\n    slots: all\n    covers: [0, 1]\n    plain: \"7\"\n    retries: 3\n"},
+		{name: "a plain value for a whole shaped open-map entry is a string", pairs: []KV{{Key: "tiers.t0", Value: "5"}}, want: "tiers:\n    t0: \"5\"\n"},
+		{name: "an unexported field of a shaped open-map entry is refused", pairs: []KV{{Key: "tiers.t0.secret", Value: "1"}}, wantErr: true, wantErrText: []string{"tiers.t0 holds no key secret"}},
+		{name: "a field a shaped open-map entry tags out is refused", pairs: []KV{{Key: "tiers.t0.hidden", Value: "1"}}, wantErr: true, wantErrText: []string{"tiers.t0 holds no key hidden"}},
+		{name: "a key below a single value of a shaped open-map entry is refused", pairs: []KV{{Key: "tiers.t0.command.x", Value: "1"}}, wantErr: true, wantErrText: []string{"tiers.t0.command holds one value"}},
+		{name: "an empty segment in a shaped open-map key is refused", pairs: []KV{{Key: "tiers.t0..command", Value: "1"}}, wantErr: true, wantErrText: []string{"tiers.t0..command", "empty segment"}},
+		{name: "a key inside a shaped open-map entry that holds a scalar is refused", existing: "tiers:\n    t0: x\n", pairs: []KV{{Key: "tiers.t0.command", Value: "y"}}, wantErr: true, wantErrText: []string{"tiers.t0 holds a scalar", "rewrite it as a map to set tiers.t0.command"}},
+		{name: "a whole open map set over an empty one keeps its line comment", existing: "labels: {} # note\n", pairs: []KV{{Key: "labels", Value: "{bug: desc}"}}, want: "labels: # note\n    bug: desc\n"},
 		{name: "a whole open map is replaced from a flow mapping", existing: "labels:\n    a: x\n", pairs: []KV{{Key: "labels", Value: "{bug: desc}"}}, want: "labels:\n    bug: desc\n"},
 		{name: "a whole open map is emptied by an empty flow mapping", existing: "labels:\n    a: x\n", pairs: []KV{{Key: "labels", Value: "{}"}}, want: "labels: {}\n"},
 		{name: "a whole shaped open map is written with its scalar tags", pairs: []KV{{Key: "tiers", Value: `{t0: {command: "go test", timeout_min: 30}}`}}, want: "tiers:\n    t0: {command: \"go test\", timeout_min: 30}\n"},
@@ -198,9 +209,6 @@ func TestSetSparse(t *testing.T) {
 			}
 			if roundsListed != 1 {
 				t.Errorf("Known = %v, lists rounds %d times; want once", got.Known, roundsListed)
-			}
-			if len(got.Preserved) != 0 {
-				t.Errorf("Preserved = %v, want none", got.Preserved)
 			}
 			if tc.wantUnknown != nil {
 				if got.Merged != nil {

@@ -218,21 +218,36 @@ func parseSetFlags(raw []string) ([]yamlengine.KV, error) {
 	return pairs, nil
 }
 
+// refuseSetOutsideHub refuses a --set of module where dirs has no board dir, and names the way forward.
+// A worktree with a board dir passes.
+func refuseSetOutsideHub(dirs configDirs, module string) error {
+	if dirs.board != "" {
+		return nil
+	}
+	if noBoard := fabricengine.ConfigDirs(dirs.location).NoBoard; noBoard != "" {
+		return fmt.Errorf("lym config --set needs a hub's board dir: %s", noBoard)
+	}
+	target := "lym config " + module
+	if dirs.layer == string(configengine.LayerLocal) {
+		target += " --layer " + dirs.layer
+	}
+	return fmt.Errorf(`lym config --set needs a hub's board dir, and this worktree belongs to no hub; way forward: edit the file with "%s" from an interactive terminal, or run --set in a worktree of a hub, which "lym fabric clone" sets up`, target)
+}
+
 // layerWrite makes one non-interactive change to the layer's file of a module under dirs.
-// It returns the pre-existing keys the template lacks that the write preserved.
-type layerWrite func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) ([]string, error)
+type layerWrite func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) error
 
 // setPairs returns the write that sets pairs.
 func setPairs(pairs []yamlengine.KV) layerWrite {
-	return func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) ([]string, error) {
+	return func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) error {
 		return configengine.Set(dirs, spec, layer, pairs)
 	}
 }
 
-// unsetKeys returns the write that removes keys; that write preserves no key.
+// unsetKeys returns the write that removes keys.
 func unsetKeys(keys []string) layerWrite {
-	return func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) ([]string, error) {
-		return nil, configengine.Unset(dirs, spec, layer, keys)
+	return func(dirs configengine.Dirs, spec configengine.Spec, layer configengine.Layer) error {
+		return configengine.Unset(dirs, spec, layer, keys)
 	}
 }
 
@@ -240,7 +255,7 @@ func unsetKeys(keys []string) layerWrite {
 // A default-layer file is written at the board dir and committed in the Bolt checkout;
 // a machine or local override is written uncommitted,
 // and a worktree file syncs fabric where the worktree has a board.
-// setKeys are the keys write sets, nil for an unset.
+// setKeys are the keys write sets, nil for an unset; a set needs a board dir.
 func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, setKeys []string, sync syncFunc, commit hubCommitFunc) int {
 	// The module's declared open maps let --set add or rewrite one entry.
 	mod, ok := configreg.Lookup(module)
@@ -277,9 +292,7 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		return setLocal(dirs, out, mod, path, write)
 	}
 
-	// A worktree file under a board is sparse and holds only the keys set.
-	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(module, configengine.LayerWorktree), path, write)
-	if err != nil {
+	if err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(module, configengine.LayerWorktree), path, write); err != nil {
 		return output.Err(out, err.Error())
 	}
 
@@ -293,14 +306,10 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		exitCode = sync(&buf)
 	}
 	if exitCode == 0 {
-		fields := map[string]any{
+		return output.Ok(out, map[string]any{
 			"module":  module,
 			"message": message,
-		}
-		if len(preserved) > 0 {
-			fields["preserved"] = preserved
-		}
-		return output.Ok(out, fields)
+		})
 	}
 
 	return output.Err(out, fmt.Sprintf("edited _lym/config/%s.yaml but fabric sync failed: %s", module, buf.String()))
@@ -308,9 +317,9 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 
 // refuseUncountedSet refuses a set of beam.window_placement whose written value would have no effect.
 // That is a set in the worktree of a task, note or plain project, whose own files never decide the key.
-// A set of any other module or key, one in the prime or a beam, and one in a worktree of no hub pass.
+// A set of any other module or key, and one in the prime or a beam, pass.
 func refuseUncountedSet(dirs configDirs, module string, setKeys []string) error {
-	if module != beamsetting.Module || !slices.Contains(setKeys, beamsetting.WindowPlacementKey) || dirs.board == "" {
+	if module != beamsetting.Module || !slices.Contains(setKeys, beamsetting.WindowPlacementKey) {
 		return nil
 	}
 	key := configengine.KeyName(beamsetting.Module, beamsetting.WindowPlacementKey)
@@ -368,24 +377,23 @@ func refuseLocalWriteBeforeSeedChild(dirs configDirs) error {
 // A write that leaves the stack failing to load with a new error is undone, and path is put back as it was.
 // A stack that already failed to load lets a write through that leaves that same failure in place.
 // A write that stands records its changed keys through events.
-func setChecked(dirs configengine.Dirs, module configreg.Module, events layerEvents, path string, write layerWrite) ([]string, error) {
+func setChecked(dirs configengine.Dirs, module configreg.Module, events layerEvents, path string, write layerWrite) error {
 	snap, err := snapshotFile(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	before := checkModuleWrite(module, dirs)
-	preserved, err := write(dirs, module.Spec(), events.layer)
-	if err != nil {
-		return nil, err
+	if err := write(dirs, module.Spec(), events.layer); err != nil {
+		return err
 	}
 	if failure := newLoadFailure(module, before, checkModuleWrite(module, dirs)); failure != nil {
-		return nil, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", failure, path))
+		return rollBack(path, snap, fmt.Errorf("%w; %s unchanged", failure, path))
 	}
 	if refusal := resultRefusal(module, dirs); refusal != nil {
-		return nil, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", refusal, path))
+		return rollBack(path, snap, fmt.Errorf("%w; %s unchanged", refusal, path))
 	}
 	events.record(snap, path)
-	return preserved, nil
+	return nil
 }
 
 // checkModuleWrite checks the stack under dirs as a write to module's file must pass it:
@@ -423,18 +431,13 @@ func newLoadFailure(module configreg.Module, before, after error) error {
 // A local override is never committed and runs no fabric sync.
 // A key the local layer refuses, or a value the module's loader refuses, leaves the file as it was.
 func setLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string, write layerWrite) int {
-	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerLocal), path, write)
-	if err != nil {
+	if err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerLocal), path, write); err != nil {
 		return output.Err(out, err.Error())
 	}
-	fields := map[string]any{
+	return output.Ok(out, map[string]any{
 		"module":  mod.Name,
 		"message": fmt.Sprintf("edited local override %s; it is not committed", path),
-	}
-	if len(preserved) > 0 {
-		fields["preserved"] = preserved
-	}
-	return output.Ok(out, fields)
+	})
 }
 
 // setMachine applies write to a module's machine override file at path.
@@ -452,18 +455,13 @@ func setMachine(dirs configDirs, out io.Writer, mod configreg.Module, path strin
 		return output.Err(out, fmt.Sprintf("lock %s: %v", path, err))
 	}
 	defer func() { _ = held.Release() }()
-	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerMachine), path, write)
-	if err != nil {
+	if err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerMachine), path, write); err != nil {
 		return output.Err(out, err.Error())
 	}
-	fields := map[string]any{
+	return output.Ok(out, map[string]any{
 		"module":  mod.Name,
 		"message": fmt.Sprintf("edited machine override %s; it is not committed", path),
-	}
-	if len(preserved) > 0 {
-		fields["preserved"] = preserved
-	}
-	return output.Ok(out, fields)
+	})
 }
 
 // editMachine edits a module's machine override file at path in the editor.
@@ -517,6 +515,7 @@ func editLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string
 // dispatch runs the config command over l and returns its exit code.
 // A non-empty setFlags sets keys and a non-empty unsetFlags removes keys, both without calling edit;
 // each is mutually exclusive with --print and with the other.
+// A set is refused where l belongs to no hub.
 // Otherwise printOnly writes the on-disk YAML to out, read-only and without opening an editor,
 // and without printOnly the module named in args is edited.
 //
@@ -562,6 +561,9 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
+		if err := refuseSetOutsideHub(dirs, args[0]); err != nil {
+			return output.Err(out, err.Error())
+		}
 		keys := writtenKeys(setFlags, nil)
 		cellFile, err := admitCellWrite(dirs, args[0], keys)
 		if err != nil {
@@ -600,7 +602,7 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 	}
 	// The editor paths need a terminal; --set and --print above need none.
 	if !terminal {
-		return output.Err(out, noTerminalRefusal(args[0], layer))
+		return output.Err(out, noTerminalRefusal(dirs, args[0]))
 	}
 	return editOne(dirs, out, args[0], edit, sync, commit)
 }
@@ -612,17 +614,18 @@ func stdinIsTerminal(in io.Reader) bool {
 }
 
 // noTerminalRefusal words the refusal of an editor path run without a terminal.
-// The way forward names module, or a placeholder when module is empty.
-// A non-empty layer is carried into both suggested commands, so the retry addresses the same layer.
-func noTerminalRefusal(module, layer string) string {
-	if module == "" {
-		module = "<module>"
-	}
+// The way forward names module, and a --set only where dirs has a board dir.
+// The --layer value of dirs is carried into each suggested command, so the retry addresses the same layer.
+func noTerminalRefusal(dirs configDirs, module string) string {
 	target := "lym config " + module
-	if layer != "" {
-		target += " --layer " + layer
+	if dirs.layer != "" {
+		target += " --layer " + dirs.layer
 	}
-	return fmt.Sprintf(`lym config opens an editor only from an interactive terminal, and stdin is not one; way forward: "%s --print" to read, "%s --set key=value" to write`, target, target)
+	write := fmt.Sprintf(`"%s --set key=value" to write`, target)
+	if dirs.board == "" {
+		write = "or run it from a terminal to write"
+	}
+	return fmt.Sprintf(`lym config opens an editor only from an interactive terminal, and stdin is not one; way forward: "%s --print" to read, %s`, target, write)
 }
 
 // baseDirOf returns the enclosing _lym parent: the worktree root joined with the relative path.
@@ -642,10 +645,10 @@ func buildConfigLong() string {
 		"success. A hub-wide module (" + strings.Join(hubWide, ", ") + ") is edited at the\n" +
 		"hub's board dir and committed in " + fabriclayout.BoltDirName + ". With no argument it lists\n" +
 		"modules and verbs; with a module\n" +
-		"name it edits it; `lym config menu` picks interactively.\n" +
+		"name it edits it.\n" +
 		"The editor is $VISUAL, then $EDITOR, then `code --wait` if on PATH,\n" +
 		"then notepad on Windows, nano or vi elsewhere.\n\n" +
-		"--set key=value (repeatable) writes with no editor, e.g.\n" +
+		"--set key=value (repeatable) writes with no editor in a hub's worktree, e.g.\n" +
 		"  lym config board --set design_prefix=foo- --set readme=Home.md\n" +
 		"key=, key=\"\" and key='' set the empty string.\n" +
 		"A list key takes a YAML flow list, replaced whole, e.g.\n" +
@@ -653,7 +656,7 @@ func buildConfigLong() string {
 		"--set adds or rewrites an open map's entry or a key in it, e.g.\n" +
 		"  lym config gate --set tiers.tier0.env.LYM_TEST_TIER=0\n" +
 		"models takes any alias: --set x.engine=claude --set x.model=opus\n" +
-		"Keys the template lacks are kept (JSON \"preserved\", not for models);\n" +
+		"Keys the template lacks are kept;\n" +
 		"\"lym config reconcile --apply\" removes them, --layer default from the prime.\n\n" +
 		"--unset key (repeatable) removes a key or a map entry, e.g.\n" +
 		"  lym config gate --unset gates.harden-live-copies\n\n" +
@@ -795,19 +798,6 @@ new path is already set.`,
 		return runReconcile(ctx, out, *apply, *reconcileLayer)
 	})
 	configCmd.AddCommand(reconcileCmd)
-
-	// The menu subcommand's RunE is written by hand, so that it reads the choice from the command's input.
-	menuCmd := &cobra.Command{
-		Use:         "menu",
-		Short:       "pick a module to edit interactively",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Args:        cobra.NoArgs,
-	}
-	menuCmd.RunE = func(cmd *cobra.Command, args []string) error {
-		clihelp.SetExit(cmd.Context(), runMenu(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout()))
-		return nil
-	}
-	configCmd.AddCommand(menuCmd)
 	configCmd.AddCommand(presetCommand())
 
 	return configCmd
@@ -886,19 +876,6 @@ func realHubWriteGuard(l *lymcwd.Location) func(module string) (string, error) {
 	return func(module string) (string, error) {
 		return hubWriteRefusal(l, module, os.Getenv(agentname.StrandNameEnv), sandboxhub.RunMayWrite)
 	}
-}
-
-// runMenu runs the lym config menu subcommand for the working directory in ctx and returns its exit code.
-// It picks a module to edit interactively, reading the choice from in.
-func runMenu(ctx context.Context, in io.Reader, out io.Writer) int {
-	l, realSync, realCommit, err := resolveReal(ctx)
-	if err != nil {
-		return output.Err(out, err.Error())
-	}
-	dirs := dirsOf(l)
-	dirs.hubWriteGuard = realHubWriteGuard(l)
-	dirs.afterWrite = func(module string) { refreshBoardAfterWrite(l, module, nil) }
-	return menu(dirs, in, out, configengine.DefaultEditor, realSync, realCommit, stdinIsTerminal(in))
 }
 
 // resolveReal resolves the layout from the cwd in ctx and builds the real sync function and hub commit.

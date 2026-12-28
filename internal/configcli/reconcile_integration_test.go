@@ -1,5 +1,5 @@
 // reconcile_integration_test.go holds the reconcile scenario that seeds a real git repo with gitexec.RunGit:
-// the dry-run and --apply round trips and the --set-then-reconcile drift check.
+// the dry-run and --apply round trips.
 // This file is integration-tagged per the Test Tier Purity Invariant;
 // the spawn-free not-a-git-repo assertion lives in TestCommand_FromNonGitDirectory.
 
@@ -86,6 +86,10 @@ func TestConfigReconcileInGitRepo(t *testing.T) {
 		if !slices.Equal(keptExtra, []any{"lenses.hub-lens"}) {
 			t.Errorf("lenses module's keptExtra = %v; want [lenses.hub-lens]", keptExtra)
 		}
+		removed, _ := reconcileModule(t, result, "loom")["removed"].([]any)
+		if !slices.Contains(removed, any("stale_key")) {
+			t.Errorf("loom module's removed = %v; want it to contain \"stale_key\"", removed)
+		}
 		if _, has := reconcileModule(t, result, "loom")["keptExtra"]; has {
 			t.Error("loom module entry carries keptExtra; want it omitted when nothing is kept")
 		}
@@ -102,31 +106,6 @@ func TestConfigReconcileInGitRepo(t *testing.T) {
 			if _, has := mod[field]; !has {
 				t.Errorf("module entry missing %q field", field)
 			}
-		}
-	}) {
-		return
-	}
-
-	if !t.Run("an orphan key planted by --set is reported by reconcile", func(t *testing.T) {
-		seedModuleConfig(t, tmpDir, "loom", "friction:\n  timeout_min: 480\nlegacy_key: keepme\n")
-
-		var setOut bytes.Buffer
-		setCode := dispatch(makeLayoutAt(tmpDir), &setOut, []string{"loom"}, makeNeverCalledEditor(t), (&fakeSyncTracker{exitCode: 0}).syncFunc(), nil, false, []string{"friction.timeout_min=60"}, nil, "", nil, true, "")
-		if setCode != 0 {
-			t.Fatalf("dispatch(--set) = %d; want 0; output: %q", setCode, setOut.String())
-		}
-
-		code, result := runReconcileCLI(t, tmpDir)
-
-		if code != 0 {
-			t.Fatalf("Execute(reconcile) = %d; want 0; result: %v", code, result)
-		}
-		removed, ok := reconcileModule(t, result, "loom")["removed"].([]any)
-		if !ok {
-			t.Fatalf("loom module entry missing \"removed\" field or wrong type; got %v", result)
-		}
-		if !slices.Contains(removed, any("legacy_key")) {
-			t.Errorf("loom module's removed = %v; want it to contain \"legacy_key\"", removed)
 		}
 	}) {
 		return

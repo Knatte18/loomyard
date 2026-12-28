@@ -268,46 +268,29 @@ func ownWindowSurvivesItsLifecycle(t *testing.T) {
 }
 
 // groupWindowJoinSplitsItsFirstPaneDetached pins what tmux does with a join into a shared window:
-// the new pane lands beside the first pane for a width split and below it for a height split,
-// and the active pane stays where it was.
+// the new pane lands beside the first pane, and the active pane stays where it was.
 func groupWindowJoinSplitsItsFirstPaneDetached(t *testing.T) {
 	t.Parallel()
 	e := newSharedServerEngine(t)
-	tests := []struct {
-		name        string
-		splitFlag   string
-		wantStacked bool
-	}{
-		{"WidthPutsThePanesSideBySide", "-h", false},
-		{"HeightStacksThePanes", "-v", true},
+	groupWindow, firstPane := openRawWindow(t, e, "pair")
+	windows := []windowPane{{WindowID: groupWindow, Own: true, Group: "pair", PaneID: firstPane}}
+
+	got, err := e.joinGroupWindowLocked(groupWindow, windows)
+
+	if err != nil {
+		t.Fatalf("joinGroupWindowLocked: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			groupWindow, firstPane := openRawWindow(t, e, "pair")
-			windows := []windowPane{{WindowID: groupWindow, Own: true, Group: "pair", PaneID: firstPane}}
-
-			got, err := e.joinGroupWindowLocked(groupWindow, windows, tt.splitFlag)
-
-			if err != nil {
-				t.Fatalf("joinGroupWindowLocked: %v", err)
-			}
-			panes := strings.Fields(mustTmuxOutput(t, e, "list-panes", "-t", groupWindow, "-F", "#{pane_id}"))
-			if len(panes) != 2 || !slices.Contains(panes, firstPane) || !slices.Contains(panes, got) || got == firstPane {
-				t.Errorf("joinGroupWindowLocked = %q, want a new pane beside %s in window %s; panes %v", got, firstPane, groupWindow, panes)
-			}
-			if active := ownWindowDisplay(t, e, groupWindow, "#{pane_id}"); active != firstPane {
-				t.Errorf("active pane of %s = %q, want it left on %s", groupWindow, active, firstPane)
-			}
-			firstLeft, firstTop := ownWindowPaneOrigin(t, e, firstPane)
-			newLeft, newTop := ownWindowPaneOrigin(t, e, got)
-			stacked := firstLeft == newLeft && firstTop != newTop
-			sideBySide := firstTop == newTop && firstLeft != newLeft
-			if tt.wantStacked && !stacked || !tt.wantStacked && !sideBySide {
-				t.Errorf("panes at (%s,%s) and (%s,%s) after split %s, want stacked = %v",
-					firstLeft, firstTop, newLeft, newTop, tt.splitFlag, tt.wantStacked)
-			}
-		})
+	panes := strings.Fields(mustTmuxOutput(t, e, "list-panes", "-t", groupWindow, "-F", "#{pane_id}"))
+	if len(panes) != 2 || !slices.Contains(panes, firstPane) || !slices.Contains(panes, got) || got == firstPane {
+		t.Errorf("joinGroupWindowLocked = %q, want a new pane beside %s in window %s; panes %v", got, firstPane, groupWindow, panes)
+	}
+	if active := ownWindowDisplay(t, e, groupWindow, "#{pane_id}"); active != firstPane {
+		t.Errorf("active pane of %s = %q, want it left on %s", groupWindow, active, firstPane)
+	}
+	firstLeft, firstTop := ownWindowPaneOrigin(t, e, firstPane)
+	newLeft, newTop := ownWindowPaneOrigin(t, e, got)
+	if firstTop != newTop || firstLeft == newLeft {
+		t.Errorf("panes at (%s,%s) and (%s,%s) after the join, want them side by side", firstLeft, firstTop, newLeft, newTop)
 	}
 }
 
@@ -883,7 +866,7 @@ func strandWindowTargetReadsTheSession(t *testing.T) {
 }
 
 // sharedWindowResizeKeepsItsLayout pins the window-resized hook that a shared window's layout installs.
-// A resize lays the panes out evenly again in the configured split, and a zoomed window stays zoomed.
+// A resize lays the panes out evenly again, and a zoomed window stays zoomed.
 // psmux lacks set-hook, so it does not run on Windows.
 func sharedWindowResizeKeepsItsLayout(t *testing.T) {
 	t.Parallel()
@@ -891,11 +874,7 @@ func sharedWindowResizeKeepsItsLayout(t *testing.T) {
 	sharedPair := func(t *testing.T, e *Engine) (window, first, second string) {
 		t.Helper()
 		window, first = openRawWindow(t, e, "pair")
-		splitFlag, _, err := windowSplitLayout(e.cfg.WindowSplit)
-		if err != nil {
-			t.Fatalf("windowSplitLayout: %v", err)
-		}
-		second, err = e.joinGroupWindowLocked(window, []windowPane{{WindowID: window, Own: true, Group: "pair", PaneID: first}}, splitFlag)
+		second, err := e.joinGroupWindowLocked(window, []windowPane{{WindowID: window, Own: true, Group: "pair", PaneID: first}})
 		if err != nil {
 			t.Fatalf("joinGroupWindowLocked: %v", err)
 		}
@@ -912,7 +891,7 @@ func sharedWindowResizeKeepsItsLayout(t *testing.T) {
 		}
 	}
 
-	t.Run("ResizeKeepsTheConfiguredSplitAndLeavesAZoomedWindowZoomed", func(t *testing.T) {
+	t.Run("ResizeKeepsTheEvenLayoutAndLeavesAZoomedWindowZoomed", func(t *testing.T) {
 		t.Parallel()
 		e := newSharedServerEngine(t)
 		zoomed, zoomedFirst, _ := sharedPair(t, e)
@@ -935,22 +914,6 @@ func sharedWindowResizeKeepsItsLayout(t *testing.T) {
 		if got := ownWindowDisplay(t, e, zoomed, "#{window_zoomed_flag}"); got != "1" {
 			t.Errorf("window_zoomed_flag = %q after the resize, want the window left zoomed", got)
 		}
-	})
-
-	t.Run("ResizeKeepsAHeightSplitStacked", func(t *testing.T) {
-		t.Parallel()
-		e := newSharedServerEngine(t)
-		e.cfg.WindowSplit = "height"
-		window, first, second := sharedPair(t, e)
-
-		grow(t, e, window)
-
-		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the shared window to keep the height split after a resize", func() bool {
-			firstLeft, firstTop := ownWindowPaneOrigin(t, e, first)
-			secondLeft, secondTop := ownWindowPaneOrigin(t, e, second)
-			return firstLeft == secondLeft && firstTop != secondTop &&
-				ownWindowNumber(t, e, first, "#{pane_width}") == ownWindowNumber(t, e, window, "#{window_width}")
-		})
 	})
 }
 
@@ -1076,14 +1039,11 @@ func sessionListingTellsServersApart(t *testing.T) {
 		}
 	})
 
-	t.Run("EveryReedSessionOfTheServerIsListed", func(t *testing.T) {
+	t.Run("EverySessionOfTheServerIsListed", func(t *testing.T) {
 		want := []string{"alpha", "beta", "gamma"}
 		for _, name := range want {
 			if err := cmd.run("new-session", "-d", "-s", name); err != nil {
 				t.Fatalf("new-session %s: %v", name, err)
-			}
-			if err := cmd.run("set-option", "-t", exactSessionWindowTarget(name), reedSessionOption, "1"); err != nil {
-				t.Fatalf("mark session %s: %v", name, err)
 			}
 		}
 		got, err := ListSessions(tmuxPath, key)

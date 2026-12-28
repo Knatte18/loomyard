@@ -49,7 +49,7 @@ func TestOldNamesRefusedOnWrite(t *testing.T) {
 				anchor := t.TempDir()
 				path := configengine.ConfigFile(anchor, "loom")
 				writeConfigFile(t, path, "code:\n  max_bounces: 1\n")
-				_, err := configengine.Set(configengine.Dirs{Anchor: anchor}, loomengine.ConfigSpec(), configengine.LayerWorktree,
+				err := configengine.Set(configengine.Dirs{Anchor: anchor}, loomengine.ConfigSpec(), configengine.LayerWorktree,
 					[]yamlengine.KV{{Key: "discussion.reviewer_fan", Value: "full"}})
 				written, readErr := os.ReadFile(path)
 				if readErr != nil {

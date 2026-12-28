@@ -289,7 +289,7 @@ and `internal/fabricengine`'s package doc names it.
   Paired `lym fabric add` requires a records repo, which `lym fabric clone` builds.
 - **`lym config` command**: implemented.
   Bare `lym config` lists modules and verbs.
-  `lym config menu` is the interactive picker, `lym config <module>` edits, and `lym config reconcile` reconciles.
+  `lym config <module>` edits, and `lym config reconcile` reconciles.
   `lym config preset <language>` writes the hub config a new hub of a language starts from,
   or adds the language to a hub that has others.
 
@@ -762,7 +762,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym board open` opens the Board layout of that page.
   See [the hub view](hub-view.md).
 - **config** — bare `lym config` lists modules and verbs.
-  `lym config menu` picks a module to edit interactively, and `lym config <module>` edits that module's config.
+  `lym config <module>` edits that module's config.
   `lym config preset <language>`, run from the prime, writes the language row's preset into the hub's default layer.
   The preset is the hub config a new hub of the language starts from, such as its language with a build step, its tier and its lens set.
   In a hub that has another language, it lists the language beside it with a tier of its own,
@@ -850,7 +850,7 @@ User-facing modules each get one `lym <module>` namespace:
   and it keeps a task worktree git itself refuses to remove.
   A pair a checkout left on another branch also loses the slug's own code and records branches,
   which the envelope reports as `own_branch`, `own_branch_kept_reason` and `own_sibling_branch_kept_reason`.
-- **ide** — one-shot VS Code launcher with interactive menu.
+- **ide** — one-shot VS Code launcher.
   `lym ide spawn <prime>` opens the hub workspace `<hub>/<RepoName>.code-workspace`
   (the prime, `Bolt` and every pair, those under beams included).
   A pair whose board entry belongs to a project is named `<P#>: <slug>` there, from the board at regeneration.

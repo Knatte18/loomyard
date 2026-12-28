@@ -597,7 +597,6 @@ func TestStatusStrandSpec(t *testing.T) {
 
 			got := c.statusStrandSpec("/fixed/lym")
 
-			// The wanted spec leaves IfAbsent off.
 			want := reedengine.AddSpec{
 				NameOverride: statusStrandDisplayName,
 				Cmd:          statusStrandCmd(shell.ForGOOS(), "/fixed/lym"),

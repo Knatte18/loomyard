@@ -27,7 +27,7 @@
 // The op lock is per worktree, and a hub-wide server lock in Geometry.LogsDir orders the hub's session boots
 // against the check that no session is left and the kill-server that check decides.
 // One rule (serverprobe.go) says whether the server hosts a session, and these paths, which may end it, follow that rule:
-// Down, EndSessionByName, a boot the operator's tmux config refused, and a boot that finds a stale server.
+// Down, EndSessionByName, and a boot that finds a stale server.
 // StopServer ends the server whatever sessions it hosts.
 // A server counts as empty only when it answered and listed no session, or is a standby server proven to be unclaimed.
 // A failed listing is unknown, never empty, while a server of the key lives or the process table cannot be read.
@@ -104,7 +104,7 @@
 // A record binds a pane live when the pane's own pid matches.
 // Reconcile also keeps an own window holding such a pane.
 // A strand of this worktree that a record binds live is never relaunched over its own pane whatever reed.json says:
-// Resume, the add's `--if-absent` branch and the dead-name reclaim first restore its binding into reed.json.
+// Resume and the dead-name reclaim first restore its binding into reed.json.
 //
 // Strand liveness (StrandStatus.Live) holds only for a pane that is listed in this session and is not dead.
 // The pane must also not show only the shell it was started with.
@@ -124,7 +124,7 @@
 // Revival is for the booter's own recorded session only, never a first boot, and it starts no strand.
 // An entry whose Revive fails is logged and skipped.
 //
-// A resume or an absent-pane relaunch replays a strand's stored resume command, else its command.
+// A resume replays a strand's stored resume command, else its command.
 // The caller's revival rewrite, installed by SetRevival, rewrites that line first.
 // A launch writes the composed line to a script and types a statement that sources it.
 // The script lies under the per-user lym state directory, outside every worktree.
@@ -150,7 +150,7 @@
 // That holds while the declared size is at most reed.window_share_max.
 // ReedState.WindowGroups records the choice until the group's last strand goes,
 // so a later reed.window_share_max edit never splits a group.
-// An invalid reed.window_split or reed.window_share_max never refuses a removal;
+// An invalid reed.window_share_max never refuses a removal;
 // it is reported in Removed.ConfigWarning.
 //
 // OpenWindow opens a detached, hidden, named window running a `lym` command in the worktree's reed session.
@@ -245,7 +245,6 @@
 // A tmux whose `-V` line holds no release number, such as `tmux master`, is admitted with a warning.
 //
 // Operator config: a server reed starts reads no `~/.tmux.conf` (`-f /dev/null`), except on Windows.
-// The `reed.tmux_conf` key names a file sourced once per server start.
 //
 // Session targeting: every -t argument that names a session is passed in an exact-match form.
 // Session targets use "=<name>"; window and pane targets use "=<name>:".

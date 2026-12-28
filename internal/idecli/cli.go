@@ -1,4 +1,4 @@
-// cli.go exposes the cobra command tree for the ide module: the root "ide" command with spawn, menu, seed and open.
+// cli.go exposes the cobra command tree for the ide module: the root "ide" command with spawn, seed and open.
 // seed writes an existing worktree's VS Code setup and the user's lym key bindings, and launches nothing.
 // The setup is the .vscode/ config, the window title and colours, and the workspace files for the prime or a beam.
 // With no slug it seeds the worktree it runs in, the prime included.
@@ -27,7 +27,7 @@ func Command() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "ide",
-		Short: "open a worktree in VS Code, or pick one from a menu",
+		Short: "open a worktree in VS Code",
 		RunE:  clihelp.GroupRunE,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Name() == "ide" {
@@ -76,19 +76,6 @@ func Command() *cobra.Command {
 		},
 	}
 
-	menuCmd := &cobra.Command{
-		Use:         "menu",
-		Short:       "open the interactive worktree picker",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := ideengine.Menu(l, os.Stdin, cmd.OutOrStdout()); err != nil {
-				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), fmt.Sprintf("menu failed: %v", err)))
-				return nil
-			}
-			return nil
-		},
-	}
-
 	seedCmd := slugVerbCommand(&l, "seed", "write the VS Code config, window title and colours of the prime or a task worktree, the current worktree with no slug, and the user key bindings", true,
 		func(l *lymcwd.Location, slug string) (map[string]any, error) {
 			keybindings, err := ideengine.Seed(l, slug)
@@ -99,7 +86,7 @@ func Command() *cobra.Command {
 			return nil, ideengine.OpenTask(l, slug)
 		})
 
-	cmd.AddCommand(spawnCmd, menuCmd, seedCmd, openCmd)
+	cmd.AddCommand(spawnCmd, seedCmd, openCmd)
 	return cmd
 }
 

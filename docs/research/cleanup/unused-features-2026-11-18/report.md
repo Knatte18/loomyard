@@ -7,7 +7,8 @@ by: unknown
 status: acted-on
 outcome: >-
   `lym board retire-legacy` was later removed with other migration code (`3d3b48127`),
-  and `lym creel forward`, `hold` and `release` by the cut `cuts-creel-verbs`;
+  `lym creel forward`, `hold` and `release` by the cut `cuts-creel-verbs`,
+  and `lym config menu` and `lym ide menu` by the cut `cuts-config-and-reed-options`;
   the choice among the other listed verbs and config keys is open.
 ```
 

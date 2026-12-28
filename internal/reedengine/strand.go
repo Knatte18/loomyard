@@ -31,12 +31,6 @@ type AddSpec struct {
 	// It is stamped verbatim onto the appended Strand, and reed never interprets or branches on it.
 	SessionID string
 	Display   render.Display
-	// IfAbsent is opt-in: false (the default) adds the strand unconditionally.
-	// When true, the add first matches NameOverride against this worktree's persisted strands.
-	// A matched strand is a no-op, unless it is dead, in which case it is relaunched.
-	// When nothing matches, the strand is added as usual.
-	// NameOverride must be non-empty when IfAbsent is set.
-	IfAbsent bool
 	// DoneWhen is copied verbatim onto the new strand's DoneWhen.
 	DoneWhen []string
 	// Segment is stamped verbatim onto the new strand's Segment.
@@ -95,17 +89,6 @@ func refuseWindowMove(name string, current, next render.Display) error {
 	}
 	if isOwnWindow(current) && (current.Window != next.Window || current.WindowSize != next.WindowSize) {
 		return fmt.Errorf("strand %q cannot change its window group; way forward: lym reed remove --name %s, then add it again with the new group", name, name)
-	}
-	return nil
-}
-
-// validateIfAbsent rejects spec when IfAbsent is set without NameOverride.
-//
-// The name is required because an auto-numbered role never matches the strand it would duplicate:
-// the number moves past the existing strand, so each reopen would add a duplicate instead of finding one to match.
-func validateIfAbsent(spec AddSpec) error {
-	if spec.IfAbsent && spec.NameOverride == "" {
-		return fmt.Errorf("--if-absent requires --name")
 	}
 	return nil
 }
@@ -293,61 +276,6 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 	return removed.guids(), nil
 }
 
-// ifAbsentDecision is the closed set of outcomes the --if-absent path takes for a name against the persisted strands.
-type ifAbsentDecision int
-
-const (
-	// ifAbsentAdd means no strand carries the name: the ordinary add path applies.
-	ifAbsentAdd ifAbsentDecision = iota
-	// ifAbsentNoOpAlive means a matched, visible candidate is alive: it is returned unchanged.
-	ifAbsentNoOpAlive
-	// ifAbsentRelaunch means a matched, visible candidate exists but none is alive:
-	// the first one in persisted order is relaunched.
-	ifAbsentRelaunch
-	// ifAbsentNoOpHidden means every matched strand is hidden (anchor:hidden):
-	// the first matched strand is returned unchanged.
-	ifAbsentNoOpHidden
-)
-
-// classifyIfAbsent returns what an --if-absent add of name does against strands,
-// and the index into strands that the decision names.
-// The index is -1 only for ifAbsentAdd, which names no existing strand.
-// A strand matches when its Name equals name.
-// aliveIDs must map pane IDs to engine liveness, not pane presence:
-// a dead-but-present pane, or a shell-only pane whose engine exited, must read as not alive.
-// A strand is alive only when it has a pane ID that aliveIDs reports alive;
-// a server reboot leaves strands with no pane ID.
-// Of several alive visible matches, the first in persisted order is named.
-func classifyIfAbsent(strands []Strand, name string, aliveIDs map[string]bool) (ifAbsentDecision, int) {
-	var matched []int
-	for i, s := range strands {
-		if s.Name == name {
-			matched = append(matched, i)
-		}
-	}
-	if len(matched) == 0 {
-		return ifAbsentAdd, -1
-	}
-
-	var candidates []int
-	for _, i := range matched {
-		if strands[i].Display.Anchor != render.AnchorHidden {
-			candidates = append(candidates, i)
-		}
-	}
-	if len(candidates) == 0 {
-		return ifAbsentNoOpHidden, matched[0]
-	}
-
-	for _, i := range candidates {
-		s := strands[i]
-		if s.PaneID != "" && aliveIDs[s.PaneID] {
-			return ifAbsentNoOpAlive, i
-		}
-	}
-	return ifAbsentRelaunch, candidates[0]
-}
-
 // strandNamed returns the index of the first strand named name, live, dormant or hidden, or -1.
 func strandNamed(strands []Strand, name string) int {
 	for i, s := range strands {
@@ -513,23 +441,6 @@ func removalEmptiedSession(remaining []Strand, sessionGone bool) bool {
 	return true
 }
 
-// AddStrand registers a new strand from spec.
-// Unless the strand is added anchor:hidden, it realizes the strand into a live pane and runs its cmd.
-// It then reconciles and re-applies the layout.
-// The engine, not the caller, stamps Worktree, generates the GUID
-// and forms the full name from the prefix the geometry gives it.
-//
-// AddStrand self-heals a cold worktree.
-// When there is nothing usable to add into, it first boots a session with the semantics of `up`:
-// a bare substrate, with no persisted strand relaunched.
-// After a self-heal boot every pane binding is cleared.
-// A --if-absent add of a persisted name therefore relaunches that strand rather than finding it alive.
-// That is the intended behavior.
-func (e *Engine) AddStrand(spec AddSpec) (Strand, error) {
-	strand, _, err := e.AddStrandUnless(spec, "")
-	return strand, err
-}
-
 // logColdAddAttribution logs at Info that an add booted this worktree's session itself, when booted is true.
 // The entry names the verb behind a session that appears out of a bare `lym reed add`,
 // and it carries this engine's socket and session name.
@@ -540,24 +451,21 @@ func (e *Engine) logColdAddAttribution(booted bool) {
 	logger.Info("reed: add self-healed a cold worktree's session", "socket", e.Socket(), "session", e.SessionName())
 }
 
-// AddStrandUnless adds a strand unless this worktree's state holds a strand named unlessName.
-// The match counts live, dormant and hidden strands alike.
-// A non-empty unlessName resolves to a full name by the rule an explicit name follows.
-// On a match it returns that strand and true.
-// It then saves no state, reconciles nothing, launches nothing and moves no focus.
-// A worktree whose state holds no such strand, a cold one included, gets the add and false.
-// An empty unlessName makes the call an unconditional add.
-func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool, error) {
+// AddStrand registers a new strand from spec.
+// Unless the strand is added anchor:hidden, it realizes the strand into a live pane and runs its cmd.
+// It then reconciles and re-applies the layout.
+// The engine, not the caller, stamps Worktree, generates the GUID
+// and forms the full name from the prefix the geometry gives it.
+//
+// AddStrand self-heals a cold worktree.
+// When there is nothing usable to add into, it first boots a session with the semantics of `up`:
+// a bare substrate, with no persisted strand relaunched.
+// After a self-heal boot every pane binding is cleared.
+func (e *Engine) AddStrand(spec AddSpec) (Strand, error) {
 	var result Strand
-	var skipped bool
 	err := e.withRevivalFirst(e.withOpLock, func() error {
-		// The --if-absent name requirement is a config error, unrelated to session or state,
-		// so it surfaces before the session pre-flight below.
-		// A rejected call must never leave a spawned tmux server behind as residue over what is actually a missing --name.
-		if err := validateIfAbsent(spec); err != nil {
-			return err
-		}
-		// A display naming a retired or unknown anchor is refused here too, so a refused add boots no server.
+		// A display naming a retired or unknown anchor is refused before the session pre-flight below,
+		// so a refused add boots no server.
 		if err := validateDisplay(spec.Display); err != nil {
 			return err
 		}
@@ -568,12 +476,6 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 		}
 		if err := validateWindowConfig(e.cfg); err != nil {
 			return err
-		}
-		unlessFull := ""
-		if unlessName != "" {
-			if unlessFull, err = e.validateNaming(AddSpec{NameOverride: unlessName}); err != nil {
-				return err
-			}
 		}
 
 		// Everything past the naming refusals reads tmux state, so a refused call reads none.
@@ -586,55 +488,6 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 		st, err := e.loadOrInitStateLocked()
 		if err != nil {
 			return err
-		}
-
-		if unlessFull != "" {
-			if idx := strandNamed(st.Strands, unlessFull); idx != -1 {
-				result = st.Strands[idx]
-				skipped = true
-				return nil
-			}
-		}
-
-		if spec.IfAbsent {
-			live, windows, err := e.listStrandAndWindowPanes(st)
-			if err != nil {
-				return fmt.Errorf("list panes: %w", err)
-			}
-			e.restoreRecordBindingsLocked(st, sessionPanes(live, windows))
-			// Only panes whose strand's engine still runs count as alive, so a pane left holding just a shell does not.
-			decision, idx := classifyIfAbsent(st.Strands, explicitName, e.engineAliveIDSet(presentPanes(st.Strands, live, windows)))
-			switch decision {
-			case ifAbsentNoOpAlive, ifAbsentNoOpHidden:
-				// Neither no-op branch mutates anything: it saves no state, reconciles nothing,
-				// and it never rewrites Cmd, ResumeCmd, Parent or Display from this invocation's flags.
-				// An add that silently rewrote a matched strand's recorded command would be an update verb under the add name.
-				result = st.Strands[idx]
-				return nil
-			case ifAbsentRelaunch:
-				strand := &st.Strands[idx]
-				// Launch with the stored ResumeCmd, falling back to Cmd: the same line a resume replays.
-				// A relaunch matched by name therefore does what resuming that strand does.
-				if err := e.launchStrandLocked(st, strand, e.revivalCmd(*strand)); err != nil {
-					return fmt.Errorf("launch strand: %w", err)
-				}
-				// Persist after the launch succeeds and before the layout apply.
-				// If apply then fails, the strand is already tracked with its new PaneID,
-				// so the next reconcile repairs the layout instead of treating the launched pane as an untracked orphan.
-				if err := SaveState(e.stateDir(), st); err != nil {
-					return fmt.Errorf("persist strand: %w", err)
-				}
-				// This branch alone logs a per-strand line at Info.
-				// The sibling paths through launchStrandLocked rely on the generic tmux Debug trace instead.
-				logger.Info("reed: relaunched strand for --if-absent reopen",
-					"socket", e.Socket(), "session", e.SessionName(), "guid", strand.GUID, "name", strand.Name)
-				if _, err := e.reconcileApplyPersistLocked(st); err != nil {
-					return err
-				}
-				result, _ = strandByGUID(st.Strands, strand.GUID)
-				return nil
-			}
-			// ifAbsentAdd: no matching strand at all — fall through to the ordinary add path below.
 		}
 
 		reclaimed, err := e.reclaimDeadNameLocked(st, spec, explicitName)
@@ -666,7 +519,7 @@ func (e *Engine) AddStrandUnless(spec AddSpec, unlessName string) (Strand, bool,
 		result, _ = strandByGUID(st.Strands, strand.GUID)
 		return nil
 	})
-	return e.withColor(result), skipped, err
+	return e.withColor(result), err
 }
 
 // UpdateStrand mutates guid's display settings, then reconciles and re-applies the layout.

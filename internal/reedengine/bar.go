@@ -180,12 +180,12 @@ const (
 
 	// statusFormatSessions is status-format[1]: the prime's session button, then one button per other session.
 	// The hub's farm field and sync field, the current session's check mark and the time follow, right-aligned.
-	// Only a session that counts as reed's gets a button, and no prime button is drawn when no session is marked.
+	// No prime button is drawn when no session is marked.
 	// The other sessions stand in the #{S:} loop's own order: session name on tmux 3.4 and session id on newer tmux.
 	// Each #{S:} loop must take one format only, the only shape tmux 3.4 accepts.
 	statusFormatSessions = listPrologueFormat +
-		"#{S:#{?#{&&:" + reedSessionFilter + ",#{==:#{" + primeSessionOption + "},1}}," + sessionButtonFormat + ",}}" +
-		"#{S:#{?#{&&:" + reedSessionFilter + ",#{!=:#{" + primeSessionOption + "},1}}," + sessionButtonFormat + ",}}" +
+		"#{S:#{?#{==:#{" + primeSessionOption + "},1}," + sessionButtonFormat + ",}}" +
+		"#{S:#{?#{!=:#{" + primeSessionOption + "},1}," + sessionButtonFormat + ",}}" +
 		"#[nolist align=right]" + farmFieldFormat + syncFieldFormat + checkMarkFormat + "%H:%M "
 
 	// slackStateOption is the session user option holding the pushed Slack state line the toggles read.

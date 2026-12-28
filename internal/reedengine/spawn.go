@@ -161,7 +161,7 @@ func (e *Engine) killReplacedOwnWindowPaneLocked(previousPaneID, newPaneID strin
 // A strand with no window group gets a window of its own named by its role.
 // A grouped strand's placement opens the group's shared window, joins it, or gives it a window of its own.
 // It stores the group's record in st, which the caller persists with the strand.
-// A shared window is laid out evenly in the reed.window_split direction after a new pane joins or opens it,
+// A shared window's panes are laid out evenly side by side after a new pane joins or opens it,
 // and its resize hook is pinned to lay it out evenly again whenever the window resizes.
 func (e *Engine) createOwnWindowPaneLocked(st *ReedState, s *Strand) (string, error) {
 	group := s.Display.Window
@@ -189,31 +189,27 @@ func (e *Engine) createOwnWindowPaneLocked(st *ReedState, s *Strand) (string, er
 		return e.openOwnWindowLocked(st, s, strandLabel(s.Name), "")
 	}
 
-	splitFlag, layout, err := windowSplitLayout(e.cfg.WindowSplit)
-	if err != nil {
-		return "", err
-	}
 	var paneID string
 	if placement == placeJoinShared {
-		paneID, err = e.joinGroupWindowLocked(groupWindow, windows, splitFlag)
+		paneID, err = e.joinGroupWindowLocked(groupWindow, windows)
 	} else {
 		paneID, err = e.openOwnWindowLocked(st, s, group, group)
 	}
 	if err != nil {
 		return "", err
 	}
-	if err := e.tmux.run("select-layout", "-t", paneID, layout); err != nil {
-		logger.Warn("reed: could not lay out the shared window", "strand", s.GUID, "pane", paneID, "layout", layout, "err", err)
+	if err := e.tmux.run("select-layout", "-t", paneID, sharedWindowLayout); err != nil {
+		logger.Warn("reed: could not lay out the shared window", "strand", s.GUID, "pane", paneID, "layout", sharedWindowLayout, "err", err)
 	}
-	e.pinEvenLayoutOnResizeLocked(paneID, layout)
+	e.pinEvenLayoutOnResizeLocked(paneID)
 	return paneID, nil
 }
 
-// joinGroupWindowLocked splits the first listed pane of the group window groupWindow in the direction splitFlag.
+// joinGroupWindowLocked splits a new pane in beside the first listed pane of the group window groupWindow.
 // It returns the new pane's id.
 // The group window's active pane stays where it is,
 // and a joiner never takes focus from an operator viewing the window.
-func (e *Engine) joinGroupWindowLocked(groupWindow string, windows []windowPane, splitFlag string) (string, error) {
+func (e *Engine) joinGroupWindowLocked(groupWindow string, windows []windowPane) (string, error) {
 	var members []LivePane
 	for _, w := range windows {
 		if w.WindowID == groupWindow {
@@ -224,7 +220,7 @@ func (e *Engine) joinGroupWindowLocked(groupWindow string, windows []windowPane,
 		return "", fmt.Errorf("group window %s lists no pane to split", groupWindow)
 	}
 	target := members[0].ID
-	out, err := e.tmux.output("split-window", "-d", splitFlag, "-t", target, "-c", e.geom.PaneCwd, "-P", "-F", "#{pane_id}")
+	out, err := e.tmux.output("split-window", "-d", "-h", "-t", target, "-c", e.geom.PaneCwd, "-P", "-F", "#{pane_id}")
 	if err != nil {
 		return "", fmt.Errorf("split group window: %w", err)
 	}

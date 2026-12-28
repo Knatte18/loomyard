@@ -97,8 +97,8 @@ func TestNamed(t *testing.T) {
 		},
 		{
 			name:     "absentLymDirResolvesTemplate",
-			profile:  "cautious",
-			wantName: "cautious",
+			profile:  "wide",
+			wantName: "wide",
 		},
 		{
 			name:     "templateDagProfileResolvesByName",
@@ -124,9 +124,9 @@ func TestNamed(t *testing.T) {
 		{
 			name: "profilesThatIsAListErrors",
 			seed: func(t *testing.T, baseDir string) {
-				seedConfig(t, baseDir, "batcher", "profiles:\n  - cautious\n")
+				seedConfig(t, baseDir, "batcher", "profiles:\n  - wide\n")
 			},
-			profile:     "cautious",
+			profile:     "wide",
 			wantErrWith: []string{"batcher.yaml", "profiles", "sequence"},
 		},
 		{
@@ -134,8 +134,8 @@ func TestNamed(t *testing.T) {
 			seed: func(t *testing.T, baseDir string) {
 				seedConfig(t, baseDir, "batcher", "profiles:\n  mine:\n    batchifier: identity\n")
 			},
-			profile:  "cautious",
-			wantName: "cautious",
+			profile:  "wide",
+			wantName: "wide",
 		},
 		{
 			name: "unknownBatchifierErrors",
@@ -258,12 +258,12 @@ func TestLoadProfiles(t *testing.T) {
 	}{
 		{
 			name:      "templateBuildsItsProfiles",
-			wantBuilt: map[string]string{"cautious": "cautious", "dag": "dag", "identity": "identity", "wide": "wide"},
+			wantBuilt: map[string]string{"dag": "dag", "identity": "identity", "wide": "wide"},
 		},
 		{
 			name:      "operatorProfileJoinsTheTemplates",
 			config:    "profiles:\n  mine:\n    batchifier: identity\n",
-			wantBuilt: map[string]string{"cautious": "cautious", "dag": "dag", "identity": "identity", "mine": "identity", "wide": "wide"},
+			wantBuilt: map[string]string{"dag": "dag", "identity": "identity", "mine": "identity", "wide": "wide"},
 		},
 		{
 			name:        "profileNoImplementerNamesStillRefuses",
@@ -309,7 +309,7 @@ func TestProfileCoefficients(t *testing.T) {
 			return batcher.Weights{}, err
 		}
 		cards := []planparser.Card{editCard(1, []string{"internal/a/a.go"})}
-		batches, err := built.Batch(&planparser.Plan{Language: "go"}, cards, costSizes, 0)
+		batches, err := built.Batch(&planparser.Plan{Language: "go"}, cards, dagSizes, 0)
 		if err != nil {
 			t.Fatalf("Batch: %v", err)
 		}
@@ -317,7 +317,7 @@ func TestProfileCoefficients(t *testing.T) {
 	}
 	const valid = `profiles:
   tuned:
-    batchifier: cost
+    batchifier: dag
     budget: 1000
     max_cards: 2
     weights:
@@ -404,27 +404,19 @@ func TestProfileCoefficients(t *testing.T) {
 			}
 		})
 	}
-	t.Run("templateProfilesShareTheMeasuredWeights", func(t *testing.T) {
+	t.Run("templateWideStartsAtTheMeasuredContext", func(t *testing.T) {
 		t.Parallel()
 		dirs := configengine.Dirs{Anchor: t.TempDir()}
 		wide, err := weightsOf(t, dirs, "wide")
 		if err != nil {
 			t.Fatalf("Named(wide) = _, %v; want nil error", err)
 		}
-		cautious, err := weightsOf(t, dirs, "cautious")
-		if err != nil {
-			t.Fatalf("Named(cautious) = _, %v; want nil error", err)
-		}
-		if wide != cautious {
-			t.Errorf("template wide weights = %+v; want cautious's %+v", wide, cautious)
-		}
 		if wide.Orientation != 31400 || wide.BatchGrowth != 7000 {
 			t.Errorf("template wide start = orientation %v, batch_growth %v; want 31400, 7000", wide.Orientation, wide.BatchGrowth)
 		}
 	})
 	// No accessor exposes a profile's budget or max_cards, so the template is decoded directly.
-	// wide groups by the dependency graph and cautious keeps contiguous batches; both share max_cards.
-	t.Run("templateWideDiffersFromCautiousByBudgetAndBatchifier", func(t *testing.T) {
+	t.Run("templateWideDiffersFromDagByBudget", func(t *testing.T) {
 		t.Parallel()
 		var template struct {
 			Profiles map[string]struct {
@@ -436,15 +428,15 @@ func TestProfileCoefficients(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(batcher.ConfigTemplate()), &template); err != nil {
 			t.Fatalf("unmarshal template: %v", err)
 		}
-		wide, cautious := template.Profiles["wide"], template.Profiles["cautious"]
-		if wide.Budget != 300000 || cautious.Budget != 200000 {
-			t.Errorf("template budgets = wide %d, cautious %d; want 300000, 200000", wide.Budget, cautious.Budget)
+		wide, dag := template.Profiles["wide"], template.Profiles["dag"]
+		if wide.Budget != 300000 || dag.Budget != 200000 {
+			t.Errorf("template budgets = wide %d, dag %d; want 300000, 200000", wide.Budget, dag.Budget)
 		}
-		if wide.Batchifier != "dag" || cautious.Batchifier != "cost" {
-			t.Errorf("template batchifiers = wide %q, cautious %q; want dag, cost", wide.Batchifier, cautious.Batchifier)
+		if wide.Batchifier != "dag" || dag.Batchifier != "dag" {
+			t.Errorf("template batchifiers = wide %q, dag %q; want dag for both", wide.Batchifier, dag.Batchifier)
 		}
-		if wide.MaxCards != cautious.MaxCards {
-			t.Errorf("template wide max_cards = %d; want cautious's %d", wide.MaxCards, cautious.MaxCards)
+		if wide.MaxCards != dag.MaxCards {
+			t.Errorf("template wide max_cards = %d; want dag's %d", wide.MaxCards, dag.MaxCards)
 		}
 	})
 }

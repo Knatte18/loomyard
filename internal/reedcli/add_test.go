@@ -1,5 +1,5 @@
 // add_test.go pins `lym reed add`'s flag refusals, which run before the engine is called.
-// They are the --anchor vocabulary and the --cmd requirement that --if-absent leaves in place.
+// They are the --anchor vocabulary and the --cmd requirement.
 
 package reedcli
 
@@ -50,13 +50,13 @@ func TestAddCmd_RefusesAnAnchorOutsideTheVocabulary(t *testing.T) {
 		})
 	}
 
-	t.Run("IfAbsentStillRequiresCmd", func(t *testing.T) {
+	t.Run("RequiresCmd", func(t *testing.T) {
 		t.Parallel()
 		cmd := (&reedCLI{}).addCmd()
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs([]string{"--if-absent", "--name", "claude"})
+		cmd.SetArgs([]string{"--name", "claude"})
 		err := cmd.Execute()
 		if err == nil || !strings.Contains(err.Error(), `"cmd"`) {
 			t.Errorf("Execute() error = %v; want it to name the missing required --cmd flag", err)

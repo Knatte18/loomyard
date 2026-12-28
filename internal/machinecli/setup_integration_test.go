@@ -35,7 +35,7 @@ func TestHubSetupNeeds_NamesEveryLanguageOfTheHub(t *testing.T) {
 		{Key: gateslot.LanguagesKey, Value: "{" + strings.Join(languages, ", ") + "}"},
 		{Key: "tiers", Value: "{" + strings.Join(tiers, ", ") + "}"},
 	}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 		t.Fatalf("Set() = %v; want nil error", err)
 	}
 

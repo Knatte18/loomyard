@@ -26,7 +26,6 @@ const statusStrandOrder = orchcli.RunsStrandOrder + 1
 // statusStrandAddSpec returns the add spec for the status strand's pane, which runs cmd.
 // The pane goes in an overview window titled title, ordered after the runs strand's window when the session has one.
 // The window button takes the plain style.
-// The spec leaves `IfAbsent` false: the choice to keep, replace or add the strand is made before the add.
 func statusStrandAddSpec(cmd, title string) reedengine.AddSpec {
 	return reedengine.AddSpec{
 		NameOverride: statusStrandDisplayName,

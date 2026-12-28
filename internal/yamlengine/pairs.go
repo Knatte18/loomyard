@@ -1,9 +1,9 @@
-// pairs.go decides which keys a set may name and writes each pair into the document that the set returns.
-// It holds what a set into a whole document and a set into a sparse layer have in common.
+// pairs.go decides which keys a set into a sparse layer may name and writes each pair into the layer's document.
 
 package yamlengine
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 
@@ -99,59 +99,44 @@ func (k settableKeys) holds(key string) bool {
 	return isLeaf || isSequence
 }
 
-// pairTarget is the document that pairs are written into, with what differs between the kinds of set.
-type pairTarget struct {
-	root *yaml.Node
-	// checkMap returns an error when the value at the open map or per-name map path is neither a map nor null.
-	// holding says what such a map gives each name.
-	checkMap func(path, holding string) error
-	// blockMaps gives each map that a name is set in block style, also when it holds other names in flow style.
-	blockMaps bool
-	// setOpenMapEntry sets name to entry in the mapping of an open map.
-	setOpenMapEntry func(mapping *yaml.Node, name string, entry *yaml.Node)
-	// setValue sets the scalar or list at the key of pair.
-	setValue func(pair KV) error
+// namedMap returns the mapping at the open map or per-name map path under root, creating it when it is missing or null.
+// The value at path must be a mapping or null.
+// holding says what such a map gives each name.
+func namedMap(root *yaml.Node, path, holding string) (*yaml.Node, error) {
+	mapping, err := mappingAt(root, path)
+	if err != nil {
+		return nil, fmt.Errorf("%w: rewrite %s as a map of name to %s", err, path, holding)
+	}
+	return mapping, nil
 }
 
-// namedMap returns the mapping at path to set a name in, creating it when it is missing or null.
-func (target pairTarget) namedMap(path, holding string) (*yaml.Node, error) {
-	if err := target.checkMap(path, holding); err != nil {
-		return nil, err
-	}
-	mapping, err := mappingAt(target.root, path)
-	if err == nil && target.blockMaps {
-		mapping.Style = 0
-	}
-	return mapping, err
-}
-
-// setPairs writes pairs into target in order, so a repeated key's later value wins.
+// setPairs writes pairs into the tree under root in order, so a repeated key's later value wins.
 // Every key must be one that a set may name.
-func (k settableKeys) setPairs(target pairTarget, pairs []KV) error {
+func (k settableKeys) setPairs(root *yaml.Node, pairs []KV) error {
 	for _, pair := range pairs {
-		if err := k.setPair(target, pair); err != nil {
+		if err := k.setPair(root, pair); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// setPair writes pair into target, by the kind of its key.
-func (k settableKeys) setPair(target pairTarget, pair KV) error {
+// setPair writes pair into the tree under root, by the kind of its key.
+func (k settableKeys) setPair(root *yaml.Node, pair KV) error {
 	if nestedKeys, found := k.scalarOrLists[pair.Key]; found {
-		return setScalarOrList(target.root, pair, nestedKeys)
+		return setScalarOrList(root, pair, nestedKeys)
 	}
 	if slices.Contains(k.openMaps, pair.Key) {
-		return setWholeOpenMap(target.root, pair, k.shapes[pair.Key])
+		return setWholeOpenMap(root, pair, k.shapes[pair.Key])
 	}
 	if shape, shaped, err := shapedOpenMapKey(pair.Key, k.openMaps, k.shapes); shaped {
 		if err != nil {
 			return err
 		}
-		return setShapedValue(target.root, pair, shape)
+		return setShapedValue(root, pair, shape)
 	}
 	if open, name, ok := splitOpenMapKey(pair.Key, k.openMaps); ok {
-		mapping, err := target.namedMap(open, "description")
+		mapping, err := namedMap(root, open, "description")
 		if err != nil {
 			return err
 		}
@@ -159,11 +144,11 @@ func (k settableKeys) setPair(target pairTarget, pair KV) error {
 		if err != nil {
 			return err
 		}
-		target.setOpenMapEntry(mapping, name, entry)
+		setEntry(mapping, name, entry)
 		return nil
 	}
 	if perName, name, ok := splitPerNameKey(pair.Key, k.perNameMaps); ok {
-		mapping, err := target.namedMap(perName, "value")
+		mapping, err := namedMap(root, perName, "value")
 		if err != nil {
 			return err
 		}
@@ -175,44 +160,13 @@ func (k settableKeys) setPair(target pairTarget, pair KV) error {
 		return nil
 	}
 	if perName, leaf, ok := splitPerNameEntryKey(pair.Key, k.perNameMaps, k.entryLeaves); ok && !k.holds(pair.Key) {
-		if err := target.checkMap(perName, "value"); err != nil {
+		if _, err := namedMap(root, perName, "value"); err != nil {
 			return err
 		}
-		return setValueLike(target.root, pair, leaf)
+		return setValueLike(root, pair, leaf)
 	}
-	return target.setValue(pair)
-}
-
-// setSparseValue writes pair into the tree under root, after the scalar or list the template holds at its key.
-func (k settableKeys) setSparseValue(root *yaml.Node, pair KV) error {
 	if sequence, ok := k.sequences[pair.Key]; ok {
 		return setValueLike(root, pair, sequence)
 	}
 	return setValueLike(root, pair, k.leaves[pair.Key])
-}
-
-// overwriteValue replaces the content of the scalar or list at pair's key in the tree that readValues read.
-// declared holds the scalars of the template by their path.
-func (k settableKeys) overwriteValue(pair KV, declared map[string]*yaml.Node) error {
-	if sequence, ok := k.sequences[pair.Key]; ok {
-		return replaceSequence(sequence, pair)
-	}
-	leaf := k.leaves[pair.Key]
-	leafTag := leaf.Tag
-	// Text may be what an earlier set wrote over a boolean or number, so the template's tag decides again.
-	// Any other tag stays: a key the template spells as an integer may hold a fraction in existing.
-	if leafTag == "!!str" {
-		model := declared[pair.Key]
-		if model == nil {
-			_, model, _ = splitPerNameEntryKey(pair.Key, k.perNameMaps, k.entryLeaves)
-		}
-		if model != nil && model.Kind == yaml.ScalarNode && model.Tag != "!!null" {
-			leafTag = model.Tag
-		}
-	}
-	if tag := scalarSetTag(leafTag, pair.Value); tag != leaf.Tag {
-		leaf.Tag, leaf.Style = tag, 0
-	}
-	leaf.Value = pair.Value
-	return nil
 }

@@ -64,7 +64,7 @@ func editCard(number int, targets []string, uses ...string) planparser.Card {
 func batchPeak(t *testing.T, plan *planparser.Plan, cards []planparser.Card, sizes batcher.SizeSource, w batcher.Weights, position int) float64 {
 	t.Helper()
 	params := batcher.CostParams{Budget: math.MaxFloat64, MaxCards: len(cards), Weights: w}
-	batches, err := batcher.NewCost("cautious", params).Batch(plan, cards, sizes, position-1)
+	batches, err := batcher.NewDAG("dag", params).Batch(plan, cards, sizes, position-1)
 	if err != nil {
 		t.Fatalf("Batch: %v", err)
 	}

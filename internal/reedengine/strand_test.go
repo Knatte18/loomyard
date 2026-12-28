@@ -400,144 +400,13 @@ func TestRemovalEmptiedSession(t *testing.T) {
 	}
 }
 
-func TestClassifyIfAbsent(t *testing.T) {
-	tiergate.Require(t, 0)
-	visible := render.Display{Anchor: render.AnchorOwnWindow}
-	hidden := render.Display{Anchor: render.AnchorHidden}
-
-	tests := []struct {
-		name       string
-		strands    []Strand
-		targetName string
-		aliveIDs   map[string]bool
-		wantDec    ifAbsentDecision
-		wantIdx    int
-	}{
-		{
-			name:       "NoMatch_Add",
-			strands:    []Strand{{GUID: "a", Name: "other", Display: visible}},
-			targetName: "claude",
-			wantDec:    ifAbsentAdd,
-			wantIdx:    -1,
-		},
-		{
-			name:       "MatchedAlive_NoOp",
-			strands:    []Strand{{GUID: "a", Name: "claude", PaneID: "%1", Display: visible}},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{"%1": true},
-			wantDec:    ifAbsentNoOpAlive,
-			wantIdx:    0,
-		},
-		{
-			name:       "MatchedNotAlive_Relaunch",
-			strands:    []Strand{{GUID: "a", Name: "claude", PaneID: "%1", Display: visible}},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{},
-			wantDec:    ifAbsentRelaunch,
-			wantIdx:    0,
-		},
-		{
-			name:       "MatchedHiddenOnly_NoOpHidden",
-			strands:    []Strand{{GUID: "a", Name: "claude", Display: hidden}},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{},
-			wantDec:    ifAbsentNoOpHidden,
-			wantIdx:    0,
-		},
-		{
-			name:       "EmptyPaneID_NotAlive_Relaunch",
-			strands:    []Strand{{GUID: "a", Name: "claude", PaneID: "", Display: visible}},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{"": true},
-			wantDec:    ifAbsentRelaunch,
-			wantIdx:    0,
-		},
-		{
-			name:       "PanePresentButNotInAliveSet_Relaunch",
-			strands:    []Strand{{GUID: "a", Name: "claude", PaneID: "%1", Display: visible}},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{"%1": false},
-			wantDec:    ifAbsentRelaunch,
-			wantIdx:    0,
-		},
-		{
-			name: "TwoCandidates_SecondAlive_SelectsSecond",
-			strands: []Strand{
-				{GUID: "a", Name: "claude", PaneID: "%1", Display: visible},
-				{GUID: "b", Name: "claude", PaneID: "%2", Display: visible},
-			},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{"%2": true},
-			wantDec:    ifAbsentNoOpAlive,
-			wantIdx:    1,
-		},
-		{
-			name: "TwoCandidates_NeitherAlive_SelectsFirst",
-			strands: []Strand{
-				{GUID: "a", Name: "claude", PaneID: "%1", Display: visible},
-				{GUID: "b", Name: "claude", PaneID: "%2", Display: visible},
-			},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{},
-			wantDec:    ifAbsentRelaunch,
-			wantIdx:    0,
-		},
-		{
-			name: "HiddenSharesNameWithNotAliveVisible_RelaunchAgainstVisible",
-			strands: []Strand{
-				{GUID: "a", Name: "claude", Display: hidden},
-				{GUID: "b", Name: "claude", PaneID: "%1", Display: visible},
-			},
-			targetName: "claude",
-			aliveIDs:   map[string]bool{},
-			wantDec:    ifAbsentRelaunch,
-			wantIdx:    1,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotDec, gotIdx := classifyIfAbsent(tt.strands, tt.targetName, tt.aliveIDs)
-			if gotDec != tt.wantDec || gotIdx != tt.wantIdx {
-				t.Errorf("classifyIfAbsent() = (%v, %d), want (%v, %d)", gotDec, gotIdx, tt.wantDec, tt.wantIdx)
-			}
-		})
-	}
-}
-
-//testtiming:keep pins --if-absent requiring a name: rejected naming --name when IfAbsent is set without one, accepted otherwise; its covering tests run this code without asserting it
-func TestValidateIfAbsent(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name    string
-		spec    AddSpec
-		wantErr bool
-	}{
-		{"IfAbsentTrue_NoName_Rejected", AddSpec{IfAbsent: true}, true},
-		{"IfAbsentTrue_WithName_Accepted", AddSpec{IfAbsent: true, NameOverride: "claude"}, false},
-		{"IfAbsentFalse_NoName_Accepted", AddSpec{}, false},
-		{"IfAbsentFalse_WithName_Accepted", AddSpec{NameOverride: "claude"}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validateIfAbsent(tt.spec)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("validateIfAbsent(%+v) error = %v, wantErr %v", tt.spec, err, tt.wantErr)
-			}
-			if err != nil && !strings.Contains(err.Error(), "--name") {
-				t.Errorf("validateIfAbsent(%+v) error = %v, want it to name the --name requirement", tt.spec, err)
-			}
-		})
-	}
-}
-
-// installIfAbsentTmux installs a fakeTmux that answers the round trips AddStrand's --if-absent path makes.
-// Those run before the path reaches a no-op return.
+// installLiveSessionTmux installs a fakeTmux whose session is up.
 // has-session reports that the session is up.
 // display-message reports a stable pane generation, so the fixture's pane bindings are never cleared.
 // list-panes answers with paneLines, both when the session is checked as usable and when the alive panes are read.
 // A case where AddStrand should skip the boot path needs at least one pane line in paneLines.
 // That pane need not be any strand's own PaneID.
-func installIfAbsentTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
+func installLiveSessionTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
 	t.Helper()
 	fake := installFakeTmux(t, e)
 	fake.answer("display-message", "$0|4321|1787000000", nil)
@@ -545,31 +414,28 @@ func installIfAbsentTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
 	return fake
 }
 
-func testAddStrandUnlessAdds(t *testing.T) {
+func testAddStrandAdds(t *testing.T) {
 
 	tests := []struct {
 		name      string
 		persisted []Strand
 	}{
 		{"OtherStrandOnly", []Strand{{GUID: "other-guid", Name: "tc:tslug:other", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}}},
-		{"NoOrch", nil},
+		{"NoStrand", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			e := newTestEngine(t)
-			installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
+			installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
 			if err := SaveState(e.stateDir(), &ReedState{Strands: tt.persisted}); err != nil {
 				t.Fatalf("SaveState: %v", err)
 			}
 
-			got, skipped, err := e.AddStrandUnless(AddSpec{NameOverride: "claude", Segment: "review", Display: render.Display{Anchor: render.AnchorHidden}}, "orch")
+			got, err := e.AddStrand(AddSpec{NameOverride: "claude", Segment: "review", Display: render.Display{Anchor: render.AnchorHidden}})
 			if err != nil {
-				t.Fatalf("AddStrandUnless: %v", err)
-			}
-			if skipped {
-				t.Error("AddStrandUnless skipped, want an add")
+				t.Fatalf("AddStrand: %v", err)
 			}
 			if got.Name != "tc:tslug:claude" {
 				t.Errorf("added strand name = %q, want tc:tslug:claude", got.Name)
@@ -593,7 +459,7 @@ func testAddStrandUnlessAdds(t *testing.T) {
 
 func testAddStrandFailedHolderListing(t *testing.T) {
 	e := newTestEngine(t)
-	fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
+	fake := installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
 	// The pane listing decides whether a name's holder is dead.
 	fake.answerWindowPanes("", errors.New("list-panes failed"))
 	holder := Strand{GUID: "holder-guid", Name: "tc:tslug:fix", PaneID: "%9", Display: render.Display{Anchor: render.AnchorOwnWindow}}
@@ -615,32 +481,6 @@ func testAddStrandFailedHolderListing(t *testing.T) {
 	}
 	if kills := fake.Count("kill-pane"); kills != 0 {
 		t.Errorf("kill-pane calls = %d, want 0", kills)
-	}
-}
-
-func testAddStrandUnlessUnformableName(t *testing.T) {
-	e := newTestEngine(t)
-	fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
-
-	if _, _, err := e.AddStrandUnless(AddSpec{Display: render.Display{Anchor: render.AnchorHidden}}, "Bad Name"); err == nil {
-		t.Fatal("AddStrandUnless(unformable name) = nil error, want a refusal")
-	}
-	if cmds := fake.Sequence(); len(cmds) != 0 {
-		t.Errorf("tmux commands issued before refusal: %v", cmds)
-	}
-}
-
-func testAddStrandIfAbsentWithoutName(t *testing.T) {
-	e := newTestEngine(t)
-
-	// The fixture's multiplexer binary does not exist,
-	// so any tmux contact ahead of validateIfAbsent would fail with that binary's error instead.
-	_, err := e.AddStrand(AddSpec{IfAbsent: true, Display: render.Display{Anchor: render.AnchorHidden}})
-	if err == nil {
-		t.Fatal("AddStrand(--if-absent, no name) = nil error, want validateIfAbsent's rejection")
-	}
-	if !strings.Contains(err.Error(), "--name") {
-		t.Errorf("AddStrand(--if-absent, no name) error = %q, want it to name the --name requirement (validateIfAbsent must run before any tmux contact)", err)
 	}
 }
 
@@ -787,7 +627,6 @@ func testAddStrandUnformableName(t *testing.T) {
 		{"MissingShortname", "", "tslug", nil, "no strand name can be formed: this hub records no shortname; way forward: lym fabric shortname <shortname> records it, then retry; a session lym refuses the verb from reports status: FAILED and the orch runs it"},
 		{"BadSlug", "tc", "Bad_Slug", nil, "way forward: lym fabric add <slug> creates the task under a slug that fits; a session lym refuses the verb from reports status: FAILED and the orch runs it"},
 		{"BadShortname", "T-C", "tslug", nil, `"T-C"`},
-		{"InvalidWindowSplit", "tc", "tslug", func(cfg *Config) { cfg.WindowSplit = "diagonal" }, "window_split"},
 		{"NegativeWindowShareMax", "tc", "tslug", func(cfg *Config) { cfg.WindowShareMax = -1 }, "window_share_max"},
 	}
 	for _, tt := range tests {
@@ -955,10 +794,6 @@ func testWriteOpsRefuseRetiredAnchor(t *testing.T) {
 			_, err := e.AddStrand(AddSpec{NameOverride: "fresh", Cmd: "x", Display: display})
 			return err
 		}},
-		{"AddStrandUnless", func(e *Engine, display render.Display) error {
-			_, _, err := e.AddStrandUnless(AddSpec{NameOverride: "fresh", Cmd: "x", Display: display}, "absent")
-			return err
-		}},
 		{"UpdateStrand", func(e *Engine, display render.Display) error {
 			_, err := e.UpdateStrand(persistedGUID, display)
 			return err
@@ -976,7 +811,7 @@ func testWriteOpsRefuseRetiredAnchor(t *testing.T) {
 				t.Parallel()
 
 				e := newTestEngine(t)
-				fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
+				fake := installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
 				fake.mustNotCall("split-window", "new-window", "kill-pane")
 				persisted := Strand{GUID: persistedGUID, Name: "tc:tslug:keep", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}
 				if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{persisted}}); err != nil {

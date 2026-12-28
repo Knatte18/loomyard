@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -331,41 +330,32 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 	})
 
-	menuRows := []struct{ name, module, cwd, strand, wantErr string }{
+	editorRows := []struct{ name, module, cwd, strand, wantErr string }{
 		{name: "from a task pair is refused naming the prime", module: "board", cwd: codeWorktreePath, wantErr: "prime worktree"},
 		{name: "under the hub orch's name is refused the action module", module: "action", cwd: primeWorktreePath, strand: "ly:orch", wantErr: "outside any lym session"},
 	}
-	for _, row := range menuRows {
-		t.Run("hub-wide write guard: the menu "+row.name, func(t *testing.T) {
+	for _, row := range editorRows {
+		t.Run("hub-wide write guard: the editor "+row.name, func(t *testing.T) {
 			t.Setenv(agentname.StrandNameEnv, row.strand)
-			// An editor that exits at once keeps a missing guard from opening a real one; the refusal is what the test pins.
-			t.Setenv("VISUAL", "true")
-			choice := slices.IndexFunc(configreg.Modules(), func(m configreg.Module) bool { return m.Name == row.module }) + 1
 			hubFile := configengine.ConfigFile(boardDir, row.module)
 			before, err := os.ReadFile(hubFile)
 			if err != nil {
 				t.Fatalf("read hub %s.yaml: %v", row.module, err)
 			}
 
-			// The real command meets the no-terminal refusal before any listing,
-			// so this drives menu with a terminal answer of true to reach its hub-write guard.
+			// The real command meets the no-terminal refusal first,
+			// so this drives dispatch with a terminal answer of true to reach its hub-write guard.
 			layout, err := lymcwd.Resolve(row.cwd)
 			if err != nil {
 				t.Fatalf("lymcwd.Resolve(%q): %v", row.cwd, err)
 			}
-			dirs := dirsOf(layout)
-			dirs.hubWriteGuard = realHubWriteGuard(layout)
 			var out bytes.Buffer
-			if code := menu(dirs, strings.NewReader(strconv.Itoa(choice)+"\n"), &out, makeNeverCalledEditor(t), nil, nil, true); code != 1 {
-				t.Fatalf("lym config menu = %d; want 1; output: %s", code, out.String())
+			if code := dispatch(layout, &out, []string{row.module}, makeNeverCalledEditor(t), nil, nil, false, nil, nil, "", realHubWriteGuard(layout), true, ""); code != 1 {
+				t.Fatalf("lym config %s = %d; want 1; output: %s", row.module, code, out.String())
 			}
-			menuListing, envelope, _ := strings.Cut(out.String(), "{")
-			if !strings.Contains(menuListing, row.module) {
-				t.Errorf("menu listing = %q; want it to list %s", menuListing, row.module)
-			}
-			assertJSONErrContains(t, "{"+envelope, row.wantErr)
+			assertJSONErrContains(t, out.String(), row.wantErr)
 			if after, err := os.ReadFile(hubFile); err != nil || !bytes.Equal(before, after) {
-				t.Errorf("hub %s.yaml = %q, %v after a refused menu edit; want it unchanged", row.module, after, err)
+				t.Errorf("hub %s.yaml = %q, %v after a refused edit; want it unchanged", row.module, after, err)
 			}
 		})
 	}
@@ -391,7 +381,7 @@ func TestConfigOverRealHub(t *testing.T) {
 			args []string
 		}{
 			{name: "a regular file on a module", in: regularFile, args: []string{"loom"}},
-			{name: "a reader on the menu", in: strings.NewReader("1\n"), args: []string{"menu"}},
+			{name: "a reader on a module", in: strings.NewReader("1\n"), args: []string{"loom"}},
 		} {
 			cmd := Command()
 			cmd.SetIn(tt.in)

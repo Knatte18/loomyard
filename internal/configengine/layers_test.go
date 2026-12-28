@@ -271,8 +271,8 @@ func TestLoad_LayerStack(t *testing.T) {
 			geo:          geometryStandalone,
 			files:        map[configengine.Layer]string{configengine.LayerWorktree: "pick: nope\n"},
 			overlay:      true,
-			refusal:      []string{`"lym config mod --set pick=<name>"`},
-			refusalLacks: []string{"the orch runs it"},
+			refusal:      []string{"names no shipped layer (shipped: x)", `with "lym config mod"`},
+			refusalLacks: []string{"the orch runs it", "--set"},
 		},
 		{
 			name:    "a hub default holding a list for the selector is refused",

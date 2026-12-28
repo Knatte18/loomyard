@@ -70,7 +70,7 @@ func (e *Engine) serverProbe() serverProbe {
 // A failed listing never counts as an empty one, whatever its error says:
 // tmux reports no server also for a live one whose socket file is gone or lies in another directory.
 func (p serverProbe) read() serverReading {
-	out, listErr := p.cmd.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
+	out, listErr := p.cmd.output("list-sessions", "-F", "#{session_name}")
 	if listErr == nil && strings.TrimSpace(out) != "" {
 		return serverReading{state: serverOccupied}
 	}

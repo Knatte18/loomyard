@@ -133,7 +133,7 @@ func newParityFixture(t *testing.T) parityFixture {
 		filekit.Write(t, path, content)
 	}
 	refuse := []yamlengine.KV{{Key: "refuse_raw", Value: "[" + fixtureRefuseRaw + "]"}}
-	if _, err := configengine.Set(configengine.Dirs{Anchor: anchor, Board: board}, gateslot.ConfigSpec(), configengine.LayerDefault, refuse); err != nil {
+	if err := configengine.Set(configengine.Dirs{Anchor: anchor, Board: board}, gateslot.ConfigSpec(), configengine.LayerDefault, refuse); err != nil {
 		t.Fatalf("set gate.refuse_raw: %v", err)
 	}
 	for _, name := range []string{"objects", "refs"} {

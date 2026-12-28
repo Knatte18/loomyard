@@ -194,19 +194,19 @@ func TestCommand_NotAGitRepo(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	var out bytes.Buffer
-	code := clihelp.ExecuteIn(Command(), tmpDir, &out, []string{"menu"})
+	code := clihelp.ExecuteIn(Command(), tmpDir, &out, []string{"seed"})
 
 	if code != 1 {
-		t.Errorf("Execute(menu) in non-git dir = %d; want 1", code)
+		t.Errorf("Execute(seed) in non-git dir = %d; want 1", code)
 	}
 
 	var env map[string]any
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &env); err != nil {
-		t.Fatalf("Execute(menu) output is not valid JSON: %v; got: %q", err, out.String())
+		t.Fatalf("Execute(seed) output is not valid JSON: %v; got: %q", err, out.String())
 	}
 	errMsg, _ := env["error"].(string)
 	// The exact match rules out a "failed to resolve layout:" prefix and git's raw "fatal:" stderr.
 	if errMsg != "not a git repository" {
-		t.Errorf("Execute(menu) error = %q; want exactly \"not a git repository\"", errMsg)
+		t.Errorf("Execute(seed) error = %q; want exactly \"not a git repository\"", errMsg)
 	}
 }

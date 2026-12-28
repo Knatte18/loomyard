@@ -74,7 +74,7 @@ func TestManifestEngines_CodexPrepareRunsNoHook(t *testing.T) {
 		{claudeengine.ConfigSpec(), configengine.LayerWorktree, []yamlengine.KV{{Key: "session_scope.enabled", Value: "false"}}},
 	}
 	for _, setting := range settings {
-		if _, err := configengine.Set(dirs, setting.spec, setting.layer, setting.pairs); err != nil {
+		if err := configengine.Set(dirs, setting.spec, setting.layer, setting.pairs); err != nil {
 			t.Fatalf("set the %s %s layer: %v", setting.spec.Name, setting.layer, err)
 		}
 	}

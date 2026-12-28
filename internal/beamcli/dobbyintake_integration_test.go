@@ -37,11 +37,11 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	prime := h.Location
 	beam := "task1"
 	on := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: string(dobbyengine.AutonomyOn)}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, on); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, on); err != nil {
 		t.Fatalf("set the prime's %s: %v", dobbyengine.AutonomyKey, err)
 	}
 	defaults := []yamlengine.KV{{Key: runprofile.DefaultsEntry, Value: `{"darn":"driver","tapestry":"solid"}`}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), runprofile.ConfigSpec(), configengine.LayerDefault, defaults); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(prime), runprofile.ConfigSpec(), configengine.LayerDefault, defaults); err != nil {
 		t.Fatalf("set the run profiles' %s: %v", runprofile.DefaultsEntry, err)
 	}
 

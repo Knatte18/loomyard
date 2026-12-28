@@ -5,7 +5,6 @@ package reedengine
 
 import (
 	"errors"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -54,11 +53,7 @@ func TestNextSessionID(t *testing.T) {
 }
 
 func testSwitchClientVia(t *testing.T) {
-	// The listing is filtered to the sessions that count as reed's everywhere but Windows.
-	wantList := []string{"list-sessions", "-f", "#{||:#{!=:#{@lym_tmux_conf_claimed},sourced},#{@lym_reed_session}}", "-F", "#{session_id} #{session_name}"}
-	if runtime.GOOS == "windows" {
-		wantList = []string{"list-sessions", "-F", "#{session_id} #{session_name}"}
-	}
+	wantList := []string{"list-sessions", "-F", "#{session_id} #{session_name}"}
 	wantRead := []string{"list-clients", "-F", "#{client_name}\t#{session_id}"}
 	tests := []struct {
 		name       string

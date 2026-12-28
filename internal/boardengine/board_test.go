@@ -157,48 +157,6 @@ func TestStoredSlugNamingAPathOutsideTheBoard(t *testing.T) {
 	})
 }
 
-func TestHealthCheck(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name           string
-		boardDirAbsent bool
-		// upsert writes a task through the facade, which creates board.json.
-		upsert  bool
-		files   map[string]string
-		wantErr bool
-	}{
-		{name: "healthy board", upsert: true},
-		{name: "board dir absent", boardDirAbsent: true, wantErr: true},
-		{name: "no store file", wantErr: true},
-		{name: "corrupt but readable board.json", files: map[string]string{"board.json": "{invalid json"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			boardPath := t.TempDir()
-			if tt.boardDirAbsent {
-				boardPath = filepath.Join(boardPath, "nonexistent")
-			}
-			w := boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true})
-			if tt.upsert {
-				if _, err := w.UpsertTask(map[string]any{"slug": "test-task", "title": "Test Task", "labels": bugLabels}); err != nil {
-					t.Fatalf("UpsertTask failed: %v", err)
-				}
-			}
-			for name, content := range tt.files {
-				if err := os.WriteFile(filepath.Join(boardPath, name), []byte(content), 0o644); err != nil {
-					t.Fatalf("write %s: %v", name, err)
-				}
-			}
-
-			if err := w.HealthCheck(); (err != nil) != tt.wantErr {
-				t.Fatalf("HealthCheck error = %v; wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-}
-
 // dataFiles returns every file in dir except the *.swaplock and *.lock scratch files a locked read or write creates.
 func dataFiles(t *testing.T, dir string) map[string]string {
 	t.Helper()

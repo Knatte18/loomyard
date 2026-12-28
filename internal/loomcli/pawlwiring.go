@@ -397,7 +397,7 @@ func writeStartSettings(hub, location *lymcwd.Location, slug string, settings []
 		}
 		settings = append(settings, yamlengine.KV{Key: beamsetting.AutonomyKey, Value: string(level.Autonomy())})
 	}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, settings); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, settings); err != nil {
 		return fmt.Errorf("write the start settings of the beam %s: %w", slug, err)
 	}
 	// An earlier call may have written the file and failed to commit it, so this commits even when nothing changed.

@@ -69,10 +69,8 @@ func TestStrandVerbs_TmuxCalls(t *testing.T) {
 		{"AddStrandLocked", testAddStrandLocked},
 		{"UpdateStrandLocked", testUpdateStrandLocked},
 		{"RemoveStrandLocked", testRemoveStrandLocked},
-		{"AddStrandUnlessAdds", testAddStrandUnlessAdds},
-		{"AddStrandUnlessUnformableName", testAddStrandUnlessUnformableName},
+		{"AddStrandAdds", testAddStrandAdds},
 		{"AddStrandFailedHolderListing", testAddStrandFailedHolderListing},
-		{"AddStrandIfAbsentWithoutName", testAddStrandIfAbsentWithoutName},
 		{"AddStrandColdEngine", testAddStrandColdEngine},
 		{"AddStrandUnformableName", testAddStrandUnformableName},
 		{"WriteOpsRefuseRetiredAnchor", testWriteOpsRefuseRetiredAnchor},
@@ -138,7 +136,7 @@ func TestStrandVerbs_TmuxCalls(t *testing.T) {
 			t.Parallel()
 
 			e := newTestEngine(t)
-			fake := installIfAbsentTmux(t, e, "%7 0 0 100 20 4321\n")
+			fake := installLiveSessionTmux(t, e, "%7 0 0 100 20 4321\n")
 			st := &ReedState{Strands: []Strand{
 				{GUID: "a", PaneID: "%7", Display: render.Display{Anchor: render.AnchorOwnWindow}},
 				{GUID: "hidden", Display: render.Display{Anchor: render.AnchorHidden}},
@@ -669,7 +667,7 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 
 		// An add reads the strands marker when the recorded console pane is not listed.
 		e = newTestEngine(t)
-		fake = installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
+		fake = installLiveSessionTmux(t, e, "%1 0 0 100 20 4321\n")
 		if err := SaveState(e.stateDir(), &ReedState{SelvagePaneID: "%9"}); err != nil {
 			t.Fatalf("SaveState: %v", err)
 		}
@@ -831,9 +829,6 @@ func TestServerVerbs_TmuxCalls(t *testing.T) {
 		{"TmuxExecRetriesEAGAIN", testTmuxExecRetriesEAGAIN},
 		{"ProbeCapability", testProbeCapability},
 		{"ProbeCapabilityRunsThroughTmuxCmd", testProbeCapabilityRunsThroughTmuxCmd},
-		{"TmuxConfPath", testTmuxConfPath},
-		{"TmuxConfBootGuard", testTmuxConfBootGuard},
-		{"ServerIdentity", testServerIdentityLocked},
 		{"ServerBootEnvExcludesTraceID", testServerBootEnvExcludesTraceID},
 		{"PinBootOptionsLeavesResizedHook", boundTo(onPOSIX, testPinBootOptionsLeavesResizedHook)},
 		{"LogBootWindow", testLogBootWindow},

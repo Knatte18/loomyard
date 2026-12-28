@@ -52,7 +52,6 @@ func TestSetEnv(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Setenv("TMUX", "/outer/tmux,1,0")
 	t.Setenv("TMUX_PANE", "%3")
-	t.Setenv("LYM_REED_TMUX_CONF", "/operator/tmux.conf")
 	t.Setenv("TMUX_TMPDIR", "/elsewhere")
 	t.Setenv("LYM_STATE_HOME", "/host/state")
 	// TMP and TEMP are the Windows temp variables; setting them first has t.Setenv restore them.
@@ -77,7 +76,7 @@ func TestSetEnv(t *testing.T) {
 			t.Errorf("t.TempDir() = %q, want it under %q", got, dir)
 		}
 	})
-	for _, name := range []string{"TMUX", "TMUX_PANE", "LYM_REED_TMUX_CONF", "LYM_STATE_HOME"} {
+	for _, name := range []string{"TMUX", "TMUX_PANE", "LYM_STATE_HOME"} {
 		if v, ok := os.LookupEnv(name); ok {
 			t.Errorf("%s still set to %q", name, v)
 		}

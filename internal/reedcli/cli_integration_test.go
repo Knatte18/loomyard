@@ -45,7 +45,7 @@ func TestCLILifecycle_RealTmux(t *testing.T) {
 		{"BootPrunesDebugLogs", testBootPrunesDebugLogs},
 		{"WarmAttachLeavesTheSessionAlone", testWarmAttachLeavesTheSessionAlone},
 		{"SelvageKeepsTheSessionAlive", testSelvageKeepsTheSessionAlive},
-		{"UpReapsForeignPanesAndAddStaysIdempotent", testUpReapsForeignPanesAndAddStaysIdempotent},
+		{"UpReapsForeignPanesAndRemoveByNameDetaches", testUpReapsForeignPanesAndRemoveByNameDetaches},
 		{"UpRefusesAWorktreeNameTmuxWouldRewrite", testUpRefusesAWorktreeNameTmuxWouldRewrite},
 		{"RemoveAndDownReapEveryProcessBeforeReturning", testRemoveAndDownReapEveryProcess},
 		{"DownInOneWorktreeLeavesSiblingSessionAlive", testDownLeavesSiblingSessionAlive},
@@ -103,7 +103,6 @@ func skipWithoutMultiplexer(t *testing.T, h *hubforge.Hub) {
 // The steps run serially on the one hub, and a later step relies on the earlier ones leaving it cold.
 // The refusal steps run first, while no session or state exists.
 // The state-file steps persist a state file and remove it again, and the add step then boots a session.
-// The --unless-name steps run last, on that session.
 func testColdHubRefusesUntilAddBootsTheSession(t *testing.T) {
 	h := newRigHub(t)
 	skipWithoutMultiplexer(t, h)
@@ -127,37 +126,6 @@ func testColdHubRefusesUntilAddBootsTheSession(t *testing.T) {
 		errMsg := env.Error
 		if strings.Contains(errMsg, "not initialized") || strings.Contains(errMsg, "not a git repository") {
 			t.Errorf("Execute(status) error = %q; want a tmux/session error, not a config-resolution error", errMsg)
-		}
-	}) {
-		return
-	}
-
-	// AddIfAbsentNoName_RejectsBeforeSessionCheck verifies that `add --if-absent` without --name is rejected.
-	// The rejection must come before the session pre-flight.
-	// That pre-flight would otherwise self-heal the cold worktree by booting a session.
-	// With no session up, the error must name --name, never the "no reed session" message.
-	// A rejected call must boot no session.
-	if !t.Run("AddIfAbsentNoName_RejectsBeforeSessionCheck", func(t *testing.T) {
-		var out bytes.Buffer
-		exitCode := clihelp.ExecuteIn(Command(), worktree, &out, []string{"add", "--if-absent", "--cmd", "pwsh -NoExit -Command Write-Host ready"})
-
-		if exitCode != 1 {
-			t.Errorf("Execute(add --if-absent, no --name) = %d; want 1", exitCode)
-		}
-
-		errMsg := envelope.Decode(t, out.String()).Error
-		if !strings.Contains(errMsg, "--name") {
-			t.Errorf("Execute(add --if-absent, no --name) error = %q; want it to name the --name requirement", errMsg)
-		}
-		noSessionMsg := `no reed session; run "lym reed up"`
-		if errMsg == noSessionMsg {
-			t.Errorf("Execute(add --if-absent, no --name) error = %q; want the --name rejection to precede the session check, not the no-session message", errMsg)
-		}
-
-		// Status still refuses, so the rejection fired before the self-heal pre-flight and booted no session.
-		out.Reset()
-		if code := clihelp.ExecuteIn(Command(), worktree, &out, []string{"status"}); code != 1 {
-			t.Errorf("Execute(status) after the rejected add = %d; want 1 (the --name rejection must precede the session pre-flight, booting nothing), output: %s", code, out.String())
 		}
 	}) {
 		return
@@ -340,8 +308,6 @@ func testColdHubRefusesUntilAddBootsTheSession(t *testing.T) {
 	}) {
 		return
 	}
-
-	runUnlessNameSteps(t, h, worktree)
 }
 
 // writeTruncatedState leaves a truncated state file at path, one that cannot be parsed.
@@ -353,142 +319,6 @@ func writeTruncatedState(t *testing.T, path string) {
 	if err := os.WriteFile(path, []byte(`{"socket":"lym-x","strands":[{"gu`), 0o600); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
-}
-
-// unlessRun runs one reed verb in worktree and returns its exit code and decoded envelope.
-func unlessRun(t *testing.T, worktree string, args ...string) (int, map[string]any) {
-	t.Helper()
-	var out bytes.Buffer
-	code := clihelp.ExecuteIn(Command(), worktree, &out, args)
-	var env map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &env); err != nil {
-		t.Fatalf("lym reed %v output is not valid JSON: %v; got: %q", args, err, out.String())
-	}
-	return code, env
-}
-
-// unlessStatus runs `lym reed status` in worktree and returns the guid of every strand it lists.
-// It also returns the envelope's session and the pane id of the strand named paneOf.
-func unlessStatus(t *testing.T, worktree, paneOf string) (guids []string, session, pane string) {
-	t.Helper()
-	code, env := unlessRun(t, worktree, "status")
-	if code != 0 {
-		t.Fatalf("lym reed status = %d, envelope: %v", code, env)
-	}
-	session, _ = env["session"].(string)
-	strands, _ := env["strands"].([]any)
-	for _, s := range strands {
-		strand, _ := s.(map[string]any)
-		guid, _ := strand["guid"].(string)
-		guids = append(guids, guid)
-		if name, _ := strand["name"].(string); name == paneOf {
-			pane, _ = strand["paneId"].(string)
-		}
-	}
-	return guids, session, pane
-}
-
-// unlessPanes returns the multiplexer's pane listing for the whole session, read on the hub's socket.
-// Each line carries the pane's id, height and active flag.
-func unlessPanes(t *testing.T, tmux, socket, session string) string {
-	t.Helper()
-	out, err := execkit.Command(tmux, "-L", socket, "list-panes", "-s", "-t", "="+session, "-F", "#{pane_id} #{pane_height} #{pane_active}").Output()
-	if err != nil {
-		t.Fatalf("tmux list-panes: %v", err)
-	}
-	return string(out)
-}
-
-// runUnlessNameSteps runs the --unless-name claims in worktree of hub h, whose session is already up.
-// The worktree accumulates strands.
-// Without an orch, the add proceeds.
-// A live orch makes the add a no-op, and so does a dormant orch whose pane is gone.
-// The caller owns the session's teardown and its tmux server's cleanup.
-func runUnlessNameSteps(t *testing.T, h *hubforge.Hub, worktree string) {
-	t.Helper()
-	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
-	if err != nil {
-		t.Fatalf("LoadConfig: %v", err)
-	}
-	socket := reedengine.ServerName(h.Path)
-
-	if !t.Run("NoOrchAddsAsToday", func(t *testing.T) {
-		code, env := unlessRun(t, worktree, "add", "--unless-name", "orch", "--if-absent", "--name", "claude", "--cmd", coldAddLaunchCmd())
-		if code != 0 {
-			t.Fatalf("add --unless-name orch with no orch = %d, envelope: %v", code, env)
-		}
-		if skipped, _ := env["skipped"].(bool); skipped {
-			t.Fatalf("envelope = %v, want an ordinary add", env)
-		}
-		if name, _ := env["name"].(string); name != hubforge.TestShortname+":claude" {
-			t.Errorf("name = %q, want the claude strand", name)
-		}
-	}) {
-		return
-	}
-
-	// The orch strand stays behind for the dormant-orch step.
-	// The claude strand of the first step keeps that step's session alive once the orch pane is gone.
-	var orchName, orchGUID string
-	if !t.Run("LiveOrchSkipsAndDisturbsNothing", func(t *testing.T) {
-		code, orch := unlessRun(t, worktree, "add", "--name", "orch", "--cmd", coldAddLaunchCmd())
-		if code != 0 {
-			t.Fatalf("add orch = %d, envelope: %v", code, orch)
-		}
-		orchGUID, _ = orch["guid"].(string)
-		orchName, _ = orch["name"].(string)
-
-		guidsBefore, session, _ := unlessStatus(t, worktree, orchName)
-		panesBefore := unlessPanes(t, cfg.Tmux, socket, session)
-
-		code, env := unlessRun(t, worktree, "add", "--unless-name", "orch", "--if-absent", "--name", "claude-live", "--cmd", coldAddLaunchCmd())
-		if code != 0 {
-			t.Fatalf("add --unless-name orch = %d, envelope: %v", code, env)
-		}
-		if skipped, _ := env["skipped"].(bool); !skipped {
-			t.Fatalf("envelope = %v, want skipped: true", env)
-		}
-		unless, _ := env["unless"].(map[string]any)
-		if guid, _ := unless["guid"].(string); guid != orchGUID {
-			t.Errorf("unless.guid = %q, want the orch strand's %q", guid, orchGUID)
-		}
-
-		guidsAfter, _, _ := unlessStatus(t, worktree, orchName)
-		if strings.Join(guidsAfter, ",") != strings.Join(guidsBefore, ",") {
-			t.Errorf("strand list after skip = %v, want unchanged %v", guidsAfter, guidsBefore)
-		}
-		if panesAfter := unlessPanes(t, cfg.Tmux, socket, session); panesAfter != panesBefore {
-			t.Errorf("panes after skip = %q, want unchanged %q (height and active pane included)", panesAfter, panesBefore)
-		}
-	}) {
-		return
-	}
-
-	t.Run("DormantOrchSkips", func(t *testing.T) {
-		guidsBefore, _, orchPane := unlessStatus(t, worktree, orchName)
-		if orchPane == "" {
-			t.Fatalf("no pane id for %q in status", orchName)
-		}
-		if err := execkit.Command(cfg.Tmux, "-L", socket, "kill-pane", "-t", orchPane).Run(); err != nil {
-			t.Fatalf("tmux kill-pane: %v", err)
-		}
-
-		code, env := unlessRun(t, worktree, "add", "--unless-name", "orch", "--if-absent", "--name", "claude-dormant", "--cmd", coldAddLaunchCmd())
-		if code != 0 {
-			t.Fatalf("add --unless-name orch with a dormant orch = %d, envelope: %v", code, env)
-		}
-		if skipped, _ := env["skipped"].(bool); !skipped {
-			t.Fatalf("envelope = %v, want skipped: true over a dormant orch", env)
-		}
-		unless, _ := env["unless"].(map[string]any)
-		if guid, _ := unless["guid"].(string); guid != orchGUID {
-			t.Errorf("unless.guid = %q, want the dormant orch strand's %q", guid, orchGUID)
-		}
-		guidsAfter, _, _ := unlessStatus(t, worktree, orchName)
-		if strings.Join(guidsAfter, ",") != strings.Join(guidsBefore, ",") {
-			t.Errorf("strand list after skip = %v, want unchanged %v", guidsAfter, guidsBefore)
-		}
-	})
 }
 
 // runVerb runs one reed verb in worktree and returns the decoded envelope.
@@ -765,16 +595,13 @@ func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 		return
 	}
 
-	// ColdAddWithIfAbsentRelaunchesOnlyTheMatchedStrand pins what `add --if-absent` does on a cold worktree.
-	// With two strands persisted and the server dead, it boots and relaunches exactly the named strand.
-	// That strand gets one pane, not two entries under one name, and the other strand stays unrelaunched.
-	// A cold boot never replays the whole persisted table.
+	// ColdAddRelaunchesNoPersistedStrand pins that a cold boot never replays the persisted strands.
+	// With a strand persisted and the server dead, `add` boots and launches exactly the new strand.
 	// It kills the hub's tmux server, so it runs after the steps that need a live session of their own.
-	if !t.Run("ColdAddWithIfAbsentRelaunchesOnlyTheMatchedStrand", func(t *testing.T) {
-		worktree := coldWorktree(t, "cold-ifabsent")
+	if !t.Run("ColdAddRelaunchesNoPersistedStrand", func(t *testing.T) {
+		worktree := coldWorktree(t, "cold-persisted")
 
 		mustRunReed(t, worktree, "up")
-		matchedGUID := addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "reopen-me")
 		otherGUID := addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "leave-me-alone")
 
 		socket, session := socketAndSessionIn(t, worktree)
@@ -783,38 +610,19 @@ func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 		}
 		waitServerGone(t, tmuxPath, socket, session)
 
-		relaunchedGUID := addStrandIn(t, worktree, smokeReapLaunchCmd(), "--if-absent", "--name", "reopen-me")
-		if relaunchedGUID != matchedGUID {
-			t.Fatalf("cold add --if-absent guid = %s; want %s (the relaunched match, same guid, not a second strand)", relaunchedGUID, matchedGUID)
-		}
+		addedGUID := addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "added")
 
-		strands, _ := runVerb(t, worktree, "status")["strands"].([]any)
-
-		matchedCount := 0
-		var matchedLive, otherLive bool
-		for _, s := range strands {
-			strand, _ := s.(map[string]any)
-			switch strand["guid"] {
-			case matchedGUID:
-				matchedCount++
-				matchedLive, _ = strand["live"].(bool)
-			case otherGUID:
-				otherLive, _ = strand["live"].(bool)
-			}
+		statusOut := mustRunReed(t, worktree, "status")
+		if strand, _ := statusStrand(t, statusOut, addedGUID); strand["live"] != true {
+			t.Errorf("status strand %s live = %v after the cold add; want true", addedGUID, strand["live"])
 		}
-		if matchedCount != 1 {
-			t.Fatalf("status strands carrying guid %s = %d; want exactly 1 -- up semantics never stack a duplicate entry under a matched name", matchedGUID, matchedCount)
-		}
-		if !matchedLive {
-			t.Errorf("status strand %s live = false after the cold add --if-absent relaunched it; want true", matchedGUID)
-		}
-		if otherLive {
-			t.Errorf("status strand %s live = true; want false -- a cold boot clears every persisted binding, and only the --if-absent match is relaunched, never the other persisted strand", otherGUID)
+		if strand, found := statusStrand(t, statusOut, otherGUID); !found || strand["live"] != false {
+			t.Errorf("status strand %s live = %v (found %v); want it listed and not live: a cold boot relaunches no persisted strand", otherGUID, strand["live"], found)
 		}
 
 		panes := listPaneLines(t, tmuxPath, socket, session)
 		if len(panes) != 2 {
-			t.Fatalf("panes after the cold add --if-absent relaunch = %v; want 2 (the header pane plus the one relaunched strand's pane, never a second pane for the untouched strand)", panes)
+			t.Fatalf("panes after the cold add = %v; want 2: Selvage and the added strand's pane", panes)
 		}
 	}) {
 		return
@@ -1391,23 +1199,12 @@ func testSelvageKeepsTheSessionAlive(t *testing.T) {
 	})
 }
 
-// statusStrandCount returns how many strands a `status` envelope lists.
-func statusStrandCount(t *testing.T, statusJSON []byte) int {
-	t.Helper()
-	var listed struct {
-		Strands []json.RawMessage `json:"strands"`
-	}
-	if err := json.Unmarshal(statusJSON, &listed); err != nil {
-		t.Fatalf("parse status result %s: %v", statusJSON, err)
-	}
-	return len(listed.Strands)
-}
-
-// testUpReapsForeignPanesAndAddStaysIdempotent runs the reconcile and idempotent-add claims on one session of one hub.
+// testUpReapsForeignPanesAndRemoveByNameDetaches runs its claims on one session of one hub.
+// They cover a foreign pane, a strand pane's directory and a detached removal by name.
 // The steps run serially on the session that the one up boots, and each leaves it usable for the next.
 // Every step tells reed its worktree without moving the test process,
 // so the anchor reed is told to use and the test process's own working directory are two different directories.
-func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
+func testUpReapsForeignPanesAndRemoveByNameDetaches(t *testing.T) {
 	tmuxPath := tmuxBinaryPath(t)
 	lymExe := lymbin.Build(t)
 
@@ -1458,40 +1255,6 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 			t.Errorf("after add, session panes = %v; want exactly the strand's pane %s and Selvage %s", panes, strandPane, selvage)
 		}
 		pollProcessGone(t, foreignPID, 20*time.Second)
-	}) {
-		return
-	}
-
-	// IfAbsentReopenIsIdempotent smokes the repeated reopen sequence that --if-absent exists for.
-	// A live match no-ops, a dead match relaunches under the same guid, and status never grows a second strand.
-	// Liveness is asserted rather than pane presence:
-	// tmux keeps a session's sole pane on screen after its process dies, so presence would pass without the relaunch.
-	if !t.Run("IfAbsentReopenIsIdempotent", func(t *testing.T) {
-		launch := smokeReapLaunchCmd()
-		before := statusStrandCount(t, mustRunReed(t, prime, "status"))
-		firstGUID := addStrandIn(t, prime, launch, "--if-absent", "--name", "claude")
-		if secondGUID := addStrandIn(t, prime, launch, "--if-absent", "--name", "claude"); secondGUID != firstGUID {
-			t.Fatalf("second add --if-absent guid = %s; want %s (the live match, left unchanged)", secondGUID, firstGUID)
-		}
-		if got := statusStrandCount(t, mustRunReed(t, prime, "status")); got != before+1 {
-			t.Fatalf("status strands after two add --if-absent = %d; want %d (a repeated add must never stack a duplicate)", got, before+1)
-		}
-
-		// Kill the strand's pane directly, not via remove: the strand must stay tracked in reed's state.
-		paneID := paneIDForStrandIn(t, prime, firstGUID)
-		if err := execkit.Command(tmuxPath, "-L", socket, "kill-pane", "-t", paneID).Run(); err != nil {
-			t.Fatalf("kill-pane %s: %v", paneID, err)
-		}
-		if thirdGUID := addStrandIn(t, prime, launch, "--if-absent", "--name", "claude"); thirdGUID != firstGUID {
-			t.Fatalf("third add --if-absent guid = %s; want %s (the relaunched match, same guid, not a second strand)", thirdGUID, firstGUID)
-		}
-		statusOut := mustRunReed(t, prime, "status")
-		if got := statusStrandCount(t, statusOut); got != before+1 {
-			t.Fatalf("status strands after the relaunch = %d; want %d", got, before+1)
-		}
-		if strand, _ := statusStrand(t, statusOut, firstGUID); strand["live"] != true {
-			t.Fatalf("status after the relaunch: strand %s live = %v; want true", firstGUID, strand["live"])
-		}
 	}) {
 		return
 	}

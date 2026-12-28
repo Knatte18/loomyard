@@ -147,10 +147,10 @@ func TestSet_MachineLayerTakesAVariable(t *testing.T) {
 	filekit.Write(t, configengine.ConfigFile(dirs.Board, "env"), "vars:\n  MODE: ci\n")
 	pair := []yamlengine.KV{{Key: "vars.COMMONLIB_REPO", Value: "/home/me/commonlib"}}
 
-	if _, err := configengine.Set(dirs, envconfig.ConfigSpec(), configengine.LayerMachine, pair); err != nil {
+	if err := configengine.Set(dirs, envconfig.ConfigSpec(), configengine.LayerMachine, pair); err != nil {
 		t.Fatalf("Set(machine, vars.COMMONLIB_REPO) error = %v; want nil", err)
 	}
-	if _, err := configengine.Set(dirs, envconfig.ConfigSpec(), configengine.LayerLocal, pair); !errors.Is(err, configengine.ErrInvalid) {
+	if err := configengine.Set(dirs, envconfig.ConfigSpec(), configengine.LayerLocal, pair); !errors.Is(err, configengine.ErrInvalid) {
 		t.Errorf("Set(local, vars.COMMONLIB_REPO) error = %v; want an ErrInvalid refusal", err)
 	}
 	if _, err := os.Stat(configengine.LocalFile(dirs.Anchor, "env")); !os.IsNotExist(err) {

@@ -98,7 +98,7 @@ func testCapturePaneArgv(t *testing.T) {
 			t.Parallel()
 
 			e := newTestEngine(t)
-			fake := installIfAbsentTmux(t, e, "%7 0 0 100 20 4321\n")
+			fake := installLiveSessionTmux(t, e, "%7 0 0 100 20 4321\n")
 			st := &ReedState{Strands: []Strand{
 				{GUID: "a", PaneID: "%7", Display: render.Display{Anchor: render.AnchorOwnWindow}},
 			}}
@@ -237,7 +237,7 @@ func testSetWaitMark(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newTestEngine(t)
-			fake := installIfAbsentTmux(t, e, "%7 0 0 100 20 4321\n")
+			fake := installLiveSessionTmux(t, e, "%7 0 0 100 20 4321\n")
 			st := &ReedState{Strands: []Strand{{GUID: "a", PaneID: "%7", Display: render.Display{Anchor: render.AnchorOwnWindow}}}}
 			if err := SaveState(e.stateDir(), st); err != nil {
 				t.Fatalf("SaveState: %v", err)

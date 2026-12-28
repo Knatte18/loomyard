@@ -1,7 +1,7 @@
 // Package yamlengine reconciles, fills, checks and sets YAML configuration against a template.
 // It keeps the template's comments and key order.
 //
-// The per-file operations are [Reconcile], [FillMissing], [MissingKeys], [SetValues], [SetEntries] and [FollowTemplate].
+// The per-file operations are [Reconcile], [FillMissing], [MissingKeys], [SetEntries] and [FollowTemplate].
 // [SetTypedEntries] sets values in a document whose top-level keys are names the user owns, each entry of one [Shape].
 // The layer operations below work on the layer stack.
 // [MoveKeys] moves renamed keys to their new paths in one document, keeping their comments.
@@ -38,12 +38,12 @@
 //
 // # Open maps
 //
-// Reconcile, MissingKeys, FillMissing and SetValues each take a trailing variadic openMaps:
+// Reconcile, MissingKeys, FillMissing and SetSparse each take a trailing variadic openMaps:
 // dotted key paths whose value is an open map, a mapping whose keys the user owns.
 // An absent argument keeps exact-key behaviour on every mapping.
 // For a declared path P:
 //
-//   - SetValues and SetSparse know P.<name> for any name, set it in the mapping at P, and append the key when absent.
+//   - SetSparse knows P.<name> for any name, sets it in the mapping at P, and appends the key when absent.
 //     The entry is a string scalar, except that a value whose first non-blank character is { is a YAML flow mapping,
 //     and one whose first non-blank character is [ is a YAML flow list;
 //     each replaces the entry whole and keeps its own scalar tags.
@@ -51,19 +51,19 @@
 //     A string holding a brace, comma or bracket is double-quoted inside it.
 //     A list at P is never converted, so P must be a mapping when present.
 //     Known lists each open map as P and as P.<name>.
-//   - SetValues and SetSparse set P itself when P holds a scalar or a list, not a mapping.
-//     They replace it whole with the shape the value spells:
+//   - SetSparse sets P itself when P holds a scalar or a list, not a mapping.
+//     It replaces P whole with the shape the value spells:
 //     a value starting with [ is a YAML flow list of scalars or mappings of scalars, and any other value a string.
 //     A bracketed value must be such a list;
 //     it is never written as a string.
 //     A key of such a mapping may also hold a list or mapping when the template's own list has one under that key.
 //     A module declares a key that takes one value or a list, such as a per-round model list, this way.
-//   - SetValues and SetSparse set P itself when P holds a mapping.
-//     They replace it whole with the YAML flow mapping the value spells, {} included.
+//   - SetSparse sets P itself when P holds a mapping.
+//     It replaces P whole with the YAML flow mapping the value spells, {} included.
 //     The value must be one YAML flow mapping;
 //     for a single key, use the per-key form P.<key>.
 //     Where the shape takes a string, the value must be a string.
-//   - SetValues and SetSparse also take a map from an open-map path to its [Shape].
+//   - SetSparse also takes a map from an open-map path to its [Shape].
 //     [ShapeOf] derives a Shape from the module's decode type.
 //     A shaped P takes a dotted key at any path its shape reaches.
 //     An example is P.<name>.env.<var> under a mapping of names whose entries hold a map.
@@ -76,7 +76,7 @@
 //
 // # Per-name maps
 //
-// Reconcile, Prune, DropTemplateEqualNames, SetValues and SetSparse each take a perNameMaps argument.
+// Reconcile, Prune, DropTemplateEqualNames and SetSparse each take a perNameMaps argument.
 // It comes before the open maps,
 // and DropTemplateEqualNames takes no open maps.
 // A per-name map is a dotted key path whose template value is a mapping of names, each name one unit carried whole.
@@ -88,17 +88,15 @@
 //   - Reconcile requires a file value at P to be a mapping of names or null.
 //     A name Reconcile drops takes its value from the template at load,
 //     so a later template edit to it reaches the loaded value.
-//   - SetValues and SetSparse know P.<name> for any one dot-free name.
+//   - SetSparse knows P.<name> for any one dot-free name.
 //     Apart from the case below, the key must be P.<name>, never P itself or a deeper key under P.
 //     The pair sets the name to the shape the template's entries at P decide:
 //     a string scalar under a mapping of scalars, whatever its first character;
 //     a YAML flow list under a mapping of lists;
 //     and a YAML flow mapping under a mapping of mappings.
-//     Under a mapping of mappings they also know P.<name>.<rest> for any name.
+//     Under a mapping of mappings it also knows P.<name>.<rest> for any name.
 //     Here rest is a scalar or list path some template entry holds.
-//     They set that one key, creating the name's mapping when absent.
+//     It sets that one key, creating the name's mapping when absent.
 //     The key is written under the tag a set over that entry's leaf takes, or as a flow list.
-//     SetValues also carries every name the file holds under P and the template lacks,
-//     and leaves out every name holding the template's value once the pairs apply, as Reconcile does.
 //     A pair needs P to hold a mapping or null.
 package yamlengine

@@ -47,10 +47,8 @@ func testUpBootValidation(t *testing.T) {
 		// an error text Up must not fail with
 		notErr string
 		setup  func(t *testing.T)
-		// posixOnly and windowsOnly mark a row whose check runs on one platform only,
-		// so the other platform generates no subtest for it.
-		posixOnly   bool
-		windowsOnly bool
+		// posixOnly marks a row whose check does not run on Windows, which generates no subtest for it.
+		posixOnly bool
 	}{
 		{
 			name:      "SocketPathTooLong",
@@ -68,21 +66,6 @@ func testUpBootValidation(t *testing.T) {
 			wantErr:   "key reed.shell",
 		},
 		{
-			name:      "TmuxConfRelative",
-			posixOnly: true,
-			configure: func(cfg *Config) {
-				cfg.Shell = "sh"
-				cfg.TmuxConf = "tmux.conf"
-			},
-			wantErr: "tmux_conf",
-		},
-		{
-			name:        "TmuxConfUnvalidatedOnWindows",
-			windowsOnly: true,
-			configure:   func(cfg *Config) { cfg.TmuxConf = "tmux.conf" },
-			notErr:      "tmux_conf",
-		},
-		{
 			name:      "SegmentColorOutsidePalette",
 			configure: func(cfg *Config) { cfg.SegmentColors = map[string]string{"review": "crimson"} },
 			wantErr:   `segment_colors.review: color "crimson" is not in the palette`,
@@ -92,9 +75,7 @@ func testUpBootValidation(t *testing.T) {
 		{name: "InvalidWatchdog_Yes", configure: func(cfg *Config) { cfg.Watchdog = "yes" }, wantErr: "invalid watchdog value"},
 		{name: "ValidWatchdog_On", configure: func(cfg *Config) { cfg.Watchdog = "on" }, notErr: "invalid watchdog value"},
 		{name: "ValidWatchdog_Off", configure: func(cfg *Config) { cfg.Watchdog = "off" }, notErr: "invalid watchdog value"},
-		{name: "WindowSplitInvalid", configure: func(cfg *Config) { cfg.WindowSplit = "diagonal" }, wantErr: "window_split"},
 		{name: "WindowShareMaxNegative", configure: func(cfg *Config) { cfg.WindowShareMax = -1 }, wantErr: "window_share_max"},
-		{name: "WindowSplitHeightPasses", configure: func(cfg *Config) { cfg.WindowSplit = "height" }, notErr: "window_split"},
 		{name: "WindowShareMaxZeroPasses", configure: func(cfg *Config) { cfg.WindowShareMax = 0 }, notErr: "window_share_max"},
 		{
 			// A bad button costs only itself at render, so Up's eager validation never refuses on one.
@@ -108,7 +89,7 @@ func testUpBootValidation(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		if tt.posixOnly && runtime.GOOS == "windows" || tt.windowsOnly && runtime.GOOS != "windows" {
+		if tt.posixOnly && runtime.GOOS == "windows" {
 			continue
 		}
 		t.Run(tt.name, func(t *testing.T) {
@@ -163,12 +144,8 @@ func TestServerSpawnArgv(t *testing.T) {
 		"-y", strconv.Itoa(e.cfg.Height),
 		e.cfg.Shell,
 	}
-	// The chained pins of the new session: not destroyed when unattached, tagged as reed's, and following the run.
-	posixTail := []string{
-		";", "set-option", "-t", "=" + e.SessionName() + ":", "destroy-unattached", "off",
-		";", "set-option", "-t", "=" + e.SessionName() + ":", "@lym_reed_session", "on",
-		";", "set-option", "-t", "=" + e.SessionName() + ":", "@lym_follow", "on",
-	}
+	// The chained pin of the new session, which has it follow the run.
+	posixTail := []string{";", "set-option", "-t", "=" + e.SessionName() + ":", "@lym_follow", "on"}
 	tests := []struct {
 		name      string
 		goos      string

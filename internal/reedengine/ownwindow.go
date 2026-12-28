@@ -287,7 +287,15 @@ func ownWindowsLosingPanes(windows []windowPane, kill []string) (ending, left []
 	return ending, left
 }
 
-// relayoutSharedWindowsLocked lays out each window in windows evenly in the reed.window_split direction.
+// sharedWindowLayout is the tmux layout of a shared window: its panes side by side at equal widths.
+const sharedWindowLayout = "even-horizontal"
+
+// evenLayoutResizeHook is the window-resized hook command that lays a shared window out again.
+// The window's panes thus keep equal shares however the terminal grows or shrinks.
+// A zoomed window is left as it is, since a layout would unzoom it.
+const evenLayoutResizeHook = "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout " + sharedWindowLayout + "'"
+
+// relayoutSharedWindowsLocked lays out the panes of each window in windows evenly side by side.
 // It also pins each window's resize hook to that layout.
 // An invalid window config skips every layout and returns the config error's text.
 // Otherwise it returns the empty string.
@@ -296,35 +304,27 @@ func (e *Engine) relayoutSharedWindowsLocked(windows []string) string {
 	if err := validateWindowConfig(e.cfg); err != nil {
 		return err.Error()
 	}
-	_, layout, _ := windowSplitLayout(e.cfg.WindowSplit)
 	for _, window := range windows {
-		if err := e.tmux.run("select-layout", "-t", window, layout); err != nil {
-			logger.Warn("reed: could not lay out a shared window after a strand left it", "window", window, "layout", layout, "err", err)
+		if err := e.tmux.run("select-layout", "-t", window, sharedWindowLayout); err != nil {
+			logger.Warn("reed: could not lay out a shared window after a strand left it", "window", window, "layout", sharedWindowLayout, "err", err)
 		}
-		e.pinEvenLayoutOnResizeLocked(window, layout)
+		e.pinEvenLayoutOnResizeLocked(window)
 	}
 	return ""
 }
 
-// evenLayoutResizeHook returns the window-resized hook command that lays a shared window out in layout again.
-// The window's panes thus keep equal shares however the terminal grows or shrinks.
-// A zoomed window is left as it is, since a layout would unzoom it.
-func evenLayoutResizeHook(layout string) string {
-	return "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout " + layout + "'"
-}
-
 // pinEvenLayoutOnResizeLocked sets the window-resized hook of target's window,
-// so that a resize lays the window, unless zoomed, out in layout again.
+// so that a resize lays the window's panes, unless one is zoomed, out evenly again.
 // target is a pane or window id.
 // The hook replaces the window's earlier one.
 // On Windows, which lacks the hook, it sets nothing and a resize keeps whatever split the resize itself gives.
 // A failure is only logged.
-func (e *Engine) pinEvenLayoutOnResizeLocked(target, layout string) {
+func (e *Engine) pinEvenLayoutOnResizeLocked(target string) {
 	if runtime.GOOS == "windows" {
 		return
 	}
-	if err := e.tmux.run("set-hook", "-w", "-t", target, windowResizedHookName, evenLayoutResizeHook(layout)); err != nil {
-		logger.Warn("reed: could not pin the shared window's even layout on resize, a resize may leave its panes uneven", "target", target, "layout", layout, "err", err)
+	if err := e.tmux.run("set-hook", "-w", "-t", target, windowResizedHookName, evenLayoutResizeHook); err != nil {
+		logger.Warn("reed: could not pin the shared window's even layout on resize, a resize may leave its panes uneven", "target", target, "layout", sharedWindowLayout, "err", err)
 	}
 }
 

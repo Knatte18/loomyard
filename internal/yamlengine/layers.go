@@ -184,7 +184,6 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // Any other value is a string where the shape takes a mapping.
 // Where the shape takes neither a string nor a mapping, such a value is a scalar under the tag its own text resolves to.
 // A whole-map value must hold no mapping or list where the shape takes a string.
-// Preserved stays empty.
 //
 // Each perNameMaps entry is a dotted key path whose template value is a mapping of names:
 // P.<name> is known for any dot-free name,
@@ -225,18 +224,7 @@ func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shap
 		existingRoot = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		existingDoc = &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{existingRoot}}
 	}
-	target := pairTarget{
-		root: existingRoot,
-		checkMap: func(path, holding string) error {
-			if _, err := mappingAt(existingRoot, path); err != nil {
-				return fmt.Errorf("%w: rewrite %s as a map of name to %s", err, path, holding)
-			}
-			return nil
-		},
-		setOpenMapEntry: setEntry,
-		setValue:        func(pair KV) error { return keys.setSparseValue(existingRoot, pair) },
-	}
-	if err := keys.setPairs(target, pairs); err != nil {
+	if err := keys.setPairs(existingRoot, pairs); err != nil {
 		return SetResult{}, err
 	}
 

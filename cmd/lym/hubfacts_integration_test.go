@@ -57,7 +57,7 @@ func TestHubFacts_TheStandInAnswersAsTheReaderDoes(t *testing.T) {
 			setKey := func(h *hubforge.Hub, key, value string) {
 				t.Helper()
 				pairs := []yamlengine.KV{{Key: key, Value: value}}
-				if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+				if err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 					t.Fatal(err)
 				}
 			}

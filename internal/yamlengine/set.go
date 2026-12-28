@@ -9,14 +9,10 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
-
-// preservedKeyComment marks a top-level key carried over from the existing document although the template lacks it.
-const preservedKeyComment = "# preserved (not in current template)"
 
 // KV is a single key=value pair.
 // Key is a dotted key path.
@@ -32,12 +28,10 @@ type KV struct {
 // Unknown lists the requested keys that are not known:
 // neither a leaf or list key of the template, nor a declared open map or a key under one, nor a key a per-name map takes.
 // Known is the sorted set of keys the template knows, open-map and per-name keys included.
-// Preserved lists the pre-existing top-level keys carried through, nil when none.
 type SetResult struct {
-	Merged    []byte
-	Unknown   []string
-	Known     []string
-	Preserved []string
+	Merged  []byte
+	Unknown []string
+	Known   []string
 }
 
 // Shape is the shape a decode gives the value at a declared open-map path.
@@ -97,147 +91,6 @@ func shapeOfType(t reflect.Type) *Shape {
 		return &Shape{Text: true}
 	}
 	return &Shape{}
-}
-
-// SetValues applies pairs to a template-shaped YAML document, preserving comments and key order.
-// A key is known when it is a leaf or list key of the template, a declared open map or any key under one,
-// or a key a per-name map takes.
-// If any pairs[i].Key is not known, SetResult.Unknown is non-empty and Merged is nil.
-// Existing lists are carried whole, never merged element by element;
-// a list key's value replaces its list whole, and it must be a YAML list.
-// Otherwise SetResult.Merged holds the document with every pair applied, a later pair for a repeated key winning.
-// A key of the template is known even where existing is partial or stale.
-// Each top-level key of existing that the template lacks is kept whole and listed in SetResult.Preserved.
-// A set scalar leaf outside a scalar-or-list open-map path keeps its tag, existing's where existing holds the key.
-// A leaf holding text takes its template leaf's tag instead, so a key an earlier set wrote text on can be set back;
-// under a name the template lacks that is the template entry's tag.
-// A template node that is null or a list gives no such tag.
-// A value spelling `~`, `null`, `Null` or `NULL` takes the tag its own text resolves to.
-// So does a value over a null tag.
-// A value the tag cannot decode is written as text, unless it resolves to another scalar type, when it keeps the tag.
-// A YAML 1.1 boolean spelling such as `yes` or `off` over a boolean tag keeps the tag too.
-//
-// Each openMaps entry is a dotted key path whose value is an open map.
-// Any key P.<name> is known;
-// existing's value at P is carried whole;
-// and a pair sets <name>, appending the key when absent:
-// a value whose first non-blank character is { or [ is written as a YAML mapping or list, and any other as a string.
-// P must hold a mapping or null for such a pair: a list there is never converted.
-// A pair at P itself, when P holds a scalar or a list, replaces P whole with the shape the value spells:
-// a value starting with [ must be a YAML flow list of scalars or mappings of scalars, and any other value is a string.
-// A key of such a mapping may also hold a list or mapping when the template's own list has one under that key.
-// A pair at P itself, when P holds a mapping, replaces P whole with the YAML flow mapping the value spells, {} included;
-// that value must be one flow mapping.
-// Under a shape, that mapping holds only keys the shape reaches, and no mapping or list where the shape takes a string.
-// Known lists each open map as P and as P.<name>.
-//
-// An open map P with a shape takes a key P.<rest> for any rest the shape reaches;
-// where each mapping of names on the way takes a name and each mapping of fixed keys takes one of its keys.
-// The pair sets that one value under P, creating every missing mapping on the way.
-// The shape reaches no key a mapping of fixed keys lacks and no key below a single value;
-// a pair naming one leaves nothing merged.
-// A text value is written as a string;
-// a value whose first non-blank character is { or [ is written as a flow mapping or list;
-// any other value is a scalar under the tag its own text resolves to, so a number decodes as a number.
-// Each value already on the way must be a mapping or null.
-//
-// Each perNameMaps entry is a dotted key path whose template value is a mapping of names.
-// P.<name> is known for any dot-free name;
-// every name existing holds under P and the template lacks is carried onto the mapping;
-// and the pair sets the name, appending it when absent.
-// Once the pairs apply, every name under P holding the template's value for it is left out of Merged;
-// this includes a name a pair set.
-// Under a mapping of scalars the value is a string whatever its first character;
-// under a mapping of lists it must be a YAML flow list;
-// under a mapping of mappings it must be a YAML flow mapping.
-// A per-name map of mappings also knows P.<name>.<rest> for any name;
-// where rest is a scalar or list path some template entry holds:
-// the pair sets that one key in the name's mapping, creating the mapping when absent.
-// The key is written under the tag a set over the template entry's leaf takes, or as a flow list.
-// A per-name map whose template holds no entry takes its entries' keys from its shape, when shapes holds one:
-// a Text field is written as a string, and any other under the tag its value's text resolves to.
-// A pair under P needs existing's value at P, where it holds one, to be a mapping or null.
-func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error) {
-	var templateNode yaml.Node
-	if err := yaml.Unmarshal(template, &templateNode); err != nil {
-		return SetResult{}, err
-	}
-
-	// The pristine template decides the per-name entry shapes and which names hold its value once the pairs apply;
-	// templateNode itself takes existing's values and names below.
-	var pristine yaml.Node
-	if err := yaml.Unmarshal(template, &pristine); err != nil {
-		return SetResult{}, err
-	}
-	keys := newSettableKeys(&pristine, perNameMaps, shapes, openMaps)
-
-	var existingNode yaml.Node
-	if len(existing) > 0 {
-		if err := yaml.Unmarshal(existing, &existingNode); err != nil {
-			return SetResult{}, err
-		}
-		carryOpenMaps(&templateNode, &existingNode, openMaps)
-		carryPerNameEntries(&templateNode, &existingNode, perNameMaps)
-	}
-
-	keys.readValues(&templateNode)
-	pristineLeaves := make(map[string]*yaml.Node)
-	collectLeafPaths(&pristine, pristineLeaves)
-	known := keys.known()
-
-	var preserved []string
-
-	// A --set call keeps what the user customized instead of resetting untouched keys to defaults.
-	if len(existing) > 0 {
-		existingLeaves := make(map[string]*yaml.Node)
-		collectLeafPaths(&existingNode, existingLeaves)
-
-		applyExistingOverrides(keys.leaves, existingLeaves)
-		existingSequences := make(map[string]*yaml.Node)
-		collectSequencePaths(&existingNode, "", existingSequences)
-		applyExistingSequences(keys.sequences, existingSequences)
-
-		// A key the template has outgrown, or one the user hand-added, must never vanish,
-		// and only what templateNode holds is written.
-		preserved = preserveOrphanRootKeys(&templateNode, &existingNode)
-	}
-
-	// A single unknown key rejects the whole call rather than silently applying a partial write.
-	if unknown := keys.unknown(pairs); len(unknown) > 0 {
-		return SetResult{Unknown: unknown, Known: known}, nil
-	}
-	if err := shapedKeyError(pairs, openMaps, shapes); err != nil {
-		return SetResult{}, err
-	}
-
-	target := pairTarget{
-		root: documentRoot(&templateNode),
-		checkMap: func(path, holding string) error {
-			// The names of a map of the wrong shape were not carried, so templateNode does not show that shape.
-			if slices.Contains(perNameMaps, path) {
-				if err := mapShapeError(&existingNode, path, holding); err != nil {
-					return err
-				}
-			}
-			return mapShapeError(&templateNode, path, holding)
-		},
-		blockMaps:       true,
-		setOpenMapEntry: replaceEntry,
-		setValue:        func(pair KV) error { return keys.overwriteValue(pair, pristineLeaves) },
-	}
-	if err := keys.setPairs(target, pairs); err != nil {
-		return SetResult{}, err
-	}
-
-	dropTemplateNames(&templateNode, &pristine, perNameMaps)
-	liftEmptyValueComments(&templateNode)
-
-	merged, err := yaml.Marshal(&templateNode)
-	if err != nil {
-		return SetResult{}, err
-	}
-
-	return SetResult{Merged: merged, Known: known, Preserved: preserved}, nil
 }
 
 // scalarSetTag returns the tag a scalar holding value is written under when a set lands on a leaf tagged leafTag.
@@ -320,16 +173,6 @@ func openMapEntryNode(pair KV) (*yaml.Node, error) {
 		entry.Style = 0
 	}
 	return entry, nil
-}
-
-// replaceEntry sets name to value in the mapping, appending it when absent.
-// The comments of a value it replaces go with that value.
-func replaceEntry(mapping *yaml.Node, name string, value *yaml.Node) {
-	if at := mappingIndex(mapping, name); at >= 0 {
-		mapping.Content[at+1] = value
-		return
-	}
-	mapping.Content = append(mapping.Content, stringNode(name), value)
 }
 
 // setWholeOpenMap replaces the open map pair.Key names in the mapping tree under root.
@@ -538,17 +381,6 @@ func setValueLike(root *yaml.Node, pair KV, model *yaml.Node) error {
 	return nil
 }
 
-// mapShapeError returns an error naming path and its shape when root holds neither a mapping nor null at path.
-// Otherwise it returns nil.
-// holding says what a map there gives each name.
-func mapShapeError(root *yaml.Node, path, holding string) error {
-	value := FindValueNode(root, path)
-	if value == nil || value.Kind == yaml.MappingNode || nodeShape(value) == "null" {
-		return nil
-	}
-	return fmt.Errorf("%s holds a %s, not a map: rewrite %s as a map of name to %s", path, nodeShape(value), path, holding)
-}
-
 // perNameEntryNode returns the node pair.Value spells for an entry of a per-name map with entryKind entries:
 // a YAML flow list for list entries, a YAML flow mapping for mapping entries;
 // otherwise a string scalar, whatever its first character.
@@ -572,47 +404,6 @@ func perNameEntryNode(pair KV, entryKind yaml.Kind) (*yaml.Node, error) {
 		return entry, nil
 	default:
 		return stringNode(pair.Value), nil
-	}
-}
-
-// carryPerNameEntries appends each name existing holds and the template lacks to the template's mapping at each path.
-// A path where either tree holds no mapping is skipped.
-func carryPerNameEntries(templateNode, existingNode *yaml.Node, perNameMaps []string) {
-	for _, p := range perNameMaps {
-		templateValue := FindValueNode(templateNode, p)
-		existingValue := FindValueNode(existingNode, p)
-		if templateValue == nil || existingValue == nil || templateValue.Kind != yaml.MappingNode || existingValue.Kind != yaml.MappingNode {
-			continue
-		}
-		for i := 0; i+1 < len(existingValue.Content); i += 2 {
-			if mappingIndex(templateValue, existingValue.Content[i].Value) < 0 {
-				templateValue.Style = 0
-				templateValue.Content = append(templateValue.Content, existingValue.Content[i], existingValue.Content[i+1])
-			}
-		}
-	}
-}
-
-// dropTemplateNames removes, from the per-name maps of tree, each name whose value equals the template's,
-// so tree keeps only the names that differ;
-// a name left out takes the template's value.
-// A path where either tree holds no mapping is skipped.
-func dropTemplateNames(tree, template *yaml.Node, perNameMaps []string) {
-	for _, p := range perNameMaps {
-		mapping := FindValueNode(tree, p)
-		templateValue := FindValueNode(template, p)
-		if mapping == nil || templateValue == nil || mapping.Kind != yaml.MappingNode || templateValue.Kind != yaml.MappingNode {
-			continue
-		}
-		var content []*yaml.Node
-		for i := 0; i+1 < len(mapping.Content); i += 2 {
-			at := mappingIndex(templateValue, mapping.Content[i].Value)
-			if at >= 0 && sameValue(mapping.Content[i+1], templateValue.Content[at+1]) {
-				continue
-			}
-			content = append(content, mapping.Content[i], mapping.Content[i+1])
-		}
-		mapping.Content = content
 	}
 }
 
@@ -723,67 +514,6 @@ func replaceSequence(sequence *yaml.Node, pair KV) error {
 	sequence.Content = parsed.Content[0].Content
 	sequence.Style = yaml.FlowStyle
 	return nil
-}
-
-// preserveOrphanRootKeys grafts onto templateNode each top-level key of existingNode that the template lacks.
-// Grafted keys are appended in sorted key order, each marked with preservedKeyComment.
-// It returns the sorted list of grafted key names, or nil when there are none.
-func preserveOrphanRootKeys(templateNode, existingNode *yaml.Node) []string {
-	templateRoot := rootMappingNode(templateNode)
-	existingRoot := rootMappingNode(existingNode)
-	if templateRoot == nil || existingRoot == nil {
-		return nil
-	}
-
-	templateKeys := make(map[string]bool)
-	for i := 0; i+1 < len(templateRoot.Content); i += 2 {
-		templateKeys[templateRoot.Content[i].Value] = true
-	}
-
-	// orphan is a top-level key the template lacks: its name, key node and value node.
-	type orphan struct {
-		name    string
-		keyNode *yaml.Node
-		valNode *yaml.Node
-	}
-	var orphans []orphan
-	for i := 0; i+1 < len(existingRoot.Content); i += 2 {
-		keyNode := existingRoot.Content[i]
-		valNode := existingRoot.Content[i+1]
-		if templateKeys[keyNode.Value] {
-			continue
-		}
-		orphans = append(orphans, orphan{name: keyNode.Value, keyNode: keyNode, valNode: valNode})
-	}
-	if len(orphans) == 0 {
-		return nil
-	}
-
-	sort.Slice(orphans, func(i, j int) bool { return orphans[i].name < orphans[j].name })
-
-	preserved := make([]string, 0, len(orphans))
-	for _, o := range orphans {
-		// Assign, never concatenate: the assignment replaces any HeadComment the key already carries.
-		// That covers a preservedKeyComment from a prior --set run, so repeat calls stay idempotent.
-		o.keyNode.HeadComment = preservedKeyComment
-		templateRoot.Content = append(templateRoot.Content, o.keyNode, o.valNode)
-		preserved = append(preserved, o.name)
-	}
-	return preserved
-}
-
-// rootMappingNode returns node's root mapping, or nil when it has none.
-func rootMappingNode(node *yaml.Node) *yaml.Node {
-	if node.Kind == yaml.DocumentNode {
-		if len(node.Content) == 0 {
-			return nil
-		}
-		node = node.Content[0]
-	}
-	if node.Kind != yaml.MappingNode {
-		return nil
-	}
-	return node
 }
 
 // SetEntries sets each pair's key in existing and returns the new document.

@@ -13,8 +13,7 @@ import (
 // debugArgs are tmux GLOBAL flags (e.g. -v/-vv) and lead the argv.
 // When goos is not "windows", the server reads none of the operator's `~/.tmux.conf`,
 // though a server already running ignores the flag that says so,
-// and the session is set `destroy-unattached off`, tagged `@lym_reed_session` and set `@lym_follow on`
-// before any operator config could act.
+// and the session is set `@lym_follow on`.
 // On Windows the follow option stays unset, which reads on.
 func (e *Engine) serverSpawnArgv(goos string, debugArgs []string) []string {
 	argv := append([]string{}, debugArgs...)
@@ -32,10 +31,5 @@ func (e *Engine) serverSpawnArgv(goos string, debugArgs []string) []string {
 	if goos == "windows" {
 		return argv
 	}
-	target := exactSessionWindowTarget(e.SessionName())
-	return append(argv,
-		";", "set-option", "-t", target, "destroy-unattached", "off",
-		";", "set-option", "-t", target, reedSessionOption, "on",
-		";", "set-option", "-t", target, followSessionOption, "on",
-	)
+	return append(argv, ";", "set-option", "-t", exactSessionWindowTarget(e.SessionName()), followSessionOption, "on")
 }

@@ -33,13 +33,8 @@ type Config struct {
 	// a larger group gives each strand a window of its own.
 	WindowShareMax int `yaml:"window_share_max"`
 
-	// WindowSplit is the direction a shared window splits in: "width" or "height".
-	WindowSplit string `yaml:"window_split"`
-
 	// PaneMemoryMaxMiB is the memory cap, in MiB, of the scope each strand pane runs in.
 	PaneMemoryMaxMiB int `yaml:"pane_memory_max_mib"`
-
-	TmuxConf string `yaml:"tmux_conf"`
 
 	// SegmentColors maps a loom segment key to a palette color name.
 	SegmentColors map[string]string `yaml:"segment_colors"`
@@ -70,9 +65,7 @@ func ConfigSpec() configengine.Spec {
 			"watchdog":         configengine.CategoryNone,
 			"operator_quiet_s": configengine.CategoryNone,
 			"window_share_max": configengine.CategoryNone,
-			"window_split":     configengine.CategoryNone,
 			PaneMemoryMaxKey:   configengine.CategoryNone,
-			"tmux_conf":        configengine.CategorySourcedFile,
 			"segment_colors":   configengine.CategoryNone,
 			"buttons":          configengine.CategoryExecutable,
 		},
@@ -82,34 +75,20 @@ func ConfigSpec() configengine.Spec {
 			"collapsed_rows": configengine.CategoryNone,
 			"min_full_rows":  configengine.CategoryNone,
 			"selvage":        configengine.CategoryNone,
+			"tmux_conf":      configengine.CategorySourcedFile,
+			"window_split":   configengine.CategoryNone,
 		},
 		HubView: configengine.HubViewKeys{Writable: append(
 			configengine.KeysUnder("segment_colors",
 				"coordinator", "discussion", "plan", "weaver", "review", "describe", "landing", "darn", "merge"),
-			"width", "height", "debug_log", "mouse", "watchdog", "operator_quiet_s", "window_share_max", "window_split",
+			"width", "height", "debug_log", "mouse", "watchdog", "operator_quiet_s", "window_share_max",
 			PaneMemoryMaxKey,
 		)},
 	}
 }
 
-// windowSplitLayout maps a reed.window_split value to the tmux split flag and layout a shared window uses.
-// The empty string reads as "width", the template default.
-func windowSplitLayout(raw string) (splitFlag, layout string, err error) {
-	switch raw {
-	case "", "width":
-		return "-h", "even-horizontal", nil
-	case "height":
-		return "-v", "even-vertical", nil
-	}
-	return "", "", fmt.Errorf("invalid %s value %q: want \"width\" or \"height\"", keyName("window_split"), raw)
-}
-
-// validateWindowConfig refuses a reed.window_split other than "width" or "height" and a negative reed.window_share_max.
-// Each message names its key.
+// validateWindowConfig refuses a negative reed.window_share_max, naming the key.
 func validateWindowConfig(cfg Config) error {
-	if _, _, err := windowSplitLayout(cfg.WindowSplit); err != nil {
-		return err
-	}
 	if cfg.WindowShareMax < 0 {
 		return fmt.Errorf("invalid %s value %d: want an integer of at least 0", keyName("window_share_max"), cfg.WindowShareMax)
 	}

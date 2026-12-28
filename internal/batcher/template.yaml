@@ -16,21 +16,6 @@ profiles:   # named batchifier settings; an implementer names the one it batches
       context_per_line: 12   # context a read file adds per line
       package_context: 2000   # context a target directory adds, once for its package and once for its tests
       write_per_card_line: 12   # context a card's output adds per line of its card text, which carries the code the session writes
-  cautious:   # the cost batchifier, which groups only cards adjacent in the plan into the fewest batches that fit, with the wide profile's estimator at a tighter budget
-    batchifier: cost
-    max_cards: 6
-    budget: 200000
-    weights:
-      orientation: 31400
-      batch_growth: 7000
-      fork_messages: 4
-      message_context: 300
-      target_messages: 6
-      test_file_messages: 0.5
-      uses_messages: 2
-      context_per_line: 12
-      package_context: 2000
-      write_per_card_line: 12
   dag:   # the dag batchifier with an estimator fitted to cold sessions, for an implementer whose every batch is one
     batchifier: dag
     max_cards: 6

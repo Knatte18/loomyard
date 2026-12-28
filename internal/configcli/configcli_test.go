@@ -241,12 +241,6 @@ func TestCommand_FromNonGitDirectory(t *testing.T) {
 			wantErr:  []string{"arras", "lym config arras"},
 		},
 		{
-			name:     "menu rejects an argument before resolving any cwd",
-			args:     []string{"menu", "bogus"},
-			wantCode: 1,
-			wantErr:  []string{"bogus"},
-		},
-		{
 			name:         "reconcile surfaces the bare not-a-repository sentinel",
 			args:         []string{"reconcile"},
 			wantCode:     1,
@@ -273,7 +267,7 @@ func TestCommand_FromNonGitDirectory(t *testing.T) {
 				if strings.HasPrefix(strings.TrimSpace(got), "{") {
 					t.Errorf("lym config printed an envelope; want help text: %q", got)
 				}
-				for _, want := range append([]string{"reconcile", "menu"}, configreg.Names()...) {
+				for _, want := range append([]string{"reconcile"}, configreg.Names()...) {
 					if !strings.Contains(got, want) {
 						t.Errorf("lym config output does not name %q: %q", want, got)
 					}
@@ -321,112 +315,6 @@ func TestConfigLong(t *testing.T) {
 		if !strings.Contains(longText, want) {
 			t.Errorf("config Long missing %q; Long = %q", want, longText)
 		}
-	}
-}
-
-// runMenuWith runs menu over a hub fixture with the given input, terminal answer and editor.
-// It returns the exit code, the output and the sync tracker.
-// Each seed is a module name, optionally with a layer: <module>:default, <module>:machine or <module>:local.
-// The layer names the file to seed;
-// a bare name seeds the module's own default file.
-func runMenuWith(t *testing.T, input string, terminal bool, editor configengine.EditorFunc, seed ...string) (int, string, *fakeSyncTracker) {
-	t.Helper()
-	fx := newHubFixture(t)
-	dirs := dirsOf(fx.layout)
-	for _, entry := range seed {
-		name, layer, _ := strings.Cut(entry, ":")
-		mod, _ := configreg.Lookup(name)
-		path, _, err := dirs.layerFile(mod)
-		switch layer {
-		case "default":
-			path = configengine.ConfigFile(dirs.board, name)
-		case "machine":
-			path = configengine.MachineFile(dirs.board, name)
-		case "local":
-			path = configengine.LocalFile(dirs.worktree, name)
-		case "":
-			if err != nil {
-				t.Fatalf("layerFile(%s): %v", name, err)
-			}
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("failed to create the dir of %s: %v", path, err)
-		}
-		if err := os.WriteFile(path, []byte("# "+name+"\n"), 0o644); err != nil {
-			t.Fatalf("failed to write %s: %v", path, err)
-		}
-	}
-
-	var out bytes.Buffer
-	tracker := &fakeSyncTracker{exitCode: 0}
-	code := menu(dirs, strings.NewReader(input), &out, editor, tracker.syncFunc(), nil, terminal)
-	return code, out.String(), tracker
-}
-
-func TestMenu(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name  string
-		input string
-		seed  []string
-		// editsAllowed lets the editor run;
-		// otherwise the editor fails the test if called.
-		editsAllowed bool
-		// noTerminal runs the menu with no terminal on its input.
-		noTerminal bool
-		wantCode   int
-		wantSynced bool
-		wantOut    []string
-		// wantNotOut is text the output must not hold.
-		wantNotOut []string
-	}{
-		{name: "no terminal refuses before reading a choice", input: "1\n", noTerminal: true, wantCode: 1, wantOut: []string{"--print", "--set"}, wantNotOut: []string{"1) "}},
-		{name: "valid selection", input: fmt.Sprintf("%d\nq\n", slices.Index(configreg.Names(), "batcher")+1), seed: []string{"batcher"}, editsAllowed: true, wantSynced: true, wantOut: []string{"board"}},
-		{name: "quit", input: "q\n"},
-		{name: "non-number", input: "abc\n", wantCode: 1, wantOut: []string{"invalid"}},
-		{name: "out-of-range number", input: "999\n", wantCode: 1, wantOut: []string{"invalid"}},
-		{
-			name:    "status marks seeded and unseeded modules",
-			input:   "q\n",
-			seed:    []string{"board", "loom"},
-			wantOut: []string{"board (default)", "loom (worktree)", "fabric (template)", "reed (template)"},
-		},
-		{
-			name:    "status lists every layer that holds a file",
-			input:   "q\n",
-			seed:    []string{"loom:default", "loom", "loom:local", "darn:local", "gate:default", "gate:machine"},
-			wantOut: []string{"loom (default, worktree, local)", "darn (local)", "gate (default, machine)"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			editor := makeNeverCalledEditor(t)
-			if tt.editsAllowed {
-				editor = fakeEditor("test: value\n", nil)
-			}
-
-			code, output, tracker := runMenuWith(t, tt.input, !tt.noTerminal, editor, tt.seed...)
-
-			if code != tt.wantCode {
-				t.Errorf("menu(%q) = %d; want %d", tt.input, code, tt.wantCode)
-			}
-			if tracker.called != tt.wantSynced {
-				t.Errorf("menu(%q) sync called = %v; want %v", tt.input, tracker.called, tt.wantSynced)
-			}
-			for _, want := range tt.wantOut {
-				if !strings.Contains(output, want) {
-					t.Errorf("menu(%q) output missing %q; got %q", tt.input, want, output)
-				}
-			}
-			for _, unwanted := range tt.wantNotOut {
-				if strings.Contains(output, unwanted) {
-					t.Errorf("menu(%q) output holds %q; got %q", tt.input, unwanted, output)
-				}
-			}
-		})
 	}
 }
 
@@ -526,9 +414,9 @@ func TestPrint(t *testing.T) {
 	}
 }
 
-// TestDispatchSet pins the --set and --unset paths on a per-worktree module.
-// They never open the editor, and they sync once for a successful write but never for a refused one.
-// --set keeps an orphan key of a sparse worktree file and omits the "preserved" field.
+// TestDispatchSet pins the --set and --unset paths.
+// They never open the editor, and on a worktree file they sync once for a successful write but never for a refused one.
+// --set keeps an orphan key of a sparse worktree file.
 // It refuses an unknown key, a --print/--set pair, a missing module, and a value without '='.
 // --unset is refused beside --set or --print.
 // A text value set on a key whose template value is a boolean lands as text that the module's loader takes.
@@ -552,9 +440,7 @@ func TestDispatchSet(t *testing.T) {
 		wantSyncs  int
 		// wantErr is a substring of the error envelope; empty means a success envelope naming loom.
 		wantErr string
-		// wantPreserved is the "preserved" field; nil means the field must be absent.
-		wantPreserved []string
-		// wantGone is a key the loom.yaml must no longer hold after a successful write.
+		// wantGone is a key the module's file must no longer hold after a successful write.
 		wantGone string
 		// wantValues are top-level keys the module's file must decode to after a successful write.
 		wantValues map[string]any
@@ -575,21 +461,15 @@ func TestDispatchSet(t *testing.T) {
 			args:     []string{"beam"},
 			setFlags: []string{"max_runs=1.5"},
 			wantCode: 1,
-			wantErr:  "would not load after this write",
+			wantErr:  "would hold a refused value after this write",
 		},
 		{
-			name:      "set on a clean file syncs once and reports nothing preserved",
-			seed:      "friction:\n  timeout_min: 480\n",
-			args:      []string{"loom"},
-			setFlags:  []string{"friction.timeout_min=60"},
-			wantSyncs: 1,
-		},
-		{
-			name:      "orphan key in a sparse worktree file is kept and left to reconcile to report",
-			seed:      "friction:\n  timeout_min: 480\nlegacy_key: keepme\n",
-			args:      []string{"loom"},
-			setFlags:  []string{"friction.timeout_min=60"},
-			wantSyncs: 1,
+			name:       "orphan key in a sparse worktree file is kept",
+			seed:       "friction:\n  timeout_min: 480\nlegacy_key: keepme\n",
+			args:       []string{"loom"},
+			setFlags:   []string{"friction.timeout_min=60"},
+			wantSyncs:  1,
+			wantValues: map[string]any{"friction": map[string]any{"timeout_min": 60}, "legacy_key": "keepme"},
 		},
 		{
 			name:     "unknown key never syncs",
@@ -699,11 +579,12 @@ func TestDispatchSet(t *testing.T) {
 			wantErr:    "--print and --unset are mutually exclusive",
 		},
 		{
-			name:     "a whole new model alias lands beside the file's own, and a shipped alias the file dropped stays out",
-			module:   "models",
-			seed:     "mine: {engine: claude, model: opus}\n",
-			args:     []string{"models"},
-			setFlags: []string{"opus48={engine: claude, model: claude-opus-4-8, defaults: {effort: high}}"},
+			name:      "a whole new model alias lands beside the file's own, and a shipped alias the file dropped stays out",
+			module:    "models",
+			seed:      "mine: {engine: claude, model: opus}\n",
+			args:      []string{"models"},
+			setFlags:  []string{"opus48={engine: claude, model: claude-opus-4-8, defaults: {effort: high}}"},
+			wantSyncs: 1,
 			wantValues: map[string]any{
 				"mine":   map[string]any{"engine": "claude", "model": "opus"},
 				"opus48": map[string]any{"engine": "claude", "model": "claude-opus-4-8", "defaults": map[string]any{"effort": "high"}},
@@ -738,21 +619,23 @@ func TestDispatchSet(t *testing.T) {
 			wantErr:  `alias "zzz" has no model`,
 		},
 		{
-			name:     "one of two broken model aliases is repaired while the other stays",
-			module:   "models",
-			seed:     "aaa: {engine: claude}\nzzz: {engine: claude}\n",
-			args:     []string{"models"},
-			setFlags: []string{"zzz.model=opus"},
+			name:      "one of two broken model aliases is repaired while the other stays",
+			module:    "models",
+			seed:      "aaa: {engine: claude}\nzzz: {engine: claude}\n",
+			args:      []string{"models"},
+			setFlags:  []string{"zzz.model=opus"},
+			wantSyncs: 1,
 			wantValues: map[string]any{
 				"zzz": map[string]any{"engine": "claude", "model": "opus"},
 			},
 		},
 		{
-			name:     "a key set inside a shipped alias the file lacks starts from the built-in alias",
-			module:   "models",
-			seed:     "mine: {engine: claude, model: opus}\n",
-			args:     []string{"models"},
-			setFlags: []string{"sonnet.defaults.version=4.5"},
+			name:      "a key set inside a shipped alias the file lacks starts from the built-in alias",
+			module:    "models",
+			seed:      "mine: {engine: claude, model: opus}\n",
+			args:      []string{"models"},
+			setFlags:  []string{"sonnet.defaults.version=4.5"},
+			wantSyncs: 1,
 			wantValues: map[string]any{
 				"sonnet": map[string]any{"engine": "claude", "model": "sonnet", "defaults": map[string]any{"version": "4.5"}},
 			},
@@ -767,6 +650,15 @@ func TestDispatchSet(t *testing.T) {
 			if module == "" {
 				module = "loom"
 			}
+
+			// A board dir marks the worktree as a hub's.
+			// A set needs a hub, and a hub keeps its fabric sync.
+			layout := makeLayoutAt(baseDir)
+			if tt.wantSyncs > 0 || len(tt.setFlags) > 0 {
+				if err := os.MkdirAll(fabriclayout.BoardDir(layout.HubPath), 0o755); err != nil {
+					t.Fatalf("create the hub's board dir: %v", err)
+				}
+			}
 			if tt.seed != "" {
 				seedModuleConfig(t, baseDir, module, tt.seed)
 			}
@@ -774,15 +666,6 @@ func TestDispatchSet(t *testing.T) {
 				// A loom seed needs motif.yaml beside it for the discussion keys.
 				motifTemplate, _ := configreg.Template("motif")
 				seedModuleConfig(t, baseDir, "motif", motifTemplate())
-			}
-
-			// A board dir marks the worktree as a hub,
-			// and a hub keeps its fabric sync.
-			layout := makeLayoutAt(baseDir)
-			if tt.wantSyncs > 0 {
-				if err := os.MkdirAll(fabriclayout.BoardDir(layout.HubPath), 0o755); err != nil {
-					t.Fatalf("create the hub's board dir: %v", err)
-				}
 			}
 
 			var out bytes.Buffer
@@ -830,26 +713,6 @@ func TestDispatchSet(t *testing.T) {
 				if strings.Contains(string(data), tt.wantGone) {
 					t.Errorf("%s.yaml = %q; want %q removed", module, data, tt.wantGone)
 				}
-			}
-
-			var env map[string]any
-			if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &env); err != nil {
-				t.Fatalf("output is not valid JSON: %v; got %q", err, out.String())
-			}
-			preserved, present := env["preserved"]
-			if tt.wantPreserved == nil {
-				if present {
-					t.Errorf("JSON envelope has a \"preserved\" field on a clean write; got %v", env)
-				}
-				return
-			}
-			var got []string
-			list, _ := preserved.([]any)
-			for _, entry := range list {
-				got = append(got, fmt.Sprint(entry))
-			}
-			if !slices.Equal(got, tt.wantPreserved) {
-				t.Errorf("preserved = %v; want %v", preserved, tt.wantPreserved)
 			}
 		})
 	}
@@ -2169,13 +2032,20 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
-			name: "a standalone worktree's gate set writes its own gate.yaml and runs no sync", module: "gate", noBoard: true,
-			setFlags: []string{"slots=6"},
+			name: "a standalone worktree's set is refused toward the editor or a hub and writes nothing", module: "gate", noBoard: true,
+			setFlags: []string{"slots=6"}, wantCode: 1, wantErr: "belongs to no hub",
 			check: func(t *testing.T, fx hubFixture, out string) {
-				assertJSONOkContains(t, out, map[string]any{"module": "gate", "message": "edited _lym/config/gate.yaml"})
-				cfg, err := gateslot.LoadConfig(configengine.Dirs{Anchor: fx.worktree})
-				if err != nil || cfg.Slots != 6 {
-					t.Errorf("gateslot.LoadConfig() = (%+v, %v); want the worktree's own file read with slots 6", cfg, err)
+				assertJSONErrContains(t, out, `way forward: edit the file with "lym config gate"`)
+				assertJSONErrContains(t, out, "lym fabric clone")
+				assertFile(t, configengine.ConfigFile(fx.worktree, "gate"), "", true)
+			},
+		},
+		{
+			name: "no terminal refuses a standalone worktree's editor and offers no --set", module: "gate", noBoard: true, noTerminal: true,
+			wantCode: 1, wantErr: "or run it from a terminal to write",
+			check: func(t *testing.T, fx hubFixture, out string) {
+				if strings.Contains(out, "--set") {
+					t.Errorf("error holds --set, which a standalone worktree refuses: %s", out)
 				}
 			},
 		},
@@ -2191,12 +2061,12 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
-			name: "a standalone worktree's lens_set list picks each layer it names for its own load", module: "lenses", noBoard: true,
-			setFlags: []string{"lens_set=[csharp, python]"},
+			name: "a default layer's lens_set list picks each layer it names for the hub's load", module: "lenses", layer: "default",
+			setFlags: []string{"lens_set=[csharp, python]"}, wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				got, err := lenses.Load(configengine.Dirs{Anchor: fx.worktree})
+				got, err := lenses.Load(configengine.Dirs{Anchor: fx.worktree, Board: fx.board})
 				if err != nil {
-					t.Fatalf("lenses.Load() error = %v; want the worktree file read", err)
+					t.Fatalf("lenses.Load() error = %v; want the hub file read", err)
 				}
 				scratch := t.TempDir()
 				seedModuleConfig(t, scratch, "lenses", "lens_set:\n  - csharp\n  - python\n")

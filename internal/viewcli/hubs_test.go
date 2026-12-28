@@ -239,7 +239,7 @@ func (p verdictProducer) Call(context.Context) (shedengine.Outcome, shedengine.O
 func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string, class stopclass.Class) string {
 	t.Helper()
 	level := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: beamsetting.AutonomyOff}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), dobbyengine.ConfigSpec(), configengine.LayerDefault, level); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(h.Location), dobbyengine.ConfigSpec(), configengine.LayerDefault, level); err != nil {
 		t.Fatal(err)
 	}
 	name, pair := seedRun(t, h, slug, "Halted run", "Code-Review", shedengine.Stuck)

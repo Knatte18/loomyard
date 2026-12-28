@@ -45,7 +45,6 @@
 //   - pane options and pane user options through `set-option -p` and `show-options -p`
 //   - the status-format list and range markup (`list=`, `range=window|`, `range=session|`, `norange`, `nolist`)
 //   - `window-size latest`
-//   - the `-f` filter of `list-sessions`
 //   - `break-pane -b`
 //   - the `#{T:}`, `#{E:}`, `#{e|…}`, `#{>:}`, `#{&&:}`, `#{||:}` and `#{m:}` format modifiers
 //   - user ranges (`range=user|`)

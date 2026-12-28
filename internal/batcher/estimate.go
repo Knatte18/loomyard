@@ -1,4 +1,4 @@
-// estimate.go — the card-size estimator behind the cost-model batchifier.
+// estimate.go — the card-size estimator behind the dag batchifier.
 // It declares the worktree reads it needs, the cost model's coefficients, and the peak context a batch's session holds.
 
 package batcher
@@ -215,8 +215,8 @@ type CardBreakdown struct {
 	Written float64 `json:"written"`
 }
 
-// breakdownOf builds the Breakdown of a segment at the given 1-based position.
-// The segment's cards and loads must be the same length.
+// breakdownOf builds the Breakdown of a batch at the given 1-based position.
+// The batch's cards and loads must be the same length.
 func breakdownOf(cards []planparser.Card, loads []cardLoad, w Weights, position int) Breakdown {
 	b := Breakdown{Weights: w, Position: position, Startup: startContext(w, position) + w.ForkMessages*w.MessageContext}
 	seen := map[string]bool{}
@@ -241,7 +241,7 @@ func breakdownOf(cards []planparser.Card, loads []cardLoad, w Weights, position 
 // cardKeyPrefix opens the read-set key of a card's own text.
 const cardKeyPrefix = "card:"
 
-// peakAccumulator builds a segment's peak context one card at a time, in either direction.
+// peakAccumulator builds a batch's peak context one card at a time.
 // The peak of a set of cards does not depend on their order.
 type peakAccumulator struct {
 	gathered map[string]bool
@@ -259,7 +259,7 @@ func (p *peakAccumulator) start(w Weights, position int) {
 	p.value = startContext(w, position) + w.ForkMessages*w.MessageContext
 }
 
-// add takes one card into the segment: its messages, and the read-set entries no earlier card gathered.
+// add takes one card into the batch: its messages, and the read-set entries no earlier card gathered.
 func (p *peakAccumulator) add(load cardLoad, w Weights) {
 	p.value += load.messages*w.MessageContext + load.written
 	for key, weight := range load.readSet {

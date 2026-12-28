@@ -47,7 +47,7 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 		{Key: "tiers.tier0.build.command", Value: "dotnet build"},
 		{Key: "tiers.tier0.build.timeout_min", Value: "7"},
 	}
-	if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+	if err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 		t.Fatalf("Set() = %v; want nil", err)
 	}
 	cfg, err := LoadConfig(dirs)
@@ -70,7 +70,7 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "tiers.tier0.envv.X", Value: "1"}})
+	err = configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "tiers.tier0.envv.X", Value: "1"}})
 	if err == nil || !strings.Contains(err.Error(), "tiers.tier0 holds no key envv") {
 		t.Errorf("Set(tiers.tier0.envv.X) = %v; want a refusal naming envv", err)
 	}

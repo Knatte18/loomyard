@@ -111,7 +111,6 @@ func TestJudge(t *testing.T) {
 			wantRefusal: "opens with none of"},
 		{name: "ExecutableKey", facts: recorded, req: config("codex", set("binary=/bin/sh")), wantRefusal: "codex.binary, of the executable category"},
 		{name: "PathUnderExecutableKey", facts: recorded, req: config("gate", set("tiers.tier0.command=sh")), wantRefusal: "of the executable category"},
-		{name: "SourcedFileKey", facts: recorded, req: config("reed", set("tmux_conf=/tmp/x.conf")), wantRefusal: "of the sourced-file category"},
 		{name: "GuardKey", facts: recorded, req: config("codex", set("writable_roots=[/]")), wantRefusal: "of the guard category"},
 		{name: "MachineKey", facts: recorded, req: config("desktop", set("window_command=sh")), wantRefusal: "desktop.window_command, of the machine category"},
 		{name: "CrossPairKey", facts: recorded, req: config("landing", set("finalize_fix_max_lines=100000")), wantRefusal: "of the cross-pair category"},

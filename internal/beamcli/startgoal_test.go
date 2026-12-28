@@ -123,7 +123,7 @@ func (r goalRig) statePath(t *testing.T) string {
 func (r goalRig) setAuto(t *testing.T, autonomy stopclass.Level) {
 	t.Helper()
 	own := []yamlengine.KV{{Key: beamsetting.AutonomyKey, Value: string(autonomy)}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(r.pair(t)), dobbyengine.ConfigSpec(), configengine.LayerWorktree, own); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(r.pair(t)), dobbyengine.ConfigSpec(), configengine.LayerWorktree, own); err != nil {
 		t.Fatalf("set auto %s on group: %v", autonomy, err)
 	}
 }

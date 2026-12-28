@@ -116,7 +116,7 @@ func selectorWayForward(spec Spec, hub bool) string {
 	if hub {
 		return fmt.Sprintf("run \"lym config %s --layer default --set %s=<name>\" from the hub's prime worktree%s", spec.Name, spec.Overlay.Selector, boardDirWayForwardClause)
 	}
-	return fmt.Sprintf("run \"lym config %s --set %s=<name>\"", spec.Name, spec.Overlay.Selector)
+	return fmt.Sprintf("set %s to a shipped name with \"lym config %s\", which opens the file in an editor", KeyName(spec.Name, spec.Overlay.Selector), spec.Name)
 }
 
 // selectorValue reads the selector's top-level value from doc.

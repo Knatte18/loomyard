@@ -293,7 +293,7 @@ func commitSandboxConfig(primeCwd string) error {
 	write := fabricengine.BoltWrite{
 		Message: "sandbox: turn Tier 2 self-reporting off",
 		Write: func() ([]string, error) {
-			if _, err := configengine.Set(configengine.Dirs{Board: boardDir}, loomengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
+			if err := configengine.Set(configengine.Dirs{Board: boardDir}, loomengine.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 				return nil, fmt.Errorf("write the sandbox hub's loom.yaml: %w", err)
 			}
 			return []string{configengine.ConfigFileRel("loom")}, nil

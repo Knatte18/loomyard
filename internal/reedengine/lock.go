@@ -4,7 +4,6 @@ package reedengine
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -34,8 +33,6 @@ type Engine struct {
 	toldTmux bool
 	// skipRevival is set under the op lock while a step runs after the earlier worktrees were revived.
 	skipRevival bool
-	// warnOut receives the operator-facing warning for a tmux config that failed to source.
-	warnOut io.Writer
 	// activityFailures guards the operator-activity read failure, which repeats on every watchdog tick.
 	activityFailures logger.Episode
 	// nameRepairFailures guards pane capture and rename failures of the name repair, one episode per strand and step.
@@ -78,12 +75,12 @@ type Engine struct {
 	newGUID func() (string, error)
 	// executablePath resolves the running lym binary's path.
 	executablePath func() (string, error)
-	// reviveRewrite rewrites a stored command line of a strand before a resume or a relaunch replays it;
+	// reviveRewrite rewrites a stored command line of a strand before a resume replays it;
 	// nil keeps the line.
 	reviveRewrite func(strand Strand, line string) string
 }
 
-// SetRevival installs the rewrite of each stored command line a resume or an absent-pane relaunch replays.
+// SetRevival installs the rewrite of each stored command line a resume replays.
 // The rewrite is given the strand and its line, and brings the line up to date.
 // It drops what the current configuration no longer allows, and names the session the strand has now.
 // A nil rewrite replays the line as stored.
@@ -93,7 +90,7 @@ func (e *Engine) SetRevival(rewrite func(strand Strand, line string) string) {
 	e.reviveRewrite = rewrite
 }
 
-// revivalCmd returns the line a resume or relaunch of strand replays:
+// revivalCmd returns the line a resume of strand replays:
 // its resume command, else its command, rewritten.
 func (e *Engine) revivalCmd(strand Strand) string {
 	line := strand.ResumeCmd
@@ -146,7 +143,6 @@ func NewOver(cfg Config, geom Geometry, scrub EnvScrub, outside Outside) *Engine
 		scrub: scrub,
 		tmux:  NewTmuxCmd(cfg.Tmux, geom.SocketKey),
 
-		warnOut:          os.Stderr,
 		serverGrace:      staleSocketGrace,
 		reapTimeout:      reapExitTimeout,
 		bootPollInterval: bootPoll,

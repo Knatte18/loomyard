@@ -8,9 +8,6 @@
 //
 // Main points `TMUX_TMPDIR` at a private directory,
 // so no test reaches the caller's own tmux server or leaves a socket in the default directory.
-// Main also unsets `LYM_REED_TMUX_CONF`,
-// so every reed.yaml a test renders from the template resolves `reed.tmux_conf` to empty,
-// and no operator tmux config reaches a server a test starts.
 // RegisterKey records a `-L` key a test may start a server on, and KillServer kills one server by its key.
 //
 // Main runs in the process run directory and points `TMPDIR` at it,
@@ -494,13 +491,11 @@ func setTempEnv(dir string) {
 
 // setEnv points tmux and every temporary file at dir.
 // It detaches the process from any enclosing tmux session.
-// It clears `LYM_REED_TMUX_CONF`, the variable that names an operator's tmux config for reed.
 func setEnv(dir string) {
 	os.Setenv("TMUX_TMPDIR", dir)
 	setTempEnv(dir)
 	os.Unsetenv("TMUX")
 	os.Unsetenv("TMUX_PANE")
-	os.Unsetenv("LYM_REED_TMUX_CONF")
 }
 
 // listSockets returns the socket files under dir's per-user socket directory, and nothing outside it.

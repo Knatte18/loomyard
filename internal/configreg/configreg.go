@@ -158,7 +158,7 @@ func checkLoadNamed[T any](load func(configengine.Dirs, string) (T, error), modu
 }
 
 // Modules returns every config module, sorted by name.
-// Help text, errors and menu numbering follow this order.
+// Help text and errors follow this order.
 func Modules() []Module {
 	modules := []Module{
 		{CheckLoad: checkLoad(actionconfig.LoadConfig), Spec: actionconfig.ConfigSpec},

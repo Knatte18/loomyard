@@ -118,7 +118,7 @@ func TestTriageStart(t *testing.T) {
 	})
 
 	on := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: string(stopclass.LevelOn)}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, on); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(prime), dobbyengine.ConfigSpec(), configengine.LayerDefault, on); err != nil {
 		t.Fatalf("set the prime's %s: %v", dobbyengine.AutonomyKey, err)
 	}
 

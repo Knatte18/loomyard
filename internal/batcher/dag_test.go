@@ -14,6 +14,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// costWeights gives a one-card edit of a 20-line file at position 1 a peak of 32:
+// 10 orientation + 1 startup message + 1 card message + 20 lines.
+var costWeights = batcher.Weights{Orientation: 10, ForkMessages: 1, MessageContext: 1, TargetMessages: 1, ContextPerLine: 1}
+
+// costGrowthWeights sets a 10-token start growth per batch position, Orientation at 10, and every other weight at 1.
+var costGrowthWeights = batcher.Weights{Orientation: 10, BatchGrowth: 10, ForkMessages: 1, MessageContext: 1, TargetMessages: 1, ContextPerLine: 1}
+
 // dagSizes gives every file the cards below name a line count; internal/c/c2.go is absent on purpose.
 var dagSizes = fakeSizes{lines: map[string]int{
 	"internal/a/a.go":   20,
@@ -29,6 +36,20 @@ func dagCard(number int, targets []string, uses ...string) planparser.Card {
 	card := editCard(number, targets, uses...)
 	card.Targets = targets
 	return card
+}
+
+// groupCard returns a card with the given number and target groups.
+func groupCard(number int, groups ...planparser.TargetGroup) planparser.Card {
+	return planparser.Card{Number: number, TargetGroups: groups}
+}
+
+// renameGroup returns a Rename group of one old -> new pair.
+func renameGroup(oldRef, newRef string) planparser.TargetGroup {
+	return planparser.TargetGroup{
+		Type:  planparser.CardTypeRename,
+		Refs:  []string{oldRef, newRef},
+		Pairs: []planparser.MovePair{{Old: oldRef, New: newRef}},
+	}
 }
 
 // dagCase is one batching scenario: its cards, its limits, and the card numbers each batch must hold.
@@ -245,6 +266,7 @@ func TestDAGBatchifier_KeepsDependenciesInOrder(t *testing.T) {
 // TestDAGBatchifier_SeparatesCoveringCards asserts two kinds of card never share an earlier card's batch:
 // one covering the earlier card's target, and one naming a C# member the earlier card re-signs.
 // An unrelated card between them moves up into the first batch.
+// A card of neither kind shares the batch when it fits.
 func TestDAGBatchifier_SeparatesCoveringCards(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -258,7 +280,78 @@ func TestDAGBatchifier_SeparatesCoveringCards(t *testing.T) {
 	})
 	namingCard := editCard(2, nil)
 	namingCard.Uses = []string{drawGlyph}
+	targetingCard := editCard(2, nil)
+	targetingCard.Targets = []string{drawGlyph}
+	goResignCard := groupCard(1, planparser.TargetGroup{
+		Type:    planparser.CardTypeEdit,
+		Refs:    []string{"internal/a#Foo"},
+		Resigns: []planparser.CardResign{{Target: "internal/a#Foo", Decl: "func Foo(n int)"}},
+	})
+	createCard := func(number int, ref string) planparser.Card {
+		return groupCard(number, planparser.TargetGroup{Type: planparser.CardTypeCreate, Refs: []string{ref}})
+	}
+	deleteCard := func(number int, ref string) planparser.Card {
+		return groupCard(number, planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{ref}})
+	}
 	tests := []dagCase{
+		{
+			name:        "a rename of a file that earlier cards create members in starts a new batch",
+			params:      params,
+			cards:       []planparser.Card{createCard(1, "plan:internal/a#Foo"), createCard(2, "plan:internal/a#Bar"), groupCard(3, renameGroup("internal/a/a.go#", "internal/n/a.go#"))},
+			wantBatches: [][]int{{1, 2}, {3}},
+		},
+		{
+			name:        "a delete of a member an earlier card creates starts a new batch",
+			params:      params,
+			cards:       []planparser.Card{createCard(1, "plan:internal/a#Foo"), deleteCard(2, "internal/a#Foo")},
+			wantBatches: [][]int{{1}, {2}},
+		},
+		{
+			name:        "a rename of a member an earlier card creates starts a new batch",
+			params:      params,
+			cards:       []planparser.Card{createCard(1, "plan:internal/a#Foo"), groupCard(2, renameGroup("internal/a#Foo", "plan:internal/a#Baz"))},
+			wantBatches: [][]int{{1}, {2}},
+		},
+		{
+			name:   "a delete of a file an earlier card extends starts a new batch",
+			params: params,
+			cards: []planparser.Card{
+				groupCard(1, planparser.TargetGroup{Type: planparser.CardTypeExtends, Refs: []string{"internal/a/a.go#Run"}}),
+				deleteCard(2, "internal/a/a.go#"),
+			},
+			wantBatches: [][]int{{1}, {2}},
+		},
+		{
+			name:        "a card targeting a C# member an earlier card re-signs starts a new batch",
+			language:    "csharp",
+			params:      params,
+			cards:       []planparser.Card{resignCard, targetingCard},
+			wantBatches: [][]int{{1}, {2}},
+		},
+		{
+			name:        "a card using a Go member an earlier card re-signs shares the batch",
+			params:      params,
+			cards:       []planparser.Card{goResignCard, editCard(2, nil, "internal/a#Foo")},
+			wantBatches: [][]int{{1, 2}},
+		},
+		{
+			name:   "a card whose own rename covers its own edit shares the batch",
+			params: params,
+			cards: []planparser.Card{
+				dagCard(1, []string{"internal/b/b.go#"}),
+				groupCard(2,
+					planparser.TargetGroup{Type: planparser.CardTypeEdit, Refs: []string{"internal/a/a.go#Run"}},
+					renameGroup("internal/a/a.go#", "internal/n/a.go#"),
+				),
+			},
+			wantBatches: [][]int{{1, 2}},
+		},
+		{
+			name:        "an unmappable handle neither covers nor is covered",
+			params:      params,
+			cards:       []planparser.Card{createCard(1, "plan:nohash"), deleteCard(2, "plan:nohash")},
+			wantBatches: [][]int{{1, 2}},
+		},
 		{
 			name:   "a delete of a file an earlier card edits starts a new batch",
 			params: params,
@@ -395,10 +488,15 @@ func TestDAGBatchifier_ReturnsEveryCardOnceWithItsEstimate(t *testing.T) {
 		if breakdown := batch.Breakdown; breakdown == nil || breakdown.Position != i+1 || len(breakdown.Cards) != len(batch.Cards) {
 			t.Errorf("batch %d Breakdown = %+v; want position %d over its %d cards", i, breakdown, i+1, len(batch.Cards))
 		} else {
+			sum := breakdown.Startup + breakdown.ReadUnion
 			for j, card := range batch.Cards {
 				if breakdown.Cards[j].Card != card.Number {
 					t.Errorf("batch %d Breakdown card %d = %d; want %d", i, j, breakdown.Cards[j].Card, card.Number)
 				}
+				sum += breakdown.Cards[j].Written
+			}
+			if sum != wantEstimates[i] {
+				t.Errorf("batch %d Breakdown components sum to %v; want the estimate %v", i, sum, wantEstimates[i])
 			}
 		}
 	}

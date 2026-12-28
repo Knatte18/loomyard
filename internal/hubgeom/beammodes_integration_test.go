@@ -130,7 +130,7 @@ func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: on\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
 	enableFarm := []yamlengine.KV{{Key: gateslot.FarmEnabledKey, Value: "true"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(l), gateslot.ConfigSpec(), configengine.LayerDefault, enableFarm); err != nil {
+	if err := configengine.Set(fabricengine.ConfigDirs(l), gateslot.ConfigSpec(), configengine.LayerDefault, enableFarm); err != nil {
 		t.Fatalf("enable the farm: %v", err)
 	}
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 4\nfarm:\n  listen: 0.0.0.0:45027\n")

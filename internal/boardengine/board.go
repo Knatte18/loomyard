@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -663,16 +662,6 @@ func (b *Board) Rerender() error {
 // With pushes off it only commits, and with git off it does nothing.
 func (b *Board) Sync() error {
 	return Sync(context.Background(), b.boardPath, b.skipGit, b.skipPush)
-}
-
-// HealthCheck verifies the board directory exists and holds a readable board.json.
-// A syntactically corrupt but readable file passes the health check.
-func (b *Board) HealthCheck() error {
-	if _, err := os.Stat(b.boardPath); err != nil {
-		return err
-	}
-	_, err := os.ReadFile(filepath.Join(b.boardPath, boardFile))
-	return err
 }
 
 // loadStore returns the store loaded for a read, with the board's vocabulary, parent lookup and pair check,

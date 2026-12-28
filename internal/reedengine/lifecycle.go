@@ -189,7 +189,7 @@ func (e *Engine) sessionSubstrateLocked() (up bool, usable bool, err error) {
 
 // validateBootConfig refuses a boot-time config value that is wrong on its own, before any tmux round trip.
 // It validates reed.debug_log, reed.mouse, reed.watchdog and the segment colors.
-// It also validates reed.window_share_max and reed.window_split.
+// It also validates reed.window_share_max.
 // It returns the tmux global flags reed.debug_log selects and the mouse option value.
 func (e *Engine) validateBootConfig() (debugArgs []string, mouse string, err error) {
 	// A misconfigured reed.debug_log is a pure config error, unrelated to server/session state,
@@ -224,35 +224,22 @@ func (e *Engine) validateBootConfig() (debugArgs []string, mouse string, err err
 	return debugArgs, mouse, nil
 }
 
-// preflightBootHost checks, without a tmux round trip, the socket path against the OS limit,
-// the `reed.shell` shell and a non-empty `reed.tmux_conf` file.
-// It returns the resolved shell path and the validated tmux config path, which is empty when none is configured.
-// On Windows it checks nothing, `reed.tmux_conf` included, and returns empty strings.
-func (e *Engine) preflightBootHost() (shellPath, tmuxConf string, err error) {
+// preflightBootHost checks, without a tmux round trip, the socket path against the OS limit and the `reed.shell` shell.
+// It returns the resolved shell path.
+// On Windows it checks nothing and returns the empty string.
+func (e *Engine) preflightBootHost() (shellPath string, err error) {
 	if runtime.GOOS == "windows" {
-		return "", "", nil
+		return "", nil
 	}
 	if err := checkSocketPathLength(resolvedSocketDir(), e.Socket(), unixSocketPathLimit(runtime.GOOS)); err != nil {
-		return "", "", err
+		return "", err
 	}
-	shellPath, err = ResolveShellPath(e.cfg.Shell)
-	if err != nil {
-		return "", "", err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = ""
-	}
-	tmuxConf, err = tmuxConfPath(e.cfg.TmuxConf, home)
-	if err != nil {
-		return "", "", err
-	}
-	return shellPath, tmuxConf, nil
+	return ResolveShellPath(e.cfg.Shell)
 }
 
 // ensureServerAndSessionLocked ensures this hub's tmux server and this worktree's session exist.
 // It reports booted=true on a fresh spawn.
-// It validates capability, reed.debug_log, reed.mouse, reed.watchdog, segment colors and reed.tmux_conf.
+// It validates capability, reed.debug_log, reed.mouse, reed.watchdog and segment colors.
 // It does so before any tmux round trip.
 func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []string, err error) {
 	debugArgs, mouse, err := e.validateBootConfig()
@@ -260,7 +247,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 		return false, nil, err
 	}
 
-	shellPath, tmuxConf, err := e.preflightBootHost()
+	shellPath, err := e.preflightBootHost()
 	if err != nil {
 		return false, nil, err
 	}
@@ -379,10 +366,6 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// The spawned server process runs but never becomes reachable on its socket,
 	// so no amount of waiting fixes it.
 	// It may host the session it was started for, so it is asked for a new socket and never killed unread.
-	identityBefore := ""
-	if runtime.GOOS != "windows" {
-		identityBefore = e.serverIdentityLocked()
-	}
 	bootStart := time.Now()
 	bootDeadline := bootStart.Add(bootOverallTimeout)
 	attempt := 0
@@ -437,12 +420,6 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 
 	e.touchDiscoverSignal()
 	e.logBootWindowLocked()
-
-	if runtime.GOOS != "windows" {
-		if err := e.guardBootSessionLocked(identityBefore, tmuxConf); err != nil {
-			return false, nil, err
-		}
-	}
 
 	if err := e.pinBootOptionsLocked(mouse, shellPath); err != nil {
 		return false, nil, err
@@ -565,13 +542,13 @@ func (e *Engine) upLocked() (UpResult, bool, error) {
 
 // withBootOpLock runs fn under the operation lock, for an op that always boots.
 // Before fn's first tmux round trip, it refuses these inputs:
-// a boot-time config error, an over-long socket path, an unresolvable shell, or an unusable `reed.tmux_conf`.
+// a boot-time config error, an over-long socket path, or an unresolvable shell.
 func (e *Engine) withBootOpLock(fn func() error) error {
 	return e.withOpLock(func() error {
 		if _, _, err := e.validateBootConfig(); err != nil {
 			return err
 		}
-		if _, _, err := e.preflightBootHost(); err != nil {
+		if _, err := e.preflightBootHost(); err != nil {
 			return err
 		}
 		return fn()

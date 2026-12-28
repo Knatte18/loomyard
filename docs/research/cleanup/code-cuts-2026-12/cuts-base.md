@@ -16,6 +16,8 @@ outcome: >-
   finding 12 falls away, since `hubforge` keeps its own git setup,
   findings 1 and 3, the config migrations every hub has run and the refusals of retired batcher keys,
   are made (`cuts-old-config-rewrites`), but for `CarryBeamTaskSettings`, which went before them (`cuts-old-dobby-records`),
+  of the operator's list, `lym config menu`, `lym config --set` without a hub (and with it `SetValues`)
+  and the `cost` grouping with the `cautious` profile are removed (`cuts-config-and-reed-options`),
   and the other findings stand as written.
 ```
 

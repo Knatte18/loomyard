@@ -18,8 +18,9 @@
 // For an absent `_lym/`, [WithReconcileHint] and [WithReconcileHintForSession] word the refusal with the way forward.
 //
 // [Set] writes dotted key=value pairs into a module's file with no editor.
-// It scaffolds an absent standalone or seed-only base from the template and writes a hub's base sparse.
-// In a module whose [Spec] has an `EntryType`, it adds and changes top-level entries of any name.
+// It writes only the keys set.
+// In a module whose [Spec] has an `EntryType`, it adds and changes top-level entries of any name,
+// and an absent base file starts from the template.
 // It checks the document with the spec's `CheckEntries` before it writes the file.
 // [Unset] removes dotted keys from a module's file the same way, so their values resolve from the layers below.
 // A file whose last key it removes keeps one comment line, so no write leaves a zero-length layer file.
@@ -57,7 +58,7 @@
 //
 // The base layer ([BaseLayer]) is the lowest file layer:
 // the repo default or hub file when `Board` is set, else the worktree file.
-// In a hub it is sparse over the template, and [Set] and [Edit] scaffold an absent one through [BaseScaffold].
+// In a hub it is sparse over the template, and [Edit] scaffolds an absent one through [BaseScaffold].
 // Only a standalone worktree base and a [Spec] with `SeedOnly`, the operator's registry, stay full.
 // Strictness applies to the base layer: [Load] errors on an absent one;
 // [LoadOrTemplate] takes the template as the base and still stacks the upper layers present.

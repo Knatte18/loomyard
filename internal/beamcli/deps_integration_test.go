@@ -466,7 +466,7 @@ func TestHubLandDeps_Flow(t *testing.T) {
 		}
 
 		set := []yamlengine.KV{{Key: dobbyengine.LandNoticeKey, Value: "on"}, {Key: dobbyengine.RunWatchKey, Value: "rows"}}
-		if _, err := configengine.Set(fabricengine.ConfigDirs(beam), dobbyengine.ConfigSpec(), configengine.LayerWorktree, set); err != nil {
+		if err := configengine.Set(fabricengine.ConfigDirs(beam), dobbyengine.ConfigSpec(), configengine.LayerWorktree, set); err != nil {
 			t.Fatalf("set the beam worktree's settings: %v", err)
 		}
 		if on, err := dobby.LandNotice("b"); !on || err != nil {

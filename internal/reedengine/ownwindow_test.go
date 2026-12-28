@@ -178,7 +178,6 @@ func testJoinGroupWindowLocked(t *testing.T) {
 	tests := []struct {
 		name        string
 		groupWindow string
-		splitFlag   string
 		// splitAnswer is the pane id the scripted split-window prints.
 		splitAnswer string
 		wantPane    string
@@ -186,10 +185,9 @@ func testJoinGroupWindowLocked(t *testing.T) {
 		wantTarget string
 		wantErr    bool
 	}{
-		{"WidthSplitsTheFirstPaneOfTheGroupWindow", "@4", "-h", "%9", "%9", "%5", false},
-		{"HeightSplitsTheFirstPaneOfTheGroupWindow", "@4", "-v", "%9", "%9", "%5", false},
-		{"GroupWindowListingNoPaneSendsNoSplit", "@8", "-h", "%9", "", "", true},
-		{"ReusedPaneIsRefused", "@4", "-h", "%5", "", "%5", true},
+		{"SplitsTheFirstPaneOfTheGroupWindow", "@4", "%9", "%9", "%5", false},
+		{"GroupWindowListingNoPaneSendsNoSplit", "@8", "%9", "", "", true},
+		{"ReusedPaneIsRefused", "@4", "%5", "", "%5", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -201,7 +199,7 @@ func testJoinGroupWindowLocked(t *testing.T) {
 				fake.mustNotCall("select-layout")
 			}
 
-			got, err := e.joinGroupWindowLocked(tt.groupWindow, windows, tt.splitFlag)
+			got, err := e.joinGroupWindowLocked(tt.groupWindow, windows)
 
 			wantSplits := 0
 			if tt.wantTarget != "" {
@@ -219,7 +217,7 @@ func testJoinGroupWindowLocked(t *testing.T) {
 			if err != nil || got != tt.wantPane {
 				t.Fatalf("joinGroupWindowLocked = (%q, %v), want (%q, nil)", got, err, tt.wantPane)
 			}
-			want := []string{"split-window", "-d", tt.splitFlag, "-t", tt.wantTarget, "-c", e.geom.PaneCwd, "-P", "-F", "#{pane_id}"}
+			want := []string{"split-window", "-d", "-h", "-t", tt.wantTarget, "-c", e.geom.PaneCwd, "-P", "-F", "#{pane_id}"}
 			if argv := fake.LastArgv("split-window"); !slices.Equal(argv, want) {
 				t.Errorf("split-window argv = %v, want %v", argv, want)
 			}
@@ -347,33 +345,21 @@ func testKillStrandPanes(t *testing.T) {
 }
 
 func testRelayoutSharedWindowsLocked(t *testing.T) {
-	const (
-		widthHook  = "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout even-horizontal'"
-		heightHook = "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout even-vertical'"
-	)
+	const wantResizeHook = "if-shell -F '#{?window_zoomed_flag,0,1}' 'select-layout even-horizontal'"
 	tests := []struct {
 		name        string
-		split       string
 		shareMax    int
 		windows     []string
 		wantWarning string
-		wantLayout  string
-		wantHook    string
 	}{
-		{name: "UnsetSplitLaysOutSideBySide", split: "", windows: []string{"@4"}, wantLayout: "even-horizontal", wantHook: widthHook},
-		{name: "WidthSplitLaysOutSideBySide", split: "width", windows: []string{"@4"}, wantLayout: "even-horizontal", wantHook: widthHook},
-		{name: "HeightSplitLaysEveryWindowOutStacked", split: "height", windows: []string{"@4", "@5"}, wantLayout: "even-vertical", wantHook: heightHook},
-		{name: "InvalidSplitSkipsEveryLayoutAndNamesTheKey", split: "diagonal", windows: []string{"@4"}, wantWarning: "window_split"},
-		{
-			name:  "NegativeShareMaxSkipsEveryLayoutAndNamesTheKey",
-			split: "width", shareMax: -1, windows: []string{"@4"}, wantWarning: "window_share_max",
-		},
+		{name: "LaysEveryWindowOutSideBySide", windows: []string{"@4", "@5"}},
+		{name: "NegativeShareMaxSkipsEveryLayoutAndNamesTheKey", shareMax: -1, windows: []string{"@4"}, wantWarning: "window_share_max"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e, fake := newOwnWindowFakeEngine(t)
-			e.cfg.WindowSplit, e.cfg.WindowShareMax = tt.split, tt.shareMax
+			e.cfg.WindowShareMax = tt.shareMax
 
 			warning := e.relayoutSharedWindowsLocked(tt.windows)
 
@@ -391,7 +377,7 @@ func testRelayoutSharedWindowsLocked(t *testing.T) {
 			}
 			var wantLayouts [][]string
 			for _, window := range tt.windows {
-				wantLayouts = append(wantLayouts, []string{"select-layout", "-t", window, tt.wantLayout})
+				wantLayouts = append(wantLayouts, []string{"select-layout", "-t", window, "even-horizontal"})
 			}
 			if got := fake.ArgvFor("select-layout"); !slices.EqualFunc(got, wantLayouts, slices.Equal) {
 				t.Errorf("select-layout calls = %v, want %v", got, wantLayouts)
@@ -405,7 +391,7 @@ func testRelayoutSharedWindowsLocked(t *testing.T) {
 				t.Fatalf("window-resized set-hook calls = %v, want %d", hooks, wantHooks)
 			}
 			for i, hook := range hooks {
-				wantHook := []string{"set-hook", "-w", "-t", tt.windows[i], windowResizedHookName, tt.wantHook}
+				wantHook := []string{"set-hook", "-w", "-t", tt.windows[i], windowResizedHookName, wantResizeHook}
 				if !slices.Equal(hook, wantHook) {
 					t.Errorf("set-hook argv = %v, want %v", hook, wantHook)
 				}

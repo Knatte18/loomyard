@@ -4,7 +4,7 @@
 // A hub-wide module is edited at the Bolt checkout's `_lym/config/` instead.
 // Its edit is committed in the Bolt checkout and pushed in the background;
 // a per-worktree module syncs fabric.
-// `--print` and `lym config menu` read a hub-wide module in the Bolt checkout too.
+// `--print` reads a hub-wide module in the Bolt checkout too.
 //
 // # Layers
 //
@@ -50,20 +50,20 @@
 // With a module name, `lym config <module>` opens the file in the editor.
 // An empty or whitespace-only result aborts the edit and leaves the file unchanged.
 // With no module and neither `--print` nor `--set`, it prints its help and resolves no cwd.
-// `lym config menu` is the interactive module picker; it edits as `lym config <module>` does.
 // `--print` and `--set` need no terminal.
 //
 // `--set key=value` (repeatable) writes values with no editor and syncs once.
+// It is refused in a worktree that belongs to no hub, whose file the editor writes.
 // A value of two double quotes or two single quotes is the empty string, the same as `key=`.
 // Keys under a declared open map add or rewrite one entry.
 // Where the map has no shape, a value starting with `{` or `[` writes the entry as a YAML flow mapping or list.
 // A map with a shape takes the form of each value from the shape.
-// Any other key must exist in the template; pre-existing keys the template lacks are preserved and reported.
+// Any other key must exist in the template; pre-existing keys the template lacks are kept.
 // A module that takes JSON entries takes a top-level name and a JSON object, or a dotted key below one.
 // The `models` module takes any alias: a name with a YAML flow mapping, or a dotted key inside an alias.
 // A layer replaces an alias whole.
 // Setting a key inside an alias that only a lower layer holds therefore copies that alias into the written file.
-// A set in `models` keeps the file's other aliases and does not report them as preserved.
+// A set in `models` keeps the file's other aliases.
 // A dot in a key always separates levels.
 //
 // `--unset key` (repeatable) removes a key, or one entry of a map, from the layer's file,
@@ -82,7 +82,7 @@
 // A `--set` or `--unset` write on any layer and a hub-wide editor save are then checked by the module's own loader.
 // A hub-wide write of some modules is also checked against the hub's places.
 //
-// A write that succeeds through `--set`, `--unset`, the editor or `lym config menu`, on any layer, re-renders the board.
+// A write that succeeds through `--set`, `--unset` or the editor, on any layer, re-renders the board.
 // It does so only when the write may change a value the board's settings show.
 // An editor save counts as a write of every key of its module.
 // A failed render only warns: the config write stands, and the next board write shows the value.

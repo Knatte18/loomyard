@@ -24,9 +24,6 @@ func (c *reedCLI) addCmd() *cobra.Command {
 		parent    string
 		anchor    string
 		focus     bool
-		ifAbsent  bool
-
-		unlessName string
 	)
 
 	cmd := &cobra.Command{
@@ -43,21 +40,6 @@ it. --name gives an explicit role segment or full name instead; it is never
 renumbered, and an add naming one another strand holds is refused. The
 generated guid and formed name are printed on success so a later --parent or
 "lym reed remove" can reference this strand.
-
---if-absent makes a repeated add idempotent: it requires --name, and matches
-that name against this worktree's persisted strands before adding anything.
-A matched strand is left exactly as persisted rather than rewritten from
-this invocation's flags — a live match is returned unchanged, a dead match
-is relaunched under its own guid, and only an unmatched name falls through
-to an ordinary add.
-
---unless-name makes the add a successful no-op while this worktree's reed
-state holds a strand matching <name> (a role segment or full name, as --name),
-live, dormant or hidden. The check runs before --if-absent's, so
-a skip also suppresses the relaunch --if-absent would give a dead --name
-strand. The flag never removes, resizes or refocuses that strand. A skip
-exits 0 with skipped: true and an unless object holding the matched strand's
-guid and name.
 
 add runs --cmd verbatim. An agent session is not opened through add: use
 lym shuttle open --role <role>, which launches it under its strand name and
@@ -86,23 +68,11 @@ Example:
 					Anchor: render.Anchor(anchor),
 					Focus:  focus,
 				},
-				IfAbsent: ifAbsent,
 			}
 
-			strand, skipped, err := c.eng.AddStrandUnless(spec, unlessName)
+			strand, err := c.eng.AddStrand(spec)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
-				return nil
-			}
-
-			if skipped {
-				clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{
-					"skipped": true,
-					"unless": map[string]any{
-						"guid": strand.GUID,
-						"name": strand.Name,
-					},
-				}))
 				return nil
 			}
 
@@ -121,8 +91,6 @@ Example:
 	cmd.Flags().StringVar(&parent, "parent", "", "parent strand's guid")
 	cmd.Flags().StringVar(&anchor, "anchor", string(render.AnchorOwnWindow), "placement: own-window|hidden")
 	cmd.Flags().BoolVar(&focus, "focus", false, "give this strand tmux input focus")
-	cmd.Flags().BoolVar(&ifAbsent, "if-absent", false, "make a repeated add idempotent by matching --name against this worktree's strands")
-	cmd.Flags().StringVar(&unlessName, "unless-name", "", "skip the add while this worktree's state holds a strand, live or dormant, matching this role segment or full name; checked before --if-absent, never touches that strand")
 	if err := cmd.MarkFlagRequired("cmd"); err != nil {
 		// MarkFlagRequired errors only when the named flag is not registered on cmd,
 		// so an error here is a wiring mistake.

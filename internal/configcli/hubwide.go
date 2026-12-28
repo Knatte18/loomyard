@@ -58,9 +58,6 @@ type configDirs struct {
 	// A print or a per-worktree write never calls it.
 	hubWriteGuard func(module string) (string, error)
 
-	// afterWrite, when set, is called with the module's name after the menu's editor save of that module succeeds.
-	afterWrite func(module string)
-
 	// why is the --why text, the reason recorded with each event a write makes; empty when none was given.
 	why string
 }
@@ -556,8 +553,6 @@ func checkHubModule(dirs configDirs, module configreg.Module) error {
 // hubWrite is the outcome of one write to a module's file at the board dir and of its commit.
 type hubWrite struct {
 	path string
-	// preserved are the pre-existing keys the template lacks that the write kept.
-	preserved []string
 	// writeErr is the write's own error, which tells a refused write from a failed commit.
 	writeErr  error
 	commitErr error
@@ -579,14 +574,10 @@ func reportHubWrite(out io.Writer, module configreg.Module, result hubWrite) int
 	if failure := result.failure(); failure != "" {
 		return output.Err(out, failure)
 	}
-	fields := map[string]any{
+	return output.Ok(out, map[string]any{
 		"module":  module.Name,
 		"message": fmt.Sprintf("edited and committed %s in %s", result.path, fabriclayout.BoltDirName),
-	}
-	if len(result.preserved) > 0 {
-		fields["preserved"] = result.preserved
-	}
-	return output.Ok(out, fields)
+	})
 }
 
 // setHubWide applies write to a hub-wide module's file at the board dir, commits it and reports the outcome.
@@ -608,7 +599,7 @@ func writeHubWide(dirs configDirs, module configreg.Module, write layerWrite, co
 		if err == nil {
 			before, snapshotted = snap, true
 			before := checkHubModule(dirs, module)
-			result.preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
+			err = write(boardDirs, module.Spec(), configengine.LayerDefault)
 			if err == nil {
 				err = validateHubFile(dirs.board, module)
 			}
