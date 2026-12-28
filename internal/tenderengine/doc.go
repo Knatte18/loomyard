@@ -24,6 +24,9 @@
 // # Resume
 //
 // An empty slug resumes every live entry but the holds; a slug resumes that pair's own entry, a hold included.
+// Either form clears the pause intent of a run before it lifts the run's own entry.
+// An empty slug leaves an entry live, listed under `kept`, when the run's intent cannot be cleared.
+// It lifts the entry of a run another machine owns and leaves that run's intent alone.
 // A resume lifts entries and drives no session beyond giving each one it interrupted one line to carry on.
 // An adopt pause is an operator pause: a resume of its slug lifts it.
 // A session another live entry still covers moves to that entry with no line.

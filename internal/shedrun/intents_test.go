@@ -4,6 +4,7 @@ package shedrun
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"testing"
@@ -151,6 +152,27 @@ func TestRunIntents(t *testing.T) {
 			if got, _ := readIntentStatus(t, l, runID); got.PauseIntent != nil {
 				t.Errorf("PauseIntent after clear = %+v; want nil", got.PauseIntent)
 			}
+		}
+
+		hold := pause
+		hold.HoldReason = "waits on review"
+		if found, err := WritePauseIntent(l, runID, hold); err != nil || !found {
+			t.Fatalf("WritePauseIntent(hold) = %v, %v; want true, nil", found, err)
+		}
+		if _, err := ClearPlainPauseIntent(l, runID); !errors.Is(err, ErrPauseIntentHolds) {
+			t.Errorf("ClearPlainPauseIntent() over a hold = %v; want ErrPauseIntentHolds", err)
+		}
+		if got, _ := readIntentStatus(t, l, runID); !reflect.DeepEqual(got.PauseIntent, &hold) {
+			t.Errorf("PauseIntent after the refused clear = %+v; want %+v", got.PauseIntent, &hold)
+		}
+		if found, err := WritePauseIntent(l, runID, pause); err != nil || !found {
+			t.Fatalf("WritePauseIntent() = %v, %v; want true, nil", found, err)
+		}
+		if found, err := ClearPlainPauseIntent(l, runID); err != nil || !found {
+			t.Fatalf("ClearPlainPauseIntent() of a plain pause = %v, %v; want true, nil", found, err)
+		}
+		if got, _ := readIntentStatus(t, l, runID); got.PauseIntent != nil {
+			t.Errorf("PauseIntent after ClearPlainPauseIntent = %+v; want nil", got.PauseIntent)
 		}
 	})
 

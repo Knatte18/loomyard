@@ -185,6 +185,8 @@ type PauseIntent struct {
 	By string `json:"by"`
 	// At is the RFC 3339 time the pause was recorded.
 	At string `json:"at"`
+	// HoldReason says why the run is held; empty is a plain pause.
+	HoldReason string `json:"hold_reason,omitempty"`
 }
 
 // Takeover is the entry another machine's adopt writes into a run's status file when it takes the run over.

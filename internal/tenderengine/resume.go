@@ -29,12 +29,19 @@ type ResumeRequest struct {
 	// Clear, when set, clears the run's pause intent after the verdict and before the lift.
 	// An error refuses the resume with nothing lifted.
 	Clear func() error
+	// IntentOf, when set, gives a resume with no slug the seams of the run of each slug entry it would lift.
+	// The run's pause intent is cleared before the lift, bar one of a run another machine owns.
+	// An entry whose intent cannot be cleared stays live and is reported as kept.
+	IntentOf func(slug string) RunIntent
 }
 
 // ResumeReport reports what a resume lifted and how each interrupted session was handled.
 type ResumeReport struct {
 	// Resumed holds the scope of each entry lifted.
 	Resumed []string `json:"resumed"`
+	// Kept holds the slug entries a resume with no slug left live because the run's pause intent could not be cleared.
+	// Each has the reason and names no strand.
+	Kept []SessionNote `json:"kept"`
 	// Moved holds the sessions handed to another live entry that still covers them, which get no line.
 	Moved []string `json:"moved"`
 	// Lines holds the strands given the resume line.
@@ -123,16 +130,12 @@ type StaleProcess struct {
 // While the board's adopt hold stands, a resume leaves every bolt-hold slug entry standing.
 // It replaces each other slug entry it lifts with a bolt-hold entry, bar the hold's fix task.
 // A hold an adopt writes while the resume runs counts too, together with the bolt-hold entries it adds.
+// A resume with no slug whose request has IntentOf leaves a slug entry added while it runs live.
 func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 	retry := fmt.Sprintf("%q", "lym tender resume "+req.Slug)
 	if req.Verdict != nil {
-		verdict, err := req.Verdict()
-		if err != nil {
-			return ResumeReport{}, fmt.Errorf("resume: read the state of %s to decide whether it may resume: %w; way forward: fix the cause, then run %s again", req.Slug, err, retry)
-		}
-		terminal := verdict.Answer == runfsm.AnswerWait && verdict.Reason == runfsm.ReasonTerminal
-		if refusal := verdict.Refusal(req.Slug, retry); refusal != nil && !terminal {
-			return ResumeReport{}, refusal
+		if err := refuseByVerdict(req.Slug, retry, req.Verdict); err != nil {
+			return ResumeReport{}, err
 		}
 	}
 	if deps.PullBolt != nil {
@@ -152,28 +155,35 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 		}
 	}
 	if req.Clear != nil {
-		if err := req.Clear(); err != nil {
-			return ResumeReport{}, fmt.Errorf("resume: clear the pause intent of %s: %w; way forward: fix the cause, then run %s again", req.Slug, err, retry)
+		if err := clearIntent(req.Slug, retry, req.Clear); err != nil {
+			return ResumeReport{}, err
 		}
 	}
+	judgesIntents := req.Slug == "" && req.IntentOf != nil
+	var liftable []pauserecord.Entry
+	intentsKept := []SessionNote{}
+	if judgesIntents {
+		var notes []SessionNote
+		var err error
+		if liftable, notes, err = clearLiftedIntents(deps, req.IntentOf); err != nil {
+			return ResumeReport{}, err
+		}
+		intentsKept = append(intentsKept, notes...)
+	}
 	now := deps.Now()
-	return liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
+	report, err := liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
 		hold, err := readResumeHold(deps, *record, req.Slug, retry)
 		if err != nil {
 			return nil, err
 		}
 		var targets, kept []pauserecord.Entry
 		for _, live := range record.Live {
-			switch {
-			case hold.Standing && live.Caller == pauserecord.BoltHoldCaller && live.Scope != pauserecord.ScopeHub:
+			intentStands := judgesIntents && live.Scope != pauserecord.ScopeHub && !containsEntry(liftable, live)
+			if intentStands || !resumeLifts(hold, live, req.Slug) {
 				kept = append(kept, live)
-			case req.Slug == "" && live.HoldReason != "":
-				kept = append(kept, live)
-			case req.Slug == "" || live.Scope == req.Slug:
-				targets = append(targets, live)
-			default:
-				kept = append(kept, live)
+				continue
 			}
+			targets = append(targets, live)
 		}
 		if len(targets) == 0 {
 			if _, covered := record.Covering(req.Slug); req.Slug != "" && covered {
@@ -184,6 +194,8 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 		record.Live = append(kept, replacementHoldEntries(hold, targets, now)...)
 		return targets, nil
 	})
+	report.Kept = intentsKept
+	return report, err
 }
 
 // readResumeHold reads the adopt hold that a resume of slug judges against record.
@@ -230,7 +242,7 @@ func Lift(deps Deps, ref EntryRef) (ResumeReport, error) {
 // Then it gives their remaining sessions the resume line.
 // pick may refuse, which ends the lift with its error and changes nothing.
 func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord.Entry, error)) (ResumeReport, error) {
-	report := ResumeReport{Resumed: []string{}, Moved: []string{}, Lines: []string{}, NoLine: []SessionNote{}, Spawned: []string{}, SpawnFailed: []SessionNote{}}
+	report := ResumeReport{Resumed: []string{}, Kept: []SessionNote{}, Moved: []string{}, Lines: []string{}, NoLine: []SessionNote{}, Spawned: []string{}, SpawnFailed: []SessionNote{}}
 	now := deps.Now()
 	var resumed []pauserecord.Entry
 	updated, err := pauserecord.Update(deps.RecordPath, now, func(record *pauserecord.Record) error {

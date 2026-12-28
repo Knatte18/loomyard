@@ -52,7 +52,10 @@ type runIntents struct {
 	// Owner returns the effective owner and the adopt subject when another machine owns the run, empty strings otherwise.
 	Owner func() (owner, subject string, err error)
 	// Record writes the pause intent into the run's batten record, commits it, and pushes the records side and waits for it.
-	Record func() error
+	// The intent carries the hold reason it is given, empty for a plain pause.
+	Record func(holdReason string) error
+	// Stands reports whether the run's batten record holds a pause intent, on disk or as last committed.
+	Stands func() (bool, error)
 	// Verdict returns the act rule's answer over the run, with what a resume sets aside cleared.
 	Verdict func() (runfsm.Verdict, error)
 	// Clear removes the pause intent from the run's batten record, commits it, and pushes the records side and waits for it.
@@ -65,9 +68,29 @@ func hubRunIntents(location *lymcwd.Location, slug string) (runIntents, error) {
 	if err != nil {
 		return runIntents{}, err
 	}
+	return primeRunIntents(prime, slug), nil
+}
+
+// hubIntentOf returns the seams a hub-wide resume asks over each run's pause intent, on the prime of location's hub.
+// Their Clear refuses an intent that holds the run.
+func hubIntentOf(location *lymcwd.Location) (func(slug string) tenderengine.RunIntent, error) {
+	prime, err := hubPrime(location)
+	if err != nil {
+		return nil, err
+	}
+	return func(slug string) tenderengine.RunIntent {
+		intents := primeRunIntents(prime, slug)
+		clearPlain := func() error { return clearRunIntent(prime, slug, shedrun.ClearPlainPauseIntent) }
+		return tenderengine.RunIntent{Stands: intents.Stands, Verdict: intents.Verdict, Clear: clearPlain}
+	}, nil
+}
+
+// primeRunIntents fills the seams of the run of slug over prime.
+func primeRunIntents(prime *lymcwd.Location, slug string) runIntents {
 	return runIntents{
 		Owner:  func() (string, string, error) { return ownerElsewhere(prime, slug) },
-		Record: func() error { return recordPauseIntent(prime, slug) },
+		Record: func(holdReason string) error { return recordPauseIntent(prime, slug, holdReason) },
+		Stands: func() (bool, error) { return pauseIntentStands(prime, slug) },
 		Verdict: func() (runfsm.Verdict, error) {
 			records, inputs, err := pairteardown.ReadRunPulled(prime, slug)
 			if err != nil {
@@ -75,12 +98,36 @@ func hubRunIntents(location *lymcwd.Location, slug string) (runIntents, error) {
 			}
 			return resumeVerdict(records, inputs), nil
 		},
-		Clear: func() error {
-			return commitRunIntent(prime, slug, "tender resume: clear the pause intent of "+slug, os.Stderr, func() (bool, error) {
-				return shedrun.ClearPauseIntent(prime, slug)
-			})
-		},
-	}, nil
+		Clear: func() error { return clearRunIntent(prime, slug, shedrun.ClearPauseIntent) },
+	}
+}
+
+// pauseIntentStands reports whether the batten record of slug on prime holds a pause intent, on disk or as committed.
+// A run with no record on disk holds none.
+func pauseIntentStands(prime *lymcwd.Location, slug string) (bool, error) {
+	status, found, err := pairteardown.ReadBattenRecord(prime, slug)
+	if err != nil || !found {
+		return false, err
+	}
+	if status.PauseIntent != nil {
+		return true, nil
+	}
+	data, found, err := fabricengine.CommittedAnchoredFile(prime, shedrun.StatusRel(prime, slug))
+	if err != nil || !found {
+		return false, err
+	}
+	committed, err := shedengine.ParseStatusTolerant(data)
+	if err != nil {
+		return false, fmt.Errorf("read the committed batten record of %s: %w", slug, err)
+	}
+	return committed.PauseIntent != nil, nil
+}
+
+// clearRunIntent removes the pause intent of slug with remove, then commits and pushes the run's batten record.
+func clearRunIntent(prime *lymcwd.Location, slug string, remove func(l *lymcwd.Location, runID string) (found bool, err error)) error {
+	return commitRunIntent(prime, slug, "tender resume: clear the pause intent of "+slug, os.Stderr, func() (bool, error) {
+		return remove(prime, slug)
+	})
 }
 
 // hubPrime resolves the prime of the hub location belongs to.
@@ -98,12 +145,13 @@ func hubPrime(location *lymcwd.Location) (*lymcwd.Location, error) {
 
 // recordPauseIntent records a pause intent by the calling strand on the batten record of slug on the prime,
 // and pushes the record.
-func recordPauseIntent(prime *lymcwd.Location, slug string) error {
+// The intent carries holdReason, empty for a plain pause.
+func recordPauseIntent(prime *lymcwd.Location, slug, holdReason string) error {
 	by := os.Getenv(agentname.StrandNameEnv)
 	if by == "" {
 		by = agentname.External
 	}
-	intent := shedengine.PauseIntent{By: by, At: time.Now().Format(time.RFC3339)}
+	intent := shedengine.PauseIntent{By: by, At: time.Now().Format(time.RFC3339), HoldReason: holdReason}
 	return commitRunIntent(prime, slug, "tender pause: record the pause intent of "+slug, os.Stderr, func() (bool, error) {
 		return shedrun.WritePauseIntent(prime, slug, intent)
 	})
@@ -141,6 +189,7 @@ func PauseIntentEntries(location *lymcwd.Location, slugs []string) error {
 
 // pauseFromIntent pauses slug when its batten record holds a pause intent.
 // It pauses only when the scope has no live entry in the pause record at recordPath.
+// An intent that carries a hold reason holds the run under that reason.
 func pauseFromIntent(prime *lymcwd.Location, deps tenderengine.Deps, recordPath, slug string) error {
 	status, found, err := pairteardown.ReadBattenRecord(prime, slug)
 	if err != nil {
@@ -156,7 +205,7 @@ func pauseFromIntent(prime *lymcwd.Location, deps tenderengine.Deps, recordPath,
 	if slices.ContainsFunc(record.Live, func(entry pauserecord.Entry) bool { return entry.Scope == slug }) {
 		return nil
 	}
-	_, err = tenderengine.Pause(deps, tenderengine.PauseRequest{Slug: slug, Grace: pauseGrace})
+	_, err = tenderengine.Pause(deps, tenderengine.PauseRequest{Slug: slug, Grace: pauseGrace, HoldReason: status.PauseIntent.HoldReason})
 	return err
 }
 

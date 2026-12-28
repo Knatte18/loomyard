@@ -14,6 +14,9 @@ import (
 // errIntentRecordAbsent stops an intent write over a run with no status file, which has no intent to hold.
 var errIntentRecordAbsent = errors.New("run has no status file")
 
+// ErrPauseIntentHolds marks a clear refused because the run's pause intent carries a hold reason.
+var ErrPauseIntentHolds = errors.New("the pause intent holds the run")
+
 // updateStatusIfPresent rewrites the run's status file through mutate under the status lock.
 // It writes nothing and reports found false when the file is absent.
 // Keys the binary does not know survive the rewrite.
@@ -75,7 +78,22 @@ func WritePauseIntent(l *lymcwd.Location, runID string, intent shedengine.PauseI
 	})
 }
 
-// ClearPauseIntent removes the run's pause intent.
+// ClearPlainPauseIntent removes the run's pause intent unless it carries a hold reason.
+// An intent that holds the run stays, and the error wraps ErrPauseIntentHolds and names the reason.
+// It reports found true when the status file exists, even if no intent stood.
+// It writes nothing and reports found false when the run has no status file.
+// The caller commits the record.
+func ClearPlainPauseIntent(l *lymcwd.Location, runID string) (found bool, err error) {
+	return updateStatusIfPresent(l, runID, func(st *shedengine.Status) error {
+		if st.PauseIntent != nil && st.PauseIntent.HoldReason != "" {
+			return fmt.Errorf("%w: run %q: %s", ErrPauseIntentHolds, runID, st.PauseIntent.HoldReason)
+		}
+		st.PauseIntent = nil
+		return nil
+	})
+}
+
+// ClearPauseIntent removes the run's pause intent, one that holds the run included.
 // It reports found true when the status file exists, even if no intent stood.
 // It writes nothing and reports found false when the run has no status file.
 // The caller commits the record.

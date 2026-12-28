@@ -230,9 +230,9 @@ orchestrator is interrupted by its own watcher at the grace end, not by pause.
 resume with no slug leaves it standing, and the dobby never resumes the run when
 it lifts. A slug that already has an entry gets the reason on that entry.
 
-With a slug, the pause is also recorded as the run's pause intent in its batten
-record, which is committed and pushed with the run's other records. A run another
-machine owns is refused, naming that machine.
+With a slug, the pause is also recorded, with any hold reason, as the run's pause
+intent in its batten record, which is committed and pushed with the run's other
+records. A run another machine owns is refused, naming that machine.
 
 Lift it with "lym tender resume", which gives each interrupted session one
 line to carry on.
@@ -322,11 +322,12 @@ own entry, a hold included. A slug covered only by a hub-wide pause is
 refused: run "lym tender resume" to lift the hub pause. Resuming nothing is a
 no-op.
 
-With a slug, a resume also clears the run's pause intent from its batten record,
-and commits and pushes it. A run another machine owns is refused, naming that
-machine. A parked run that a pause holds is resumed out of the pause and left
-parked, for its dobby to resume once its dependencies land; a parked run no
-pause holds is refused as parked.
+A resume also clears, commits and pushes the pause intent of each run whose own
+entry it lifts. With a slug, a run another machine owns is refused, naming that
+machine; with none, its entry is lifted and its intent stays, and an entry whose
+intent cannot be cleared stays live, listed under "kept". A parked run that a
+pause holds is resumed out of the pause and left parked, for its dobby to resume
+once its dependencies land; a parked run no pause holds is refused as parked.
 
 While an adopt's hold stands in the board, a slug held only by a bolt-hold entry
 is refused, naming the hold's machine, and a resume with no slug leaves every
@@ -389,6 +390,8 @@ Example:
 				}
 				request.Verdict, request.Clear = intents.Verdict, intents.Clear
 				held = slugHeld(location, slug)
+			} else if request.IntentOf, err = hubIntentOf(location); err != nil {
+				return fail(err)
 			}
 			report, err := tenderengine.Resume(deps, request)
 			if err != nil {

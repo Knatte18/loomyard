@@ -562,6 +562,52 @@ func TestResume(t *testing.T) {
 				t.Errorf("report %+v, err %v, live %+v; want p1 lifted and nothing live", report, err, e.record().Live)
 			}
 		}},
+		{"a resume with no slug clears the intents of the runs it lifts and keeps the entry whose intent cannot be cleared", func(t *testing.T) {
+			e := newEnv(t)
+			now := e.clock.Now()
+			entry := func(scope, hold string) pauserecord.Entry {
+				return pauserecord.Entry{Scope: scope, PausedAt: now, GraceEnd: now, Caller: "EXTERNAL", HoldReason: hold}
+			}
+			e.seedLive(hubEntry(now), entry("owned", ""), entry("no-intent", ""), entry("away", ""), entry("waiting", ""), entry("failing", ""), entry("held", "waits on review"))
+			verdicts := map[string]runfsm.Verdict{
+				"owned":   {Answer: runfsm.AnswerAct},
+				"away":    {Answer: runfsm.AnswerHandOver, Reason: runfsm.ReasonOwnedElsewhere, Owner: "oslo", AdoptSubject: "away"},
+				"waiting": {Answer: runfsm.AnswerWait, Reason: runfsm.ReasonCodeTip},
+				"failing": {Answer: runfsm.AnswerAct},
+			}
+			var cleared []string
+
+			report, err := Resume(e.deps(), ResumeRequest{IntentOf: func(slug string) RunIntent {
+				return RunIntent{
+					Stands:  func() (bool, error) { return slug != "no-intent", nil },
+					Verdict: func() (runfsm.Verdict, error) { return verdicts[slug], nil },
+					Clear: func() error {
+						if slug == "failing" {
+							return errors.New("boom")
+						}
+						cleared = append(cleared, slug)
+						return nil
+					},
+				}
+			}})
+
+			if want := []string{pauserecord.ScopeHub, "owned", "no-intent", "away"}; err != nil || !reflect.DeepEqual(report.Resumed, want) {
+				t.Errorf("resumed %v, err %v; want %v", report.Resumed, err, want)
+			}
+			if !reflect.DeepEqual(cleared, []string{"owned"}) {
+				t.Errorf("intents cleared = %v; want that of the run this machine owns alone", cleared)
+			}
+			var kept, live []string
+			for _, note := range report.Kept {
+				kept = append(kept, note.Slug)
+			}
+			for _, standing := range e.record().Live {
+				live = append(live, standing.Scope)
+			}
+			if !reflect.DeepEqual(kept, []string{"waiting", "failing"}) || !reflect.DeepEqual(live, []string{"waiting", "failing", "held"}) {
+				t.Errorf("kept %v, live %v; want the two runs whose intent stands kept, and the hold live beside them", kept, live)
+			}
+		}},
 		{"a failed hold reading refuses with nothing lifted and no intent cleared", func(t *testing.T) {
 			e := newEnv(t, newPair("p1"))
 			e.boltHoldErr = errors.New("board unreadable")

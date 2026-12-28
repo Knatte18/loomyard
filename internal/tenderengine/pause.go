@@ -46,8 +46,9 @@ type PauseRequest struct {
 	// A non-empty owner refuses the pause with no entry written, and an error ends the pause with it.
 	Owner func() (owner, subject string, err error)
 	// Record, when set, is called once the entry is on disk, an already-paused scope included, and before the grace.
+	// It is given the entry's hold reason, empty for a plain pause.
 	// An error ends the pause at once with it wrapped; the entry stays live, so the run's processes stay held.
-	Record func() error
+	Record func(holdReason string) error
 	// HoldMachine, when set, is recorded as the added entry's Machine: the machine of the hold the entry stands for.
 	HoldMachine string
 	// HoldReason, when set, makes the pause a hold of the slug's run, recorded as the entry's hold reason.
@@ -203,7 +204,7 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 		}
 	}
 	if req.Record != nil {
-		if err := req.Record(); err != nil {
+		if err := req.Record(entry.HoldReason); err != nil {
 			return report, fmt.Errorf("pause: record the pause intent of %s: %w; way forward: fix the cause, then run \"lym tender pause %s\" again, which records the intent over the entry that stays live", scope, err, scope)
 		}
 	}

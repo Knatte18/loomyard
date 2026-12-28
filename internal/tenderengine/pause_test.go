@@ -1068,7 +1068,7 @@ func TestPause(t *testing.T) {
 			_, err := Pause(e.deps(), PauseRequest{
 				Slug:   "p1",
 				Owner:  func() (string, string, error) { return "other", "beam", nil },
-				Record: func() error { recordCalls++; return nil },
+				Record: func(string) error { recordCalls++; return nil },
 			})
 
 			if err == nil || !strings.Contains(err.Error(), "machine other") || !strings.Contains(err.Error(), `"lym adopt beam"`) {
@@ -1078,22 +1078,27 @@ func TestPause(t *testing.T) {
 				t.Errorf("live entries %+v, Record calls %d; want none of either", live, recordCalls)
 			}
 		}},
-		{"Record is called once the entry is on disk, for an already-paused scope too", func(t *testing.T) {
+		{"Record is called once the entry is on disk with its hold reason, which a plain pause over a hold keeps", func(t *testing.T) {
 			e := newEnv(t, newPair("p1"))
 			var liveAtCall []int
-			record := func() error {
+			var reasons []string
+			record := func(holdReason string) error {
 				liveAtCall = append(liveAtCall, len(e.record().Live))
+				reasons = append(reasons, holdReason)
 				return nil
 			}
 
-			for range 2 {
-				if _, err := Pause(e.deps(), PauseRequest{Slug: "p1", Record: record}); err != nil {
+			for _, hold := range []string{"", "waits on review", ""} {
+				if _, err := Pause(e.deps(), PauseRequest{Slug: "p1", HoldReason: hold, Record: record}); err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			if !reflect.DeepEqual(liveAtCall, []int{1, 1}) {
-				t.Errorf("live entries at each Record call = %v; want the entry on disk both times", liveAtCall)
+			if !reflect.DeepEqual(liveAtCall, []int{1, 1, 1}) {
+				t.Errorf("live entries at each Record call = %v; want the entry on disk every time", liveAtCall)
+			}
+			if want := []string{"", "waits on review", "waits on review"}; !reflect.DeepEqual(reasons, want) {
+				t.Errorf("hold reasons given to Record = %q; want %q", reasons, want)
 			}
 		}},
 		{"a Record error ends the pause before any Esc with its way forward and leaves the entry live", func(t *testing.T) {
@@ -1102,7 +1107,7 @@ func TestPause(t *testing.T) {
 			e := newEnv(t, p)
 			boom := errors.New("boom")
 
-			_, err := Pause(e.deps(), PauseRequest{Slug: "p1", Record: func() error { return boom }})
+			_, err := Pause(e.deps(), PauseRequest{Slug: "p1", Record: func(string) error { return boom }})
 
 			if !errors.Is(err, boom) || !strings.Contains(err.Error(), `fix the cause, then run "lym tender pause p1" again`) {
 				t.Errorf("err = %v; want the wrapped error with its way forward", err)

@@ -396,7 +396,7 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	}
 
 	// A batten-paused run: the pause commits the intent on the prime's records side,
-	// and the resume commits it cleared.
+	// and a resume with no slug commits it cleared.
 	writeBattenRecord(t, h, pairSlug, pausedNoIntent)
 	committedIntent := func() *shedengine.PauseIntent {
 		data, found, err := fabricengine.CommittedAnchoredFile(h.Location, shedrun.StatusRel(h.Location, pairSlug))
@@ -428,18 +428,23 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 		t.Errorf("committed pause intent = %+v; want one by the external caller", intent)
 	}
 	originHoldsLocalHead("tender pause: record the pause intent of " + pairSlug)
-	if resumedRun, code := verb(t, Command(), prime, "resume", pairSlug); !resumedRun.OK || code != 0 {
-		t.Fatalf("resume of a batten-paused run: ok=%v error=%q", resumedRun.OK, resumedRun.Error)
+	// The record on disk is cleared and uncommitted, as a clear whose commit failed leaves it.
+	writeBattenRecord(t, h, pairSlug, pausedNoIntent)
+	if bare, code := verb(t, Command(), prime, "resume"); !bare.OK || code != 0 {
+		t.Fatalf("resume with no slug of a batten-paused run: ok=%v error=%q", bare.OK, bare.Error)
 	}
 	if intent := committedIntent(); intent != nil {
-		t.Errorf("committed pause intent after the resume = %+v; want it cleared", intent)
+		t.Errorf("committed pause intent after the resume with no slug = %+v; want it cleared", intent)
 	}
-	originHoldsLocalHead("tender resume: clear the pause intent of " + pairSlug)
 	if live, _ := liveEntries(t, h); len(live) != 0 {
-		t.Errorf("live entries after the resume = %+v; want the slug's entry lifted", live)
+		t.Errorf("live entries after the resume with no slug = %+v; want the slug's entry lifted", live)
+	}
+	if held, code := verb(t, Command(), prime, "pause", pairSlug, "--hold", "waits on review"); !held.OK || code != 0 {
+		t.Fatalf("pause --hold of a run with a batten record: ok=%v error=%q", held.OK, held.Error)
 	}
 
 	// The catch-up writes a pause entry for each given run whose batten record holds an intent and has no live entry.
+	// The entry of a held run carries the hold reason.
 	// Its error names a run whose record does not read.
 	writeBattenRecord(t, h, "unreadable", "{not json")
 	writeBattenRecord(t, h, "with-intent", pausedWithIntent)
@@ -447,7 +452,7 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	writeBattenRecord(t, h, "already-paused", pausedWithIntent)
 	operatorEntry := pauserecord.Entry{Scope: "already-paused", Caller: "operator", PausedAt: time.Unix(1000, 0)}
 	setLiveEntries(t, h, operatorEntry)
-	err = PauseIntentEntries(h.Location, []string{"unreadable", "with-intent", "without-intent", "already-paused", "no-record"})
+	err = PauseIntentEntries(h.Location, []string{"unreadable", pairSlug, "with-intent", "without-intent", "already-paused", "no-record"})
 	if err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Errorf("PauseIntentEntries() error = %v; want one naming the run whose record does not read", err)
 	}
@@ -456,14 +461,29 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	for _, entry := range intentLive {
 		byScope[entry.Scope] = entry
 	}
-	if len(intentLive) != 2 {
-		t.Errorf("live entries after PauseIntentEntries = %+v; want the one written beside the seeded one", intentLive)
+	if len(intentLive) != 3 {
+		t.Errorf("live entries after PauseIntentEntries = %+v; want the two written beside the seeded one", intentLive)
 	}
-	if entry, ok := byScope["with-intent"]; !ok || entry.Caller != agentname.External {
-		t.Errorf("entry of the run with an intent = %+v, %v; want one under the default caller", entry, ok)
+	if entry, ok := byScope["with-intent"]; !ok || entry.Caller != agentname.External || entry.HoldReason != "" {
+		t.Errorf("entry of the run with an intent = %+v, %v; want a plain pause under the default caller", entry, ok)
+	}
+	if entry := byScope[pairSlug]; entry.HoldReason != "waits on review" {
+		t.Errorf("entry of the held run = %+v; want one carrying the hold reason", entry)
 	}
 	if entry := byScope["already-paused"]; entry.Caller != operatorEntry.Caller || !entry.PausedAt.Equal(operatorEntry.PausedAt) {
 		t.Errorf("entry of the run with a live entry = %+v; want the seeded entry unchanged", entry)
+	}
+
+	// A resume of the held run's slug lifts the hold and commits its intent cleared.
+	if lifted, code := verb(t, Command(), prime, "resume", pairSlug); !lifted.OK || code != 0 {
+		t.Fatalf("resume of the held run: ok=%v error=%q", lifted.OK, lifted.Error)
+	}
+	if intent := committedIntent(); intent != nil {
+		t.Errorf("committed pause intent after the resume of the slug = %+v; want it cleared", intent)
+	}
+	originHoldsLocalHead("tender resume: clear the pause intent of " + pairSlug)
+	if live, _ := liveEntries(t, h); len(live) != 2 {
+		t.Errorf("live entries after the resume of the slug = %+v; want its entry alone lifted", live)
 	}
 	setLiveEntries(t, h)
 

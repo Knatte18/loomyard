@@ -32,6 +32,9 @@
 // `pause <slug>` and `resume <slug>` also write and clear the run's pause intent in its batten record on the prime.
 // Each commits the record and pushes the prime's records side, and waits for the push.
 // Both verbs refuse a run another machine owns, naming that machine.
+// The intent of a hold carries its reason, so a machine that takes the run over holds it too.
+// A hub-wide `resume` clears the intent of each run whose own entry it lifts, bar a run another machine owns.
+// An entry whose intent it cannot clear stays live and is listed under `kept`.
 // `resume <slug>` of a parked run that a pause intent or a covering pause holds lifts the pause.
 // It leaves the run parked, so its dobby resumes it once its dependencies land.
 // A parked run no pause holds is refused as parked.
