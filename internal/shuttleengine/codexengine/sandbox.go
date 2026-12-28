@@ -40,8 +40,14 @@ func runSandboxProbe(bin, home, dir string) error {
 	cmd := exec.CommandContext(ctx, bin, "sandbox", "-c", "sandbox_mode="+tomlString(sandboxWorkspaceWrite), "--", sandboxProbeCommand)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), codexHomeEnvKey+"="+home)
+	// The kill at the timeout reaches the executable alone, and a program it started may go on holding the output.
+	cmd.WaitDelay = codexOutputDelay
 	logger.Info("codexengine: probing whether Codex's sandbox starts", "binary", bin, "dir", dir)
 	out, err := cmd.CombinedOutput()
+	// ErrWaitDelay means the executable exited 0, so the sandbox started.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	exit := sandboxExit{failed: err != nil, contextEnded: ctx.Err() != nil, output: string(out)}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {

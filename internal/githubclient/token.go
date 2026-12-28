@@ -48,7 +48,8 @@ func (s tokenSource) envName() string {
 	}
 }
 
-// ghAuthTokenTimeout bounds the `gh auth token` shell-out.
+// ghAuthTokenTimeout bounds the run of `gh auth token`.
+// The read of its output may go on for a fifth of that time after the program ends.
 var ghAuthTokenTimeout = 5 * time.Second
 
 // runGHAuthToken is the seam through which `gh auth token` runs.
@@ -60,9 +61,12 @@ func realRunGHAuthToken(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, "gh", "auth", "token")
 
 	proc.HideWindow(cmd)
+	// The kill at the deadline reaches gh alone, and a program gh started may go on holding the output.
+	cmd.WaitDelay = ghAuthTokenTimeout / 5
 
 	out, err := cmd.Output()
-	if err != nil {
+	// ErrWaitDelay means gh exited 0 and only a program it left behind still held the output.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return "", fmt.Errorf("gh auth token: %w", err)
 	}
 	return strings.TrimSpace(string(out)), nil

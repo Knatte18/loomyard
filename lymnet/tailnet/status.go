@@ -22,6 +22,9 @@ var ErrNoTailscale = errors.New("tailnet: the tailscale program is not installed
 // readBound is the longest one run of `tailscale status --json` may take.
 const readBound = 10 * time.Second
 
+// readOutputDelay bounds how long the output of `tailscale status --json` is still read once the program has ended.
+const readOutputDelay = time.Second
+
 // Node is what discovery reads of one node of a tailnet.
 type Node struct {
 	// ID is the node's stable id, which stays when its name or addresses change; empty when the status names none.
@@ -63,9 +66,12 @@ func Read(ctx context.Context) (Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, readBound)
 	defer cancel()
 	cmd := spawn.Command(ctx, "tailscale", "status", "--json")
+	// The kill at the bound reaches the program alone, and one it started may go on holding the output.
+	cmd.WaitDelay = readOutputDelay
 	// The read is repeated over and over, so its start and end go to the quiet log.
 	out, err := spawn.OutputQuiet(cmd, "tailscale status")
-	if err != nil {
+	// ErrWaitDelay means the program exited 0 and only one it left behind still held the output.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return Status{}, ErrNoTailscale
 		}

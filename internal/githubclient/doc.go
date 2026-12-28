@@ -41,6 +41,7 @@
 // # The two deadlines
 //
 // The `gh auth token` shell-out is bounded at 5s, and the client's transport bounds a call, replay included, at 30s.
+// A program that `gh` leaves behind holding its output, as a wrapper script can, delays the shell-out by 1s at most.
 // Both bounds are needed: http.DefaultTransport sets no response timeout,
 // and an unbounded credential path is indistinguishable from a hang to an autonomous process.
 //

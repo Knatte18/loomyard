@@ -77,6 +77,9 @@ func (c *Codex) RewakeOutput(string) (stderr []byte, exitCode int) {
 // queueTimeout bounds one `codex queue` call, which returns once Codex has queued the message.
 const queueTimeout = 30 * time.Second
 
+// codexOutputDelay bounds how long the output of a Codex command is still read once the command has ended.
+const codexOutputDelay = 2 * time.Second
+
 // WakeIdle starts a turn carrying text in the idle Codex session that the waiter hook's payload names.
 // It queues the text through `codex queue --thread <session_id> --message <text>`.
 // It runs the executable that `LYM_CODEX_BINARY` names in the waiter's environment, or `codex` on PATH if unset.
@@ -98,9 +101,12 @@ func (c *Codex) WakeIdle(payload []byte, text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), queueTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "queue", "--thread", parsed.SessionID, "--message", text)
+	// The kill at the timeout reaches the executable alone, and a program it started may go on holding the output.
+	cmd.WaitDelay = codexOutputDelay
 	logger.Info("codexengine: queueing creel mail as a turn of the idle Codex session", "binary", bin, "thread", parsed.SessionID)
 	out, err := cmd.CombinedOutput()
-	if err != nil {
+	// ErrWaitDelay means the executable exited 0, so the message is queued and a retry would queue it twice.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return fmt.Errorf("codexengine: %s queue --thread %s: %w: %s", bin, parsed.SessionID, err, strings.TrimSpace(string(out)))
 	}
 	logger.Info("codexengine: queued creel mail as a turn of the idle Codex session", "thread", parsed.SessionID)
