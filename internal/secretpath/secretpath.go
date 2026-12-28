@@ -11,10 +11,22 @@ import (
 )
 
 // shippedPatterns are the secret-file patterns every Matcher refuses, whatever a hub adds.
-var shippedPatterns = []string{".env", "*.pem", "id_rsa", "credentials*", "secrets.y*ml"}
+// Each is in lower case and matches a base name in any case.
+var shippedPatterns = []string{
+	".env", ".env.*",
+	"*.pem", "*.pfx", "*.p12", "*.ppk",
+	"id_rsa", "id_ecdsa", "id_ed25519",
+	"credentials*", "secrets.y*ml",
+}
+
+// shippedExceptions are the lower-case base names of files that show a format and hold no secret.
+// No shipped pattern matches them, in any case.
+var shippedExceptions = []string{".env.example", ".env.sample", ".env.template"}
 
 // Matcher matches repository-relative paths against lym's shipped secret-file patterns and a hub's added ones.
-// A pattern holding a slash matches the whole slash-separated path; any other pattern matches the path's base name.
+// A shipped pattern matches the path's base name in any case.
+// An added pattern matches in the case it is written in:
+// one holding a slash matches the whole slash-separated path, any other the path's base name.
 // The zero Matcher matches the shipped patterns alone.
 type Matcher struct {
 	added []string
@@ -40,13 +52,30 @@ type Hit struct {
 func (m Matcher) Match(relPath string) (pattern string, matched bool) {
 	slashed := filepath.ToSlash(relPath)
 	base := path.Base(slashed)
-	for _, p := range slices.Concat(shippedPatterns, m.added) {
+	if p, ok := matchShipped(strings.ToLower(base)); ok {
+		return p, true
+	}
+	for _, p := range m.added {
 		target := base
 		if strings.Contains(p, "/") {
 			target = slashed
 		}
 		// New refused every pattern path.Match cannot parse, so the error is always nil.
 		if ok, _ := path.Match(p, target); ok {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// matchShipped returns the first shipped pattern that matches lowerBase, a base name in lower case, and whether any did.
+func matchShipped(lowerBase string) (pattern string, matched bool) {
+	if slices.Contains(shippedExceptions, lowerBase) {
+		return "", false
+	}
+	for _, p := range shippedPatterns {
+		// The shipped patterns are well formed, so the error is always nil.
+		if ok, _ := path.Match(p, lowerBase); ok {
 			return p, true
 		}
 	}
