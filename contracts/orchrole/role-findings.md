@@ -6,6 +6,7 @@
 
 - A bug in this hub's own repository goes on the board as a bug note, lym's own bugs included when this hub works on LoomYard.
 - A bug in lym found in any other hub goes to a public GitHub issue, filed with `lym selfreport create`.
+  Its text follows the rule `lym selfreport content-rule` prints.
   When the hub's settings refuse the call, do what the refusal says, and never file the issue another way.
 - A bug in a third repository is filed to that repository's own issues.
 - Design, features and hardening go to the board.

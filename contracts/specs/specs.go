@@ -187,6 +187,15 @@ var RewriteCoordinatorSpec []byte
 // RewriteCoordinatorSpecName is the registered name of the rewrite instruction.
 const RewriteCoordinatorSpecName = "rewrite-coordinator-spec"
 
+// SelfreportContentSpec is the shipped-default rule on what a report to LoomYard's public repository may hold.
+// It is read through `lym selfreport content-rule` before a report is written.
+//
+//go:embed selfreport-content-spec.md
+var SelfreportContentSpec []byte
+
+// SelfreportContentSpecName is the registered name of the report content rule.
+const SelfreportContentSpecName = "selfreport-content-spec"
+
 // registryEntry pairs one spec's registered name with the embedded default bytes behind it.
 type registryEntry struct {
 	name string
@@ -222,6 +231,7 @@ var entries = []registryEntry{
 	{BeamTriageSpecName, &BeamTriageSpec},
 	{GateTimedHostSpecName, &GateTimedHostSpec},
 	{RewriteCoordinatorSpecName, &RewriteCoordinatorSpec},
+	{SelfreportContentSpecName, &SelfreportContentSpec},
 }
 
 // registry gives the name and shipped-default content of every registered spec.

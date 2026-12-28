@@ -67,17 +67,18 @@ For each issue, invoke `{{.issue_command}}` yourself, following its own guidance
 This prompt does not restate that contract.
 File only through `{{.issue_command}}`, never through `gh`.
 
+The issues go to a public repository.
+Run `lym selfreport content-rule` before you write the first one, and follow the rule it prints in every title and body.
+It is a hard rule.
+
 Each issue body states what happened, why it is abnormal and what to do.
-Its last line is a provenance line naming every run slug and note file the issue came from, each as `<slug>/<note file>`.
+It never names the runs and note files it came from: those go in your report, as Step 4 says.
 Never file an issue with an empty body.
 
 The run directories a note names, such as a capture, a trace or a log, are deleted before you run, so nobody can read them.
 The evidence an issue carries is quoted from the notes: quote the lines that show the problem, never only a path.
-A quote obeys the content rule below like the rest of the body.
 
-Content rule, which is a hard rule: the repository these issues go to is public.
-An issue body describes the lym problem and may quote lym's own output, verb names and repo-relative lym paths.
-It never quotes the task repository's source, diffs or plan text, credentials, tokens, environment values or absolute home paths.
+When the command refuses an issue for private content, rewrite each place the refusal names and run it again.
 
 {{template "loom-fragment-no-record-later"}}
 
@@ -89,8 +90,10 @@ Write the report file at exactly this path:
 
 Write it only after the call for every issue you decided on succeeded, or after you decided nothing is worth filing.
 Record what each call returned, an issue URL or the slug of a board note, or the reason nothing was filed.
+Beside each, name every run slug and note file the issue came from, each as `<slug>/<note file>`.
+The report stays on this machine.
 
-If a `{{.issue_command}}` call fails, end your turn without writing the report.
+If a `{{.issue_command}}` call fails for any other reason than private content you can rewrite, end your turn without writing the report.
 A missing report classifies this reflection as failed, and the notes stay for the next reflection.
 
 ## The notes you are reading

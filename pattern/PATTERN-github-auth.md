@@ -13,6 +13,9 @@ An agent's session files one only when `selfreport.agent_issues` of its hub is `
 Under `ask` it files a user note on the hub's board through `lym selfreport propose`, and under `off`, the default, nothing.
 Code that starts an agent to file issues starts none under `off`.
 
+Both verbs search the report for private content before it leaves, and an agent has no flag to pass the search.
+What a report may hold stands in the spec `lym selfreport content-rule` prints, and nowhere else.
+
 ## Pull requests
 
 Opening, reopening, editing, merging or closing a pull request:
@@ -34,6 +37,6 @@ whatever the call, a read-only one included, and in tests too.
 ## Enforcement
 
 In `cmd/lym`: `TestGHGuard_NoShellOutOutsideGithubclient` for the `gh` shell-out,
-`TestAgentFiledIssues_NoCreateIssueOutsideSelfreport` for issues, with the agents' setting held by the tests of `internal/selfreportcli`,
+`TestAgentFiledIssues_NoCreateIssueOutsideSelfreport` for issues, with the agents' setting and the search for private content held by the tests of `internal/selfreportcli`,
 and `TestPullRequestGuard_OnlyLandingAndTeardown` for the pull request calls and imports.
 The last reads production files alone, so review holds a test to the import rule.

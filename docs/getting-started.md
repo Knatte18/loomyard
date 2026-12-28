@@ -81,14 +81,19 @@ The hub-wide setting `selfreport.agent_issues` takes one of three values:
 - `send`: agents file the issues at once, with the GitHub token above and without asking you.
   Each issue is public and stands under that token's account.
   It holds a title, a text and a label.
-  The text can name your runs and quote `lym`'s output,
-  and only the agent's instructions keep your code, paths and secrets out of it.
+  The text can quote `lym`'s output.
+
+Before a report is sent or becomes a note, `lym` searches it and refuses one that holds a known form of secret,
+a path in a home directory, your login name, or the name of your repository, its owner or a board entry.
+Your code, and private content in plain words, are kept out only by the rule agents are told to follow,
+which `lym selfreport content-rule` prints.
 
 ```bash
 lym config selfreport --set agent_issues=ask   # from the hub's prime worktree
 ```
 
 The setting binds agents' sessions only: you can always file an issue yourself with `lym selfreport create`.
+There a secret is still refused, and the other finds are warnings beside the filed issue.
 `loom.friction.model` chooses the model of the agent that reads the notes of finished runs, not whether anything is sent.
 An empty value starts no such agent.
 

@@ -391,7 +391,7 @@ func runScratchDir(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 
 // runBindingWrite records the code URL Ref in the board at the action's Path, uncommitted.
 func runBindingWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	if err := writeWarpBinding(action.Path, action.Ref); err != nil {
+	if err := WriteHubRepoURL(action.Path, action.Ref); err != nil {
 		return fabriccore.Produced{}, err
 	}
 	env.rec.Append(fabriclayout.KindFileWritten, filepath.Join(action.Path, fabriclayout.WarpBindingFileName), "")

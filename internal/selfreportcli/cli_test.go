@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/githubclient"
+	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/selfreportengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
@@ -334,6 +335,8 @@ func TestRunCreate_Failure(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Outside every hub, so the check of the report reads no real one.
+			t.Chdir(t.TempDir())
 			tt.install(t)
 
 			code, stdout := runCLI(t, "create", "T")
@@ -353,14 +356,16 @@ func TestRunCreate_Failure(t *testing.T) {
 }
 
 // recordHub makes a hub with the shortname, a board and, unless it is empty, the selfreport.yaml text setting.
+// The board holds entries, each one entry's JSON object, and the hub works on the repository quillworks/ledgerfox.
 // It records the hub on a machine record of the test's own and returns the hub's path.
-func recordHub(t *testing.T, shortname, setting string) string {
+func recordHub(t *testing.T, shortname, setting string, entries ...string) string {
 	t.Helper()
 	t.Setenv(standalonestate.StateHomeEnv, t.TempDir())
 	t.Setenv("BOARD_SKIP_GIT", "1")
 	hub := boardkit.HubWithBoardConfig(t)
-	boardkit.WriteBoard(t, fabriclayout.BoardDir(hub))
+	boardkit.WriteBoard(t, fabriclayout.BoardDir(hub), entries...)
 	bolt := fabriclayout.BoltDir(hub)
+	hubforge.RecordRepoURL(t, bolt, "https://github.com/quillworks/ledgerfox.git")
 	if err := fabricengine.WriteShortname(bolt, shortname); err != nil {
 		t.Fatalf("WriteShortname(%q) = %v; want nil", shortname, err)
 	}
@@ -460,6 +465,104 @@ func TestAgentSession_FilesOnlyWhatItsHubAllows(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReport_PrivateContentStaysOutOfThePublicIssue(t *testing.T) {
+	tiergate.Require(t, 0)
+	const token = "ghp_" + "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA2"
+	home := filepath.Join(t.TempDir(), "zorblatt")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	private := []struct {
+		text string
+		kind string
+	}{
+		{"it printed " + token, "a secret, GitHub token"},
+		{"it read " + home + "/notes.md", "a path in a home directory"},
+		{"it read /home/somebody/notes.md", "a path in a home directory"},
+		{`it read C:\Users\somebody\notes.md`, "a path in a home directory"},
+		{"it greeted Zorblatt", "the user's login name"},
+		{"it opened ledgerfox-LYMHUB", "the name of the hub's repository"},
+		{"it cloned quillworks/other", "the owner of the hub's repository"},
+		{"the run invoice-importer hung", "the slug of an entry on the hub's board"},
+		{"it wrote " + fabriclayout.RecordsBranchName("invoice-importer") + "/_lym/status.json", "the slug of an entry on the hub's board"},
+	}
+	// The board's second slug is a word lym's own texts use.
+	entries := []string{
+		`{"id":1,"slug":"invoice-importer","title":"A","kind":"note","labels":["bug"]}`,
+		`{"id":2,"slug":"gate","title":"B","kind":"note","labels":["bug"]}`,
+	}
+	attached := filepath.Join(t.TempDir(), "capture.txt")
+	// reportWith returns the arguments of a report that holds text in the part called place.
+	reportWith := func(t *testing.T, verb, place, text string) []string {
+		t.Helper()
+		title, body, capture := "Crash", "It crashed.", "a trace"
+		switch place {
+		case "title":
+			title = text
+		case "body line 2":
+			body = "It crashed.\n" + text
+		case "attachment 1 line 2":
+			capture = "a trace\n" + text
+		}
+		if err := os.WriteFile(attached, []byte(capture), 0o600); err != nil {
+			t.Fatalf("os.WriteFile(%s): %v", attached, err)
+		}
+		return []string{verb, title, "-b", body, "--attach", attached}
+	}
+	places := []string{"title", "body line 2", "attachment 1 line 2"}
+
+	for verb, setting := range map[string]string{"create": "agent_issues: send\n", "propose": "agent_issues: ask\n"} {
+		t.Run("an agent's "+verb, func(t *testing.T) {
+			hub := recordHub(t, "ab", setting, entries...)
+			t.Setenv(agentname.StrandNameEnv, "ab:friction")
+			var captured []requestCapture
+			server := newIssueServer(t, http.StatusCreated, `{"html_url":"https://example.invalid/1","number":1}`, &captured)
+			installGitHubClient(t, server.URL)
+
+			for _, held := range private {
+				for _, place := range places {
+					_, stdout := runCLI(t, reportWith(t, verb, place, held.text)...)
+					env := envelope.Decode(t, stdout)
+					if env.OK || !strings.Contains(env.Error, place+": "+held.kind+" (") || strings.Contains(stdout, token) {
+						t.Errorf("%s with %q in the %s = %s; want a refusal naming %s there, without a secret", verb, held.text, place, stdout, held.kind)
+					}
+				}
+			}
+			board, err := boardengine.OpenHub(hub)
+			if err != nil {
+				t.Fatalf("OpenHub() = %v; want nil", err)
+			}
+			notes, err := board.ListTasksFull()
+			if err != nil || len(notes) != len(entries) || len(captured) != 0 {
+				t.Errorf("after the refusals: %d board entries, %d requests, error %v; want %d, 0 and nil", len(notes), len(captured), err, len(entries))
+			}
+
+			ordinary := "`lym gate test` hung in internal/gatecli/cli.go of Knatte18/loomyard:\n" +
+				"error: read /home/<user>/notes.md, src/home/page.go: no such file"
+			if code, stdout := runCLI(t, reportWith(t, verb, "body line 2", ordinary)...); code != 0 {
+				t.Errorf("%s of an ordinary report = %d, %s; want 0", verb, code, stdout)
+			}
+		})
+	}
+
+	t.Run("the operator's create", func(t *testing.T) {
+		t.Setenv(agentname.StrandNameEnv, "")
+		t.Chdir(t.TempDir())
+		var captured []requestCapture
+		server := newIssueServer(t, http.StatusCreated, `{"html_url":"https://example.invalid/1","number":1}`, &captured)
+		installGitHubClient(t, server.URL)
+
+		_, stdout := runCLI(t, reportWith(t, "create", "title", private[0].text)...)
+		if env := envelope.Decode(t, stdout); env.OK || len(captured) != 0 || strings.Contains(stdout, token) {
+			t.Errorf("create with a secret = %s after %d requests; want a refusal without the secret and no request", stdout, len(captured))
+		}
+		_, stdout = runCLI(t, reportWith(t, "create", "title", "it read /home/somebody/notes.md")...)
+		env := envelope.Decode(t, stdout)
+		if warnings, _ := env.Raw["warnings"].([]any); !env.OK || len(captured) != 1 || len(warnings) != 1 {
+			t.Errorf("create with a home path = %s after %d requests; want one warning and one request", stdout, len(captured))
+		}
+	})
 }
 
 func TestCommand_RefusedBeforeTransport(t *testing.T) {

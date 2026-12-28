@@ -29,10 +29,17 @@ Its agents are trusted to mean well and expected to make mistakes.
     In a one-repository hub, that is the project's own repository.
     The operator reads the exact title and text there and runs the command that files it.
   - `send`: the agent files the issue with the user's GitHub token, and no person reads it first.
-    It holds the title, the text and the label, and can name runs and quote lym's output.
-    Only the agent's instructions keep private content out.
+    It holds the title, the text and the label, and can quote lym's output.
 
-  The setting guards `lym selfreport create`, not a raw GitHub call by an agent (`internal/selfreportcli/cli.go`).
+  Under `ask` and `send`, the title, text, labels and attachments are searched first (`internal/selfreportcli/contentcheck.go`).
+  An agent's report is refused when it holds a secret in a form `internal/secretform` knows, a path in a home directory,
+  the user's login name, the name of the hub's repository or its owner, or a slug of the hub's board.
+  In the operator's own shell a secret is refused, and the other finds are warnings.
+  The search finds only what has a known form.
+  A name that is also a word of lym's own public texts passes, whatever it means in the hub.
+  Private content in plain words is left to the rule that `lym selfreport content-rule` prints and agents are told to follow.
+
+  The setting and the search guard `lym selfreport create`, not a raw GitHub call by an agent (`internal/selfreportcli/cli.go`).
 
 **Text from strangers**
 

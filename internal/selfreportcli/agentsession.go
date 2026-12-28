@@ -37,19 +37,7 @@ func readAgentSession(strandName string) (agentSession, error) {
 
 // lookUpAgentSession finds the hub of the agent called strandName on this machine and reads its setting.
 func lookUpAgentSession(strandName string) (agentSession, error) {
-	name, err := agentname.Parse(strandName)
-	if err != nil {
-		return agentSession{}, err
-	}
-	stateDir, err := standalonestate.UserStateDir()
-	if err != nil {
-		return agentSession{}, err
-	}
-	records, err := hubregistry.Open(stateDir)
-	if err != nil {
-		return agentSession{}, err
-	}
-	hubPath, err := records.Lookup(name.Shortname)
+	name, hubPath, err := findAgentHub(strandName)
 	if err != nil {
 		return agentSession{}, err
 	}
@@ -58,6 +46,27 @@ func lookUpAgentSession(strandName string) (agentSession, error) {
 		return agentSession{}, err
 	}
 	return agentSession{name: name, hubPath: hubPath, mode: cfg.AgentIssues}, nil
+}
+
+// findAgentHub returns the parts of strandName and the path of its agent's hub on this machine.
+func findAgentHub(strandName string) (name agentname.Name, hubPath string, err error) {
+	name, err = agentname.Parse(strandName)
+	if err != nil {
+		return agentname.Name{}, "", err
+	}
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return agentname.Name{}, "", err
+	}
+	records, err := hubregistry.Open(stateDir)
+	if err != nil {
+		return agentname.Name{}, "", err
+	}
+	hubPath, err = records.Lookup(name.Shortname)
+	if err != nil {
+		return agentname.Name{}, "", err
+	}
+	return name, hubPath, nil
 }
 
 // requireMode refuses the session a command that only want allows, naming what its hub's mode has it do instead.

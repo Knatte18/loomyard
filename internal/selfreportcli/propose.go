@@ -41,6 +41,10 @@ create is refused, and it takes the flags create takes. The same title, text and
 labels give one note. A note the operator has closed stays closed until a board
 prune removes it, and the report can be proposed anew after that.
 
+Before you write a report, read what it may hold: ` + contentRuleCommand + `
+A report that holds a secret, a home path, the login name or a name of the hub
+is refused.
+
 Example:
   lym selfreport propose "Crash on empty board" --body-file report.md`,
 		Args: cobra.ExactArgs(1),
@@ -69,6 +73,9 @@ func runPropose(out io.Writer, title string, cmd *cobra.Command) int {
 	}
 	proposed, err := readReport(title, cmd)
 	if err != nil {
+		return output.Err(out, err.Error())
+	}
+	if err := session.requirePublicContent(proposed, cmd.Root()); err != nil {
 		return output.Err(out, err.Error())
 	}
 	// The note's command sends the text with exactly one trailing newline.

@@ -1,4 +1,4 @@
-// seed.go holds the helpers that override the config of a built hub.
+// seed.go holds the helpers that override the config of a built hub, and the records a hub keeps at its board dir.
 
 package hubforge
 
@@ -10,6 +10,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 )
+
+// RecordRepoURL records url under boardDir, an existing directory, as the repository the hub works on.
+// It replaces any earlier record and commits nothing.
+func RecordRepoURL(tb testing.TB, boardDir, url string) {
+	tb.Helper()
+
+	if err := fabricengine.WriteHubRepoURL(boardDir, url); err != nil {
+		tb.Fatalf("hubforge.RecordRepoURL: %v", err)
+	}
+}
 
 // SeedBoltConfig writes each module's config file into h's Bolt checkout and commits it.
 // The seed loads at once in the prime, whose own tracked config that file is,

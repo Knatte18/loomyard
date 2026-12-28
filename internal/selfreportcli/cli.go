@@ -14,12 +14,22 @@
 // The session is told by its strand name in the environment.
 // That stops a mistaken call, not a determined agent.
 //
+// `lym selfreport content-rule` prints the rule on what a report may hold.
+// Both verbs search the title, the text, the labels and the attachments before anything is sent or noted down.
+// They look for secrets, for paths in a home directory and for the user's login name.
+// They also look for the names of the hub's repository and its owner, and for the slugs of the hub's board.
+// An agent's call that holds one is refused, with no flag to pass the check.
+// In the operator's own shell a secret is refused, and any other find is a warning beside the filed issue.
+// A name that is also a word of lym's own public texts passes, since a report on lym may be unable to do without it.
+// The search finds only known forms, and the rule alone keeps private content in plain words out.
+//
 // Both verbs take the issue body as text through --body or from a file through --body-file.
 // --attach appends a file's contents to the body under the file's base name.
 // Evidence from a run directory therefore outlives the worktree that held it.
 package selfreportcli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -77,10 +87,11 @@ func Command() *cobra.Command {
 The repository is public. An agent's session is refused unless its hub's
 ` + selfreportconfig.KeyName() + ` is "send"; the default is "off".
 
-A GitHub token must be resolvable before running this command: set GH_TOKEN or
-GITHUB_TOKEN, or have the gh CLI installed and authenticated as a fallback token
-source -- the gh CLI is not the transport itself and is only ever shelled out to
-for a token when both environment variables are unset.
+Before you write a report, read what it may hold: ` + contentRuleCommand + `
+A secret is refused. So is an agent's report that holds a home path, the login
+name or a name of its hub; the operator gets a warning for those.
+
+It needs a GitHub token: GH_TOKEN, GITHUB_TOKEN or an authenticated gh CLI.
 
 Examples:
 
@@ -106,13 +117,14 @@ Examples:
   lym selfreport create "Panic on nil pointer"
       Create a bug issue with no body; the default "bug" label is applied automatically.`,
 		Args: cobra.ExactArgs(1),
-		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			return runCreate(out, args, createCmd)
+		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
+			return runCreate(ctx, out, args, createCmd)
 		}),
 	}
 	addReportFlags(createCmd)
 	cmd.AddCommand(createCmd)
 	cmd.AddCommand(proposeCommand())
+	cmd.AddCommand(contentRuleCmd())
 
 	return cmd
 }
@@ -132,6 +144,8 @@ type report struct {
 	// body is nil when the reporter gave none, which an empty body is not.
 	body   *string
 	labels []string
+	// parts are the texts the report was put together from, each under the place its reporter gave it in.
+	parts []reportPart
 }
 
 // text returns the report's body, empty when it has none.
@@ -149,25 +163,44 @@ func readReport(title string, cmd *cobra.Command) (report, error) {
 	if err != nil {
 		return report{}, err
 	}
-	attachments, _ := cmd.Flags().GetStringArray(attachFlag)
-	body, err = appendAttachments(body, attachments)
-	if err != nil {
-		return report{}, err
-	}
 	// The default label is "bug" because defect reports against LoomYard are the primary use of this command.
 	labels, _ := cmd.Flags().GetStringArray(labelFlag)
 	if len(labels) == 0 {
 		labels = selfreportengine.DefaultLabels()
 	}
-	return report{title: title, body: body, labels: labels}, nil
+	parts := []reportPart{{"title", title}}
+	if body != nil {
+		parts = append(parts, reportPart{"body", *body})
+	}
+	for _, label := range labels {
+		parts = append(parts, reportPart{"label", label})
+	}
+	paths, _ := cmd.Flags().GetStringArray(attachFlag)
+	attachments, err := readAttachments(paths)
+	if err != nil {
+		return report{}, err
+	}
+	for i, attached := range attachments {
+		place := fmt.Sprintf("attachment %d", i+1)
+		parts = append(parts, reportPart{place + " file name", attached.name}, reportPart{place, attached.content})
+	}
+	body, err = appendAttachments(body, attachments)
+	if err != nil {
+		return report{}, err
+	}
+	return report{title: title, body: body, labels: labels, parts: parts}, nil
 }
 
 // runCreate files the report cmd's flags give under the title in args.
 // It writes the result to out and returns the exit code.
-// It refuses an agent's session whose hub does not let agents file issues.
-func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
-	if strandName := os.Getenv(agentname.StrandNameEnv); strandName != "" {
-		session, err := readAgentSession(strandName)
+// It refuses an agent's session whose hub does not let agents file issues, and a report with private content.
+// For the operator only a secret is refused, and the result lists the other private content as warnings.
+func runCreate(ctx context.Context, out io.Writer, args []string, cmd *cobra.Command) int {
+	strandName := os.Getenv(agentname.StrandNameEnv)
+	var session agentSession
+	if strandName != "" {
+		var err error
+		session, err = readAgentSession(strandName)
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
@@ -179,6 +212,15 @@ func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
+	var warnings []string
+	if strandName != "" {
+		err = session.requirePublicContent(filed, cmd.Root())
+	} else {
+		warnings, err = checkOperatorContent(ctx, filed, cmd.Root())
+	}
+	if err != nil {
+		return output.Err(out, err.Error())
+	}
 	url, number, err := selfreportengine.CreateIssue(filed.title, filed.body, filed.labels)
 	if err != nil {
 		return output.Err(out, err.Error())
@@ -187,6 +229,9 @@ func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
 	fields := map[string]any{"url": url}
 	if number != 0 {
 		fields["number"] = number
+	}
+	if len(warnings) > 0 {
+		fields["warnings"] = warnings
 	}
 	return output.Ok(out, fields)
 }
@@ -235,18 +280,16 @@ func readBodySource(source string) (*string, error) {
 	return &bodyText, nil
 }
 
-// appendAttachments returns body followed by one section per file in paths, in order.
-// It returns body unchanged when paths is empty.
-// Each section names the file by its base name.
-// That keeps a local directory such as a home path out of the public issue.
-func appendAttachments(body *string, paths []string) (*string, error) {
-	if len(paths) == 0 {
-		return body, nil
-	}
-	var sections []string
-	if body != nil && *body != "" {
-		sections = append(sections, strings.TrimRight(*body, "\n"))
-	}
+// attachment is one attached file.
+// It is named by its base name, which keeps a local directory such as a home path out of the public issue.
+type attachment struct {
+	name    string
+	content string
+}
+
+// readAttachments returns the files at paths, in order, each of which must hold UTF-8 text.
+func readAttachments(paths []string) ([]attachment, error) {
+	var attachments []attachment
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -256,7 +299,23 @@ func appendAttachments(body *string, paths []string) (*string, error) {
 			return nil, fmt.Errorf("--%s %q is not valid UTF-8 text, so the issue would hold altered bytes: "+
 				"attach a UTF-8 text excerpt of it", attachFlag, path)
 		}
-		sections = append(sections, attachmentSection(filepath.Base(path), string(content)))
+		attachments = append(attachments, attachment{filepath.Base(path), string(content)})
+	}
+	return attachments, nil
+}
+
+// appendAttachments returns body followed by one section per attachment, in order.
+// It returns body unchanged when there are none.
+func appendAttachments(body *string, attachments []attachment) (*string, error) {
+	if len(attachments) == 0 {
+		return body, nil
+	}
+	var sections []string
+	if body != nil && *body != "" {
+		sections = append(sections, strings.TrimRight(*body, "\n"))
+	}
+	for _, attached := range attachments {
+		sections = append(sections, attachmentSection(attached.name, attached.content))
 	}
 	text := strings.Join(sections, "\n\n")
 	if count := utf8.RuneCountInString(text); count > maxIssueBodyRunes {

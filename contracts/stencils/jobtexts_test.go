@@ -263,6 +263,12 @@ var jobPhraseRows = []jobPhraseRow{
 		owns:    ownedBy(specs.GateTimedHostSpecName),
 		phrases: []string{"times from different hosts do not compare", "names local times"},
 	},
+	{
+		job:     "what a report to LoomYard may hold",
+		owner:   specs.SelfreportContentSpecName,
+		owns:    ownedBy(specs.SelfreportContentSpecName),
+		phrases: []string{"may quote lym's own output", "credentials or environment values"},
+	},
 }
 
 // isEditDirectiveCopy reports whether the text keyed name is some engine's copy of the edit directive.

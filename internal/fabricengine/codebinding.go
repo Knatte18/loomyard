@@ -51,8 +51,9 @@ func HubOriginURL(hubPath string) (string, error) {
 	return newSnapshotReader().repo(prime).RemoteURL("origin")
 }
 
-// writeWarpBinding writes warpURL to <boardDir>/.lym-warp, replacing any existing content, and commits nothing.
-func writeWarpBinding(boardDir, warpURL string) error {
+// WriteHubRepoURL records warpURL in <boardDir>/.lym-warp as the repository the hub works on.
+// It replaces any earlier record and commits nothing.
+func WriteHubRepoURL(boardDir, warpURL string) error {
 	path := filepath.Join(boardDir, fabriclayout.WarpBindingFileName)
 	if err := os.WriteFile(path, []byte(warpURL+"\n"), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)

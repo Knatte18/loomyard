@@ -110,7 +110,10 @@ The hub's `selfreport.agent_issues` setting decides what becomes of them:
 |---|---|
 | `off` | The default. No agent files an issue, and nothing is sent. |
 | `ask` | Each report becomes a note for you on the hub's own board, with the exact title and text and the command that files it. The note is pushed with the board to the hub's records repository, which in a one-repository hub is the project's own repository. Nothing goes to LoomYard before you run that command. |
-| `send` | Agents file issues at once on LoomYard's public GitHub repository, with your GitHub token and no approval. An issue can name your runs and quote `lym`'s output; only the agent's instructions keep private content out. |
+| `send` | Agents file issues at once on LoomYard's public GitHub repository, with your GitHub token and no approval. An issue can quote `lym`'s output. |
+
+A report that holds a known form of secret, a home path, your login name or a name of your repository or board is refused.
+Private content in plain words is kept out only by the rule agents are told to follow, which `lym selfreport content-rule` prints.
 
 With `ask` or `send`, dobby also starts an agent now and then that reads the notes of several finished runs and reports what they show.
 Change the value from the hub's prime worktree, such as with `lym config selfreport --set agent_issues=ask`.

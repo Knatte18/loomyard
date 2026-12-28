@@ -903,6 +903,10 @@ User-facing modules each get one `lym <module>` namespace:
   under `ask` it is refused too, and `lym selfreport propose` puts the report on the hub's board as a `user` note
   with the command that files it;
   under `send` the agent files the issue itself.
+  `lym selfreport content-rule` prints the rule on what a report may hold.
+  Both verbs search the report and refuse an agent's that holds a known form of secret, a home path, the login name,
+  or the name of the hub's repository, its owner or a board entry;
+  for the operator only a secret is refused, and the rest are warnings.
   Its one automatic caller is a dobby's friction reflection agent over the notes runs handed on,
   and no Go code files an issue itself.
   It files LoomYard bugs only, from whatever hub lym runs in;
