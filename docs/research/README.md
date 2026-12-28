@@ -331,8 +331,10 @@ and leaves the rest of the report as it was.
 - [farm-lock-files-followup-7cec45](farm-lock-files-followup-7cec45.md) — tiers in subfolders with their own lock files, run on a live farm: the npm, pytest and Cargo tiers passed, and a `uv run --locked` tier failed on a package download.
   Outcome: open; nothing has yet acted on the study.
 
-## glyph — what Webster forks read
+## glyph — glyphs in plans, and what Webster forks read
 
+- [glyphs-against-paths](glyph/glyphs-against-paths.md) — ten landed Go tasks planned by Opus 5.6 and built by Sonnet 5.6 twice, with glyphs and with plain paths: no difference in wrong names or in the judged code, and a cheaper build with glyphs that may come from batching.
+  Outcome: open; nothing has yet acted on the study.
 - [glyph-audit-2026-10-12](glyph/glyph-audit-2026-10-12/report.md) — the Webster kick-start pack.
   Outcome: the Burler side of the pack was not built; Webster's pack was reshaped per card (`17ce60630`) and later removed (`c4ef8c0cd`).
 - [glyph-audit-2026-10-13](glyph/glyph-audit-2026-10-13/report.md) — read-all-first forks against earlier Webster forks.
