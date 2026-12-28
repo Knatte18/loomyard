@@ -324,6 +324,7 @@ func minimalEntries() map[string]minimalEntry {
 		"DriftBaseline": {env: driftTestEnv, cfg: func(*testing.T, Env) Config { return Config{"subject": "decision-record"} }, failures: []constructionFailure{
 			keyFailure("capture"),
 			envFailure("Drift.StartCapture", func(e *Env) { e.Drift.StartCapture = nil }),
+			envFailure("Drift.Sleep", func(e *Env) { e.Drift.Sleep = nil }),
 			envFailure("Drift.Head", func(e *Env) { e.Drift.Head = nil }),
 		}},
 		"DriftExpect": {

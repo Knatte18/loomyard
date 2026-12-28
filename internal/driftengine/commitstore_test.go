@@ -283,6 +283,18 @@ func (f *baselineFixture) holdCaptureLock() (release func()) {
 	return release
 }
 
+// queueCapture holds the capture marker alone until the returned release runs, as a capture queued for its slot does.
+func (f *baselineFixture) queueCapture() (release func()) {
+	f.t.Helper()
+	marker, err := holdCaptureMarker(f.paths.CaptureMarker)
+	if err != nil {
+		f.t.Fatalf("holdCaptureMarker() error = %v", err)
+	}
+	release = sync.OnceFunc(func() { _ = marker.Release() })
+	f.t.Cleanup(release)
+	return release
+}
+
 // recaptureFixture is the Drift-Baseline fixture with the run at Dependency-Await and HEAD on the merged tip.
 // Its detached start writes childRecord as the capture record when set.
 type recaptureFixture struct {

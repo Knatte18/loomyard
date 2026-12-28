@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -42,6 +41,7 @@ func NewDriftBaseline(name string, row Row, deps Deps) *DriftBaseline {
 // Otherwise it records the scope when none is recorded, spawning no agent.
 // Then, by the recorded scope, it takes the baseline capture:
 // scope off, a set awaited_at and a passed capture take none, and a capture that holds the lock is left running.
+// A capture queued for its gate slot is waited on first, until it holds the lock or has ended.
 // Otherwise the capture is a detached child and the pass returns once the child's record exists;
 // when a detached start is refused breakaway, the capture runs in this process.
 // A failed or refused capture is a Stuck, and so is a capture child that ended or stalled before it recorded its start.
@@ -85,11 +85,12 @@ func (p *DriftBaseline) drive(ctx context.Context, commitAll *bool) (shedengine.
 		return shedengine.Done, shedengine.OutputPointer{}, nil
 	}
 
-	held, err := lock.Held(d.Paths.CaptureLock)
+	// A capture judges the run's row once it has its slot, and a row after this one would make it refuse.
+	running, err := awaitQueuedCapture(ctx, d.Paths, d.Sleep)
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
-	if held {
+	if running {
 		return shedengine.Done, shedengine.OutputPointer{}, nil
 	}
 	capture, captureFound, err := ReadCapture(d.Paths)
@@ -195,9 +196,23 @@ func startMainCapture(ctx context.Context, name string, d Deps) (reason string, 
 }
 
 // CheckMainCaptureFacts reads the run status, HEAD, the branch point and the dirty paths through d.
-// It returns the HEAD it read and the main capture's refusal over those facts, nil when the capture may run.
+// It returns the HEAD it read and the refusal to start a main capture over those facts, nil when one may start.
 // err is only ever a failed read.
 func CheckMainCaptureFacts(d Deps) (head string, refusal, err error) {
+	return judgeCaptureFacts(d, CheckMainCapture)
+}
+
+// CheckStartedCaptureFacts reads the run status, HEAD, the branch point and the dirty paths through d.
+// The caller is a main capture that has started and holds the capture lock.
+// It returns the HEAD it read and the capture's refusal over those facts, nil when it may run its command.
+// err is only ever a failed read.
+func CheckStartedCaptureFacts(d Deps) (head string, refusal, err error) {
+	return judgeCaptureFacts(d, checkStartedCapture)
+}
+
+// judgeCaptureFacts reads the facts of a main capture's precondition through d.
+// It returns the HEAD it read and what judge says of the facts.
+func judgeCaptureFacts(d Deps, judge func(status shedengine.Status, head, branchPoint string, dirty []string) error) (head string, refusal, err error) {
 	status, err := d.Status()
 	if err != nil {
 		return "", nil, err
@@ -213,5 +228,5 @@ func CheckMainCaptureFacts(d Deps) (head string, refusal, err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return head, CheckMainCapture(status, head, branchPoint, dirty), nil
+	return head, judge(status, head, branchPoint, dirty), nil
 }

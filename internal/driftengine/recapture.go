@@ -12,7 +12,7 @@ import (
 // Recapture takes the main capture again on tip, the parent tip the row named name merged into the task.
 // It returns the row's Stuck reason, or empty when the row goes on.
 // It takes none with drift switched off, with no scope recorded, or with a scope of off or a deferred one.
-// It waits for a running capture to end, and takes none when a passed capture on tip exists then.
+// It waits for a running or queued capture to end, and takes none when a passed capture on tip exists then.
 // It also waits for the capture it starts.
 // A capture that is refused, or that leaves no passed record on tip,
 // gives a reason that opens with the capture and defer halt prefixes and names its ways forward.

@@ -57,7 +57,7 @@ func TestCheckMainCapture(t *testing.T) {
 		},
 		{
 			name: "a dirty tree at a Drift-Await halt", status: status("Drift-Await", shedengine.StateBlocked, "waiting"), head: "bp", dirty: []string{"a.go"},
-			want:    []string{"drift capture refused:", "restore those paths to HEAD or stash them", "lym drift capture again, then lym loom resume", "lym drift defer, then lym loom resume"},
+			want:    []string{"drift capture refused:", "restore those paths to HEAD or stash them", "lym drift capture again at the Drift-Await halt, which a paused run reaches with lym loom resume", "lym drift defer, then lym loom resume"},
 			wantNot: []string{"captures again", "remove"},
 		},
 	}

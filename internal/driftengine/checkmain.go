@@ -22,7 +22,7 @@ func isCaptureRow(row string) bool {
 	return row == captureRowBaseline || row == captureRowDependencyAwait
 }
 
-// CheckMainCapture returns nil when a main capture may run and an error when it may not.
+// CheckMainCapture returns nil when a main capture may start and an error when it may not.
 // The status's current row must be Drift-Baseline or Dependency-Await, or Drift-Await while the status is blocked.
 // HEAD must equal the branch point,
 // and the tracked tree must be clean.
@@ -46,11 +46,23 @@ func CheckMainCapture(status shedengine.Status, head, branchPoint string, dirty 
 	if len(dirty) > 0 {
 		next := "lym loom resume, which captures again"
 		if atAwaitHalt {
-			next = "lym drift capture again, then lym loom resume, since the resumed " + captureRowAwait + " only reads the records"
+			next = "lym drift capture again at the " + captureRowAwait + " halt, which a paused run reaches with lym loom resume, then lym loom resume, since the resumed " + captureRowAwait + " only reads the records"
 		}
 		return fmt.Errorf("drift capture refused: the tracked tree is dirty (%s); way forward: restore those paths to HEAD or stash them (committing them would move HEAD off the branch point), then %s; or lym drift defer, then lym loom resume", strings.Join(dirty, ", "), next)
 	}
 	return nil
+}
+
+// checkStartedCapture returns nil when a main capture that has started may run its command, and an error when it may not.
+// It admits what a new capture is admitted at, and also a Drift-Await that is running or paused:
+// a run resumed while the capture was queued for its gate slot waits there for it,
+// and a pause during that wait leaves the run there.
+func checkStartedCapture(status shedengine.Status, head, branchPoint string, dirty []string) error {
+	resumed := status.State == shedengine.StateRunning || status.State == shedengine.StatePaused
+	if status.CurrentProducer == captureRowAwait && resumed {
+		status.State = shedengine.StateBlocked
+	}
+	return CheckMainCapture(status, head, branchPoint, dirty)
 }
 
 // orNone returns row, or "no row" when it is empty.

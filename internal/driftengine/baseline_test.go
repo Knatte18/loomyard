@@ -98,6 +98,21 @@ func TestDriftBaseline(t *testing.T) {
 			},
 		},
 		{
+			name: "a queued capture is waited on until it holds the lock, and no second one starts",
+			setup: func(f *baselineFixture) {
+				f.seedScopeRecord(ScopeRecord{Scope: ScopeFull})
+				f.writeCapture(CaptureRecord{State: CaptureFailed})
+				f.queueCapture()
+				f.onSleep = func(int) { f.holdCaptureLock() }
+			},
+			want: shedengine.Done,
+			check: func(t *testing.T, f *baselineFixture) {
+				if len(f.sleeps) != 1 {
+					t.Errorf("sleeps = %v; want one, since the row may not end while the capture is queued", f.sleeps)
+				}
+			},
+		},
+		{
 			name: "a passed record is left alone",
 			setup: func(f *baselineFixture) {
 				f.seedScopeRecord(ScopeRecord{Scope: ScopeFull})

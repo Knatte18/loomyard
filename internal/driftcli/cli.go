@@ -163,7 +163,7 @@ func checkResult(report driftengine.CheckReport) map[string]any {
 
 // startMainCapture checks the capture's precondition and starts the detached child.
 func startMainCapture(w *worktree) (any, error) {
-	if _, err := checkMainCapture(w.captureDeps()); err != nil {
+	if _, err := admittedHead(driftengine.CheckMainCaptureFacts(w.captureDeps())); err != nil {
 		return nil, err
 	}
 	cfg, err := w.config()
@@ -233,7 +233,7 @@ has returned.`,
 
 // runCaptureChild runs the child's capture and sets the exit code.
 // Its only log writes come before the capture returns: a refusal of the precondition is written under the capture lock.
-// The Drift-Await row may commit the log once the lock is free.
+// The Drift-Await row may commit the log once the capture has released its locks.
 func runCaptureChild(cmd *cobra.Command) {
 	ctx, out := cmd.Context(), cmd.OutOrStdout()
 	fail := func(err error) { clihelp.SetExit(ctx, output.Err(out, err.Error())) }

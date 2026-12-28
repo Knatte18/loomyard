@@ -143,6 +143,20 @@ func TestDriftAwait(t *testing.T) {
 			},
 		},
 		{
+			name: "a queued capture is waited on over the failed record before it, and its pass is Done",
+			setup: func(f *baselineFixture) {
+				f.seedScopeRecord(ScopeRecord{Scope: ScopeFull})
+				f.writeCapture(CaptureRecord{State: CaptureFailed, Reason: "exit 1"})
+				leaveQueue := f.queueCapture()
+				f.onSleep = func(int) {
+					f.writeCapture(passedAtHead)
+					leaveQueue()
+				}
+			},
+			want:        shedengine.Done,
+			wantAwaited: true,
+		},
+		{
 			name: "a record flipped from running to passed as the lock is released is read as passed",
 			setup: func(f *baselineFixture) {
 				f.seedScopeRecord(ScopeRecord{Scope: ScopeFull})

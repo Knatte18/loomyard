@@ -419,11 +419,9 @@ func CaptureJobName(worktreeRoot string) string {
 
 // Active reports whether a capture or a compare is running or queued for a slot.
 func Active(p Paths) (bool, error) {
-	for _, path := range []string{p.CaptureMarker, p.CaptureLock, p.CompareMarker} {
-		held, err := lock.Held(path)
-		if err != nil || held {
-			return held, err
-		}
+	underway, err := captureUnderway(p)
+	if err != nil || underway {
+		return underway, err
 	}
-	return false, nil
+	return lock.Held(p.CompareMarker)
 }

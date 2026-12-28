@@ -84,6 +84,9 @@
 // Concurrent captures share the marker that counts that activity.
 // A capture takes its gate slot before the capture lock,
 // so a capture waiting for a slot holds no capture lock, and a capture lock holder always holds its slot.
+// A row that waits for a capture therefore probes the marker beside the lock.
+// A capture judges its precondition again once it holds the lock, through `CheckStartedCaptureFacts`.
+// Unlike a new capture, it is then admitted at a running or paused `Drift-Await`, where a resumed run waits.
 // A request's `InheritedSlot` is a slot its gate already holds around the run, so the run acquires none.
 //
 // `StartCapture` starts the capture as a detached child
@@ -225,6 +228,7 @@
 // A recorded scope is kept; a later config change changes neither it nor the recorded mode and patterns.
 // It takes no capture with the scope off, with `awaited_at` set, while a capture holds the lock,
 // or after a passed capture; otherwise it captures again.
+// It first waits out a capture queued for its gate slot, which would be refused once the run left the row.
 // The capture runs as a detached child, and the pass is Done once the child's record exists.
 // A refused precondition, a child that does not start and a failed capture are each Stuck,
 // and each opens with `CaptureHaltPrefix`, then `DeferHaltPrefix`,
@@ -236,8 +240,8 @@
 // `Recapture` takes the capture again for `Dependency-Await`, the row that merges the parent before any code change.
 // `CheckMainCapture` admits a main capture at that row while it runs, and at its capture halt.
 // It takes no capture when drift is off, no scope is recorded, the scope is off or the scope is deferred.
-// It waits on a capture holding the lock, and takes none when a passed capture on the merged tip exists.
-// Otherwise it captures as `DriftBaseline` does, waits for the lock to read free, and then reads the record.
+// It waits on a running or queued capture, and takes none when a passed capture on the merged tip exists.
+// Otherwise it captures as `DriftBaseline` does, waits for the capture to end, and then reads the record.
 // Its Stuck halts open as those of `DriftBaseline` do, and `lym drift defer` is admitted at them.
 //
 // # Drift-Expect
@@ -264,7 +268,7 @@
 // however a pass with drift on ends.
 // It is Done with no scope record, with scope off, and with `awaited_at` set, whatever HEAD is.
 // Otherwise a records mismatch is Stuck for the run's parent, naming `lym drift amend <slug> --restore`.
-// It waits on a capture holding the lock with no bound of its own.
+// It waits on a running or queued capture with no bound of its own.
 // A passed capture taken at HEAD makes the row Done once it writes `awaited_at` into the scope record
 // through `WriteRecords`.
 // That write makes the capture the counted one, and its commit carries `Drift-Baseline: <BaselineDigest>`.

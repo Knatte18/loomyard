@@ -75,6 +75,7 @@ func driftBaselineEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPr
 		{"Drift.FileAt", d.FileAt},
 		{"Drift.StartCapture", d.StartCapture},
 		{"Drift.RunCapture", d.RunCapture},
+		{"Drift.Sleep", d.Sleep},
 	})
 	if err != nil {
 		return nil, err

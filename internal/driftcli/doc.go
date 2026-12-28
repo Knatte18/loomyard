@@ -12,7 +12,7 @@
 //
 // The package exports the seams and requests built over one worktree:
 // `RecordsDeps`, `WorktreeDeps`, `MainCaptureRequest` and `SpawnRequest`.
-// They hold the one set of time limits and the one precondition of a main capture.
+// They hold the one set of time limits and the precondition a started main capture judges under its lock.
 // The run status, the branch point and the dirty paths are the caller's own.
 // A verb measures the branch point from the parent branch the origin record names, for a review pair too.
 //
@@ -23,11 +23,12 @@
 // The call returns once the child's capture record carries the child's pid.
 // Unless the capture has already failed, the result carries the pid and the record's state.
 // The child runs the capture under the capture lock.
+// A child still queued for its gate slot when the call returns captures also at a resumed or paused Drift-Await.
 // A failed capture is logged by the child as an error envelope carrying driftengine.FailedCaptureError.
 // The child marks its error envelope with driftengine.LastingFaultKey
 // when its cwd is outside a git repository, or is not the anchored directory, since a fresh start fails the same way.
 // The child must write nothing to its log once the capture has returned,
-// since the Drift-Await row may commit the log once the lock is free.
+// since the Drift-Await row may commit the log once the capture has released its locks.
 // Under go test nothing is spawned.
 //
 // # Check

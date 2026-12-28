@@ -31,7 +31,7 @@ func NewDriftAwait(name string, deps Deps) *DriftAwait {
 // It is done when there is no scope record, when the scope is off, or when `awaited_at` is set, whatever HEAD is.
 // Otherwise, over records with a mismatch it is stuck for the parent, and its reason names the restore.
 // It is also done when a passed capture was taken at HEAD, and then records `awaited_at`.
-// It waits for a capture that holds the lock, with no bound of its own.
+// It waits for a capture that runs or is queued for its gate slot, with no bound of its own.
 // Otherwise it is stuck, and its reason names the ways forward.
 func (p *DriftAwait) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps

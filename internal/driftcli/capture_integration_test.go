@@ -3,6 +3,7 @@
 // capture_integration_test.go drives the built `lym drift` verbs in a hub pair.
 // It covers a detached capture that outlives its caller, and a capture ended by the owned-process end of a teardown.
 // It also covers a capture taken after the parent's upstream tip is merged into the pair.
+// The same pair then runs the capture child at a running and a paused Drift-Await, where a new capture is refused.
 
 package driftcli_test
 
@@ -174,6 +175,14 @@ func TestCapture_AfterTheParentMerge(t *testing.T) {
 		t.Fatalf("lym drift capture: %s", env.Error)
 	}
 	pollkit.WaitFor(t, pollLimit, pollTick, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CapturePassed })
+
+	// A child queued for its gate slot judges the run's row only after the run was resumed and perhaps paused again.
+	for _, status := range []shedengine.State{shedengine.StateRunning, shedengine.StatePaused} {
+		writeRunStatus(t, loc, "Drift-Await", status)
+		if out, exit, err := lymbin.Run(bin, pair, verbWait, "drift", "capture-child"); err != nil || exit != 0 {
+			t.Errorf("lym drift capture-child at a %s Drift-Await = exit %d, %v: %s; want the capture taken", status, exit, err, out)
+		}
+	}
 }
 
 func TestCapture_OutlivesCaller(t *testing.T) {

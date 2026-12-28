@@ -93,7 +93,7 @@ func MainCaptureRequest(location *lymcwd.Location, deps driftengine.Deps) (drift
 		return driftengine.CaptureRequest{}, err
 	}
 	request := captureRequest(location, step)
-	request.Check = func() (string, error) { return checkMainCapture(deps) }
+	request.Check = func() (string, error) { return admittedHead(driftengine.CheckStartedCaptureFacts(deps)) }
 	request.LockRetry = captureLockRetry
 	return request, nil
 }
@@ -113,9 +113,9 @@ func SpawnRequest(location *lymcwd.Location, executable string) driftengine.Spaw
 	}
 }
 
-// checkMainCapture returns the HEAD a main capture may run on, or why it may not run.
-func checkMainCapture(deps driftengine.Deps) (string, error) {
-	head, refusal, err := driftengine.CheckMainCaptureFacts(deps)
+// admittedHead returns head, the HEAD a main capture was judged at.
+// A failed read or else the capture's refusal comes back as the error instead.
+func admittedHead(head string, refusal, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}
