@@ -103,7 +103,6 @@ func TestCLI(t *testing.T) {
 		run  func(t *testing.T, f *cliFixture)
 	}{
 		{"Contract", stepContract},
-		{"ErrorAndEdgeCases", stepErrorAndEdgeCases},
 		{"StrictPayloadShapes", stepStrictPayloadShapes},
 		{"LookupContract", stepLookupContract},
 		{"LoadsHubBoardConfig", stepLoadsHubBoardConfig},
@@ -120,7 +119,6 @@ func TestCLI(t *testing.T) {
 		{"Find_NoArgumentRefused", stepFind_NoArgumentRefused},
 		{"ListAndFindText", stepListAndFindText},
 		{"ListShowsASketch", stepListShowsASketch},
-		{"GetAndRemoveByID", stepGetAndRemoveByID},
 		{"Owners", stepOwners},
 		{"FrontTask", stepFrontTask},
 		{"RemoveCommandParses", stepRemoveCommandParses},
@@ -294,476 +292,195 @@ func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepContract tests the JSON envelope and exit code of upsert, list, get, set-status and rerender when they succeed.
-// Each case asserts exit 0 + ok=true + the verb's distinctive field.
-func stepContract(t *testing.T, f *cliFixture) {
+// verbCase is one call of a verb on a fresh board, with what it answers and leaves on the board.
+type verbCase struct {
+	name string
+	// given holds the commands that set the board up, each of which must succeed.
+	given [][]string
+	args  []string
+	// wantError is a substring of the verb's refusal; empty means the verb succeeds.
+	wantError string
+	// check judges the envelope and the board after the verb; nil judges neither.
+	check func(t *testing.T, result map[string]any)
+}
 
-	tests := []struct {
-		name string
-		// setup returns the cwd.
-		setup             func(*testing.T) string
-		verb              string
-		payload           string
-		wantExitCode      int
-		wantOK            bool
-		wantFieldExist    string
-		assertFieldExists func(*testing.T, map[string]any, string)
-	}{
+// runVerbCases runs each of cases as a subtest that starts from an empty board.
+func runVerbCases(t *testing.T, f *cliFixture, cases []verbCase) {
+	t.Helper()
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			f.reset(t)
+			for _, command := range tt.given {
+				runJSON(t, 0, command...)
+			}
+			wantOK, wantExit := true, 0
+			if tt.wantError != "" {
+				wantOK, wantExit = false, 1
+			}
+
+			result := runJSON(t, wantExit, tt.args...)
+
+			if result["ok"] != wantOK {
+				t.Fatalf("%v: ok = %v; want %v", tt.args, result["ok"], wantOK)
+			}
+			if message, _ := result["error"].(string); !strings.Contains(message, tt.wantError) {
+				t.Fatalf("%v: error = %q; want one containing %q", tt.args, message, tt.wantError)
+			}
+			if tt.check != nil {
+				tt.check(t, result)
+			}
+		})
+	}
+}
+
+// storedEntry returns the entry slug as get prints it, nil when the board holds none.
+func storedEntry(t *testing.T, slug string) map[string]any {
+	t.Helper()
+	entry, _ := runJSON(t, 0, "get", `{"slug":"`+slug+`"}`)["task"].(map[string]any)
+	return entry
+}
+
+// wantStored returns a check that the entry slug is on the board with value under key.
+// A nil value means the key is absent.
+func wantStored(slug, key string, value any) func(*testing.T, map[string]any) {
+	return func(t *testing.T, _ map[string]any) {
+		t.Helper()
+		entry := storedEntry(t, slug)
+		if got, has := entry[key]; entry == nil || has != (value != nil) || !reflect.DeepEqual(got, value) {
+			t.Errorf("stored %s = %v; want its %s to be %v", slug, entry, key, value)
+		}
+	}
+}
+
+// wantGone returns a check that the board holds no entry slug.
+func wantGone(slug string) func(*testing.T, map[string]any) {
+	return func(t *testing.T, _ map[string]any) {
+		t.Helper()
+		if entry := storedEntry(t, slug); entry != nil {
+			t.Errorf("stored %s = %v; want none", slug, entry)
+		}
+	}
+}
+
+// stepContract tests the computed fields list adds to an entry, the README rerender writes,
+// and the exit code of removing an entry the board does not hold.
+func stepContract(t *testing.T, f *cliFixture) {
+	runVerbCases(t, f, []verbCase{
 		{
-			name: "TestCLIUpsertTask",
-			setup: func(t *testing.T) string {
-				return f.reset(t)
-			},
-			verb:           "upsert",
-			payload:        `{"slug":"foo","title":"Foo task","labels":["bug"]}`,
-			wantExitCode:   0,
-			wantOK:         true,
-			wantFieldExist: "task",
-		},
-		{
-			name: "TestCLIListTasks",
-			setup: func(t *testing.T) string {
-				cwd := f.reset(t)
-				runCLI(t, "upsert", `{"slug":"foo","title":"Foo task","labels":["bug"]}`)
-				return cwd
-			},
-			verb:           "list",
-			payload:        "",
-			wantExitCode:   0,
-			wantOK:         true,
-			wantFieldExist: "tasks",
-			assertFieldExists: func(t *testing.T, result map[string]any, _ string) {
-				tasks, ok := result["tasks"].([]any)
-				if !ok || len(tasks) == 0 {
-					t.Fatalf("expected non-empty tasks array, got %v", result)
+			name:  "TestCLIListTasks",
+			given: [][]string{{"upsert", `{"slug":"foo","title":"Foo task","labels":["bug"]}`}},
+			args:  []string{"list"},
+			check: func(t *testing.T, result map[string]any) {
+				tasks, _ := result["tasks"].([]any)
+				if len(tasks) == 0 {
+					t.Fatalf("list = %v; want the entry foo", result)
 				}
-				taskMap, ok := tasks[0].(map[string]any)
-				if !ok {
-					t.Fatalf("expected task to be map, got %T", tasks[0])
-				}
-				if _, exists := taskMap["layer"]; !exists {
-					t.Fatalf("expected layer field, got %v", taskMap)
-				}
-				if _, exists := taskMap["has_proposal"]; !exists {
-					t.Fatalf("expected has_proposal field, got %v", taskMap)
+				entry, _ := tasks[0].(map[string]any)
+				for _, key := range []string{"layer", "has_proposal"} {
+					if _, has := entry[key]; !has {
+						t.Errorf("listed entry = %v; want its %q field", entry, key)
+					}
 				}
 			},
-		},
-		{
-			name: "TestCLIGetTask",
-			setup: func(t *testing.T) string {
-				cwd := f.reset(t)
-				runCLI(t, "upsert", `{"slug":"foo","title":"Foo task","labels":["bug"]}`)
-				return cwd
-			},
-			verb:           "get",
-			payload:        `{"slug":"foo"}`,
-			wantExitCode:   0,
-			wantOK:         true,
-			wantFieldExist: "task",
-		},
-		{
-			name: "TestCLISetPhase",
-			setup: func(t *testing.T) string {
-				cwd := f.reset(t)
-				runCLI(t, "upsert", `{"slug":"foo","title":"Foo task","labels":["bug"]}`)
-				return cwd
-			},
-			verb:           "set-status",
-			payload:        `{"slug":"foo","status":"active"}`,
-			wantExitCode:   0,
-			wantOK:         true,
-			wantFieldExist: "ok",
 		},
 		{
 			name: "TestCLIRerender",
-			setup: func(t *testing.T) string {
-				return f.reset(t)
-			},
-			verb:           "rerender",
-			payload:        "",
-			wantExitCode:   0,
-			wantOK:         true,
-			wantFieldExist: "ok",
-			assertFieldExists: func(t *testing.T, result map[string]any, cwd string) {
+			args: []string{"rerender"},
+			check: func(t *testing.T, _ map[string]any) {
 				// The hub is the parent of the git repo at cwd, and the board renders in the Bolt checkout under the hub.
-				homePath := filepath.Join(fabriclayout.BoardDir(filepath.Dir(cwd)), "Home.md")
+				homePath := filepath.Join(fabriclayout.BoardDir(filepath.Dir(f.cwd)), "Home.md")
 				if _, err := os.Stat(homePath); err != nil {
 					t.Fatalf("Home.md not created at %q: %v", homePath, err)
 				}
 			},
 		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cwd := tt.setup(t)
-
-			var args []string
-			args = append(args, tt.verb)
-			if tt.payload != "" {
-				args = append(args, tt.payload)
-			}
-			exitCode, stdout := runCLI(t, args...)
-
-			if exitCode != tt.wantExitCode {
-				t.Fatalf("expected exit %d, got %d; stdout: %s", tt.wantExitCode, exitCode, stdout)
-			}
-
-			var result map[string]any
-			if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-				t.Fatalf("failed to parse output: %v; stdout: %s", err, stdout)
-			}
-
-			if ok, exists := result["ok"].(bool); !exists || ok != tt.wantOK {
-				t.Fatalf("expected ok=%v, got %v", tt.wantOK, result)
-			}
-
-			if _, exists := result[tt.wantFieldExist]; !exists {
-				t.Fatalf("expected %s in result, got %v", tt.wantFieldExist, result)
-			}
-
-			if tt.assertFieldExists != nil {
-				tt.assertFieldExists(t, result, cwd)
-			}
-		})
-	}
-}
-
-// stepErrorAndEdgeCases tests error paths and edge cases.
-// A nonexistent get returns a null task, and a nonexistent remove exits 1 with an error.
-func stepErrorAndEdgeCases(t *testing.T, f *cliFixture) {
-
-	tests := []struct {
-		name         string
-		setup        func(*testing.T) string
-		verb         string
-		payload      string
-		wantExitCode int
-		wantOK       bool
-		// wantError, if non-empty, is a substring the error must contain.
-		wantError    string
-		assertResult func(*testing.T, map[string]any)
-	}{
 		{
-			name: "TestCLIGetNonexistentTask",
-			setup: func(t *testing.T) string {
-				return f.reset(t)
-			},
-			verb:         "get",
-			payload:      `{"slug":"nonexistent"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, result map[string]any) {
-				// A valid-but-absent target returns ok=true with task:null.
-				if task, exists := result["task"]; !exists || task != nil {
-					t.Fatalf("expected null task, got %v", result)
-				}
-			},
+			name:      "TestCLIRemoveNonexistentTask",
+			args:      []string{"remove", `{"slug":"nonexistent"}`},
+			wantError: "not found",
 		},
-		{
-			name: "TestCLIRemoveNonexistentTask",
-			setup: func(t *testing.T) string {
-				return f.reset(t)
-			},
-			verb:         "remove",
-			payload:      `{"slug":"nonexistent"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			// Any error is fine.
-			wantError: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tt.setup(t)
-
-			var args []string
-			args = append(args, tt.verb)
-			if tt.payload != "" {
-				args = append(args, tt.payload)
-			}
-			exitCode, stdout := runCLI(t, args...)
-
-			if exitCode != tt.wantExitCode {
-				t.Fatalf("expected exit %d, got %d; stdout: %s", tt.wantExitCode, exitCode, stdout)
-			}
-
-			var result map[string]any
-			if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-				t.Fatalf("failed to parse output: %v; stdout: %s", err, stdout)
-			}
-
-			if ok, exists := result["ok"].(bool); !exists || ok != tt.wantOK {
-				t.Fatalf("expected ok=%v, got %v", tt.wantOK, result)
-			}
-
-			if tt.wantError != "" {
-				if errMsg, exists := result["error"].(string); !exists {
-					t.Fatalf("expected error message, got %v", result)
-				} else if !strings.Contains(errMsg, tt.wantError) {
-					t.Fatalf("expected error to contain %q, got %q", tt.wantError, errMsg)
-				}
-			}
-
-			if tt.assertResult != nil {
-				tt.assertResult(t, result)
-			}
-		})
-	}
+	})
 }
 
 // stepStrictPayloadShapes verifies the strict key and shape validation of set-deps, upsert-batch, and merge.
 // The check covers each payload's top-level keys and merge's inner set_status object.
 func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
-
-	tests := []struct {
-		name         string
-		setup        func(*testing.T)
-		verb         string
-		payload      string
-		wantExitCode int
-		wantOK       bool
-		wantError    string
-		assertResult func(*testing.T, map[string]any)
-	}{
+	taskA := []string{"upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`}
+	runVerbCases(t, f, []verbCase{
 		{
-			name: "set_deps_unknown_key_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "set-deps",
-			payload:      `{"slug":"task-a","depends":["task-b"]}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "unknown field",
+			name:      "set_deps_unknown_key_errors",
+			given:     [][]string{taskA},
+			args:      []string{"set-deps", `{"slug":"task-a","depends":["task-b"]}`},
+			wantError: "unknown field",
 		},
 		{
-			name: "set_deps_absent_depends_on_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "set-deps",
-			payload:      `{"slug":"task-a"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "missing required field: depends_on",
+			name:      "set_deps_absent_depends_on_errors",
+			given:     [][]string{taskA},
+			args:      []string{"set-deps", `{"slug":"task-a"}`},
+			wantError: "missing required field: depends_on",
 		},
 		{
-			name: "set_deps_empty_array_clears",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				mustUpsertBatch(t,
-					`{"slug":"task-a","title":"A","labels":["bug"]}`,
-					`{"slug":"task-b","title":"B","labels":["bug"],"depends_on":["task-a"]}`)
-			},
-			verb:         "set-deps",
-			payload:      `{"slug":"task-b","depends_on":[]}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, _ map[string]any) {
-				_, out := runCLI(t, "get", `{"slug":"task-b"}`)
-				var r map[string]any
-				if err := json.Unmarshal([]byte(out), &r); err != nil {
-					t.Fatalf("parse: %v", err)
-				}
-				task, _ := r["task"].(map[string]any)
-				deps, _ := task["depends_on"].([]any)
-				if len(deps) != 0 {
-					t.Errorf("expected empty depends_on after clear, got %v", deps)
+			name:  "set_deps_empty_array_clears",
+			given: [][]string{taskA, {"upsert", `{"slug":"task-b","title":"B","labels":["bug"],"depends_on":["task-a"]}`}},
+			args:  []string{"set-deps", `{"slug":"task-b","depends_on":[]}`},
+			check: func(t *testing.T, _ map[string]any) {
+				entry := storedEntry(t, "task-b")
+				if deps, _ := entry["depends_on"].([]any); entry == nil || len(deps) != 0 {
+					t.Errorf("stored task-b = %v; want it with no depends_on", entry)
 				}
 			},
 		},
 		{
-			name: "upsert_batch_typo_wrapper_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "upsert-batch",
-			payload:      `{"taks":[{"slug":"task-a","title":"A","labels":["bug"]}]}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "unknown field",
+			name:      "upsert_batch_typo_wrapper_errors",
+			args:      []string{"upsert-batch", `{"taks":[{"slug":"task-a","title":"A","labels":["bug"]}]}`},
+			wantError: "unknown field",
 		},
 		{
-			name: "upsert_batch_absent_tasks_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "upsert-batch",
-			payload:      `{}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "missing required field: tasks",
+			name:      "upsert_batch_absent_tasks_errors",
+			args:      []string{"upsert-batch", `{}`},
+			wantError: "missing required field: tasks",
 		},
 		{
-			name: "upsert_batch_empty_tasks_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "upsert-batch",
-			payload:      `{"tasks":[]}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "tasks array must not be empty",
+			name:      "upsert_batch_empty_tasks_errors",
+			args:      []string{"upsert-batch", `{"tasks":[]}`},
+			wantError: "tasks array must not be empty",
 		},
 		{
-			name: "merge_stale_set_phase_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "merge",
-			payload:      `{"upsert":{"slug":"task-a","title":"A","labels":["bug"]},"set_phase":["task-a","done"]}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "unknown field",
+			name:      "merge_stale_set_phase_errors",
+			args:      []string{"merge", `{"upsert":{"slug":"task-a","title":"A","labels":["bug"]},"set_phase":["task-a","done"]}`},
+			wantError: "unknown field",
 		},
 		{
-			name: "merge_set_status_unknown_inner_key_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "merge",
-			payload:      `{"upsert":{"slug":"task-a","title":"A","labels":["bug"]},"set_status":{"slug":"task-a","phase":"done"}}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "unknown field",
+			name:      "merge_set_status_unknown_inner_key_errors",
+			args:      []string{"merge", `{"upsert":{"slug":"task-a","title":"A","labels":["bug"]},"set_status":{"slug":"task-a","phase":"done"}}`},
+			wantError: "unknown field",
 		},
 		{
-			name: "merge_set_status_missing_status_key_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "merge",
-			payload:      `{"upsert":{"slug":"task-a","title":"A","labels":["bug"]},"set_status":{"slug":"task-a"}}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "missing required field: status",
+			name:      "merge_set_status_missing_status_key_errors",
+			args:      []string{"merge", `{"upsert":{"slug":"task-a","title":"A","labels":["bug"]},"set_status":{"slug":"task-a"}}`},
+			wantError: "missing required field: status",
 		},
 		{
-			name: "merge_with_set_status_succeeds",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"old-task","title":"Old","labels":["bug"]}`)
-			},
-			verb:         "merge",
-			payload:      `{"remove_slugs":["old-task"],"upsert":{"slug":"new-task","title":"New","labels":["bug"]},"set_status":{"slug":"new-task","status":"active"}}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, _ map[string]any) {
-				_, out := runCLI(t, "get", `{"slug":"new-task"}`)
-				var r map[string]any
-				if err := json.Unmarshal([]byte(out), &r); err != nil {
-					t.Fatalf("parse: %v", err)
-				}
-				task, _ := r["task"].(map[string]any)
-				if task == nil {
-					t.Fatalf("new-task not found")
-				}
-				if task["status"] != "active" {
-					t.Errorf("expected status=active, got %v", task["status"])
-				}
-			},
+			name:  "merge_with_set_status_succeeds",
+			given: [][]string{{"upsert", `{"slug":"old-task","title":"Old","labels":["bug"]}`}},
+			args: []string{"merge", `{"remove_slugs":["old-task"],"upsert":{"slug":"new-task","title":"New","labels":["bug"]},` +
+				`"set_status":{"slug":"new-task","status":"active"}}`},
+			check: wantStored("new-task", "status", "active"),
 		},
 		{
-			name: "merge_set_status_by_handle_succeeds",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"old-task","title":"Old","kind":"task","labels":["bug"]}`)
-			},
-			verb:         "merge",
-			payload:      `{"upsert":{"slug":"new-task","title":"New","kind":"task","labels":["bug"]},"set_status":{"handle":"T1","status":"active"}}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, _ map[string]any) {
-				_, out := runCLI(t, "get", `{"slug":"old-task"}`)
-				var r map[string]any
-				if err := json.Unmarshal([]byte(out), &r); err != nil {
-					t.Fatalf("parse: %v", err)
-				}
-				task, _ := r["task"].(map[string]any)
-				if task == nil {
-					t.Fatalf("old-task not found")
-				}
-				if task["status"] != "active" {
-					t.Errorf("expected status=active, got %v", task["status"])
-				}
-			},
+			name:  "merge_set_status_by_handle_succeeds",
+			given: [][]string{{"upsert", `{"slug":"old-task","title":"Old","kind":"task","labels":["bug"]}`}},
+			args: []string{"merge", `{"upsert":{"slug":"new-task","title":"New","kind":"task","labels":["bug"]},` +
+				`"set_status":{"handle":"T1","status":"active"}}`},
+			check: wantStored("old-task", "status", "active"),
 		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tt.setup(t)
-
-			exitCode, stdout := runCLI(t, tt.verb, tt.payload)
-
-			if exitCode != tt.wantExitCode {
-				t.Fatalf("exit = %d; want %d; stdout: %s", exitCode, tt.wantExitCode, stdout)
-			}
-
-			var result map[string]any
-			if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-				t.Fatalf("parse: %v; stdout: %s", err, stdout)
-			}
-
-			if ok, _ := result["ok"].(bool); ok != tt.wantOK {
-				t.Fatalf("ok = %v; want %v; stdout: %s", ok, tt.wantOK, stdout)
-			}
-
-			if tt.wantError != "" {
-				if errMsg, _ := result["error"].(string); !strings.Contains(errMsg, tt.wantError) {
-					t.Fatalf("error = %q; want substring %q", errMsg, tt.wantError)
-				}
-			}
-
-			if tt.assertResult != nil {
-				tt.assertResult(t, result)
-			}
-		})
-	}
+	})
 }
 
 // stepLookupContract covers the slug-or-id lookup contract on get, set-status, remove and set-deps.
 // Both key forms succeed, and id=0 resolves the first-created task.
 // Supplying neither key or both keys errors, and so do unknown keys such as id_or_slug.
-// The step also pins that get, list-full and the task envelope of upsert, promote and merge print an entry's kept keys with exact digits.
 func stepLookupContract(t *testing.T, f *cliFixture) {
-	// seedKeptBoard starts from an empty board holding tasks a and b and a note n, a and n each carrying the kept key zz_kept.
-	seedKeptBoard := func(t *testing.T) {
-		f.reset(t)
-		seedBoardFile(t, f.cwd, `{"version":1,"entries":[`+
-			`{"id":0,"slug":"a","title":"A","kind":"task","labels":["bug"],"zz_kept":{"n":9007199254740993}},`+
-			`{"id":1,"slug":"n","title":"N","kind":"note","labels":["bug"],"zz_kept":{"n":9007199254740993}},`+
-			`{"id":2,"slug":"b","title":"B","kind":"task","labels":["bug"]}]}`)
-	}
-	// requireKept fails unless entry carries zz_kept with its digits unrounded.
-	requireKept := func(t *testing.T, entry map[string]any) {
-		t.Helper()
-		kept, err := json.Marshal(entry["zz_kept"])
-		if err != nil || string(kept) != `{"n":9007199254740993}` {
-			t.Errorf("zz_kept = %s (err %v); want {\"n\":9007199254740993} in %v", kept, err, entry)
-		}
-	}
-	// printedTask decodes stdout keeping numbers exact and returns the envelope's task object.
-	printedTask := func(t *testing.T, stdout string) map[string]any {
-		t.Helper()
-		decoder := json.NewDecoder(strings.NewReader(stdout))
-		decoder.UseNumber()
-		var envelope map[string]any
-		if err := decoder.Decode(&envelope); err != nil {
-			t.Fatalf("parse: %v; stdout: %s", err, stdout)
-		}
-		task, _ := envelope["task"].(map[string]any)
-		if task == nil {
-			t.Fatalf("no task object in %s", stdout)
-		}
-		return task
-	}
-
 	// The reads share one board, whose entries get the ids 0, 1 and 2 in this order.
 	mustUpsertBatch(t,
 		`{"slug":"task-a","title":"A","kind":"task","labels":["bug"]}`,
@@ -806,237 +523,112 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 		})
 	}
 
-	tests := []struct {
-		name         string
-		setup        func(*testing.T)
-		verb         string
-		payload      string
-		wantExitCode int
-		wantOK       bool
-		// wantError is a substring of the error; empty means any error message is fine.
-		wantError    string
-		assertResult func(*testing.T, map[string]any)
-		// assertStdout receives the raw stdout, for a check the runner's float64 decode would blur.
-		assertStdout func(*testing.T, string)
+	taskA := []string{"upsert", `{"slug":"task-a","title":"A","kind":"task","labels":["bug"],"recipe":"tapestry"}`}
+	noteA := []string{"upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`}
+	runVerbCases(t, f, []verbCase{
+		{
+			name:  "get_carries_kind_labels_and_recipe",
+			given: [][]string{taskA},
+			args:  []string{"get", `{"slug":"task-a"}`},
+			check: func(t *testing.T, result map[string]any) {
+				entry, _ := result["task"].(map[string]any)
+				if entry["kind"] != "task" || !reflect.DeepEqual(entry["labels"], []any{"bug"}) || entry["recipe"] != "tapestry" {
+					t.Errorf("get = %v; want kind task, labels [bug] and recipe tapestry", entry)
+				}
+			},
+		},
+		{
+			name:      "set_status_bare_handle_lacks_status",
+			args:      []string{"set-status", `T1`},
+			wantError: "missing required field: status",
+		},
+		{
+			name:  "remove_by_slug",
+			given: [][]string{noteA},
+			args:  []string{"remove", `{"slug":"task-a"}`},
+			check: wantGone("task-a"),
+		},
+		{
+			name:  "remove_by_id",
+			given: [][]string{noteA},
+			args:  []string{"remove", `{"id":0}`},
+			check: wantGone("task-a"),
+		},
+		{
+			name:  "set_status_by_slug",
+			given: [][]string{noteA},
+			args:  []string{"set-status", `{"slug":"task-a","status":"active"}`},
+			check: wantStored("task-a", "status", "active"),
+		},
+		{
+			name:  "set_status_by_id",
+			given: [][]string{noteA},
+			args:  []string{"set-status", `{"id":0,"status":"active"}`},
+			check: wantStored("task-a", "status", "active"),
+		},
+		{
+			name:  "set_status_null_status_clears",
+			given: [][]string{noteA, {"set-status", `{"slug":"task-a","status":"active"}`}},
+			args:  []string{"set-status", `{"slug":"task-a","status":null}`},
+			check: wantStored("task-a", "status", nil),
+		},
+		{
+			name:      "set_status_stray_phase_errors",
+			given:     [][]string{noteA},
+			args:      []string{"set-status", `{"slug":"task-a","phase":"done","status":"active"}`},
+			wantError: "unknown field",
+		},
+		{
+			name:  "set_deps_by_id",
+			given: [][]string{taskA, {"upsert", `{"slug":"task-b","title":"B","kind":"task","labels":["bug"]}`}},
+			args:  []string{"set-deps", `{"id":1,"depends_on":["task-a"]}`},
+			check: wantStored("task-b", "depends_on", []any{"task-a"}),
+		},
+	})
+
+	// Each verb that prints an entry prints its kept keys, with exact digits.
+	const keptKey = `{"n":9007199254740993}`
+	keptCases := []struct {
+		name string
+		args []string
 	}{
-		{
-			name: "set_status_bare_handle_lacks_status",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "set-status",
-			payload:      `T1`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "missing required field: status",
-		},
-		{
-			name: "remove_by_slug",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "remove",
-			payload:      `{"slug":"task-a"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-		},
-		{
-			name: "remove_by_id",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "remove",
-			payload:      `{"id":0}`,
-			wantExitCode: 0,
-			wantOK:       true,
-		},
-		{
-			name: "set_status_by_slug",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "set-status",
-			payload:      `{"slug":"task-a","status":"active"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-		},
-		{
-			name: "set_status_by_id",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "set-status",
-			payload:      `{"id":0,"status":"active"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-		},
-		{
-			name: "set_status_null_status_clears",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-				runCLI(t, "set-status", `{"slug":"task-a","status":"active"}`)
-			},
-			verb:         "set-status",
-			payload:      `{"slug":"task-a","status":null}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, result map[string]any) {
-				_, getOut := runCLI(t, "get", `{"slug":"task-a"}`)
-				var getResult map[string]any
-				if err := json.Unmarshal([]byte(getOut), &getResult); err != nil {
-					t.Fatalf("failed to parse get output: %v", err)
-				}
-				task, _ := getResult["task"].(map[string]any)
-				if task == nil {
-					t.Fatalf("task not found after status clear")
-				}
-				// status field should be absent (omitempty) or null in the JSON.
-				if _, hasStatus := task["status"]; hasStatus {
-					t.Errorf("expected status to be absent after null clear, got %v", task["status"])
-				}
-			},
-		},
-		// A stray key such as "phase" in a set-status payload must error.
-		{
-			name: "set_status_stray_phase_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"x","title":"X","labels":["bug"]}`)
-			},
-			verb:         "set-status",
-			payload:      `{"slug":"x","phase":"done","status":"active"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "unknown field",
-		},
-		{
-			name: "set_deps_by_id",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				mustUpsertBatch(t,
-					`{"slug":"task-a","title":"A","kind":"task","labels":["bug"]}`,
-					`{"slug":"task-b","title":"B","kind":"task","labels":["bug"]}`)
-			},
-			verb:         "set-deps",
-			payload:      `{"id":1,"depends_on":["task-a"]}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, _ map[string]any) {
-				_, out := runCLI(t, "get", `{"slug":"task-b"}`)
-				var r map[string]any
-				if err := json.Unmarshal([]byte(out), &r); err != nil {
-					t.Fatalf("parse: %v", err)
-				}
-				task, _ := r["task"].(map[string]any)
-				deps, _ := task["depends_on"].([]any)
-				if len(deps) != 1 || deps[0] != "task-a" {
-					t.Errorf("task-b depends_on = %v; want [task-a]", deps)
-				}
-			},
-		},
-		{
-			name:         "get_prints_kept_keys",
-			setup:        seedKeptBoard,
-			verb:         "get",
-			payload:      `{"slug":"a"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertStdout: func(t *testing.T, stdout string) { requireKept(t, printedTask(t, stdout)) },
-		},
-		{
-			name:         "list_full_prints_kept_keys",
-			setup:        seedKeptBoard,
-			verb:         "list-full",
-			wantExitCode: 0,
-			wantOK:       true,
-			assertStdout: func(t *testing.T, stdout string) {
-				decoder := json.NewDecoder(strings.NewReader(stdout))
-				decoder.UseNumber()
-				var envelope struct {
-					Tasks []map[string]any `json:"tasks"`
-				}
-				if err := decoder.Decode(&envelope); err != nil {
-					t.Fatalf("parse: %v; stdout: %s", err, stdout)
-				}
-				for _, task := range envelope.Tasks {
-					if task["slug"] == "a" {
-						requireKept(t, task)
-						return
-					}
-				}
-				t.Errorf("no task a in %s", stdout)
-			},
-		},
-		{
-			name:         "upsert_prints_kept_keys",
-			setup:        seedKeptBoard,
-			verb:         "upsert",
-			payload:      `{"slug":"a","title":"A2"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertStdout: func(t *testing.T, stdout string) { requireKept(t, printedTask(t, stdout)) },
-		},
-		{
-			name:         "promote_prints_kept_keys",
-			setup:        seedKeptBoard,
-			verb:         "promote",
-			payload:      `{"slug":"n"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertStdout: func(t *testing.T, stdout string) { requireKept(t, printedTask(t, stdout)) },
-		},
-		{
-			name:         "merge_prints_kept_keys",
-			setup:        seedKeptBoard,
-			verb:         "merge",
-			payload:      `{"remove_slugs":["b"],"upsert":{"slug":"a","title":"A2"}}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertStdout: func(t *testing.T, stdout string) { requireKept(t, printedTask(t, stdout)) },
-		},
+		{"get_prints_kept_keys", []string{"get", `{"slug":"a"}`}},
+		{"list_full_prints_kept_keys", []string{"list-full"}},
+		{"upsert_prints_kept_keys", []string{"upsert", `{"slug":"a","title":"A2"}`}},
+		{"promote_prints_kept_keys", []string{"promote", `{"slug":"n"}`}},
+		{"merge_prints_kept_keys", []string{"merge", `{"remove_slugs":["b"],"upsert":{"slug":"a","title":"A2"}}`}},
 	}
-
-	for _, tt := range tests {
+	for _, tt := range keptCases {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.setup(t)
+			f.reset(t)
+			seedBoardFile(t, f.cwd, `{"version":1,"entries":[`+
+				`{"id":0,"slug":"a","title":"A","kind":"task","labels":["bug"],"zz_kept":`+keptKey+`},`+
+				`{"id":1,"slug":"n","title":"N","kind":"note","labels":["bug"],"zz_kept":`+keptKey+`},`+
+				`{"id":2,"slug":"b","title":"B","kind":"task","labels":["bug"]}]}`)
 
-			var args []string
-			args = append(args, tt.verb)
-			if tt.payload != "" {
-				args = append(args, tt.payload)
+			exitCode, stdout := runCLI(t, tt.args...)
+
+			// The raw value keeps the digits a float64 would round.
+			type keptEntry struct {
+				Slug string          `json:"slug"`
+				Kept json.RawMessage `json:"zz_kept"`
 			}
-			exitCode, stdout := runCLI(t, args...)
-
-			if exitCode != tt.wantExitCode {
-				t.Fatalf("exit = %d; want %d; stdout: %s", exitCode, tt.wantExitCode, stdout)
+			var envelope struct {
+				OK    bool        `json:"ok"`
+				Task  keptEntry   `json:"task"`
+				Tasks []keptEntry `json:"tasks"`
 			}
-
-			var result map[string]any
-			if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-				t.Fatalf("failed to parse output: %v; stdout: %s", err, stdout)
+			if err := json.Unmarshal([]byte(stdout), &envelope); err != nil || exitCode != 0 || !envelope.OK {
+				t.Fatalf("%v: exit %d, parse error %v; want exit 0 and ok true; stdout: %s", tt.args, exitCode, err, stdout)
 			}
-
-			if ok, _ := result["ok"].(bool); ok != tt.wantOK {
-				t.Fatalf("ok = %v; want %v; stdout: %s", ok, tt.wantOK, stdout)
-			}
-
-			if tt.wantError != "" {
-				if errMsg, _ := result["error"].(string); !strings.Contains(errMsg, tt.wantError) {
-					t.Fatalf("error = %q; want substring %q", errMsg, tt.wantError)
+			printed := envelope.Task
+			for _, entry := range envelope.Tasks {
+				if entry.Slug == "a" {
+					printed = entry
 				}
 			}
-
-			if tt.assertResult != nil {
-				tt.assertResult(t, result)
-			}
-
-			if tt.assertStdout != nil {
-				tt.assertStdout(t, stdout)
+			if string(printed.Kept) != keptKey {
+				t.Errorf("%v: zz_kept = %s; want %s in %s", tt.args, printed.Kept, keptKey, stdout)
 			}
 		})
 	}

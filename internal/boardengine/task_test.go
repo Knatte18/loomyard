@@ -41,19 +41,6 @@ func TestNewTask(t *testing.T) {
 		}
 	})
 
-	t.Run("ID is set to the provided nextID", func(t *testing.T) {
-		fields := map[string]any{
-			"slug": "test-task",
-		}
-		task, err := boardengine.NewTask(fields, 42)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if task.ID != 42 {
-			t.Errorf("expected ID=42, got %d", task.ID)
-		}
-	})
-
 	t.Run("missing slug returns error", func(t *testing.T) {
 		fields := map[string]any{}
 		_, err := boardengine.NewTask(fields, 1)
@@ -118,47 +105,6 @@ func TestNewTask(t *testing.T) {
 		}
 		if task.Slug != strings.Repeat("a", 32) {
 			t.Errorf("expected slug to round-trip, got %q", task.Slug)
-		}
-	})
-
-	t.Run("short_name field round-trips onto Task.ShortName", func(t *testing.T) {
-		fields := map[string]any{
-			"slug":       "my-task",
-			"short_name": "mt",
-		}
-		task, err := boardengine.NewTask(fields, 1)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if task.ShortName != "mt" {
-			t.Errorf("expected ShortName='mt', got %q", task.ShortName)
-		}
-	})
-
-	t.Run("recipe field round-trips onto Task.Recipe", func(t *testing.T) {
-		fields := map[string]any{
-			"slug":   "my-task",
-			"recipe": "batten",
-		}
-		task, err := boardengine.NewTask(fields, 1)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if task.Recipe != "batten" {
-			t.Errorf("expected Recipe='batten', got %q", task.Recipe)
-		}
-	})
-
-	t.Run("absent recipe field reads back as the empty string", func(t *testing.T) {
-		fields := map[string]any{
-			"slug": "my-task",
-		}
-		task, err := boardengine.NewTask(fields, 1)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if task.Recipe != "" {
-			t.Errorf("expected Recipe='', got %q", task.Recipe)
 		}
 	})
 

@@ -225,7 +225,7 @@
 //
 // Only boardengine's hold setters write the holds.
 // Each pulls the board level with its upstream, judges the holds that stand, and pushes its one commit before it returns.
-// A hold of another machine stands, and WriteHold returns it in HoldWrite.Standing with nothing written.
+// A hold of another machine stands, and the setter refuses with nothing written, bar an adopt that takes the hold over.
 // A refusal is a *HoldRefusal naming the other machine, and the way forward.
 // A rejected push's replay refuses a commit whole over a hold another machine wrote.
 //

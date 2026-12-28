@@ -10,6 +10,9 @@ outcome: >-
   and so is finding 11, by `cuts-old-dobby-records`, with the hint of the new key kept;
   findings 1, 3 and 7 are made, by `cuts-mail-and-slack`;
   finding 4, one function that turns a model spec into a model choice, is made, by `cuts-launch-wiring`;
+  the step of finding 9 on the board `lym retro` opens is made, by `retro-board-lacks-checks`;
+  the rest of finding 9 and findings 10 and 12 are made, by `cuts-board-and-reports`,
+  with `upsertForRaddle`, `entryForRaddle` and `sha256Hex` left as they are;
   no other finding is recorded here yet;
   of the operator's choices, `lym creel hold`, `release` and `forward` are removed, by `cuts-creel-verbs`,
   and the `delivered_to` field stays, since older versions still send it.

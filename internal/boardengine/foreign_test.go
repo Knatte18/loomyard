@@ -23,10 +23,10 @@ func TestForeignRecordRefreshed(t *testing.T) {
 	boards := map[string]boardengine.ForeignBoard{
 		"ten": {Entries: []boardengine.Task{
 			{Slug: "open", Handle: "T3"},
-			{Slug: "landed", Handle: "T4", Status: stringPtr(boardengine.StatusDone)},
+			{Slug: "landed", Handle: "T4", Status: strPtr(boardengine.StatusDone)},
 			{Slug: "promoted", Handle: "T7"},
 			{Slug: "project", Handle: "P2", Kind: boardengine.KindProject},
-			{Slug: "member", Handle: "T9", Kind: boardengine.KindTask, Project: "project", Status: stringPtr(boardengine.StatusDone)},
+			{Slug: "member", Handle: "T9", Kind: boardengine.KindTask, Project: "project", Status: strPtr(boardengine.StatusDone)},
 			{Slug: "growing", Handle: "P3", Kind: boardengine.KindProject},
 			{Slug: "later-member", Handle: "T10", Kind: boardengine.KindTask, Project: "growing"},
 			{Slug: "emptied", Handle: "P4", Kind: boardengine.KindProject},
@@ -146,7 +146,7 @@ func TestForeignWaitsOnTheBoard(t *testing.T) {
 		t.Fatalf("Mkdir(%s): %v", overview, err)
 	}
 	otherHubErr = nil
-	otherHub[0].Status = stringPtr(boardengine.StatusDone)
+	otherHub[0].Status = strPtr(boardengine.StatusDone)
 	// With no wait named, the refresh must not write the overview, which is still a directory.
 	namesNone := func([]boardengine.Task) []string { return nil }
 	if _, err := b.RefreshForeignWaits(read, namesNone); err != nil {
@@ -209,7 +209,7 @@ func TestOperatorStep(t *testing.T) {
 		t.Errorf("Promote(approve-policy) error = %v; want the operator step refusal", err)
 	}
 	assertPending(t, b, []string{"approve-policy"})
-	if err := b.SetStatus("approve-policy", stringPtr(boardengine.StatusDone)); err != nil {
+	if err := b.SetStatus("approve-policy", strPtr(boardengine.StatusDone)); err != nil {
 		t.Fatalf("SetStatus(approve-policy, done): %v", err)
 	}
 	assertPending(t, b, nil)

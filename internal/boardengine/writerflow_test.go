@@ -232,16 +232,8 @@ func TestConcurrentWriterFlow(t *testing.T) {
 				t.Errorf("ClearHold() again = %v, %v; want false, nil when no hold stands", cleared, err)
 			}
 
-			hold := boardengine.Hold{Kind: boardengine.HoldKindAdopt, Machine: "osl46", At: at, Subjects: []boardengine.HoldSubject{{Subject: "boxed", PriorOwner: "box"}}}
-			written, err := boardengine.WriteHold(board, hold)
-			if err != nil || !written.Wrote || written.Standing != nil {
-				t.Fatalf("WriteHold() = %+v, %v; want Wrote with no Standing", written, err)
-			}
-			holds := originOwners().Holds
-			if len(holds) != 1 || holds[0].Kind != hold.Kind || holds[0].Machine != hold.Machine ||
-				!reflect.DeepEqual(holds[0].Subjects, hold.Subjects) || !holds[0].At.Equal(at) {
-				t.Errorf("origin holds = %+v; want the written hold %+v", holds, hold)
-			}
+			mustAdopt(t, board, adopt(there, "boxed"))
+			wantOriginHolder(t, originOwners(), "osl46")
 
 			head := originHead()
 			// wantUnmoved fails the row when origin's head differs from head, and names after as what moved it.
@@ -251,16 +243,10 @@ func TestConcurrentWriterFlow(t *testing.T) {
 					t.Errorf("origin head = %s after %s; want it to stay %s", got, after, head)
 				}
 			}
-			if written, err := boardengine.WriteHold(board, hold); err != nil || written.Wrote || written.Standing != nil {
-				t.Fatalf("WriteHold() again = %+v, %v; want nothing written and no Standing", written, err)
+			if again := mustAdopt(t, board, adopt(there, "boxed")); !again.Kept {
+				t.Errorf("WriteAdopt() again = %+v; want osl46's hold kept", again)
 			}
 			wantUnmoved("a repeat")
-			ownHold := hold
-			ownHold.Machine = "neve"
-			if written, err := boardengine.WriteHold(board, ownHold); err != nil || written.Wrote || written.Standing == nil || written.Standing.Machine != "osl46" {
-				t.Fatalf("WriteHold() over osl46's hold = %+v, %v; want nothing written and osl46's hold in Standing", written, err)
-			}
-			wantUnmoved("a write over another machine's hold")
 			_, err = boardengine.WriteAdopt(board, adopt(here, "beamer"))
 			if refusal := requireHoldRefusal(t, err); refusal.Machine != "osl46" {
 				t.Errorf("WriteAdopt() over osl46's hold error = %v; want it to name osl46", refusal)

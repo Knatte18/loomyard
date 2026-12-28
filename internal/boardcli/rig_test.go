@@ -30,14 +30,14 @@ func newIntakeBoard(t *testing.T) (*boardengine.Board, string) {
 }
 
 // newTestShuttle returns the intake agent's shuttle over a real runner, with a fake engine and reed.
-func newTestShuttle(t *testing.T) *intakeagent.Shuttle {
+func newTestShuttle(t *testing.T) *shuttleengine.RoleShuttle {
 	t.Helper()
 	dir := t.TempDir()
 	reed := &shuttlefake.Reed{Shortname: "ly"}
 	engines := shuttleengine.NewEngineSet(testShuttleEngine, map[string]shuttleengine.Engine{testShuttleEngine: &shuttlefake.Engine{}})
 	runner := shuttleengine.NewRunner(reed, engines, dir, dir,
 		shuttleengine.Config{RunDir: t.TempDir(), RunTimeoutMin: 60, StartupTimeoutS: 30, Agents: shuttlefake.Agents(t)})
-	return intakeagent.NewShuttle(runner, reed)
+	return shuttleengine.NewRoleShuttle(runner, reed, intakeagent.Role)
 }
 
 // newIntakeStrand returns the caller of the intake strand started over issues, all trusted at the start,

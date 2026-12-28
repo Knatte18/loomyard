@@ -11,12 +11,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
 // hubIntakeDeps fills the intake seams of the prime's dobby over the hub of prime, all but Post.
 func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeDeps, error) {
-	shuttle, err := battencli.IntakeShuttle(prime)
+	shuttle, err := battencli.RoleShuttle(prime, intakeagent.Role)
 	if err != nil {
 		return dobbyengine.IntakeDeps{}, fmt.Errorf("open the shuttle the intake agent runs through: %w", err)
 	}

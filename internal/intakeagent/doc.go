@@ -24,7 +24,7 @@
 // A text edited since a reading's time may differ from the one the operator read.
 // The record is a cache: with none, no time is known, and any edit counts as later than the reading.
 //
-// The caller tells every path, the records' and the report directory's, and builds the Shuttle the agent runs through.
+// The caller tells every path, the records' and the report directory's, and builds the shuttle the agent runs through.
 // IsStrand reports whether a session is the intake agent's,
 // and BoardListing gives a reader of the record's listing that bounds the strand's board writes.
 //

@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	flock "github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -514,8 +513,6 @@ func (b *Board) SetAheadOf(slug string, aheadOf []string) error {
 // A mutate that reports no change saves, renders and commits nothing.
 // The pull and the push go through the network gate ctx carries, else the process's, and end with ctx.
 func (b *Board) writePushed(ctx context.Context, message, what string, mutate func(store *Store) (changed bool, err error)) error {
-	opts := fabricengine.SyncOptions{SkipGit: b.skipGit, SkipPush: b.skipPush, BackoffSleep: b.backoffSleep, Context: ctx}
-	bolt := fabricengine.NewBolt(b.boardPath)
 	write := func() ([]string, error) {
 		store := NewStore(b.boardPath)
 		store.vocab = &b.vocab
@@ -525,40 +522,13 @@ func (b *Board) writePushed(ctx context.Context, message, what string, mutate fu
 			return nil, err
 		}
 		changed, err := mutate(store)
-		if err != nil {
+		if err != nil || !changed {
 			return nil, err
 		}
-		if !changed {
-			return nil, nil
-		}
-		if err := store.Save(); err != nil {
-			return nil, fmt.Errorf("save store: %w", err)
-		}
-		rendered, err := renderOwnerWrite(b.boardPath, store)
-		if err != nil {
-			return nil, err
-		}
-		return append([]string{boardFile}, rendered...), nil
+		return saveAndRenderOwnerWrite(b.boardPath, store)
 	}
-
-	if b.skipGit || b.skipPush {
-		_, _, err := bolt.CommitWritten(message, write, opts)
-		return err
-	}
-	rec := fabricengine.NewMutations(filepath.Dir(b.boardPath))
-	result, err := bolt.PullThenCommitWritten(ctx, []fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
-	AppendReplayLosses(b.boardPath, b.eventActor(), rec.TakeReplayLosses())
-	if err != nil {
-		return err
-	}
-	switch result.Skipped {
-	case "":
-	case fabriclayout.BoltSkipFetchFailed:
-		return fmt.Errorf("%w: %s", ErrOwnerOriginUnreachable, result.SkipDetail)
-	default:
-		return fmt.Errorf("board: the %s write was refused, since the board could not be brought up to date: %s", what, result.SkipDetail)
-	}
-	return pushOwnerCommit(b.boardPath, bolt, result.Head, opts, rec, time.Sleep, false)
+	pushed := pushedWrite{boardDir: b.boardPath, message: message, write: write, subject: what + " write", actor: b.eventActor()}
+	return pushed.commitAndPush(fabricengine.SyncOptions{SkipGit: b.skipGit, SkipPush: b.skipPush, BackoffSleep: b.backoffSleep, Context: ctx})
 }
 
 // SetRunStatus sets status on the entry slug under the write lock.

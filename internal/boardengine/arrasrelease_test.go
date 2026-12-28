@@ -61,7 +61,7 @@ func TestArrasRelease(t *testing.T) {
 			if tt.motifReason != "" {
 				fields[boardengine.MotifReasonKey] = tt.motifReason
 			}
-			mustUpsertEntry(t, b, fields)
+			mustUpsert(t, b, fields)
 			if tt.stored {
 				if err := b.StoreDecisionRecord("work", []byte("record\n")); err != nil {
 					t.Fatalf("StoreDecisionRecord() error = %v; want nil", err)

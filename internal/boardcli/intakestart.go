@@ -261,7 +261,7 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 	if starter == "" {
 		starter = agentname.CallerOperator
 	}
-	shuttle, err := battencli.IntakeShuttle(places.prime)
+	shuttle, err := battencli.RoleShuttle(places.prime, intakeagent.Role)
 	if err != nil {
 		return startRefused(fmt.Sprintf("open the shuttle the intake agent runs through: %v", err))
 	}

@@ -26,7 +26,7 @@ const kitEngineName = "claude"
 
 // shuttleKit is the intake agent's shuttle over a real runner, with the fake engine and reed the runner drives.
 type shuttleKit struct {
-	shuttle *intakeagent.Shuttle
+	shuttle *shuttleengine.RoleShuttle
 	engine  *shuttlefake.Engine
 	reed    *shuttlefake.Reed
 }
@@ -40,7 +40,7 @@ func newShuttleKit(t *testing.T) shuttleKit {
 	engines := shuttleengine.NewEngineSet(kitEngineName, map[string]shuttleengine.Engine{kitEngineName: engine})
 	runner := shuttleengine.NewRunner(reed, engines, dir, dir,
 		shuttleengine.Config{RunDir: t.TempDir(), RunTimeoutMin: 60, StartupTimeoutS: 30, Agents: shuttlefake.Agents(t)})
-	return shuttleKit{shuttle: intakeagent.NewShuttle(runner, reed), engine: engine, reed: reed}
+	return shuttleKit{shuttle: shuttleengine.NewRoleShuttle(runner, reed, intakeagent.Role), engine: engine, reed: reed}
 }
 
 // startHarness holds a seeded stencils directory and a record path in a temp hub.

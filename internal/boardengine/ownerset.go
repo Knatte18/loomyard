@@ -178,10 +178,6 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		return OwnerWrite{}, errors.New("board: the root-drive write goes with slugs alone: pass no prime, claim, takeover, replace set or beam flag beside it")
 	}
 
-	cfg := ApplySkipEnv(Config{Path: boardDir})
-	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush, BackoffSleep: req.BackoffSleep, Context: req.Context}
-	bolt := fabricengine.NewBolt(boardDir)
-
 	var written, drafts []string
 	lost := map[string]string{}
 	write := func() ([]string, error) {
@@ -191,31 +187,14 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		return paths, err
 	}
 
-	message := ownerWriteMessage(req)
-	if cfg.SkipGit || cfg.SkipPush {
-		if _, _, err := bolt.CommitWritten(message, write, opts); err != nil {
-			return OwnerWrite{}, err
-		}
-	} else {
-		rec := fabricengine.NewMutations(filepath.Dir(boardDir))
-		result, err := bolt.PullThenCommitWritten(networkContext(req.Context), []fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
-		AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
-		if err != nil {
-			return OwnerWrite{}, err
-		}
-		if err := boltSkipError(result.Skipped, result.SkipDetail, "board: the owner write was refused, since the board could not be brought up to date"); err != nil {
-			return OwnerWrite{}, err
-		}
-		if req.BeforePush != nil {
-			req.BeforePush()
-		}
-		sleep := req.Sleep
-		if sleep == nil {
-			sleep = time.Sleep
-		}
-		if err := pushOwnerCommit(boardDir, bolt, result.Head, opts, rec, sleep, req.Claim != ""); err != nil {
-			return OwnerWrite{}, err
-		}
+	opts := envSyncOptions(req.Context)
+	opts.BackoffSleep = req.BackoffSleep
+	pushed := pushedWrite{
+		boardDir: boardDir, message: ownerWriteMessage(req), write: write, subject: "owner write",
+		claim: req.Claim != "", beforePush: req.BeforePush, sleep: req.Sleep,
+	}
+	if err := pushed.commitAndPush(opts); err != nil {
+		return OwnerWrite{}, err
 	}
 
 	owners, err := ReadOwners(boardDir)

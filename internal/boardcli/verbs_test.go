@@ -513,31 +513,6 @@ func stepListShowsASketch(t *testing.T, f *cliFixture) {
 	t.Errorf("list --text = %q; want an S1 row for the sketched note", stdout)
 }
 
-// stepGetAndRemoveByID pins that get and remove select an entry by its id,
-// and that get carries its kind, labels and recipe.
-func stepGetAndRemoveByID(t *testing.T, f *cliFixture) {
-	mustUpsert(t, `{"slug":"by-id","title":"By ID","kind":"task","labels":["bug"],"recipe":"tapestry"}`)
-
-	task := runJSON(t, 0, "get", `{"slug":"by-id"}`)["task"].(map[string]any)
-	if task["kind"] != "task" {
-		t.Fatalf("get: kind = %v, want task", task["kind"])
-	}
-	if labels, _ := task["labels"].([]any); len(labels) != 1 || labels[0] != "bug" || task["recipe"] != "tapestry" {
-		t.Fatalf("get: labels/recipe = %v/%v, want [bug]/tapestry", task["labels"], task["recipe"])
-	}
-	id := task["id"].(float64)
-
-	byID := runJSON(t, 0, "get", `{"id":`+formatNumber(id)+`}`)["task"].(map[string]any)
-	if byID["slug"] != "by-id" {
-		t.Fatalf("get by id: slug = %v, want by-id", byID["slug"])
-	}
-
-	runJSON(t, 0, "remove", `{"id":`+formatNumber(id)+`}`)
-	if got := runJSON(t, 0, "get", `{"slug":"by-id"}`)["task"]; got != nil {
-		t.Fatalf("after remove by id: task = %v, want null", got)
-	}
-}
-
 // stepOwners pins the owners get and list read from a board.json
 // that records a prime owner and a beam project's owner.
 // A task outside every beam reads as the prime's owner, a member of the beam as the beam's, and a note carries none;

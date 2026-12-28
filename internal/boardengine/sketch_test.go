@@ -18,14 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// mustUpsertEntry upserts fields onto b, and the test requires the write to be accepted.
-func mustUpsertEntry(t *testing.T, b *boardengine.Board, fields map[string]any) {
-	t.Helper()
-	if _, err := b.UpsertTask(fields); err != nil {
-		t.Fatalf("UpsertTask(%v) error = %v; want nil", fields, err)
-	}
-}
-
 // mustGetEntry returns the entry stored under slug in b, and the test requires the entry to be present.
 func mustGetEntry(t *testing.T, b *boardengine.Board, slug string) boardengine.Task {
 	t.Helper()
@@ -43,12 +35,12 @@ func TestMakeSketch(t *testing.T) {
 	t.Run("HeldTaskBecomesASketch", func(t *testing.T) {
 		t.Parallel()
 		b, _ := newTestBoard(t, withSketchVocabulary)
-		mustUpsertEntry(t, b, map[string]any{"slug": "base", "title": "Base", "kind": "task", "labels": bugLabels})
-		mustUpsertEntry(t, b, map[string]any{"slug": "grouping", "title": "Grouping", "kind": "project", "labels": bugLabels})
-		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "motif", "motif_reason": "needs a Discussion", "depends_on": []string{"base"}, "run_settings": map[string]any{"loom": map[string]any{"code_max_bounces": 1}},
+		mustUpsert(t, b, map[string]any{"slug": "base", "title": "Base", "kind": "task", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "grouping", "title": "Grouping", "kind": "project", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "motif", "motif_reason": "needs a Discussion", "depends_on": []string{"base"}, "run_settings": map[string]any{"loom": map[string]any{"code_max_bounces": 1}},
 			"isolated": true, "profile": "light",
 			"brief": "short", "body": "The body.", "issues": []int{3}})
-		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "project": "grouping"})
+		mustUpsert(t, b, map[string]any{"slug": "motif", "project": "grouping"})
 		if err := b.SetRunStatus("motif", boardengine.RunStatus("running", "Discussion-Review")); err != nil {
 			t.Fatalf("SetRunStatus() error = %v; want nil", err)
 		}
@@ -83,7 +75,7 @@ func TestMakeSketch(t *testing.T) {
 		}
 
 		const report = "# Report\n\nIt can be built.\n"
-		mustUpsertEntry(t, b, map[string]any{"slug": "study", "title": "Study", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "darn", "profile": "groundwork",
+		mustUpsert(t, b, map[string]any{"slug": "study", "title": "Study", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "darn", "profile": "groundwork",
 			"depends_on": []string{"base"}, "brief": "short", "body": "The question."})
 		// The run's later rows still set their status, and a re-run of the filing row writes the same report.
 		for range 2 {
@@ -112,12 +104,12 @@ func TestMakeSketch(t *testing.T) {
 	t.Run("AbsentAndDoneEntriesStay", func(t *testing.T) {
 		t.Parallel()
 		b, _ := newTestBoard(t, withSketchVocabulary)
-		mustUpsertEntry(t, b, map[string]any{"slug": "landed", "title": "Landed", "kind": "task", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "landed", "title": "Landed", "kind": "task", "labels": bugLabels})
 		done := "done"
 		if err := b.SetStatus("landed", &done); err != nil {
 			t.Fatalf("SetStatus() error = %v; want nil", err)
 		}
-		mustUpsertEntry(t, b, map[string]any{"slug": "sketched", "title": "Sketched", "kind": "note", "labels": []string{boardengine.SketchType}})
+		mustUpsert(t, b, map[string]any{"slug": "sketched", "title": "Sketched", "kind": "note", "labels": []string{boardengine.SketchType}})
 		for _, slug := range []string{"absent", "landed", "sketched"} {
 			if err := b.MakeSketch(slug); err != nil {
 				t.Errorf("MakeSketch(%q) error = %v; want nil", slug, err)
@@ -139,8 +131,8 @@ func TestMakeSketch(t *testing.T) {
 	t.Run("DependedOnEntryBecomesASketchAndItsDependentKeepsWaiting", func(t *testing.T) {
 		t.Parallel()
 		b, _ := newTestBoard(t, withSketchVocabulary)
-		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": bugLabels})
-		mustUpsertEntry(t, b, map[string]any{"slug": "after", "title": "After", "kind": "task", "labels": bugLabels, "depends_on": []string{"motif"}})
+		mustUpsert(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "after", "title": "After", "kind": "task", "labels": bugLabels, "depends_on": []string{"motif"}})
 
 		if err := b.MakeSketch("motif"); err != nil {
 			t.Fatalf("MakeSketch() error = %v; want nil", err)
@@ -221,7 +213,7 @@ func TestPromoteToRecordWarning(t *testing.T) {
 			if tt.notSketch {
 				labels = bugLabels
 			}
-			mustUpsertEntry(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": labels, "body": "first body"})
+			mustUpsert(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": labels, "body": "first body"})
 			if err := b.StoreDecisionRecord("idea", []byte("record\n")); err != nil {
 				t.Fatalf("StoreDecisionRecord() error = %v; want nil", err)
 			}
@@ -229,7 +221,7 @@ func TestPromoteToRecordWarning(t *testing.T) {
 				clearRecordStamps(t, filepath.Join(boardPath, "board.json"))
 			}
 			if tt.editBody {
-				mustUpsertEntry(t, b, map[string]any{"slug": "idea", "body": "second body"})
+				mustUpsert(t, b, map[string]any{"slug": "idea", "body": "second body"})
 			}
 
 			result, err := b.PromoteTo("idea", "", "", nil)
@@ -282,7 +274,7 @@ func TestUpsertTaskReportingRecordWarning(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b, boardPath := newTestBoard(t, withSketchVocabulary)
-			mustUpsertEntry(t, b, map[string]any{"slug": "filed", "title": "Filed", "kind": "task", "labels": bugLabels, "body": "first body"})
+			mustUpsert(t, b, map[string]any{"slug": "filed", "title": "Filed", "kind": "task", "labels": bugLabels, "body": "first body"})
 			if tt.storeRecord {
 				if err := b.StoreDecisionRecord("filed", []byte("record\n")); err != nil {
 					t.Fatalf("StoreDecisionRecord() error = %v; want nil", err)
@@ -303,7 +295,7 @@ func TestUpsertTaskReportingRecordWarning(t *testing.T) {
 				}
 			}
 			if tt.prior != nil {
-				mustUpsertEntry(t, b, tt.prior)
+				mustUpsert(t, b, tt.prior)
 			}
 
 			result, err := b.UpsertTaskReporting(tt.fields)
@@ -359,7 +351,7 @@ func TestDiscussedPromotion(t *testing.T) {
 
 	sketch := func(t *testing.T, b *boardengine.Board, _ string) {
 		t.Helper()
-		mustUpsertEntry(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": []string{boardengine.SketchType}})
+		mustUpsert(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": []string{boardengine.SketchType}})
 		if err := b.StoreDecisionRecord("idea", []byte("record\n")); err != nil {
 			t.Fatalf("StoreDecisionRecord() error = %v; want nil", err)
 		}
@@ -367,7 +359,7 @@ func TestDiscussedPromotion(t *testing.T) {
 	stripped := func(t *testing.T, b *boardengine.Board, boardPath string) {
 		t.Helper()
 		sketch(t, b, boardPath)
-		mustUpsertEntry(t, b, map[string]any{"slug": "idea", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "idea", "labels": bugLabels})
 	}
 	recordMissing := func(t *testing.T, b *boardengine.Board, boardPath string) {
 		t.Helper()
@@ -385,13 +377,13 @@ func TestDiscussedPromotion(t *testing.T) {
 	}
 	sketchWithDependency := func(t *testing.T, b *boardengine.Board, boardPath string) {
 		t.Helper()
-		mustUpsertEntry(t, b, map[string]any{"slug": "dep", "title": "Dep", "kind": "task", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "dep", "title": "Dep", "kind": "task", "labels": bugLabels})
 		sketch(t, b, boardPath)
 	}
 	noteWithDependency := func(t *testing.T, b *boardengine.Board, _ string) {
 		t.Helper()
-		mustUpsertEntry(t, b, map[string]any{"slug": "dep", "title": "Dep", "kind": "task", "labels": bugLabels})
-		mustUpsertEntry(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "dep", "title": "Dep", "kind": "task", "labels": bugLabels})
+		mustUpsert(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": bugLabels})
 	}
 	promote := func(selector any, recipe string) func(b *boardengine.Board) error {
 		return func(b *boardengine.Board) error {
@@ -534,7 +526,7 @@ func TestDiscussedPromotion(t *testing.T) {
 			name: "DarnPromoteOfAnUndiscussedNote",
 			setup: func(t *testing.T, b *boardengine.Board, _ string) {
 				t.Helper()
-				mustUpsertEntry(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": bugLabels})
+				mustUpsert(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": bugLabels})
 			},
 			act:      promoteTo("darn"),
 			wantKind: boardengine.KindTask, wantRecipe: "darn", wantDraft: true,

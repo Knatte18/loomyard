@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -152,7 +150,8 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: register machine %s", reg.Identity.Name)
-	err := commitBoardWriteAndPush(networkContext(reg.Context), boardDir, message, write, nil)
+	pushed := pushedWrite{boardDir: boardDir, message: message, write: write}
+	err := pushed.commitAndPush(envSyncOptions(reg.Context))
 	if errors.Is(err, errRegistered) {
 		startPusherIfUnpushed(boardDir)
 		return false, nil
@@ -174,34 +173,4 @@ func startPusherIfUnpushed(boardDir string) {
 	if unpushed {
 		startBoardPusher(boardDir)
 	}
-}
-
-// commitBoardWriteAndPush commits the change write makes to the board at boardDir with message,
-// and pushes the commit before it returns, unless a skip setting leaves the push out.
-// beforePush, when not nil, runs once after the commit and before the push, and not at all under a skip setting.
-// The pull and the pushes go through the pause gate ctx carries, else the process's.
-// The end of ctx also ends a remote git call that runs under it.
-// An unreachable origin returns an error that wraps ErrOwnerOriginUnreachable with its detail.
-func commitBoardWriteAndPush(ctx context.Context, boardDir, message string, write func() ([]string, error), beforePush func()) error {
-	cfg := ApplySkipEnv(Config{Path: boardDir})
-	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush, Context: ctx}
-	bolt := fabricengine.NewBolt(boardDir)
-
-	if cfg.SkipGit || cfg.SkipPush {
-		_, _, err := bolt.CommitWritten(message, write, opts)
-		return err
-	}
-	rec := fabricengine.NewMutations(filepath.Dir(boardDir))
-	result, err := bolt.PullThenCommitWritten(ctx, []fabricengine.BoltWrite{{Message: message, Write: write}}, rec)
-	AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
-	if err != nil {
-		return err
-	}
-	if err := boltSkipError(result.Skipped, result.SkipDetail, "board: the write was refused, since the board could not be brought up to date"); err != nil {
-		return err
-	}
-	if beforePush != nil {
-		beforePush()
-	}
-	return pushOwnerCommit(boardDir, bolt, result.Head, opts, rec, time.Sleep, false)
 }

@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -160,16 +159,13 @@ func TestStatus_PrintsThePrimesDobbyAndEachLocalBeams(t *testing.T) {
 	}
 
 	// A hold this machine wrote shows as the one adopt section, beside the unchanged check item.
-	here, err := machinename.ReadIdentity()
+	here, err := boardengine.EnsureIdentity()
 	if err != nil {
-		t.Fatalf("ReadIdentity() = %v; want nil", err)
+		t.Fatalf("EnsureIdentity() = %v; want nil", err)
 	}
-	hold := boardengine.Hold{
-		Kind: boardengine.HoldKindAdopt, Machine: here.Name, At: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC),
-		Subjects: []boardengine.HoldSubject{{Subject: "b"}},
-	}
-	if written, err := boardengine.WriteHold(h.BoardDir(), hold); err != nil || !written.Wrote {
-		t.Fatalf("WriteHold() = %+v, %v; want Wrote", written, err)
+	adopt := boardengine.AdoptRequest{Machine: here.Name, Identity: here, Slugs: []string{"b"}, Now: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)}
+	if _, err := boardengine.WriteAdopt(h.BoardDir(), adopt); err != nil {
+		t.Fatalf("WriteAdopt() = %v; want nil", err)
 	}
 	out.Reset()
 	clihelp.ExecuteIn(beamcli.Command(), h.PairCodeWorktree("b"), &out, []string{"status"})

@@ -34,7 +34,7 @@ func TestRaddleProposal(t *testing.T) {
 			b, boardPath := newTestBoard(t, withSketchVocabulary)
 			if tt.prune {
 				// Prune the Sketch entry before the store holds its slug: the store would refuse to reuse the slug.
-				mustUpsertEntry(t, b, map[string]any{"slug": "plan", "title": "Plan", "kind": "task", "labels": bugLabels})
+				mustUpsert(t, b, map[string]any{"slug": "plan", "title": "Plan", "kind": "task", "labels": bugLabels})
 				done := boardengine.StatusDone
 				if err := b.SetStatus("plan", &done); err != nil {
 					t.Fatalf("SetStatus() error = %v; want nil", err)

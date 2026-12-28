@@ -35,12 +35,6 @@ const (
 	stencilName = "beam-template-intake"
 )
 
-// Strand is one started strand: its GUID and its full agent name.
-type Strand struct {
-	GUID string
-	Name string
-}
-
 // StartRequest is what the intake agent is launched with.
 type StartRequest struct {
 	// RecordPath is the intake record's path.
@@ -65,14 +59,14 @@ type StartRequest struct {
 // A second start made meanwhile waits and then finds the first agent.
 // A record whose strand is gone is replaced.
 // A record that cannot be written ends the agent again, so no agent works the board unrecorded.
-func Start(shuttle *Shuttle, req StartRequest) (Record, error) {
+func Start(shuttle *shuttleengine.RoleShuttle, req StartRequest) (Record, error) {
 	if len(req.Issues) == 0 {
 		return Record{}, errors.New("intakeagent: no issue to take in, so no intake agent starts")
 	}
 	var started Record
 	err := state.UpdateJSON(req.RecordPath, lockPath(req.RecordPath), func(current Record, found bool) (Record, error) {
 		if found {
-			live, err := shuttle.StrandLive(current.AgentName)
+			live, err := shuttle.StrandLive("", current.AgentName)
 			if err != nil {
 				return current, fmt.Errorf("read whether the intake agent %s still runs: %w", current.AgentName, err)
 			}
@@ -94,23 +88,26 @@ func Start(shuttle *Shuttle, req StartRequest) (Record, error) {
 }
 
 // launch starts the intake agent and returns its record.
-func launch(shuttle *Shuttle, req StartRequest) (Record, error) {
+func launch(shuttle *shuttleengine.RoleShuttle, req StartRequest) (Record, error) {
 	if err := os.MkdirAll(req.ReportDir, 0o755); err != nil {
 		return Record{}, err
 	}
 	reportPath := filepath.Join(req.ReportDir, req.Now.UTC().Format("20060102T150405Z")+".md")
-	engine := shuttle.EngineName(req.Model)
+	engine, err := shuttle.EngineName(req.Model)
+	if err != nil {
+		return Record{}, err
+	}
 	prompt, err := Prompt(req.StencilsDir, engine, PromptInput{Issues: req.Issues, ReportPath: reportPath, Parent: req.Parent})
 	if err != nil {
 		return Record{}, err
 	}
-	strand, err := shuttle.Start(Spec(prompt, reportPath, engine, req.Model))
+	guid, name, err := shuttle.StartNamed(Spec(prompt, reportPath, engine, req.Model))
 	if err != nil {
 		return Record{}, fmt.Errorf("start the intake agent: %w", err)
 	}
 	return Record{
-		StrandGUID: strand.GUID,
-		AgentName:  strand.Name,
+		StrandGUID: guid,
+		AgentName:  name,
 		StartedAt:  req.Now,
 		ReportPath: reportPath,
 		Starter:    req.Starter,
@@ -182,7 +179,7 @@ func Spec(prompt, reportPath, engine string, model shuttleengine.ModelChoice) sh
 
 // Deadline returns when the agent of record runs past its time limit:
 // Timeout after its start, moved later by every wait at a usage limit its strand recorded up to now.
-func Deadline(shuttle *Shuttle, record Record, now time.Time) (time.Time, error) {
+func Deadline(shuttle *shuttleengine.RoleShuttle, record Record, now time.Time) (time.Time, error) {
 	waited, err := shuttle.UsageLimitWaitWithin(record.StrandGUID, record.StartedAt, now)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("read the intake agent's usage-limit waits: %w", err)
@@ -204,7 +201,7 @@ type Conclusion struct {
 // It reports false when no record stands.
 // The strand's board writes are refused once the record is cleared, even if the strand does not stop;
 // that failure is only logged, since the strand ends on its own at its time limit.
-func Conclude(shuttle *Shuttle, recordPath string) (Conclusion, bool, error) {
+func Conclude(shuttle *shuttleengine.RoleShuttle, recordPath string) (Conclusion, bool, error) {
 	record, found, err := takeRecord(recordPath)
 	if err != nil || !found {
 		return Conclusion{}, found, err
@@ -230,7 +227,7 @@ func ReadReport(path string) (report string, done bool, err error) {
 
 // stopStrand ends the intake agent's strand;
 // a failure is logged, since the agent ends on its own at its time limit.
-func stopStrand(shuttle *Shuttle, guid string) {
+func stopStrand(shuttle *shuttleengine.RoleShuttle, guid string) {
 	if err := shuttle.StopStrand(guid); err != nil {
 		logger.Warn("intakeagent: the intake agent's strand did not stop", "strand", guid, "error", err)
 	}

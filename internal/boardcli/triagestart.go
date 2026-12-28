@@ -49,7 +49,9 @@ type triageStartSeams struct {
 
 // hubTriageStartSeams are the seams of the verb over a real hub.
 var hubTriageStartSeams = triageStartSeams{
-	shuttle: func(location *lymcwd.Location) (triageStartShuttle, error) { return battencli.TriageShuttle(location) },
+	shuttle: func(location *lymcwd.Location) (triageStartShuttle, error) {
+		return battencli.RoleShuttle(location, triageagent.Role)
+	},
 	parent: func(location *lymcwd.Location) (string, error) {
 		parent, err := orchcli.NoticeDestination(location)
 		return parent.Name, err

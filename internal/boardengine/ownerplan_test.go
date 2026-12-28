@@ -384,50 +384,33 @@ func TestOwnerWritePlan(t *testing.T) {
 	})
 }
 
-func TestOwnerAndHoldWrites_RefuseABadRequestBeforeTheBoard(t *testing.T) {
+func TestSetOwners_RefusesABadRequestBeforeTheBoard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	setOwners := func(req OwnerRequest) func(string) error {
-		return func(boardDir string) error {
-			got, err := SetOwners(boardDir, req)
-			if len(got.Recorded) != 0 {
-				t.Errorf("SetOwners() Recorded = %v; want none", got.Recorded)
-			}
-			return err
-		}
-	}
-	writeHold := func(hold Hold) func(string) error {
-		return func(boardDir string) error {
-			got, err := WriteHold(boardDir, hold)
-			if got.Wrote {
-				t.Errorf("WriteHold() Wrote = true; want false")
-			}
-			return err
-		}
-	}
 	claim := RunStatus("running", "Worktree-Create")
 	tests := []struct {
 		name    string
-		write   func(boardDir string) error
+		req     OwnerRequest
 		wantErr string
 	}{
-		{"AnEmptyMachine", setOwners(OwnerRequest{Slugs: []string{"beamer"}}), "internal/machinename"},
-		{"AReplaceSetWithSlugs", setOwners(OwnerRequest{Machine: "neve", Replace: []string{"box"}, Slugs: []string{"beamer"}}), "replace set"},
-		{"AReplaceSetWithPrime", setOwners(OwnerRequest{Machine: "neve", Replace: []string{"box"}, Prime: true}), "replace set"},
-		{"AReplaceSetWithClaim", setOwners(OwnerRequest{Machine: "neve", Replace: []string{"box"}, Slugs: []string{"alpha"}, Claim: claim}), "replace set"},
-		{"AReplaceSetWithTakeover", setOwners(OwnerRequest{Machine: "neve", Replace: []string{"box"}, Takeover: true}), "replace set"},
-		{"ARootDriveWithTakeover", setOwners(OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, RootDrive: true, Takeover: true}), "root-drive write"},
-		{"AHoldOfAnUnknownKind", writeHold(Hold{Kind: "pause", Machine: "osl46"}), `"pause"`},
-		{"AnAdoptFixHoldWithNoFixTask", writeHold(Hold{Kind: HoldKindAdoptFix, Machine: "osl46"}), "FixTask"},
+		{"AnEmptyMachine", OwnerRequest{Slugs: []string{"beamer"}}, "internal/machinename"},
+		{"AReplaceSetWithSlugs", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Slugs: []string{"beamer"}}, "replace set"},
+		{"AReplaceSetWithPrime", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Prime: true}, "replace set"},
+		{"AReplaceSetWithClaim", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Slugs: []string{"alpha"}, Claim: claim}, "replace set"},
+		{"AReplaceSetWithTakeover", OwnerRequest{Machine: "neve", Replace: []string{"box"}, Takeover: true}, "replace set"},
+		{"ARootDriveWithTakeover", OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, RootDrive: true, Takeover: true}, "root-drive write"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			boardDir := t.TempDir()
 
-			err := tt.write(boardDir)
+			got, err := SetOwners(boardDir, tt.req)
 
+			if len(got.Recorded) != 0 {
+				t.Errorf("SetOwners() Recorded = %v; want none", got.Recorded)
+			}
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("error = %v; want one naming %q", err, tt.wantErr)
 			}

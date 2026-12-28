@@ -55,25 +55,25 @@ func TestComputeLayers(t *testing.T) {
 			name: "done task excluded from depth",
 			tasks: []boardengine.Task{
 				{ID: 1, Slug: "a", Title: "Task A", DependsOn: []string{"b"}},
-				{ID: 2, Slug: "b", Title: "Task B", DependsOn: []string{}, Status: stringPtr("done")},
+				{ID: 2, Slug: "b", Title: "Task B", DependsOn: []string{}, Status: strPtr("done")},
 			},
 			want: map[string]string{"a": "Ready", "b": "__done__"},
 		},
 		{
 			name: "running task weighs as a ready one along a chain",
 			tasks: []boardengine.Task{
-				{ID: 1, Slug: "run", Title: "Running", Status: stringPtr(boardengine.RunStatus("plan", "burler"))},
+				{ID: 1, Slug: "run", Title: "Running", Status: strPtr(boardengine.RunStatus("plan", "burler"))},
 				{ID: 2, Slug: "x", Title: "Task X", DependsOn: []string{"run"}},
 				{ID: 3, Slug: "y", Title: "Task Y", DependsOn: []string{"x"}},
 				{ID: 4, Slug: "free", Title: "Task Free"},
-				{ID: 5, Slug: "word", Title: "Hand-set status", Status: stringPtr("running")},
+				{ID: 5, Slug: "word", Title: "Hand-set status", Status: strPtr("running")},
 			},
 			want: map[string]string{"run": "Running", "x": "A", "y": "B", "free": "Ready", "word": "Ready"},
 		},
 		{
 			name: "a draft task carrying the discussed flag stays Draft, the layer following the status",
 			tasks: []boardengine.Task{
-				{ID: 1, Slug: "released-again", Title: "Released again", Status: stringPtr(boardengine.StatusDraft), Discussed: true},
+				{ID: 1, Slug: "released-again", Title: "Released again", Status: strPtr(boardengine.StatusDraft), Discussed: true},
 			},
 			want: map[string]string{"released-again": "Draft"},
 		},
@@ -81,14 +81,14 @@ func TestComputeLayers(t *testing.T) {
 			name: "an open project is neither ready nor a letter and weighs on a dependent as its deepest open member",
 			tasks: []boardengine.Task{
 				{ID: 1, Slug: "open", Title: "Open", Kind: boardengine.KindProject},
-				{ID: 2, Slug: "held", Title: "Held", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
-				{ID: 3, Slug: "finished", Title: "Finished", Kind: boardengine.KindProject, Status: stringPtr("done")},
+				{ID: 2, Slug: "held", Title: "Held", Kind: boardengine.KindProject, Beam: true, Status: strPtr(boardengine.RunStatus("running", "Weave"))},
+				{ID: 3, Slug: "finished", Title: "Finished", Kind: boardengine.KindProject, Status: strPtr("done")},
 				{ID: 4, Slug: "task", Title: "Task", Kind: boardengine.KindTask, DependsOn: []string{"open"}},
-				{ID: 5, Slug: "awaiting", Title: "Awaiting", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Beam-Await"))},
-				{ID: 6, Slug: "landed-member", Title: "Landed member", Kind: boardengine.KindTask, Project: "awaiting", Status: stringPtr("done")},
+				{ID: 5, Slug: "awaiting", Title: "Awaiting", Kind: boardengine.KindProject, Beam: true, Status: strPtr(boardengine.RunStatus("running", "Beam-Await"))},
+				{ID: 6, Slug: "landed-member", Title: "Landed member", Kind: boardengine.KindTask, Project: "awaiting", Status: strPtr("done")},
 				{ID: 7, Slug: "after-beam", Title: "After beam", Kind: boardengine.KindTask, DependsOn: []string{"awaiting"}},
 				{ID: 8, Slug: "complete", Title: "Complete", Kind: boardengine.KindProject},
-				{ID: 9, Slug: "complete-member", Title: "Complete member", Kind: boardengine.KindTask, Project: "complete", Status: stringPtr("done")},
+				{ID: 9, Slug: "complete-member", Title: "Complete member", Kind: boardengine.KindTask, Project: "complete", Status: strPtr("done")},
 				{ID: 10, Slug: "after-complete", Title: "After complete", Kind: boardengine.KindTask, DependsOn: []string{"complete"}},
 				{ID: 11, Slug: "base", Title: "Base", Kind: boardengine.KindTask},
 				{ID: 12, Slug: "deep", Title: "Deep", Kind: boardengine.KindProject},
@@ -128,10 +128,10 @@ func TestComputeLayers(t *testing.T) {
 		{
 			name: "a draft task is Draft whatever its dependencies or isolation, and weighs as a ready one",
 			tasks: []boardengine.Task{
-				{ID: 1, Slug: "free", Title: "Free", Status: stringPtr(boardengine.StatusDraft)},
+				{ID: 1, Slug: "free", Title: "Free", Status: strPtr(boardengine.StatusDraft)},
 				{ID: 2, Slug: "base", Title: "Base"},
-				{ID: 3, Slug: "waiting", Title: "Waiting", DependsOn: []string{"base"}, Status: stringPtr(boardengine.StatusDraft)},
-				{ID: 4, Slug: "alone", Title: "Alone", Isolated: true, Status: stringPtr(boardengine.StatusDraft)},
+				{ID: 3, Slug: "waiting", Title: "Waiting", DependsOn: []string{"base"}, Status: strPtr(boardengine.StatusDraft)},
+				{ID: 4, Slug: "alone", Title: "Alone", Isolated: true, Status: strPtr(boardengine.StatusDraft)},
 				{ID: 5, Slug: "after", Title: "After", DependsOn: []string{"free"}},
 			},
 			want: map[string]string{"free": "Draft", "base": "Ready", "waiting": "Draft", "alone": "Draft", "after": "A"},
@@ -155,7 +155,7 @@ func TestComputeLayers(t *testing.T) {
 		{
 			name: "cycle through a running task",
 			tasks: []boardengine.Task{
-				{ID: 1, Slug: "a", Title: "Task A", DependsOn: []string{"b"}, Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
+				{ID: 1, Slug: "a", Title: "Task A", DependsOn: []string{"b"}, Status: strPtr(boardengine.RunStatus("running", "Weave"))},
 				{ID: 2, Slug: "b", Title: "Task B", DependsOn: []string{"a"}},
 			},
 			wantError: true,
@@ -219,12 +219,12 @@ func TestRenderOrder(t *testing.T) {
 		{
 			name: "buckets in correct order",
 			tasks: []boardengine.Task{
-				{ID: 1, Slug: "done1", Title: "Done Task", Status: stringPtr("done")},
+				{ID: 1, Slug: "done1", Title: "Done Task", Status: strPtr("done")},
 				{ID: 3, Slug: "z1", Title: "Isolated Task", Isolated: true},
 				{ID: 4, Slug: "a1", Title: "Ready Task", DependsOn: []string{}},
 				{ID: 5, Slug: "b1", Title: "Layer A Task", DependsOn: []string{"a1"}},
-				{ID: 6, Slug: "r1", Title: "Running Task", Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
-				{ID: 7, Slug: "d1", Title: "Draft Task", Status: stringPtr(boardengine.StatusDraft)},
+				{ID: 6, Slug: "r1", Title: "Running Task", Status: strPtr(boardengine.RunStatus("running", "Weave"))},
+				{ID: 7, Slug: "d1", Title: "Draft Task", Status: strPtr(boardengine.StatusDraft)},
 			},
 			check: func(t *testing.T, result []boardengine.TaskWithLayer) {
 				if len(result) != 6 {
@@ -245,12 +245,12 @@ func TestRenderOrder(t *testing.T) {
 		{
 			name: "open tasks sort before open notes, then layer, and done goes last",
 			tasks: []boardengine.Task{
-				{ID: 1, Slug: "done1", Title: "Done", Kind: boardengine.KindTask, Status: stringPtr("done")},
+				{ID: 1, Slug: "done1", Title: "Done", Kind: boardengine.KindTask, Status: strPtr("done")},
 				{ID: 2, Slug: "n2", Title: "Note 2", Kind: boardengine.KindNote},
 				{ID: 3, Slug: "t1b", Title: "Task dependent", Kind: boardengine.KindTask, DependsOn: []string{"t1a"}},
 				{ID: 4, Slug: "t1a", Title: "Task root", Kind: boardengine.KindTask},
 				{ID: 5, Slug: "n1", Title: "Note 1", Kind: boardengine.KindNote},
-				{ID: 6, Slug: "done-note", Title: "Done note", Kind: boardengine.KindNote, Status: stringPtr("done")},
+				{ID: 6, Slug: "done-note", Title: "Done note", Kind: boardengine.KindNote, Status: strPtr("done")},
 			},
 			check: func(t *testing.T, result []boardengine.TaskWithLayer) {
 				var got []string
@@ -272,8 +272,8 @@ func TestRenderOrder(t *testing.T) {
 				{ID: 4, Handle: "E2", Slug: "e2", Kind: boardengine.KindNote, Priority: boardengine.PriorityHigh},
 				{ID: 5, Handle: "B5", Slug: "b5-isolated", Kind: boardengine.KindNote, Isolated: true, Priority: boardengine.PriorityLow},
 				{ID: 6, Handle: "E1", Slug: "e1", Kind: boardengine.KindNote},
-				{ID: 7, Handle: "B1", Slug: "b1-done", Kind: boardengine.KindNote, Status: stringPtr("done")},
-				{ID: 8, Handle: "T9", Slug: "t9-done", Kind: boardengine.KindTask, Status: stringPtr("done")},
+				{ID: 7, Handle: "B1", Slug: "b1-done", Kind: boardengine.KindNote, Status: strPtr("done")},
+				{ID: 8, Handle: "T9", Slug: "t9-done", Kind: boardengine.KindTask, Status: strPtr("done")},
 			},
 			check: func(t *testing.T, result []boardengine.TaskWithLayer) {
 				var got []string
@@ -289,13 +289,13 @@ func TestRenderOrder(t *testing.T) {
 		{
 			name: "open projects sort by handle between open tasks and open notes, and a done project between done tasks and done notes",
 			tasks: []boardengine.Task{
-				{ID: 1, Handle: "B1", Slug: "done-note", Kind: boardengine.KindNote, Status: stringPtr("done")},
+				{ID: 1, Handle: "B1", Slug: "done-note", Kind: boardengine.KindNote, Status: strPtr("done")},
 				{ID: 2, Handle: "P2", Slug: "p2", Kind: boardengine.KindProject},
 				{ID: 3, Handle: "B2", Slug: "note", Kind: boardengine.KindNote},
-				{ID: 4, Handle: "P1", Slug: "p1", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Weave"))},
-				{ID: 5, Handle: "P3", Slug: "done-project", Kind: boardengine.KindProject, Status: stringPtr("done")},
+				{ID: 4, Handle: "P1", Slug: "p1", Kind: boardengine.KindProject, Beam: true, Status: strPtr(boardengine.RunStatus("running", "Weave"))},
+				{ID: 5, Handle: "P3", Slug: "done-project", Kind: boardengine.KindProject, Status: strPtr("done")},
 				{ID: 6, Handle: "T1", Slug: "task", Kind: boardengine.KindTask},
-				{ID: 7, Handle: "T2", Slug: "done-task", Kind: boardengine.KindTask, Status: stringPtr("done")},
+				{ID: 7, Handle: "T2", Slug: "done-task", Kind: boardengine.KindTask, Status: strPtr("done")},
 			},
 			check: func(t *testing.T, result []boardengine.TaskWithLayer) {
 				var got []string
@@ -338,9 +338,4 @@ func TestRenderOrder(t *testing.T) {
 			tt.check(t, result)
 		})
 	}
-}
-
-// stringPtr returns a pointer to a new string with the value s.
-func stringPtr(s string) *string {
-	return &s
 }

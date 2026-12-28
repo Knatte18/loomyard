@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -220,9 +221,10 @@ func flowRunsToDone(t *testing.T, f *actionFlow) {
 		t.Fatal("the action started before the task it waits on was done")
 	}
 	f.release("deploy", `"done"`)
-	adopt := boardengine.Hold{Kind: boardengine.HoldKindAdopt, Machine: "elsewhere", At: time.Now()}
-	if _, err := boardengine.WriteHold(f.hub.BoardDir(), adopt); err != nil {
-		t.Fatalf("write the adopt hold: %v", err)
+	elsewhere := machinename.Identity{ID: "id-elsewhere", Name: "elsewhere"}
+	adopt := boardengine.AdoptRequest{Machine: elsewhere.Name, Identity: elsewhere, Prime: true, Now: time.Now()}
+	if _, err := boardengine.WriteAdopt(f.hub.BoardDir(), adopt); err != nil {
+		t.Fatalf("write the adopt: %v", err)
 	}
 	if f.start() {
 		t.Fatal("the action started under a standing adopt hold")

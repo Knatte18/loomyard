@@ -322,46 +322,21 @@ func selectPairRuns(src Sources, opts TimingOptions, batten *battenIndex, findin
 		if newest, tagged := newestTag[slug]; tagged {
 			earlier = &newest
 		}
-		snapshots, recordCommit, battenFindings, err := batten.snapshotsOfRun(slug, branch.Name, earlier, seed.StartedAt, src.SnapshotAt)
-		if err != nil {
-			return nil, err
-		}
-		*findings = append(*findings, battenFindings...)
-		row.battenSnapshots = snapshots
-		row.battenCommit = recordCommit
-		row.Sources[SourceBatten] = len(snapshots) > 0
-
 		tip := gitrepo.TagRef{Name: branch.Name, Commit: branch.Commit, Committed: branch.Committed}
-		wakeFindings, err := row.readWakes(src.Records, tip)
+		found, err := row.readSources(src.Records, tip, batten, earlier, src.SnapshotAt)
 		if err != nil {
 			return nil, err
 		}
-		settleFindings, err := row.readSettles(src.Records, tip)
-		if err != nil {
-			return nil, err
-		}
-		*findings = append(*findings, settleFindings...)
 		waitFindings, err := row.readLandingWaits(src.Records, tip)
 		if err != nil {
 			return nil, err
 		}
-		*findings = append(*findings, waitFindings...)
 		batchFindings, err := row.readBatchWaits(src.Records, tip)
 		if err != nil {
 			return nil, err
 		}
-		*findings = append(*findings, batchFindings...)
-		stopFindings, err := row.readStops(src.Records, tip)
-		if err != nil {
-			return nil, err
-		}
-		roundFindings, err := row.readRounds(src.Records, tip)
-		if err != nil {
-			return nil, err
-		}
-		*findings = append(*findings, wakeFindings...)
-		*findings = append(*findings, stopFindings...)
-		*findings = append(*findings, roundFindings...)
+		*findings = append(*findings,
+			slices.Concat(found.batten, found.settles, waitFindings, batchFindings, found.wakes, found.stops, found.rounds)...)
 		rows = append(rows, row)
 	}
 	return rows, nil

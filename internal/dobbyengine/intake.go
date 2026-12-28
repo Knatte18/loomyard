@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // The prefixes of the prime's dobby's intake and triage lines to the nearest live orch.
@@ -41,7 +42,7 @@ type IntakeDeps struct {
 	// While the autonomy module runs, the module is handed the line, and Post is not used.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
 	// Shuttle is the shuttle the intake agent runs through.
-	Shuttle *intakeagent.Shuttle
+	Shuttle *shuttleengine.RoleShuttle
 }
 
 // intakeStep runs one tick of the prime's dobby's intake: it concludes an intake agent the record names, at every level.
@@ -125,7 +126,7 @@ func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level Autono
 
 // intakeRunning reports whether the intake agent of record still runs: its strand is live and its deadline is ahead.
 func (d *daemon) intakeRunning(record intakeagent.Record, now time.Time) (bool, error) {
-	live, err := d.deps.Intake.Shuttle.StrandLive(record.AgentName)
+	live, err := d.deps.Intake.Shuttle.StrandLive("", record.AgentName)
 	if err != nil || !live {
 		return false, err
 	}

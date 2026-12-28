@@ -24,6 +24,7 @@ outcome: >-
   cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),
   cut 21, the repeated steps to build an engine, a model and a prompt (`cuts-launch-wiring`),
   cut 22, the second copy of mail that leaves the hub (`cuts-mail-and-slack`),
+  cut 23, second copies in board writes and reports and repeated board tests (`cuts-board-and-reports`),
   cut 25, plan and Weaver code nothing reads (`cuts-plan-weaver`),
   cut 26, one reader of code fences and of record sections (`cuts-record-parsers`),
   cut 27, copies of loading, looking up and moving a config key (`cuts-config-loading`),

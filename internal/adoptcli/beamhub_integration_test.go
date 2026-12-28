@@ -160,13 +160,13 @@ func TestBeamHubFlow(t *testing.T) {
 			t.Fatalf("hold the check lock: %v", err)
 		}
 		t.Cleanup(func() { _ = held.Release() })
-		here, err := machinename.ReadIdentity()
+		here, err := boardengine.EnsureIdentity()
 		if err != nil {
 			t.Fatalf("read this machine's identity: %v", err)
 		}
-		hold := boardengine.Hold{Kind: boardengine.HoldKindAdopt, Machine: here.Name, At: time.Now(), Subjects: []boardengine.HoldSubject{{Subject: boardengine.RootSubject}}}
-		if _, err := boardengine.WriteHold(h.BoardDir(), hold); err != nil {
-			t.Fatalf("plant this machine's hold over root: %v", err)
+		adopt := boardengine.AdoptRequest{Machine: here.Name, Identity: here, Prime: true, Now: time.Now()}
+		if _, err := boardengine.WriteAdopt(h.BoardDir(), adopt); err != nil {
+			t.Fatalf("adopt root for this machine: %v", err)
 		}
 
 		var out bytes.Buffer

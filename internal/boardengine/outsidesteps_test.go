@@ -96,12 +96,12 @@ func TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun(t *testing.T) {
 				Types: types, Labels: []boardengine.Label{{Name: "board"}}, SkipGit: true,
 			})
 			if tt.prior != nil {
-				mustUpsertEntry(t, b, withEntryIdentity(tt.prior))
+				mustUpsert(t, b, withEntryIdentity(tt.prior))
 			}
 
 			var got string
 			if tt.promote {
-				mustUpsertEntry(t, b, withEntryIdentity(tt.fields))
+				mustUpsert(t, b, withEntryIdentity(tt.fields))
 				result, err := b.PromoteTo("filed", "", "", nil)
 				if err != nil {
 					t.Fatalf("PromoteTo() error = %v; want nil", err)
@@ -217,7 +217,7 @@ func TestStepsWarningNamesAGateCallTheGateRefusesARun(t *testing.T) {
 				GateCallRefused: func(words []string) bool { return gatecli.RefusesRunAgentCall(hub, words) },
 			})
 			if tt.prior != nil {
-				mustUpsertEntry(t, b, withEntryIdentity(tt.prior))
+				mustUpsert(t, b, withEntryIdentity(tt.prior))
 			}
 			result, err := b.UpsertTaskReporting(withEntryIdentity(tt.fields))
 			if err != nil {

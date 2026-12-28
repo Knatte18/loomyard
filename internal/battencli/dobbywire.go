@@ -1,18 +1,16 @@
 // dobbywire.go exports battencli wirings for reuse.
 // One releases a run's parent lock record.
 // One builds a shuttle runner over a worktree's reed geometry.
-// The others build the intake agent's shuttle over the prime's and the triage agent's over a worktree's.
+// One builds the shuttle of one agent role over a worktree's reed geometry.
 
 package battencli
 
 import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // ReleaseRunParentLock releases the parent lock record that names the run of slug's task pair.
@@ -50,20 +48,11 @@ func ShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
 	return access.Runner, nil
 }
 
-// IntakeShuttle builds the shuttle the intake agent runs through over the prime, with reed over the prime's session.
-func IntakeShuttle(prime *lymcwd.Location) (*intakeagent.Shuttle, error) {
-	access, err := hubgeom.NewPausingReedAccess(prime)
-	if err != nil {
-		return nil, err
-	}
-	return intakeagent.NewShuttle(access.Runner, access.Reed), nil
-}
-
-// TriageShuttle builds the shuttle the triage agent runs through over worktree, with reed over the worktree's session.
-func TriageShuttle(worktree *lymcwd.Location) (*triageagent.RunnerShuttle, error) {
+// RoleShuttle builds the shuttle role's agents run through over worktree, with reed over the worktree's session.
+func RoleShuttle(worktree *lymcwd.Location, role string) (*shuttleengine.RoleShuttle, error) {
 	access, err := hubgeom.NewPausingReedAccess(worktree)
 	if err != nil {
 		return nil, err
 	}
-	return triageagent.NewShuttle(access.Runner, access.Reed), nil
+	return shuttleengine.NewRoleShuttle(access.Runner, access.Reed, role), nil
 }

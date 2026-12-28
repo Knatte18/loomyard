@@ -14,11 +14,11 @@ import (
 func TestDependenciesPending(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	done := stringPtr("done")
+	done := strPtr("done")
 	entries := []boardengine.Task{
 		{Slug: "open-task", Kind: boardengine.KindTask},
 		{Slug: "done-task", Kind: boardengine.KindTask, Status: done},
-		{Slug: "beam", Kind: boardengine.KindProject, Beam: true, Status: stringPtr(boardengine.RunStatus("running", "Beam-Await"))},
+		{Slug: "beam", Kind: boardengine.KindProject, Beam: true, Status: strPtr(boardengine.RunStatus("running", "Beam-Await"))},
 		{Slug: "beam-member", Kind: boardengine.KindTask, Project: "beam", Status: done},
 		{Slug: "landed-beam", Kind: boardengine.KindProject, Beam: true, Status: done},
 		{Slug: "finished", Kind: boardengine.KindProject},

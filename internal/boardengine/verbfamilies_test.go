@@ -286,7 +286,7 @@ func TestPromoteVerbs(t *testing.T) {
 			}
 		})},
 		{name: "promote/facade persists a task and a repeat writes nothing", facade: func(t *testing.T, b *boardengine.Board, boardPath string) {
-			mustUpsertEntry(t, b, map[string]any{"slug": "idea", "title": "Idea", "labels": bugLabels})
+			mustUpsert(t, b, map[string]any{"slug": "idea", "title": "Idea", "labels": bugLabels})
 
 			promoted, err := b.Promote("idea")
 			if err != nil {
@@ -350,7 +350,7 @@ func TestPruneVerbs(t *testing.T) {
 			b, boardPath := newTestBoard(t, withSketchVocabulary)
 			// The entries are made before the store holds their slugs, which the store would refuse to make.
 			for _, slug := range []string{"plan", "plan-a", "plan-b"} {
-				mustUpsertEntry(t, b, map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": bugLabels})
+				mustUpsert(t, b, map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": bugLabels})
 			}
 			status := boardengine.StatusDone
 			for _, slug := range done {
@@ -443,7 +443,7 @@ func TestPruneVerbs(t *testing.T) {
 		}},
 		{name: "prune/facade removes a done entry and its design doc and keeps an abandoned one", facade: func(t *testing.T, b *boardengine.Board, boardPath string) {
 			for _, slug := range []string{"finished", "dropped"} {
-				mustUpsertEntry(t, b, map[string]any{"slug": slug, "title": slug, "labels": bugLabels, "body": "design of " + slug})
+				mustUpsert(t, b, map[string]any{"slug": slug, "title": slug, "labels": bugLabels, "body": "design of " + slug})
 			}
 			done, abandoned := "done", "abandoned"
 			if err := b.SetStatus("finished", &done); err != nil {

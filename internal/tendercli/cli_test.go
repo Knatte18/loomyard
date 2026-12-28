@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -489,9 +490,11 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 
 	// Under a standing Bolt hold, a resume of a slug with an entry of its own replaces it with a bolt-hold entry.
 	// A second resume then refuses.
-	hold := boardengine.Hold{Kind: boardengine.HoldKindAdopt, Machine: "oslo", At: time.Now().UTC(), Subjects: []boardengine.HoldSubject{{Subject: "root"}}}
-	if written, err := boardengine.WriteHold(h.BoardDir(), hold); err != nil || !written.Wrote {
-		t.Fatalf("WriteHold() = %+v, %v; want the hold written", written, err)
+	// The adopt takes another subject, since a run another machine owns is refused before its hold is read.
+	oslo := machinename.Identity{ID: "id-oslo", Name: "oslo"}
+	adopt := boardengine.AdoptRequest{Machine: oslo.Name, Identity: oslo, Slugs: []string{"away"}, Now: time.Now().UTC()}
+	if _, err := boardengine.WriteAdopt(h.BoardDir(), adopt); err != nil {
+		t.Fatalf("WriteAdopt() = %v; want nil", err)
 	}
 	geometry, err := hubgeom.PauseGeometry(h.Location)
 	if err != nil {

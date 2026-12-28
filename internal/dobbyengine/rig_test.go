@@ -1138,7 +1138,7 @@ type intakePost struct {
 type intakeHarness struct {
 	t       *testing.T
 	d       *daemon
-	shuttle *intakeagent.Shuttle
+	shuttle *shuttleengine.RoleShuttle
 	// runner is the shuttle runner under shuttle.
 	runner *shuttleengine.Runner
 	engine *shuttlefake.Engine
@@ -1182,7 +1182,7 @@ func newIntakeHarness(t *testing.T, intervalMin int) *intakeHarness {
 	runner := shuttleengine.NewRunner(reed, engines, runDir, runDir,
 		shuttleengine.Config{RunDir: t.TempDir(), RunTimeoutMin: 60, StartupTimeoutS: 30, Agents: shuttlefake.Agents(t)})
 	h := &intakeHarness{
-		t: t, shuttle: intakeagent.NewShuttle(runner, reed), runner: runner, engine: engine, reed: reed,
+		t: t, shuttle: shuttleengine.NewRoleShuttle(runner, reed, intakeagent.Role), runner: runner, engine: engine, reed: reed,
 		cfg:     Config{IntakeIntervalMin: intervalMin, TriageWaitH: 24},
 		entries: map[string]time.Time{},
 	}

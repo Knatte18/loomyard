@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -34,12 +35,10 @@ func TestReadRunPulled(t *testing.T) {
 	boardkit.InstallReplay(t)
 	writeStatus(t, h.Location, slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"})
 	second := hubforge.CloneSecond(t, h)
-	hold := boardengine.Hold{
-		Kind: boardengine.HoldKindAdopt, Machine: "oslo", At: time.Now().UTC(),
-		Subjects: []boardengine.HoldSubject{{Subject: "root"}},
-	}
-	if written, err := boardengine.WriteHold(second.BoardDir(), hold); err != nil || !written.Wrote {
-		t.Fatalf("WriteHold(second clone) = %+v, %v; want the hold written", written, err)
+	oslo := machinename.Identity{ID: "id-oslo", Name: "oslo"}
+	adopt := boardengine.AdoptRequest{Machine: oslo.Name, Identity: oslo, Prime: true, Now: time.Now().UTC()}
+	if _, err := boardengine.WriteAdopt(second.BoardDir(), adopt); err != nil {
+		t.Fatalf("WriteAdopt(second clone) = %v; want nil", err)
 	}
 
 	t.Run("ADirtyBoltReturnsTheWayForwardAndReadsNothing", func(t *testing.T) {

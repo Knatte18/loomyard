@@ -64,7 +64,7 @@ The lock column is what the site holds when the first push attempt runs.
 | Call site | Caller | Lock at the first attempt | Checkout |
 |---|---|---|---|
 | `boardengine.Sync` (`internal/boardengine/sync.go`) | detached `lym board sync` that every board write, `tendercli` and `hubreconcile` spawn | `board.push.lock` | `_bolt` |
-| `pushOwnerCommit` (`internal/boardengine/ownerset.go`) | `SetOwners`, `commitBoardWriteAndPush`, `Board.SetStatusPushed`; the `batten` claim and the landing's done mark | none | `_bolt` |
+| `pushOwnerCommit` (`internal/boardengine/ownerset.go`) | `pushedWrite.commitAndPush`, for `SetOwners`, `Board.SetStatusPushed` and the other pushed board writes; the `batten` claim and the landing's done mark | none | `_bolt` |
 | `newHubCommit` and the reconcile apply (`internal/configcli/hubwide.go`) | `lym config` edit and reconcile | none | `_bolt` |
 | `internal/fabriccli/shortname.go`, `internal/fabriccli/fabric.go` | shortname and hub-config verbs | none | `_bolt` |
 | `internal/fabricengine/clone.go` | `lym fabric clone` seed | none | `_bolt` |

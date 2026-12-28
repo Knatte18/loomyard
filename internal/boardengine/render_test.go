@@ -342,7 +342,7 @@ func TestRender_ParkMark(t *testing.T) {
 		{ID: 2, Handle: "T2", Slug: "own", Title: "Own", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Parked: "waits for a kernel"},
 		{ID: 3, Handle: "T3", Slug: "free", Title: "Free", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
 		{ID: 4, Handle: "T4", Slug: "drafty", Title: "Drafty", Kind: boardengine.KindTask, Labels: []string{"enhancement"},
-			Status: stringPtr(boardengine.StatusDraft), Parked: "waits for a design"},
+			Status: strPtr(boardengine.StatusDraft), Parked: "waits for a design"},
 	}
 	files, err := boardengine.Render(tasks, "", nil, boardengine.Outputs{Readme: "Home.md", DesignPrefix: "d-"}, renderTime)
 	if err != nil {

@@ -1,8 +1,6 @@
-// holdwrite.go holds the adopt hold's setters.
-// They are the plain hold write, the one-commit adopt write, and the fix and clear setters.
+// holdwrite.go holds the adopt hold's setters: the one-commit adopt write, and the fix and clear setters.
 //
-// WriteHold appends one hold in a pull-first Bolt commit and pushes it before it returns.
-// WriteAdopt writes the hold, the owners and this machine's registry entry in one such commit.
+// WriteAdopt writes the hold, the owners and this machine's registry entry in one pull-first Bolt commit.
 // FixHold and ClearHold turn this machine's hold into an adopt-fix hold and remove it, each pushed before it returns.
 
 package boardengine
@@ -10,7 +8,6 @@ package boardengine
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,76 +26,6 @@ func runHoldSetterHook(boardDir string) {
 	if hook, stored := holdSetterBeforePushHooks.LoadAndDelete(boardDir); stored {
 		hook.(func())()
 	}
-}
-
-// HoldWrite describes the outcome of a hold write.
-type HoldWrite struct {
-	// Wrote reports whether the hold was appended and pushed.
-	Wrote bool
-	// Standing is the hold of another machine that stands instead, nil when none does.
-	Standing *Hold
-}
-
-// WriteHold writes hold to the board at boardDir in one commit and pushes it before it returns.
-// A hold of another machine that stands is returned in Standing and nothing is written.
-// A hold of the same machine with the same kind and subjects already stands, so nothing is written and Standing is nil.
-// A hold of the same machine with another kind or other subjects is appended beside the standing one.
-// A hold another machine pushes in the meantime wins over this write.
-// A machine under a former name counts as the same machine.
-// The hold's Kind must be HoldKindAdopt or HoldKindAdoptFix, with a FixTask for the latter.
-// With origin unreachable, the error matches ErrOwnerOriginUnreachable under errors.Is.
-// BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
-func WriteHold(boardDir string, hold Hold) (HoldWrite, error) {
-	if hold.Kind != HoldKindAdopt && hold.Kind != HoldKindAdoptFix {
-		return HoldWrite{}, fmt.Errorf("board: the hold's Kind is %q, and a hold is %q or %q", hold.Kind, HoldKindAdopt, HoldKindAdoptFix)
-	}
-	if hold.Kind == HoldKindAdoptFix && hold.FixTask == "" {
-		return HoldWrite{}, fmt.Errorf("board: an %q hold names its fix task in FixTask, and this one has none", HoldKindAdoptFix)
-	}
-
-	var result HoldWrite
-	write := func() ([]string, error) {
-		store := NewStore(boardDir)
-		if err := store.Load(); err != nil {
-			return nil, err
-		}
-		standing, repeated := judgeHoldWrite(store.holds, store.machines.sameMachine, hold)
-		if standing != nil {
-			result.Standing = standing
-			return nil, nil
-		}
-		if repeated {
-			return nil, nil
-		}
-		store.holds = append(store.holds, hold)
-		paths, err := saveAndRenderOwnerWrite(boardDir, store)
-		if err != nil {
-			return nil, err
-		}
-		result.Wrote = true
-		return paths, nil
-	}
-	message := fmt.Sprintf("board: %s hold by %s", hold.Kind, hold.Machine)
-	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, nil); err != nil {
-		return HoldWrite{}, err
-	}
-	return result, nil
-}
-
-// judgeHoldWrite judges the write of hold against the holds that stand.
-// It returns the first hold of another machine as standing;
-// sameMachine decides whether two machine names are one machine.
-// With none, repeated reports whether a standing hold has hold's kind and the same subjects in the same order.
-func judgeHoldWrite(holds []Hold, sameMachine func(a, b string) bool, hold Hold) (standing *Hold, repeated bool) {
-	for _, held := range holds {
-		if !sameMachine(held.Machine, hold.Machine) {
-			return &held, false
-		}
-		if held.Kind == hold.Kind && slices.Equal(held.Subjects, hold.Subjects) {
-			repeated = true
-		}
-	}
-	return nil, repeated
 }
 
 // saveAndRenderOwnerWrite saves store and renders its board, and returns the board-relative paths the write changed.
@@ -193,7 +120,8 @@ func WriteAdopt(boardDir string, req AdoptRequest) (AdoptWrite, error) {
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: adopt by %s of %s", req.Machine, strings.Join(subjects, ", "))
-	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, req.BeforePush); err != nil {
+	pushed := pushedWrite{boardDir: boardDir, message: message, write: write, beforePush: req.BeforePush}
+	if err := pushed.commitAndPush(envSyncOptions(context.Background())); err != nil {
 		return AdoptWrite{}, err
 	}
 	owners, err := ReadOwners(boardDir)
@@ -227,7 +155,8 @@ func FixHold(boardDir string, here machinename.Identity, fixTask string, tries m
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: adopt-fix hold by %s for %s", here.Name, fixTask)
-	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
+	pushed := pushedWrite{boardDir: boardDir, message: message, write: write, beforePush: func() { runHoldSetterHook(boardDir) }}
+	if err := pushed.commitAndPush(envSyncOptions(context.Background())); err != nil {
 		return Hold{}, err
 	}
 	owners, err := ReadOwners(boardDir)
@@ -258,7 +187,8 @@ func ClearHold(boardDir string, here machinename.Identity) (bool, error) {
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: clear hold by %s", here.Name)
-	if err := commitBoardWriteAndPush(context.Background(), boardDir, message, write, func() { runHoldSetterHook(boardDir) }); err != nil {
+	pushed := pushedWrite{boardDir: boardDir, message: message, write: write, beforePush: func() { runHoldSetterHook(boardDir) }}
+	if err := pushed.commitAndPush(envSyncOptions(context.Background())); err != nil {
 		return false, err
 	}
 	if !cleared {

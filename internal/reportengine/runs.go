@@ -207,11 +207,11 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 			startedAt:    seed.StartedAt,
 		}
 		if !opts.joinOnly {
-			sourceFindings, err := row.readSources(src.Records, tag, batten, earlierCommitted)
+			found, err := row.readSources(src.Records, tag, batten, earlierCommitted, tag.Committed)
 			if err != nil {
 				return err
 			}
-			report.Findings = append(report.Findings, sourceFindings...)
+			report.Findings = append(report.Findings, slices.Concat(found.batten, found.wakes, found.stops, found.settles, found.rounds)...)
 		}
 		finalizeDone := slices.ContainsFunc(status.History, func(entry shedengine.HistoryEntry) bool {
 			return entry.Producer == loomshed.NameFinalize && entry.Outcome == shedengine.Done
@@ -227,25 +227,39 @@ func selectRuns(src Sources, opts Options, report *Report, batten *battenIndex) 
 	return nil
 }
 
-// readSources reads the run's batten snapshots from batten, and its wakes, stops, settles and rounds from the tag.
+// sourceFindings holds the findings of a run's records, each list from the source it is named for.
+type sourceFindings struct {
+	batten, wakes, stops, settles, rounds []Finding
+}
+
+// readSources reads the run's batten snapshots up to end from batten.
+// The wakes, stops, settles and rounds come from the commit of tag.
 // earlier is the commit time of the slug's previous archive tag, nil for its first.
 // It returns the findings of the records it reads.
-func (row *RunRow) readSources(records Reader, tag gitrepo.TagRef, batten *battenIndex, earlier *time.Time) ([]Finding, error) {
-	snapshots, recordCommit, findings, err := batten.snapshotsOfRun(row.Slug, tag.Name, earlier, row.startedAt, tag.Committed)
+func (row *RunRow) readSources(records Reader, tag gitrepo.TagRef, batten *battenIndex, earlier *time.Time, end time.Time) (sourceFindings, error) {
+	var found sourceFindings
+	snapshots, recordCommit, battenFindings, err := batten.snapshotsOfRun(row.Slug, tag.Name, earlier, row.startedAt, end)
 	if err != nil {
-		return nil, err
+		return sourceFindings{}, err
 	}
+	found.batten = battenFindings
 	row.battenSnapshots = snapshots
 	row.battenCommit = recordCommit
 	row.Sources[SourceBatten] = len(snapshots) > 0
-	for _, read := range []func(Reader, gitrepo.TagRef) ([]Finding, error){row.readWakes, row.readStops, row.readSettles, row.readRounds} {
-		readFindings, err := read(records, tag)
-		if err != nil {
-			return nil, err
+	for _, source := range []struct {
+		read     func(Reader, gitrepo.TagRef) ([]Finding, error)
+		findings *[]Finding
+	}{
+		{row.readWakes, &found.wakes},
+		{row.readStops, &found.stops},
+		{row.readSettles, &found.settles},
+		{row.readRounds, &found.rounds},
+	} {
+		if *source.findings, err = source.read(records, tag); err != nil {
+			return sourceFindings{}, err
 		}
-		findings = append(findings, readFindings...)
 	}
-	return findings, nil
+	return found, nil
 }
 
 // noFinalizeReason returns the reason of a partial run whose loom history holds no Finalize entry.

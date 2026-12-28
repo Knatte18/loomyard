@@ -25,7 +25,7 @@ func TestUpsertKindAndRetiredKeys(t *testing.T) {
 	s := boardengine.NewStore("")
 
 	_, err := s.UpsertTask(map[string]any{"slug": "a", "kind": "epic"})
-	if err == nil || !stringContains(err.Error(), "kind") {
+	if err == nil || !strings.Contains(err.Error(), "kind") {
 		t.Errorf("expected kind error, got %v", err)
 	}
 	if err := s.UpsertTasksBatch([]map[string]any{{"slug": "a", "kind": "epic"}}); err == nil {
@@ -35,7 +35,7 @@ func TestUpsertKindAndRetiredKeys(t *testing.T) {
 	for key, wantHint := range map[string]string{"tier": `"kind"`, "type": `"labels"`, "deferred": `"kind": "note"`,
 		"pull_request": `"pull_request": "<review|off|trail>"`, "notify_on_land": `"land_notice": "on"`} {
 		_, err = s.UpsertTask(map[string]any{"slug": "a", key: 1})
-		if err == nil || !stringContains(err.Error(), "unknown field") || !stringContains(err.Error(), wantHint) {
+		if err == nil || !strings.Contains(err.Error(), "unknown field") || !strings.Contains(err.Error(), wantHint) {
 			t.Errorf("key %q: expected unknown-field refusal naming %s, got %v", key, wantHint, err)
 		}
 	}
@@ -106,7 +106,7 @@ func TestKindDependencyRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := s.SetDeps("idea", []string{"x"})
-		if err == nil || !stringContains(err.Error(), "cycle detected") {
+		if err == nil || !strings.Contains(err.Error(), "cycle detected") {
 			t.Errorf("SetDeps(idea, [x]) error = %v; want a cycle refusal", err)
 		}
 		idea, _ := s.GetTask("idea")
@@ -134,7 +134,7 @@ func TestKindDependencyRules(t *testing.T) {
 		if _, err := s.UpsertTask(map[string]any{"slug": "x", "kind": "task", "depends_on": []string{"idea"}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SetStatus("idea", stringPtr("done")); err != nil {
+		if err := s.SetStatus("idea", strPtr("done")); err != nil {
 			t.Fatal(err)
 		}
 		for _, brief := range s.ListTasksBrief(nil) {
@@ -154,7 +154,7 @@ func TestKindDependencyRules(t *testing.T) {
 		} {
 			s := seed(t)
 			_, err := s.UpsertTask(map[string]any{"slug": "p", "kind": "project", field: value})
-			if err == nil || !stringContains(err.Error(), `"p"`) || !stringContains(err.Error(), field) {
+			if err == nil || !strings.Contains(err.Error(), `"p"`) || !strings.Contains(err.Error(), field) {
 				t.Errorf("project with %s: expected refusal naming p and the field, got %v", field, err)
 			}
 		}
@@ -167,7 +167,7 @@ func TestKindDependencyRules(t *testing.T) {
 		for _, kind := range []string{"task", "note"} {
 			for field, value := range map[string]any{"order": []string{"dep"}, "beam": true} {
 				fields := map[string]any{"slug": "x", "kind": kind, field: value}
-				if _, err := boardengine.NewTask(fields, 1); err == nil || !stringContains(err.Error(), field) {
+				if _, err := boardengine.NewTask(fields, 1); err == nil || !strings.Contains(err.Error(), field) {
 					t.Errorf("%s with %s: expected refusal naming the field, got %v", kind, field, err)
 				}
 			}
@@ -267,7 +267,7 @@ func TestRemoveTaskStripsTheSlugFromDependsOn(t *testing.T) {
 				t.Fatalf("%s: SetStatus(gone) error = %v; want nil", tt.name, err)
 			}
 			_, err := s.MergeTasks(tt.remove, tt.upsert, nil)
-			if (err != nil) != (tt.refusal != "") || (err != nil && !stringContains(err.Error(), tt.refusal)) {
+			if (err != nil) != (tt.refusal != "") || (err != nil && !strings.Contains(err.Error(), tt.refusal)) {
 				t.Errorf("%s: MergeTasks() error = %v; want a refusal holding %q, or nil when that is empty", tt.name, err, tt.refusal)
 			}
 			for slug, want := range map[string][]string{"waiting-task": tt.wantTask, "waiting-note": tt.wantNote} {
@@ -347,10 +347,10 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 			t.Fatalf("expected error for stray phase key")
 		}
 		wantSubstr := `unknown field: "phase"`
-		if !stringContains(err.Error(), wantSubstr) {
+		if !strings.Contains(err.Error(), wantSubstr) {
 			t.Errorf("expected error containing %q, got %v", wantSubstr, err)
 		}
-		if !stringContains(err.Error(), "status") {
+		if !strings.Contains(err.Error(), "status") {
 			t.Errorf("expected hint mentioning 'status', got %v", err)
 		}
 	})
@@ -364,7 +364,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected error for typo key 'titel'")
 		}
-		if !stringContains(err.Error(), `"titel"`) {
+		if !strings.Contains(err.Error(), `"titel"`) {
 			t.Errorf("expected error to name the offending key, got %v", err)
 		}
 	})
@@ -375,7 +375,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 			"slug":               "task1",
 			"record_body_sha256": "abc",
 		})
-		if err == nil || !stringContains(err.Error(), `unknown field: "record_body_sha256"`) {
+		if err == nil || !strings.Contains(err.Error(), `unknown field: "record_body_sha256"`) {
 			t.Errorf("expected unknown-field refusal naming record_body_sha256, got %v", err)
 		}
 	})
@@ -437,7 +437,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		}
 		member, _ := s.GetTask("member")
 		proj, _ := s.GetTask("proj")
-		if member.Project != "proj" || !sliceEqualStrings(proj.Order, []string{"member"}) {
+		if member.Project != "proj" || !slices.Equal(proj.Order, []string{"member"}) {
 			t.Errorf("stored member project %q, proj order %v; want proj and [member]", member.Project, proj.Order)
 		}
 	})
@@ -476,12 +476,12 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 				continue
 			}
 			for _, want := range tt.wantHas {
-				if !stringContains(err.Error(), want) {
+				if !strings.Contains(err.Error(), want) {
 					t.Errorf("%s: error = %q; want it to contain %q", tt.name, err, want)
 				}
 			}
 			for _, unwanted := range tt.wantNot {
-				if stringContains(err.Error(), unwanted) {
+				if strings.Contains(err.Error(), unwanted) {
 					t.Errorf("%s: error = %q; want it not to contain %q", tt.name, err, unwanted)
 				}
 			}
@@ -570,7 +570,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected error for batch with stray phase key")
 		}
-		if !stringContains(err.Error(), `"phase"`) {
+		if !strings.Contains(err.Error(), `"phase"`) {
 			t.Errorf("expected error naming 'phase', got %v", err)
 		}
 	})
@@ -585,7 +585,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected error for merge-upsert with stray phase key")
 		}
-		if !stringContains(err.Error(), `"phase"`) {
+		if !strings.Contains(err.Error(), `"phase"`) {
 			t.Errorf("expected error naming 'phase', got %v", err)
 		}
 	})
@@ -598,7 +598,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected error for group key via allowlist")
 		}
-		if !stringContains(err.Error(), `"group"`) {
+		if !strings.Contains(err.Error(), `"group"`) {
 			t.Errorf("expected error naming 'group', got %v", err)
 		}
 	})
@@ -611,7 +611,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected error for the beam_color key")
 		}
-		if !stringContains(err.Error(), `"beam_color"`) {
+		if !strings.Contains(err.Error(), `"beam_color"`) {
 			t.Errorf("expected error naming 'beam_color', got %v", err)
 		}
 	})
@@ -654,7 +654,7 @@ func TestUpsertFieldAllowlist(t *testing.T) {
 					}
 					err := entryPoint.write(s, map[string]any{"slug": "t1", "title": "T2", "owner_machine": tt.owner})
 					if tt.wantErr {
-						if err == nil || !stringContains(err.Error(), "lym adopt") || !stringContains(err.Error(), `"neve"`) {
+						if err == nil || !strings.Contains(err.Error(), "lym adopt") || !strings.Contains(err.Error(), `"neve"`) {
 							t.Fatalf("write error = %v; want a refusal naming the owner and `lym adopt`", err)
 						}
 						return
@@ -893,7 +893,7 @@ func TestMergeTasks(t *testing.T) {
 
 		s = seed(t)
 		_, err = s.MergeTasks([]string{"p"}, map[string]any{"slug": "z", "kind": "task"}, nil)
-		if err == nil || !stringContains(err.Error(), `"p"`) || !stringContains(err.Error(), "x, y") {
+		if err == nil || !strings.Contains(err.Error(), `"p"`) || !strings.Contains(err.Error(), "x, y") {
 			t.Errorf("MergeTasks removing p = %v; want a refusal naming p and the members x, y to move first", err)
 		}
 		if _, found := s.GetTask("p"); !found || len(s.Tasks()) != 3 {
@@ -907,7 +907,7 @@ func TestMergeTasks(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err := s.MergeTasks([]string{"gone"}, map[string]any{"slug": "p", "kind": "project", "beam": true}, nil)
-		if err == nil || !stringContains(err.Error(), "lym beam create p") {
+		if err == nil || !strings.Contains(err.Error(), "lym beam create p") {
 			t.Errorf("MergeTasks with beam true = %v; want a refusal naming lym beam create p", err)
 		}
 		if _, found := s.GetTask("gone"); !found || len(s.Tasks()) != 1 {
@@ -1005,7 +1005,7 @@ func TestMergeTasksSetStatusRollback(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected error when set_status targets non-existent slug")
 	}
-	if !stringContains(err.Error(), "task not found") {
+	if !strings.Contains(err.Error(), "task not found") {
 		t.Errorf("expected 'task not found' error, got %v", err)
 	}
 
@@ -1174,7 +1174,7 @@ func TestListAndFindReadmeOrder(t *testing.T) {
 			t.Fatalf("UpsertTask %v: %v", f, err)
 		}
 	}
-	if err := s.SetStatus("x-done", stringPtr("done")); err != nil {
+	if err := s.SetStatus("x-done", strPtr("done")); err != nil {
 		t.Fatalf("SetStatus: %v", err)
 	}
 
@@ -1680,29 +1680,6 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// sliceEqualStrings reports whether a and b hold the same strings in the same order.
-func sliceEqualStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// stringContains reports whether substr occurs within s.
-func stringContains(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
-}
-
 func TestFind(t *testing.T) {
 	tiergate.Require(t, 0)
 	s := boardengine.NewStore("")
@@ -1730,10 +1707,10 @@ func TestFind(t *testing.T) {
 		return out
 	}
 
-	if got := slugs(s.Find("NEEDLE", nil)); !sliceEqualStrings(got, []string{"b", "c", "d"}) {
+	if got := slugs(s.Find("NEEDLE", nil)); !slices.Equal(got, []string{"b", "c", "d"}) {
 		t.Errorf("title/brief/body match (done included) = %v", got)
 	}
-	if got := slugs(s.Find("ALPHA-SLUG", nil)); !sliceEqualStrings(got, []string{"alpha-slug"}) {
+	if got := slugs(s.Find("ALPHA-SLUG", nil)); !slices.Equal(got, []string{"alpha-slug"}) {
 		t.Errorf("slug match = %v", got)
 	}
 	got := s.Find("zzz", nil)
