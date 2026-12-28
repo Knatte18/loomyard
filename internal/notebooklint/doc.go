@@ -5,6 +5,7 @@
 // LintCommitRange finds each `.ipynb` file that the commits from a base to HEAD add or change.
 // It reads each one at HEAD with the repository's filters applied.
 // It reports each one that still holds outputs, is no notebook's JSON, or is older than nbformat 4.
+// A file with text after the notebook, such as a conflict marker, is no notebook's JSON.
 // StripChanged clears the outputs and execution counts of each notebook the working tree changes against a base.
 // It covers committed and uncommitted changes and untracked files, and rewrites only a notebook that held any.
 // A notebook the change leaves alone is never judged or rewritten, whatever outputs it holds.

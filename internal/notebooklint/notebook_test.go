@@ -80,18 +80,22 @@ func TestStripOutputs(t *testing.T) {
 		})
 	}
 
-	t.Run("Nbformat3_IsAnError", func(t *testing.T) {
-		t.Parallel()
-		v3 := `{"nbformat": 3, "worksheets": [{"cells": [{"cell_type": "code", "outputs": [{"output_type": "stream"}], "prompt_number": 1}]}]}`
-		if _, _, err := notebooklint.StripOutputs([]byte(v3)); err == nil || !strings.Contains(err.Error(), "nbformat 3 notebook") {
-			t.Errorf("StripOutputs(nbformat 3) error = %v; want one naming the nbformat 3 notebook", err)
-		}
-	})
-
-	t.Run("NotJSON_IsAnError", func(t *testing.T) {
-		t.Parallel()
-		if _, _, err := notebooklint.StripOutputs([]byte("not json")); err == nil || !strings.Contains(err.Error(), "not a notebook's JSON") {
-			t.Errorf("StripOutputs(not json) error = %v; want one saying it is not a notebook's JSON", err)
-		}
-	})
+	refused := []struct {
+		name      string
+		content   string
+		wantError string
+	}{
+		{"Nbformat3_IsAnError", `{"nbformat": 3, "worksheets": [{"cells": [{"cell_type": "code", "outputs": [{"output_type": "stream"}], "prompt_number": 1}]}]}`, "nbformat 3 notebook"},
+		{"NotJSON_IsAnError", "not json", "not a notebook's JSON"},
+		{"ConflictMarkerAfterTheNotebook_IsAnError", countOnly + "=======\n", "ends on line 25"},
+		{"SecondNotebookAfterTheNotebook_IsAnError", countOnly + leanNotebook, "ends on line 25"},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if _, _, err := notebooklint.StripOutputs([]byte(tt.content)); err == nil || !strings.Contains(err.Error(), tt.wantError) {
+				t.Errorf("StripOutputs() error = %v; want one containing %q", err, tt.wantError)
+			}
+		})
+	}
 }

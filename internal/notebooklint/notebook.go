@@ -5,7 +5,9 @@ package notebooklint
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 )
 
 // Keys and values of the nbformat JSON this package reads and writes.
@@ -24,13 +26,19 @@ const minimumNbformat = 4
 // nbformatIndent is the indent nbformat writes a notebook with, so a stripped notebook diffs only where it changed.
 const nbformatIndent = " "
 
-// parseNotebook decodes content as a notebook's top-level JSON object, keeping each number's text.
+// parseNotebook decodes content as one notebook's top-level JSON object, keeping each number's text.
+// Only whitespace may follow the object.
 func parseNotebook(content []byte) (map[string]any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.UseNumber()
 	var notebook map[string]any
 	if err := decoder.Decode(&notebook); err != nil {
 		return nil, fmt.Errorf("not a notebook's JSON: %w", err)
+	}
+	end := decoder.InputOffset()
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		line := 1 + bytes.Count(content[:end], []byte("\n"))
+		return nil, fmt.Errorf("not a notebook's JSON: other text follows the notebook, which ends on line %d", line)
 	}
 	// An nbformat 3 notebook keeps its cells under worksheets, which this package does not read.
 	if version, ok := notebook[nbformatKey].(json.Number); ok {
