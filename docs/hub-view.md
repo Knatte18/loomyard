@@ -215,7 +215,7 @@ and its filter is part of the page's URL.
 | `hubs` | 4×2 | every hub of the machine as one row: its name, linked to its page and with its path on hover, its runs in flight, the halted ones among them, the count of inbox items the operator settles, linked to the hub's `Now` layout, and the [level](#levels-and-switches) of its prime; why a hub or its runs cannot be read, in place of the figures; filters to the unreadable ones |
 | `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, with their progress, and the gate failures that still stand; on every hub's page, one group of the runs this machine runs for its peers; filters by state, where `ended` lists every run that ended, newest first. A tile of two rows shows only the runs in flight |
 | `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which filters the tile to its kind |
-| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle when paired with the hub and how to pair it when not; the connected farm's slots, holders, threads, disk and RAM root; where the hub asks a farm to keep its files; below them this machine's peers with their links. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
+| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle; the connected farm's slots, holders, threads, disk and RAM root; where the hub asks a farm to keep its files; below them this machine's peers with their links. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
 | `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
@@ -290,11 +290,9 @@ and its RAM root's free space with the bound on the caches there.
 These are the `disk_root` and `ram_root` of `lym gate status`.
 It shows `gate.farm.storage`, where the hub asks a farm to keep its files: `disk` or `ram`.
 A farm machine that allows no disk keeps them in RAM all the same, and then reports no disk root.
-It lists every farm machine of this machine by its machine name.
-A machine not paired with the hub shows how the hub becomes paired with it,
-and one whose record does not read shows why.
+It lists every farm machine of this machine by its machine name, and one whose throttle does not read shows why.
+Each is paired with every hub, so a hub shows its switches before its first gate call too.
 A run of another hub's worktree, holding or waiting, shows without its name.
-For a hub no farm machine is paired with, the panel shows its machines alone, with no state or switch.
 For a machine with no farm machine, it says how to pair one and shows no state or switch.
 Below these, every hub's panel lists the peers of this machine's peer record:
 whether each is linked now, directly or through which machine, or why not where a cause is known,

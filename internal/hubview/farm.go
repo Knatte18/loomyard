@@ -1,5 +1,5 @@
 // farm.go implements the panel of the page hub's farm.
-// It shows the farm's state and queue, this machine's peers, and its farm machines with whether each is paired with the hub.
+// It shows the farm's state and queue, this machine's peers, and its farm machines with their throttles.
 // Its switches throttle a machine, turn the farm on or off and pick where tier runs go.
 
 package hubview
@@ -86,12 +86,6 @@ type FarmPeerRow struct {
 type FarmMachineRow struct {
 	// Name is the farm machine's machine name.
 	Name string
-	// SSHAddress is the host and port of the machine's SSH destination, empty when its record names none.
-	SSHAddress string
-	// Paired reports that the machine is paired with the hub.
-	Paired bool
-	// RecordCause is why the machine's record does not read, and empty when it reads.
-	RecordCause string
 	// ThrottledUntil is when the machine's throttle ends, zero while none holds.
 	ThrottledUntil time.Time
 	// Cause is why the machine's throttle record does not read, and empty when it reads.
@@ -103,14 +97,10 @@ type farmPanel struct{}
 
 // farmMachineView is one farm machine as the panel shows it.
 type farmMachineView struct {
-	Name string
-	// Paired reports that the machine is paired with the hub,
-	// and SSHAddress names it where it is not.
-	Paired     bool
-	SSHAddress string
-	Until      string
-	Cause      string
-	Throttle   actionStatus
+	Name     string
+	Until    string
+	Cause    string
+	Throttle actionStatus
 	// Connected reports that the listener's farm is this machine.
 	Connected bool
 	Slots     int
@@ -124,9 +114,8 @@ type farmPage struct {
 	Compact bool
 	// Cause is why the farm's facts cannot be read, and empty when they read.
 	Cause string
-	// Unpaired reports that no farm machine is paired with this machine, and HubPaired that one is paired with the hub.
-	Unpaired  bool
-	HubPaired bool
+	// Unpaired reports that no farm machine is paired with this machine.
+	Unpaired bool
 	// State is the farm's state: up, idle or down.
 	State string
 	// Idle and Down, why the farm takes no run, are shown while the farm is on.
@@ -166,7 +155,7 @@ func (farmPanel) Smallest() Size {
 
 // Render implements Panel.
 // A tile of two rows shows the farm's state, the farm switch, one line per machine and one line per peer.
-// A hub no farm machine is paired with shows its machines alone, each naming how it becomes paired with the hub.
+// On a machine that no farm machine is paired with, it says how to pair one instead.
 // Below them every hub shows this machine's peers.
 func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	page := farmPage{
@@ -193,21 +182,11 @@ func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 		return markup.Execute(w, page)
 	}
 	for _, machine := range facts.Machines {
-		view := farmMachineView{Name: machine.Name, Paired: machine.Paired, SSHAddress: machine.SSHAddress, Cause: machine.Cause}
-		if machine.RecordCause != "" {
-			view.Cause = "its record cannot be read: " + machine.RecordCause
-		}
-		if machine.Paired {
-			page.HubPaired = true
-			view.Throttle = switchStatus(request, throttleKey(machine.Name))
-			if !machine.ThrottledUntil.IsZero() {
-				view.Until = machine.ThrottledUntil.Local().Format("Mon 15:04")
-			}
+		view := farmMachineView{Name: machine.Name, Cause: machine.Cause, Throttle: switchStatus(request, throttleKey(machine.Name))}
+		if !machine.ThrottledUntil.IsZero() {
+			view.Until = machine.ThrottledUntil.Local().Format("Mon 15:04")
 		}
 		page.Machines = append(page.Machines, view)
-	}
-	if !page.HubPaired {
-		return markup.Execute(w, page)
 	}
 
 	state, down, queue, err := readFarmState(request.Hub)
@@ -306,12 +285,9 @@ func farmResources(queue farmQueue) string {
 }
 
 // connectedRow returns the index of the machine of machines that the connected farm named host is, or -1.
-// Only a machine paired with the hub is a candidate,
-// and the farm is matched by its machine name.
+// The farm is matched by its machine name.
 func connectedRow(machines []FarmMachineRow, host string) int {
-	return slices.IndexFunc(machines, func(machine FarmMachineRow) bool {
-		return machine.Paired && strings.EqualFold(machine.Name, host)
-	})
+	return slices.IndexFunc(machines, func(machine FarmMachineRow) bool { return strings.EqualFold(machine.Name, host) })
 }
 
 // farmEntryLine returns the line of one run of the farm's queue at now.

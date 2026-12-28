@@ -6,11 +6,9 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -22,9 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
@@ -737,105 +733,9 @@ func TestChoosePeerFarm(t *testing.T) {
 	}
 }
 
-func TestRecordFarmMachines(t *testing.T) {
+func TestReadyHubForFarmRecordsANewHubAndSignalsItsListener(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const destination, otherDestination = "ssh://lymfarm@[fe80::1]:2222", "ssh://lymfarm@septim:2223"
-	stateDir, hubs := t.TempDir(), t.TempDir()
-	hubA, hubB := filepath.Join(hubs, "a"), filepath.Join(hubs, "b")
-	for _, hub := range []string{hubA, hubB} {
-		if err := os.Mkdir(hub, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The peer with no destination is one that serves as its own user.
-	live := []farmcore.PeerEntry{{Name: "farm-a", Destination: destination}, {Name: "own", OwnUser: true}}
-	recordPath := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "farm-a", lymdirs.FarmMachineRecordName)
-	// An earlier build kept the machine under its SSH host and port, with a throttle in force.
-	earlier := writeFarmMachineRecord(t, stateDir, "fe80__1-2222", "", filepath.Join(hubs, "gone"))
-	until := time.Date(2026, 12, 13, 14, 0, 0, 0, time.UTC)
-	if _, err := setFarmThrottle(stateDir, "", earlier.name, until); err != nil {
-		t.Fatal(err)
-	}
-	recorded := func() farmMachine {
-		t.Helper()
-		machine, _, err := state.ReadJSON[farmMachine](recordPath, recordPath+".lock")
-		if err != nil {
-			t.Fatalf("read the farm machine's record: %v", err)
-		}
-		return machine
-	}
-
-	// While a run holds the throttle slot the directory stays,
-	// and the hub is recorded in it.
-	slot, acquired, err := lock.TryAcquireWriteLock(filepath.Join(earlier.dir, lymdirs.FarmThrottleSlotLockName))
-	if err != nil || !acquired {
-		t.Fatalf("TryAcquireWriteLock() of the throttle slot = %v, %v; want the slot", acquired, err)
-	}
-	recordFarmMachines(stateDir, hubA, live)
-	held, err := earlier.record()
-	if _, listed := held.Packages[hubA]; err != nil || !listed {
-		t.Errorf("record in the earlier directory = %+v, %v; want it to list hub a", held, err)
-	}
-	if _, err := os.Stat(filepath.Dir(recordPath)); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("stat of the directory under the machine name = %v; want none while the slot is held", err)
-	}
-	if err := slot.Release(); err != nil {
-		t.Fatalf("Release() = %v", err)
-	}
-
-	recordFarmMachines(stateDir, hubA, live)
-	recordFarmMachines(stateDir, hubB, live)
-
-	want := farmMachine{SSH: destination, Packages: map[string][]string{hubA: {}, hubB: {}}}
-	if got := recorded(); !reflect.DeepEqual(got, want) {
-		t.Errorf("record after two hubs' calls = %+v; want %+v", got, want)
-	}
-	if throttle, err := gateslot.ReadFarmThrottle(filepath.Dir(recordPath)); err != nil || !throttle.Until.Equal(until) {
-		t.Errorf("throttle under the machine name = %+v, %v; want the earlier directory's until %s", throttle, err, until)
-	}
-	if _, err := os.Stat(earlier.dir); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("stat of the earlier directory = %v; want it moved", err)
-	}
-
-	// A call whose hub the record already lists writes nothing, so a hub that is gone stays in it.
-	if err := os.Remove(hubB); err != nil {
-		t.Fatal(err)
-	}
-	recordFarmMachines(stateDir, hubA, live)
-	if got := recorded(); !reflect.DeepEqual(got, want) {
-		t.Errorf("record after a listed hub's call = %+v; want it unchanged %+v", got, want)
-	}
-
-	// A write drops the hub that is gone,
-	// and a second farm machine leaves the first one's record in place.
-	recordFarmMachines(stateDir, hubA, []farmcore.PeerEntry{{Name: "farm-b", Destination: otherDestination}})
-	hubC := filepath.Join(hubs, "c")
-	if err := os.Mkdir(hubC, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	recordFarmMachines(stateDir, hubC, live)
-	if got, want := recorded().Packages, map[string][]string{hubA: {}, hubC: {}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("record after hub b was removed = %q; want %q", got, want)
-	}
-	machines, err := listPairedFarmMachines(stateDir)
-	var names []string
-	for _, machine := range hubFarmMachines(machines, hubA) {
-		names = append(names, machine.name)
-	}
-	if wantNames := []string{"farm-a", "farm-b"}; err != nil || !slices.Equal(names, wantNames) {
-		t.Errorf("hubFarmMachines() = %q, %v; want %q", names, err, wantNames)
-	}
-
-	if err := os.WriteFile(recordPath, []byte("not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	recordFarmMachines(stateDir, hubA, live)
-	if data, err := os.ReadFile(recordPath); err != nil || string(data) != "not json" {
-		t.Errorf("an unreadable record = %q, %v; want it left as it was", data, err)
-	}
-
-	// A hub that was never started enters the record of hubs, and the peer service hears of its running listener.
 	userState, err := standalonestate.UserStateDir()
 	if err != nil {
 		t.Fatal(err)
@@ -863,7 +763,7 @@ func TestRecordFarmMachines(t *testing.T) {
 	}
 	farmkit.Listen(t, farmPaths(location))
 	var stderr bytes.Buffer
-	readyHubForFarm(location, nil, &stderr)
+	readyHubForFarm(location, &stderr)
 	entry, listed, err := hubregistry.Records{StateDir: userState}.Find(location.HubPath)
 	if err != nil || !listed || entry.Shortname != "zz" || entry.SocketPath == "" {
 		t.Errorf("Find() after a new hub's call = %+v, %v, %v; want it listed as zz with its socket, stderr %q", entry, listed, err, stderr.String())

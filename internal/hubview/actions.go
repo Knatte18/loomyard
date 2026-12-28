@@ -93,7 +93,7 @@ type actionSpec struct {
 	// kind is the inbox kind of the item the action serves.
 	// It is empty for a switch, which serves the hub and runs in its prime.
 	kind InboxKind
-	// onMachine marks a switch of one farm machine paired with the hub, named by the form and put after the verb.
+	// onMachine marks a switch of one farm machine paired with this machine, named by the form and put after the verb.
 	onMachine bool
 	// onRun marks an action of the Runs layout on the run in flight the form names, whatever its inbox items.
 	onRun bool
@@ -188,7 +188,7 @@ func placementArgs(_ InboxItem, form url.Values) (actionArgs, error) {
 	return actionArgs{words: []string{beamsetting.GateHostKey + "=" + value, "--why", ViewWhy}}, nil
 }
 
-// checkMachine refuses a machine that is none of the farm machines paired with hub.
+// checkMachine refuses a machine that is none of the farm machines hub's panel lists.
 func checkMachine(hub Hub, machine string) error {
 	var facts FarmFacts
 	if hub.ReadFarm != nil {
@@ -197,8 +197,8 @@ func checkMachine(hub Hub, machine string) error {
 			return fmt.Errorf("the farm of this hub cannot be read: %w", err)
 		}
 	}
-	if !slices.ContainsFunc(facts.Machines, func(row FarmMachineRow) bool { return row.Name == machine && row.Paired }) {
-		return fmt.Errorf("no farm machine %q is paired with this hub; refresh the page for the ones that are", machine)
+	if !slices.ContainsFunc(facts.Machines, func(row FarmMachineRow) bool { return row.Name == machine }) {
+		return fmt.Errorf("no farm machine %q is paired with this machine; refresh the page for the ones that are", machine)
 	}
 	return nil
 }

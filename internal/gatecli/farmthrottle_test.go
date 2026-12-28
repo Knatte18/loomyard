@@ -1,6 +1,6 @@
 // farmthrottle_test.go covers the farm machine throttle.
-// It covers which farm machine a name or a hub picks, the throttle a hub's runs are under,
-// the one slot a throttled machine gives this machine, and the farm field of reed's status bar.
+// It covers which farm machine a name picks and whose throttle a record is, also after a rename.
+// It also covers the one slot a throttled machine gives this machine, and the farm field of reed's status bar.
 
 package gatecli
 
@@ -13,152 +13,165 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmcore"
 )
-
-// writeFarmMachineRecord writes the record of the farm machine name under stateDir that lists hubs as paired.
-// The record's SSH field is destination, which may be empty.
-func writeFarmMachineRecord(t *testing.T, stateDir, name, destination string, hubs ...string) pairedFarmMachine {
-	t.Helper()
-	dir := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
-	record := farmMachine{SSH: destination, Packages: map[string][]string{}}
-	for _, hub := range hubs {
-		record.Packages[hub] = nil
-	}
-	path := filepath.Join(dir, lymdirs.FarmMachineRecordName)
-	if err := state.WriteJSON(path, path+".lock", record); err != nil {
-		t.Fatalf("write the farm machine record %s: %v", path, err)
-	}
-	return pairedFarmMachine{name: name, dir: dir}
-}
 
 func TestPickFarmMachine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	neve := pairedFarmMachine{name: "neve", dir: "/state/neve"}
-	septim := pairedFarmMachine{name: "septim", dir: "/state/septim"}
+	neve := farmMachine{name: "neve", dir: "/state/neve"}
+	septim := farmMachine{name: "septim", dir: "/state/septim"}
 	tests := []struct {
 		name     string
-		machines []pairedFarmMachine
+		machines []farmMachine
 		asked    string
-		hub      []pairedFarmMachine
-		want     pairedFarmMachine
+		want     farmMachine
 		wantErr  bool
 	}{
-		{"NoNameTakesTheOneMachine", []pairedFarmMachine{neve}, "", nil, neve, false},
-		{"NoNameTakesTheHubsMachine", []pairedFarmMachine{neve, septim}, "", []pairedFarmMachine{septim}, septim, false},
-		{"NoNameAmongSeveralIsRefused", []pairedFarmMachine{neve, septim}, "", nil, pairedFarmMachine{}, true},
-		{"TheMachineNamePicks", []pairedFarmMachine{neve, septim}, "septim", nil, septim, false},
-		{"AnUnknownNameIsRefused", []pairedFarmMachine{neve}, "octavia", nil, pairedFarmMachine{}, true},
-		{"NoMachineIsRefused", nil, "", nil, pairedFarmMachine{}, true},
+		{"NoNameTakesTheOneMachine", []farmMachine{neve}, "", neve, false},
+		{"NoNameAmongSeveralIsRefused", []farmMachine{neve, septim}, "", farmMachine{}, true},
+		{"TheMachineNamePicks", []farmMachine{neve, septim}, "septim", septim, false},
+		{"AnUnknownNameIsRefused", []farmMachine{neve}, "octavia", farmMachine{}, true},
+		{"NoMachineIsRefused", nil, "", farmMachine{}, true},
+	}
+	for _, tt := range tests {
+		got, err := pickFarmMachine(tt.machines, tt.asked)
+		if (err != nil) != tt.wantErr || !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: pickFarmMachine(%q) = %+v, %v; want %+v, error %v", tt.name, tt.asked, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
+func TestAThrottleIsListedAndSetPerFarmMachine(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	stateDir := t.TempDir()
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	until := now.Add(4 * time.Hour)
+	machines, err := farmMachinesOf(stateDir, []farmcore.PeerEntry{
+		{Name: "neve", PublicKey: "key-neve", Destination: "ssh://lymfarm@neve.lan:2222"},
+		{Name: "own", PublicKey: "key-own", OwnUser: true},
+		{Name: "septim", PublicKey: "key-septim", Destination: "ssh://lymfarm@septim.lan:2222"},
+	})
+	if err != nil {
+		t.Fatalf("farmMachinesOf() = %v", err)
+	}
+	listed := func(step string, at time.Time, want []map[string]any) {
+		t.Helper()
+		if got := farmThrottles(machines, at); !reflect.DeepEqual(got, want) {
+			t.Errorf("farmThrottles() %s = %v; want %v", step, got, want)
+		}
+	}
+	set := func(name string, until time.Time) {
+		t.Helper()
+		if _, err := setFarmThrottle(machines, name, until); err != nil {
+			t.Fatalf("setFarmThrottle(%s) = %v", name, err)
+		}
+	}
+	none := []map[string]any{{"machine": "neve", "throttled": false}, {"machine": "septim", "throttled": false}}
+
+	listed("before any throttle", now, none)
+	set("neve", until)
+	listed("under neve's throttle", now, []map[string]any{
+		{"machine": "neve", "throttled": true, "until": "2026-12-13T14:00:00Z"}, {"machine": "septim", "throttled": false},
+	})
+	listed("at the throttle's end", until, none)
+	set("neve", time.Time{})
+	listed("after off", now, none)
+
+	set("septim", until)
+	set("neve", until)
+	if err := os.WriteFile(gateslot.FarmThrottlePath(machines[0].dir), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := throttleOf(machines, now); err == nil || !reflect.DeepEqual(got.machine, machines[1]) {
+		t.Errorf("throttleOf() beside an unreadable record = %+v, %v; want septim's throttle and the record's error", got, err)
+	}
+	if got := farmThrottles(machines, now); len(got) != 2 || got[0]["error"] == nil {
+		t.Errorf("farmThrottles() over an unreadable record = %v; want neve listed with an error", got)
+	}
+	set("neve", time.Time{})
+	set("septim", time.Time{})
+	listed("after off over an unreadable record", now, none)
+}
+
+func TestAThrottleFollowsItsFarmMachineThroughARename(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const (
+		inForce = `{"until": "2026-12-13T14:00:00Z"}`
+		keyed   = `{"until": "2026-12-13T14:00:00Z", "public_key": "key-septim"}`
+		ended   = `{"until": "2026-12-13T09:00:00Z", "public_key": "key-septim"}`
+		paired  = `{"ssh": "ssh://lymfarm@septim.lan:2222", "packages": {"/hubs/a": []}}`
+	)
+	septim := farmcore.PeerEntry{Name: "septim", PublicKey: "key-septim", Destination: "ssh://lymfarm@septim.lan:2222"}
+	other := farmcore.PeerEntry{Name: "other", PublicKey: "key-other", Destination: "ssh://lymfarm@other.lan:2222"}
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		// files are the files of the farm machine directories, by their path below them.
+		files map[string]string
+		live  []farmcore.PeerEntry
+		// want is the machine whose throttle holds, empty for none.
+		want string
+	}{
+		{"ARenamedMachineIsKnownByItsKey", map[string]string{"old/throttle.json": keyed}, []farmcore.PeerEntry{other, septim}, "septim"},
+		{"AThrottleStaysWithItsMachineWhenAnotherTakesTheName", map[string]string{"old/throttle.json": keyed},
+			[]farmcore.PeerEntry{{Name: "old", PublicKey: "key-other", Destination: other.Destination}, septim}, "septim"},
+		{"AnEarlierBuildsThrottleHoldsUnderTheMachinesName",
+			map[string]string{"septim/throttle.json": inForce, "septim/machine.json": paired}, []farmcore.PeerEntry{other, septim}, "septim"},
+		{"AnEarlierBuildsThrottleOfARenamedMachineIsKnownByItsDestination",
+			map[string]string{"old/throttle.json": inForce, "old/machine.json": paired}, []farmcore.PeerEntry{other, septim}, "septim"},
+		{"AnEndedThrottleUnderTheNewNameHidesNone",
+			map[string]string{"septim/throttle.json": ended, "old/throttle.json": keyed}, []farmcore.PeerEntry{septim}, "septim"},
+		{"AnUnlinkedMachinesThrottleHoldsOverNoOther",
+			map[string]string{"septim/throttle.json": keyed, "septim/machine.json": paired}, []farmcore.PeerEntry{other}, ""},
+		{"AnEarlierBuildsThrottleWithNoReadableRecordHoldsOverNone",
+			map[string]string{"old/throttle.json": inForce, "old/machine.json": "not json"}, []farmcore.PeerEntry{septim}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := pickFarmMachine(tt.machines, tt.asked, tt.hub)
-			if (err != nil) != tt.wantErr || got != tt.want {
-				t.Errorf("pickFarmMachine(%q) = %+v, %v; want %+v, error %v", tt.asked, got, err, tt.want, tt.wantErr)
+			stateDir := t.TempDir()
+			for name, content := range tt.files {
+				path := filepath.Join(stateDir, "farm-machines", filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			holding := func() string {
+				t.Helper()
+				machines, err := farmMachinesOf(stateDir, tt.live)
+				if err != nil || len(machines) != len(tt.live) {
+					t.Fatalf("farmMachinesOf() = %+v, %v; want the %d live peers", machines, err, len(tt.live))
+				}
+				throttle, err := throttleOf(machines, now)
+				if err != nil {
+					t.Fatalf("throttleOf() = %v", err)
+				}
+				return throttle.machine.name
+			}
+			if got := holding(); got != tt.want {
+				t.Fatalf("throttled machine = %q; want %q", got, tt.want)
+			}
+			if tt.want == "" {
+				return
+			}
+			machines, err := farmMachinesOf(stateDir, tt.live)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := setFarmThrottle(machines, tt.want, time.Time{}); err != nil {
+				t.Fatalf("setFarmThrottle() off = %v", err)
+			}
+			if got := holding(); got != "" {
+				t.Errorf("throttled machine after off = %q; want none", got)
 			}
 		})
-	}
-}
-
-func TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	stateDir := t.TempDir()
-	if got, err := FarmMachines(stateDir, "/hubs/a"); err != nil || len(got) != 0 {
-		t.Errorf("FarmMachines() with no machine = %+v, %v; want none", got, err)
-	}
-	neve := writeFarmMachineRecord(t, stateDir, "neve", "ssh://lymfarm@neve.local:2222", "/hubs/a")
-	septim := writeFarmMachineRecord(t, stateDir, "septim", "", "/hubs/b")
-	unread := writeFarmMachineRecord(t, stateDir, "octavia", "", "/hubs/a")
-	if err := os.WriteFile(filepath.Join(unread.dir, lymdirs.FarmMachineRecordName), []byte("not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := FarmMachines(stateDir, "/hubs/a")
-	if err != nil || len(got) != 3 {
-		t.Fatalf("FarmMachines(a) = %+v, %v; want three machines", got, err)
-	}
-	want := []FarmMachine{
-		{Name: neve.name, Dir: neve.dir, SSHAddress: "neve.local:2222", PairedWithHub: true},
-		{Name: unread.name, Dir: unread.dir, RecordCause: got[1].RecordCause},
-		{Name: septim.name, Dir: septim.dir},
-	}
-	if !reflect.DeepEqual(got, want) || got[1].RecordCause == "" {
-		t.Errorf("FarmMachines(a) = %+v; want %+v, the unread record with its cause", got, want)
-	}
-}
-
-func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	stateDir := t.TempDir()
-	const (
-		neveAt   = "ssh://lymfarm@neve.local:2222"
-		septimAt = "ssh://lymfarm@septim.local:2222"
-		brokenAt = "ssh://lymfarm@broken.local:2222"
-	)
-	neve := writeFarmMachineRecord(t, stateDir, "neve", neveAt, "/hubs/a")
-	writeFarmMachineRecord(t, stateDir, "septim", septimAt, "/hubs/b")
-	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
-	until := now.Add(4 * time.Hour)
-
-	if _, err := setFarmThrottle(stateDir, "/hubs/a", "", until); err != nil {
-		t.Fatalf("setFarmThrottle() inside the hub = %v; want it to pick the hub's farm machine", err)
-	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || !reflect.DeepEqual(got, activeThrottle{machine: neve, until: until}) {
-		t.Errorf("hubThrottle(a, neve) = %+v, %v; want neve's throttle until %s", got, err, until)
-	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", septimAt, now); err != nil || got.on() {
-		t.Errorf("hubThrottle(a, septim) = %+v, %v; want none, since a is paired with no machine at that destination", got, err)
-	}
-	if got, err := hubThrottle(stateDir, "/hubs/b", septimAt, now); err != nil || got.on() {
-		t.Errorf("hubThrottle(b) = %+v, %v; want none, since b's farm machine is not throttled", got, err)
-	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, until); err != nil || got.on() {
-		t.Errorf("hubThrottle(a) at the throttle's end = %+v, %v; want none", got, err)
-	}
-	wantListed := []map[string]any{
-		{"machine": "neve", "throttled": true, "until": until.Format(time.RFC3339)},
-		{"machine": "septim", "throttled": false},
-	}
-	if got, err := farmThrottles(stateDir, now); err != nil || !reflect.DeepEqual(got, wantListed) {
-		t.Errorf("farmThrottles() = %v, %v; want %v", got, err, wantListed)
-	}
-
-	if _, err := setFarmThrottle(stateDir, "", "neve", time.Time{}); err != nil {
-		t.Fatalf("setFarmThrottle() off = %v", err)
-	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || got.on() {
-		t.Errorf("hubThrottle(a) after off = %+v, %v; want none", got, err)
-	}
-
-	broken := writeFarmMachineRecord(t, stateDir, "0broken", brokenAt, "/hubs/a")
-	if err := os.WriteFile(gateslot.FarmThrottlePath(broken.dir), []byte("not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := setFarmThrottle(stateDir, "", "neve", until); err != nil {
-		t.Fatalf("setFarmThrottle() on = %v", err)
-	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || got.machine != neve {
-		t.Errorf("hubThrottle(a, neve) beside an unreadable record = %+v, %v; want neve's throttle and no error, since the destination names neve alone", got, err)
-	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", brokenAt, now); err == nil || got.on() {
-		t.Errorf("hubThrottle(a, broken) = %+v, %v; want none and the record's error", got, err)
-	}
-	if got, err := farmThrottles(stateDir, now); err != nil || len(got) != 3 || got[0]["error"] == nil {
-		t.Errorf("farmThrottles() over an unreadable record = %v, %v; want it listed with an error", got, err)
-	}
-	if _, err := setFarmThrottle(stateDir, "", "0broken", time.Time{}); err != nil {
-		t.Fatalf("setFarmThrottle() off over an unreadable record = %v", err)
-	}
-	wantRepaired := map[string]any{"machine": "0broken", "throttled": false}
-	if got, err := farmThrottles(stateDir, now); err != nil || len(got) != 3 || !reflect.DeepEqual(got[0], wantRepaired) {
-		t.Errorf("farmThrottles() after off = %v, %v; want %v first", got, err, wantRepaired)
 	}
 }
 
@@ -196,7 +209,7 @@ func TestFarmBarText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.Local)
-	neve := pairedFarmMachine{name: "neve", dir: "/state/neve"}
+	neve := farmMachine{name: "neve", dir: "/state/neve"}
 	tests := []struct {
 		name      string
 		farmState string

@@ -25,15 +25,20 @@ import (
 )
 
 // resolvePeer returns the peers this machine's hubs send their farm runs to, chosen from its peer record.
-// A peer serves as its own user when it said so over the link.
 func resolvePeer() (farmcore.PeerChoice, error) {
-	machine, err := machinename.Name()
-	if err != nil {
-		return farmcore.PeerChoice{}, fmt.Errorf("read this machine's name: %w", err)
-	}
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return farmcore.PeerChoice{}, err
+	}
+	return resolvePeerIn(dirs)
+}
+
+// resolvePeerIn returns the peers this machine's hubs send their farm runs to, chosen from the peer record of dirs.
+// A peer serves as its own user when it said so over the link.
+func resolvePeerIn(dirs peerengine.Dirs) (farmcore.PeerChoice, error) {
+	machine, err := machinename.Name()
+	if err != nil {
+		return farmcore.PeerChoice{}, fmt.Errorf("read this machine's name: %w", err)
 	}
 	record, err := peerengine.ReadRecord(dirs)
 	if err != nil {
@@ -42,7 +47,8 @@ func resolvePeer() (farmcore.PeerChoice, error) {
 	entries := make([]farmcore.PeerEntry, len(record.Peers))
 	for i, peer := range record.Peers {
 		entries[i] = farmcore.PeerEntry{
-			Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser, Farms: peer.Farms, BlockedBy: peer.BlockedBy,
+			Name: peer.Name, PublicKey: peer.PublicKey, Destination: peer.SSH,
+			OwnUser: peer.Mode == peerengine.ModeOwnUser, Farms: peer.Farms, BlockedBy: peer.BlockedBy,
 		}
 	}
 	return farmcore.ChoosePeer(farmcore.PeerFacts{

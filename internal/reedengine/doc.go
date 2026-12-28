@@ -229,7 +229,7 @@
 // The farm field says whether the hub's farm is up, the prime's beam.gate_host and the farm machine's throttle;
 // a click on it runs `lym gate farm throttle on`, or `off` while the field shows the throttle.
 // A click on a toggle writes the bar signal BarSignalFileName.
-// So does a change of a farm machine's throttle, in every hub paired with the machine.
+// So does a change of a farm machine's throttle, in every hub of this machine's record of hubs.
 // Each writes it through RequestBarRefresh, and the push wakes on it.
 // The push also wakes on the discover signal, after which it sets every field again.
 //

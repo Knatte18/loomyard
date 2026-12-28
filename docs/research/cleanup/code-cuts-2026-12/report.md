@@ -35,7 +35,8 @@ outcome: >-
   the table that sorts plan references with the log lines on bound plan handles (`cuts-ref-shape-table`),
   and fabric's hub-wide pull, three flags, stored commit pairs, records side of a merge, second status reader
   and rewrite of `fabric.warp_exclude` (`cuts-fabric-choices`),
-  and the wait loop's check on itself (`cuts-launch-wiring`);
+  the wait loop's check on itself (`cuts-launch-wiring`),
+  and the second record of a farm machine (`cuts-farm-machine-records`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```

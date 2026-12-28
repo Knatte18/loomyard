@@ -293,12 +293,12 @@ func composeAutonomyClickCommand(sh shell.Shell, executablePath func() (string, 
 // composeFarmClickCommand returns the shell line the click binding runs for the farm field, on sh's dialect.
 // The line changes into the session's run directory,
 // then runs the throttle verb of `gate farm` on the absolute path of this binary.
-// Run there, the verb names the farm machine of that worktree's hub.
+// The verb names no farm machine, and so acts only while one is paired with this machine.
 // The click's expansion picks the leaf: off while the field shows the throttle, else on.
 // The line also carries the told socket and tmux paths and the clicking client, so the verb can redraw its bar.
 // Every pinned token is quoted once and then has each # doubled, since the click format-expands the line.
 // The leaf's condition and #{q:client_name} are left for that expansion, each as its own word.
-// A failed directory change ends the line before the verb, which picks the farm machine of the hub it starts in.
+// A failed directory change ends the line before the verb.
 // The output of both steps is discarded and the line ends with status zero, so tmux opens no view mode.
 // It returns false when the executable path does not resolve or names the running test binary.
 func composeFarmClickCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {

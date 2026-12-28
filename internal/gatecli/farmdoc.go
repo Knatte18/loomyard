@@ -11,9 +11,7 @@
 //
 // The farm is on when the hub sets `gate.farm.enabled` and holds a farm token.
 // With the farm enabled and a chosen peer, a gate call in a hub's own worktree readies this machine's side:
-// it makes the hub's farm token when the hub has none, and it records the farm machine for the throttle.
-// Each farm machine has one record in the per-user lym state directory.
-// It holds the farm machine's SSH destination and the path of each hub that reaches it.
+// it makes the hub's farm token when the hub has none, and it enters the hub in this machine's record of hubs.
 // A token file that holds no farm token is repaired by removing it: the next gate call makes a new token.
 // The farm token never travels at login; it crosses only the encrypted link between the two machines.
 // With the farm on, `lym gate test` starts the listener unless one is live, draining or not.
@@ -170,8 +168,9 @@
 //
 // # Farm machines
 //
-// A gate call keeps one record per farm machine under the per-user lym state directory.
-// The record names every hub on this machine that reaches it, and `lym gate farm throttle` acts on it.
+// This machine's farm machines are the live peers of its peer record that serve under a farm user.
+// Each is paired with every hub on this machine, before the hub's first gate call too.
+// `lym gate farm throttle` acts on them, and a machine that is no longer linked leaves its list.
 // Nothing on this machine does a step on the farm machine that needs root: its own `lym peer start` prints those.
 // Nor does any key of this machine reach the farm machine's farm user.
 // A gate call chooses the hub's peer once.
@@ -199,6 +198,8 @@
 //
 // `lym gate farm throttle on` holds a farm machine at one slot and a parallel of 2 for every hub on this machine.
 // It is machine state in the farm machine's directory, and a run placed under it says so in its record and summary line.
+// It names the farm machine by its public key, so it holds on when the machine is renamed.
+// A throttle an earlier build set names no key, and is known by the SSH destination in the record that build kept.
 //
 // `lym gate farm replace-listener` brings the hub's farm listener onto the installed `lym` and the farm's config.
 // It replaces a live listener of another binary, token or list of live peers that records no active run.

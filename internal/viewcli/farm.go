@@ -26,7 +26,7 @@ import (
 )
 
 // farmOf returns the reader of the farm facts of the hub whose prime is prime.
-// It reads the farm machine records under the per-user lym state directory stateDir.
+// It reads the peer record and the throttles under the per-user lym state directory stateDir.
 func farmOf(prime *lymcwd.Location, stateDir string) func() (hubview.FarmFacts, error) {
 	return func() (hubview.FarmFacts, error) { return readFarm(prime, stateDir) }
 }
@@ -109,8 +109,8 @@ func readPeers(stateDir string) (rows []hubview.FarmPeerRow, slots int, linksErr
 
 // readFarm reads the farm settings of the hub whose prime is prime and every farm machine and peer under stateDir.
 // On a machine with no farm machine it reads the peers alone.
-// A machine whose record or throttle record does not read carries its cause.
-// Overrides, peers and links that do not read carry their cause too, so the hub's switches still show.
+// A machine whose throttle record does not read carries its cause.
+// Overrides and links that do not read carry their cause too, so the hub's switches still show.
 func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error) {
 	var facts hubview.FarmFacts
 	rows, slots, linksErr, err := readPeers(stateDir)
@@ -121,8 +121,10 @@ func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error
 	if linksErr != nil {
 		facts.LinksCause = oneLine(linksErr)
 	}
-	machines, err := gatecli.FarmMachines(stateDir, prime.HubPath)
+	machines, err := gatecli.FarmMachines(stateDir)
 	if err != nil {
+		// The machines and the peers come from one record, so the returned error alone names the cause.
+		facts.PeersCause = ""
 		return facts, err
 	}
 	if len(machines) == 0 {
@@ -145,18 +147,13 @@ func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error
 	}
 	now := time.Now()
 	for _, machine := range machines {
-		row := hubview.FarmMachineRow{
-			Name: machine.Name, SSHAddress: machine.SSHAddress,
-			Paired: machine.PairedWithHub, RecordCause: machine.RecordCause,
-		}
-		if machine.PairedWithHub {
-			throttle, err := gateslot.ReadFarmThrottle(machine.Dir)
-			switch {
-			case err != nil:
-				row.Cause = strings.ReplaceAll(err.Error(), "\n", " ")
-			case throttle.On(now):
-				row.ThrottledUntil = throttle.Until
-			}
+		row := hubview.FarmMachineRow{Name: machine.Name}
+		throttle, err := gateslot.ReadFarmThrottle(machine.Dir)
+		switch {
+		case err != nil:
+			row.Cause = strings.ReplaceAll(err.Error(), "\n", " ")
+		case throttle.On(now):
+			row.ThrottledUntil = throttle.Until
 		}
 		facts.Machines = append(facts.Machines, row)
 	}

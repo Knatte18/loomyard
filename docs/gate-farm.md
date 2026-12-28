@@ -1478,7 +1478,9 @@ Under a throttle, this machine's runs reach the farm machine in the order they t
 and a run that chooses between this machine and the farm does not count the runs that wait for that slot.
 A run already on the farm keeps its settings.
 The farm machine is named by its machine name, as `lym gate farm throttle status` lists it;
-with one farm machine paired the name may be left out, and inside a hub paired with one it names that hub's.
+with one farm machine paired the name may be left out.
+The paired farm machines are the linked peers that run tier runs for this machine,
+so one that is no longer linked leaves the list.
 `status` prints, for each paired farm machine, whether a throttle is on and when it ends.
 A machine whose throttle record cannot be read is listed with the cause, and `off` rewrites the record.
 A farm machine that serves as the operator's own user takes no throttle and is not listed;
@@ -1486,10 +1488,16 @@ A farm machine that serves as the operator's own user takes no throttle and is n
 
 The throttle is machine state in the farm machine's directory under the per-user lym state directory,
 `farm-machines/<farm machine>/throttle.json`, never a config edit, so ending it leaves no config behind.
+It names the farm machine by its public key, so it holds on when the machine is renamed.
+While the directory of a name holds another linked farm machine's throttle,
+the machine that now has the name uses `farm-machines/<farm machine>-<hash>`,
+where the hash is the first 12 hex digits of the SHA-256 of its public key.
 While no throttle is on, the farm machine's pool of slots and `gate.farm.tier_parallel` apply.
 A gate call placed while a throttle is on records its end as `throttled_until` in its placement record,
 and its summary line says `farm-throttled` after its host.
 The farm field of reed's status bar shows the throttle and its end, and a click on the field turns it on for 4h, or off.
+The click works with one farm machine paired;
+with several it is refused, and the verb is run with a name.
 
 ## When the server refuses to start
 

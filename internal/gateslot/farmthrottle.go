@@ -14,6 +14,8 @@ import (
 type FarmThrottle struct {
 	// Until is when the throttle ends; a time not after now is no throttle.
 	Until time.Time `json:"until"`
+	// PublicKey is the farm machine's public key in the peer record, empty in a record of an earlier build.
+	PublicKey string `json:"public_key,omitempty"`
 }
 
 // On reports whether the throttle holds at now.

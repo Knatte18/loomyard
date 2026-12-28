@@ -13,6 +13,9 @@ import (
 type PeerEntry struct {
 	// Name is the peer's machine name.
 	Name string
+	// PublicKey is the peer's public key for this machine, which it keeps when it is renamed.
+	// It is empty when the caller has no use for it.
+	PublicKey string
 	// Destination is the peer's SSH destination, empty for a peer that names none.
 	Destination string
 	// OwnUser says the peer serves as its own user.

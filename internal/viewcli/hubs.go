@@ -54,7 +54,8 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 
 // readHub returns the hub at path under shortname, with the config directories and readers of its prime,
 // or the cause it has none.
-// stateDir is the per-user lym state directory, which holds the records of the farm machines, the peers and their runs.
+// stateDir is the per-user lym state directory.
+// It holds the peer record, the farm machines' throttles and the records of the peers' runs.
 func readHub(path, shortname, stateDir string) hubview.Hub {
 	hub := hubview.Hub{Shortname: shortname, Path: path}
 	prime, err := hubgeom.PrimeOfHub(path)

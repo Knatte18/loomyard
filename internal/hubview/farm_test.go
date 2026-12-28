@@ -15,10 +15,8 @@ func TestFarmPanel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	septim := FarmMachineRow{Name: "septim", SSHAddress: "septim.lan:2222", Paired: true}
-	neve := FarmMachineRow{Name: "neve", SSHAddress: "neve.lan:2222"}
-	unread := FarmMachineRow{Name: "octavia", RecordCause: "bad json"}
-	unpairedNeve := "<b>neve</b> at neve.lan:2222 not paired with this hub;"
+	septim := FarmMachineRow{Name: "septim"}
+	unread := FarmMachineRow{Name: "octavia", Cause: "bad json"}
 	tests := []struct {
 		name    string
 		facts   FarmFacts
@@ -29,21 +27,13 @@ func TestFarmPanel(t *testing.T) {
 		{
 			// The hub's path holds no farm listener, as one holds before the hub's first gate call.
 			"PairedHubWithNoListenerIsIdle",
-			FarmFacts{Enabled: true, Storage: "disk", Machines: []FarmMachineRow{neve, unread, septim}},
+			FarmFacts{Enabled: true, Storage: "disk", Machines: []FarmMachineRow{unread, septim}},
 			nil,
 			[]string{
 				"farm <b>idle</b>", "this hub asks a farm to keep its files on: disk", "the hub's next <code>lym gate test</code> starts it",
-				"<b>septim</b> not throttled", unpairedNeve,
-				`<b>octavia</b> <span class="cause">its record cannot be read: bad json</span>`,
+				"<b>septim</b> not throttled", `<b>octavia</b> not throttled <span class="cause">bad json</span>`,
 			},
-			[]string{"farm <b>down</b>", "No farm machine", "octavia</b> not paired"},
-		},
-		{
-			"HubPairedWithNoMachineListsThemAsUnpaired",
-			FarmFacts{Enabled: true, Machines: []FarmMachineRow{neve}},
-			nil,
-			[]string{unpairedNeve},
-			[]string{"farm switch", "No farm machine"},
+			[]string{"farm <b>down</b>", "No farm machine"},
 		},
 		{
 			"AMachineWithPeersAndNoFarmMachineListsThePeers",

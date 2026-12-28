@@ -2,10 +2,9 @@
 <p class="cause">{{.Cause}}</p>
 {{- end}}
 {{- if .Unpaired}}
-<p class="quiet">No farm machine is paired with this machine; way forward: run <code>lym peer join --send</code> here and <code>lym peer join --farm-for &lt;this machine&gt;</code> on the farm machine, keeping the names it covers already in the list, since the flag replaces it, after which the hub's next gate call records it.</p>
+<p class="quiet">No farm machine is paired with this machine; way forward: run <code>lym peer join --send</code> here and <code>lym peer join --farm-for &lt;this machine&gt;</code> on the farm machine, keeping the names it covers already in the list, since the flag replaces it.</p>
 {{- else if .Machines}}
 <div class="farm">
-{{- if .HubPaired}}
 <span>farm <b>{{.State}}</b></span>
 <span class="switch">farm switch
 <form hx-post="{{.ActionURL}}/farm" hx-target="next .status">
@@ -39,10 +38,8 @@
 <p class="cause">own placements cannot be read: {{.}}</p>
 {{- end}}
 {{- end}}
-{{- end}}
 <ul class="farm-machines">
 {{- range .Machines}}
-{{- if .Paired}}
 <li><b>{{.Name}}</b> {{if .Until}}throttled until {{.Until}}{{else}}not throttled{{end}}
 {{- if .Connected}} · {{len .Holders}} of {{.Slots}} slots held{{end}}
 {{- with .Cause}} <span class="cause">{{.}}</span>{{end}}
@@ -60,12 +57,9 @@
 <div class="quiet">{{.}}</div>
 {{- end}}
 {{- end}}</li>
-{{- else}}
-<li><b>{{.Name}}</b>{{with .Cause}} <span class="cause">{{.}}</span>{{else}}{{with .SSHAddress}} at {{.}}{{end}} not paired with this hub; way forward: the hub's next <code>lym gate test</code> with a chosen peer records the farm machine{{end}}</li>
-{{- end}}
 {{- end}}
 </ul>
-{{- if and .HubPaired (not .Compact)}}
+{{- if not .Compact}}
 {{- with .Elsewhere}}
 <p>connected farm {{.}} · {{len $.ElsewhereHolders}} of {{$.ElsewhereSlots}} slots held{{with $.ElsewhereResources}} · {{.}}{{end}}{{range $.ElsewhereHolders}} · {{.}}{{end}}</p>
 {{- end}}

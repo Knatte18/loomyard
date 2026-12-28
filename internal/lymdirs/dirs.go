@@ -396,18 +396,18 @@ const FarmTokenFileName = "token"
 const FarmListenerStartLockName = "listener-start.lock"
 
 // FarmMachinesDirName is the directory under the per-user lym state directory that holds one directory per farm machine.
-// Each is named by the farm machine's machine name.
-// It holds what every hub on the calling machine shares of that farm machine.
+// Each is named by the farm machine's machine name when its throttle was first set, and holds that throttle.
+// A directory may hold the throttle of another linked farm machine than the one that now has its name.
+// The machine that has the name then uses another directory:
+// its name, a dash and the first 12 hex digits of the SHA-256 of its public key.
 const FarmMachinesDirName = "farm-machines"
 
-// FarmMachineRecordName is the file in a farm machine's directory that records that farm machine's pairing.
-// It holds the farm machine's SSH destination and each paired hub.
-// Its lock sits beside it.
-const FarmMachineRecordName = "machine.json"
+// EarlierFarmMachineRecordName is the file in a farm machine's directory that an earlier build wrote.
+// It holds the machine's SSH destination, and is only read, to tell whose throttle a record with no public key is.
+const EarlierFarmMachineRecordName = "machine.json"
 
 // FarmThrottleRecordName is the file in a farm machine's directory that records when that farm machine's throttle ends.
-// Its lock sits beside it,
-// and a farm machine with no record is not throttled.
+// Its lock sits beside it.
 const FarmThrottleRecordName = "throttle.json"
 
 // FarmThrottleSlotLockName is the file in a farm machine's directory that this machine's farm run there holds locked.

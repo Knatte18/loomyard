@@ -399,10 +399,8 @@ func throttleDuringAWait(t *testing.T, e *execution, requests *[2]atomic.Int32) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub := t.TempDir()
 	const destination = "ssh://" + lymdirs.FarmUserName + "@septim.lan:2222"
-	writeFarmMachineRecord(t, stateDir, "septim", destination, hub)
-	e.location = &lymcwd.Location{HubPath: hub}
+	e.location = &lymcwd.Location{HubPath: t.TempDir()}
 	e.placeOn = beamsetting.GateHostFarm
 	e.peer = farmcore.PeerChoice{Name: "septim", Live: []farmcore.PeerEntry{{Name: "septim", Destination: destination}}}
 	// The first request sets a throttle and is granted nothing, so only a second request ends the wait.
@@ -410,7 +408,11 @@ func throttleDuringAWait(t *testing.T, e *execution, requests *[2]atomic.Int32) 
 		if requests[0].Add(1) > 1 {
 			return heldLease{}, nil
 		}
-		if _, err := setFarmThrottle(stateDir, hub, "", time.Now().Add(time.Hour)); err != nil {
+		machines, err := farmMachinesOf(stateDir, e.peer.Live)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := setFarmThrottle(machines, "", time.Now().Add(time.Hour)); err != nil {
 			return nil, err
 		}
 		<-waiting.Done()

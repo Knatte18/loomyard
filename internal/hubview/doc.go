@@ -16,7 +16,7 @@
 // On every hub's page it adds one group of the runs this machine's farm server runs for its peers.
 // Those belong to no hub here, so each is labelled with the sending machine and hub.
 // The farm panel shows the page hub's farm: up, idle while no listener runs, or down, and its queue.
-// It lists every farm machine of this machine, naming how one not paired with the hub becomes paired.
+// It lists every farm machine of this machine with its throttle.
 // Of the connected farm it shows the threads, the disk root and the RAM root, as far as the farm reports them.
 // It also shows where the hub asks a farm to keep its files.
 // Beside them it lists this machine's peers and the pool of run slots they share.

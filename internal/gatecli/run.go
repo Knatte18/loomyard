@@ -207,7 +207,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		keptOff = recordedKeepOffs()
 		// The token comes before the listener's start below, so this call already goes on as paired.
 		if peer.Bar == farmcore.PeerChosen {
-			readyHubForFarm(location, peer.Live, request.stderr)
+			readyHubForFarm(location, request.stderr)
 		}
 	}
 

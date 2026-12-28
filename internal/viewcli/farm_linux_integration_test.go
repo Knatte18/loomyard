@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -35,8 +36,8 @@ import (
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
-// pairFarmMachine turns the hub's farm on, joins this machine and records a farm machine for the hub.
-// This machine's peer record links the farm machine, which no call reaches.
+// pairFarmMachine joins this machine, links it with a farm machine that no call reaches and turns the hub's farm on.
+// A gate call then enters the hub in this machine's record of hubs.
 // It starts no farm listener, and returns the farm machine's name.
 func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
 	t.Helper()
@@ -74,12 +75,11 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	stateHome := t.TempDir()
 	machine := pairFarmMachine(t, bin, hub.PrimeWorktree(), stateHome)
 	stateDir := filepath.Join(stateHome, "lym")
-	machines, err := gatecli.FarmMachines(stateDir, hub.Location.HubPath)
-	listedAt := slices.IndexFunc(machines, func(listed gatecli.FarmMachine) bool { return listed.Name == machine })
-	if err != nil || listedAt < 0 || !machines[listedAt].PairedWithHub {
-		t.Fatalf("FarmMachines() = %+v, %v; want the machine %s paired with the hub", machines, err, machine)
+	machines, err := gatecli.FarmMachines(stateDir)
+	if err != nil || len(machines) != 1 || machines[0].Name != machine {
+		t.Fatalf("FarmMachines() = %+v, %v; want the linked machine %s alone", machines, err, machine)
 	}
-	machineDir := machines[listedAt].Dir
+	machineDir := machines[0].Dir
 
 	st, _ := startBuiltServer(t, bin, stateHome, []string{agentname.StrandNameEnv + "=ly:orch"}, "--action-wait", "1s")
 	if status, body := postAction(t, st, hubview.HubsRoute, url.Values{hubview.HubsPathField: {hub.Path}}); status != http.StatusNoContent {
@@ -140,6 +140,9 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	}
 	if body, want := panel(), "throttled until "+throttle.Until.Local().Format("Mon 15:04"); !strings.Contains(body, want) {
 		t.Errorf("panel = %s; want it to hold %q", body, want)
+	}
+	if _, err := os.Stat(filepath.Join(fabriclayout.HubScratchDir(hub.Path), reedengine.BarSignalFileName)); err != nil {
+		t.Errorf("stat of the hub's bar signal after the throttle = %v; want its status bar asked to refresh", err)
 	}
 	run("farm", url.Values{"farm": {"false"}})
 	if farmEnabled() {
