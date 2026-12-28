@@ -86,6 +86,11 @@ func TestCancelRun(t *testing.T) {
 		State:           shedengine.StateCancelled,
 		Cancel:          &shedengine.CancelIntent{Finish: &shedengine.CancelFinish{}},
 	}
+	// settledCancel sets f to a finished cancel that kept its pair and owes no step.
+	settledCancel := func(f *cancelFake) {
+		draft := boardengine.StatusDraft
+		f.status, f.boardStatus, f.finishOnOrigin = keptCancelStatus, &draft, true
+	}
 	rows := []row{
 		{
 			name: "LandedSlugWithNoBattenRecordRefusesWithTheTerminalWording",
@@ -115,8 +120,27 @@ func TestCancelRun(t *testing.T) {
 		},
 		{
 			name:    "FinishedCancelThatKeptItsPairRefusesWithoutRemove",
-			setup:   func(f *cancelFake) { f.status = keptCancelStatus },
+			setup:   settledCancel,
 			wantErr: `some-slug is already cancelled with its pair kept; way forward: run "lym batten cancel some-slug --remove"`,
+			noCalls: append([]string{"TakeMarker"}, destructiveCancelCalls...),
+			marker:  "none",
+		},
+		{
+			name:      "FinishedCancelThatOwesItsPauseLiftIsFinishedByTheRerun",
+			setup:     func(f *cancelFake) { settledCancel(f); f.slugPaused = true },
+			wantCalls: []string{"TakeMarker", "FinishCancel", "ClearClaim", "LiftPauses", "PushRecords"},
+			marker:    "removed",
+		},
+		{
+			name:      "FinishedCancelThatOwesItsRecordsPushIsFinishedByTheRerun",
+			setup:     func(f *cancelFake) { settledCancel(f); f.finishOnOrigin = false },
+			wantCalls: []string{"TakeMarker", "FinishCancel", "ClearClaim", "LiftPauses", "PushRecords"},
+			marker:    "removed",
+		},
+		{
+			name:    "FinishedCancelKeepsItsFinishWhileOriginIsUnreachable",
+			setup:   func(f *cancelFake) { settledCancel(f); f.finishOnOrigin = false; f.pullErr = pullUnreachable },
+			wantErr: `way forward: run "lym batten cancel some-slug" once origin answers`,
 			noCalls: append([]string{"TakeMarker"}, destructiveCancelCalls...),
 			marker:  "none",
 		},

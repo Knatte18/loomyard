@@ -23,9 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// windowsGOOS is the GOOS value whose process table cannot tell a recycled pid from the registered process.
-const windowsGOOS = "windows"
-
 // cancelDeps carries every substrate call a cancel makes, as function values.
 // Production fills each one over the hub, and a test replaces each one with a fake.
 // None is nil except BeamProject, LandingHeld and LandingStands, and EndBeam while BeamProject is nil.
@@ -104,6 +101,8 @@ type cancelDeps struct {
 	// It also sets the record's state cancelled.
 	// found is false when the slug has no record.
 	FinishCancel func(remove bool) (found bool, err error)
+	// FinishOnOrigin reports whether origin's copy of batten's record holds finish.
+	FinishOnOrigin func(finish shedengine.CancelFinish) (bool, error)
 	// RemoveRecords removes the slug's records and scratch under batten's status lock, held only for the call.
 	// committed reports whether a records commit was made.
 	RemoveRecords func() (committed bool, err error)
@@ -113,6 +112,8 @@ type cancelDeps struct {
 	// ClearParkMark clears the park mark of the task worktree's plan-ahead record and commits the clear.
 	// A task worktree that is gone has none to clear; a nil ClearParkMark clears nothing.
 	ClearParkMark func() error
+	// SlugPaused reports whether a live pause entry of the slug's own scope stands.
+	SlugPaused func() (bool, error)
 	// LiftPauses lifts the slug's own live slug-scope pause entries and returns their scopes.
 	LiftPauses func() ([]string, error)
 	// PushRecords pushes the records side and waits for the result.
@@ -273,6 +274,7 @@ func cancelJudgingEndOnly(ctx context.Context, slug string, remove bool, deps ca
 // Running the cancel again finishes an interrupted one.
 // An unreachable origin makes the cancel end-only: the run's processes and strands are ended.
 // The rest of the cancel waits for it to run again once origin answers.
+// A finished cancel that kept its pair is refused instead, unless remove is set.
 func cancelRun(ctx context.Context, slug string, remove bool, deps cancelDeps) (cancelReport, error) {
 	rerun := fmt.Sprintf("%q", cancelCommand(slug, remove))
 
@@ -303,7 +305,8 @@ func cancelRun(ctx context.Context, slug string, remove bool, deps cancelDeps) (
 // The caller finishes or drops them.
 // A refusal drops them itself.
 // An unreachable origin makes the phase end-only.
-// The report says so, holds no batten lock, and names a re-run once origin answers.
+// A finished cancel that kept its pair is refused instead, unless remove is set.
+// The report of an end-only phase says so, holds no batten lock, and names a re-run once origin answers.
 func endRunPhase(ctx context.Context, slug string, remove bool, rerun string, deps cancelDeps) (cancelReport, error) {
 	report := cancelReport{Slug: slug}
 	hold := &cancelHold{}
@@ -356,7 +359,9 @@ func endRunPhase(ctx context.Context, slug string, remove bool, rerun string, de
 		return report, err
 	}
 	if statusFound && status.Cancel != nil && status.Cancel.Finish != nil && !status.Cancel.Finish.Remove && !remove {
-		return report, fmt.Errorf("%s is already cancelled with its pair kept; way forward: run %q", slug, cancelCommand(slug, true))
+		if err := refuseSettledCancel(slug, rerun, endOnly, *status.Cancel.Finish, deps); err != nil {
+			return report, err
+		}
 	}
 
 	reading, err := deps.ReadMarker()
@@ -957,40 +962,4 @@ func childReachedParent(batten shedengine.Status, battenFound bool, child sheden
 	}
 	pastRunShed := battenFound && (batten.CurrentProducer == battenrecipe.NameCloseWindow || batten.CurrentProducer == battenrecipe.NameLand || batten.CurrentProducer == battenrecipe.NameWorktreeTeardown)
 	return pastRunShed && child.State == shedengine.StateDone
-}
-
-// windowsLive lists the registered processes that are alive, on Windows only;
-// every other platform lists none, since the owner-record end is trusted there.
-func windowsLive(deps cancelDeps) ([]runproc.Record, error) {
-	if deps.GOOS != windowsGOOS {
-		return nil, nil
-	}
-	records, err := deps.LiveRecords()
-	if err != nil {
-		return nil, err
-	}
-	return liveOnWindows(records, deps.CreatedAt), nil
-}
-
-// liveOnWindows drops every record whose pid was recycled: its process was created after the record was registered.
-// A record whose creation time cannot be read is kept.
-func liveOnWindows(records []runproc.Record, createdAt func(pid int) (time.Time, bool)) []runproc.Record {
-	var live []runproc.Record
-	for _, record := range records {
-		if created, ok := createdAt(record.PID); ok && created.After(record.RegisteredAt) {
-			continue
-		}
-		live = append(live, record)
-	}
-	return live
-}
-
-// windowsLiveRefusal words the refusal for registered processes that a Windows cancel cannot end.
-// It names each process with the command that ends it, and the quoted rerun command to run after ending them.
-func windowsLiveRefusal(slug, rerun string, records []runproc.Record) error {
-	lines := make([]string, 0, len(records))
-	for _, record := range records {
-		lines = append(lines, fmt.Sprintf("pid %d (%s): taskkill /PID %d /T /F", record.PID, record.Role, record.PID))
-	}
-	return fmt.Errorf("processes of %s are still alive: %s; way forward: end each with its taskkill line, then run %s again", slug, strings.Join(lines, "; "), rerun)
 }

@@ -816,6 +816,10 @@ type cancelFake struct {
 	pushOwed        bool
 	pushErr         error
 
+	// slugPaused and finishOnOrigin answer what a finished cancel still owes.
+	slugPaused     bool
+	finishOnOrigin bool
+
 	// clearParkMarkErr fails the park mark clear; parkMarkClears counts its calls.
 	clearParkMarkErr error
 	parkMarkClears   int
@@ -981,8 +985,13 @@ func (f *cancelFake) deps() cancelDeps {
 			f.finishRemove = remove
 			return f.statusFound && f.finishErr == nil, f.finishErr
 		},
+		FinishOnOrigin: func(shedengine.CancelFinish) (bool, error) {
+			f.call("FinishOnOrigin")
+			return f.finishOnOrigin, nil
+		},
 		RemoveRecords: func() (bool, error) { f.call("RemoveRecords"); return f.recordsCommit, f.recordsErr },
 		ClearClaim:    func() (bool, bool, error) { f.call("ClearClaim"); return f.claimCleared, f.boardFound, nil },
+		SlugPaused:    func() (bool, error) { f.call("SlugPaused"); return f.slugPaused, nil },
 		LiftPauses:    func() ([]string, error) { f.call("LiftPauses"); return f.lifted, nil },
 		PushRecords:   func() (bool, error) { f.call("PushRecords"); return f.pushOwed, f.pushErr },
 		ClearParkMark: func() error {

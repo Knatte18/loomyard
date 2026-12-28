@@ -52,25 +52,25 @@ func (c *battenCLI) cancelCmd() *cobra.Command {
 		Use:         "cancel <slug>",
 		Short:       "end a run for good, whatever its state, and optionally remove its pair",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Can be used to give up on a task whose run is not to be finished, so that nothing goes on working on it.
+		Long: `Gives up on a task whose run is not to be finished, so nothing goes on working on it.
 
 It runs from the prime or a beam.
 It first commits and pushes its intent in batten's record,
-then ends the run's registered processes and strands, stops its tackler strand,
-clears the board claim, lifts the slug's own pause entries and pushes the records.
+then ends the run's registered processes, strands and tackler strand,
+clears the board claim, lifts the slug's own pauses and pushes the records.
 The pair and batten's record are kept by default; the record gains the cancel's finish and the state
 cancelled, and "lym batten cancel <slug> --remove" must run before the slug runs again.
 --remove removes the pair, keeps its uncommitted paths under a local snapshot tag, archives
-and deletes its task branch locally and on origin (a review's stays there), and deletes batten's record with the pair.
+and deletes its task branch locally and on origin (a review's stays there), and deletes batten's record.
 
 It refuses, before it ends or removes anything, while a hub pause covers the prime, when the run's
-work already reached its parent (finish the landing with "lym batten run"), when the slug already
+work reached its parent (finish the landing with "lym batten run"), when the slug
 landed, when another machine owns it, when origin stopped the entry, when the cancel already finished
-with its pair kept (run it with --remove), when another cancel is under way, and when nothing is left
-(--remove counts an unfinished teardown).
+with its pair kept and owes no step (run it with --remove), when another cancel is under way, and when
+nothing is left (--remove counts an unfinished teardown).
 It waits for no working driver.
-With origin unreachable it only ends the run's processes and strands and posts a notice;
-running it again finishes the cancel.
+With origin unreachable it only ends the run's processes and strands and posts a notice, or refuses
+without --remove over a finished cancel that kept its pair; running it again finishes the cancel.
 
 A beam's cancel first reconciles the hub with origin and refuses while members remain, naming each
 way forward. It ends the pawl run and dobby, then stops the orch and watcher; "lym beam create <slug>"
@@ -143,6 +143,7 @@ Example:
 // Cancel ends the batten run of slug for good in this process, on the hub of prime, with --remove when remove is set.
 // A cancel with nothing of the slug left returns an error matching ErrNothingLeft through errors.Is.
 // A cancel that could not reach origin only ends the run's processes and removes nothing.
+// A finished cancel that kept its pair is refused instead, unless remove is set.
 // It skips the self-address and own-pair refusals, so its caller must not run inside the slug's task pair.
 func Cancel(ctx context.Context, prime *lymcwd.Location, slug string, remove bool) error {
 	deps, err := hubCancelDeps(prime, slug)
@@ -365,6 +366,9 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 			}
 			return shedrun.FinishCancel(location, slug, shedengine.CancelFinish{EndedAt: time.Now().Format(time.RFC3339), Remove: remove})
 		},
+		FinishOnOrigin: func(finish shedengine.CancelFinish) (bool, error) {
+			return cancelFinishOnOrigin(location, slug, finish)
+		},
 		RemoveRecords: func() (bool, error) {
 			statusLockPath := shedrun.StatusLock(location, slug)
 			if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
@@ -398,6 +402,10 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 					return hubBoard.SetStatus(slug, status)
 				},
 			)
+		},
+		SlugPaused: func() (bool, error) {
+			record, err := pauserecord.Read(pauseGeometry.RecordPath)
+			return len(slugPauseRefs(record, slug)) > 0, err
 		},
 		LiftPauses: func() ([]string, error) { return liftSlugPauses(location, slug, pauseGeometry.RecordPath) },
 		PushRecords: func() (bool, error) {

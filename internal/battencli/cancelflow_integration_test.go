@@ -233,6 +233,28 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 		if derived := runfsm.Derive(runfsm.Records{Batten: origin, BattenFound: true}).State; derived != runfsm.Cancelling {
 			t.Errorf("state derived from origin's record = %q; want %q", derived, runfsm.Cancelling)
 		}
+
+		// A cancel that stops after its finish was committed still owes the claim, which the command it names clears.
+		const halfFinished = "cancel-half-finished"
+		seedCancelRun(t, h, halfFinished, battenrecipe.NameWorktreeCreate, shedengine.StateBlocked, "running · Worktree-Create")
+		deps, err = hubCancelDeps(h.Location, halfFinished)
+		if err != nil {
+			t.Fatalf("hubCancelDeps(%s): %v", halfFinished, err)
+		}
+		deps.ClearClaim = func() (bool, bool, error) { return false, false, errors.New("the cancel stopped here") }
+		if _, err := cancelRun(context.Background(), halfFinished, false, deps); err == nil {
+			t.Fatal("cancelRun() error = nil; want the stopped cancel's error")
+		}
+
+		envelope.RequireOK(t, runCancel(t, h.PrimeWorktree(), halfFinished))
+
+		if status, _ := boardStatusOf(t, h, halfFinished); status == nil || *status != boardengine.StatusDraft {
+			t.Errorf("board entry status = %v; want draft once the stopped cancel is run again", status)
+		}
+		if record, found := committedRecord(t, h, halfFinished); !found || record.Cancel == nil || record.Cancel.Finish == nil {
+			t.Errorf("committed record = %+v, found %v; want it kept with its finish", record, found)
+		}
+		envelope.RequireErr(t, runCancel(t, h.PrimeWorktree(), halfFinished), "is already cancelled with its pair kept")
 	})
 
 	t.Run("RemoveTearsDownPairAndBranch", func(t *testing.T) {

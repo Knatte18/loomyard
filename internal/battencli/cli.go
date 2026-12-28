@@ -20,6 +20,7 @@
 //
 // "lym batten cancel <slug> [--remove]" ends a run for good from the prime, in any state.
 // A second cancel finishes an interrupted one.
+// That holds for a cancel with its finish recorded while the claim, a pause of the slug's own or the push is owed.
 // Without --remove, the pair is kept.
 // "lym batten cancel <slug> --remove" is the step before the slug runs again.
 // With --remove the pair and its task branches are removed.
