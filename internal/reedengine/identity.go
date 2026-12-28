@@ -218,6 +218,33 @@ func (e *Engine) deleteStrandIdentitiesLocked(guids []string) {
 	}
 }
 
+// StrandLossCause returns, for an error, the likeliest reason the strand table no longer holds the strand guid.
+// The strand must once have been in the table.
+// No phrase proves that the strand's agent has ended.
+func (e *Engine) StrandLossCause(guid string) string {
+	const agentUnknown = `which says nothing about the agent: its process may still be working in its pane. Check "lym reed status"`
+	path, lockPath, ok := e.identityPaths(guid)
+	if !ok {
+		return "the strand's identity record could not be located, so the cause is unknown, " + agentUnknown
+	}
+	found := false
+	var err error
+	// A locked read creates the lock file, which would put back the one a removal deleted.
+	if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
+		_, found, err = state.ReadJSON[StrandIdentity](path, lockPath)
+	}
+	switch {
+	case err != nil:
+		return fmt.Sprintf("the strand's identity record could not be read (%v), so the cause is unknown, %s", err, agentUnknown)
+	case found:
+		return reedStateFileName + " was lost or rebuilt without the strand, " + agentUnknown
+	default:
+		return "no identity record of the strand is left, so it was most likely removed on request " +
+			"(lym reed remove, lym reed down, a stop by lym itself such as a cancel, or a start that took the strand's name), " +
+			`which normally ends its pane. Check "lym reed status" and the pane before starting another agent`
+	}
+}
+
 // identityGUIDsLocked lists the GUIDs of the identity records in this engine's anchor directory.
 // Lock files and the temporary files of a rewrite are skipped, and a directory that does not exist lists none.
 // A listing that fails is logged at Warn and lists none.

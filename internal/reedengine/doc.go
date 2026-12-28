@@ -92,6 +92,8 @@
 // Reconcile clearing a gone pane, a kill of the strand's pane, a hold and a server rebirth clear the binding.
 // The removal of the strand deletes the record once the removal is saved.
 // Down deletes the anchor's whole record directory.
+// StrandLossCause reads from the record whether a strand was most likely removed on request.
+// A lost or rebuilt reed.json leaves the record, and a strand whose record was never written reads as removed.
 // Reed touches only a record whose worktree is its own anchor and whose socket is its own server,
 // so a GUID a session writes into reed.json reaches no record of another worktree.
 // The repair of a conflicting binding in reed.json leaves the record as it is.

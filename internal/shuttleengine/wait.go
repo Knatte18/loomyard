@@ -116,15 +116,10 @@ const maxStatusRetries = 2
 
 // errStrandNotTracked reports that the liveness check succeeded, but no strand is listed under this run's guid.
 //
-// That answer says nothing about the agent, which may keep working after
-// a lym reed down or remove, a lost or rebuilt reed.json, a git clean of .lym,
-// or a worktree renamed while the run was in flight.
+// That answer does not prove the agent dead: it keeps working after a lost or rebuilt reed.json.
 // Classifying the run as dead would make an unattended caller respawn it.
 // That leaves two agents on one worktree, the first unreachable.
-var errStrandNotTracked = errors.New(
-	"reed's strand table no longer holds this run's strand — reed's bookkeeping was reset under the run " +
-		"(a reed remove/down, a lost or rebuilt reed.json, or a worktree renamed while the run was in flight), " +
-		`which says nothing about the agent: its process may still be working in its pane. Check "lym reed status"`)
+var errStrandNotTracked = errors.New("reed's strand table no longer holds this run's strand")
 
 // errStrandPaneBindingCleared reports that this run's strand is still listed, but with no pane id.
 //
@@ -1240,7 +1235,7 @@ func allOutputFilesExist(files []string) bool {
 }
 
 // checkLivenessTick checks strand liveness and probes the pane during startup.
-// Two status answers describe reed's own bookkeeping rather than the agent's fate:
+// Two status answers do not prove the agent dead:
 // a status that no longer lists this run's strand, and one that lists it with no pane bound.
 // Both are failures of the mechanism, not classifications of the agent.
 // A satisfied file contract wins over every negative answer.
@@ -1282,7 +1277,7 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 		if run.markedStopped() {
 			return OutcomeDied, nil
 		}
-		return "", errStrandNotTracked
+		return "", fmt.Errorf("%w: %s", errStrandNotTracked, run.runner.reed.StrandLossCause(run.state.StrandGUID))
 	}
 	if !strand.Live {
 		if allOutputFilesExist(run.spec.OutputFiles) {

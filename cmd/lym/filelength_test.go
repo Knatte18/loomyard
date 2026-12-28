@@ -43,7 +43,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/sheddriver/drive.go":            1017,
 	"internal/shuttleengine/run.go":           1702,
 	"internal/shuttleengine/send.go":          1025,
-	"internal/shuttleengine/wait.go":          1899,
+	"internal/shuttleengine/wait.go":          1894,
 }
 
 // fileLengthMinFiles is the vacuous-scan floor for the production Go files the guard counts.

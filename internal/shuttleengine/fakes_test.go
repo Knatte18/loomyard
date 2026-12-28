@@ -222,6 +222,8 @@ func (m *fakeReed) RelaunchStrand(guid string, spec reedengine.RelaunchSpec) err
 	return m.RelaunchStrandErr
 }
 
+func (m *fakeReed) StrandLossCause(string) string { return "the strand is not scripted" }
+
 func (m *fakeReed) Status() (reedengine.StatusResult, error) {
 	if m.OnStatus != nil {
 		m.OnStatus()

@@ -482,6 +482,11 @@ func (r *Reed) OperatorActive(guid string) (bool, time.Duration, error) {
 	return false, r.Quiet, nil
 }
 
+// StrandLossCause answers one fixed phrase.
+func (r *Reed) StrandLossCause(guid string) string {
+	return "the strand is not in the fake's table"
+}
+
 // SetWaitMark answers nil.
 func (r *Reed) SetWaitMark(guid, label string, start time.Time) error {
 	return nil

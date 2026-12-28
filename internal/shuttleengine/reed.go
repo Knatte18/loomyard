@@ -12,6 +12,7 @@ import (
 // ReedOps is the subset of reed's engine API that shuttle drives.
 // AddStrand and RemoveStrand register and tear down the strand a run's pane lives in.
 // Status reports strand liveness.
+// StrandLossCause says why Status lists no strand under a guid it once listed.
 // SendText, SendKey, CapturePane, CapturePaneStyled and PasteSubmit are the pane-transport ops;
 // PasteSubmit is one bracketed paste with an optional Enter behind it.
 // OperatorActive answers whether an attached client is active on the strand's pane within a quiet window.
@@ -26,6 +27,7 @@ type ReedOps interface {
 	ReleaseStrandHold(guid string) error
 	RelaunchStrand(guid string, spec reedengine.RelaunchSpec) error
 	Status() (reedengine.StatusResult, error)
+	StrandLossCause(guid string) string
 	SendText(guid, text string, submit bool) error
 	SendKey(guid, key string) error
 	CapturePane(guid string) (string, error)
