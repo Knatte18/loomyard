@@ -65,14 +65,14 @@ func TestBoltSquashRule(t *testing.T) {
 	failed := func(kind fabriccore.ActionKind, class fabriccore.OutcomeClass) fabriccore.Outcome {
 		return fabriccore.Outcome{Action: fabriccore.Action{Kind: kind, Path: boardPath}, Class: class, Err: failure}
 	}
-	pulled := func(pull fabriccore.HubSidePull) fabriccore.Outcome {
+	pulled := func(pull fabriccore.BoardPull) fabriccore.Outcome {
 		outcome := done(fabriccore.ActionBoardPull)
 		outcome.Produced.Pulled = &pull
 		return outcome
 	}
 	// ran returns the outcomes of an attempt that got as far as the last one given.
 	ran := func(outcomes ...fabriccore.Outcome) []fabriccore.Outcome { return outcomes }
-	pushed := ran(done(fabriccore.ActionBoltSquashOwedPush), pulled(fabriccore.HubSidePull{}), done(fabriccore.ActionBoltSquashImport),
+	pushed := ran(done(fabriccore.ActionBoltSquashOwedPush), pulled(fabriccore.BoardPull{}), done(fabriccore.ActionBoltSquashImport),
 		done(fabriccore.ActionBoltSquashPush))
 	beforePush := pushed[:3]
 	beforeImport := pushed[:2]
@@ -105,7 +105,7 @@ func TestBoltSquashRule(t *testing.T) {
 			snapshotOf(nil, ran(failed(fabriccore.ActionBoltSquashOwedPush, fabriccore.OutcomeFailed))),
 			nil, fabriccore.BoltSquashFailed, "boom"},
 		{"ASkippedPullFails",
-			snapshotOf(nil, ran(done(fabriccore.ActionBoltSquashOwedPush), pulled(fabriccore.HubSidePull{
+			snapshotOf(nil, ran(done(fabriccore.ActionBoltSquashOwedPush), pulled(fabriccore.BoardPull{
 				Skip: fabriclayout.BoltSkipDirty, SkipDetail: "commit it",
 			}))),
 			nil, fabriccore.BoltSquashFailed, "commit it"},
@@ -138,10 +138,10 @@ func TestBoltSquashRule(t *testing.T) {
 		{"AClosingPullIsListedOnlyAfterTheLandedPush",
 			snapshotOf(nil, pushed), []fabriccore.Action{boardPull}, "", ""},
 		{"ALandedPushIsSquashedWhateverTheClosingPullAnswers",
-			snapshotOf(nil, append(slices.Clone(pushed), pulled(fabriccore.HubSidePull{Err: failure}))),
+			snapshotOf(nil, append(slices.Clone(pushed), pulled(fabriccore.BoardPull{Err: failure}))),
 			nil, fabriccore.BoltSquashSquashed, "boom"},
 		{"ALandedPushWithACleanClosingPullIsSquashed",
-			snapshotOf(nil, append(slices.Clone(pushed), pulled(fabriccore.HubSidePull{}))),
+			snapshotOf(nil, append(slices.Clone(pushed), pulled(fabriccore.BoardPull{}))),
 			nil, fabriccore.BoltSquashSquashed, ""},
 	}
 	for _, tt := range tests {

@@ -28,7 +28,9 @@ outcome: >-
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
   and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`),
   the choice of which request instructions the orch's role text names (`cuts-orch-instructions`),
-  and the table that sorts plan references with the log lines on bound plan handles (`cuts-ref-shape-table`);
+  the table that sorts plan references with the log lines on bound plan handles (`cuts-ref-shape-table`),
+  and fabric's hub-wide pull, three flags, stored commit pairs, records side of a merge, second status reader
+  and rewrite of `fabric.warp_exclude` (`cuts-fabric-choices`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```

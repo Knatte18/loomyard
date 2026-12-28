@@ -28,7 +28,7 @@ const (
 	FieldMergeFetch Field = "merge_fetch"
 	// FieldMergeSync classes the code side against its upstream.
 	FieldMergeSync Field = "merge_sync"
-	// FieldMergeStarts is both sides' heads before the merge, and the time they were read.
+	// FieldMergeStarts is the code side's head before the merge, and the time it was read.
 	FieldMergeStarts Field = "merge_starts"
 	// FieldMergeConflicts is the conflicted paths.
 	FieldMergeConflicts Field = "merge_conflicts"
@@ -44,8 +44,6 @@ const (
 	FieldMergeRecorded Field = "merge_recorded"
 	// FieldMergeLanded is the next answer of the code side that the check for a landed conclude needs.
 	FieldMergeLanded Field = "merge_landed"
-	// FieldMergeRecordsLanded is the same answer of the records side.
-	FieldMergeRecordsLanded Field = "merge_records_landed"
 )
 
 // The verbs of the merge lifecycle, as MergeFacts.Verb names them.
@@ -113,10 +111,9 @@ type MergeFacts struct {
 	// NotSynced says the code side had diverged from its upstream before anything was fetched.
 	NotSynced bool
 	// SourceFound says the source resolves on the code side, and ToldResolved that ToldSHA names a commit.
-	SourceFound   bool
-	ToldResolved  bool
-	CodeSource    string
-	RecordsSource string
+	SourceFound  bool
+	ToldResolved bool
+	CodeSource   string
 
 	// UpToDate is nil until read.
 	UpToDate *bool
@@ -127,10 +124,9 @@ type MergeFacts struct {
 	SyncClass    SyncClass
 	SyncUpstream string
 
-	StartsRead   bool
-	CodeStart    string
-	RecordsStart string
-	StartedAt    time.Time
+	StartsRead bool
+	CodeStart  string
+	StartedAt  time.Time
 
 	ConflictsRead    bool
 	CodeConflicts    []string
@@ -144,8 +140,6 @@ type MergeFacts struct {
 	Recorded ConcludeSideFacts
 	// Conclude is what is read of the code side to judge a conclude commit the record never learned about.
 	Conclude ConcludeSideFacts
-	// RecordsConclude is what is read of the records side to judge whether a conclude landed there.
-	RecordsConclude ConcludeSideFacts
 
 	// CodeHead is the code side's head after the conclude, empty until read.
 	CodeHead string
@@ -410,7 +404,7 @@ func continueReasons(facts MergeFacts) []string {
 
 // MergeAbortRule returns the next answer of an abort, which discards a merge,
 // resetting the code side to its commit before the merge.
-// Under the write lock it refuses when either side may already carry a conclude commit.
+// Under the write lock it refuses when the code side may already carry a conclude commit.
 // The reset would discard that commit along with the conflict resolutions it holds.
 func MergeAbortRule(snapshot Snapshot) Answer {
 	if lastFailed(snapshot) {
@@ -432,22 +426,16 @@ func MergeAbortRule(snapshot Snapshot) Answer {
 	if _, ask := ConcludeMayHaveLanded(record.CodeSide(facts.Conclude)); ask != MergeAskNone {
 		return locked(FieldMergeLanded)
 	}
-	if _, ask := ConcludeMayHaveLanded(record.RecordsSide(facts.RecordsConclude)); ask != MergeAskNone {
-		return locked(FieldMergeRecordsLanded)
-	}
 	if concludeLanded(facts) || countRun(snapshot, func(a Action) bool { return a.Kind == ActionMergeReset }) > 0 {
 		return Answer{}
 	}
 	return Answer{Actions: []Action{{Kind: ActionMergeReset, SHA: record.WarpStart}, {Kind: ActionMergeRecordDelete}}}
 }
 
-// concludeLanded reports whether either side of a recorded merge may already carry its conclude commit.
-// Both sides are judged, so the one reason never says which had landed.
+// concludeLanded reports whether the code side of a recorded merge may already carry its conclude commit.
 func concludeLanded(facts MergeFacts) bool {
-	record := *facts.Locked.Record
-	code, _ := ConcludeMayHaveLanded(record.CodeSide(facts.Conclude))
-	records, _ := ConcludeMayHaveLanded(record.RecordsSide(facts.RecordsConclude))
-	return code || records
+	landed, _ := ConcludeMayHaveLanded(facts.Locked.Record.CodeSide(facts.Conclude))
+	return landed
 }
 
 // MergeStageResolvedRule returns the next answer of a staging call,
@@ -568,9 +556,7 @@ func mergeRecordOf(facts MergeFacts) MergeRecord {
 		Squash:      facts.Squash,
 		Message:     facts.Message,
 		WarpStart:   facts.CodeStart,
-		WeftStart:   facts.RecordsStart,
 		WarpSource:  facts.CodeSource,
-		WeftSource:  facts.RecordsSource,
 		WeftOutcome: MergeOutcomeAlreadyUpToDate,
 		StartedAt:   facts.StartedAt,
 	}

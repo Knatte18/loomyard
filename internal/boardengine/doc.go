@@ -908,7 +908,7 @@
 // The long-lived "prime" worktree is the only worktree that checks out two weft branches at once:
 // its own <name>-weft companion and weft:main.
 // weft:main has no corresponding warp branch,
-// so the Warp-SHA trailer and correspondence-index machinery does not apply to it.
+// so its commits carry no Warp-SHA trailer.
 //
 // # Replay
 //

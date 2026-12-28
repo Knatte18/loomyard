@@ -117,18 +117,6 @@ func entryMatchesWeft(weft *gitrepo.Repo, weftPath, entry string) (bool, error) 
 	return len(matches) > 0, nil
 }
 
-// commitEmptySnapshot lands an empty weft commit with commitMessage and records its correspondence to warpSHA.
-func (f *Fabric) commitEmptySnapshot(commitMessage, warpSHA string) (sha string, committed bool, err error) {
-	sha, err = f.records.CommitEmpty(commitMessage)
-	if err != nil {
-		return "", false, err
-	}
-	if err := f.RecordCorrespondence(warpSHA, sha); err != nil {
-		return sha, true, err
-	}
-	return sha, true, nil
-}
-
 // CommitEmptyWithTrailers commits the anchor-relative relPath alone on the weft, with msg and a trailer block.
 // It always lands a commit, an empty one when relPath is unchanged, so the trailers have a commit to sit on.
 // The block holds `Warp-SHA: <the warp checkout's HEAD>`, left out while the warp has no commit.

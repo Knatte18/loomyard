@@ -77,17 +77,16 @@ func TestPullFlow(t *testing.T) {
 	judged := steps(rewritten, func(f *fabriccore.PullFacts) { f.RewriteRead = true })
 	rewound := steps(rewritten, func(f *fabriccore.PullFacts) { f.RewriteRead, f.Rewound, f.PrimeRead = true, true, true })
 	reached := steps(judged, func(f *fabriccore.PullFacts) { f.UnreachedRead = true })
-	indexed := func(entries int) []func(*fabriccore.PullFacts) {
-		return steps(reached, func(f *fabriccore.PullFacts) { f.IndexRead, f.IndexEntries = true, entries })
+	paired := func(pairs int) []func(*fabriccore.PullFacts) {
+		return steps(reached, func(f *fabriccore.PullFacts) { f.PairsRead, f.Pairs = true, pairs })
 	}
-	anchored := steps(indexed(1), func(f *fabriccore.PullFacts) {
+	anchored := steps(paired(1), func(f *fabriccore.PullFacts) {
 		f.AnchorRead, f.AnchorFound, f.AnchorWarpSHA, f.AnchorRecordsSHA = true, true, "aw", "ar"
 	})
 
-	rebuildAction := fabriccore.Action{Kind: fabriccore.ActionIndexRebuild}
 	resetAction := fabriccore.Action{Kind: fabriccore.ActionResetHard, SHA: "up", Expect: "head"}
 	reanchorAction := fabriccore.Action{Kind: fabriccore.ActionReanchorCommit, SHA: "up"}
-	rebuilt, resetDone := ran(rebuildAction), ran(resetAction)
+	resetDone := ran(resetAction)
 
 	ask := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhasePreLock, field) }
 	fetchWarp := read(fabriccore.PhaseOrigin, fabriccore.FieldWarpFetch)
@@ -164,15 +163,15 @@ func TestPullFlow(t *testing.T) {
 		{"UnreachedCommitsAreReadBeforeAnyReset", at(judged), ask(fabriccore.FieldWarpUnreached), goesOn},
 		{"UnreachedCommit", at(steps(reached, func(f *fabriccore.PullFacts) { f.Unreached = "l" })), done, refused(fabriccore.PullOutcome{WarpRefused: fabriccore.PullRefusalUnreached})},
 		{"UnreachedReadFailure", at(steps(reached, func(f *fabriccore.PullFacts) { f.UnreachedErr = failure })), done, rewrittenStage("reflog")},
-		{"Rebuild", at(reached), actions(rebuildAction), goesOn},
-		{"RebuildFailure", at(reached, failedWith(rebuildAction)), done, rewrittenStage("load-index")},
-		{"EmptyIndexResets", at(indexed(0), rebuilt), actions(resetAction), goesOn},
-		{"NoSurvivingAnchor", at(steps(indexed(1), func(f *fabriccore.PullFacts) { f.AnchorRead = true }), rebuilt), done, refused(fabriccore.PullOutcome{WarpRefused: fabriccore.PullRefusalNoAnchor})},
-		{"AnchorWalkFailure", at(steps(indexed(1), func(f *fabriccore.PullFacts) { f.AnchorRead, f.AnchorErr = true, failure }), rebuilt), done, rewrittenStage("anchor-walk")},
-		{"ResetThenReanchor", at(anchored, rebuilt), actions(resetAction, reanchorAction), goesOn},
-		{"ReanchorFailure", at(anchored, rebuilt, resetDone, failedWith(reanchorAction)), done,
+		{"PairsAreReadBeforeAnyReset", at(reached), ask(fabriccore.FieldWarpPairs), goesOn},
+		{"PairsReadFailure", at(steps(paired(0), func(f *fabriccore.PullFacts) { f.PairsErr = failure })), done, rewrittenStage("read-pairs")},
+		{"NoPairResets", at(paired(0)), actions(resetAction), goesOn},
+		{"NoSurvivingAnchor", at(steps(paired(1), func(f *fabriccore.PullFacts) { f.AnchorRead = true })), done, refused(fabriccore.PullOutcome{WarpRefused: fabriccore.PullRefusalNoAnchor})},
+		{"AnchorWalkFailure", at(steps(paired(1), func(f *fabriccore.PullFacts) { f.AnchorRead, f.AnchorErr = true, failure })), done, rewrittenStage("anchor-walk")},
+		{"ResetThenReanchor", at(anchored), actions(resetAction, reanchorAction), goesOn},
+		{"ReanchorFailure", at(anchored, resetDone, failedWith(reanchorAction)), done,
 			fetchedWarp(fabriccore.PullOutcome{PullResult: reanchored, WarpStage: "reanchor", WarpErr: failure})},
-		{"Reconciled", at(anchored, rebuilt, resetDone, fabriccore.Outcome{Action: reanchorAction, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Commit: "re"}}), done,
+		{"Reconciled", at(anchored, resetDone, fabriccore.Outcome{Action: reanchorAction, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Commit: "re"}}), done,
 			fetchedWarp(fabriccore.PullOutcome{PullResult: reconciled})},
 	})
 }

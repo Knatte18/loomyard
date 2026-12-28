@@ -14,16 +14,14 @@ import (
 // MergeRecord is the record a merge writes before it mutates anything.
 // It is read back to resume or abort a crashed or conflicted merge.
 //
-// WarpSource and WeftSource are the resolved per-side commits the attempt merges.
-// They are recorded beside the caller's branch name in Source, since only the commits are usable as evidence later.
+// WarpSource is the resolved commit the attempt merges.
+// It is recorded beside the caller's branch name in Source, since only the commit is usable as evidence later.
 // A branch name can be re-pointed between a crash and the resume.
 // The commit handed to `git merge` is what a genuine conclude commit carries as its second parent.
 //
-// The weft is not a merge participant, so the weft fields record it as unmoved.
-// WeftSource is the best-effort weft counterpart commit, empty when none resolves.
-// WeftOutcome is written as already up to date before the merge starts, and WeftCommitted stays empty.
-// The fields are kept because a resume refuses on an empty WeftOutcome,
-// and the JSON schema stays byte-compatible in both directions across a binary change.
+// The weft is not a merge participant, so WeftCommitted stays empty.
+// WeftOutcome is written as already up to date before the merge starts.
+// A resume refuses on an empty one.
 type MergeRecord struct {
 	// Verb is "merge-in" or "merge".
 	Verb string `json:"verb"`
@@ -31,11 +29,9 @@ type MergeRecord struct {
 	Source  string `json:"source"`
 	Squash  bool   `json:"squash"`
 	Message string `json:"message"`
-	// WarpStart and WeftStart are the HEAD commits before the merge.
+	// WarpStart is the HEAD commit before the merge.
 	WarpStart  string `json:"warp_start"`
-	WeftStart  string `json:"weft_start"`
 	WarpSource string `json:"warp_source"`
-	WeftSource string `json:"weft_source"`
 	// WarpOutcome and WeftOutcome hold a MergeOutcome string, empty until the merge reached the side.
 	WarpOutcome string `json:"warp_outcome"`
 	WeftOutcome string `json:"weft_outcome"`
@@ -70,13 +66,6 @@ func (r MergeRecord) BothSidesAlreadyUpToDate() bool {
 func (r MergeRecord) CodeSide(read ConcludeSideFacts) ConcludeSideFacts {
 	read.Committed, read.Outcome, read.Start = r.WarpCommitted, r.WarpOutcome, r.WarpStart
 	read.Source, read.Squash = r.WarpSource, r.Squash
-	return read
-}
-
-// RecordsSide returns read with what the record says of the records side laid over it.
-func (r MergeRecord) RecordsSide(read ConcludeSideFacts) ConcludeSideFacts {
-	read.Committed, read.Outcome, read.Start = r.WeftCommitted, r.WeftOutcome, r.WeftStart
-	read.Source, read.Squash = r.WeftSource, r.Squash
 	return read
 }
 

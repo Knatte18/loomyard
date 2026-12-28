@@ -54,8 +54,8 @@ func TestCorrespondenceRules(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				if got := fabriccore.RebuiltCorrespondence(tt.scanned, tt.seqs); !reflect.DeepEqual(got, tt.want) {
-					t.Errorf("RebuiltCorrespondence(%+v) = %+v; want %+v", tt.scanned, got, tt.want)
+				if got := fabriccore.OrderedCorrespondence(tt.scanned, tt.seqs); !reflect.DeepEqual(got, tt.want) {
+					t.Errorf("OrderedCorrespondence(%+v) = %+v; want %+v", tt.scanned, got, tt.want)
 				}
 				if got, found := fabriccore.NamedWeftCommit(tt.line, tt.scanned); got != tt.wantNamed || found != (tt.wantNamed != "") {
 					t.Errorf("NamedWeftCommit(%q, %+v) = %q, %v; want %q", tt.line, tt.scanned, got, found, tt.wantNamed)

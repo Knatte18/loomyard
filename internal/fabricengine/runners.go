@@ -45,9 +45,8 @@ func init() {
 		fabriccore.ActionLockDirRestore:     runLockDirRestore,
 		fabriccore.ActionAnchorMarkerCommit: runAnchorMarkerCommit,
 
-		fabriccore.ActionCodeSwitch:            runCodeSwitch,
-		fabriccore.ActionRecordsSwitch:         runRecordsSwitch,
-		fabriccore.ActionCorrespondenceRefresh: runCorrespondenceRefresh,
+		fabriccore.ActionCodeSwitch:    runCodeSwitch,
+		fabriccore.ActionRecordsSwitch: runRecordsSwitch,
 
 		fabriccore.ActionDormantWeftCreate: runDormantWeftCreate,
 		fabriccore.ActionPairPushSpawn:     runPairPushSpawn,
@@ -90,20 +89,17 @@ func init() {
 		fabriccore.ActionShortnameWrite:   runShortnameWrite,
 		fabriccore.ActionHubTeardown:      runHubTeardown,
 
-		fabriccore.ActionBoardPull:      runBoardPull,
-		fabriccore.ActionPairPull:       runPairPull,
 		fabriccore.ActionWeftPull:       runWeftPull,
 		fabriccore.ActionRecordsReplay:  runRecordsReplay,
 		fabriccore.ActionResetHard:      runResetHard,
-		fabriccore.ActionIndexRebuild:   runIndexRebuild,
 		fabriccore.ActionReanchorCommit: runReanchorCommit,
 
+		fabriccore.ActionBoardPull:          runBoardPull,
 		fabriccore.ActionBoltSquashOwedPush: runBoltSquashOwedPush,
 		fabriccore.ActionBoltSquashImport:   runBoltSquashImport,
 		fabriccore.ActionBoltSquashPush:     runBoltSquashPush,
 
 		fabriccore.ActionWeftCommit:           runWeftCommit,
-		fabriccore.ActionCorrespondenceWrite:  runCorrespondenceWrite,
 		fabriccore.ActionCorrespondenceCommit: runCorrespondenceCommit,
 
 		fabriccore.ActionRefCreate:         runRefCreate,
@@ -160,8 +156,6 @@ type runEnv struct {
 	readOrigin func(side string, read func() error) error
 	fabric     *Fabric
 	sync       SyncOptions
-	// lockPair takes the parent lock of a pair the hub pull pulls.
-	lockPair PairLock
 	// notifier posts a notice; nil posts through the process's installed push notifier.
 	notifier PushNotifier
 	// retryPush retries the rejected push of the checkout at path.

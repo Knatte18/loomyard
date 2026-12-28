@@ -9,7 +9,8 @@ outcome: >-
   cuts 1, 2, 4 and 5 are made (`cuts-fabric-unused`):
   the hooks and options nothing sets but `removeAfterLockHook`, which a test sets again,
   the checkout hook, the second holder record of the push lock and the second listing of archive tags;
-  cut 3 and the proposals A to D stand as written.
+  the proposals A to D are made (`cuts-fabric-choices`);
+  cut 3 stands as written.
 ```
 
 Three cuts leave every answer as it is and take out about 325 lines of production code.

@@ -107,8 +107,6 @@ type Snapshot struct {
 	BoltPull BoltPullFacts
 	// BoltSquash is what a board squash is handed and reads.
 	BoltSquash BoltSquashFacts
-	// HubPull is what a hub pull is handed and reads.
-	HubPull HubPullFacts
 	// FastForward is what a fast-forward of a pair is handed and reads.
 	FastForward FastForwardFacts
 	// ParentTips is what a read of a branch's tips is handed and reads.

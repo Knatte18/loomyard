@@ -23,7 +23,7 @@ Repairs act through `lym`'s own verbs, plus read-only git for diagnosis:
 
 - Partial `lym fabric add` (worktrees created, a later step failed): `lym fabric remove [--force] [--remote] <slug>` removes the pair; a code branch it leaves behind falls under the stranded-branch exception.
 - Partial `lym fabric remove`: re-run `lym fabric remove [--force] <slug>`, or `lym fabric prune --apply [--force]` for an orphaned half-pair.
-- Stranded remote records branch: `lym fabric cleanup --apply [--force] --remote`.
+- Stranded remote records branch: `lym fabric cleanup --apply --remote`.
 - Stranded remote code branch the failed step created and pushed: delete the local branch under the stranded-branch exception, then run `lym fabric cleanup --remote`.
   The verb sweeps the whole hub, so add `--apply` only when that report would delete this branch and nothing else; otherwise escalate.
 - Drifted or broken records side of a pair: `lym fabric reconcile`.

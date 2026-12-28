@@ -153,8 +153,7 @@ The commit message is always the fixed string "weft sync" — it is not generate
 from changed files and cannot be customized with a flag.
 
 Every fabric weft commit carries a trailing "Warp-SHA: <sha>" trailer naming the
-paired warp repo's current HEAD, recorded into the correspondence index immediately
-after the commit lands.
+paired warp repo's current HEAD.
 
 Staging is scoped to the durable structural directory (_lym -- code-injected, never listed
 in the fabric config) plus whatever the fabric config's optional pathspec adds (default:
@@ -277,15 +276,9 @@ fetched and inspected against its upstream tracking ref:
     it).
   - A warp worktree with uncommitted tracked changes is refused before warp
     is moved at all — commit or stash, then re-run. Advancing warp goes
-    through a hard reset that would silently discard those changes.
-
---hub pulls the whole hub instead and reports each side under "sides".`,
+    through a hard reset that would silently discard those changes.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
-			if hub, _ := cmd.Flags().GetBool("hub"); hub {
-				clihelp.SetExit(cmd.Context(), runHubPull(cmd.Context(), out, l))
-				return nil
-			}
 			result, err := fab.Pull(fabricengine.EnvSyncOptions())
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), errWithRecord(out, result.Mutated(), err))
@@ -367,8 +360,6 @@ Example:
 			return nil
 		},
 	}
-
-	pullCmd.Flags().Bool("hub", false, "pull the board, the prime pair and each local beam pair instead of this pair, live orch and runs included: the board under the board write lock, each pair under its branch's parent lock, waited for; any stop fails the verb, the other sides still pulled")
 
 	cmd.AddCommand(statusCmd, commitCmd, pushCmd, pullCmd, syncCmd, diffCmd)
 

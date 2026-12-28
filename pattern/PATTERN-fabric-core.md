@@ -88,8 +88,7 @@ Rule: A rule is tested in the core, and the engine has broad flow tests only.
 - The engine holds no narrow test of one rule, helper or corner, whether or not a core row covers it.
   A rule's corner is a core row; a new git effect extends the broad test of its family.
   The exceptions are:
-  - `config_test.go` and `reinterpret_test.go`, one `tier0` table each,
-    over the reading of a `fabric.yaml` value and over the rewrite of a hub's file:
+  - `config_test.go`, `tier0` tables over the reading of `fabric.yaml` values:
     the engine loads config, and no core row reaches that code.
   - `snapshotread_reftable_test.go`, which holds the snapshot reader's ref reads
     over a repository whose refs are not files, since the core runs no git.

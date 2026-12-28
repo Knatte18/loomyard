@@ -35,7 +35,6 @@ func TestCheckoutFlow(t *testing.T) {
 	codeTo := fabriccore.Action{Kind: fabriccore.ActionCodeSwitch, Ref: "next"}
 	recordsTo := fabriccore.Action{Kind: fabriccore.ActionRecordsSwitch, Ref: "next"}
 	wire := fabriccore.Action{Kind: fabriccore.ActionJunctionWire}
-	refresh := fabriccore.Action{Kind: fabriccore.ActionCorrespondenceRefresh}
 	codeBack := fabriccore.Action{Kind: fabriccore.ActionCodeSwitch, Ref: "trunk", Undo: true}
 	recordsBack := fabriccore.Action{Kind: fabriccore.ActionRecordsSwitch, Ref: "trunk-weft", Undo: true}
 	drop := fabriccore.Action{
@@ -48,31 +47,26 @@ func TestCheckoutFlow(t *testing.T) {
 	createdFailed := ranActions(true, codeTo, recordsTo)
 	createdFailed[1].Produced.Created = true
 
-	type verdict struct{ Regenerate, RefreshFailed bool }
-	verdictOf := func(snapshot fabriccore.Snapshot) verdict {
-		regenerate, refreshFailed := fabriccore.CheckoutVerdict(snapshot)
-		return verdict{regenerate, refreshFailed}
-	}
-	checkFlowEnds(t, fabriccore.CheckoutRule, verdictOf, []flowEndRow[verdict]{
-		{"EmptyMarker", at(func(f *fabriccore.CheckoutFacts) { f.EmptyMarker = errors.New("empty marker") }), refusal("empty marker", ""), verdict{}},
-		{"MoveRecord", at(func(f *fabriccore.CheckoutFacts) { f.MoveRecord = errors.New("move record") }), refusal("move record", ""), verdict{}},
+	// The verdict of a row is whether the hub workspace file is regenerated.
+	checkFlowEnds(t, fabriccore.CheckoutRule, fabriccore.CheckoutVerdict, []flowEndRow[bool]{
+		{"EmptyMarker", at(func(f *fabriccore.CheckoutFacts) { f.EmptyMarker = errors.New("empty marker") }), refusal("empty marker", ""), false},
+		{"MoveRecord", at(func(f *fabriccore.CheckoutFacts) { f.MoveRecord = errors.New("move record") }), refusal("move record", ""), false},
 		{"MergeInProgress", at(func(f *fabriccore.CheckoutFacts) { f.MergeBlocked = true }),
-			refusal("a merge is in progress", `run "lym fabric merge --continue" or "lym fabric merge --abort" first`), verdict{}},
+			refusal("a merge is in progress", `run "lym fabric merge --continue" or "lym fabric merge --abort" first`), false},
 		{"RecordsDirty", at(func(f *fabriccore.CheckoutFacts) { f.RecordsDirty = true }),
-			refusal("weft worktree has uncommitted changes", "stash or commit before checkout"), verdict{}},
+			refusal("weft worktree has uncommitted changes", "stash or commit before checkout"), false},
 		{"AnotherAnchor", at(func(f *fabriccore.CheckoutFacts) { f.AnchorRefusal = errors.New("another anchor") }),
-			refusal("another anchor", ""), verdict{}},
-		{"AFailedReadSwitchesNothing", at(func(f *fabriccore.CheckoutFacts) { f.CodeBranchErr = errors.New("failed") }), done, verdict{}},
+			refusal("another anchor", ""), false},
+		{"AFailedReadSwitchesNothing", at(func(f *fabriccore.CheckoutFacts) { f.CodeBranchErr = errors.New("failed") }), done, false},
 
-		{"Switches", at(nil), list(codeTo, recordsTo, wire, refresh), verdict{}},
-		{"CodeSwitchFailed", at(nil, ranActions(true, codeTo)...), done, verdict{Regenerate: true}},
-		{"RefreshFailedLeavesTheSwitch", at(nil, ranActions(true, codeTo, recordsTo, wire, refresh)...), done,
-			verdict{Regenerate: true, RefreshFailed: true}},
-		{"RecordsSwitchFailedWithACreatedBranch", at(nil, createdFailed...), list(codeBack, recordsBack, drop), verdict{}},
-		{"WiringFailedKeepsABranchThatStood", at(nil, wireFailed...), list(codeBack, recordsBack), verdict{}},
-		{"DetachedRecordsWorktree", at(func(f *fabriccore.CheckoutFacts) { f.RecordsBranch = "" }, wireFailed...), list(codeBack), verdict{}},
-		{"FailedSwitchBackIsReadPast", at(nil, slices.Concat(createdFailed, ranActions(true, codeBack))...), list(recordsBack, drop), verdict{}},
-		{"RolledBack", at(nil, slices.Concat(createdFailed, ranActions(false, codeBack, recordsBack, drop))...), done, verdict{Regenerate: true}},
+		{"Switches", at(nil), list(codeTo, recordsTo, wire), false},
+		{"Switched", at(nil, ranActions(false, codeTo, recordsTo, wire)...), done, true},
+		{"CodeSwitchFailed", at(nil, ranActions(true, codeTo)...), done, true},
+		{"RecordsSwitchFailedWithACreatedBranch", at(nil, createdFailed...), list(codeBack, recordsBack, drop), false},
+		{"WiringFailedKeepsABranchThatStood", at(nil, wireFailed...), list(codeBack, recordsBack), false},
+		{"DetachedRecordsWorktree", at(func(f *fabriccore.CheckoutFacts) { f.RecordsBranch = "" }, wireFailed...), list(codeBack), false},
+		{"FailedSwitchBackIsReadPast", at(nil, slices.Concat(createdFailed, ranActions(true, codeBack))...), list(recordsBack, drop), false},
+		{"RolledBack", at(nil, slices.Concat(createdFailed, ranActions(false, codeBack, recordsBack, drop))...), done, true},
 	})
 
 	t.Run("PathsAreRelativeAndSorted", func(t *testing.T) {

@@ -249,10 +249,6 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		if got := gitkit.RevParse(t, prime, "HEAD"); got != resolved {
 			t.Errorf("prime HEAD = %s after the landing; want the pair's resolved tip %s", got, resolved)
 		}
-		// Every checkout rebuilds the index.
-		if err := primeFabric.RebuildIndex(); err != nil {
-			t.Fatalf("RebuildIndex() error = %v", err)
-		}
 		requireNoRecordsChange(t, primeFabric, resolved)
 	})
 

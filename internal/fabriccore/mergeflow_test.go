@@ -23,7 +23,7 @@ func TestMergeLifecycleFlows(t *testing.T) {
 	done := fabriccore.Answer{}
 	record := func(change func(*fabriccore.MergeRecord)) *fabriccore.MergeRecord {
 		r := &fabriccore.MergeRecord{
-			Verb: fabriclayout.MergeVerbMergeIn, Source: "feature", Message: "recorded", WarpStart: "start", WeftStart: "rstart",
+			Verb: fabriclayout.MergeVerbMergeIn, Source: "feature", Message: "recorded", WarpStart: "start",
 			WarpSource: "src", WarpOutcome: fabriccore.MergeOutcomeStaged, WeftOutcome: fabriccore.MergeOutcomeAlreadyUpToDate,
 		}
 		if change != nil {
@@ -112,13 +112,10 @@ func TestMergeLifecycleFlows(t *testing.T) {
 	t.Run("Abort", func(t *testing.T) {
 		t.Parallel()
 		none := fabriccore.MergeFacts{Verb: fabriccore.MergeVerbAbort}
-		// staged holds a record staged on both sides, with neither head read.
-		staged := fabriccore.MergeFacts{Verb: fabriccore.MergeVerbAbort, Locked: fabriccore.MergePairFacts{
-			RecordRead: true,
-			Record:     record(func(r *fabriccore.MergeRecord) { r.WeftOutcome = fabriccore.MergeOutcomeStaged }),
-		}}
-		bothAt := func(code, records string) func(*fabriccore.MergeFacts) {
-			return func(f *fabriccore.MergeFacts) { f.Conclude.Head, f.RecordsConclude.Head = code, records }
+		// staged holds a record whose code side is staged, with its head not read.
+		staged := fabriccore.MergeFacts{
+			Verb:   fabriccore.MergeVerbAbort,
+			Locked: fabriccore.MergePairFacts{RecordRead: true, Record: record(nil)},
 		}
 		// unreached holds a record whose records outcome is empty and whose code side is staged at its start.
 		unreached := func(f *fabriccore.MergeFacts) {
@@ -129,9 +126,7 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			{"NoMerge", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), done, noMerge},
 			{"Foreign", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = foreign }), done, foreignStop},
 			{"TheCodeSideIsReadBeforeTheReset", snapshot(staged, nil), locked(fabriccore.FieldMergeLanded), goesOn},
-			{"TheRecordsSideIsReadBeforeTheReset", snapshot(staged, bothAt("start", "")), locked(fabriccore.FieldMergeRecordsLanded), goesOn},
-			{"CodeSideLanded", snapshot(staged, bothAt("landed", "rstart")), done, guard(nil, fabriccore.MergeReasonConcludeLanded)},
-			{"RecordsSideLanded", snapshot(staged, bothAt("start", "landed")), done, guard(nil, fabriccore.MergeReasonConcludeLanded)},
+			{"CodeSideLanded", snapshot(staged, func(f *fabriccore.MergeFacts) { f.Conclude.Head = "landed" }), done, guard(nil, fabriccore.MergeReasonConcludeLanded)},
 			{"AnUnreachedRecordsSideIsResetAndDeleted", snapshot(staged, unreached), list(reset, drop), goesOn},
 			{"AFailedResetKeepsTheRecord", snapshot(staged, unreached, ranActions(true, reset)...), done, fabriccore.MergeOutcome{}},
 			{"Aborted", snapshot(staged, unreached, ranActions(false, reset, drop)...), done, fabriccore.MergeOutcome{}},
@@ -245,8 +240,8 @@ func TestMergeFlows(t *testing.T) {
 	// ready holds a merge-in that every guard and recheck passed, with its starts read.
 	ready := fabriccore.MergeFacts{
 		Verb: fabriclayout.MergeVerbMergeIn, Source: "feature", GeometryRead: true, AnchorRel: ".", Separator: '/',
-		Early: clean, Locked: clean, GuardsRead: true, SourceFound: true, CodeSource: "src", RecordsSource: "rsrc",
-		UpToDate: &no, StartsRead: true, CodeStart: "start", RecordsStart: "rstart",
+		Early: clean, Locked: clean, GuardsRead: true, SourceFound: true, CodeSource: "src",
+		UpToDate: &no, StartsRead: true, CodeStart: "start",
 	}
 	with := func(from fabriccore.MergeFacts, change func(*fabriccore.MergeFacts)) fabriccore.MergeFacts {
 		change(&from)
@@ -260,7 +255,7 @@ func TestMergeFlows(t *testing.T) {
 	}
 	record := func(verb, outcome, committed string) *fabriccore.MergeRecord {
 		return &fabriccore.MergeRecord{
-			Verb: verb, Source: "feature", WarpStart: "start", WeftStart: "rstart", WarpSource: "src", WeftSource: "rsrc",
+			Verb: verb, Source: "feature", WarpStart: "start", WarpSource: "src",
 			WarpOutcome: outcome, WeftOutcome: fabriccore.MergeOutcomeAlreadyUpToDate, WarpCommitted: committed,
 		}
 	}
@@ -307,7 +302,7 @@ func TestMergeFlows(t *testing.T) {
 	merged := func(f *fabriccore.MergeFacts) { f.CodeHead = "head" }
 	correspondence := fabriccore.Action{Kind: fabriccore.ActionCorrespondenceCommit, SHA: "head"}
 	unlocked := with(ready, func(f *fabriccore.MergeFacts) {
-		f.Locked, f.StartsRead, f.CodeStart, f.RecordsStart = fabriccore.MergePairFacts{}, false, "", ""
+		f.Locked, f.StartsRead, f.CodeStart = fabriccore.MergePairFacts{}, false, ""
 	})
 	// relocked is unlocked with what the reads under the lock have found so far.
 	relocked := func(found fabriccore.MergePairFacts) fabriccore.Snapshot {

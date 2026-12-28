@@ -60,7 +60,6 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 	f := hubforge.OpenFabric(t, h)
 	prime := h.PrimeWorktree()
 	setupConflictingDivergence(t, prime, "feature", "clash.txt")
-	commitOnBranch(t, h.PrimeRecords(), "feature-weft", "_lym/clean.txt", "clean\n", "weft: clean branch")
 
 	release, held, err := fabricengine.HoldRecordsWriteLock(h.PrimeRecords(), time.Minute)
 	if err != nil || !held {
@@ -102,10 +101,9 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 		return mergeErr
 	})
 
-	// A commit landed on each side during the wait must be the recorded start,
+	// A commit landed on the code side during the wait must be the recorded start,
 	// or an abort of the merge resets through it.
-	landedWarp := commitFile(t, h.PrimeWorktree(), "landed-mid-wait.txt", "landed while merge-in waited\n")
-	landedWeft := commitFile(t, h.PrimeRecords(), "_lym/landed-mid-wait.txt", "landed while merge-in waited\n")
+	landed := commitFile(t, h.PrimeWorktree(), "landed-mid-wait.txt", "landed while merge-in waited\n")
 
 	if err := finish(); err != nil {
 		t.Fatalf("MergeIn(feature) error = %v", err)
@@ -117,8 +115,8 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 	if err != nil || !found {
 		t.Fatalf("LoadMergeStateForTest() = (_, %v, %v); want found", found, err)
 	}
-	if st.WarpStart != landedWarp || st.WeftStart != landedWeft {
-		t.Errorf("recorded starts = (%s, %s); want the commits landed during the wait, (%s, %s)", st.WarpStart, st.WeftStart, landedWarp, landedWeft)
+	if st.WarpStart != landed {
+		t.Errorf("recorded start = %s; want the commit landed during the wait, %s", st.WarpStart, landed)
 	}
 }
 

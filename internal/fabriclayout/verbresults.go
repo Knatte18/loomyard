@@ -151,54 +151,6 @@ type DiscardResult struct {
 	OriginDeleted bool     `json:"origin_deleted,omitempty"`
 }
 
-// HubPullSideKind names which part of the hub a side of a hub pull covers.
-type HubPullSideKind string
-
-// The side kinds of a hub pull, in the order the pull visits them.
-const (
-	HubPullBoard HubPullSideKind = "board"
-	HubPullPrime HubPullSideKind = "prime"
-	HubPullBeam  HubPullSideKind = "beam"
-)
-
-// HubPullOutcome is what a hub pull did to one side.
-type HubPullOutcome string
-
-// The outcomes of one side of a hub pull.
-const (
-	// HubPullMoved means the side's local branches moved to take in origin's commits.
-	HubPullMoved HubPullOutcome = "moved"
-	// HubPullUpToDate means the side already held everything origin had, or has no upstream to pull from.
-	HubPullUpToDate HubPullOutcome = "up_to_date"
-	// HubPullStopped means the side could not be brought up to date; the detail names the way forward.
-	HubPullStopped HubPullOutcome = "stopped"
-)
-
-// HubPullSide is one side of a hub pull: Bolt, the prime pair or one local beam pair.
-// Worktree is the board directory's name for Bolt and the pair's worktree name otherwise.
-type HubPullSide struct {
-	Kind     HubPullSideKind
-	Worktree string
-	Outcome  HubPullOutcome
-	Detail   string
-}
-
-// HubPullResult reports every side of a hub pull in pull order, with the mutation record accumulated over all of them.
-type HubPullResult struct {
-	MutationRecord
-	Sides []HubPullSide
-}
-
-// Stopped reports whether any side of the hub pull stopped.
-func (r HubPullResult) Stopped() bool {
-	for _, side := range r.Sides {
-		if side.Outcome == HubPullStopped {
-			return true
-		}
-	}
-	return false
-}
-
 // MergeOptions controls Merge.
 // Squash selects a squash merge, and Message overrides the conclude commit's message.
 type MergeOptions struct {

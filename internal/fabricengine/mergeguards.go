@@ -1,4 +1,4 @@
-// mergeguards.go holds the shared merge precondition helpers: guard evaluation and per-side merge-source resolution.
+// mergeguards.go holds the shared merge precondition helpers: guard evaluation and merge-source resolution.
 // It also covers the attached-HEAD and upstream-sync checks, and the reads of the lost-recorded-merge check.
 // Helpers change no worktree, index, branch tip or fabric record, except remote-tracking state through a fetch.
 
@@ -10,46 +10,31 @@ import (
 	"sort"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// mergeSources holds, per side, the SHA a merge merges.
-type mergeSources struct {
-	warpSHA string
-	weftSHA string
-}
-
-// resolveMergeSources resolves the SHA each side of f merges, applying the freshness rule per side.
-// Both sides run a best-effort fetch first; a failure is logged and never fatal.
-// sourceFound is false when the warp source resolves on neither its local branch nor its remote-tracking ref.
-// The weft SHA may be empty; it never refuses the merge.
-func resolveMergeSources(f *Fabric, source string) (sources mergeSources, sourceFound bool, err error) {
-	// A store that lost its fetch refspecs fetches no tracking ref, so its weft SHA would come from stale ones.
+// resolveMergeSource resolves the commit that a merge of source into the warp checkout of f merges.
+// It fetches the warp first, best-effort; a failure is logged and never fatal.
+// Of the local branch and its remote-tracking ref it takes the freshest.
+// found is false when source resolves on neither.
+// A records store that lost its fetch refspecs is an error matching ErrRecordsLayout.
+func resolveMergeSource(f *Fabric, source string) (sha string, found bool, err error) {
+	// A finished merge commits to the records store, so a broken store is refused before anything is merged.
 	if _, err := originNamespaceAt(f.records, f.weftPath); err != nil {
-		return mergeSources{}, false, err
+		return "", false, err
 	}
-	weftBranch := fabriclayout.RecordsBranchName(source)
 
 	if err := f.code.Fetch(); err != nil {
 		logger.Warn("fabricengine: best-effort fetch before merge source resolution failed", "side", "warp", "error", err)
 	}
-	warpLocalSHA, warpLocalErr := f.code.ResolveSHA(source)
-	warpRemoteSHA, warpRemoteErr := f.code.ResolveSHA("origin/" + source)
-	warpSHA, warpFound := pickMergeSourceSHA(f.code, warpLocalSHA, warpLocalErr == nil, warpRemoteSHA, warpRemoteErr == nil)
-
-	if err := f.records.Fetch(); err != nil {
-		logger.Warn("fabricengine: best-effort fetch before merge source resolution failed", "side", "weft", "error", err)
-	}
-	weftLocalSHA, weftLocalErr := f.records.ResolveSHA(weftBranch)
-	weftRemoteSHA, weftRemoteErr := f.records.ResolveSHA("origin/" + weftBranch)
-	weftSHA, _ := pickMergeSourceSHA(f.records, weftLocalSHA, weftLocalErr == nil, weftRemoteSHA, weftRemoteErr == nil)
-
-	return mergeSources{warpSHA: warpSHA, weftSHA: weftSHA}, warpFound, nil
+	localSHA, localErr := f.code.ResolveSHA(source)
+	remoteSHA, remoteErr := f.code.ResolveSHA("origin/" + source)
+	sha, found = pickMergeSourceSHA(f.code, localSHA, localErr == nil, remoteSHA, remoteErr == nil)
+	return sha, found, nil
 }
 
-// pickMergeSourceSHA picks one side's source commit by the freshness rule.
+// pickMergeSourceSHA picks the source commit in repo by the freshness rule.
 // An ancestry probe failure falls back to the local SHA and is logged, so a possibly-stale pick always leaves a trace.
 func pickMergeSourceSHA(repo *gitrepo.Repo, localSHA string, localFound bool, remoteSHA string, remoteFound bool) (sha string, found bool) {
 	facts := fabriccore.MergeSourceFacts{LocalSHA: localSHA, LocalFound: localFound, RemoteSHA: remoteSHA, RemoteFound: remoteFound}

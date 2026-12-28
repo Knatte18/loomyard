@@ -124,13 +124,6 @@
 // An error from finishing the move, after the move record was removed, fails nothing and is reported as `push_error`.
 // The verb holds no lock against a session, a hand pass or a `lym beam dobby` started meanwhile.
 //
-// # Hub pull
-//
-// `lym fabric pull --hub` brings the whole hub up to date from origin instead of the acting pair.
-// It never moves a branch under a landing in progress.
-// The envelope's `sides` lists every side in pull order with its `kind`, `worktree`, `outcome` and `detail`.
-// Any stopped side makes it an error envelope that still carries every side's entry.
-//
 // # Push by hand
 //
 // `lym fabric git-push` runs git push with the arguments after `--`.

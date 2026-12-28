@@ -69,7 +69,7 @@ func (f CommitFacts) WeftSide() bool {
 }
 
 // CommitRule answers the next step of a commit.
-// A commit takes the warp side before the weft side and records the correspondence of a weft commit made on a born warp.
+// A commit takes the warp side before the weft side, whose commit names a born warp's HEAD.
 func CommitRule(snapshot Snapshot) Answer {
 	facts := snapshot.Commit
 	ask := func(field Field) Answer { return Answer{Phase: PhasePreLock, Read: []Field{field}} }
@@ -112,20 +112,14 @@ func CommitRule(snapshot Snapshot) Answer {
 		return answer
 	}
 
-	weft, _ := ranKind(snapshot, ActionWeftCommit)
-	switch {
-	case !facts.WeftSide() || facts.WarpHeadErr != nil:
+	if !facts.WeftSide() || facts.WarpHeadErr != nil || ran(ActionWeftCommit) {
 		return Answer{}
-	case !ran(ActionWeftCommit):
-		message, allowEmpty, err := CommitWeftMessage(facts.Message, facts.WarpHead, facts.WarpUnborn, facts.Tags, facts.Trailers)
-		if err != nil {
-			return Answer{}
-		}
-		return Answer{Actions: []Action{{Kind: ActionWeftCommit, Paths: facts.WeftFiles, Message: message, AllowEmpty: allowEmpty}}}
-	case weft.Produced.Committed && !facts.WarpUnborn && !ran(ActionCorrespondenceWrite):
-		return Answer{Actions: []Action{{Kind: ActionCorrespondenceWrite, SHA: facts.WarpHead, RecordsSHA: weft.Produced.Commit}}}
 	}
-	return Answer{}
+	message, allowEmpty, err := CommitWeftMessage(facts.Message, facts.WarpHead, facts.WarpUnborn, facts.Tags, facts.Trailers)
+	if err != nil {
+		return Answer{}
+	}
+	return Answer{Actions: []Action{{Kind: ActionWeftCommit, Paths: facts.WeftFiles, Message: message, AllowEmpty: allowEmpty}}}
 }
 
 // secretRefusal refuses a commit that would add the secret files of facts, naming each with its pattern.
@@ -164,9 +158,8 @@ type CommitOutcome struct {
 	Result fabriclayout.CommitResult
 	// WarpFailed reports a failed warp commit, after which nothing landed.
 	WarpFailed bool
-	// WeftFailed reports a failed weft side, and WeftLanded that its commit landed all the same.
+	// WeftFailed reports a failed weft side.
 	WeftFailed bool
-	WeftLanded bool
 	// InvalidTag is the snapshot tag error the weft message failed on, nil otherwise.
 	InvalidTag *ErrInvalidSnapshotTag
 	// Landed reports a commit on either side.
@@ -193,8 +186,6 @@ func CommitVerdict(snapshot Snapshot) CommitOutcome {
 			verdict.WarpFailed = true
 		case ActionWeftCommit:
 			verdict.WeftFailed = true
-		case ActionCorrespondenceWrite:
-			verdict.WeftFailed, verdict.WeftLanded = true, true
 		}
 	}
 	verdict.Landed = verdict.Result.Committed()

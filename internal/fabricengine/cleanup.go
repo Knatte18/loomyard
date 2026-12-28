@@ -35,7 +35,6 @@ type CleanupResult struct {
 
 // Cleanup finds weft branches with no warp worktree sibling and reports or deletes them.
 // Apply gates whether any deletion happens.
-// force is reserved and has no effect.
 // remote gates whether an orphan deleted locally is also deleted on the weft repo's origin.
 // It also lists each weft branch that only origin holds.
 // It leaves out the branch of a run another machine owns, and one whose need it cannot tell:
@@ -55,7 +54,7 @@ type CleanupResult struct {
 // An orphan whose origin tip the local tip does not contain gets a second archive tag at that tip.
 // That tag is recorded in OriginArchiveTag.
 // An orphan whose origin record carries the review mark is kept under a local set-aside tag, with no step on origin.
-func (t *Topology) Cleanup(l *lymcwd.Location, apply, force, remote bool) (res CleanupResult, err error) {
+func (t *Topology) Cleanup(l *lymcwd.Location, apply, remote bool) (res CleanupResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 

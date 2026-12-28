@@ -218,10 +218,9 @@ func (m *mergeRun) reader() *snapshotReader {
 		reader.field(field, func(*fabriccore.Snapshot) error { return read() })
 	}
 	cursors := map[fabriccore.Field]func() error{
-		fabriccore.FieldMergeConclude:      func() error { return m.readConclude(reader) },
-		fabriccore.FieldMergeRecorded:      func() error { return m.readRecorded(reader) },
-		fabriccore.FieldMergeLanded:        func() error { return m.readLanded(reader) },
-		fabriccore.FieldMergeRecordsLanded: func() error { return m.readRecordsLanded(reader) },
+		fabriccore.FieldMergeConclude: func() error { return m.readConclude(reader) },
+		fabriccore.FieldMergeRecorded: func() error { return m.readRecorded(reader) },
+		fabriccore.FieldMergeLanded:   func() error { return m.readLanded(reader) },
 	}
 	for field, read := range cursors {
 		reader.cursorField(field, func(*fabriccore.Snapshot) error { return read() })
@@ -293,18 +292,13 @@ func (m *mergeRun) readUpToDate(reader *snapshotReader) error {
 	return nil
 }
 
-// readStarts reads each checkout's HEAD commit into the facts as the merge's start, along with the start time.
+// readStarts reads the code checkout's HEAD commit into the facts as the merge's start, along with the start time.
 func (m *mergeRun) readStarts(reader *snapshotReader) error {
 	codeStart, err := reader.headCommit(m.f.warpPath)
 	if err != nil {
 		return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
 	}
-	recordsStart, err := reader.headCommit(m.f.weftPath)
-	if err != nil {
-		return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-	}
-	m.facts.StartsRead, m.facts.CodeStart, m.facts.RecordsStart = true, codeStart, recordsStart
-	m.facts.StartedAt = time.Now()
+	m.facts.StartsRead, m.facts.CodeStart, m.facts.StartedAt = true, codeStart, time.Now()
 	return nil
 }
 
@@ -388,15 +382,7 @@ func (m *mergeRun) readLanded(reader *snapshotReader) error {
 	return readConcludeAnswer(reader, m.f.warpPath, ask, &m.facts.Conclude)
 }
 
-// readRecordsLanded reads into the facts the next answer that judging whether the records side's conclude landed needs.
-// The merge record must have been read under the lock.
-func (m *mergeRun) readRecordsLanded(reader *snapshotReader) error {
-	m.facts.RecordsConclude = m.facts.Locked.Record.RecordsSide(m.facts.RecordsConclude)
-	_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.RecordsConclude)
-	return readConcludeAnswer(reader, m.f.weftPath, ask, &m.facts.RecordsConclude)
-}
-
-// readGuards reads the head's attachment and the source commits for the merge guards.
+// readGuards reads the head's attachment and the source commit for the merge guards.
 // For a merge into a target, it also reads the sync state as it stands before the source fetch.
 func (m *mergeRun) readGuards(reader *snapshotReader) error {
 	f := m.f
@@ -411,13 +397,12 @@ func (m *mergeRun) readGuards(reader *snapshotReader) error {
 		}
 		m.facts.NotSynced = notSynced
 	}
-	sources, sourceFound, err := resolveMergeSources(f, m.facts.Source)
+	source, sourceFound, err := resolveMergeSource(f, m.facts.Source)
 	if err != nil {
 		return err
 	}
 	m.facts.GuardsRead, m.facts.Detached = true, len(detached) > 0
-	m.facts.SourceFound = sourceFound
-	m.facts.CodeSource, m.facts.RecordsSource = sources.warpSHA, sources.weftSHA
+	m.facts.SourceFound, m.facts.CodeSource = sourceFound, source
 	if told := m.facts.ToldSHA; told != "" {
 		if _, err := f.code.CommitTree(told); err == nil {
 			m.facts.ToldResolved, m.facts.CodeSource = true, told

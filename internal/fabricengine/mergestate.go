@@ -18,6 +18,16 @@ import (
 // mergeStateFileName is the merge-state record's fixed filename inside the weft worktree's gitdir.
 const mergeStateFileName = "fabric-merge.json"
 
+// weftGitDir returns the weft's per-worktree gitdir, not the shared common dir,
+// so a file in it belongs to one warp<->weft pair.
+func (f *Fabric) weftGitDir() (string, error) {
+	dir, err := f.records.GitDir()
+	if err != nil {
+		return "", fmt.Errorf("fabricengine: resolve weft gitdir in %s: %w", f.weftPath, err)
+	}
+	return dir, nil
+}
+
 // mergeOutcomeString returns the string form of outcome, or an empty string for a value outside the known outcomes.
 func mergeOutcomeString(outcome gitrepo.MergeOutcome) string {
 	switch outcome {
@@ -111,7 +121,7 @@ func mergeBlocksMutation(reader *snapshotReader, warpPath, weftPath string) (boo
 }
 
 // mergeSourceInFlight reports whether a merge record anywhere in the hub names warpBranch as its source.
-// Tearing that pair down would delete the weft branch the merge resolves against.
+// Tearing that pair down would delete the branch the merge takes its commits from.
 // Never read a record without its lock, since a raw read could observe it mid-write.
 // A hub whose weft repo root cannot be resolved reports false rather than blocking,
 // so a broken hub can still be torn down.

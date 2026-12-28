@@ -15,14 +15,11 @@ import (
 )
 
 // PartialCommitError reports Fabric.Commit's weft-side failure.
-// weftCommitted is true when the weft commit landed but recording it in the correspondence index failed.
 // warpSHA is empty when no warp commit landed.
 // Match the type with errors.As and use only the Error message.
 type PartialCommitError struct {
-	warpSHA       string
-	weftSHA       string
-	weftCommitted bool
-	Err           error
+	warpSHA string
+	Err     error
 }
 
 // Error implements the error interface.
@@ -30,9 +27,6 @@ func (e *PartialCommitError) Error() string {
 	warpClause := "no warp commit"
 	if e.warpSHA != "" {
 		warpClause = fmt.Sprintf("warp commit %s landed", e.warpSHA)
-	}
-	if e.weftCommitted {
-		return fmt.Sprintf("fabricengine: %s, weft commit %s landed but was not recorded in the correspondence index: %v", warpClause, e.weftSHA, e.Err)
 	}
 	return fmt.Sprintf("fabricengine: %s, weft commit failed: %v", warpClause, e.Err)
 }
@@ -131,11 +125,7 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 	case outcome.InvalidTag != nil:
 		cause = outcome.InvalidTag
 	}
-	partialErr := &PartialCommitError{warpSHA: result.WarpSHA, weftCommitted: outcome.WeftLanded, Err: cause}
-	if outcome.WeftLanded {
-		partialErr.weftSHA = result.WeftSHA
-	}
-	return result, partialErr
+	return result, &PartialCommitError{warpSHA: result.WarpSHA, Err: cause}
 }
 
 // commitRead represents one commit run on f: the facts of the commit, the loaded config and the push request.
@@ -168,14 +158,7 @@ func runWeftCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 	return fabriccore.Produced{Commit: sha, Committed: committed}, err
 }
 
-// runCorrespondenceWrite records that the code commit SHA and RecordsSHA belong together.
-// It writes the run's correspondence index.
-func runCorrespondenceWrite(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	return fabriccore.Produced{}, env.fabric.RecordCorrespondence(action.SHA, action.RecordsSHA)
-}
-
 // runCorrespondenceCommit makes the empty records commit whose trailer names the code commit SHA.
-// It also records the two in the run's correspondence index.
 // Its verb must hold the records write lock.
 // It commits nothing while files of an unfinished branch move are uncommitted.
 func runCorrespondenceCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
@@ -190,9 +173,6 @@ func runCorrespondenceCommit(env *runEnv, action fabriccore.Action) (fabriccore.
 		return fabriccore.Produced{}, fmt.Errorf(`fabricengine: the code side is merged, but the weft commit that names it failed; fix the cause, then run "lym fabric merge --continue": %w`, err)
 	}
 	env.rec.Append(fabriclayout.KindCommitCreated, f.weftPath, sha)
-	if err := f.RecordCorrespondence(action.SHA, sha); err != nil {
-		return fabriccore.Produced{Commit: sha}, fmt.Errorf(`fabricengine: the code side is merged and a weft commit names it, but recording the two in the correspondence index failed; fix the cause, then run "lym fabric merge --continue": %w`, err)
-	}
 	return fabriccore.Produced{Commit: sha}, nil
 }
 

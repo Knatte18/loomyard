@@ -399,6 +399,32 @@ func TestGitReads(t *testing.T) {
 		requireList(t, "WorktreeChangedFiles()", changed, err, "dir/a.txt", "new.txt", "renamed.txt", "staged.txt", "u.txt")
 		roots, err := repo.TrackedRootEntries()
 		requireList(t, "TrackedRootEntries()", roots, err, ".gitignore", "dir", "renamed.txt", "seed.txt", "staged.txt")
+
+		// An untracked nested repository with an ignored file, an empty submodule and a symlinked tracked directory.
+		dir, own := newRepo(t)
+		filekit.WriteIn(t, dir, ".gitignore", "*.log\n")
+		commitAll(t, dir, "base")
+		gitkit.MustRun(t, dir, "git", "init", "nested")
+		nested := filepath.Join(dir, "nested")
+		filekit.WriteIn(t, nested, "file.txt", "x\n")
+		filekit.WriteIn(t, nested, "outer.log", "x\n")
+		filekit.WriteIn(t, nested, "d/f.txt", "x\n")
+		gitkit.Git(t, nested, "add", "d")
+		gitkit.Git(t, nested, "update-index", "--add", "--cacheinfo", "160000,"+gitkit.RevParse(t, dir, "HEAD")+",sub")
+		if err := os.Mkdir(filepath.Join(nested, "sub"), 0o755); err != nil {
+			t.Fatalf("Mkdir(sub): %v", err)
+		}
+		if err := os.Rename(filepath.Join(nested, "d"), filepath.Join(nested, "e")); err != nil {
+			t.Fatalf("Rename(d): %v", err)
+		}
+		if err := os.Symlink("e", filepath.Join(nested, "d")); err != nil {
+			t.Fatalf("Symlink(d): %v", err)
+		}
+		wantNested := []string{"nested/d", "nested/e/f.txt", "nested/file.txt"}
+		untracked, err := own.UntrackedFiles()
+		requireList(t, "UntrackedFiles() over a nested repository", untracked, err, wantNested...)
+		changed, err = own.WorktreeChangedFiles()
+		requireList(t, "WorktreeChangedFiles() over a nested repository", changed, err, wantNested...)
 	})
 
 	t.Run("WorktreeTreeLeavesTheIndexAlone", func(t *testing.T) {

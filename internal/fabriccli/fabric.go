@@ -370,7 +370,7 @@ task branches on the warp origin: a fabric-managed branch that is not the
 default branch, not checked out in the hub, has no open pull request and
 carries no work the default branch lacks. A branch whose tip is the head commit
 of a merged pull request counts as landed. Without --apply, --remote reports
-what it would delete. --force answers no cleanup gate.
+what it would delete.
 
 --remote also lists each weft branch that only the weft remote holds, marked
 "origin_only": true, and --apply archives its tip and deletes it there. A branch
@@ -391,13 +391,11 @@ Example:
   lym fabric cleanup --apply --remote`,
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			apply, _ := cleanupCmd.Flags().GetBool("apply")
-			force, _ := cleanupCmd.Flags().GetBool("force")
 			remote, _ := cleanupCmd.Flags().GetBool("remote")
-			return runCleanupWithFlags(ctx, out, apply, force, remote)
+			return runCleanupWithFlags(ctx, out, apply, remote)
 		}),
 	}
 	cleanupCmd.Flags().Bool("apply", false, "delete orphaned weft branches (default is dry-run/report)")
-	cleanupCmd.Flags().Bool("force", false, "reserved; answers no cleanup gate today")
 	cleanupCmd.Flags().Bool("remote", false, "also sweep the remotes: list leftover branches there, and with --apply irreversibly delete them and each deleted branch's copy, visible to every other clone")
 	cmd.AddCommand(cleanupCmd)
 

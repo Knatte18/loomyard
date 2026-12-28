@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
 const (
@@ -21,6 +23,8 @@ const (
 )
 
 const (
+	// ActionBoardPull pulls the board checkout at Path: Path. It produces Pulled.
+	ActionBoardPull ActionKind = "board_pull"
 	// ActionBoltSquashOwedPush pushes the board checkout at Path when it owes origin commits: Path.
 	ActionBoltSquashOwedPush ActionKind = "bolt_squash_owed_push"
 	// ActionBoltSquashImport writes Chain as new commits in the board checkout at Path, on top of KeptTip:
@@ -32,6 +36,13 @@ const (
 	// A lease origin rejects ends in OutcomeLeaseRejected.
 	ActionBoltSquashPush ActionKind = "bolt_squash_push"
 )
+
+// BoardPull is what a pull of the board checkout returned: the skip that kept it from pulling, or the error it ended in.
+type BoardPull struct {
+	Skip       fabriclayout.BoltSkip
+	SkipDetail string
+	Err        error
+}
 
 // OutcomeLeaseRejected is a leased push that origin rejected because the ref moved off the tip the lease expected.
 const OutcomeLeaseRejected OutcomeClass = "lease_rejected"

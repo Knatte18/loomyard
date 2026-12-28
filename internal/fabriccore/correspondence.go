@@ -1,5 +1,5 @@
 // correspondence.go holds the rules of which warp and weft commits belong together.
-// They rebuild the index of the pairs from the scanned trailers and find a surviving entry after warp was rewritten.
+// They order the pairs the scanned trailers name and find a surviving entry after warp was rewritten.
 // They also find the weft commit that belongs to a warp commit.
 
 package fabriccore
@@ -10,7 +10,7 @@ import "sort"
 type CorrespondenceEntry struct {
 	WarpSHA string
 	WeftSHA string
-	// WarpSeq is the warp commit's first-parent commit count, the order of the index;
+	// WarpSeq is the warp commit's first-parent commit count, the order of the entries;
 	// 0 means unknown.
 	WarpSeq int
 }
@@ -22,13 +22,13 @@ type ScannedTrailer struct {
 	WarpSHA string
 }
 
-// RebuiltCorrespondence returns the index entries of the scanned trailers, ordered by warp sequence.
+// OrderedCorrespondence returns the entries of the scanned trailers, ordered by warp sequence.
 // scanned lists the commits newest first in topological order.
 // A warp SHA recorded by several weft commits keeps the newest one.
 // seqs holds each warp SHA's sequence.
 // A warp SHA missing from it, such as one a history rewrite removed, is kept and takes the sequence 0.
 // Entries of equal sequence keep the order their warp SHAs were first recorded in, oldest first.
-func RebuiltCorrespondence(scanned []ScannedTrailer, seqs map[string]int) []CorrespondenceEntry {
+func OrderedCorrespondence(scanned []ScannedTrailer, seqs map[string]int) []CorrespondenceEntry {
 	// A warp SHA is often recorded by more than one weft commit.
 	// A later tags-only or unchanged-content commit at the same warp HEAD is an empty commit.
 	// Its tree equals its parent's, so letting it win loses nothing.

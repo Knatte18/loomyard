@@ -65,9 +65,7 @@ type MergeStateForTest struct {
 	Squash        bool
 	Message       string
 	WarpStart     string
-	WeftStart     string
 	WarpSource    string
-	WeftSource    string
 	WarpOutcome   string
 	WeftOutcome   string
 	WarpCommitted string
@@ -92,9 +90,7 @@ func mergeStateForTestOf(st *fabriccore.MergeRecord) MergeStateForTest {
 		Squash:        st.Squash,
 		Message:       st.Message,
 		WarpStart:     st.WarpStart,
-		WeftStart:     st.WeftStart,
 		WarpSource:    st.WarpSource,
-		WeftSource:    st.WeftSource,
 		WarpOutcome:   st.WarpOutcome,
 		WeftOutcome:   st.WeftOutcome,
 		WarpCommitted: st.WarpCommitted,

@@ -29,8 +29,6 @@ const (
 	// The forward switch takes the code branch and finds, adopts or forks its records branch, which produces Created.
 	// The inverse switch, with Undo, takes the records branch to return to.
 	ActionRecordsSwitch ActionKind = "records_switch"
-	// ActionCorrespondenceRefresh rebuilds the index of which commits belong together and reads no field.
-	ActionCorrespondenceRefresh ActionKind = "correspondence_refresh"
 )
 
 // CheckoutFacts is what a checkout is handed and reads, and what its actions record about what they made.
@@ -65,7 +63,7 @@ type CheckoutFacts struct {
 }
 
 // CheckoutRule returns the answer the flow of a checkout gives to snapshot.
-// It refuses before anything is switched, then lists the switch of both sides, the wiring and the index refresh.
+// It refuses before anything is switched, then lists the switch of both sides and the wiring.
 // A failed records switch or wiring lists the inverse switches and the delete of a records branch it created.
 // A failed inverse action ends its list, and the next answer lists the rest.
 // A read that failed answers nothing.
@@ -108,7 +106,6 @@ func CheckoutRule(snapshot Snapshot) Answer {
 			{Kind: ActionCodeSwitch, Ref: facts.Branch},
 			{Kind: ActionRecordsSwitch, Ref: facts.Branch},
 			{Kind: ActionJunctionWire, Path: facts.Worktree},
-			{Kind: ActionCorrespondenceRefresh},
 		}}
 	}
 
@@ -116,8 +113,8 @@ func CheckoutRule(snapshot Snapshot) Answer {
 	if failed < 0 {
 		return Answer{}
 	}
-	// A failed code switch changed nothing, and a failed index refresh leaves a complete switch.
-	if kind := snapshot.Outcomes[failed].Action.Kind; kind != ActionRecordsSwitch && kind != ActionJunctionWire {
+	// A failed code switch changed nothing.
+	if snapshot.Outcomes[failed].Action.Kind == ActionCodeSwitch {
 		return Answer{}
 	}
 
@@ -142,15 +139,10 @@ func CheckoutRule(snapshot Snapshot) Answer {
 }
 
 // CheckoutVerdict reports whether the checkout that ended on snapshot regenerates the hub workspace file.
-// It also reports whether the switch stands with the index refresh failed.
 // Every checkout that passed its refusals and read the code branch regenerates, a rolled-back one included.
-func CheckoutVerdict(snapshot Snapshot) (regenerate bool, refreshFailed bool) {
+func CheckoutVerdict(snapshot Snapshot) (regenerate bool) {
 	facts := snapshot.Checkout
-	regenerate = facts.Read[FieldCheckoutBranches] && facts.CodeBranchErr == nil
-	refreshFailed = slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
-		return outcome.Action.Kind == ActionCorrespondenceRefresh && outcome.Class != OutcomeDone
-	})
-	return regenerate, refreshFailed
+	return facts.Read[FieldCheckoutBranches] && facts.CodeBranchErr == nil
 }
 
 // CheckoutPaths returns the paths a checkout's state reports:

@@ -800,7 +800,7 @@ func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T
 
 	recordsRoot := mustRecordsRepoRoot(t, l)
 	cleanup := func(apply bool) (fabricengine.CleanupResult, error) {
-		return traced(t, "Cleanup", func() (fabricengine.CleanupResult, error) { return h.Topology.Cleanup(l, apply, false, true) })
+		return traced(t, "Cleanup", func() (fabricengine.CleanupResult, error) { return h.Topology.Cleanup(l, apply, true) })
 	}
 	dry, err := cleanup(false)
 	if err != nil {

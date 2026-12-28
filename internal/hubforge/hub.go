@@ -361,7 +361,7 @@ func cloneHub(tb testing.TB, anchor, warpBare, weftBare, container string, singl
 		tb.Fatalf("NewHub: lymcwd.Resolve(%s): %v", res.PrimeCwd, err)
 	}
 
-	forgetCloneCorrespondence(tb, res.WeftBase, loc)
+	forgetCloneCorrespondence(tb, res.WeftBase)
 
 	return &Hub{
 		Path:        res.HubPath,
@@ -377,10 +377,9 @@ func cloneHub(tb testing.TB, anchor, warpBare, weftBare, container string, singl
 }
 
 // forgetCloneCorrespondence drops the Warp-SHA trailer from the clone's reconcile commit on the weft prime.
-// It also drops the correspondence entry that came with the trailer.
 // A fresh fixture hub starts with no warp-to-weft correspondence, so a scenario sees only what it records itself.
 // The commit is local to the prime's branch, so rewording it leaves no remote diverged.
-func forgetCloneCorrespondence(tb testing.TB, weftBase string, loc *lymcwd.Location) {
+func forgetCloneCorrespondence(tb testing.TB, weftBase string) {
 	tb.Helper()
 
 	message := gitkit.Git(tb, weftBase, "log", "-1", "--format=%B")
@@ -389,14 +388,6 @@ func forgetCloneCorrespondence(tb testing.TB, weftBase string, loc *lymcwd.Locat
 	}
 	subject := gitkit.Git(tb, weftBase, "log", "-1", "--format=%s")
 	gitkit.MustRun(tb, weftBase, "git", "commit", "--amend", "--allow-empty", "-m", subject)
-
-	f, err := fabricengine.Open(loc)
-	if err != nil {
-		tb.Fatalf("NewHub: fabricengine.Open(%s): %v", weftBase, err)
-	}
-	if err := f.RebuildIndex(); err != nil {
-		tb.Fatalf("NewHub: RebuildIndex after rewording the clone's reconcile commit: %v", err)
-	}
 }
 
 // RegisterTeardown installs a tb.Cleanup that removes every junction under hubPath, also on a hub a test has corrupted.

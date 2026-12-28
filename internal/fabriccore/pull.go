@@ -43,8 +43,8 @@ const (
 	FieldWarpBranch Field = "warp_branch"
 	// FieldWarpUnreached is the first local code commit that no value of the tracking ref reaches.
 	FieldWarpUnreached Field = "warp_unreached"
-	// FieldWarpIndex is the entries of the correspondence index.
-	FieldWarpIndex Field = "warp_index"
+	// FieldWarpPairs is the pairs of code and records commits that the records trailers name.
+	FieldWarpPairs Field = "warp_pairs"
 	// FieldWarpAnchor is the newest correspondence entry whose code commit the upstream holds.
 	FieldWarpAnchor Field = "warp_anchor"
 )
@@ -60,8 +60,6 @@ const (
 	// SHA and Expect.
 	// It produces Warning.
 	ActionResetHard ActionKind = "reset_hard"
-	// ActionIndexRebuild rebuilds the correspondence index and reads no field.
-	ActionIndexRebuild ActionKind = "index_rebuild"
 	// ActionReanchorCommit commits an empty records commit that names a code commit: SHA. It produces Commit.
 	ActionReanchorCommit ActionKind = "reanchor_commit"
 )
@@ -154,10 +152,10 @@ type PullFacts struct {
 	Unreached    string
 	UnreachedErr error
 
-	IndexRead    bool
-	IndexEntries int
-	// IndexErr is a failed read of the correspondence index.
-	IndexErr error
+	PairsRead bool
+	// Pairs counts the pairs the records trailers name.
+	Pairs    int
+	PairsErr error
 
 	AnchorRead       bool
 	AnchorFound      bool
@@ -373,17 +371,12 @@ func pullCodeNext(snapshot Snapshot) Answer {
 		return Answer{}
 	}
 
-	rebuilt, ran := ranKind(snapshot, ActionIndexRebuild)
 	switch {
-	case !ran:
-		return Answer{Actions: []Action{{Kind: ActionIndexRebuild}}}
-	case rebuilt.Class != OutcomeDone:
+	case !facts.PairsRead:
+		return askPull(PhasePreLock, FieldWarpPairs)
+	case facts.PairsErr != nil || wasReset:
 		return Answer{}
-	case !facts.IndexRead:
-		return askPull(PhasePreLock, FieldWarpIndex)
-	case facts.IndexErr != nil || wasReset:
-		return Answer{}
-	case facts.IndexEntries == 0:
+	case facts.Pairs == 0:
 		return Answer{Actions: []Action{reset}}
 	case !facts.AnchorRead:
 		return askPull(PhasePreLock, FieldWarpAnchor)
@@ -488,8 +481,7 @@ func pullCodeVerdict(snapshot Snapshot, outcome *PullOutcome) {
 	failed("reflog", facts.PrimeErr)
 	failed("reflog", facts.WarpBranchErr)
 	failed("reflog", facts.UnreachedErr)
-	failed("load-index", actionErr(ActionIndexRebuild))
-	failed("load-index", facts.IndexErr)
+	failed("read-pairs", facts.PairsErr)
 	failed("anchor-walk", facts.AnchorErr)
 	failed("reset", actionErr(ActionResetHard))
 	failed("reanchor", actionErr(ActionReanchorCommit))

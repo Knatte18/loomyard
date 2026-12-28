@@ -97,7 +97,7 @@ func TestAcquireBranchLock_WritesTheLandingsAStandingMarkOwes(t *testing.T) {
 				permkit.Chmod(t, ledger, 0o500)
 			}
 
-			release, err := fabriccli.AcquireBranchLockForTest(context.Background(), h.Location, boltDir, "anchor")
+			release, err := fabriccli.AcquireBranchLockForTest(context.Background(), h.Location, boltDir)
 
 			_, marked, markErr := queue.ReadMark()
 			if markErr != nil {

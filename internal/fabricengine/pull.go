@@ -277,9 +277,9 @@ type pullRead struct {
 	ended    fabriccore.EndedSetFacts
 	boardDir string
 	ledger   RunLedger
-	// earlier are the earlier values of warp's tracking ref, and entries the correspondence index's.
+	// earlier are the earlier values of warp's tracking ref, and entries the pairs the weft trailers name.
 	earlier []string
-	entries []corrEntry
+	entries []fabriccore.CorrespondenceEntry
 }
 
 // reader returns the reader of the pull flow's fields.
@@ -378,9 +378,9 @@ func (s *pullRead) reader() *snapshotReader {
 		s.facts.Unreached, s.facts.UnreachedErr = s.firstUnreached(reader)
 		return nil
 	})
-	reader.field(fabriccore.FieldWarpIndex, func(*fabriccore.Snapshot) error {
-		s.facts.IndexRead = true
-		s.facts.IndexErr = s.readWarpIndex()
+	reader.field(fabriccore.FieldWarpPairs, func(*fabriccore.Snapshot) error {
+		s.facts.PairsRead = true
+		s.facts.PairsErr = s.readWarpPairs()
 		return nil
 	})
 	reader.field(fabriccore.FieldWarpAnchor, func(*fabriccore.Snapshot) error {
@@ -577,55 +577,35 @@ func (s *pullRead) firstUnreached(reader *snapshotReader) (string, error) {
 	return fabriccore.FirstUnreached(localOnly, s.earlier, warp.IsAncestor)
 }
 
-// readWarpIndex reads the correspondence index's entries.
-func (s *pullRead) readWarpIndex() error {
-	path, err := s.f.corrIndexPath()
+// readWarpPairs reads the pairs of commits the weft trailers name.
+// It reads none while files of an unfinished branch move are uncommitted in the records checkout.
+func (s *pullRead) readWarpPairs() error {
+	// The code reset follows this read, and a re-anchor refused after it is never retried.
+	// The next pull would find the code side level with origin.
+	release, err := s.f.lockRecordsWrite()
 	if err != nil {
 		return err
 	}
-	ix, err := loadCorrIndex(path)
+	err = refuseHalfMoved(s.f.records, s.f.weftPath, nil)
+	release()
 	if err != nil {
 		return err
 	}
-	s.entries = ix.entries()
-	s.facts.IndexEntries = len(s.entries)
-	return nil
+	s.entries, err = s.f.correspondenceEntries()
+	s.facts.Pairs = len(s.entries)
+	return err
 }
 
 // readWarpAnchor reads the newest correspondence entry whose warp commit warp's upstream tip reaches.
-// The upstream commit and the index entries must already be read.
+// The upstream commit and the pairs must already be read.
 func (s *pullRead) readWarpAnchor(reader *snapshotReader) {
 	s.facts.AnchorRead = true
 	warp := reader.repo(s.f.warpPath)
-	entries := make([]fabriccore.CorrespondenceEntry, len(s.entries))
-	for i, e := range s.entries {
-		entries[i] = fabriccore.CorrespondenceEntry(e)
-	}
-	anchor, found, err := fabriccore.ReachableAnchor(entries, func(sha string) (bool, error) {
+	anchor, found, err := fabriccore.ReachableAnchor(s.entries, func(sha string) (bool, error) {
 		return warp.IsAncestor(sha, s.facts.WarpUpstream)
 	})
 	s.facts.AnchorFound, s.facts.AnchorErr = found, err
 	s.facts.AnchorWarpSHA, s.facts.AnchorRecordsSHA = anchor.WarpSHA, anchor.WeftSHA
-}
-
-// runIndexRebuild rebuilds the correspondence index.
-// It rebuilds nothing while files of an unfinished branch move are uncommitted in the records checkout.
-func runIndexRebuild(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
-	// The code reset follows this step, and a re-anchor refused after it is never retried.
-	// The next pull would find the code side level with origin.
-	release, err := env.fabric.lockRecordsWrite()
-	if err != nil {
-		return fabriccore.Produced{}, err
-	}
-	err = refuseHalfMoved(env.fabric.records, env.fabric.weftPath, nil)
-	release()
-	if err != nil {
-		return fabriccore.Produced{}, err
-	}
-	// The index is a rebuildable cache that here decides whether the pair can recover at all,
-	// so it is rebuilt before the anchor walk:
-	// a re-cloned hub starts with an empty index, while its weft history carries every anchor.
-	return fabriccore.Produced{}, env.fabric.RebuildIndex()
 }
 
 // runReanchorCommit makes the empty records commit that binds the correspondence to the action's SHA.
@@ -643,7 +623,7 @@ func runReanchorCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 		return fabriccore.Produced{}, err
 	}
 	message := fabriccore.AppendWarpSHATrailer("fabric: re-anchor weft after warp rebase", action.SHA)
-	sha, _, err := f.commitEmptySnapshot(message, action.SHA)
+	sha, err := f.records.CommitEmpty(message)
 	return fabriccore.Produced{Commit: sha}, err
 }
 

@@ -184,6 +184,12 @@ func runBoltSquashOwedPush(env *runEnv, action fabriccore.Action) (fabriccore.Pr
 	return fabriccore.Produced{}, NewBolt(action.Path).PushRecorded(env.sync, env.rec)
 }
 
+// runBoardPull pulls Bolt at the action's Path with the run's sync options, extending the run's record with what moved.
+func runBoardPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	skip, detail, err := NewBolt(action.Path).Pull(env.sync, env.rec)
+	return fabriccore.Produced{Pulled: &fabriccore.BoardPull{Skip: skip, SkipDetail: detail, Err: err}}, err
+}
+
 // runBoltSquashImport writes the action's Chain as new commits on top of its KeptTip, or as a root when that is empty.
 // It produces the last commit written, and moves no ref.
 func runBoltSquashImport(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {

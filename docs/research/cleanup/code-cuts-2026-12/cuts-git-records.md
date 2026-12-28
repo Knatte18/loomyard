@@ -13,6 +13,7 @@ outcome: >-
   cut 5, the hand-written atomic file writes (`cuts-one-atomic-write`),
   and cut 7, the ownership check written out by each caller (`cuts-ownership-check`);
   `Fabric.RecordsFileUncommitted` of cut 8 is gone (`cuts-old-dobby-records`);
+  both cuts that change an answer are made (`cuts-fabric-choices`);
   the other cuts stand as written.
 ```
 

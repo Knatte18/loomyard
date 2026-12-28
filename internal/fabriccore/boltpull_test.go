@@ -1,4 +1,4 @@
-// boltpull_test.go tests the flows of the Bolt pull and the hub pull and their verdicts.
+// boltpull_test.go tests the flow of the Bolt pull and its verdict.
 
 package fabriccore_test
 
@@ -12,7 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestBoltAndHubPullFlows(t *testing.T) {
+func TestBoltPullFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -130,99 +130,4 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		}
 	})
 
-	const boardPath = "/hub/" + fabriclayout.BoltDirName
-	boardPull := fabriccore.Action{Kind: fabriccore.ActionBoardPull, Path: boardPath}
-	primePull := fabriccore.Action{Kind: fabriccore.ActionPairPull, Path: "/hub/prime"}
-	beamPull := fabriccore.Action{Kind: fabriccore.ActionPairPull, Path: "/hub/beam"}
-	hub := func(change func(*fabriccore.HubPullFacts), outcomes []fabriccore.Outcome) fabriccore.Snapshot {
-		facts := fabriccore.HubPullFacts{
-			BoardPath: boardPath, PrimeName: "prime", PrimePath: "/hub/prime",
-			BeamsRead: true,
-			Beams:     []fabriccore.HubBeam{{Name: "broken", Err: failure}, {Name: "beam", Path: "/hub/beam"}},
-			Upstreams: map[string]fabriccore.HubBeamUpstream{"/hub/beam": {HasUpstream: true}},
-		}
-		if change != nil {
-			change(&facts)
-		}
-		return fabriccore.Snapshot{HubPull: facts, Outcomes: outcomes}
-	}
-	unlisted := func(f *fabriccore.HubPullFacts) { f.BeamsRead, f.Beams = false, nil }
-	unprobed := func(f *fabriccore.HubPullFacts) { f.Upstreams = nil }
-	noBeamUpstream := func(f *fabriccore.HubPullFacts) {
-		f.Upstreams = map[string]fabriccore.HubBeamUpstream{"/hub/beam": {}}
-	}
-	skipGit := func(f *fabriccore.HubPullFacts) { f.SkipGit = true }
-
-	checkFlow(t, fabriccore.HubPullRule, []flowRow{
-		{"TheBoardPullIsListedFirst", hub(unlisted, nil), list(boardPull)},
-		{"ThenThePrimePull", hub(unlisted, ranActions(false, boardPull)), list(primePull)},
-		{"AFailedBoardPullStillListsThePrime", hub(unlisted, ranActions(true, boardPull)), list(primePull)},
-		{"SkipGitListsNoPrimePull", hub(func(f *fabriccore.HubPullFacts) { unlisted(f); skipGit(f) }, ranActions(false, boardPull)),
-			read(fabriccore.PhasePreLock, fabriccore.FieldHubBeams)},
-		{"SkipGitProbesAndPullsNoBeam", hub(func(f *fabriccore.HubPullFacts) { skipGit(f); unprobed(f) }, ranActions(false, boardPull)), fabriccore.Answer{}},
-		{"AnUnreadableBeamGetsNoActionAndTheNextIsProbed", hub(unprobed, ranActions(false, boardPull, primePull)),
-			read(fabriccore.PhasePreLock, fabriccore.FieldHubBeamUpstream)},
-		{"AProbedBeamWithAnUpstreamIsPulled", hub(nil, ranActions(false, boardPull, primePull)), list(beamPull)},
-		{"ABeamWithNoUpstreamIsNotPulled", hub(noBeamUpstream, ranActions(false, boardPull, primePull)), fabriccore.Answer{}},
-		// The beam left in the facts would be pulled if the error did not end the flow.
-		{"AnUnreadableBeamListEnds", hub(func(f *fabriccore.HubPullFacts) { f.BeamsErr = failure }, ranActions(false, boardPull, primePull)),
-			fabriccore.Answer{}},
-	})
-
-	side := func(kind fabriclayout.HubPullSideKind, name string, outcome fabriclayout.HubPullOutcome, detail string) fabriclayout.HubPullSide {
-		return fabriclayout.HubPullSide{Kind: kind, Worktree: name, Outcome: outcome, Detail: detail}
-	}
-	movedBoard := side(fabriclayout.HubPullBoard, fabriclayout.BoltDirName, fabriclayout.HubPullMoved, "")
-	currentPrime := side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullUpToDate, "")
-	brokenBeam := side(fabriclayout.HubPullBeam, "broken", fabriclayout.HubPullStopped, "boom")
-	movedBeam := side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullMoved, "")
-	const skipped = "git is skipped, so nothing was pulled"
-	const unreached = "the records side's origin could not be reached; re-run the pull once it is reachable"
-	// pulls returns the outcomes of the board, prime and beam pulls, each producing what its side returned.
-	pulls := func(sides ...fabriccore.HubSidePull) []fabriccore.Outcome {
-		var outcomes []fabriccore.Outcome
-		for i, action := range []fabriccore.Action{boardPull, primePull, beamPull}[:len(sides)] {
-			class := fabriccore.OutcomeDone
-			if sides[i].Err != nil {
-				class = fabriccore.OutcomeFailed
-			}
-			outcomes = append(outcomes, fabriccore.Outcome{Action: action, Class: class, Produced: fabriccore.Produced{Pulled: &sides[i]}})
-		}
-		return outcomes
-	}
-	everySideMoved := pulls(fabriccore.HubSidePull{Grew: true}, fabriccore.HubSidePull{WeftPulled: true}, fabriccore.HubSidePull{WeftPulled: true, Grew: true})
-
-	checkVerdicts(t, "HubVerdict_", fabriccore.HubPullVerdict, []flowVerdictRow[[]fabriclayout.HubPullSide]{
-		{"EachSideMovedOrCurrent", hub(nil, everySideMoved), []fabriclayout.HubPullSide{movedBoard, currentPrime, brokenBeam, movedBeam}},
-		{"SkippedGit", hub(skipGit, pulls(fabriccore.HubSidePull{})),
-			[]fabriclayout.HubPullSide{
-				side(fabriclayout.HubPullBoard, fabriclayout.BoltDirName, fabriclayout.HubPullUpToDate, ""),
-				side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullUpToDate, skipped),
-				brokenBeam,
-				side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullUpToDate, skipped),
-			}},
-		{"SkippedBoardAndRecordsLeftBehindWithAWarning", hub(func(f *fabriccore.HubPullFacts) { f.Beams = nil }, pulls(
-			fabriccore.HubSidePull{Skip: fabriclayout.BoltSkipDirty, SkipDetail: "commit it"},
-			fabriccore.HubSidePull{Warning: "render failed"},
-		)), []fabriclayout.HubPullSide{
-			side(fabriclayout.HubPullBoard, fabriclayout.BoltDirName, fabriclayout.HubPullStopped, "commit it"),
-			side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullStopped, unreached+"; render failed"),
-		}},
-		{"FailedPullsAndAWarningOnACurrentPair", hub(nil, pulls(
-			fabriccore.HubSidePull{Err: failure},
-			fabriccore.HubSidePull{WeftPulled: true, Warning: "render failed"},
-			fabriccore.HubSidePull{Err: failure},
-		)), []fabriclayout.HubPullSide{
-			side(fabriclayout.HubPullBoard, fabriclayout.BoltDirName, fabriclayout.HubPullStopped, "boom"),
-			side(fabriclayout.HubPullPrime, "prime", fabriclayout.HubPullUpToDate, "render failed"),
-			brokenBeam,
-			side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullStopped, "boom"),
-		}},
-		{"BeamWithAFailedProbe", hub(func(f *fabriccore.HubPullFacts) {
-			f.Upstreams["/hub/beam"] = fabriccore.HubBeamUpstream{Err: failure}
-		}, everySideMoved), []fabriclayout.HubPullSide{
-			movedBoard, currentPrime, brokenBeam,
-			side(fabriclayout.HubPullBeam, "beam", fabriclayout.HubPullStopped, "boom"),
-		}},
-	})
 }

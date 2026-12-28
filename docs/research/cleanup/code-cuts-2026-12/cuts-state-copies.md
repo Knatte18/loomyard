@@ -9,6 +9,7 @@ outcome: >-
   `cuts-batten-decisions` made cut 6;
   `cuts-ownership-check` made cut 8 and the `pausedExtras` step of cut 9;
   `cuts-old-dobby-records` made cuts 2 to 5 and the step of cut 9 on old forms with nothing on disk;
+  `cuts-fabric-choices` removed the correspondence index and the rewrite of `fabric.warp_exclude`;
   bug 4 is fixed: `landed-commit` names the commit the landing record settles on.
 ```
 

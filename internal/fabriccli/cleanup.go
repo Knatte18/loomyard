@@ -17,8 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 )
 
-// runCleanupWithFlags executes the cleanup logic with the resolved apply, force, and remote flags.
-func runCleanupWithFlags(ctx context.Context, out io.Writer, apply, force, remote bool) int {
+// runCleanupWithFlags executes the cleanup logic with the resolved apply and remote flags.
+func runCleanupWithFlags(ctx context.Context, out io.Writer, apply, remote bool) int {
 	// Nothing has been mutated yet at cwd/location resolution: a bare output.Err carries no record.
 	_, l, err := resolveWarpLocation(ctx)
 	if err != nil {
@@ -34,7 +34,7 @@ func runCleanupWithFlags(ctx context.Context, out io.Writer, apply, force, remot
 	seams := pairteardown.HubSeamOptions(l)
 	top.SetRunOwnerReader(pairteardown.OwnerReader(seams.Machine, func(_, slug string) (string, error) { return seams.ParentOf(slug) }))
 
-	r, err := top.Cleanup(l, apply, force, remote)
+	r, err := top.Cleanup(l, apply, remote)
 	if err != nil {
 		return errWithRecord(out, r.Mutated(), err)
 	}

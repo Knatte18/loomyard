@@ -272,7 +272,7 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 		Sleep: pacedwait.Sleep,
 		Note:  func(line string) { fmt.Fprintln(os.Stderr, "lym fabric anchor: "+line) },
 		AcquireParentLock: func(ctx context.Context, location *lymcwd.Location) (func(), error) {
-			return acquireBranchLock(ctx, location, boltDir, "anchor")
+			return acquireBranchLock(ctx, location, boltDir)
 		},
 		EndDobbies: func(worktrees []string, spare ...string) ([]string, error) {
 			var ended []string
@@ -556,10 +556,10 @@ func dobbyPassInFlight(acting *lymcwd.Location, primeName, runProcDir, owner, wo
 
 // acquireBranchLock takes the parent lock of the branch checked out in location's code worktree as the calling process.
 // It queues behind a current holder and returns the release.
-// The lock owner's run id is "fabric-" followed by verb,
-// and the wait notice on stderr names `lym fabric <verb>` and the holder.
+// The lock owner's run id is "fabric-anchor",
+// and the wait notice on stderr names `lym fabric anchor` and the holder.
 // Before it returns, it writes under the lock the landings a standing landing-queue move mark of the branch owes.
-func acquireBranchLock(ctx context.Context, location *lymcwd.Location, boltDir, verb string) (func(), error) {
+func acquireBranchLock(ctx context.Context, location *lymcwd.Location, boltDir string) (func(), error) {
 	branch, err := gitrepo.New(fabricengine.WorktreePath(location, location.WorktreeName)).CurrentBranch()
 	if err != nil {
 		return nil, fmt.Errorf("read the branch of %s to lock it: %w", location.WorktreeName, err)
@@ -569,19 +569,19 @@ func acquireBranchLock(ctx context.Context, location *lymcwd.Location, boltDir, 
 	owner := parentlock.Owner{
 		Slug:      location.WorktreeName,
 		Pair:      location.WorktreePath(),
-		RunID:     "fabric-" + verb,
+		RunID:     "fabric-anchor",
 		PID:       os.Getpid(),
 		StartTime: startTime,
 	}
 	waiter := parentlock.Waiter{OnWait: func(holder parentlock.Record) {
-		fmt.Fprintf(os.Stderr, "lym fabric %s: waiting for the parent lock of %s, held by %s\n", verb, branch, holder.Owner.Slug)
+		fmt.Fprintf(os.Stderr, "lym fabric anchor: waiting for the parent lock of %s, held by %s\n", branch, holder.Owner.Slug)
 	}}
 	if _, err := store.Acquire(ctx, branch, owner, waiter); err != nil {
 		return nil, fmt.Errorf("take the parent lock of %s: %w", branch, err)
 	}
 	release := func() {
 		if _, err := store.Release(branch, owner); err != nil {
-			logger.Warn("fabriccli: a verb's parent lock is not released", "verb", verb, "branch", branch, "error", err)
+			logger.Warn("fabriccli: the anchor verb's parent lock is not released", "branch", branch, "error", err)
 		}
 	}
 	if err := queueBackstop(location, boltDir, branch); err != nil {

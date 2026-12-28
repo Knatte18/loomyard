@@ -77,11 +77,9 @@
 // # Which commits belong together
 //
 // A weft commit names the warp commit it belongs to in its `Warp-SHA` trailer.
-// Those trailers are the source of truth, and a diff since a warp commit reads them.
+// Those trailers are the only record of it: a diff since a warp commit and a pull past a rewritten warp read them.
 // A commit made for its own path scope alone, such as a plain `CommitAnchoredPaths`, carries none.
 // A merge changes no weft content, so it ends in an empty weft commit that names the merged warp head.
-// `fabric-corrindex.json` is a cache of the pairs that may lack some of them:
-// a pull and a commit through `CommitAnchoredPathsWithTrailers` add no entry.
 //
 // # The mutation record
 //

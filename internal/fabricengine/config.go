@@ -5,6 +5,7 @@ package fabricengine
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ExcludeListKey is fabric.yaml's key holding the warp exclude list.
+// ExcludeListKey is fabric.yaml's key holding the paths a hub adds to the warp exclude list lym ships.
 const ExcludeListKey = "warp_exclude"
 
 // SecretPathsKey is fabric.yaml's key holding the secret-file patterns a hub adds to the ones lym ships.
@@ -153,9 +154,26 @@ func (c Config) Dirs() []string {
 	return strings.Fields(c.Pathspec)
 }
 
-// WarpExcludePaths returns the warp exclude list as paths relative to a warp worktree's anchor, split on whitespace.
+// shippedWarpExcludePaths are the files lym renders at every worktree's anchor, relative to that anchor.
+var shippedWarpExcludePaths = []string{
+	"CLAUDE.local.md",
+	"AGENTS.override.md",
+	".heddle",
+	".claude/settings.local.json",
+	".claude/skills/board-policy/SKILL.md",
+	"PATTERN.local.md",
+}
+
+// WarpExcludePaths returns the warp exclude list: the paths lym ships, then those WarpExclude adds, each once.
+// Each is relative to a warp worktree's anchor.
 func (c Config) WarpExcludePaths() []string {
-	return strings.Fields(c.WarpExclude)
+	paths := slices.Clone(shippedWarpExcludePaths)
+	for _, added := range strings.Fields(c.WarpExclude) {
+		if !slices.Contains(paths, added) {
+			paths = append(paths, added)
+		}
+	}
+	return paths
 }
 
 // ConfigSpec returns fabric's layered-load spec.

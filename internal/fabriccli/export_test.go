@@ -56,6 +56,6 @@ func HibernateEndedPhasesForTest() []string {
 }
 
 // AcquireBranchLockForTest takes the parent lock of location's branch.
-func AcquireBranchLockForTest(ctx context.Context, location *lymcwd.Location, boltDir, verb string) (func(), error) {
-	return acquireBranchLock(ctx, location, boltDir, verb)
+func AcquireBranchLockForTest(ctx context.Context, location *lymcwd.Location, boltDir string) (func(), error) {
+	return acquireBranchLock(ctx, location, boltDir)
 }

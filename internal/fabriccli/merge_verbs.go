@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/spf13/cobra"
 )
@@ -126,8 +125,8 @@ Example:
 		Use:         "merge [<branch>]",
 		Short:       "merge a branch into this worktree, or continue/abort a merge",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `merge merges <branch> into the pair this worktree opens, squash-capable and
-expected conflict-free. It brings the target up to date with its own upstream
+		Long: `merge merges <branch> into the pair this worktree opens, and expects no
+conflict. It brings the target up to date with its own upstream
 first, and aborts itself on any conflict: resolve conflicts in the source
 branch's own worktree with "lym fabric merge-in", then retry merge here.
 
@@ -143,11 +142,8 @@ Two forms take no <branch>, only one of two mutually exclusive flags:
   merge --abort      discards an in-progress merge, restoring both sides to
                      their pre-merge state
 
---squash applies to the <branch> form only. -m names the conclude-commit, so
-it applies to the <branch> form and to --continue, never to --abort.
-
 Example:
-  lym fabric merge my-task --squash
+  lym fabric merge my-task
   lym fabric merge-stage _lym/raddle/notes.md
   lym fabric merge --continue
   lym fabric merge --abort`,
@@ -161,40 +157,25 @@ Example:
 				return nil
 			}
 			if len(args) != 1 {
-				return fmt.Errorf("usage: lym fabric merge <branch> [--squash] [-m <message>]")
+				return fmt.Errorf("usage: lym fabric merge <branch>")
 			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			squash, _ := cmd.Flags().GetBool("squash")
 			continueFlag, _ := cmd.Flags().GetBool("continue")
 			abortFlag, _ := cmd.Flags().GetBool("abort")
-			message, _ := cmd.Flags().GetString("message")
-
-			if squash && (continueFlag || abortFlag) {
-				// Nothing is mutated before this pre-flight check, so `output.Err` carries no record.
-				clihelp.SetExit(cmd.Context(), output.Err(out, "usage: --squash cannot be combined with --continue or --abort"))
-				return nil
-			}
-			// -m names the conclude-commit, so it is meaningful for --continue and meaningless for --abort, which discards it.
-			// Refusing it is better than silently ignoring a flag the caller passed:
-			// the caller cannot tell that from a message that landed.
-			if abortFlag && message != "" {
-				clihelp.SetExit(cmd.Context(), output.Err(out, "usage: -m cannot be combined with --abort"))
-				return nil
-			}
 
 			var res fabriclayout.MergeResult
 			var err error
 			switch {
 			case continueFlag:
-				res, err = fabric().MergeContinue(message)
+				res, err = fabric().MergeContinue("")
 			case abortFlag:
 				res, err = fabric().MergeAbort()
 			default:
-				res, err = fabric().Merge(args[0], fabriclayout.MergeOptions{Squash: squash, Message: message})
+				res, err = fabric().Merge(args[0], fabriclayout.MergeOptions{})
 			}
 			clihelp.SetExit(cmd.Context(), writeMergeEnvelope(out, res, err, nil))
 			return nil
@@ -246,10 +227,8 @@ Example:
 		},
 	}
 
-	mergeCmd.Flags().Bool("squash", false, "squash the merge into a single commit on each side")
 	mergeCmd.Flags().Bool("continue", false, "conclude an in-progress merge once conflicts are resolved")
 	mergeCmd.Flags().Bool("abort", false, "discard an in-progress merge, restoring both sides")
-	mergeCmd.Flags().StringP("message", "m", "", "commit message for the merge commit")
 	mergeCmd.MarkFlagsMutuallyExclusive("continue", "abort")
 
 	cmd.AddCommand(mergeInCmd, mergeCmd, mergeStageCmd)

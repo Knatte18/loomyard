@@ -17,7 +17,7 @@
 //   - deletes untracked and gitignored files on a hard reset, which would destroy .lym/, .scratch/ and build output;
 //   - moves HEAD before its dirty check on Checkout and Pull, so a rejection leaves a half-applied state;
 //   - never invokes a git credential helper and ships no rebase;
-//   - reads no `core.excludesFile` in its status, so HasUncommittedChanges, a read, asks the CLI.
+//   - reads no `core.excludesFile` in its status, so every read of a checkout's changes asks the CLI.
 //
 // The walks of a first-parent history by path or message run git too.
 // So does the read of a whole first-parent chain with each commit's author and committer identity:

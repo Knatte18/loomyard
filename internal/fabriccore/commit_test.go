@@ -70,7 +70,6 @@ func TestCommitFlow(t *testing.T) {
 		return fabriccore.Action{Kind: fabriccore.ActionWeftCommit, Paths: []string{"rec"}, Message: message, AllowEmpty: allowEmpty}
 	}
 	plainWeft := weftCommit("msg\n\nWarp-SHA: head", false)
-	record := fabriccore.Action{Kind: fabriccore.ActionCorrespondenceWrite, SHA: "head", RecordsSHA: "weft"}
 
 	bothSides := list(warpCommit)
 	bothSides.Reread = []fabriccore.Field{fabriccore.FieldCommitWarpHead}
@@ -96,9 +95,8 @@ func TestCommitFlow(t *testing.T) {
 			list(weftCommit("msg\n\nWarp-SHA: head\nSnapshot: tag\nKey: v", true)), goesOn},
 		{"UnbornWarpMessage", locked(func(f *fabriccore.CommitFacts) { noWarp(f); tagged(f); unborn(f) }),
 			list(weftCommit("msg\n\nKey: v", false)), goesOn},
-		{"WeftCommitRecorded", locked(nil, landed(ranActions(false, warpCommit, plainWeft), both...)...), list(record), goesOn},
 
-		{"BothLanded", locked(nil, landed(ranActions(false, warpCommit, plainWeft, record), both...)...), done,
+		{"BothLanded", locked(nil, landed(ranActions(false, warpCommit, plainWeft), both...)...), done,
 			fabriccore.CommitOutcome{Result: bothResult, Landed: true}},
 		{"WarpCommitFailed", locked(nil, ranActions(true, warpCommit)...), done, fabriccore.CommitOutcome{WarpFailed: true}},
 		{"WarpHeadReadFailed", locked(func(f *fabriccore.CommitFacts) { f.WarpHeadErr = failure }, landed(ranActions(false, warpCommit), both...)...), done,
@@ -109,12 +107,10 @@ func TestCommitFlow(t *testing.T) {
 			}},
 		{"WeftCommitFailed", locked(nil, landed(ranActions(true, warpCommit, plainWeft), both...)...), done,
 			fabriccore.CommitOutcome{Result: warpResult, Landed: true, WeftFailed: true}},
-		{"CorrespondenceFailed", locked(nil, landed(ranActions(true, warpCommit, plainWeft, record), both...)...), done,
-			fabriccore.CommitOutcome{Result: bothResult, Landed: true, WeftFailed: true, WeftLanded: true}},
-		{"UnbornWarpRecordsNothing", locked(func(f *fabriccore.CommitFacts) { noWarp(f); unborn(f) },
+		{"WeftLandedOnAnUnbornWarp", locked(func(f *fabriccore.CommitFacts) { noWarp(f); unborn(f) },
 			landed(ranActions(false, weftCommit("msg", false)), both...)...), done,
 			fabriccore.CommitOutcome{Result: fabriclayout.CommitResult{WeftSHA: "weft", WeftCommitted: true}, Landed: true}},
-		{"WeftNoOpRecordsNothing", locked(nil, landed(ranActions(false, warpCommit, plainWeft), fabriccore.ActionCommit)...), done,
+		{"WeftNoOpLandsTheWarpSideAlone", locked(nil, landed(ranActions(false, warpCommit, plainWeft), fabriccore.ActionCommit)...), done,
 			fabriccore.CommitOutcome{Result: warpResult, Landed: true}},
 	})
 }

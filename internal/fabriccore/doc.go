@@ -43,7 +43,7 @@
 //   - a clone's refusals and ways forward
 //   - a one-repository clone's seed push that failed
 //   - the commit trailers
-//   - which warp and weft commits belong together, and the index of those pairs
+//   - which warp and weft commits belong together
 //   - the anchor
 //   - a move of records content between anchors
 //   - the one-repository layout, and the probes a clone makes before any hub exists
@@ -68,7 +68,7 @@
 //   - taking a run over to this machine
 //   - handing a run over to another machine
 //   - a records replay
-//   - a pull, the Bolt pull and the hub pull
+//   - a pull and the Bolt pull
 //   - a pair's fast-forward to its upstream
 //   - reading a code branch's tips
 //   - the reconcile sweep

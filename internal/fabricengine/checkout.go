@@ -16,7 +16,7 @@ import (
 
 // Checkout switches the warp worktree to branch and its weft sibling to RecordsBranchName(branch), all or nothing.
 // An anchor refusal wraps ErrAnchorChange.
-// It forks a missing weft branch from its parent and refreshes the correspondence index.
+// It forks a missing weft branch from its parent.
 func (t *Topology) Checkout(l *lymcwd.Location, branch string) (res fabriclayout.CheckoutResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -40,7 +40,7 @@ func (t *Topology) runCheckout(rec *Mutations, l *lymcwd.Location, branch string
 	start := fabriccore.CheckoutRule(fabriccore.Snapshot{Checkout: read.facts})
 	reader := read.reader()
 	snapshot, err := runRule(fabriccore.CheckoutRule, start, reader, nil, newRunEnv(t, l, rec, reader), nil)
-	if regenerate, _ := fabriccore.CheckoutVerdict(snapshot); regenerate {
+	if fabriccore.CheckoutVerdict(snapshot) {
 		regenerateAfterVerb(rec, l, "checkout")
 	}
 	return snapshot, read.verdictError(snapshot, err)
@@ -246,11 +246,6 @@ func runRecordsSwitch(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 	return fabriccore.Produced{Created: true}, nil
 }
 
-// runCorrespondenceRefresh refreshes the correspondence index after a switch.
-func runCorrespondenceRefresh(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
-	return fabriccore.Produced{}, refreshCorrIndexAfterSwitch(env.reader, env.location.WorktreePath(), RecordsWorktree(env.location))
-}
-
 // verdictError maps how the checkout ended to the error it returns, nil for a completed switch.
 // ruleErr is what driving the rule returned.
 func (s *checkoutRead) verdictError(snapshot fabriccore.Snapshot, ruleErr error) error {
@@ -275,9 +270,6 @@ func (s *checkoutRead) verdictError(snapshot fabriccore.Snapshot, ruleErr error)
 	}
 	if err := cmp.Or(ruleErr, facts.MoveRecordErr, facts.MergeErr, facts.DirtyErr, facts.TargetErr, facts.CodeBranchErr); err != nil {
 		return err
-	}
-	if _, refreshFailed := fabriccore.CheckoutVerdict(snapshot); refreshFailed {
-		return fmt.Errorf("checkout to %q completed, but refreshing the correspondence index failed (re-run `lym fabric checkout` to retry): %w", facts.Branch, failure)
 	}
 	return failure
 }

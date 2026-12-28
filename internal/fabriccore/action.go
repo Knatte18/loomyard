@@ -133,10 +133,8 @@ const (
 	// ActionMergeReset resets the code checkout to its commit before the merge, through the engine's gate: SHA.
 	// It goes over tracked changes, since those are the merge's own, and tells no worktree seam of the move.
 	ActionMergeReset ActionKind = "merge_reset"
-	// ActionCorrespondenceWrite records which two commits belong together: SHA, the code one, and RecordsSHA.
-	ActionCorrespondenceWrite ActionKind = "correspondence_write"
 	// ActionCorrespondenceCommit commits an empty records commit that names a code commit: SHA.
-	// It records the two as belonging together, and leaves staged records paths staged and out of the commit.
+	// It leaves staged records paths staged and out of the commit.
 	// The verb must hold the records write lock.
 	// It produces Commit.
 	ActionCorrespondenceCommit ActionKind = "correspondence_commit"
@@ -167,7 +165,6 @@ type Action struct {
 	Record            *MergeRecord
 	// AllowEmpty asks a weft commit for an empty commit when nothing is staged.
 	AllowEmpty bool
-	RecordsSHA string
 	// Owner is the proof of ownership a destructive action presents to the engine's gate.
 	Owner Ownership
 	// Dirt is the check of work to lose that the gate runs before a destructive action.
@@ -420,8 +417,8 @@ type Produced struct {
 	RemoteErr error
 	// RemoteThen is what the remote steps of the handed job's follow-up reported, when they ran in process.
 	RemoteThen TeardownOutcome
-	// Pulled is what an ActionBoardPull or an ActionPairPull returned.
-	Pulled *HubSidePull
+	// Pulled is what an ActionBoardPull returned.
+	Pulled *BoardPull
 	// Paths are the conflicting paths an ActionRecordsReplay or an ActionReplayPick stopped on,
 	// or the uncommitted paths that refused an ActionRecordsReplay.
 	// PathsErr is the failure of the read of those uncommitted paths.
