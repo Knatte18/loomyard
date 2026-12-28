@@ -118,9 +118,9 @@ type API interface {
 	// FindOpen returns the first open pull request from head into base, and false when there is none.
 	FindOpen(ctx context.Context, head, base string) (Ref, bool, error)
 	// Create opens a pull request from head into base.
-	Create(ctx context.Context, head, base, title, body string) (Ref, error)
+	Create(ctx context.Context, head, base string, text Text) (Ref, error)
 	// Edit sets the title and body of an open pull request.
-	Edit(ctx context.Context, number int, title, body string) error
+	Edit(ctx context.Context, number int, text Text) error
 	// Status reads a pull request's state, head, base, merge commit, standing reviews, title and body.
 	Status(ctx context.Context, number int) (Status, error)
 	// Close comments on a pull request, then closes it without merging.
@@ -134,7 +134,7 @@ type API interface {
 	// Merge merges a pull request whose head is expectedHead, squashing when squash is set.
 	// It returns the SHA of the merge commit GitHub made, and "" with every error.
 	// A merge GitHub refuses returns a *MergeRefusal.
-	Merge(ctx context.Context, number int, expectedHead string, squash bool, title, message string) (string, error)
+	Merge(ctx context.Context, number int, expectedHead string, squash bool, text Text) (string, error)
 	// RequiresPullRequest reports whether a repository rule active on branch requires a pull request.
 	// Such a rule makes GitHub refuse a direct push to branch.
 	RequiresPullRequest(ctx context.Context, branch string) (bool, error)
@@ -188,13 +188,13 @@ func (c *Client) FindOpen(ctx context.Context, head, base string) (Ref, bool, er
 	return Ref{Number: found[0].GetNumber(), URL: found[0].GetHTMLURL()}, true, nil
 }
 
-// Create opens a pull request from head into base with the given title and body.
-func (c *Client) Create(ctx context.Context, head, base, title, body string) (Ref, error) {
+// Create opens a pull request from head into base with the title and body of text.
+func (c *Client) Create(ctx context.Context, head, base string, text Text) (Ref, error) {
 	created, _, err := c.gh.PullRequests.Create(ctx, c.owner, c.repo, &github.NewPullRequest{
-		Title: &title,
+		Title: &text.title,
 		Head:  &head,
 		Base:  &base,
-		Body:  &body,
+		Body:  &text.body,
 	})
 	if err != nil {
 		return Ref{}, fmt.Errorf("pullrequest: open a pull request from %s into %s: %w", head, base, err)
@@ -202,9 +202,9 @@ func (c *Client) Create(ctx context.Context, head, base, title, body string) (Re
 	return Ref{Number: created.GetNumber(), URL: created.GetHTMLURL()}, nil
 }
 
-// Edit sets the title and body of a pull request.
-func (c *Client) Edit(ctx context.Context, number int, title, body string) error {
-	_, _, err := c.gh.PullRequests.Edit(ctx, c.owner, c.repo, number, &github.PullRequest{Title: &title, Body: &body})
+// Edit sets the title and body of a pull request to those of text.
+func (c *Client) Edit(ctx context.Context, number int, text Text) error {
+	_, _, err := c.gh.PullRequests.Edit(ctx, c.owner, c.repo, number, &github.PullRequest{Title: &text.title, Body: &text.body})
 	if err != nil {
 		return fmt.Errorf("pullrequest: edit pull request #%d: %w", number, err)
 	}
@@ -433,17 +433,17 @@ func (c *Client) RequiredChecks(ctx context.Context, base, head string) ([]Check
 }
 
 // Merge merges a pull request whose head must equal expectedHead, squashing when squash is set.
-// It uses title as the commit title and message as the commit message.
+// It uses the title of text as the commit title and its body as the commit message.
 // It returns the SHA of the merge commit GitHub reports, and "" with every error.
 // Only HTTP 405 and 409 are read as a refusal.
 // Any other failure is returned wrapped, so it can still be judged transient or not.
-func (c *Client) Merge(ctx context.Context, number int, expectedHead string, squash bool, title, message string) (string, error) {
+func (c *Client) Merge(ctx context.Context, number int, expectedHead string, squash bool, text Text) (string, error) {
 	method := "merge"
 	if squash {
 		method = "squash"
 	}
-	result, _, err := c.gh.PullRequests.Merge(ctx, c.owner, c.repo, number, message, &github.PullRequestOptions{
-		CommitTitle: title,
+	result, _, err := c.gh.PullRequests.Merge(ctx, c.owner, c.repo, number, text.body, &github.PullRequestOptions{
+		CommitTitle: text.title,
 		SHA:         expectedHead,
 		MergeMethod: method,
 	})

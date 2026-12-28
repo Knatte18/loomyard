@@ -15,6 +15,8 @@ Its agents are trusted to mean well and expected to make mistakes.
   and so is a code push of a file with a secret's name:
   `internal/secretform`, `internal/secretpath`, `internal/fabricengine/secretfiles.go`.
   A raw `git push` is refused in every session, and `lym fabric git-push` makes the same check for a push by hand.
+- A pull request's title and body, and the message of its merge on GitHub, are refused when they hold such a key or token:
+  `internal/pullrequest/text.go`.
 - An uncommitted file with a secret's name is not sent along with a test run on another machine:
   `internal/gatecli/farmtree.go`.
 - A program named in a worktree's tracked config does not start:

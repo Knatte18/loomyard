@@ -188,6 +188,13 @@ func TestClient_Calls(t *testing.T) {
 	gh.BaseURL = baseURL
 	client := pullrequest.NewWithClient(gh, "owner", "repo")
 	ctx := t.Context()
+	text := func(title, body string) pullrequest.Text {
+		text, err := pullrequest.NewText(title, body)
+		if err != nil {
+			t.Fatalf("NewText(%q, %q) error: %v", title, body, err)
+		}
+		return text
+	}
 
 	t.Run("FindOpen", func(t *testing.T) {
 		ref, found, err := client.FindOpen(ctx, "task", "main")
@@ -203,7 +210,7 @@ func TestClient_Calls(t *testing.T) {
 	})
 
 	t.Run("CreateAndEdit", func(t *testing.T) {
-		ref, err := client.Create(ctx, "task", "main", "title", "body")
+		ref, err := client.Create(ctx, "task", "main", text("title", "body"))
 		if err != nil || ref.Number != 9 {
 			t.Fatalf("Create() = %+v, %v; want pull request 9", ref, err)
 		}
@@ -212,7 +219,7 @@ func TestClient_Calls(t *testing.T) {
 		if sent.method != "POST" || sent.path != pullsPath || !reflect.DeepEqual(sent.body, want) {
 			t.Errorf("Create sent %s %s %v; want POST %s %v", sent.method, sent.path, sent.body, pullsPath, want)
 		}
-		if err := client.Edit(ctx, 9, "new title", "new body"); err != nil {
+		if err := client.Edit(ctx, 9, text("new title", "new body")); err != nil {
 			t.Fatalf("Edit() error: %v", err)
 		}
 		sent = server.last(t)
@@ -386,7 +393,7 @@ func TestClient_Calls(t *testing.T) {
 			{13, pullrequest.RefusalOther},
 		}
 		for _, tt := range tests {
-			sha, err := client.Merge(ctx, tt.number, "h", true, "t", "m")
+			sha, err := client.Merge(ctx, tt.number, "h", true, text("t", "m"))
 			var refusal *pullrequest.MergeRefusal
 			if !errors.As(err, &refusal) || refusal.Kind != tt.wantKind || refusal.Message == "" {
 				t.Errorf("Merge(%d) error = %v; want a %q refusal carrying GitHub's message", tt.number, err, tt.wantKind)
@@ -395,7 +402,7 @@ func TestClient_Calls(t *testing.T) {
 				t.Errorf("Merge(%d) sha = %q; want \"\" with a refusal", tt.number, sha)
 			}
 		}
-		sha, err := client.Merge(ctx, 14, "headsha", false, "the title", "the message")
+		sha, err := client.Merge(ctx, 14, "headsha", false, text("the title", "the message"))
 		if err != nil {
 			t.Fatalf("Merge(14) error: %v", err)
 		}
@@ -407,13 +414,13 @@ func TestClient_Calls(t *testing.T) {
 		if sent.method != "PUT" || sent.path != pullsPath+"/14/merge" || !reflect.DeepEqual(sent.body, want) {
 			t.Errorf("Merge sent %s %s %v; want PUT %s/14/merge %v", sent.method, sent.path, sent.body, pullsPath, want)
 		}
-		if _, err := client.Merge(ctx, 14, "headsha", true, "", ""); err != nil {
+		if _, err := client.Merge(ctx, 14, "headsha", true, pullrequest.Text{}); err != nil {
 			t.Fatalf("Merge(14, squash) error: %v", err)
 		}
 		if got := server.last(t).body["merge_method"]; got != "squash" {
 			t.Errorf("squash Merge sent merge_method %v; want squash", got)
 		}
-		sha, err = client.Merge(ctx, 99, "h", false, "t", "m")
+		sha, err = client.Merge(ctx, 99, "h", false, text("t", "m"))
 		var refusal *pullrequest.MergeRefusal
 		if err == nil || errors.As(err, &refusal) {
 			t.Errorf("Merge(99) error = %v; want a plain wrapped failure, not a refusal", err)

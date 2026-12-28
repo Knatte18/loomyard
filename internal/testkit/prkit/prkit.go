@@ -103,14 +103,14 @@ func (a *API) FindOpen(_ context.Context, head, base string) (pullrequest.Ref, b
 }
 
 // Create records the call and answers with the next scripted Ref and error.
-func (a *API) Create(_ context.Context, head, base, title, body string) (pullrequest.Ref, error) {
-	answer := a.answer(MethodCreate, head, base, title, body)
+func (a *API) Create(_ context.Context, head, base string, text pullrequest.Text) (pullrequest.Ref, error) {
+	answer := a.answer(MethodCreate, head, base, text.Title(), text.Body())
 	return answer.Ref, answer.Err
 }
 
 // Edit records the call and returns the next scripted error.
-func (a *API) Edit(_ context.Context, number int, title, body string) error {
-	return a.answer(MethodEdit, number, title, body).Err
+func (a *API) Edit(_ context.Context, number int, text pullrequest.Text) error {
+	return a.answer(MethodEdit, number, text.Title(), text.Body()).Err
 }
 
 // Status records the call and answers with the next scripted Status and error.
@@ -140,8 +140,8 @@ func (a *API) Comment(_ context.Context, number int, body string) error {
 }
 
 // Merge records the call and answers with the next scripted MergeSHA and error.
-func (a *API) Merge(_ context.Context, number int, expectedHead string, squash bool, title, message string) (string, error) {
-	answer := a.answer(MethodMerge, number, expectedHead, squash, title, message)
+func (a *API) Merge(_ context.Context, number int, expectedHead string, squash bool, text pullrequest.Text) (string, error) {
+	answer := a.answer(MethodMerge, number, expectedHead, squash, text.Title(), text.Body())
 	return answer.MergeSHA, answer.Err
 }
 

@@ -41,7 +41,8 @@ type beamPullRequestSide struct {
 // When the landing record already names one, it brings that one to an open state:
 // a closed one is reopened, a merged one is left as it is,
 // and for one GitHub reports open it changes nothing but commits the landing directory.
-// With none recorded, it pushes the beam branch and records the pull request with the pushed head:
+// With none recorded, it refuses a description that holds a secret.
+// Otherwise it pushes the beam branch and records the pull request with the pushed head:
 // an open one from that branch when there is one, and otherwise a new one with the description's text.
 func prOpen(ctx context.Context, deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam pr open"
@@ -75,6 +76,10 @@ func prOpen(ctx context.Context, deps landDeps, slug string) (map[string]any, er
 	if err := judgeOpenable(deps, verb, slug, side.ParentBranch); err != nil {
 		return nil, err
 	}
+	text, err := describedText(deps, verb, slug)
+	if err != nil {
+		return nil, err
+	}
 
 	head, err := deps.PushBeam(slug)
 	if err != nil {
@@ -88,14 +93,8 @@ func prOpen(ctx context.Context, deps landDeps, slug string) (map[string]any, er
 		if err := markReadyForReview(ctx, side, ref.Number); err != nil {
 			return nil, rerunRefusal(verb, slug, "mark the pull request ready for review", err)
 		}
-	} else {
-		title, body, err := deps.Description(slug)
-		if err != nil {
-			return nil, rerunRefusal(verb, slug, "read the change description", err)
-		}
-		if ref, err = side.API.Create(ctx, side.Branch, side.ParentBranch, title, body); err != nil {
-			return nil, rerunRefusal(verb, slug, "open the pull request", err)
-		}
+	} else if ref, err = side.API.Create(ctx, side.Branch, side.ParentBranch, text); err != nil {
+		return nil, rerunRefusal(verb, slug, "open the pull request", err)
 	}
 	err = deps.WriteLanding(slug, func(rec *pawlengine.LandingRecord) error {
 		rec.PullRequest = &pawlengine.LandingPullRequest{Number: ref.Number, URL: ref.URL, PushedHead: head}
@@ -170,15 +169,15 @@ func prUpdate(ctx context.Context, deps landDeps, slug string) (map[string]any, 
 		return nil, err
 	}
 
+	text, err := describedText(deps, verb, slug)
+	if err != nil {
+		return nil, err
+	}
 	head, err := deps.PushBeam(slug)
 	if err != nil {
 		return nil, pushRefusal(verb, slug, err)
 	}
-	title, body, err := deps.Description(slug)
-	if err != nil {
-		return nil, rerunRefusal(verb, slug, "read the change description", err)
-	}
-	if err := side.API.Edit(ctx, number, title, body); err != nil {
+	if err := side.API.Edit(ctx, number, text); err != nil {
 		return nil, rerunRefusal(verb, slug, fmt.Sprintf("edit pull request #%d", number), err)
 	}
 	if err := markReadyForReview(ctx, side, number); err != nil {
@@ -200,6 +199,20 @@ func prUpdate(ctx context.Context, deps landDeps, slug string) (map[string]any, 
 		"head":        head,
 		"way_forward": pullRequestFollowUp(slug),
 	}, nil
+}
+
+// describedText returns the text the beam slug's change description gives its pull request.
+// A refusal opens with verb and names the run of it that follows the fix.
+func describedText(deps landDeps, verb, slug string) (pullrequest.Text, error) {
+	title, body, err := deps.Description(slug)
+	if err != nil {
+		return pullrequest.Text{}, rerunRefusal(verb, slug, "read the change description", err)
+	}
+	text, err := pullrequest.NewText(title, body)
+	if err != nil {
+		return pullrequest.Text{}, fmt.Errorf("%s: %w; way forward: take the secret out of the beam's change description and run `%s %s`, then run `%s %s` again", verb, err, describeVerb, slug, verb, slug)
+	}
+	return text, nil
 }
 
 // judgeOpenable refuses to open the beam's pull request into parentBranch while GitHub could not merge it as it stands.

@@ -34,6 +34,7 @@ func TestPROpen(t *testing.T) {
 	t.Parallel()
 
 	githubOrigin := landingshed.Origin{URL: "https://github.com/o/r.git", Upstream: true}
+	const madeUpToken = "ghp_" + "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA2"
 	tests := []struct {
 		name  string
 		setup func(w *landWorld)
@@ -214,6 +215,15 @@ func TestPROpen(t *testing.T) {
 			name:    "FailingCreateRefusedNamingTheRerun",
 			setup:   func(w *landWorld) { w.api.Script(prkit.MethodCreate, prkit.Answer{Err: errors.New("GitHub is down")}) },
 			wantErr: []string{"GitHub is down", "lym beam pr open b"},
+		},
+		{
+			name: "DescriptionWithATokenRefusedNamingItsLineAndNeverTheToken",
+			setup: func(w *landWorld) {
+				w.body = "Groups the work.\nThe failing command printed " + madeUpToken + "."
+			},
+			wantErr:       []string{"lym beam pr open:", "GitHub token", "line 2 of the body", "lym beam describe b"},
+			wantNoErr:     []string{madeUpToken},
+			wantUntouched: true,
 		},
 		{
 			name:    "NoDescriptionStampedRefusedNamingDescribe",

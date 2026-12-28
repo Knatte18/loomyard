@@ -62,6 +62,12 @@ func pushHaltReason(worktreeRoot string, err error) string {
 	return fmt.Sprintf("pushing the task branch failed: %v; way forward: run lym fabric push in the task worktree %s, then run lym loom resume", err, worktreeRoot)
 }
 
+// secretTextReason returns the Stuck reason of a pull request text that holds a secret, as err names it.
+// descriptionPath is the change description the text is made from.
+func secretTextReason(descriptionPath string, err error) string {
+	return fmt.Sprintf("%v; way forward: take the secret out of the change description %s, or out of the regression check or the ruling the landing adds to it, then run lym loom resume", err, descriptionPath)
+}
+
 // tokenFailure reports whether err is a GitHub token that could not be resolved or that GitHub rejected.
 // Such an error also reads as transient, so test for a token failure before testing for a transient one.
 func tokenFailure(err error) bool {
@@ -246,7 +252,7 @@ func closeIfOpen(ctx context.Context, pr PullRequestDeps, originURL string, numb
 // findOrOpenPullRequest finds the open pull request from task into parent, or opens one carrying text.
 // It reports whether it found one;
 // a failure returns the failed call's action beside its error.
-func findOrOpenPullRequest(ctx context.Context, api pullrequest.API, task, parent string, text prText) (pullrequest.Ref, bool, string, error) {
+func findOrOpenPullRequest(ctx context.Context, api pullrequest.API, task, parent string, text pullrequest.Text) (pullrequest.Ref, bool, string, error) {
 	ref, found, err := api.FindOpen(ctx, task, parent)
 	if err != nil {
 		return pullrequest.Ref{}, false, "look for an open pull request", err
@@ -254,7 +260,7 @@ func findOrOpenPullRequest(ctx context.Context, api pullrequest.API, task, paren
 	if found {
 		return ref, true, "", nil
 	}
-	if ref, err = api.Create(ctx, task, parent, text.title, text.body); err != nil {
+	if ref, err = api.Create(ctx, task, parent, text); err != nil {
 		return pullrequest.Ref{}, false, "open the pull request", err
 	}
 	return ref, false, "", nil
@@ -426,6 +432,11 @@ func (fz *Finalize) landingForDecision(ctx context.Context, decision PullRequest
 		return prLanding{}, landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fmt.Sprintf("this landing goes through a pull request (%s) but the run has no pull request recorded; way forward: lym loom goto PR-Review, which opens it", decision.Reason))
 	}
 
+	// A merged pull request stays merged, so its state is not read again.
+	if found && fz.landingMergedPullRequest {
+		return prLanding{atOnce: decision.MergeAtOnce}, nil
+	}
+
 	api, err := pr.API(origin.URL)
 	if err != nil {
 		return prLanding{}, fz.githubFailure(ctx, "open the GitHub client", err)
@@ -526,17 +537,12 @@ func (fz *Finalize) dropRecordedPullRequest(ctx context.Context, origin Origin, 
 	return nil
 }
 
-// pullRequestCommitTitle returns the commit title of a pull request's merge: the title followed by ` (#<number>)`.
-// That is the form GitHub's own squash merge writes, so the landed commit names the pull request it came from.
-func pullRequestCommitTitle(title string, number int) string {
-	return fmt.Sprintf("%s (#%d)", title, number)
-}
-
 // mergeOnGitHub merges the run's pull request on GitHub, before the parent-side merge.
 // The caller must have re-checked the lock.
+// A title or body that holds a secret halts with nothing pushed or sent.
 // It pushes the task branch first.
 // It reopens the pull request when marked to reopen it, and finds or opens it when marked to open it.
-// Outside a beam, a recorded pull request's title and body are set to title and message when GitHub holds other text.
+// Outside a beam, a recorded pull request gets the told title and body when GitHub holds other text.
 // It marks landing once the pull request is opened, reopened or merged, so a second call repeats none of those three.
 // It returns what moved, with nothing merged, when a branch is no longer at its gated commit.
 // Bound: a merge on GitHub names the commit it expects of the task branch and none of the parent branch,
@@ -546,7 +552,11 @@ func pullRequestCommitTitle(title string, number int) string {
 // A transient failure to fetch that upstream is returned as an error to re-step;
 // the re-entry finds the pull request merged and lands.
 // It returns "" and nil when the landing goes on; each halt opens with LandingStopPrefix.
-func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger, landing *prLanding, title, message string) (string, *ending) {
+func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger, landing *prLanding, title, body string) (string, *ending) {
+	text, err := pullrequest.NewText(title, body)
+	if err != nil {
+		return "", landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+secretTextReason(fz.deps.DescriptionPath, err))
+	}
 	if end := pushTask(ctx, fz.deps, finalizeName, HaltTaskPush, LandingStopPrefix); end != nil {
 		return "", end
 	}
@@ -557,18 +567,18 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 		landing.reopen = false
 	}
 	if landing.open {
-		rec, end := fz.openAtOnce(ctx, landing.api, fz.gated.taskHead, title, message)
+		rec, end := fz.openAtOnce(ctx, landing.api, fz.gated.taskHead, text)
 		if end != nil {
 			return "", end
 		}
 		landing.record, landing.open = rec, false
 	} else if fz.deps.PullRequest.BeamRecord == nil {
-		if end := fz.setRecordedText(ctx, *landing, title, message); end != nil {
+		if end := fz.setRecordedText(ctx, *landing, text); end != nil {
 			return "", end
 		}
 	}
 
-	mergedSHA, moved, end := fz.mergeGatedPullRequest(ctx, parentHandle, *landing, title, message)
+	mergedSHA, moved, end := fz.mergeGatedPullRequest(ctx, parentHandle, *landing, text)
 	if moved != "" || end != nil {
 		return moved, end
 	}
@@ -581,14 +591,14 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 // Before each attempt it compares both branches with the gated pair, and returns what moved with nothing merged.
 // The merge squashes when landing.squash is set;
 // it always squashes for a parent that takes its pull request with no review.
-// The commit title is the title with the pull request's number in parentheses;
-// the commit message is the message passed in.
+// The commit title is the title of text with the pull request's number in parentheses;
+// the commit message is the body of text.
 // A merge that GitHub refuses as pending is retried within the merge retry window, on `PullRequest.Now`'s clock.
 // Any other refusal but a method one is retried within that window while GitHub reports the pull request can merge,
 // after a wait for a mergeability GitHub has not yet computed.
 // Each such wait can last up to a further window,
 // so Finalize halts within about two and a half windows.
-func (fz *Finalize) mergeGatedPullRequest(ctx context.Context, parentHandle parentMerger, landing prLanding, title, message string) (string, string, *ending) {
+func (fz *Finalize) mergeGatedPullRequest(ctx context.Context, parentHandle parentMerger, landing prLanding, text pullrequest.Text) (string, string, *ending) {
 	pr, head := fz.deps.PullRequest, fz.gated.taskHead
 	squash := fz.deps.Config.Squash || landing.atOnce
 	deadline := pr.Now().Add(prMergeRetryWindow)
@@ -597,7 +607,7 @@ func (fz *Finalize) mergeGatedPullRequest(ctx context.Context, parentHandle pare
 		if moved, end := fz.gatedPairMoved(ctx, parentHandle); moved != "" || end != nil {
 			return "", moved, end
 		}
-		sha, err := landing.api.Merge(ctx, landing.record.Number, head, squash, pullRequestCommitTitle(title, landing.record.Number), message)
+		sha, err := landing.api.Merge(ctx, landing.record.Number, head, squash, text.Numbered(landing.record.Number))
 		if err == nil {
 			return sha, "", nil
 		}
@@ -653,37 +663,37 @@ func (fz *Finalize) pullGitHubMerge(ctx context.Context, parentHandle parentMerg
 	return nil
 }
 
-// setRecordedText sets the title and body of the landing's recorded pull request to title and body.
+// setRecordedText sets the title and body of the landing's recorded pull request to those of text.
 // It edits only when GitHub holds other text, so the pull request follows the change description when it merges.
 // A non-nil ending ends the call at once: a GitHub failure is either a transient error or a halt.
-func (fz *Finalize) setRecordedText(ctx context.Context, landing prLanding, title, body string) *ending {
+func (fz *Finalize) setRecordedText(ctx context.Context, landing prLanding, text pullrequest.Text) *ending {
 	number := landing.record.Number
 	status, err := landing.api.Status(ctx, number)
 	if err != nil {
 		return fz.githubFailure(ctx, "read the pull request's status", err)
 	}
-	if (prText{title: title, body: body}).matches(status.Title, status.Body) {
+	if text.Matches(status.Title, status.Body) {
 		return nil
 	}
-	if err := landing.api.Edit(ctx, number, title, body); err != nil {
+	if err := landing.api.Edit(ctx, number, text); err != nil {
 		return fz.githubFailure(ctx, "set the pull request's title and body", err)
 	}
 	return nil
 }
 
-// openAtOnce finds the open pull request from the task branch into the parent, or opens one with the title and body.
+// openAtOnce finds the open pull request from the task branch into the parent, or opens one carrying text.
 // It sets the title and body of a pull request it finds, unless PullRequest.BeamRecord is set.
 // It is for a parent that takes its pull request with no review.
 // It records the pull request with head as its gated head and the review ended,
 // so a re-entry merges the recorded one and reopens it when it was closed.
 // A non-nil ending ends the call at once: a GitHub failure is either a transient error or a halt.
-func (fz *Finalize) openAtOnce(ctx context.Context, api pullrequest.API, head, title, body string) (pullrequest.Record, *ending) {
-	ref, found, action, err := findOrOpenPullRequest(ctx, api, fz.deps.TaskBranch, fz.deps.ParentBranch, prText{title: title, body: body})
+func (fz *Finalize) openAtOnce(ctx context.Context, api pullrequest.API, head string, text pullrequest.Text) (pullrequest.Record, *ending) {
+	ref, found, action, err := findOrOpenPullRequest(ctx, api, fz.deps.TaskBranch, fz.deps.ParentBranch, text)
 	if err != nil {
 		return pullrequest.Record{}, fz.githubFailure(ctx, action, err)
 	}
 	if found && fz.deps.PullRequest.BeamRecord == nil {
-		if err := api.Edit(ctx, ref.Number, title, body); err != nil {
+		if err := api.Edit(ctx, ref.Number, text); err != nil {
 			return pullrequest.Record{}, fz.githubFailure(ctx, "set the pull request's title and body", err)
 		}
 	}

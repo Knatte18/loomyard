@@ -118,6 +118,8 @@ func TestFinalize_PullRequest(t *testing.T) {
 		reconcile *fabriclayout.OriginReport
 		// stopsInChecks asserts a call that ends before any merge-in and before the pull-request mode is read.
 		stopsInChecks bool
+		// description replaces the body of the change description, and an empty one keeps the fixture's.
+		description string
 
 		wantOutcome  shedengine.Outcome
 		wantHalt     bool
@@ -222,6 +224,16 @@ func TestFinalize_PullRequest(t *testing.T) {
 		{
 			name: "AMergedPullRequestMakesNoGitHubMergeAndLandsThroughTheParentSideMerge", mode: "review", record: recorded(), scripts: statusScript(merged),
 			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "move", wantCalls: []string{"Status 7"},
+		},
+		{
+			name: "AMergedPullRequestWhoseBranchGitHubDeletedLands", mode: "review", record: recorded(),
+			scripts: statusScript(merged), reconcile: stoppedOn(goneCode),
+			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "move", wantCalls: []string{"Status 7"},
+		},
+		{
+			name: "ADescriptionWithATokenHaltsAndOpensNoPullRequest", mode: "trail", description: "The command printed " + madeUpToken,
+			scripts:     map[string][]scriptedCall{"Create": {{ref: pullrequest.Ref{Number: 7, URL: recordedURL}}}, "Merge": {{}}},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"GitHub token", "line 1 of the body", "lym loom resume"},
 		},
 		{
 			name: "AnOpenOnePushesMergesOnGitHubWithThePushedHeadAndFastForwards", mode: "review", squashOff: true, record: recorded(), scripts: mergeScript(open, scriptedCall{}),
@@ -357,6 +369,9 @@ func TestFinalize_PullRequest(t *testing.T) {
 						upstreamAhead, merger.headSHA = false, "parent-2"
 					}
 				}
+			}
+			if tt.description != "" {
+				writeSummary(t, deps.DescriptionPath, "A landing title", tt.description)
 			}
 			deps.Slug = "me"
 			deps.Config.Squash = !tt.squashOff

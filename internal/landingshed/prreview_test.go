@@ -80,19 +80,19 @@ func (f *fakePullRequestAPI) FindOpen(_ context.Context, head, base string) (pul
 }
 
 // Create answers the scripted ref, and a successful call sets the title and body the fake holds.
-func (f *fakePullRequestAPI) Create(_ context.Context, head, base, title, body string) (pullrequest.Ref, error) {
-	s := f.next("Create", fmt.Sprintf("%s %s|%s|%s", head, base, title, body))
+func (f *fakePullRequestAPI) Create(_ context.Context, head, base string, text pullrequest.Text) (pullrequest.Ref, error) {
+	s := f.next("Create", fmt.Sprintf("%s %s|%s|%s", head, base, text.Title(), text.Body()))
 	if s.err == nil {
-		f.hold(title, body)
+		f.hold(text.Title(), text.Body())
 	}
 	return s.ref, s.err
 }
 
 // Edit answers the scripted error, and a successful call sets the title and body the fake holds.
-func (f *fakePullRequestAPI) Edit(_ context.Context, number int, title, body string) error {
-	s := f.next("Edit", fmt.Sprintf("%d|%s|%s", number, title, body))
+func (f *fakePullRequestAPI) Edit(_ context.Context, number int, text pullrequest.Text) error {
+	s := f.next("Edit", fmt.Sprintf("%d|%s|%s", number, text.Title(), text.Body()))
 	if s.err == nil {
-		f.hold(title, body)
+		f.hold(text.Title(), text.Body())
 	}
 	return s.err
 }
@@ -123,8 +123,8 @@ func (f *fakePullRequestAPI) Close(_ context.Context, number int, comment string
 	return f.next("Close", fmt.Sprintf("%d %s", number, comment)).err
 }
 
-func (f *fakePullRequestAPI) Merge(_ context.Context, number int, expectedHead string, squash bool, title, message string) (string, error) {
-	s := f.next("Merge", fmt.Sprintf("%d|%s|%v|%s|%s", number, expectedHead, squash, title, message))
+func (f *fakePullRequestAPI) Merge(_ context.Context, number int, expectedHead string, squash bool, text pullrequest.Text) (string, error) {
+	s := f.next("Merge", fmt.Sprintf("%d|%s|%v|%s|%s", number, expectedHead, squash, text.Title(), text.Body()))
 	return s.sha, s.err
 }
 
@@ -182,6 +182,8 @@ func TestPRReview_Call(t *testing.T) {
 		dirty   []string
 		scripts map[string][]scriptedCall
 		pushErr error
+		// description replaces the body of the change description, and an empty one keeps the fixture's.
+		description string
 
 		wantOutcome shedengine.Outcome
 		wantHalt    bool
@@ -244,6 +246,16 @@ func TestPRReview_Call(t *testing.T) {
 			wantRecord: &pullrequest.Record{Number: 7, URL: recordedURLSeen, Base: "main", Head: "task", GatedHead: recordedGated, Continue: true},
 		},
 		{
+			name: "ADescriptionWithATokenHaltsAndLeavesTheOpenPullRequestAsItIs", mode: "review", origin: githubOrigin,
+			record:      &pullrequest.Record{Number: 7, URL: recordedURLSeen, GatedHead: recordedGated},
+			dirty:       []string{"wip.go"},
+			scripts:     map[string][]scriptedCall{"Status": {open, {status: pullrequest.Status{State: pullrequest.StateMerged, HeadSHA: recordedGated}}}},
+			description: "The command printed " + madeUpToken,
+			wantOutcome: shedengine.Stuck, wantHalt: true,
+			wantReason: []string{"GitHub token", "line 1 of the body", "lym loom resume"},
+			wantRecord: &pullrequest.Record{Number: 7, URL: recordedURLSeen, GatedHead: recordedGated},
+		},
+		{
 			name: "ReviewEndedPastTheGatedHeadOpensANewPullRequest", mode: "review", origin: githubOrigin, wantCommits: 3,
 			record:      &pullrequest.Record{Number: 7, ReviewEnded: true, GatedHead: recordedGated},
 			scripts:     map[string][]scriptedCall{"Create": {{ref: pullrequest.Ref{Number: 8, URL: "u8"}}}, "Status": {mergedAtHead}},
@@ -271,6 +283,9 @@ func TestPRReview_Call(t *testing.T) {
 			fx := newPRReviewFixture(t, tt.mode, tt.modeErr, tt.origin, tt.record, tt.scripts, tt.pushErr)
 			fx.dirty = tt.dirty
 			fx.commits.err = tt.commitErr
+			if tt.description != "" {
+				writeSummary(t, fx.deps.DescriptionPath, "Change title", tt.description)
+			}
 
 			outcome, pointer, err := NewPRReview("PR-Review", fx.deps).Call(context.Background())
 
@@ -332,6 +347,9 @@ type prReviewFixture struct {
 	// dirty is what the task worktree's uncommitted-paths seam reports.
 	dirty []string
 }
+
+// madeUpToken has the shape of a GitHub token and opens nothing.
+const madeUpToken = "ghp_" + "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA2"
 
 // prReviewFixtureNow is the instant every fake clock of the PR-Review tests starts at.
 var prReviewFixtureNow = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)

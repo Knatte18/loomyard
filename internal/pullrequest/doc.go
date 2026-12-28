@@ -12,6 +12,9 @@
 // Open authenticates the Client it returns; NewWithClient binds a told client.
 // The API interface lists the GitHub calls on a run's pull request, so a test fakes GitHub behind it.
 // Besides the caller's context, each request of a Client from Open has its own time bound.
+// A pull request is opened, edited and merged with a Text, its title and body.
+// NewText refuses a title or body that holds a secret of a known form, naming its kind and, in the body, its line.
+// Bound: the text of a comment is not searched.
 // The branch rules reads take GitHub's 403 for a repository whose plan has no rules as no rules,
 // whatever the token.
 // A reviewer's standing review is the latest of their approvals, change requests and dismissals,

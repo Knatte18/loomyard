@@ -4,6 +4,7 @@ package ghrec_test
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -73,7 +74,7 @@ func recorded(status pullrequest.Status) recordedStatus {
 
 // editPullRequest reads whether base's rules require a pull request, then the pull request's status.
 // It sets the scenario's text on the pull request, reads its status again, and sets the pull request's own text back.
-// It edits nothing when the first status read fails, since it then has no text to set back.
+// It edits nothing when the first status read fails, or when that text holds a secret, since it then cannot set it back.
 // Its recording holds the pull request's head commit, own title and own body as placeholders.
 func editPullRequest(ctx context.Context, client *pullrequest.Client, number int, base string) (readings []ghrec.Reading, read ghrec.Bindings) {
 	required, err := client.RequiresPullRequest(ctx, base)
@@ -83,12 +84,17 @@ func editPullRequest(ctx context.Context, client *pullrequest.Client, number int
 	if err != nil {
 		return readings, nil
 	}
+	own, ownErr := pullrequest.NewText(before.Title, before.Body)
+	scenarioText, scenarioErr := pullrequest.NewText(scenarioTitle, scenarioBody)
+	if err := errors.Join(ownErr, scenarioErr); err != nil {
+		return append(readings, ghrec.NewReading("edit", nil, err)), nil
+	}
 	defer func() {
 		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
 		defer cancel()
-		readings = append(readings, ghrec.NewReading("restore", nil, client.Edit(restoreCtx, number, before.Title, before.Body)))
+		readings = append(readings, ghrec.NewReading("restore", nil, client.Edit(restoreCtx, number, own)))
 	}()
-	readings = append(readings, ghrec.NewReading("edit", nil, client.Edit(ctx, number, scenarioTitle, scenarioBody)))
+	readings = append(readings, ghrec.NewReading("edit", nil, client.Edit(ctx, number, scenarioText)))
 	after, err := client.Status(ctx, number)
 	readings = append(readings, ghrec.NewReading("status-after-edit", recorded(after), err))
 	return readings, ghrec.Bindings{"{head}": before.HeadSHA, "{pr-title}": before.Title, "{pr-body}": before.Body}

@@ -53,6 +53,8 @@ Answer from it, and never ask the operator to run a regression compare it settle
 - Change the pull request's title or body by editing the change description, `{{.description_path}}`: its heading is the title and the rest the body.
   After editing it, run `lym loom validate-description` and fix what it reports before committing.
   lym sets them at its next read of the pull request, within about two minutes of your edit, with the regression check and the credit block after the body, so never set the body with `gh pr edit`.
+  lym holds back a title or body that contains a private key or a token, which `lym loom validate-description` does not check,
+  and neither an approval nor `lym loom pr-continue` ends the review until it is gone, so take the secret out of the description.
 - Never push, and never approve, merge, close or reopen the pull request; your settings deny them too.
 
 The run ends on the review's ending or the pull request's state, not on this session,

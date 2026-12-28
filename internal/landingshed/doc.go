@@ -127,6 +127,8 @@
 // It never rewrites a parent.
 // It pushes nothing: it records the landing, and the parent branch's pusher pushes it and marks the board entry done.
 // It lands only on the machine that owns the run and its parent; any other owner halts behind OwnerHaltPrefix.
+// A task branch gone from origin stops the landing, unless GitHub reports the recorded pull request merged.
+// GitHub can delete the branch it merged.
 // A landed run applies the changes its task declared to PATTERN entries kept out of git, which no commit carries.
 // A failure there is a notice to the orchestrator and never holds the landing.
 // A parent that already holds the task's work makes Finalize idempotent:
@@ -241,6 +243,9 @@
 // The pull request's title and body are set again when GitHub holds other text than the change description yields.
 // PR-Review does this while it waits.
 // Finalize does it before it merges a recorded pull request that is not a beam's.
+// A title or body that holds a secret of a known form is never sent to GitHub, in a merge's commit message either:
+// both rows halt naming its kind and where it stands, and a waiting PR-Review keeps the review open until it is gone.
+// Bound: the commit message of a landing without a pull request is not searched.
 //
 // DescribeTable builds the Describe session: the lead writes the change description and an assistant reviews it.
 // Both sessions are told the changed tests a passing verify call left unrun and no later one ran.

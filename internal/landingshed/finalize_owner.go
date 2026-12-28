@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -49,13 +50,22 @@ func (fz *Finalize) ownerChecks(ctx context.Context, held bool) *ending {
 	if held {
 		// The work already reached the parent while the batten record still reads before Land;
 		// a follow-up naming the cancel would release a landed entry.
-		return reconcileVerdict(ctx, finalizeName, fz.originReconcile(), nil)
+		end := reconcileVerdict(ctx, finalizeName, fz.originReconcile(ctx), nil)
+		if end != nil {
+			if failed := fz.statusReadEnding(ctx, end.err); failed != nil {
+				return failed
+			}
+		}
+		return end
 	}
 
 	var report fabriclayout.OriginReport
-	if reconcile := fz.originReconcile(); reconcile != nil {
+	if reconcile := fz.originReconcile(ctx); reconcile != nil {
 		var err error
 		if report, err = reconcileReport(ctx, finalizeName, reconcile); err != nil {
+			if failed := fz.statusReadEnding(ctx, err); failed != nil {
+				return failed
+			}
 			return &ending{err: err}
 		}
 		if report.Unreachable {
@@ -99,20 +109,81 @@ func (fz *Finalize) ownerChecks(ctx context.Context, held bool) *ending {
 
 // originReconcile returns the run-scope origin reconcile, nil when none is wired.
 // While a merged pull request is being landed, an entry stopped only by its own deleted code branch reads as active.
-func (fz *Finalize) originReconcile() func() (fabriclayout.OriginReport, error) {
+// GitHub can delete the branch of a pull request it merged.
+func (fz *Finalize) originReconcile(ctx context.Context) func() (fabriclayout.OriginReport, error) {
 	reconcile := fz.deps.Reconcile
-	if reconcile == nil || !fz.landingMergedPullRequest {
-		return reconcile
+	if reconcile == nil {
+		return nil
 	}
 	return func() (fabriclayout.OriginReport, error) {
 		report, err := reconcile()
+		if err != nil {
+			return report, err
+		}
 		for i, entry := range report.Entries {
-			if entry.State == fabriclayout.EntryStopped && stoppedByGoneCodeBranchAlone(entry.Slug, report.Branches) {
+			if entry.State != fabriclayout.EntryStopped || !stoppedByGoneCodeBranchAlone(entry.Slug, report.Branches) {
+				continue
+			}
+			merged, err := fz.landsMergedPullRequest(ctx)
+			if err != nil {
+				return report, err
+			}
+			if merged {
 				report.Entries[i].State = fabriclayout.EntryActive
 			}
 		}
-		return report, err
+		return report, nil
 	}
+}
+
+// statusReadError is a failed GitHub read of a pull request's status.
+// It names the failed call's action beside its error.
+type statusReadError struct {
+	action string
+	err    error
+}
+
+// Error implements error.
+func (e *statusReadError) Error() string {
+	return fmt.Sprintf("%s: %v", e.action, e.err)
+}
+
+// Unwrap returns the failed call's error.
+func (e *statusReadError) Unwrap() error {
+	return e.err
+}
+
+// statusReadEnding ends Finalize's call on the failed status read err holds, as any other failed GitHub call ends it.
+// It returns nil when err holds none.
+func (fz *Finalize) statusReadEnding(ctx context.Context, err error) *ending {
+	var failed *statusReadError
+	if !errors.As(err, &failed) {
+		return nil
+	}
+	return fz.githubFailure(ctx, failed.action, failed.err)
+}
+
+// landsMergedPullRequest reports whether the landing is of a pull request merged on GitHub.
+// It marks the landing as one when GitHub reports the run's recorded pull request merged.
+func (fz *Finalize) landsMergedPullRequest(ctx context.Context) (bool, error) {
+	pr := fz.deps.PullRequest
+	if fz.landingMergedPullRequest || pr.Mode == nil {
+		return fz.landingMergedPullRequest, nil
+	}
+	rec, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
+	if err != nil || !found {
+		return false, err
+	}
+	origin, err := pr.Origin()
+	if err != nil {
+		return false, fmt.Errorf("read the origin: %w", err)
+	}
+	_, status, action, err := pullRequestStatus(ctx, pr, origin.URL, rec.Number)
+	if err != nil {
+		return false, &statusReadError{action: action, err: err}
+	}
+	fz.landingMergedPullRequest = status.State == pullrequest.StateMerged
+	return fz.landingMergedPullRequest, nil
 }
 
 // stoppedByGoneCodeBranchAlone reports whether only the loss of its code branch on origin stops the entry slug.

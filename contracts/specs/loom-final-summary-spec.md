@@ -128,6 +128,9 @@ The landing so keeps every ruling the run received.
 `Finalize` also appends, after those sections, a `## Flaky test failures` section to its landing commit and its GitHub merge.
 It lists each failure of its landing gate that passed when run once more on the same head, and it is absent when there was none.
 
+A title or body that holds a secret of a known form is never sent to GitHub,
+so `PR-Review` and `Finalize` halt on it, and a waiting `PR-Review` holds the text back until it is gone.
+
 `Finalize`'s read is unconditional: a missing or malformed artifact there is a hard error.
 `PR-Review`'s read is reached only when the landing waits on a reviewed pull request,
 which `beam.pull_request` and GitHub's rules for the parent branch decide.

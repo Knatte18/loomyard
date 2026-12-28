@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -190,6 +189,7 @@ func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, 
 // Such a review whose gated head is not the task head has that head pushed only once the gate passes over it.
 // It sets the title from the change description.
 // It sets the body from the description's body, the regression check and the credit block.
+// A title or body that holds a secret halts before either is sent.
 // It records the pull request, starts or resumes the session, and waits on it.
 // A recorded pull request GitHub reports closed gets a session only under a continue flag, whose agent cleans the tree.
 // A merged pull request, and a review already ended, get none.
@@ -238,6 +238,10 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 	}
 
 	text, err := p.pullRequestText()
+	var secret *pullrequest.SecretError
+	if errors.As(err, &secret) {
+		return halt(ctx, p.name, secretTextReason(p.deps.DescriptionPath, secret))
+	}
 	if err != nil {
 		return &ending{err: fmt.Errorf("landingshed: %s: %w", p.name, err)}
 	}
@@ -290,12 +294,12 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 		}
 	}
 	if editTitleAndBody {
-		if err := api.Edit(ctx, ref.Number, text.title, text.body); err != nil {
+		if err := api.Edit(ctx, ref.Number, text); err != nil {
 			return p.githubFailure(ctx, "set the pull request's title and body", err)
 		}
 		// The status read before the edit holds the text just set, so the wait's first poll does not edit again.
 		if entryStatus != nil {
-			entryStatus.Title, entryStatus.Body = text.title, text.body
+			entryStatus.Title, entryStatus.Body = text.Title(), text.Body()
 		}
 	}
 	if err := p.recordPullRequest(ref, head, found); err != nil {
@@ -326,50 +330,39 @@ func (p *PRReview) gateBeforeRestart(ctx context.Context, head string, rec pullr
 	return nil
 }
 
-// prText is a pull request's title and body.
-type prText struct {
-	title string
-	body  string
-}
-
-// matches reports whether a pull request holding title and body carries this text.
-// GitHub may store a body with \r\n line endings.
-// Both sides are therefore compared with those read as \n and with their trailing whitespace trimmed.
-func (t prText) matches(title, body string) bool {
-	return normalisedText(t.title) == normalisedText(title) && normalisedText(t.body) == normalisedText(body)
-}
-
-// normalisedText returns s with every \r\n read as \n and its trailing whitespace trimmed.
-func normalisedText(s string) string {
-	return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), " \t\r\n")
-}
-
 // pullRequestText returns the title and body the pull request carries for the change description read at the call.
 // The title is the description's title,
 // and the body is the description's body followed by the regression check and the credit block.
-func (p *PRReview) pullRequestText() (prText, error) {
+func (p *PRReview) pullRequestText() (pullrequest.Text, error) {
 	summary, err := summaryparser.Parse(p.deps.DescriptionPath)
 	if err != nil {
-		return prText{}, fmt.Errorf("read the change description: %w", err)
+		return pullrequest.Text{}, fmt.Errorf("read the change description: %w", err)
 	}
 	credit, err := p.deps.completeSummary(summary)
 	if err != nil {
-		return prText{}, err
+		return pullrequest.Text{}, err
 	}
-	return prText{title: summary.Title, body: bodyWithCredit(summary.Body, credit)}, nil
+	return pullrequest.NewText(summary.Title, bodyWithCredit(summary.Body, credit))
 }
 
 // syncText sets pull request number's title and body again when status holds stale text.
 // Stale text is any other than what the change description yields, whatever set the text GitHub holds.
-// A text that cannot be built is left for a later poll, since the file may be mid-edit.
-// That failure is logged once per episode, with the way forward.
+// A text that cannot be built, or that holds a secret, is left for a later poll, since the file may be mid-edit.
+// That failure is logged once per episode with the way forward, a secret apart from any other cause.
 // A transient failure of the edit that is not a token failure is logged once per episode of failed edits
 // and left for a later poll.
 // It returns nil when the wait goes on, and otherwise how the call ends.
 func (p *PRReview) syncText(ctx context.Context, api pullrequest.API, state *prWaitState, number int, status pullrequest.Status) *ending {
 	text, err := p.pullRequestText()
 	if err != nil {
-		if !state.textWarned {
+		var secret *pullrequest.SecretError
+		switch holdsSecret := errors.As(err, &secret); {
+		case holdsSecret && !state.secretWarned:
+			logger.Warn("landingshed: the pull request's text holds a secret, so the review stays open and the pull request keeps its title and body; "+
+				"way forward: take the secret out of the change description, or out of the regression check or the ruling added to it, "+
+				"and a later poll sets the text and lets an approval or lym loom pr-continue end the review", "row", p.name, "cause", err)
+			state.secretWarned = true
+		case !holdsSecret && !state.textWarned:
 			logger.Warn("landingshed: no pull request text could be built, so the review stays open and the pull request keeps its title and body; "+
 				"way forward: fix what the cause names, for the change description until lym loom validate-description passes, "+
 				"and a later poll sets the text and lets an approval or lym loom pr-continue end the review", "row", p.name, "cause", err)
@@ -378,12 +371,12 @@ func (p *PRReview) syncText(ctx context.Context, api pullrequest.API, state *prW
 		state.textStale = true
 		return nil
 	}
-	state.textWarned = false
-	if text.matches(status.Title, status.Body) {
+	state.textWarned, state.secretWarned = false, false
+	if text.Matches(status.Title, status.Body) {
 		state.editWarned, state.textStale = false, false
 		return nil
 	}
-	if err := api.Edit(ctx, number, text.title, text.body); err != nil {
+	if err := api.Edit(ctx, number, text); err != nil {
 		state.textStale = true
 		return p.pollFailure(ctx, &state.editWarned, "set the pull request's title and body", err)
 	}
@@ -478,9 +471,12 @@ type prWaitState struct {
 	lastPoll time.Time
 	// transientWarned is set after a transient poll failure logged its Warn and cleared by the next good poll.
 	transientWarned bool
-	// textWarned is set after a failure to build the pull request text logged its Warn.
+	// textWarned is set after a failure to build the pull request text, other than a secret, logged its Warn.
 	// The next build that succeeds clears it.
 	textWarned bool
+	// secretWarned is set after a pull request text held back for a secret logged its Warn.
+	// The next build that succeeds clears it.
+	secretWarned bool
 	// editWarned is set after a transient failure of the title and body edit logged its Warn.
 	// The next edit that succeeds, and a poll that finds the text current, clear it.
 	editWarned bool

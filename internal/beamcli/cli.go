@@ -108,6 +108,8 @@ It runs anywhere in the hub and refuses, each naming its way forward:
   - a beam with no pawl run, or whose run is not at Beam-Await
   - a beam flagged ready with "lym beam ready <slug>", which is final
   - a beam with no change description recorded, "lym beam describe <slug>" records it
+  - with no pull request recorded, a change description that holds a private key
+    or a token
   - a beam with no commits beyond its parent
   - an origin that is not on GitHub, or a parent branch with no upstream, or a push skip
   - a beam whose merge task is not done, "lym batten status <task>" follows the task
@@ -142,8 +144,9 @@ word, and never merges.
 
 From anywhere in the hub, it refuses what "lym beam pr open" refuses of the
 entry, the owners, the run and the ready record, a beam with no pull request
-recorded, naming "lym beam pr open <slug>", an origin a pull request is not
-possible on, and a failed push or GitHub call.
+recorded, naming "lym beam pr open <slug>", a change description that holds a
+private key or a token, an origin a pull request is not possible on, and a
+failed push or GitHub call.
 
 Example:
   lym beam pr update payments`,
@@ -262,7 +265,8 @@ It runs anywhere in the hub and refuses, each naming its way forward:
   - a missing description, naming --draft
   - --draft over a description that already stands, naming the file
   - a description that fails validation, naming each finding
-  - a failed pull request update, after the description is recorded
+  - a failed pull request update, such as over a private key or a token in the
+    description, after the description is recorded
 
 Follow it with "lym beam pr open <slug>" when no pull request is recorded.
 
