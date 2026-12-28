@@ -219,11 +219,15 @@ func runTakeoverLand(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 
 // runTakeoverEntryCommit writes the action's takeover entry into the status file under Path and commits it.
 func runTakeoverEntryCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	repo := env.reader.repo(action.Path)
+	if err := refuseHalfMoved(repo, action.Path, nil); err != nil {
+		return fabriccore.Produced{}, err
+	}
 	statusPath := filepath.Join(action.Path, filepath.FromSlash(action.Paths[0]))
 	if err := state.WriteJSON(statusPath, action.Lock, takeoverStatusPatch{Takeover: action.Entry}); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("write the takeover entry into %s: %w", statusPath, err)
 	}
-	sha, committed, err := env.reader.repo(action.Path).StageAndCommit(action.Message, action.Paths)
+	sha, committed, err := repo.StageAndCommit(action.Message, action.Paths)
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}

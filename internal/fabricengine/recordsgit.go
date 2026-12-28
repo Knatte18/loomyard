@@ -135,6 +135,7 @@ func (f *Fabric) commitEmptySnapshot(commitMessage, warpSHA string) (sha string,
 // The trailers follow in order.
 // Any other path staged in the weft index stays out of the commit.
 // It takes the weft write lock and never pushes.
+// It commits nothing while files of an unfinished branch move are uncommitted.
 // opts.SkipGit returns ("", false, nil).
 func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
 	for _, trailer := range trailers {
@@ -163,6 +164,9 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	}
 	defer func() { _ = writeLock.Release() }()
 
+	if err := refuseHalfMoved(weft, weftPath, nil); err != nil {
+		return "", false, err
+	}
 	scoped := fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})
 	sha, err = weft.CommitPathAllowEmpty(message, scoped[0])
 	if err != nil {
@@ -175,6 +179,7 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 // commitWeftLocked stages and commits pathspec-scoped changes in the weft worktree under message.
 // The weft write lock must already be held.
 // With allowEmpty, an empty commit lands when there is nothing to commit.
+// It refuses while the worktree holds files of a replay's unfinished branch move.
 func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty bool) (sha string, committed bool, err error) {
 	nothingStaged := func() (string, bool, error) {
 		if !allowEmpty {
@@ -187,6 +192,9 @@ func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty 
 		return sha, true, nil
 	}
 
+	if err := refuseHalfMoved(f.records, f.weftPath, nil); err != nil {
+		return "", false, err
+	}
 	filteredPathspec, positive, err := weftPathspecFilter(f.records, f.weftPath, pathspec)
 	if err != nil {
 		return "", false, err

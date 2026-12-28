@@ -217,6 +217,13 @@ func (f *replayedHub) setAsideTags() []string {
 	return strings.Fields(f.git("tag", "--list", "set-aside/*"))
 }
 
+// refLock returns the path of git's lock on the board branch's ref.
+func (f *replayedHub) refLock() string {
+	f.t.Helper()
+	commonDir := strings.TrimSpace(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+	return filepath.Join(commonDir, "refs", "heads", f.branch+".lock")
+}
+
 // logLinesSince returns the log lines captured from byte offset from on that name this board.
 func (f *replayedHub) logLinesSince(logs *logcapture.Buffer, from int) string {
 	var lines []string
@@ -330,6 +337,27 @@ func (r scribbleThenFailReplay) Apply(req fabriclayout.ReplayRequest) (fabriclay
 	return fabriclayout.ReplayResult{}, errors.New("apply died after writing the board file")
 }
 
+// lockRefThenFailReplay is the real board replay for every board but one.
+// For that one it leaves a lock on the board branch's ref and fails.
+// Git then writes the files of the restore and fails to move the branch.
+type lockRefThenFailReplay struct {
+	boardengine.FabricReplay
+	boardDir string
+	refLock  string
+}
+
+// Apply returns the result of the replay it embeds for every board but the one it is set for.
+// For that one board it creates the ref's lock file and returns an error.
+func (r lockRefThenFailReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
+	if req.Dir != r.boardDir {
+		return r.FabricReplay.Apply(req)
+	}
+	if err := os.WriteFile(r.refLock, nil, 0o644); err != nil {
+		return fabriclayout.ReplayResult{}, err
+	}
+	return fabriclayout.ReplayResult{}, errors.New("apply failed beside a lock on the board's ref")
+}
+
 // emptyEntryLedger is the real board replay for every board but one.
 // For that one it reports one loss that names no entry.
 type emptyEntryLedger struct {
@@ -434,10 +462,12 @@ func replacedBoardReplayerRows(t *testing.T) {
 		replayStep{"APutBackThatFailsHaltsThePullAndPushNamingTheTagItKeeps", func(t *testing.T) {
 			before := f.setAsideTags()
 			f.killPullInAReplay()
-			left := slices.DeleteFunc(f.setAsideTags(), func(tag string) bool { return slices.Contains(before, tag) })
-			if len(left) != 1 {
-				t.Fatalf("set-aside tags the killed pull left = %v; want the one of its starting tip", left)
+			added := slices.DeleteFunc(f.setAsideTags(), func(tag string) bool { return slices.Contains(before, tag) })
+			// Git lists tags by name, so the move's mark stands first.
+			if len(added) != 2 || !strings.HasPrefix(added[0], "set-aside/half-move/") || !strings.HasPrefix(added[1], "set-aside/interrupted-replay/") {
+				t.Fatalf("set-aside tags the killed pull left = %v; want the one of its move and the one of its starting tip", added)
 			}
+			left := added[1:]
 			restore := fabricengine.RegisterBoltReplayer(scribbleThenFailReplay{boardDir: f.board})
 			_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
 			f.git("checkout", "--", boardengine.BoardFileRel())
@@ -452,6 +482,41 @@ func replacedBoardReplayerRows(t *testing.T) {
 			}
 			f.pull()
 			f.requirePutBack(before...)
+		}},
+
+		replayStep{"ARestoreThatGitFailsKeepsOriginsEditsUntilItsFilesAreRestored", func(t *testing.T) {
+			before := f.setAsideTags()
+			f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")))
+			f.commitBoard("retitle b", pulledEntry("a", titled("A")), pulledEntry("b", titled("B2")))
+			upstream := f.boardOnOrigin("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")))
+			refLock := f.refLock()
+			restore := fabricengine.RegisterBoltReplayer(lockRefThenFailReplay{boardDir: f.board, refLock: refLock})
+			_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+			restore()
+			if err := os.Remove(refLock); err != nil {
+				t.Fatalf("remove the lock on the board's ref after Pull() = %v: %v", pullErr, err)
+			}
+
+			_, _, commitErr := fabricengine.NewBolt(f.board).Commit("board sync", fabricengine.SyncOptions{})
+			_, _, nextPullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+
+			for verb, err := range map[string]error{"Commit": commitErr, "Pull": nextPullErr} {
+				if err == nil || !strings.Contains(err.Error(), upstream[:12]) || !strings.Contains(err.Error(), boardengine.BoardFileRel()) {
+					t.Errorf("%s() over the half-restored files error = %v; want one naming the tip %s and the board file", verb, err, upstream)
+				}
+			}
+			if got := f.head(); got != upstream {
+				t.Errorf("HEAD = %s; want nothing committed on origin's tip %s", got, upstream)
+			}
+			f.git("restore", "--staged", "--worktree", "--", ".")
+			f.pull()
+			if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
+				t.Errorf("board titles = %v; want origin's a=A2 and the local b=B2", got)
+			}
+			if got := f.setAsideTags(); !slices.Equal(got, before) {
+				t.Errorf("set-aside tags = %v; want only the earlier %v once the commits are put back", got, before)
+			}
+			f.requireClean()
 		}},
 	)
 }
@@ -570,14 +635,30 @@ func boltReplayByEntryRows(t *testing.T) {
 				local := f.commitBoard("retitle b again", pulledEntry("a", titled("A3")), pulledEntry("b", titled("B4")))
 				f.boardOnOrigin("retitle a again", pulledEntry("a", titled("A4")), pulledEntry("b", titled("B3")))
 				// A leftover lock of the branch's ref fails the move after git wrote its files.
-				commonDir := strings.TrimSpace(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
-				refLock := filepath.Join(commonDir, "refs", "heads", f.branch+".lock")
+				refLock := f.refLock()
 				if err := os.WriteFile(refLock, nil, 0o644); err != nil {
 					t.Fatalf("leave a lock on the board's ref: %v", err)
 				}
 
 				_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
 				_, _, commitErr := fabricengine.NewBolt(f.board).Commit("board sync", fabricengine.SyncOptions{})
+				// An append refuses only over an event record that is itself uncommitted.
+				record := hubevents.FilePath(f.board)
+				if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+					t.Fatalf("make the event record's directory: %v", err)
+				}
+				if err := os.WriteFile(record, []byte("{}\n"), 0o644); err != nil {
+					t.Fatalf("write the event record: %v", err)
+				}
+				appendErr := hubevents.Recorder{BoltDir: f.board, Machine: "neve", RetentionDays: 14}.
+					Append(hubevents.Draft{Actor: "neve", Kind: hubevents.KindBoardWrite, What: "a write"})
+				kept, err := os.ReadFile(record)
+				if err != nil || string(kept) != "{}\n" {
+					t.Errorf("event record = %q, %v; want no line appended", kept, err)
+				}
+				if err := os.Remove(record); err != nil {
+					t.Fatalf("remove the event record: %v", err)
+				}
 
 				tags := strings.Fields(f.git("tag", "--list", "set-aside/interrupted-replay/*"))
 				if len(tags) != 1 {
@@ -585,6 +666,9 @@ func boltReplayByEntryRows(t *testing.T) {
 				}
 				if commitErr == nil || !strings.Contains(commitErr.Error(), tags[0]) || !strings.Contains(commitErr.Error(), boardengine.BoardFileRel()) {
 					t.Errorf("Commit() error = %v; want one naming the tag %s and the half-moved board file", commitErr, tags[0])
+				}
+				if appendErr == nil || !strings.Contains(appendErr.Error(), tags[0]) {
+					t.Errorf("Append() error = %v; want one naming the tag %s", appendErr, tags[0])
 				}
 				if got := strings.TrimSpace(f.git("rev-parse", "HEAD")); got != local {
 					t.Errorf("HEAD = %s; want nothing committed on the local tip %s", got, local)

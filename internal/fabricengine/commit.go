@@ -187,10 +187,15 @@ func runCorrespondenceWrite(env *runEnv, action fabriccore.Action) (fabriccore.P
 // runCorrespondenceCommit makes the empty records commit whose trailer names the code commit SHA.
 // It also records the two in the run's correspondence index.
 // Its verb must hold the records write lock.
+// It commits nothing while files of an unfinished branch move are uncommitted.
 func runCorrespondenceCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
 	message := fabriccore.AppendWarpSHATrailer("fabric: bind weft to merged warp", action.SHA)
-	sha, err := f.records.CommitEmptyKeepingStaged(message)
+	var sha string
+	err := refuseHalfMoved(f.records, f.weftPath, nil)
+	if err == nil {
+		sha, err = f.records.CommitEmptyKeepingStaged(message)
+	}
 	if err != nil {
 		return fabriccore.Produced{}, fmt.Errorf(`fabricengine: the code side is merged, but the weft commit that names it failed; fix the cause, then run "lym fabric merge --continue": %w`, err)
 	}

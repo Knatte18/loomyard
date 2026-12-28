@@ -2150,12 +2150,12 @@ func keepArchiveTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, 
 }
 
 // resetKeepOrTag resets repo to tip with `reset --keep`.
-// When git refuses, tip is tagged so the commits the branch moved off stay reachable,
-// and the error names the tag and the command that restores it.
+// When git refuses, tip is tagged so its commits stay reachable, and the error names the tag and the way back to it.
+// A half-made move onto a tip that the tag of an interrupted replay keeps takes no tag of its own.
 func resetKeepOrTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, tip string) error {
-	resetErr := repo.ResetKeep(tip)
-	if resetErr == nil {
-		return nil
+	resetErr := moveUnderMark(repo, tip, repo.ResetKeep)
+	if resetErr == nil || errors.Is(resetErr, errReplayMoveFailed) && keptByReplayTag(repo, tip) {
+		return resetErr
 	}
 	tag, tagErr := setAsideTag(rec, reader, repo, restoreFailedSlug, tip)
 	if tagErr != nil {
@@ -2213,11 +2213,11 @@ func moveReplayedBranch(rec *Mutations, reader *snapshotReader, repo *gitrepo.Re
 	if head != startTip {
 		return moved(head)
 	}
-	if err := repo.ResetKeep(endTip); err != nil {
+	if err := moveUnderMark(repo, endTip, repo.ResetKeep); err != nil {
 		if gitrepo.IsLocalChangeRefusal(err) {
 			return fmt.Errorf("%w: %w", ErrReplayDirty, err)
 		}
-		return failedReplayMove(repo, startTip, endTip, err)
+		return fmt.Errorf("move the branch to the replayed tip %s: %w", endTip, err)
 	}
 	restored, err := restoreCommitMovedOff(rec, reader, repo, startTip)
 	if err != nil {

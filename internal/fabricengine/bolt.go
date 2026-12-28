@@ -177,7 +177,8 @@ func (b *Bolt) Push(opts SyncOptions) ([]ReplayLoss, error) {
 // A failed push is recorded and returned as a *PushFailedError.
 // A push honoring SkipGit or SkipPush does nothing.
 // It first puts back the commits a dead process's replay left under a tag, and fails naming the tag when it cannot.
-// With such a tag, a board write lock held at that point defers the push at once.
+// It fails too while files of an unfinished branch move are uncommitted.
+// With such a tag, or that of an unfinished move, a board write lock held at that point defers the push at once.
 // Before it pushes, it passes the pause gate opts.Context carries, else the process's.
 // It stays admitted until it returns.
 // The end of the carried gate's context ends a wait there, with nothing pushed.
@@ -327,6 +328,7 @@ type BoltWrite struct {
 // A board write that ended before its commit then never keeps the board from being brought up to date.
 // It first puts back the commits a dead process's replay left under a tag.
 // An error names the tag when it cannot, with nothing written.
+// It also fails, with nothing written, while files of an unfinished branch move are uncommitted.
 //
 // It passes the pause gate ctx carries, else the process's, before it fetches and stays admitted until it returns.
 // The end of the carried gate's context ends a wait there, with nothing fetched or written.
@@ -408,6 +410,7 @@ func (b *Bolt) commitWrites(repo *gitrepo.Repo, writes []BoltWrite, rec *Mutatio
 // It records in rec what moved.
 // It first puts back the commits a dead process's replay left under a tag.
 // It returns an error naming the tag when it cannot.
+// It also fails while files of an unfinished branch move are uncommitted.
 // It then commits each file with an uncommitted change that a registered Bolt replayer claims.
 // A Bolt dirty with any other file, or diverged, cannot be brought up to date:
 // it returns a non-empty skip with a detail naming the way forward.

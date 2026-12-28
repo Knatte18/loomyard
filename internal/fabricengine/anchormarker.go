@@ -35,6 +35,7 @@ func refuseEmptyOwnMarker(weft *gitrepo.Repo, weftPath string) error {
 // commitAnchorMarker writes anchor into the marker file at the root of the weft worktree and commits that one path.
 // It holds the weft write lock for both, pushes nothing, and returns the commit's SHA, empty when nothing changed.
 // A marker path replaced by a link cannot redirect the write out of the worktree.
+// It writes nothing while files of an unfinished branch move are uncommitted.
 func commitAnchorMarker(rec *Mutations, weft *gitrepo.Repo, weftPath, anchor, subject string) (string, error) {
 	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
@@ -46,6 +47,9 @@ func commitAnchorMarker(rec *Mutations, weft *gitrepo.Repo, weftPath, anchor, su
 	}
 	defer func() { _ = writeLock.Release() }()
 
+	if err := refuseHalfMoved(weft, weftPath, nil); err != nil {
+		return "", err
+	}
 	root, err := os.OpenRoot(weftPath)
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: open weft root %s: %w", weftPath, err)

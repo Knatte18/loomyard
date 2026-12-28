@@ -610,7 +610,19 @@ func (s *pullRead) readWarpAnchor(reader *snapshotReader) {
 }
 
 // runIndexRebuild rebuilds the correspondence index.
+// It rebuilds nothing while files of an unfinished branch move are uncommitted in the records checkout.
 func runIndexRebuild(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
+	// The code reset follows this step, and a re-anchor refused after it is never retried.
+	// The next pull would find the code side level with origin.
+	release, err := env.fabric.lockRecordsWrite()
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	err = refuseHalfMoved(env.fabric.records, env.fabric.weftPath, nil)
+	release()
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
 	// The index is a rebuildable cache that here decides whether the pair can recover at all,
 	// so it is rebuilt before the anchor walk:
 	// a re-cloned hub starts with an empty index, while its weft history carries every anchor.
@@ -619,21 +631,34 @@ func runIndexRebuild(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, err
 
 // runReanchorCommit makes the empty records commit that binds the correspondence to the action's SHA.
 // It commits under the records write lock.
+// It commits nothing while files of an unfinished branch move are uncommitted.
 func runReanchorCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
-	lockDir, err := f.ensureWeftLockDir()
+	release, err := f.lockRecordsWrite()
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	l, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
-	if err != nil {
-		return fabriccore.Produced{}, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = l.Release() }()
+	defer release()
 
+	if err := refuseHalfMoved(f.records, f.weftPath, nil); err != nil {
+		return fabriccore.Produced{}, err
+	}
 	message := fabriccore.AppendWarpSHATrailer("fabric: re-anchor weft after warp rebase", action.SHA)
 	sha, _, err := f.commitEmptySnapshot(message, action.SHA)
 	return fabriccore.Produced{Commit: sha}, err
+}
+
+// lockRecordsWrite takes the records write lock and returns the function that releases it.
+func (f *Fabric) lockRecordsWrite() (release func(), err error) {
+	lockDir, err := f.ensureWeftLockDir()
+	if err != nil {
+		return nil, err
+	}
+	l, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
+	}
+	return func() { _ = l.Release() }, nil
 }
 
 // weftDirtyStop returns the stop for a weft whose uncommitted paths block the move.

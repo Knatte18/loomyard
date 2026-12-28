@@ -39,22 +39,6 @@ var ErrReplayConflict error = errors.New("records replay stopped on a conflict")
 // The change lies on a path the replay would touch, and the branch is unmoved.
 var ErrReplayDirty error = errors.New("records replay refused over an uncommitted change")
 
-// errReplayMoveFailed marks a failed move of a replayed branch that may have left files of the move in the checkout.
-var errReplayMoveFailed = errors.New("git failed to move the branch and may have left files of the move in the checkout")
-
-// failedReplayMove returns the error of a failed move of repo's branch from startTip to endTip, which cause holds.
-// The error matches errReplayMoveFailed unless the checkout is read to hold no uncommitted file the move rewrites.
-func failedReplayMove(repo *gitrepo.Repo, startTip, endTip string, cause error) error {
-	rewritten, diffErr := diffNames(repo, startTip, endTip, nil)
-	changed, statusErr := repo.WorktreeChangedFiles()
-	untouched := diffErr == nil && statusErr == nil &&
-		!slices.ContainsFunc(changed, func(file string) bool { return slices.Contains(rewritten, file) })
-	if untouched {
-		return fmt.Errorf("move the branch to the replayed tip %s: %w", endTip, cause)
-	}
-	return fmt.Errorf("move the branch to the replayed tip %s: %w: %w", endTip, errReplayMoveFailed, cause)
-}
-
 // replayConflict is the error for a pick that does not apply cleanly; errors.Is reports it as ErrReplayConflict.
 type replayConflict struct {
 	commit string
@@ -599,7 +583,11 @@ func replayBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream string, en
 // runReplay runs the replay flow over a checkout, on the facts its caller hands it:
 // Store, Dir, Upstream and Ended, with Base and Tip where the replay takes them.
 // Its caller holds the locks of the checkout.
+// A checkout that holds files of an unfinished branch move is refused with nothing changed.
 func runReplay(rec *Mutations, l *lymcwd.Location, handed fabriccore.ReplayFacts) (fabriccore.Snapshot, ReplayOutcome, error) {
+	if err := settleHalfMoves(newSnapshotReader("", nil).repo(handed.Dir), handed.Dir); err != nil {
+		return fabriccore.Snapshot{}, ReplayOutcome{}, err
+	}
 	// The ledger's name is empty with none registered; a commit that needs the ledger then refuses at its read.
 	_, handed.LedgerName, _ = runLedger()
 	read := &replayRead{rec: rec, l: l, dir: handed.Dir, facts: handed, narrowed: fabriccore.NarrowedSlugs(handed.Ended)}

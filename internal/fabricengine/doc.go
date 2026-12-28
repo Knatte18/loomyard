@@ -53,6 +53,12 @@
 // When it cannot, it stops with an error naming the tag.
 // A board commit refuses too while the branch stands on such a tag's tip with files another may have half moved there.
 //
+// Git writes the files of a branch move before it moves the branch, so a move that ends early can leave a file cut short.
+// Each move a replay makes, its restore of the starting tip included, runs under a tag `set-aside/half-move/<branch>/`.
+// The tag goes once no file of the move can be left uncommitted.
+// A commit or a replay refuses while the branch stands where such a move started and a file of the move is uncommitted.
+// The error names the tag, the files and the way forward.
+//
 // # Locks
 //
 // The engine takes and holds every lock a verb needs.

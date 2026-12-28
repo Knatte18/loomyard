@@ -41,6 +41,8 @@
 // The line is pushed to origin in the background, so no verb waits for a push.
 // A line whose commit failed is left for that background sync.
 // With git off, as BOARD_SKIP_GIT sets for the board, the line is written and nothing is committed.
+// With git on, an append to an uncommitted file fails while files of an unfinished branch move are uncommitted.
+// The file may be cut short.
 //
 // An append that finds a line a day past `report.event_retention_days` drops every line past that bound.
 // A failed append is logged and never fails the verb that made the event.

@@ -114,11 +114,11 @@ func syncForceOrigin(t *testing.T, bare, branch, resetTo, rel, content string) s
 	return refAt(t, clone, "HEAD")
 }
 
-// commitFromOtherMachine commits the new file rel on branch of the bare repository bare, as another machine does.
+// commitFromOtherMachine commits content at rel on branch of the bare repository bare, as another machine does.
 // It returns the branch's new tip.
-func commitFromOtherMachine(t *testing.T, bare, branch, rel string) string {
+func commitFromOtherMachine(t *testing.T, bare, branch, rel, content string) string {
 	t.Helper()
-	return gitkit.CommitOnBare(t, bare, branch, rel, "other\n", "other machine")
+	return gitkit.CommitOnBare(t, bare, branch, rel, content, "other machine")
 }
 
 // requireSyncTip fails the test unless ref names want in the repository at repo.
@@ -257,6 +257,19 @@ func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 		syncGit(t, prime, "push", "origin", branch)
 
 		newTip := syncForceOrigin(t, h.CodeBare, branch, kept.WarpSHA, "rewritten.txt", "rewritten\n")
+
+		// A half-made records move refuses the pull before the code side moves.
+		// A second pull over an already reset code side would re-anchor nothing.
+		codeBefore := refAt(t, prime, "HEAD")
+		mark := "set-aside/half-move/" + headBranch(t, records) + "/" + refAt(t, records, "HEAD")[:fabriclayout.ArchiveTagSHALen]
+		syncGit(t, records, "tag", mark, "HEAD~1")
+		syncWrite(t, filepath.Join(records, "_lym", "dropped.md"), "half\n")
+		if _, err := f.Pull(fabricengine.SyncOptions{}); err == nil || !strings.Contains(err.Error(), mark) {
+			t.Errorf("Pull() over a half-moved records file error = %v; want one naming the tag %s", err, mark)
+		}
+		requireSyncTip(t, prime, "HEAD", codeBefore)
+		syncGit(t, records, "restore", "--", "_lym/dropped.md")
+
 		res, err := traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
 		if err != nil {
 			t.Fatalf("Pull() over a rewritten origin error = %v", err)
@@ -472,7 +485,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 				t.Errorf("after a landing: failed pushes = %+v, %v and CodePushSkipped = %q; want none", listed, listErr, res.CodePushSkipped)
 			}
 
-			otherTip := commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md")
+			otherTip := commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n")
 			commitFile(t, p.records, "local.md", "local\n")
 			codeTip = commitFile(t, p.code, "code2.txt", "code two\n")
 			if _, err := syncPush(t, p); err != nil {
@@ -489,7 +502,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireStands(t, filepath.Join(p.records, "local.md"), true)
 		}},
 		{"AProcessKilledInAReplayLeavesEveryLocalCommitOnARef", func(t *testing.T, p syncPair) {
-			commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md")
+			commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n")
 			local := []string{"first.md", "second.md", "third.md"}
 			for _, name := range local {
 				commitFile(t, p.records, name, name+"\n")
@@ -512,7 +525,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 		}},
 		{"ReplayConflictIsNotFastForwardAndWithholdsTheCodeSide", func(t *testing.T, p syncPair) {
 			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
-			otherTip := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "shared.txt", "from origin\n", "other machine")
+			otherTip := commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "shared.txt", "from origin\n")
 			localTip := commitFile(t, p.records, "shared.txt", "from local\n")
 			codeTip := commitFile(t, p.code, "code.txt", "code\n")
 
@@ -531,7 +544,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireSyncTip(t, p.code, "HEAD", codeTip)
 		}},
 		{"CodeBranchOriginMovedIsNotFastForwardWhileTheRecordsSideLands", func(t *testing.T, p syncPair) {
-			otherTip := commitFromOtherMachine(t, p.hub.CodeBare, p.codeBranch, "other.txt")
+			otherTip := commitFromOtherMachine(t, p.hub.CodeBare, p.codeBranch, "other.txt", "other\n")
 			codeTip := commitFile(t, p.code, "code.txt", "code\n")
 			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
 
@@ -754,7 +767,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
 			commitFile(t, p.code, "code.txt", "code\n")
 			localTip := commitFile(t, p.records, "records.txt", "committed\n")
-			otherTip := commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md")
+			otherTip := commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n")
 			syncWrite(t, filepath.Join(p.records, "records.txt"), "uncommitted\n")
 
 			_, err := syncPush(t, p)

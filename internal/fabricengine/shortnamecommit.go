@@ -14,6 +14,7 @@ import (
 // CommitShortname writes shortname to the hub's .lym-shortname record and commits that file alone onto weft:main.
 // It holds the board write lock for both steps and never pushes.
 // rec accumulates the file write and, when a commit was made, the commit.
+// It writes nothing while files of an unfinished branch move may be uncommitted.
 func CommitShortname(hub, shortname, message string, rec *Mutations) (sha string, committed bool, err error) {
 	lockPath, err := BoardWriteLockPath(hub)
 	if err != nil {
@@ -26,12 +27,16 @@ func CommitShortname(hub, shortname, message string, rec *Mutations) (sha string
 	defer func() { _ = l.Release() }()
 
 	boardDir := fabriclayout.BoltDir(hub)
+	repo := newSnapshotReader(hub, nil).repo(boardDir)
+	if err := refuseHalfMovedBoard(repo, boardDir, nil); err != nil {
+		return "", false, err
+	}
 	if err := WriteShortname(boardDir, shortname); err != nil {
 		return "", false, err
 	}
 	rec.Append(fabriclayout.KindFileWritten, filepath.Join(boardDir, fabriclayout.ShortnameFileName), "")
 
-	sha, committed, err = newSnapshotReader(hub, nil).repo(boardDir).StageAndCommit(message, fabriclayout.ScopedPathspec("", []string{fabriclayout.ShortnameFileName}))
+	sha, committed, err = repo.StageAndCommit(message, fabriclayout.ScopedPathspec("", []string{fabriclayout.ShortnameFileName}))
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: commit %s: %w", fabriclayout.ShortnameFileName, err)
 	}

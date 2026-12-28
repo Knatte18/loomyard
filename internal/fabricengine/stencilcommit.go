@@ -29,6 +29,7 @@ type StencilSeedResult struct {
 // writtenRelPaths are relative to subtreeDir.
 //
 // With no writtenRelPaths it returns the zero result and takes no lock.
+// It commits nothing while another file of an unfinished branch move may be uncommitted.
 // It never pushes.
 func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []string, message string, rec *Mutations) (res StencilSeedResult, err error) {
 	if len(writtenRelPaths) == 0 {
@@ -49,7 +50,16 @@ func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []
 
 	pathspec := fabriclayout.ScopedPathspec(subtreeRel, writtenRelPaths)
 
-	sha, committed, err := newSnapshotReader(hub, nil).repo(fabriclayout.BoltDir(hub)).StageAndCommit(message, pathspec)
+	boardDir := fabriclayout.BoltDir(hub)
+	repo := newSnapshotReader(hub, nil).repo(boardDir)
+	own := make([]string, len(pathspec))
+	for i, file := range pathspec {
+		own[i] = filepath.ToSlash(file)
+	}
+	if err := refuseHalfMovedBoard(repo, boardDir, own); err != nil {
+		return StencilSeedResult{}, err
+	}
+	sha, committed, err := repo.StageAndCommit(message, pathspec)
 	if err != nil {
 		return StencilSeedResult{}, fmt.Errorf("fabricengine: commit seeded stencils: %w", err)
 	}

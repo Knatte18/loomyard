@@ -246,6 +246,7 @@ func ffWorktree(rec *Mutations, repo *gitrepo.Repo, worktree, originHead string)
 // reconcileRecordsBranch brings the records branch checked out at worktree up to originHead.
 // bolt names the board checkout, replayed by entry; any other records branch is a weft, replayed by commit.
 // The board first gets back the commits a dead process's replay left under a tag.
+// It fails while files of an unfinished branch move are uncommitted there.
 // A lock still held returns BranchBusy naming it, and nothing moves.
 func reconcileRecordsBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, worktree, originHead string, ended EndedSet, bolt bool, opts ReconcileOptions) (fabriclayout.BranchOutcome, error) {
 	var outcome fabriclayout.BranchOutcome

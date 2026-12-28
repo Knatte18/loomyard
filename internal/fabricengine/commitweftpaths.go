@@ -50,7 +50,11 @@ func commitRecordsPaths(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel 
 
 // commitRecordsPathsHeld stages and commits relPaths for a caller that already holds the weft write lock of weftPath.
 // It expects non-empty relPaths and a caller that has already honoured opts.SkipGit; opts is not read here.
+// It refuses while the worktree holds files of a replay's unfinished branch move.
 func commitRecordsPathsHeld(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
+	if err := refuseHalfMoved(weft, weftPath, nil); err != nil {
+		return "", false, err
+	}
 	sha, committed, err = weft.StageAndCommit(msg, fabriclayout.ScopedPathspec(anchorRel, relPaths))
 	if err != nil {
 		return "", false, err

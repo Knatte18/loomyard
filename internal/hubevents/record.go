@@ -85,6 +85,7 @@ var (
 // Append appends one line per draft to the event record and renders digest.md from it.
 // It waits at most the recorder's LockWait for the board's write lock,
 // and commits both files alone and starts the Bolt's pusher, unless SkipGit is set.
+// Unless SkipGit is set, it fails over an uncommitted record while files of an unfinished branch move are uncommitted.
 // A failure is logged.
 // A failed commit does not fail the call, since the lines stand.
 func (r Recorder) Append(drafts ...Draft) error {
@@ -94,6 +95,7 @@ func (r Recorder) Append(drafts ...Draft) error {
 // AppendWeb appends one line per draft to the web log, the record of the web searches and page fetches agents asked for.
 // It waits at most the recorder's LockWait for the board's write lock, renders no digest,
 // and commits the web log alone and starts the Bolt's pusher, unless SkipGit is set.
+// Unless SkipGit is set, it fails over an uncommitted web log while files of an unfinished branch move are uncommitted.
 // A failure is logged.
 // A failed commit does not fail the call, since the lines stand.
 func (r Recorder) AppendWeb(drafts ...Draft) error {
@@ -115,6 +117,7 @@ func (r Recorder) appendLogged(file recordFile, drafts []Draft) error {
 // AppendHeld appends one line per draft to the event record and renders digest.md from it.
 // The caller must hold the board's write lock.
 // It commits both files alone and starts the Bolt's pusher, unless SkipGit is set.
+// Unless SkipGit is set, it writes nothing over an uncommitted record while a branch move's files are uncommitted.
 // A failure is only logged.
 func (r Recorder) AppendHeld(drafts ...Draft) {
 	if len(drafts) == 0 {
@@ -181,6 +184,9 @@ func (r Recorder) write(file recordFile, drafts []Draft) error {
 		added = append(added, l)
 	}
 
+	if err := r.refuseHalfWritten(file); err != nil {
+		return err
+	}
 	path := filepath.Join(r.BoltDir, filepath.FromSlash(file.rel))
 	data, lines, err := readLines(path)
 	if err != nil {
@@ -208,6 +214,22 @@ func (r Recorder) write(file recordFile, drafts []Draft) error {
 	}
 	r.commit(committed)
 	return nil
+}
+
+// refuseHalfWritten returns an error when file is uncommitted and a branch move may have left files half written.
+// An append would then commit a cut-off file as a write of its own.
+// With SkipGit set it refuses nothing.
+func (r Recorder) refuseHalfWritten(file recordFile) error {
+	if r.SkipGit {
+		return nil
+	}
+	bolt := fabricengine.NewBolt(r.BoltDir)
+	// A clean file is whole, so it takes the lines even while another file is half written.
+	uncommitted, err := bolt.FileUncommitted(file.rel)
+	if err != nil || !uncommitted {
+		return err
+	}
+	return bolt.RefuseHalfMove()
 }
 
 // prune returns the lines a record stamped at now keeps, and reports whether any line was dropped.

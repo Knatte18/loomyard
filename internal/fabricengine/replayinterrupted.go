@@ -67,7 +67,7 @@ func runReplayRelease(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 				fmt.Errorf("the board's starting tip %s stays under the tag %s, and the next board pull or push puts its commits back", action.SHA, tag))
 		}
 	}
-	return fabriccore.Produced{}, dropInterruptedReplayTag(repo, action.Path, tag, action.SHA)
+	return fabriccore.Produced{}, dropLocalTag(repo, tag, action.SHA)
 }
 
 // startingTipHeld reports whether repo's branch or the tag of a refused restore holds tip.
@@ -79,17 +79,37 @@ func startingTipHeld(repo *gitrepo.Repo, tip string) (bool, error) {
 	return found, err
 }
 
-// dropInterruptedReplayTag deletes tag, which keeps tip, in the repository of the checkout at path.
-// repo is the handle on path.
-// Git refuses the delete when the tag no longer names tip.
-func dropInterruptedReplayTag(repo *gitrepo.Repo, path, tag, tip string) error {
+// keptByReplayTag reports whether the tag of an interrupted replay in repo is read to keep tip.
+func keptByReplayTag(repo *gitrepo.Repo, tip string) bool {
+	interrupted, err := interruptedReplays(repo)
+	return err == nil && slices.ContainsFunc(interrupted, func(replay interruptedReplay) bool { return replay.tip == tip })
+}
+
+// dropLocalTag deletes tag, which names sha, in repo's repository, and does nothing when no such tag exists.
+// Git refuses the delete when the tag no longer names sha.
+func dropLocalTag(repo *gitrepo.Repo, tag, sha string) error {
 	if _, found, err := repo.RefObject("refs/tags/" + tag); err != nil || !found {
 		return err
 	}
-	if _, err := gitexec.Run([]string{"update-ref", "-d", "refs/tags/" + tag, tip}, path); err != nil {
-		return fmt.Errorf("drop the tag %s of an ended board replay: %w", tag, err)
+	commonDir, err := repo.CommonDir()
+	if err != nil {
+		return fmt.Errorf("drop the tag %s: %w", tag, err)
+	}
+	if _, err := gitexec.Run([]string{"update-ref", "-d", "refs/tags/" + tag, sha}, commonDir); err != nil {
+		return fmt.Errorf("drop the tag %s: %w", tag, err)
 	}
 	return nil
+}
+
+// leftByReplay reports whether an ended replay may have left a tag in repo:
+// that of its starting tip, or that of a move of the checked-out branch.
+func leftByReplay(repo *gitrepo.Repo) (bool, error) {
+	interrupted, err := interruptedReplays(repo)
+	if err != nil || len(interrupted) > 0 {
+		return err == nil, err
+	}
+	marks, err := halfMoveMarks(repo)
+	return len(marks) > 0, err
 }
 
 // interruptedReplays lists the starting tips that board replays left under a tag in repo.
@@ -115,11 +135,13 @@ func interruptedReplays(repo *gitrepo.Repo) ([]interruptedReplay, error) {
 	return interrupted, nil
 }
 
-// putBackBeforePull puts back the commits a dead process's replay left under a tag, and takes no lock without such a tag.
-// With one it waits for the board's push lock and write lock until ctx ends.
+// putBackBeforePull puts back the commits a dead process's replay left under a tag.
+// It takes no lock without the tag of a replay's starting tip or of an unfinished branch move.
+// With either it waits for the board's push lock and write lock until ctx ends,
+// and it fails while files of an unfinished move are uncommitted.
 func (b *Bolt) putBackBeforePull(ctx context.Context, rec *Mutations) error {
 	repo := newSnapshotReader("", nil).repo(b.path)
-	if interrupted, err := interruptedReplays(repo); err != nil || len(interrupted) == 0 {
+	if left, err := leftByReplay(repo); err != nil || !left {
 		return err
 	}
 	pushLockPath, err := repo.PushLockPath()
@@ -141,11 +163,13 @@ func (b *Bolt) putBackBeforePull(ctx context.Context, rec *Mutations) error {
 	return b.putBackHeld(repo, rec)
 }
 
-// putBackBeforePush puts back the commits a dead process's replay left under a tag, and takes no lock without such a tag.
-// With one it waits for the board's push lock until ctx ends, and a held write lock reports a deferral.
+// putBackBeforePush puts back the commits a dead process's replay left under a tag.
+// It takes no lock without the tag of a replay's starting tip or of an unfinished branch move.
+// With either it waits for the board's push lock until ctx ends, and a held write lock reports a deferral.
+// It fails while files of an unfinished move are uncommitted.
 func (b *Bolt) putBackBeforePush(ctx context.Context, rec *Mutations) (deferred bool, err error) {
 	repo := newSnapshotReader("", nil).repo(b.path)
-	if interrupted, err := interruptedReplays(repo); err != nil || len(interrupted) == 0 {
+	if left, err := leftByReplay(repo); err != nil || !left {
 		return false, err
 	}
 	pushLockPath, err := repo.PushLockPath()
@@ -172,13 +196,23 @@ func (b *Bolt) putBackBeforePush(ctx context.Context, rec *Mutations) (deferred 
 	return false, b.putBackHeld(repo, rec)
 }
 
-// refuseHalfMovedBoard refuses a board on an interrupted replay's starting tip that holds an uncommitted file.
+// refuseHalfMovedBoard refuses the board checkout at path while it may hold the files of an unfinished branch move.
+// own are the files the caller wrote itself, relative to path, and they alone never refuse.
+// repo is the handle on path.
+func refuseHalfMovedBoard(repo *gitrepo.Repo, path string, own []string) error {
+	if err := refuseChangedStartingTip(repo, path, own); err != nil {
+		return err
+	}
+	return refuseHalfMoved(repo, path, own)
+}
+
+// refuseChangedStartingTip refuses a board on an interrupted replay's starting tip that holds an uncommitted file.
 // The board is the checkout at path.
 // Git writes the files of a move before it moves the branch.
 // A commit of such a file, which may be half of a move, would revert the local commits.
 // own are the files the caller wrote itself, relative to path, and they alone never refuse.
 // repo is the handle on path.
-func refuseHalfMovedBoard(repo *gitrepo.Repo, path string, own []string) error {
+func refuseChangedStartingTip(repo *gitrepo.Repo, path string, own []string) error {
 	interrupted, err := interruptedReplays(repo)
 	if err != nil || len(interrupted) == 0 {
 		return err
@@ -209,14 +243,17 @@ func refuseHalfMovedBoard(repo *gitrepo.Repo, path string, own []string) error {
 // putBackHeld puts back the commits of every interrupted replay.
 // Its caller holds the board's push and write locks.
 // It first commits the uncommitted files a registered replayer claims, which the dead process may have half applied.
-// With any uncommitted file on a replay's starting tip it commits and puts back nothing, and returns an error.
-// An error names the tag that still keeps the commits.
+// It commits and puts back nothing, and returns an error, while the board may hold files of an unfinished branch move.
+// An error of commits that are not put back names the tag that still keeps them.
 func (b *Bolt) putBackHeld(repo *gitrepo.Repo, rec *Mutations) error {
-	interrupted, err := interruptedReplays(repo)
-	if err != nil || len(interrupted) == 0 {
+	if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
 		return err
 	}
-	if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
+	if err := settleHalfMoves(repo, b.path); err != nil {
+		return err
+	}
+	interrupted, err := interruptedReplays(repo)
+	if err != nil || len(interrupted) == 0 {
 		return err
 	}
 	leftover, err := claimedUncommitted(repo)
@@ -282,7 +319,7 @@ func (b *Bolt) putBack(repo *gitrepo.Repo, rec *Mutations, interrupted interrupt
 		}
 		b.reportReplay(rec, outcome)
 	}
-	return dropInterruptedReplayTag(repo, b.path, interrupted.tag, interrupted.tip)
+	return dropLocalTag(repo, interrupted.tag, interrupted.tip)
 }
 
 // landedCommits returns the commits of local of which the history of head past base already holds a copy.
