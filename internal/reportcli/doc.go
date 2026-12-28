@@ -8,12 +8,15 @@
 //   - `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, the archived runs and one run's kept records.
 //   - `lym report fixers [--since <date>] [--format json|markdown]`, the archived runs' gate fixer episodes.
 //   - `lym report digest [--since <time|duration>] [--important] [--format json|markdown]`, a span of hub events by entry.
+//   - `lym report stretch --since <when> [--until <when>] [--format json|markdown]`, what the hub did in a stretch of time.
 //
-// The report engine's package documentation describes every figure.
+// The stretch engine's package documentation describes the figures of `stretch`.
+// The report engine's describes every other figure.
 //
 // # The verbs
 //
-// All run from the hub's prime worktree only.
+// All but `stretch` run from the hub's prime worktree only.
+// `stretch` runs from any worktree of the hub and reads the prime's records.
 //
 // `--since` takes a `YYYY-MM-DD` date in UTC.
 // It defaults to twelve weeks before now for `convergence` and seven days before today for `timing`, `cost` and `fixers`.
@@ -21,6 +24,9 @@
 // `digest` takes its `--since` as an RFC 3339 time or a positive duration back from now, such as `8h`.
 // Its `--since` defaults to `12h`.
 // It reads the event record from the hub's Bolt checkout and the board at the board branch's tip.
+// `stretch` takes `--since` and `--until` in the same form, needs a `--since`, and ends now without `--until`.
+// It also reads the gate's run records,
+// and the dobby log and the orch's transcripts of the prime and of each worktree with a dobby log.
 // `--format` is `json` (the default) or `markdown`.
 // `--fresh-days` is an integer of at least 1 and defaults to 3.
 // `--by` is `day` (the default) or `week`, the bucket width.
@@ -68,6 +74,7 @@
 //   - `fixers` holds `selection`, `runs`, `total` and `findings`.
 //   - `digest` holds `since`, `record_start`, `predates_record`, `deliveries`, `entries` and `no_entry`.
 //     `--important` leaves the routine events out of the entries, and `deliveries` still counts the whole span.
+//   - `stretch` holds `stretch`, the whole report.
 //
 // With `markdown` each prints its rendered document instead.
 // The report verbs exit 0 whatever findings the report holds.

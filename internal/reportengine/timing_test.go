@@ -194,6 +194,22 @@ func wantStopTimes(t *testing.T, run TimingRun, want ...time.Time) {
 	}
 }
 
+// wantStopHolds asserts the run's stops of kind StopKindStop held it exactly want seconds, in order.
+func wantStopHolds(t *testing.T, run TimingRun, want ...int64) {
+	t.Helper()
+	var got []int64
+	for _, stop := range stopsOfKind(run, StopKindStop) {
+		if stop.HoldSeconds == nil {
+			t.Errorf("run %s stop at %s has no hold", run.Slug, stop.Producer)
+			continue
+		}
+		got = append(got, *stop.HoldSeconds)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("run %s stop holds = %v; want %v", run.Slug, got, want)
+	}
+}
+
 // wantWaits asserts the run's waits hold exactly want seconds, every kind not in want being zero,
 // and that its active, wait and sleep seconds sum to its span.
 func wantWaits(t *testing.T, run TimingRun, want map[string]int64) {
@@ -1768,6 +1784,7 @@ func TestComputeTiming(t *testing.T) {
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "emptyopen")
 				wantStopTimes(t, got1, secondsAfter(run, 400), secondsAfter(run, 1000), secondsAfter(run, 1600))
+				wantStopHolds(t, got1, 300, 60, 90)
 				wantWaits(t, got1, map[string]int64{WaitEscalation: 300, WaitHalt: 60 + 90})
 				wantSettlers(t, got1, StopKindStop, SettledByUnknown, SettledByShed, SettledByTackler)
 				wantFindings(t, got)
@@ -1826,6 +1843,10 @@ func TestComputeTiming(t *testing.T) {
 			check: func(t *testing.T, got TimingReport) {
 				got1 := runOf(t, got, "missed")
 				wantStopTimes(t, got1, secondsAfter(run, 1000), secondsAfter(run, 1498), secondsAfter(run, 2000))
+				wantStopHolds(t, got1, 60, 102, 200)
+				if class := stopsOfKind(got1, StopKindStop)[2].Class; class != StopClassAwaiting {
+					t.Errorf("class of the awaiting stop = %q; want %q", class, StopClassAwaiting)
+				}
 				wantWaits(t, got1, map[string]int64{WaitEscalation: 200, WaitHalt: 60 + 102})
 				wantSettlers(t, got1, StopKindStop, SettledByShed, SettledByUnknown, SettledByUnknown)
 				wantFindings(t, got)

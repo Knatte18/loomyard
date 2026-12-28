@@ -1,4 +1,4 @@
-// convergence_integration_test.go covers the convergence, timing, cost and landed reports.
+// convergence_integration_test.go covers the convergence, timing, stretch, cost and landed reports.
 // Its fixture hub is anchored in a subdirectory.
 // It covers the prime-only refusals and the empty report before any tag.
 // It also covers each report of one finished run, seeded the way a landing leaves it.
@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -266,6 +267,29 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		if !strings.Contains(out, heading) {
 			t.Errorf("timing markdown lacks the heading %q:\n%s", heading, out)
 		}
+	}
+
+	// Unlike the other verbs, stretch reads the prime's records from the pair's worktree too.
+	filekit.Write(t, filepath.Join(hubgeom.DobbyBeamDir(primeLocation), dobbyengine.LogFileName), stamp(1)+" heartbeat: "+slug+" running Weave\n")
+	out, code = runVerb("stretch", pair, "--since", "5h")
+	stretched := envelope.RequireOK(t, out)
+	stretch, _ := stretched.Raw["stretch"].(map[string]any)
+	stretchRuns, _ := stretch["runs"].([]any)
+	if code != 0 || len(stretchRuns) != 1 {
+		t.Fatalf("stretch: exit %d, runs %v; want exit 0 and the one seeded run", code, stretch["runs"])
+	}
+	if listed, _ := stretchRuns[0].(map[string]any); listed["slug"] != slug || listed["state"] != reportengine.RunStateLanded {
+		t.Errorf("stretch run = %v; want %s landed", listed, slug)
+	}
+	inFlight := 0
+	hours, _ := stretch["hours"].([]any)
+	for _, item := range hours {
+		if hour, _ := item.(map[string]any); hour["runs_in_flight"] == 1.0 {
+			inFlight++
+		}
+	}
+	if inFlight != 1 {
+		t.Errorf("stretch hours with a run in flight = %d; want the one of the seeded heartbeat", inFlight)
 	}
 
 	out, code = runVerb("cost", prime)

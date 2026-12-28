@@ -165,9 +165,13 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		h := newPassHarness(t)
 		h.fake.tasks = []TaskView{readyTask("a")}
 		h.fake.exits = []PassExit{refused("pre-run refused"), refused("pre-run refused"), refused("pre-run refused")}
+		lines := h.recordLog()
 
 		h.tick(true)
 		h.tick(true)
+		if want := []string{"start a", "refused start a: pre-run refused"}; !slices.Equal(*lines, want) {
+			t.Errorf("log lines after the first refusal = %q; want %q", *lines, want)
+		}
 		if len(h.fake.spawned) != 1 || len(h.fake.notices) != 1 || h.fake.notices[0] != "a: dobby could not start the task: pre-run refused" {
 			t.Fatalf("passes, notices after the first refusal = %d, %q; want 1 pass and the one notice", len(h.fake.spawned), h.fake.notices)
 		}
@@ -205,8 +209,16 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		held := readyTask("a")
 		held.StartRefusal = "already completed"
 		h.fake.tasks = []TaskView{held}
+		lines := h.recordLog()
+		post := h.d.deps.Notice
+		h.d.deps.Notice = func(context.Context, string) error { return errors.New("creel is down") }
 
 		h.tick(true)
+		h.tick(true)
+		if want := []string{"refused start a: already completed"}; !slices.Equal(*lines, want) {
+			t.Errorf("log lines while the notice fails = %q; want %q", *lines, want)
+		}
+		h.d.deps.Notice = post
 		h.tick(true)
 		h.tick(true)
 		if len(h.fake.spawned) != 0 || len(h.fake.notices) != 1 || h.fake.notices[0] != "a: dobby could not start the task: already completed" {

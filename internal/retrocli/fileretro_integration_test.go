@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/audittask"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -127,7 +128,7 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 	prime := h.PrimeWorktree()
 	// The hub's own board vocabulary lists the retro task's type label.
 	boltDir := fabriclayout.BoltDir(h.Path)
-	filekit.Write(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+retroengine.TaskLabel+"]\n")
+	filekit.Write(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+audittask.Label+"]\n")
 	if _, _, err := fabricengine.NewBolt(boltDir).Commit("test: the board vocabulary", fabricengine.SyncOptions{SkipPush: true}); err != nil {
 		t.Fatalf("commit the board vocabulary: %v", err)
 	}
@@ -203,9 +204,9 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 	if task.Status != nil {
 		t.Errorf("task status = %q; want it released, a null status", *task.Status)
 	}
-	if task.Recipe != shedrun.RecipeDarn || task.Profile != retroengine.TaskProfile || !reflect.DeepEqual(task.Labels, []string{retroengine.TaskLabel}) {
+	if task.Recipe != shedrun.RecipeDarn || task.Profile != audittask.Profile || !reflect.DeepEqual(task.Labels, []string{audittask.Label}) {
 		t.Errorf("task recipe, profile, labels = %q, %q, %v; want a darn task on the %s profile labelled %s",
-			task.Recipe, task.Profile, task.Labels, retroengine.TaskProfile, retroengine.TaskLabel)
+			task.Recipe, task.Profile, task.Labels, audittask.Profile, audittask.Label)
 	}
 	if !strings.Contains(task.Body, "- `"+slug+"`, landed "+landed.Format(time.RFC3339)) {
 		t.Errorf("task body does not list the landed run:\n%s", task.Body)
@@ -230,7 +231,7 @@ func TestRetro_FilesNothingFromTheIntakeAgentsStrand(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 	prime := h.PrimeWorktree()
 	boltDir := fabriclayout.BoltDir(h.Path)
-	filekit.Write(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+retroengine.TaskLabel+"]\n")
+	filekit.Write(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+audittask.Label+"]\n")
 	if _, _, err := fabricengine.NewBolt(boltDir).Commit("test: the board vocabulary", fabricengine.SyncOptions{SkipPush: true}); err != nil {
 		t.Fatalf("commit the board vocabulary: %v", err)
 	}

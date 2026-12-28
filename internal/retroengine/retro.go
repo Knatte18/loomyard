@@ -1,4 +1,4 @@
-// retro.go chooses the runs a retro covers, finds the last retro, and renders the retro task's board fields.
+// retro.go chooses the runs a retro covers, finds the last retro, and builds the retro task.
 
 package retroengine
 
@@ -6,51 +6,31 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/runprofile"
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/audittask"
 )
 
 const (
 	// ReportDirRel is the worktree-relative directory holding one report directory per retro, named by its slug.
 	ReportDirRel = "docs/research/retro"
 
-	// ResearchIndexRel is the worktree-relative index that lists every research report, the retro reports included.
-	ResearchIndexRel = "docs/research/README.md"
-
 	// ToolsDirRel is the worktree-relative directory of the retro's own scripts.
 	ToolsDirRel = "tools/retro"
 
 	// SlugPrefix opens the slug of every retro task and the name of every retro report directory.
+	// The UTC end of the window a retro covers follows it.
 	SlugPrefix = "retro-"
-
-	// stampLayout is the form of the UTC time that follows SlugPrefix: the end of the window a retro covers.
-	stampLayout = "20060102-150405"
 
 	// StencilName names the stencil the retro task's body renders from.
 	StencilName = "retro-template-task"
 
-	// TaskProfile is the run profile of the retro task, the darn profile for studies that end in a committed report.
-	TaskProfile = runprofile.ResearchProfile
-
-	// TaskWriter is the model-spec of the retro task's darn writer.
-	// The writer judges transcripts and routes proposals, work a weaker model turns into board noise.
-	TaskWriter = "opus"
-
-	// TaskLabel is the type label of the retro task.
-	TaskLabel = "research"
+	// indexSection is the section of the research index that lists the retro reports.
+	indexSection = "retro"
 
 	// DefaultMaxRuns is the most runs one retro covers when the caller sets no cap.
 	DefaultMaxRuns = 10
-
-	// ReadCap is the most transcript spans, stencils and instruction passages the retro's writer reads.
-	ReadCap = 12
 
 	// DefaultWindow is how far back a retro reaches when it has no earlier retro and no start of its own.
 	DefaultWindow = 7 * 24 * time.Hour
@@ -101,7 +81,7 @@ func LastRetro(names []string) (time.Time, bool) {
 		if !ok {
 			continue
 		}
-		stamp, err := time.ParseInLocation(stampLayout, rest, time.UTC)
+		stamp, err := time.ParseInLocation(audittask.StampLayout, rest, time.UTC)
 		if err != nil {
 			continue
 		}
@@ -215,7 +195,7 @@ func sortByLanding(runs []Run) {
 
 // newPlan returns the plan of a retro over runs, named by the end of its window.
 func newPlan(from, until time.Time, runs []Run) Plan {
-	return Plan{Slug: SlugPrefix + until.UTC().Format(stampLayout), From: from, Until: until, Runs: runs}
+	return Plan{Slug: audittask.Slug(SlugPrefix, until), From: from, Until: until, Runs: runs}
 }
 
 // ReportDir returns the worktree-relative directory the retro's report goes in.
@@ -232,45 +212,27 @@ func (p Plan) Slugs() []string {
 	return slugs
 }
 
-// Body renders the board body of the retro task from the retro stencil under stencilsDir.
-func (p Plan) Body(stencilsDir string) (string, error) {
-	template, err := stencilstore.Read(stencilsDir, StencilName)
-	if err != nil {
-		return "", err
-	}
+// Task returns the retro task, its body rendered from the retro stencil under stencilsDir.
+func (p Plan) Task(stencilsDir string) (audittask.Task, error) {
 	lines := make([]string, len(p.Runs))
 	for i, run := range p.Runs {
 		lines[i] = fmt.Sprintf("- `%s`, landed %s", run.Slug, run.Landed.UTC().Format(time.RFC3339))
 	}
-	body, err := stencil.Fill(template, map[string]string{
-		"runs":           strings.Join(lines, "\n"),
-		"run_slugs":      strings.Join(p.Slugs(), " "),
-		"from":           p.From.UTC().Format(time.RFC3339),
-		"until":          p.Until.UTC().Format(time.RFC3339),
-		"report_dir":     p.ReportDir(),
-		"retro_dir":      ReportDirRel,
-		"research_index": ResearchIndexRel,
-		"tools_dir":      ToolsDirRel,
-		"read_cap":       strconv.Itoa(ReadCap),
+	body, err := audittask.Body(stencilsDir, StencilName, indexSection, map[string]string{
+		"runs":       strings.Join(lines, "\n"),
+		"run_slugs":  strings.Join(p.Slugs(), " "),
+		"from":       p.From.UTC().Format(time.RFC3339),
+		"until":      p.Until.UTC().Format(time.RFC3339),
+		"report_dir": p.ReportDir(),
+		"tools_dir":  ToolsDirRel,
 	})
 	if err != nil {
-		return "", fmt.Errorf("retro: render stencil %q: %w", StencilName, err)
+		return audittask.Task{}, fmt.Errorf("retro: %w", err)
 	}
-	return strings.TrimSpace(stencil.StripLeadingComment(string(body))) + "\n", nil
-}
-
-// TaskFields returns the board fields of the retro task with body:
-// a darn task on the research profile whose run settings put the writer on TaskWriter.
-func (p Plan) TaskFields(body string) map[string]any {
-	return map[string]any{
-		"slug":         p.Slug,
-		"title":        fmt.Sprintf("Retro of %d landed runs up to %s", len(p.Runs), p.Until.UTC().Format(time.RFC3339)),
-		"brief":        "Audit the runs from their records and transcripts, and propose fixes, most severe first",
-		"kind":         boardengine.KindTask,
-		"recipe":       shedrun.RecipeDarn,
-		"profile":      TaskProfile,
-		"labels":       []string{TaskLabel},
-		"body":         body,
-		"run_settings": map[string]any{"darn": map[string]any{"writer": TaskWriter}},
-	}
+	return audittask.Task{
+		Slug:  p.Slug,
+		Title: fmt.Sprintf("Retro of %d landed runs up to %s", len(p.Runs), p.Until.UTC().Format(time.RFC3339)),
+		Brief: "Audit the runs from their records and transcripts, and propose fixes, most severe first",
+		Body:  body,
+	}, nil
 }

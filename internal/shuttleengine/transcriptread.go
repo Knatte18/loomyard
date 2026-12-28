@@ -76,6 +76,8 @@ type TranscriptEntry struct {
 	Role EntryRole
 	// StartsTurn is true when the record opens a turn.
 	StartsTurn bool
+	// FromEngine is true for a user record the engine wrote by itself, such as the notice that a background task ended.
+	FromEngine bool
 	// EndsTurn is true when the record closes a turn.
 	EndsTurn bool
 	// MessageKey is the provider's message id, or a key the engine makes unique per message.

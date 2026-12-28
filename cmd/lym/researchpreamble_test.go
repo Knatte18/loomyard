@@ -18,7 +18,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Knatte18/loomyard/internal/retroengine"
+	"github.com/Knatte18/loomyard/internal/audittask"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -255,17 +255,17 @@ func researchPreambleFailures(fsys fs.FS, indexPath string) ([]string, int, erro
 
 //lym:guard
 //lym:watch docs/research/*.md docs/research/*/*.md docs/research/*/*/*.md docs/research/*/*/*/*.md docs/research/*/*/*/*/*.md
-//lym:watch internal/retroengine/*.go internal/testkit/scankit/*.go
+//lym:watch internal/audittask/*.go internal/testkit/scankit/*.go
 func TestResearchPreamble_ListedReportsOpenWithThePreamble(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	failures, listed, err := researchPreambleFailures(os.DirFS(scankit.Root(t)), retroengine.ResearchIndexRel)
+	failures, listed, err := researchPreambleFailures(os.DirFS(scankit.Root(t)), audittask.ResearchIndexRel)
 	if err != nil {
 		t.Fatalf("read the research index: %v", err)
 	}
 	scankit.RequireFloor(t, listed, researchMinReports, "research index entries")
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-research-preamble` violated; %s defines the preamble:\n%s", retroengine.ResearchIndexRel, strings.Join(failures, "\n"))
+		t.Errorf("`PATTERN-research-preamble` violated; %s defines the preamble:\n%s", audittask.ResearchIndexRel, strings.Join(failures, "\n"))
 	}
 }
 

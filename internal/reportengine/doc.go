@@ -101,6 +101,7 @@
 // A fix or unmapped landing is fresh when more than half its lines are, and aged otherwise;
 // one with no such line, or with no parent, is rated no-pre-image.
 // A feature or other landing is never blamed.
+// Under Options.SkipFreshness no landing is rated.
 //
 // # Weekly aggregates
 //
@@ -154,7 +155,9 @@
 //
 // A stop is counted under one of three kinds: stop, bounce, or batten-halt.
 // Kind stop holds the stops convergence lists and the halts only the run's own transition commits show.
-// A bounce is settled by the judge.
+// Each carries the class convergence gives it.
+// A stop with a time holds the run until the same entry that ends its wait, machine sleep included.
+// A bounce is settled by the judge and holds nothing.
 // Any other stop's settler comes from batten's automatic steps, the Go driver's settle records,
 // applied arbiter attempts and alignment verdicts, and otherwise from the history's caller labels.
 // A stop with no entry after it in a run in flight reads open, and one whose moving entry carries no by reads unknown.

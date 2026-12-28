@@ -1,20 +1,17 @@
-// retro_test.go covers how a retro finds the last retro, chooses its runs and renders its task body.
+// retro_test.go covers how a retro finds the last retro, chooses its runs and builds its task.
 
 package retroengine_test
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/contracts/stencils"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/retroengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -185,15 +182,19 @@ func TestSelect(t *testing.T) {
 	}
 }
 
-func TestPlan_TaskFieldsFilesOneDarnTaskOnTheResearchProfileWithAnOpusWriter(t *testing.T) {
+func TestPlan_TaskIsOneDarnTaskOnTheResearchProfileWithTheShippedStencilFilled(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	plan := retroengine.Plan{Slug: "retro-20261116-140000", From: at(9, 0, 0), Until: at(14, 0, 0),
 		Runs: []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(11, 0, 0)}}}
 
-	got := plan.TaskFields("the body\n")
+	task, err := plan.Task(stencilkit.Seed(t))
+	if err != nil {
+		t.Fatalf("Task() = _, %v; want nil error", err)
+	}
 
+	fields := task.Fields()
 	for key, want := range map[string]any{
 		"slug":         "retro-20261116-140000",
 		"title":        "Retro of 2 landed runs up to 2026-11-16T14:00:00Z",
@@ -201,48 +202,23 @@ func TestPlan_TaskFieldsFilesOneDarnTaskOnTheResearchProfileWithAnOpusWriter(t *
 		"recipe":       shedrun.RecipeDarn,
 		"profile":      "research",
 		"labels":       []string{"research"},
-		"body":         "the body\n",
+		"body":         task.Body,
 		"run_settings": map[string]any{"darn": map[string]any{"writer": "opus"}},
 	} {
-		if !reflect.DeepEqual(got[key], want) {
-			t.Errorf("TaskFields()[%q] = %v; want %v", key, got[key], want)
+		if !reflect.DeepEqual(fields[key], want) {
+			t.Errorf("Fields()[%q] = %v; want %v", key, fields[key], want)
 		}
-	}
-}
-
-func TestPlan_BodyFillsTheShippedStencil(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	dir := t.TempDir()
-	shipped, ok := stencils.Registry().Default(retroengine.StencilName)
-	if !ok {
-		t.Fatalf("stencil %q is not registered", retroengine.StencilName)
-	}
-	file := stencilstore.Path(dir, retroengine.StencilName)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, shipped, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	plan := retroengine.Plan{Slug: "retro-20261116-140000", From: at(9, 0, 0), Until: at(14, 0, 0),
-		Runs: []retroengine.Run{{Slug: "a", Landed: at(10, 0, 0)}, {Slug: "b", Landed: at(11, 0, 0)}}}
-
-	body, err := plan.Body(dir)
-	if err != nil {
-		t.Fatalf("Body() = _, %v; want nil error", err)
 	}
 	for _, want := range []string{
 		"- `a`, landed 2026-11-16T10:00:00Z\n- `b`, landed 2026-11-16T11:00:00Z",
 		"`tools/retro/retro.sh .scratch/retro a b`",
 		"docs/research/retro/retro-20261116-140000/report.md",
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("Body() does not contain %q:\n%s", want, body)
+		if !strings.Contains(task.Body, want) {
+			t.Errorf("Body does not contain %q:\n%s", want, task.Body)
 		}
 	}
-	if strings.Contains(body, "{{") || strings.Contains(body, "<no value>") {
-		t.Errorf("Body() left a marker unfilled:\n%s", body)
+	if strings.Contains(task.Body, "{{") || strings.Contains(task.Body, "<no value>") {
+		t.Errorf("Body left a marker unfilled:\n%s", task.Body)
 	}
 }

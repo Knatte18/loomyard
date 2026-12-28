@@ -420,7 +420,7 @@ func timeRun(row RunRow, opts TimingOptions, snapshot time.Time) (TimingRun, []F
 	inactive = unionIntervals(inactive)
 	attempts, attemptFindings := runAttempts(row, rows, span, sleeps)
 	findings = append(findings, attemptFindings...)
-	stops, stopFindings := runStops(row, rows)
+	stops, stopFindings := runStops(row, rows, span.To)
 	findings = append(findings, stopFindings...)
 
 	state := RunStateLanded

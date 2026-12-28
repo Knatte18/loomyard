@@ -17,16 +17,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/audittask"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reportcli"
@@ -34,8 +32,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/retroengine"
 )
 
-// dateLayout is the form --since and --until take.
-const dateLayout = "2006-01-02"
+const (
+	// verb is the name this command files its audits under.
+	verb audittask.Verb = "retro"
+
+	// dateLayout is the form --since and --until take.
+	dateLayout = "2006-01-02"
+)
 
 // Command returns the `lym retro` verb.
 func Command() *cobra.Command {
@@ -117,7 +120,7 @@ func parseWindow(slugs []string, since, until string, maxRuns int, now time.Time
 // fileRetro files and releases the task of the retro over window, from the prime the context's cwd resolves to.
 // It writes the outcome to out and returns the exit code.
 func fileRetro(ctx context.Context, out io.Writer, window retroengine.Window) int {
-	location, err := resolvePrime(ctx)
+	location, err := verb.Prime(ctx)
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
@@ -147,26 +150,14 @@ func fileRetro(ctx context.Context, out io.Writer, window retroengine.Window) in
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
-	if slices.ContainsFunc(tasks, func(task boardengine.Task) bool { return task.Slug == plan.Slug }) {
-		return output.Err(out, fmt.Sprintf("retro: the board already holds an entry %s: "+
-			"a retro ending now can be filed again a second later; a retro ending at a landing needs a different set of runs, or --since and --until",
-			plan.Slug))
-	}
-
-	body, err := plan.Body(fabriclayout.StencilsDir(location.HubPath))
+	task, err := plan.Task(fabriclayout.StencilsDir(location.HubPath))
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
-	board, err := openBoard(location)
+	err = verb.File(location, task,
+		"a retro ending now can be filed again a second later; a retro ending at a landing needs a different set of runs, or --since and --until")
 	if err != nil {
 		return output.Err(out, err.Error())
-	}
-	if _, err := board.UpsertTask(plan.TaskFields(body)); err != nil {
-		return output.Err(out, fmt.Sprintf("retro: file the task %s: %v", plan.Slug, err))
-	}
-	// A new task starts with the draft status, so releasing it takes a second write.
-	if err := board.SetStatus(plan.Slug, nil); err != nil {
-		return output.Err(out, fmt.Sprintf("retro: the task %s was filed but not released and stands as a draft with no run: release it with `lym board set-status` and a null status: %v", plan.Slug, err))
 	}
 	return output.Ok(out, map[string]any{
 		"slug":       plan.Slug,
@@ -175,30 +166,6 @@ func fileRetro(ctx context.Context, out io.Writer, window retroengine.Window) in
 		"until":      plan.Until.UTC().Format(time.RFC3339),
 		"report_dir": plan.ReportDir(),
 	})
-}
-
-// resolvePrime returns the location of the hub's prime worktree that the context's cwd resolves to.
-func resolvePrime(ctx context.Context) (*lymcwd.Location, error) {
-	cwd, err := lymcwd.CwdFrom(ctx)
-	if err != nil {
-		return nil, err
-	}
-	location, err := lymcwd.Resolve(cwd)
-	if err != nil {
-		return nil, err
-	}
-	if err := fabricengine.RequireDrivableWorktree(location); err != nil {
-		return nil, fmt.Errorf("retro: lym retro runs from the hub's prime worktree only: %w", err)
-	}
-	primeName, err := fabricengine.PrimeName(location)
-	if err != nil {
-		return nil, fmt.Errorf("retro: cannot verify this is the hub's prime worktree: %w", err)
-	}
-	if location.WorktreeName != primeName {
-		return nil, fmt.Errorf("retro: lym retro runs from the hub's prime worktree only; %q is not the prime worktree (%q is): re-run it from there",
-			location.WorktreeName, primeName)
-	}
-	return location, nil
 }
 
 // reportDirNames returns the names of the entries under dir, none when dir does not exist.
@@ -239,13 +206,4 @@ func landedRuns(location *lymcwd.Location, since time.Time) ([]retroengine.Run, 
 		}
 	}
 	return runs, nil
-}
-
-// openBoard returns the board of location's hub, which judges a write as one of the calling session.
-func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
-	cfg, err := hubboard.SessionConfig(location)
-	if err != nil {
-		return nil, err
-	}
-	return boardengine.New(cfg), nil
 }

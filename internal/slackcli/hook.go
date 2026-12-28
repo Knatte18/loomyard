@@ -32,9 +32,6 @@ const (
 	replyLimit = 7000
 	// replyCutNote closes a reply cut to replyLimit.
 	replyCutNote = "\n… (cut here; the whole reply is in the terminal)"
-	// lymLinePrefix opens every line that lym itself types into a pane, other than a mail's line.
-	// The bracket closes after a module's name in some of them, such as `[lym orch]`.
-	lymLinePrefix = "[lym"
 )
 
 // strandClient is the creel client of the orch strand a hook runs in.
@@ -279,7 +276,7 @@ func (c *slackCLI) settleAtTurnEnd(strand, orch string, origin shuttleengine.Pro
 // typedByOperator reports whether prompt, as a hook input carries it, is a line the operator typed.
 // An empty prompt is one the provider or a launch submitted, or a slash command.
 func typedByOperator(prompt string) bool {
-	return prompt != "" && !strings.HasPrefix(prompt, creelengine.LinePrefix) && !strings.HasPrefix(prompt, lymLinePrefix)
+	return prompt != "" && !strings.HasPrefix(prompt, creelengine.LinePrefix) && !strings.HasPrefix(prompt, shuttleengine.LymLinePrefix)
 }
 
 // replyHook acts on the end of a turn whose final text is reply.

@@ -1,4 +1,5 @@
 // logfile_test.go pins the per-line append and size-bound rotation of the dobby's log and output files.
+// It also pins the reading of the log back.
 
 package dobbyengine
 
@@ -7,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
@@ -21,6 +25,59 @@ func readFile(t *testing.T, path string) string {
 		t.Fatalf("ReadFile(%s) = %v; want nil", path, err)
 	}
 	return string(data)
+}
+
+func TestReadLog_ReadsTheRotatedFileFirstAndTellsEachKindOfLine(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), LogFileName)
+	filekit.Write(t, path+".1", "2026-11-16T09:00:00Z heartbeat: a running Weave; b blocked Plan-Write\n")
+	filekit.Write(t, path, strings.Join([]string{
+		"2026-11-16T09:01:00Z heartbeat: no runs",
+		"2026-11-16T09:02:00Z heartbeat: runs unreadable: no such file",
+		"2026-11-16T09:03:00Z start a",
+		"2026-11-16T09:04:00Z refused start b: the branch exists: remove it",
+		"2026-11-16T09:05:00Z hold start c: waiting for account room on A [1] (5h 82%, 7d 60%)",
+		"2026-11-16T09:06:00Z hold starts: 4 runs in flight across the hub, at beam.hub_max_runs 4",
+		"2026-11-16T09:07:00Z starts resume: 3 runs in flight across the hub, under beam.hub_max_runs 4",
+		"2026-11-16T09:08:00Z catch-up origin: no answer",
+		"2026-11-16T09:09:00Z catch-up succeeds again",
+		"2026-11-16T09:10:00Z catch-up left d waiting: its code worktree has a detached HEAD",
+		"2026-11-16T09:11:00Z re-exec onto the changed lym binary",
+		"2026-11-16T09:12:00Z start re-exec pid 42",
+		"2026-11-16T09:13:00Z start fresh pid 43",
+		"a line with no time",
+	}, "\n")+"\n")
+
+	got, err := ReadLog(path)
+	if err != nil {
+		t.Fatalf("ReadLog() = _, %v; want nil error", err)
+	}
+
+	at := func(minute int) time.Time { return time.Date(2026, 11, 16, 9, minute, 0, 0, time.UTC) }
+	want := []LogEntry{
+		{At: at(0), Kind: LogHeartbeat, Runs: []LoggedRun{{"a", "running"}, {"b", "blocked"}}},
+		{At: at(1), Kind: LogHeartbeat},
+		{At: at(2), Kind: LogOther, Detail: "heartbeat: runs unreadable: no such file"},
+		{At: at(3), Kind: LogStarted, Slug: "a"},
+		{At: at(4), Kind: LogStartRefused, Slug: "b", Detail: "the branch exists: remove it"},
+		{At: at(5), Kind: LogStartHeld, Slug: "c", Detail: "waiting for account room on A [1] (5h 82%, 7d 60%)"},
+		{At: at(6), Kind: LogStartsHeld, Detail: "4 runs in flight across the hub, at beam.hub_max_runs 4"},
+		{At: at(7), Kind: LogStartsResumed, Detail: "3 runs in flight across the hub, under beam.hub_max_runs 4"},
+		{At: at(8), Kind: LogCatchUpFailed, Detail: "origin: no answer"},
+		{At: at(9), Kind: LogCatchUpSucceeded},
+		{At: at(10), Kind: LogOther, Detail: "catch-up left d waiting: its code worktree has a detached HEAD"},
+		{At: at(11), Kind: LogOther, Detail: "re-exec onto the changed lym binary"},
+		{At: at(12), Kind: LogRestarted, Detail: "start re-exec pid 42"},
+		{At: at(13), Kind: LogRestarted, Detail: "start fresh pid 43"},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ReadLog() mismatch (-want +got):\n%s", diff)
+	}
+
+	if none, err := ReadLog(filepath.Join(t.TempDir(), LogFileName)); err != nil || none != nil {
+		t.Errorf("ReadLog() of an absent log = %v, %v; want no entries and no error", none, err)
+	}
 }
 
 func TestAppendLog(t *testing.T) {

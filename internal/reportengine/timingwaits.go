@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -213,6 +214,22 @@ func stampAfter(rows []timedRow, from, end time.Time) time.Time {
 	return end
 }
 
+// changeHold returns the stretch that change, one with a time, held the run.
+// It ends at the next row of either history stamped after the change.
+// A change batten did not record ends at the run's own next transition instead.
+// A stretch nothing ended runs to end.
+func changeHold(row RunRow, rows []timedRow, change battenshed.StateChange, end time.Time) Interval {
+	at := change.At.Truncate(time.Second)
+	to, missed := row.missedResumes[change]
+	switch {
+	case !missed:
+		to = stampAfter(rows, at, end)
+	case to.IsZero():
+		to = end
+	}
+	return Interval{From: at, To: to}
+}
+
 // runWaits returns the run's waits, each under its own kind.
 // They are its parent-review rounds, its child's changes into awaiting, blocked or failed, and its batten-row halts.
 // They also include its implementer's waiting batches and the landing waits its landing wait record holds.
@@ -246,15 +263,7 @@ func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 		if change.At.IsZero() {
 			continue
 		}
-		at := change.At.Truncate(time.Second)
-		to, missed := row.missedResumes[change]
-		switch {
-		case !missed:
-			to = stampAfter(rows, at, end)
-		case to.IsZero():
-			to = end
-		}
-		waits = append(waits, waitInterval{kind: kind, Interval: Interval{From: at, To: to}})
+		waits = append(waits, waitInterval{kind: kind, Interval: changeHold(row, rows, change, end)})
 	}
 
 	history := latestBattenHistory(row)

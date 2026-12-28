@@ -225,6 +225,19 @@ func TestReadSession(t *testing.T) {
 			}),
 		},
 		{
+			name: "a background task's notice starts a turn the engine wrote, and a typed line one it did not",
+			setup: writtenSessions([]string{
+				`{"type":"user","message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n</task-notification>"}}`,
+				userGo,
+			}, nil),
+			check: onlyRead(func(t *testing.T, read shuttleengine.SessionRead) {
+				entries := read.Main.Entries
+				if len(entries) != 2 || !entries[0].StartsTurn || !entries[0].FromEngine || !entries[1].StartsTurn || entries[1].FromEngine {
+					t.Errorf("entries = %+v; want two turn starts, only the first from the engine", entries)
+				}
+			}),
+		},
+		{
 			name: "a line without a usable timestamp has a zero time, and the start is the first timestamped line of any kind",
 			setup: writtenSessions([]string{
 				`{"type":"custom-title","customTitle":"ly:t:x"}`,

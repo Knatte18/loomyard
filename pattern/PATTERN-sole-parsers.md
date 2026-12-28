@@ -40,6 +40,9 @@ A consumer of a format reads only the model its sole parser returns.
 - The hub's event record: `internal/hubevents`, through `ReadSpan`,
   with its `Recorder` the one writer and its `Replayer` the one merge.
   The web log beside it has the same writer and merge, `Recorder.AppendWeb` its one append.
+- The dobby's log, `dobby.log`: `internal/dobbyengine`, through `ReadLog`.
+- A line creel typed or handed to a session, read back from a transcript:
+  `internal/creelengine`, through `FindSentLine`.
 - A heddle-held PATTERN entry's text and the rendered `PATTERN.local.md`: `internal/pattern`,
   through `ParseLocalEntry` and `ReadLocalOverview`, with `RenderLocal` the one render.
 - The language table file: `internal/langtable`, through `Parse`.

@@ -607,13 +607,14 @@ func (j *landingJoiner) applyRun(landing *Landing, claim landingClaim) {
 }
 
 // judgeFreshness rates each fix and unmapped landing by whether its modified lines mostly came from freshly landed code.
-// Under Options.joinOnly it rates none.
+// Under Options.joinOnly or Options.SkipFreshness it rates none.
 // It runs after assemble, which builds the landings it reads.
 // It also points each full run at its landing.
 func (j *landingJoiner) judgeFreshness() error {
+	unrated := j.opts.joinOnly || j.opts.SkipFreshness
 	for i := range j.report.Landings {
 		landing := &j.report.Landings[i]
-		if !j.opts.joinOnly && (landing.Kind == LandingKindFix || landing.Kind == LandingKindUnmapped) {
+		if !unrated && (landing.Kind == LandingKindFix || landing.Kind == LandingKindUnmapped) {
 			fresh, err := j.freshnessOf(*landing)
 			if err != nil {
 				return err

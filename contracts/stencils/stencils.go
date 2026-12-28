@@ -782,6 +782,29 @@ var BeamTemplatePiecer []byte
 //go:embed beam/beam-template-triage-agent.md
 var BeamTemplateTriageAgent []byte
 
+// AuditFragmentOutcome is what an audit task leaves behind and what it may not touch.
+// It leaves its report and the report's line in the research index.
+//
+//go:embed audit/audit-fragment-outcome.md
+var AuditFragmentOutcome []byte
+
+// AuditFragmentReading is how an audit task's writer reads what the figures point at:
+// the reading cap, what counts as one moment and where the transcripts lie.
+//
+//go:embed audit/audit-fragment-reading.md
+var AuditFragmentReading []byte
+
+// AuditFragmentRouting is where each proposal of an audit goes, by the fault it fixes, and what a proposal names.
+//
+//go:embed audit/audit-fragment-routing.md
+var AuditFragmentRouting []byte
+
+// HindsightTemplateTask is the shipped-default board body of the darn task `lym hindsight` files.
+// It gives the call that computes the figures of a stretch of time, the questions to read for and the report.
+//
+//go:embed hindsight/hindsight-template-task.md
+var HindsightTemplateTask []byte
+
 // RetroTemplateTask is the retro task's shipped-default board body.
 // It is the goal of the darn task `lym retro` files: the scripts to run, the reading cap, the questions and the report.
 //
@@ -1459,6 +1482,10 @@ var entries = []registryEntry{
 	{"beam-template-describe", &BeamTemplateDescribe},
 	{"beam-template-piecer", &BeamTemplatePiecer},
 	{"beam-template-triage-agent", &BeamTemplateTriageAgent},
+	{"audit-fragment-outcome", &AuditFragmentOutcome},
+	{"audit-fragment-reading", &AuditFragmentReading},
+	{"audit-fragment-routing", &AuditFragmentRouting},
+	{"hindsight-template-task", &HindsightTemplateTask},
 	{"retro-template-task", &RetroTemplateTask},
 	{"rewrite-template-task", &RewriteTemplateTask},
 	{"rewrite-template-worker", &RewriteTemplateWorker},

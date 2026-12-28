@@ -2,8 +2,8 @@
 
 Audit the landed runs below from their records and transcripts,
 and propose changes to lym's agent environment, most severe first.
-Write one report and its line in the research index, and change nothing else: no production code, no test, no stencil and nothing under Bolt.
-File nothing on the board and no issue; the operator picks which proposals become board notes.
+
+{{template "audit-fragment-outcome"}}
 
 ## The runs
 
@@ -26,15 +26,7 @@ When a script fails, say so in the report with its error, and work from the figu
 
 ## 2. The reading
 
-Read what the figures point at, and nothing they do not.
-Read at most {{.read_cap}} moments in all.
-A moment is one span of at most 30 turns of one session's transcript,
-or one stencil, heddle passage or section of `CLAUDE.local.md` that a span showed an agent acting on.
-A session's transcript is `<session>.jsonl` under the run's directory in `~/.claude/projects`
-or in a numbered account's `~/.claude-account<n>/projects`, and one run's sessions can be split over several of them;
-a fork's lies under `<session>/subagents/`.
-When several accounts hold a copy of one transcript, read the most recently written, which is the one `figures.md` counts.
-Read a span with `jq`, never the whole file.
+{{template "audit-fragment-reading"}}
 
 Answer each question for the runs, with the moment that shows the answer:
 
@@ -50,13 +42,7 @@ Answer each question for the runs, with the moment that shows the answer:
 
 Route each proposal by the fault it fixes:
 
-- A mechanical fault becomes a check: a shell guard row, a lint, a gate or a test.
-- A judgement call becomes a reviewer rubric line.
-- An instruction with no effect becomes a deletion.
-- A new prompt sentence is the last resort: propose one only when no check, rubric line or deletion fits, and say why.
-
-Each proposal names the file it changes, the route, and the moment it traces to:
-the run's slug, the session as `figures.md` names it and the turn.
+{{template "audit-fragment-routing"}}
 
 ## 4. The report
 
@@ -68,7 +54,3 @@ The report holds:
 - the figures that matter to a proposal, copied from `figures.md` and `tokencount.md`, which the reader does not have;
 - the proposals, most severe first, each with its severity, route, file and moment;
 - the questions above that the runs gave no answer to, one line each.
-
-Add one line for the report under a `retro` section of `{{.research_index}}`,
-creating the section when it has none.
-Every report under `{{.retro_dir}}` is listed there.

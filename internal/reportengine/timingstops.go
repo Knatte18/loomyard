@@ -39,12 +39,17 @@ const (
 
 // TimingStop is one stop of a run and who settled it.
 // At is nil for a stop with no time of its own: a halt note that no state change recorded.
+// Class is the stop class of a stop of kind StopKindStop, empty for the other kinds.
+// HoldSeconds is how long the stop held the run, machine sleep included.
+// It is nil for a stop with no time and for a bounce, which holds nothing.
 type TimingStop struct {
-	Kind     string     `json:"kind"`
-	Producer string     `json:"producer"`
-	State    string     `json:"state"`
-	At       *time.Time `json:"at"`
-	Settler  string     `json:"settler"`
+	Kind        string     `json:"kind"`
+	Class       string     `json:"class,omitempty"`
+	Producer    string     `json:"producer"`
+	State       string     `json:"state"`
+	At          *time.Time `json:"at"`
+	HoldSeconds *int64     `json:"hold_seconds"`
+	Settler     string     `json:"settler"`
 
 	// changed marks a stop recorded as a child state change.
 	changed bool
@@ -107,10 +112,17 @@ func stampPointer(entry shedengine.HistoryEntry) *time.Time {
 	return &stamp
 }
 
+// holdSeconds returns the whole seconds of hold.
+func holdSeconds(hold Interval) *int64 {
+	seconds := int64(hold.length() / time.Second)
+	return &seconds
+}
+
 // runStops lists the run's stops, each with the settler that settled it.
+// A stop nothing moved on holds the run to end.
 // Stops of kind `stop` are absent when row.Stops is nil.
 // The findings name each settle record that matches no stop, except the loom file's when row.Stops is nil.
-func runStops(row RunRow, rows []timedRow) ([]TimingStop, []Finding) {
+func runStops(row RunRow, rows []timedRow, end time.Time) ([]TimingStop, []Finding) {
 	var stops []TimingStop
 	if row.Stops != nil {
 		var changes []battenshed.StateChange
@@ -123,11 +135,12 @@ func runStops(row RunRow, rows []timedRow) ([]TimingStop, []Finding) {
 		claimed := map[int]bool{}
 		next := 0
 		for _, held := range row.Stops {
-			stop := TimingStop{Kind: StopKindStop, Producer: held.Producer, State: held.State, changed: held.Change, position: -1}
+			stop := TimingStop{Kind: StopKindStop, Class: held.Class, Producer: held.Producer, State: held.State, changed: held.Change, position: -1}
 			if held.Change {
 				if next < len(changes) && !changes[next].At.IsZero() {
 					at := changes[next].At
 					stop.At, stop.began = &at, at
+					stop.HoldSeconds = holdSeconds(changeHold(row, rows, changes[next], end))
 					if began, held := row.haltStarts[changes[next]]; held {
 						stop.began = began
 					}
@@ -151,7 +164,11 @@ func runStops(row RunRow, rows []timedRow) ([]TimingStop, []Finding) {
 		if entry.Outcome == shedengine.Awaiting {
 			state = string(shedengine.StateAwaiting)
 		}
-		stops = append(stops, TimingStop{Kind: StopKindBattenHalt, Producer: entry.Producer, State: state, At: stampPointer(entry), position: index})
+		stop := TimingStop{Kind: StopKindBattenHalt, Producer: entry.Producer, State: state, At: stampPointer(entry), position: index}
+		if stop.At != nil {
+			stop.HoldSeconds = holdSeconds(Interval{From: *stop.At, To: stampAfter(rows, *stop.At, end)})
+		}
+		stops = append(stops, stop)
 	}
 
 	childMatched, childFindings := matchChildRecords(stops, row)

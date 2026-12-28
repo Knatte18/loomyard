@@ -47,6 +47,8 @@ func TestReportVerbs_RefuseBadFlags(t *testing.T) {
 		{"digest: a since that is neither a time nor a duration", "digest", []string{"--since", "yesterday"}, []string{"--since", "yesterday", "RFC 3339", "8h"}},
 		{"digest: a since that is a negative duration", "digest", []string{"--since", "-8h"}, []string{"--since", "-8h", "RFC 3339", "8h"}},
 		{"digest: a format that is neither json nor markdown", "digest", []string{"--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
+		{"stretch: no since", "stretch", nil, []string{"--since is needed"}},
+		{"stretch: a format that is neither json nor markdown", "stretch", []string{"--since", "8h", "--format", "yaml"}, []string{"--format", "yaml", "json", "markdown"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

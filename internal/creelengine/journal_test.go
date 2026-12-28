@@ -648,18 +648,33 @@ func checkRepairedTail(t *testing.T, dir string, p *pool, buf *logcapture.Buffer
 	}
 }
 
-func TestLinePrefix_OpensTheLinesCreelComposes(t *testing.T) {
+func TestLines_OpenWithThePrefixAndReadBackToTheirSender(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	lines := map[string]string{
-		"MessageLine": MessageLine(Message{ID: 1, From: alpha}),
-		"BellLine":    BellLine,
-		"EchoHeading": EchoHeading,
+	const program = "ly:AUTONOMY"
+	body := "[autonomy] tidy: see the report: /tmp/a.md"
+	tests := []struct {
+		name string
+		line string
+		// want is the zero value for a line that names no sender.
+		want SentLine
+	}{
+		{"MessageLine", MessageLine(Message{ID: 1, From: program, Body: body}), SentLine{program, body}},
+		{"MessageLine with a reply expected", MessageLine(Message{ID: 1, From: program, Body: body, ExpectReply: true}), SentLine{program, body}},
+		{"MessageLine of another hub", MessageLine(Message{ID: 1, From: alpha, Body: body, SendingHub: "hub", SendingRepository: "o/r"}), SentLine{alpha, body}},
+		{"injectLine", injectLine(QueuedInject{ID: 3, From: alpha, Text: "go on: now"}), SentLine{alpha, "go on: now"}},
+		{"composeReminder", composeReminder([]Message{{ID: 1, From: alpha}, {ID: 2, From: program}}, ""), SentLine{alpha, ""}},
+		{"BellLine", BellLine, SentLine{}},
+		{"EchoHeading", EchoHeading, SentLine{}},
 	}
-	for name, line := range lines {
-		if !strings.HasPrefix(line, LinePrefix) {
-			t.Errorf("%s = %q; want it to open with %q", name, line, LinePrefix)
+	for _, tt := range tests {
+		if !strings.HasPrefix(tt.line, LinePrefix) {
+			t.Errorf("%s = %q; want it to open with %q", tt.name, tt.line, LinePrefix)
+		}
+		got, found := FindSentLine("a line before it\n" + tt.line + "\na line after it")
+		if got != tt.want || found != (tt.want != SentLine{}) {
+			t.Errorf("FindSentLine of %s = %+v, %t; want %+v", tt.name, got, found, tt.want)
 		}
 	}
 }

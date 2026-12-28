@@ -603,11 +603,11 @@ func (d *daemon) taskLimitHolds(headroom int, now time.Time) bool {
 	opens, ends := holdTransition(held, d.taskLimitHeld)
 	switch {
 	case opens:
-		d.logLine(now, fmt.Sprintf("hold starts: %d of %d tasks in %s, below %s %d", limit.Current, limit.Max, limit.Cgroup, keyName(taskHeadroomKey), headroom))
+		d.logLine(now, fmt.Sprintf(logOpenHoldStarts+"%d of %d tasks in %s, below %s %d", limit.Current, limit.Max, limit.Cgroup, keyName(taskHeadroomKey), headroom))
 	case ends && found:
-		d.logLine(now, fmt.Sprintf("starts resume: %d of %d tasks in %s", limit.Current, limit.Max, limit.Cgroup))
+		d.logLine(now, fmt.Sprintf(logOpenResume+"%d of %d tasks in %s", limit.Current, limit.Max, limit.Cgroup))
 	case ends:
-		d.logLine(now, "starts resume: no task limit applies")
+		d.logLine(now, logOpenResume+"no task limit applies")
 	}
 	d.taskLimitHeld = held
 	return held
@@ -622,9 +622,9 @@ func (d *daemon) hubCapHolds(hub HubSlots, running int, now time.Time) bool {
 	opens, ends := holdTransition(held, d.hubCapHeld)
 	switch {
 	case opens:
-		d.logLine(now, fmt.Sprintf("hold starts: %d runs in flight across the hub, at %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
+		d.logLine(now, fmt.Sprintf(logOpenHoldStarts+"%d runs in flight across the hub, at %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
 	case ends:
-		d.logLine(now, fmt.Sprintf("starts resume: %d runs in flight across the hub, under %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
+		d.logLine(now, fmt.Sprintf(logOpenResume+"%d runs in flight across the hub, under %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
 	}
 	d.hubCapHeld = held
 	return held
@@ -739,7 +739,7 @@ func (d *daemon) admitStart(task TaskView, attempt StartState, now time.Time) bo
 		return false
 	}
 	if decision.logWait {
-		line := fmt.Sprintf("hold start %s: waiting for account room on %s", task.Slug, wait.Account)
+		line := fmt.Sprintf(logOpenHoldStart+"%s: waiting for account room on %s", task.Slug, wait.Account)
 		if wait.Forecast != "" {
 			line += fmt.Sprintf(" (%s)", wait.Forecast)
 		}
@@ -779,7 +779,7 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 		d.refusedStart(task.Slug, task.Fingerprint, err.Error(), now)
 		return
 	}
-	d.logLine(now, "start "+task.Slug)
+	d.logLine(now, logOpenStart+task.Slug)
 	d.recordEvent(hubevents.KindRunStart, task.Slug, "started the run's first pass")
 	d.flights[task.Slug] = flight{exit: exit, full: true, first: true, planAhead: startsAhead(task), review: task.Review, fingerprint: task.Fingerprint}
 }
@@ -932,17 +932,19 @@ func (d *daemon) heldStart(task TaskView) {
 }
 
 // recordRefusal records text as the last refused start of slug for the entry fingerprint names.
-// schedule sets the retry; the notice is posted when the start record has not noticed text yet.
+// schedule sets the retry; the notice is posted when the start record has not noticed text yet,
+// and the refusal is then logged unless it was the last one recorded.
 // A start record of another fingerprint is reset first, so a changed entry is noticed afresh.
 func (d *daemon) recordRefusal(slug, fingerprint, text string, schedule func(*StartState)) {
-	noticeDue := false
+	noticeDue, logDue := false, false
 	err := d.updateStart(slug, func(s *StartState) {
 		if s.EntryFingerprint != fingerprint {
 			*s = StartState{}
 		}
 		schedule(s)
-		s.EntryFingerprint, s.Refusal = fingerprint, text
 		noticeDue = !slices.Contains(s.Noticed, text)
+		logDue = noticeDue && s.Refusal != text
+		s.EntryFingerprint, s.Refusal = fingerprint, text
 	})
 	if err != nil {
 		logger.Warn("dobbyengine: the refused start could not be recorded", "slug", slug, "error", err)
@@ -950,6 +952,9 @@ func (d *daemon) recordRefusal(slug, fingerprint, text string, schedule func(*St
 	}
 	if !noticeDue {
 		return
+	}
+	if logDue {
+		d.logLine(d.deps.Now(), logOpenRefused+slug+": "+oneLine(text))
 	}
 	if err := d.deps.Notice(d.tickCtx, fmt.Sprintf("%s: dobby could not start the task: %s", slug, text)); err != nil {
 		logger.Warn("dobbyengine: the refused-start notice did not go out", "slug", slug, "error", err)

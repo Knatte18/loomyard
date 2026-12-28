@@ -129,7 +129,7 @@ func (d *daemon) catchUpFailed(ctx context.Context, now time.Time, err error) {
 	}
 	if d.catchUpReason != reason {
 		d.catchUpReason = reason
-		d.logLine(now, "catch-up "+reason+": "+detail)
+		d.logLine(now, logOpenCatchUp+reason+": "+detail)
 	}
 	if reason == CatchUpWaitOrigin || d.catchUpNoticed[reason] {
 		return
@@ -152,7 +152,7 @@ func (d *daemon) catchUpSucceeded(now time.Time, report CatchUpReport) {
 	d.catchUpSuccesses++
 	if d.catchUpReason != "" {
 		d.catchUpReason = ""
-		d.logLine(now, "catch-up succeeds again")
+		d.logLine(now, logCatchUpSucceeds)
 	}
 	if err := UpdateState(d.geom.StatePath, func(s *State) error {
 		s.CatchUp = nil

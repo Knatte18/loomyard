@@ -323,12 +323,13 @@ github.com/Knatte18/loomyard/
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
+├── internal/audittask/           what the verbs that file an audit share: the prime-only rule, the audit task's body from its stencil, its board fields, and the filing and release
 ├── internal/autonomyengine/      the autonomy module each dobby runs with auto on, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also concludes the intake agent and trims the build caches of the hub's languages and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch of an account whose login runs out within two days, and every dobby sends its own orch triage lines for the covered notes under its beam, or with auto on hands each line, and its intake and tidy lines, to the autonomy module
 ├── internal/boardcli/            the board CLI command
 ├── internal/specverb/            the read-only verb that prints one deployed spec, the one text of a job several roles share, such as `lym board entry-types` and `lym beam triage-rules`
-├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, and for the board and retro CLIs the calling session's checks too
+├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, and for the board CLI and the audit verbs the calling session's checks too
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
 ├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors and when each of its texts was last edited
@@ -355,8 +356,11 @@ github.com/Knatte18/loomyard/
 ├── internal/reedengine/          the reed domain kernel (overlay + strand bookkeeping)
 ├── internal/reedengine/render/   pure display-vocabulary leaf (Anchor, Display, ValidateDisplay)
 ├── internal/relayengine/         the run relay each dobby runs at every level: run posts and dobby lines to the orch, the answerer, holds and user notes
-├── internal/reportcli/           the report CLI command (`lym report convergence`, the convergence report, `lym report timing`, the timing report, `lym report cost`, the cost report, `lym report raddle`, the predicted-against-actual cost of each filed Sketch, `lym report replies`, the read-only count of creel's expected replies, `lym report landed`, which lists archived runs and extracts one run's kept records, `lym report fixers`, the tally of archived runs' gate fixer episodes, and `lym report digest`, a span of the hub's event record summarized by entry with the wakes and batched events per class, `--important` for the events that matter, prime only)
+├── internal/reportcli/           the report CLI command (`lym report convergence`, the convergence report, `lym report timing`, the timing report, `lym report cost`, the cost report, `lym report raddle`, the predicted-against-actual cost of each filed Sketch, `lym report replies`, the read-only count of creel's expected replies, `lym report landed`, which lists archived runs and extracts one run's kept records, `lym report fixers`, the tally of archived runs' gate fixer episodes, and `lym report digest`, a span of the hub's event record summarized by entry with the wakes and batched events per class, `--important` for the events that matter, prime only, and `lym report stretch`, what the hub did in a stretch of time, from any worktree of the hub)
 ├── internal/reportengine/        the report domain kernel (finished runs, wakes, stops, repairs, review rounds and landings and the orch's settle times per stop class for convergence, per-run time, waits, attempts and stop settlers for timing, per-cell dollars, hours and cost fits from the runs' usage records for cost, each filed Sketch's predicted cost against its parts' actual cost from the raddle store for raddle, read from git objects, and the per-role count of creel's expected replies, read from the creel log, and each archived run's per-row tally of its gate fixers' outcomes and time, read from the kept gate fixer records, and the hub digest, a span of the hub's event record grouped by entry beside the board, with its wakes and batched lines per class)
+├── internal/stretchengine/       the figures of `lym report stretch`, computed from records its caller read: the stops by class, hold and settler, the orch's turns by starter, the gate per machine, the runs in flight, the held starts, the fixes the installed build lacks and the calls the orch recorded, hour by hour, and the hours that stand out from those around them
+├── internal/hindsightcli/        the hindsight CLI command (`lym hindsight`, filing and releasing the darn task that audits what the hub did in a stretch of time, prime only)
+├── internal/hindsightengine/     the hindsight task: its slug, its report directory and its body from the stencil
 ├── internal/retrocli/            the retro CLI command (`lym retro`, filing and releasing the darn task that audits landed runs from their transcripts, prime only)
 ├── internal/retroengine/         the retro domain kernel (the last retro's stamp, the landed runs a retro covers under its cap, and the retro task's body and board fields)
 ├── internal/rewritecli/          the rewrite CLI subtree (`lym rewrite new|divide|check`, the tools of a repository-wide rewrite of comments and doc files, and `lym rewrite reflow|swap`, two mechanical edits of the files a caller names)
@@ -1428,8 +1432,8 @@ User-facing modules each get one `lym <module>` namespace:
   doubled per further failure up to a day, before the next attempt.
   Any dobby clears a reflection whose starting worktree is gone or whose deadline passed a day ago, keeping every note.
   Friction reflection posts nothing to the orch.
-  Dobby logs to its `dobby.log` the changes it sees, such as a task start, a run changing state
-  and a failing pass episode, plus a heartbeat line every ten minutes.
+  Dobby logs to its `dobby.log` the changes it sees, such as a task start, a start refused,
+  a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first,
   past `beam.max_runs`, while no other task of that worktree starts.
   A front task that would start ahead of its dependencies still waits while the plan-ahead runs number `beam.max_runs`.
@@ -1462,8 +1466,8 @@ User-facing modules each get one `lym <module>` namespace:
   A front task's `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`,
   from a closed action table and on the subject's owner machine only.
   See the `internal/beamcli` package documentation.
-- **report** — the convergence, timing, cost, raddle, replies, fixers and digest reports
-  (`internal/reportcli` + `internal/reportengine` + `internal/reportconfig`;
+- **report** — the convergence, timing, cost, raddle, replies, fixers, digest and stretch reports
+  (`internal/reportcli` + `internal/reportengine` + `internal/stretchengine` + `internal/reportconfig`;
   `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`,
   `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`,
   `lym report cost [--since <date>] [--format json|markdown]`,
@@ -1471,13 +1475,16 @@ User-facing modules each get one `lym <module>` namespace:
   `lym report replies`,
   `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`,
   `lym report fixers [--since <date>] [--format json|markdown]`
-  and `lym report digest [--since <time|duration>] [--important] [--format json|markdown]`, prime only).
+  and `lym report digest [--since <time|duration>] [--important] [--format json|markdown]`, prime only;
+  `lym report stretch --since <time|duration> [--until <time|duration>] [--format json|markdown]`,
+  from any worktree of the hub).
   The convergence report says, per finished run and per ISO week, what woke the orch, what stopped and repaired runs,
   how many review rounds each segment took and how landings fared,
   and per stop class how many stops the orch settled, how many took longer than `beam.halt_chase_min`
   and the median settle time.
   The timing report says where run time went, per run, per phase and per day or week,
-  with machine sleep, waits and the time a run stood paused apart, and who settled each stop.
+  with machine sleep, waits and the time a run stood paused apart, and who settled each stop;
+  its JSON gives each stop's class and how long it held the run beside who settled it.
   The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours,
   with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;
   a cell under `report.cost_min_runs` reads "too few runs".
@@ -1500,7 +1507,13 @@ User-facing modules each get one `lym <module>` namespace:
   The replies report counts, per receiver role over the creel journal's seven days,
   the replies creel was asked for, the replies it got, the chases it sent and the messages left unanswered.
   Convergence and timing cover tapestry, arras, darn and hardener runs, each tagged with its recipe.
-  See the `internal/reportengine` package documentation.
+  The stretch report says what the hub did between two times:
+  the stops by class, hold and settler, the orch's turns by what started them, the gate's slots and queue per machine,
+  the runs in flight against the places, the starts held or refused,
+  the fixes the installed build lacks and the events that woke the orch.
+  It gives the figures per hour and marks each hour that stands out from the hours around it.
+  It names each record the hub lacks, and it prints no message's text.
+  See the `internal/reportengine` and `internal/stretchengine` package documentation.
 - **rewrite** — the tools of a rewrite of a repository's docstrings, comments and doc files by agents
   (`internal/rewritecli` + `internal/rewriteengine`; `lym rewrite new|divide|check|reflow|swap`).
   `new` files a draft sampler task whose agent coordinates the rewrite with the operator
@@ -1536,6 +1549,17 @@ User-facing modules each get one `lym <module>` namespace:
   The retro files no lym issue from the notes agents chose to write:
   a dobby's friction reflection agent reports those, as `selfreport.agent_issues` allows.
   See the `internal/retrocli` package documentation.
+- **hindsight** — one command that audits what the hub did in a stretch of time, in and between its runs, and proposes fixes
+  (`internal/hindsightcli` + `internal/hindsightengine`;
+  `lym hindsight --since <time|duration> [--until <time|duration>]`, prime only).
+  It files and releases a darn task as retro does, from the `hindsight-template-task` stencil.
+  The task's writer computes the figures with `lym report stretch`, reads at most the same number of moments,
+  and writes its report under `docs/research/hindsight/<slug>/`.
+  Its proposals have the retro's homes and one more, the autonomy table.
+  It needs no script of the repository, so it works in any hub, and its report never quotes the operator's messages.
+  A stop that an agent in a run caused is reported with what it cost, and the why is left to `lym retro`.
+  What both verbs share is in `internal/audittask` and the `audit-fragment-*` stencils.
+  See the `internal/hindsightcli` package documentation.
 - **tender** — the one ordered pause that makes the hub safe to suspend within seconds
   (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`,
   `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status`, `lym tender held`

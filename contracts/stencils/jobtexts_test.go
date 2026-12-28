@@ -87,6 +87,24 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"restore or compile anything under"},
 	},
 	{
+		job:     "what an audit writes and leaves alone",
+		owner:   "audit-fragment-outcome",
+		owns:    ownedBy("audit-fragment-outcome"),
+		phrases: []string{"picks which proposals become board notes"},
+	},
+	{
+		job:     "how an audit reads transcripts",
+		owner:   "audit-fragment-reading",
+		owns:    ownedBy("audit-fragment-reading"),
+		phrases: []string{"a moment is one span of at most"},
+	},
+	{
+		job:     "where an audit's proposals go",
+		owner:   "audit-fragment-routing",
+		owns:    ownedBy("audit-fragment-routing"),
+		phrases: []string{"a mechanical fault becomes a check"},
+	},
+	{
 		job:     "the darn writer's measurement calls",
 		owner:   "darn-fragment-measurements",
 		owns:    ownedBy("darn-fragment-measurements"),

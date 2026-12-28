@@ -436,9 +436,9 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 		return err
 	}
 	if reexec {
-		d.logOwn(d.deps.Now(), fmt.Sprintf("start re-exec pid %d", os.Getpid()))
+		d.logOwn(d.deps.Now(), fmt.Sprintf(logOpenReexecStart+"%d", os.Getpid()))
 	} else {
-		d.logOwn(d.deps.Now(), fmt.Sprintf("start fresh pid %d", os.Getpid()))
+		d.logOwn(d.deps.Now(), fmt.Sprintf(logOpenOwnStart+"%d", os.Getpid()))
 	}
 	d.addLauncher()
 	d.heartbeat(d.deps.Now(), nil)

@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reportengine"
+	"github.com/Knatte18/loomyard/internal/stretchengine"
 	"github.com/spf13/cobra"
 )
 
@@ -23,13 +24,11 @@ func parseDigestSince(since string, now time.Time) (time.Time, error) {
 	if since == "" {
 		return now.Add(-defaultDigestSpan), nil
 	}
-	if parsed, err := time.Parse(time.RFC3339, since); err == nil {
-		return parsed.UTC(), nil
+	opens, err := stretchengine.ParseWhen("--since", since, now)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("report: %w", err)
 	}
-	if span, err := time.ParseDuration(since); err == nil && span > 0 {
-		return now.Add(-span), nil
-	}
-	return time.Time{}, fmt.Errorf("report: --since %q is neither an RFC 3339 time nor a duration back from now: expected a time such as 2026-12-03T08:00:00Z or a duration such as 8h", since)
+	return opens, nil
 }
 
 // digestCommand returns the `report digest` verb.

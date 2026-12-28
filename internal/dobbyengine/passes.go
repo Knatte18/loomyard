@@ -490,7 +490,7 @@ func (d *daemon) heartbeat(now time.Time, runs []RunView) {
 	if runs == nil {
 		listed, err := d.deps.Runs()
 		if err != nil {
-			d.logLine(now, "heartbeat: runs unreadable: "+oneLine(err.Error()))
+			d.logLine(now, logOpenHeartbeat+heartbeatUnreadableOpen+oneLine(err.Error()))
 			d.primeOwed = d.loggedRuns == nil
 			return
 		}
@@ -508,10 +508,10 @@ func (d *daemon) heartbeat(now time.Time, runs []RunView) {
 		items = append(items, run.Slug+" "+string(run.Run)+" "+run.Producer)
 	}
 	if len(items) == 0 {
-		d.logLine(now, "heartbeat: no runs")
+		d.logLine(now, logOpenHeartbeat+heartbeatNoRuns)
 		return
 	}
-	d.logLine(now, "heartbeat: "+strings.Join(items, "; "))
+	d.logLine(now, logOpenHeartbeat+strings.Join(items, heartbeatSeparator))
 }
 
 // oneLine folds text onto a single line, so a multi-line error stays one log line.

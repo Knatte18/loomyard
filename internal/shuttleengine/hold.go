@@ -192,6 +192,10 @@ func (run *Run) handleHeldTurnEnd(held *heldTurnEnd) {
 	}
 }
 
+// LymLinePrefix opens every line that lym itself types into a pane, other than a mail's line.
+// The bracket closes after a module's name in some of them, such as `[lym orch]`.
+const LymLinePrefix = "[lym"
+
 // missingOutputsLine is the line an agent gets when a turn the operator started left output files unwritten.
 // It names the missing paths.
 const missingOutputsLine = "[lym] Your turn ended without these output files: %s. If the operator asked you to wait or is still talking with you, do as they say; otherwise carry on with your task and write them."

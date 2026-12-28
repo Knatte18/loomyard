@@ -44,9 +44,10 @@ dollars and hours, raddle, which asks what each filed Sketch's parts cost
 against its proposal's prediction, and replies, which asks which roles often
 need chasing for a reply, landed, which lists and extracts landed runs'
 kept records, fixers, which asks how archived runs' gate fixers ended and
-how long they took, and digest, which summarizes a span of the hub's event
-record grouped by entry. Every verb runs from the hub's prime worktree only and
-changes no branch or tag; every verb but replies reads the archive tags the
+how long they took, digest, which summarizes a span of the hub's event
+record grouped by entry, and stretch, which asks what the hub did in a stretch
+of time. Every verb but stretch runs from the hub's prime worktree only. None
+changes a branch or tag; every verb but replies reads the archive tags the
 records repository or its origin holds, fetching the commits only origin holds.`,
 		RunE: clihelp.GroupRunE,
 	}
@@ -58,6 +59,7 @@ records repository or its origin holds, fetching the commits only origin holds.`
 	report.AddCommand(landedCommand())
 	report.AddCommand(fixersCommand())
 	report.AddCommand(digestCommand())
+	report.AddCommand(stretchCommand())
 	return report
 }
 

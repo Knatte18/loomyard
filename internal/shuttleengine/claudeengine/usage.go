@@ -528,6 +528,7 @@ func newTranscriptEntry(record claudeRecord, transcriptKey string, lineNumber in
 	}
 	entry.UserTexts = recordUserTexts(message.Content)
 	entry.ToolResults = recordToolResults(message.Content)
+	entry.FromEngine = len(entry.UserTexts) > 0 && strings.HasPrefix(strings.TrimSpace(entry.UserTexts[0]), taskNotificationPrefix)
 	for _, text := range entry.UserTexts {
 		if match := launchLine.FindStringSubmatch(text); match != nil {
 			entry.PromptPath = match[1]

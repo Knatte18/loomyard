@@ -12,6 +12,9 @@ type Options struct {
 	// FreshDays is how many days a fix may trail the landing it repairs and still count as repairing fresh code.
 	FreshDays int
 
+	// SkipFreshness leaves every landing's freshness unjudged, which spares the blame of each fix.
+	SkipFreshness bool
+
 	// HaltChaseMin is the minutes beyond which an orch-settled stop counts as over chase.
 	// Zero counts no stop as slow.
 	HaltChaseMin int
