@@ -538,6 +538,10 @@ func nonBlankLines(capture string) []string {
 // The caller may retry.
 var ErrSubmissionNotLanded = errors.New("shuttle: Send: the send did not land")
 
+// ErrUnlandedTextCleared marks an ErrSubmissionNotLanded send whose text was cleared from the input box again.
+// The text can no longer go out, so the caller may send it again without typing it twice.
+var ErrUnlandedTextCleared = errors.New("the unlanded text was cleared from the input box")
+
 const (
 	// defaultSubmitConfirmTimeoutS is the template.yaml default submit window in seconds.
 	defaultSubmitConfirmTimeoutS = 30
@@ -586,6 +590,7 @@ var ErrCommandTakenAsPrompt = errors.New("shuttle: the command reached the agent
 // A send that starts no turn clears the box right before its paste.
 // A send whose text may sit in the box, or a command taken as a prompt, keeps a pending-send record for its retry.
 // So does a paste that got no answer in time.
+// A send whose text was cleared from the box keeps none, since a later turn start cannot be that text going out.
 // A send into a strand with no run record keeps none, since it has no run directory.
 // Any other send first appends text to the run's sent-texts file,
 // so a turn start of the run whose text no send wrote reads as an operator's instruction.
@@ -617,7 +622,8 @@ func pasteVerified(sc sendContext, text string) error {
 		return fmt.Errorf("shuttle: paste text: %w", err)
 	}
 	err := settleAndConfirmPasted(sc, text, sentAt, closeAt)
-	if errors.Is(err, ErrSentTextInDraft) || errors.Is(err, ErrSubmissionNotLanded) || errors.Is(err, ErrCommandTakenAsPrompt) {
+	mayStillGoOut := errors.Is(err, ErrSentTextInDraft) || errors.Is(err, ErrSubmissionNotLanded) && !errors.Is(err, ErrUnlandedTextCleared)
+	if mayStillGoOut || errors.Is(err, ErrCommandTakenAsPrompt) {
 		keepPendingSend(sc, text, sentAt)
 	}
 	return err
@@ -666,7 +672,7 @@ func clearBoxBeforeCommand(sc sendContext) error {
 func settleAndConfirmPasted(sc sendContext, text string, sentAt int64, closeAt time.Time) error {
 	if !sc.engine.PasteSubmits() {
 		if err := awaitSettledBox(sc, closeAt); err != nil {
-			return failUnlanded(sc, normalizePaneText(text), err)
+			return failUnlanded(sc, normalizePaneText(text), sentAt, err)
 		}
 	}
 	return confirmPasted(sc, text, sentAt, closeAt)
@@ -795,7 +801,7 @@ func confirmPasted(sc sendContext, text string, sentAt int64, closeAt time.Time)
 				return nil
 			}
 			reason := fmt.Errorf("%w: the pasted text is still pending, or its box unreadable, after %d read(s) within the %s submit window", ErrSubmissionNotLanded, read, submitConfirmTimeout(sc.cfg))
-			return failUnlanded(sc, normalized, reason)
+			return failUnlanded(sc, normalized, sentAt, reason)
 		}
 		interval = min(max(2*interval, idlePollInitial), confirmBackoffCap)
 	}
@@ -817,10 +823,22 @@ func guardedEnter(sc sendContext) (sent bool, err error) {
 // failUnlanded turns an ErrSubmissionNotLanded reason into the send's result.
 // An empty box means the submission landed late and the send succeeds;
 // otherwise the error carries the note from clearing the box and ends with the pane's last lines.
-func failUnlanded(sc sendContext, normalized string, reason error) error {
-	landed, note := clearUnlandedText(sc, normalized)
+// It wraps ErrUnlandedTextCleared too when the clear emptied the box.
+// For a send that starts a turn, a turn start past sentAt seen after the clear counts as a landing too.
+func failUnlanded(sc sendContext, normalized string, sentAt int64, reason error) error {
+	landed, cleared, note := clearUnlandedText(sc, normalized)
 	if landed {
 		return nil
+	}
+	if cleared {
+		// An Enter sent just before the window closed may have submitted the text, which also empties the box.
+		if !sc.startsNoTurn {
+			sc.clock.Sleep(sc.engine.SubmitSettle())
+			if turnStartedSince(sc.engine, sc.eventsPath, sentAt) {
+				return nil
+			}
+		}
+		reason = fmt.Errorf("%w; %w", reason, ErrUnlandedTextCleared)
 	}
 	return withPaneTail(reason, note, sc)
 }
@@ -865,33 +883,34 @@ func awaitSettledBox(sc sendContext, closeAt time.Time) error {
 // and the box is read again.
 // A box holding anything else gets no key.
 // A send that keeps its unlanded text leaves the box as it is.
-// note says what was found or done, and names a box the clear did not empty.
-func clearUnlandedText(sc sendContext, normalized string) (landed bool, note string) {
+// cleared is true when the clear emptied the box.
+// Otherwise note says what was found or done, and names a box the clear did not empty.
+func clearUnlandedText(sc sendContext, normalized string) (landed, cleared bool, note string) {
 	boxText, ok := readInputBox(sc)
 	if !ok {
-		return false, ""
+		return false, false, ""
 	}
 	box := normalizePaneText(boxText)
 	if box == "" {
-		return true, ""
+		return true, false, ""
 	}
 	if sc.keepUnlanded {
-		return false, "the unlanded text was left in the input box"
+		return false, false, "the unlanded text was left in the input box"
 	}
 	clearer, canClear := sc.engine.(InputBoxClearer)
 	if !canClear {
-		return false, ""
+		return false, false, ""
 	}
 	if box != normalized {
-		return false, "the input box holds text that is not this send's, left in place"
+		return false, false, "the input box holds text that is not this send's, left in place"
 	}
 	if err := playInputs(sc.reed, sc.guid, clearer.ClearInputSequence()); err != nil {
-		return false, fmt.Sprintf("clearing the unlanded text failed: %v", err)
+		return false, false, fmt.Sprintf("clearing the unlanded text failed: %v", err)
 	}
 	if after, afterOK := readInputBox(sc); !afterOK || normalizePaneText(after) != "" {
-		return false, fmt.Sprintf("the input box still holds %q after the clear", after)
+		return false, false, fmt.Sprintf("the input box still holds %q after the clear", after)
 	}
-	return false, "the unlanded text was cleared from the input box"
+	return false, true, ""
 }
 
 // readInputBox returns the engine's reading of the strand's input box.

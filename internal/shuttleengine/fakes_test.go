@@ -671,10 +671,14 @@ type skillFakeEngine struct {
 	Interrupted bool
 	// OnClassify, when set, runs after ClassifySkillLoad picked its report, once the load turn's end has been read.
 	OnClassify func()
+	// Draft is text the input box always holds; empty reads an empty box.
+	Draft string
 
 	mu         sync.Mutex
 	classified int
 }
+
+func (e *skillFakeEngine) InputBoxText(string) (string, bool) { return e.Draft, true }
 
 func (e *skillFakeEngine) SkillLoadMessage(skills []string) string {
 	return "LOAD:" + strings.Join(skills, ",")
@@ -772,6 +776,8 @@ type skillReed struct {
 	Notifier func(line string) error
 	// Screen, when set, is the first line of every capture, ahead of the sent texts.
 	Screen string
+	// PauseFor, when set, is how long a hub pause lasts that begins PauseAfter into the start.
+	PauseAfter, PauseFor time.Duration
 
 	loads    int
 	ends     int

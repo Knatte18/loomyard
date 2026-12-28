@@ -222,7 +222,7 @@ func TestAwait(t *testing.T) {
 			wantReason: DeadReasonTimeout,
 		},
 		{
-			name:       "UnendedUsageLimitWaitCountsToTheWindowsEndAndKeepsFixerRunningPastTheTimeout",
+			name:       "UsageLimitWaitBeforeItsResetKeepsFixerRunningPastTheTimeout",
 			newFixture: newLimitFixture,
 			arrange:    limitedPastTimeout(recording.limited),
 			wantStatus: StatusRunning,

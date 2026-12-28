@@ -89,9 +89,9 @@ func (r *Runner) holdFor(guid string) *turnStartHold {
 	return hold
 }
 
-// SetNotifier sets the function that receives one notice line for each held turn end of an autonomous run,
-// and one when a start's skill-load turn is held on a lasting API error.
-// It also receives one when a start's prompt is still held busy after its last send.
+// SetNotifier sets the function that receives one notice line for each held turn end of an autonomous run.
+// It also receives one for a skill-load turn held on a lasting API error, and for a prompt still busy at its last send.
+// So it does for the first refusal of the turn sent again after a usage limit's reset, or of a held skill load.
 // A nil notify, the default, holds silently; a notify error is logged and never ends the run.
 func (r *Runner) SetNotifier(notify func(line string) error) {
 	r.notifier = notify
@@ -805,7 +805,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 // So is one still missing after the retry, one with no turn start read in time, or one whose open turn was interrupted.
 // An unreadable turn is confirmed unverified.
 // None of these fails or hangs the launch.
-// A turn still open when the run's deadline passes fails the start as OutcomeTimeout with no prompt typed.
+// A turn still open or a load still refused at the run's deadline ends the start as OutcomeTimeout with no prompt.
 // A load turn whose provider API fails skips nothing: it is held, and the prompt waits until a load turn ends.
 // A load turn a usage limit ended may move the worktree to another account through the engine's switch.
 // The hold then ends uncounted and repeats the launch under the new account.

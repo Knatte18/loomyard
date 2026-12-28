@@ -521,16 +521,17 @@ func (d *hubDelivery) Interrupt(strand creelengine.Strand) error {
 // It passes any other error through unchanged.
 // A send refused because a pause covers the session maps onto creelengine.ErrBusy,
 // so it may be sent again after the resume.
-// ErrBusy means nothing was typed.
-// A send that failed after the paste maps onto creelengine.ErrNotLanded instead.
-// Its text sits in the operator's draft or among foreign text in the input box,
+// So does a send whose unlanded text was cleared from the input box, since nothing of it is left to go out.
+// Any other send that failed after the paste maps onto creelengine.ErrNotLanded instead.
+// Its text may sit in the operator's draft or among foreign text in the input box,
 // so sending it again would type it again.
 // A command the provider took as a prompt passes through as a failed send.
 func mapDeliveryError(err error) error {
 	switch {
 	case errors.Is(err, shuttleengine.ErrSentTextInDraft), errors.Is(err, shuttleengine.ErrForeignBoxText):
 		return creelengine.ErrNotLanded
-	case errors.Is(err, shuttleengine.ErrSessionBusy), errors.Is(err, shuttleengine.ErrPaused):
+	case errors.Is(err, shuttleengine.ErrSessionBusy), errors.Is(err, shuttleengine.ErrPaused),
+		errors.Is(err, shuttleengine.ErrUnlandedTextCleared):
 		return creelengine.ErrBusy
 	case errors.Is(err, shuttleengine.ErrSubmissionNotLanded):
 		return creelengine.ErrNotLanded

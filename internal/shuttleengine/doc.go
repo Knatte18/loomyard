@@ -70,6 +70,8 @@
 // The dialog's notice waits until the provider has had time to end the dialog by itself.
 // HeldNoticeAgent reads the held agent's strand name back from a held turn end's notice.
 // A start whose prompt is still held busy after its last send notices the parent once, naming the strand.
+// A session's first refusal of the turn sent again after a usage limit's reset sends one more.
+// So does its first refusal of the skill load held before the prompt.
 // An interactive run, a runner with no notifier and Spec.QuietHold hold the turn end silently.
 // Agent-written text in a notice is delimited, cut, and stripped of control characters.
 // A notice is never typed into a pane.
@@ -115,7 +117,9 @@
 // Its usage-limited turn end, or skill-load turn, is held uncounted until the limit's stated reset.
 // A limit that states none holds until UsageLimitFallback after it, and no wait lasts longer than seven days.
 // The turn is then sent again once, and another limit starts another wait.
-// The deadline counts none of the wait, and a stop or a pause still acts during it.
+// The deadline counts none of the wait up to the reset, and a stop or a pause still acts during it.
+// It counts the time after the reset, so a session that refuses the turn, as over a draft, cannot hold the run for ever.
+// The parent is told of the first refusal.
 // RunState.UsageLimitWaits keeps each wait, and Runner.UsageLimitWaitWithin reads them inside a window,
 // so a caller that bounds the run by a deadline of its own extends that deadline as it does by the paused time.
 // Runner.HoldAtUsageLimit gives a run that no Wait awaits the same wait, one call per poll of its caller.
@@ -218,8 +222,9 @@
 // A spec with a ConfigRole has that role's agents.yaml list put ahead of them.
 // The function given to Runner.SetSkillFilter first narrows the ones the spec adds.
 // shuttle loads them into a fresh session in one turn before the prompt, which needs the SkillLoader capability.
-// A skipped skill never fails the launch; only a load turn still open at the run's deadline does.
+// A skipped skill never fails the launch; a load turn still open, or still refused, at the run's deadline does.
 // A load turn that ends on an API error skips nothing: the launch holds with a back-off and loads the skills again.
+// The deadline counts no back-off after an API error, but it counts the time a busy session refuses the load.
 // Repeated API errors end the start as api-error, with Result.APIError naming the error.
 // The prompt line is never typed into a session the API failed.
 //
@@ -244,6 +249,8 @@
 // it confirms the submission landed rather than only that the text appeared.
 // A send that stays held fails with a SessionBusyError wrapping ErrSessionBusy.
 // A send that does not land fails with ErrSubmissionNotLanded.
+// It wraps ErrUnlandedTextCleared too when the text was cleared from the input box, and a retry then types it again.
+// A turn start seen after that clear means the text went out after all, so a send that starts a turn then succeeds.
 // A draft the send cannot clear fails with ErrSentTextInDraft.
 // An operator active in the pane holds the write, so the operator's own typing is never overwritten.
 // Two sends on one run never type at once.

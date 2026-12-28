@@ -451,6 +451,7 @@ func TestHubDelivery(t *testing.T) {
 			{"busy", fmt.Errorf("wrapped: %w", shuttleengine.ErrSessionBusy), creelengine.ErrBusy},
 			{"paused", fmt.Errorf("wrapped: %w", shuttleengine.ErrPaused), creelengine.ErrBusy},
 			{"not landed", fmt.Errorf("wrapped: %w", shuttleengine.ErrSubmissionNotLanded), creelengine.ErrNotLanded},
+			{"not landed and cleared", fmt.Errorf("%w; %w", shuttleengine.ErrSubmissionNotLanded, shuttleengine.ErrUnlandedTextCleared), creelengine.ErrBusy},
 			{"sent text in draft", fmt.Errorf("wrapped: %w", shuttleengine.ErrSentTextInDraft), creelengine.ErrNotLanded},
 			{"foreign box text", fmt.Errorf("wrapped: %w", shuttleengine.ErrForeignBoxText), creelengine.ErrNotLanded},
 			{"no running turn", fmt.Errorf("wrapped: %w", shuttleengine.ErrNoRunningTurn), creelengine.ErrNoRunningTurn},

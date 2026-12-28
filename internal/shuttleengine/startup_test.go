@@ -1457,7 +1457,20 @@ func skillStartFixtureWith(t *testing.T, strand reedengine.Strand, spec Spec, re
 		hooked.Interrupted = engine.Interrupted
 		used = hooked
 	}
-	fx := newFixture(t, reed, used, withConfig(fastConfig), withClock(fc))
+	var clock Clock = fc
+	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
+	if reed.PauseFor > 0 {
+		from := fc.Now().Add(reed.PauseAfter)
+		to := from.Add(reed.PauseFor)
+		clock = &scheduledClock{fakeClock: fc, actions: []*scheduledAction{
+			{at: from, run: func() { addLiveEntry(t, recordPath, pauserecord.ScopeHub, from) }},
+			{at: to, run: func() { liftPause(t, recordPath, to) }},
+		}}
+	}
+	fx := newFixture(t, reed, used, withConfig(fastConfig), withClock(clock))
+	if reed.PauseFor > 0 {
+		fx.Runner.SetPause(pauserecord.Geometry{RecordPath: recordPath, Slug: "slug"})
+	}
 	reed.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
 	if reed.Notifier != nil {
 		fx.Runner.SetNotifier(reed.Notifier)
@@ -1720,12 +1733,19 @@ func TestStartup_LoadTurnAPIError(t *testing.T) {
 		hangs        []int
 		dies         []int
 		apiErrorLine string
-		wantTyped    string
-		wantSkips    int
-		// wantHeld is the least virtual time the start took and the run's deadline moved, zero for a start that fails.
+		// draft is text the operator left unsent in the input box, which no send clears.
+		draft string
+		// pauseFor, when set, is the length of a pause that begins as the first back-off ends.
+		pauseFor  time.Duration
+		wantTyped string
+		wantSkips int
+		// wantHeld is the least virtual time the start took, zero for a start that fails.
 		// A start that succeeds takes less than wantHeld plus one apiErrorRetryBackoff,
 		// so a back-off longer than the scheduled one fails the row.
-		wantHeld    time.Duration
+		wantHeld time.Duration
+		// wantRefused is the part of wantHeld in which the session refused the load.
+		// The run's deadline moves by the rest of wantHeld.
+		wantRefused time.Duration
 		wantNotices int
 		wantFailed  bool
 		wantOutcome string
@@ -1746,6 +1766,16 @@ func TestStartup_LoadTurnAPIError(t *testing.T) {
 			turnEnds:  map[int]string{0: failed},
 			wantTyped: "LOAD:a|do the task",
 			wantHeld:  apiErrorRetryBackoff,
+		},
+		{
+			name:      "a pause longer than the run's limit that covers the load's send does not count against it",
+			spec:      Spec{Skills: []string{"a"}},
+			reports:   []SkillLoadReport{loaded("a")},
+			turnEnds:  map[int]string{0: failed},
+			lateEnds:  map[int]int{1: 2},
+			pauseFor:  2 * time.Hour,
+			wantTyped: "LOAD:a|do the task",
+			wantHeld:  apiErrorRetryBackoff + 2*time.Hour,
 		},
 		{
 			name:      "a turn past its timeout that then ends on an API error skips nothing",
@@ -1844,6 +1874,21 @@ func TestStartup_LoadTurnAPIError(t *testing.T) {
 			loadSendErrs: []error{fmt.Errorf("held: %w", ErrSessionBusy)},
 			wantTyped:    "LOAD:a|do the task",
 			wantHeld:     3 * apiErrorRetryBackoff,
+			wantRefused:  2 * apiErrorRetryBackoff,
+			wantNotices:  1,
+		},
+		{
+			name:               "a draft that keeps the load out fails the start at the deadline the first back-off moved",
+			spec:               Spec{Skills: []string{"a"}},
+			turnEnds:           map[int]string{0: failed},
+			draft:              "half a line",
+			wantNotices:        1,
+			wantNoticeContains: "half a line",
+			wantFailed:         true,
+			wantOutcome:        "timeout",
+			wantFailedAfter:    time.Hour + apiErrorRetryBackoff,
+			wantHoldOver:       true,
+			wantErrText:        "half a line",
 		},
 		{
 			name:         "a typed load that fails for another reason is a died startup",
@@ -1918,6 +1963,7 @@ func TestStartup_LoadTurnAPIError(t *testing.T) {
 				reed.Carries = tt.carries
 				reed.LoadSendErrs = tt.loadSendErrs
 				reed.OpenTurns = true
+				reed.PauseAfter, reed.PauseFor = apiErrorRetryBackoff, tt.pauseFor
 				reed.Notifier = func(line string) error {
 					notices = append(notices, line)
 					return tt.notifyErr
@@ -1925,6 +1971,11 @@ func TestStartup_LoadTurnAPIError(t *testing.T) {
 				engine.HookState = true
 				engine.Interrupted = tt.interrupted
 				engine.APIErrorLine = tt.apiErrorLine
+				engine.Draft = tt.draft
+				if tt.draft != "" {
+					// The pane dies long past the deadline, so a start whose deadline never comes ends too.
+					reed.deathIn = 1000
+				}
 			})
 			if got := strings.Join(typedTexts(reed), "|"); got != tt.wantTyped {
 				t.Errorf("typed = %q; want %q", got, tt.wantTyped)
@@ -1968,8 +2019,9 @@ func TestStartup_LoadTurnAPIError(t *testing.T) {
 			if limit := tt.wantHeld + apiErrorRetryBackoff; elapsed >= limit {
 				t.Errorf("virtual elapsed = %s; want less than %s", elapsed, limit)
 			}
-			if moved := run.deadline.Sub(run.createdAt) - tt.spec.Timeout; moved < tt.wantHeld {
-				t.Errorf("deadline moved %s; want at least %s", moved, tt.wantHeld)
+			wantMoved := tt.wantHeld - tt.wantRefused
+			if moved := run.deadline.Sub(run.createdAt) - tt.spec.Timeout; moved < wantMoved || moved >= wantMoved+apiErrorRetryBackoff {
+				t.Errorf("deadline moved %s; want at least %s and less than one back-off more", moved, wantMoved)
 			}
 			// The prompt offset lies past every load turn, the re-typed ones included.
 			// So Wait never reads one of them as the prompt's turn.

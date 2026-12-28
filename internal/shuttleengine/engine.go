@@ -31,6 +31,7 @@ const (
 	// A provider crash behind a still-live pane shell that nothing proves also ends here;
 	// an engine without liveness probing is one such case.
 	// So does a start whose skill-load turn is still open when the run's deadline passes.
+	// So does one whose load the session still refuses then.
 	OutcomeTimeout Outcome = "timeout"
 	// OutcomeAPIError: the provider's API ended the agent's turn on an error once the spec's re-send limit was spent.
 	// Under a spec with no re-send limit, it ends a stall that one re-send did not clear or could not reach.

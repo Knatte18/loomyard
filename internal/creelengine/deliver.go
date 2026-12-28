@@ -427,9 +427,9 @@ func (w *worker) wakeHookStrand(strand Strand, now time.Time) bool {
 }
 
 // typeBell types BellLine into a hook strand once it is idle, and reports whether it typed the line.
-// It records the bell for the claimable set ids whether the line landed or not.
-// A line that did not land is never typed again for the same set;
-// a busy send records nothing, so the bell stays due.
+// It records the bell for the claimable set ids once the line landed or may still stand in the input box.
+// Such a line is never typed again for the same set.
+// A busy send, a line cleared from the box again included, records nothing, so the bell stays due.
 // Every send it makes logs one `creel bell` line.
 func (w *worker) typeBell(strand Strand, ids []int64) bool {
 	store := w.scheduler.store
@@ -543,10 +543,10 @@ func (w *worker) typeInject(strand Strand, inject QueuedInject) bool {
 }
 
 // typeNotice types the notice's line once the receiver is idle, and reports whether it typed the line.
-// It journals the notice read once the line was typed, landed or not.
+// It journals the notice read once the line landed or may still stand in the input box.
 // No tool-boundary claim hands out the line while it is being typed.
 // It types nothing when a claim took the notice first.
-// A busy send leaves the notice unread and unreserved.
+// A busy send, a line cleared from the box again included, leaves the notice unread and unreserved.
 func (w *worker) typeNotice(strand Strand, notice Message) bool {
 	store := w.scheduler.store
 	if !w.idle(strand) || !store.reserveNotice(w.receiver, notice.ID) {

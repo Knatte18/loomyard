@@ -47,11 +47,17 @@ func (e *loadModelRejectedError) Error() string {
 	return "shuttle: the provider rejected the session's model in a skill-load turn: " + e.text
 }
 
-// loadDeadlineError ends a start whose load turn was still open when the run's deadline passed.
-type loadDeadlineError struct{}
+// loadDeadlineError ends a start whose load turn was still open, or still to be typed, when the run's deadline passed.
+type loadDeadlineError struct {
+	// refusal is why the session last refused the load, empty when the turn was open or no send was tried.
+	refusal string
+}
 
 func (e *loadDeadlineError) Error() string {
-	return "shuttle: a skill-load turn was still open at the run's deadline"
+	if e.refusal != "" {
+		return "shuttle: the session still refused the skill load at the run's deadline: " + e.refusal
+	}
+	return "shuttle: the skills were still not loaded at the run's deadline"
 }
 
 // loadAccountSwitchedError ends a load hold whose load turn a usage limit ended.
@@ -97,20 +103,45 @@ type loadTurnWatch struct {
 	text     string
 	// noticed is true once the parent was told of the hold.
 	noticed bool
+	// refusalNoticed is true once the parent was told that the session refused the load.
+	refusalNoticed bool
 	// limitWait is true while the pending load waits out a usage limit until retypeAt.
 	limitWait bool
 	// limitWaited is the length of the usage-limit waits that ended after the hold's first API error.
 	// The run's deadline already counts them, so the hold's own length leaves them out.
 	limitWaited time.Duration
+	// sendingSince is when the first send of the pending load was tried, zero while none was.
+	sendingSince time.Time
+	// sending is the time spent on sends of the load after the hold's first API error, in spans that ended.
+	// The provider held nothing meanwhile, so the hold's own length leaves it out.
+	sending time.Duration
+	// refusal is why the session last refused the load, empty while it refused none.
+	refusal string
 }
 
 // heldDeadline returns deadline moved later by the hold that preceded the turn being awaited.
-// The hold runs from the first API error to that turn's start.
+// The hold runs from the first API error to that turn's start, or to the first send tried of a load still pending.
 func (w *loadTurnWatch) heldDeadline(deadline time.Time) time.Time {
 	if w.errors == 0 {
 		return deadline
 	}
-	return deadline.Add(w.began.Sub(w.since) - w.limitWaited)
+	return deadline.Add(w.began.Sub(w.since) - w.limitWaited - w.sending)
+}
+
+// sendTried records that a send of the pending load is tried at now.
+// The first one ends the provider's part of the hold.
+func (w *loadTurnWatch) sendTried(now time.Time) {
+	if w.sendingSince.IsZero() {
+		w.sendingSince, w.began = now, now
+	}
+}
+
+// sendingOver ends at now the span of the pending load's sends, if one runs.
+func (w *loadTurnWatch) sendingOver(now time.Time) {
+	if !w.sendingSince.IsZero() && w.errors > 0 {
+		w.sending += now.Sub(w.sendingSince)
+	}
+	w.sendingSince = time.Time{}
 }
 
 // usageLimitRead holds the load, uncounted, until until, when the load runs again.
@@ -123,6 +154,7 @@ func (w *loadTurnWatch) usageLimitRead(until time.Time) {
 
 // apiErrorRead records an API-error turn end read at now and schedules the load's next turn.
 func (w *loadTurnWatch) apiErrorRead(text string, rejected bool, now time.Time) {
+	w.sendingOver(now)
 	if w.errors == 0 {
 		w.since, w.backoff = now, apiErrorRetryBackoff
 	}
@@ -136,6 +168,7 @@ func (w *loadTurnWatch) apiErrorRead(text string, rejected bool, now time.Time) 
 // The operator, a revive or a typed load line started the turn awaited from now on.
 func (w *loadTurnWatch) turnStartRead(signal SessionSignal, now time.Time) {
 	w.open, w.pending, w.turnStart = true, false, signal
+	w.sendingOver(now)
 	if w.errors > 0 {
 		w.began = now
 	}
@@ -152,7 +185,9 @@ func (w *loadTurnWatch) turnStartRead(signal SessionSignal, now time.Time) {
 // A turn that ends on an API error is not returned:
 // unless the error ends the hold, the load is held and sent again after a back-off, up to a cap.
 // A usage limit the engine's account switch takes is not counted against that cap.
-// The hold moves the run's deadline later by its length, and the run's offset moves past every event read.
+// A load the busy session refuses is sent again after the back-off, until the run's deadline.
+// The hold moves the run's deadline later by its length, bar the time spent on sending the load,
+// and the run's offset moves past every event read.
 func (run *Run) loadSkillTurn(loader SkillLoader, skills []string, timeout time.Duration, typed bool) (turnEnd Event, ended, died bool, err error) {
 	reed := run.runner.reed
 	guid := run.state.StrandGUID
@@ -203,22 +238,12 @@ func (run *Run) loadSkillTurn(loader SkillLoader, skills []string, timeout time.
 				run.clock.Sleep(sleep)
 				continue
 			}
-			err := run.sendThroughPause(run.newSendContext(), loader.SkillLoadMessage(skills))
-			switch {
-			case errors.Is(err, ErrSessionBusy):
-				logger.Info("shuttle: load turn after an API error not typed, session busy; trying again after the back-off", "strandGUID", guid, "error", err)
-				watch.retypeAt = run.clock.Now().Add(watch.backoff)
+			if err := run.sendHeldLoad(&watch, loader.SkillLoadMessage(skills)); err != nil {
+				return Event{}, false, false, err
+			}
+			if watch.pending {
 				continue
-			case err != nil:
-				return Event{}, false, false, fmt.Errorf("shuttle: load skills %v after an API error: %w", skills, err)
 			}
-			if watch.limitWait {
-				run.endLoadLimitWait(&watch)
-				logger.Info("shuttle: load turn typed again after a usage limit's reset", "strandGUID", guid, "skills", skills)
-			} else {
-				logger.Info("shuttle: load turn typed again after an API error", "strandGUID", guid, "skills", skills, "apiErrors", watch.errors)
-			}
-			watch.pending, watch.began = false, run.clock.Now()
 		} else if watch.open {
 			if run.loadTurnInterrupted(&watch) {
 				return Event{}, false, false, nil
@@ -231,6 +256,50 @@ func (run *Run) loadSkillTurn(loader SkillLoader, skills []string, timeout time.
 		}
 		run.clock.Sleep(interval)
 	}
+}
+
+// sendHeldLoad sends message, the held load, once its back-off or its usage limit's reset has passed.
+// A load that went out is no longer pending in watch.
+// One the busy session refused stays pending until the next back-off, or the run's deadline when that comes first,
+// and the parent is told of the first refusal.
+// The error is a *loadDeadlineError once the deadline has passed.
+// The deadline counts the time spent here, but no pause and no sleep of the machine.
+func (run *Run) sendHeldLoad(watch *loadTurnWatch, message string) error {
+	if watch.limitWait {
+		run.endLoadLimitWait(watch)
+	}
+	watch.sendTried(run.clock.Now())
+	run.observePause()
+	sc := run.newSendContext()
+	sc.deadline = watch.heldDeadline(run.deadline)
+	if !run.clock.Now().Before(sc.deadline) {
+		return &loadDeadlineError{refusal: watch.refusal}
+	}
+	err := run.sendThroughPause(sc, message)
+	run.observePause()
+	now := run.clock.Now()
+	if err == nil {
+		logger.Info("shuttle: held load turn typed again", "strandGUID", run.state.StrandGUID, "apiErrors", watch.errors)
+		watch.sendingOver(now)
+		watch.pending, watch.began = false, now
+		return nil
+	}
+	watch.refusal = sendRefusalReason(err)
+	deadline := watch.heldDeadline(run.deadline)
+	busy := errors.Is(err, ErrSessionBusy)
+	if busy && !watch.refusalNoticed {
+		watch.refusalNoticed = true
+		run.noticeSendRefused("the skill load that comes before its prompt", err)
+	}
+	switch {
+	case !now.Before(deadline):
+		return &loadDeadlineError{refusal: watch.refusal}
+	case !busy:
+		return fmt.Errorf("shuttle: send the held skill load %q: %w", message, err)
+	}
+	logger.Info("shuttle: held load turn not typed, session busy; trying again after the back-off", "strandGUID", run.state.StrandGUID, "error", err)
+	watch.retypeAt = earlierTime(now.Add(watch.backoff), deadline)
+	return nil
 }
 
 // readLoadTurn reads the events past the run's offset into watch.
@@ -270,6 +339,7 @@ func (run *Run) readLoadTurn(watch *loadTurnWatch, skills []string) (Event, bool
 			watch.switched = true
 		case limitWaits:
 			run.beginUsageLimitWait(Event{Raw: raw}, newOffset)
+			watch.sendingOver(now)
 			watch.usageLimitRead(run.usageWait.End)
 		}
 		limitTaken = action != limitUnhandled
@@ -384,6 +454,7 @@ func (run *Run) endLoadLimitWait(watch *loadTurnWatch) {
 
 // endLoadHold moves the run's deadline later by the length of the hold watch kept,
 // so the deadline counts no time spent waiting on the API.
+// It still counts the time spent on sending the load.
 // A usage-limit wait still running ends here.
 func (run *Run) endLoadHold(watch *loadTurnWatch) {
 	if watch.limitWait {
@@ -392,14 +463,16 @@ func (run *Run) endLoadHold(watch *loadTurnWatch) {
 	if watch.errors == 0 {
 		return
 	}
-	held := run.clock.Now().Sub(watch.since) - watch.limitWaited
+	now := run.clock.Now()
+	watch.sendingOver(now)
+	held := now.Sub(watch.since) - watch.limitWaited - watch.sending
 	run.deadline = run.deadline.Add(held)
 	logger.Info("shuttle: load turn hold over", "strandGUID", run.state.StrandGUID, "apiErrors", watch.errors, "held", held)
 }
 
 // abandonLoad ends a start whose load turn failed with err.
 // A rejected model or a hold past its API-error cap ends it OutcomeAPIError with Result.APIError naming the error,
-// and a turn still open at the run's deadline ends it OutcomeTimeout;
+// and a turn still open, or a load still refused, at the run's deadline ends it OutcomeTimeout;
 // any of them returns the run instead when every output file exists, as a start past its gates.
 // Any other failure ends it OutcomeDied.
 func (run *Run) abandonLoad(err error) (Result, error) {

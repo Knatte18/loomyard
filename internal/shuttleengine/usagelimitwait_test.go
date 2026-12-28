@@ -6,6 +6,7 @@ package shuttleengine
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,8 +72,18 @@ type limitWaitRow struct {
 	readOnlyRunDir bool
 	// signalOnly makes the limited turn end an API-error turn end alone, in a run whose spec sets no API-error re-sends.
 	signalOnly bool
-	check      func(t *testing.T, h *limitWaitHarness)
+	// draft is text the operator left unsent in the input box, which no send clears; empty leaves the box empty.
+	draft string
+	check func(t *testing.T, h *limitWaitHarness)
 }
+
+// draftLimitEngine is a limitWaitEngine whose input box always holds draft.
+type draftLimitEngine struct {
+	*limitWaitEngine
+	draft string
+}
+
+func (e *draftLimitEngine) InputBoxText(string) (string, bool) { return e.draft, true }
 
 // limitWaitHarness is a run on a fixed account whose session ended a turn on the usage limit, and what Wait left.
 type limitWaitHarness struct {
@@ -84,6 +95,8 @@ type limitWaitHarness struct {
 	clock  *skipClock
 	// pausePath is the pause record of a row with a pause.
 	pausePath string
+	// notices is each line the run told its parent.
+	notices []string
 
 	sentAt []time.Time
 	result Result
@@ -134,7 +147,15 @@ func runLimitWait(t *testing.T, row limitWaitRow) *limitWaitHarness {
 	// A stop shows only at a liveness check, so every tick makes one.
 	config := gateConfig
 	config.LivenessEveryNPolls = 1
-	fx := newFixture(t, h.reed, h.engine, withConfig(config))
+	var engine Engine = h.engine
+	if row.draft != "" {
+		engine = &draftLimitEngine{limitWaitEngine: h.engine, draft: row.draft}
+	}
+	fx := newFixture(t, h.reed, engine, withConfig(config))
+	fx.Runner.SetNotifier(func(line string) error {
+		h.notices = append(h.notices, line)
+		return nil
+	})
 	if row.pause {
 		h.pausePath = filepath.Join(t.TempDir(), pauserecord.RecordFileName)
 		fx.Runner.SetPause(pauserecord.Geometry{RecordPath: h.pausePath, Slug: "slug"})
@@ -421,6 +442,32 @@ func TestWait_UsageLimitTheSwitchDoesNotTakeIsWaitedOut(t *testing.T) {
 				}
 				h.sentAfter(t, 0, 5*time.Minute)
 				h.waitsRecorded(t, 1)
+			},
+		},
+		{
+			name: "ADraftInTheBoxAtTheResetLeavesTheDeadlineRunningAndTheParentHearsOnce", resetsIn: 5 * time.Minute, draft: "half a line",
+			steps: func(h *limitWaitHarness) map[int]func() {
+				// A run whose deadline never comes ends here instead of waiting for ever.
+				return map[int]func(){2000: func() {
+					if err := h.run.Stop(); err != nil {
+						t.Errorf("Run.Stop() error: %v", err)
+					}
+				}}
+			},
+			check: func(t *testing.T, h *limitWaitHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeTimeout {
+					t.Fatalf("Wait() = outcome %q, error %v; want a timeout", h.result.Outcome, h.err)
+				}
+				// The run's two minutes stood still for the five minutes to the reset and no longer.
+				if elapsed := h.clock.Now().Sub(h.start); elapsed < 7*time.Minute || elapsed > 7*time.Minute+5*time.Second {
+					t.Errorf("the run ended %v after its start; want 7m, within a few ticks", elapsed)
+				}
+				if len(h.reed.typed) != 0 {
+					t.Errorf("typed = %q; want nothing over the draft", h.reed.typed)
+				}
+				if len(h.notices) != 1 || !strings.Contains(h.notices[0], "half a line") {
+					t.Errorf("notices = %q; want one that quotes the draft", h.notices)
+				}
 			},
 		},
 		{
@@ -719,8 +766,13 @@ func TestRunner_HoldAtUsageLimit_ASendThatFailsIsTriedAgainOnTheNextCall(t *test
 	fc := newFakeClock(time.Now())
 	start := fc.Now()
 	engine := newLimitWaitEngine(func() time.Time { return start.Add(10 * time.Minute) })
-	reed := &echoReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}, pane: "❯ ", sendFailures: 1}
+	reed := &echoReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}, pane: "❯ ", sendFailures: 2}
 	fx := newFixture(t, reed, engine, withConfig(gateConfig), withClock(fc), withStrand("strand-1"))
+	var notices []string
+	fx.Runner.SetNotifier(func(line string) error {
+		notices = append(notices, line)
+		return nil
+	})
 	if err := os.WriteFile(fx.EventsPath, []byte("START\n"+usageLimitLine+"\n"), 0o644); err != nil {
 		t.Fatalf("seed the events file: %v", err)
 	}
@@ -740,8 +792,8 @@ func TestRunner_HoldAtUsageLimit_ASendThatFailsIsTriedAgainOnTheNextCall(t *test
 		t.Fatalf("typed after the refused send = %q; want nothing", reed.typed)
 	}
 	waited, err := fx.Runner.UsageLimitWaitWithin("strand-1", start, fc.Now())
-	if err != nil || waited != 20*time.Minute {
-		t.Errorf("UsageLimitWaitWithin() while the send keeps failing = %v, error %v; want the 20 minutes to the window's end", waited, err)
+	if err != nil || waited != 10*time.Minute {
+		t.Errorf("UsageLimitWaitWithin() while the send keeps failing = %v, error %v; want the 10 minutes to the reset", waited, err)
 	}
 
 	hold(time.Minute)
@@ -750,8 +802,11 @@ func TestRunner_HoldAtUsageLimit_ASendThatFailsIsTriedAgainOnTheNextCall(t *test
 	if len(reed.typed) != 1 || reed.typed[0] != usageLimitResumeLine {
 		t.Errorf("typed = %q; want the re-send line once", reed.typed)
 	}
+	if len(notices) != 1 {
+		t.Errorf("notices = %q; want one for the two refused sends", notices)
+	}
 	waited, err = fx.Runner.UsageLimitWaitWithin("strand-1", start, fc.Now())
-	if err != nil || waited != 21*time.Minute {
-		t.Errorf("UsageLimitWaitWithin() = %v, error %v; want the 21 minutes to the re-send", waited, err)
+	if err != nil || waited != 10*time.Minute {
+		t.Errorf("UsageLimitWaitWithin() after the re-send = %v, error %v; want the 10 minutes to the reset", waited, err)
 	}
 }

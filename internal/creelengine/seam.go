@@ -108,9 +108,9 @@ func (s Stall) Reason() string {
 }
 
 var (
-	// ErrBusy means the pane guard held a send.
-	// Nothing was typed, and the caller retries later.
-	ErrBusy = errors.New("creel: the receiver is busy, nothing was typed")
+	// ErrBusy means the pane guard held a send, or a text that did not land was cleared from the input box again.
+	// Nothing typed is left in the pane, and the caller retries later.
+	ErrBusy = errors.New("creel: the receiver is busy, and nothing typed is left in its pane")
 	// ErrNotLanded means a send was typed but its landing was not confirmed, so it must never be typed again.
 	ErrNotLanded = errors.New("creel: the text was typed but not confirmed")
 	// ErrNoRunningTurn means an interrupt found no running turn and sent nothing.

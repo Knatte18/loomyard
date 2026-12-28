@@ -1941,7 +1941,11 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 		wantPastes int
 		// recordless sends through a Runner with no run record, so the unlanded text stays in the box as a draft hold.
 		recordless bool
+		// swallowed sends into a pane with a box of its own that takes no Enter until the first send has failed,
+		// so that send clears its text from the box.
+		swallowed bool
 	}{
+		{name: "a text the send cleared from the box is pasted again although a turn started since", swallowed: true, turnStarted: true, retryText: retriedText, wantPastes: 2},
 		{name: "recordless: an unlanded text stays in the box and holds the next send", firstBox: box(retriedText), retryText: retriedText, wantPastes: 1, recordless: true},
 		{name: "a landed send leaves no record", firstBox: box(""), retryText: retriedText, wantPastes: 2},
 		{
@@ -1986,9 +1990,16 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 				assertNoPendingSendRecord(t, fx.RunRoot)
 				return
 			}
-			run := newFixture(t, base, engine, withConfig(cfg)).newRun(Spec{}, withRunEvents(""), withRunClock(clock, clock.Now().Add(time.Hour)))
+			var paneReed ReedOps = base
+			var paneEngine Engine = engine
+			tui := &tuiReed{fakeReed: base, clock: clock, swallowEnterUntil: clock.Now().Add(time.Hour)}
+			if tt.swallowed {
+				paneReed, paneEngine = tui, &pasteEngine{tuiEngine: newTUIEngine(), pasteSubmits: true}
+			}
+			run := newFixture(t, paneReed, paneEngine, withConfig(cfg)).newRun(Spec{}, withRunEvents(""), withRunClock(clock, clock.Now().Add(time.Hour)))
 
 			_ = run.Send(retriedText)
+			tui.swallowEnterUntil = clock.Now()
 			_, recorded, err := loadPendingSend(run.runDir)
 			if err != nil {
 				t.Fatalf("loadPendingSend() error: %v", err)

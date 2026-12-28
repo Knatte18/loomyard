@@ -13,7 +13,8 @@
 // Each strand the seam lists carries `CreelHooks` when its session runs creel's hook delivery;
 // every strand without it is a pane-mail strand, whatever its engine.
 // Send fails with ErrBusy when the pane guard held the write and nothing was typed.
-// It fails with ErrNotLanded when the text was typed but its landing was not confirmed.
+// It does so too when a text that did not land was cleared from the input box again.
+// It fails with ErrNotLanded when the text was typed, its landing was not confirmed and it may still stand in the box.
 // Interrupt fails with ErrNoRunningTurn when no turn runs and sends nothing.
 // An error from Strands or Paused types nothing for that probe,
 // so an unreadable strand is never mistaken for an absent one.
@@ -106,7 +107,8 @@
 // A strand marked `CreelHooks` gets its mail through its hooks, and only queued injects are typed into its pane.
 // A notice is a message of at most 4 KiB from any sender but an agent strand, a program or EXTERNAL.
 // It is typed whole, with control characters turned into spaces, when the receiver is idle.
-// It is journaled read once typed, landed or not; a busy send releases it unread.
+// It is journaled read once the line landed or may still stand in the input box.
+// A busy send, a line cleared from the box again included, releases it unread.
 // Mail from an agent strand is never typed into a pane,
 // so an agent's text cannot pose as an instruction in another agent's pane.
 // Every other unread message is reminded by one line that lists at most five messages and carries no sender text.
