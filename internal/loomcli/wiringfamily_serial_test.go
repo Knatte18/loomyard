@@ -11,24 +11,31 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/spf13/cobra"
 )
 
-// TestWiring_SerialSeamsOverAPairHub is serial because the first step sets cobra.EnableTraverseRunHooks,
-// and the second sets the board skip variable; both are process-global.
-// The steps share the copy and run in order: the board entry the second writes stays out of the first.
+// TestWiring_SerialSeamsOverAPairHub is serial because its steps set process-global state:
+// cobra.EnableTraverseRunHooks, the board skip variable and the strand name.
+// The steps share the copy and run in order: the board entry the second writes stays out of the first,
+// and the status the last writes stays out of both.
 func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 
@@ -119,4 +126,38 @@ func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {
 			t.Errorf("unfilledFollowup() of a released study = %q, %v; want %q and no error", got, err, slug+"-decisions")
 		}
 	})
+
+	requireLandingHaltRefusesATaskSession(t, pair)
+}
+
+// requireLandingHaltRefusesATaskSession fails the test unless pair's implementer is refused a `circling accept`.
+// The run is halted at Finalize after its fix reviews ran out of rounds, and the refused call accepts nothing.
+// It leaves the run's status at that halt.
+func requireLandingHaltRefusesATaskSession(t *testing.T, pair *lymcwd.Location) {
+	t.Helper()
+	status := blockedAtFinalize()
+	writeStatusFixture(t, shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), status)
+	entry := rowEntry(status.History, status.CurrentProducer)
+	attemptsPath := landingshed.FixerAttemptsPath(loomengine.LoomDurableDir(pair), loomshed.NameFinalize)
+	if err := os.MkdirAll(filepath.Dir(attemptsPath), 0o755); err != nil {
+		t.Fatalf("create the fixer attempts directory: %v", err)
+	}
+	halted := landingshed.FixerAttempts{Entry: entry, Spent: 1, Halt: "review-capped", ReviewRounds: 2, Findings: []string{"f1 loosens an assertion"}}
+	if err := landingshed.WriteFixerAttempts(attemptsPath, halted); err != nil {
+		t.Fatalf("WriteFixerAttempts() = %v; want nil", err)
+	}
+	filekit.Write(t, summaryparser.Path(loomengine.LandingDir(pair)), "# Title\n\nBody.\n")
+	t.Setenv("FABRIC_SKIP_PUSH", "1")
+	t.Setenv(agentname.StrandNameEnv, hubforge.TestShortname+":"+pair.WorktreeName+":implementer")
+
+	code, out := wiringRunCLI(t, pair.WorktreePath(), "circling", "accept")
+
+	attempts, err := landingshed.ReadFixerAttempts(attemptsPath, entry)
+	if err != nil {
+		t.Fatalf("ReadFixerAttempts() = %v; want nil", err)
+	}
+	if code != 1 || attempts.AcceptedHead != "" {
+		t.Errorf("circling accept from the run's implementer = %d, accepted head %q, %s; want 1 and nothing accepted", code, attempts.AcceptedHead, out)
+	}
+	envelope.RequireErr(t, out, "is a task session, and only the run's parent settles this stop; way forward: ask "+hubforge.TestShortname+":orch to run the verb")
 }

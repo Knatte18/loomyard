@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -90,6 +91,12 @@ type circlingDeps struct {
 	acceptFinalize func(entry int) error
 	// escalationFacts reads the facts of the latest escalated round of the Bouncer run directory named by subdir.
 	escalationFacts func(subdir string) (facts shedadapters.EscalationFacts, found bool, err error)
+	// strandName is the calling session's full strand name, empty for the operator's own shell.
+	strandName string
+	// parent resolves the orch the refusal of a task session names, for a named caller only.
+	parent func() (hubgeom.Parent, error)
+	// orchChain resolves every orch that may settle the run's stops, live or not, for a named caller only.
+	orchChain func() ([]hubgeom.Parent, error)
 	// arbiterCaller reports whether the calling session is the run's own arbiter strand.
 	arbiterCaller bool
 	// arbiterCallerErr is the failure to tell whether the calling session is the run's arbiter, nil when it could tell.
@@ -117,8 +124,9 @@ type circlingDeps struct {
 // It refuses unless the run awaits at a Bouncer row and the latest round carries an escalation the Bouncer wrote.
 // The escalation is one of the circling, hard-cap, budget, decision or stalemate kinds, and a round takes one decision.
 // `accept` passes over the perch's hard cap, an open BLOCKING finding, a red live gate and an unread input.
-// At a Bouncer row it takes any caller other than the run's arbiter as the run's parent.
-// It admits the arbiter only while its attempt holds the stop, and the parent always.
+// The run's parent is the operator's unnamed shell or an orch on the run's beam chain.
+// At a stop, every other session but the run's arbiter is refused.
+// It admits the arbiter only at a Bouncer row while its attempt holds the stop, and the parent always.
 // The parent's call over a live hold ends the arbiter's attempt once its decision is recorded.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
 // inScope, set only on `continue`, names the findings the parent rules on that the task's record already asks for.
@@ -358,7 +366,14 @@ func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, re
 // finalizeCirclingVerb settles a run halted at Finalize after its fix reviews ran out of rounds.
 // accept marks the fixer's change accepted in Finalize's attempt record;
 // it commits the change description with the open findings appended, for the change to land as it stands.
+// Only the run's parent may settle this halt, so the run's arbiter is refused like any other session of the run.
 func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status, refuse func(format string, args ...any) int) int {
+	if deps.arbiterCaller {
+		return refuse("the caller is the run's arbiter, and only the run's parent settles the halt at %s; %s", st.CurrentProducer, circlingWayArbiterDone)
+	}
+	if refusal := circlingCallerRefusal(deps); refusal != "" {
+		return refuse("%s", refusal)
+	}
 	if decision != shedadapters.CirclingAccept {
 		return refuse("the run is halted at %s, where only accept settles fix reviews that ran out of rounds; %s", st.CurrentProducer, fmt.Sprintf(circlingWayFinalize, slug))
 	}
@@ -378,15 +393,44 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 	})
 }
 
+// circlingCallerRefusal returns the refusal of a caller that is not the run's parent, and "" for one that is.
+// The parent is the operator's own unnamed shell or an orch on the run's beam chain.
+// The check guards against a mistaken call, not a forged strand name.
+func circlingCallerRefusal(deps circlingDeps) string {
+	if deps.strandName == "" {
+		return ""
+	}
+	chain, err := admissibleOrchs(deps.strandName, deps.orchChain, deps.parent)
+	if err != nil {
+		return decisionParentUnresolved(deps.strandName, err)
+	}
+	if onChain(chain, deps.strandName) {
+		return ""
+	}
+	parent, err := deps.parent()
+	if err != nil {
+		return decisionParentUnresolved(deps.strandName, err)
+	}
+	ask := ""
+	if parent.Name != "" {
+		ask = fmt.Sprintf("ask %s to run the verb; ", parent.Name)
+	}
+	return fmt.Sprintf("the caller %q is a task session, and only the run's parent settles this stop; way forward: %sthe operator's own unnamed shell may always run it", deps.strandName, ask)
+}
+
 // settlerRefusal returns the refusal of a caller that may not settle the stop at row, and "" when it may.
 // The run's arbiter may settle the stop only while its in-flight marker stands before its deadline.
-// It takes any other caller as the run's parent, which outranks the arbiter and may always settle it:
-// it checks no identity beyond whether the caller is the run's arbiter strand.
-// overrides reports that such a caller settles over a standing hold, whose marker hold is:
+// The run's parent outranks the arbiter and may always settle it; any other caller is refused.
+// overrides reports that the parent settles over a standing hold, whose marker hold is:
 // its call then ends that attempt, so the arbiter's verdict never races the parent's decision.
 func settlerRefusal(deps circlingDeps, row string) (refusal string, hold sheddriver.AttemptMarker, overrides bool) {
 	if deps.arbiterCallerErr != nil {
 		return fmt.Sprintf("read the run's reed geometry to tell whether the caller is the run's arbiter: %s; %s", deps.arbiterCallerErr, circlingWayRetry), hold, false
+	}
+	if !deps.arbiterCaller {
+		if refusal := circlingCallerRefusal(deps); refusal != "" {
+			return refusal, hold, false
+		}
 	}
 	marker, found, err := deps.arbiterHold()
 	if err != nil {
@@ -540,6 +584,21 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 		escalationFacts: func(subdir string) (shedadapters.EscalationFacts, bool, error) {
 			return shedadapters.ReadEscalationFacts(filepath.Join(reviewsDir, subdir))
 		},
+		strandName: strand,
+		parent: func() (hubgeom.Parent, error) {
+			recipe, err := seedRecipe(target)
+			if err != nil {
+				return hubgeom.Parent{}, err
+			}
+			return decisionParent(target, runRecordOf(target, recipe), orchcli.OrchLive)
+		},
+		orchChain: func() ([]hubgeom.Parent, error) {
+			recipe, err := seedRecipe(target)
+			if err != nil {
+				return nil, err
+			}
+			return decisionOrchChain(target, runRecordOf(target, recipe))
+		},
 		arbiterCaller:    arbiterCaller,
 		arbiterCallerErr: arbiterCallerErr,
 		arbiterHold: func() (sheddriver.AttemptMarker, bool, error) {
@@ -646,11 +705,12 @@ Each verb takes an optional slug naming the task worktree. A task worktree
 addresses itself; from the prime the slug is required. A verb records the
 decision for the escalated round, with the escalation's cause, and nothing
 else: run "lym loom resume" in the task worktree afterwards to resume the run.
-The verbs take any caller other than the run's arbiter as the run's parent,
-which outranks the arbiter: a call while the arbiter judges the stop records
-the decision and then ends the arbiter's attempt, so the run's driver hands
-the stop on at once. The arbiter's own call passes only while its attempt
-holds the stop. A second decision for the same round is refused.
+The run's parent is the operator's own unnamed shell or an orch on the run's
+beam chain; at a stop any other session is refused, but for the run's arbiter,
+whose call passes only while its attempt holds a review's stop. The parent outranks
+the arbiter: a call while the arbiter judges the stop records the decision and
+then ends the arbiter's attempt, so the run's driver hands the stop on at
+once. A second decision for the same round is refused.
 
 Example:
   lym loom circling accept <slug>

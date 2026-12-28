@@ -161,7 +161,10 @@
 // The next round then carries it as fixer work; any other cause, and an id naming no such finding, is refused.
 // At a Bouncer row both circling verbs admit the run's arbiter only while its in-flight marker stands.
 // The marker stands until its deadline.
-// They take any other caller as the run's parent, which outranks the arbiter and is always admitted:
+// At a Finalize halt they refuse the arbiter, since only the run's parent lifts a landing halt.
+// The parent is the operator's unnamed shell or an orch on the run's beam chain, as the decision verbs read that chain.
+// At either stop they refuse any other named session.
+// The parent outranks the arbiter and is always admitted:
 // its call over a standing hold records the decision, then marks the arbiter's attempt overridden and stops its strand,
 // so the run's driver hands the stop on at once instead of at the arbiter's deadline.
 // An attempt that concluded on its own first may have withdrawn the decision.

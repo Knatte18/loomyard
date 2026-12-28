@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -61,6 +62,8 @@ type circlingFake struct {
 	factsErr   error
 	// subdirFacts, when set, holds the facts of each run subdirectory whose latest round is escalated, in place of facts.
 	subdirFacts map[string]shedadapters.EscalationFacts
+	// strandName is the calling session's strand name, empty for the operator's shell.
+	strandName string
 	// arbiterCaller makes the caller the run's arbiter;
 	// arbiterCallerErr is the failure to tell.
 	// arbiterMarker makes a marker with a deadline of arbiterDeadline stand,
@@ -143,6 +146,11 @@ func (f *circlingFake) deps() circlingDeps {
 			}
 			return f.facts, f.factsFound, f.factsErr
 		},
+		strandName: f.strandName,
+		parent:     func() (hubgeom.Parent, error) { return hubgeom.Parent{Name: "hub:orch"}, nil },
+		orchChain: func() ([]hubgeom.Parent, error) {
+			return []hubgeom.Parent{{Name: "hub:beam-b:orch"}, {Name: "hub:orch"}}, nil
+		},
 		arbiterCaller:    f.arbiterCaller,
 		arbiterCallerErr: f.arbiterCallerErr,
 		arbiterHold: func() (sheddriver.AttemptMarker, bool, error) {
@@ -191,6 +199,7 @@ func TestCirclingVerb_Records(t *testing.T) {
 	// parentOverHold is the parent's call while the arbiter's attempt 2 holds the stop, which it ends.
 	parentOverHold := escalated(2, shedadapters.EscalationDecision)
 	parentOverHold.arbiterMarker, parentOverHold.wantEnded = true, 2
+	parentOverHold.strandName = "hub:beam-b:orch"
 	// parentAfterConclusion is that call where attempt 2 had concluded on its own first and left the decision standing.
 	parentAfterConclusion := parentOverHold
 	parentAfterConclusion.concluded = loomengine.ArbiterVerdictHandOn
@@ -370,7 +379,7 @@ func TestCirclingVerb_AcceptsWithoutABouncerRecord(t *testing.T) {
 	}{
 		{
 			name:         "a Finalize fix-review halt",
-			fake:         circlingFake{status: blockedAtFinalize(), found: true},
+			fake:         circlingFake{status: blockedAtFinalize(), found: true, strandName: "hub:orch"},
 			want:         map[string]any{"slug": "task-a", "decision": "accept", "row": loomshed.NameFinalize, "resume": "lym loom resume"},
 			wantResume:   true,
 			wantAccepted: []int{1},
@@ -449,6 +458,21 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{"continue at a Finalize halt", shedadapters.CirclingContinue, circlingFake{status: blockedAtFinalize(), found: true}, []string{"only accept settles fix reviews that ran out of rounds", "lym loom resume", "lym loom circling accept task-a"}},
 		{"accept at a Finalize halt on another cause", "", circlingFake{status: blockedAtFinalize(), found: true, acceptErr: landingshed.ErrNoFixReviewHalt}, []string{"not after its fix reviews ran out of rounds"}},
 		{"accept at Finalize whose description commit fails", "", circlingFake{status: blockedAtFinalize(), found: true, acceptErr: errors.New("commit: index locked")}, []string{"commit: index locked", "re-run the verb"}},
+		{
+			"accept at a Finalize halt from a session of the run", "",
+			circlingFake{status: blockedAtFinalize(), found: true, strandName: "hub:task-a:implementer"},
+			[]string{`the caller "hub:task-a:implementer" is a task session`, "ask hub:orch to run the verb"},
+		},
+		{
+			"accept at a Finalize halt from the arbiter", "",
+			circlingFake{status: blockedAtFinalize(), found: true, strandName: "hub:task-a:arbiter", arbiterCaller: true, arbiterMarker: true},
+			[]string{"only the run's parent settles the halt at " + loomshed.NameFinalize, "hand the stop on in your verdict"},
+		},
+		{
+			"continue at a Bouncer row from a session of the run while the arbiter holds the stop", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, strandName: "hub:task-a:implementer", arbiterMarker: true},
+			[]string{`the caller "hub:task-a:implementer" is a task session`, "ask hub:orch to run the verb"},
+		},
 		{"latest round not escalated", "", circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: shedadapters.ErrNotEscalated}, []string{"is not escalated"}},
 		{
 			"the parent's call whose end of the arbiter's attempt fails", shedadapters.CirclingContinue,

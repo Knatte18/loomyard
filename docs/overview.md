@@ -2417,6 +2417,8 @@ User-facing modules each get one `lym <module>` namespace:
   A late `accept` on a round already accepted, whose run has left it, answers ok with `settled` and records nothing.
   The fork then resumes the run with `lym loom resume`.
   `accept` also settles a run halted at Finalize after its fix reviews ran out of rounds.
+  At either stop both verbs refuse a named session that is not an orch on the run's beam chain.
+  The run's arbiter passes at a review segment's escalation while its attempt holds the stop, and never at Finalize.
   A `continue` past the soft cap runs one more round without spending budget;
   no round at or past the hard cap is continued.
   The arbiter may grant a segment one extra round past its hard cap with `lym loom circling continue --extra-round`,
