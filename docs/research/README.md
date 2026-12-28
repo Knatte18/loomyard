@@ -94,6 +94,8 @@ and leaves the rest of the report as it was.
 
 ## bug-hunt — code read for faults no test caught
 
+- [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together, with the fifteen weaknesses filed as bug notes, those left unfiled, the suspicions not shown and the places found sound.
+  Outcome: open; nothing has yet acted on the study.
 - [bug-hunt-fabric](bug-hunt-fabric.md) — faults read in the fabric, board, push and hub reconcile packages, with the twelve filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; every filed fault is fixed, except that in `board-write-error-after-save` a file write failing after the save still returns an error; of the unfiled faults, the prime half of the hub-wide write's rollback is gone with the fold of the prime's config (`cuts-old-dobby-records`).
 - [bug-hunt-gate](bug-hunt-gate.md) — faults read in the gate, gate slot, cold fixer, farm and drift packages, with the eleven filed as bug notes, those left unfiled and the places found sound.
