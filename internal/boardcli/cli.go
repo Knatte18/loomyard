@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -23,18 +22,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/hubissues"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
-
-// exitDeferredSync ends a deferrable board sync that a pause covers.
-var exitDeferredSync = func() { os.Exit(0) }
 
 // Command returns the cobra command tree for the board module.
 func Command() *cobra.Command {
@@ -130,7 +124,7 @@ requiring a git repo.
 ` + payloadLegend,
 	}
 
-	boardPathFlag := cmd.PersistentFlags().String("board-path", "", "internal: injected absolute board dir for the detached sync child")
+	boardPathFlag := cmd.PersistentFlags().String("board-path", "", "internal: the absolute board dir to use, with no config or path resolution")
 	if err := cmd.PersistentFlags().MarkHidden("board-path"); err != nil {
 		panic(fmt.Sprintf("board: MarkHidden board-path: %v", err))
 	}
@@ -145,7 +139,7 @@ requiring a git repo.
 		ctx := cmd.Context()
 		var cfg boardengine.Config
 
-		// The detached sync child passes --board-path, so it skips config and path resolution.
+		// --board-path names the board dir itself, so config and path resolution are skipped.
 		if *boardPathFlag != "" {
 			cfg = boardengine.ApplySkipEnv(boardengine.Config{Path: *boardPathFlag})
 			hubboard.SetSessionSeams(&cfg, nil)
@@ -410,30 +404,17 @@ Example:
 		}),
 	}
 
-	var deferrableSync bool
 	syncCmd := &cobra.Command{
 		Use:         "sync",
 		Short:       "commit and push pending board changes to the remote",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			if deferrableSync {
-				if pauserecord.GateCovered() {
-					logger.Info("boardcli: a pause covers the board sync; nothing committed or pushed, the change waits for the next sync")
-					return outputSuccess(out)
-				}
-				defer pauserecord.SetGateDeferral(func() {
-					logger.Info("boardcli: a pause covers the board sync's push; exiting with the commit left local")
-					exitDeferredSync()
-				})()
-			}
 			if err := b.Sync(); err != nil {
 				return outputError(out, err.Error())
 			}
 			return outputSuccess(out)
 		}),
 	}
-	syncCmd.Flags().BoolVar(&deferrableSync, boardengine.DeferrableSyncFlag, false, "internal: exit instead of waiting when a pause covers the sync")
-	syncCmd.Flags().MarkHidden(boardengine.DeferrableSyncFlag) //nolint:errcheck
 
 	queueCmd := &cobra.Command{
 		Use:         "queue {slug|id|handle, before|after|to, why?}",

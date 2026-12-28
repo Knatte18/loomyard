@@ -1,47 +1,8 @@
-// teardownlock.go holds the rules of a pair's teardown lock:
-// when a detached push yields to it and how a refusal for a held lock reads.
+// teardownlock.go words the refusal for a pair's teardown lock that another holder kept.
 
 package fabriccore
 
-import (
-	"fmt"
-	"slices"
-)
-
-// DetachedPushFacts is what a detached push child has read before it pushes.
-// Each fact is read only once the earlier ones skip nothing,
-// and an unread one skips nothing.
-type DetachedPushFacts struct {
-	// ParentLocked reports that the pair's parent lock was held when the child was spawned.
-	ParentLocked bool
-	// PauseCovers reports that a pause covers the push.
-	PauseCovers bool
-	// TeardownSlugSet reports that the child names a teardown lock to hold.
-	TeardownSlugSet bool
-	// LockTried reports that the teardown lock was tried shared, and LockWon that it was taken.
-	LockTried bool
-	LockWon   bool
-	// PathsRead reports that the worktree paths given to the child were read.
-	PathsRead bool
-	// PathIsDir reports, per given path read so far, whether it is still a directory.
-	PathIsDir []bool
-}
-
-// DetachedPushSkip returns why a detached push child exits with nothing pushed, or "" to push.
-// The reason is the line the child logs.
-// A pause that covers a child spawned without its pair's parent lock is judged first.
-// A removal holding the teardown lock is judged second, and a gone worktree last.
-func DetachedPushSkip(facts DetachedPushFacts) string {
-	switch {
-	case !facts.ParentLocked && facts.PauseCovers:
-		return "fabricengine: a pause covers the push; exiting with the commits left local"
-	case facts.TeardownSlugSet && facts.LockTried && !facts.LockWon:
-		return "fabricengine: the pair is being removed; its push is not run"
-	case facts.PathsRead && slices.Contains(facts.PathIsDir, false):
-		return "fabricengine: a worktree of the push is gone; its push is not run"
-	}
-	return ""
-}
+import "fmt"
 
 // TeardownLockRefusal words the refusal for a teardown lock of slug that another holder kept.
 // With try set it reports the one attempt that was made.

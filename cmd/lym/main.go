@@ -129,39 +129,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-// pauseSlugOverride returns a pointer to the pause slug the executing command was told by its hidden flag, empty included.
-// It returns nil, which stands for the working directory's slug,
-// when the command has no such flag or the flag was not set.
-func pauseSlugOverride(cmd *cobra.Command) *string {
-	flag := cmd.Flags().Lookup(fabriclayout.PauseSlugFlag)
-	if flag == nil || !flag.Changed {
-		return nil
-	}
-	slug := flag.Value.String()
-	return &slug
-}
-
-// detachedChild returns what the spawn flags of a detached push, board-sync or board-pusher child say about it.
+// detachedChild returns what the spawn flags of the board's pusher say about the executing command.
 // An undeclared or unset flag reads false.
-// The board pusher counts as deferrable and of hub scope, as a deferrable board sync does.
 func detachedChild(cmd *cobra.Command) tendercli.DetachedChild {
-	changed := func(name string) bool {
-		flag := cmd.Flags().Lookup(name)
-		return flag != nil && flag.Changed
-	}
-	hubScope := changed(boardengine.DeferrableSyncFlag) || changed(fabriclayout.PusherBoardFlag)
-	return tendercli.DetachedChild{
-		Deferrable:   changed(fabriclayout.PauseSlugFlag) || hubScope,
-		ParentLocked: changed(fabriclayout.ParentLockedFlag),
-		HubScope:     hubScope,
-	}
+	flag := cmd.Flags().Lookup(fabriclayout.PusherBoardFlag)
+	return tendercli.DetachedChild{HubScope: flag != nil && flag.Changed}
 }
 
 // installPauseGate installs the pause gate that holds this process's network git and GitHub calls.
 // The gate holds them only while a pause covers the process.
 // It holds only a run's own process; an operator's verb passes.
 func installPauseGate(cmd *cobra.Command) {
-	tendercli.InstallNetworkGate(cmd.Context(), pauseSlugOverride(cmd), detachedChild(cmd), runCommand(cmd))
+	tendercli.InstallNetworkGate(cmd.Context(), detachedChild(cmd), runCommand(cmd))
 }
 
 // installHostWaitLimit bounds how long this process waits out the machine's wait on a host by its role's keep-warm cap.

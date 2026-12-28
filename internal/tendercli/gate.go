@@ -23,11 +23,7 @@ import (
 // They decide how the child's network gate behaves.
 // The zero value is an ordinary process.
 type DetachedChild struct {
-	// Deferrable marks a detached push or board-sync child whose gate defers under a pause instead of waiting.
-	Deferrable bool
-	// ParentLocked marks a push child spawned while a parent lock record named its slug.
-	ParentLocked bool
-	// HubScope marks a board-sync child, held only by a hub entry whichever worktree spawned it.
+	// HubScope marks the board's pusher, held only by a hub entry whichever worktree spawned it.
 	HubScope bool
 }
 
@@ -38,33 +34,23 @@ type DetachedChild struct {
 // A run command marks the process environment, so every lym process it starts is held too.
 // The hub is the one the context's working directory resolves to; outside a hub nothing is installed.
 // A git worktree nested in a repository without a board-level _lym is outside a hub.
-// A nil pauseSlug takes the slug from the working directory's worktree.
-// A non-nil pauseSlug is the slug the process is held under, empty for the prime's,
+// The process is held under the slug of the working directory's worktree.
+// With child.HubScope set it is held under the empty slug, so only a hub entry holds it,
 // and the working directory is resolved as a worktree root.
-// With child.HubScope set and a nil pauseSlug, the process is held under the empty slug and resolved the same way.
-// Only a hub entry holds such a process.
-// A child that is Deferrable and not ParentLocked defers under a pause instead of waiting.
-// A ParentLocked child lets its own slug's owner entry pass.
-// The parent lock it was spawned under makes it the process that must finish the run's push.
-func InstallNetworkGate(ctx context.Context, pauseSlug *string, child DetachedChild, runCommand bool) {
+func InstallNetworkGate(ctx context.Context, child DetachedChild, runCommand bool) {
 	if runCommand {
 		// The key is a valid constant, so Setenv cannot fail.
 		_ = os.Setenv(pauserecord.RunProcessEnv, pauserecord.RunProcessMarked)
-	}
-	if pauseSlug == nil && child.HubScope {
-		hubSlug := ""
-		pauseSlug = &hubSlug
 	}
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
 		return
 	}
-	var location *lymcwd.Location
-	if pauseSlug == nil {
-		location, err = lymcwd.Resolve(cwd)
-	} else {
-		location, err = lymcwd.ResolveWorktree(cwd)
+	resolve := lymcwd.Resolve
+	if child.HubScope {
+		resolve = lymcwd.ResolveWorktree
 	}
+	location, err := resolve(cwd)
 	if err != nil || !preflight.BoardLymPresent(location) {
 		return
 	}
@@ -72,13 +58,12 @@ func InstallNetworkGate(ctx context.Context, pauseSlug *string, child DetachedCh
 	if err != nil {
 		return
 	}
-	if pauseSlug != nil {
-		geometry.Slug = *pauseSlug
+	if child.HubScope {
+		geometry.Slug = ""
 	}
 	strand := os.Getenv(agentname.StrandNameEnv)
 	gate := processGate(location, geometry, strand)
 	gate.ExemptAll = !heldByPause(child, strand)
-	gate.Defer = child.Deferrable && !child.ParentLocked
 	pauserecord.InstallGate(gate)
 }
 
@@ -100,7 +85,7 @@ func PassGate(prime *lymcwd.Location, slug string) (pauserecord.Gate, bool) {
 }
 
 // processGate returns a gate of this process over geometry, in the hub of location, for the named strand.
-// It holds under every live entry: it carries no exemption and does not defer.
+// It holds under every live entry, since it carries no exemption.
 // It reads whether a live parent lock record names the slug it is asked about.
 // It writes its held line to stderr and the log.
 func processGate(location *lymcwd.Location, geometry pauserecord.Geometry, strand string) pauserecord.Gate {

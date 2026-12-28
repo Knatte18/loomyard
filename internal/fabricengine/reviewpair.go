@@ -8,7 +8,6 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -24,16 +23,6 @@ func IsReviewPair(hubPath, slug string) (bool, error) {
 	}
 	origin, found, err := ReadOriginFor(pair, slug)
 	return found && origin.Review, err
-}
-
-// isReviewSibling reports whether the records worktree whose directory name is weftBase belongs to a review pair.
-// A name that is no pair's records worktree reads false.
-func isReviewSibling(hubPath, weftBase string) (bool, error) {
-	slug, paired := fabriclayout.WeftWarpSlug(weftBase)
-	if !paired {
-		return false, nil
-	}
-	return IsReviewPair(hubPath, slug)
 }
 
 // CodeBranchOnOrigin reports whether origin holds the code branch named branch, asked of origin itself.

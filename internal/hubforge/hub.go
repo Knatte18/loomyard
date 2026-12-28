@@ -245,12 +245,6 @@ func (h *Hub) PairRecordsSibling(slug string) string {
 	return fabricengine.RecordsWorktreePath(h.Location, slug)
 }
 
-// PairPushSpawn returns the detached push request naming both worktrees of slug's pair.
-// It lets a test that may not name the two sides drive a detached push of the pair.
-func (h *Hub) PairPushSpawn(slug string) fabriclayout.PushSpawn {
-	return fabriclayout.PushSpawn{WarpPath: h.PairCodeWorktree(slug), WeftPath: h.PairRecordsSibling(slug)}
-}
-
 // NewHub builds a real fabric hub at anchor ("." or "backend").
 // The hub lives in tb's own temp dir, cloned from its own copy of the bare template,
 // with its junctions wired and a repo-wide fabric.yaml.
@@ -455,7 +449,7 @@ func AddPair(tb testing.TB, h *Hub, slug string) fabriclayout.AddResult {
 
 // AddPairWith adds a pair for slug to h with opts.
 // Unless opts skip pushing, it then pushes the new pair in the foreground,
-// in place of the detached push of production, so fixtures see both branches on the remotes.
+// in place of the background pusher of production, so fixtures see both branches on the remotes.
 func AddPairWith(tb testing.TB, h *Hub, slug string, opts fabricengine.AddOptions) fabriclayout.AddResult {
 	tb.Helper()
 
@@ -465,7 +459,11 @@ func AddPairWith(tb testing.TB, h *Hub, slug string, opts fabricengine.AddOption
 	if err != nil {
 		tb.Fatalf("AddPairWith(%s): %v", slug, err)
 	}
-	if _, err := fabricengine.CoalescePushBothAt(res.Path, fabricengine.RecordsWorktreePath(h.Location, slug), fabricengine.SyncOptions{SkipGit: opts.SkipGit, SkipPush: opts.SkipPush, BackoffSleep: opts.BackoffSleep}); err != nil {
+	pair, err := lymcwd.NamedWorktree(h.Location.HubPath, slug)
+	if err != nil {
+		tb.Fatalf("AddPairWith(%s): locate the new pair: %v", slug, err)
+	}
+	if _, err := fabricengine.PushPairAnchored(pair, fabricengine.SyncOptions{SkipGit: opts.SkipGit, SkipPush: opts.SkipPush, BackoffSleep: opts.BackoffSleep}, fabriclayout.PairPush{}); err != nil {
 		tb.Fatalf("AddPairWith(%s): push the new pair: %v", slug, err)
 	}
 	return res

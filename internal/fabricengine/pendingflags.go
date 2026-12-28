@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync/atomic"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
@@ -38,31 +36,10 @@ func pendingFlagPath(lockDir, side string) string {
 	return filepath.Join(lockDir, "pending."+side)
 }
 
-// exitDeferred ends a detached push child that a pause covers.
-var exitDeferred = func() { os.Exit(0) }
-
-// pushDeferral returns the function to call when a pause covers a detached push child:
-// it marks every owed side pending again and calls exit, so the push is deferred and not failed.
-// After earlier steps pushed, the flags put back may name sides with nothing left to push.
-func pushDeferral(lockDir string, owed map[string]fabriclayout.PushSpawn, exit func()) func() {
-	return func() {
-		var sides []string
-		for side := range owed {
-			sides = append(sides, side)
-		}
-		sort.Strings(sides)
-		if err := markPending(lockDir, owed); err != nil {
-			logger.Warn("fabricengine: pending flags of a deferred push not written; the commits stay local for the next push", "lock_dir", lockDir, "error", err)
-		}
-		logger.Info("fabricengine: a pause covers the push; exiting with its pending flags put back", "sides", sides)
-		exit()
-	}
-}
-
 // markPending writes one flag per owed side into lockDir, atomically, so a reader sees no flag or a whole one.
 func markPending(lockDir string, owed map[string]fabriclayout.PushSpawn) error {
 	for side, req := range owed {
-		narrowed := fabriclayout.PushSpawn{PauseSlug: req.PauseSlug, TeardownSlug: req.TeardownSlug, ParentLocked: req.ParentLocked}
+		narrowed := fabriclayout.PushSpawn{}
 		switch side {
 		case pushSideCode:
 			narrowed.WarpPath = req.WarpPath

@@ -111,7 +111,7 @@ func isOwnSandboxRoot(root string, name agentname.Name) bool {
 	for dir := filepath.Dir(filepath.Dir(root)); ; dir = filepath.Dir(dir) {
 		worktree := worktreeOwningRecordsDir(dir)
 		if location, err := lymcwd.ResolveWorktree(worktree); err == nil && location.WorktreePath() == worktree {
-			if !isOwnWorktree(worktree, name) {
+			if _, owned := ownWorktreeLocation(worktree, name); !owned {
 				return false
 			}
 			own, ok := resolveThroughExistingAncestor(filepath.Join(location.AnchorPath(), sandboxRootRel))
@@ -123,45 +123,26 @@ func isOwnSandboxRoot(root string, name agentname.Name) bool {
 	}
 }
 
-// strandHubWorktree returns the location of worktree and reports whether worktree is a worktree root,
-// its name passes named, and its hub records the strand name's shortname.
-func strandHubWorktree(worktree string, name agentname.Name, named func(worktreeName string) bool) (*lymcwd.Location, bool) {
+// ownWorktreeLocation returns the location of worktree when it is the root of the strand name's own worktree.
+// That worktree is named by the name's slug and sits in the hub whose recorded shortname is the name's shortname.
+func ownWorktreeLocation(worktree string, name agentname.Name) (*lymcwd.Location, bool) {
 	location, err := lymcwd.ResolveWorktree(worktree)
-	if err != nil || !named(location.WorktreeName) || location.WorktreePath() != worktree {
+	if err != nil || location.WorktreeName != name.Slug || location.WorktreePath() != worktree {
 		return nil, false
 	}
 	shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(location.HubPath))
 	return location, found && shortname == name.Shortname
 }
 
-// isOwnWorktree reports whether worktree is the root of the worktree the strand name identifies.
-// That worktree is named by the name's slug and sits in the hub whose recorded shortname is the name's shortname.
-func isOwnWorktree(worktree string, name agentname.Name) bool {
-	_, ok := strandHubWorktree(worktree, name, func(worktreeName string) bool { return worktreeName == name.Slug })
-	return ok
-}
-
-// pairLocation returns the location of the worktree dir belongs to, as that worktree or its records sibling.
-// It reports false unless that worktree's name passes named and it sits in the strand name's hub.
+// ownPairLocation returns the location of the strand name's own worktree for dir.
+// It reports false unless dir is that worktree or its records sibling.
 // dir is judged where it lands, with the symlinks of its deepest existing ancestor resolved.
-func pairLocation(dir string, name agentname.Name, named func(worktreeName string) bool) (*lymcwd.Location, bool) {
+func ownPairLocation(dir string, name agentname.Name) (*lymcwd.Location, bool) {
 	current, ok := resolveThroughExistingAncestor(dir)
 	if !ok {
 		return nil, false
 	}
-	return strandHubWorktree(worktreeOwningRecordsDir(current), name, named)
-}
-
-// ownPairLocation returns the location of the strand name's own worktree for dir.
-// It reports false unless dir is that worktree or its records sibling.
-func ownPairLocation(dir string, name agentname.Name) (*lymcwd.Location, bool) {
-	return pairLocation(dir, name, func(worktreeName string) bool { return worktreeName == name.Slug })
-}
-
-// isOwnPairPath reports whether dir is the worktree the strand name identifies, or that worktree's records sibling.
-func isOwnPairPath(dir string, name agentname.Name) bool {
-	_, ok := ownPairLocation(dir, name)
-	return ok
+	return ownWorktreeLocation(worktreeOwningRecordsDir(current), name)
 }
 
 // benchPairProfiles are the run profiles whose darn writer makes its own bench pairs.
@@ -206,48 +187,6 @@ func primeThroughGit(location *lymcwd.Location) (*lymcwd.Location, error) {
 		return nil, err
 	}
 	return lymcwd.ResolveWorktree(fabricengine.WorktreePath(location, name))
-}
-
-// isBenchPairPath reports whether the strand name's darn writer may push dir.
-// dir must be a bench pair of that writer's task, or the pair's records sibling.
-// The bench pair sits in the writer's own hub, and the run of the writer's own worktree in that hub may touch it.
-func isBenchPairPath(dir string, name agentname.Name) bool {
-	if !darnengine.IsWriter(name) {
-		return false
-	}
-	pair, ok := pairLocation(dir, name, func(worktreeName string) bool { return darnengine.IsBenchPairSlug(name.Slug, worktreeName) })
-	if !ok {
-		return false
-	}
-	task, ok := ownPairLocation(filepath.Join(pair.HubPath, name.Slug), name)
-	if !ok {
-		return false
-	}
-	admitted, err := benchPairAdmitted(task, pair.WorktreeName)
-	return err == nil && admitted
-}
-
-// injectedPathsAreOwn reports whether the strand may push every non-empty path a detached push of cmd names.
-// It may push its own worktree, that worktree's records sibling and a path under its own worktree's sandbox root.
-// A darn writer on a research, groundwork or driver run may also push its task's bench pairs and their records siblings.
-// A relative path is read against the directory the invocation acts in.
-func injectedPathsAreOwn(cmd *cobra.Command, name agentname.Name, paths ...string) bool {
-	cwd, err := lymcwd.CwdFrom(cmd.Context())
-	if err != nil {
-		return false
-	}
-	for _, path := range paths {
-		if path == "" {
-			continue
-		}
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(cwd, path)
-		}
-		if !isOwnPairPath(path, name) && !inOwnSandboxRoot(path, name) && !isBenchPairPath(path, name) {
-			return false
-		}
-	}
-	return true
 }
 
 // benchPairVerbs are the verbs a darn writer may run on a bench pair of its own task.
@@ -337,15 +276,11 @@ func readerVerb(cmd *cobra.Command) bool {
 // It returns "" when the invocation may go on.
 // A sandboxed role is a name that parses with a slug and a role other than the driver and the orch.
 // An unset, empty, unparseable or slug-free name passes.
-// A push carrying the hidden path flags passes when every path it names is the role's own worktree,
-// that worktree's records sibling, or a path under the role's own sandbox root;
-// a path flag on any other subcommand is refused.
 // The hidden teardown child of a removal passes, and so does a push by hand, which the shell guard refuses instead.
 // A merge task's writer and a sampler session pass on the merge verbs.
 // A darn writer on a research, groundwork or driver run passes on adding and removing its own bench pairs.
-// It does so from its task worktree, and it also passes on a push of such a pair.
-// Without a path flag, any verb passes when the directory it acts in lies under
-// the sandbox root of the role's own worktree.
+// It does so from its task worktree.
+// Any verb passes when the directory it acts in lies under the sandbox root of the role's own worktree.
 // The guard stops a mistaken call.
 // It does not stop a session that rewrites the variable holding its strand name or makes a sandbox root of its own.
 func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
@@ -360,17 +295,6 @@ func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 	// A session an orch starts to push by hand carries a task role's name, which cannot tell it from the others.
 	if cmd.Name() == fabriclayout.TeardownChildVerb || cmd.Name() == fabriclayout.HandPushVerb {
 		return ""
-	}
-	injectedWeft, _ := cmd.Flags().GetString("weft-path")
-	injectedWarp, _ := cmd.Flags().GetString("warp-path")
-	if injectedWeft != "" || injectedWarp != "" {
-		if cmd.Name() != "push" {
-			return fmt.Sprintf("lym fabric %s refuses the path flags that only a detached push passes, from the task session %s", cmd.Name(), strandName)
-		}
-		if injectedPathsAreOwn(cmd, name, injectedWeft, injectedWarp) {
-			return ""
-		}
-		return taskSessionRefusal(cmd.Name(), strandName)
 	}
 	benchAdmitted, benchErr := benchPairVerb(cmd, name)
 	if readerVerb(cmd) || ((darnengine.IsMergeTaskWriter(name) || agentname.MatchesRole(name.Role, samplerengine.Role)) && mergeTaskVerb(cmd)) || benchAdmitted {

@@ -93,14 +93,14 @@ func TestListHubs(t *testing.T) {
 	ownedRecords := fabricengine.RecordsWorktreePath(four.Location, "owned-run")
 	gitkit.MustRun(t, ownedRecords, "git", "add", "-A")
 	gitkit.MustRun(t, ownedRecords, "git", "commit", "-m", "halted run")
-	if _, err := fabricengine.CoalescePushBothAt(four.PairCodeWorktree("owned-run"), ownedRecords, fabricengine.SyncOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	gitkit.MustRun(t, ownedRecords, "git", "fetch")
 	ownedPair, err := lymcwd.NamedWorktree(four.Path, "owned-run")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := fabricengine.PushPairAnchored(ownedPair, fabricengine.SyncOptions{}, fabriclayout.PairPush{}); err != nil {
+		t.Fatal(err)
+	}
+	gitkit.MustRun(t, ownedRecords, "git", "fetch")
 	local := &shedengine.Shed{
 		Producers: []shedengine.ProducerDef{
 			{Name: "Code-Review", Producer: verdictProducer(shedengine.Done)},

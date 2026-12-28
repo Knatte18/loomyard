@@ -131,8 +131,7 @@ func (t *Topology) removePair(l *lymcwd.Location, slug string, force, remote, lo
 		defer regenerateAfterVerb(rec, l, "remove")
 	}
 
-	// The pair's detached pushes hold this lock shared, so no push runs against a worktree this call deletes.
-	// A push child that exited on the held lock leaves its commits to the pair's next synchronous push.
+	// The pair's pushes hold this lock shared, so no push runs against a worktree this call deletes.
 	lockRerun := fmt.Sprintf("re-run `lym fabric remove %s`", slug)
 	if rerun != "" {
 		lockRerun = "re-run `" + rerun + "`"

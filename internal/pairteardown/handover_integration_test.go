@@ -399,11 +399,8 @@ func TestPushRun_StopsShortOfAHeldRecordsCommit(t *testing.T) {
 	if code := clihelp.ExecuteIn(fabriccli.Command(), h.PairCodeWorktree(slug), &out, []string{"push"}); code != 0 {
 		t.Fatalf("lym fabric push exit = %d: %s", code, out.String())
 	}
-	if _, err := fabricengine.DetachedPush(h.Path, h.PairPushSpawn(slug), fabriclayout.MachineNames{}); err != nil {
-		t.Fatalf("DetachedPush() error = %v; want nil", err)
-	}
 	if got := originRecords(); got != below {
-		t.Errorf("origin records tip after the fabric pushes = %s; want %s", got, below)
+		t.Errorf("origin records tip after lym fabric push = %s; want %s", got, below)
 	}
 
 	// A dropped landing leaves the commit held on the pair's own entry.

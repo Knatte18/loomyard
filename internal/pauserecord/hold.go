@@ -279,31 +279,14 @@ type Gate struct {
 	ExemptPausedAt time.Time
 	// ExemptAll lets every live entry pass, for a process that runs an operator's verb rather than a run's own work.
 	ExemptAll bool
-	// Defer makes a call that finds a live entry covering the process hand off to the deferral SetGateDeferral stored,
-	// before any wait.
-	Defer bool
 }
 
 var (
 	installedGate  atomic.Pointer[Gate]
-	gateDeferral   atomic.Pointer[func()]
 	netOpCounter   atomic.Int64
 	waitingCounter atomic.Int64
 	admissions     atomic.Int64
 )
-
-// SetGateDeferral stores the function a deferring gate calls when a live entry covers its process,
-// and returns the function that restores the previous one.
-// The function is a process's exit and does not return;
-// when none is stored, or it returns, the gate waits as it does without Defer.
-func SetGateDeferral(onCovered func()) (restore func()) {
-	var stored *func()
-	if onCovered != nil {
-		stored = &onCovered
-	}
-	previous := gateDeferral.Swap(stored)
-	return func() { gateDeferral.Store(previous) }
-}
 
 // GateCovered reports whether a live entry covers the installed gate's process right now.
 // It applies the same exemptions as the gate's waits.
@@ -506,11 +489,6 @@ func NetworkContext(ctx context.Context, op string) (held time.Duration, done fu
 	slug := gate.Geometry.Slug
 	slept := false
 	waiter := gate.waiter(func() { slept = true })
-	if gate.Defer && gate.covered() {
-		if deferral := gateDeferral.Load(); deferral != nil {
-			(*deferral)()
-		}
-	}
 	entered := now()
 	waiting := WaitingMarker{PID: gate.PID, StartTime: gate.StartTime, Slug: slug}
 	waitingPath := filepath.Join(WaitingDir(gate.Geometry.RecordPath), fmt.Sprintf("%d-%d.json", gate.PID, waitingCounter.Add(1)))

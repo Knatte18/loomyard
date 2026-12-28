@@ -1,6 +1,6 @@
 // pushlock.go holds the rules of the records push lock.
 // They describe its holder for a busy report.
-// They also decide whether a holder's step moved a side and what the holder loop does after an acquire.
+// They also decide what the holder loop does after an acquire.
 
 package fabriccore
 
@@ -39,22 +39,6 @@ func DescribePushLockHolder(holder PushLockHolder, found bool, readErr error, no
 		return fmt.Sprintf("its holder record names pid %d from %s ago, no running process by that pid was found, and the record may be stale", holder.PID, age)
 	}
 	return fmt.Sprintf("held by pid %d for %s", holder.PID, age)
-}
-
-// SidesProgressed reports whether any side's HEAD in after differs from the one in before.
-// A side a map does not hold reads as an empty HEAD.
-func SidesProgressed(before, after map[string]string) bool {
-	for side, head := range after {
-		if before[side] != head {
-			return true
-		}
-	}
-	for side, head := range before {
-		if after[side] != head {
-			return true
-		}
-	}
-	return false
 }
 
 // FlaggedLoopNext decides what the holder loop of the push lock does after trying to acquire it.

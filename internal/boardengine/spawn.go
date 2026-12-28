@@ -16,10 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
-// DeferrableSyncFlag is the hidden flag that marks a detached board sync as deferrable:
-// under a pause, its network gate exits instead of waiting.
-const DeferrableSyncFlag = "deferrable"
-
 // SpawnSync starts the board's background pusher for the board at boardPath.
 // With FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set it returns nil without spawning.
 // In a process hosting its pushers, the board's pusher runs in that process and none is spawned.

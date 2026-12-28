@@ -180,9 +180,6 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 		if _, err := fabricengine.PushPairAnchored(pairLocation, fabricengine.SyncOptions{}, fabriclayout.PairPush{}); err != nil {
 			t.Errorf("PushPairAnchored over the review pair error = %v; want nothing pushed and no error", err)
 		}
-		if _, err := fabricengine.CoalescePushBothAt(pair, h.PairRecordsSibling(slug), fabricengine.SyncOptions{}); err != nil {
-			t.Errorf("CoalescePushBothAt over the review pair error = %v; want nothing pushed and no error", err)
-		}
 		if ahead, err := fabricengine.RunCommitsAhead(pairLocation); err != nil || ahead {
 			t.Errorf("RunCommitsAhead of the review pair = %v, %v; want false, since no push of it starts", ahead, err)
 		}

@@ -1,5 +1,4 @@
 // weft_verbs.go wires the weft-git content-sync verbs (status, commit, push, pull, sync, diff) onto the fabric command.
-// Push also serves the detached push child.
 
 package fabriccli
 
@@ -31,29 +30,13 @@ var weftVerbNames = map[string]bool{
 	"merge-stage": true,
 }
 
-// addWeftVerbs installs the hidden persistent flags that a detached push child is spawned with;
-// it also installs the PersistentPreRunE and the status/commit/push/pull/sync/diff subcommands.
-// Bypass mode, entered when a detached push child passes either path flag, permits only push.
+// addWeftVerbs installs the PersistentPreRunE and the status/commit/push/pull/sync/diff subcommands.
 func addWeftVerbs(cmd *cobra.Command) {
 	var (
 		l        *lymcwd.Location
 		pathspec []string
 		fab      *fabricengine.Fabric
-		bypass   bool
-		weftPath string
-		warpPath string
 	)
-
-	cmd.PersistentFlags().String("weft-path", "", "internal: injected absolute weft worktree path for the detached push child")
-	cmd.PersistentFlags().MarkHidden("weft-path") //nolint:errcheck
-	cmd.PersistentFlags().String("warp-path", "", "internal: injected absolute warp worktree path for the detached push child")
-	cmd.PersistentFlags().MarkHidden("warp-path") //nolint:errcheck
-	cmd.PersistentFlags().String(fabriclayout.PauseSlugFlag, "", "internal: the slug the detached push child's network calls are held under, empty for the prime")
-	cmd.PersistentFlags().MarkHidden(fabriclayout.PauseSlugFlag) //nolint:errcheck
-	cmd.PersistentFlags().String(fabriclayout.TeardownSlugFlag, "", "internal: the pair whose teardown the detached push child yields to")
-	cmd.PersistentFlags().MarkHidden(fabriclayout.TeardownSlugFlag) //nolint:errcheck
-	cmd.PersistentFlags().Bool(fabriclayout.ParentLockedFlag, false, "internal: the detached push child's pair held its parent lock when the child was spawned")
-	cmd.PersistentFlags().MarkHidden(fabriclayout.ParentLockedFlag) //nolint:errcheck
 
 	fabricCmd := cmd
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
@@ -73,22 +56,6 @@ func addWeftVerbs(cmd *cobra.Command) {
 
 		ctx := cmd.Context()
 		out := cmd.OutOrStdout()
-
-		injectedWeft, _ := cmd.InheritedFlags().GetString("weft-path")
-		injectedWarp, _ := cmd.InheritedFlags().GetString("warp-path")
-
-		if injectedWeft != "" || injectedWarp != "" {
-			bypass = true
-			weftPath = injectedWeft
-			warpPath = injectedWarp
-
-			if cmd.Name() != "push" {
-				output.Err(out, "subcommand requires a worktree context")
-				clihelp.Abort(ctx, 1)
-				return nil
-			}
-			return nil
-		}
 
 		_, resolved, err := resolveWarpLocation(ctx)
 		if err != nil {
@@ -241,50 +208,6 @@ Related commands:
   lym fabric sync   — commit then push in the background`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
-
-			if bypass {
-				// No location is resolved on this path, so the recorder has an empty hub root.
-				// That is safe only while this path extends the detached push's record
-				// and appends no path-targeted entry of its own.
-				rec := fabricengine.NewMutations("")
-				pauseSlug, _ := cmd.Flags().GetString(fabriclayout.PauseSlugFlag)
-				teardownSlug, _ := cmd.Flags().GetString(fabriclayout.TeardownSlugFlag)
-				parentLocked, _ := cmd.Flags().GetBool(fabriclayout.ParentLockedFlag)
-				// The child's cwd is the hub's board worktree, so the hub is the parent of the worktree root found from it.
-				// No cwd gate belongs on this lookup, because cwd is a worktree root here, not an acting directory.
-				cwd, err := lymcwd.CwdFrom(cmd.Context())
-				if err != nil {
-					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
-					return nil
-				}
-				hubLocation, err := lymcwd.ResolveWorktree(cwd)
-				if err != nil {
-					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
-					return nil
-				}
-				logger.SetDurableSinkDir(fabriclayout.HubLogsDir(hubLocation.HubPath))
-				here, err := pairteardown.ThisMachine(hubLocation.HubPath)
-				if err != nil {
-					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
-					return nil
-				}
-				res, err := fabricengine.DetachedPush(hubLocation.HubPath, fabriclayout.PushSpawn{
-					WarpPath:     warpPath,
-					WeftPath:     weftPath,
-					PauseSlug:    pauseSlug,
-					TeardownSlug: teardownSlug,
-					ParentLocked: parentLocked,
-				}, here)
-				rec.Extend(res.Mutated())
-				if err != nil {
-					// The detached child's stdout goes nowhere, so the trace log is the only place its failure surfaces.
-					logger.Warn("fabriccli: detached push failed; the commits stay local for the pair's next push", "warp_path", warpPath, "weft_path", weftPath, "error", err)
-					clihelp.SetExit(cmd.Context(), errWithRecord(out, rec.Snapshot(), err))
-					return nil
-				}
-				clihelp.SetExit(cmd.Context(), okWithRecord(out, rec.Snapshot(), map[string]any{}))
-				return nil
-			}
 
 			// A commit that lands followed by a push that fails is "mutated, then errored".
 			// Only a record combining the commit's and the push's, in execution order, makes that visible.

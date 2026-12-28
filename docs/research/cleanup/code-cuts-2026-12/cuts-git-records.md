@@ -6,8 +6,9 @@ commit: 30636220d
 by: cuts-git-records, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
-  cut 5, the hand-written atomic file writes, is made (`cuts-one-atomic-write`),
-  and so is cut 7, the ownership check written out by each caller (`cuts-ownership-check`);
+  cut 1, the old detached push child, is made (`cuts-old-push-child`),
+  and so are cut 5, the hand-written atomic file writes (`cuts-one-atomic-write`),
+  and cut 7, the ownership check written out by each caller (`cuts-ownership-check`);
   the other cuts stand as written.
 ```
 

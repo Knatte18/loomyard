@@ -172,5 +172,4 @@
 // The recipe and the profile are those of the run's identity record in that worktree, `_lym/usage/run.json`.
 // The writer's exemption covers no slug that a batten run directory names, since that pair is another run's.
 // A slug that only a board entry names passes, since the guard reads no board.
-// A detached push of a bench pair passes for the same writer, under the same record and run directory checks.
 package fabriccli

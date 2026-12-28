@@ -116,15 +116,10 @@ func recordsCeilingAt(reader *snapshotReader, hubPath, weftPath, slug string) (s
 	return reader.heldCeiling(weftPath, hold)
 }
 
-// unpushedUnder reports whether a push of the worktree at path that may send nothing past ceiling still has work.
-// With a ceiling, only a tracking ref holding it reads done;
-// a branch with no upstream or a pruned tracking ref is left to the push to judge.
-func unpushedUnder(path, ceiling string) (bool, error) {
-	return unpushedUnderReader(newSnapshotReader("", nil), path, ceiling)
-}
-
 // unpushedUnderReader reports whether a push of the worktree at path that may send nothing past ceiling
 // still has work, as reader sees the worktree.
+// With a ceiling, only a tracking ref holding it reads done;
+// a branch with no upstream or a pruned tracking ref is left to the push to judge.
 func unpushedUnderReader(reader *snapshotReader, path, ceiling string) (bool, error) {
 	if ceiling == "" {
 		return reader.repo(path).HasUnpushed()
@@ -278,9 +273,9 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 	if err != nil {
 		return fabriclayout.PushResult{}, err
 	}
-	owed := map[string]fabriclayout.PushSpawn{pushSideRecords: {WeftPath: weftPath, PauseSlug: slug, TeardownSlug: slug}}
+	owed := map[string]fabriclayout.PushSpawn{pushSideRecords: {WeftPath: weftPath}}
 	if !isPrime {
-		owed[pushSideCode] = fabriclayout.PushSpawn{WarpPath: warpPath, PauseSlug: slug, TeardownSlug: slug}
+		owed[pushSideCode] = fabriclayout.PushSpawn{WarpPath: warpPath}
 	}
 
 	var codePushSkipped string

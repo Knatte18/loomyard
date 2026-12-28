@@ -268,6 +268,8 @@ func TestFinalize_OverRealHub(t *testing.T) {
 	writeWithParents(t, filepath.Join(h.PrimeWorktree(), "proj", "src.txt"), "source\n")
 	gitkit.Git(t, h.PrimeWorktree(), "add", "-f", "proj")
 	gitkit.Git(t, h.PrimeWorktree(), "commit", "-q", "-m", "add proj")
+	// A push of a pair starts a git process to list the commits its parent has not pushed, so the prime owes none.
+	gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "origin", "HEAD")
 	hubforge.AddPair(t, h, "parent")
 	// The steps commit to the parent and push nothing, so the parent branch tracks no upstream.
 	gitkit.Git(t, h.PairCodeWorktree("parent"), "branch", "--unset-upstream")

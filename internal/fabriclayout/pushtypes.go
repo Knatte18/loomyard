@@ -155,7 +155,7 @@ type PushNotice struct {
 
 // StatusPushLockWait is the wait for the push lock and for the pair's teardown lock.
 // It is also the default for a pair's teardown lock.
-// It is long enough to ride out a detached push child, and short enough that a stuck holder never stalls a run.
+// It is long enough to ride out a background push, and short enough that a stuck holder never stalls a run.
 const StatusPushLockWait = 30 * time.Second
 
 // LockWaitUnbounded is the lock wait that blocks until the push lock is free.
@@ -200,18 +200,11 @@ type PairPush struct {
 
 // PushSpawn is one detached push request.
 // WarpPath and WeftPath name the worktrees to push, either empty to leave that side out.
-// PauseSlug is the slug the child's network calls are held under, empty for the hub's prime.
-// TeardownSlug is the pair whose teardown the child yields to, empty when no teardown can remove what the child pushes.
-// ParentLocked reports that the pair's parent lock was held when the child was spawned;
-// the child never exits for a pause covering it.
-// WorkDir is the hub's Bolt directory, which the child starts in.
+// WorkDir is the hub's Bolt directory, which the pusher starts in.
 type PushSpawn struct {
-	WarpPath     string
-	WeftPath     string
-	PauseSlug    string
-	TeardownSlug string
-	ParentLocked bool
-	WorkDir      string
+	WarpPath string
+	WeftPath string
+	WorkDir  string
 }
 
 // SpawnResult reports what a status push spawn did.

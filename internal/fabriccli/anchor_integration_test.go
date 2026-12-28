@@ -39,10 +39,17 @@ func newAnchorCLIHub(t *testing.T) *hubforge.Hub {
 	// a parallel test's record would otherwise recreate a logs directory inside them while they go.
 	t.Cleanup(func() { logger.SetDurableSinkDir("") })
 	gitkit.CommitFile(t, h.PrimeWorktree(), "sub/.keep", "", "track sub")
-	if _, err := fabricengine.CoalescePushBothAt(h.PrimeWorktree(), h.PrimeRecords(), fabricengine.SyncOptions{}); err != nil {
-		t.Fatalf("push the prime: %v", err)
-	}
+	pushPrime(t, h)
 	return h
+}
+
+// pushPrime pushes the checked-out branches of the prime's warp and records worktrees to the hub's remotes.
+func pushPrime(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+
+	for _, worktree := range []string{h.PrimeRecords(), h.PrimeWorktree()} {
+		gitkit.MustRun(t, worktree, "git", "push", "--quiet", "origin", "HEAD")
+	}
 }
 
 // newAnchorPairHub copies the "." hub that holds the pair hubforge.TemplatePairSlug.
@@ -171,9 +178,7 @@ func TestCommand_Anchor(t *testing.T) {
 		}
 
 		requireAnchorOK(t, h.PrimeWorktree(), "--set", "sub")
-		if _, err := fabricengine.CoalescePushBothAt(h.PrimeWorktree(), h.PrimeRecords(), fabricengine.SyncOptions{}); err != nil {
-			t.Fatalf("push the moved prime: %v", err)
-		}
+		pushPrime(t, h)
 
 		recordsHead, codeHead := gitkit.RevParse(t, secondRecords, "HEAD"), gitkit.RevParse(t, second.PrimeWorktree(), "HEAD")
 		for _, verb := range []string{"pull", "push"} {

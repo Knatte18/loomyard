@@ -812,7 +812,7 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	agentWorktree := filepath.Join(agentWorktrees, "agent")
 	gitkit.Git(t, h.PrimeWorktree(), "worktree", "add", "--detach", agentWorktree)
 	for _, outside := range []string{t.TempDir(), agentWorktree} {
-		InstallNetworkGate(lymcwd.WithCwd(t.Context(), outside), nil, DetachedChild{}, false)
+		InstallNetworkGate(lymcwd.WithCwd(t.Context(), outside), DetachedChild{}, false)
 		_, probeDone, _ := pauserecord.NetworkContext(context.Background(), "probe")
 		probeDone()
 	}
@@ -824,7 +824,7 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 		t.Errorf("Stat(agent worktree's sibling Bolt checkout) error = %v; want it absent", err)
 	}
 
-	InstallNetworkGate(lymcwd.WithCwd(t.Context(), h.PairCodeWorktree(pairSlug)), nil, DetachedChild{}, false)
+	InstallNetworkGate(lymcwd.WithCwd(t.Context(), h.PairCodeWorktree(pairSlug)), DetachedChild{}, false)
 	_, pairProbeDone, _ := pauserecord.NetworkContext(context.Background(), "pair-probe")
 	geometry, err := hubgeom.PauseGeometry(h.Location)
 	if err != nil {
@@ -836,16 +836,13 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	}
 	pairProbeDone()
 
-	// A detached push child starts in the hub's board worktree and is told its slug.
-	// A row on the shared hub ends its probe, so the next row's record holds only its own.
+	// The board's pusher starts in the hub's board worktree and is held under the empty slug, not the board's name.
 	boardTests := []struct {
-		name      string
-		anchor    string
-		pauseSlug string
+		name   string
+		anchor string
 	}{
-		{"TellsItsSlug", ".", "child"},
-		{"EmptySlugIsKeptNotBoard", ".", ""},
-		{"SubpathAnchoredHub", "backend", "child"},
+		{"EmptySlugIsKeptNotBoard", "."},
+		{"SubpathAnchoredHub", "backend"},
 	}
 	for _, tt := range boardTests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -853,9 +850,8 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 			if tt.anchor != "." {
 				hub = hubforge.CopyHub(t, hubforge.Shape{Anchor: tt.anchor})
 			}
-			slug := tt.pauseSlug
 			boardWorktree := fabriclayout.BoardDir(hub.Location.HubPath)
-			InstallNetworkGate(lymcwd.WithCwd(t.Context(), boardWorktree), &slug, DetachedChild{}, false)
+			InstallNetworkGate(lymcwd.WithCwd(t.Context(), boardWorktree), DetachedChild{HubScope: true}, false)
 			_, probeDone, _ := pauserecord.NetworkContext(context.Background(), "board-probe")
 			t.Cleanup(probeDone)
 			geometry, err := hubgeom.PauseGeometry(hub.Location)
@@ -863,8 +859,8 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 				t.Fatal(err)
 			}
 			ops, err := pauserecord.ListNetOps(geometry.RecordPath, allAlive)
-			if err != nil || len(ops) != 1 || ops[0].Slug != tt.pauseSlug || ops[0].Op != "board-probe" {
-				t.Errorf("operations under the hub's record = %+v, %v; want one marked with slug %q", ops, err, tt.pauseSlug)
+			if err != nil || len(ops) != 1 || ops[0].Slug != "" || ops[0].Op != "board-probe" {
+				t.Errorf("operations under the hub's record = %+v, %v; want one marked with the empty slug", ops, err)
 			}
 		})
 	}
@@ -875,12 +871,8 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	// Each row sets the hub's live entries it reads.
 	hubEntry := pauserecord.Entry{Scope: pauserecord.ScopeHub, Caller: "EXTERNAL", PausedAt: time.Now()}
 	pairEntry := pauserecord.Entry{Scope: pairSlug, Caller: "EXTERNAL", PausedAt: time.Now()}
-	boardDir := func(hub *hubforge.Hub) string { return fabriclayout.BoardDir(hub.Location.HubPath) }
-	pairDir := func(hub *hubforge.Hub) string { return hub.PairCodeWorktree(pairSlug) }
 	childTests := []struct {
 		name        string
-		cwd         func(hub *hubforge.Hub) string
-		pauseSlug   *string
 		child       DetachedChild
 		strand      string
 		marked      bool
@@ -888,16 +880,15 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 		live        []pauserecord.Entry
 		wantCovered bool
 	}{
-		{"DeferrableUnderHubEntry", boardDir, ptr("child"), DetachedChild{Deferrable: true}, "", false, false, []pauserecord.Entry{hubEntry}, true},
-		{"HubScopeIgnoresTaskSlugEntry", pairDir, nil, DetachedChild{Deferrable: true, HubScope: true}, "", false, false, []pauserecord.Entry{pairEntry}, false},
-		{"HubScopeHeldByHubEntry", pairDir, nil, DetachedChild{Deferrable: true, HubScope: true}, "", false, false, []pauserecord.Entry{pairEntry, hubEntry}, true},
-		{"OperatorVerbPassesHubEntry", pairDir, nil, DetachedChild{}, "", false, false, []pauserecord.Entry{hubEntry}, false},
-		{"OperatorVerbPassesItsPairsEntry", pairDir, nil, DetachedChild{}, "", false, false, []pauserecord.Entry{pairEntry}, false},
-		{"OrchPassesHubEntry", pairDir, nil, DetachedChild{}, "ly:orch", false, false, []pauserecord.Entry{hubEntry}, false},
-		{"AgentHeldByItsPairsEntry", pairDir, nil, DetachedChild{}, "ly:" + pairSlug + ":writer", false, false, []pauserecord.Entry{pairEntry}, true},
-		{"UnparsableStrandHeld", pairDir, nil, DetachedChild{}, "not a strand", false, false, []pauserecord.Entry{hubEntry}, true},
-		{"RunCommandHeldAndMarksItsChildren", pairDir, nil, DetachedChild{}, "", false, true, []pauserecord.Entry{hubEntry}, true},
-		{"ChildOfARunCommandHeld", pairDir, nil, DetachedChild{}, "", true, false, []pauserecord.Entry{pairEntry}, true},
+		{"HubScopeIgnoresTaskSlugEntry", DetachedChild{HubScope: true}, "", false, false, []pauserecord.Entry{pairEntry}, false},
+		{"HubScopeHeldByHubEntry", DetachedChild{HubScope: true}, "", false, false, []pauserecord.Entry{pairEntry, hubEntry}, true},
+		{"OperatorVerbPassesHubEntry", DetachedChild{}, "", false, false, []pauserecord.Entry{hubEntry}, false},
+		{"OperatorVerbPassesItsPairsEntry", DetachedChild{}, "", false, false, []pauserecord.Entry{pairEntry}, false},
+		{"OrchPassesHubEntry", DetachedChild{}, "ly:orch", false, false, []pauserecord.Entry{hubEntry}, false},
+		{"AgentHeldByItsPairsEntry", DetachedChild{}, "ly:" + pairSlug + ":writer", false, false, []pauserecord.Entry{pairEntry}, true},
+		{"UnparsableStrandHeld", DetachedChild{}, "not a strand", false, false, []pauserecord.Entry{hubEntry}, true},
+		{"RunCommandHeldAndMarksItsChildren", DetachedChild{}, "", false, true, []pauserecord.Entry{hubEntry}, true},
+		{"ChildOfARunCommandHeld", DetachedChild{}, "", true, false, []pauserecord.Entry{pairEntry}, true},
 	}
 	for _, tt := range childTests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -920,7 +911,7 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 				t.Fatal(err)
 			}
 			t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{Geometry: decoy}))
-			InstallNetworkGate(lymcwd.WithCwd(t.Context(), tt.cwd(h)), tt.pauseSlug, tt.child, tt.runCommand)
+			InstallNetworkGate(lymcwd.WithCwd(t.Context(), h.PairCodeWorktree(pairSlug)), tt.child, tt.runCommand)
 			if got := pauserecord.GateCovered(); got != tt.wantCovered {
 				t.Errorf("GateCovered() = %v; want %v", got, tt.wantCovered)
 			}
@@ -929,9 +920,4 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 			}
 		})
 	}
-}
-
-// ptr returns a pointer to a copy of s.
-func ptr(s string) *string {
-	return &s
 }

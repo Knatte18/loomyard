@@ -13,17 +13,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
 // ErrPairPushRunning is the sentinel a refusal wraps when another holder keeps the pair's teardown lock past the wait.
 // Nothing has been mutated or pushed when it is returned.
 var ErrPairPushRunning = errors.New("a push of the pair is still running")
-
-// detachedPushHeldHook, nil in production, runs inside a detached push while it holds the teardown lock shared.
-var detachedPushHeldHook func()
 
 // removeAfterTeardownHook, nil in production, runs inside a removal after the worktree teardown
 // and before the lock release.
@@ -83,61 +78,6 @@ func acquireTeardownShared(hubPath, slug string, wait time.Duration) (release fu
 		}
 		time.Sleep(min(teardownSharedPollInterval, remaining))
 	}
-}
-
-// DetachedPush runs the detached push child:
-// it pushes the sides req carries under the push lock, yielding to a removal of the pair.
-// With req.TeardownSlug set it holds the pair's teardown lock shared for its whole run.
-// It exits with a warning and a nil error, leaving the commits local for the next push,
-// when a removal holds that lock or a worktree path it was given is no longer a directory.
-// It leaves nothing at a removed path.
-// A child spawned without its pair's parent lock held (req.ParentLocked) exits with an Info line when a pause covers it.
-// here names this machine for the takeover read of a rejected records push.
-func DetachedPush(hubPath string, req fabriclayout.PushSpawn, here fabriclayout.MachineNames) (fabriclayout.PushResult, error) {
-	facts := fabriccore.DetachedPushFacts{
-		ParentLocked:    req.ParentLocked,
-		PauseCovers:     !req.ParentLocked && pauserecord.GateCovered(),
-		TeardownSlugSet: req.TeardownSlug != "",
-	}
-	if skip := fabriccore.DetachedPushSkip(facts); skip != "" {
-		logger.Info(skip, "slug", req.TeardownSlug)
-		return fabriclayout.PushResult{}, nil
-	}
-
-	if facts.TeardownSlugSet {
-		if err := ensureTeardownLockDir(hubPath, req.TeardownSlug); err != nil {
-			return fabriclayout.PushResult{}, err
-		}
-		held, acquired, err := lock.TryAcquireReadLock(fabriclayout.TeardownLockPath(hubPath, req.TeardownSlug))
-		if err != nil {
-			return fabriclayout.PushResult{}, fmt.Errorf("fabricengine: take the teardown lock: %w", err)
-		}
-		facts.LockTried, facts.LockWon = true, acquired
-		if skip := fabriccore.DetachedPushSkip(facts); skip != "" {
-			logger.Warn(skip, "slug", req.TeardownSlug)
-			return fabriclayout.PushResult{}, nil
-		}
-		defer func() { _ = held.Release() }()
-
-		if detachedPushHeldHook != nil {
-			detachedPushHeldHook()
-		}
-	}
-
-	for _, worktree := range []string{req.WarpPath, req.WeftPath} {
-		if worktree == "" {
-			continue
-		}
-		info, err := os.Stat(worktree)
-		facts.PathsRead = true
-		facts.PathIsDir = append(facts.PathIsDir, err == nil && info.IsDir())
-		if skip := fabriccore.DetachedPushSkip(facts); skip != "" {
-			logger.Warn(skip, "path", worktree)
-			return fabriclayout.PushResult{}, nil
-		}
-	}
-
-	return CoalescePushRequest(req, SyncOptions{}, here)
 }
 
 // lockPairTeardown takes slug's teardown lock exclusive, waiting at most t.teardownWait.

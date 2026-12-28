@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -27,13 +26,11 @@ import (
 )
 
 // TestCommand_PushAndSyncFlow is serial, since it touches process-wide state:
-// the bypass push step asserts where the trace sink points, one step unsets the installed seams,
-// and the last group sets FABRIC_SKIP_PUSH.
+// one step unsets the installed seams, and the last group sets FABRIC_SKIP_PUSH.
 // The steps with pushes skipped come last and rewrite the weft placeholder file, so each commit differs from the last.
 func TestCommand_PushAndSyncFlow(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	t.Cleanup(func() { logger.SetDurableSinkDir("") })
 	prime := h.PrimeWorktree()
 	// beam is a pair that several steps share.
 	const beam = "beam"
@@ -85,31 +82,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 	}) {
 		return
 	}
-
-	// A real forked push child cannot be observed from a test binary, since it would re-exec the test binary.
-	// The synchronous bypass handler that the child runs is the deterministic proof that a supplied path is pushed.
-	t.Run("BypassPushAdvancesBothUpstreamsAndPointsTheTraceSinkAtItsHub", func(t *testing.T) {
-		warp, weft := h.PairCodeWorktree(beam), h.PairRecordsSibling(beam)
-		weftBranch := fabriclayout.RecordsBranchName(beam)
-		wantWarpSHA := gitkit.CommitFile(t, warp, "bypass.txt", "bypass\n", "code bypass push")
-		wantWeftSHA := gitkit.CommitFile(t, weft, filepath.Join(lymdirs.LymDirName, "placeholder"), "bypass push test", "weft bypass push")
-
-		code, output := runFabric(t, h.BoardDir(), "--warp-path", warp, "--weft-path", weft, "push")
-		if code != 0 {
-			t.Fatalf("Execute bypass push = %d; want 0\noutput: %s", code, output)
-		}
-
-		envelope.RequireOK(t, output)
-		if got := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+weftBranch); got != wantWeftSHA {
-			t.Errorf("weft bare %s = %s; want %s (the unpushed commit was not pushed)", weftBranch, got, wantWeftSHA)
-		}
-		if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+beam); got != wantWarpSHA {
-			t.Errorf("warp bare %s = %s; want %s", beam, got, wantWarpSHA)
-		}
-		if got, want := logger.TraceDir(), fabriclayout.HubLogsDir(h.Path); got != want {
-			t.Errorf("trace sink after bypass push = %q; want the test hub's %q", got, want)
-		}
-	})
 
 	// A removal holds a pair's teardown lock exclusive.
 	t.Run("PushSkipsUnderAHeldTeardownLockThenPushesBothSides", func(t *testing.T) {
@@ -175,12 +147,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 				return err
 			}
 		}
-		pushRequest := func(here fabriclayout.MachineNames) func() error {
-			return func() error {
-				_, err := fabricengine.CoalescePushRequest(fabriclayout.PushSpawn{WeftPath: records}, fabricengine.SyncOptions{}, here)
-				return err
-			}
-		}
 		takeOver := func() error {
 			_, err := fabricengine.TakeOverRun(h.Location, fabricengine.TakeOverRequest{Slug: beam, Subject: "beam", Machine: "oslo", Pair: pair, At: time.Now()})
 			return err
@@ -206,7 +172,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 			seam  fabriccore.RequiredSeam
 		}{
 			{"PushPairAnchored", noPaths, pushPair(fabriclayout.MachineNames{}), fabriccore.SeamRunRecordPaths},
-			{"CoalescePushRequest", noPaths, pushRequest(fabriclayout.MachineNames{}), fabriccore.SeamRunRecordPaths},
 			{"TakeOverRun", noPaths, takeOver, fabriccore.SeamRunRecordPaths},
 			{"ReadUpstreamTakeover", noPaths, readTakeover, fabriccore.SeamRunRecordPaths},
 			{"OriginRunStatus", noPaths, originStatus, fabriccore.SeamRunRecordPaths},
@@ -214,7 +179,6 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 			{"ReadUpstreamTakeover", noCodec, readTakeover, fabriccore.SeamStatusCodec},
 			{"OriginCodeTip", noCodec, codeTip, fabriccore.SeamStatusCodec},
 			{"PushPairAnchored", noCodec, pushPair(here), fabriccore.SeamStatusCodec},
-			{"CoalescePushRequest", noCodec, pushRequest(here), fabriccore.SeamStatusCodec},
 			{"TakeOverRun", noLocks, takeOver, fabriccore.SeamRunLocks},
 		} {
 			restore := tt.unset()
@@ -442,7 +406,7 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		}
 	})
 
-	// FABRIC_SKIP_PUSH stops the detached push child from doing any network work.
+	// FABRIC_SKIP_PUSH stops every push and every start of a pusher.
 	t.Run("WithPushesSkipped", func(t *testing.T) {
 		t.Setenv("FABRIC_SKIP_PUSH", "1")
 		weftConfigFile := filepath.Join(h.WeftBase, lymdirs.LymDirName, "placeholder")
@@ -468,7 +432,7 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		// "lym fabric sync" must commit _lym content even when the repo-wide fabric.yaml names only "_extra" as its pathspec.
 		// Build the sync pathspec from fabricengine.PathspecNames, which always contains "_lym",
 		// never from the raw Config.Dirs(), which would silently drop _lym.
-		// In the prime, sync hands the detached child the records side alone, so the record holds a single push_spawned entry.
+		// In the prime, sync hands the pusher the records side alone, so the record holds a single push_spawned entry.
 		t.Run("SyncStillCommitsLym_WhenRepoWidePathspecNamesOnlyAnotherPath", func(t *testing.T) {
 			hubforge.SeedFabricConfig(t, h, "branch_prefix: \"\"\npathspec: _extra\n")
 			if err := os.WriteFile(weftConfigFile, []byte("modified for sync regression"), 0o644); err != nil {
@@ -489,7 +453,7 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 			}
 		})
 
-		// In a task pair, sync hands the detached child both sides, one push_spawned entry each.
+		// In a task pair, sync hands the pusher both sides, one push_spawned entry each.
 		t.Run("SyncInATaskPairSpawnsBothSides", func(t *testing.T) {
 			pairLym := filepath.Join(h.PairRecordsSibling(beam), lymdirs.LymDirName)
 			if err := os.MkdirAll(pairLym, 0o755); err != nil {

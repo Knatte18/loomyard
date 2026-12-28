@@ -20,7 +20,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -48,7 +47,6 @@ func TestRootWiring(t *testing.T) {
 		{"dispatch from an uninitialized repo fails", checkUninitializedRepoDispatch},
 		{"root hook mints nothing under test", checkRootHookSuppressed},
 		{"root hook keeps the init log level", checkRootHookKeepsLevel},
-		{"root hook reads the pause slug", checkPauseSlugOverride},
 		{"root hook reads the detached child", checkDetachedChild},
 		{"only a run's own verbs are marked", checkRunCommandMarks},
 		{"every hidden hook verb skips the stencil seed", checkHookVerbsSkipStencilSeed},
@@ -137,68 +135,24 @@ func checkRootHookKeepsLevel(t *testing.T) {
 	}
 }
 
-// checkPauseSlugOverride asserts the pause slug the root hook reads:
-// a set flag's value, empty included, and nil for an unset or undeclared flag.
-func checkPauseSlugOverride(t *testing.T) {
+// checkDetachedChild asserts the gate behaviour the root hook reads off the hidden flags:
+// a set board flag holds the hub scope.
+func checkDetachedChild(t *testing.T) {
 	tests := []struct {
 		name     string
 		declared bool
 		args     []string
-		want     *string
-	}{
-		{"SetToSlug", true, []string{"--pause-slug", "child"}, ptr("child")},
-		{"SetToEmpty", true, []string{"--pause-slug="}, ptr("")},
-		{"DeclaredButUnset", true, nil, nil},
-		{"NotDeclared", false, nil, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cmd := &cobra.Command{Use: "push"}
-			if tt.declared {
-				cmd.Flags().String(fabriclayout.PauseSlugFlag, "", "")
-			}
-			if err := cmd.ParseFlags(tt.args); err != nil {
-				t.Fatalf("ParseFlags(%q): %v", tt.args, err)
-			}
-			got := pauseSlugOverride(cmd)
-			switch {
-			case got == nil && tt.want == nil:
-			case got == nil || tt.want == nil:
-				t.Errorf("pauseSlugOverride = %v; want %v", got, tt.want)
-			case *got != *tt.want:
-				t.Errorf("pauseSlugOverride = %q; want %q", *got, *tt.want)
-			}
-		})
-	}
-}
-
-// checkDetachedChild asserts the gate behaviour the root hook reads off the hidden flags:
-// a set pause-slug or deferrable flag defers;
-// a set deferrable flag also holds the hub scope;
-// a set parent-locked flag is read beside a pause slug.
-func checkDetachedChild(t *testing.T) {
-	tests := []struct {
-		name     string
-		declared []string
-		args     []string
 		want     tendercli.DetachedChild
 	}{
-		{"PauseSlugSet", []string{fabriclayout.PauseSlugFlag}, []string{"--pause-slug", "child"}, tendercli.DetachedChild{Deferrable: true}},
-		{"DeferrableSet", []string{boardengine.DeferrableSyncFlag}, []string{"--deferrable"}, tendercli.DetachedChild{Deferrable: true, HubScope: true}},
-		{"BoardPusherSet", []string{fabriclayout.PusherBoardFlag}, []string{"--board"}, tendercli.DetachedChild{Deferrable: true, HubScope: true}},
-		{"ParentLockedBesidePauseSlug", []string{fabriclayout.PauseSlugFlag, fabriclayout.ParentLockedFlag}, []string{"--pause-slug=child", "--parent-locked"}, tendercli.DetachedChild{Deferrable: true, ParentLocked: true}},
-		{"DeclaredButUnset", []string{fabriclayout.PauseSlugFlag, boardengine.DeferrableSyncFlag, fabriclayout.ParentLockedFlag}, nil, tendercli.DetachedChild{}},
-		{"NotDeclared", nil, nil, tendercli.DetachedChild{}},
+		{"BoardPusherSet", true, []string{"--board"}, tendercli.DetachedChild{HubScope: true}},
+		{"DeclaredButUnset", true, nil, tendercli.DetachedChild{}},
+		{"NotDeclared", false, nil, tendercli.DetachedChild{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := &cobra.Command{Use: "push"}
-			for _, name := range tt.declared {
-				if name == fabriclayout.PauseSlugFlag {
-					cmd.Flags().String(name, "", "")
-				} else {
-					cmd.Flags().Bool(name, false, "")
-				}
+			cmd := &cobra.Command{Use: "pusher"}
+			if tt.declared {
+				cmd.Flags().Bool(fabriclayout.PusherBoardFlag, false, "")
 			}
 			if err := cmd.ParseFlags(tt.args); err != nil {
 				t.Fatalf("ParseFlags(%q): %v", tt.args, err)
@@ -854,9 +808,4 @@ func selectorName(expr ast.Expr) string {
 		return ""
 	}
 	return pkg.Name + "." + selector.Sel.Name
-}
-
-// ptr returns a pointer to a copy of s.
-func ptr(s string) *string {
-	return &s
 }

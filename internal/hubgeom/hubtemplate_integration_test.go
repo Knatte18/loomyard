@@ -8,7 +8,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
 // The slugs of the pairs geometryHub holds.
@@ -33,18 +32,8 @@ var geometryHub = &hubforge.Registration{
 	Build: func(tb testing.TB, h *hubforge.Hub) {
 		tb.Helper()
 		hubforge.AddPairWith(tb, h, templateBeam, fabricengine.AddOptions{Beam: true})
-		beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(h.Location, templateBeam))
-		if err != nil {
-			tb.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-		}
 		for _, slug := range []string{templateBeamTaskA, templateBeamTaskB, templateBeamTaskC} {
-			added, err := h.Topology.Add(beamLocation, slug, fabricengine.AddOptions{})
-			if err != nil {
-				tb.Fatalf("Add(%q) from the beam pair: %v", slug, err)
-			}
-			if _, err := fabricengine.CoalescePushBothAt(added.Path, fabricengine.RecordsWorktreePath(h.Location, slug), fabricengine.SyncOptions{}); err != nil {
-				tb.Fatalf("push the pair %q: %v", slug, err)
-			}
+			hubforge.AddPairWith(tb, h, slug, fabricengine.AddOptions{Parent: templateBeam})
 		}
 	},
 }

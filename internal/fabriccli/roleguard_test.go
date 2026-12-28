@@ -1,6 +1,6 @@
 // roleguard_test.go pins the fabric command tree's sandboxed-role guard: which subcommands a task-session role may run,
 // which strand names the guard lets through, which directories a task role may run a mutating verb in,
-// and which bench pairs a research, groundwork or driver run's darn writer may add, remove and push.
+// and which bench pairs a research, groundwork or driver run's darn writer may add and remove.
 
 package fabriccli_test
 
@@ -258,55 +258,6 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		}
 	})
 
-	t.Run("a push's path flags pass only for the role's own pair or a pair under its own sandbox root", func(t *testing.T) {
-		t.Setenv(agentname.StrandNameEnv, weaver)
-		hubs := t.TempDir()
-		recordShortname(t, hubs, "ly")
-		own := fakeWorktree(t, hubs, "slug")
-		ownSandboxHub := sandboxHubDir(t, own)
-		other := fakeWorktree(t, hubs, "other")
-		otherHubs := t.TempDir()
-		recordShortname(t, otherHubs, "zz")
-		sameSlugInOtherHub := fakeWorktree(t, otherHubs, "slug")
-
-		tests := []struct {
-			name     string
-			weftPath string
-			warpPath string
-			refused  bool
-		}{
-			{"OwnPair", own + weftname.Suffix, own, false},
-			{"OwnRecordsSiblingAlone", own + weftname.Suffix, "", false},
-			{"PairUnderOwnSandboxRoot", filepath.Join(ownSandboxHub, "t1"+weftname.Suffix), filepath.Join(ownSandboxHub, "t1"), false},
-			{"AnotherWorktreesPair", other + weftname.Suffix, other, true},
-			{"OwnRecordsSiblingWithAnotherWorktree", own + weftname.Suffix, other, true},
-			{"SameSlugPairInAnotherHub", sameSlugInOtherHub + weftname.Suffix, sameSlugInOtherHub, true},
-			{"PathsOutsideAnyHub", t.TempDir(), t.TempDir(), true},
-		}
-		for _, tt := range tests {
-			args := []string{"push"}
-			if tt.weftPath != "" {
-				args = append(args, "--weft-path", tt.weftPath)
-			}
-			if tt.warpPath != "" {
-				args = append(args, "--warp-path", tt.warpPath)
-			}
-			code, out := runUnderParent(t, args...)
-			if refused := strings.Contains(out, refusalMarker); refused != tt.refused {
-				t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, weaver, refused, tt.refused, out)
-			}
-			if tt.refused && code != 1 {
-				t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, args, weaver, code)
-			}
-		}
-
-		for _, args := range [][]string{{"add", "slug", "--warp-path", "x"}, {"clone", "u", "--warp-path", "x"}, {"status", "--weft-path", "x"}} {
-			if code, out := runUnderParent(t, args...); code != 1 || !strings.Contains(out, refusalMarker) {
-				t.Errorf("%v under %s = %d, output %s; want a guard refusal", args, weaver, code, out)
-			}
-		}
-	})
-
 	t.Run("a task role runs mutating verbs only in a hub under its own worktree's sandbox root", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, weaver)
 		hubs := t.TempDir()
@@ -421,10 +372,6 @@ func TestSandboxedRoleGuard(t *testing.T) {
 				t.Errorf("%s: clone --into %s refused = %v; want %v; output: %s", tt.name, tt.into, refused, tt.refused, out)
 			}
 		}
-
-		if code, out := runUnderParentIn(t, ownSandboxHub, "pull", "--weft-path", "/x"); code != 1 || !strings.Contains(out, "refuses the path flags") {
-			t.Errorf("pull --weft-path from the own sandbox hub = %d, output %s; want the path-flag refusal", code, out)
-		}
 	})
 
 	t.Run("a research, groundwork or driver run's darn writer adds and removes only its own bench pairs, from its task worktree", func(t *testing.T) {
@@ -491,31 +438,6 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			}
 			if tt.refused && code != 1 {
 				t.Errorf("%s: %v under %s = %d; want exit 1", tt.name, tt.args, tt.strand, code)
-			}
-		}
-
-		bench := fakeWorktree(t, filepath.Dir(research), "slug-b1")
-		battenNamedBench := fakeWorktree(t, filepath.Dir(research), "slug-b3")
-		lightBench := fakeWorktree(t, filepath.Dir(light), "slug-b1")
-		otherHubBench := fakeWorktree(t, filepath.Dir(benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.ResearchProfile)), "slug-b1")
-		recordShortname(t, filepath.Dir(otherHubBench), "zz")
-		pushTests := []struct {
-			name    string
-			strand  string
-			pair    string
-			refused bool
-		}{
-			{"WritersBenchPair", writer, bench, false},
-			{"BenchPairInAnotherHub", writer, otherHubBench, true},
-			{"BenchSlugUnderAnotherRole", weaver, bench, true},
-			{"WriterOnAnotherProfile", writer, lightBench, true},
-			{"BenchSlugABattenRunNames", writer, battenNamedBench, true},
-		}
-		for _, tt := range pushTests {
-			t.Setenv(agentname.StrandNameEnv, tt.strand)
-			args := []string{"push", "--weft-path", tt.pair + weftname.Suffix, "--warp-path", tt.pair}
-			if _, out := runUnderParent(t, args...); strings.Contains(out, refusalMarker) != tt.refused {
-				t.Errorf("%s: %v under %s refused = %v; want %v; output: %s", tt.name, args, tt.strand, !tt.refused, tt.refused, out)
 			}
 		}
 	})

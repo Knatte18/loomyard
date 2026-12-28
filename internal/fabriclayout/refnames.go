@@ -133,15 +133,6 @@ func OriginRecordSlug(subject string) (string, bool) {
 // DefaultCommitMessage is the commit message for a weft commit that does not need a custom one.
 const DefaultCommitMessage = "weft sync"
 
-const (
-	// PauseSlugFlag is the hidden flag naming the slug a push child's network calls are held under; empty for the prime.
-	PauseSlugFlag = "pause-slug"
-	// TeardownSlugFlag is the hidden fabric flag that tells a detached push child the pair whose teardown it yields to.
-	TeardownSlugFlag = "teardown-slug"
-	// ParentLockedFlag is the hidden flag marking a child spawned under a held parent lock; it never exits for coverage.
-	ParentLockedFlag = "parent-locked"
-)
-
 // The flags of the hidden `loom pusher` verb.
 const (
 	// PusherWorktreeFlag names a worktree of the hub: the code worktree of a records target, or any hub worktree otherwise.

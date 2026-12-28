@@ -92,8 +92,6 @@
 // Any other process runs an operator's verb from a terminal or a script, and its gate lets every live entry pass.
 // Its network calls are still marked in flight, so a pause's grace still waits for them.
 // The gate installs nothing outside a hub.
-// A `Deferrable` child that is not `ParentLocked` installs a deferring gate.
-// That gate exits the child under a pause instead of parking it.
 // A `HubScope` child is held under the empty slug,
 // so only a hub entry holds it, whichever worktree spawned it.
 //

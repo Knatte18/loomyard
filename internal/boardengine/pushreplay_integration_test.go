@@ -126,8 +126,8 @@ func pairPushRows(t *testing.T) {
 		gitkit.CommitOnBare(t, h.RecordsBare, branch, "notes/up.md", "up\n", "upstream work")
 		h.end(t, slug)
 
-		if _, err := fabricengine.CoalescePushRequest(fabriclayout.PushSpawn{WeftPath: records}, noSleep, fabriclayout.MachineNames{}); err != nil {
-			t.Fatalf("CoalescePushRequest() error = %v; want nil", err)
+		if _, err := fabricengine.PushPairAnchored(h.Location, noSleep, unbounded); err != nil {
+			t.Fatalf("PushPairAnchored() of the prime error = %v; want nil", err)
 		}
 
 		if got := gitkit.Git(t, h.RecordsBare, "ls-tree", "--name-only", tipOf(t, h.RecordsBare, branch), statusRel); got != statusRel {

@@ -9,7 +9,7 @@ A teardown's push of a weft branch it archives and deletes goes with no code bra
 `internal/runpusher`'s `doc.go` holds the pusher's targets, timing, retries, stops and pause rules.
 
 - A pair's records push carries the code branch rebase-free under fabric's absorbing push lock,
-  in `lym fabric push` too (`coalescePushSides`).
+  in `lym fabric push` too (`PushPairAnchored`).
 - The push is never left to an agent, no transition waits for it, and no detached push spawn pushes in its own flow.
 - Every detached pusher process starts through `internal/pusherspawn`, which sends its standard error to the target's
   stderr file, so a takeover of a stalled pusher finds its goroutine stacks whoever started it.
@@ -42,7 +42,7 @@ A teardown's push of a weft branch it archives and deletes goes with no code bra
 A pair made over a branch origin already holds carries the review mark in its origin record.
 Both its branches carry another author's branch name, so nothing of it goes to origin:
 
-- `PushPairAnchored` and `coalescePushSides` push neither side, and the pair's pusher never starts.
+- `PushPairAnchored` pushes neither side, and the pair's pusher never starts.
 - Its records branch is forked from the hub's own, never taken from origin's branch of that name.
 - The origin reconcile judges none of its branches.
 - Every removal of it is local, whatever the request asks, and no verb archives or deletes a branch on origin for it.
