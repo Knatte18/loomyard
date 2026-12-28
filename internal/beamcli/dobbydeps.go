@@ -449,8 +449,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return openDobbyWatch(dobbyWatchDirs(prime, pause.RecordPath, boardDir, hibernateRequestPath))
 		},
 		CheckBinary: selfexec.New().CheckWith, Reexec: selfexec.New().Reexec,
-		// A watcher of its own, so its sightings never count toward the re-exec's two.
-		BinaryReplaced: selfexec.New().Replaced,
+		BinaryReplaced: replacedAheadOfReexec(),
 		ProbeInterval:  probe,
 		Owner: func() (string, bool, error) {
 			read, err := owners()

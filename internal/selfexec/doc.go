@@ -12,10 +12,11 @@
 // For a lookup that only reads the binary, such as a build identity or a commit label, use os.Executable.
 // A shell command that names a bare `lym` cannot carry the path, so EnvWithLymFirst puts the binary first on its PATH.
 //
-// A Watcher keeps the executable path that New resolved.
+// A Watcher keeps the executable path that New or NewFor resolved.
 // Never re-resolve it, because on Linux a replaced binary's /proc/self/exe names a deleted file.
 // A changed identity is acted on only when it is seen on two consecutive checks,
 // so a binary caught mid-write is not exec'd.
+// Replaced answers by the same rule and execs nothing, for a process that ends itself on a replaced binary.
 // RunsInstalled tells from one reading whether the installed binary is the one running, and execs nothing.
 // After a failed exec, no later check execs for that identity again.
 // Reexec execs the recorded path whether it changed or not, for a process that must end its own image.
@@ -25,7 +26,9 @@
 //
 // Two guards keep the helper from replacing the wrong process.
 // Under go test an exec returns an error instead of replacing the process, so a test binary is never replaced.
-// On Windows there is no exec: every Check reads as unchanged and the process keeps running.
+// On Windows there is no exec: Check does nothing, CanReexec answers false and the process keeps running.
+// Replaced and RunsInstalled answer there as on any platform,
+// so a process that waits for its own re-exec asks CanReexec first.
 //
 // Call Check or CheckWith from the process's own poll;
 // the package adds no wake of its own (PATTERN-daemon-wakeups).

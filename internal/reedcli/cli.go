@@ -5,7 +5,6 @@ package reedcli
 import (
 	"context"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
@@ -76,10 +75,10 @@ type reedCLI struct {
 	// nil means the default timing.
 	watchdogTiming *watchdogTiming
 
-	// watchdogExeStat and respawnWatchdog are test seams for the daemon's retirement when its binary is replaced.
-	// nil means a stat of this process's own binary and the real watchdog spawn.
-	watchdogExeStat func() (os.FileInfo, error)
-	respawnWatchdog func(hubPath, tmuxPath, shellPath string, suppress bool)
+	// watchdogExecutable and respawnWatchdog are test seams for the daemon's retirement when its binary is replaced.
+	// nil means the path of this process's own binary and the real watchdog spawn.
+	watchdogExecutable func() (string, error)
+	respawnWatchdog    func(hubPath, tmuxPath, shellPath string, suppress bool)
 
 	// watchdogListSessions is the test seam for the daemon's session listing.
 	// nil means the real listing.

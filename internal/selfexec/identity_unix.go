@@ -5,10 +5,17 @@
 package selfexec
 
 import (
+	"errors"
 	"os"
 	"syscall"
 	"testing"
 )
+
+// platformExecs is whether a process can replace itself with another binary on this platform.
+const platformExecs = true
+
+// errNoFileIdentity reports a file whose stat holds no device and inode.
+var errNoFileIdentity = errors.New("selfexec: the file's stat holds no identity")
 
 // statIdentity reads the device, inode, size and modification time of the file at path.
 func statIdentity(path string) (identity, error) {

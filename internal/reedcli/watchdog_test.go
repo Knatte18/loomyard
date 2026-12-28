@@ -633,97 +633,6 @@ func TestConsumeDiscoverSignal(t *testing.T) {
 	}
 }
 
-func TestExeReplaced(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	statOf := func(t *testing.T, path string) os.FileInfo {
-		t.Helper()
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatalf("stat %s: %v", path, err)
-		}
-		return info
-	}
-	tests := []struct {
-		name string
-		// outcome builds, over files it creates under dir, the start, now and statErr the comparison is called with.
-		outcome func(t *testing.T, dir string) (start, now os.FileInfo, statErr error)
-		want    bool
-	}{
-		{
-			name: "the same unchanged file",
-			outcome: func(t *testing.T, dir string) (os.FileInfo, os.FileInfo, error) {
-				path := filepath.Join(dir, "lym")
-				if err := os.WriteFile(path, []byte("a"), 0o755); err != nil {
-					t.Fatalf("write: %v", err)
-				}
-				return statOf(t, path), statOf(t, path), nil
-			},
-			want: false,
-		},
-		{
-			name: "a stat error",
-			outcome: func(t *testing.T, dir string) (os.FileInfo, os.FileInfo, error) {
-				path := filepath.Join(dir, "lym")
-				if err := os.WriteFile(path, []byte("a"), 0o755); err != nil {
-					t.Fatalf("write: %v", err)
-				}
-				return statOf(t, path), nil, errors.New("binary missing mid-build")
-			},
-			want: false,
-		},
-		{
-			name: "a nil baseline",
-			outcome: func(t *testing.T, dir string) (os.FileInfo, os.FileInfo, error) {
-				path := filepath.Join(dir, "lym")
-				if err := os.WriteFile(path, []byte("a"), 0o755); err != nil {
-					t.Fatalf("write: %v", err)
-				}
-				return nil, statOf(t, path), nil
-			},
-			want: false,
-		},
-		{
-			name: "a different file",
-			outcome: func(t *testing.T, dir string) (os.FileInfo, os.FileInfo, error) {
-				first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
-				for _, path := range []string{first, second} {
-					if err := os.WriteFile(path, []byte("a"), 0o755); err != nil {
-						t.Fatalf("write: %v", err)
-					}
-				}
-				return statOf(t, first), statOf(t, second), nil
-			},
-			want: true,
-		},
-		{
-			name: "the same file with its modification time moved",
-			outcome: func(t *testing.T, dir string) (os.FileInfo, os.FileInfo, error) {
-				path := filepath.Join(dir, "lym")
-				if err := os.WriteFile(path, []byte("a"), 0o755); err != nil {
-					t.Fatalf("write: %v", err)
-				}
-				start := statOf(t, path)
-				later := start.ModTime().Add(time.Hour)
-				if err := os.Chtimes(path, later, later); err != nil {
-					t.Fatalf("chtimes: %v", err)
-				}
-				return start, statOf(t, path), nil
-			},
-			want: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			start, now, statErr := tt.outcome(t, t.TempDir())
-			if got := exeReplaced(start, now, statErr); got != tt.want {
-				t.Errorf("exeReplaced = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 // listerEnv is what a scripted session lister sees on one call.
 type listerEnv struct {
 	// call is this lister call's 1-based number.
@@ -748,10 +657,14 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 		lockWasFree      bool
 	}
 	tests := []struct {
-		name        string
-		holdLock    bool
-		replacedExe bool
-		idleCycles  int
+		name     string
+		holdLock bool
+		// binaryWrites is how many cycles, from the first on, find the daemon's binary written to since the cycle before.
+		binaryWrites int
+		// write is the change each of the binaryWrites cycles makes to the daemon's binary;
+		// nil is a write of another size.
+		write      func(path string) error
+		idleCycles int
 		// lister answers each session listing; nil answers idle.
 		lister func(env listerEnv) []string
 		// A row with neither failWatch nor closedWatch uses the real discover signal watch, where it opens.
@@ -763,6 +676,8 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 		// and the test then cancels it.
 		wantRunning  bool
 		wantRespawns int
+		// wantCalls is the exact number of lister calls; 0 leaves it unchecked.
+		wantCalls int32
 		// wantNoCallsAfterGone asserts the lister is never called after the call that found the marker consumed.
 		wantNoCallsAfterGone bool
 		wantTrace            []string
@@ -770,9 +685,24 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 	}{
 		{name: "lock already held", holdLock: true, idleCycles: watchdogHubIdleCycles},
 		{
-			name: "binary replaced, every listing affirmative", replacedExe: true, idleCycles: watchdogHubIdleCycles,
+			name: "binary replaced, every listing affirmative", binaryWrites: 1, idleCycles: watchdogHubIdleCycles,
+			write: func(path string) error {
+				info, err := os.Stat(path)
+				if err != nil {
+					return err
+				}
+				later := info.ModTime().Add(time.Hour)
+				return os.Chtimes(path, later, later)
+			},
 			lister:       func(listerEnv) []string { return live },
 			wantRespawns: 1,
+			wantTrace:    []string{"reed: watchdog retired"},
+		},
+		{
+			name: "binary still being written for three cycles", binaryWrites: 3, idleCycles: watchdogHubIdleCycles,
+			lister:       func(listerEnv) []string { return live },
+			wantRespawns: 1,
+			wantCalls:    4,
 			wantTrace:    []string{"reed: watchdog retired"},
 		},
 		{
@@ -856,14 +786,28 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 			wantNoTrace:          []string{"successor was spawned"},
 		},
 		{
-			name: "binary replaced, idle cycle listing and idle re-check", replacedExe: true, idleCycles: manyCycles,
+			name: "binary replaced, idle cycle listing and idle re-check", binaryWrites: 1, idleCycles: manyCycles,
+			write: func(path string) error {
+				info, err := os.Stat(path)
+				if err != nil {
+					return err
+				}
+				sibling := path + ".new"
+				if err := os.WriteFile(sibling, make([]byte, info.Size()), 0o755); err != nil {
+					return err
+				}
+				if err := os.Chtimes(sibling, info.ModTime(), info.ModTime()); err != nil {
+					return err
+				}
+				return os.Rename(sibling, path)
+			},
 			wantTrace:   []string{"retires on a replaced binary with no successor"},
 			wantNoTrace: []string{"watchdog retired", "successor was spawned"},
 		},
 		{
-			name: "binary replaced, idle cycle listing and affirmative re-check", replacedExe: true, idleCycles: manyCycles,
+			name: "binary replaced, idle cycle listing and affirmative re-check", binaryWrites: 1, idleCycles: manyCycles,
 			lister: func(env listerEnv) []string {
-				if env.call > 1 {
+				if env.call > 2 {
 					return live
 				}
 				return idle
@@ -893,16 +837,13 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 				t.Cleanup(func() { held.Release() })
 			}
 
-			firstBinary, secondBinary := filepath.Join(hub, "first"), filepath.Join(hub, "second")
-			for _, path := range []string{firstBinary, secondBinary} {
-				if err := os.WriteFile(path, []byte("a"), 0o755); err != nil {
-					t.Fatalf("write binary: %v", err)
-				}
+			binary := filepath.Join(hub, "lym")
+			if err := os.WriteFile(binary, []byte("a"), 0o755); err != nil {
+				t.Fatalf("write binary: %v", err)
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			stats := 0
 			var respawns []respawnCall
 			var calls, goneCall atomic.Int32
 			var stopWritten atomic.Bool
@@ -917,14 +858,8 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 			}
 			timing := watchdogTiming{DiscoveryCycle: time.Millisecond, DiscoveryCeiling: time.Millisecond, StopFloor: time.Millisecond, IdleCycles: tt.idleCycles, OrphanGoneCycles: 1000}
 			c := &reedCLI{
-				watchdogTiming: &timing,
-				watchdogExeStat: func() (os.FileInfo, error) {
-					stats++
-					if stats == 1 || !tt.replacedExe {
-						return os.Stat(firstBinary)
-					}
-					return os.Stat(secondBinary)
-				},
+				watchdogTiming:     &timing,
+				watchdogExecutable: func() (string, error) { return binary, nil },
 				respawnWatchdog: func(hubPath, tmux, shell string, suppress bool) {
 					probe, acquired, err := lock.TryAcquireWriteLock(lockPath)
 					if err == nil && acquired {
@@ -939,6 +874,18 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 						goneCall.CompareAndSwap(0, int32(call.call))
 					}
 					call.goneCall = int(goneCall.Load())
+					if call.call <= tt.binaryWrites {
+						var err error
+						if tt.write != nil {
+							err = tt.write(binary)
+						} else {
+							// Each write leaves another size, so no two of them read alike on a coarse clock.
+							err = os.WriteFile(binary, make([]byte, 1+call.call), 0o755)
+						}
+						if err != nil {
+							t.Errorf("write binary: %v", err)
+						}
+					}
 					if tt.lister == nil {
 						return idle, nil
 					}
@@ -996,6 +943,9 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 				if respawns[0] != want {
 					t.Errorf("respawn call = %+v, want %+v", respawns[0], want)
 				}
+			}
+			if tt.wantCalls != 0 && calls.Load() != tt.wantCalls {
+				t.Errorf("lister calls = %d, want %d", calls.Load(), tt.wantCalls)
 			}
 			if tt.wantNoCallsAfterGone && calls.Load() != goneCall.Load() {
 				t.Errorf("lister calls = %d, want none after the call that found the marker consumed (%d)", calls.Load(), goneCall.Load())

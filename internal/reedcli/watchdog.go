@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
@@ -642,46 +643,6 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 // It means the daemon must retire and be respawned.
 var errWatchdogBinaryReplaced = errors.New("reed: the watchdog's binary was replaced")
 
-// exeReplaced reports whether the binary at the daemon's path is no longer the one it started from.
-// A nil start (no baseline) or a non-nil statErr reports false, so a binary missing mid-build never retires the daemon.
-// Otherwise it reports true when now is not the same file as start, or when its modification time differs from start's.
-func exeReplaced(start, now os.FileInfo, statErr error) bool {
-	if start == nil || statErr != nil {
-		return false
-	}
-	return !os.SameFile(start, now) || !now.ModTime().Equal(start.ModTime())
-}
-
-// exeWatch returns a check that reports whether the binary that stat describes was replaced since the call to exeWatch.
-// A failed stat, at startup or in the check, logs at Debug and counts as unchanged.
-func exeWatch(stat func() (os.FileInfo, error)) func() bool {
-	baseline, err := stat()
-	if err != nil {
-		logger.Debug("reed: could not stat the watchdog's binary at startup; it will not retire on a replaced binary", "err", err)
-		baseline = nil
-	}
-	return func() bool {
-		now, err := stat()
-		if err != nil {
-			logger.Debug("reed: could not stat the watchdog's binary; treating it as unchanged", "err", err)
-		}
-		return exeReplaced(baseline, now, err)
-	}
-}
-
-// ownExecutableStat returns a stat function for the path this process started from, resolved once at the call.
-// On Linux, a replaced binary's /proc/self/exe link names a deleted file,
-// so re-resolving the path per stat would stat a path that no longer exists.
-func ownExecutableStat() func() (os.FileInfo, error) {
-	path, pathErr := os.Executable()
-	return func() (os.FileInfo, error) {
-		if pathErr != nil {
-			return nil, pathErr
-		}
-		return os.Stat(path)
-	}
-}
-
 // validateWatchdogFlags returns an error when --hub-path is empty or not absolute, or when --tmux is empty.
 // --shell is accepted and never validated.
 //
@@ -797,13 +758,12 @@ is a real diagnosis path: its diagnostics land in the hub's durable log
 directory, and the foreground run honours -v, -vv, LYM_LOG_LEVEL and
 LYM_LOG_FILE like every other verb.
 
-The daemon retires when the lym binary it was started from is replaced,
-checked on each discovery tick, and respawns only while the hub has a session,
-so a deploy never leaves it laying out sessions with stale render code. The
-last reed down asks the daemon to stop; it exits at its next cycle once no
-session is left. A daemon started before this check
-existed carries none and is ended once by hand after the deploy; the next
-reed up, attach or resume spawns a successor that has it.
+The daemon retires when the lym binary it was started from is replaced, once
+two discovery ticks in a row read the same new binary, so never on one still
+being written. It respawns only while the hub has a session, so a deploy
+never leaves it laying out sessions with stale render code. The last reed
+down asks the daemon to stop; it exits at its next cycle once no session is
+left.
 
 A detached daemon's stderr reaches nothing, so its Debug trace reaches only
 the durable log directory. Two routes give a Debug trace of the daemon: run
@@ -858,9 +818,9 @@ Example:
 			if c.watchdogTiming != nil {
 				timing = *c.watchdogTiming
 			}
-			exeStat := c.watchdogExeStat
-			if exeStat == nil {
-				exeStat = ownExecutableStat()
+			executable := c.watchdogExecutable
+			if executable == nil {
+				executable = os.Executable
 			}
 			list := c.watchdogListSessions
 			if list == nil {
@@ -887,7 +847,7 @@ Example:
 					now:    time.Now,
 				}
 			}
-			err = runWatchdogLoop(cmd.Context(), hubPath, tmuxPath, shellPath, timing, openWatch, list, exeWatch(exeStat), bar)
+			err = runWatchdogLoop(cmd.Context(), hubPath, tmuxPath, shellPath, timing, openWatch, list, selfexec.NewFor(executable).Replaced, bar)
 			if errors.Is(err, errWatchdogBinaryReplaced) {
 				// The successor's lock race is lost while this process still holds the lock, so release it first;
 				// the deferred release that follows is a no-op on an unlocked flock.

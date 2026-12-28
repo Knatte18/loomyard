@@ -38,7 +38,9 @@ func TestWatcher_Check(t *testing.T) {
 	tests := []struct {
 		name string
 		// steps[0] is the start identity; each later step answers one Check.
-		steps    []statStep
+		steps []statStep
+		// noExec stands for a platform that cannot replace a process.
+		noExec   bool
 		execErr  error
 		wantExec int
 		wantWarn int
@@ -55,6 +57,8 @@ func TestWatcher_Check(t *testing.T) {
 		{name: "a failed stat between two changed checks never execs", steps: []statStep{idOf(1), idOf(2), statFailed, idOf(2)}},
 		{name: "a failed exec keeps running and is not called again for that identity", steps: []statStep{idOf(1), idOf(2), idOf(2), idOf(2), idOf(2)}, execErr: execFailure, wantExec: 1, wantWarn: 1},
 		{name: "a later different identity after a failed one execs again after two checks", steps: []statStep{idOf(1), idOf(2), idOf(2), idOf(3), idOf(3)}, execErr: execFailure, wantExec: 2, wantWarn: 2},
+		{name: "a platform with no exec never execs", noExec: true, steps: []statStep{idOf(1), idOf(2), idOf(2)}},
+		{name: "Replaced answers true on the second sighting on a platform with no exec", noExec: true, replaced: true, steps: []statStep{idOf(1), idOf(2), idOf(2)}, wantAnswers: []bool{false, true}, wantInfo: 1},
 		{name: "Replaced answers false for an unchanged identity", replaced: true, steps: []statStep{idOf(1), idOf(1), idOf(1)}, wantAnswers: []bool{false, false}},
 		{name: "Replaced answers false for a change seen once", replaced: true, steps: []statStep{idOf(1), idOf(2)}, wantAnswers: []bool{false}},
 		{name: "Replaced answers true on the second sighting and logs once", replaced: true, steps: []statStep{idOf(1), idOf(2), idOf(2)}, wantAnswers: []bool{false, true}, wantInfo: 1},
@@ -82,6 +86,7 @@ func TestWatcher_Check(t *testing.T) {
 				return tt.execErr
 			}
 			w := newWatcher("/bin/self", stat, exec)
+			w.noExec = tt.noExec
 			var answers []bool
 			var beforeCalls int
 			var failedErrs []error
@@ -99,7 +104,7 @@ func TestWatcher_Check(t *testing.T) {
 			if !reflect.DeepEqual(answers, tt.wantAnswers) {
 				t.Fatalf("answers = %v, want %v", answers, tt.wantAnswers)
 			}
-			if want := tt.steps[0].err == nil; w.CanReexec() != want {
+			if want := tt.steps[0].err == nil && !tt.noExec; w.CanReexec() != want {
 				t.Errorf("CanReexec() = %t; want %t", w.CanReexec(), want)
 			}
 			if got := strings.Count(buf.String(), "the binary changed on disk"); got != tt.wantInfo+tt.wantExec {

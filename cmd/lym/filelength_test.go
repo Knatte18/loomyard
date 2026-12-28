@@ -27,7 +27,7 @@ var fileLengthRoots = scankit.SourceRoots()
 var fileLengthRatchet = map[string]int{
 	"internal/battencli/wire.go":              1593,
 	"internal/battenshed/innerrun.go":         1145,
-	"internal/beamcli/dobbydeps.go":           1004,
+	"internal/beamcli/dobbydeps.go":           1003,
 	"internal/boardcli/cli.go":                1402,
 	"internal/creelengine/verbs.go":           1324,
 	"internal/driftengine/verify.go":          1313,

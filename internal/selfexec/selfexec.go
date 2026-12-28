@@ -17,9 +17,6 @@ type identity struct {
 	modTimeNanos int64
 }
 
-// errNoFileIdentity reports a platform that gives a file no comparable identity.
-var errNoFileIdentity = errors.New("selfexec: no file identity on this platform")
-
 // errNoExecutable reports a running executable that never resolved.
 var errNoExecutable = errors.New("selfexec: the running executable did not resolve")
 
@@ -32,6 +29,9 @@ type Watcher struct {
 	path string
 	stat func(string) (identity, error)
 	exec func(path string, argv, env []string) error
+
+	// noExec is true on a platform that cannot replace a process; Check then never execs.
+	noExec bool
 
 	// hasStart is false when the start identity could not be recorded; Check then never execs.
 	hasStart bool
@@ -47,23 +47,31 @@ type Watcher struct {
 }
 
 // New returns a Watcher for the running executable, resolved once now.
-// A failure is only logged, and yields a Watcher whose Check never execs.
+// A failure is only logged, and yields a Watcher that never sees a change.
 func New() *Watcher {
-	path, err := os.Executable()
+	return NewFor(os.Executable)
+}
+
+// NewFor returns a Watcher for the binary at the path executable resolves, called once now.
+// A failure is only logged, and yields a Watcher that never sees a change.
+func NewFor(executable func() (string, error)) *Watcher {
+	path, err := executable()
 	if err != nil {
-		logger.Debug("selfexec: could not resolve the executable; it will not re-exec on a replaced binary", "err", err)
+		logger.Debug("selfexec: could not resolve the executable; a replaced binary will go unnoticed", "err", err)
 		return &Watcher{}
 	}
-	return newWatcher(path, statIdentity, execSelf)
+	w := newWatcher(path, statIdentity, execSelf)
+	w.noExec = !platformExecs
+	return w
 }
 
 // newWatcher returns a Watcher for the binary at path, where stat gives a file's identity and exec replaces the process.
-// A failure to read the start identity is only logged, and yields a Watcher whose Check never execs.
+// A failure to read the start identity is only logged, and yields a Watcher that never sees a change.
 func newWatcher(path string, stat func(string) (identity, error), exec func(path string, argv, env []string) error) *Watcher {
 	w := &Watcher{path: path, stat: stat, exec: exec}
 	start, err := stat(path)
 	if err != nil {
-		logger.Debug("selfexec: could not stat the executable at startup; it will not re-exec on a replaced binary", "path", path, "err", err)
+		logger.Debug("selfexec: could not stat the executable at startup; a replaced binary will go unnoticed", "path", path, "err", err)
 		return w
 	}
 	w.start = start
@@ -85,7 +93,11 @@ func (w *Watcher) Check() {
 // failed receives the exec's error after an exec fails.
 // A failed identity is never exec'd again, so failed runs at most once per identity.
 // A nil callback is skipped.
+// On a platform that cannot replace a process it does nothing.
 func (w *Watcher) CheckWith(beforeExec func(), failed func(error)) {
+	if !w.CanReexec() {
+		return
+	}
 	current, changed := w.changedTwice()
 	if !changed || (w.hasFailed && w.failed == current) {
 		return
@@ -150,7 +162,7 @@ func (w *Watcher) RunsInstalled() bool {
 
 // CanReexec reports whether the process can notice a changed binary and replace itself with it.
 func (w *Watcher) CanReexec() bool {
-	return w.hasStart
+	return w.hasStart && !w.noExec
 }
 
 // changedTwice returns the current identity of the binary at the executable's path,

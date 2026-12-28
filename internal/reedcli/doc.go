@@ -3,6 +3,7 @@
 //
 // `lym reed watchdog` runs the per-hub daemon that repairs the names of the hub's tmux sessions.
 // It retires when its own `lym` binary is replaced, so a deploy never leaves an old daemon running stale code.
+// It retires only once two checks in a row read the same new binary.
 // Every clean exit spawns a successor only when a session is still listed, so none is left without a watchdog.
 // The daemon tells a worktree's parent orch of each new OOM kill in a capped strand pane.
 // The notice is signed by the REED program and tagged with the worktree's name as its run.
