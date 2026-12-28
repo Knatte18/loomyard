@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -394,16 +395,29 @@ func TestDiscoveryBindsOnlyTheTailnetAddressesItReadAndAnswersOnlyItsOwnUser(t *
 		}
 	})
 
-	t.Run("ReadsAgainAfterAFailedRead", func(t *testing.T) {
+	t.Run("ReadsAgainAfterAFailedReadAndWarnsWhenItCannotWatchForSignals", func(t *testing.T) {
 		t.Parallel()
 		script := &statusScript{results: []statusResult{
 			{err: errors.New("tailscale did not answer")},
 			{status: tailnet.Status{Self: node(7, nil, "127.0.0.2")}},
 		}}
 		d, after, listened, _ := start(t, script.read)
+		peersDir := filepath.Dir(d.Dirs.RecordPath())
+		// Windows and root watch a directory whatever its mode.
+		unwatched := runtime.GOOS != "windows" && os.Geteuid() != 0
+		if unwatched {
+			// The files in the directory still open, and only a watch or a listing of it is refused.
+			if err := os.Chmod(peersDir, 0o300); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(peersDir, 0o700) })
+		}
 		run(t, d)
 
 		failed := after.next(t)
+		if got := warnings.naming(peersDir); unwatched && got != 1 {
+			t.Errorf("warnings that name the unwatched peers directory = %d; want 1", got)
+		}
 		if failed.duration != 10*time.Second {
 			t.Errorf("wait after a failed read = %v; want ten seconds", failed.duration)
 		}

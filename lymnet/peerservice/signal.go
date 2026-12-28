@@ -52,12 +52,17 @@ func writeSignal(dirs peerengine.Dirs, name string) error {
 
 // followSignals acts on each signal until the loop ends.
 // A signal given once it has returned is not missed.
-// Without a file watch, letters and farm connections wait for their timers alone.
+// Without a file watch, letters and farm connections wait for their timers alone, and a warning says so.
 func (l *loop) followSignals() {
 	dir := filepath.Join(l.discovery.Dirs.State, netdirs.PeersDirName)
 	watcher, err := filewatch.Watch(dir, netdirs.PeerMailSignalName, netdirs.PeerFarmSignalName)
 	if err != nil {
-		netlog.Debug("peerservice: the signals are not watched, so letters and farm connections wait for their timers", "dir", dir, "err", err)
+		netlog.Warn("peerservice: the signals are not watched, so letters and farm connections wait for their timers; "+
+			"way forward: fix the cause named here, which on Linux can be the user's limit "+
+			"fs.inotify.max_user_instances for too many open files, or fs.inotify.max_user_watches for "+
+			"no space left on device, and restart the peer service: one that runs through its systemd unit with "+
+			"`systemctl --user restart "+netdirs.PeerServiceUnitName+"`, any other with "+
+			"`pkill -f 'lym farm peer-service'` and then `lym peer start`", "dir", dir, "err", err)
 		return
 	}
 	l.work.Go(func() {
