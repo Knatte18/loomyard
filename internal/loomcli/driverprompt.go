@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
@@ -89,46 +90,16 @@ func RenderDriverPrompt(stencilsDir, parentName, runID, reportPath string, watch
 }
 
 // driverWatched reports whether a live batten watches the run.
-// markerPath names a file whose first line holds a pid in decimal, and isAlive confirms that pid.
-// An absent or unreadable marker, one that does not parse as a pid and one whose pid is dead are all unwatched,
+// markerPath names the run's batten-watched marker.
+// An absent or unreadable marker, one that does not parse and one whose batten no longer runs are all unwatched,
 // so the marker a batten left behind when it died never silences a fresh driver.
-func driverWatched(markerPath string, isAlive func(pid int) bool) bool {
-	_, watched := liveBattenPID(markerPath, isAlive)
-	return watched
-}
-
-// liveBattenPID returns the pid that the marker at markerPath names, and true when isAlive confirms it.
-// It returns false when the marker is absent, unreadable, unparseable, or its pid is dead.
-func liveBattenPID(markerPath string, isAlive func(pid int) bool) (int, bool) {
-	watch, alive := readBattenWatch(markerPath, isAlive)
-	if !alive {
-		return 0, false
-	}
-	return watch.PID, true
-}
-
-// battenWatch is a batten-watched marker's reading:
-// the batten's pid and, when it recorded them, the prime's batten scratch directory and the Run-Shed row's name.
-type battenWatch struct {
-	PID        int
-	ScratchDir string
-	Producer   string
-}
-
-// readBattenWatch parses the marker at markerPath and returns what it holds whenever it parses.
-// The bool is true only when isAlive confirms the pid.
-// So the prime that a dead batten named is still known.
-// An absent, unreadable or unparseable marker returns the zero battenWatch.
-func readBattenWatch(markerPath string, isAlive func(pid int) bool) (battenWatch, bool) {
+func driverWatched(markerPath string) bool {
 	data, err := os.ReadFile(markerPath)
 	if err != nil {
-		return battenWatch{}, false
+		return false
 	}
-	pid, scratchDir, producer, err := shedrun.ParseBattenWatched(data)
-	if err != nil {
-		return battenWatch{}, false
-	}
-	return battenWatch{PID: pid, ScratchDir: scratchDir, Producer: producer}, isAlive(pid)
+	watch, err := shedrun.ParseBattenWatched(data)
+	return err == nil && proc.RecordedProcessRuns(watch.PID, watch.StartTime)
 }
 
 // driverRecordsCommand is the command that commits the run records;

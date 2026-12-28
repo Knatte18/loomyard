@@ -6,7 +6,6 @@ package actionengine
 import (
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -97,7 +96,7 @@ func (r Run) update(change func(*RunRecord) error) error {
 // claim records the calling process as the run's one runner.
 func (r Run) claim() error {
 	self := proc.SelfRecord()
-	self.StartTime, _ = startReading(self.PID)
+	self.StartTime, _ = proc.StartReading(self.PID)
 	return r.update(func(record *RunRecord) error {
 		if record.Runner.PID != 0 {
 			return fmt.Errorf("the run is already claimed by the process %d; way forward: leave the run to that process, and release the action again once it has settled", record.Runner.PID)
@@ -123,7 +122,7 @@ func (r Run) observe() (observation, error) {
 	// the other way round, a runner that records its outcome and exits in between would read as dead with none.
 	// A runner that only the second read names claimed the run just now, so it counts as live until the next look.
 	first := record.Runner
-	lives := runnerLives(first)
+	lives := proc.RecordedProcessRuns(first.PID, first.StartTime)
 	record, err = r.read()
 	return observation{RunRecord: record, runnerLives: lives || record.Runner.PID != first.PID}, err
 }
@@ -140,26 +139,4 @@ func LandLockHolder(runsDir string, tasks []boardengine.Task) (string, error) {
 		return "", err
 	}
 	return action.Slug, nil
-}
-
-// runnerLives reports whether the process runner still runs, and not a later one under the same id.
-func runnerLives(runner proc.TreeRecord) bool {
-	if runner.PID == 0 || !proc.IsRunning(runner.PID) {
-		return false
-	}
-	started, _ := startReading(runner.PID)
-	return started == runner.StartTime
-}
-
-// startReading returns a reading of when the process pid started that no later process under that id shares.
-func startReading(pid int) (string, bool) {
-	if started, ok := proc.StartTime(pid); ok {
-		return started, true
-	}
-	// Windows has no start time in ticks, only the creation time.
-	created, ok := proc.CreationTime(pid)
-	if !ok {
-		return "", false
-	}
-	return strconv.FormatInt(created.UnixNano(), 10), true
 }

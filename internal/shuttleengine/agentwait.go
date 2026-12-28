@@ -76,7 +76,7 @@ func ReadAgentWaits(cfg Config, anchorPath string, engines EngineSet, now time.T
 	return waits, nil
 }
 
-// heldMarkerLive reports whether the run directory holds a wait marker for the held turn end whose pid is alive.
+// heldMarkerLive reports whether the run directory holds a wait marker for the held turn end whose process is alive.
 // An absent or unreadable marker reads as no wait.
 func heldMarkerLive(runDir string) bool {
 	path := filepath.Join(runDir, waitMarkerFileName)
@@ -94,5 +94,5 @@ func heldMarkerLive(runDir string) bool {
 		return false
 	}
 	unreadableFiles.Recover(path, "shuttle: wait marker readable again", "path", path)
-	return marker.Held() && isAlive(marker.PID)
+	return marker.Held() && marker.live()
 }

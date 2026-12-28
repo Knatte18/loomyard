@@ -533,7 +533,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				}
 				if run.staleMarker {
 					marker := shedrun.BattenWatchedMarker(pair, shedrun.SelfRunID)
-					writeTestFile(t, marker, string(shedrun.BattenWatchedContent(4242, BattenDir(h.Location, slug), battenrecipe.NameRunShed)))
+					writeTestFile(t, marker, string(shedrun.BattenWatchedContent(shedrun.BattenWatch{PID: 4242, ScratchDir: BattenDir(h.Location, slug), Producer: battenrecipe.NameRunShed})))
 				}
 				if run.parked {
 					dobbyFlowParkAtCleanup(t, pair)

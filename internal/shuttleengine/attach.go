@@ -256,15 +256,16 @@ func (r *Runner) reconstruct(candidate attachCandidate, normalized Spec, gate Ga
 		logger.Warn("shuttle: attach: the spec names a different engine than the run's record, driving the run through the record's", "runDir", candidate.runDir, "specEngine", specEngineName, "recordEngine", engineName)
 	}
 
-	// The attaching process now waits on the run, so liveness readers must see its pid.
-	// Another process may have changed the record since the scan, so write only the pid and the start mark over it.
+	// The attaching process now waits on the run, so liveness readers must see it.
+	// Another process may have changed the record since the scan, so write only the waiter and the start mark over it.
 	state := candidate.state
-	state.PID, state.StartPending = os.Getpid(), false
+	state.recordWaiter()
+	state.StartPending = false
 	err = updateRunState(candidate.runDir, func(rs RunState, found bool) (RunState, error) {
 		if !found {
 			rs = candidate.state
 		}
-		rs.PID, rs.StartPending = state.PID, false
+		rs.PID, rs.PIDStartTime, rs.StartPending = state.PID, state.PIDStartTime, false
 		return rs, nil
 	})
 	if err != nil {

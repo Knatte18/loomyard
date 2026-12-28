@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -26,24 +27,24 @@ func TestDobbyReading(t *testing.T) {
 	t.Parallel()
 	base := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	slept := pauserecord.Interval{Start: base.Add(10 * time.Minute), End: base.Add(40 * time.Minute)}
-	const dobbyPID = 424242
+	dobby, self := proc.TreeRecord{PID: 424242, StartTime: "777"}, proc.SelfRecord()
 
 	tests := []struct {
 		name       string
 		live       bool
 		record     func(t *testing.T, path string)
-		wantPID    int
+		want       proc.TreeRecord
 		wantSleeps []pauserecord.Interval
 	}{
-		{name: "DeadDobbyReadsThisProcess", live: false, record: writeDobbyState(dobbyPID, slept), wantPID: os.Getpid()},
-		{name: "MissingRecordReadsThisProcess", live: true, wantPID: os.Getpid()},
-		{name: "LiveDobbyReadsItsPIDAndSleeps", live: true, record: writeDobbyState(dobbyPID, slept), wantPID: dobbyPID, wantSleeps: []pauserecord.Interval{slept}},
+		{name: "DeadDobbyReadsThisProcess", live: false, record: writeDobbyState(dobby, slept), want: self},
+		{name: "MissingRecordReadsThisProcess", live: true, want: self},
+		{name: "LiveDobbyReadsItsProcessAndSleeps", live: true, record: writeDobbyState(dobby, slept), want: dobby, wantSleeps: []pauserecord.Interval{slept}},
 		{name: "UndecodableRecordReadsAsNoDobby", live: true, record: func(t *testing.T, path string) {
 			t.Helper()
 			if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 				t.Fatalf("write undecodable record: %v", err)
 			}
-		}, wantPID: os.Getpid()},
+		}, want: self},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -52,12 +53,12 @@ func TestDobbyReading(t *testing.T) {
 			if tt.record != nil {
 				tt.record(t, path)
 			}
-			pid, sleeps, err := dobbyStateReading(path, func() (bool, error) { return tt.live, nil })
+			got, sleeps, err := dobbyStateReading(path, func() (bool, error) { return tt.live, nil })
 			if err != nil {
 				t.Fatalf("dobbyStateReading() error = %v; want nil", err)
 			}
-			if pid != tt.wantPID || !slices.Equal(sleeps, tt.wantSleeps) {
-				t.Errorf("dobbyStateReading() = %d, %v; want %d, %v", pid, sleeps, tt.wantPID, tt.wantSleeps)
+			if got != tt.want || !slices.Equal(sleeps, tt.wantSleeps) {
+				t.Errorf("dobbyStateReading() = %+v, %v; want %+v, %v", got, sleeps, tt.want, tt.wantSleeps)
 			}
 		})
 	}
@@ -72,12 +73,12 @@ func TestDobbyReading(t *testing.T) {
 	})
 }
 
-// writeDobbyState returns a record writer that stores a state holding pid and sleeps.
-func writeDobbyState(pid int, sleeps ...pauserecord.Interval) func(t *testing.T, path string) {
+// writeDobbyState returns a record writer that stores a state holding the dobby's process and sleeps.
+func writeDobbyState(dobby proc.TreeRecord, sleeps ...pauserecord.Interval) func(t *testing.T, path string) {
 	return func(t *testing.T, path string) {
 		t.Helper()
 		err := dobbyengine.UpdateState(path, func(s *dobbyengine.State) error {
-			s.PID, s.Sleeps = pid, sleeps
+			s.PID, s.StartTicks, s.Sleeps = dobby.PID, dobby.StartTime, sleeps
 			return nil
 		})
 		if err != nil {

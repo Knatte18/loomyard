@@ -3,10 +3,12 @@ package loomcli
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/parentdirective"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -114,16 +116,19 @@ func TestDriverWatched(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const livePID = 4242
-	isAlive := func(pid int) bool { return pid == livePID }
+	self := strconv.Itoa(os.Getpid())
+	start, _ := proc.StartTime(os.Getpid())
 	cases := []struct {
 		name    string
 		content *string
 		want    bool
 	}{
-		{"live pid", ptr("4242\n"), true},
-		{"live pid with a scratch directory and a row name", ptr("4242\n/hub/.lym/batten\nRun-Shed\n"), true},
-		{"dead pid", ptr("4243\n"), false},
+		{"live pid", ptr(self + "\n"), true},
+		{"live pid with a scratch directory and a row name", ptr(self + "\n/hub/.lym/batten\nRun-Shed\n"), true},
+		{"live pid with its start time", ptr(self + "\n/hub/.lym/batten\nRun-Shed\n" + start + "\n"), true},
+		{"a later process under the pid", ptr(self + "\n/hub/.lym/batten\nRun-Shed\n1\n"), false},
+		// A pid beyond any pid_max is never alive.
+		{"dead pid", ptr("2147483000\n"), false},
 		{"garbage", ptr("not a pid\n"), false},
 		{"absent marker", nil, false},
 	}
@@ -136,7 +141,7 @@ func TestDriverWatched(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := driverWatched(marker, isAlive); got != tc.want {
+			if got := driverWatched(marker); got != tc.want {
 				t.Errorf("driverWatched() = %v; want %v", got, tc.want)
 			}
 		})

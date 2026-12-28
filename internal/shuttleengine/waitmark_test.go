@@ -1,11 +1,10 @@
 // waitmark_test.go covers ReadWaitMarker over hand-written run directories.
-// It replaces the liveness seam, so no process is spawned.
-// Replacing the seam is process-global state,
-// so these tests do not run in parallel.
+// The test captures the process-global logger, so it does not run in parallel.
 
 package shuttleengine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -31,15 +30,13 @@ func writeWaitMarkerFile(t *testing.T, root, name, body string) {
 
 func TestReadWaitMarker(t *testing.T) {
 	tiergate.Require(t, 0)
-	livePID := 4242
-	prev := isAlive
-	isAlive = func(pid int) bool { return pid == livePID }
-	t.Cleanup(func() { isAlive = prev })
+	livePID := os.Getpid()
 
 	started := time.Date(2026, 10, 3, 9, 15, 0, 0, time.UTC)
-	liveBody := "kind: gate review\nstarted: 2026-10-03T09:15:00Z\npid: 4242\n"
-	deadBody := "kind: background shells\nstarted: 2026-10-03T09:00:00Z\npid: 4343\n"
-	heldBody := "kind: held\nstarted: 2026-10-03T09:10:00Z\npid: 4242\n"
+	liveBody := fmt.Sprintf("kind: gate review\nstarted: 2026-10-03T09:15:00Z\npid: %d\n", livePID)
+	deadBody := fmt.Sprintf("kind: background shells\nstarted: 2026-10-03T09:00:00Z\npid: %d\n", deadPID)
+	laterBody := fmt.Sprintf("kind: background shells\nstarted: 2026-10-03T09:00:00Z\npid: %d\nstart_time: \"1\"\n", livePID)
+	heldBody := fmt.Sprintf("kind: held\nstarted: 2026-10-03T09:10:00Z\npid: %d\n", livePID)
 	tests := []struct {
 		name  string
 		runs  map[string]string
@@ -65,6 +62,7 @@ func TestReadWaitMarker(t *testing.T) {
 			kinds: []string{"gate review"},
 		},
 		{name: "only a dead-pid marker reads as absent", runs: map[string]string{"run-a": deadBody}},
+		{name: "a marker whose pid a later process holds reads as absent", runs: map[string]string{"run-a": laterBody}},
 		{
 			name:  "a torn marker is skipped",
 			runs:  map[string]string{"run-a": "kind: [unterminated", "run-b": liveBody},

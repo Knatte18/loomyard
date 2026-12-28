@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -1364,8 +1365,9 @@ func TestAttach_StartedSeededTrue(t *testing.T) {
 	if result.Outcome == OutcomeDied {
 		t.Errorf("Outcome = %q; want anything but died — the started seed must skip the startup probe entirely", result.Outcome)
 	}
-	if rs, recordFound, err := loadRunState(runDir); err != nil || !recordFound || rs.PID != os.Getpid() {
-		t.Errorf("loadRunState after Attach = (pid %d, found %v, %v); want the attaching process's pid %d", rs.PID, recordFound, err, os.Getpid())
+	start, _ := proc.StartReading(os.Getpid())
+	if rs, recordFound, err := loadRunState(runDir); err != nil || !recordFound || rs.PID != os.Getpid() || rs.PIDStartTime != start {
+		t.Errorf("loadRunState after Attach = (pid %d started %q, found %v, %v); want the attaching process's pid %d started %q", rs.PID, rs.PIDStartTime, recordFound, err, os.Getpid(), start)
 	}
 	if len(engine.StartupCalls) != 0 {
 		t.Errorf("engine.StartupCalls = %v; want none — an attached run must never re-run the startup classifier", engine.StartupCalls)

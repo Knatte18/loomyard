@@ -5,6 +5,7 @@
 package shuttleengine
 
 import (
+	"bytes"
 	"errors"
 	"math"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -906,8 +908,9 @@ func TestGate_WaitMarkAroundEntry(t *testing.T) {
 			if err == nil && outcome.Passed != tt.wantPassed {
 				t.Errorf("Passed = %v; want %v", outcome.Passed, tt.wantPassed)
 			}
-			if markerSeen.Kind != "gate review" || markerSeen.PID != os.Getpid() {
-				t.Errorf("marker seen = %+v; want kind %q and this process's pid", markerSeen, "gate review")
+			start, _ := proc.StartReading(os.Getpid())
+			if markerSeen.Kind != "gate review" || markerSeen.PID != os.Getpid() || markerSeen.StartTime != start {
+				t.Errorf("marker seen = %+v; want kind %q and this process's pid and start time %q", markerSeen, "gate review", start)
 			}
 			if _, statErr := os.Stat(markerPath); !os.IsNotExist(statErr) {
 				t.Errorf("wait marker survives the closure: %v", statErr)
@@ -986,6 +989,14 @@ func TestGateHolds_ReadsOnlyALiveHolder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	writerDir := t.TempDir()
+	newFixture(t, &fakeReed{}, &fakeEngine{}).newRun(Spec{}, withRunDir(writerDir)).beginGateHold()
+	written, err := os.ReadFile(filepath.Join(writerDir, gateHoldFileName))
+	if err != nil {
+		t.Fatalf("read the written gate hold: %v", err)
+	}
+	start, _ := proc.StartTime(os.Getpid())
+
 	tests := []struct {
 		name string
 		// content is the hold file's content;
@@ -994,6 +1005,9 @@ func TestGateHolds_ReadsOnlyALiveHolder(t *testing.T) {
 		want    bool
 	}{
 		{"LiveProcess", []byte(strconv.Itoa(os.Getpid())), true},
+		{"LiveProcessAsWritten", written, true},
+		// The written hold with another start time is the hold of a process whose pid this one took over.
+		{"LaterProcessUnderThePid", bytes.ReplaceAll(written, []byte(start), []byte("1")), false},
 		// No process holds a pid above the largest a system hands out.
 		{"DeadProcess", []byte(strconv.Itoa(math.MaxInt32)), false},
 		{"Unparsable", []byte("not a pid"), false},

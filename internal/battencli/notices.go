@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
@@ -70,7 +71,7 @@ func runParentRecorded(prime *lymcwd.Location, slug string) (bool, error) {
 }
 
 // battenWatchedInStep reports whether the batten-watched marker of slug's run in its task worktree is in step.
-// In step, it is held under the scheduling dobby's pid while notices reach the drivers' parent, and absent otherwise.
+// In step, it is held under the scheduling dobby's process while notices reach the drivers' parent, and absent otherwise.
 // It reads as out of step when files alone cannot settle that destination.
 func battenWatchedInStep(prime, taskLocation *lymcwd.Location, slug string) (bool, error) {
 	watched, settled, err := orchcli.ParentOrchHeld(taskLocation)
@@ -84,11 +85,16 @@ func battenWatchedInStep(prime, taskLocation *lymcwd.Location, slug string) (boo
 	if err != nil || !watched {
 		return false, err
 	}
-	pid, _, err := dobbyReading(prime, slug)
+	dobby, _, err := dobbyReading(prime, slug)
 	if err != nil {
 		return false, err
 	}
-	return bytes.Equal(existing, shedrun.BattenWatchedContent(pid, BattenDir(prime, slug), battenrecipe.NameRunShed)), nil
+	return bytes.Equal(existing, shedrun.BattenWatchedContent(battenWatchBy(dobby, prime, slug))), nil
+}
+
+// battenWatchBy returns the batten-watched marker of slug's run while the process watcher watches it.
+func battenWatchBy(watcher proc.TreeRecord, prime *lymcwd.Location, slug string) shedrun.BattenWatch {
+	return shedrun.BattenWatch{PID: watcher.PID, StartTime: watcher.StartTime, ScratchDir: BattenDir(prime, slug), Producer: battenrecipe.NameRunShed}
 }
 
 // runNoticeSite resolves the site a notice about the run slug starts from, under the prime's hub.

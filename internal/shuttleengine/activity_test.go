@@ -1,6 +1,5 @@
 // activity_test.go covers the files-only readings of run directories written by the test.
-// The ReadAgentActivity test replaces the process-global liveness seam,
-// so it spawns no process and does not run in parallel.
+// The ReadAgentActivity test captures the process-global logger, so it does not run in parallel.
 
 package shuttleengine
 
@@ -38,10 +37,7 @@ type activityRun struct {
 
 func TestReadAgentActivity(t *testing.T) {
 	tiergate.Require(t, 0)
-	const livePID = 4242
-	prev := isAlive
-	isAlive = func(pid int) bool { return pid == livePID }
-	t.Cleanup(func() { isAlive = prev })
+	livePID := os.Getpid()
 
 	created := time.Date(2026, 10, 7, 9, 0, 0, 0, time.UTC)
 	eventsWritten := created.Add(10 * time.Minute)
@@ -211,26 +207,26 @@ func TestReadAgentActivity(t *testing.T) {
 		},
 		{
 			name:       "a running run whose waiter is gone reads its activity without its API error or usage limit",
-			runs:       map[string]activityRun{"run-a": {outcome: runOutcomeRunning, pid: 4343, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: transcriptWritten.Add(time.Minute)}},
+			runs:       map[string]activityRun{"run-a": {outcome: runOutcomeRunning, pid: deadPID, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: transcriptWritten.Add(time.Minute)}},
 			transcript: map[string]TurnEndActivity{"turn": {TranscriptModTime: transcriptWritten, APIError: true, APIErrorText: "You've hit your weekly limit", UsageLimit: UsageLimit{Limited: true}}},
 			want:       []AgentActivity{{StrandName: "hub:task:driver", LastActivity: transcriptWritten.Add(time.Minute), WaiterGone: true}},
 		},
 		{
 			name:       "a relaunching record within its bound is listed relaunching, with no usage limit and no gone waiter",
-			runs:       map[string]activityRun{"run-a": {outcome: runOutcomeRunning, pid: 4343, strandName: "hub:task:driver", events: "STOP:turn\n", relaunchingAt: markedWithin}},
+			runs:       map[string]activityRun{"run-a": {outcome: runOutcomeRunning, pid: deadPID, strandName: "hub:task:driver", events: "STOP:turn\n", relaunchingAt: markedWithin}},
 			transcript: limited,
 			want:       []AgentActivity{{StrandName: "hub:task:driver", LastActivity: transcriptWritten, Relaunching: true}},
 		},
 		{
 			name:       "a relaunching record past its bound with a dead waiter reads waiter-gone",
-			runs:       map[string]activityRun{"run-a": {outcome: runOutcomeRunning, pid: 4343, strandName: "hub:task:driver", events: "STOP:turn\n", relaunchingAt: markedPast}},
+			runs:       map[string]activityRun{"run-a": {outcome: runOutcomeRunning, pid: deadPID, strandName: "hub:task:driver", events: "STOP:turn\n", relaunchingAt: markedPast}},
 			transcript: limited,
 			want:       []AgentActivity{{StrandName: "hub:task:driver", LastActivity: transcriptWritten, WaiterGone: true}},
 		},
 		{
 			name: "a finished run is skipped, and dead-pid and pid-less running runs are read",
 			runs: map[string]activityRun{
-				"run-a": {outcome: runOutcomeRunning, pid: 4343, events: "STOP:turn\n"},
+				"run-a": {outcome: runOutcomeRunning, pid: deadPID, events: "STOP:turn\n"},
 				"run-b": {outcome: runOutcomeRunning, events: "STOP:turn\n"},
 				"run-c": {outcome: string(OutcomeDone), pid: livePID, events: "STOP:turn\n"},
 				"run-d": live,
@@ -328,10 +324,10 @@ func TestReadAgentActivity(t *testing.T) {
 		logger.SetVerbosity(2)
 		root := t.TempDir()
 		waiterless := live
-		waiterless.pid = 4343
+		waiterless.pid = deadPID
 		writeActivityRun(t, root, "run-a", waiterless, created, eventsWritten)
 		writeActivityRun(t, root, "run-b", activityRun{outcome: runOutcomeRunning, events: "STOP:turn\n"}, created, eventsWritten)
-		writeActivityRun(t, root, "run-c", activityRun{outcome: string(OutcomeDone), pid: 4343, events: "STOP:turn\n"}, created, eventsWritten)
+		writeActivityRun(t, root, "run-c", activityRun{outcome: string(OutcomeDone), pid: deadPID, events: "STOP:turn\n"}, created, eventsWritten)
 		read := func() []AgentActivity {
 			got, err := ReadAgentActivity(Config{RunDir: root}, t.TempDir(), singleEngineSet(&fakeEngine{}))
 			if err != nil {

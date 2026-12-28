@@ -6,7 +6,10 @@ commit: 30636220d
 by: cuts-same-job-twice, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; of cut 1, the predicate stands in `internal/proc` and serves `parentlock`, `actionengine`
+  and the six readers that asked for the id alone (`pid-records-without-start-time`),
+  and a record with no start time is read by its id;
+  `gatecli`, `slackengine` and `adoptcli` keep their own copies, and the other cuts stand as written.
 ```
 
 This study looked across the whole program for mechanisms that exist more than once:

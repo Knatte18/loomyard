@@ -78,36 +78,45 @@ const ParkMarkerFileName = "driver-parked"
 // BattenWatchedFileName is the filename of the batten-watched marker.
 // The file holds, on its first line, the pid in decimal of the live batten process watching the run.
 // When known, the next two lines hold the prime's batten scratch directory and the Run-Shed row's name.
+// The fourth line holds the start time of that process, when known.
 // It is written while a batten watches the run and removed when the batten stops.
 const BattenWatchedFileName = "batten-watched"
 
-// BattenWatchedContent renders the batten-watched marker's content.
-// The pid goes in decimal on the first line;
-// when either scratchDir or producer is non-empty, both go on the next two lines.
-func BattenWatchedContent(pid int, scratchDir, producer string) []byte {
-	content := strconv.Itoa(pid) + "\n"
-	if scratchDir != "" || producer != "" {
-		content += scratchDir + "\n" + producer + "\n"
-	}
-	return []byte(content)
+// BattenWatch is what a batten-watched marker says of the batten that watches a run.
+type BattenWatch struct {
+	// PID is the batten process.
+	PID int
+	// StartTime tells that process from a later one under the same pid; empty when unknown.
+	StartTime string
+	// ScratchDir is the prime's batten scratch directory; empty when unknown.
+	ScratchDir string
+	// Producer is the Run-Shed row's name; empty when unknown.
+	Producer string
 }
 
-// ParseBattenWatched reads a batten-watched marker's content: the first line is the pid.
-// The next two lines, when present, are the scratch directory and the row's name.
-// A one-line marker parses with an empty scratch directory and producer.
-func ParseBattenWatched(data []byte) (pid int, scratchDir, producer string, err error) {
+// BattenWatchedContent renders the batten-watched marker's content.
+// The pid goes in decimal on the first line.
+// The scratch directory, the producer and the start time go on the next three, up to the last one that is known.
+func BattenWatchedContent(watch BattenWatch) []byte {
+	content := strings.Join([]string{strconv.Itoa(watch.PID), watch.ScratchDir, watch.Producer, watch.StartTime}, "\n")
+	return []byte(strings.TrimRight(content, "\n") + "\n")
+}
+
+// ParseBattenWatched reads a batten-watched marker's content, whose first line must be the pid.
+// A line that is absent leaves its field empty.
+func ParseBattenWatched(data []byte) (BattenWatch, error) {
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	pid, err = strconv.Atoi(strings.TrimSpace(lines[0]))
+	pid, err := strconv.Atoi(strings.TrimSpace(lines[0]))
 	if err != nil || pid <= 0 {
-		return 0, "", "", fmt.Errorf("shedrun: batten-watched marker: the first line %q is not a positive pid", lines[0])
+		return BattenWatch{}, fmt.Errorf("shedrun: batten-watched marker: the first line %q is not a positive pid", lines[0])
 	}
-	if len(lines) > 1 {
-		scratchDir = lines[1]
+	watch := BattenWatch{PID: pid}
+	for i, field := range []*string{&watch.ScratchDir, &watch.Producer, &watch.StartTime} {
+		if i+1 < len(lines) {
+			*field = lines[i+1]
+		}
 	}
-	if len(lines) > 2 {
-		producer = lines[2]
-	}
-	return pid, scratchDir, producer, nil
+	return watch, nil
 }
 
 // StartNotParkedKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.

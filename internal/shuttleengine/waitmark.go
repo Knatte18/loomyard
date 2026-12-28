@@ -27,10 +27,6 @@ const (
 	heldWaitLabel = "held"
 )
 
-// isAlive is the liveness seam,
-// so the marker tests stay tier 1.
-var isAlive = proc.IsAlive
-
 // WaitMarker is the content of the file that says what a shuttle run waits on.
 // It records the wait's label, when the wait started, and the pid of the waiting process.
 // The label is `gate <entry name>`, `background shells` or `held`.
@@ -39,6 +35,13 @@ type WaitMarker struct {
 	Kind    string    `yaml:"kind"`
 	Started time.Time `yaml:"started"`
 	PID     int       `yaml:"pid"`
+	// StartTime tells the waiting process from a later one under the same pid; empty where it could not be read.
+	StartTime string `yaml:"start_time,omitempty"`
+}
+
+// live reports whether the process that wrote the marker still runs.
+func (m WaitMarker) live() bool {
+	return proc.RecordedProcessRuns(m.PID, m.StartTime)
 }
 
 // Held reports whether the marker is the held-turn-end wait.
@@ -69,9 +72,9 @@ func ReadWaitMarker(cfg Config, anchorPath string) (WaitMarker, bool, error) {
 	return markers[0], true, nil
 }
 
-// ReadWaitMarkers returns the wait markers with a live pid among the run directories under the run-directory root.
+// ReadWaitMarkers returns the wait markers with a live process among the run directories under the run-directory root.
 // The markers come in directory order.
-// A marker whose pid is dead reads as absent.
+// A marker whose process is gone reads as absent, and one with no start time is judged by its pid alone.
 // An unreadable or undecodable marker is skipped with a warning logged once per episode.
 // This keeps one torn file from hiding another run's wait.
 func ReadWaitMarkers(cfg Config, anchorPath string) ([]WaitMarker, error) {
@@ -103,7 +106,7 @@ func ReadWaitMarkers(cfg Config, anchorPath string) ([]WaitMarker, error) {
 			continue
 		}
 		unreadableFiles.Recover(path, "shuttle: wait marker readable again", "path", path)
-		if isAlive(marker.PID) {
+		if marker.live() {
 			markers = append(markers, marker)
 		}
 	}
@@ -245,8 +248,10 @@ func (run *Run) showWait() {
 	}
 }
 
-// writeWaitMarker writes marker as the run's wait marker, logging a failure.
+// writeWaitMarker writes marker as the run's wait marker, with the start time of the process marker.PID names.
+// It logs a failure.
 func (run *Run) writeWaitMarker(marker WaitMarker) {
+	marker.StartTime, _ = proc.StartReading(marker.PID)
 	data, err := yaml.Marshal(marker)
 	if err == nil {
 		err = os.WriteFile(run.waitMarkerPath(), data, 0o644)

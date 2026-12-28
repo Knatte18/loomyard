@@ -336,8 +336,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		},
 		Now: time.Now,
 		Watched: func() bool {
-			_, alive := readBattenWatch(shedrun.BattenWatchedMarker(location, c.runID), proc.IsAlive)
-			return alive
+			return driverWatched(shedrun.BattenWatchedMarker(location, c.runID))
 		},
 		Arbiter: arbiterSeam,
 		HandOver: &sheddriver.HandOverSeam{

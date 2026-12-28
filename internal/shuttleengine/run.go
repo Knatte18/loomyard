@@ -736,7 +736,6 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		SessionStartedAt:     resumedSessionStart(spec),
 		Outcome:              runOutcomeRunning,
 		StartPending:         true,
-		PID:                  os.Getpid(),
 		RecordsSessionStarts: launch.RecordsSessionStarts,
 		PromptLine:           launch.PromptLine,
 		Step:                 r.step,
@@ -748,6 +747,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		CarriedInstructions:  carried,
 		TranscriptCopied:     transcriptCopied,
 	}
+	state.recordWaiter()
 	if err := saveRunState(runDir, state); err != nil {
 		// The strand is registered and its pane is already launching.
 		// Without a persisted run.json, nothing can find, wait on, or clean up this run:

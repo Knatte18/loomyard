@@ -345,5 +345,6 @@
 // A waiter that has no verifytree marker keeps a Wait record.
 // It is one uniquely named YAML file in WaitDir under its worktree's anchor root.
 // WriteWait creates it and the writer removes it; ReadWaits returns only the records whose process is alive.
+// The record holds the start time of its process, so a later process under the same pid does not keep it alive.
 // The record of a call queued on the farm names the farm's machine.
 package gateslot

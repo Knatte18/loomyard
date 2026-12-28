@@ -16,6 +16,7 @@
 // Every write holds the request lock across its read and write and keeps keys a newer binary added;
 // a read takes no lock and a missing file reads as no request.
 // A carrying daemon is live when its pid is running with the recorded start time, so a recycled pid is not taken for it.
+// A request that holds no start time is judged by its pid alone.
 //
 // # Callers and platform
 //

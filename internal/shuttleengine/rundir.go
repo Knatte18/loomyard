@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -165,6 +166,9 @@ type RunState struct {
 	// PID is the pid of the process that waits on the run, set at start and rewritten by an attach.
 	// Zero for a record with no waiting process, which never counts as live.
 	PID int `json:"pid,omitempty"`
+	// PIDStartTime tells the waiting process from a later one under the same pid.
+	// It is empty where it could not be read and in a record that predates the field, which is judged by PID alone.
+	PIDStartTime string `json:"pidStartTime,omitempty"`
 	// RecordsSessionStarts is the launch's declaration that it writes a session-start line.
 	// Startup needs that line beside the ready pane; a false value keeps pane-only startup.
 	RecordsSessionStarts bool `json:"recordsSessionStarts,omitempty"`
@@ -215,6 +219,17 @@ type APIErrorResend struct {
 	At time.Time `json:"at"`
 	// Excluded is the time the run's deadline had excluded by then.
 	Excluded time.Duration `json:"excluded,omitempty"`
+}
+
+// recordWaiter makes the calling process the one that waits on the run.
+func (rs *RunState) recordWaiter() {
+	rs.PID = os.Getpid()
+	rs.PIDStartTime, _ = proc.StartReading(rs.PID)
+}
+
+// waiterRuns reports whether the process recorded as waiting on the run still runs.
+func (rs RunState) waiterRuns() bool {
+	return proc.RecordedProcessRuns(rs.PID, rs.PIDStartTime)
 }
 
 // sessionStart returns when rs's session first started, over every run that resumed it.

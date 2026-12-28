@@ -13,10 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// isAlive reports whether the process with a pid is alive.
-// It is a variable so tests can replace it without starting real processes.
-var isAlive = proc.IsAlive
-
 // The states of a Marker.
 const (
 	// MarkerStateWaiting means the run waits for a gate slot and has not started its command.
@@ -33,18 +29,20 @@ const (
 // State says whether the run waits for a gate slot, runs its command, is held by a pause or waits for the farm.
 // WaitStarted is when a wait or hold began; it is zero for an unslotted run that never waited.
 type Marker struct {
-	Site        string    `yaml:"site"`
-	Attempt     int       `yaml:"attempt"`
-	Command     string    `yaml:"command"`
-	Started     time.Time `yaml:"started"`
-	PID         int       `yaml:"pid"`
+	Site    string    `yaml:"site"`
+	Attempt int       `yaml:"attempt"`
+	Command string    `yaml:"command"`
+	Started time.Time `yaml:"started"`
+	PID     int       `yaml:"pid"`
+	// StartTime tells the process from a later one under the same pid; empty where it could not be read.
+	StartTime   string    `yaml:"start_time,omitempty"`
 	State       string    `yaml:"state,omitempty"`
 	WaitStarted time.Time `yaml:"wait_started,omitempty"`
 }
 
 // ReadMarker reads the marker at path.
-// It reports false for an absent marker and for one whose pid is no longer alive, which a crashed run leaves behind.
-// A marker with no state reads as running.
+// It reports false for an absent marker and for one whose process no longer runs, which a crashed run leaves behind.
+// A marker with no state reads as running, and one with no start time is judged by its pid alone.
 func ReadMarker(path string) (Marker, bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -57,7 +55,7 @@ func ReadMarker(path string) (Marker, bool, error) {
 	if err := yaml.Unmarshal(data, &m); err != nil {
 		return Marker{}, false, fmt.Errorf("verifytree: decode marker %s: %w", path, err)
 	}
-	if !isAlive(m.PID) {
+	if !proc.RecordedProcessRuns(m.PID, m.StartTime) {
 		return Marker{}, false, nil
 	}
 	if m.State == "" {
@@ -66,8 +64,9 @@ func ReadMarker(path string) (Marker, bool, error) {
 	return m, true, nil
 }
 
-// writeMarker writes m to path.
+// writeMarker writes m to path, with the start time of the process m.PID names.
 func writeMarker(path string, m Marker) error {
+	m.StartTime, _ = proc.StartReading(m.PID)
 	data, err := yaml.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("verifytree: encode marker: %w", err)

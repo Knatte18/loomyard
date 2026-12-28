@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -330,7 +331,7 @@ func taskPairStepStopReport(t *testing.T, h *hubforge.Hub) {
 }
 
 // taskPairStepMarkWatched drives the watched-marker seam over the real pair.
-// The marker holds batten's pid, scratch directory and row name for a pair created from the prime.
+// The marker holds batten's process, scratch directory and row name for a pair created from the prime.
 // It is held while the prime's orch state records a strand, and removed once the strand is gone.
 // A pair whose origin names a worktree that is absent here walks to the prime, so the marker stays.
 // The step ends with the origin's parent worktree restored, and with the marker and the prime's orch state removed.
@@ -372,6 +373,9 @@ func taskPairStepMarkWatched(t *testing.T, h *hubforge.Hub) {
 		{name: "StrandRecordedAgainWritesItAgain", strand: "orch-strand", parent: origin.ParentWorktree, wantHeld: true, wantPidIn: true},
 		{name: "NoStrandRecordedRemovesIt", strand: "", parent: origin.ParentWorktree},
 	}
+	watchedBy := func(watcher proc.TreeRecord) shedrun.BattenWatch {
+		return shedrun.BattenWatch{PID: watcher.PID, StartTime: watcher.StartTime, ScratchDir: BattenDir(h.Location, slug), Producer: battenrecipe.NameRunShed}
+	}
 	for _, step := range steps {
 		setStrand(step.strand)
 		setOrigin(step.parent)
@@ -381,24 +385,24 @@ func taskPairStepMarkWatched(t *testing.T, h *hubforge.Hub) {
 		}
 		raw, readErr := os.ReadFile(marker)
 		if step.wantPidIn {
-			if want := shedrun.BattenWatchedContent(os.Getpid(), BattenDir(h.Location, slug), battenrecipe.NameRunShed); readErr != nil || !bytes.Equal(raw, want) {
-				t.Errorf("%s: marker = %q, %v; want batten's pid, scratch directory and row %q", step.name, raw, readErr, want)
+			if want := shedrun.BattenWatchedContent(watchedBy(proc.SelfRecord())); readErr != nil || !bytes.Equal(raw, want) {
+				t.Errorf("%s: marker = %q, %v; want batten's process, scratch directory and row %q", step.name, raw, readErr, want)
 			}
 		} else if !os.IsNotExist(readErr) {
 			t.Errorf("%s: marker read = %q, %v; want it absent", step.name, raw, readErr)
 		}
 	}
 
-	// The pid written is the one passed, the scheduling dobby's while it lives.
+	// The process written is the one passed, the scheduling dobby's while it lives.
 	setStrand("orch-strand")
 	setOrigin(origin.ParentWorktree)
-	const dobbyPID = 424242
-	if held, err := markBattenWatched(h.Location, childLocation, BattenDir(h.Location, slug), battenrecipe.NameRunShed, dobbyPID); err != nil || !held {
+	dobbyWatch := watchedBy(proc.TreeRecord{PID: 424242, StartTime: "777"})
+	if held, err := markBattenWatched(h.Location, childLocation, dobbyWatch); err != nil || !held {
 		t.Fatalf("markBattenWatched() = %v, %v; want held", held, err)
 	}
 	raw, err := os.ReadFile(marker)
-	if want := shedrun.BattenWatchedContent(dobbyPID, BattenDir(h.Location, slug), battenrecipe.NameRunShed); err != nil || !bytes.Equal(raw, want) {
-		t.Errorf("marker after a pid was passed = %q, %v; want %q", raw, err, want)
+	if want := shedrun.BattenWatchedContent(dobbyWatch); err != nil || !bytes.Equal(raw, want) {
+		t.Errorf("marker after a process was passed = %q, %v; want %q", raw, err, want)
 	}
 
 	taskPairRemoveIfPresent(t, marker)

@@ -1,9 +1,10 @@
 // agentwait_test.go covers ReadAgentWaits over run directories written by the test.
-// The tests replace the liveness seam, which is process-global state, so they do not run in parallel.
+// The tests capture the process-global logger, so they do not run in parallel.
 
 package shuttleengine
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -34,14 +35,14 @@ type waitRun struct {
 	// relaunchingAt is the RFC 3339 relaunching mark the record carries;
 	// empty leaves none.
 	relaunchingAt string
+	// pidReused gives the record, and markerPIDReused the wait marker, a start time that is not the live process's.
+	pidReused       bool
+	markerPIDReused bool
 }
 
 func TestReadAgentWaits(t *testing.T) {
 	tiergate.Require(t, 0)
-	const livePID = 4343
-	prev := isAlive
-	isAlive = func(pid int) bool { return pid == livePID }
-	t.Cleanup(func() { isAlive = prev })
+	livePID := os.Getpid()
 
 	now := time.Date(2026, 10, 8, 8, 0, 0, 0, time.UTC)
 	const (
@@ -59,8 +60,10 @@ func TestReadAgentWaits(t *testing.T) {
 		{"a busy session is busy", waitRun{events: startLine}, []AgentWait{{StrandName: "strand-run", Busy: true}}},
 		{"a gate wait is no turn end, so the busy session stays busy", waitRun{events: startLine, marker: gateWaitLabelPrefix + "entry"}, []AgentWait{{StrandName: "strand-run", Busy: true}}},
 		{"a finished session is neither", waitRun{events: startLine + endLine, outputExists: true}, []AgentWait{{StrandName: "strand-run"}}},
-		{"a run whose waiting process is dead is absent", waitRun{pid: 1, events: startLine}, nil},
-		{"a relaunching record within its bound with a dead waiter reads live, neither waiting nor busy", waitRun{pid: 1, events: startLine, relaunchingAt: now.Add(-time.Second).Format(time.RFC3339)}, []AgentWait{{StrandName: "strand-run"}}},
+		{"a run whose waiting process is dead is absent", waitRun{pid: deadPID, events: startLine}, nil},
+		{"a run whose waiter's pid a later process holds is absent", waitRun{events: startLine, pidReused: true}, nil},
+		{"a held marker whose pid a later process holds is no wait", waitRun{events: startLine, marker: heldWaitLabel, markerPIDReused: true}, []AgentWait{{StrandName: "strand-run", Busy: true}}},
+		{"a relaunching record within its bound with a dead waiter reads live, neither waiting nor busy", waitRun{pid: deadPID, events: startLine, relaunchingAt: now.Add(-time.Second).Format(time.RFC3339)}, []AgentWait{{StrandName: "strand-run"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -181,6 +184,9 @@ func writeWaitRun(t *testing.T, root, name string, run waitRun, livePID int) {
 	if err := saveRunState(runDir, state); err != nil {
 		t.Fatal(err)
 	}
+	if run.pidReused {
+		setRecordField(t, filepath.Join(runDir, runStateFileName), "pidStartTime", "1")
+	}
 	if err := os.WriteFile(eventsPath, []byte(run.events), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +197,30 @@ func writeWaitRun(t *testing.T, root, name string, run waitRun, livePID int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if run.markerPIDReused {
+		data = append(data, "start_time: \"1\"\n"...)
+	}
 	if err := os.WriteFile(filepath.Join(runDir, waitMarkerFileName), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setRecordField sets the string field name of the JSON record at path to value.
+func setRecordField(t *testing.T, path, name, value string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := map[string]any{}
+	if err := json.Unmarshal(data, &record); err != nil {
+		t.Fatal(err)
+	}
+	record[name] = value
+	if data, err = json.Marshal(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

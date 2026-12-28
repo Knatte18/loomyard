@@ -15,6 +15,7 @@
 //
 // An entry belongs to the process that wrote it, judged by its pid and start time,
 // so a recycled pid is not taken for its dead predecessor.
+// An entry that holds no start time is judged by its pid alone.
 // An entry whose owner is dead and that has no outcome is pruned.
 // A held entry, of a run whose landing gate judged no code, stays while its pair does.
 // A run that joins again keeps the time it first joined, and so its place in the order a leader takes runs in.

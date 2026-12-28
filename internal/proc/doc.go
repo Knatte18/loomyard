@@ -35,6 +35,8 @@
 // StartTime is exact but in ticks since boot, and unreadable on Windows.
 // CreationTime gives a time of day on both systems, so a caller can compare it with a file's time.
 // On Linux it moves with the clock, so never compare two reads of it for equality there.
+// StartReading picks the exact one of the two for each system, for a record to hold beside a pid.
+// RecordedProcessRuns tells from such a record whether its process still runs, and not a later one under the pid.
 //
 // BootID changes at a boot and not with the clock, so two reads equal tell that no boot lay between them.
 // It reports false on Windows.

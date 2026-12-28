@@ -73,7 +73,7 @@ func (c *loomCLI) startLLMDriverArm(driverAction driverStrandAction, driverGUID 
 		return nil, err
 	}
 
-	watched := driverWatched(shedrun.BattenWatchedMarker(c.location, resolvedRunID), proc.IsAlive)
+	watched := driverWatched(shedrun.BattenWatchedMarker(c.location, resolvedRunID))
 	engine := c.driverStarter.EngineName(choice)
 	prompt, err := RenderDriverPrompt(c.runDeps.Geom.StencilsDir, c.parentName, resolvedRunID, reportPath, watched, engine)
 	if err != nil {

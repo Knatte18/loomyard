@@ -210,6 +210,7 @@ func TestFinalizeKeepsLock(t *testing.T) {
 		{name: "another row running holds nothing", producer: loomshed.NameDriftVerify, state: shedengine.StateRunning},
 		{name: "a live verify marker holds it", producer: loomshed.NameDriftVerify, state: shedengine.StateRunning, marker: "site: landing\npid: %d\n", want: true},
 		{name: "a verify marker of a dead process holds nothing", producer: loomshed.NameDriftVerify, state: shedengine.StateRunning, marker: "site: landing\npid: 2147483646\n"},
+		{name: "a verify marker whose pid a later process holds holds nothing", producer: loomshed.NameDriftVerify, state: shedengine.StateRunning, marker: "site: landing\npid: %d\nstart_time: \"1\"\n"},
 		{name: "a malformed marker holds it", producer: loomshed.NameDriftVerify, state: shedengine.StateRunning, marker: "pid: [", want: true},
 		{name: "an undecodable status holds it", corruptStatus: true, want: true},
 	}

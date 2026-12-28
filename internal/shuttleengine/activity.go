@@ -248,7 +248,7 @@ func ReadStrandSessionWrites(cfg Config, anchorPath string, accepts func(strandN
 }
 
 // runIsLive reports whether rs names a run still waited on, or being relaunched.
-// The run reads running, and either its recorded pid is alive or its relaunching mark is within bound of now.
+// The run reads running, and either its recorded waiting process is alive or its relaunching mark is within bound of now.
 func runIsLive(rs RunState, now time.Time, bound time.Duration) bool {
 	if rs.Outcome != runOutcomeRunning {
 		return false
@@ -256,7 +256,7 @@ func runIsLive(rs RunState, now time.Time, bound time.Duration) bool {
 	if within, _ := rs.relaunching(now, bound); within {
 		return true
 	}
-	return rs.PID > 0 && isAlive(rs.PID)
+	return rs.waiterRuns()
 }
 
 // waiterlessRuns keeps one episode per run directory whose record reads running
@@ -275,7 +275,7 @@ const waiterlessRecovered = "shuttle: run no longer has a gone waiting process"
 // A record with no pid predates the field and is not counted.
 func noteWaiterlessRun(runDir string, rs RunState, now time.Time, bound time.Duration) {
 	within, _ := rs.relaunching(now, bound)
-	if rs.Outcome == runOutcomeRunning && !within && rs.PID > 0 && !isAlive(rs.PID) {
+	if rs.Outcome == runOutcomeRunning && !within && rs.PID > 0 && !rs.waiterRuns() {
 		waiterlessRuns.Fail(runDir, "shuttle: a run reads running but its waiting process is gone", "runDir", runDir, "strand", rs.StrandName, "pid", rs.PID)
 		return
 	}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -271,6 +272,9 @@ func TestRunner_Start_HappyPath(t *testing.T) {
 		}
 		if rs.PID != os.Getpid() {
 			t.Errorf("RunState.PID = %d, want the starting process's pid %d", rs.PID, os.Getpid())
+		}
+		if start, _ := proc.StartReading(os.Getpid()); rs.PIDStartTime != start {
+			t.Errorf("RunState.PIDStartTime = %q, want the starting process's start time %q", rs.PIDStartTime, start)
 		}
 		if !rs.ForkSubagents {
 			t.Error("RunState.ForkSubagents = false, want the spawning Spec's authorization recorded")

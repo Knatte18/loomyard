@@ -170,29 +170,28 @@ func TestBattenWatchedContent(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		pid         int
-		scratchDir  string
-		producer    string
+		watch       BattenWatch
 		wantContent string
 	}{
-		{name: "pid alone", pid: 4242, wantContent: "4242\n"},
-		{name: "pid with scratch directory and row", pid: 4242, scratchDir: "/hub/.lym/batten", producer: "Run-Shed", wantContent: "4242\n/hub/.lym/batten\nRun-Shed\n"},
+		{name: "pid alone", watch: BattenWatch{PID: 4242}, wantContent: "4242\n"},
+		{name: "pid with scratch directory and row", watch: BattenWatch{PID: 4242, ScratchDir: "/hub/.lym/batten", Producer: "Run-Shed"}, wantContent: "4242\n/hub/.lym/batten\nRun-Shed\n"},
+		{name: "every field", watch: BattenWatch{PID: 4242, StartTime: "777", ScratchDir: "/hub/.lym/batten", Producer: "Run-Shed"}, wantContent: "4242\n/hub/.lym/batten\nRun-Shed\n777\n"},
+		{name: "pid with start time", watch: BattenWatch{PID: 4242, StartTime: "777"}, wantContent: "4242\n\n\n777\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			content := BattenWatchedContent(tt.pid, tt.scratchDir, tt.producer)
+			content := BattenWatchedContent(tt.watch)
 			if string(content) != tt.wantContent {
 				t.Fatalf("BattenWatchedContent() = %q; want %q", content, tt.wantContent)
 			}
-			pid, scratchDir, producer, err := ParseBattenWatched(content)
-			if err != nil || pid != tt.pid || scratchDir != tt.scratchDir || producer != tt.producer {
-				t.Errorf("ParseBattenWatched() = %d, %q, %q, %v; want %d, %q, %q, nil", pid, scratchDir, producer, err, tt.pid, tt.scratchDir, tt.producer)
+			if watch, err := ParseBattenWatched(content); err != nil || watch != tt.watch {
+				t.Errorf("ParseBattenWatched() = %+v, %v; want %+v, nil", watch, err, tt.watch)
 			}
 		})
 	}
 	for _, bad := range []string{"", "not a pid\n", "0\n", "-3\n/dir\nrow\n"} {
-		if _, _, _, err := ParseBattenWatched([]byte(bad)); err == nil {
+		if _, err := ParseBattenWatched([]byte(bad)); err == nil {
 			t.Errorf("ParseBattenWatched(%q) error = nil; want a refusal", bad)
 		}
 	}

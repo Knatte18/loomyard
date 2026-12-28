@@ -129,7 +129,7 @@ type Store struct {
 	// Branch is the parent branch the queue lands on.
 	Branch string
 	// Alive reports whether an owner process lives;
-	// nil judges by the pid and start time of a running process.
+	// nil judges by the pid and start time of a running process, or by the pid alone for an empty start time.
 	Alive func(pid int, startTime string) bool
 }
 

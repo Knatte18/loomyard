@@ -24,6 +24,8 @@ type Wait struct {
 	Site string `yaml:"site"`
 	// PID is the waiting process.
 	PID int `yaml:"pid"`
+	// StartTime tells the waiting process from a later one under the same pid; empty where it could not be read.
+	StartTime string `yaml:"start_time,omitempty"`
 	// Started is when the wait began.
 	Started time.Time `yaml:"started"`
 	// Host is the farm machine a call queued on the farm waits for, empty for a wait on this machine's slots.
@@ -36,8 +38,10 @@ func WaitDir(anchorRoot string) string {
 }
 
 // WriteWait writes w as a uniquely named record in dir and returns its path.
+// It records the start time of the process w.PID names.
 // The writer removes the record once the wait ends.
 func WriteWait(dir string, w Wait) (string, error) {
+	w.StartTime, _ = proc.StartReading(w.PID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("create gate wait directory: %w", err)
 	}
@@ -60,7 +64,8 @@ func WriteWait(dir string, w Wait) (string, error) {
 	return path, nil
 }
 
-// ReadWaits returns the wait records in dir whose process is alive, so a crashed waiter never shows.
+// ReadWaits returns the wait records in dir whose process still runs, so a crashed waiter never shows.
+// A record with no start time is judged by its pid alone.
 // A missing dir holds none.
 func ReadWaits(dir string) ([]Wait, error) {
 	records, err := filepath.Glob(filepath.Join(dir, waitGlobPattern))
@@ -81,7 +86,7 @@ func ReadWaits(dir string) ([]Wait, error) {
 			return nil, fmt.Errorf("parse gate wait record %s: %w", path, err)
 		}
 		// A record still empty from WriteWait's reservation has no process yet.
-		if w.PID <= 0 || !proc.IsAlive(w.PID) {
+		if !proc.RecordedProcessRuns(w.PID, w.StartTime) {
 			continue
 		}
 		waits = append(waits, w)

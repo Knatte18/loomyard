@@ -3,24 +3,20 @@
 package verifytree
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// withAlive makes every pid read as alive or as dead, as alive says, for one test.
-func withAlive(t *testing.T, alive bool) {
-	t.Helper()
-	prev := isAlive
-	isAlive = func(int) bool { return alive }
-	t.Cleanup(func() { isAlive = prev })
-}
-
 func TestReadMarker(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "running.yaml")
 
 	t.Run("absent", func(t *testing.T) {
@@ -31,10 +27,13 @@ func TestReadMarker(t *testing.T) {
 	})
 
 	t.Run("live pid", func(t *testing.T) {
-		withAlive(t, true)
-		want := Marker{Site: "Finalize", Attempt: 1, Command: "go test ./...", Started: time.Now().Round(time.Second), PID: 4242}
+		want := Marker{Site: "Finalize", Attempt: 1, Command: "go test ./...", Started: time.Now().Round(time.Second), PID: os.Getpid()}
 		if err := writeMarker(path, want); err != nil {
 			t.Fatal(err)
+		}
+		start, _ := proc.StartTime(os.Getpid())
+		if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), start) {
+			t.Errorf("marker written = %q, %v; want it to hold this process's start time %q", raw, err, start)
 		}
 		got, ok, err := ReadMarker(path)
 		if !ok || err != nil {
@@ -46,8 +45,7 @@ func TestReadMarker(t *testing.T) {
 	})
 
 	t.Run("state and wait start round-trip", func(t *testing.T) {
-		withAlive(t, true)
-		want := Marker{Site: "Publish", Command: "go test ./...", Started: time.Now().Round(time.Second), PID: 4242, State: MarkerStateWaiting, WaitStarted: time.Now().Round(time.Second)}
+		want := Marker{Site: "Publish", Command: "go test ./...", Started: time.Now().Round(time.Second), PID: os.Getpid(), State: MarkerStateWaiting, WaitStarted: time.Now().Round(time.Second)}
 		if err := writeMarker(path, want); err != nil {
 			t.Fatal(err)
 		}
@@ -57,9 +55,8 @@ func TestReadMarker(t *testing.T) {
 		}
 	})
 
-	t.Run("a marker without a state reads as running", func(t *testing.T) {
-		withAlive(t, true)
-		legacy := "site: Finalize\nattempt: 0\ncommand: go test ./...\nstarted: 2026-01-01T00:00:00Z\npid: 4242\n"
+	t.Run("a marker without a state or a start time reads as running", func(t *testing.T) {
+		legacy := fmt.Sprintf("site: Finalize\nattempt: 0\ncommand: go test ./...\nstarted: 2026-01-01T00:00:00Z\npid: %d\n", os.Getpid())
 		if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -69,14 +66,18 @@ func TestReadMarker(t *testing.T) {
 		}
 	})
 
-	t.Run("dead pid", func(t *testing.T) {
-		withAlive(t, false)
-		if err := writeMarker(path, Marker{Site: "Publish", PID: 4242}); err != nil {
-			t.Fatal(err)
-		}
-		_, ok, err := ReadMarker(path)
-		if ok || err != nil {
-			t.Fatalf("ReadMarker = (_, %v, %v); want (_, false, nil)", ok, err)
+	t.Run("dead pid or a later process under the pid", func(t *testing.T) {
+		for _, body := range []string{
+			// A pid beyond any pid_max is never alive.
+			"site: Publish\npid: 2147483000\n",
+			fmt.Sprintf("site: Publish\npid: %d\nstart_time: \"1\"\n", os.Getpid()),
+		} {
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := ReadMarker(path); ok || err != nil {
+				t.Errorf("ReadMarker of %q = (_, %v, %v); want (_, false, nil)", body, ok, err)
+			}
 		}
 	})
 

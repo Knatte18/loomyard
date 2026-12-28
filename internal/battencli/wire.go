@@ -22,7 +22,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
-	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
@@ -46,6 +45,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runpusher"
@@ -725,57 +725,56 @@ func readSessionStatesByStrand(cfg shuttleengine.Config, anchor string, engines 
 
 // markBattenWatched writes the batten-watched marker of the task worktree's run while notices reach the drivers' parent.
 // It removes the marker otherwise.
-// The marker holds this process's pid and names the batten scratch directory and the Run-Shed row's name,
-// so a Go driver can tell whether this batten has died.
+// The marker holds watch: the batten's process, its scratch directory and the Run-Shed row's name.
 // It reports whether the marker is held.
-func markBattenWatched(prime, taskLocation *lymcwd.Location, scratchDir, producer string, pid int) (bool, error) {
+func markBattenWatched(prime, taskLocation *lymcwd.Location, watch shedrun.BattenWatch) (bool, error) {
 	watched, err := noticesReachDriversParent(prime, taskLocation)
 	if err != nil {
 		return false, err
 	}
-	return syncWatchedMarker(shedrun.BattenWatchedMarker(taskLocation, shedrun.SelfRunID), watched, shedrun.BattenWatchedContent(pid, scratchDir, producer))
+	return syncWatchedMarker(shedrun.BattenWatchedMarker(taskLocation, shedrun.SelfRunID), watched, shedrun.BattenWatchedContent(watch))
 }
 
-// dobbyReading reads the state record of the dobby that drives the run: its pid and the machine sleeps it recorded.
+// dobbyReading reads the state record of the dobby that drives the run: its process and the machine sleeps it recorded.
 // That dobby is the parent worktree's, or for a run under a root-driven beam the dobby of the worktree above that beam.
-// A dead dobby, a missing record and a worktree absent here read as this process's pid and no sleeps,
+// A dead dobby, a missing record and a worktree absent here read as this process and no sleeps,
 // so a hand pass with no live dobby marks itself and leaves the child's driver to notice for itself.
-func dobbyReading(prime *lymcwd.Location, slug string) (pid int, sleeps []pauserecord.Interval, err error) {
+func dobbyReading(prime *lymcwd.Location, slug string) (dobby proc.TreeRecord, sleeps []pauserecord.Interval, err error) {
 	parent, err := hubgeom.DriverOf(prime, slug)
 	if err != nil {
-		return 0, nil, err
+		return proc.TreeRecord{}, nil, err
 	}
 	if parent == "" {
 		parent = prime.WorktreeName
 	}
 	if info, statErr := os.Stat(filepath.Join(prime.HubPath, parent)); statErr != nil || !info.IsDir() {
-		return os.Getpid(), nil, nil
+		return proc.SelfRecord(), nil, nil
 	}
 	geometry, err := hubgeom.DobbyGeometry(prime, parent)
 	if err != nil {
-		return 0, nil, err
+		return proc.TreeRecord{}, nil, err
 	}
 	return dobbyStateReading(geometry.StatePath, func() (bool, error) { return dobbyengine.Live(geometry) })
 }
 
-// dobbyStateReading reads a dobby's pid and sleeps from its state record at statePath.
+// dobbyStateReading reads a dobby's process and sleeps from its state record at statePath.
 // live reports whether that dobby is running.
-func dobbyStateReading(statePath string, live func() (bool, error)) (int, []pauserecord.Interval, error) {
+func dobbyStateReading(statePath string, live func() (bool, error)) (proc.TreeRecord, []pauserecord.Interval, error) {
 	running, err := live()
 	if err != nil {
-		return 0, nil, err
+		return proc.TreeRecord{}, nil, err
 	}
 	if !running {
-		return os.Getpid(), nil, nil
+		return proc.SelfRecord(), nil, nil
 	}
 	record, found, err := dobbyengine.ReadState(statePath)
 	if err != nil {
-		return 0, nil, err
+		return proc.TreeRecord{}, nil, err
 	}
 	if !found || record.PID == 0 {
-		return os.Getpid(), nil, nil
+		return proc.SelfRecord(), nil, nil
 	}
-	return record.PID, record.Sleeps, nil
+	return proc.TreeRecord{PID: record.PID, StartTime: record.StartTicks}, record.Sleeps, nil
 }
 
 // awakeReading returns the awake clock's reading at now:
@@ -896,11 +895,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		if err != nil {
 			return false, err
 		}
-		pid, _, err := dobbyReading(location, slug)
+		dobby, _, err := dobbyReading(location, slug)
 		if err != nil {
 			return false, err
 		}
-		return markBattenWatched(location, taskLocation, BattenDir(location, slug), battenrecipe.NameRunShed, pid)
+		return markBattenWatched(location, taskLocation, battenWatchBy(dobby, location, slug))
 	}
 
 	// readReedDirectory reads the task worktree's reed directory.

@@ -7,6 +7,7 @@ package gateslot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -717,16 +719,26 @@ func TestReadWaits_ReturnsLiveWaitersOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A pid beyond any pid_max is never alive.
-	if err := os.WriteFile(filepath.Join(dir, "wait-dead.yaml"), []byte("site: crashed\npid: 2147483000\n"), 0o644); err != nil {
-		t.Fatal(err)
+	start, _ := proc.StartTime(live.PID)
+	if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), start) {
+		t.Errorf("record written = %q, %v; want it to hold this process's start time %q", raw, err, start)
+	}
+	stale := map[string]string{
+		// A pid beyond any pid_max is never alive.
+		"wait-dead.yaml":  "site: crashed\npid: 2147483000\n",
+		"wait-later.yaml": fmt.Sprintf("site: crashed, its pid reused\npid: %d\nstart_time: \"1\"\n", live.PID),
+	}
+	for name, body := range stale {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	waits, err := ReadWaits(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(waits) != 1 || waits[0] != live {
+	if len(waits) != 1 || waits[0].Site != live.Site || waits[0].PID != live.PID || !waits[0].Started.Equal(live.Started) || waits[0].Host != "" {
 		t.Fatalf("ReadWaits() = %+v; want only %+v", waits, live)
 	}
 
