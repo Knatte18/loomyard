@@ -27,8 +27,8 @@ func TestRunner_SendConditioned(t *testing.T) {
 		box    string
 		frame  string
 		active bool
-		// pasteEngine runs the row over the paste-taking engine, with a pending-send record of the line from an earlier send.
-		pasteEngine bool
+		// pendingRecord starts the row with a pending-send record of the line from an earlier send.
+		pendingRecord bool
 		// swallowEnter keeps the pane from ever submitting the box.
 		swallowEnter bool
 		// startsTurn appends a turn start to the events file once the box reads submitted.
@@ -41,11 +41,11 @@ func TestRunner_SendConditioned(t *testing.T) {
 		// wantTyped is whether the line reached the pane.
 		wantTyped bool
 		wantBox   string
-		// wantSubmitKeys is whether the pane was sent its Enter; every row asserts no clear key.
+		// wantSubmitKeys is whether the pane was sent an Enter besides the paste's own; every row asserts no clear key.
 		wantSubmitKeys bool
 	}{
-		{name: "clean", events: stalled, startsTurn: true, wantTurnStarted: true, wantTyped: true, wantSubmitKeys: true},
-		{name: "landed with no turn start", events: stalled, wantTyped: true, wantSubmitKeys: true},
+		{name: "clean", events: stalled, startsTurn: true, wantTurnStarted: true, wantTyped: true},
+		{name: "landed with no turn start", events: stalled, wantTyped: true},
 		{name: "busy", events: "START\n", wantIs: ErrSendConditionUnmet},
 		{name: "unmatched turn start after the stall", events: stalled + "START\n", wantIs: ErrSendConditionUnmet},
 		{name: "draft", events: stalled, box: "half a thought", wantBusyError: true, wantDraft: true, wantIs: ErrSessionBusy, wantBox: "half a thought"},
@@ -54,7 +54,7 @@ func TestRunner_SendConditioned(t *testing.T) {
 		{name: "no input box", events: stalled, frame: "IDLE\nsome menu", wantBusyError: true, wantNoInputBox: true, wantIs: ErrSessionBusy},
 		{name: "rewind picker", events: stalled, frame: "REWIND-PICKER\n1. an entry", wantIs: ErrRewindPickerOpen},
 		{name: "not landed", events: stalled, swallowEnter: true, wantIs: ErrSubmissionNotLanded, wantTyped: true, wantBox: line, wantSubmitKeys: true},
-		{name: "pending record of an earlier send", events: stalled, pasteEngine: true, startsTurn: true, wantTurnStarted: true, wantTyped: true},
+		{name: "pending record of an earlier send", events: stalled, pendingRecord: true, startsTurn: true, wantTurnStarted: true, wantTyped: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -67,10 +67,7 @@ func TestRunner_SendConditioned(t *testing.T) {
 				tui.swallowEnterUntil = start.Add(time.Hour)
 			}
 			reed := &framedReed{tuiReed: tui, frame: tt.frame}
-			var engine Engine = &pickerEngine{readinessEngine: readinessEngine{idleEngine: idleEngine{sessionFakeEngine: sessionFakeEngine{liveness: LivenessAlive}}}}
-			if tt.pasteEngine {
-				engine = &strayPasteEngine{pasteEngine: &pasteEngine{tuiEngine: newTUIEngine(), pasteSubmits: true}}
-			}
+			engine := &pickerEngine{readinessEngine: readinessEngine{idleEngine: idleEngine{sessionFakeEngine: sessionFakeEngine{liveness: LivenessAlive}}}}
 			fx := newFixture(t, reed, engine, withConfig(cfg), withClock(clock), withStrand("strand-1"))
 			runDir := filepath.Join(fx.RunRoot, "run-1")
 			if err := saveRunState(runDir, RunState{RunID: "run-1", StrandGUID: "strand-1", SessionID: "session-1", EventsPath: fx.EventsPath}); err != nil {
@@ -79,7 +76,7 @@ func TestRunner_SendConditioned(t *testing.T) {
 			if err := os.WriteFile(fx.EventsPath, []byte(tt.events), 0o644); err != nil {
 				t.Fatalf("seed events: %v", err)
 			}
-			if tt.pasteEngine {
+			if tt.pendingRecord {
 				if err := savePendingSend(runDir, pendingSend{Text: line}); err != nil {
 					t.Fatalf("savePendingSend: %v", err)
 				}
@@ -118,12 +115,15 @@ func TestRunner_SendConditioned(t *testing.T) {
 			if turnStarted != tt.wantTurnStarted {
 				t.Errorf("turnStarted = %v, want %v", turnStarted, tt.wantTurnStarted)
 			}
-			typed := len(base.SendTextCalls) + len(base.PasteSubmitCalls)
-			if (typed > 0) != tt.wantTyped {
-				t.Errorf("typed %d times (%d typed, %d pasted), want typed = %v", typed, len(base.SendTextCalls), len(base.PasteSubmitCalls), tt.wantTyped)
+			wantPastes := 0
+			if tt.wantTyped {
+				wantPastes = 1
 			}
-			if tt.pasteEngine && (len(base.PasteSubmitCalls) != 1 || len(base.SendTextCalls) != 0) {
-				t.Errorf("paste calls = %+v, typed = %+v; want one paste and no typing", base.PasteSubmitCalls, base.SendTextCalls)
+			if len(base.PasteSubmitCalls) != wantPastes {
+				t.Errorf("PasteSubmit calls = %+v, want %d", base.PasteSubmitCalls, wantPastes)
+			}
+			if len(base.SendTextCalls) != 0 {
+				t.Errorf("SendText calls = %+v, want none", base.SendTextCalls)
 			}
 			var keys []string
 			for _, call := range base.SendKeyCalls {
@@ -132,7 +132,7 @@ func TestRunner_SendConditioned(t *testing.T) {
 			if slices.ContainsFunc(keys, func(key string) bool { return key != "Enter" }) {
 				t.Errorf("keys = %v, want nothing but Enter, so no clear and no picker close", keys)
 			}
-			if (len(keys) > 0) != tt.wantSubmitKeys && !tt.pasteEngine {
+			if (len(keys) > 0) != tt.wantSubmitKeys {
 				t.Errorf("keys = %v, want Enter sent = %v", keys, tt.wantSubmitKeys)
 			}
 			if tui.box != tt.wantBox {

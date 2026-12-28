@@ -181,8 +181,10 @@ type Engine interface {
 	// An implementation that cannot locate the accepting option in capture returns no inputs at all.
 	// It never sends a blind confirmation; the startup window then expires as the died outcome.
 	TrustDismissSequence(capture string) []PaneInput
-	// ComposeSend returns the key choreography that submits text as a new turn (e.g. clearing auto-suggest before typing).
-	ComposeSend(text string) []PaneInput
+
+	TextPaster
+	InputBoxReader
+	SessionCycler
 }
 
 // Requirement is one thing a run may require of its engine; the set is closed to the constants below.
@@ -536,10 +538,8 @@ type SkillLoadReport struct {
 	Missing  []string
 }
 
-// InputBoxReader is an optional capability an engine may implement:
-// the provider's way of reading the text its input box holds in a pane capture.
-// A provider without it keeps the appearance-only send check,
-// and the rule that matches the read text against the sent text is shuttleengine's, not the provider's.
+// InputBoxReader is the provider's way of reading the text its input box holds in a pane capture.
+// The rule that matches the read text against the sent text is shuttleengine's, not the provider's.
 type InputBoxReader interface {
 	// InputBoxText returns the text the provider's input box holds in capture.
 	// The caret, side bars and line breaks are stripped.
@@ -548,10 +548,6 @@ type InputBoxReader interface {
 	// SubmitSettle is how long after an Enter the box needs to be redrawn before it is read,
 	// so a send whose Enter landed is not read as still pending.
 	SubmitSettle() time.Duration
-	// TypeSequence returns the key choreography that types text as the next turn without submitting it.
-	// The caller submits with its own Enter once the box has settled,
-	// so an engine that reads its box separates typing from submitting.
-	TypeSequence(text string) []PaneInput
 }
 
 // InputBoxClearer is an optional capability an engine may implement:
@@ -630,8 +626,7 @@ type StyledBoxReader interface {
 	PlainBoxCapture(styled string) string
 }
 
-// TextPaster is an optional capability an engine may implement: a provider that takes text as one bracketed paste.
-// An engine that also implements `InputBoxReader` and `SessionCycler` is written to through a paste-submit.
+// TextPaster is how the provider takes a text as one bracketed paste, the way every send is written.
 type TextPaster interface {
 	// PasteSubmits reports whether an Enter right after the paste end submits the pasted text,
 	// so the paste goes out with its trailing Enter (true) or without it (false).
@@ -682,10 +677,9 @@ type IdleProbe struct {
 	// Draft is true when Idle is false and the input box holds text, on either reading.
 	// It is always false when Idle is true.
 	Draft bool
-	// NoInputBox is true when Idle is false and the pane shows no input box to an engine that reads one.
+	// NoInputBox is true when Idle is false and the pane shows no input box.
 	// This happens when the pane runs no agent or when a dialog covers the box.
-	// It is always false when Idle is true.
-	// It is also false for an engine that reads no box, and when the pane is too short to draw one.
+	// It is always false when Idle is true, and when the pane is too short to draw a box.
 	NoInputBox bool
 	// NoTurn is true when no turn is in progress, whatever the input box holds.
 	// A draft or a missing box leaves it true while Idle stays false.
@@ -698,8 +692,7 @@ type IdleProbe struct {
 	TurnEndedAt time.Time
 }
 
-// SessionCycler is an optional engine capability: the provider operations that cycle a live session's context.
-// An engine without it supports no session methods.
+// SessionCycler is the provider operations that read and cycle a live session's context.
 type SessionCycler interface {
 	// ContextTokens returns the provider's context reading as of the turn end turnEnd records.
 	ContextTokens(turnEnd Event) ContextReading

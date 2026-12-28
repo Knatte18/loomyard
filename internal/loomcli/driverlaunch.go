@@ -35,8 +35,6 @@ type driverSender interface {
 	// SendDriver types text as the strand's next turn and verifies it arrived.
 	// A busy or not-ready pane waits inside the send;
 	// a pane that stays busy fails with an error wrapping shuttleengine.ErrSessionBusy.
-	// An engine without the idle reading refuses a pane whose provider is not input-ready at once;
-	// the error wraps shuttleengine.ErrPaneNotReady.
 	// Any other error may follow a delivery the pane hid, so a caller must not blindly re-send after it.
 	SendDriver(guid, text string) error
 }

@@ -44,10 +44,7 @@ func runGateList(t *testing.T, spec GateSpec, reprompts int) (Result, *fakeReed,
 	}
 	findingsPath := filepath.Join(runDir, gateFindingsFileName)
 
-	reed := &fakeReed{
-		StatusQueue:  liveStrandStatus(true),
-		CaptureQueue: repromptCaptureSequence(findingsPath, reprompts),
-	}
+	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
 	fx := newFixture(t, reed, readyAgentEngine(), withConfig(gateConfig))
 	stubInputSleep(t)
 
@@ -119,8 +116,8 @@ func TestGateList_FailPassFailStartsBudgetAfresh(t *testing.T) {
 			if bCalls != 2 {
 				t.Errorf("entry b ran %d times, want 2", bCalls)
 			}
-			if len(reed.SendTextCalls) != 3 {
-				t.Errorf("SendText calls = %d, want 3", len(reed.SendTextCalls))
+			if len(reed.PasteSubmitCalls) != 3 {
+				t.Errorf("PasteSubmit calls = %d, want 3", len(reed.PasteSubmitCalls))
 			}
 			if !result.Gate.Passed {
 				t.Errorf("Gate = %+v, want passed", result.Gate)
@@ -149,11 +146,7 @@ func TestGateList_FinalArrivalAtFailingPassOnCapEntry(t *testing.T) {
 		if err := os.WriteFile(eventsPath, []byte("STOP:turn1\n"), 0o644); err != nil {
 			t.Fatalf("seed events: %v", err)
 		}
-		reed := &fakeReed{
-			StatusQueue:  liveStrandStatus(true),
-			CaptureQueue: []string{"idle pane", "idle pane"},
-			SendTextErr:  errors.New("pane swallowed input"),
-		}
+		reed := &fakeReed{StatusQueue: liveStrandStatus(true), PasteSubmitErr: errors.New("pane swallowed input")}
 		fx := newFixture(t, reed, readyAgentEngine(), withConfig(gateConfig))
 		stubInputSleep(t)
 		spec, rCalls := newSpec()
@@ -185,11 +178,7 @@ func TestGateList_FinalArrivalAtFailingPassOnCapEntry(t *testing.T) {
 		if err := os.WriteFile(eventsPath, []byte("STOP:turn1\n"), 0o644); err != nil {
 			t.Fatalf("seed events: %v", err)
 		}
-		findingsPath := filepath.Join(runDir, gateFindingsFileName)
-		reed := &fakeReed{
-			StatusQueue:  liveStrandStatus(true),
-			CaptureQueue: repromptCaptureSequence(findingsPath, 1),
-		}
+		reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
 		fx := newFixture(t, reed, readyAgentEngine(), withConfig(Config{PollIntervalMS: 1000, LivenessEveryNPolls: 1_000_000, StartupTimeoutS: 30}))
 		stubInputSleep(t)
 		spec, rCalls := newSpec()
@@ -243,8 +232,8 @@ func TestGateList_FinalReports(t *testing.T) {
 					if result.Gate.Findings != "bad" {
 						t.Errorf("Findings = %q, want %q", result.Gate.Findings, "bad")
 					}
-					if result.Gate.Attempts != 2 || len(reed.SendTextCalls) != 2 {
-						t.Errorf("Attempts = %d, SendText calls = %d, want 2 and 2", result.Gate.Attempts, len(reed.SendTextCalls))
+					if result.Gate.Attempts != 2 || len(reed.PasteSubmitCalls) != 2 {
+						t.Errorf("Attempts = %d, PasteSubmit calls = %d, want 2 and 2", result.Gate.Attempts, len(reed.PasteSubmitCalls))
 					}
 					wantStates(t, result.Gate, GateEntryPassed, GateEntryFailed)
 					a, b := result.Gate.Entries[0].Spans, result.Gate.Entries[1].Spans

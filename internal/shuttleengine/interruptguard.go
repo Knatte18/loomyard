@@ -149,18 +149,13 @@ func canonicalKeyName(key string) string {
 }
 
 // closePickerBeforeSend closes an open rewind picker in a verified send's pane, so nothing is typed into the picker.
-// It does nothing for an engine that cannot read the picker.
-// Set failClosed when nothing later in the send reads the pane: a failed capture then fails the send.
-// Otherwise a failed capture skips the close, and the idle wait reads the pane.
-func closePickerBeforeSend(sc sendContext, failClosed bool) error {
+// It does nothing for an engine that cannot read the picker, and a failed capture skips the close.
+func closePickerBeforeSend(sc sendContext) error {
 	if _, ok := sc.engine.(RewindPickerReader); !ok {
 		return nil
 	}
 	capture, err := sc.reed.CapturePane(sc.guid)
 	if err != nil {
-		if failClosed {
-			return fmt.Errorf("shuttle: capture strand %q's pane before the send: %w", sc.guid, err)
-		}
 		return nil
 	}
 	return closeRewindPicker(sc.reed, sc.engine, sc.clock, sc.guid, capture)

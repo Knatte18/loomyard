@@ -92,8 +92,8 @@ func TestGate_NoInputBoxBoundCountsHoldsInARow(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Wait() error: %v", err)
 			}
-			if sends := len(rig.reed.SendTextCalls); sends != tt.wantSends {
-				t.Errorf("SendText calls = %d, want %d", sends, tt.wantSends)
+			if sends := len(rig.reed.PasteSubmitCalls); sends != tt.wantSends {
+				t.Errorf("PasteSubmit calls = %d, want %d", sends, tt.wantSends)
 			}
 			if result.Gate == nil || result.Gate.Attempts != tt.wantAttempts {
 				t.Errorf("Gate = %+v, want %d attempts spent", result.Gate, tt.wantAttempts)

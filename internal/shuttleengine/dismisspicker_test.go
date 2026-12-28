@@ -38,7 +38,7 @@ func TestDismissPicker_Guards(t *testing.T) {
 			rig.reed.picker = tt.capture
 			picker := &pickerDismissal{}
 
-			_, handled := dismissPicker(rig.run.newSendContext(), engine, &turnStartHold{}, &strayClear{}, picker, tt.capture)
+			_, handled := dismissPicker(rig.run.newSendContext(), &turnStartHold{}, &strayClear{}, picker, tt.capture)
 
 			if handled != tt.wantHandled {
 				t.Errorf("handled = %v, want %v", handled, tt.wantHandled)

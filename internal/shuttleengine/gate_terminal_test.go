@@ -4,7 +4,6 @@
 package shuttleengine
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ func TestGateTerminal_MayHoldMustPassEntryMayPendAndSetFinal(t *testing.T) {
 	gate := scriptedPending(&gateCalls, GateResult{Pending: true})
 	final := scriptedPending(&finalCalls, GateResult{Pending: true})
 	pastDeadline := func(f *pendingFixture) { f.fc.Sleep(2 * time.Hour) }
-	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Final: final, Attempts: 3, MayHold: true}}, nil,
+	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Final: final, Attempts: 3, MayHold: true}},
 		noStep, pastDeadline)
 
 	result, err := f.run.Wait()
@@ -50,7 +49,7 @@ func TestGateTerminal_NonMayHoldEntryStillCannotPendOrSetFinal(t *testing.T) {
 		{"final", GateEntry{Name: "x", Gate: passed, Final: passed, Attempts: 1}, `entry "x" sets Final but is not pass_on_cap`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newPendingFixture(t, GateSpec{tc.entry}, nil)
+			f := newPendingFixture(t, GateSpec{tc.entry})
 			_, err := f.run.Wait()
 			if err == nil || !strings.Contains(err.Error(), "shuttle: gate: "+tc.want) {
 				t.Fatalf("Wait() error = %v, want it to contain %q", err, "shuttle: gate: "+tc.want)
@@ -63,7 +62,7 @@ func TestGateTerminal_TerminalFailureFinalizesWithoutReprompt(t *testing.T) {
 	tiergate.Require(t, 0)
 	var calls int
 	gate := scriptedPending(&calls, GateResult{Passed: false, Findings: "the cap round was rejected", Terminal: true})
-	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, MayHold: true}}, nil)
+	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, MayHold: true}})
 
 	result, err := f.run.Wait()
 	if err != nil {
@@ -72,8 +71,8 @@ func TestGateTerminal_TerminalFailureFinalizesWithoutReprompt(t *testing.T) {
 	if result.Outcome != OutcomeDone {
 		t.Errorf("Outcome = %q, want done", result.Outcome)
 	}
-	if len(f.reed.SendTextCalls) != 0 {
-		t.Errorf("SendText calls = %+v, want none: a terminal failure never re-prompts", f.reed.SendTextCalls)
+	if len(f.reed.SendTextCalls) != 0 || len(f.reed.PasteSubmitCalls) != 0 {
+		t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v, want none: a terminal failure never re-prompts", f.reed.SendTextCalls, f.reed.PasteSubmitCalls)
 	}
 	if calls != 1 {
 		t.Errorf("gate ran %d times, want 1", calls)
@@ -98,16 +97,15 @@ func TestGateTerminal_NonTerminalFailureBelowBudgetStillReprompts(t *testing.T) 
 		GateResult{Passed: false, Findings: "fix it", Waited: 2 * time.Hour},
 		GateResult{Passed: true},
 	)
-	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, MayHold: true}}, nil, appendArrival("STOP:turn2"))
-	f.reed.CaptureQueue = repromptCaptureSequence(gateFindingsPath(f), 1)
+	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, MayHold: true}}, appendArrival("STOP:turn2"))
 	wantDeadline := f.run.deadline.Add(2 * time.Hour)
 
 	result, err := f.run.Wait()
 	if err != nil {
 		t.Fatalf("Wait() error: %v", err)
 	}
-	if len(f.reed.SendTextCalls) != 1 {
-		t.Errorf("SendText calls = %+v, want exactly one re-prompt", f.reed.SendTextCalls)
+	if len(f.reed.PasteSubmitCalls) != 1 {
+		t.Errorf("PasteSubmit calls = %+v, want exactly one re-prompt", f.reed.PasteSubmitCalls)
 	}
 	if result.Gate.Attempts != 1 || result.Gate.Reason != "" {
 		t.Errorf("Gate = %+v, want 1 attempt and no Reason", result.Gate)
@@ -116,9 +114,4 @@ func TestGateTerminal_NonTerminalFailureBelowBudgetStillReprompts(t *testing.T) 
 		t.Errorf("run deadline = %v, want %v, moved by the two hours the gate waited", f.run.deadline, wantDeadline)
 	}
 	wantStates(t, result.Gate, GateEntryPassed)
-}
-
-// gateFindingsPath returns the path of the findings file the fixture's run writes a failing entry's text to.
-func gateFindingsPath(f *pendingFixture) string {
-	return filepath.Join(f.run.runDir, gateFindingsFileName)
 }

@@ -218,7 +218,7 @@ func TestResumeVerb(t *testing.T) {
 		{name: "parked merge of another source at Finalize keeps the merge refusal", runState: shedengine.StateBlocked, producer: loomshed.NameFinalize, directory: liveDriver, marker: true, merge: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge-in", Source: "other", Conflicts: []string{"a.go"}}, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{"lym fabric merge"}},
 		{name: "a retiring driver strand is refused and keeps the marker", runState: shedengine.StateBlocked, directory: retiringDriver, marker: true},
 		{name: "no driver strand is refused", runState: shedengine.StateBlocked, directory: noDriver},
-		{name: "a resume line that cannot be delivered names status and resume", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, sendErr: notReady(),
+		{name: "a resume line that cannot be delivered names status and resume", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, sendErr: notLanded(),
 			wantIn: []string{`"lym loom status"`, `"lym loom resume" again`}},
 		{name: "a held driver lock over a blocked run is refused as not parked", runState: shedengine.StateBlocked, directory: noDriver, driverLock: true, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"Go driver", "settling", `"lym loom resume" again`}},
 		{name: "a held driver lock over a running run is the already-running success", runState: shedengine.StateRunning, directory: noDriver, driverLock: true, wantOK: true, wantIn: []string{"already running"}},

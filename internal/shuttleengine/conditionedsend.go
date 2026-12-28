@@ -52,7 +52,7 @@ func (r *Runner) SendConditioned(guid, text string, want SendCondition) (turnSta
 		return false, err
 	}
 	sentAt := eventsSize(sc.eventsPath)
-	if err := typeVerified(sc, text); err != nil {
+	if err := pasteVerified(sc, text); err != nil {
 		return false, err
 	}
 	return awaitTurnStart(sc, sentAt), nil

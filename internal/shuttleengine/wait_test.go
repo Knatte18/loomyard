@@ -487,6 +487,7 @@ func boundLivePane() []reedengine.StatusResult {
 
 // multiStepClock wraps a fakeClock and runs the next entry of steps once per Sleep call, in order.
 // It lets a test mutate on-disk fixtures between several ticks, not just between two.
+// A Sleep of no duration, as a send makes for an engine with no settle interval, runs no step.
 // Once steps is exhausted, further Sleep calls run no step.
 type multiStepClock struct {
 	*fakeClock
@@ -496,7 +497,7 @@ type multiStepClock struct {
 
 func (c *multiStepClock) Sleep(d time.Duration) {
 	c.fakeClock.Sleep(d)
-	if c.next < len(c.steps) {
+	if d > 0 && c.next < len(c.steps) {
 		step := c.steps[c.next]
 		c.next++
 		step()

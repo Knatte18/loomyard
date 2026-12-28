@@ -57,14 +57,14 @@ func TestWait_RefusedResumeStartsFresh(t *testing.T) {
 		if h.record.SessionStartedAt != "" {
 			t.Errorf("record SessionStartedAt = %q; want none, since the fresh session started in this run", h.record.SessionStartedAt)
 		}
-		if slices.ContainsFunc(h.reed.SendTextCalls, func(call struct {
+		if slices.ContainsFunc(h.reed.PasteSubmitCalls, func(call struct {
 			GUID   string
 			Text   string
 			Submit bool
 		}) bool {
 			return call.Text == apiErrorRetryLine
 		}) {
-			t.Errorf("texts typed = %v; want no API-error re-send", h.reed.SendTextCalls)
+			t.Errorf("texts typed = %v; want no API-error re-send", h.reed.PasteSubmitCalls)
 		}
 	}
 

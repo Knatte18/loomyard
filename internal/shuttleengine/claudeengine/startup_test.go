@@ -362,7 +362,7 @@ func TestTrustDismissSequence(t *testing.T) {
 	}
 }
 
-func TestComposeSend(t *testing.T) {
+func TestSubmitSettle(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -381,31 +381,6 @@ func TestComposeSend(t *testing.T) {
 
 			if got := tt.engine.SubmitSettle(); got != tt.redrawSettle {
 				t.Errorf("SubmitSettle() = %v, want %v", got, tt.redrawSettle)
-			}
-
-			got := tt.engine.ComposeSend("hello")
-			want := []shuttleengine.PaneInput{
-				{Text: "hello"},
-				{Key: "Enter"},
-			}
-			if len(got) != len(want) {
-				t.Fatalf("ComposeSend(%q) = %+v; want %+v", "hello", got, want)
-			}
-			for i := range want {
-				if got[i] != want[i] {
-					t.Errorf("ComposeSend(%q)[%d] = %+v; want %+v", "hello", i, got[i], want[i])
-				}
-			}
-
-			wantTyped := []shuttleengine.PaneInput{{Text: "hello"}}
-			typed := tt.engine.TypeSequence("hello")
-			if len(typed) != len(wantTyped) {
-				t.Fatalf("TypeSequence(%q) = %+v; want %+v", "hello", typed, wantTyped)
-			}
-			for i := range wantTyped {
-				if typed[i] != wantTyped[i] {
-					t.Errorf("TypeSequence(%q)[%d] = %+v; want %+v", "hello", i, typed[i], wantTyped[i])
-				}
 			}
 		})
 	}

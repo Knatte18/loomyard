@@ -4,6 +4,7 @@
 package shuttleengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -391,11 +392,11 @@ func TestRunner_Start_WaitsWhileAPauseCoversItsPair(t *testing.T) {
 			}
 
 			engine := &scriptedIdleEngine{
-				startPasteEngine: &startPasteEngine{&startSendEngine{skillFakeEngine: &skillFakeEngine{
+				startSendEngine: &startSendEngine{skillFakeEngine: &skillFakeEngine{
 					fakeEngine: &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-1", PromptLine: prompt}, StartupScript: []StartupState{StartupReady}},
 					Timeout:    time.Minute,
 					Reports:    []SkillLoadReport{{Verified: true, Missing: []string{"a"}}, {Verified: true, Loaded: []string{"a"}}},
-				}}},
+				}},
 				busyReads: 1,
 			}
 			engine.onRead = func(read int) {
@@ -541,27 +542,24 @@ func TestRun_DeliverPendingPrompt_SendsOnlyAPromptWhoseTurnNeverStarted(t *testi
 			t.Parallel()
 			reed := &echoReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}, pane: "❯ "}
 			engine := &sessionFakeEngine{waitingEngine: waitingEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}}}
-			fixtureOpts := []fixtureOpt{withConfig(gateConfig)}
 			record := RunState{StrandGUID: "strand-1", PromptLine: tt.promptLine, PromptOffset: tt.promptOffset}
-			runOpts := []runOpt{withRunState(record), withRunEvents(tt.events)}
+			fc := newFakeClock(time.Now())
+			var clock Clock = fc
 			var geometry pauserecord.Geometry
 			var typedAtResume []string
 			resumed := false
 			if tt.covered {
-				fc := newFakeClock(time.Now())
 				var resume func(time.Time)
 				geometry, resume = coverHub(t, fc.Now())
-				clock := &liftClock{Clock: fc, liftAfter: 2, lift: func() {
+				clock = &liftClock{Clock: fc, liftAfter: 2, lift: func() {
 					typedAtResume = slices.Clone(reed.typed)
 					resumed = true
 					resume(fc.Now())
 				}}
-				fixtureOpts = append(fixtureOpts, withClock(clock))
-				runOpts = append(runOpts, withRunClock(clock, time.Time{}))
 			}
-			fx := newFixture(t, reed, engine, fixtureOpts...)
+			fx := newFixture(t, reed, engine, withConfig(gateConfig), withClock(clock))
 			fx.Runner.SetPause(geometry)
-			run := fx.newRun(Spec{}, runOpts...)
+			run := fx.newRun(Spec{}, withRunState(record), withRunEvents(tt.events), withRunClock(clock, time.Time{}))
 			record.EventsPath = run.state.EventsPath
 			if err := saveRunState(run.runDir, record); err != nil {
 				t.Fatalf("saveRunState: %v", err)
@@ -1102,8 +1100,8 @@ func TestRun_Interrupt_PlaysEscape(t *testing.T) {
 			if tt.wantKeys == 1 && reed.SendKeyCalls[0].Key != "Escape" {
 				t.Errorf("SendKey calls = %+v, want one Escape", reed.SendKeyCalls)
 			}
-			if len(reed.SendTextCalls) != 0 {
-				t.Errorf("SendText calls = %+v, want none", reed.SendTextCalls)
+			if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+				t.Errorf("text reached the pane: SendText=%+v PasteSubmit=%+v", reed.SendTextCalls, reed.PasteSubmitCalls)
 			}
 			if !tt.viaRunner || tt.recordless {
 				return
@@ -1253,7 +1251,6 @@ func TestGuardedPickerClose(t *testing.T) {
 	tests := []struct {
 		name        string
 		ops         []string
-		pickerOnly  bool
 		captures    []string
 		captureErrs []error
 		wantKeys    int
@@ -1292,11 +1289,6 @@ func TestGuardedPickerClose(t *testing.T) {
 			captures: []string{"working"}, captureErrs: []error{boom, nil},
 			wantErr: ErrSessionBusy,
 		},
-		{
-			name: "a failed picker capture on a send without polls fails closed", ops: []string{runnerSend}, pickerOnly: true,
-			captures: []string{"❯ "}, captureErrs: []error{nil, boom},
-			wantErr: boom, wantNotErr: ErrSessionBusy,
-		},
 	}
 	for _, tt := range tests {
 		for _, op := range tt.ops {
@@ -1306,16 +1298,8 @@ func TestGuardedPickerClose(t *testing.T) {
 				clock := newFakeClock(time.Now())
 				start := clock.Now()
 				cfg := Config{SendReadyTimeoutS: 5}
-				var engine Engine
-				if tt.pickerOnly {
-					picker := &pickerOnlyEngine{}
-					picker.StartupScript, picker.Settle = []StartupState{StartupReady}, 2*time.Second
-					engine = picker
-				} else {
-					picker := &pickerEngine{}
-					picker.StartupScript, picker.Settle = []StartupState{StartupReady}, 2*time.Second
-					engine = picker
-				}
+				engine := &pickerEngine{}
+				engine.StartupScript, engine.Settle = []StartupState{StartupReady}, 2*time.Second
 				fx := newFixture(t, reed, engine, withConfig(cfg), withClock(clock), withStrand("strand-1"))
 
 				var err error
@@ -1370,8 +1354,7 @@ func TestGuardedPickerClose(t *testing.T) {
 func TestRun_Send_RejectsEmptyOrWhitespace(t *testing.T) {
 	tiergate.Require(t, 0)
 	// An empty or whitespace-only send has nothing to deliver:
-	// it would submit a stray empty turn, and every capture contains an empty string,
-	// so its delivery would be falsely verified.
+	// it would submit a stray empty turn, and the empty input box behind it would read as a landed send.
 	tests := []struct {
 		name string
 		text string
@@ -1402,15 +1385,6 @@ func stubInputSleep(t *testing.T) {
 	orig := inputSleep
 	inputSleep = func(time.Duration) {}
 	t.Cleanup(func() { inputSleep = orig })
-}
-
-// repeatCapture returns n copies of capture.
-func repeatCapture(capture string, n int) []string {
-	out := make([]string, n)
-	for i := range out {
-		out[i] = capture
-	}
-	return out
 }
 
 func TestRun_InterruptAndSend_RefuseDeadOrUntrackedStrand(t *testing.T) {
@@ -1449,8 +1423,8 @@ func TestRun_InterruptAndSend_RefuseDeadOrUntrackedStrand(t *testing.T) {
 			} else if errors.Is(err, ErrPaneNotReady) {
 				t.Errorf("Send() error = %v, must not wrap ErrPaneNotReady", err)
 			}
-			if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 {
-				t.Errorf("keys reached the pane despite refusal: SendKey=%+v SendText=%+v", reed.SendKeyCalls, reed.SendTextCalls)
+			if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+				t.Errorf("keys reached the pane despite refusal: SendKey=%+v SendText=%+v PasteSubmit=%+v", reed.SendKeyCalls, reed.SendTextCalls, reed.PasteSubmitCalls)
 			}
 		})
 		t.Run(tt.name+"/viaRecordlessRunner", func(t *testing.T) {
@@ -1466,8 +1440,8 @@ func TestRun_InterruptAndSend_RefuseDeadOrUntrackedStrand(t *testing.T) {
 					t.Errorf("Runner.%s() error = %v; want it to name \"not a shuttle strand\" and %q", verb, err, tt.wantIn)
 				}
 			}
-			if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 {
-				t.Errorf("keys reached the pane despite refusal: SendKey=%+v SendText=%+v", reed.SendKeyCalls, reed.SendTextCalls)
+			if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+				t.Errorf("keys reached the pane despite refusal: SendKey=%+v SendText=%+v PasteSubmit=%+v", reed.SendKeyCalls, reed.SendTextCalls, reed.PasteSubmitCalls)
 			}
 		})
 	}
@@ -1491,8 +1465,8 @@ func TestRun_InterruptAndSend_RefuseDeadOrUntrackedStrand(t *testing.T) {
 				t.Errorf("Runner.%s() error = %v; want the unreadable-run-directories answer, not ErrNoRunRecord", verb, err)
 			}
 		}
-		if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 {
-			t.Errorf("the pane was touched: SendKey=%+v SendText=%+v", reed.SendKeyCalls, reed.SendTextCalls)
+		if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+			t.Errorf("the pane was touched: SendKey=%+v SendText=%+v PasteSubmit=%+v", reed.SendKeyCalls, reed.SendTextCalls, reed.PasteSubmitCalls)
 		}
 	})
 }
@@ -1503,22 +1477,20 @@ func TestRun_InterruptAndSend_RefuseAgentlessShellPane(t *testing.T) {
 	// A provider that failed at launch, or was killed while its shell survived, leaves a live pane.
 	// Its keys land at the shell prompt, where the text would run as a shell command.
 	// The engine classifies every probe capture as still booting, since a bare shell prompt shows no ready marker,
-	// so the send must refuse before any key is played.
+	// so the send must wait out its idle wait and fail with nothing pasted.
 	stubInputSleep(t)
 	reed := &fakeReed{
 		StatusQueue:  liveStrandStatus(true),
 		CaptureQueue: []string{"PS C:\\Code\\hub> "},
 	}
 	engine := &fakeEngine{StartupScript: []StartupState{StartupPending}}
-	run := newFixture(t, reed, engine, withConfig(Config{})).newRun(Spec{})
+	run := newFixture(t, reed, engine, withConfig(Config{})).newRun(Spec{}, withRunClock(newFakeClock(time.Now()), time.Time{}))
 
 	if err := run.Interrupt(); err == nil || !strings.Contains(err.Error(), "no input-ready provider TUI") {
 		t.Errorf("Interrupt() error = %v, want the no-ready-TUI refusal", err)
 	}
-	if err := run.Send("echo poked"); err == nil || !strings.Contains(err.Error(), "no input-ready provider TUI") {
-		t.Errorf("Send() error = %v, want the no-ready-TUI refusal", err)
-	} else if !errors.Is(err, ErrPaneNotReady) {
-		t.Errorf("Send() error = %v, want it to wrap ErrPaneNotReady", err)
+	if err := run.Send("echo poked"); !errors.Is(err, ErrSessionBusy) || !strings.Contains(err.Error(), "the pane shows no input-ready provider") {
+		t.Errorf("Send() error = %v, want an ErrSessionBusy naming the pane with no input-ready provider", err)
 	}
 	// The refusal must own both readings of a non-Ready capture,
 	// a provider still starting up and one that exited behind a surviving shell,
@@ -1527,179 +1499,40 @@ func TestRun_InterruptAndSend_RefuseAgentlessShellPane(t *testing.T) {
 	if err := run.Interrupt(); err == nil || !strings.Contains(err.Error(), "still starting up") || !strings.Contains(err.Error(), "exited") {
 		t.Errorf("Interrupt() error = %v, want it to name both the still-starting and exited readings", err)
 	}
-	if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 {
-		t.Errorf("keys reached the agent-less shell despite refusal: SendKey=%+v SendText=%+v", reed.SendKeyCalls, reed.SendTextCalls)
+	if len(reed.SendKeyCalls) != 0 || len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+		t.Errorf("keys reached the agent-less shell despite refusal: SendKey=%+v SendText=%+v PasteSubmit=%+v", reed.SendKeyCalls, reed.SendTextCalls, reed.PasteSubmitCalls)
 	}
 }
 
-// liveRecordedPaneFrame returns the named capture from testdata,
-// a 220x48 pane of a real Claude TUI read with `tmux capture-pane -p`.
-// Do not edit a frame by hand: a test built on it is pinned to what the provider TUI rendered.
-func liveRecordedPaneFrame(t *testing.T, name string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatalf("read recorded pane frame %q: %v", name, err)
-	}
-	return string(data)
-}
-
-// recordedScrollSendText is the exact text sent when the recorded pane frames were captured.
-// Its first 48 normalized characters, the needle of the delivery check, also occur in the baseline frame.
-// That copy is why the baseline count is 1 rather than 0.
-const recordedScrollSendText = "reply with the numbers 1 to 38 one per line and nothing else, and take care to print each number on its very own separate line, with no extra commentary, no preamble, no summary and no trailing remarks whatsoever, just the plain numbers in order"
-
-// TestRun_Send_DeliveryVerification drives Send's delivery check over scripted pane captures.
-// The first capture of every queue answers the TUI ready probe, and the second is the pre-send baseline;
-// the rest answer the verification reads, the last entry sticking.
-//
-// The sent text can already be on screen before the send,
-// from an operator retrying the same instruction after an uncertain first attempt,
-// or from text quoting the agent's own visible output.
-// Presence alone would "verify" even a swallowed send,
-// so delivery is judged by the occurrence count rising above the pre-send baseline.
-// A capture holds the pane's visible viewport, not its scrollback,
-// so an occurrence counted at baseline time can scroll off while the agent works.
-// A false negative there is not a harmless retry but a duplicate agent turn, from a send that landed.
-// Where a count cannot tell the copies apart, the delivered copy's position is the evidence:
-// a pane only appends at its bottom, so a new copy lands below the copies already on screen.
 func TestRun_Send_DeliveryVerification(t *testing.T) {
 	tiergate.Require(t, 0)
-	baselineFrame := liveRecordedPaneFrame(t, "pane-scroll-baseline.txt")
+	t.Parallel()
 	tests := []struct {
 		name     string
-		captures []string
-		text     string
-		// wantErrIn is a fragment the delivery failure must name.
-		// An empty wantErrIn with wantErr unset means the send must verify.
-		wantErr   bool
-		wantErrIn string
-		// wantSends is the expected SendText call count; zero leaves it unchecked.
-		wantSends int
-		wantLog   []string
+		pasteErr error
+		wantLog  []string
 	}{
 		{
-			// The later captures report the sent text back, so the delivery check succeeds without a replay.
-			name:      "plays Escape then the text with submit",
-			captures:  []string{"❯ ", "❯ ", "❯ updated instructions"},
-			text:      "updated instructions",
-			wantSends: 1,
-			// Status then CapturePane open the log: the liveness guard and the TUI probe run before any key is sent;
-			// the second CapturePane is the pre-send baseline snapshot.
-			// The final CapturePane follows the text step: the delivery poll.
-			wantLog: []string{"Status", "CapturePane", "CapturePane", "SendKey:Escape", "SendText:updated instructions", "CapturePane"},
+			name:    "one paste carries the text and its Enter, and the box is read after it",
+			wantLog: []string{"Status", "CapturePane", "paste:strand-1:updated instructions:true", "CapturePane"},
 		},
 		{
-			// The provider TUI can swallow the whole Escape+text chunk with no error anywhere.
-			// Every poll of the first attempt sees no trace of the text, and the replay's polls see it delivered.
-			name: "swallowed first attempt succeeds on the replay",
-			captures: append(
-				repeatCapture("❯ ", 2+sendVerifyAttempts),
-				repeatCapture("❯ updated instructions", sendVerifyAttempts)...,
-			),
-			text:      "updated instructions",
-			wantSends: 2,
-		},
-		{
-			// If the text never appears even after the replay, Send must report a delivery failure,
-			// not a success that only means the keys were emitted.
-			name:      "never delivered reports an honest failure",
-			captures:  repeatCapture("❯ ", 2*sendVerifyAttempts+2),
-			text:      "updated instructions",
-			wantErr:   true,
-			wantErrIn: "never appeared",
-			wantSends: 1 + sendReplays,
-		},
-		{
-			// Every capture shows the text exactly once: it was already there, and the send never lands.
-			// A presence check would falsely verify this.
-			name:     "pre-existing text with a swallowed send reports failure",
-			captures: []string{"❯ do it again"},
-			text:     "do it again",
-			wantErr:  true,
-		},
-		{
-			// Probe and baseline see one pre-existing occurrence; the verification polls see a second one appear.
-			// That is a genuine delivery.
-			name:     "pre-existing text with a rising count verifies delivery",
-			captures: []string{"❯ do it again", "❯ do it again", "do it again …\n❯ do it again"},
-			text:     "do it again",
-		},
-		{
-			// Probe and baseline: the text is already on screen twice from earlier turns, so the baseline starts at 2.
-			// The first poll sees both earlier copies pushed off the top of the viewport.
-			// The delivered copy is not rendered yet, so the count is 0.
-			// The second poll sees it, so the count is 1, below the baseline of 2.
-			name: "baseline occurrences scrolled away do not duplicate the delivery",
-			captures: []string{
-				"❯ do it again do it again",
-				"❯ do it again do it again",
-				"❯ working...",
-				"❯ do it again",
-			},
-			text:      "do it again",
-			wantSends: 1,
-		},
-		{
-			// Both frames are real captures taken 800 ms apart.
-			// The baseline frame holds one copy of the text at line 1, the top of a full viewport.
-			// The delivered frame renders the newly delivered copy at line 38,
-			// and the earlier copy has scrolled off in the same redraw, so the count is 1 in both.
-			name: "baseline occurrence evicted as the delivered one arrives does not replay",
-			captures: []string{
-				baselineFrame,
-				baselineFrame,
-				liveRecordedPaneFrame(t, "pane-scroll-delivered.txt"),
-			},
-			text:      recordedScrollSendText,
-			wantSends: 1,
-		},
-		{
-			// The send is swallowed and the pane only scrolls.
-			// Scrolling moves the pre-existing copy up, further from the bottom, never closer.
-			// Scrolling alone is not evidence of delivery, so the swallowed-send failure path must still fire, replays included.
-			name: "viewport scrolling without delivery still reports failure",
-			captures: []string{
-				"● working\n❯ do it again\nstill working",
-				"● working\n❯ do it again\nstill working",
-				"❯ do it again\nline\nline\nline\nline\nstill working",
-			},
-			text:      "do it again",
-			wantErr:   true,
-			wantErrIn: "never appeared",
-			wantSends: 1 + sendReplays,
+			name: "a failed paste is the send's error and is not repeated", pasteErr: errors.New("tmux: no such pane"),
+			wantLog: []string{"Status", "CapturePane", "paste:strand-1:updated instructions:true"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: tt.captures}
+			t.Parallel()
+			reed := &fakeReed{StatusQueue: liveStrandStatus(true), PasteSubmitErr: tt.pasteErr}
 			clock := newFakeClock(time.Date(2026, 10, 8, 8, 0, 0, 0, time.UTC))
 			run := newFixture(t, reed, readyAgentEngine(), withConfig(Config{})).newRun(Spec{}, withRunClock(clock, clock.Now().Add(time.Hour)))
 
-			err := run.Send(tt.text)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatal("Send() = nil error, want a delivery failure")
-				}
-				if !errors.Is(err, ErrSubmissionNotLanded) {
-					t.Errorf("Send() error = %v, want it to wrap ErrSubmissionNotLanded", err)
-				}
-				if !strings.Contains(err.Error(), tt.wantErrIn) {
-					t.Errorf("Send() error = %q, want it to name %q", err, tt.wantErrIn)
-				}
-			} else if err != nil {
-				t.Fatalf("Send() error: %v, want the delivery verified", err)
+			if err := run.Send("updated instructions"); !errors.Is(err, tt.pasteErr) {
+				t.Errorf("Send() error = %v, want %v", err, tt.pasteErr)
 			}
-			if tt.wantSends != 0 && len(reed.SendTextCalls) != tt.wantSends {
-				t.Errorf("SendText calls = %d, want %d", len(reed.SendTextCalls), tt.wantSends)
-			}
-			if tt.wantLog != nil {
-				if !reflect.DeepEqual(reed.CallLog, tt.wantLog) {
-					t.Errorf("call order = %v, want %v", reed.CallLog, tt.wantLog)
-				}
-				if len(reed.SendTextCalls) != 1 || !reed.SendTextCalls[0].Submit {
-					t.Errorf("SendText calls = %+v, want one call with Submit=true", reed.SendTextCalls)
-				}
+			if !slices.Equal(reed.CallLog, tt.wantLog) {
+				t.Errorf("call order = %v, want %v", reed.CallLog, tt.wantLog)
 			}
 		})
 	}
@@ -1718,27 +1551,22 @@ func (c *boxTestClock) Sleep(d time.Duration) {
 }
 
 // TestRun_Send_ConfirmsSubmission drives Send's settle, submit window and clear on a fake clock.
-// The engine has the InputBoxReader capability.
-// No Enter goes out until two box reads agree.
-// Every Enter is followed by one box read at a doubling interval.
-// An extra Enter goes only while the box holds the sent text and the window is open.
-// A send that did not land clears its own text only for an engine with the idle reading and InputBoxClearer.
+// The first table runs an engine whose paste carries no Enter:
+// no Enter goes out until two box reads agree, and each later read that still holds the text sends one more.
+// The intervals between those reads double, and a send that did not land clears its own text where the engine can.
 func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const shortText = "run the suite"
 	const longText = "please review the whole change set carefully and report every finding you can substantiate"
-	const placeholder = "[Pasted text #1 +4 lines]"
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
 	box := func(text string) inputBoxAnswer { return inputBoxAnswer{text, true} }
-	// settled is the two agreeing reads before the first Enter.
-	settled := func(text string) []inputBoxAnswer { return []inputBoxAnswer{box(text), box(text)} }
-	join := func(parts ...[]inputBoxAnswer) []inputBoxAnswer {
-		var out []inputBoxAnswer
-		for _, part := range parts {
-			out = append(out, part...)
+	boxes := func(texts ...string) []inputBoxAnswer {
+		var answers []inputBoxAnswer
+		for _, text := range texts {
+			answers = append(answers, box(text))
 		}
-		return out
+		return answers
 	}
 	keys := func(names ...string) []string { return names }
 	// tallFrame is numbered rows, each followed by a blank row, taller than the pane tail a failure carries.
@@ -1750,230 +1578,141 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
-		// idle gives the engine the idle reading and InputBoxClearer.
-		idle bool
+		// noClear hides the engine's input-box clear.
+		noClear bool
 		// settleMS and confirmS override the default settle interval and confirm window.
 		settleMS, confirmS int
-		// captures replaces the pane captures; the last sticks.
-		captures []string
+		// frame follows the idle marker in every pane capture.
+		frame string
 		// boxes are the input-box answers from the first settle read on; the last sticks.
 		boxes []inputBoxAnswer
 		// startOnEnter appends a turn start to the events file after every Enter.
 		startOnEnter bool
-		// frozen gives the run a clock that never advances, so only the window's attempt count can end the send.
+		// frozen gives the run a clock that never advances, so only the window's read count can end the send.
 		frozen bool
 		// pastDeadline sends through the gate's sendWithin with the run deadline already passed.
 		pastDeadline bool
-		wantErr      string
-		wantAbsent   string
-		wantNotLand  bool
-		wantKeys     []string
+		// wantErr is a text the error of a send that did not land holds; empty wants the send confirmed.
+		wantErr    string
+		wantAbsent string
+		wantKeys   []string
 		// wantSleeps, when set, is every clock sleep of the send.
 		wantSleeps []time.Duration
 	}{
 		{
-			// An empty box under a running turn has nothing pending.
 			name: "box clears at once", text: shortText,
-			boxes:    join(settled(shortText), []inputBoxAnswer{box("")}),
-			wantKeys: keys("Escape", "Enter"), wantSleeps: []time.Duration{ms(100), ms(300)},
+			boxes:    boxes(shortText, shortText, shortText, ""),
+			wantKeys: keys("Enter"), wantSleeps: []time.Duration{ms(100), ms(300), ms(600)},
 		},
 		{
 			name: "box holds the text once then clears", text: shortText,
-			boxes:    join(settled(shortText), []inputBoxAnswer{box(shortText), box("")}),
-			wantKeys: keys("Escape", "Enter", "Enter"), wantSleeps: []time.Duration{ms(100), ms(300), ms(600)},
-		},
-		{
-			name: "box holds a long text's wrapped draft once then clears", text: longText,
-			boxes:    join(settled(longText), []inputBoxAnswer{box(longText), box("")}),
-			wantKeys: keys("Escape", "Enter", "Enter"),
+			boxes:    boxes(shortText, shortText, shortText, shortText, ""),
+			wantKeys: keys("Enter", "Enter"), wantSleeps: []time.Duration{ms(100), ms(300), ms(600), ms(1200)},
 		},
 		{
 			name: "box changes between reads and gets no Enter until two reads agree", text: shortText,
-			boxes:    []inputBoxAnswer{box("r"), box("run"), box(shortText), box(shortText), box("")},
-			wantKeys: keys("Escape", "Enter"), wantSleeps: []time.Duration{ms(100), ms(100), ms(100), ms(300)},
+			boxes:    boxes("r", "run", shortText, shortText, shortText, ""),
+			wantKeys: keys("Enter"), wantSleeps: []time.Duration{ms(100), ms(100), ms(100), ms(300), ms(600)},
 		},
 		{
 			name: "box that never settles fails with no Enter", text: shortText,
 			settleMS: 400, confirmS: 1,
-			boxes:   []inputBoxAnswer{box("a"), box("b"), box("c"), box("d")},
-			wantErr: "still changing", wantNotLand: true,
-			wantKeys: keys("Escape"), wantSleeps: []time.Duration{ms(400), ms(400), ms(400)},
+			boxes:   boxes("a", "b", "c", "d"),
+			wantErr: "still changing", wantSleeps: []time.Duration{ms(400), ms(400), ms(400)},
 		},
 		{
 			name: "box that settles only after the window closes fails with no Enter", text: shortText,
 			settleMS: 400, confirmS: 1,
-			boxes:   []inputBoxAnswer{box("a"), box("b"), box("c"), box("c")},
-			wantErr: "settled only after the 1s submit window closed", wantNotLand: true,
-			wantKeys: keys("Escape"), wantSleeps: []time.Duration{ms(400), ms(400), ms(400)},
+			boxes:   boxes("a", "b", "c", "c"),
+			wantErr: "settled only after the 1s submit window closed", wantSleeps: []time.Duration{ms(400), ms(400), ms(400)},
 		},
 		{
 			name: "Enters at a growing interval until the window closes", text: shortText,
-			boxes:   join(settled(shortText), []inputBoxAnswer{box(shortText)}),
-			wantErr: "still pending in the input box", wantNotLand: true,
-			wantKeys: keys("Escape", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter"),
+			boxes:    boxes(shortText),
+			wantErr:  "still pending",
+			wantKeys: keys("Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "C-u"),
 			wantSleeps: []time.Duration{
 				ms(100), ms(300), ms(600), ms(1200), ms(2400), ms(4800),
 				confirmBackoffCap, confirmBackoffCap, confirmBackoffCap, confirmBackoffCap, ms(600),
 			},
 		},
 		{
-			name: "an Enter at the window's close is followed by one read and no further Enter", text: shortText,
+			name: "a box the clear did not empty is named in the error", text: shortText,
 			confirmS: 1,
-			boxes:    join(settled(shortText), []inputBoxAnswer{box(shortText)}),
-			wantErr:  "still pending in the input box", wantNotLand: true,
-			wantKeys: keys("Escape", "Enter", "Enter"), wantSleeps: []time.Duration{ms(100), ms(300), ms(600)},
+			boxes:    boxes(shortText),
+			wantErr:  "after the clear",
+			wantKeys: keys("Enter", "Enter", "C-u"), wantSleeps: []time.Duration{ms(100), ms(300), ms(600)},
 		},
 		{
 			// A 400 ms settle in a 1 s window allows four reads.
 			name: "a box that never settles under a clock that never advances stops at the read count", text: shortText,
 			settleMS: 400, confirmS: 1, frozen: true,
-			boxes:   []inputBoxAnswer{box("a"), box("b"), box("c"), box("d"), box("e")},
-			wantErr: "after 4 read(s)", wantNotLand: true,
-			wantKeys: keys("Escape"),
+			boxes:   boxes("a", "b", "c", "d", "e"),
+			wantErr: "after 4 read(s)",
 		},
 		{
-			// A 1 s window allows six Enters at the 250 ms floor.
-			name: "Enters under a clock that never advances stop at the Enter count", text: shortText,
+			// A 1 s window allows six reads at the 250 ms floor.
+			name: "Enters under a clock that never advances stop at the read count", text: shortText,
 			confirmS: 1, frozen: true,
-			boxes:   join(settled(shortText), []inputBoxAnswer{box(shortText)}),
-			wantErr: "after 6 Enter(s)", wantNotLand: true,
-			wantKeys: keys("Escape", "Enter", "Enter", "Enter", "Enter", "Enter", "Enter"),
+			boxes:    boxes(shortText),
+			wantErr:  "after 6 read(s)",
+			wantKeys: keys("Enter", "Enter", "Enter", "Enter", "Enter", "Enter", "C-u"),
 		},
 		{
-			name: "a send whose window closed before typing began says nothing was typed", text: shortText,
+			name: "a send whose window closed before the paste says nothing was pasted", text: shortText,
 			pastDeadline: true,
-			boxes:        []inputBoxAnswer{box("")},
-			wantErr:      "had closed before typing began", wantNotLand: true, wantAbsent: "never appeared",
+			boxes:        boxes(""),
+			wantErr:      "had closed before the paste",
 		},
 		{
 			name: "a turn start past the pre-send offset confirms despite an ambiguous box", text: shortText,
-			idle: true, startOnEnter: true,
-			boxes:    join(settled(shortText), []inputBoxAnswer{box(shortText)}),
-			wantKeys: keys("Escape", "Enter"), wantSleeps: []time.Duration{ms(100), ms(300)},
-		},
-		{
-			name: "box holds a draft of other text", text: shortText,
-			boxes:    join(settled(shortText), []inputBoxAnswer{box("something else entirely")}),
-			wantKeys: keys("Escape", "Enter"),
-		},
-		{
-			name: "box holds a longer draft containing the short sent text", text: shortText,
-			boxes:    join(settled(shortText), []inputBoxAnswer{box("run the suite and then deploy")}),
-			wantKeys: keys("Escape", "Enter"),
-		},
-		{
-			name: "box holds a collapsed paste placeholder", text: longText,
-			boxes:    join(settled(longText), []inputBoxAnswer{box(placeholder)}),
-			wantKeys: keys("Escape", "Enter"),
-		},
-		{
-			name: "no readable box", text: shortText,
-			boxes:    []inputBoxAnswer{{"", false}},
-			wantKeys: keys("Escape", "Enter"),
+			startOnEnter: true,
+			boxes:        boxes(shortText),
+			wantKeys:     keys("Enter"), wantSleeps: []time.Duration{ms(100), ms(300), ms(600)},
 		},
 		{
 			name: "an empty box before the clear means the submission landed late", text: shortText,
-			idle: true, confirmS: 1,
-			boxes:    join(settled(shortText), []inputBoxAnswer{box(shortText), box(shortText), box("")}),
-			wantKeys: keys("Escape", "Enter", "Enter"),
-		},
-		{
-			// A draft that starts with the long sent text and continues is another draft, not the sent text.
-			name: "a longer draft containing a long sent text's start is not held", text: longText,
-			boxes:    join(settled(longText), []inputBoxAnswer{box(longText + " " + longText)}),
-			wantKeys: keys("Escape", "Enter"),
+			confirmS: 1,
+			boxes:    boxes(shortText, shortText, shortText, shortText, ""),
+			wantKeys: keys("Enter", "Enter"),
 		},
 		{
 			name: "a paste placeholder is left in place by the clear", text: longText,
-			idle: true, captures: []string{"IDLE"},
-			boxes:   []inputBoxAnswer{box(placeholder), box("")},
-			wantErr: "not this send's", wantNotLand: true,
-			wantKeys: keys("Escape", "Escape"),
+			confirmS: 1,
+			boxes:    boxes(pastePlaceholder),
+			wantErr:  "not this send's",
+			wantKeys: keys("Enter", "Enter"),
 		},
 		{
-			name: "a foreign draft gets no clear key", text: shortText,
-			idle: true, captures: []string{"IDLE"},
-			boxes:   []inputBoxAnswer{box("somebody else's draft")},
-			wantErr: "not this send's", wantNotLand: true,
-			wantKeys: keys("Escape", "Escape"),
-		},
-		{
-			name: "an empty box after a never-appeared text means the submission landed late", text: shortText,
-			idle: true, captures: []string{"IDLE"},
-			boxes:    []inputBoxAnswer{box("")},
-			wantKeys: keys("Escape", "Escape"),
-		},
-		{
-			name: "an engine without the idle reading gets no clear", text: shortText,
-			captures: []string{"❯ "},
-			boxes:    []inputBoxAnswer{box(shortText)},
-			wantErr:  "never appeared", wantNotLand: true,
-			wantKeys: keys("Escape", "Escape"),
-		},
-		{
-			// A 1 s window closes inside the first typing's polls, so there is no replay.
-			name: "a text that has not appeared when the window closes names the window and the one typing", text: shortText,
-			confirmS: 1, captures: []string{"❯ "},
-			boxes:   []inputBoxAnswer{box(shortText)},
-			wantErr: "after 1 typing(s) — the 1s submit window, cut to the send's deadline, closed before it appeared", wantNotLand: true,
-			wantKeys: keys("Escape"),
-		},
-		{
-			name: "a box the clear did not empty is named in the error", text: shortText,
-			idle: true, captures: []string{"IDLE"},
-			boxes:   []inputBoxAnswer{box(shortText)},
-			wantErr: "after the clear", wantNotLand: true,
-			wantKeys: keys("Escape", "Escape", "C-u"),
+			name: "an engine with no input-box clear gets no clear", text: shortText,
+			noClear: true, confirmS: 1,
+			boxes:    boxes(shortText),
+			wantErr:  "still pending",
+			wantKeys: keys("Enter", "Enter"),
 		},
 		{
 			name: "the error ends with the pane's last 15 non-blank lines", text: shortText,
-			captures: []string{tallFrame},
-			boxes:    []inputBoxAnswer{box("unrelated")},
-			wantErr:  "row-20", wantNotLand: true, wantAbsent: "row-05",
-			wantKeys: keys("Escape", "Escape"),
+			confirmS: 1, frame: tallFrame,
+			boxes:   boxes(shortText),
+			wantErr: "row-20", wantAbsent: "row-05",
+			wantKeys: keys("Enter", "Enter", "C-u"),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			captures := tt.captures
-			if captures == nil {
-				prefix := "❯ "
-				if tt.idle {
-					prefix = "IDLE "
-				}
-				captures = []string{strings.TrimSpace(prefix), strings.TrimSpace(prefix), prefix + tt.text}
-			}
 			var run *Run
-			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: captures}
+			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"IDLE\n" + tt.frame}}
 			if tt.startOnEnter {
-				reed.OnSendKey = func(key string) {
-					if key != "Enter" {
-						return
-					}
-					f, err := os.OpenFile(run.state.EventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
-					if err != nil {
-						t.Errorf("open events: %v", err)
-						return
-					}
-					defer f.Close()
-					if _, err := f.WriteString("START\n"); err != nil {
-						t.Errorf("append turn start: %v", err)
-					}
-				}
+				reed.OnSendKey = func(string) { appendToEvents(t, run.state.EventsPath, "START\n") }
 			}
-			base := &inputBoxEngine{fakeEngine: readyAgentEngine(), boxes: tt.boxes, settle: ms(300)}
-			var engine Engine = base
-			if tt.idle {
-				engine = &clearableBoxEngine{inputBoxEngine: base}
+			var engine Engine = &scriptedPasteEngine{clearableBoxEngine: &clearableBoxEngine{
+				inputBoxEngine: &inputBoxEngine{fakeEngine: readyAgentEngine(), boxes: tt.boxes, settle: ms(300)},
+			}}
+			if tt.noClear {
+				engine = bareEngine{engine}
 			}
-			cfg := Config{SubmitSettleMS: 100, SubmitConfirmTimeoutS: 30}
-			if tt.settleMS != 0 {
-				cfg.SubmitSettleMS = tt.settleMS
-			}
-			if tt.confirmS != 0 {
-				cfg.SubmitConfirmTimeoutS = tt.confirmS
-			}
+			cfg := Config{SubmitSettleMS: cmp.Or(tt.settleMS, 100), SubmitConfirmTimeoutS: cmp.Or(tt.confirmS, 30)}
 			clock := &boxTestClock{fakeClock: newFakeClock(time.Date(2026, 10, 8, 8, 0, 0, 0, time.UTC))}
 			var runClock Clock = clock
 			if tt.frozen {
@@ -1985,44 +1724,45 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 			}
 			run = newFixture(t, reed, engine, withConfig(cfg)).newRun(Spec{}, withRunEvents(""), withRunClock(runClock, deadline))
 
-			send := run.Send
+			send, wantPastes := run.Send, 1
 			if tt.pastDeadline {
-				send = run.sendWithin
+				send, wantPastes = run.sendWithin, 0
 			}
 			err := send(tt.text)
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("Send() error: %v, want the send confirmed", err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("Send() error = %v, want it to name %q", err, tt.wantErr)
+			} else {
+				if !errors.Is(err, ErrSubmissionNotLanded) || IsDraftHold(err) {
+					t.Fatalf("Send() error = %v, want an ErrSubmissionNotLanded that is no draft hold", err)
+				}
+				for _, want := range []string{tt.wantErr, "The pane's last lines:"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("Send() error = %q, want it to name %q", err, want)
+					}
+				}
+				if tt.wantAbsent != "" && strings.Contains(err.Error(), tt.wantAbsent) {
+					t.Errorf("Send() error = %q names %q, want only the pane's last 15 non-blank lines", err, tt.wantAbsent)
+				}
 			}
-			if got := errors.Is(err, ErrSubmissionNotLanded); got != tt.wantNotLand {
-				t.Errorf("errors.Is(err, ErrSubmissionNotLanded) = %v, want %v (err %v)", got, tt.wantNotLand, err)
-			}
-			if tt.wantErr != "" && IsDraftHold(err) {
-				t.Errorf("IsDraftHold(err) = true for a send that did not land (err %v)", err)
+			if len(reed.PasteSubmitCalls) != wantPastes || (wantPastes == 1 && (reed.PasteSubmitCalls[0].Text != tt.text || reed.PasteSubmitCalls[0].Submit)) {
+				t.Errorf("PasteSubmit calls = %+v, want %d of %q with no Enter", reed.PasteSubmitCalls, wantPastes, tt.text)
 			}
 			var gotKeys []string
 			for _, call := range reed.SendKeyCalls {
 				gotKeys = append(gotKeys, call.Key)
 			}
-			if !reflect.DeepEqual(gotKeys, tt.wantKeys) {
+			if !slices.Equal(gotKeys, tt.wantKeys) {
 				t.Errorf("keys = %v, want %v", gotKeys, tt.wantKeys)
 			}
-			if tt.wantSleeps != nil && !reflect.DeepEqual(clock.sleeps, tt.wantSleeps) {
+			if tt.wantSleeps != nil && !slices.Equal(clock.sleeps, tt.wantSleeps) {
 				t.Errorf("sleeps = %v, want %v", clock.sleeps, tt.wantSleeps)
-			}
-			if tt.wantErr != "" && !strings.Contains(err.Error(), "The pane's last lines:") {
-				t.Errorf("error %q does not end with the pane's last lines", err)
-			}
-			if tt.wantAbsent != "" && strings.Contains(err.Error(), tt.wantAbsent) {
-				t.Errorf("error %q names %q, want only the pane's last 15 non-blank lines", err, tt.wantAbsent)
 			}
 		})
 	}
 
-	// The paste path: an engine with TextPaster is written to through one reed paste-submit, never typed keys.
+	// The second table drives the operator, draft and placeholder readings, mostly over a pane that keeps its own box.
 	const shortPasted = "run the suite"
 	const longPasted = "please review the whole change set carefully"
 	pasteTests := []struct {
@@ -2163,9 +1903,6 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 			if got := IsDraftHold(err); got != tt.wantDraft {
 				t.Errorf("IsDraftHold(err) = %v, want %v (err %v)", got, tt.wantDraft, err)
 			}
-			if len(base.SendTextCalls) != 0 {
-				t.Errorf("SendText calls = %+v, want none on the paste path", base.SendTextCalls)
-			}
 			if tt.wantNoPaste {
 				if len(base.PasteSubmitCalls) != 0 {
 					t.Errorf("PasteSubmit calls = %+v, want none", base.PasteSubmitCalls)
@@ -2284,37 +2021,6 @@ func TestRun_Send_ConfirmsSubmission(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins the pane scan's count and lines-below at the unit level, including a needle straddling a wrap boundary, which the delivery table reaches only through Send
-func TestScanPaneForNeedle(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name           string
-		capture        string
-		needle         string
-		wantCount      int
-		wantLinesBelow int
-	}{
-		{"absent", "❯ nothing here\n", "doit", 0, -1},
-		{"single occurrence at the last content line", "one\ntwo\n❯ do it", "doit", 1, 0},
-		{"two occurrences, position taken from the last", "❯ do it\nfiller\n❯ do it\nfiller", "doit", 2, 1},
-		{"trailing blank lines are not content", "❯ do it\n\n\n", "doit", 1, 0},
-		{
-			// Matching runs over the whole normalized capture, so a needle split across a wrap boundary still counts,
-			// and its position is the line the match ends on.
-			name: "needle straddling a wrap boundary", capture: "❯ do i\nt now\nafter", needle: "doit", wantCount: 1, wantLinesBelow: 1,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := scanPaneForNeedle(tt.capture, tt.needle)
-			if got.count != tt.wantCount || got.linesBelow != tt.wantLinesBelow {
-				t.Errorf("scanPaneForNeedle(%q, %q) = {count:%d linesBelow:%d}; want {count:%d linesBelow:%d}",
-					tt.capture, tt.needle, got.count, got.linesBelow, tt.wantCount, tt.wantLinesBelow)
-			}
-		})
-	}
-}
-
 // TestSend_WaitsForIdleSession drives the idle wait of Run.Send and Runner.Send over an engine with the idle reading.
 // The pane turns idle at a fake-clock time, or never.
 // An unmatched turn start in the events file holds a send against an idle pane.
@@ -2338,7 +2044,7 @@ func TestSend_WaitsForIdleSession(t *testing.T) {
 		interrupted      bool
 		// progress is what the engine reads of any turn start.
 		progress TurnProgress
-		// reader gives the engine an input-box reader, for a row that fails before anything is typed.
+		// reader runs the row over an engine that reads its input box from the pane.
 		reader    bool
 		viaRunner bool
 		// recordless, with viaRunner, builds the runner's fixture without a run record naming the strand.
@@ -2354,7 +2060,7 @@ func TestSend_WaitsForIdleSession(t *testing.T) {
 		sends int
 		// frozen gives the run a clock that never advances, so only the poll count can end the wait.
 		frozen bool
-		// wantTypedBetween is the window the first typed key lands in; ignored when wantBusy is set.
+		// wantTypedMin and wantTypedMax bound the first paste from the start; ignored when wantBusy is set.
 		wantTypedMin, wantTypedMax time.Duration
 		wantBusy                   []string
 		// wantReason, when set, is the prefix the busy error's Reason must carry.
@@ -2490,8 +2196,8 @@ func TestSend_WaitsForIdleSession(t *testing.T) {
 						t.Errorf("Send error = %q, want it to contain %q", err, want)
 					}
 				}
-				if len(reed.SendKeyCalls)+len(reed.SendTextCalls) != 0 {
-					t.Errorf("typed keys %v and text %v into a busy session, want nothing", reed.SendKeyCalls, reed.SendTextCalls)
+				if len(reed.SendKeyCalls)+len(reed.SendTextCalls)+len(reed.PasteSubmitCalls) != 0 {
+					t.Errorf("typed keys %v, SendText %v and PasteSubmit %v into a busy session, want nothing", reed.SendKeyCalls, reed.SendTextCalls, reed.PasteSubmitCalls)
 				}
 				return
 			}
@@ -2561,8 +2267,8 @@ func checkStraySend(t *testing.T, row *strayRow) {
 				t.Errorf("Send error = %q, want it to contain %q", err, want)
 			}
 		}
-		if len(base.PasteSubmitCalls) != 0 {
-			t.Errorf("PasteSubmit calls = %+v, want none for a held send", base.PasteSubmitCalls)
+		if len(base.SendTextCalls) != 0 || len(base.PasteSubmitCalls) != 0 {
+			t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v, want none for a held send", base.SendTextCalls, base.PasteSubmitCalls)
 		}
 		return
 	}
@@ -2574,21 +2280,25 @@ func checkStraySend(t *testing.T, row *strayRow) {
 	}
 }
 
-// onceStepClock is a fakeClock that runs step once, on the first Sleep, safe under concurrent sleepers.
+// onceStepClock is a fakeClock that runs step once, on the first Sleep as long as a poll tick.
+// A send's own shorter sleeps run no step.
+// It is safe under concurrent sleepers.
 type onceStepClock struct {
 	*fakeClock
 	once sync.Once
 	step func()
 }
 
-// Sleep sleeps on the fake clock and then, on the first call only, runs step.
+// Sleep sleeps on the fake clock and then, on the first sleep of at least pollFloor only, runs step.
 func (c *onceStepClock) Sleep(d time.Duration) {
 	c.fakeClock.Sleep(d)
-	c.once.Do(c.step)
+	if d >= pollFloor {
+		c.once.Do(c.step)
+	}
 }
 
 // gatedRunWithNotice drives a gated Wait that fails its gate once and then passes.
-// A non-empty notice goes through Run.Send from the re-prompt's first key on,
+// A non-empty notice goes through Run.Send from the re-prompt's paste on,
 // so the notice contends with the re-prompt for the run's send lock.
 // The writer then ends its second turn only once that Send has returned,
 // so the gate's second evaluation never holds the session against the notice.
@@ -2633,15 +2343,15 @@ func gatedRunWithNotice(t *testing.T, notice string) (Result, *paneReed, error) 
 		afterNotice()
 		appendEventsLine(t, eventsPath, "STOP:turn2")
 	}}
-	run := newFixture(t, reed, readyAgentEngine(), withConfig(gateConfig)).newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour, KeepPane: true},
+	run := newFixture(t, reed, &pasteEngine{tuiEngine: newTUIEngine()}, withConfig(gateConfig)).newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour, KeepPane: true},
 		withRunDir(runDir),
 		withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
 		withRunClock(clock, fc.Now().Add(time.Hour)),
 		withRunGate(GateSpec{{Gate: gate, Attempts: 3}}))
 
-	noticeErr := errors.New("the notice was never sent: the re-prompt typed no key")
+	noticeErr := errors.New("the notice was never sent: the re-prompt pasted nothing")
 	if notice != "" {
-		reed.onFirstKey = func() {
+		reed.onFirstPaste = func() {
 			close(noticeStarted)
 			go func() {
 				defer close(noticeSent)
@@ -2658,9 +2368,9 @@ func gatedRunWithNotice(t *testing.T, notice string) (Result, *paneReed, error) 
 }
 
 // TestRun_Send_ConcurrentSendsTypeInSequence pins the per-run send lock:
-// two in-process sends on one run, and a Send beside a gated Wait's re-prompt, type one after the other.
-// Each send's Escape and text land together, each delivery verifies without a replay,
-// and the notice types after the re-prompt and costs the gate no attempt.
+// two in-process sends on one run, and a Send beside a gated Wait's re-prompt, write one after the other.
+// Each send's paste gets its own Enter before the next send's paste,
+// and the notice goes out after the re-prompt and costs the gate no attempt.
 //
 // It is not parallel: stubInputSleep replaces a package-level function.
 func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
@@ -2669,20 +2379,21 @@ func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
 	assertWholeLines := func(t *testing.T, typed []string, wantTexts int) {
 		t.Helper()
 		if len(typed) != 2*wantTexts {
-			t.Fatalf("typed calls = %q, want %d Escape+text pairs", typed, wantTexts)
+			t.Fatalf("typed calls = %q, want %d paste+Enter pairs", typed, wantTexts)
 		}
 		for i := 0; i < len(typed); i += 2 {
-			if typed[i] != "SendKey:Escape" || !strings.HasPrefix(typed[i+1], "SendText:") {
-				t.Fatalf("typed calls = %q, want each Escape followed at once by its own text", typed)
+			if !strings.HasPrefix(typed[i], "paste:") || typed[i+1] != "SendKey:Enter" {
+				t.Fatalf("typed calls = %q, want each paste followed at once by its own Enter", typed)
 			}
 		}
 	}
+	pasted := func(text string) string { return "paste:strand-1:" + text + ":false" }
 
 	t.Run("two concurrent sends", func(t *testing.T) {
 		stubInputSleep(t)
 		reed := &paneReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}}
 		clock := newFakeClock(time.Date(2026, 10, 8, 8, 0, 0, 0, time.UTC))
-		run := newFixture(t, reed, readyAgentEngine(), withConfig(Config{})).newRun(Spec{}, withRunClock(clock, clock.Now().Add(time.Hour)))
+		run := newFixture(t, reed, &pasteEngine{tuiEngine: newTUIEngine()}, withConfig(Config{})).newRun(Spec{}, withRunClock(clock, clock.Now().Add(time.Hour)))
 
 		lines := []string{"first line", "second line"}
 		errs := make([]error, len(lines))
@@ -2703,9 +2414,10 @@ func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
 		}
 		typed := reed.typedCalls()
 		assertWholeLines(t, typed, len(lines))
-		if got := []string{typed[1], typed[3]}; !(reflect.DeepEqual(got, []string{"SendText:first line", "SendText:second line"}) ||
-			reflect.DeepEqual(got, []string{"SendText:second line", "SendText:first line"})) {
-			t.Errorf("typed texts = %q, want both lines once each", got)
+		for _, line := range lines {
+			if !slices.Contains(typed, pasted(line)) {
+				t.Errorf("typed calls = %q, want both lines once each", typed)
+			}
 		}
 	})
 
@@ -2728,8 +2440,8 @@ func TestRun_Send_ConcurrentSendsTypeInSequence(t *testing.T) {
 		}
 		typed := reed.typedCalls()
 		assertWholeLines(t, typed, 2)
-		if typed[1] == "SendText:"+notice || typed[3] != "SendText:"+notice {
-			t.Errorf("typed calls = %q, want the re-prompt typed first and the notice after it", typed)
+		if typed[0] == pasted(notice) || typed[2] != pasted(notice) {
+			t.Errorf("typed calls = %q, want the re-prompt pasted first and the notice after it", typed)
 		}
 	})
 }

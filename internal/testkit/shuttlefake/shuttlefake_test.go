@@ -27,8 +27,11 @@ func TestEngine_InertDefaults(t *testing.T) {
 	if got := e.Startup("x"); got != shuttleengine.StartupReady {
 		t.Errorf("Startup = %v, want StartupReady", got)
 	}
-	if e.InterruptSequence() != nil || e.TrustDismissSequence("x") != nil || e.ComposeSend("x") != nil {
+	if e.InterruptSequence() != nil || e.TrustDismissSequence("x") != nil {
 		t.Error("key sequences must default to no inputs")
+	}
+	if box, read := e.InputBoxText("x"); box != "" || !read || !e.IdleSession("x") {
+		t.Errorf("InputBoxText = %q, %v, IdleSession = %v; want an idle pane with an empty box", box, read, e.IdleSession("x"))
 	}
 	if audit, err := e.AuditForks("s", "w"); err != nil || audit.SpawnCalls != 0 {
 		t.Errorf("AuditForks = %+v, %v; want zero, nil", audit, err)
@@ -149,12 +152,6 @@ func TestEngine_Overrides(t *testing.T) {
 			t.Errorf("Startup = %v, want StartupPending", got)
 		}
 	})
-	t.Run("Sequences", func(t *testing.T) {
-		e := &Engine{ComposeSendFn: func(s string) []shuttleengine.PaneInput { return []shuttleengine.PaneInput{{Text: s}} }}
-		if got := e.ComposeSend("hi"); got[0].Text != "hi" {
-			t.Errorf("ComposeSend = %v", got)
-		}
-	})
 	t.Run("Audit", func(t *testing.T) {
 		e := &Engine{Audit: shuttleengine.ForkAudit{SpawnCalls: 3}}
 		if got, _ := e.AuditForks("s", "w"); got.SpawnCalls != 3 {
@@ -254,7 +251,7 @@ func TestReed_Overrides(t *testing.T) {
 		r := &Reed{
 			AddStrandFn:   func(reedengine.AddSpec) (reedengine.Strand, error) { return reedengine.Strand{GUID: "scripted"}, nil },
 			StatusFn:      func() (reedengine.StatusResult, error) { return reedengine.StatusResult{Session: "sess"}, nil },
-			SendTextFn:    func(string, string, bool) error { return boom },
+			PasteSubmitFn: func(string, string, bool) error { return boom },
 			SendKeyFn:     func(string, string) error { return boom },
 			CapturePaneFn: func(string) (string, error) { return "pane", nil },
 		}
@@ -264,8 +261,8 @@ func TestReed_Overrides(t *testing.T) {
 		if st, _ := r.Status(); st.Session != "sess" {
 			t.Errorf("StatusFn ignored: %+v", st)
 		}
-		if err := r.SendText("g", "t", true); !errors.Is(err, boom) {
-			t.Errorf("SendTextFn ignored: %v", err)
+		if err := r.PasteSubmit("g", "t", true); !errors.Is(err, boom) {
+			t.Errorf("PasteSubmitFn ignored: %v", err)
 		}
 		if err := r.SendKey("g", "k"); !errors.Is(err, boom) {
 			t.Errorf("SendKeyFn ignored: %v", err)

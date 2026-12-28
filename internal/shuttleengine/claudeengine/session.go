@@ -17,12 +17,9 @@ import (
 )
 
 var (
-	_ shuttleengine.SessionCycler    = (*Claude)(nil)
 	_ shuttleengine.SkillLoader      = (*Claude)(nil)
-	_ shuttleengine.InputBoxReader   = (*Claude)(nil)
 	_ shuttleengine.InputBoxClearer  = (*Claude)(nil)
 	_ shuttleengine.StrayInputReader = (*Claude)(nil)
-	_ shuttleengine.TextPaster       = (*Claude)(nil)
 
 	_ shuttleengine.InterruptGuard          = (*Claude)(nil)
 	_ shuttleengine.QueuedInputReader       = (*Claude)(nil)

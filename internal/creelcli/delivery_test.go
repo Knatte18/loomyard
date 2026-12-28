@@ -143,7 +143,6 @@ type restoringEngine struct {
 }
 
 var (
-	_ shuttleengine.InputBoxReader        = (*restoringEngine)(nil)
 	_ shuttleengine.RestoredPromptClearer = (*restoringEngine)(nil)
 	_ shuttleengine.InterruptGuard        = (*restoringEngine)(nil)
 )
@@ -161,12 +160,6 @@ func (e *restoringEngine) InterruptSettle() time.Duration { return 2 * time.Seco
 func (e *restoringEngine) InputBoxText(capture string) (string, bool) {
 	_, box, found := strings.Cut(capture, "❯")
 	return strings.TrimSpace(box), found
-}
-
-func (e *restoringEngine) SubmitSettle() time.Duration { return 0 }
-
-func (e *restoringEngine) TypeSequence(text string) []shuttleengine.PaneInput {
-	return []shuttleengine.PaneInput{{Text: text}}
 }
 
 func (e *restoringEngine) RestoredPromptClearSequence(string) []shuttleengine.PaneInput {

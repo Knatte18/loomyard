@@ -17,15 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// driverResumeSendAttempts and driverResumeSendInterval bound the wait for a parked driver's pane to be ready for input.
-// The bound applies when the engine has no idle reading.
-// Against Claude, the send's own shuttle.send_ready_timeout_s window bounds that wait instead.
-// The attempt count is the cap rather than elapsed time, so a fake wait in a test cannot loop forever.
-const (
-	driverResumeSendAttempts = 20
-	driverResumeSendInterval = 3 * time.Second
-)
-
 // resumeReportPath returns the stop-report path that the current park's resume line asks the driver to write.
 // It records the path in the resume-report file beside the park marker.
 // A park is identified by the marker's content, which is the stop report the driver parked on.
@@ -85,16 +76,13 @@ func (e *pausedPaneError) Unwrap() []error {
 // resumeParkedDriver resumes the live, parked driver strand guid by typing the resume line into its pane.
 // It then removes the park marker and the resume-report file.
 //
-// Only a not-ready pane (shuttleengine.ErrPaneNotReady), which an engine without the idle reading refuses at once,
-// is waited on and retried.
-// Against Claude, a busy or not-ready pane is waited on within one send,
-// which then fails with shuttleengine.ErrSessionBusy and is not retried.
+// A busy pane is waited on within one send, which then fails with shuttleengine.ErrSessionBusy.
 // That error is returned wrapped with its kind intact and without the "may have resumed" advice.
 // Nothing was typed, so its refusal kind is shedrun.StartDriverBusyKind.
-// No other send error is retried: a "never appeared" verification failure can follow a delivery the pane hid,
-// so re-sending could type the line into the driver twice.
-// A send a pause covers (shuttleengine.ErrPaused) is not retried either.
-// It is refused with the pause's way forward, which names the resume that lifts it and then retry.
+// No send error is retried.
+// A send not seen to land can still have been delivered, and re-sending could type the line into the driver twice.
+// A send a pause covers (shuttleengine.ErrPaused) is refused with the pause's way forward.
+// That way forward names the resume that lifts the pause, and then retry.
 // That refusal still wraps shuttleengine.ErrPaused, which gives it its envelope kind.
 // A failure leaves the marker in place, and its message names retry, the calling verb, as the way to try again.
 // It returns the path of the stop report the driver is asked to write.
@@ -106,21 +94,10 @@ func (c *loomCLI) resumeParkedDriver(guid, retry string) (string, error) {
 	}
 	line := driverResumeLine(runID, reportPath)
 
-	var sendErr error
-	attempts := 0
-	for attempts < driverResumeSendAttempts {
-		if attempts > 0 && c.driverResumeWait != nil {
-			c.driverResumeWait()
-		}
-		attempts++
-		sendErr = c.driverSender.SendDriver(guid, line)
-		logger.Info("loom: resume line send attempt", "guid", guid, "attempt", attempts, "err", sendErr)
-		if sendErr == nil || !errors.Is(sendErr, shuttleengine.ErrPaneNotReady) {
-			break
-		}
-	}
+	sendErr := c.driverSender.SendDriver(guid, line)
+	logger.Info("loom: resume line send attempt", "guid", guid, "err", sendErr)
 	if sendErr != nil {
-		logger.Warn("loom: could not resume the parked driver", "guid", guid, "attempts", attempts, "err", sendErr)
+		logger.Warn("loom: could not resume the parked driver", "guid", guid, "err", sendErr)
 		var paused *shuttleengine.PausedError
 		if errors.As(sendErr, &paused) {
 			return "", &pausedPaneError{
@@ -131,7 +108,7 @@ func (c *loomCLI) resumeParkedDriver(guid, retry string) (string, error) {
 		if errors.Is(sendErr, shuttleengine.ErrSessionBusy) {
 			return "", fmt.Errorf("loom: the driver's pane did not take the resume line: %w", sendErr)
 		}
-		return "", fmt.Errorf("loom: could not deliver the resume line to the driver after %d attempt(s): %w; the driver may have resumed on its own (a re-step it starts itself removes the park marker), so check the run's status with \"lym loom status\", and run \"%s\" again if it is still halted", attempts, sendErr, retry)
+		return "", fmt.Errorf("loom: could not deliver the resume line to the driver: %w; the driver may have resumed on its own (a re-step it starts itself removes the park marker), so check the run's status with \"lym loom status\", and run \"%s\" again if it is still halted", sendErr, retry)
 	}
 
 	if err := os.Remove(shedrun.ParkMarker(c.location, runID)); err != nil && !errors.Is(err, os.ErrNotExist) {

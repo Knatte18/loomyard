@@ -150,38 +150,6 @@ func checkReadEvents(t *testing.T, events []Event, offset int64, wantMessage []s
 // ptrTo returns a pointer to value.
 func ptrTo[T any](value T) *T { return &value }
 
-func TestRunner_SessionMethods_ErrorOnPlainEngine(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
-	runner := newFixture(t, reed, &fakeEngine{}, withStrand("strand-1")).Runner
-
-	if _, err := runner.ContextTokens("strand-1", Event{}); err == nil {
-		t.Error("ContextTokens on a plain engine = nil error")
-	}
-	if _, _, err := runner.CompactedSince("strand-1", Event{}, time.Time{}); err == nil || !strings.Contains(err.Error(), "SessionCycler") {
-		t.Errorf("CompactedSince on a plain engine = %v, want an error naming SessionCycler", err)
-	}
-	if _, err := runner.SessionIdle("strand-1"); err == nil {
-		t.Error("SessionIdle on a plain engine = nil error")
-	}
-	if err := runner.ClearSession("strand-1"); err == nil {
-		t.Error("ClearSession on a plain engine = nil error")
-	}
-	err := runner.CompactSession("strand-1", "focus")
-	if err == nil || !strings.Contains(err.Error(), "CompactSessionSequence") {
-		t.Errorf("CompactSession on a plain engine = %v, want an error naming the capability", err)
-	}
-	err = runner.ReloadPlugins("strand-1")
-	if err == nil || !strings.Contains(err.Error(), "ReloadPluginsSequence") {
-		t.Errorf("ReloadPlugins on a plain engine = %v, want an error naming the capability", err)
-	}
-	if len(reed.CallLog) != 0 {
-		t.Errorf("reed touched despite missing capability: %v", reed.CallLog)
-	}
-}
-
 func TestRunner_SessionIdle_DeadStrandErrors(t *testing.T) {
 	tiergate.Require(t, 0)
 	reed := &fakeReed{StatusQueue: liveStrandStatus(false)}
@@ -421,15 +389,12 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 
 	t.Run("a strand with no run record reads the pane for a draft", func(t *testing.T) {
 		tests := []struct {
-			name   string
-			styled bool
-			// readsNoBox swaps in an engine that reads no input box.
-			readsNoBox bool
-			capture    string
-			want       IdleProbe
+			name    string
+			styled  bool
+			capture string
+			want    IdleProbe
 		}{
-			{name: "a pane with no box for an engine that reads one", capture: "no box here", want: IdleProbe{NoInputBox: true}},
-			{name: "a pane with no box for an engine that reads none", readsNoBox: true, capture: "no box here", want: IdleProbe{}},
+			{name: "a pane with no box", capture: "no box here", want: IdleProbe{NoInputBox: true}},
 			{name: "an idle pane", capture: "IDLE\n❯ ", want: IdleProbe{Idle: true, NoTurn: true}},
 			{name: "a busy pane holding a draft", capture: "BUSY\n❯ half a draft", want: IdleProbe{Draft: true, NoTurn: true}},
 			{name: "a placeholder in the box for a styled box read", styled: true, capture: "IDLE\n❯ ~Try something~", want: IdleProbe{Idle: true, NoTurn: true}},
@@ -440,9 +405,6 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 			var probed Engine = engine
 			if tt.styled {
 				probed = &styledReadinessEngine{readinessEngine: engine}
-			}
-			if tt.readsNoBox {
-				probed = &cyclerEngine{}
 			}
 			got, err := newFixture(t, reed, probed).Runner.SessionIdle("strand-1")
 			if err != nil || got != tt.want {
@@ -462,7 +424,8 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 
 	t.Run("an engine without the signal parser reads the pane", func(t *testing.T) {
 		// TooShort is reported only for a pane that is not idle.
-		for _, want := range []IdleProbe{{Idle: true, NoTurn: true}, {}, {TooShort: true}} {
+		// The busy pane shows an empty input box and no running turn, so its reading has no turn.
+		for _, want := range []IdleProbe{{Idle: true, NoTurn: true}, {NoTurn: true}, {TooShort: true}} {
 			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"the pane"}}
 			engine := &cyclerEngine{idle: want.Idle, tooShort: want.TooShort || want.Idle}
 			runner := newFixture(t, reed, engine, withStrand("strand-1")).Runner
@@ -678,9 +641,6 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 				}
 			}
 			err := call(runner)
-			if len(reed.SendTextCalls) != 0 {
-				t.Errorf("SendText calls = %+v, want none on the paste path", reed.SendTextCalls)
-			}
 			if tt.keyErr != nil {
 				if !errors.Is(err, tt.keyErr) {
 					t.Errorf("error = %v, want one wrapping %v", err, tt.keyErr)
@@ -742,27 +702,17 @@ func TestRunner_ClearSession_PlaysScriptedSequence(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"IDLE"}}
-	engine := readyCyclerEngine()
-	engine.clear = []PaneInput{{Key: "Escape"}, {Text: "/clear", Submit: true}}
-	runner := newFixture(t, reed, engine, withStrand("strand-1")).Runner
-
-	if err := runner.ClearSession("strand-1"); err != nil {
-		t.Fatalf("ClearSession: %v", err)
-	}
-	if got, want := sentCalls(reed), []string{"SendKey:Escape", "SendText:/clear"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("sent calls = %v, want %v", got, want)
-	}
-	before := len(reed.CallLog)
-	if err := runner.ClearSession("nope"); err == nil || len(reed.CallLog) != before {
-		t.Errorf("ClearSession(unknown guid) = %v with reed calls %v; want an error and no reed call", err, reed.CallLog[before:])
+	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
+	runner := newFixture(t, reed, &cyclerEngine{}, withStrand("strand-1")).Runner
+	if err := runner.ClearSession("nope"); err == nil || len(reed.CallLog) != 0 {
+		t.Errorf("ClearSession(unknown guid) = %v with reed calls %v; want an error and no reed call", err, reed.CallLog)
 	}
 
 	checkPastedSessionCommand(t, "/clear", func(r *Runner) error { return r.ClearSession("strand-1") })
 	checkLandingStartConfirmation(t, SessionStartClear, SessionStartCompact, "/clear", func(r *Runner) error { return r.ClearSession("strand-1") })
 }
 
-// sentCalls returns the keys and texts reed was asked to write, in order.
+// sentCalls returns the keys and typed texts reed was asked to send, in order.
 func sentCalls(reed *fakeReed) []string {
 	var sent []string
 	for _, call := range reed.CallLog {
@@ -776,16 +726,6 @@ func sentCalls(reed *fakeReed) []string {
 func TestRunner_ReloadPlugins_PlaysSequenceOnALiveShuttleStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"IDLE"}}
-	runner := newFixture(t, reed, readyCyclerEngine(), withStrand("strand-1")).Runner
-
-	if err := runner.ReloadPlugins("strand-1"); err != nil {
-		t.Fatalf("ReloadPlugins: %v", err)
-	}
-	if got, want := sentCalls(reed), []string{"SendText:/reload-plugins"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("sent calls = %v, want %v", got, want)
-	}
 
 	checkPastedSessionCommand(t, "/reload-plugins", func(r *Runner) error { return r.ReloadPlugins("strand-1") })
 
@@ -861,9 +801,6 @@ func TestRunner_CompactSession_PlaysSequenceForFocus(t *testing.T) {
 	if !reflect.DeepEqual(engine.foci, []string{"the plan"}) {
 		t.Errorf("focus passed to the engine = %v, want [the plan]", engine.foci)
 	}
-	if got, want := sentCalls(reed), []string{"SendText:/compact the plan"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("sent calls = %v, want %v", got, want)
-	}
 
 	checkPastedSessionCommand(t, "/compact the plan", func(r *Runner) error { return r.CompactSession("strand-1", "the plan") })
 	checkLandingStartConfirmation(t, SessionStartCompact, SessionStartClear, "/compact the plan", func(r *Runner) error { return r.CompactSession("strand-1", "the plan") })
@@ -901,8 +838,8 @@ func TestRunner_LoadSkills_GuardStrands(t *testing.T) {
 		if err := runner.LoadSkills(tc.guid, []string{"a", "b"}); err == nil {
 			t.Errorf("%s: LoadSkills = nil error", tc.name)
 		}
-		if len(reed.SendTextCalls) != 0 {
-			t.Errorf("%s: typed %+v; want nothing", tc.name, reed.SendTextCalls)
+		if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+			t.Errorf("%s: typed %+v, pasted %+v; want nothing", tc.name, reed.SendTextCalls, reed.PasteSubmitCalls)
 		}
 	}
 }
@@ -910,15 +847,15 @@ func TestRunner_LoadSkills_GuardStrands(t *testing.T) {
 func TestRunner_LoadSkillsAndClassifySkillLoad_DriveTheEngine(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"❯ ", "❯ ", "❯ LOAD:a,b"}}
+	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"❯ "}}
 	want := SkillLoadReport{Verified: true, Loaded: []string{"a"}, Missing: []string{"b"}}
 	engine := &skillFakeEngine{fakeEngine: readyAgentEngine(), Reports: []SkillLoadReport{want}}
 	runner := newFixture(t, reed, engine, withStrand("strand-1")).Runner
 	if err := runner.LoadSkills("strand-1", []string{"a", "b"}); err != nil {
 		t.Fatalf("LoadSkills: %v", err)
 	}
-	if len(reed.SendTextCalls) != 1 || reed.SendTextCalls[0].Text != "LOAD:a,b" || !reed.SendTextCalls[0].Submit {
-		t.Errorf("SendTextCalls = %+v; want the engine's one-turn load message", reed.SendTextCalls)
+	if len(reed.PasteSubmitCalls) != 1 || reed.PasteSubmitCalls[0].Text != "LOAD:a,b" || !reed.PasteSubmitCalls[0].Submit {
+		t.Errorf("PasteSubmitCalls = %+v; want the engine's one-turn load message", reed.PasteSubmitCalls)
 	}
 	got, err := runner.ClassifySkillLoad("strand-1", Event{Kind: EventStop}, []string{"a", "b"})
 	if err != nil || !reflect.DeepEqual(got, want) {

@@ -1469,10 +1469,10 @@ func skillStartFixtureWith(t *testing.T, strand reedengine.Strand, spec Spec, re
 	return run, reed, fc.Now().Sub(start), err
 }
 
-// typedTexts returns the texts typed into the pane, without the Escape keys.
+// typedTexts returns the texts pasted into the pane.
 func typedTexts(reed *skillReed) []string {
 	var texts []string
-	for _, call := range reed.SendTextCalls {
+	for _, call := range reed.PasteSubmitCalls {
 		texts = append(texts, call.Text)
 	}
 	return texts
@@ -1487,8 +1487,8 @@ func TestStartup_NoSkillsNoPromptLineSendsNothing(t *testing.T) {
 	if _, err := runner.Start(Spec{Prompt: "x", OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}}); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
-	if len(base.SendTextCalls) != 0 || len(base.SendKeyCalls) != 0 {
-		t.Errorf("typed %+v / %+v; want no input", base.SendTextCalls, base.SendKeyCalls)
+	if len(base.SendTextCalls) != 0 || len(base.PasteSubmitCalls) != 0 || len(base.SendKeyCalls) != 0 {
+		t.Errorf("typed %+v / %+v / %+v; want no input", base.SendTextCalls, base.PasteSubmitCalls, base.SendKeyCalls)
 	}
 }
 
@@ -2141,8 +2141,6 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 		startOnWindowClose bool
 		// active scripts the operator-activity answers of the fake reed.
 		active []bool
-		// paste gives the engine the paste path.
-		paste bool
 		// busyFor holds the idle reading not idle for this long from its first reading, then idle.
 		busyFor time.Duration
 		// timeout is Spec.Timeout, left at its default when zero.
@@ -2153,11 +2151,9 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 		failCaptureAfter time.Duration
 		wantIs           []error
 		wantStarted      bool
-		// wantPromptTypings, when non-zero, is how many times the prompt is typed.
-		wantPromptTypings int
 		// wantWaits, when non-zero, is how many idle waits the start made.
 		wantWaits int
-		// wantNoSend asserts the prompt was neither typed nor pasted.
+		// wantNoSend asserts the prompt was not pasted.
 		wantNoSend bool
 		// wantPastes, when non-zero, is how many times the prompt is pasted.
 		wantPastes int
@@ -2181,10 +2177,10 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 		{name: "a prompt delivery that does not land", idle: true, box: prompt, wantIs: []error{ErrNotStarted, ErrSubmissionNotLanded}, wantDiedRecord: true, wantCaptureHolds: prompt},
 		{name: "a skill load held past the send window by an active operator", skill: true, reports: skillMissing, idle: true, active: []bool{true}, wantIs: []error{ErrNotStarted, ErrSessionBusy}, wantDiedRecord: true},
 		{name: "a prompt delivery held past the send window by an active operator", idle: true, active: []bool{true}, wantIs: []error{ErrNotStarted, ErrSessionBusy}, wantDiedRecord: true, wantHeldNotice: true, wantHeldReason: "because «the operator typed in this pane within the last "},
-		{name: "a prompt delivery that finds a foreign box", idle: true, box: "somebody else's draft", paste: true, wantIs: []error{ErrNotStarted, ErrSessionBusy}, wantDiedRecord: true, wantPastes: 1},
+		{name: "a prompt delivery that finds a foreign box", idle: true, box: "somebody else's draft", wantIs: []error{ErrNotStarted, ErrSessionBusy}, wantDiedRecord: true, wantPastes: 1},
 		{name: "a prompt-offset persist that fails", skill: true, reports: skillMissing, idle: true, breakRecord: true, wantIs: []error{ErrNotStarted}},
 		{name: "an unlanded prompt followed by a turn start landed late", idle: true, box: prompt, startOnWindowClose: true, wantStarted: true},
-		{name: "a prompt held busy for one send window is sent again", busyFor: sendReadyTimeout(fastConfig) + time.Second, wantStarted: true, wantPromptTypings: 1, wantWaits: 2},
+		{name: "a prompt held busy for one send window is sent again", busyFor: sendReadyTimeout(fastConfig) + time.Second, wantStarted: true, wantPastes: 1, wantWaits: 2},
 		{name: "a prompt that stays busy is sent again up to the retry cap", wantIs: []error{ErrNotStarted, ErrSessionBusy}, wantDiedRecord: true, wantWaits: startPromptBusyRetries + 1, wantNoSend: true, wantHeldNotice: true, wantHeldReason: "because «the pane is not idle»."},
 		{name: "an interactive run whose prompt stays busy sends no notice", interactive: true, wantIs: []error{ErrNotStarted, ErrSessionBusy}, wantDiedRecord: true, wantWaits: startPromptBusyRetries + 1, wantNoSend: true},
 		{name: "a busy prompt send past the run's deadline is not sent again", timeout: sendReadyTimeout(fastConfig) / 2, wantIs: []error{ErrNotStarted, ErrSessionBusy}, wantDiedRecord: true, wantWaits: 1, wantNoSend: true, wantHeldNotice: true, wantHeldReason: "because «the pane is not idle»."},
@@ -2243,9 +2239,6 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 				return idleAnswer()
 			}
 			var runEngine Engine = engine
-			if tt.paste {
-				runEngine = &startPasteEngine{engine}
-			}
 			if tt.styled != "" {
 				runEngine = &styledStartSendEngine{engine}
 			}
@@ -2301,23 +2294,21 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 			if tt.wantHeldNotice && len(notices) == 1 && !strings.Contains(notices[0], tt.wantHeldReason) {
 				t.Errorf("notice = %q; want it to hold %q", notices[0], tt.wantHeldReason)
 			}
+			pastes := 0
+			for _, call := range base.PasteSubmitCalls {
+				if call.Text == prompt {
+					pastes++
+				}
+			}
+			if (tt.wantNoSend || tt.wantPastes > 0) && pastes != tt.wantPastes {
+				t.Errorf("prompt pasted %d times; want %d", pastes, tt.wantPastes)
+			}
 			if tt.wantStarted {
 				if err != nil || run == nil {
 					t.Fatalf("Start() = %v, %v; want the run started", run, err)
 				}
 				if len(base.RemoveStrandCalls) != 0 {
 					t.Errorf("RemoveStrandCalls = %+v; want none", base.RemoveStrandCalls)
-				}
-				if tt.wantPromptTypings > 0 {
-					typings := 0
-					for _, call := range base.SendTextCalls {
-						if call.Text == prompt {
-							typings++
-						}
-					}
-					if typings != tt.wantPromptTypings {
-						t.Errorf("prompt typed %d times; want %d", typings, tt.wantPromptTypings)
-					}
 				}
 				return
 			}
@@ -2331,23 +2322,6 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 			}
 			if len(base.RemoveStrandCalls) != 1 {
 				t.Errorf("RemoveStrandCalls = %+v; want exactly one", base.RemoveStrandCalls)
-			}
-			typings, pastes := 0, 0
-			for _, call := range base.SendTextCalls {
-				if call.Text == prompt {
-					typings++
-				}
-			}
-			for _, call := range base.PasteSubmitCalls {
-				if call.Text == prompt {
-					pastes++
-				}
-			}
-			if tt.wantNoSend && typings+pastes != 0 {
-				t.Errorf("prompt typed %d and pasted %d times; want neither", typings, pastes)
-			}
-			if tt.wantPastes > 0 && pastes != tt.wantPastes {
-				t.Errorf("prompt pasted %d times; want %d", pastes, tt.wantPastes)
 			}
 			if tt.wantOneTail {
 				if got := strings.Count(err.Error(), "The pane's last lines:"); got != 1 {
@@ -2421,7 +2395,7 @@ func TestStart_RetypesAPromptLineThatStartedNoTurn(t *testing.T) {
 			}
 
 			typings := 0
-			for _, call := range base.SendTextCalls {
+			for _, call := range base.PasteSubmitCalls {
 				if call.Text == prompt {
 					typings++
 				}
@@ -2479,7 +2453,7 @@ func TestStart_PromptSendWaitsOutAPauseLongerThanTheRunTimeout(t *testing.T) {
 		t.Fatalf("Start() = %v, %v; want the run started", run, err)
 	}
 	typings := 0
-	for _, call := range base.SendTextCalls {
+	for _, call := range base.PasteSubmitCalls {
 		if call.Text == prompt {
 			typings++
 		}

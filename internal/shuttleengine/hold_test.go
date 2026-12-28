@@ -542,7 +542,7 @@ func TestWait_HeldTurnEndNotice(t *testing.T) {
 				engine = &sessionFakeEngine{waitingEngine: waitingEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}}, liveness: LivenessAlive, apiErrorLine: "STOP:overloaded"}
 				paneReed = &echoReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}, pane: "❯ "}
 				if tt.sendFails {
-					paneReed.SendTextErr = errors.New("pane gone")
+					paneReed.PasteSubmitErr = errors.New("pane gone")
 				}
 				paneReed.sendFailures = tt.promptSendFailures
 				reed = paneReed

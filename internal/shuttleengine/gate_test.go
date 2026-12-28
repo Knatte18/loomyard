@@ -48,17 +48,6 @@ func spanKinds(spans []GateSpan) []GateSpanKind {
 	return kinds
 }
 
-// repromptCaptureSequence returns the fakeReed.CaptureQueue entries for n Send() calls, three per call,
-// with which each Send() succeeds on its first delivery poll.
-// The re-prompt text naming findingsPath appears only in each call's third capture.
-func repromptCaptureSequence(findingsPath string, n int) []string {
-	var out []string
-	for i := 0; i < n; i++ {
-		out = append(out, "idle pane", "idle pane", gateRepromptText(findingsPath))
-	}
-	return out
-}
-
 //testtiming:keep pins that a gate passing on the first Done sends nothing and charges no attempt, that it reports one gate span the closure's length without writing it through the memoised verdict, that a zero GateSpec leaves Result.Gate nil, and that both clean the run dir
 func TestGate_FirstDoneSettlesWithoutReprompt(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -128,8 +117,8 @@ func TestGate_FirstDoneSettlesWithoutReprompt(t *testing.T) {
 			} else if result.Gate != nil {
 				t.Errorf("Gate = %+v, want nil for an ungated run", result.Gate)
 			}
-			if len(reed.SendTextCalls) != 0 {
-				t.Errorf("SendText calls = %+v, want none", reed.SendTextCalls)
+			if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+				t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v, want none", reed.SendTextCalls, reed.PasteSubmitCalls)
 			}
 			if _, err := os.Stat(runDir); !os.IsNotExist(err) {
 				t.Errorf("run dir still exists after done cleanup, stat err = %v", err)
@@ -186,8 +175,8 @@ func TestGate_ClosureError(t *testing.T) {
 			if err == nil || !errors.Is(err, wantErr) {
 				t.Fatalf("Wait() error = %v, want it to wrap %v", err, wantErr)
 			}
-			if len(reed.SendTextCalls) != 0 {
-				t.Errorf("SendText calls = %+v, want none", reed.SendTextCalls)
+			if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+				t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v, want none", reed.SendTextCalls, reed.PasteSubmitCalls)
 			}
 			for i, sent := range run.gateSent {
 				if sent != 0 {
@@ -279,8 +268,8 @@ func TestGate_NoLiveSessionDonePaths(t *testing.T) {
 			if gateCalls != 1 {
 				t.Errorf("gate closure invoked %d times, want 1", gateCalls)
 			}
-			if len(reed.SendTextCalls) != 0 {
-				t.Errorf("SendText calls = %+v, want none", reed.SendTextCalls)
+			if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+				t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v, want none", reed.SendTextCalls, reed.PasteSubmitCalls)
 			}
 		})
 	}
@@ -319,17 +308,17 @@ func TestGate_EvaluateOncePerAttempt_Memoized(t *testing.T) {
 func TestGate_SendFailsMidLoop_EndsLoopWithAttemptsSoFar(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
-		name        string
-		sendTextErr error
-		reprompt    func(findingsPath string) string
-		// A pane that swallows the input fails the send after it was typed.
-		// A renderer returning two lines fails it before anything is typed.
+		name     string
+		pasteErr error
+		reprompt func(findingsPath string) string
+		// A pane that swallows the input fails the send at its paste.
+		// A renderer returning two lines fails it before anything is pasted.
 		wantSendCalls int
 		// wantEndedEarly is a text the gate's EndedEarly holds.
 		wantEndedEarly string
 	}{
 		{
-			name: "the pane swallows the input", sendTextErr: errors.New("pane swallowed input"), wantSendCalls: 1,
+			name: "the pane swallows the input", pasteErr: errors.New("pane swallowed input"), wantSendCalls: 1,
 			wantEndedEarly: "pane swallowed input",
 		},
 		{
@@ -350,11 +339,7 @@ func TestGate_SendFailsMidLoop_EndsLoopWithAttemptsSoFar(t *testing.T) {
 
 			gate := func() (GateResult, error) { return GateResult{Passed: false, Findings: "bad"}, nil }
 
-			reed := &fakeReed{
-				StatusQueue:  liveStrandStatus(true),
-				CaptureQueue: []string{"idle pane", "idle pane"},
-				SendTextErr:  tt.sendTextErr,
-			}
+			reed := &fakeReed{StatusQueue: liveStrandStatus(true), PasteSubmitErr: tt.pasteErr}
 			engine := readyAgentEngine()
 			fx := newFixture(t, reed, engine, withConfig(gateConfig))
 			stubInputSleep(t)
@@ -382,8 +367,8 @@ func TestGate_SendFailsMidLoop_EndsLoopWithAttemptsSoFar(t *testing.T) {
 			if result.Gate != nil && !strings.Contains(result.Gate.EndedEarly, tt.wantEndedEarly) {
 				t.Errorf("EndedEarly = %q, want it to hold %q", result.Gate.EndedEarly, tt.wantEndedEarly)
 			}
-			if len(reed.SendTextCalls) != tt.wantSendCalls {
-				t.Errorf("SendText calls = %d, want %d (no retry after a failed send)", len(reed.SendTextCalls), tt.wantSendCalls)
+			if len(reed.PasteSubmitCalls) != tt.wantSendCalls {
+				t.Errorf("PasteSubmit calls = %d, want %d (no retry after a failed send)", len(reed.PasteSubmitCalls), tt.wantSendCalls)
 			}
 			if result.Gate != nil {
 				if got := spanKinds(result.Gate.Entries[0].Spans); !reflect.DeepEqual(got, []GateSpanKind{GateSpanGate}) {
@@ -583,8 +568,8 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			if result.Gate == nil {
 				t.Fatalf("Gate = nil, want a verdict")
 			}
-			if len(reed.SendTextCalls) != 0 {
-				t.Errorf("SendText calls = %+v, want none: the gone strand takes no keys", reed.SendTextCalls)
+			if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+				t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v, want none: the gone strand takes no keys", reed.SendTextCalls, reed.PasteSubmitCalls)
 			}
 
 			if tt.wantEndedEarly != "" {
@@ -695,17 +680,13 @@ func TestGate_DeadlineExpiresBetweenAttempts(t *testing.T) {
 				t.Fatalf("seed events: %v", err)
 			}
 
-			findingsPath := filepath.Join(runDir, gateFindingsFileName)
 			gateCalls := 0
 			gate := func() (GateResult, error) {
 				gateCalls++
 				return GateResult{Passed: false, Findings: "still bad"}, nil
 			}
 
-			reed := &fakeReed{
-				StatusQueue:  tt.statusQueue,
-				CaptureQueue: repromptCaptureSequence(findingsPath, 1),
-			}
+			reed := &fakeReed{StatusQueue: tt.statusQueue}
 			fx := newFixture(t, reed, readyAgentEngine(), withConfig(tt.cfg))
 			stubInputSleep(t)
 
@@ -736,8 +717,8 @@ func TestGate_DeadlineExpiresBetweenAttempts(t *testing.T) {
 			if gateCalls != 2 {
 				t.Errorf("gate closure invoked %d times, want 2 (the failed attempt, then once more on the run's own Done)", gateCalls)
 			}
-			if len(reed.SendTextCalls) != 1 {
-				t.Errorf("SendText calls = %d, want 1 (the run's end never sends)", len(reed.SendTextCalls))
+			if len(reed.PasteSubmitCalls) != 1 {
+				t.Errorf("PasteSubmit calls = %d, want 1 (the run's end never sends)", len(reed.PasteSubmitCalls))
 			}
 			spans := result.Gate.Entries[0].Spans
 			if got := spanKinds(spans); !reflect.DeepEqual(got, []GateSpanKind{GateSpanGate, GateSpanRework, GateSpanGate}) {
@@ -952,8 +933,8 @@ func TestGate_HoldsWriterInputWhileEntryRuns(t *testing.T) {
 	if !errors.Is(sendErr, ErrSessionBusy) {
 		t.Errorf("Send during the gate = %v; want ErrSessionBusy", sendErr)
 	}
-	if len(reed.SendTextCalls) != 0 {
-		t.Errorf("SendText calls = %+v; want none", reed.SendTextCalls)
+	if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+		t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v; want none", reed.SendTextCalls, reed.PasteSubmitCalls)
 	}
 	if _, err := os.Stat(filepath.Join(runDir, gateHoldFileName)); !os.IsNotExist(err) {
 		t.Errorf("gate hold survives the entry: stat error %v; want it absent", err)
@@ -979,8 +960,8 @@ func TestGate_HoldRefusesSendPastTheIdleWait(t *testing.T) {
 	if !errors.Is(err, ErrSessionBusy) {
 		t.Errorf("Send under a gate hold = %v; want ErrSessionBusy", err)
 	}
-	if len(reed.SendTextCalls) != 0 {
-		t.Errorf("SendText calls = %+v; want none", reed.SendTextCalls)
+	if len(reed.SendTextCalls) != 0 || len(reed.PasteSubmitCalls) != 0 {
+		t.Errorf("SendText calls = %+v, PasteSubmit calls = %+v; want none", reed.SendTextCalls, reed.PasteSubmitCalls)
 	}
 }
 
@@ -1303,7 +1284,7 @@ func TestGate_HoldsItsBoundaryWhileCovered(t *testing.T) {
 				}
 				if !resumed && elapsed >= tt.resumeAt {
 					resumed = true
-					evalsAtResume, sendsAtResume = evals, len(rig.reed.SendTextCalls)
+					evalsAtResume, sendsAtResume = evals, len(rig.reed.PasteSubmitCalls)
 					resumeOldestLive(t, path, now)
 				}
 			}
@@ -1323,7 +1304,7 @@ func TestGate_HoldsItsBoundaryWhileCovered(t *testing.T) {
 				t.Errorf("closure runs two seconds after the resume = %d, want %d", evalsSoonAfterResume, tt.wantEvalsSoonAfterResume)
 			}
 			var sent []string
-			for _, call := range rig.reed.SendTextCalls {
+			for _, call := range rig.reed.PasteSubmitCalls {
 				sent = append(sent, call.Text)
 			}
 			switch {
@@ -1401,8 +1382,8 @@ func TestGate_WaitsForIdleWriter(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Wait() error: %v", err)
 			}
-			if len(rig.reed.SendTextCalls) != 1 {
-				t.Fatalf("SendText calls = %+v, want exactly one re-prompt", rig.reed.SendTextCalls)
+			if len(rig.reed.PasteSubmitCalls) != 1 {
+				t.Fatalf("PasteSubmit calls = %+v, want exactly one re-prompt", rig.reed.PasteSubmitCalls)
 			}
 			if typedAfter := rig.reed.typedAt.Sub(rig.start); typedAfter < tt.wantTypedMin || typedAfter > tt.wantTypedMax {
 				t.Errorf("re-prompt typed %v after the start, want within [%v, %v]", typedAfter, tt.wantTypedMin, tt.wantTypedMax)
@@ -1429,7 +1410,7 @@ func TestGate_UnsentRepromptRetries(t *testing.T) {
 		activeFor, swallowEnterFor time.Duration
 		// startAt, when positive, is when the writer begins a new turn.
 		startAt time.Duration
-		// wantSends is the SendText count: -1 means more than one.
+		// wantSends is the PasteSubmit count: -1 means more than one.
 		wantSends    int
 		wantAttempts int
 		// wantTypedMin bounds the first typed text from the start.
@@ -1481,6 +1462,8 @@ func TestGate_UnsentRepromptRetries(t *testing.T) {
 			rig := newGateRig(t, tt.cfg, "STOP:turn1\n")
 			rig.reed.activeUntil = rig.start.Add(tt.activeFor)
 			rig.reed.swallowEnterUntil = rig.start.Add(tt.swallowEnterFor)
+			// The clear removes only a box that shows the send's own text, never a placeholder.
+			rig.reed.showsLongPastes = tt.wantClears
 			if tt.wantEndBy > 0 {
 				rig.run.deadline = rig.start.Add(3 * time.Second)
 			}
@@ -1509,9 +1492,9 @@ func TestGate_UnsentRepromptRetries(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Wait() error: %v", err)
 			}
-			sends := len(rig.reed.SendTextCalls)
+			sends := len(rig.reed.PasteSubmitCalls)
 			if tt.wantSends == -1 && sends < 2 || tt.wantSends >= 0 && sends != tt.wantSends {
-				t.Errorf("SendText calls = %d, want %d", sends, tt.wantSends)
+				t.Errorf("PasteSubmit calls = %d, want %d", sends, tt.wantSends)
 			}
 			if result.Gate == nil || result.Gate.Attempts != tt.wantAttempts {
 				t.Errorf("Gate = %+v, want %d attempts spent", result.Gate, tt.wantAttempts)
@@ -1625,8 +1608,8 @@ func TestGate_RepromptOverPicker(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Wait() error: %v", err)
 			}
-			if sends := len(rig.reed.SendTextCalls); sends != tt.wantSends {
-				t.Errorf("SendText calls = %d, want %d", sends, tt.wantSends)
+			if sends := len(rig.reed.PasteSubmitCalls); sends != tt.wantSends {
+				t.Errorf("PasteSubmit calls = %d, want %d", sends, tt.wantSends)
 			}
 			if result.Gate == nil || result.Gate.Attempts != tt.wantAttempts {
 				t.Errorf("Gate = %+v, want %d attempts spent", result.Gate, tt.wantAttempts)

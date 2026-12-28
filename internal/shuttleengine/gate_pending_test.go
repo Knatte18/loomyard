@@ -21,11 +21,6 @@ import (
 
 const pendingSendText = "A reviewer notice is waiting — read it and end your turn."
 
-// sendCaptures returns the captures one successful send of text consumes: a probe, a clean baseline, and the delivery.
-func sendCaptures(text string) []string {
-	return []string{"idle pane", "idle pane", text}
-}
-
 // pendingFixture is a gated Run over a first Done already in the events file.
 // Its clock runs the steps in order, one per Sleep.
 type pendingFixture struct {
@@ -37,7 +32,7 @@ type pendingFixture struct {
 
 // newPendingFixture builds the fixture.
 // Each step receives the fixture, so a step can append an arrival or push the clock past the deadline.
-func newPendingFixture(t *testing.T, spec GateSpec, captures []string, steps ...func(f *pendingFixture)) *pendingFixture {
+func newPendingFixture(t *testing.T, spec GateSpec, steps ...func(f *pendingFixture)) *pendingFixture {
 	t.Helper()
 	runDir := t.TempDir()
 	eventsPath := filepath.Join(runDir, eventsFileName)
@@ -46,7 +41,7 @@ func newPendingFixture(t *testing.T, spec GateSpec, captures []string, steps ...
 	if err := os.WriteFile(eventsPath, []byte("STOP:turn1\n"), 0o644); err != nil {
 		t.Fatalf("seed events: %v", err)
 	}
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: captures}
+	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
 	fx := newFixture(t, reed, readyAgentEngine(), withConfig(gateConfig))
 	stubInputSleep(t)
 
@@ -105,8 +100,7 @@ func TestGatePending_HoldsSendsOnceAndPasses(t *testing.T) {
 	f := newPendingFixture(t, GateSpec{
 		{Name: "a", Gate: scriptedGate(&aCalls, true), Attempts: 3},
 		{Name: "parent-review", Gate: gate, Attempts: 3, PassOnCap: true},
-	}, sendCaptures(pendingSendText),
-		appendArrival("STOP:turn2"))
+	}, appendArrival("STOP:turn2"))
 
 	result, err := f.run.Wait()
 	if err != nil {
@@ -118,8 +112,8 @@ func TestGatePending_HoldsSendsOnceAndPasses(t *testing.T) {
 	if calls != 3 {
 		t.Errorf("gate ran %d times, want 3 (Done, the next Done, one idle poll tick)", calls)
 	}
-	if len(f.reed.SendTextCalls) != 1 || f.reed.SendTextCalls[0].Text != pendingSendText {
-		t.Errorf("SendText calls = %+v, want the carried text exactly once", f.reed.SendTextCalls)
+	if len(f.reed.PasteSubmitCalls) != 1 || f.reed.PasteSubmitCalls[0].Text != pendingSendText {
+		t.Errorf("PasteSubmit calls = %+v, want the carried text exactly once", f.reed.PasteSubmitCalls)
 	}
 	wantStates(t, result.Gate, GateEntryPassed, GateEntryPassed)
 	if result.Gate.Attempts != 0 {
@@ -151,17 +145,16 @@ func TestGatePending_FailedSendWarnsAndStaysPending(t *testing.T) {
 	pending := GateResult{Pending: true, Send: pendingSendText, SendFailedWayForward: "tell the parent by hand", Delivered: &delivered}
 	gate := scriptedPending(&calls, pending, pending, pending, pending, GateResult{Passed: true})
 	healAfterTwoFailures := func(f *pendingFixture) {
-		if len(f.reed.SendTextCalls) >= 2 {
-			f.reed.SendTextErr = nil
+		if len(f.reed.PasteSubmitCalls) >= 2 {
+			f.reed.PasteSubmitErr = nil
 		}
 	}
 	steps := make([]func(*pendingFixture), 40)
 	for i := range steps {
 		steps[i] = healAfterTwoFailures
 	}
-	captures := []string{"idle pane", "idle pane", "idle pane", "idle pane", "idle pane", "idle pane", pendingSendText}
-	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, PassOnCap: true}}, captures, steps...)
-	f.reed.SendTextErr = errors.New("pane gone")
+	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, PassOnCap: true}}, steps...)
+	f.reed.PasteSubmitErr = errors.New("pane gone")
 
 	result, err := f.run.Wait()
 	if err != nil {
@@ -209,7 +202,7 @@ func TestGatePending_MidTurnTicksNeverReevaluate_DeadlineUsesFinal(t *testing.T)
 		}
 	}
 	pastDeadline := func(f *pendingFixture) { f.fc.Sleep(2 * time.Hour) }
-	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Forked: forked, Final: final, Attempts: 3, PassOnCap: true}}, sendCaptures(pendingSendText),
+	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Forked: forked, Final: final, Attempts: 3, PassOnCap: true}},
 		idle, idle, idle, pastDeadline)
 	// A fork-authorized run reads Forked in place of Gate, and Final still takes precedence over Forked at finalize.
 	f.run.state.ForkSubagents = true
@@ -258,19 +251,18 @@ func TestGatePending_RejectAfterPendingRepromptsOnce(t *testing.T) {
 			t.Errorf("gate ran %d times after the arrival, want 2 (a new arrival evaluates inside the window)", calls)
 		}
 	}
-	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 2, PassOnCap: true}}, nil,
+	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 2, PassOnCap: true}},
 		idleTickReadsNothing, appendArrival("STOP:turn2"), arrivalEvaluates)
 	findingsPath := filepath.Join(f.run.runDir, gateFindingsFileName)
-	f.reed.CaptureQueue = repromptCaptureSequence(findingsPath, 1)
 
 	result, err := f.run.Wait()
 	if err != nil {
 		t.Fatalf("Wait() error: %v", err)
 	}
-	if len(f.reed.SendTextCalls) != 1 || f.reed.SendTextCalls[0].Text != gateRepromptText(findingsPath) {
-		t.Errorf("SendText calls = %+v, want exactly one findings re-prompt", f.reed.SendTextCalls)
+	if len(f.reed.PasteSubmitCalls) != 1 || f.reed.PasteSubmitCalls[0].Text != gateRepromptText(findingsPath) {
+		t.Errorf("PasteSubmit calls = %+v, want exactly one findings re-prompt", f.reed.PasteSubmitCalls)
 	}
-	for _, call := range f.reed.SendTextCalls {
+	for _, call := range f.reed.PasteSubmitCalls {
 		if !strings.Contains(call.Text, findingsPath) || strings.ContainsAny(call.Text, "\n\r") {
 			t.Errorf("re-prompt = %q, want one line naming %q", call.Text, findingsPath)
 		}
@@ -296,7 +288,7 @@ func TestGatePending_VerdictBetweenTicksIsNotMasked(t *testing.T) {
 		}
 		return GateResult{Pending: true}, nil
 	}
-	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, PassOnCap: true}}, nil,
+	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, PassOnCap: true}},
 		noStep, func(*pendingFixture) { recorded = true })
 
 	result, err := f.run.Wait()
@@ -332,7 +324,6 @@ func TestAttachGated_Pending(t *testing.T) {
 			var engine *fakeEngine
 			spec := Spec{Timeout: time.Minute}
 			if tt.sendText != "" {
-				reed.CaptureQueue = sendCaptures(tt.sendText)
 				engine = readyAgentEngine()
 				spec.Timeout = 300 * time.Millisecond
 			} else {
@@ -394,8 +385,8 @@ func TestAttachGated_Pending(t *testing.T) {
 			if gateCalls != 1 {
 				t.Errorf("gate ran %d times, want 1 (the replayed Done evaluates once; the writer is then mid-turn)", gateCalls)
 			}
-			if len(reed.SendTextCalls) != 1 || reed.SendTextCalls[0].Text != tt.sendText {
-				t.Errorf("SendText calls = %+v, want the carried text once", reed.SendTextCalls)
+			if len(reed.PasteSubmitCalls) != 1 || reed.PasteSubmitCalls[0].Text != tt.sendText {
+				t.Errorf("PasteSubmit calls = %+v, want the carried text once", reed.PasteSubmitCalls)
 			}
 			if finalCalls != 1 {
 				t.Errorf("final ran %d times, want 1", finalCalls)
@@ -490,7 +481,7 @@ func TestGatePending_ExpiryProbeEndsMidTurnWait(t *testing.T) {
 				{Name: "discussion", Gate: first, Attempts: 3},
 				{Name: "parent-review", Gate: second, Final: final, Expired: probe, Attempts: 3, MayHold: true},
 			}
-			f := newPendingFixture(t, spec, sendCaptures(pendingSendText), steps...)
+			f := newPendingFixture(t, spec, steps...)
 			if tt.noBoundary {
 				if err := os.WriteFile(f.eventsPath, []byte("START\n"), 0o644); err != nil {
 					t.Fatal(err)

@@ -223,8 +223,6 @@ func TestKeySequences(t *testing.T) {
 		want []shuttleengine.PaneInput
 	}{
 		{"InterruptSequence", engine.InterruptSequence(), []shuttleengine.PaneInput{{Key: "Escape"}}},
-		{"ComposeSend", engine.ComposeSend("hi"), []shuttleengine.PaneInput{{Text: "hi", SettleMS: composeSubmitSettleMS}, {Key: "Enter"}}},
-		{"TypeSequence", engine.TypeSequence("hi"), []shuttleengine.PaneInput{{Text: "hi"}}},
 		{"ClearSessionSequence", engine.ClearSessionSequence(), nil},
 		{"CompactSessionSequence", engine.CompactSessionSequence("focus"), nil},
 		{"ReloadPluginsSequence", engine.ReloadPluginsSequence(), nil},

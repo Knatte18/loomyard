@@ -153,10 +153,6 @@ type loomCLI struct {
 	driverStarter driverStarter
 	// driverSender is the seam that types the resume line into a parked, live driver's pane.
 	driverSender driverSender
-	// driverResumeWait is the pause between resume send attempts;
-	// a test substitutes a counting fake so no real sleep happens.
-	// A nil value means no pause.
-	driverResumeWait func()
 	// driverPaneProbe is the seam that reads and removes driver strands.
 	// It wraps the *reedengine.Engine that c.reed holds.
 	// The engine is a concrete type, and the Test Tier Purity Invariant bars a real reed call from an untagged file.

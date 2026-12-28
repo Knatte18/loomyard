@@ -229,11 +229,11 @@ func replayCorpusCase(t *testing.T, name string) {
 
 	var pane strings.Builder
 	reed := &shuttlefake.Reed{
-		SendTextFn: func(_, text string, _ bool) error {
+		PasteSubmitFn: func(_, text string, _ bool) error {
 			pane.WriteString(text + "\n")
 			if text == promptLine {
-				// The recorded events hold no turn start for the deferred prompt, which Wait would type again at a held turn end.
-				// So the replay appends the turn start that the prompt's own turn writes when the line is typed.
+				// The recorded events hold no turn start for the deferred prompt, which Wait would send again at a held turn end.
+				// So the replay appends the turn start that the prompt's own turn writes when the line is pasted.
 				appendEventsLine(t, name, replay.eventsPath, promptTurnStartLine(t, name, lines[0], promptLine))
 			}
 			return nil
@@ -249,10 +249,7 @@ func replayCorpusCase(t *testing.T, name string) {
 			replay.eventsPath = filepath.Join(runDir, "events.jsonl")
 			return launch, nil
 		},
-		ParseEventsFn: claude.ParseEvents,
-		ComposeSendFn: func(text string) []shuttleengine.PaneInput {
-			return []shuttleengine.PaneInput{{Text: text, Submit: true}}
-		},
+		ParseEventsFn:       claude.ParseEvents,
 		SkillLoadMessageFn:  claude.SkillLoadMessage,
 		ClassifySkillLoadFn: claude.ClassifySkillLoad,
 	}

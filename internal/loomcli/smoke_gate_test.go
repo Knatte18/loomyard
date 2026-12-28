@@ -1,5 +1,5 @@
 // smoke_gate_test.go guards the gate re-prompt on a live substrate: a hub, a reed session and a tmux pane.
-// Only a real pane shows the re-prompt text being typed in and read back out, which no fake send can.
+// Only a real pane shows the re-prompt text being pasted in and read by the process there, which no fake send can.
 // It spawns no provider subprocess, and it sits in this package to share the smoke tests' fixtures.
 
 package loomcli
@@ -24,9 +24,9 @@ import (
 )
 
 // gateRepromptReadEngine is a shuttleengine.Engine that launches a shell script in place of a re-prompted agent.
-// ComposeSend types text into the pane and submits it, which unblocks the script's `read`.
+// A re-prompt submitted in the pane unblocks the script's `read`.
 //
-// Every other method is the embedded shuttlefake.Engine's inert answer, as the suite never reaches them.
+// Every method it does not define is the embedded shuttlefake.Engine's inert answer.
 // It is used through a pointer, since the embedded fake holds a mutex.
 type gateRepromptReadEngine struct {
 	shuttlefake.Engine
@@ -40,8 +40,8 @@ type gateRepromptReadEngine struct {
 // After quietSeconds the script writes an invalid decision record and the support log, ends its turn,
 // and blocks on a `read` of its next turn, as a real agent's pane does between turns.
 // Once that turn arrives, it writes a valid decision record, ends a second turn and sits idle.
-// Never drop the `read`: the pane visibly echoes the re-prompt typed at it, as evidence of delivery,
-// and without that the scenario only restates the gate contract.
+// Only a re-prompt that reached the pane unblocks the `read`.
+// Never drop it: without it the scenario only restates the gate contract.
 func (e *gateRepromptReadEngine) Prepare(runDir string, spec shuttleengine.Spec, _ shuttleengine.Config) (shuttleengine.Launch, error) {
 	if len(spec.OutputFiles) != 2 {
 		return shuttleengine.Launch{}, fmt.Errorf("gateRepromptReadEngine: want exactly 2 output files (decision record, support log), got %d", len(spec.OutputFiles))
@@ -86,11 +86,6 @@ func (e *gateRepromptReadEngine) ParseEvents(data []byte) ([]shuttleengine.Event
 		return nil, nil
 	}
 	return []shuttleengine.Event{{Kind: shuttleengine.EventStop, Raw: data}}, nil
-}
-
-// ComposeSend returns the pane input that types text and submits it with an Enter, which unblocks the script's `read`.
-func (e *gateRepromptReadEngine) ComposeSend(text string) []shuttleengine.PaneInput {
-	return []shuttleengine.PaneInput{{Text: text, Submit: true}}
 }
 
 // runGateReprompt fails t unless an agent re-prompted through a real pane fixes its invalid first artifact.

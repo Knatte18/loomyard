@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -1317,14 +1316,6 @@ func notShuttleOrLiveStrandError(guid string, liveErr error) error {
 	return fmt.Errorf("shuttle: %q is not a shuttle strand and not a live reed strand: %w", guid, liveErr)
 }
 
-const (
-	sendVerifyAttempts = 20
-	sendVerifyInterval = 250 * time.Millisecond
-	sendReplays        = 1
-	// sendNeedleRunes is the length of the leading slice of a sent text that identifies it in a pane.
-	sendNeedleRunes = 48
-)
-
 // inputSleep is the time seam for tests to control pacing.
 var inputSleep = time.Sleep
 
@@ -1334,8 +1325,7 @@ const (
 )
 
 // ErrPaneNotReady marks the refusal for a strand whose captured pane shows no input-ready provider.
-// A caller waiting for a booting provider matches it with errors.Is instead of matching message text;
-// a failed capture and every other send error do not wrap it.
+// A caller matches it with errors.Is instead of matching message text; a failed capture does not wrap it.
 var ErrPaneNotReady = errors.New("shuttle: the strand's pane shows no input-ready provider")
 
 // requireReadyAgentPane fails unless guid's strand has a live pane.
@@ -1453,94 +1443,12 @@ func playInputsSent(reed ReedOps, guid string, inputs []PaneInput) (int, error) 
 	return sent, nil
 }
 
-// sendVerifyPositionMarginLines is the margin, in lines, that decides whether an occurrence is newly delivered.
-// An occurrence counts as delivered only when it sits this much closer to the bottom than each baseline occurrence.
-// It exists to absorb jitter in the height of a provider TUI's bottom box;
-// a margin this small costs nothing real and keeps a one-line redraw from deciding the question.
-const sendVerifyPositionMarginLines = 2
-
-// paneNeedleScan is one capture's answer about a needle:
-// how many times it occurs, and how far the last occurrence sits from the bottom of the capture's content.
-// The zero value is not a valid scan.
-// An absent needle is count 0 with linesBelow -1, meaning there is no position to compare.
-type paneNeedleScan struct {
-	// count is the number of occurrences, identical to the count a plain
-	// strings.Count over the normalized capture produces.
-	count int
-	// linesBelow is how many content lines follow the line the last occurrence ends on.
-	// It counts from the last non-blank line of the capture, and it is -1 when count is 0.
-	// It is measured from the bottom rather than the top,
-	// so a pane resized between two captures does not shift the metric:
-	// tmux keeps a pane's content anchored at its bottom.
-	linesBelow int
-}
-
-// scanPaneForNeedle counts needle in capture and locates its last occurrence.
-//
-// The count is computed over exactly the string strings.Count would see:
-// the whole capture, lowercased with whitespace stripped.
-// A needle straddling a line-wrap boundary therefore still matches.
-// Do not replace this with a per-line search, which would silently stop matching wrapped text.
-func scanPaneForNeedle(capture, needle string) paneNeedleScan {
-	lines := strings.Split(capture, "\n")
-
-	var normalized []byte
-	lineOfByte := make([]int, 0, len(capture))
-	for lineIndex, line := range lines {
-		for _, r := range line {
-			if unicode.IsSpace(r) {
-				continue
-			}
-			before := len(normalized)
-			normalized = utf8.AppendRune(normalized, unicode.ToLower(r))
-			for i := before; i < len(normalized); i++ {
-				lineOfByte = append(lineOfByte, lineIndex)
-			}
-		}
-	}
-
-	// Trailing blank lines are excluded from the content height so linesBelow measures distance from
-	// the last line that actually holds output, not from the bottom of an empty pane.
-	contentLines := len(lines)
-	for contentLines > 0 && strings.TrimSpace(lines[contentLines-1]) == "" {
-		contentLines--
-	}
-
-	scan := paneNeedleScan{linesBelow: -1}
-	if needle == "" {
-		return scan
-	}
-	for searchFrom := 0; searchFrom < len(normalized); {
-		offset := strings.Index(string(normalized[searchFrom:]), needle)
-		if offset < 0 {
-			break
-		}
-		end := searchFrom + offset + len(needle)
-		scan.count++
-		scan.linesBelow = contentLines - 1 - lineOfByte[end-1]
-		searchFrom = end
-	}
-	return scan
-}
-
-// deliveredBelowBaseline reports whether current holds an occurrence that CANNOT be one of the
-// occurrences baseline counted, because it sits closer to the bottom of the capture than baseline's
-// lowest one did.
-//
-// The reasoning it rests on is that a pane only ever appends at its bottom, so an occurrence already
-// on screen can move UP as content arrives beneath it, or scroll off, but never down.
-func deliveredBelowBaseline(current, baseline paneNeedleScan) bool {
-	if current.count == 0 || baseline.count == 0 {
-		return false
-	}
-	return current.linesBelow+sendVerifyPositionMarginLines <= baseline.linesBelow
-}
-
-// sendVerified waits for an idle session, then types text and verifies delivery.
+// sendVerified waits for an idle session, then pastes text and confirms it was submitted.
 // ErrSessionBusy, for a busy session or a gate hold in the run's directory,
 // and *PausedError, for a target a pause covers, each mean nothing was typed.
 // A gate entry or pause that began during the idle wait counts too.
-// On the paste path a retry of a text whose pending-send record shows it went out types nothing; a strand with no run record keeps no such record.
+// A retry of a text whose pending-send record shows it went out types nothing;
+// a strand with no run record keeps no such record.
 func sendVerified(sc sendContext, text string) error {
 	if err := awaitIdleSession(sc); err != nil {
 		return err
@@ -1551,144 +1459,10 @@ func sendVerified(sc sendContext, text string) error {
 	if err := sc.pausedRefusal(); err != nil {
 		return err
 	}
-	if _, ok := sc.engine.(TextPaster); ok && !sc.recordless {
-		if _, readsBox := sc.engine.(InputBoxReader); readsBox {
-			if _, cycles := sc.engine.(SessionCycler); cycles && retryLanded(sc, text) {
-				return nil
-			}
-		}
+	if !sc.recordless && retryLanded(sc, text) {
+		return nil
 	}
-	return typeVerified(sc, text)
-}
-
-// typeVerified types text into the pane and verifies that a copy of it which was NOT there before now is.
-//
-// The pane capture is the visible VIEWPORT with no scrollback,
-// so either a higher count of the text or an occurrence closer to the bottom is evidence of a new copy.
-// Do not drop the position evidence: the count stays level when one copy scrolls off as another arrives,
-// and the text would then be typed again into a pane that had received it, and reported as NOT delivered.
-// A count that has fallen is evidence of scrolling, never of non-delivery.
-// Residual: a delivered copy that pane churn evicts between two captures is never seen,
-// and that cannot be closed without scrollback.
-//
-// For an engine that implements InputBoxReader, the text is typed and then submitted,
-// inside a window of the submit-confirm timeout from the moment typing begins (cut to the send's deadline).
-// An Enter goes only into a box holding exactly the sent text,
-// so it never lands on an empty box, a running turn or any draft.
-// A send that does not land fails with ErrSubmissionNotLanded,
-// after emptying a box holding exactly this send's own text where the engine can.
-// An engine that also implements TextPaster and SessionCycler gets one paste, with no Escape and no typed keys.
-// A send left in the box or taken as a prompt is recorded as pending; its retry types nothing once seen to take effect.
-// An engine without InputBoxReader keeps the appearance-only check with no window,
-// so a text that collapses into a paste placeholder is never confirmed there and relies on the engine's own pacing.
-//
-// A send into a run with a record first appends text to the run's sent-texts file,
-// so the run's turn starts that no send typed read as operator instructions.
-// A pause that covers the target before the text is typed again fails the send with a *PausedError,
-// leaving that replay untyped.
-// The caller must have judged the session ready to take the text.
-func typeVerified(sc sendContext, text string) error {
-	if sc.runDir != "" {
-		recordSentText(sc.runDir, text)
-	}
-	reed, engine, guid := sc.reed, sc.engine, sc.guid
-	reader, readsBox := engine.(InputBoxReader)
-	if paster, ok := engine.(TextPaster); ok && readsBox {
-		if _, cycles := engine.(SessionCycler); cycles {
-			return pasteVerified(sc, paster, reader, text)
-		}
-	}
-	typing := engine.ComposeSend
-	var closeAt time.Time
-	sentAt := eventsSize(sc.eventsPath)
-	if sc.sentOffset != nil {
-		*sc.sentOffset = sentAt
-	}
-	if readsBox {
-		typing = reader.TypeSequence
-		closeAt = sc.clock.Now().Add(submitConfirmTimeout(sc.cfg))
-		if !sc.deadline.IsZero() && sc.deadline.Before(closeAt) {
-			closeAt = sc.deadline
-		}
-	}
-
-	normalized := normalizePaneText(text)
-	needle := sendNeedle(normalized)
-
-	baseline := paneNeedleScan{linesBelow: -1}
-	if capture, err := reed.CapturePane(guid); err == nil {
-		baseline = scanPaneForNeedle(capture, needle)
-	}
-
-	typings := 0
-	for try := 0; try <= sendReplays; try++ {
-		if windowClosed(sc.clock, closeAt) {
-			break
-		}
-		if try > 0 {
-			if err := sc.pausedRefusal(); err != nil {
-				return err
-			}
-		}
-		if err := playInputs(reed, guid, typing(text)); err != nil {
-			return err
-		}
-		typings++
-		for attempt := 0; attempt < sendVerifyAttempts && !windowClosed(sc.clock, closeAt); attempt++ {
-			capture, err := reed.CapturePane(guid)
-			if err == nil {
-				switch current := scanPaneForNeedle(capture, needle); {
-				case current.count > baseline.count, deliveredBelowBaseline(current, baseline):
-					if !readsBox {
-						return nil
-					}
-					return settleAndConfirm(sc, reader, normalized, sentAt, closeAt)
-				case current.count < baseline.count:
-					// The viewport scrolled past an occurrence the baseline counted.
-					// Track the pane's reality rather than holding a threshold it can no longer reach.
-					baseline = current
-				}
-			}
-			sc.clock.Sleep(sendVerifyInterval)
-		}
-	}
-	if typings == 0 {
-		return withPaneTail(fmt.Errorf("%w: the submit window, cut to the send's deadline, had closed before typing began; nothing was typed", ErrSubmissionNotLanded), "", sc)
-	}
-	cause := "the provider TUI likely swallowed the input"
-	if windowClosed(sc.clock, closeAt) {
-		cause = fmt.Sprintf("the %s submit window, cut to the send's deadline, closed before it appeared", submitConfirmTimeout(sc.cfg))
-	}
-	err := fmt.Errorf("%w: sent text never appeared in the pane after %d typing(s) — %s; the send was NOT delivered", ErrSubmissionNotLanded, typings, cause)
-	if !readsBox {
-		return withPaneTail(err, "", sc)
-	}
-	return failUnlanded(sc, reader, normalized, err)
-}
-
-// inputBoxHoldsSentText reports whether the pane's input box holds exactly the sent text.
-// A box showing a longer draft that contains the sent text counts as not holding it.
-// So do a collapsed paste placeholder, an empty box, no readable box and a failed capture.
-func inputBoxHoldsSentText(reed ReedOps, reader InputBoxReader, guid, normalized string) bool {
-	capture, err := reed.CapturePane(guid)
-	if err != nil {
-		return false
-	}
-	return boxHoldsSentText(reader, capture, normalized)
-}
-
-// boxHoldsSentText reports whether the input box in capture holds exactly the normalized sent text.
-func boxHoldsSentText(reader InputBoxReader, capture, normalized string) bool {
-	boxText, ok := reader.InputBoxText(capture)
-	return ok && normalizePaneText(boxText) == normalized
-}
-
-// sendNeedle returns the leading runes of normalized, at most a fixed count, which identify a sent text in a pane.
-func sendNeedle(normalized string) string {
-	if runes := []rune(normalized); len(runes) > sendNeedleRunes {
-		return string(runes[:sendNeedleRunes])
-	}
-	return normalized
+	return pasteVerified(sc, text)
 }
 
 // normalizePaneText lowercases s and strips whitespace for canonical matching.

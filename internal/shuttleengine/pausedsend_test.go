@@ -35,13 +35,11 @@ func TestSend_RefusesACoveredTarget(t *testing.T) {
 		corrupt bool
 		sends   int
 		// lateScope, when set, adds an entry of that scope to the record at the first Sleep of the send's idle wait.
-		// With swallowFirst, the entry is added at the first Sleep of the verify polls instead.
-		lateScope    string
-		swallowFirst bool
+		lateScope string
 		// wantSlug is the refusal's slug; wantRefused false makes the row type.
 		wantRefused bool
 		wantSlug    string
-		// wantTyped is how many SendText calls the row makes.
+		// wantTyped is how many PasteSubmit calls the row makes.
 		wantTyped int
 		wantWarns int
 	}{
@@ -52,7 +50,6 @@ func TestSend_RefusesACoveredTarget(t *testing.T) {
 		{name: "a name that does not parse falls back to the runner's slug", scope: "p1", geomSlug: "p1", strand: "not-a-name", wantRefused: true, wantSlug: "p1"},
 		{name: "a slug entry refuses a send into a live strand no run record names", scope: "p1", geomSlug: "other", strand: "ly:p1:impl", recordless: true, wantRefused: true, wantSlug: "p1"},
 		{name: "a pause added while the send waits for an idle session refuses with nothing typed", geomSlug: "other", strand: "ly:p1:impl", lateScope: pauserecord.ScopeHub, wantRefused: true, wantSlug: "p1"},
-		{name: "a pause added after a swallowed first typing refuses the replay", geomSlug: "other", strand: "ly:p1:impl", lateScope: pauserecord.ScopeHub, swallowFirst: true, wantRefused: true, wantSlug: "p1", wantTyped: 1},
 		{name: "a runner told no geometry types under a live hub entry", scope: pauserecord.ScopeHub, noGeometry: true, strand: "ly:p1:impl", wantTyped: 1},
 		{name: "an undecodable record types and warns once across two sends", corrupt: true, geomSlug: "other", strand: "ly:p1:impl", sends: 2, wantTyped: 2, wantWarns: 1},
 	}
@@ -69,7 +66,7 @@ func TestSend_RefusesACoveredTarget(t *testing.T) {
 			case tt.scope != "":
 				addLiveEntry(t, recordPath, tt.scope, start)
 			}
-			reed := &swallowingReed{
+			reed := &idleReed{
 				fakeReed: &fakeReed{StatusQueue: []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", Name: tt.strand, PaneID: "%0", Live: true}}}}},
 				clock:    clock,
 			}
@@ -77,11 +74,7 @@ func TestSend_RefusesACoveredTarget(t *testing.T) {
 				lifted := &liftClock{Clock: clock, liftAfter: 1, lift: func() { addLiveEntry(t, recordPath, tt.lateScope, start) }}
 				clock = lifted
 				reed.clock = lifted
-				if tt.swallowFirst {
-					reed.swallow = 1
-				} else {
-					reed.idleAt = start.Add(300 * time.Millisecond)
-				}
+				reed.idleAt = start.Add(300 * time.Millisecond)
 			}
 			cfg := Config{StartupTimeoutS: 30, RunTimeoutMin: 5, SendReadyTimeoutS: 60}
 			engine := &idleEngine{}
@@ -108,11 +101,11 @@ func TestSend_RefusesACoveredTarget(t *testing.T) {
 				}
 			}
 
-			if got := len(reed.SendTextCalls); got != tt.wantTyped {
-				t.Errorf("SendText calls = %d, want %d", got, tt.wantTyped)
+			if got := len(reed.PasteSubmitCalls); got != tt.wantTyped {
+				t.Errorf("PasteSubmit calls = %d, want %d", got, tt.wantTyped)
 			}
-			if got := len(reed.PasteSubmitCalls); got != 0 {
-				t.Errorf("PasteSubmit calls = %d, want none", got)
+			if len(reed.SendTextCalls) != 0 {
+				t.Errorf("SendText calls = %+v, want none", reed.SendTextCalls)
 			}
 			if got := countLevelLines(buf.String(), "WARN", "pause record unreadable"); got != tt.wantWarns {
 				t.Errorf("pause record WARN lines = %d, want %d; log: %s", got, tt.wantWarns, buf.String())

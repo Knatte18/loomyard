@@ -15,9 +15,6 @@ import (
 )
 
 var (
-	_ shuttleengine.SessionCycler  = (*Codex)(nil)
-	_ shuttleengine.InputBoxReader = (*Codex)(nil)
-	_ shuttleengine.TextPaster     = (*Codex)(nil)
 	_ shuttleengine.InterruptGuard = (*Codex)(nil)
 )
 
@@ -52,10 +49,6 @@ const optionDecoration = " \t›0123456789."
 
 // interruptSettle is how long after Escape the pane is left alone before it is read again.
 const interruptSettle = 2 * time.Second
-
-// composeSubmitSettleMS is the pause between typed text and its Enter:
-// Codex reads a fast burst of characters as a paste and drops an Enter inside it.
-const composeSubmitSettleMS = 1000
 
 // paneMinRows is the fewest rows that draw the composer with the status line under it.
 const paneMinRows = 3
@@ -162,16 +155,6 @@ func (c *Codex) TrustDismissSequence(capture string) []shuttleengine.PaneInput {
 // InterruptSequence returns one Escape, which interrupts Codex's turn.
 func (c *Codex) InterruptSequence() []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{{Key: "Escape"}}
-}
-
-// ComposeSend returns the text and, after a settle that moves it out of Codex's paste burst, its Enter.
-func (c *Codex) ComposeSend(text string) []shuttleengine.PaneInput {
-	return []shuttleengine.PaneInput{{Text: text, SettleMS: composeSubmitSettleMS}, {Key: "Enter"}}
-}
-
-// TypeSequence returns the text step alone: the caller sends the Enter once the composer has settled.
-func (c *Codex) TypeSequence(text string) []shuttleengine.PaneInput {
-	return []shuttleengine.PaneInput{{Text: text}}
 }
 
 // RunningTurn reports whether capture shows a turn in progress: a line carrying both "Working (" and "esc to interrupt".

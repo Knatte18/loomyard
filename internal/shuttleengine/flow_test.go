@@ -41,7 +41,7 @@ func TestSessionFlow_StartSendWaitReadStop(t *testing.T) {
 		reed := &fakeReed{
 			AddStrandResult: reedengine.Strand{GUID: "strand-1"},
 			StatusQueue:     liveStrandStatus(true),
-			CaptureQueue:    []string{"❯ ", "❯ ", "❯ ", "❯ next turn"},
+			CaptureQueue:    []string{"❯ "},
 		}
 		var events string
 		engine := &sessionFakeEngine{
@@ -86,8 +86,8 @@ func TestSessionFlow_StartSendWaitReadStop(t *testing.T) {
 		if err != nil || !found || record.Outcome != string(OutcomeDone) {
 			t.Errorf("record outcome after Stop() = %q, found %v, error %v; want done kept", record.Outcome, found, err)
 		}
-		if len(reed.AddStrandCalls) != 1 || len(reed.SendTextCalls) != 1 || reed.SendTextCalls[0].Text != "next turn" {
-			t.Errorf("AddStrand calls = %d, sent = %+v; want one strand and the one sent turn", len(reed.AddStrandCalls), reed.SendTextCalls)
+		if len(reed.AddStrandCalls) != 1 || len(reed.PasteSubmitCalls) != 1 || reed.PasteSubmitCalls[0].Text != "next turn" {
+			t.Errorf("AddStrand calls = %d, sent = %+v; want one strand and the one sent turn", len(reed.AddStrandCalls), reed.PasteSubmitCalls)
 		}
 		if len(reed.RemoveStrandCalls) != 1 || reed.RemoveStrandCalls[0].GUID != "strand-1" {
 			t.Errorf("RemoveStrand calls = %+v; want strand-1 removed by Stop", reed.RemoveStrandCalls)
@@ -171,7 +171,6 @@ func TestGatedRunFlow_RepromptPassAndAttach(t *testing.T) {
 	engine.PrepareHook = func(runDir string) {
 		seed(runDir)
 		findingsPath = filepath.Join(runDir, gateFindingsFileName)
-		reed.CaptureQueue = []string{"idle pane", "idle pane", "idle pane", reprompt(findingsPath)}
 	}
 	clock := &multiStepClock{fakeClock: newFakeClock(time.Now()), steps: []func(){
 		func() { appendEventsLine(t, events, "STOP:turn2") },
@@ -203,8 +202,8 @@ func TestGatedRunFlow_RepromptPassAndAttach(t *testing.T) {
 	if err != nil || result.Outcome != OutcomeDone || result.Gate == nil {
 		t.Fatalf("Wait() = outcome %q, gate %+v, error %v; want done with a gate outcome", result.Outcome, result.Gate, err)
 	}
-	if len(reed.SendTextCalls) != 1 || reed.SendTextCalls[0].Text != reprompt(findingsPath) {
-		t.Errorf("sent = %+v; want the entry's own re-prompt once, naming %q", reed.SendTextCalls, findingsPath)
+	if len(reed.PasteSubmitCalls) != 1 || reed.PasteSubmitCalls[0].Text != reprompt(findingsPath) {
+		t.Errorf("sent = %+v; want the entry's own re-prompt once, naming %q", reed.PasteSubmitCalls, findingsPath)
 	}
 	entry := result.Gate.Entries[0]
 	if !result.Gate.Passed || result.Gate.Attempts != 1 || entry.State != GateEntryPassed || entry.Attempts != 1 || result.Gate.EndedEarly != "" {

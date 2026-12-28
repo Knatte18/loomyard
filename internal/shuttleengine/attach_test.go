@@ -1107,7 +1107,7 @@ func TestAttach_DeliversTheDeferredPrompt(t *testing.T) {
 			reed := &echoReed{fakeReed: &fakeReed{StatusQueue: []reedengine.StatusResult{liveStatus("strand-1", "%1")}}, pane: "❯ "}
 			engine := &sessionFakeEngine{waitingEngine: waitingEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}}, liveness: LivenessAlive}
 			if tt.sendFails {
-				reed.SendTextErr = errors.New("pane gone")
+				reed.PasteSubmitErr = errors.New("pane gone")
 			}
 			fc := newFakeClock(time.Now())
 			geometry, resume := coverHub(t, fc.Now())
@@ -1140,8 +1140,8 @@ func TestAttach_DeliversTheDeferredPrompt(t *testing.T) {
 			if !slices.Equal(reed.typed, tt.wantTyped) {
 				t.Errorf("Attach() typed %q; want %q", reed.typed, tt.wantTyped)
 			}
-			if tt.sendFails && len(reed.SendTextCalls) == 0 {
-				t.Errorf("SendText calls = none; want the failed send attempted")
+			if tt.sendFails && len(reed.PasteSubmitCalls) == 0 {
+				t.Errorf("PasteSubmit calls = none; want the failed send attempted")
 			}
 		})
 	}

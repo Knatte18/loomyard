@@ -453,14 +453,14 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 			name: "ARunWithAPIErrorRetriesRecordsNoReSendForTheLimitedTurnEnd", retries: 2, finishes: true,
 			check: func(t *testing.T, h *waitRelaunchHarness) {
 				h.checkRelaunched(t)
-				if slices.ContainsFunc(h.reed.SendTextCalls, func(call struct {
+				if slices.ContainsFunc(h.reed.PasteSubmitCalls, func(call struct {
 					GUID   string
 					Text   string
 					Submit bool
 				}) bool {
 					return call.Text == apiErrorRetryLine
 				}) {
-					t.Errorf("texts typed = %v; want no API-error re-send", h.reed.SendTextCalls)
+					t.Errorf("texts typed = %v; want no API-error re-send", h.reed.PasteSubmitCalls)
 				}
 			},
 		},

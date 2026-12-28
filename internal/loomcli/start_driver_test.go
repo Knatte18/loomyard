@@ -563,7 +563,7 @@ func TestRunDriverSpawnAndWait_ARefusedResumeLineKeepsTheMarker(t *testing.T) {
 		wantKind string
 		wantIn   []string
 	}{
-		{"NeverReadyPane", notReady(), "", []string{"lym loom start"}},
+		{"LineNeverLanded", notLanded(), "", []string{"lym loom start"}},
 		{"BusyPane", fmt.Errorf("the input box holds a draft: %w", shuttleengine.ErrSessionBusy), shedrun.StartDriverBusyKind, []string{"draft", `"lym loom start" again`}},
 		{"PaneAPauseHolds", &shuttleengine.PausedError{Slug: "pair", Err: shuttleengine.ErrPaused}, shedrun.StartPausedKind, []string{"lym tender resume", `"lym loom start" again`}},
 	}

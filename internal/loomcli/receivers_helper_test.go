@@ -213,12 +213,10 @@ func (o orderingStarter) StartDriver(spec shuttleengine.Spec) (driverHandle, err
 	return o.starter.StartDriver(spec)
 }
 
-// fakeDriverSender records SendDriver calls and answers from errs in order;
-// once errs is exhausted it answers nil, unless repeatErr is set, which it then answers forever.
+// fakeDriverSender records SendDriver calls and answers each with repeatErr, nil when unset.
 // A non-nil events takes a "wake" per send.
 type fakeDriverSender struct {
 	texts     []string
-	errs      []error
 	repeatErr error
 	events    *[]string
 }
@@ -228,10 +226,6 @@ func (f *fakeDriverSender) SendDriver(guid, text string) error {
 		*f.events = append(*f.events, "wake")
 	}
 	f.texts = append(f.texts, text)
-	n := len(f.texts) - 1
-	if n < len(f.errs) {
-		return f.errs[n]
-	}
 	return f.repeatErr
 }
 
@@ -291,15 +285,14 @@ func newDriverReceiver(t *testing.T, starter driverStarter, probe driverPaneProb
 	seedStencilCopies(t, stencilsDir)
 	stencilkit.SeedEngineBlockCopies(t, stencilsDir, "fake")
 	c := &loomCLI{
-		location:         &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."},
-		runDeps:          weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
-		runID:            "self",
-		parentName:       "hub:orch",
-		cfg:              loomengine.Config{},
-		registry:         modelspec.Registry{},
-		driverStarter:    starter,
-		driverPaneProbe:  probe,
-		driverResumeWait: func() {},
+		location:        &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."},
+		runDeps:         weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
+		runID:           "self",
+		parentName:      "hub:orch",
+		cfg:             loomengine.Config{},
+		registry:        modelspec.Registry{},
+		driverStarter:   starter,
+		driverPaneProbe: probe,
 		midMerge: func(*lymcwd.Location) (fabriclayout.MidMergeState, error) {
 			return fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}, nil
 		},

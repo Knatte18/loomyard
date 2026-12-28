@@ -58,14 +58,11 @@ type Config struct {
 	SubmitRedrawSettleMS int `yaml:"submit_redraw_settle_ms"`
 
 	// SendReadyTimeoutS is how many seconds a verified send waits for an idle session before it fails busy,
-	// ending at the run's deadline for a gate send;
-	// it binds only an engine that can read whether its session is idle.
+	// ending at the run's deadline for a gate send.
 	SendReadyTimeoutS int `yaml:"send_ready_timeout_s"`
 
-	// SubmitConfirmTimeoutS is how many seconds from the moment a verified send begins typing
-	// within which it must be seen to land before it fails,
-	// ending at the run's deadline for a gate send;
-	// it binds only an engine that can read its input box.
+	// SubmitConfirmTimeoutS is how many seconds a verified send has to be seen to land before it fails.
+	// The window opens just before the send's paste, and for a gate send it ends no later than the run's deadline.
 	SubmitConfirmTimeoutS int `yaml:"submit_confirm_timeout_s"`
 
 	// Engine names the engine of a spec that names none.

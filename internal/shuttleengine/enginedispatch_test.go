@@ -472,8 +472,9 @@ func TestRunner_EngineSetDispatch(t *testing.T) {
 				rig := newDispatchRig(t)
 				rig.reed.StatusQueue = liveStrandStatus(true)
 				rig.reed.StatusQueue[0].Strands[0].Provider = tt.provider
-				// The fake pane never echoes the sent text, so only which engine was consulted is pinned.
-				_ = tt.call(rig)
+				if err := tt.call(rig); err != nil {
+					t.Fatalf("%s error: %v", tt.name, err)
+				}
 				used, other := rig.a, rig.b
 				if tt.wantUsed == "b" {
 					used, other = rig.b, rig.a

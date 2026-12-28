@@ -18,12 +18,12 @@ func markerExists(marker string) bool {
 	return err == nil
 }
 
-// notReady returns a pane error that wraps shuttleengine.ErrPaneNotReady.
-func notReady() error {
-	return fmt.Errorf("pane: %w", shuttleengine.ErrPaneNotReady)
+// notLanded returns a send error that wraps shuttleengine.ErrSubmissionNotLanded.
+func notLanded() error {
+	return fmt.Errorf("pane: %w", shuttleengine.ErrSubmissionNotLanded)
 }
 
-//testtiming:keep pins the resume send: one single-line message naming the run, the drive-reports directory, the baseline and the budget reset, and the marker removed on success, waits through a not-ready pane, the attempt bound, and a non-readiness error never retried, with the marker kept on refusal; the covering tests assert the outcome of the resume, not each send
+//testtiming:keep pins the resume send: one single-line message naming the run, the drive-reports directory, the baseline and the budget reset, and the marker removed on success, and a refused send never retried, with the marker kept; the covering tests assert the outcome of the resume, not each send
 func TestResumeParkedDriver(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -31,7 +31,6 @@ func TestResumeParkedDriver(t *testing.T) {
 		name      string
 		sender    *fakeDriverSender
 		wantTexts int
-		wantWaits int
 		// retry is the calling verb;
 		// empty means `lym loom start`.
 		retry string
@@ -44,20 +43,11 @@ func TestResumeParkedDriver(t *testing.T) {
 		rerun string
 	}{
 		{name: "sends one line and removes the marker", sender: &fakeDriverSender{}, wantTexts: 1},
-		{name: "waits through a not-ready pane", sender: &fakeDriverSender{errs: []error{notReady(), notReady()}}, wantTexts: 3, wantWaits: 2},
-		{
-			name:      "never-ready exhausts the attempts",
-			sender:    &fakeDriverSender{repeatErr: notReady()},
-			wantTexts: driverResumeSendAttempts,
-			wantWaits: driverResumeSendAttempts - 1,
-			wantErr:   []string{"lym loom start", fmt.Sprint(driverResumeSendAttempts)},
-		},
 		{
 			name:       "a resume-called failure names resume as the retry, never start",
-			sender:     &fakeDriverSender{repeatErr: notReady()},
+			sender:     &fakeDriverSender{repeatErr: notLanded()},
 			retry:      retryResume,
-			wantTexts:  driverResumeSendAttempts,
-			wantWaits:  driverResumeSendAttempts - 1,
+			wantTexts:  1,
 			wantErr:    []string{`"lym loom resume"`, `"lym loom status"`},
 			wantNotErr: []string{"lym loom start"},
 		},
@@ -89,8 +79,7 @@ func TestResumeParkedDriver(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{})
-			waits := 0
-			c.driverSender, c.driverResumeWait = tt.sender, func() { waits++ }
+			c.driverSender = tt.sender
 			marker := putParkMarker(t, c)
 
 			retry := tt.retry
@@ -114,9 +103,6 @@ func TestResumeParkedDriver(t *testing.T) {
 
 			if len(tt.sender.texts) != tt.wantTexts {
 				t.Fatalf("SendDriver calls = %d; want %d", len(tt.sender.texts), tt.wantTexts)
-			}
-			if waits != tt.wantWaits {
-				t.Errorf("waits = %d; want %d", waits, tt.wantWaits)
 			}
 			if len(tt.wantErr) > 0 {
 				if err == nil {

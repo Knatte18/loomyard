@@ -498,11 +498,7 @@ func TestWait_GatedShellNudge(t *testing.T) {
 				t.Fatalf("seed events: %v", err)
 			}
 			wantText := shellNudgeText([]string{delimitedAgentText(transcriptShellTask.Label)})
-			reed := &fakeReed{
-				StatusQueue:  liveStrandStatus(true),
-				CaptureQueue: []string{"idle pane", "idle pane", wantText},
-				SendTextErr:  tt.sendErr,
-			}
+			reed := &fakeReed{StatusQueue: liveStrandStatus(true), PasteSubmitErr: tt.sendErr}
 			engine := &sessionFakeEngine{waitingEngine: waitingEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}, outstanding: []BackgroundTask{transcriptShellTask}}}
 			fx := newFixture(t, reed, engine, withConfig(gateConfig))
 			stubInputSleep(t)
@@ -551,13 +547,13 @@ func TestWait_GatedShellNudge(t *testing.T) {
 				t.Errorf("EndedShells = %+v, want none: the plain turn end left nothing outstanding", result.EndedShells)
 			}
 			nudges := 0
-			for _, call := range reed.SendTextCalls {
+			for _, call := range reed.PasteSubmitCalls {
 				if call.Text == wantText {
 					nudges++
 				}
 			}
 			if nudges != tt.wantSent {
-				t.Fatalf("SendText calls = %+v, want %d nudges", reed.SendTextCalls, tt.wantSent)
+				t.Fatalf("PasteSubmit calls = %+v, want %d nudges", reed.PasteSubmitCalls, tt.wantSent)
 			}
 		})
 	}

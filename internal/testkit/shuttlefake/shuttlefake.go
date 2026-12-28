@@ -29,6 +29,7 @@ import (
 
 // Engine is a shuttleengine.Engine whose every answer is inert unless scripted.
 // Startup answers StartupReady by default; set StartupFn for another state.
+// Every pane reads idle with an empty input box, so a paste lands at once.
 // Fields are read after the run under test has returned; the fake locks only its own writes.
 type Engine struct {
 	mu sync.Mutex
@@ -51,7 +52,6 @@ type Engine struct {
 	PrepareFn           func(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error)
 	ParseEventsFn       func(data []byte) ([]shuttleengine.Event, error)
 	StartupFn           func(capture string) shuttleengine.StartupState
-	ComposeSendFn       func(text string) []shuttleengine.PaneInput
 	SkillLoadMessageFn  func(skills []string) string
 	ClassifySkillLoadFn func(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport
 }
@@ -226,11 +226,58 @@ func (e *Engine) TrustDismissSequence(capture string) []shuttleengine.PaneInput 
 	return nil
 }
 
-// ComposeSend answers ComposeSendFn, else no inputs.
-func (e *Engine) ComposeSend(text string) []shuttleengine.PaneInput {
-	if e.ComposeSendFn != nil {
-		return e.ComposeSendFn(text)
-	}
+// PasteSubmits answers true.
+func (e *Engine) PasteSubmits() bool {
+	return true
+}
+
+// OwnPastePlaceholder answers false.
+func (e *Engine) OwnPastePlaceholder(boxText, text string) bool {
+	return false
+}
+
+// InputBoxText answers an empty box.
+func (e *Engine) InputBoxText(capture string) (string, bool) {
+	return "", true
+}
+
+// SubmitSettle answers 0.
+func (e *Engine) SubmitSettle() time.Duration {
+	return 0
+}
+
+// IdleSession answers true.
+func (e *Engine) IdleSession(capture string) bool {
+	return true
+}
+
+// PaneTooShort answers false.
+func (e *Engine) PaneTooShort(capture string) bool {
+	return false
+}
+
+// ContextTokens answers the zero reading.
+func (e *Engine) ContextTokens(turnEnd shuttleengine.Event) shuttleengine.ContextReading {
+	return shuttleengine.ContextReading{}
+}
+
+// CompactedSince answers no compaction.
+func (e *Engine) CompactedSince(turnEnd shuttleengine.Event, since time.Time) (shuttleengine.CompactionBoundary, bool) {
+	return shuttleengine.CompactionBoundary{}, false
+}
+
+// ClearSessionSequence answers no inputs.
+func (e *Engine) ClearSessionSequence() []shuttleengine.PaneInput {
+	return nil
+}
+
+// CompactSessionSequence answers no inputs.
+func (e *Engine) CompactSessionSequence(focus string) []shuttleengine.PaneInput {
+	return nil
+}
+
+// ReloadPluginsSequence answers no inputs.
+func (e *Engine) ReloadPluginsSequence() []shuttleengine.PaneInput {
 	return nil
 }
 
@@ -297,7 +344,7 @@ type Reed struct {
 
 	AddStrandFn   func(spec reedengine.AddSpec) (reedengine.Strand, error)
 	StatusFn      func() (reedengine.StatusResult, error)
-	SendTextFn    func(guid, text string, submit bool) error
+	PasteSubmitFn func(guid, text string, submit bool) error
 	SendKeyFn     func(guid, key string) error
 	CapturePaneFn func(guid string) (string, error)
 	// CapturePaneStyledFn answers CapturePaneStyled; nil answers an empty capture.
@@ -447,11 +494,8 @@ func (r *Reed) Status() (reedengine.StatusResult, error) {
 	return reedengine.StatusResult{Strands: append([]reedengine.StrandStatus(nil), r.Strands...)}, nil
 }
 
-// SendText answers SendTextFn, else nil.
+// SendText answers nil.
 func (r *Reed) SendText(guid, text string, submit bool) error {
-	if r.SendTextFn != nil {
-		return r.SendTextFn(guid, text, submit)
-	}
 	return nil
 }
 
@@ -466,11 +510,14 @@ func (r *Reed) SendKey(guid, key string) error {
 	return nil
 }
 
-// PasteSubmit records the call and answers nil.
+// PasteSubmit records the call and answers PasteSubmitFn, else nil.
 func (r *Reed) PasteSubmit(guid, text string, submit bool) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.PasteSubmitCalls = append(r.PasteSubmitCalls, PasteSubmitCall{GUID: guid, Text: text, Submit: submit})
+	r.mu.Unlock()
+	if r.PasteSubmitFn != nil {
+		return r.PasteSubmitFn(guid, text, submit)
+	}
 	return nil
 }
 

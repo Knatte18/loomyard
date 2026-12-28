@@ -2145,7 +2145,8 @@ User-facing modules each get one `lym <module>` namespace:
   The `internal/loomcli` package documentation covers this.
   `start` resumes a parked loom driver by typing one line into its pane.
   It returns once the line's delivery is verified.
-  It refuses after a bounded wait when the pane is not ready, since the driver may have resumed on its own.
+  It waits a bounded time for a busy or not-ready pane and then refuses.
+  A line not seen to land is not sent again, since the driver may have received it.
   A live driver over a run halted at a hand-back with no park marker yet is still writing its stop report,
   a driver holding the run lock over such a run is finishing its post-run work,
   and a Go driver holding its driver lock is still settling the stop,

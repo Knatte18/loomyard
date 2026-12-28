@@ -78,7 +78,6 @@ type fakeReed struct {
 		Text   string
 		Submit bool
 	}
-	SendTextErr error
 
 	SendKeyCalls []struct{ GUID, Key string }
 	SendKeyErr   error
@@ -260,7 +259,7 @@ func (m *fakeReed) SendText(guid, text string, submit bool) error {
 		Text   string
 		Submit bool
 	}{guid, text, submit})
-	return m.SendTextErr
+	return nil
 }
 
 func (m *fakeReed) SendKey(guid, key string) error {
@@ -380,7 +379,8 @@ var _ ReedOps = (*fakeReed)(nil)
 // as a real engine's parser must be lenient about partial appends.
 // Startup replays StartupScript in FIFO order, and the last entry stays once the script drains.
 // An empty script always reports StartupPending.
-// InterruptSequence and ComposeSend return fixed choreographies, not scripted ones.
+// InterruptSequence returns a fixed choreography, not a scripted one.
+// Every pane reads idle with an empty input box, so a paste lands at once, and no session command has a choreography.
 // It implements InterruptGuard: a capture shows a running turn when it contains "RUNNING",
 // and the interrupt settle is Settle.
 type fakeEngine struct {
@@ -540,14 +540,32 @@ func (e *fakeEngine) TrustDismissCaptures() []string {
 	return append([]string(nil), e.trustDismissCaptures...)
 }
 
-// ComposeSend returns the fixed Escape-then-submit-text choreography,
-// so a test can assert against it directly.
-func (e *fakeEngine) ComposeSend(text string) []PaneInput {
-	return []PaneInput{
-		{Key: "Escape"},
-		{Text: text, Submit: true},
-	}
+func (e *fakeEngine) PasteSubmits() bool { return true }
+
+// OwnPastePlaceholder reports whether boxText is the placeholder a fake pane makes of a paste of text.
+func (e *fakeEngine) OwnPastePlaceholder(boxText, text string) bool {
+	return boxText == pastePlaceholder && len([]rune(text)) >= pasteCollapseRunes
 }
+
+func (e *fakeEngine) InputBoxText(string) (string, bool) { return "", true }
+
+func (e *fakeEngine) SubmitSettle() time.Duration { return 0 }
+
+func (e *fakeEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
+
+func (e *fakeEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
+	return CompactionBoundary{}, false
+}
+
+func (e *fakeEngine) IdleSession(string) bool { return true }
+
+func (e *fakeEngine) PaneTooShort(string) bool { return false }
+
+func (e *fakeEngine) ClearSessionSequence() []PaneInput { return nil }
+
+func (e *fakeEngine) CompactSessionSequence(string) []PaneInput { return nil }
+
+func (e *fakeEngine) ReloadPluginsSequence() []PaneInput { return nil }
 
 // KeepWarmCaps answers zero caps and no error, so no test-built gate or wait keeps a session warm.
 func (e *fakeEngine) KeepWarmCaps(role string) (time.Duration, time.Duration, error) {
@@ -693,7 +711,7 @@ func (e *skillFakeEngine) DefaultSkillLoadTimeout() time.Duration { return e.Tim
 var _ SkillLoader = (*skillFakeEngine)(nil)
 
 // hookStateSkillEngine is a skillFakeEngine that also reads hook state:
-// the session signal parser, a live prober, and the idle reading of a session cycler.
+// the session signal parser, a live prober, and an idle reading of its own.
 // A capture is idle when it starts with "IDLE".
 // The pane fallback refuses a pane the test leaves busy,
 // so a send of the start that goes through rests on the hook reading of the load turn's end.
@@ -717,30 +735,21 @@ func (e *hookStateSkillEngine) TurnStartInterrupt(SessionSignal) (time.Time, boo
 	return time.Time{}, e.Interrupted
 }
 
-func (e *hookStateSkillEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *hookStateSkillEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
 func (e *hookStateSkillEngine) IdleSession(capture string) bool {
 	return e.hooks.IdleSession(capture)
 }
-func (e *hookStateSkillEngine) PaneTooShort(string) bool                  { return false }
-func (e *hookStateSkillEngine) ClearSessionSequence() []PaneInput         { return nil }
-func (e *hookStateSkillEngine) ReloadPluginsSequence() []PaneInput        { return nil }
-func (e *hookStateSkillEngine) CompactSessionSequence(string) []PaneInput { return nil }
 
 var (
 	_ SessionSignalParser = (*hookStateSkillEngine)(nil)
 	_ SessionProber       = (*hookStateSkillEngine)(nil)
-	_ SessionCycler       = (*hookStateSkillEngine)(nil)
 	_ SkillLoader         = (*hookStateSkillEngine)(nil)
 	_ ActivityReader      = (*hookStateSkillEngine)(nil)
 )
 
 // skillReed is a fakeReed whose pane capture echoes the load message the launch line carried.
-// As the pane does, it echoes every text typed into it, so a verified send finds its text.
+// As the pane does, it echoes every text pasted into it.
 // It plays a scripted reaction to each "LOAD:<list>" load turn, counting turns from zero:
-// a typed one arrives through SendText and the launch-carried first one through AddStrand's Cmd.
+// a pasted one arrives through PasteSubmit and the launch-carried first one through AddStrand's Cmd.
 // A turn in Hangs never ends, and one in Dies kills the strand's pane at the second Status call after the turn is played.
 // A turn in none of Hangs, Dies and LateEnds appends a turn end to the run's events file at once.
 type skillReed struct {
@@ -757,7 +766,7 @@ type skillReed struct {
 	OpenTurns bool
 	// Carries maps a turn to the turn the operator starts and ends after it, in place of the load the shuttle types again.
 	Carries map[int]carriedTurn
-	// LoadSendErrs is consumed FIFO by each typed "LOAD:<list>": a non-nil entry fails that send, a nil one types it.
+	// LoadSendErrs is consumed FIFO by each pasted "LOAD:<list>": a non-nil entry fails that send, a nil one pastes it.
 	LoadSendErrs []error
 	// Notifier, when set, is the runner's notifier.
 	Notifier func(line string) error
@@ -801,7 +810,7 @@ func (r *skillReed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error
 	return strand, nil
 }
 
-func (r *skillReed) SendText(guid, text string, submit bool) error {
+func (r *skillReed) PasteSubmit(guid, text string, submit bool) error {
 	if strings.HasPrefix(text, "LOAD:") && len(r.LoadSendErrs) > 0 {
 		scripted := r.LoadSendErrs[0]
 		r.LoadSendErrs = r.LoadSendErrs[1:]
@@ -809,7 +818,7 @@ func (r *skillReed) SendText(guid, text string, submit bool) error {
 			return scripted
 		}
 	}
-	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
+	if err := r.fakeReed.PasteSubmit(guid, text, submit); err != nil {
 		return err
 	}
 	list, ok := strings.CutPrefix(text, "LOAD:")
@@ -819,7 +828,7 @@ func (r *skillReed) SendText(guid, text string, submit bool) error {
 	return r.playLoad(list)
 }
 
-// playLoad plays the reaction to one load turn for list, typed or carried on the launch line.
+// playLoad plays the reaction to one load turn for list, pasted or carried on the launch line.
 // A turn in Dies kills the pane at the second Status call after it,
 // so a launch-carried one dies while its load is awaited, not during startup.
 func (r *skillReed) playLoad(list string) error {
@@ -919,7 +928,7 @@ func (r *skillReed) CapturePane(guid string) (string, error) {
 	for _, text := range r.launched {
 		b.WriteString(text + "\n")
 	}
-	for _, call := range r.fakeReed.SendTextCalls {
+	for _, call := range r.fakeReed.PasteSubmitCalls {
 		b.WriteString(call.Text + "\n")
 	}
 	return b.String(), nil
@@ -1089,26 +1098,15 @@ func (e *openerFakeEngine) OpenLaunch(dir string, spec OpenSpec, cfg Config) (La
 
 var _ SessionOpener = (*openerFakeEngine)(nil)
 
-// idleEngine is a test engine whose SessionCycler reads a capture as idle when it starts with "IDLE".
-// Only IdleSession is scripted; the other SessionCycler methods answer empty.
+// idleEngine is a test engine that reads a capture as idle when it starts with "IDLE".
 // A test sets StartupScript to StartupReady for the pane to classify ready.
 type idleEngine struct {
 	sessionFakeEngine
 }
 
-func (e *idleEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *idleEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
-func (e *idleEngine) IdleSession(capture string) bool           { return strings.HasPrefix(capture, "IDLE") }
-func (e *idleEngine) PaneTooShort(string) bool                  { return false }
-func (e *idleEngine) ClearSessionSequence() []PaneInput         { return nil }
-func (e *idleEngine) ReloadPluginsSequence() []PaneInput        { return nil }
-func (e *idleEngine) CompactSessionSequence(string) []PaneInput { return nil }
+func (e *idleEngine) IdleSession(capture string) bool { return strings.HasPrefix(capture, "IDLE") }
 
-var _ SessionCycler = (*idleEngine)(nil)
-
-// readinessEngine is a test engine with the InputBoxReader capability and a scripted PaneTooShort.
+// readinessEngine is a test engine that reads its input box from the capture and has a scripted PaneTooShort.
 // The input box is the text after the last caret "❯ " of a capture, and a capture with no caret shows no box.
 type readinessEngine struct {
 	idleEngine
@@ -1125,15 +1123,6 @@ func (e *readinessEngine) InputBoxText(capture string) (string, bool) {
 	return strings.TrimSpace(capture[caret+len("❯ "):]), true
 }
 
-func (e *readinessEngine) SubmitSettle() time.Duration { return 0 }
-
-func (e *readinessEngine) TypeSequence(text string) []PaneInput { return []PaneInput{{Text: text}} }
-
-var (
-	_ SessionCycler  = (*readinessEngine)(nil)
-	_ InputBoxReader = (*readinessEngine)(nil)
-)
-
 // pickerEngine is a test engine with the RewindPickerReader capability:
 // a capture shows the picker when it contains "REWIND-PICKER".
 type pickerEngine struct {
@@ -1141,16 +1130,6 @@ type pickerEngine struct {
 }
 
 func (e *pickerEngine) RewindPicker(capture string) bool {
-	return strings.Contains(capture, "REWIND-PICKER")
-}
-
-// pickerOnlyEngine is a test engine that reads the picker without being a SessionCycler.
-// A capture shows the picker when it contains "REWIND-PICKER".
-type pickerOnlyEngine struct {
-	fakeEngine
-}
-
-func (e *pickerOnlyEngine) RewindPicker(capture string) bool {
 	return strings.Contains(capture, "REWIND-PICKER")
 }
 
@@ -1169,7 +1148,6 @@ func (e *dismissPickerEngine) DismissiblePicker(capture string) (string, []PaneI
 
 var (
 	_ RewindPickerReader      = (*pickerEngine)(nil)
-	_ RewindPickerReader      = (*pickerOnlyEngine)(nil)
 	_ DismissiblePickerReader = (*dismissPickerEngine)(nil)
 )
 
@@ -1190,7 +1168,7 @@ func (e *guardedDismissPickerEngine) InterruptSettle() time.Duration { return e.
 var _ InterruptGuard = (*guardedDismissPickerEngine)(nil)
 
 // idleReed is a fakeReed whose pane reads busyFrame until idleAt on its clock.
-// After that it reads "IDLE" followed by the last text typed.
+// After that it reads "IDLE" followed by the last text pasted.
 // A zero idleAt reads idle at once, and a zero failAt never fails a capture.
 // From failAt on, every capture fails.
 type idleReed struct {
@@ -1200,23 +1178,23 @@ type idleReed struct {
 	idleAt    time.Time
 	busyFrame string
 	failAt    time.Time
-	// typedAt is the clock time of the first SendText; zero while nothing was typed.
+	// typedAt is the clock time of the first paste; zero while nothing was pasted.
 	typedAt time.Time
 }
 
-func (r *idleReed) SendText(guid, text string, submit bool) error {
+func (r *idleReed) PasteSubmit(guid, text string, submit bool) error {
 	if r.typedAt.IsZero() {
 		r.typedAt = r.clock.Now()
 	}
-	return r.fakeReed.SendText(guid, text, submit)
+	return r.fakeReed.PasteSubmit(guid, text, submit)
 }
 
 func (r *idleReed) CapturePane(guid string) (string, error) {
 	r.fakeReed.mu.Lock()
 	r.CallLog = append(r.CallLog, "CapturePane")
 	typed := ""
-	if n := len(r.SendTextCalls); n > 0 {
-		typed = r.SendTextCalls[n-1].Text
+	if n := len(r.PasteSubmitCalls); n > 0 {
+		typed = r.PasteSubmitCalls[n-1].Text
 	}
 	r.fakeReed.mu.Unlock()
 
@@ -1235,7 +1213,7 @@ var _ ReedOps = (*idleReed)(nil)
 // tuiReed is a fakeReed standing in for a Claude pane over time on its clock.
 // The pane reads "IDLE", then the history of submitted texts and the input box after a caret.
 // While working is set the pane reads a turn in flight in place of "IDLE".
-// Typed text lands in the box, and C-u empties it.
+// Pasted text lands in the box, and C-u empties it.
 // Enter submits the box into the history once swallowEnterUntil has passed.
 // While picker is set the pane shows it alone, and Escape clears it unless pickerSticky is set.
 type tuiReed struct {
@@ -1251,34 +1229,26 @@ type tuiReed struct {
 
 	box     string
 	history []string
-	// typedAt is the clock time of the first SendText; zero while nothing was typed.
+	// typedAt is the clock time of the first paste; zero while nothing was pasted.
 	typedAt time.Time
 	// clears counts the C-u keys played.
 	clears int
 	// keepOnClear makes C-u leave the box as it is, as when a character survives the clear.
 	keepOnClear bool
+	// showsLongPastes makes a long paste land as its own text, as in a pane that collapses none.
+	showsLongPastes bool
 	// suggestion is the prompt suggestion drawn after the caret while the box is empty; empty draws nothing.
 	suggestion string
 }
 
-func (r *tuiReed) SendText(guid, text string, submit bool) error {
-	if r.typedAt.IsZero() {
-		r.typedAt = r.clock.Now()
-	}
-	r.box += text
-	if submit {
-		r.submitBox()
-	}
-	return r.fakeReed.SendText(guid, text, submit)
-}
-
 // PasteSubmit puts text into the box as one paste and submits it unless the Enter is swallowed.
 // A text of pasteCollapseRunes or more characters collapses into the placeholder, as Claude Code does.
+// With showsLongPastes set, no text collapses.
 func (r *tuiReed) PasteSubmit(guid, text string, submit bool) error {
 	if r.typedAt.IsZero() {
 		r.typedAt = r.clock.Now()
 	}
-	if len([]rune(text)) >= pasteCollapseRunes {
+	if !r.showsLongPastes && len([]rune(text)) >= pasteCollapseRunes {
 		r.box += pastePlaceholder
 	} else {
 		r.box += text
@@ -1557,12 +1527,6 @@ func (e *restoreEngine) InputBoxText(capture string) (string, bool) {
 	return strings.TrimSpace(strings.Join(rows, " ")), true
 }
 
-func (e *restoreEngine) SubmitSettle() time.Duration { return 0 }
-
-func (e *restoreEngine) TypeSequence(text string) []PaneInput {
-	return []PaneInput{{Text: text}}
-}
-
 // RestoredPromptClearSequence returns one C-u per row from the first to the last row holding text;
 // blank rows between them are included, with a BSpace between each pair.
 func (e *restoreEngine) RestoredPromptClearSequence(capture string) []PaneInput {
@@ -1621,7 +1585,6 @@ func (e *styledRestoreEngine) PlainBoxCapture(styled string) string {
 }
 
 var (
-	_ InputBoxReader        = (*restoreEngine)(nil)
 	_ RestoredPromptClearer = (*restoreEngine)(nil)
 	_ StyledBoxReader       = (*styledRestoreEngine)(nil)
 )
@@ -1661,12 +1624,7 @@ const (
 	pastePlaceholder   = "[Pasted text #1]"
 )
 
-// ownPastePlaceholder reports whether boxText is the placeholder a fake pane makes of a paste of text.
-func ownPastePlaceholder(boxText, text string) bool {
-	return boxText == pastePlaceholder && len([]rune(text)) >= pasteCollapseRunes
-}
-
-// pasteEngine is a fake engine that takes pastes, answering PasteSubmits from pasteSubmits.
+// pasteEngine is a tuiEngine answering PasteSubmits from pasteSubmits.
 type pasteEngine struct {
 	*tuiEngine
 
@@ -1675,11 +1633,7 @@ type pasteEngine struct {
 
 func (e *pasteEngine) PasteSubmits() bool { return e.pasteSubmits }
 
-func (e *pasteEngine) OwnPastePlaceholder(boxText, text string) bool {
-	return ownPastePlaceholder(boxText, text)
-}
-
-// scriptedPasteEngine is a fake engine that takes pastes, with an input box answering what a test scripts.
+// scriptedPasteEngine is a clearableBoxEngine answering PasteSubmits from pasteSubmits.
 type scriptedPasteEngine struct {
 	*clearableBoxEngine
 
@@ -1688,16 +1642,7 @@ type scriptedPasteEngine struct {
 
 func (e *scriptedPasteEngine) PasteSubmits() bool { return e.pasteSubmits }
 
-func (e *scriptedPasteEngine) OwnPastePlaceholder(boxText, text string) bool {
-	return ownPastePlaceholder(boxText, text)
-}
-
-var (
-	_ TextPaster = (*pasteEngine)(nil)
-	_ TextPaster = (*scriptedPasteEngine)(nil)
-)
-
-// strayPasteEngine is a fake engine that takes pastes and implements StrayInputReader.
+// strayPasteEngine is a pasteEngine that implements StrayInputReader.
 // Its idle reading needs an empty box.
 // A box holding exactly one character that is neither a letter, a digit nor whitespace is a candidate.
 type strayPasteEngine struct {
@@ -2002,7 +1947,7 @@ func (e resumingInstructionEngine) ParseSessionSignals(data []byte) ([]SessionSi
 
 // dispatchEngine is a fakeEngine that records every seam method consulted, per instance.
 // It answers with values that differ by instance name: its own interrupt key, settle and session commands.
-// It carries every optional capability a dispatch row consults.
+// It records the session methods and carries every optional capability a dispatch row consults.
 type dispatchEngine struct {
 	*fakeEngine
 
@@ -2134,7 +2079,6 @@ func (e *dispatchEngine) OpenLaunch(string, OpenSpec, Config) (Launch, error) {
 }
 
 var (
-	_ SessionCycler       = (*dispatchEngine)(nil)
 	_ RemoteController    = (*dispatchEngine)(nil)
 	_ SkillLoader         = (*dispatchEngine)(nil)
 	_ SessionSignalParser = (*dispatchEngine)(nil)
@@ -2174,18 +2118,20 @@ var (
 	_ SessionHolderFinder = (*resumableFakeEngine)(nil)
 )
 
-// signalingFakeEngine is a resumableFakeEngine that reads two events lines as session signals.
-// SESSION_START is a session start and TURN_START is a turn start.
+// signalingFakeEngine is a resumableFakeEngine that reads events lines as session signals.
+// SESSION_START is a session start, TURN_START is a turn start and a "STOP:" line is a turn end.
 type signalingFakeEngine struct{ *resumableFakeEngine }
 
 func (e *signalingFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
 	var signals []SessionSignal
 	for _, line := range strings.Split(string(data), "\n") {
-		switch strings.TrimSpace(line) {
-		case "SESSION_START":
+		switch line = strings.TrimSpace(line); {
+		case line == "SESSION_START":
 			signals = append(signals, SessionSignal{Kind: SessionSignalSessionStart})
-		case "TURN_START":
+		case line == "TURN_START":
 			signals = append(signals, SessionSignal{Kind: SessionSignalTurnStart})
+		case strings.HasPrefix(line, "STOP:"):
+			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd})
 		}
 	}
 	return signals, len(data)
@@ -2244,10 +2190,10 @@ func (e *holderFakeEngine) SessionHolder(string) (int, bool, error) {
 
 var _ SessionHolderFinder = (*holderFakeEngine)(nil)
 
-// scriptedIdleEngine is a startPasteEngine whose pane reads busy for the first busyReads idle readings and idle after.
+// scriptedIdleEngine is a startSendEngine whose pane reads busy for the first busyReads idle readings and idle after.
 // onRead runs before each reading is answered, with the reading's number counted from one.
 type scriptedIdleEngine struct {
-	*startPasteEngine
+	*startSendEngine
 
 	busyReads int
 	onRead    func(read int)
@@ -2268,7 +2214,7 @@ type inputBoxAnswer struct {
 	ok   bool
 }
 
-// inputBoxEngine wraps a fakeEngine with the InputBoxReader capability over a scripted queue of box answers.
+// inputBoxEngine is a fakeEngine whose input box answers from a scripted queue.
 // The queue is consumed FIFO and its last answer sticks.
 type inputBoxEngine struct {
 	*fakeEngine
@@ -2286,12 +2232,8 @@ func (e *inputBoxEngine) InputBoxText(string) (string, bool) {
 
 func (e *inputBoxEngine) SubmitSettle() time.Duration { return e.settle }
 
-func (e *inputBoxEngine) TypeSequence(text string) []PaneInput {
-	return []PaneInput{{Key: "Escape"}, {Text: text}}
-}
-
 // clearableBoxEngine is an input-box engine with a scripted InputBoxClearer.
-// It also has the idle reading, session signals and a session prober.
+// It also has session signals and a session prober.
 // A capture is idle when it starts with "IDLE".
 // "START" is a turn start and "STOP:<message>" a turn end.
 // "SESSIONSTART" or "SESSIONSTART:<source>" is a session start with that source.
@@ -2310,20 +2252,8 @@ func (e *clearableBoxEngine) TurnStartInterrupt(SessionSignal) (time.Time, bool)
 	return time.Time{}, e.interrupted
 }
 
-func (e *clearableBoxEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *clearableBoxEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
 func (e *clearableBoxEngine) IdleSession(capture string) bool {
 	return strings.HasPrefix(capture, "IDLE")
-}
-func (e *clearableBoxEngine) PaneTooShort(string) bool { return false }
-func (e *clearableBoxEngine) ClearSessionSequence() []PaneInput {
-	return nil
-}
-func (e *clearableBoxEngine) ReloadPluginsSequence() []PaneInput { return nil }
-func (e *clearableBoxEngine) CompactSessionSequence(string) []PaneInput {
-	return nil
 }
 func (e *clearableBoxEngine) ClearInputSequence() []PaneInput { return []PaneInput{{Key: "C-u"}} }
 func (e *clearableBoxEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
@@ -2346,18 +2276,16 @@ func (e *clearableBoxEngine) ParseSessionSignals(data []byte) ([]SessionSignal, 
 
 var (
 	_ SessionProber       = (*clearableBoxEngine)(nil)
-	_ SessionCycler       = (*clearableBoxEngine)(nil)
 	_ InputBoxClearer     = (*clearableBoxEngine)(nil)
 	_ SessionSignalParser = (*clearableBoxEngine)(nil)
 	_ TurnProgressReader  = (*clearableBoxEngine)(nil)
 )
 
-// cyclerEngine is a fakeEngine that also implements SessionCycler with scripted answers.
+// cyclerEngine is a fakeEngine with a scripted idle reading and a compact command that records its focus.
 type cyclerEngine struct {
 	fakeEngine
 	idle     bool
 	tooShort bool
-	clear    []PaneInput
 	captures []string
 	foci     []string
 }
@@ -2367,25 +2295,17 @@ func readyCyclerEngine() *cyclerEngine {
 	return &cyclerEngine{fakeEngine: fakeEngine{StartupScript: []StartupState{StartupReady}}, idle: true}
 }
 
-func (e *cyclerEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *cyclerEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
 func (e *cyclerEngine) IdleSession(capture string) bool {
 	e.captures = append(e.captures, capture)
 	return e.idle
 }
-func (e *cyclerEngine) PaneTooShort(string) bool          { return e.tooShort }
-func (e *cyclerEngine) ClearSessionSequence() []PaneInput { return e.clear }
-func (e *cyclerEngine) ReloadPluginsSequence() []PaneInput {
-	return []PaneInput{{Text: "/reload-plugins", Submit: true}}
-}
+func (e *cyclerEngine) PaneTooShort(string) bool { return e.tooShort }
 func (e *cyclerEngine) CompactSessionSequence(focus string) []PaneInput {
 	e.foci = append(e.foci, focus)
 	return []PaneInput{{Text: "/compact " + focus, Submit: true}}
 }
 
-// slashPasteEngine is a paste-path engine whose session commands are one slash-command line each.
+// slashPasteEngine is a scriptedPasteEngine whose session commands are one slash-command line each.
 type slashPasteEngine struct {
 	*scriptedPasteEngine
 }
@@ -2429,48 +2349,19 @@ func (e *slashPasteEngine) CompactSessionSequence(focus string) []PaneInput {
 	return []PaneInput{{Text: "/compact " + focus, Submit: true}}
 }
 
-// clearlessPasteEngine is a paste-path engine with no InputBoxClearer and no SessionSignalParser.
-// Of the capabilities of the engine it wraps, it offers TextPaster, InputBoxReader, SessionCycler and RemoteController.
+// clearlessPasteEngine is an engine with no InputBoxClearer and no SessionSignalParser.
+// Of the optional capabilities of the engine it wraps, it offers RemoteController alone.
 type clearlessPasteEngine struct {
 	bareEngine
 	rig *slashPasteEngine
 }
 
-func (e clearlessPasteEngine) PasteSubmits() bool { return e.rig.PasteSubmits() }
-func (e clearlessPasteEngine) OwnPastePlaceholder(boxText, text string) bool {
-	return e.rig.OwnPastePlaceholder(boxText, text)
-}
-func (e clearlessPasteEngine) InputBoxText(capture string) (string, bool) {
-	return e.rig.InputBoxText(capture)
-}
-func (e clearlessPasteEngine) SubmitSettle() time.Duration { return e.rig.SubmitSettle() }
-func (e clearlessPasteEngine) TypeSequence(text string) []PaneInput {
-	return e.rig.TypeSequence(text)
-}
-func (e clearlessPasteEngine) ContextTokens(turnEnd Event) ContextReading {
-	return e.rig.ContextTokens(turnEnd)
-}
-func (e clearlessPasteEngine) CompactedSince(turnEnd Event, since time.Time) (CompactionBoundary, bool) {
-	return e.rig.CompactedSince(turnEnd, since)
-}
-func (e clearlessPasteEngine) IdleSession(capture string) bool { return e.rig.IdleSession(capture) }
-func (e clearlessPasteEngine) PaneTooShort(capture string) bool {
-	return e.rig.PaneTooShort(capture)
-}
-func (e clearlessPasteEngine) ClearSessionSequence() []PaneInput { return e.rig.ClearSessionSequence() }
-func (e clearlessPasteEngine) CompactSessionSequence(focus string) []PaneInput {
-	return e.rig.CompactSessionSequence(focus)
-}
-func (e clearlessPasteEngine) ReloadPluginsSequence() []PaneInput {
-	return e.rig.ReloadPluginsSequence()
-}
 func (e clearlessPasteEngine) RemoteControlSequence(name string) []PaneInput {
 	return e.rig.RemoteControlSequence(name)
 }
 
-// parserlessPasteEngine is a paste-path engine with no SessionSignalParser.
-// Of the capabilities of the engine it wraps, it offers TextPaster, InputBoxReader, InputBoxClearer,
-// SessionCycler and RemoteController.
+// parserlessPasteEngine is an engine with no SessionSignalParser.
+// Of the optional capabilities of the engine it wraps, it offers InputBoxClearer and RemoteController.
 type parserlessPasteEngine struct {
 	clearlessPasteEngine
 }
@@ -2478,9 +2369,6 @@ type parserlessPasteEngine struct {
 func (e parserlessPasteEngine) ClearInputSequence() []PaneInput { return e.rig.ClearInputSequence() }
 
 var (
-	_ TextPaster       = clearlessPasteEngine{}
-	_ InputBoxReader   = clearlessPasteEngine{}
-	_ SessionCycler    = clearlessPasteEngine{}
 	_ RemoteController = clearlessPasteEngine{}
 	_ InputBoxClearer  = parserlessPasteEngine{}
 )
@@ -2549,7 +2437,7 @@ func (e *startupCheckEngine) CheckAfterStartup() {
 	e.checks.Add(1)
 }
 
-// startSendEngine is skillFakeEngine plus the idle reading, an input-box reader and session signals;
+// startSendEngine is skillFakeEngine with a scripted idle reading, a scripted input box and session signals;
 // so start's sends can be made busy or unlandable.
 // IdleSession answers idle for every capture, InputBoxText answers box and runs onRead first;
 // "START" is a turn start.
@@ -2563,22 +2451,13 @@ type startSendEngine struct {
 	onRead   func()
 }
 
-func (e *startSendEngine) ContextTokens(Event) ContextReading { return ContextReading{} }
-func (e *startSendEngine) CompactedSince(Event, time.Time) (CompactionBoundary, bool) {
-	return CompactionBoundary{}, false
-}
 func (e *startSendEngine) IdleSession(string) bool {
 	if e.idleWhen != nil {
 		return e.idleWhen()
 	}
 	return e.idle
 }
-func (e *startSendEngine) PaneTooShort(string) bool                  { return false }
-func (e *startSendEngine) ClearSessionSequence() []PaneInput         { return nil }
-func (e *startSendEngine) ReloadPluginsSequence() []PaneInput        { return nil }
-func (e *startSendEngine) CompactSessionSequence(string) []PaneInput { return nil }
-func (e *startSendEngine) SubmitSettle() time.Duration               { return 100 * time.Millisecond }
-func (e *startSendEngine) TypeSequence(text string) []PaneInput      { return []PaneInput{{Text: text}} }
+func (e *startSendEngine) SubmitSettle() time.Duration { return 100 * time.Millisecond }
 func (e *startSendEngine) InputBoxText(string) (text string, ok bool) {
 	if e.onRead != nil {
 		e.onRead()
@@ -2595,19 +2474,7 @@ func (e *startSendEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int
 	return signals, len(data)
 }
 
-var (
-	_ SessionCycler       = (*startSendEngine)(nil)
-	_ InputBoxReader      = (*startSendEngine)(nil)
-	_ SessionSignalParser = (*startSendEngine)(nil)
-)
-
-// startPasteEngine is a startSendEngine that takes pastes, whose Enter submits them.
-type startPasteEngine struct {
-	*startSendEngine
-}
-
-func (e *startPasteEngine) PasteSubmits() bool                   { return true }
-func (e *startPasteEngine) OwnPastePlaceholder(_, _ string) bool { return false }
+var _ SessionSignalParser = (*startSendEngine)(nil)
 
 // styledStartSendEngine is a startSendEngine whose box reading judges a styled capture, which it takes as plain as it is.
 type styledStartSendEngine struct {
@@ -2850,8 +2717,8 @@ func (r *relaunchReed) stranded() bool {
 
 var _ ReedOps = (*relaunchReed)(nil)
 
-// reactingReed is a fake reed that runs react after each line typed into its pane, as the agent's answer to it.
-// Its first failSends sends fail before any line is typed.
+// reactingReed is a fake reed that runs react after each line pasted into its pane, as the agent's answer to it.
+// Its first failSends sends fail before any line is pasted.
 type reactingReed struct {
 	*echoReed
 
@@ -2859,36 +2726,36 @@ type reactingReed struct {
 	failSends int
 }
 
-func (r *reactingReed) SendText(guid, text string, submit bool) error {
+func (r *reactingReed) PasteSubmit(guid, text string, submit bool) error {
 	if r.failSends > 0 {
 		r.failSends--
 		return errors.New("pane busy")
 	}
-	if err := r.echoReed.SendText(guid, text, submit); err != nil {
+	if err := r.echoReed.PasteSubmit(guid, text, submit); err != nil {
 		return err
 	}
 	r.react()
 	return nil
 }
 
-// echoReed is a fakeReed whose pane shows every text typed into it after the input prompt.
+// echoReed is a fakeReed whose pane shows every text pasted into it after the input prompt.
 type echoReed struct {
 	*fakeReed
 
 	pane  string
 	typed []string
-	// sendFailures is how many leading SendText calls fail before the rest succeed.
+	// sendFailures is how many leading pastes fail before the rest succeed.
 	sendFailures int
 }
 
 func (r *echoReed) CapturePane(string) (string, error) { return r.pane, nil }
 
-func (r *echoReed) SendText(guid, text string, submit bool) error {
+func (r *echoReed) PasteSubmit(guid, text string, submit bool) error {
 	if r.sendFailures > 0 {
 		r.sendFailures--
 		return errors.New("pane gone")
 	}
-	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
+	if err := r.fakeReed.PasteSubmit(guid, text, submit); err != nil {
 		return err
 	}
 	r.pane += " " + text
@@ -2896,14 +2763,14 @@ func (r *echoReed) SendText(guid, text string, submit bool) error {
 	return nil
 }
 
-// turnStartReed records a turn start carrying each typed text as its instruction, as a provider's hook does on submit.
+// turnStartReed records a turn start carrying each pasted text as its instruction, as a provider's hook does on submit.
 type turnStartReed struct {
 	*echoReed
 	eventsPath string
 }
 
-func (r *turnStartReed) SendText(guid, text string, submit bool) error {
-	if err := r.echoReed.SendText(guid, text, submit); err != nil {
+func (r *turnStartReed) PasteSubmit(guid, text string, submit bool) error {
+	if err := r.echoReed.PasteSubmit(guid, text, submit); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(r.eventsPath, os.O_APPEND|os.O_WRONLY, 0o644)
@@ -2944,8 +2811,8 @@ func (r *framedReed) CapturePane(guid string) (string, error) {
 
 var _ ReedOps = (*framedReed)(nil)
 
-// typedPaneReed is a fakeReed whose pane shows every line typed into it, so each send is confirmed.
-// It records the elapsed run time and the text of each deadline line typed.
+// typedPaneReed is a fakeReed whose pane shows every line pasted into it.
+// It records the elapsed run time and the text of each deadline line pasted.
 type typedPaneReed struct {
 	*fakeReed
 	elapsed func() time.Duration
@@ -2954,50 +2821,19 @@ type typedPaneReed struct {
 	typed   []string
 }
 
-func (r *typedPaneReed) SendText(guid, text string, submit bool) error {
+func (r *typedPaneReed) PasteSubmit(guid, text string, submit bool) error {
 	r.pane += "\n" + text
 	if strings.HasPrefix(text, "[lym] This session is stopped ") {
 		r.typedAt = append(r.typedAt, r.elapsed())
 		r.typed = append(r.typed, text)
 	}
-	return r.fakeReed.SendText(guid, text, submit)
+	return r.fakeReed.PasteSubmit(guid, text, submit)
 }
 
 func (r *typedPaneReed) CapturePane(string) (string, error) { return r.pane, nil }
 
-// swallowingReed is a fakeReed whose pane reads busy until idleAt and idle after.
-// It shows the last text that landed.
-// The first swallow SendText calls land nowhere, as when a provider TUI drops the input.
-type swallowingReed struct {
-	*fakeReed
-
-	clock   Clock
-	idleAt  time.Time
-	swallow int
-	landed  string
-}
-
-func (r *swallowingReed) SendText(guid, text string, submit bool) error {
-	if err := r.fakeReed.SendText(guid, text, submit); err != nil {
-		return err
-	}
-	if r.swallow > 0 {
-		r.swallow--
-		return nil
-	}
-	r.landed = text
-	return nil
-}
-
-func (r *swallowingReed) CapturePane(string) (string, error) {
-	if r.clock.Now().Before(r.idleAt) {
-		return "working", nil
-	}
-	return "IDLE\n" + r.landed, nil
-}
-
 // busyPaneReed is a fakeReed whose pane reads mid-turn while busy is set.
-// Otherwise the pane reads idle and shows the last text typed into it, so a send confirms.
+// Otherwise the pane reads idle and shows the last text pasted into it.
 type busyPaneReed struct {
 	*fakeReed
 	busy atomic.Bool
@@ -3010,16 +2846,15 @@ func (r *busyPaneReed) CapturePane(string) (string, error) {
 	r.fakeReed.mu.Lock()
 	defer r.fakeReed.mu.Unlock()
 	typed := ""
-	if n := len(r.fakeReed.SendTextCalls); n > 0 {
-		typed = r.fakeReed.SendTextCalls[n-1].Text
+	if n := len(r.fakeReed.PasteSubmitCalls); n > 0 {
+		typed = r.fakeReed.PasteSubmitCalls[n-1].Text
 	}
 	return "IDLE\n" + typed, nil
 }
 
 var _ ReedOps = (*busyPaneReed)(nil)
 
-// pasteLoadReed is a skillReed that plays a skill-load turn when a load message is pasted.
-// onPaste runs before each paste is recorded.
+// pasteLoadReed is a skillReed that runs onPaste before each paste is recorded.
 type pasteLoadReed struct {
 	*skillReed
 
@@ -3030,36 +2865,38 @@ func (r *pasteLoadReed) PasteSubmit(guid, text string, submit bool) error {
 	if r.onPaste != nil {
 		r.onPaste(text)
 	}
-	if err := r.skillReed.PasteSubmit(guid, text, submit); err != nil {
-		return err
-	}
-	if list, ok := strings.CutPrefix(text, "LOAD:"); ok {
-		return r.playLoad(list)
-	}
-	return nil
+	return r.skillReed.PasteSubmit(guid, text, submit)
 }
 
-// paneReed is a fakeReed whose pane shows every text typed so far,
-// so each Send's delivery check passes whatever order sends arrive in.
+// paneReed is a fakeReed whose pane holds each pasted text in its input box until an Enter submits it.
 // Every call yields the processor first, so an unordered pair of sends would interleave.
-// onFirstKey, when set, runs once, as the first key is sent.
+// onFirstPaste, when set, runs once, as the first text is pasted.
 type paneReed struct {
 	*fakeReed
-	onFirstKey func()
-	firstKey   sync.Once
+	onFirstPaste func()
+	firstPaste   sync.Once
+	box          string
 }
 
 func (p *paneReed) SendKey(guid, key string) error {
-	if p.onFirstKey != nil {
-		p.firstKey.Do(p.onFirstKey)
-	}
 	runtime.Gosched()
+	if key == "Enter" {
+		p.mu.Lock()
+		p.box = ""
+		p.mu.Unlock()
+	}
 	return p.fakeReed.SendKey(guid, key)
 }
 
-func (p *paneReed) SendText(guid, text string, submit bool) error {
+func (p *paneReed) PasteSubmit(guid, text string, submit bool) error {
+	if p.onFirstPaste != nil {
+		p.firstPaste.Do(p.onFirstPaste)
+	}
 	runtime.Gosched()
-	return p.fakeReed.SendText(guid, text, submit)
+	p.mu.Lock()
+	p.box += text
+	p.mu.Unlock()
+	return p.fakeReed.PasteSubmit(guid, text, submit)
 }
 
 func (p *paneReed) CapturePane(guid string) (string, error) {
@@ -3067,20 +2904,16 @@ func (p *paneReed) CapturePane(guid string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.CallLog = append(p.CallLog, "CapturePane")
-	lines := []string{"idle pane"}
-	for _, call := range p.SendTextCalls {
-		lines = append(lines, "❯ "+call.Text)
-	}
-	return strings.Join(lines, "\n"), nil
+	return "IDLE\n❯ " + p.box, nil
 }
 
-// typedCalls returns the pane-typing calls in the reed's call log, in order.
+// typedCalls returns the pane-writing calls in the reed's call log, in order.
 func (p *paneReed) typedCalls() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var typed []string
 	for _, call := range p.CallLog {
-		if strings.HasPrefix(call, "SendKey:") || strings.HasPrefix(call, "SendText:") {
+		if strings.HasPrefix(call, "SendKey:") || strings.HasPrefix(call, "paste:") {
 			typed = append(typed, call)
 		}
 	}
@@ -3132,14 +2965,14 @@ func (r *keyTimesReed) SendKey(guid, key string) error {
 
 var _ ReedOps = (*keyTimesReed)(nil)
 
-// brokenRunRecordReed is a skillReed that, once a load turn is typed, replaces run.json with a non-empty directory,
+// brokenRunRecordReed is a skillReed that, once a load turn is pasted, replaces run.json with a non-empty directory,
 // so the next save of the record fails.
 type brokenRunRecordReed struct {
 	*skillReed
 }
 
-func (r *brokenRunRecordReed) SendText(guid, text string, submit bool) error {
-	if err := r.skillReed.SendText(guid, text, submit); err != nil {
+func (r *brokenRunRecordReed) PasteSubmit(guid, text string, submit bool) error {
+	if err := r.skillReed.PasteSubmit(guid, text, submit); err != nil {
 		return err
 	}
 	if !strings.HasPrefix(text, "LOAD:") {
@@ -3179,7 +3012,7 @@ func (r *captureReed) CapturePaneStyled(guid string) (string, error) {
 	return r.skillReed.CapturePaneStyled(guid)
 }
 
-// promptTurnStartReed is a skillReed whose typed prompt starts a turn when turnStarts is set.
+// promptTurnStartReed is a skillReed whose pasted prompt starts a turn when turnStarts is set.
 // The turn start is what a provider's hook records on submit.
 type promptTurnStartReed struct {
 	*skillReed
@@ -3187,8 +3020,8 @@ type promptTurnStartReed struct {
 	turnStarts bool
 }
 
-func (r *promptTurnStartReed) SendText(guid, text string, submit bool) error {
-	if err := r.skillReed.SendText(guid, text, submit); err != nil {
+func (r *promptTurnStartReed) PasteSubmit(guid, text string, submit bool) error {
+	if err := r.skillReed.PasteSubmit(guid, text, submit); err != nil {
 		return err
 	}
 	if r.turnStarts && text == r.prompt {

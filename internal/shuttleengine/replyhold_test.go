@@ -236,7 +236,7 @@ func TestRun_Wait_ReplyHold_ReleaseOfAFailingGateRepromptsOnce(t *testing.T) {
 	gateCallsBeforeTurnEnd, sendsBeforeTurnEnd := -1, -1
 	h.at(19, func() {
 		gateCallsBeforeTurnEnd = gateCalls
-		sendsBeforeTurnEnd = len(h.reed.SendTextCalls)
+		sendsBeforeTurnEnd = len(h.reed.PasteSubmitCalls)
 		probesBeforeTurnEnd = len(h.probe.asked())
 	})
 	h.at(20, func() { appendEventsLine(t, h.eventsPath, "STOP:fixed") })

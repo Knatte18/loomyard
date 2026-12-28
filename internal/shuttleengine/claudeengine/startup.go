@@ -267,19 +267,3 @@ func (c *Claude) TrustDismissSequence(capture string) []shuttleengine.PaneInput 
 	}
 	return []shuttleengine.PaneInput{{Key: key}}
 }
-
-// ComposeSend returns the choreography that submits text as claude's next turn: the text step and the Enter.
-// It opens with no Escape: prompt suggestion is off in every launched session,
-// so there is no leaked suggestion to clear, and an Escape could complete a double-Esc or interrupt a turn.
-func (c *Claude) ComposeSend(text string) []shuttleengine.PaneInput {
-	return []shuttleengine.PaneInput{
-		{Text: text},
-		{Key: "Enter"},
-	}
-}
-
-// TypeSequence returns the choreography that types text as claude's next turn without submitting it.
-// It is the text step alone: the caller sends the Enter itself once the input box has settled.
-func (c *Claude) TypeSequence(text string) []shuttleengine.PaneInput {
-	return []shuttleengine.PaneInput{{Text: text}}
-}

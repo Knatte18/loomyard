@@ -267,7 +267,7 @@ func TestRun_Send_SucceedsWhenTheSentTextCannotBeRecorded(t *testing.T) {
 	// The test captures the process-global logger, so it runs serially.
 	buf := logcapture.CaptureVerbose(t)
 	logger.SetVerbosity(2)
-	reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{"❯ ", "❯ ", "❯ updated instructions"}}
+	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
 	clock := newFakeClock(time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC))
 	runDir := filepath.Join(t.TempDir(), "missing")
 	run := newFixture(t, reed, readyAgentEngine(), withConfig(Config{})).newRun(Spec{}, withRunDir(runDir), withRunClock(clock, clock.Now().Add(time.Hour)))

@@ -40,8 +40,6 @@ Recorded, with source lines missing or partial:
 - `claudeengine/testdata/turnprogress/*.jsonl` carry real ids and `version` 2.1.296 but no source lines.
   Some end in hand-written entries (`hb-api-error`, `hb-interrupt`, `hb-max-tokens`), new content in a recording.
 - `claudeengine/testdata/fork-spawn-boundary.jsonl` has real ids; only `audit_spawnboundary_test.go` names a version.
-- `shuttleengine/testdata/pane-scroll-baseline.txt` and `pane-scroll-delivered.txt` are called real captures in
-  `run_test.go`, with a pane size and no date or version.
 - `claudeengine/testdata/pane-placeholder-styled.txt`, `pane-restored-prompt-styled.txt`, `pane-rewind-picker.txt`
   look captured and name no source.
 - `claudeengine/startup_test.go` holds trust and bypass gate screens "transcribed from a live pane",
@@ -68,11 +66,10 @@ No test records Claude's pane screens as fixtures, and none records anything fro
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| `fakeReed` and its wrappers (`skillReed`, `idleReed`, `reactingReed`, `swallowingReed`, `relaunchReed`, `stopReed` and the other `*Reed` types) | `fakes_test.go`, used by the run-loop tests | `reedengine` | `real` | Real `reedengine` with a pane process that plays recordings (tier2); cases scripting a reed error per tick `goes` |
+| `fakeReed` and its wrappers (`skillReed`, `idleReed`, `reactingReed`, `relaunchReed`, `stopReed` and the other `*Reed` types) | `fakes_test.go`, used by the run-loop tests | `reedengine` | `real` | Real `reedengine` with a pane process that plays recordings (tier2); cases scripting a reed error per tick `goes` |
 | `fakeEngine` and its capability variants (`sessionFakeEngine`, `waitingEngine`, `idleEngine`, `readinessEngine`, `pasteEngine`, `switchFakeEngine`, `dispatchEngine`, `limitWaitEngine`, `limitReadingEngine` and the other `*Engine` types) | `fakes_test.go`, used by the run-loop tests | `claudeengine`, `codexengine` | `real` | The real engine, from an external `shuttleengine_test` package, over recordings; stays tier0 for parsing and screen reading |
 | The `STOP:`, `ASK:`, `START`, `SESSIONEND:` event language written to `events.jsonl` | `gate_test.go`, `wait_test.go`, `startup_test.go` and most others | The provider hooks, whose format the engines read | `goes` | Recorded hook lines, picked and cut |
 | Hand-drawn pane screens (`IDLE`, `RUNNING`, `REWIND-PICKER`, the frames of `tuiReed` and `restoreReed`) | `fakes_test.go` and its users | The LLM TUI, outside | `external` | Recorded screens, one shared kit, a contract test; a keystroke-reacting TUI cannot be built from recordings alone |
-| `testdata/pane-scroll-*.txt` | `run_test.go` | The LLM TUI | `external` | Source lines and a `tier3` test that records them again |
 | Output files written as `done` or `result` | `wait_test.go`, `startup_test.go`, `attach_test.go` and others | The agent's file work | `own` | Stays: only the file's presence counts |
 | Hand-built `reedengine.StatusResult`, `StrandStatus`, `Strand`, `Removed` | `liveStatus` and every run-loop test | `reedengine` records | `real` | Values a real reed returns (tier2) |
 | Corrupt or absent `reed.json` written by hand | `attach_test.go` (`seedUnreadableReedState`), `run_test.go` | `reedengine` state | `goes` | Refusal of bad bytes is `reedengine`'s test; absent state needs no write |

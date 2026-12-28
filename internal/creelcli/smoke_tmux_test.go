@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -39,8 +38,6 @@ type scriptProviderEngine struct {
 	shuttlefake.Engine
 }
 
-var _ shuttleengine.SessionCycler = (*scriptProviderEngine)(nil)
-
 func (e *scriptProviderEngine) Startup(capture string) shuttleengine.StartupState {
 	if strings.Contains(capture, fakeProviderReady) {
 		return shuttleengine.StartupReady
@@ -48,30 +45,10 @@ func (e *scriptProviderEngine) Startup(capture string) shuttleengine.StartupStat
 	return shuttleengine.StartupPending
 }
 
-func (e *scriptProviderEngine) ComposeSend(text string) []shuttleengine.PaneInput {
-	return []shuttleengine.PaneInput{{Text: text, Submit: true}}
-}
-
 func (e *scriptProviderEngine) IdleSession(capture string) bool {
 	lines := strings.Split(strings.TrimRight(capture, " \n"), "\n")
 	return strings.TrimSpace(lines[len(lines)-1]) == fakeProviderBox
 }
-
-func (e *scriptProviderEngine) PaneTooShort(string) bool { return false }
-
-func (e *scriptProviderEngine) ContextTokens(shuttleengine.Event) shuttleengine.ContextReading {
-	return shuttleengine.ContextReading{}
-}
-
-func (e *scriptProviderEngine) CompactedSince(shuttleengine.Event, time.Time) (shuttleengine.CompactionBoundary, bool) {
-	return shuttleengine.CompactionBoundary{}, false
-}
-
-func (e *scriptProviderEngine) ClearSessionSequence() []shuttleengine.PaneInput { return nil }
-
-func (e *scriptProviderEngine) CompactSessionSequence(string) []shuttleengine.PaneInput { return nil }
-
-func (e *scriptProviderEngine) ReloadPluginsSequence() []shuttleengine.PaneInput { return nil }
 
 func TestSmokeCreelFakeProviderPane(t *testing.T) {
 	tiergate.Require(t, 2)
