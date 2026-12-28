@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -155,11 +156,23 @@ func parseReviewHeader(content []byte) (reviewHeader, error) {
 // The heading is `### [SEVERITY] <title>`, with SEVERITY one of the four legal severities.
 var proseFindingHeading = regexp.MustCompile(`(?m)^### \[(BLOCKING|MEDIUM|LOW|NIT)\]`)
 
+// severityWords matches the four legal severities and the common words a reviewer writes in their place.
+const severityWords = `(?:BLOCKING|MEDIUM|LOW|NIT|BLOCKER|CRITICAL|SEVERE|HIGH|MAJOR|MINOR)`
+
+// severityHeading matches a heading line of any level that opens with a severity word, whatever its case.
+// The word stands in brackets or before a colon, and either may be emphasized.
+// In brackets it stands alone, or a separator and more text follow it:
+// a comma, a colon, a slash, a vertical bar, an opening parenthesis, or a dash with a space before it.
+// Before a colon, a parenthesized part may stand between the two.
+var severityHeading = regexp.MustCompile("(?i)^ {0,3}#{1,6}[ \\t]*[*_`]*(?:\\[[ \\t]*" + severityWords + "(?:[ \\t]*(?:[,:/|(][^\\]]*)?|[ \\t]+[-–—][^\\]]*)\\]|" +
+	severityWords + "[*_`]*(?:[ \\t]*\\([^)]*\\)[*_`]*)?[ \\t]*:)")
+
 // ParseCurrentReview parses the raw bytes of the current round's review file into a Verdict and Findings,
 // as the strict parse.
-// On top of what every review file holds, a valid current one gives every finding a fix
-// that is neither empty nor whitespace, has no top-level frontmatter key other than verdict, findings and prior,
-// and has as many `### [SEVERITY]` prose blocks of each severity as its frontmatter lists findings of it.
+// On top of what every review file holds, a valid current one gives every finding a fix with text in it.
+// Its frontmatter has no top-level key other than verdict, findings and prior.
+// No heading of it opens with a severity in any other form than `### [SEVERITY]`.
+// It has as many `### [SEVERITY]` prose blocks of each severity as its frontmatter lists findings of it.
 // A zero-findings result means the reviewer wrote no finding.
 func ParseCurrentReview(content []byte) (Verdict, []Finding, error) {
 	verdict, findings, err := ParseReview(content)
@@ -176,6 +189,10 @@ func ParseCurrentReview(content []byte) (Verdict, []Finding, error) {
 		return "", nil, err
 	}
 	if err := checkReviewKeys(header); err != nil {
+		return "", nil, err
+	}
+	linesAbove := strings.Count(string(content), "\n") - strings.Count(body, "\n")
+	if err := checkHeadingForms(body, linesAbove); err != nil {
 		return "", nil, err
 	}
 	if err := checkProseBlocks(body, findings); err != nil {
@@ -202,6 +219,22 @@ func checkReviewKeys(header string) error {
 	}
 	sort.Strings(stray)
 	return fmt.Errorf("burler: review file frontmatter has the top-level key %q; its only keys are `verdict`, `findings` and `prior`, so rewrite the frontmatter with those three", stray[0])
+}
+
+// checkHeadingForms refuses a review body in which a heading opens with a severity but not as `### [SEVERITY]`.
+// A heading inside a fenced code block is a quoted example and is left alone.
+// linesAbove is the number of the review file's lines above body.
+func checkHeadingForms(body string, linesAbove int) error {
+	lines := strings.Split(body, "\n")
+	fenced := codefence.Lines(lines)
+	for i, line := range lines {
+		if fenced[i] || !severityHeading.MatchString(line) || proseFindingHeading.MatchString(line) {
+			continue
+		}
+		return fmt.Errorf("burler: review file line %d has the heading %q, which is not of the form `### [SEVERITY] <title>` with SEVERITY one of %s, %s, %s or %s; rewrite a finding's heading in that form and list the finding in the frontmatter, and open no other heading with a severity",
+			linesAbove+i+1, strings.TrimSpace(line), SeverityBlocking, SeverityMedium, SeverityLow, SeverityNit)
+	}
+	return nil
 }
 
 // checkProseBlocks refuses a review body whose `### [SEVERITY]` block count per severity differs from the frontmatter.

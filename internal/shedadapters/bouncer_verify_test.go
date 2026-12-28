@@ -64,6 +64,8 @@ func TestBouncer_FixVerification(t *testing.T) {
 		twoKeys bool
 		// hardNames is the review finding ids the entry `hard` names; empty names F1.
 		hardNames string
+		// alphaNames is the review finding ids the resolved entry `alpha` names; empty names none.
+		alphaNames string
 		// closedByJudge makes the judge close `hard`, naming F1 in its rationale.
 		closedByJudge bool
 		// spawnError makes the verifier's run fail.
@@ -77,7 +79,7 @@ func TestBouncer_FixVerification(t *testing.T) {
 		wantResolved       bool
 	}{
 		{name: "AConfirmedFixClosesTheEntryAndTheRoundAccepts", fixerReport: fixedF1AndM1Report, verification: closedHard,
-			extra:       []reviewFixtureFinding{{"M1", "MEDIUM", "design"}},
+			extra: []reviewFixtureFinding{{"M1", "MEDIUM", "design"}}, alphaNames: "M1",
 			wantOutcome: shedengine.Done, wantVerifierRuns: 1, wantResolved: true},
 		{name: "AFixedDifferentlyFindingIsVerified", fixerReport: fixedDifferentlyF1Report, verification: closedHard,
 			wantOutcome: shedengine.Done, wantVerifierRuns: 1, wantResolved: true},
@@ -139,7 +141,11 @@ func TestBouncer_FixVerification(t *testing.T) {
 				if tt.twoKeys {
 					entries = append(entries, evidenceEntry{"other", "open", "scope", "BLOCKING"})
 				}
-				return ledgerNaming(evidenceLedgerContent(2, entries...), "hard", hardNames)
+				ledger := ledgerNaming(evidenceLedgerContent(2, entries...), "hard", hardNames)
+				if tt.alphaNames != "" {
+					ledger = ledgerNaming(ledger, "alpha", tt.alphaNames)
+				}
+				return ledger
 			}
 			verdict, ledger := bouncerVerdictContent("CONTINUE"), ledgerWithHard("open")
 			if tt.closedByJudge {

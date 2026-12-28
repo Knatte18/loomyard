@@ -287,6 +287,32 @@ func (a *parentAsker) heldAsk(round int) int {
 	return ask.Number
 }
 
+// beforeJudgeReport returns the parent's report on the ask round holds for its judge.
+// It returns the zero report when the seat asks at round start, and when the round holds no answered ask.
+func (a *parentAsker) beforeJudgeReport(round int) (burlerengine.ParentReport, error) {
+	if a.seat == nil || !a.seat.AskBeforeJudge {
+		return burlerengine.ParentReport{}, nil
+	}
+	// The copy beside the review is read first: the seed is a file time, which another checkout does not keep.
+	copied := burlerengine.ParentCopyPath(roundReviewPath(a.runDir, round))
+	if _, err := os.Stat(copied); err == nil {
+		return burlerengine.ReadParentReport(copied)
+	}
+	seed, err := roundSeed(a.runDir)
+	if err != nil {
+		return burlerengine.ParentReport{}, fmt.Errorf("read the review generation's seed: %w", err)
+	}
+	record, _, err := burlerengine.ReadParentAsks(a.seat.Files)
+	if err != nil {
+		return burlerengine.ParentReport{}, fmt.Errorf("read the parent-review ask record: %w", err)
+	}
+	ask, held := record.RoundAsk(seed, round)
+	if !held || ask.State != burlerengine.ParentAskDone {
+		return burlerengine.ParentReport{}, nil
+	}
+	return burlerengine.ReadParentReport(ask.Report)
+}
+
 // heldBeforeJudgeAsk returns the number of the ask round holds for its judge, 0 when it holds none; it sends nothing.
 // A seat that asks at round start holds none for the judge.
 func (a *parentAsker) heldBeforeJudgeAsk(round int) int {

@@ -1,7 +1,7 @@
-// bouncercarryover.go builds a judged round's carry-over entry from the round's ledger.
-// It hands the entry to the Bouncer's CarryOver seam.
-// The entry lists the findings still open when the segment closed,
-// so the sessions that read the decision record next see what no fresh review has confirmed fixed.
+// bouncercarryover.go builds a judged round's carry-over entry and hands it to the Bouncer's CarryOver seam.
+// The entry lists the findings still open when the segment closed.
+// For an accepted round it also lists the findings the ledger names nowhere.
+// The sessions that read the decision record next so see what no fresh review has confirmed fixed.
 
 package shedadapters
 
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,7 +37,8 @@ func (b *Bouncer) writeCarryOver(round int, closing discussionparser.CarryOverCl
 
 // buildCarryOver reads round's ledger and returns the carry-over entry for it.
 // The findings are every open entry at MEDIUM or worse and every open entry missing its class or severity, sorted by key.
-// Each finding's rounds are the ledger rounds its key was open in, never the judge-written rounds list.
+// An accepted closing also carries every finding of the round's review and of the parent's report that no entry names.
+// A ledger entry's rounds are the ledger rounds its key was open in, never the judge-written rounds list.
 func (b *Bouncer) buildCarryOver(round int, closing discussionparser.CarryOverClosing) (discussionparser.CarryOver, error) {
 	raw, err := os.ReadFile(ledgerPath(b.cfg.RunDir, round))
 	if err != nil {
@@ -71,13 +73,20 @@ func (b *Bouncer) buildCarryOver(round int, closing discussionparser.CarryOverCl
 			Rounds:   histories[e.Key].openRounds,
 		})
 	}
+	var carriedIDs []string
 	if b.closesDecisionAccept(round) {
-		findings, err = b.addDecisionAcceptFindings(round, findings)
+		findings, carriedIDs, err = b.addDecisionAcceptFindings(round, ledger, findings)
 		if err != nil {
 			return discussionparser.CarryOver{}, err
 		}
 	}
-	sort.Slice(findings, func(i, j int) bool { return findings[i].Key < findings[j].Key })
+	if closing == discussionparser.CarryOverAccepted {
+		findings, err = b.addUnnamedFindings(round, ledger, findings, carriedIDs)
+		if err != nil {
+			return discussionparser.CarryOver{}, err
+		}
+	}
+	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Key < findings[j].Key })
 
 	return discussionparser.CarryOver{
 		Segment:         b.cfg.Segment,
@@ -102,34 +111,43 @@ func (b *Bouncer) closesDecisionAccept(round int) bool {
 // addDecisionAcceptFindings adds to findings what a decision accept passes the round over.
 // The findings it starts from are the ledger's carried entries, and the additions hold whatever the ledger says.
 // Every decision-class finding of round's review is added at any severity, keyed by its id.
-// It carries the `Added after Discussion` titles recorded since the escalation,
-// and a ledger entry of the same key takes those titles instead of being repeated.
-// Every other BLOCKING finding of the review not already carried by key is added too.
+// It carries the `Added after Discussion` titles recorded since the escalation.
+// Every other BLOCKING finding of the review is added too.
 // With OperatorSettles set, so is every finding the round's fixer handed to the parent, at any severity.
 // A finding the judge closed still reaches `## Open risks` this way.
-// Both match the ledger by exact key only, never by the finding ids an entry names.
-func (b *Bouncer) addDecisionAcceptFindings(round int, findings []discussionparser.CarryOverFinding) ([]discussionparser.CarryOverFinding, error) {
+// A carried entry stands for a finding only when its key is the finding's id and its ledger entry lists that id.
+// Such a finding is not repeated, and a decision-class one gives that entry its titles.
+// It also returns the ids of the review's decision-class findings and of the other review findings it added.
+func (b *Bouncer) addDecisionAcceptFindings(round int, ledger ledgerFile, findings []discussionparser.CarryOverFinding) ([]discussionparser.CarryOverFinding, []string, error) {
 	reviewFindings, err := b.reviewFindings(round)
 	if err != nil {
-		return nil, fmt.Errorf("read round %d's review: %w", round, err)
+		return nil, nil, fmt.Errorf("read round %d's review: %w", round, err)
 	}
 	addedSince, err := addedSinceSnapshot(b.cfg.RunDir, round, b.cfg.DecisionRecordPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	carried := make(map[string]int, len(findings))
+	listedByKey := map[string][]string{}
+	for _, entry := range ledger.Entries {
+		listedByKey[entry.Key] = append(listedByKey[entry.Key], entry.Findings...)
+	}
+	// Review ids start again each round, so a key equal to an id may be about another matter.
+	standsFor := map[string]int{}
 	for i, finding := range findings {
-		carried[finding.Key] = i
+		if slices.Contains(listedByKey[finding.Key], finding.Key) {
+			standsFor[finding.Key] = i
+		}
 	}
+	var carriedIDs []string
 	for _, finding := range reviewFindings {
 		if finding.Class != burlerengine.ClassDecision {
 			continue
 		}
-		if i, ok := carried[finding.ID]; ok {
+		carriedIDs = append(carriedIDs, finding.ID)
+		if i, ok := standsFor[finding.ID]; ok {
 			findings[i].AddedSince = addedSince
 			continue
 		}
-		carried[finding.ID] = len(findings)
 		findings = append(findings, discussionparser.CarryOverFinding{
 			Key:        finding.ID,
 			Class:      labelOrUnlabelled(string(finding.Class)),
@@ -147,16 +165,67 @@ func (b *Bouncer) addDecisionAcceptFindings(round int, findings []discussionpars
 		if _, isHanded := handed[finding.ID]; !isHanded && finding.Severity != burlerengine.SeverityBlocking {
 			continue
 		}
-		if _, ok := carried[finding.ID]; ok {
+		if _, ok := standsFor[finding.ID]; ok || slices.Contains(carriedIDs, finding.ID) {
 			continue
 		}
-		carried[finding.ID] = len(findings)
+		carriedIDs = append(carriedIDs, finding.ID)
 		findings = append(findings, discussionparser.CarryOverFinding{
 			Key:      finding.ID,
 			Class:    labelOrUnlabelled(string(finding.Class)),
 			Severity: labelOrUnlabelled(string(finding.Severity)),
 			Rounds:   []int{round},
 		})
+	}
+	return findings, carriedIDs, nil
+}
+
+// addUnnamedFindings adds to findings, at any severity, what ledger names in no entry's findings list.
+// These are the findings of round's review, keyed by id,
+// and the findings the parent reported to round's judge, keyed by id and change text.
+// carriedIDs names the review findings that findings already carries, which are not repeated.
+// The key of any other entry of findings stands for no finding's id.
+// A parent report that cannot be read is added as one unlabelled finding saying so.
+func (b *Bouncer) addUnnamedFindings(round int, ledger ledgerFile, findings []discussionparser.CarryOverFinding, carriedIDs []string) ([]discussionparser.CarryOverFinding, error) {
+	reviewFindings, err := b.reviewFindings(round)
+	if err != nil {
+		return nil, fmt.Errorf("read round %d's review: %w", round, err)
+	}
+	accounted := map[string]bool{}
+	for _, entry := range ledger.Entries {
+		for _, id := range entry.Findings {
+			accounted[id] = true
+		}
+	}
+	for _, id := range carriedIDs {
+		accounted[id] = true
+	}
+	add := func(key string, class burlerengine.Class, severity burlerengine.Severity) {
+		findings = append(findings, discussionparser.CarryOverFinding{
+			Key:      key,
+			Class:    labelOrUnlabelled(string(class)),
+			Severity: labelOrUnlabelled(string(severity)),
+			Rounds:   []int{round},
+		})
+	}
+	reviewIDs := map[string]bool{}
+	for _, finding := range reviewFindings {
+		reviewIDs[finding.ID] = true
+		if !accounted[finding.ID] {
+			add(finding.ID, finding.Class, finding.Severity)
+		}
+	}
+
+	report, err := b.parentAsker().beforeJudgeReport(round)
+	if err != nil {
+		add(fmt.Sprintf("the parent's report on round %d could not be read, so its findings are unknown: %v", round, err), "", "")
+		return findings, nil
+	}
+	for _, finding := range report.Findings {
+		// An id the review uses too names the review's finding in the ledger, never the parent's.
+		if accounted[finding.ID] && !reviewIDs[finding.ID] {
+			continue
+		}
+		add(fmt.Sprintf("parent %s: %s", finding.ID, finding.Change), finding.Class, finding.Severity)
 	}
 	return findings, nil
 }

@@ -328,6 +328,8 @@
 // ParseReview plus a non-empty `fix` on every finding,
 // `verdict`, `findings` and `prior` as the frontmatter's only top-level keys,
 // and one `### [SEVERITY]` prose block per finding, matching the frontmatter's count per severity.
+// It refuses a heading that opens with a severity in any other form, naming the line,
+// so a finding that stands only in the prose never reads as an approval.
 // ParseReview tolerates a missing `fix`, so an older round's review still hydrates.
 // `lym burler validate-review <review-file>` runs CheckReviewFile read-only as the gate's self-check.
 //

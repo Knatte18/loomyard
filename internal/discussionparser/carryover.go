@@ -40,8 +40,9 @@ const (
 )
 
 // CarryOverFinding is one finding that was open when its segment closed.
-// It holds the key, the class and severity labels (the caller passes "unlabelled" for a missing label),
-// and the ledger rounds the key was open in.
+// Key is a ledger key, a finding's id or free text that names the finding.
+// Class and Severity are its labels (the caller passes "unlabelled" for a missing label),
+// and Rounds holds the rounds it is known to have been open in.
 // AddedSince holds the titles of the `Added after Discussion` entries.
 // It lists only entries recorded since the finding was escalated to the run's parent, in record order.
 // It is nil when there are none.

@@ -65,6 +65,8 @@ func focusSchemaMarkers(clusterExcludes bool) map[string]string {
 				"- Exclude a lens only when the latest round ran it (the facts file's `## Lenses` section lists them)\n" +
 				"  and its area is settled: the latest round's findings from it carry nothing at MEDIUM or worse,\n" +
 				"  and its area is not in the next round's `focus`.\n" +
+				"  While the facts file's `## Lenses` section warns of a fork that never returned a report,\n" +
+				"  a lens with no findings in the latest round is not settled and is not excluded.\n" +
 				"- Earlier exclusions are carried by Go: never restate them in `exclude_lenses`.",
 			"approved_focus_lists": "an empty `exclude_lenses` and an empty `focus`",
 		}

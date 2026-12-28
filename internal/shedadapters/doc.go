@@ -75,6 +75,7 @@
 // A fanned round's lens exclusions accumulate across the segment generation and return only with a new generation.
 // Every completed round also leaves round-<N>-usage.yaml and round-<N>-snapshot.json beside its other files.
 // The usage record also keeps the warnings of the audits of the round's forks.
+// The judge's facts file repeats those of the review's forks, so a lens that never reported is not read as a clean one.
 //
 // The told run directory's whole content is durable record the wiring layer commits.
 // So is every timestamped archive the adapters write beside or inside it.
@@ -202,6 +203,9 @@
 // A harvested judgment and a replayed one settle alike.
 // A pass that settles a judged round calls the CarryOver seam, which only writes the segment's `## Open risks` entry
 // and approves nothing.
+// The entry of an accepted round also holds each finding the ledger names nowhere.
+// Those come from the round's review and from the parent's report to its judge.
+// The entry says so when that report cannot be read.
 // The parent rules on a review's decision-class findings and on the design findings the round's fixer handed to it.
 // A handed finding's line in the decision escalation carries the fixer's reason,
 // and a fix producer that notifies the parent sends the handed findings once the fix finishes.

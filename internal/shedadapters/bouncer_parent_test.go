@@ -29,17 +29,34 @@ func TestBouncer_JudgeCall_AsksTheParentBeforeJudging(t *testing.T) {
 		wantAsk        bool
 		// answerFindings has the parent answer with findings while the judge runs, which the judge's CONVERGED ignores.
 		answerFindings bool
+		// wantCarried is text the key of the accept's one carried finding must hold.
+		// A row that sets it has the judge rule CONTINUE at a spent budget.
+		wantCarried string
+		// garbleReport leaves the parent's answered report unreadable.
+		garbleReport bool
 	}{
 		{name: "a seat asking before the judge with the key on asks and tells the judge to wait", keyOn: true, askBeforeJudge: true, wantAsk: true},
 		{name: "the key off asks nothing", askBeforeJudge: true},
 		{name: "a seat asking at round start asks nothing here", keyOn: true},
 		{name: "a parent report with findings refuses a CONVERGED verdict", keyOn: true, askBeforeJudge: true, wantAsk: true, answerFindings: true},
+		{name: "an accept at a spent budget carries the parent's finding the ledger leaves out", keyOn: true, askBeforeJudge: true, wantAsk: true, answerFindings: true, wantCarried: "tighten the seam"},
+		{name: "an accept at a spent budget names a parent report that cannot be read", keyOn: true, askBeforeJudge: true, wantAsk: true, answerFindings: true, garbleReport: true, wantCarried: "could not be read"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			shuttle := judgeFakeShuttle(1, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(1), true)
-			fixture := newBouncerFixture(t, withShuttle(shuttle))
+			accept := tt.wantCarried != ""
+			verdict := "CONVERGED"
+			if accept {
+				verdict = "CONTINUE"
+			}
+			shuttle := judgeFakeShuttle(1, bouncerVerdictContent(verdict), bouncerLedgerContent(1), true)
+			fixture := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle), withEscalationInputs())
+			carry := &carryOverRecorder{}
+			carry.install(&fixture.Config)
+			if accept {
+				fixture.Config.Bounces, fixture.Config.AutoAccept = spentBounces, true
+			}
 			files := burlerengine.ParentReviewFilesOf(t.TempDir())
 			var posts []parentPost
 			fixture.Config.Parent = &ParentReviewSeat{
@@ -61,12 +78,20 @@ func TestBouncer_JudgeCall_AsksTheParentBeforeJudging(t *testing.T) {
 
 			wantOutcome, wantState := shedengine.Done, burlerengine.ParentAskTimeout
 			if tt.answerFindings {
-				wantOutcome, wantState = shedengine.Stuck, burlerengine.ParentAskDone
+				wantState = burlerengine.ParentAskDone
+				if !accept {
+					wantOutcome = shedengine.Stuck
+				}
 				inner := shuttle.DuringRun
 				shuttle.DuringRun = func() {
 					findings := []burlerengine.ParentFinding{{Change: "tighten the seam"}}
 					if _, err := burlerengine.AnswerParentAsk(files, 1, bouncerJudgeTestClock, findings); err != nil {
 						t.Errorf("AnswerParentAsk() error = %v; want nil", err)
+					}
+					if tt.garbleReport {
+						if err := os.WriteFile(files.ReportPath(1), []byte("findings: ["), 0o644); err != nil {
+							t.Errorf("WriteFile(parent report) = %v; want nil", err)
+						}
 					}
 					inner()
 				}
@@ -93,8 +118,11 @@ func TestBouncer_JudgeCall_AsksTheParentBeforeJudging(t *testing.T) {
 			if !found || ask.Tag != CodeParentAskLineTag || ask.State != wantState {
 				t.Fatalf("round 1 ask = %+v, found %v; want a code-review ask in state %s once the judge ruled", ask, found, wantState)
 			}
-			if _, err := os.Stat(verdictPath(cfg.RunDir, 1)); tt.answerFindings == (err == nil) {
+			if _, err := os.Stat(verdictPath(cfg.RunDir, 1)); (wantOutcome == shedengine.Stuck) == (err == nil) {
 				t.Errorf("verdict file stat error = %v; want the verdict kept unless the parent's findings refused it", err)
+			}
+			if accept && (len(carry.entries) != 1 || len(carry.entries[0].Findings) != 1 || !strings.Contains(carry.entries[0].Findings[0].Key, tt.wantCarried)) {
+				t.Errorf("carry-over entries = %+v; want one entry with one finding holding %q", carry.entries, tt.wantCarried)
 			}
 			subject := fmt.Sprintf("the task's code change, with round 1's review %s and fixer report %s", roundReviewPath(cfg.RunDir, 1), roundFixerReportPath(cfg.RunDir, 1))
 			want := []parentPost{{strand: resolvedStrand, line: ParentAskLine(CodeParentAskLineTag, parentSlug, subject, ask)}}

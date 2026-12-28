@@ -112,8 +112,8 @@ type BouncerConfig struct {
 	// It resolves only the same-second collision suffix of the archive filename.
 	Now func() time.Time
 	// ClusterFans is the per-round fan list of the Burler review row this Bouncer's OnStuck names.
-	// The judge of round N is asked for exclude_lenses, which can trim a fan,
-	// and the facts file carries its lens section, only when round N ran a fan and round N+1 resolves to the same fan.
+	// Round N's judge is asked for exclude_lenses only when round N ran a fan and round N+1 resolves to the same one.
+	// Only then does the facts file list the fan, lenses and findings per origin; review warnings are listed in any round.
 	// The seed prompt never asks for it.
 	// Nil asks the judge for focus alone.
 	ClusterFans []string

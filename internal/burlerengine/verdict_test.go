@@ -639,6 +639,35 @@ func TestParseCurrentReview(t *testing.T) {
 			errSubstr: "1 `### [MEDIUM]` prose block(s) but 0 MEDIUM finding(s)",
 		},
 		{
+			name:      "prose finding under a level-two heading",
+			content:   "---\nverdict: APPROVED\nfindings: []\n---\n\n## [BLOCKING] data loss\n",
+			errSubstr: `line 6 has the heading "## [BLOCKING] data loss"`,
+		},
+		{
+			name:      "prose finding under a level-four heading",
+			content:   "---\nverdict: APPROVED\nfindings: []\n---\n\n#### [BLOCKING (F1)] data loss\n",
+			errSubstr: `line 6 has the heading "#### [BLOCKING (F1)] data loss"`,
+		},
+		{
+			name:      "prose finding whose severity stands before a colon",
+			content:   "---\nverdict: APPROVED\nfindings: []\n---\n\n### BLOCKING: data loss\n",
+			errSubstr: `line 6 has the heading "### BLOCKING: data loss"`,
+		},
+		{
+			name:      "prose finding with a lowercase severity",
+			content:   "---\nverdict: APPROVED\nfindings: []\n---\n\n### [blocking] data loss\n",
+			errSubstr: `line 6 has the heading "### [blocking] data loss"`,
+		},
+		{
+			name:      "prose finding with a severity outside the four",
+			content:   "---\nverdict: APPROVED\nfindings: []\n---\n\n### [HIGH] data loss\n",
+			errSubstr: `line 6 has the heading "### [HIGH] data loss"`,
+		},
+		{
+			name:    "a severity inside a code fence or a heading's own words is no finding",
+			content: "---\nverdict: APPROVED\n---\n## Low-risk parts\n\n```sh\n# critical: keep the order\n```\n",
+		},
+		{
 			name:         "prior and carries pass the shape checks",
 			content:      "---\nverdict: APPROVED\nprior:\n  - id: E1\n    status: open\n    answer: still there\nfindings:\n" + finding + "    carries: E1\n---\n### [MEDIUM] unchecked error\n",
 			wantFindings: 1,

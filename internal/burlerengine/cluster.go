@@ -156,13 +156,21 @@ func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings [
 	return warnings, nil
 }
 
+// unreturnedForkText ends the warning about a fork that gave no report.
+const unreturnedForkText = "never returned a final report"
+
+// IsUnreturnedForkWarning reports whether warning, one of an audit's warnings, says a fork never returned a final report.
+func IsUnreturnedForkWarning(warning string) bool {
+	return strings.HasSuffix(warning, unreturnedForkText)
+}
+
 // unreturnedForkWarnings returns one warning per fork of audit that never returned a final report.
 // Such a fork is sloppiness, not a failure.
 func unreturnedForkWarnings(audit *shuttleengine.ForkAudit) []string {
 	var warnings []string
 	for _, fork := range audit.Forks {
 		if !fork.ReportReturned {
-			warnings = append(warnings, fmt.Sprintf("fork %q never returned a final report", fork.TranscriptPath))
+			warnings = append(warnings, fmt.Sprintf("fork %q %s", fork.TranscriptPath, unreturnedForkText))
 		}
 	}
 	return warnings

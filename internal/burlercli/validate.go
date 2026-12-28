@@ -39,7 +39,8 @@ func (c *burlerCLI) validateReviewCmd() *cobra.Command {
 It first runs the parse: YAML frontmatter carrying a legal verdict and well-formed
 findings, each with a non-empty fix key. The frontmatter's top-level keys are
 verdict, findings and prior, and the body holds exactly one "### [SEVERITY]"
-prose block per finding, matching the frontmatter's count per severity.
+prose block per finding, matching the frontmatter's count per severity. No other
+heading opens with a severity.
 
 When the file is a round-<n>-review.md in a run directory under the review
 runs of the worktree the current directory resolves to, it then runs the round

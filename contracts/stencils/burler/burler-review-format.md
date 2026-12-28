@@ -114,6 +114,7 @@ Frontmatter rules, all strict:
 
 Below the closing `---`, write prose: exactly one `### [SEVERITY] <title>` block per finding, each carrying `**Location:**` and `**Issue:**` lines.
 The change lives in the finding's `fix` key; no prose `**Fix:**` line restates it.
+No other heading opens with a severity: the gate refuses forms such as `## [BLOCKING]`, `### BLOCKING:` and `### [HIGH]`.
 A `## Rejected` section, if you write one, lists its items as bullets and never as `### [SEVERITY]` headings.
 
 When you departed from a focus directive this round, add a `## Focus departures` section below the frontmatter, after the finding blocks.

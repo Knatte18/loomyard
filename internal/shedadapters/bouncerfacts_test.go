@@ -177,7 +177,10 @@ prose
 		dir := t.TempDir()
 		writeReview(t, dir, review)
 		writeUsage(t, dir, 1, fanned("alpha", "beta", "gamma"))
-		writeUsage(t, dir, 2, fanned("alpha", "beta"))
+		const warning = `fork "beta.jsonl" never returned a final report`
+		usage := fanned("alpha", "beta")
+		usage.ReviewWarnings = []string{warning}
+		writeUsage(t, dir, 2, usage)
 		writeFocusFile(t, dir, 2, focusFile{Round: 2, ExcludeLenses: []string{"gamma"}})
 
 		out := writeFacts(t, dir)
@@ -193,10 +196,18 @@ prose
 			"| `handler` | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |\n",
 			"| `lens:alpha` | 2 | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |\n",
 			"| `lens:beta` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n",
+			warning,
 		} {
 			if !strings.Contains(lenses, want) {
 				t.Errorf("lens section = %q; want it to contain %q", lenses, want)
 			}
+		}
+
+		if err := writeRoundFacts("gate", dir, 2, false, "", nil); err != nil {
+			t.Fatalf("writeRoundFacts(no lens exclusions) = %v; want nil", err)
+		}
+		if raw, err := os.ReadFile(factsPath(dir, 2)); err != nil || !strings.Contains(string(raw), warning) {
+			t.Errorf("facts file with no lens exclusions = %q, %v; want it to contain %q", raw, err, warning)
 		}
 	})
 

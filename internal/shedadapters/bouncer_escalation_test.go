@@ -347,6 +347,11 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		{name: "a spent budget accepts a ledger with no open BLOCKING entry and carries its open findings", verdict: "CONTINUE", harvest: true, autoAccept: true, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"beta", "open", "design", "MEDIUM"}, {"gone", "resolved", "design", "BLOCKING"}},
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCarried: []string{"beta"}},
+		{name: "a spent budget carries over a review finding below BLOCKING that no entry names, beside an entry keyed by its id", verdict: "CONTINUE", harvest: true, autoAccept: true, bounces: spentBounces,
+			report:      decisionReviewContent(reviewFixtureFinding{"F1", "MEDIUM", "design"}, reviewFixtureFinding{"F2", "LOW", "scope"}),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"F1", "open", "scope", "MEDIUM"}, {"hard", "resolved", "scope", "LOW"}},
+			hardNames:   "F2",
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCarried: []string{"F1", "F1"}},
 		{name: "a spent budget escalates an open BLOCKING entry to the parent instead of accepting", verdict: "CONTINUE", harvest: true, autoAccept: true, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
@@ -453,11 +458,11 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			report:      decisionReviewContent(lowDecision, blockingDesign),
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}},
 			wantOutcome: shedengine.Stuck, wantReason: `review finding "F1" is BLOCKING`},
-		{name: "OperatorSettles carries over a LOW design finding the fixer handed over", verdict: "CONTINUE", harvest: true, escalateDecisions: true, operatorSettles: true, bounces: belowBounces,
+		{name: "OperatorSettles carries over a LOW design finding the fixer handed over, beside an entry keyed by its id", verdict: "CONTINUE", harvest: true, escalateDecisions: true, operatorSettles: true, bounces: belowBounces,
 			report:      decisionReviewContent(reviewFixtureFinding{"P1", "LOW", "design"}),
 			fixerReport: "---\ndispositions:\n  - id: P1\n    disposition: to-parent\n    reason: no fix round builds it\n---\n",
-			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}},
-			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCause: EscalationDecision, wantCarried: []string{"P1"}},
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"P1", "open", "scope", "MEDIUM"}},
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCause: EscalationDecision, wantCarried: []string{"P1", "P1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

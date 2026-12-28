@@ -193,7 +193,7 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		t.Parallel()
 		seams := &circlingSeams{}
 		carry := &carryOverRecorder{}
-		ledger := taggedLedgerContent(2, taggedEntry{key: "D1", status: "open", class: "decision", severity: "BLOCKING"})
+		ledger := ledgerNaming(taggedLedgerContent(2, taggedEntry{key: "D1", status: "open", class: "decision", severity: "BLOCKING"}), "D1", "D1")
 		b, cfg, shuttle := decisionBouncerFor(t, "CONVERGED", decisionReviewContent(blockingDecision), ledger, func(c *BouncerConfig) { seams.install(c); carry.install(c) })
 
 		shedfake.RequireOutcome(t, b, shedengine.Awaiting)
@@ -269,8 +269,12 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		t.Parallel()
 		seams := &circlingSeams{}
 		carry := &carryOverRecorder{}
-		review := decisionReviewContent(lowDecision, reviewFixtureFinding{"D2", "MEDIUM", "decision"})
-		ledger := taggedLedgerContent(2, taggedEntry{key: "D2", status: "open", class: "design", severity: "MEDIUM"})
+		review := decisionReviewContent(lowDecision, reviewFixtureFinding{"D2", "MEDIUM", "decision"}, reviewFixtureFinding{"D3", "LOW", "decision"})
+		// The entry keyed D2 names the review's D2; the one keyed D3 is about another matter.
+		ledger := ledgerNaming(taggedLedgerContent(2,
+			taggedEntry{key: "D2", status: "open", class: "design", severity: "MEDIUM"},
+			taggedEntry{key: "D3", status: "open", class: "design", severity: "MEDIUM"},
+		), "D2", "D2")
 		b, cfg, _ := decisionBouncerFor(t, "CONVERGED", review, ledger, func(c *BouncerConfig) { seams.install(c); carry.install(c) })
 		writeAddedDecisions(t, cfg, "Earlier answer")
 
@@ -286,14 +290,18 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 			t.Fatalf("carry-over entries = %d; want 1", len(carry.entries))
 		}
 		entry := carry.entries[0]
-		if entry.Closing != discussionparser.CarryOverAccepted || !slices.Equal(carryOverFindingKeys(entry), []string{"D1", "D2"}) {
-			t.Fatalf("carry-over entry = %+v; want an accepted entry holding D1 and D2 once each", entry)
+		if entry.Closing != discussionparser.CarryOverAccepted || !slices.Equal(carryOverFindingKeys(entry), []string{"D1", "D2", "D3", "D3"}) {
+			t.Fatalf("carry-over entry = %+v; want an accepted entry holding D1 and D2 once each and D3 twice", entry)
 		}
-		wantSince := []string{"Cache scope", "Second answer"}
-		for _, finding := range entry.Findings {
-			if !slices.Equal(finding.AddedSince, wantSince) {
-				t.Errorf("finding %s AddedSince = %v; want %v", finding.Key, finding.AddedSince, wantSince)
+		since := []string{"Cache scope", "Second answer"}
+		// The third finding is the unrelated ledger entry, which takes no titles.
+		for i, wantSince := range [][]string{since, since, nil, since} {
+			if finding := entry.Findings[i]; !slices.Equal(finding.AddedSince, wantSince) {
+				t.Errorf("finding %d (%s) AddedSince = %v; want %v", i, finding.Key, finding.AddedSince, wantSince)
 			}
+		}
+		if d3 := entry.Findings[3]; d3.Class != "decision" || d3.Severity != "LOW" {
+			t.Errorf("review's D3 = %+v; want class decision and severity LOW", d3)
 		}
 		if d1 := entry.Findings[0]; d1.Class != "decision" || d1.Severity != "LOW" {
 			t.Errorf("D1 = %+v; want class decision and the review's severity LOW", d1)
@@ -305,11 +313,16 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		seams := &circlingSeams{}
 		carry := &carryOverRecorder{}
 		review := decisionReviewContent(lowDecision, blockingDesign)
+		// The entry keyed K closes the review's F1; the one keyed F1 is about another matter.
+		closingF1BesideItsKey := judgeAnswer{closingF1.verdict, ledgerNaming(taggedLedgerContent(2,
+			taggedEntry{key: "K", status: "resolved", class: "design", severity: "BLOCKING"},
+			taggedEntry{key: "F1", status: "open", class: "design", severity: "MEDIUM"},
+		), "K", "F1")}
 		b, cfg, shuttle := judgedDecisionBouncer(t, review, func(c *BouncerConfig) {
 			seams.install(c)
 			carry.install(c)
 			c.Bounces = belowBounces
-		}, judgeAnswer{bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(2)}, closingF1)
+		}, judgeAnswer{bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(2)}, closingF1BesideItsKey)
 
 		shedfake.RequireOutcome(t, b, shedengine.Awaiting)
 		brief := requireDecisionEscalation(t, cfg)
@@ -340,10 +353,10 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 
 		shedfake.RequireOutcome(t, b, shedengine.Done)
 		requireSpawns(t, shuttle, 2)
-		if len(carry.entries) != 1 || !slices.Equal(carryOverFindingKeys(carry.entries[0]), []string{"D1", "F1"}) {
-			t.Fatalf("carry-over entries = %+v; want one entry holding D1 and the BLOCKING F1 the ledger closed", carry.entries)
+		if len(carry.entries) != 1 || !slices.Equal(carryOverFindingKeys(carry.entries[0]), []string{"D1", "F1", "F1"}) {
+			t.Fatalf("carry-over entries = %+v; want one entry holding D1, the entry keyed F1 and the BLOCKING F1 the ledger closed", carry.entries)
 		}
-		if f1 := carry.entries[0].Findings[1]; f1.Class != "design" || f1.Severity != "BLOCKING" || len(f1.AddedSince) != 0 {
+		if f1 := carry.entries[0].Findings[2]; f1.Class != "design" || f1.Severity != "BLOCKING" || len(f1.AddedSince) != 0 {
 			t.Errorf("F1 = %+v; want class design, severity BLOCKING and no answered-since titles", f1)
 		}
 	})

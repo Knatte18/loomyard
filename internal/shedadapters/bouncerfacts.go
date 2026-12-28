@@ -79,6 +79,7 @@ type lensFacts struct {
 // Lenses is set only for a fanned segment.
 // UsageNote is non-empty when the round's recorded fan names could not be read.
 // Such a round counts as solo for lens exclusions.
+// ReviewWarnings holds what the audit of Round's review forks warned of, set for any segment.
 // Section is text rendered under its own heading after everything else; empty renders none.
 type roundFacts struct {
 	Round             int
@@ -88,6 +89,7 @@ type roundFacts struct {
 	EarlierLedgerErrs []string
 	Lenses            *lensFacts
 	UsageNote         string
+	ReviewWarnings    []string
 	Section           string
 }
 
@@ -384,6 +386,12 @@ func renderRoundFacts(f roundFacts) []byte {
 	if f.Lenses != nil {
 		renderLensFacts(&b, *f.Lenses)
 	}
+	if len(f.ReviewWarnings) > 0 {
+		if f.Lenses == nil {
+			b.WriteString("\n## Lenses\n")
+		}
+		renderReviewWarnings(&b, f.ReviewWarnings)
+	}
 	if f.Section != "" {
 		fmt.Fprintf(&b, "\n## Campaign facts\n\n%s\n", strings.TrimRight(f.Section, "\n"))
 	}
@@ -432,6 +440,21 @@ func renderLensFacts(b *strings.Builder, l lensFacts) {
 	}
 }
 
+// renderReviewWarnings writes the warnings of the round's review forks.
+// When one says a fork never returned a report, it also writes what that means for a lens with no findings.
+func renderReviewWarnings(b *strings.Builder, warnings []string) {
+	b.WriteString("\nWarnings from the audit of the latest round's review forks:\n\n")
+	for _, warning := range warnings {
+		fmt.Fprintf(b, "- %s\n", escapeCell(warning))
+	}
+	if !slices.ContainsFunc(warnings, burlerengine.IsUnreturnedForkWarning) {
+		return
+	}
+	b.WriteString("\nA lens whose fork never returned a report found nothing because it did not finish, so its area is not reviewed.\n" +
+		"The warning does not name the lens, so while a warning that a fork never returned a report stands, " +
+		"a lens with no findings is not shown to be settled.\n")
+}
+
 // joinOrNone joins names with ", " and renders none as "none".
 func joinOrNone(names []string) string {
 	if len(names) == 0 {
@@ -457,6 +480,7 @@ func escapeCell(s string) string {
 // writeRoundFacts writes the round's facts file inside runDir, overwriting any earlier file.
 // The lens section is written only when clusterExcludes is true, so a solo segment's file carries none.
 // Its warnings identify the section as name.
+// The warnings about the round's review forks are written whatever clusterExcludes is.
 // A non-empty usageNote is rendered as one line saying the round's recorded fan names could not be read.
 // A non-nil section is called for the round, and its text is rendered under its own heading after everything else.
 func writeRoundFacts(name, runDir string, round int, clusterExcludes bool, usageNote string, section func(int) (string, error)) error {
@@ -472,6 +496,9 @@ func writeRoundFacts(name, runDir string, round int, clusterExcludes bool, usage
 	if clusterExcludes {
 		lenses := computeLensFacts(name, runDir, round)
 		facts.Lenses = &lenses
+	}
+	if usage, err := readRoundUsage(runDir, round); err == nil {
+		facts.ReviewWarnings = usage.ReviewWarnings
 	}
 	content := renderRoundFacts(facts)
 	path := factsPath(runDir, round)
