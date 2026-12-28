@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -312,7 +313,7 @@ func landingDeps(
 		Shuttle:              runner,
 		EnginesRun:           runner.EnginesRun,
 		// DriftVerdict and Rulings read the run's records at call time, so each renders what was recorded after bootstrap.
-		DriftVerdict: func() (string, error) { return driftengine.Verdict(driftRecordsDeps(l)) },
+		DriftVerdict: func() (string, error) { return driftengine.Verdict(driftcli.RecordsDeps(l)) },
 		Rulings:      rulingsSection(loomengine.DiscussionDecisionRecord(l)),
 		Registry:     registry,
 		Config:       cfg,

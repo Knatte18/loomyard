@@ -210,7 +210,8 @@
 //
 // # Drift-Baseline
 //
-// `Deps` holds the seams the Drift producers share; a producer reports a nil seam it reads, naming the field.
+// `Deps` holds the seams the Drift producers share.
+// Each seam a producer reads must be set, unless its field says what nil means.
 // Each Drift producer checks `drift.enabled` on every pass; when it is off, the pass is Done at once
 // and commits nothing.
 // `DriftBaseline` spawns no agent.

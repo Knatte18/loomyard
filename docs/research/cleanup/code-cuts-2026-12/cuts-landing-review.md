@@ -12,6 +12,7 @@ outcome: >-
   finding 2, the shared atomic file write, is made (`cuts-one-atomic-write`),
   as is finding 4, the session code of the PR review and the sampler (`cuts-one-paced-wait`),
   and finding 5, the Bouncer's second check and its report name (`cuts-loom-dead-paths`),
+  findings 3 and 6, Drift's second wiring and the seats of two removed agents, are made (`cuts-drift-wiring`),
   of the operator's choices, B, D and E are made (`cuts-run-verbs-and-rows`),
   as is C, the two finished config changes in Drift (`cuts-old-config-rewrites`),
   and the other findings stand as written.

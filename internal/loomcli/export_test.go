@@ -19,9 +19,3 @@ func DriftDepsWithDecisionRecord(location *lymcwd.Location, statusPath, statusLo
 
 // LoomRecordsDirs re-exports the records paths the judge snapshot leaves out.
 var LoomRecordsDirs = loomRecordsDirs
-
-// CaptureSpawnRequest re-exports the request that starts the detached capture child.
-var CaptureSpawnRequest = captureSpawnRequest
-
-// StrandRoleStopper re-exports the seam that ends the chairs of told roles.
-var StrandRoleStopper = strandRoleStopper

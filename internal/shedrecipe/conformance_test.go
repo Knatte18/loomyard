@@ -325,7 +325,6 @@ func minimalEntries() map[string]minimalEntry {
 		"PRReview": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{keyFailure("pr_review_setting")}},
 		"DriftBaseline": {env: driftTestEnv, cfg: func(*testing.T, Env) Config { return Config{"subject": "decision-record"} }, failures: []constructionFailure{
 			keyFailure("capture"),
-			envFailure("Drift.EndRoles", func(e *Env) { e.Drift.EndRoles = nil }),
 			envFailure("Drift.StartCapture", func(e *Env) { e.Drift.StartCapture = nil }),
 			envFailure("Drift.Head", func(e *Env) { e.Drift.Head = nil }),
 		}},
@@ -362,7 +361,6 @@ func minimalEntries() map[string]minimalEntry {
 				envFailure("Drift.RecordsChangedSince", func(e *Env) { e.Drift.RecordsChangedSince = nil }),
 				envFailure("Drift.RecordsCommitsSince", func(e *Env) { e.Drift.RecordsCommitsSince = nil }),
 				envFailure("Drift.RecordsFileAt", func(e *Env) { e.Drift.RecordsFileAt = nil }),
-				envFailure("Drift.EndRoles", func(e *Env) { e.Drift.EndRoles = nil }),
 				envFailure("Drift.Head", func(e *Env) { e.Drift.Head = nil }),
 			},
 		},

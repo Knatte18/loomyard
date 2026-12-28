@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -43,7 +44,7 @@ func indexRowBase(l *lymcwd.Location, recipe string) func() (shedrun.IndexRow, e
 		} else if found {
 			row.Handle, row.Title = task.Handle, task.Title
 		}
-		if records, err := driftengine.ReadRecords(driftRecordsDeps(l)); err != nil {
+		if records, err := driftengine.ReadRecords(driftcli.RecordsDeps(l)); err != nil {
 			logger.Warn("loomcli: read the drift records for the index row failed, so its drift verdict stays empty", "cause", err)
 		} else {
 			row.DriftVerdict = driftVerdictWord(records)

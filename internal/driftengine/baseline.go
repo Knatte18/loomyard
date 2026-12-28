@@ -39,8 +39,7 @@ func NewDriftBaseline(name string, row Row, deps Deps) *DriftBaseline {
 }
 
 // Call runs one Drift-Baseline pass: with drift switched off it is Done at once, spawning, starting and committing nothing.
-// Otherwise it ends the live chairs of the removed drift-baseline and drift-verify agents,
-// and it records the scope when none is recorded, spawning no agent.
+// Otherwise it records the scope when none is recorded, spawning no agent.
 // Then, by the recorded scope, it takes the baseline capture:
 // scope off, a set awaited_at and a passed capture take none, and a capture that holds the lock is left running.
 // Otherwise the capture is a detached child and the pass returns once the child's record exists;
@@ -56,23 +55,6 @@ func NewDriftBaseline(name string, row Row, deps Deps) *DriftBaseline {
 // the durable drift directory is committed on the way out only once a capture has ended in this process.
 func (p *DriftBaseline) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
-	err := requireSeams(p.name,
-		seam{"Config", d.Config != nil},
-		seam{"Status", d.Status != nil},
-		seam{"Head", d.Head != nil},
-		seam{"BranchPoint", d.BranchPoint != nil},
-		seam{"DirtyPaths", d.DirtyPaths != nil},
-		seam{"Commit", d.Commit != nil},
-		seam{"CommitWithTrailers", d.CommitWithTrailers != nil},
-		seam{"TrailerCommit", d.TrailerCommit != nil},
-		seam{"FileAt", d.FileAt != nil},
-		seam{"EndRoles", d.EndRoles != nil},
-		seam{"StartCapture", d.StartCapture != nil},
-		seam{"RunCapture", d.RunCapture != nil},
-	)
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
 	if outcome, pointer, stop := passWhenSwitchedOff(d.Config); stop {
 		return outcome, pointer, nil
 	}
@@ -93,9 +75,6 @@ func (p *DriftBaseline) drive(ctx context.Context, commitAll *bool) (shedengine.
 	cfg, err := d.Config()
 	if err != nil {
 		return shedengine.Stuck, shedengine.OutputPointer{Reason: fmt.Sprintf("%v; then lym loom resume", err)}, nil
-	}
-	if err := d.EndRoles([]string{baselineRole, verifyRole}); err != nil {
-		return "", shedengine.OutputPointer{}, fmt.Errorf("drift: %s: end the chairs of the removed drift agents: %w", p.name, err)
 	}
 	scope, err := p.recordScope(cfg)
 	if err != nil {
@@ -187,7 +166,7 @@ func (p *DriftBaseline) captureAgain(ctx context.Context, commitAll *bool) (shed
 // It opens with CaptureHaltPrefix and DeferHaltPrefix and names its ways forward.
 // Any other failure comes back as the error.
 func startMainCapture(ctx context.Context, name string, d Deps) (reason string, ran bool, record CaptureRecord, err error) {
-	refusal, err := checkMainCaptureFacts(d)
+	_, refusal, err := CheckMainCaptureFacts(d)
 	if err != nil {
 		return "", false, CaptureRecord{}, err
 	}
@@ -215,23 +194,24 @@ func startMainCapture(ctx context.Context, name string, d Deps) (reason string, 
 	return "", true, record, nil
 }
 
-// checkMainCaptureFacts returns the main capture's refusal, or nil when it may run.
-func checkMainCaptureFacts(d Deps) (refusal, err error) {
+// CheckMainCaptureFacts reads the run status, HEAD, the branch point and the dirty paths through d.
+// It returns the HEAD it read and the main capture's refusal over those facts, nil when the capture may run.
+// err is only ever a failed read.
+func CheckMainCaptureFacts(d Deps) (head string, refusal, err error) {
 	status, err := d.Status()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	head, err := d.Head()
-	if err != nil {
-		return nil, err
+	if head, err = d.Head(); err != nil {
+		return "", nil, err
 	}
 	branchPoint, err := d.BranchPoint()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	dirty, err := d.DirtyPaths()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	return CheckMainCapture(status, head, branchPoint, dirty), nil
+	return head, CheckMainCapture(status, head, branchPoint, dirty), nil
 }

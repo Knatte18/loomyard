@@ -8,14 +8,12 @@ import (
 	"fmt"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/driftengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -23,18 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
-)
-
-// The bounds a capture start and a capture child's lock take, in production.
-const (
-	// captureRecordWait bounds how long a capture start waits for its child's running record.
-	captureRecordWait = 30 * time.Second
-	// captureRecordPoll is the interval at which a capture start reads that record.
-	captureRecordPoll = 50 * time.Millisecond
-	// captureLockRetry bounds how long a capture child retries a capture lock a reader's probe holds.
-	captureLockRetry = 2 * time.Second
-	// compareLockRetry bounds how long a compare retries a compare marker a reader's probe holds.
-	compareLockRetry = 2 * time.Second
 )
 
 // Command returns the cobra command for `lym drift`: the bare group and its verbs.
@@ -178,15 +164,7 @@ func checkResult(report driftengine.CheckReport) map[string]any {
 
 // startMainCapture checks the capture's precondition and starts the detached child.
 func startMainCapture(w *worktree) (any, error) {
-	st, err := w.verbStatus()
-	if err != nil {
-		return nil, err
-	}
-	head, branchPoint, dirty, err := w.gitFacts()
-	if err != nil {
-		return nil, err
-	}
-	if err := driftengine.CheckMainCapture(st.Status, head, branchPoint, dirty); err != nil {
+	if _, err := checkMainCapture(w.captureDeps()); err != nil {
 		return nil, err
 	}
 	cfg, err := w.config()
@@ -203,24 +181,15 @@ func startMainCapture(w *worktree) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("drift: resolve this binary: %w", err)
 	}
-	_, waitDir := w.slots()
 	// The calling agent blocks on this verb, so its queued wait takes the keep-warm cap of the caller's role.
 	keepWarm := shuttleengines.KeepWarm(w.configDirs(), os.Getenv(agentname.StrandNameEnv))
 	if keepWarm.Fallback != nil {
 		logger.Debug("drift: the capture start takes the fallback keep-warm cap", "cap", keepWarm.Cap, "cause", keepWarm.Fallback)
 	}
-	pid, err := driftengine.StartCapture(driftengine.SpawnRequest{
-		Executable:     executable,
-		AnchorDir:      w.anchor(),
-		Paths:          w.paths,
-		RunProcDir:     fabriclayout.RunProcDir(w.location.HubPath),
-		Owner:          w.location.WorktreeName,
-		WaitDir:        waitDir,
-		FallbackDetach: true,
-		RecordWait:     captureRecordWait,
-		Poll:           captureRecordPoll,
-		QueueCap:       keepWarm.Cap,
-	})
+	request := SpawnRequest(w.location, executable)
+	request.FallbackDetach = true
+	request.QueueCap = keepWarm.Cap
+	pid, err := driftengine.StartCapture(request)
 	if errors.Is(err, driftengine.ErrChildQueued) {
 		return map[string]any{
 			"pid":         pid,
@@ -284,12 +253,7 @@ func runCaptureChild(cmd *cobra.Command) {
 		fail(err)
 		return
 	}
-	cfg, err := w.config()
-	if err != nil {
-		fail(err)
-		return
-	}
-	step, err := cfg.StepWithHubEnv("capture", w.configDirs())
+	request, err := MainCaptureRequest(w.location, w.captureDeps())
 	if err != nil {
 		fail(err)
 		return
@@ -300,16 +264,14 @@ func runCaptureChild(cmd *cobra.Command) {
 		return
 	}
 
-	request := w.captureRequest(step)
+	check := request.Check
 	request.Check = func() (string, error) {
-		head, err := checkMainCapture(w)
+		head, err := check()
 		if err != nil {
 			fail(err)
-			return "", err
 		}
-		return head, nil
+		return head, err
 	}
-	request.LockRetry = captureLockRetry
 	request.OnEnd = func(rec driftengine.CaptureRecord) {
 		if rec.State != driftengine.CapturePassed {
 			fail(driftengine.FailedCaptureError(rec))
@@ -323,23 +285,6 @@ func runCaptureChild(cmd *cobra.Command) {
 	if releaseErr := release(); releaseErr != nil {
 		logger.Warn("drift: releasing the capture job failed", "error", releaseErr.Error())
 	}
-}
-
-// checkMainCapture checks the main capture's precondition against the current status, HEAD and dirty paths,
-// and returns the HEAD it checked.
-func checkMainCapture(w *worktree) (string, error) {
-	st, err := w.verbStatus()
-	if err != nil {
-		return "", err
-	}
-	head, branchPoint, dirty, err := w.gitFacts()
-	if err != nil {
-		return "", err
-	}
-	if err := driftengine.CheckMainCapture(st.Status, head, branchPoint, dirty); err != nil {
-		return "", err
-	}
-	return head, nil
 }
 
 // deferCmd returns the `drift defer` verb.

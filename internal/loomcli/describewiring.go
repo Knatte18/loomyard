@@ -3,6 +3,7 @@
 package loomcli
 
 import (
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
@@ -30,7 +31,7 @@ func describeTable(location *lymcwd.Location, geom weaverengine.Geometry, runSta
 	if err != nil {
 		return seatengine.Table{}, err
 	}
-	verdict, err := driftengine.Verdict(driftRecordsDeps(location))
+	verdict, err := driftengine.Verdict(driftcli.RecordsDeps(location))
 	if err != nil {
 		return seatengine.Table{}, err
 	}

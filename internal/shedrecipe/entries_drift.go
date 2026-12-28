@@ -73,7 +73,6 @@ func driftBaselineEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPr
 		{"Drift.CommitWithTrailers", d.CommitWithTrailers},
 		{"Drift.TrailerCommit", d.TrailerCommit},
 		{"Drift.FileAt", d.FileAt},
-		{"Drift.EndRoles", d.EndRoles},
 		{"Drift.StartCapture", d.StartCapture},
 		{"Drift.RunCapture", d.RunCapture},
 	})
@@ -185,7 +184,6 @@ func driftVerifyEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 		{"Drift.RecordsChangedSince", d.RecordsChangedSince},
 		{"Drift.RecordsCommitsSince", d.RecordsCommitsSince},
 		{"Drift.RecordsFileAt", d.RecordsFileAt},
-		{"Drift.EndRoles", d.EndRoles},
 		{"Drift.Compare", d.Compare},
 		{"Drift.ChangedFiles", d.ChangedFiles},
 		{"Drift.CommitMessages", d.CommitMessages},

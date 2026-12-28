@@ -1,5 +1,5 @@
-// driftwiring.go builds the seams the Drift rows use:
-// the run status, git facts, records commit, the expect and judge agents' tables, and the capture and compare runs.
+// driftwiring.go builds the drift engine's seams that need a run's own state, over the ones its worktree alone decides:
+// the run status, the branch point, the reads of the task's commits and records, and the expect and judge agents' tables.
 // No seam may open the fabric or read a file before it is called, since wire also runs for status and pause.
 
 package loomcli
@@ -14,17 +14,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -32,23 +30,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pacedwait"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
-)
-
-const (
-	// driftCaptureRecordWait bounds how long a detached capture start waits for its child's running record.
-	driftCaptureRecordWait = 30 * time.Second
-	// driftCaptureRecordPoll is the interval a detached capture start reads that record at.
-	driftCaptureRecordPoll = 50 * time.Millisecond
-	// driftCaptureLockRetry bounds how long a capture retries a capture lock a reader's probe holds.
-	driftCaptureLockRetry = 2 * time.Second
-	// driftCompareLockRetry bounds how long a compare retries a compare marker a reader's probe holds.
-	driftCompareLockRetry = 2 * time.Second
 )
 
 // driftTables carries the values the expect and judge agents' tables are built from.
@@ -67,32 +53,6 @@ type driftTables struct {
 	rows []string
 	// runID is the run's id.
 	runID string
-	// endRoles ends this worktree's live strands of the told roles.
-	endRoles func(roles []string) error
-}
-
-// driftRecordsDeps builds the drift Deps for a verdict.
-// Its seams read only the committed drift records over location's worktree.
-func driftRecordsDeps(location *lymcwd.Location) driftengine.Deps {
-	return driftengine.Deps{
-		Paths: driftengine.NewPaths(location.AnchorPath()),
-		TrailerCommit: func(key string, newest bool) (fabriclayout.TrailerCommit, bool, error) {
-			return fabricengine.FindTrailerCommit(location, key, newest)
-		},
-		FileAt: func(rev, relPath string) ([]byte, bool, error) {
-			return fabricengine.AnchoredFileAt(location, rev, relPath)
-		},
-	}
-}
-
-// driftRecordsCommit returns the seam that commits the told anchor-relative drift paths of location's worktree.
-// The commit is one records commit carrying the told trailers.
-func driftRecordsCommit(location *lymcwd.Location) func(relPaths []string, trailers []fabriclayout.Trailer) error {
-	return func(relPaths []string, trailers []fabriclayout.Trailer) error {
-		message := fmt.Sprintf("loom: drift records for %s", seedSlug(location.WorktreeName))
-		_, _, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(""), location, relPaths, message, trailers, fabricengine.EnvSyncOptions())
-		return err
-	}
 }
 
 // driftJudgeSessionOpen returns the seam that reports whether location's scope record holds an open judge session.
@@ -116,12 +76,8 @@ func driftJudgeSessionOpen(location *lymcwd.Location) func() (bool, error) {
 // The config seam answers the loaded config, read at each call.
 // The seat runner, clock, gate findings file and review base are left unset for the caller to fill.
 func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tables driftTables) driftengine.Deps {
-	paths := driftengine.NewPaths(location.AnchorPath())
-	pool, waitDir := hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath())
-	config := func() (driftengine.Config, error) {
-		return driftengine.LoadConfig(fabricengine.ConfigDirs(location))
-	}
-	status := func() (shedengine.Status, error) {
+	deps := driftcli.WorktreeDeps(location)
+	deps.Status = func() (shedengine.Status, error) {
 		st, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
 		if err != nil {
 			return shedengine.Status{}, err
@@ -131,194 +87,121 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 		}
 		return st, nil
 	}
-	head := func() (string, error) {
+	deps.BranchPoint = pairMergeBase(location)
+	deps.DirtyPaths = func() ([]string, error) { return fabricengine.SourceDirtyPaths(location) }
+	// The judge's asks go to the orch that parent notifications are routed to.
+	deps.JudgeParent = &driftengine.JudgeParentSeat{
+		Files:   burlerengine.ParentReviewFilesOf(location.AnchorPath()),
+		Slug:    seedSlug(location.WorktreeName),
+		Resolve: func() (string, bool, error) { return orchcli.ParentStrand(location) },
+		Post: func(strand, line string) error {
+			return orchcli.PostAsProgram(location, strand, loomProgram, line, creelengine.PostTags{Run: location.WorktreeName})
+		},
+	}
+	deps.Rows = tables.rows
+	deps.Commit = func(relPaths []string) error {
+		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, relPaths, fmt.Sprintf("loom: drift records for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+		return err
+	}
+	deps.CommitsSince = func(base string) ([]string, error) {
+		fabric, err := fabricengine.Open(location)
+		if err != nil {
+			return nil, err
+		}
+		return fabric.CommitLog(base, "HEAD")
+	}
+	deps.ChangedFiles = func(base string) ([]fabriclayout.FileDiff, error) {
+		fabric, err := fabricengine.Open(location)
+		if err != nil {
+			return nil, err
+		}
+		return fabric.CommittedFileDiffs(base)
+	}
+	deps.RangeDiff = func(base string) (string, error) {
 		fabric, err := fabricengine.Open(location)
 		if err != nil {
 			return "", err
 		}
-		return fabric.HeadSHA()
+		return fabric.ReadCommittedDiff(base)
 	}
-	branchPoint := pairMergeBase(location)
-	dirtyPaths := func() ([]string, error) { return fabricengine.SourceDirtyPaths(location) }
-	checkMain := func() (string, error) {
-		st, err := status()
+	deps.CommitMessages = func(base string) ([]string, error) {
+		fabric, err := fabricengine.Open(location)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		headSHA, err := head()
-		if err != nil {
-			return "", err
-		}
-		base, err := branchPoint()
-		if err != nil {
-			return "", err
-		}
-		dirty, err := dirtyPaths()
-		if err != nil {
-			return "", err
-		}
-		if err := driftengine.CheckMainCapture(st, headSHA, base, dirty); err != nil {
-			return "", err
-		}
-		return headSHA, nil
+		return fabric.CommitMessages(base, "HEAD")
 	}
-	stepOf := func(name string) (driftengine.CommandStep, error) {
-		cfg, err := config()
+	deps.ExpectTable = func(listing string) (seatengine.Table, error) {
+		cfg, err := deps.Config()
 		if err != nil {
-			return driftengine.CommandStep{}, err
+			return seatengine.Table{}, err
 		}
-		return cfg.StepWithHubEnv(name, fabricengine.ConfigDirs(location))
+		scope, _, err := driftengine.ReadScope(deps.Paths)
+		if err != nil {
+			return seatengine.Table{}, err
+		}
+		mode := scope.Diff
+		if mode == "" {
+			mode = cfg.Diff
+		}
+		return driftengine.ExpectTable(driftengine.ExpectInputs{
+			Subject:            tables.subject,
+			Slug:               tables.slug,
+			DecisionRecordPath: tables.decisionRecordPath,
+			PlanDir:            tables.planDir,
+			BaselineDir:        deps.Paths.BaselineDir,
+			ListingPath:        listing,
+			ExpectedPath:       deps.Paths.Expected,
+			DiffMode:           mode,
+		}, cfg, tables.registry)
 	}
-
-	return driftengine.Deps{
-		Paths:        paths,
-		WorktreeRoot: location.WorktreePath(),
-		Config:       config,
-		Status:       status,
-		// The judge's asks go to the orch that parent notifications are routed to.
-		JudgeParent: &driftengine.JudgeParentSeat{
-			Files:   burlerengine.ParentReviewFilesOf(location.AnchorPath()),
-			Slug:    seedSlug(location.WorktreeName),
-			Resolve: func() (string, bool, error) { return orchcli.ParentStrand(location) },
-			Post: func(strand, line string) error {
-				return orchcli.PostAsProgram(location, strand, loomProgram, line, creelengine.PostTags{Run: location.WorktreeName})
-			},
-		},
-		Rows:        tables.rows,
-		Head:        head,
-		BranchPoint: branchPoint,
-		DirtyPaths:  dirtyPaths,
-		Commit: func(relPaths []string) error {
-			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, relPaths, fmt.Sprintf("loom: drift records for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
-			return err
-		},
-		CommitWithTrailers: driftRecordsCommit(location),
-		TrailerCommit: func(key string, newest bool) (fabriclayout.TrailerCommit, bool, error) {
-			return fabricengine.FindTrailerCommit(location, key, newest)
-		},
-		FileAt: func(rev, relPath string) ([]byte, bool, error) {
-			return fabricengine.AnchoredFileAt(location, rev, relPath)
-		},
-		CommitsSince: func(base string) ([]string, error) {
-			fabric, err := fabricengine.Open(location)
-			if err != nil {
-				return nil, err
-			}
-			return fabric.CommitLog(base, "HEAD")
-		},
-		ChangedFiles: func(base string) ([]fabriclayout.FileDiff, error) {
-			fabric, err := fabricengine.Open(location)
-			if err != nil {
-				return nil, err
-			}
-			return fabric.CommittedFileDiffs(base)
-		},
-		RangeDiff: func(base string) (string, error) {
-			fabric, err := fabricengine.Open(location)
-			if err != nil {
-				return "", err
-			}
-			return fabric.ReadCommittedDiff(base)
-		},
-		CommitMessages: func(base string) ([]string, error) {
-			fabric, err := fabricengine.Open(location)
-			if err != nil {
-				return nil, err
-			}
-			return fabric.CommitMessages(base, "HEAD")
-		},
-		ExpectTable: func(listing string) (seatengine.Table, error) {
-			cfg, err := config()
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			scope, _, err := driftengine.ReadScope(paths)
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			mode := scope.Diff
-			if mode == "" {
-				mode = cfg.Diff
-			}
-			return driftengine.ExpectTable(driftengine.ExpectInputs{
-				Subject:            tables.subject,
-				Slug:               tables.slug,
-				DecisionRecordPath: tables.decisionRecordPath,
-				PlanDir:            tables.planDir,
-				BaselineDir:        paths.BaselineDir,
-				ListingPath:        listing,
-				ExpectedPath:       paths.Expected,
-				DiffMode:           mode,
-			}, cfg, tables.registry)
-		},
-		JudgeTable: func(request string) (seatengine.Table, error) {
-			cfg, err := config()
-			if err != nil {
-				return seatengine.Table{}, err
-			}
-			return driftengine.JudgeTable(driftengine.JudgeInputs{
-				Subject:            tables.subject,
-				Slug:               tables.slug,
-				DecisionRecordPath: tables.decisionRecordPath,
-				RequestPath:        request,
-				JudgementPath:      paths.Judgement,
-			}, cfg, tables.registry)
-		},
-		Checkouts: func() (fabriclayout.CheckoutState, fabriclayout.CheckoutState, error) {
-			return fabricengine.CheckoutStates(location)
-		},
-		RecordsChangedSince: func(rev string) ([]string, error) {
-			return fabricengine.RecordsPathsChangedSince(location, rev)
-		},
-		RecordsCommitsSince: recordsCommitsSince(location),
-		RecordsFileAt: func(rev, relPath string) ([]byte, bool, error) {
-			return fabricengine.RecordsFileAt(location, rev, relPath)
-		},
-		StartCapture: func() error {
-			executable, err := selfexec.LymBinary()
-			if err != nil {
-				return fmt.Errorf("drift: resolve this binary: %w", err)
-			}
-			_, err = driftengine.StartCapture(captureSpawnRequest(location, paths, executable))
-			return err
-		},
-		RunCapture: func(ctx context.Context) (driftengine.CaptureRecord, error) {
-			step, err := stepOf("capture")
-			if err != nil {
-				return driftengine.CaptureRecord{}, err
-			}
-			request := driftCaptureRequest(location, paths, pool, waitDir, step)
-			request.Check = checkMain
-			request.LockRetry = driftCaptureLockRetry
-			return driftengine.RunCapture(ctx, request)
-		},
-		CaptureCurrent: func(ctx context.Context) (driftengine.CurrentCapture, error) {
-			step, err := stepOf("capture")
-			if err != nil {
-				return driftengine.CurrentCapture{}, err
-			}
-			request := driftCaptureRequest(location, paths, pool, waitDir, step)
-			return driftengine.CaptureCurrent(ctx, request)
-		},
-		Sleep: pacedwait.Sleep,
-		Compare: func(ctx context.Context) (driftengine.CompareResult, error) {
-			step, err := stepOf("compare")
-			if err != nil {
-				return driftengine.CompareResult{}, err
-			}
-			request := driftCompareRequest(location, paths, pool, waitDir, step)
-			request.LockRetry = driftCompareLockRetry
-			return driftengine.RunCompare(ctx, request)
-		},
-		JudgeSnapshotDir: driftengine.JudgeSnapshotDir(fabriclayout.HubScratchDir(location.HubPath), seedSlug(location.WorktreeName)),
-		LoomRecordsDirs:  loomRecordsDirs(location, tables.runID),
-		DecisionRecord:   tables.decisionRecordPath,
-		LockDecisionRecord: func() (func() error, error) {
-			return holdDecisionLock(tables.decisionRecordPath)
-		},
-		ReplacedDecisionRecord: replacedDecisionRecord(location, tables.decisionRecordPath),
-		EndRoles:               tables.endRoles,
+	deps.JudgeTable = func(request string) (seatengine.Table, error) {
+		cfg, err := deps.Config()
+		if err != nil {
+			return seatengine.Table{}, err
+		}
+		return driftengine.JudgeTable(driftengine.JudgeInputs{
+			Subject:            tables.subject,
+			Slug:               tables.slug,
+			DecisionRecordPath: tables.decisionRecordPath,
+			RequestPath:        request,
+			JudgementPath:      deps.Paths.Judgement,
+		}, cfg, tables.registry)
 	}
+	deps.Checkouts = func() (fabriclayout.CheckoutState, fabriclayout.CheckoutState, error) {
+		return fabricengine.CheckoutStates(location)
+	}
+	deps.RecordsChangedSince = func(rev string) ([]string, error) {
+		return fabricengine.RecordsPathsChangedSince(location, rev)
+	}
+	deps.RecordsCommitsSince = recordsCommitsSince(location)
+	deps.RecordsFileAt = func(rev, relPath string) ([]byte, bool, error) {
+		return fabricengine.RecordsFileAt(location, rev, relPath)
+	}
+	deps.StartCapture = func() error {
+		executable, err := selfexec.LymBinary()
+		if err != nil {
+			return fmt.Errorf("drift: resolve this binary: %w", err)
+		}
+		_, err = driftengine.StartCapture(driftcli.SpawnRequest(location, executable))
+		return err
+	}
+	deps.RunCapture = func(ctx context.Context) (driftengine.CaptureRecord, error) {
+		request, err := driftcli.MainCaptureRequest(location, deps)
+		if err != nil {
+			return driftengine.CaptureRecord{}, err
+		}
+		request.InheritedSlot = os.Getenv(gateslot.InheritEnv)
+		return driftengine.RunCapture(ctx, request)
+	}
+	deps.Sleep = pacedwait.Sleep
+	deps.LoomRecordsDirs = loomRecordsDirs(location, tables.runID)
+	deps.DecisionRecord = tables.decisionRecordPath
+	deps.LockDecisionRecord = func() (func() error, error) {
+		return holdDecisionLock(tables.decisionRecordPath)
+	}
+	deps.ReplacedDecisionRecord = replacedDecisionRecord(location, tables.decisionRecordPath)
+	return deps
 }
 
 // recordsCommitsSince returns the seam that lists the records commits of location's worktree made since a revision.
@@ -379,36 +262,6 @@ func replacedDecisionRecord(location *lymcwd.Location, recordPath string) func(s
 	}
 }
 
-// strandRoleStopper returns the seam that ends the chairs of the told roles.
-// status reads this worktree's own strand table, and stop ends one strand by guid.
-// The table is read at call time.
-// A strand is stopped when its role is exactly one of the told roles, so a numbered form of one is kept.
-// It must also not be retiring, and be either live or an own-window strand whose pane is present.
-func strandRoleStopper(
-	status func() (reedengine.StatusResult, error),
-	stop func(guid string) error,
-) func(roles []string) error {
-	return func(roles []string) error {
-		result, err := status()
-		if err != nil {
-			return err
-		}
-		for _, strand := range result.Strands {
-			if !(strand.Live || strand.OwnWindow && strand.Present) || strand.Retiring {
-				continue
-			}
-			name, err := agentname.Parse(strand.Name)
-			if err != nil || !slices.Contains(roles, name.Role) {
-				continue
-			}
-			if err := stop(strand.GUID); err != nil {
-				return fmt.Errorf("loomcli: stop the strand %s: %w", strand.GUID, err)
-			}
-		}
-		return nil
-	}
-}
-
 // loomRecordsDirs returns the records paths loom itself writes during a row.
 // The paths are relative to the records checkout's root, slash-separated, and each sits under the location's anchor.
 // They cover the run's shed directory and the usage directory every session of the run records into.
@@ -417,55 +270,6 @@ func loomRecordsDirs(location *lymcwd.Location, runID string) []string {
 	underAnchor := func(rel string) string { return filepath.ToSlash(filepath.Join(location.AnchorRel, rel)) }
 	friction := underAnchor(loomengine.LoomFrictionDirRel())
 	return []string{underAnchor(shedrun.RunDirRel(location, runID)), underAnchor(shedrun.UsageDirRel()), friction, friction + "-"}
-}
-
-// driftCaptureRequest describes a capture of step over location's worktree.
-// The caller completes it with its precondition and lock bound.
-// A relative step dir is joined onto the worktree root, and a step with no dir runs in the anchored directory.
-// InheritedSlot is the slot held by the gate this process runs inside, as the process environment names it.
-func driftCaptureRequest(location *lymcwd.Location, paths driftengine.Paths, pool *gateslot.Pool, waitDir string, step driftengine.CommandStep) driftengine.CaptureRequest {
-	return driftengine.CaptureRequest{
-		Paths:         paths,
-		WorktreeDir:   location.WorktreePath(),
-		AnchorDir:     location.AnchorPath(),
-		Step:          step,
-		Pool:          pool,
-		WaitDir:       waitDir,
-		InheritedSlot: os.Getenv(gateslot.InheritEnv),
-		Timeout:       time.Duration(step.TimeoutMin) * time.Minute,
-		Now:           time.Now,
-	}
-}
-
-// driftCompareRequest describes a compare of step over location's worktree.
-// The caller completes it with its lock bound.
-// A relative step dir is joined onto the worktree root, and a step with no dir runs in the anchored directory.
-func driftCompareRequest(location *lymcwd.Location, paths driftengine.Paths, pool *gateslot.Pool, waitDir string, step driftengine.CommandStep) driftengine.CompareRequest {
-	return driftengine.CompareRequest{
-		Paths:       paths,
-		WorktreeDir: location.WorktreePath(),
-		AnchorDir:   location.AnchorPath(),
-		Step:        step,
-		Pool:        pool,
-		WaitDir:     waitDir,
-		Timeout:     time.Duration(step.TimeoutMin) * time.Minute,
-		Now:         time.Now,
-	}
-}
-
-// captureSpawnRequest describes the start of the detached capture child of executable over location.
-// The child runs in the anchored directory, since every lym verb resolves its worktree from a cwd equal to it.
-func captureSpawnRequest(location *lymcwd.Location, paths driftengine.Paths, executable string) driftengine.SpawnRequest {
-	return driftengine.SpawnRequest{
-		Executable: executable,
-		AnchorDir:  location.AnchorPath(),
-		Paths:      paths,
-		RunProcDir: fabriclayout.RunProcDir(location.HubPath),
-		Owner:      location.WorktreeName,
-		WaitDir:    gateslot.WaitDir(location.AnchorPath()),
-		RecordWait: driftCaptureRecordWait,
-		Poll:       driftCaptureRecordPoll,
-	}
 }
 
 // weaverDriftAmendments returns the seam that reads the parent's drift amendments from the scope record at location.

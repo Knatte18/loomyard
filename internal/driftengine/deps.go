@@ -16,7 +16,7 @@ import (
 )
 
 // Deps holds the seams the Drift producers read.
-// A producer reports a nil seam by its field name.
+// A producer reads only some of them, and each it reads must be set unless its field says what nil means.
 type Deps struct {
 	// Paths are the drift paths of the task's anchor root.
 	Paths Paths
@@ -73,8 +73,6 @@ type Deps struct {
 	// RecordsFileAt reads a path, relative to the records checkout's root, as the records commit rev stored it.
 	// found is false when the commit lacks it.
 	RecordsFileAt func(rev, relPath string) (data []byte, found bool, err error)
-	// EndRoles ends every live strand of this worktree whose role is exactly one of the told roles, and none of any other role.
-	EndRoles func(roles []string) error
 	// JudgeSnapshotDir is the directory the snapshot of both checkouts is kept in.
 	JudgeSnapshotDir string
 	// LoomRecordsDirs are the records paths the run itself writes during a row, relative to the records checkout's root:

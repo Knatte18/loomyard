@@ -34,16 +34,6 @@ func NewDriftAwait(name string, deps Deps) *DriftAwait {
 // Otherwise it is stuck, and its reason names the ways forward.
 func (p *DriftAwait) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps
-	err := requireSeams(p.name,
-		seam{"Config", d.Config != nil},
-		seam{"Head", d.Head != nil},
-		seam{"BranchPoint", d.BranchPoint != nil},
-		seam{"Commit", d.Commit != nil},
-		seam{"Sleep", d.Sleep != nil},
-	)
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
 	if outcome, pointer, stop := passWhenSwitchedOff(d.Config); stop {
 		return outcome, pointer, nil
 	}

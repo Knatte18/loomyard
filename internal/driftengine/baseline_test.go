@@ -78,18 +78,6 @@ func TestDriftBaseline(t *testing.T) {
 			},
 		},
 		{
-			name: "a live chair of either removed role is ended before the scope is recorded",
-			want: shedengine.Done, wantStarts: 1,
-			check: func(t *testing.T, f *baselineFixture) {
-				if want := [][]string{{"drift-baseline", "drift-verify"}}; !slices.EqualFunc(f.endedRoles, want, slices.Equal) {
-					t.Errorf("ended roles = %v; want %v", f.endedRoles, want)
-				}
-				if !slices.Equal(f.scopeAtEnd, []bool{false}) {
-					t.Errorf("scope recorded when the chairs were ended = %v; want none yet", f.scopeAtEnd)
-				}
-			},
-		},
-		{
 			name: "awaited_at set takes no capture",
 			setup: func(f *baselineFixture) {
 				f.seedScopeRecord(ScopeRecord{Scope: ScopeFull, AwaitedAt: "2026-01-01T00:00:00Z", Deferred: true})
@@ -215,11 +203,6 @@ func TestDriftBaseline(t *testing.T) {
 			},
 			want:       shedengine.Done,
 			wantReason: []string{"drift.enabled = false"},
-			check: func(t *testing.T, f *baselineFixture) {
-				if len(f.endedRoles) != 0 {
-					t.Errorf("ended roles = %v; want none while drift is off", f.endedRoles)
-				}
-			},
 		},
 		{
 			name:       "a drift config that fails to load is Stuck naming lym loom resume",

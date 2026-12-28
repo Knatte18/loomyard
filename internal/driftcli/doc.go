@@ -8,6 +8,14 @@
 // `capture`, `amend`, `defer` and `status` carry the operator audience, and `capture-child` the internal one.
 // The envelope carries a verb's result under its own name.
 //
+// # Shared seams
+//
+// The package exports the seams and requests built over one worktree:
+// `RecordsDeps`, `WorktreeDeps`, `MainCaptureRequest` and `SpawnRequest`.
+// They hold the one set of time limits and the one precondition of a main capture.
+// The run status, the branch point and the dirty paths are the caller's own.
+// A verb measures the branch point from the parent branch the origin record names, for a review pair too.
+//
 // # Capture
 //
 // `capture` starts `<this binary> drift capture-child`, which runs the main capture,

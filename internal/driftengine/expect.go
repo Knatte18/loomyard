@@ -52,24 +52,7 @@ func NewDriftExpect(name string, row Row, expectation shuttleengine.GateEntry, d
 // A Done seals expected.yaml, adding the baseline digest as a second trailer when no commit has recorded it yet.
 // An exhausted `expectation` entry is the shed's Stuck, and its resume spawns the agent again.
 func (p *DriftExpect) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	d := p.deps
-	err := requireSeams(p.name,
-		seam{"Config", d.Config != nil},
-		seam{"Head", d.Head != nil},
-		seam{"CommitsSince", d.CommitsSince != nil},
-		seam{"CommitWithTrailers", d.CommitWithTrailers != nil},
-		seam{"TrailerCommit", d.TrailerCommit != nil},
-		seam{"FileAt", d.FileAt != nil},
-		seam{"Seats", d.Seats != nil},
-		seam{"ExpectTable", d.ExpectTable != nil},
-	)
-	if err == nil && p.expectation.Gate == nil {
-		err = fmt.Errorf("drift: %s is wired without an expectation gate entry", p.name)
-	}
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
-	if outcome, pointer, stop := passWhenSwitchedOff(d.Config); stop {
+	if outcome, pointer, stop := passWhenSwitchedOff(p.deps.Config); stop {
 		return outcome, pointer, nil
 	}
 	return p.pass(ctx)

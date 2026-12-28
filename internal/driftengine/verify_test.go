@@ -30,7 +30,7 @@ import (
 type fakeChair struct{}
 
 func (fakeChair) StrandGUID() string { return "guid" }
-func (fakeChair) StrandName() string { return "ly:task:drift-verify" }
+func (fakeChair) StrandName() string { return "ly:task:drift-judge" }
 func (fakeChair) RunDir() string     { return "" }
 func (fakeChair) SessionState() (shuttleengine.RunSessionState, error) {
 	return shuttleengine.RunSessionState{}, nil
@@ -295,15 +295,15 @@ func noJudgeRows() []verifyCase {
 		noJudge("a waiver", func(s *ScopeRecord) { s.WaivedAt, s.WaivedReason = checkedAt, "no profile" }, "no profile"),
 		noJudge("the head of the last pass with no amendment since", func(s *ScopeRecord) { s.LastPassHead = "code-head-0" }, "code-head-0"),
 		{
-			name: "drift switched off ends no chair and makes no commit",
+			name: "drift switched off makes no commit and no capture",
 			seed: func(_ *testing.T, a *askingJudge) {
 				a.seedChanged(expectsY)
 				commits = len(a.store.commits)
 				a.config.Enabled = false
 			},
 			passes: []verifyPass{{reason: "drift.enabled = false", check: func(t *testing.T, a *askingJudge, _ string) {
-				if len(a.endedRoles) != 0 || len(a.store.commits) != commits || a.captures != 0 {
-					t.Errorf("ended %v, %d new commits, %d captures; want none", a.endedRoles, len(a.store.commits)-commits, a.captures)
+				if len(a.store.commits) != commits || a.captures != 0 {
+					t.Errorf("%d new commits, %d captures; want none", len(a.store.commits)-commits, a.captures)
 				}
 			}}},
 		},
@@ -406,9 +406,6 @@ func rulingRows() []verifyCase {
 				}
 				if len(judged.Tuples) != wantTuples || scope.LastCheck.Reused != wantReused || scope.LastCheck.Expected != 1 {
 					t.Errorf("%d stored tuples and %d reused in %+v; want %d and %d", len(judged.Tuples), scope.LastCheck.Reused, scope.LastCheck, wantTuples, wantReused)
-				}
-				if !reflect.DeepEqual(a.endedRoles, [][]string{{"drift-baseline", "drift-verify"}}) {
-					t.Errorf("ended roles = %v; want the removed agents' roles once", a.endedRoles)
 				}
 			}}},
 		}

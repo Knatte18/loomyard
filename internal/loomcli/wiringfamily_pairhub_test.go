@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -167,7 +168,7 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 			t.Fatalf("DriftVerdict() with no scope record = %q, %v; want an empty section and nil", got, err)
 		}
 
-		records := driftRecordsDeps(location)
+		records := driftcli.RecordsDeps(location)
 		records.CommitWithTrailers = func(relPaths []string, trailers []fabriclayout.Trailer) error {
 			_, _, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(location.HubPath), location, relPaths, "seed the drift records", trailers, fabricengine.SyncOptions{})
 			return err

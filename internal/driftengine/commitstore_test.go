@@ -183,9 +183,6 @@ type baselineFixture struct {
 	runs    int
 	sleeps  []time.Duration
 	commits [][]string
-	// endedRoles holds the roles of each call of EndRoles, and scopeAtEnd whether a scope was recorded when it was called.
-	endedRoles [][]string
-	scopeAtEnd []bool
 }
 
 // newBaselineFixture returns a fixture whose HEAD is on the branch point and whose capture is declared.
@@ -218,12 +215,6 @@ func newBaselineFixture(t *testing.T) *baselineFixture {
 		return nil
 	}
 	d.Seats = f.seats
-	d.EndRoles = func(roles []string) error {
-		f.endedRoles = append(f.endedRoles, slices.Clone(roles))
-		_, found, err := ReadScope(f.paths)
-		f.scopeAtEnd = append(f.scopeAtEnd, found)
-		return err
-	}
 	d.StartCapture = func() error {
 		f.starts++
 		return f.startErr
@@ -548,8 +539,6 @@ type verifyFixture struct {
 	// caseRulings is the ruling the judge gives each failing case by name.
 	compare     CompareResult
 	caseRulings map[string]Ruling
-	// endedRoles holds the roles of each call of EndRoles.
-	endedRoles [][]string
 	// liveChair is whether a probe finds the judge's chair.
 	liveChair bool
 	// codeCheckout and recordsCheckout are the two fake checkouts, and recordsChanged is what RecordsChangedSince answers.
@@ -662,10 +651,6 @@ func newVerifyFixture(t *testing.T) *verifyFixture {
 			return nil, false, nil
 		}
 		return storeFileAt(rev, relPath)
-	}
-	d.EndRoles = func(roles []string) error {
-		f.endedRoles = append(f.endedRoles, slices.Clone(roles))
-		return nil
 	}
 	d.BranchPoint = func() (string, error) { return "branch-point", nil }
 	d.ReviewBase = func() (string, error) { return f.reviewBase, nil }

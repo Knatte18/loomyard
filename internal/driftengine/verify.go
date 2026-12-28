@@ -58,8 +58,7 @@ func NewDriftVerify(name string, row Row, judgement shuttleengine.GateEntry, dep
 
 // Call runs one Drift-Verify pass.
 // With drift switched off it is Done at once.
-// Otherwise it first ends the live chairs of the removed drift-baseline and drift-verify agents.
-// It then runs these steps in order, each ending the pass when it answers:
+// Otherwise it runs these steps in order, each ending the pass when it answers:
 // no scope record, scope off, a deferred capture, a waiver and a head already checked with no amendment since are Done;
 // a records mismatch, a capture that never counted and a baseline that is missing or edited are a Stuck for the parent;
 // an open judge session whose checkouts changed since, or whose snapshot is gone under a live chair, is a Stuck;
@@ -78,37 +77,8 @@ func NewDriftVerify(name string, row Row, judgement shuttleengine.GateEntry, dep
 // A Stuck that names `lym drift defer` carries DeferHaltPrefix right after it.
 // An exhausted `judgement` entry is the shed's Stuck, and its resume respawns the judge under the same spawn id.
 func (p *DriftVerify) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	d := p.deps
-	err := requireSeams(p.name,
-		seam{"Config", d.Config != nil},
-		seam{"Status", d.Status != nil},
-		seam{"Head", d.Head != nil},
-		seam{"Seats", d.Seats != nil},
-		seam{"CommitWithTrailers", d.CommitWithTrailers != nil},
-		seam{"TrailerCommit", d.TrailerCommit != nil},
-		seam{"FileAt", d.FileAt != nil},
-		seam{"CaptureCurrent", d.CaptureCurrent != nil},
-		seam{"JudgeTable", d.JudgeTable != nil},
-		seam{"Checkouts", d.Checkouts != nil},
-		seam{"RecordsChangedSince", d.RecordsChangedSince != nil},
-		seam{"RecordsCommitsSince", d.RecordsCommitsSince != nil},
-		seam{"RecordsFileAt", d.RecordsFileAt != nil},
-		seam{"EndRoles", d.EndRoles != nil},
-		seam{"ChangedFiles", d.ChangedFiles != nil},
-		seam{"CommitMessages", d.CommitMessages != nil},
-		seam{"RangeDiff", d.RangeDiff != nil},
-	)
-	if err == nil && p.judgement.Gate == nil {
-		err = fmt.Errorf("drift: %s is wired without a judgement gate entry", p.name)
-	}
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
-	if outcome, pointer, stop := passWhenSwitchedOff(d.Config); stop {
+	if outcome, pointer, stop := passWhenSwitchedOff(p.deps.Config); stop {
 		return outcome, pointer, nil
-	}
-	if err := d.EndRoles([]string{baselineRole, verifyRole}); err != nil {
-		return "", shedengine.OutputPointer{}, fmt.Errorf("drift: %s: end the chairs of the removed drift agents: %w", p.name, err)
 	}
 	return p.pass(ctx)
 }

@@ -1028,7 +1028,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		subject:            driftengine.SubjectDecisionRecord,
 		slug:               seedSlug(location.WorktreeName),
 		decisionRecordPath: loomengine.DiscussionDecisionRecord(location),
-		endRoles:           strandRoleStopper(reedEngine.Status, runner.StopStrand),
 	})
 	// One value feeds both, so Drift lists the range the Code-Review rubric reads, from the same base.
 	// It is nil for a standalone run, which records no parent branch and lists no file.

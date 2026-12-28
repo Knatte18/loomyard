@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -229,8 +230,7 @@ func recordsGotoSnapshotStep(t *testing.T, hub *hubforge.Hub) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
 	}
-	deps := driftRecordsDeps(location)
-	deps.CommitWithTrailers = driftRecordsCommit(location)
+	deps := driftcli.RecordsDeps(location)
 	err = driftengine.WriteRecords(deps, func(scope *driftengine.ScopeRecord, _ *driftengine.JudgedRecord) error {
 		scope.Scope = driftengine.ScopeFull
 		scope.JudgeSession = driftengine.SessionMark{Open: true, OpenedAt: "2026-01-01T00:00:00Z", SpawnID: "judge-1"}

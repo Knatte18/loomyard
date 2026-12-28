@@ -7,6 +7,7 @@ package loomcli
 import (
 	"errors"
 
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
@@ -49,9 +50,7 @@ func (c *loomCLI) reopenJudgeWindowAfterGoto(target string) error {
 	if !gotoRows.ReopensJudgeWindow(target) {
 		return nil
 	}
-	deps := driftRecordsDeps(c.location)
-	deps.CommitWithTrailers = driftRecordsCommit(c.location)
-	if err := driftengine.ReopenJudgeWindow(deps); err != nil {
+	if err := driftengine.ReopenJudgeWindow(driftcli.RecordsDeps(c.location)); err != nil {
 		return gotoRows.JudgeWindowRefusal(target, err, errors.Is(err, driftengine.ErrRecordsDiffer))
 	}
 	return nil

@@ -17,12 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// The roles of the retired Drift-Baseline and Drift-Verify agents, for ending their live seats.
-const (
-	baselineRole = "drift-baseline"
-	verifyRole   = "drift-verify"
-)
-
 // The expect agent's role and the stencil that opens it.
 const (
 	expectRole        = "drift-expect"

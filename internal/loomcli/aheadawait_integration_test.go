@@ -22,6 +22,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/driftcli"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -379,7 +380,7 @@ func (a *awaitHub) recaptureAfterTheMerge(t *testing.T) {
 		// The wiring starts the running binary, which under go test is the test binary, so the start is told here.
 		bin := lymbin.Build(t)
 		deps.StartCapture = func() error {
-			_, err := driftengine.StartCapture(captureSpawnRequest(a.location, paths, bin))
+			_, err := driftengine.StartCapture(driftcli.SpawnRequest(a.location, bin))
 			return err
 		}
 

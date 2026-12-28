@@ -742,7 +742,6 @@ func driftTestEnv(t *testing.T) Env {
 		RecordsChangedSince: func(string) ([]string, error) { return nil, nil },
 		RecordsCommitsSince: func(string) ([]driftengine.RecordsCommit, error) { return nil, nil },
 		RecordsFileAt:       func(string, string) ([]byte, bool, error) { return nil, false, nil },
-		EndRoles:            func([]string) error { return nil },
 		CaptureCurrent: func(context.Context) (driftengine.CurrentCapture, error) {
 			return driftengine.CurrentCapture{}, nil
 		},
