@@ -72,6 +72,7 @@ func TestHook(t *testing.T) {
 	remote, typed := promptrec.Remote, promptrec.Typed
 	backNotice := []sentNotice{{receiver: "hub:orch", body: "[slack relay] " + presentLine}}
 	question := readEntry(5, "hub:orch", "how is it going?")
+	startsRelay := []string{"ensure", "await"}
 	tests := []struct {
 		name        string
 		engine      string
@@ -92,9 +93,15 @@ func TestHook(t *testing.T) {
 		// goal makes the orch's beam work towards an approved goal at full auto.
 		goal bool
 		// wantLine is the line handed to the session, empty for no output.
-		wantLine      string
-		wantRefusal   []string
-		wantBack      bool
+		wantLine string
+		// wantAnswer holds fragments of the line handed to the session, for a row that sets no wantLine.
+		wantAnswer  []string
+		wantRefusal []string
+		wantBack    bool
+		// wantGone makes the operator, present before, away from the orch afterwards.
+		wantGone bool
+		// wantCalls lists the relay seams the hook reached.
+		wantCalls     []string
 		wantPosts     []sentPost
 		wantAnswered  int64
 		wantUndecided string
@@ -141,6 +148,26 @@ func TestHook(t *testing.T) {
 		{name: "StopOfATypedLinesTurnInAGoalProjectKeepsTheAway", stdin: transcribed(stopInput("done"), ""), strand: "hub:b:orch",
 			goal: true, transcript: typed.Line, undecided: typed.PromptID},
 		{name: "PromptFromOutsideTheOrchsPaneIsRefused", stdin: promptInput("hello"), outsidePane: true,
+			wantRefusal: []string{"outside the pane", "hub:orch"}},
+		{name: "AwayCommandTypedWhilePresentMakesThemAwayAndStartsTheRelay", stdin: promptInput("%lym away"), present: true, wantGone: true,
+			wantAnswer: []string{"`%lym away`", "lym ran it", "you are away from hub:orch", awayLine}, wantCalls: startsRelay},
+		{name: "AwayCommandThroughRemoteControlMakesThemAway", stdin: transcribed(promptInput("%lym away"), remote.PromptID),
+			transcript: remote.Line, present: true, wantGone: true, wantAnswer: []string{"lym ran it", awayLine}, wantCalls: startsRelay},
+		{name: "AwayCommandTypedWhileAwayKeepsTheAway", stdin: transcribed(promptInput(" %LYM Away "), typed.PromptID),
+			transcript: remote.Line + typed.Line, wantAnswer: []string{"lym ran it", awayLine}, wantCalls: startsRelay},
+		{name: "BackCommandEndsTheAway", stdin: promptInput("%lym back"), wantBack: true,
+			wantAnswer: []string{"`%lym back`", "lym ran it", "you are present at hub:orch", presentLine}},
+		{name: "StatusCommandKeepsTheAway", stdin: promptInput("%lym status"),
+			wantAnswer: []string{"`%lym status`", "lym ran it", "you are away from hub:orch", "app id is unknown"}},
+		{name: "UnknownCommandChangesNothingAndListsTheCommands", stdin: promptInput("%lym awya"),
+			wantAnswer: []string{"lym ran nothing", "`%lym away`", "`%lym back`", "`%lym status`"}},
+		{name: "CommandWithMoreWordsChangesNothing", stdin: promptInput("%lym back now"), wantAnswer: []string{"lym ran nothing"}},
+		{name: "ApproveCommandIsAnsweredAsSlackOnly", stdin: promptInput("%lym approve osl"),
+			wantAnswer: []string{"`%lym approve osl`", "lym ran nothing", "Slack alone"}},
+		{name: "CommandWithoutTheSignIsATypedLine", stdin: promptInput("lym away"), wantLine: presentLine, wantBack: true},
+		{name: "SignLaterInASentenceIsATypedLine", stdin: promptInput("what does %lym away do?"), wantLine: presentLine, wantBack: true},
+		{name: "InjectedCommandRunsNothing", stdin: promptInput(`[creel] inject #3 from "hub:impl": %lym back`), wantLine: awayLine},
+		{name: "CommandFromOutsideTheOrchsPaneIsRefused", stdin: promptInput("%lym back"), outsidePane: true,
 			wantRefusal: []string{"outside the pane", "hub:orch"}},
 		{name: "StopForwardsTheTrimmedAnswerToTheOperatorsMessageMarked", stdin: stopInput(" done "),
 			log: []creelengine.LogEntry{question}, wantPosts: []sentPost{{"hub:SLACK", "done", true}}, wantAnswered: 5},
@@ -189,6 +216,9 @@ func TestHook(t *testing.T) {
 					wantAway = append([]string{h.strand}, wantAway...)
 				}
 			}
+			if tt.wantGone {
+				wantAway = append([]string{h.strand}, wantAway...)
+			}
 			h.storeAway(otherOrch)
 			if tt.answered != 0 {
 				if err := h.geom.Away.MarkAnswered(h.strand, tt.answered); err != nil {
@@ -236,6 +266,15 @@ func TestHook(t *testing.T) {
 						t.Errorf("hook printed %q; want it to name %q", out, want)
 					}
 				}
+			} else if tt.wantAnswer != nil {
+				if code != 0 {
+					t.Errorf("hook = exit %d; want 0", code)
+				}
+				for _, want := range append([]string{`"additionalContext"`}, tt.wantAnswer...) {
+					if !strings.Contains(out, want) {
+						t.Errorf("hook printed %q; want it to hold %q", out, want)
+					}
+				}
 			} else {
 				want := ""
 				if tt.wantLine != "" {
@@ -252,6 +291,9 @@ func TestHook(t *testing.T) {
 			if err != nil || away.Answered != tt.wantAnswered || away.Undecided != tt.wantUndecided {
 				t.Errorf("answered message and undecided prompt = %d, %q, %v; want %d, %q",
 					away.Answered, away.Undecided, err, tt.wantAnswered, tt.wantUndecided)
+			}
+			if diff := cmp.Diff(tt.wantCalls, h.calls, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("seam calls mismatch (-want +got):\n%s", diff)
 			}
 			// A change at a prompt reaches the orch with the prompt itself, so only a turn end mails one.
 			if diff := cmp.Diff(tt.wantNotices, h.notices, cmp.AllowUnexported(sentNotice{}), cmpopts.EquateEmpty()); diff != "" {

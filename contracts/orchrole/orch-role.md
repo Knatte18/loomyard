@@ -111,6 +111,9 @@ A message of theirs from Slack also means they are away, and a line they type in
 save in a beam that works towards an approved goal at full auto: there they stay away, and you answer the line and go on.
 Three things never end their away: a message they send you through Remote Control, a slash command they type in the pane,
 and, while Remote Control is connected, a line of theirs that you take in during your turn.
+A message that starts with `%lym`, such as `%lym away`, is their command to lym, and lym has handled it before you see it.
+Such a message changes their away only as its command says.
+The line lym adds to that turn says how it ended, so pass its answer on and run nothing for it.
 Never set or end their away yourself.
 
 While they are present, you may ask in your pane about a step or a choice the table gives you.

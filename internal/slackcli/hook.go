@@ -1,4 +1,5 @@
 // hook.go implements the hidden `hook` verb for an orch session's prompt and turn-end hooks.
+// It takes the operator's commands to lym out of the prompts.
 // It ends the operator's away on a line they typed at the machine.
 // At every other turn's start it tells the orch of an away operator.
 // It also forwards the answer to the operator's Slack message while away.
@@ -6,6 +7,7 @@
 package slackcli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/slackengine"
@@ -50,8 +53,10 @@ func (c *slackCLI) hookCmd() *cobra.Command {
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `hook is what an orch session's prompt and turn-end hooks run, never an operator.
-It reads the named engine's hook input on standard input. It acts only while the
-operator is away from that orch.
+It reads the named engine's hook input on standard input.
+
+A prompt that opens with %lym is a command to lym: the hook runs %lym away, back
+and status, and no other. The rest happens only while the operator is away.
 
 On a prompt the operator typed into the orch's pane, it ends the away and prints
 the hook output that says so to the session. An away the beam inherited ends for
@@ -139,7 +144,11 @@ type originReader func(promptID string) shuttleengine.PromptOrigin
 // machineOrigin gives every prompt the machine as its origin.
 func machineOrigin(string) shuttleengine.PromptOrigin { return shuttleengine.PromptOriginMachine }
 
-// promptLine returns the line that tells the orch where the operator is as input's prompt is submitted.
+// promptLine returns the line for the orch as input's prompt is submitted: where the operator is.
+// A prompt that opens with the operator's sign is a command, which runs only from the pane of the orch strand,
+// and the line tells of it alone.
+// When the pane cannot be told, the command does not run and the line says so.
+// Such a prompt never ends the away as a typed line does.
 // The line is empty while the operator is present, and for a prompt that already carries it.
 // A prompt the operator typed at the machine into the orch's pane ends their away, unless the beam's goal keeps it.
 // One whose origin is not recorded yet leaves the away on and stays undecided;
@@ -151,6 +160,19 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, submitted, origin o
 	strand, orch, err := c.hookOrch()
 	if err != nil {
 		return "", err
+	}
+	if operatorcommand.IsAddressed(prompt) {
+		pane, unreadable := callerPane(c.pane())
+		switch {
+		case pane == strand:
+			return c.runPaneCommand(prompt), nil
+		case unreadable != "":
+			// The session gets a line instead of the error, since the hook's error never reaches the operator.
+			_ = warnHookFailure("the command was not run, since its pane could not be told", strand, errors.New(unreadable))
+			return paneCommandLine("a line that opens with `"+operatorcommand.Sign+"`", "lym ran nothing",
+				"lym could not tell whether it came from this orch's pane, since "+unreadable+"; send the command again"), nil
+		}
+		return "", warnHookFailure("the command came from outside the orch's pane and was not run", strand, outsidePaneRefusal(strand))
 	}
 	away, err := c.geom.Away.Read(orch)
 	if err != nil {
@@ -174,8 +196,7 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, submitted, origin o
 		return away.Line(), nil
 	}
 	if !c.runsInPane(strand) {
-		err := fmt.Errorf("slack: this runs outside the pane of the strand %s; way forward: none, only that orch session's hooks run `lym slack %s`", strand, hookVerb)
-		return "", warnHookFailure("the prompt came from outside the orch's pane; the operator stays away", strand, err)
+		return "", warnHookFailure("the prompt came from outside the orch's pane; the operator stays away", strand, outsidePaneRefusal(strand))
 	}
 	switch submitted(input.PromptID) {
 	case shuttleengine.PromptOriginRemote, shuttleengine.PromptOriginUntold:
@@ -184,6 +205,11 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, submitted, origin o
 		return away.Line(), c.markUndecided(strand, orch, input.PromptID)
 	}
 	return c.endAway(strand, orch, away)
+}
+
+// outsidePaneRefusal returns the refusal of a prompt handed in from outside the pane of strand.
+func outsidePaneRefusal(strand string) error {
+	return fmt.Errorf("slack: this runs outside the pane of the strand %s; way forward: none, only that orch session's hooks run `lym slack %s`", strand, hookVerb)
 }
 
 // runsInPane reports whether the process sits in the pane of the strand it claims.

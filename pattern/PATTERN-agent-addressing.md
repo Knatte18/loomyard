@@ -37,7 +37,7 @@ and otherwise with its slack button on and Slack set up.
   which only `<shortname>:SLACK` and `<shortname>:PEER` may call.
   It is stored once whichever carrier brings it, and stamped `(other machine, …)`.
 - It has authority only for the orch of a machine the operator named as trusted,
-  by `lym approve` for the relay and by `lym peer join --trust-orch` for a link, never by a peer link alone.
+  by `%lym approve` for the relay and by `lym peer join --trust-orch` for a link, never by a peer link alone.
 
 Held by the tests in `internal/creelengine`, `internal/creelcli` and `internal/slackengine`,
 by `TestStore_MachineInbound` for which carrier's mail is trusted,

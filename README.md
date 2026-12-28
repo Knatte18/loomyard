@@ -183,7 +183,7 @@ An orch can write to the orchs of another machine in two ways:
 - **A peer link** needs no Slack.
   The mail counts as untrusted data until the receiving machine names the sender with `lym peer join --trust-orch`.
 - **The Slack relay** needs no peer link. Each machine has its own Slack app,
-  and you [pair two machines](docs/slack-app.md#pairing-two-machines) by typing `lym approve` in a channel of each.
+  and you [pair two machines](docs/slack-app.md#pairing-two-machines) by typing `%lym approve` in a channel of each.
   Mail from an approved machine's orch is trusted.
 
 With both in place the link goes first, and the relay takes what the link has not delivered after two minutes.

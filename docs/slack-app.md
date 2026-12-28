@@ -66,24 +66,30 @@ run `lym slack start` in each to bring it back.
 Two machines exchange mail only when each has approved the other's app.
 Both apps, `lym-<machine>` for each machine, live in one workspace.
 
-1. Type `lym status` in an orch channel of each machine; the answer names that machine's app id.
-2. On each machine, type `lym approve <machine>` in an orch channel of that machine, naming the other machine.
+1. Type `%lym status` in an orch channel of each machine; the answer names that machine's app id.
+2. On each machine, type `%lym approve <machine>` in an orch channel of that machine, naming the other machine.
    When the other machine's bot is not named `lym-<machine>`, or two bots carry that name,
-   type `lym approve <machine> <app id>` with the app id read from the other machine's `lym status`.
-3. Type `lym revoke <machine>` in an orch channel to remove an approval.
+   type `%lym approve <machine> <app id>` with the app id read from the other machine's `%lym status`.
+3. Type `%lym revoke <machine>` in an orch channel to remove an approval.
 
-An orch channel refuses `lym approve` and `lym revoke` for the machine it belongs to;
+An orch channel refuses `%lym approve` and `%lym revoke` for the machine it belongs to;
 type the command in a channel of the other machine.
 
 ## Relay commands
 
-Every relay command opens with `lym`.
-`lym away` and `lym back` say whether you are away from the channel's orch or present at it,
-and `lym status` shows which, with the machine's app id.
-`lym approve` and `lym revoke` pair machines.
+A message is a command only when it starts with `%lym` and holds nothing but the command.
+`%lym away` and `%lym back` say whether you are away from the channel's orch or present at it,
+and `%lym status` shows which, with the machine's app id.
+`%lym approve` and `%lym revoke` pair machines.
 The relay answers each in the channel and forwards none to the orch;
-a `lym away` or `lym back` sends a notice to each orch whose state it changes,
+a `%lym away` or `%lym back` sends a notice to each orch whose state it changes,
 the channel's own and those of the beams below it that inherit their away.
-Every other message goes to the orch as written, a bare `status` or `approve it` included.
+Any other message that starts with `%lym` changes nothing: the relay answers it with the commands there are.
+Every other message goes to the orch as written, `lym away` and a sentence with `%lym` later in it included.
 While the orch's slack button is off, the relay instead answers such a message in the channel and does not forward it.
 The relay commands need no change to the manifest above.
+
+`%lym away`, `%lym back` and `%lym status` also work without Slack,
+typed in an orch's pane or sent to its session through Remote Control.
+lym runs the command before the orch sees the message, and the orch passes the answer on.
+`%lym approve` and `%lym revoke` work in Slack alone.

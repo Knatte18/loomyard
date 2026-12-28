@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 )
 
@@ -60,9 +61,21 @@ func (e *Engine) resolvePaneInThisSessionLocked(st *ReedState, guid string) (str
 	return paneID, nil
 }
 
+// refuseOperatorCommand returns an error for a text that opens with the sign of the operator's commands to lym.
+func refuseOperatorCommand(text string) error {
+	if !operatorcommand.IsAddressed(text) {
+		return nil
+	}
+	return fmt.Errorf("a text that opens with %s is the operator's own command to lym, so it is never typed for anyone; nothing was typed; way forward: send a text that opens with other words", operatorcommand.Sign)
+}
+
 // SendText types text into guid's live pane and optionally submits it with Enter.
+// The text must not open with the sign of the operator's commands to lym.
 // It does not reconcile, re-render, or persist state.
 func (e *Engine) SendText(guid, text string, submit bool) error {
+	if err := refuseOperatorCommand(text); err != nil {
+		return err
+	}
 	return e.withOpLock(func() error {
 		if err := e.requireSessionLocked(); err != nil {
 			return err
@@ -93,9 +106,12 @@ func (e *Engine) SendText(guid, text string, submit bool) error {
 // PasteSubmit pastes text into guid's live pane as one bracketed paste.
 // When submit is true, it sends Enter right behind the paste.
 // The paste and the Enter reach the pane together, so nothing the operator types lands between them.
-// The text may be of any length.
+// The text may be of any length, and must not open with the sign of the operator's commands to lym.
 // It does not reconcile, re-render, or persist state.
 func (e *Engine) PasteSubmit(guid, text string, submit bool) error {
+	if err := refuseOperatorCommand(text); err != nil {
+		return err
+	}
 	return e.withOpLock(func() error {
 		if err := e.requireSessionLocked(); err != nil {
 			return err

@@ -30,6 +30,9 @@ Text lym types never merges with, submits or wipes an operator's draft.
 - Text reaches a pane only through reed's paste-submit,
   which sends the Enter in the same tmux command list when the provider's Enter submits a paste.
   Never reintroduce `send-keys -l` followed by a blind Enter: an operator's keystrokes merge into the gap.
+- Reed refuses a text that opens with `%lym`, the sign of the operator's commands to lym (`internal/operatorcommand`),
+  since the prompt hook runs such a line as the operator's.
+  Text lym or an agent writes into a pane opens with lym's own mark, a slash command or fixed words.
 - Shuttle's pre-write guard stands in front of every such write.
   One fresh reading must show the session ready, the input box empty and readable,
   and no operator active in the pane within `reed.operator_quiet_s`.

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 )
 
 // SlackProgram is the creel program name the relay signs as, formed with the hub's shortname as `<shortname>:SLACK`.
@@ -39,10 +40,6 @@ const (
 	threadBroadcastSubtype = "thread_broadcast"
 	// hintThreadSeparator joins the channel and the thread timestamp in the name of a thread hint.
 	hintThreadSeparator = "_"
-	// awayCommand, backCommand and statusCommand are the words of the away commands after the relay command prefix.
-	awayCommand   = "away"
-	backCommand   = "back"
-	statusCommand = "status"
 )
 
 // Clock is the relay's source of time.
@@ -726,7 +723,7 @@ func (in *inbound) readFailed(orch string, err error) error {
 // handle handles one message of the orch's channel and reports whether it was the operator's and is done with.
 // It forwards the setup's operator's message of no subtype, `file_share` or `thread_broadcast`;
 // any other subtype, a bot's message and anyone else's are skipped.
-// A relay command, `lym away`, `lym back`, `lym status`, `lym approve` or `lym revoke`, is answered and not forwarded;
+// A text that opens with the operator's sign is answered and not forwarded, whether or not it is a command;
 // any other text is forwarded as written.
 // While the orch's slack button is off, such a message is answered in the channel and not forwarded.
 // A message it forwards first sets the operator away from the orch, unless it was written before they came back.
@@ -739,18 +736,8 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 		return false, nil
 	}
 	text := inboundText(message.Text)
-	if words, isCommand := relayCommandWords(text); isCommand && len(words) == 1 {
-		switch strings.ToLower(words[0]) {
-		case awayCommand:
-			return in.setAway(ctx, orch, channel, message, true)
-		case backCommand:
-			return in.setAway(ctx, orch, channel, message, false)
-		case statusCommand:
-			return in.status(ctx, orch, channel, message)
-		}
-	}
-	if command, isPeerCommand := parsePeerCommand(text); isPeerCommand {
-		return in.handlePeerCommand(ctx, channel, message, command)
+	if operatorcommand.IsAddressed(text) {
+		return in.answerCommand(ctx, orch, channel, message, text)
 	}
 	on, err := forwardingOnIn(in.geom, orch)
 	if err != nil {
@@ -797,7 +784,7 @@ func (in *inbound) mailNotice(receiver, body string) error {
 	return err
 }
 
-// setAway sets the operator away from orch, or back, for a `lym away` or `lym back` command.
+// setAway sets the operator away from orch, or back, for a `%lym away` or `%lym back` command.
 // A change is mailed to each orch it reaches, and the command is answered in the channel with the resulting state.
 // A state that was not written is retried.
 // A mail that was not posted is not: the answer says so.
@@ -813,7 +800,7 @@ func (in *inbound) setAway(ctx context.Context, orch, channel string, message Me
 		return in.retryOrGiveUp(ctx, channel, message, "whether you are away was not set", err)
 	}
 	in.awayChanged()
-	answer := awayAnswer(orch, on)
+	answer := AwayAnswer(orch, on)
 	changes.TellOthers(orch, in.mailNotice)
 	if changes.Hold(orch) {
 		if err := in.mailNotice(orch, away.Notice()); err != nil {
@@ -824,33 +811,42 @@ func (in *inbound) setAway(ctx context.Context, orch, channel string, message Me
 	return true, nil
 }
 
-// awayAnswer returns the words that tell the operator whether they are away from orch.
-func awayAnswer(orch string, away bool) string {
+// AwayAnswer returns the words that tell the operator whether they are away from orch.
+func AwayAnswer(orch string, away bool) string {
 	if away {
 		return "you are away from " + orch
 	}
 	return "you are present at " + orch
 }
 
-// status answers a `lym status` command in the channel of orch.
-// It says whether the operator is away from that orch, and gives this machine's app id.
-// The operator compares the app id with the other machine's before approving it.
+// status answers a `%lym status` command in the channel of orch.
 // It reports whether the message is done with.
 func (in *inbound) status(ctx context.Context, orch, channel string, message Message) (bool, error) {
-	away, err := in.geom.Away.Read(orch)
+	answer, err := StatusAnswer(in.geom, orch)
 	if err != nil {
-		return in.retryOrGiveUp(ctx, channel, message, "whether you are away could not be read", err)
+		return in.retryOrGiveUp(ctx, channel, message, "the status could not be read", err)
 	}
-	credentials, err := ReadCredentials(in.geom.TokenPath)
+	in.answer(ctx, channel, answer)
+	return true, nil
+}
+
+// StatusAnswer returns the answer to the operator's status command for orch, in the hub geom describes.
+// It says whether the operator is away from that orch, and gives this machine's app id.
+// The operator compares the app id with the other machine's before approving it.
+func StatusAnswer(geom Geometry, orch string) (string, error) {
+	away, err := geom.Away.Read(orch)
 	if err != nil {
-		return in.retryOrGiveUp(ctx, channel, message, "the app id could not be read", err)
+		return "", err
+	}
+	credentials, err := ReadCredentials(geom.TokenPath)
+	if err != nil {
+		return "", err
 	}
 	appID := "unknown, run lym slack login"
 	if credentials.AppID != "" {
 		appID = credentials.AppID
 	}
-	in.answer(ctx, channel, fmt.Sprintf("%s; this machine's app id is %s", awayAnswer(orch, away.On), appID))
-	return true, nil
+	return fmt.Sprintf("%s; this machine's app id is %s", AwayAnswer(orch, away.On), appID), nil
 }
 
 // forward posts a message of the operator to orch, the orch of the channel it was written in.

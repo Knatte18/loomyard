@@ -276,7 +276,7 @@ The role is set then or by a later join, which changes only what its flags name:
 - `--trust-orch <machine>,…`: mail from those machines' orchs carries an orch's authority.
   A link carries mail from the orch of every linked machine,
   and from a machine not named it arrives marked untrusted.
-  Mail over the Slack relay is trusted from any orch whose machine `lym approve` let through.
+  Mail over the Slack relay is trusted from any orch whose machine `%lym approve` let through.
   A message keeps the mark of the copy that arrived first, so name a machine that both routes reach.
 - `--own-user`: the machine serves under the operator's own user.
 

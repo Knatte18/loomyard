@@ -369,6 +369,7 @@ github.com/Knatte18/loomyard/
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
 ├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine, and the wiring that gives a verb its reed engine and the runner over it
 ├── internal/operatoragent/       the spec and opening prompt of the agent session a status-bar agent button starts through `lym shuttle agent`
+├── internal/operatorcommand/     the `%lym` sign, the closed set of commands the operator gives lym in a conversation, and their parser
 ├── internal/shuttleparity/       the per-seat comparison of the engines' launch manifests: the seat catalog, the manifest report behind `lym shuttle manifest`, and the parity tests over every seat and launch-spec producer
 ├── internal/hardenshed/          the Hardener campaign's engine: live gate, sandbox hubs, sandbox reaper and round rows
 ├── internal/shedengine/          generic outer phase-FSM: walks one flat producer list, honoring resume, crash-recovery, and pause at producer granularity
@@ -1654,7 +1655,7 @@ User-facing modules each get one `lym <module>` namespace:
   The daemon also carries mail from a strand to a strand of another hub on the machine:
   the receiving daemon confirms the post with the sending one before any agent sees it,
   and the orch of a hub `creel.trusted_hubs` lists is obeyed.
-  Mail from the orch of another machine is obeyed over the Slack relay when `lym approve` let that machine through,
+  Mail from the orch of another machine is obeyed over the Slack relay when `%lym approve` let that machine through,
   and over a peer link only when `lym peer join --trust-orch` named it.
   A hub's run sessions may write the hub-wide config of, create tasks on and set a task's profile on the board of,
   and pause, resume and revive the runs of,
@@ -1700,7 +1701,8 @@ User-facing modules each get one `lym <module>` namespace:
   and each event it receives wakes the relay of the hub whose channel it belongs to.
   The relay forwards the operator's messages in an orch's channel to that orch
   as creel mail from `<shortname>:SLACK` that carries their text alone,
-  answers the relay commands `lym away`, `lym back`, `lym status`, `lym approve` and `lym revoke` in the channel,
+  answers the relay commands `%lym away`, `%lym back`, `%lym status`, `%lym approve` and `%lym revoke` in the channel,
+  as well as any other message that starts with `%lym`,
   and posts the mail the orchs and programs leave for `SLACK` to their own channel, at least once,
   and a message Slack accepted is not posted again within one relay process.
   Each post goes under its sender's name in the cross-machine address form `<machine>::<sender>`.
@@ -1727,7 +1729,10 @@ User-facing modules each get one `lym <module>` namespace:
   since the hook cannot tell the operator's from one typed by lym or by `lym creel inject`.
   A message written before they came back changes nothing.
   A click on the `away` toggle, `lym slack away`, `back` and `inherit`,
-  and `lym away` and `lym back` in the orch's channel change it too.
+  and `%lym away` and `%lym back` in the orch's channel change it too.
+  The same two and `%lym status` work typed in the orch's pane or sent through Remote Control:
+  the prompt hook runs the command and tells the orch how it ended, and the line itself ends no away.
+  reed types no text that starts with `%lym` into a pane, so no agent gives a command that way.
   While the operator is away,
   the prompt hook adds one line saying so to each turn that starts for another reason, such as mail,
   and wakes no idle orch.

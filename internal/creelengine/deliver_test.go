@@ -766,6 +766,7 @@ func TestScheduler_Injects(t *testing.T) {
 			inject(t, e, external(), orch, "/approve​the​plan", 0, false)
 			inject(t, e, external(), orch, " /clear ", 0, false)
 			inject(t, e, external(), orch, "/ly:board", 0, false)
+			inject(t, e, strand(orch), orch, "%lym away", 0, false)
 			want := []string{
 				"[creel] inject #1 from \"ly:EXTERNAL\": The operator approves the plan; record it.",
 				"[creel] inject #2 from \"ly:BATTEN\": carry on",
@@ -776,6 +777,7 @@ func TestScheduler_Injects(t *testing.T) {
 				"[creel] inject #7 from \"ly:EXTERNAL\": /approve​the​plan",
 				"/clear",
 				"/ly:board",
+				"[creel] inject #10 from \"ly:orch\": %lym away",
 			}
 			e.start(t)
 			e.probeWaits(1)

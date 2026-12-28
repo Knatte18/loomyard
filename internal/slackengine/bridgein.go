@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 )
 
 const (
@@ -307,14 +308,14 @@ func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, ent
 	if pinned && pin.AppID != appID {
 		r.notice(ctx, channelID, wrongAppKind, fmt.Sprintf(
 			"a message from the app %s claims the machine %s, which is approved with another app, and was not delivered; "+
-				"way forward: compare %s with the other machine's `lym status`, and if it is the real peer, type lym approve %s %s here to pin it",
-			appID, envelope.From.Machine, appID, envelope.From.Machine, appID))
+				"way forward: compare %s with the other machine's `%s`, and if it is the real peer, type %s here to pin it",
+			appID, envelope.From.Machine, appID, statusText(), approveText(envelope.From.Machine, appID)))
 		return r.passed(channelID, wrongAppKind), false, nil
 	}
 	if !pinned {
 		r.notice(ctx, channelID, unpinnedHoldKind, fmt.Sprintf(
-			"mail from the machine %s waits because the machine is not approved; way forward: type lym approve %s here",
-			envelope.From.Machine, envelope.From.Machine))
+			"mail from the machine %s waits because the machine is not approved; way forward: type %s here",
+			envelope.From.Machine, approveText(envelope.From.Machine, "")))
 		return false, false, nil
 	}
 	if !holdsName(names, envelope.To.Machine) || envelope.To.Name.String() != entry.LocalOrch {
@@ -490,9 +491,10 @@ func (r *bridgeReader) handleOperator(ctx context.Context, channelID string, ent
 }
 
 // operator handles one text of the operator in a bridge channel, in thread when thread is set.
-// A `lym approve` or `lym revoke` naming the channel's peer machine is carried out and answered.
+// A `%lym approve` or `%lym revoke` naming the channel's peer machine is carried out and answered.
 // One naming this machine, by its current or a former name, is left to the other machine's relay.
-// Any other text is answered once as not delivered, by the relay of the end that sorts first in the channel's name.
+// Any other text is answered once, by the relay of the end that sorts first in the channel's name:
+// with the commands there are when it opens with the operator's sign and is no command, and else as not delivered.
 // It returns the error of a command that could not be carried out, or ctx's error when its end cut the answer off.
 func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, entry BridgeEntry, message Message) error {
 	text := inboundText(message.Text)
@@ -500,7 +502,8 @@ func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, e
 	if err != nil {
 		return fmt.Errorf("slack: the bridge entry of %s names no valid peer %q: %w", channelID, entry.Peer, err)
 	}
-	if command, isCommand := parsePeerCommand(text); isCommand {
+	command, isCommand := operatorcommand.Parse(text)
+	if isCommand && command.SlackOnly() {
 		names, err := r.machineNames()
 		if err != nil {
 			return err
@@ -522,6 +525,9 @@ func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, e
 	}
 	if bridgeChannelEnd(local) > bridgeChannelEnd(peer) {
 		return nil
+	}
+	if operatorcommand.IsAddressed(text) && !isCommand {
+		return r.answerIn(ctx, channelID, thread, operatorcommand.UnknownAnswer)
 	}
 	own := "its own channel"
 	if channelMap, err := ReadChannelMap(r.geom.ChannelMapPath); err == nil {
@@ -859,8 +865,8 @@ func (r *bridgeReader) reportUnapprovedBot(ctx context.Context, info ChannelInfo
 	}
 	line := fmt.Sprintf(
 		"the channel %s (%s) was made by the app %s, which no approved machine owns, and it carries mail from the machine %s; "+
-			"way forward: if that app is the machine %s, type lym approve %s, or lym approve %s %s to pin exactly this app, in the orch channel of this hub",
-		info.Name, info.ID, appID, machine, machine, machine, machine, appID)
+			"way forward: if that app is the machine %s, type %s, or %s to pin exactly this app, in the orch channel of this hub",
+		info.Name, info.ID, appID, machine, machine, approveText(machine, ""), approveText(machine, appID))
 	text := RelayNoticePrefix + " " + line
 
 	prime, err := orchName(r.geom.Shortname, "")

@@ -25,12 +25,14 @@
 // and `ParseReminderLine` is their sole parser.
 //
 // An orch gets a channel, and its mail and the operator's reach each other, only while its slack button is on.
-// Every relay command opens with `lym`: `lym away`, `lym back` and `lym status` concern the channel's orch,
-// and `lym approve` and `lym revoke` are peer commands.
-// Relay commands are answered in Slack and forwarded to no orch.
-// Every other message of the operator, a bare `status` included, goes to the orch as written.
+// Every relay command opens with `%lym` and holds nothing but the command.
+// `%lym away`, `%lym back` and `%lym status` concern the channel's orch,
+// and `%lym approve` and `%lym revoke` are peer commands.
+// Relay commands are answered in Slack and forwarded to no orch,
+// and so is any other message that opens with `%lym`, whose answer lists the commands.
+// Every other message of the operator goes to the orch as written, one with `%lym` later in it included.
 // Each such message first sets the operator away from that orch, unless it was written before the operator came back.
-// A `lym away` or `lym back` mails each orch whose state it changes one `[slack relay]` notice.
+// A `%lym away` or `%lym back` mails each orch whose state it changes one `[slack relay]` notice.
 // A message in the channel of an orch whose button is off is answered in Slack and forwarded to no orch.
 // A thread reply under a knock-off post or dobby reminder reaches the orch with that post's first line quoted first.
 //

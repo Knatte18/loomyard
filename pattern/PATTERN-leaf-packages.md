@@ -62,6 +62,7 @@ No import-set test covers these, so the set is here.
   It holds settings only and never runs a script, since the board checks the script names in its `action.yaml`.
 - `internal/loomcore`: standard library only; does no I/O.
 - `internal/gatecore`: standard library only; does no I/O.
+- `internal/operatorcommand`: standard library only; does no I/O.
 - `internal/runfsm`: standard library and `internal/shedengine`, for the record type; reads nothing.
 - `lymnet/jsonkeep`: standard library only; does no I/O.
 - `lymnet/sshdest`: standard library only; does no I/O.

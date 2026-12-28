@@ -164,7 +164,7 @@ func (c *slackCLI) toggle(name string) (map[string]any, error) {
 
 // toggleForwarding flips the slack button of the orch that runs in the verb's worktree.
 func (c *slackCLI) toggleForwarding() (map[string]any, error) {
-	if err := paneRefusal(c.pane(), true, orchWayForward("toggle slack", "")); err != nil {
+	if err := paneRefusal(c.pane(), true, orchWayForward("toggle slack")); err != nil {
 		return nil, err
 	}
 	orch, err := c.worktreeOrch()

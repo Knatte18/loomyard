@@ -5,6 +5,7 @@
 package reedengine
 
 import (
+	"cmp"
 	"errors"
 	"reflect"
 	"runtime"
@@ -120,10 +121,13 @@ func TestStrandVerbs_TmuxCalls(t *testing.T) {
 	tests := []struct {
 		name string
 		guid string
+		// text is the text to paste, empty for "hello".
+		text string
 		// pasteErr is what the paste invocation fails with, nil for success.
 		pasteErr error
 		wantErr  string
 	}{
+		{name: "the operator's sign fails before any invocation", guid: "a", text: " %LYM away", wantErr: "opens with %lym"},
 		{name: "a live strand is pasted in one invocation", guid: "a"},
 		{name: "an unknown strand fails before any invocation", guid: "missing", wantErr: `unknown strand "missing"`},
 		{name: "a hidden strand fails before any invocation", guid: "hidden", wantErr: "is hidden"},
@@ -146,7 +150,7 @@ func TestStrandVerbs_TmuxCalls(t *testing.T) {
 				fake.answer("load-buffer", "", tt.pasteErr)
 			}
 
-			err := e.PasteSubmit(tt.guid, "hello", true)
+			err := e.PasteSubmit(tt.guid, cmp.Or(tt.text, "hello"), true)
 			pastes := fake.ArgvFor("load-buffer")
 			deletes := fake.ArgvFor("delete-buffer")
 			if tt.pasteErr != nil {

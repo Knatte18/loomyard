@@ -26,12 +26,16 @@ At full auto a cell of the table that reads `operator` still waits for the opera
   A click on it steps through the values.
 - `lym slack away` and `lym slack inherit` run only from the operator's own shell.
   `lym slack back` ends the away, and it also runs in an orch's pane, on the operator's word.
+- The operator's message `%lym away` or `%lym back` sets the away of the orch it is written to,
+  in the orch's Slack channel, typed in its pane or sent through Remote Control.
+  lym runs it, never the orch.
 - Only the operator sets either, save as the next section says.
 - A line the operator types to an orch ends its away.
   Where that away was inherited, they are then present for that beam alone, until away is next set above it.
   A slash command leaves the away on,
   and so does a line taken in during the orch's turn while its Remote Control is connected.
 - A message the operator sends an orch in Slack makes them away from it.
+- A message that starts with `%lym` follows neither of these two rules: it does only what its command says.
 
 ## With a goal
 
@@ -48,7 +52,7 @@ The approval is the operator's word for both values, and nothing else lets an ag
 While the work of a goal approved at full auto goes on, and the beam's auto is on,
 a line typed to its orch does not end the away,
 so the operator can ask it something without stopping anything.
-The away lasts until they turn it off with the button or `lym slack back`, or until the work ends.
+The away lasts until they turn it off with the button, `lym slack back` or `%lym back`, or until the work ends.
 
 When the work under the goal ends, the beam's dobby turns both auto and away off for the beam:
 the goal is reached, a limit is reached, the approval is withdrawn or the project is done.

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 )
 
 // BridgeProgram is the program name of the bridge carrier, which the hub's shortname leads as `<shortname>:SLACK`.
@@ -266,7 +267,8 @@ func machineHoldWayForward(reason, machine string) string {
 		return "ask the operator to check that this hub's slack relay runs and that a slack button of this hub is on" + holdsAgain +
 			"; " + peerLinkWayForward(machine)
 	case holdPeerUnapproved:
-		return fmt.Sprintf("ask the operator to type `lym approve %s` in an orch channel of this machine%s", machine, holdsAgain)
+		approve := operatorcommand.Command{Verb: operatorcommand.Approve, Machine: machine}
+		return fmt.Sprintf("ask the operator to type `%s` in an orch channel of this machine%s", approve, holdsAgain)
 	case holdBridgeNameTaken, holdBridgeArchived:
 		return "act on the relay notice in your orch's Slack channel" + holdsAgain
 	case holdButtonOff:

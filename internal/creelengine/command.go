@@ -39,7 +39,8 @@ func (c Command) IsZero() bool { return c.Name == "" }
 // validate returns nil when c names a command of the closed set with the argument that command takes.
 // clear and reload-plugins take none;
 // compact and remote-control take a non-empty line without control characters;
-// load-skills takes a non-empty value.
+// load-skills takes a non-empty list of the same kind.
+// No argument can so start a line of its own in the session.
 func (c Command) validate() error {
 	switch c.Name {
 	case CommandClear, CommandReloadPlugins:
@@ -51,8 +52,8 @@ func (c Command) validate() error {
 			return errors.New("creel: the compact command takes a focus line without control characters")
 		}
 	case CommandLoadSkills:
-		if c.Argument == "" {
-			return fmt.Errorf("creel: the %s command needs an argument", c.Name)
+		if c.Argument == "" || strings.IndexFunc(c.Argument, unicode.IsControl) >= 0 {
+			return fmt.Errorf("creel: the %s command needs an argument without control characters", c.Name)
 		}
 	case CommandRemoteControl:
 		if c.Argument == "" || strings.IndexFunc(c.Argument, unicode.IsControl) >= 0 {

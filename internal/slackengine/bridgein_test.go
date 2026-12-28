@@ -368,7 +368,7 @@ func TestBridgeReceive(t *testing.T) {
 
 	t.Run("AnApproveOrRevokeNamingThisMachineByAnyOfItsNamesPinsNothingAndAnswersNothing", func(t *testing.T) {
 		t.Parallel()
-		for _, text := range []string{"lym approve home", "lym revoke home", "lym approve OLD-BOX"} {
+		for _, text := range []string{"%lym approve home", "%lym revoke home", "%lym approve OLD-BOX"} {
 			r := newReceiveRun(t, testMachine)
 			ts := r.minutesAgo(10)
 			r.operatorSays(ts, text)
@@ -409,7 +409,7 @@ func TestBridgeReceive(t *testing.T) {
 			t.Errorf("Read reported a delivery for another app's messages")
 		}
 		notices := r.wantNotices(1)
-		if len(notices) == 1 && (!strings.Contains(notices[0], "A0BAD") || !strings.Contains(notices[0], "type lym approve osl A0BAD")) {
+		if len(notices) == 1 && (!strings.Contains(notices[0], "A0BAD") || !strings.Contains(notices[0], "type %lym approve osl A0BAD")) {
 			t.Errorf("notice = %q; want it to name the app and the command that pins it", notices[0])
 		}
 		if got := r.entry().Cursor; got != r.minutesAgo(9) {
@@ -438,11 +438,11 @@ func TestBridgeReceive(t *testing.T) {
 		if got := r.entry().Cursor; got != "" {
 			t.Errorf("delivery cursor while held = %q; want it unmoved", got)
 		}
-		if notices := r.wantNotices(1); len(notices) == 1 && !strings.Contains(notices[0], "type lym approve osl") {
-			t.Errorf("notice = %q; want it to ask for lym approve osl", notices[0])
+		if notices := r.wantNotices(1); len(notices) == 1 && !strings.Contains(notices[0], "type %lym approve osl") {
+			t.Errorf("notice = %q; want it to ask for %%lym approve osl", notices[0])
 		}
 
-		r.operatorSays(approved, "lym approve osl")
+		r.operatorSays(approved, "%lym approve osl")
 		if !r.mustRead() {
 			t.Fatalf("the Read that handled the approve reported no delivery of the held messages")
 		}
@@ -469,8 +469,8 @@ func TestBridgeReceive(t *testing.T) {
 		r.mustRead()
 		r.wantNotices(1)
 
-		r.operatorSays(r.minutesAgo(19), "lym approve osl")
-		r.operatorSays(r.minutesAgo(18), "lym revoke osl")
+		r.operatorSays(r.minutesAgo(19), "%lym approve osl")
+		r.operatorSays(r.minutesAgo(18), "%lym revoke osl")
 		r.operatorSays(r.minutesAgo(17), "approve osl")
 		if !r.mustRead() {
 			t.Errorf("the Read that handled the approve reported no delivery of the held message")
@@ -505,7 +505,7 @@ func TestBridgeReceive(t *testing.T) {
 		r.unpin()
 		parent, reply := r.minutesAgo(10), r.minutesAgo(9)
 		r.slack.add(bridgeChannelID, slackengine.Message{TS: parent, User: peerBot, BotID: peerBotID, Text: "a thread", LatestReply: reply})
-		r.slack.add(bridgeChannelID, slackengine.Message{TS: reply, ThreadTS: parent, User: testOperator, Text: "lym approve osl"})
+		r.slack.add(bridgeChannelID, slackengine.Message{TS: reply, ThreadTS: parent, User: testOperator, Text: "%lym approve osl"})
 		for range 2 {
 			r.mustRead()
 		}
@@ -539,7 +539,7 @@ func TestBridgeReceive(t *testing.T) {
 		channels := []string{bridgeChannelID, foundChannelID}
 		ts := r.minutesAgo(10)
 		for _, channel := range channels {
-			r.sayIn(channel, ts, "lym approve osl")
+			r.sayIn(channel, ts, "%lym approve osl")
 		}
 
 		for call := 1; call <= 2; call++ {
@@ -655,24 +655,29 @@ func TestBridgeReceive(t *testing.T) {
 		rows := []struct {
 			name    string
 			machine string
-			want    int
+			text    string
+			// wantAnswer holds fragments of the one answer, nil for an end that stays silent.
+			wantAnswer []string
 		}{
-			{"TheEndThatSortsFirstAnswers", testMachine, 1},
-			{"TheEndThatSortsLastStaysSilent", "zed", 0},
+			{"TheEndThatSortsFirstAnswers", testMachine, "just a line", []string{"not delivered", primeChannelName}},
+			{"TheEndThatSortsLastStaysSilent", "zed", "just a line", nil},
+			{"AnUnknownCommandIsAnsweredWithTheList", testMachine, "%lym aprove osl", []string{"no such command", "%lym approve"}},
 		}
 		for _, row := range rows {
 			t.Run(row.name, func(t *testing.T) {
 				t.Parallel()
 				r := newReceiveRun(t, row.machine)
-				r.operatorSays(r.minutesAgo(10), "just a line")
+				r.operatorSays(r.minutesAgo(10), row.text)
 				r.mustRead()
 				r.mustRead()
 				posts := r.postsIn(bridgeChannelID)
-				if got := countIn(posts, "not delivered"); got != row.want {
-					t.Errorf("answers = %q; want %d naming not delivered", posts, row.want)
+				if row.wantAnswer == nil && len(posts) != 0 {
+					t.Errorf("answers = %q; want none", posts)
 				}
-				if row.want == 1 && countIn(posts, primeChannelName) != 1 {
-					t.Errorf("answers = %q; want one pointing at %s", posts, primeChannelName)
+				for _, fragment := range row.wantAnswer {
+					if len(posts) != 1 || !strings.Contains(posts[0], fragment) {
+						t.Errorf("answers = %q; want one holding %q", posts, fragment)
+					}
 				}
 			})
 		}
@@ -771,7 +776,7 @@ func TestBridgeReceive(t *testing.T) {
 		r.mustResync()
 		r.mustResync()
 		notices := r.noticesIn(testChannel)
-		if len(notices) != 1 || !strings.Contains(notices[0], "A0NEW") || !strings.Contains(notices[0], "type lym approve new") {
+		if len(notices) != 1 || !strings.Contains(notices[0], "A0NEW") || !strings.Contains(notices[0], "type %lym approve new") {
 			t.Errorf("notices in the prime channel = %q; want one naming the app and approve new", notices)
 		}
 		if got := countIn(r.relayNotices(), "A0NEW"); got != 1 {

@@ -474,11 +474,11 @@ func TestInboundRead(t *testing.T) {
 			ts, text string
 			wantAway []string
 		}{
-			{"101.000001", "lym away", []string{paymentsOrch}},
-			{"102.000001", "lym away", []string{paymentsOrch}},
-			{"103.000001", "lym status", []string{paymentsOrch}},
-			{"104.000001", " LYM Back ", nil},
-			{"105.000001", "lym status", nil},
+			{"101.000001", "%lym away", []string{paymentsOrch}},
+			{"102.000001", "%lym away", []string{paymentsOrch}},
+			{"103.000001", "%lym status", []string{paymentsOrch}},
+			{"104.000001", " %LYM Back ", nil},
+			{"105.000001", "%lym status", nil},
 		}
 		for _, step := range steps {
 			h.sayIn(paymentsChannel, step.ts, step.text)
@@ -508,15 +508,19 @@ func TestInboundRead(t *testing.T) {
 			wantForwarded bool
 			// returned makes the operator come back after the message was written, so it leaves them present.
 			returned bool
+			// wantList reports whether the one answer lists the commands there are.
+			wantList bool
 		}{
-			{"PlainText", "deploy prod", true, false},
-			{"BackCommand", "lym back", false, false},
-			{"StatusCommand", "lym status", false, false},
-			{"ABareCommandWordIsForwarded", "status", true, false},
-			{"ApproveInPlainWordsIsForwarded", "approve it", true, false},
-			{"ThePrefixBeforeAnUnknownCommandIsForwarded", "lym board list", true, false},
-			{"AnAwayCommandWithMoreWordsIsForwarded", "lym back now", true, false},
-			{"AMessageOlderThanTheReturnIsForwardedAndLeavesThemPresent", "deploy prod", true, true},
+			{"PlainText", "deploy prod", true, false, false},
+			{"BackCommand", "%lym back", false, false, false},
+			{"StatusCommand", "%lym status", false, false, false},
+			{"ABareCommandWordIsForwarded", "status", true, false, false},
+			{"ACommandWithoutTheSignIsForwarded", "lym away", true, false, false},
+			{"TheSignLaterInASentenceIsForwarded", "what does %lym away do?", true, false, false},
+			{"TheSignBeforeAnUnknownCommandIsAnsweredWithTheList", "%lym awya", false, false, true},
+			{"ACommandWithMoreWordsIsAnsweredWithTheList", "%lym away now", false, false, true},
+			{"TheSignAloneIsAnsweredWithTheList", "%lym", false, false, true},
+			{"AMessageOlderThanTheReturnIsForwardedAndLeavesThemPresent", "deploy prod", true, true, false},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -540,6 +544,18 @@ func TestInboundRead(t *testing.T) {
 					h.wantPosts()
 				}
 				h.wantAway(wantAway...)
+				if !tt.wantList {
+					return
+				}
+				answers := h.slack.texts()
+				if len(answers) != 1 {
+					t.Fatalf("answers = %q; want exactly one", answers)
+				}
+				for _, verb := range []string{"away", "back", "status", "approve", "revoke"} {
+					if !strings.Contains(answers[0], "%lym "+verb) {
+						t.Errorf("answer = %q; want it to list the %s command", answers[0], verb)
+					}
+				}
 			})
 		}
 	})
@@ -570,7 +586,7 @@ func TestInboundRead(t *testing.T) {
 		}{
 			{"PlainText", "deploy prod", "the slack button of " + primeOrch + " is off, so this message was not forwarded", nil, nil},
 			{
-				"AwayCommand", "lym away", "you are away from " + primeOrch, []string{primeOrch},
+				"AwayCommand", "%lym away", "you are away from " + primeOrch, []string{primeOrch},
 				[]mail{{primeOrch, "[slack relay] operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"}},
 			},
 		}
@@ -612,7 +628,7 @@ func TestInboundRead(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.updateEntry(paymentsOrch, func(entry *slackengine.ChannelEntry) { entry.Cursor = "100.000000" })
-		h.sayIn(paymentsChannel, "101.000001", "lym status")
+		h.sayIn(paymentsChannel, "101.000001", "%lym status")
 		h.slack.failPosts(&slackengine.APIError{Method: "chat.postMessage", Code: "not_in_channel"})
 		h.hint(paymentsChannel)
 		h.mustDrain()
@@ -630,7 +646,7 @@ func TestInboundRead(t *testing.T) {
 			h := newHarness(t)
 			h.startAt("100.000000")
 			h.say("101.000001", "m1")
-			h.say("102.000001", "lym away")
+			h.say("102.000001", "%lym away")
 			h.mailbox.setPostErr(errors.New("creel down"))
 			if _, err := h.readC1(); err == nil {
 				t.Fatalf("Drain = nil; want the post error")
@@ -660,7 +676,7 @@ func TestInboundRead(t *testing.T) {
 				h.hint(paymentsChannel)
 			}, []string{givenUp, givenUp}},
 			{"PastFiveMinutesWhileAnotherChannelSucceeds", func(h *harness) {
-				h.sayIn(paymentsChannel, h.ago(10*time.Minute), "lym status")
+				h.sayIn(paymentsChannel, h.ago(10*time.Minute), "%lym status")
 				h.hint(paymentsChannel)
 			}, []string{"you are present at " + paymentsOrch + "; this machine's app id is A1", givenUp}},
 			{"PastFiveMinutesWhileAThreadReplyInItsChannelFailsToo", func(h *harness) {
@@ -736,7 +752,7 @@ func TestInboundRead(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.startAt("100.000000")
-		h.say("101.000001", "lym away")
+		h.say("101.000001", "%lym away")
 		if err := os.MkdirAll(h.geom.Away.Path, 0o700); err != nil {
 			t.Fatalf("MkdirAll = %v", err)
 		}
@@ -760,7 +776,7 @@ func TestInboundRead(t *testing.T) {
 		h := newHarness(t)
 		h.startAt("100.000000")
 		h.mailbox.setPostErr(errors.New("creel down"))
-		h.say("101.000001", "lym away")
+		h.say("101.000001", "%lym away")
 		h.mustReadC1()
 		h.wantAway(primeOrch)
 		h.wantAnswers("you are away from " + primeOrch + ", but the orch was not told: creel down")
@@ -774,7 +790,7 @@ func TestInboundRead(t *testing.T) {
 		if err := os.WriteFile(h.geom.Away.Path, []byte("{"), 0o600); err != nil {
 			t.Fatalf("WriteFile = %v", err)
 		}
-		h.say("101.000001", "lym status")
+		h.say("101.000001", "%lym status")
 		if _, err := h.readC1(); err == nil {
 			t.Fatalf("Drain = nil; want the away read error")
 		}
@@ -807,7 +823,7 @@ func TestInboundRead(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.startAt("100.000000")
-		h.say("101.000001", "lym status")
+		h.say("101.000001", "%lym status")
 		h.slack.failPosts(errors.New("slack down"))
 		h.mustReadC1()
 		h.wantCursorTS("101.000001")
@@ -836,7 +852,7 @@ func TestInboundRead(t *testing.T) {
 		if err := slackengine.WriteCredentials(h.geom.TokenPath, slackengine.Credentials{BotToken: "xoxb-secret", AppToken: "xapp-secret"}); err != nil {
 			t.Fatalf("WriteCredentials = %v", err)
 		}
-		h.say("101.000001", "lym status")
+		h.say("101.000001", "%lym status")
 		h.mustReadC1()
 		h.wantAnswers("you are present at " + primeOrch + "; this machine's app id is unknown, run lym slack login")
 	})
@@ -856,32 +872,32 @@ func TestInboundRead(t *testing.T) {
 			// wantPinned are the approvals the record holds after the command, their times left out.
 			wantPinned map[string]slackengine.Peer
 		}{
-			{"ApproveWithOneBotPinsItAndNamesItsAppID", []fakeBot{neveBot}, nil, "lym approve neve", []string{"approved neve: app id A0NEVE"}, pinnedNeve},
-			{"ApproveWithNoBotListsNothingAndPinsNothing", nil, nil, "lym approve neve", []string{"found no bot named lym-neve", "type lym approve neve &lt;app id&gt;"}, nil},
+			{"ApproveWithOneBotPinsItAndNamesItsAppID", []fakeBot{neveBot}, nil, "%lym approve neve", []string{"approved neve: app id A0NEVE"}, pinnedNeve},
+			{"ApproveWithNoBotListsNothingAndPinsNothing", nil, nil, "%lym approve neve", []string{"found no bot named lym-neve", "type %lym approve neve &lt;app id&gt;"}, nil},
 			{
 				"ApproveWithTwoBotsListsTheirAppIDsAndPinsNothing",
-				[]fakeBot{neveBot, {Name: "lym-neve", UserID: "UTWO", AppID: "A0TWO"}}, nil, "lym approve neve",
-				[]string{"A0NEVE", "A0TWO", "type lym approve neve &lt;app id&gt;"}, nil,
+				[]fakeBot{neveBot, {Name: "lym-neve", UserID: "UTWO", AppID: "A0TWO"}}, nil, "%lym approve neve",
+				[]string{"A0NEVE", "A0TWO", "type %lym approve neve &lt;app id&gt;"}, nil,
 			},
 			{
 				"ApproveWithAnAppIDPinsTheBotOfThatAppWhateverItsNameAndKeepsTheIDAsWritten",
-				[]fakeBot{{Name: "lym-renamed", UserID: "UREN", AppID: "A0UPPER"}}, nil, "Lym APPROVE Neve A0UPPER",
+				[]fakeBot{{Name: "lym-renamed", UserID: "UREN", AppID: "A0UPPER"}}, nil, "%Lym APPROVE Neve A0UPPER",
 				[]string{"approved neve: app id A0UPPER"}, map[string]slackengine.Peer{"neve": {AppID: "A0UPPER", BotUserID: "UREN"}},
 			},
-			{"ApproveWithAnAppIDNoBotHoldsIsRefusedNamingStatus", []fakeBot{neveBot}, nil, "lym approve neve A0NONE", []string{"A0NONE", "`lym status`"}, nil},
-			{"RevokeRemovesThePin", nil, pinnedNeve, "lym revoke neve", []string{"revoked neve"}, nil},
-			{"RevokeWithNoPinIsAnsweredAsHavingNone", nil, nil, "lym revoke osl", []string{"osl has no approval to revoke"}, nil},
+			{"ApproveWithAnAppIDNoBotHoldsIsRefusedNamingStatus", []fakeBot{neveBot}, nil, "%lym approve neve A0NONE", []string{"A0NONE", "`%lym status`"}, nil},
+			{"RevokeRemovesThePin", nil, pinnedNeve, "%lym revoke neve", []string{"revoked neve"}, nil},
+			{"RevokeWithNoPinIsAnsweredAsHavingNone", nil, nil, "%lym revoke osl", []string{"osl has no approval to revoke"}, nil},
 			{
 				"ApproveNamingThisMachineIsRefusedNamingTheCommandForTheOtherMachine",
-				[]fakeBot{{Name: "lym-" + testHubMachine, UserID: "UHOME", AppID: "A0HOME"}}, nil, "lym approve " + testHubMachine,
-				[]string{"lym approve and lym revoke name another machine; type lym approve " + testHubMachine + " in a channel of that other machine"}, nil,
+				[]fakeBot{{Name: "lym-" + testHubMachine, UserID: "UHOME", AppID: "A0HOME"}}, nil, "%lym approve " + testHubMachine,
+				[]string{"%lym approve and %lym revoke name another machine; type %lym approve " + testHubMachine + " in a channel of that other machine"}, nil,
 			},
 			{
 				"ApproveNamingAFormerNameIsRefusedNamingTheCommandForTheOtherMachine",
-				nil, nil, "lym approve old_box",
-				[]string{"lym approve and lym revoke name another machine; type lym approve " + testHubMachine + " in a channel of that other machine"}, nil,
+				nil, nil, "%lym approve old_box",
+				[]string{"%lym approve and %lym revoke name another machine; type %lym approve " + testHubMachine + " in a channel of that other machine"}, nil,
 			},
-			{"ApproveWithAnInvalidNameIsRefusedNamingTheRule", nil, nil, "lym approve Bad_Name", []string{`the machine name "bad_name" is invalid`}, nil},
+			{"ApproveWithAnInvalidNameIsRefusedNamingTheRule", nil, nil, "%lym approve Bad_Name", []string{`the machine name "bad_name" is invalid`}, nil},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -938,7 +954,7 @@ func TestInboundRead(t *testing.T) {
 		h := newHarness(t)
 		h.startAt("100.000000")
 		h.slack.bots = []fakeBot{{Name: "lym-neve", UserID: "UNEVE", AppID: "A0NEVE"}}
-		h.slack.add(testChannel, slackengine.Message{TS: "101.000001", User: "U2", Text: "lym approve neve"})
+		h.slack.add(testChannel, slackengine.Message{TS: "101.000001", User: "U2", Text: "%lym approve neve"})
 		h.mustReadC1()
 		h.wantAnswers()
 		h.wantPosts()
@@ -954,7 +970,7 @@ func TestInboundRead(t *testing.T) {
 		h.slack.bots = []fakeBot{{Name: "lym-neve", UserID: "UNEVE", AppID: "A0NEVE"}}
 		outage := errors.New("users.list: ratelimited_or_down")
 		h.slack.failNext("BotUsersNamed", outage, outage)
-		h.say("101.000001", "lym approve neve")
+		h.say("101.000001", "%lym approve neve")
 		if _, err := h.readC1(); err == nil {
 			t.Fatalf("Drain = nil; want the users.list refusal")
 		}

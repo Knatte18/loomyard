@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/slackengine"
@@ -154,6 +155,7 @@ has a value of its own: away and back set one for the orch of the worktree they
 run in, and inherit takes a beam's away. So do the operator's own words: a message
 in an orch's channel makes the operator away from that orch, and a line typed in
 its pane ends it, bar in a beam that works towards an approved goal at full auto.
+A message that opens with %lym, in either place, is a command to lym instead.
 A slash command typed there does not, since the orch's prompt hook cannot tell
 the operator's from one lym or lym creel inject typed. An orch
 the operator is away from asks nothing it may settle itself, and its answers to
@@ -239,13 +241,13 @@ func terminalWayForward(verb string) string {
 }
 
 // orchWayForward returns the way forward of a verb the operator's terminal or an orch's pane may run.
-// It adds the Slack text that does the same when slackText is not empty.
-func orchWayForward(verb, slackText string) string {
-	way := fmt.Sprintf("run `lym slack %s` from the operator's terminal or an orch's pane", verb)
-	if slackText != "" {
-		way += fmt.Sprintf(", or send the Slack text `%s`", slackText)
-	}
-	return way
+func orchWayForward(verb string) string {
+	return fmt.Sprintf("run `lym slack %s` from the operator's terminal or an orch's pane", verb)
+}
+
+// operatorCommandWay returns the clause that names the operator's command that does the same as a verb.
+func operatorCommandWay(verb operatorcommand.Verb) string {
+	return fmt.Sprintf(", or the operator writes `%s` in the orch's Slack channel or its session", operatorcommand.Command{Verb: verb})
 }
 
 // loginCmd returns the `slack login` verb.
@@ -555,7 +557,7 @@ Example:
 
 // start starts the relay once login and setup are done and some orch of the hub has its slack button on.
 func (c *slackCLI) start() (map[string]any, error) {
-	if err := paneRefusal(c.pane(), true, orchWayForward("start", "")); err != nil {
+	if err := paneRefusal(c.pane(), true, orchWayForward("start")); err != nil {
 		return nil, err
 	}
 	if err := c.requireConfigured(); err != nil {
@@ -591,7 +593,7 @@ Example:
 
 // stopRelay records the operator's stop, which keeps the relay down, and ends the relay.
 func (c *slackCLI) stopRelay() (map[string]any, error) {
-	if err := paneRefusal(c.pane(), true, orchWayForward("stop", "")); err != nil {
+	if err := paneRefusal(c.pane(), true, orchWayForward("stop")); err != nil {
 		return nil, err
 	}
 	if err := slackengine.MarkRelayStopped(c.geom); err != nil {
@@ -617,7 +619,8 @@ is on, it then starts the hub's relay if it is down and waits for its first cree
 read. A relay that cannot read its mail fails the verb, naming why, with the
 operator away all the same; running it again repeats the relay steps and mails no
 second notice. Only the operator's terminal may run it, and every strand refuses.
-The Slack text lym away does the same for the orch of its channel.
+The operator's message %lym away does the same, in the orch's Slack channel or
+its session.
 
 Example:
   lym slack away`,
@@ -630,7 +633,7 @@ Example:
 
 // away sets the operator away from the worktree's orch.
 func (c *slackCLI) away() (map[string]any, error) {
-	return c.setAwayFromTerminal(slackengine.AwayOn, terminalWayForward("away")+", or send the Slack text `lym away`")
+	return c.setAwayFromTerminal(slackengine.AwayOn, terminalWayForward("away")+operatorCommandWay(operatorcommand.Away))
 }
 
 // inherit takes the away of the worktree's own beam, so its orch follows the one above it.
@@ -652,7 +655,7 @@ func (c *slackCLI) setAwayFromTerminal(setting slackengine.AwaySetting, wayForwa
 	if err != nil || fields["away"] != true {
 		return fields, err
 	}
-	outcome, err := c.startRelayForOrch(orch)
+	outcome, err := c.startRelayForOrch(orch, slackengine.FirstReadBound)
 	if err != nil {
 		return nil, fmt.Errorf("slack: the operator is away from %s, but the relay is not reading its mail: %w; way forward: run `lym slack %s` again", orch, err, verbOfAwaySetting[setting])
 	}
@@ -663,8 +666,9 @@ func (c *slackCLI) setAwayFromTerminal(setting slackengine.AwaySetting, wayForwa
 }
 
 // startRelayForOrch starts the hub's relay when orch's slack button is on, and waits for its first creel read.
+// The wait lasts at most bound.
 // It returns how the start went, empty while the button is off.
-func (c *slackCLI) startRelayForOrch(orch string) (slackengine.StartOutcome, error) {
+func (c *slackCLI) startRelayForOrch(orch string, bound time.Duration) (slackengine.StartOutcome, error) {
 	on, err := slackengine.ForwardingOn(c.geom.ForwardingPath, orch)
 	if err != nil || !on {
 		return "", err
@@ -674,7 +678,7 @@ func (c *slackCLI) startRelayForOrch(orch string) (slackengine.StartOutcome, err
 		return "", err
 	}
 	if outcome == slackengine.OutcomeStarted || outcome == slackengine.OutcomeLive {
-		if err := c.awaitFirstRead(c.geom, c.clock, slackengine.FirstReadBound); err != nil {
+		if err := c.awaitFirstRead(c.geom, c.clock, bound); err != nil {
 			return "", err
 		}
 	}
@@ -691,14 +695,14 @@ func (c *slackCLI) backCmd() *cobra.Command {
 below it that has no away of its own. Each orch that changes gets a mail, and the
 relay is left running. In a beam it holds whatever is set above, until away or
 inherit is run there. The operator's terminal and an orch's pane may run it; any
-other strand refuses. The Slack text lym back does the same for the orch of its
-channel. A line the operator types in the orch's pane ends the away too, with no
-mail to that orch, until away is next set there or above; it does not in a beam
-that works towards an approved goal at full auto. A slash command typed there
-ends none, since the orch's prompt hook cannot tell the operator's from one lym
-or lym creel inject typed. Nor does a line taken in during the orch's turn
-while its remote control is connected, since the hook cannot tell it from a
-message sent through remote control.
+other strand refuses. The operator's message %lym back does the same, in the
+orch's Slack channel or its session. A line the operator types in the orch's
+pane ends the away too, with no mail to that orch, until away is next set there
+or above; it does not in a beam that works towards an approved goal at full
+auto. A slash command typed there ends none, since the orch's prompt hook cannot
+tell the operator's from one lym or lym creel inject typed. Nor does a line
+taken in during the orch's turn while its remote control is connected, since the
+hook cannot tell it from a message sent through remote control.
 
 Example:
   lym slack back`,
@@ -711,7 +715,7 @@ Example:
 
 // back ends the operator's away from the worktree's orch.
 func (c *slackCLI) back() (map[string]any, error) {
-	if err := paneRefusal(c.pane(), true, orchWayForward("back", "lym back")); err != nil {
+	if err := paneRefusal(c.pane(), true, orchWayForward("back")+operatorCommandWay(operatorcommand.Back)); err != nil {
 		return nil, err
 	}
 	orch, err := c.awayOrch()

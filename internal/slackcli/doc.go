@@ -16,7 +16,14 @@
 // a channel is archived only when its orch retires.
 //
 // `relay`, `hook` and `toggle` are hidden.
-// `hook` is for an orch session's prompt and turn-end hooks, and it acts only while the operator is away.
+// `hook` is for an orch session's prompt and turn-end hooks.
+// A prompt that opens with the operator's sign, `%lym`, is a command to lym and no text to the orch.
+// The hook runs an away, a back or a status itself.
+// It hands the session one line that names the command and how it ended.
+// Such a line ends no away, so an away typed in the pane stands.
+// A command taken in Slack alone and an unknown one change nothing, and the line says so.
+// A line lym typed never opens with the sign, so no agent gives a command through a pane.
+// Otherwise the hook acts only while the operator is away.
 // On a prompt the operator typed it ends the away, and it tells that line from what lym puts in the pane itself.
 // An away the beam inherited ends for that beam alone, until away is next set above it.
 // In a beam with auto on whose goal is approved at full auto, no typed line ends it while the work goes on.
@@ -49,6 +56,7 @@
 // A strand must not store the operator's credentials or say that the operator is away.
 // The guard on this goes by the pane a process runs in,
 // so it holds a strand that does not go out of its way to leave its pane, not one that does.
+// Nor does it hold an orch that runs `hook` itself and hands it a made-up prompt.
 // `hook` acts only as an orch strand.
 //
 // The package holds no Slack call of its own,
