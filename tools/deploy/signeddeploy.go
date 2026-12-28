@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -157,6 +158,8 @@ func lymForGate(dest, built string) (string, error) {
 
 // runReleaseGate runs the hub's release gate key on the checkout at root with the binary lym.
 // With hostLocal set the whole call runs on this machine.
+// An agent's deploy runs the gate on the account of the agent's session.
+// Any other deploy runs it on the account of the checkout's sessions.
 func runReleaseGate(root, lym string, hostLocal bool) error {
 	args := []string{"gate", "test", "--wait", "--gate", gateslot.ReleaseGateKey}
 	if hostLocal {
@@ -164,6 +167,10 @@ func runReleaseGate(root, lym string, hostLocal bool) error {
 	}
 	gate := exec.Command(lym, args...)
 	gate.Dir = root
+	if os.Getenv(agentname.StrandNameEnv) == "" {
+		// Environ sets PWD to the directory of the command, as an unset Env does.
+		gate.Env = append(gate.Environ(), gateslot.OwnCallEntry)
+	}
 	gate.Stdout, gate.Stderr = os.Stdout, os.Stderr
 	return gate.Run()
 }

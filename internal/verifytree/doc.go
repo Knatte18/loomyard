@@ -33,6 +33,7 @@
 // When that rerun was the whole command, its pass recorded the tree;
 // call RemovePass to drop the command's entry before halting, so the next Verify runs the command again.
 // The command's environment drops the strand-name variable and gateslot.PrebuiltLymEnv.
+// It holds gateslot.OwnCallEntry, so a `lym gate test` in the command runs on the account of the worktree's sessions.
 // Bound: a test is code the fork writes, which could clear the variable itself.
 //
 // A site may tell Verify a PauseHold, built by NewPauseHold; a nil hold runs as above.

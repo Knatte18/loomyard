@@ -1,11 +1,13 @@
 // accountkeeper_test.go tests the check of a new worktree's account setting.
-// It also tests the read of a held row and the drop of a removed worktree's row.
+// It also tests the account a process beside a worktree's sessions gets, which follows the same setting.
+// Further tests cover the read of a held row and the drop of a removed worktree's row.
 
 package claudeengine
 
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -76,20 +78,39 @@ func TestClaude_CheckAccount(t *testing.T) {
 		// noLogin leaves the accounts without a login.
 		noLogin bool
 		wantErr bool
+		// wantDir names the account directory a process beside the sessions gets, and wantLetter that account's letter.
+		// An empty wantDir wants no account settled, and an error when wantEnvErr is set.
+		wantDir, wantLetter string
+		wantEnvErr          bool
 	}{
 		{name: "AMachineRegisteringNoNumberRefusesTheSetting", worktree: withSetting(task, "auto"), wantErr: true},
 		{name: "AnUnnamedWorktreeChecksNothing", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Kind: shuttleengine.WorktreeTask}, "C")},
-		{name: "AnAutoSettingWithALoggedInAccountPasses", registered: registeredOneTwo, worktree: withSetting(task, "auto")},
-		{name: "ALetterOnARegisteredLoggedInNumberPasses", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "B")},
-		{name: "ALetterOnAnUnregisteredNumberIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "C"), wantErr: true},
-		{name: "ALetterOnANumberWithNoLoginIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "B"), noLogin: true, wantErr: true},
-		{name: "AnAutoSettingWithNoLoggedInAccountIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "auto"), noLogin: true, wantErr: true},
 		{
-			name: "AHeldRowIsNeitherCheckedNorChanged", registered: registeredOneTwo, worktree: withSetting(task, "auto"),
-			held: &accountRow{Value: "C", Letter: "C", Account: "3"},
+			name: "AnAutoSettingWithALoggedInAccountPasses", registered: registeredOne, worktree: withSetting(task, "auto"),
+			wantDir: ".claude-account1", wantLetter: "A",
 		},
 		{
-			name: "ASettingThatDoesNotResolveIsRefused", registered: registeredOneTwo, wantErr: true,
+			name: "ALetterOnARegisteredLoggedInNumberPasses", registered: registeredOneTwo,
+			worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "B"),
+			wantDir:  ".claude-account2", wantLetter: "B",
+		},
+		{name: "ALetterOnAnUnregisteredNumberIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "C"), wantErr: true, wantEnvErr: true},
+		{name: "ALetterOnANumberWithNoLoginIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "B"), noLogin: true, wantErr: true, wantEnvErr: true},
+		{name: "AnAutoSettingWithNoLoggedInAccountIsRefused", registered: registeredOneTwo, worktree: withSetting(task, "auto"), noLogin: true, wantErr: true, wantEnvErr: true},
+		{
+			name: "AHeldRowIsNeitherCheckedNorChanged", registered: registeredOneTwo, worktree: withSetting(task, "B"),
+			held: &accountRow{Value: "C", Letter: "C", Account: "3"}, wantDir: ".claude-account2", wantLetter: "B",
+		},
+		{
+			name: "AHeldAccountStandsWhenTheSettingNamesAnother", registered: registeredOneTwo, worktree: withSetting(task, "A"),
+			held: &accountRow{Value: "auto", Letter: "B", Account: "2"}, wantDir: ".claude-account2", wantLetter: "B",
+		},
+		{
+			name: "APinDecidesOverTheSetting", registered: registeredOneTwo, worktree: withSetting(task, "A"),
+			held: &accountRow{Value: "B", Letter: "B", Account: "3", Pinned: true}, wantDir: ".claude-account2", wantLetter: "B",
+		},
+		{
+			name: "ASettingThatDoesNotResolveIsRefused", registered: registeredOneTwo, wantErr: true, wantEnvErr: true,
 			worktree: shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, Account: func(string) (shuttleengine.WorktreeAccount, error) {
 				return shuttleengine.WorktreeAccount{}, errors.New("beam.yaml does not parse")
 			}},
@@ -115,6 +136,20 @@ func TestClaude_CheckAccount(t *testing.T) {
 			err := engine.CheckAccount()
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("CheckAccount() = %v; want error %v", err, tt.wantErr)
+			}
+			env, settled, err := engine.AccountEnv()
+			if (err != nil) != tt.wantEnvErr || settled != (tt.wantDir != "") {
+				t.Fatalf("AccountEnv() = %v, %v, %v; want settled %v and error %v", env, settled, err, tt.wantDir != "", tt.wantEnvErr)
+			}
+			if settled {
+				dir := filepath.Join(engine.home, tt.wantDir)
+				if want := map[string]string{"CLAUDE_CONFIG_DIR": dir}; !reflect.DeepEqual(env, want) {
+					t.Errorf("AccountEnv() = %v; want %v", env, want)
+				}
+				letter, err := engine.AccountLetterOf([]string{"CLAUDE_CONFIG_DIR=/elsewhere", "CLAUDE_CONFIG_DIR=" + dir})
+				if err != nil || letter != tt.wantLetter {
+					t.Errorf("AccountLetterOf() = %q, %v; want %q", letter, err, tt.wantLetter)
+				}
 			}
 			if got := readRows(t, accountDir); !reflect.DeepEqual(got, wantRows) {
 				t.Errorf("rows = %+v; want %+v", got, wantRows)

@@ -123,7 +123,7 @@ Examples:
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
 				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host, restart: restart,
 				phase: phaseFrom(cmd.Context()), frontTree: frontTreeFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
-				orch: strandRole(os.Getenv(agentname.StrandNameEnv)) == agentname.RoleOrch,
+				orch: strandRole(os.Getenv(agentname.StrandNameEnv)) == agentname.RoleOrch, ownCall: os.Getenv(gateslot.OwnCallEnv) != "",
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 				request.targets, request.args = args[:dash], args[dash:]
@@ -327,6 +327,8 @@ type testRequest struct {
 	// orch is true when that session is an orch's.
 	// An orch may run the whole tmux tier, and more than one test of a tier3 that is not billed.
 	orch bool
+	// ownCall is true when lym starts the call itself, so no agent's session gives it an account.
+	ownCall bool
 	// targets are the arguments before `--`.
 	targets []string
 	// siteNote, when set, ends the site label of the call's slot waits and holder records.

@@ -360,6 +360,10 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 	}
 	result.log = append(result.log, again.log...)
 	result.record.BudgetRerun = again.record.Launches
+	// A farm run's record names no account of this machine, so a re-run that ran here adds its own.
+	if result.record.Host != "" && again.record.Host == "" && again.record.Command != "" {
+		result.record.AccountLetter = accountLetter(e.accounts, slices.Concat(e.env, renderTierEnv(run.tier)))
+	}
 	if void := budgetRerunVoid(e, again); void != "" {
 		if again.strayLine != "" {
 			result.causes = append(result.causes, again.strayLine)

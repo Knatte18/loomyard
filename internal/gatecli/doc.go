@@ -144,9 +144,20 @@
 // So is each PATH entry an agent session put there for itself, as `shuttleengines.WithoutSessionPath` tells them.
 // A test that hands PATH to a sandbox would otherwise find a program there that the sandbox cannot read.
 // `lym gate card-verify` drops them for its line too.
-// A value of the `env` config module then replaces an inherited value.
+// A value of the `env` config module then replaces an inherited value, save for the account as said below.
 // `proc.BuildServerOffEnv` replaces an env module value, and the tier's `env` replaces an env module value.
 // The switch that turns off the .NET SDK's workload update check replaces one too.
+// A call lym starts itself in a hub's worktree runs its tiers on the provider account of the worktree's sessions.
+// The builds before the tier runs take the same account.
+// Without one they run on the account their next launch would take.
+// `gateslot.OwnCallEnv` marks such a call, and `RunGate` makes one.
+// No account it inherits or the env module names decides that, and a tier's own `env` still does.
+// With no account to choose, the call says so and runs its tiers all the same.
+// Any other call started on a registered account that has a hub letter keeps it, whatever the env module names.
+// Every other call keeps the account it was started with unless the env module names one.
+// That covers every call on a machine with no registered account.
+// The build red-first runs in the worktree chooses no account, so the env module's value replaces an inherited one there.
+// The run record names the account's hub letter as `account_letter`.
 // A tier run first prints and logs one line naming each `env` variable the session sets to another value.
 // It names the tier's value only, never the session's, which may be a secret.
 // A tier with `prebuilt_lym` first builds `lym` inside its slots and timeout, where the worktree root holds `cmd/lym`.

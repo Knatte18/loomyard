@@ -25,7 +25,7 @@ and the text names that verb.
   and the `tmux` and `script` deny.
 - No refusal, stencil or spec names a raw module-wide `go` run as a way forward; the way forward is `lym gate test`.
   A spec may still describe the plan verify commands Go runs.
-- The raw `go` deny also refuses a command naming the slot, strand or prebuilt-binary variable,
+- The raw `go` deny also refuses a command naming the slot, strand, prebuilt-binary or own-call variable,
   so no refusal, stencil or spec may spell one.
 - A fabric, batten or runpusher way forward may name `lym fabric git-push` where no other lym verb does the step,
   and never a raw `git push`.

@@ -575,13 +575,13 @@ func goCommandIn(scope shellScope) string {
 		`|(` + subcommand + `test[[:space:]]` + scope.goArguments() + `-{1,2}tags[[:space:]=]+[^[:space:];&|` + scope.closing + `]*(tier2|tier3)))`
 }
 
-// lymEnvNamesPattern matches the name of the slot-inheritance variable, the strand-name variable or the prebuilt-binary variable.
-const lymEnvNamesPattern = `(` + gateslot.InheritEnv + `|` + agentname.StrandNameEnv + `|` + gateslot.PrebuiltLymEnv + `)`
+// lymEnvNamesPattern matches the name of the slot-inheritance, strand-name, prebuilt-binary or own-call variable.
+const lymEnvNamesPattern = `(` + gateslot.InheritEnv + `|` + agentname.StrandNameEnv + `|` + gateslot.PrebuiltLymEnv + `|` + gateslot.OwnCallEnv + `)`
 
 // rawGoCommandPattern is the grep -E pattern the raw go deny matches against the raw PreToolUse payload JSON.
 // It matches a go test, build or vet whose arguments include a word holding ... or the word all,
 // a go test whose -tags value names tier2 or tier3,
-// and a command setting or reading the slot-inheritance, strand-name or prebuilt-binary variable.
+// and a command setting or reading the slot-inheritance, strand-name, prebuilt-binary or own-call variable.
 // The variable counts when named outside quotes or expanded inside a double-quoted string,
 // when named in the script of a shell -c outside a quoted string of the script,
 // or when expanded inside a double-quoted string of a single-quoted script.
@@ -661,7 +661,7 @@ const gateRuleAnswers = " A result whose stderr says the tree changed since the 
 // unless languages leaves the hub no interpreter to refuse.
 // A stray naming a root adds the lym directory row.
 func Rows(foreground string, refuseRaw []string, stray StrayLymDirs, languages langtable.Table, hub ...langtable.Row) []Row {
-	rawGoSteer := "raw module-wide, tmux-tier and llm-tier go runs are refused here." + compileCheckSentence(refuseRaw) + " Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, for example lym gate test ./internal/x, and use its --tier flag for a tier. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers + " Run every other check in the foreground too, and never cd into the directory you already work in. The slot, strand and prebuilt-binary environment variables belong to lym, and a command setting or reading any of them is refused"
+	rawGoSteer := "raw module-wide, tmux-tier and llm-tier go runs are refused here." + compileCheckSentence(refuseRaw) + " Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, for example lym gate test ./internal/x, and use its --tier flag for a tier. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers + " Run every other check in the foreground too, and never cd into the directory you already work in. The slot, strand, prebuilt-binary and own-call environment variables belong to lym, and a command setting or reading any of them is refused"
 	rows := rowsBeforeRefuseRaw(rawGoSteer)
 	if len(refuseRaw) > 0 {
 		rows = append(rows, refuseRawRow(foreground, refuseRaw))

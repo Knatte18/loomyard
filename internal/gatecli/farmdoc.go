@@ -79,6 +79,7 @@
 // Otherwise it runs with its `gate.farm.tier_parallel` entry for the farm machine, or else the farm's own thread count.
 // That count is the CPUs the farm's runs may use as the lease is granted.
 // The farm run gets the environment the call builds for its tier.
+// It gets no variable that names a provider account, unless the value is a directory of the worktree.
 // Its files and caches lie on the farm's disk or in its RAM, as `gate.farm.storage` says;
 // a run on disk may have its temporary files in RAM.
 // A farm that keeps a `disk` hub in RAM is named in a line of the call's output.

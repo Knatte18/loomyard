@@ -35,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -43,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/patternlint"
@@ -50,7 +52,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
@@ -143,6 +147,8 @@ type standInRecord struct {
 	GoFlags string `json:"goflags"`
 	// BuildMark is the BUILD_MARK variable the stand-in saw, which the scenarios set in the shared build's env.
 	BuildMark string `json:"build_mark"`
+	// ConfigDir is the CLAUDE_CONFIG_DIR variable the stand-in saw, which names the account it runs on.
+	ConfigDir string `json:"config_dir"`
 	// Slot is the inherited-slot variable the stand-in saw.
 	Slot string `json:"slot"`
 	// Strand is the strand-name variable the stand-in saw; empty when the gate dropped it.
@@ -328,7 +334,7 @@ func runStandIn() int {
 	}
 	sharedBuild := len(os.Args) > 1 && os.Args[1] == "sharedbuild"
 	isBuild := sharedBuild || (len(os.Args) > 1 && os.Args[1] == "build")
-	record := standInRecord{Args: os.Args[1:], Build: isBuild, Cwd: cwd, GoFlags: os.Getenv("GOFLAGS"), BuildMark: os.Getenv("BUILD_MARK"), Slot: os.Getenv(gateslot.InheritEnv), Strand: os.Getenv(agentname.StrandNameEnv), Prebuilt: os.Getenv(gateslot.PrebuiltLymEnv), Enclosing: os.Getenv(enclosingGateEnv), Trace: os.Getenv(logger.TraceIDEnv), NodeReuse: os.Getenv("MSBUILDDISABLENODEREUSE"), MSBuildServer: os.Getenv("DOTNET_CLI_USE_MSBUILD_SERVER"), PID: os.Getpid()}
+	record := standInRecord{Args: os.Args[1:], Build: isBuild, Cwd: cwd, GoFlags: os.Getenv("GOFLAGS"), BuildMark: os.Getenv("BUILD_MARK"), ConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), Slot: os.Getenv(gateslot.InheritEnv), Strand: os.Getenv(agentname.StrandNameEnv), Prebuilt: os.Getenv(gateslot.PrebuiltLymEnv), Enclosing: os.Getenv(enclosingGateEnv), Trace: os.Getenv(logger.TraceIDEnv), NodeReuse: os.Getenv("MSBUILDDISABLENODEREUSE"), MSBuildServer: os.Getenv("DOTNET_CLI_USE_MSBUILD_SERVER"), PID: os.Getpid()}
 	hold := (!isBuild || sharedBuild) && os.Getenv(helperHoldEnv) != ""
 	orphanTarget := os.Getenv(helperOrphanEnv)
 	orphan := (!isBuild && orphanTarget == helperOrphanTier) || (sharedBuild && orphanTarget == helperOrphanBuild)
@@ -1389,7 +1395,7 @@ BEGIN {
 		}
 	})
 
-	t.Run("the shared build runs with the env module's variables over the inherited ones and under its own env, and its build-server switches stay lym's", func(t *testing.T) {
+	t.Run("the shared build runs with the env module's variables over the inherited ones and under its own env, its build-server switches stay lym's, and a gate lym starts runs on the account of the worktree's sessions", func(t *testing.T) {
 		f.writeConfig(t, scenarioConfig(t, withSharedBuild("sub")))
 		hubFile := configengine.ConfigFile(f.hub.BoardDir(), "env")
 		// Later steps expect a build and tier environment without the env module's variables.
@@ -1408,6 +1414,70 @@ BEGIN {
 		}
 		if tier := tiers[0]; tier.BuildMark != "from-env-module" {
 			t.Errorf("tier BUILD_MARK %q; want the env module's, not the build's own", tier.BuildMark)
+		}
+
+		loggedIn, loggedOut, noAccount := t.TempDir(), t.TempDir(), t.TempDir()
+		accountOf := func(home string, number int) string {
+			return filepath.Join(home, fmt.Sprintf(".claude-account%d", number))
+		}
+		for _, number := range []int{1, 2} {
+			filekit.Write(t, filepath.Join(accountOf(loggedIn, number), accountkit.CredentialsFileName), "{}")
+			if err := os.MkdirAll(accountOf(loggedOut, number), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows := filepath.Join(fabriclayout.ClaudeAccountsDir(f.hub.Location.HubPath), lymdirs.ClaudeAccountsFileName)
+		filekit.Write(t, rows, fmt.Sprintf(`{"rows":{%q:{"value":"auto","letter":"B","account":"2"}}}`, f.hub.Location.WorktreeName))
+		// Later steps expect a worktree that holds no account.
+		t.Cleanup(func() {
+			_ = os.Remove(rows)
+			f.writeConfig(t, f.defaultConfig)
+		})
+		ownTierEnv := func(cfg map[string]any) {
+			cfg["tiers"].(map[string]any)["tier1"].(map[string]any)["env"] = map[string]string{"CLAUDE_CONFIG_DIR": accountOf(loggedIn, 1)}
+		}
+
+		tests := []struct {
+			name string
+			// home is the home whose account directories the machine registers.
+			home string
+			// started is the entry that marks who started the call.
+			started string
+			// inherited is the account directory the call is started with.
+			inherited string
+			mutate    func(cfg map[string]any)
+			wantDir   string
+			// wantLetter is the letter the run record names.
+			wantLetter string
+			wantLine   string
+			// envModule is the account directory the env module names; empty leaves the module as it is.
+			envModule string
+		}{
+			{"lym's own gate", loggedIn, gateslot.OwnCallEntry, accountOf(loggedIn, 1), nil, accountOf(loggedIn, 2), "B", "account B", ""},
+			{"lym's own gate of a tier that sets its own account", loggedIn, gateslot.OwnCallEntry, "/inherited", ownTierEnv, accountOf(loggedIn, 1), "A", "", ""},
+			{"lym's own gate with no logged-in account", loggedOut, gateslot.OwnCallEntry, "/inherited", nil, "", "", "no account could be chosen", ""},
+			{"lym's own gate on a machine with no account", noAccount, gateslot.OwnCallEntry, "/inherited", nil, "/inherited", "", "", ""},
+			{"an agent's gate", loggedIn, strandEnvEntry, accountOf(loggedIn, 1), nil, accountOf(loggedIn, 1), "A", "", ""},
+			{"an agent's gate under an env module that names a directory", loggedIn, strandEnvEntry, accountOf(loggedIn, 1), nil, accountOf(loggedIn, 1), "A", "", "/env-module"},
+		}
+		for _, tt := range tests {
+			if tt.envModule != "" {
+				f.writeEnvFile(t, hubFile, fmt.Sprintf("vars:\n  CLAUDE_CONFIG_DIR: %q\n", tt.envModule))
+			}
+			f.writeConfig(t, scenarioConfig(t, tt.mutate))
+			state := t.TempDir()
+			g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "1", "./pkg"}, env: []string{
+				tt.started, "CLAUDE_CONFIG_DIR=" + tt.inherited, helperCapEnv + "=0", "HOME=" + tt.home, "XDG_STATE_HOME=" + state, "LOCALAPPDATA=" + state,
+			}})
+			if got := g.standIn(t).ConfigDir; got != tt.wantDir {
+				t.Errorf("%s: the tier saw CLAUDE_CONFIG_DIR %q; want %q", tt.name, got, tt.wantDir)
+			}
+			if run, _ := runRecordOf(t, g.stdout.String(), 1); run.AccountLetter != tt.wantLetter {
+				t.Errorf("%s: run record account letter = %q; want %q", tt.name, run.AccountLetter, tt.wantLetter)
+			}
+			if output := g.stdout.String() + g.stderr.String(); !strings.Contains(output, tt.wantLine) {
+				t.Errorf("%s: output = %q; want it to hold %q", tt.name, output, tt.wantLine)
+			}
 		}
 	})
 

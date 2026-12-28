@@ -35,6 +35,7 @@
 // and none falls back to `~/.claude` or to another number.
 // Never set that variable to `~/.claude`, which moves `.claude.json`: such an account unsets it instead.
 // An env module's `CLAUDE_CONFIG_DIR` never reaches a Claude launch.
+// AccountEnv gives a process that is no session, such as a gate, the account of its worktree's sessions.
 // An engine told no worktree launches on `auto` over every registered account.
 // Under `auto` each fresh session picks anew, a resume stays on the account its run recorded while that is registered,
 // and a usage limit can move a run to another account.

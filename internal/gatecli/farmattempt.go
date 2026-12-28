@@ -38,6 +38,18 @@ import (
 // a command that sees one starts in a scope of that bus, which rewrites `$$` in its line.
 var farmDroppedEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
 
+// staysOffFarm reports whether entry, a NAME=value entry of a command's environment, is one no farm command gets.
+// That is a variable that reaches a user session bus, or one that names a provider account.
+// An account directory under the worktree root travels with the tree, so its entry may go.
+func staysOffFarm(entry, root string) bool {
+	name, value, _ := strings.Cut(entry, "=")
+	if slices.Contains(farmDroppedEnv, name) {
+		return true
+	}
+	_, inside := pathOnFarm(root, "", value)
+	return isAccountEntry(entry) && !inside
+}
+
 // farmLease is a grant of slots on the farm that runs a tree and its commands, and then any follow-up run.
 type farmLease interface {
 	// Run starts request under the lease with the tree that tree writes, and copies the run's output to output.
@@ -296,6 +308,7 @@ type farmBuildStep struct {
 // A variable the call's environment lacks keeps the tier's value, since a sent entry cannot unset a variable.
 // In the request, a run directory and an env value under the worktree are rewritten under treeDir.
 // No command gets a variable that reaches a user session bus.
+// One that names a provider account goes only when it names a directory of the worktree.
 // The commands of a tier with `results: junit` name the results file as `"$LYM_JUNIT_FILE"`,
 // or, for a runner that reads the file's path from a config file alone,
 // name that config file as `"$LYM_RESULTS_CONFIG_FILE"`, and the request carries it for the farm to write.
@@ -316,12 +329,13 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		names := []string{"GOFLAGS"}
 		for _, entry := range renderTierEnv(run.tier) {
 			name, _, _ := strings.Cut(entry, "=")
-			if !slices.Contains(farmDroppedEnv, name) {
-				names = append(names, name)
-			}
+			names = append(names, name)
 		}
 		var buildEnv []string
 		for _, entry := range slices.Concat(callEnvEntries(env, names), renderBuildEnv(build.step)) {
+			if staysOffFarm(entry, request.root) {
+				continue
+			}
 			name, value, _ := strings.Cut(entry, "=")
 			if farmPath, inside := pathOnFarm(request.root, treeDir, value); inside {
 				entry = name + "=" + farmPath
@@ -503,7 +517,8 @@ func callEnvEntries(env, names []string) []string {
 // farmEnv returns env as a farm command gets it.
 // It sends the last entry of each name in gateSet, whatever session holds.
 // Of the other entries it leaves out those session holds unchanged.
-// It leaves out the farmDroppedEnv variables, and rewrites every value that names a path under root to sit under treeDir.
+// It leaves out every entry no farm command gets.
+// It rewrites every value that names a path under root to sit under treeDir.
 func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 	inherited := make(map[string]bool, len(session))
 	for _, entry := range session {
@@ -517,7 +532,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 	sent := make([]string, 0, len(env))
 	for i, entry := range env {
 		name, value, _ := strings.Cut(entry, "=")
-		if slices.Contains(farmDroppedEnv, name) {
+		if staysOffFarm(entry, root) {
 			continue
 		}
 		if slices.Contains(gateSet, name) {

@@ -340,6 +340,7 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheDotnetS
 		agentname.StrandNameEnv + "=a-strand",
 		logger.TraceIDEnv + "=0123456789abcdef",
 		gateslot.PrebuiltLymEnv + "=/stale/lym",
+		gateslot.OwnCallEntry,
 		"BUILD_MARK=inherited",
 		"MSBUILDDISABLENODEREUSE=0",
 		"DOTNET_CLI_USE_MSBUILD_SERVER=1",

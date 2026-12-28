@@ -253,10 +253,11 @@ func hardenLiveArgs(key string, copies int, packages []string) []string {
 
 // hardenLiveEnv returns env without the held gate slot's variable,
 // so the live call is a top-level one that acquires its own slots and never runs inside a slot the row holds.
+// It marks the call as one lym starts itself, so the call runs on the account of the worktree's sessions.
 func hardenLiveEnv(env []string) []string {
-	return slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
+	return append(slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
 		return strings.HasPrefix(entry, gateslot.InheritEnv+"=")
-	})
+	}), gateslot.OwnCallEntry)
 }
 
 // hardenLiveRun reads a finished live gate call into a LiveRun.

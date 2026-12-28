@@ -65,6 +65,7 @@ var sessionEnvNames = []string{
 	pauserecord.RunProcessEnv,
 	gateslot.InheritEnv,
 	gateslot.PrebuiltLymEnv,
+	gateslot.OwnCallEnv,
 	gaterun.EnclosingGateEnv,
 	ReexecEnv,
 	ListenerEnv,

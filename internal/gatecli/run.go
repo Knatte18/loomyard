@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/lymnet/farmcore"
 )
@@ -268,6 +269,14 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 
 	env := gateEnv(os.Environ(), hubEnv)
+	if inHub && plainRoot == "" {
+		exe.accounts = worktreeAccounts(location)
+		if request.ownCall {
+			env = withWorktreeAccount(env, hubEnv, exe.accounts, request.stderr)
+		} else {
+			env = withSessionAccount(env, os.Environ(), exe.accounts)
+		}
+	}
 	watching, reason := gaterun.WatchdogApplies(request.busyQuit, request.args, os.Getenv(enclosingGateEnv), proc.IsAncestor)
 	logger.Info("gate test: CPU watchdog decision", "applies", watching, "reason", reason)
 	exe.request.watching = watching
@@ -540,8 +549,10 @@ type execution struct {
 	inherited bool
 	// placeOn is where the call's tier runs go: auto, local, farm or farm-first.
 	// It is empty, read as auto, unless the call runs in the hub's own worktree with the farm on.
-	placeOn   string
-	env       []string
+	placeOn string
+	env     []string
+	// accounts keeps the provider accounts of the worktree's sessions; nil outside a hub's own worktree.
+	accounts  shuttleengine.AccountKeeper
 	runLogDir string
 	slug      string
 	// priority is the rank every tier of the call waits for its slots with.
@@ -869,7 +880,8 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 // recordNotWritten stands where a log path is printed for a run record that could not be written.
 const recordNotWritten = "(not written)"
 
-// writeRecord adds the call's worktree, slug, tier list, gate key and call id to record, and the run's placement.
+// writeRecord adds the call's worktree, slug, tier list, gate key and call id to record.
+// It adds the run's placement and the letter of its account too.
 // It marks the record hand-picked when the call picks its tests by hand or runs copies.
 // It marks the record abandoned when the call's context is cancelled.
 // It writes the record with log under a stamp later than the previous record's.
@@ -883,6 +895,7 @@ func (e *execution) writeRecord(record gateslot.RunRecord, log []byte, run strin
 	record.HandPicked = picksTests(e.cfg.Tiers[tierName(record.Tier)], e.request)
 	record.CallID = e.callID
 	record.Placement = e.placement
+	record.AccountLetter = e.recordedAccountLetter(record)
 	record.Abandoned = e.ctx.Err() != nil
 
 	path, err := gateslot.WriteRunRecord(e.runLogDir, record, log, runRecordStamps.next(time.Now()))

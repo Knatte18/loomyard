@@ -585,6 +585,7 @@ func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Re
 	// so a test driving `lym fabric` never meets a role guard that reads it.
 	// It never inherits the prebuilt-lym variable either: its own go test builds lym once per test binary.
 	env := slices.DeleteFunc(gateslot.StripPrebuilt(os.Environ()), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
+	env = append(env, gateslot.OwnCallEntry)
 
 	logPath, err := nextLogPath(p.Dir)
 	if err != nil {

@@ -46,10 +46,10 @@ func TestHardenLiveGate(t *testing.T) {
 			t.Errorf("hardenLiveArgs(%q, 3, packages) = %v; want %v", hardenshed.LiveGateKey, got, want)
 		}
 	})
-	t.Run("the environment drops the held slot and keeps every other variable", func(t *testing.T) {
+	t.Run("the environment drops the held slot, keeps every other variable and marks lym's own call", func(t *testing.T) {
 		t.Parallel()
 		got := hardenLiveEnv([]string{"A=1", gateslot.InheritEnv + "=/slots/one", "B=2"})
-		if want := []string{"A=1", "B=2"}; !slices.Equal(got, want) {
+		if want := []string{"A=1", "B=2", "LYM_GATE_OWN_CALL=1"}; !slices.Equal(got, want) {
 			t.Errorf("hardenLiveEnv() = %v; want %v", got, want)
 		}
 	})

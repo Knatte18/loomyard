@@ -621,9 +621,9 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 		name string
 		run  func(t *testing.T, e *pauseEnv)
 	}{
-		{"a verify command never sees the strand name or an inherited prebuilt-lym path", func(t *testing.T, e *pauseEnv) {
+		{"a verify command never sees the strand name or an inherited prebuilt-lym path, and is marked as lym's own call", func(t *testing.T, e *pauseEnv) {
 			seen := filepath.Join(t.TempDir(), "env")
-			command := "printf '%s|%s' \"$" + agentname.StrandNameEnv + "\" \"$" + gateslot.PrebuiltLymEnv + "\" > " + seen
+			command := "printf '%s|%s|%s' \"$" + agentname.StrandNameEnv + "\" \"$" + gateslot.PrebuiltLymEnv + "\" \"$" + gateslot.OwnCallEnv + "\" > " + seen
 			res, err := Verify(context.Background(), e.p, Site{Label: "weave gate"}, command)
 			if err != nil || res.Status != StatusPassed {
 				t.Fatalf("Verify = (%+v, %v); want a pass", res, err)
@@ -632,8 +632,8 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(data) != "|" {
-				t.Errorf("command saw %s and %s as %q; want both dropped", agentname.StrandNameEnv, gateslot.PrebuiltLymEnv, data)
+			if string(data) != "||1" {
+				t.Errorf("command saw %s, %s and %s as %q; want the first two dropped and the last 1", agentname.StrandNameEnv, gateslot.PrebuiltLymEnv, gateslot.OwnCallEnv, data)
 			}
 		}},
 		{"a Verify entered under a live pause waits with a paused marker, then runs the command once and passes after the resume", func(t *testing.T, e *pauseEnv) {

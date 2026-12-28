@@ -6,11 +6,14 @@
 package gatecli
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
@@ -55,5 +58,13 @@ func TestMain(m *testing.M) {
 		os.Exit(role())
 	}
 	gitkit.HermeticGitEnv()
+	// An in-process gate settles an account, which must never be one of the machine running the tests.
+	if err := accountkit.SeedNoAccounts(); err != nil {
+		fmt.Fprintf(os.Stderr, "gatecli: %v\n", err)
+		if err := lymtemp.Remove(); err != nil {
+			fmt.Fprintf(os.Stderr, "gatecli: %v\n", err)
+		}
+		os.Exit(1)
+	}
 	os.Exit(testmain.Main(m))
 }

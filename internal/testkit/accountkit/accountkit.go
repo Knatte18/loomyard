@@ -1,6 +1,7 @@
 // Package accountkit seeds a home directory that holds Claude account 1 with a login.
 // A test points HOME at the seeded home, or SeedHome makes one and points HOME at it.
 // A launch on the auto account pick then runs on account 1, whatever accounts the machine running the test registers.
+// SeedNoAccounts gives the tests a machine that registers no account instead.
 package accountkit
 
 import (
@@ -8,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 const (
@@ -43,4 +46,23 @@ func SeedHome() error {
 		return err
 	}
 	return os.Setenv("HOME", home)
+}
+
+// SeedNoAccounts writes an empty account registry into the per-user state that the process run directory holds.
+// The home stays the machine's own, so its Go caches stay in use.
+// Call it from TestMain, before any test reads an account,
+// in a test binary that runs its tests through testmain.Main.
+func SeedNoAccounts() error {
+	stateHome, err := lymtemp.Dir()
+	if err != nil {
+		return fmt.Errorf("resolve the process run directory: %w", err)
+	}
+	dir := filepath.Join(stateHome, standalonestate.LymDirName, lymdirs.ClaudeRegistryDirName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create the account registry's directory: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, lymdirs.ClaudeRegistryFileName), []byte(`{"numbers":[]}`), 0o644); err != nil {
+		return fmt.Errorf("write the empty account registry: %w", err)
+	}
+	return nil
 }

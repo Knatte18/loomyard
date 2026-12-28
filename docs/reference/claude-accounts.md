@@ -484,6 +484,15 @@ In the prime or a beam it moves the orch instead, as [The orch's account](#the-o
 No `CLAUDE_CONFIG_DIR` of the operator's own or of the `env` module reaches a Claude session lym starts:
 every launch sets it to the account's directory.
 
+A gate lym starts itself, such as a row's verify, runs its tiers on the account of its worktree's sessions.
+In a worktree that has no account yet, it takes the one the next launch would take, a pin included.
+A gate an agent calls keeps the account of the agent's session when that is a registered one with a hub letter,
+whatever the `env` module names,
+and a tier whose own `env` in `gate.yaml` sets `CLAUDE_CONFIG_DIR` keeps that value.
+When no account can be chosen, the gate says so in its output and runs all the same.
+The gate's run record names the account's letter as `account_letter`.
+No account directory goes to a farm, so a tier that needs a login has to run on this machine.
+
 ## Wiring a second account
 
 1. Register the number with `lym claude account register <n>`.

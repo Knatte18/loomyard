@@ -181,6 +181,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"raw-go", "names_the_slot_variable", "LYM_GATE_SLOT=/x lym gate test ./internal/x", true},
 		{"raw-go", "names_the_strand_variable", "echo $LYM_STRAND_NAME", true},
 		{"raw-go", "names_the_prebuilt_binary_variable", "LYM_PREBUILT_LYM=/x/lym go test ./internal/x", true},
+		{"raw-go", "names_the_own_call_variable", "LYM_GATE_OWN_CALL=1 lym gate test ./internal/x", true},
 		{"raw-go", "package_scoped_test", "go test ./internal/x", false},
 		{"raw-go", "tier1_with_a_filter", "go test -tags tier1 ./internal/x -run Foo", false},
 		{"raw-go", "gate_route_module_wide", "lym gate test ./...", false},

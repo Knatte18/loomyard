@@ -66,6 +66,8 @@ type entry struct {
 	scrub reedengine.EnvScrub
 	// sessionPathDir reports whether a PATH entry is one the engine adds for its own session; nil when it adds none.
 	sessionPathDir func(dir string) bool
+	// accountEnv names the environment variables that decide the engine's account; nil when it keeps no accounts.
+	accountEnv []string
 }
 
 // claudeScrub returns the claude engine's declared scrub.
@@ -85,6 +87,7 @@ var registry = map[string]entry{
 	"claude": {
 		scrub:          claudeScrub(),
 		sessionPathDir: claudeengine.IsSessionPathDir,
+		accountEnv:     claudeengine.AccountEnvNames(),
 		constructor: func(cfg shuttleengine.Config, dirs configengine.Dirs, _ LaunchSeams, worktree shuttleengine.Worktree) shuttleengine.Engine {
 			return claudeengine.NewForWorktree(cfg, dirs, worktree)
 		},
@@ -256,6 +259,17 @@ func scrubOf(entries map[string]entry) reedengine.EnvScrub {
 		}
 	}
 	return reedengine.EnvScrub{Names: sortedKeys(names), Prefixes: sortedKeys(prefixes)}
+}
+
+// AccountEnvNames returns the environment variables that decide which account a registered engine runs on, sorted.
+func AccountEnvNames() []string {
+	names := map[string]bool{}
+	for _, registered := range registry {
+		for _, name := range registered.accountEnv {
+			names[name] = true
+		}
+	}
+	return sortedKeys(names)
 }
 
 // WithoutSessionPath returns a copy of env whose PATH lacks the entries a registered engine adds for its own session.

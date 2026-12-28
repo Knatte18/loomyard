@@ -25,6 +25,19 @@ type AccountKeeper interface {
 	// It may write only the engine's one-time machine-local seed of state it reads, such as an account registry.
 	// held is false for a worktree that holds none, and for an engine told no worktree.
 	HeldAccount() (account HeldAccount, held bool, err error)
+	// AccountEnv returns the variables that put a process on the account the told worktree's sessions run on.
+	// Each maps to its value, and an empty value unsets the variable.
+	// The account is the one the worktree holds while this machine registers it and it holds a login.
+	// Otherwise it is the one the worktree's next launch would take, a pin included.
+	// It writes no worktree's account and records no pick.
+	// With no usable held account it may first take stale usage readings anew.
+	// That sends requests and writes machine-local usage records.
+	// settled is false for an engine told no worktree, and on a machine that registers no account.
+	AccountEnv() (env map[string]string, settled bool, err error)
+	// AccountLetterOf returns the hub letter of the account that a process with the environment env runs on.
+	// env holds NAME=value entries, of which the last one of a name counts.
+	// The letter is empty when env leads to no account this machine registers, or to one no hub letter maps to.
+	AccountLetterOf(env []string) (string, error)
 	// DropAccount removes the account the told worktree holds, when the worktree is removed from this machine.
 	// It writes only machine-local state, and a worktree that holds none is left as it is.
 	DropAccount() error

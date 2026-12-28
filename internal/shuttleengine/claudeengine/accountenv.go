@@ -1,14 +1,17 @@
 // accountenv.go renders what a launch does with CLAUDE_CONFIG_DIR for the account it runs under.
+// It gives a process beside a worktree's sessions the same variable.
 // It also records the account a run launched under in the run directory.
 
 package claudeengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -291,17 +294,7 @@ func (c *Claude) launchConfigDir() (string, error) {
 		}
 		return launched.ConfigDir, nil
 	}
-	accounts, letters, err := c.accountContext()
-	if err != nil {
-		return c.rowConfigDir()
-	}
-	candidates, _ := letters.hubCandidates(accounts)
-	c.refreshStaleReadings(candidates)
-	file, err := readAccountFile(c.worktree.AccountDir)
-	if err != nil {
-		return "", fmt.Errorf("read the Claude account file: %w", err)
-	}
-	row, _, err := c.decideRow(file, accounts, letters, rowAtLaunch, c.accountSetting, activeLaunch{}, 0)
+	row, err := c.nextLaunchRow()
 	if err != nil {
 		return c.rowConfigDir()
 	}
@@ -310,6 +303,93 @@ func (c *Claude) launchConfigDir() (string, error) {
 		return "", err
 	}
 	return launched.ConfigDir, nil
+}
+
+// nextLaunchRow returns the row the told worktree's next launch would settle, without writing it.
+// Stale usage readings of the hub's accounts are taken anew first, which sends requests and writes records.
+// The worktree is told and has an account directory.
+func (c *Claude) nextLaunchRow() (accountRow, error) {
+	accounts, letters, err := c.accountContext()
+	if err != nil {
+		return accountRow{}, err
+	}
+	candidates, _ := letters.hubCandidates(accounts)
+	c.refreshStaleReadings(candidates)
+	file, err := readAccountFile(c.worktree.AccountDir)
+	if err != nil {
+		return accountRow{}, fmt.Errorf("claudeengine: read the Claude account file: %w", err)
+	}
+	row, _, err := c.decideRow(file, accounts, letters, rowAtLaunch, c.accountSetting, activeLaunch{}, 0)
+	return row, err
+}
+
+// AccountEnvNames returns the names of the environment variables that decide which account Claude Code runs on.
+func AccountEnvNames() []string {
+	return []string{claudeConfigDirEnv}
+}
+
+// AccountEnv implements shuttleengine.AccountKeeper.
+// A number whose directory resolves to the default one unsets the variable.
+func (c *Claude) AccountEnv() (map[string]string, bool, error) {
+	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
+		return nil, false, nil
+	}
+	accounts, err := c.registeredAccounts()
+	if err != nil || len(accounts) == 0 {
+		return nil, false, err
+	}
+	number, err := c.sessionAccount(accounts)
+	if err != nil {
+		return nil, false, err
+	}
+	env, _, err := c.accountLaunch(number)
+	if err != nil {
+		return nil, false, err
+	}
+	return map[string]string{claudeConfigDirEnv: env.dir}, true, nil
+}
+
+// sessionAccount returns the number of the account the told worktree's sessions run on.
+// It is the number of the worktree's row while accounts, the registered ones, hold it with a login.
+// Otherwise it is the one the next launch would take.
+func (c *Claude) sessionAccount(accounts []numberedAccount) (int, error) {
+	held, err := c.rowAccount()
+	if err != nil {
+		return 0, err
+	}
+	number, _ := parseAccountNumber(held)
+	if account, registered := findAccount(accounts, number); registered && loggedIn(runtime.GOOS, account) {
+		return number, nil
+	}
+	row, err := c.nextLaunchRow()
+	return row.number(), err
+}
+
+// AccountLetterOf implements shuttleengine.AccountKeeper.
+// An env that leaves the variable unset or empty leads to the default config directory.
+func (c *Claude) AccountLetterOf(env []string) (string, error) {
+	home, err := c.homeDir()
+	if err != nil {
+		return "", fmt.Errorf("claudeengine: resolve the home directory for the Claude config directory: %w", err)
+	}
+	value := ""
+	for _, entry := range env {
+		if set, found := strings.CutPrefix(entry, claudeConfigDirEnv+"="); found {
+			value = set
+		}
+	}
+	dir := canonicalConfigDir(cmp.Or(value, filepath.Join(home, claudeConfigDirName)))
+	accounts, letters, err := c.accountContext()
+	if err != nil {
+		return "", err
+	}
+	candidates, letterOf := letters.hubCandidates(accounts)
+	for _, account := range candidates {
+		if canonicalConfigDir(account.configDir) == dir {
+			return letterOf[account.number], nil
+		}
+	}
+	return "", nil
 }
 
 // canonicalConfigDir returns the form two config directories are compared in:

@@ -109,6 +109,9 @@ type RunRecord struct {
 	HandPicked bool `json:"hand_picked,omitempty"`
 	// Host is the machine name the tier ran on, empty for a record that names none.
 	Host string `json:"host,omitempty"`
+	// AccountLetter is the hub letter of the provider account the run's commands had on this machine.
+	// It is empty for a run that started none here, and for one on no registered account that a letter maps to.
+	AccountLetter string `json:"account_letter,omitempty"`
 	// FarmCPUs are the CPUs the farm named for a farm attempt, by which its CPU time is judged.
 	// It is absent from any other record and from one of a farm that names none.
 	FarmCPUs farmwire.CPUs `json:"farm_cpus,omitzero"`

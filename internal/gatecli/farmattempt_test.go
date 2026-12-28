@@ -306,6 +306,7 @@ func TestFarmRunRequest(t *testing.T) {
 		"Y=" + other,
 		"XDG_RUNTIME_DIR=/run/user/1000",
 		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+		"CLAUDE_CONFIG_DIR=/home/user/.claude-account2",
 		"HUB_SAME=1",
 		"SHADOW=b",
 		"MSBUILDDISABLENODEREUSE=1",
@@ -315,7 +316,7 @@ func TestFarmRunRequest(t *testing.T) {
 		number: 1,
 		tier: gateslot.Tier{
 			Command: "go test {targets}", TimeoutMin: 2,
-			Env: map[string]string{"LYM_TEST_TIER": "0-1", "SHADOW": "a"},
+			Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(root, "login"), "LYM_TEST_TIER": "0-1", "SHADOW": "a"},
 		},
 		invocations: []invocation{{dir: "sub", targets: []string{"./a"}}},
 	}
@@ -338,7 +339,8 @@ func TestFarmRunRequest(t *testing.T) {
 		t.Errorf("sent command = %q in %q; want %q in /farm/tree/sub", sent.Line, sent.Dir, commands[0])
 	}
 	wantEnv := []string{
-		"X=/farm/tree/a", "Y=" + other, "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1", "LYM_TEST_TIER=0-1", "SHADOW=a", "GOFLAGS=-count=1",
+		"X=/farm/tree/a", "Y=" + other, "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1",
+		"CLAUDE_CONFIG_DIR=/farm/tree/login", "LYM_TEST_TIER=0-1", "SHADOW=a", "GOFLAGS=-count=1",
 	}
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("sent env = %q; want %q", got.Env, wantEnv)

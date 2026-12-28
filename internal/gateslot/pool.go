@@ -36,6 +36,13 @@ const InheritEnv = farmwire.GateSlotEnv
 // and each test binary runs that build instead.
 const PrebuiltLymEnv = "LYM_PREBUILT_LYM"
 
+// OwnCallEnv names the environment variable that marks a gate call lym starts itself, set to any value.
+// Such a call takes no provider account from the environment it inherits.
+const OwnCallEnv = "LYM_GATE_OWN_CALL"
+
+// OwnCallEntry is the environment entry that marks a gate call as one lym starts itself.
+const OwnCallEntry = OwnCallEnv + "=1"
+
 // StripPrebuilt returns env without PrebuiltLymEnv.
 // A command that is not given a fresh build from the same tree must not inherit a stale one.
 func StripPrebuilt(env []string) []string {
