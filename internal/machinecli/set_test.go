@@ -35,6 +35,8 @@ type fakeHubs struct {
 	mu          sync.Mutex
 	registry    []string
 	registryErr error
+	// onHubs runs when the hubs are listed, which is after the machine file's read; nil runs nothing.
+	onHubs func()
 	// cwd is the hub the cwdHub seam answers, none when empty.
 	cwd         string
 	skip        map[string]fabriclayout.BoltSkip
@@ -126,7 +128,12 @@ func (f *fakeHubs) requestTotal() int {
 
 // attach returns d with its hub seams answered by f.
 func (f *fakeHubs) attach(d deps) deps {
-	d.hubs = func() ([]string, error) { return f.registry, f.registryErr }
+	d.hubs = func() ([]string, error) {
+		if f.onHubs != nil {
+			f.onHubs()
+		}
+		return f.registry, f.registryErr
+	}
 	d.cwdHub = func(string) (string, bool) { return f.cwd, f.cwd != "" }
 	d.pull = func(boardDir string) (fabriclayout.BoltSkip, string, error) {
 		return f.skip[boardDir], "skip detail", f.pullErr[boardDir]
@@ -271,6 +278,83 @@ func wantNoDirectoryVariable() string {
 	return "XDG_CONFIG_HOME"
 }
 
+// The test and its cases are not parallel, since each sets the environment that the id's writer reads.
+func TestName_KeepsTheIdEnsureIdentityWritesAfterTheRead(t *testing.T) {
+	tiergate.Require(t, 0)
+	const newName = "wrk-z9q7"
+	tests := []struct {
+		name string
+		// content is the machine file the verb reads; empty means no file.
+		content string
+		args    []string
+		// wantNames reports whether the written names must be checked.
+		// former is the name they keep; empty means the name the identity carries.
+		wantNames bool
+		former    string
+	}{
+		{name: "SetOverAFileWithNoId", content: `{"name":"box","names":["box"]}`, args: []string{newName}, wantNames: true, former: "box"},
+		{name: "SetWithNoFile", args: []string{newName}, wantNames: true},
+		{name: "ForgetOverAFileWithNoId", content: `{"name":"osl46","names":["neve","osl46"]}`, args: []string{"--forget-former", "neve"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("LOCALAPPDATA", t.TempDir())
+			path, _, ok, err := machinename.FilePath()
+			if err != nil || !ok {
+				t.Fatalf("FilePath() = ok %v, error %v; want a path", ok, err)
+			}
+			if tt.content != "" {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatalf("mkdir for %s: %v", path, err)
+				}
+				if err := os.WriteFile(path, []byte(tt.content), 0o644); err != nil {
+					t.Fatalf("write %s: %v", path, err)
+				}
+			}
+			f := newFakeHubs(hubA)
+			var identity machinename.Identity
+			f.onHubs = func() {
+				var err error
+				if identity, err = boardengine.EnsureIdentity(); err != nil {
+					t.Errorf("EnsureIdentity() error = %v; want nil", err)
+				}
+				if tt.content == "" {
+					f.machines[f.board(hubA)] = boardengine.Registry{identity.ID: {Name: identity.Name}}
+				}
+			}
+			d := f.attach(deps{locate: machinename.FilePath, hostName: machinename.FromThisHost})
+
+			code, envelope := runName(t, d, t.TempDir(), tt.args...)
+
+			if code != 0 || identity.ID == "" {
+				t.Fatalf("exit %d, envelope %v, identity %+v; want ok and an id written", code, envelope, identity)
+			}
+			file, _, err := machinename.ReadFile(path)
+			if err != nil {
+				t.Fatalf("ReadFile(%s) error = %v; want nil", path, err)
+			}
+			if file.ID != identity.ID {
+				t.Errorf("written id = %q; want %q", file.ID, identity.ID)
+			}
+			registrations := f.registrationsFor(hubA)
+			if len(registrations) != 1 || registrations[0].Identity.ID != identity.ID {
+				t.Errorf("registrations = %+v; want one with id %q", registrations, identity.ID)
+			}
+			if !tt.wantNames {
+				return
+			}
+			former := tt.former
+			if former == "" {
+				former = identity.Name
+			}
+			if len(file.Names) == 0 || file.Names[len(file.Names)-1] != newName || !slices.Contains(file.Names, former) {
+				t.Errorf("written names = %v; want %q kept and %q last", file.Names, former, newName)
+			}
+		})
+	}
+}
+
 func TestName_Set(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -278,8 +362,11 @@ func TestName_Set(t *testing.T) {
 		f.owners[f.board(hubA)] = boardengine.Owners{Entries: map[string]boardengine.OwnerEntry{"x": {Owner: "osl46", IsProject: true, Beam: true}}}
 	}
 	tests := []struct {
-		name        string
-		content     string
+		name    string
+		content string
+		// secondSet is the name a second set writes, with the id id1, after this set has read the machine file;
+		// empty means no second set.
+		secondSet   string
 		dirAtPath   bool
 		noDirectory bool
 		locateErr   error
@@ -389,6 +476,13 @@ func TestName_Set(t *testing.T) {
 			wantNames: []string{"box", "osl46"}, wantWritten: true, wantID: freshID,
 		},
 		{
+			name: "TheNameAndIdOfASecondSetAfterTheReadAreKept", content: `{"name":"box","names":["box"]}`, secondSet: "foo",
+			setup: func(f *fakeHubs) {
+				f.machines[f.board(hubA)] = boardengine.Registry{"id1": {Name: "foo", Former: []string{"box"}}}
+			},
+			wantNames: []string{"box", "foo", "osl46"}, wantWritten: true, wantID: "id1",
+		},
+		{
 			name: "NoHostnameAddsNone", content: `{"name":"neve","names":["neve"]}`, hostErr: true,
 			wantNames: []string{"neve", "osl46"}, wantWritten: true,
 		},
@@ -434,6 +528,15 @@ func TestName_Set(t *testing.T) {
 			f := newFakeHubs(hubA)
 			if tt.setup != nil {
 				tt.setup(f)
+			}
+			if tt.secondSet != "" {
+				f.onHubs = func() {
+					second := seams{path: path, host: host}.deps(newFakeHubs(hubA))
+					second.newID = func() (string, error) { return "id1", nil }
+					if code, envelope := runName(t, second, t.TempDir(), tt.secondSet); code != 0 {
+						t.Errorf("second set exit %d, envelope %v; want ok", code, envelope)
+					}
+				}
 			}
 			d := seams{path: path, noDirectory: tt.noDirectory, locateErr: tt.locateErr, host: host, hostErr: tt.hostErr}.deps(f)
 			before := fileState(t, path)
@@ -490,6 +593,9 @@ func TestName_Set(t *testing.T) {
 				t.Errorf("names lost = %v; want %v", lost, tt.wantNamesLost)
 			}
 			requireSweepRequest(t, f, hubA, arg, tt.wantNames[:len(tt.wantNames)-1])
+			if registered := f.registrationsFor(hubA)[0].Identity.ID; tt.wantID != "" && registered != tt.wantID {
+				t.Errorf("registered id = %q; want %q", registered, tt.wantID)
+			}
 			requireRecoveries(t, envelope)
 		})
 	}

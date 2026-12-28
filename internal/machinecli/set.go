@@ -290,9 +290,81 @@ func registerAndSweep(d deps, hub string, identity machinename.Identity, replace
 	return outcome
 }
 
+// setWrite is the machine file a set leaves behind.
+type setWrite struct {
+	file machinename.File
+	// dropped counts the empty entries the file's names lost.
+	dropped int
+	// written reports whether the file differed from what stood on disk and was written.
+	written bool
+	// invalidNameDropped reports that the replaced file's name was invalid.
+	// namesLost reports that the replaced file did not decode.
+	invalidNameDropped, namesLost bool
+}
+
+// errFileStands ends an update of a machine file that already holds what the update would write.
+var errFileStands = errors.New("the machine file already holds what would be written")
+
+// planSetFile returns the machine file a set of name writes over cur, and how many empty entries it dropped.
+// Each check is the one of the hub at the same index of hubs.
+// A file whose identity a hub's registry refuses is an error naming the hub.
+func planSetFile(d deps, cur current, name string, hubs []string, checks []hubCheck) (machinename.File, int, error) {
+	id, err := machineID(cur, checks, d.newID)
+	if err != nil {
+		return machinename.File{}, 0, err
+	}
+	file, dropped := nextFile(cur, name, id, refusedNames(cur, checks, id))
+	for i, hub := range hubs {
+		if err := checks[i].registry.Check(boardengine.Registration{Identity: identityOf(file)}); err != nil {
+			return machinename.File{}, 0, fmt.Errorf("hub %s: %w", hub, err)
+		}
+	}
+	return file, dropped, nil
+}
+
+// writeSetFile writes the machine file of a set of name, unless the file already holds it.
+// The set builds on the file on disk at the write, so an id and names added since cur was read are kept.
+// A file that does not decode is replaced.
+func writeSetFile(d deps, cur current, name string, hubs []string, checks []hubCheck) (setWrite, error) {
+	var write setWrite
+	var planErr error
+	latest := cur
+	err := state.UpdateJSON(cur.file, cur.lock, func(onDisk machinename.File, found bool) (machinename.File, error) {
+		if found {
+			latest.exists, latest.decodeErr, latest.decoded = true, nil, onDisk
+			latest.name, latest.nameErr = onDisk.Name, machinename.CheckName(onDisk.Name)
+			if latest.nameErr != nil {
+				latest.name = ""
+			}
+		}
+		write.file, write.dropped, planErr = planSetFile(d, latest, name, hubs, checks)
+		if planErr == nil && found && !needsWrite(latest, write.file) {
+			return onDisk, errFileStands
+		}
+		return write.file, planErr
+	})
+	if errors.Is(err, state.ErrDecode) {
+		if write.file, write.dropped, planErr = planSetFile(d, cur, name, hubs, checks); planErr == nil {
+			err = state.WriteJSON(cur.file, cur.lock, write.file)
+		}
+	}
+	write.invalidNameDropped, write.namesLost = latest.nameErr != nil, latest.decodeErr != nil
+	switch {
+	case planErr != nil:
+		return setWrite{}, planErr
+	case errors.Is(err, errFileStands):
+		return write, nil
+	case err != nil:
+		return setWrite{}, fmt.Errorf("write the machine file %s: %w; way forward: fix the file's directory, then %s", cur.file, err, rerun(name))
+	}
+	write.written = true
+	return write, nil
+}
+
 // setName writes name as this machine's name and registers the machine on each hub.
 // It then sweeps the owners recorded under its former names.
-// The file keeps its machine id.
+// The set builds on the machine file as it stands at the write,
+// so it keeps a machine id and names added while the hubs are read.
 // A file whose id a hub's registry holds under another machine's name gets a fresh one.
 // A name a hub's registry reads as another machine's is kept out of the written names.
 // A hub whose registration or sweep fails is reported in the result and the other hubs go on.
@@ -321,31 +393,18 @@ func setName(d deps, cwd, name string) (setResult, error) {
 		}
 	}
 
-	id, err := machineID(cur, checks, d.newID)
+	write, err := writeSetFile(d, cur, name, hubs, checks)
 	if err != nil {
 		return setResult{}, err
 	}
-	file, dropped := nextFile(cur, name, id, refusedNames(cur, checks, id))
-	identity := identityOf(file)
-	for i, hub := range hubs {
-		if err := checks[i].registry.Check(boardengine.Registration{Identity: identity}); err != nil {
-			return setResult{}, fmt.Errorf("hub %s: %w", hub, err)
-		}
-	}
-
 	result := setResult{
-		Name: name, File: cur.file, Names: file.Names, DroppedEmptyEntries: dropped,
-		InvalidNameDropped: cur.nameErr != nil, NamesLost: cur.decodeErr != nil,
+		Name: name, File: cur.file, Names: write.file.Names, Written: write.written, DroppedEmptyEntries: write.dropped,
+		InvalidNameDropped: write.invalidNameDropped, NamesLost: write.namesLost,
 		Hubs: []hubOutcome{}, Recoveries: recoveries,
 	}
-	if needsWrite(cur, file) {
-		if err := state.WriteJSON(cur.file, cur.lock, file); err != nil {
-			return setResult{}, fmt.Errorf("write the machine file %s: %w; way forward: fix the file's directory, then %s", cur.file, err, rerun(name))
-		}
-		result.Written = true
-	}
 
-	replace := slices.DeleteFunc(slices.Clone(file.Names), func(entry string) bool { return entry == name })
+	identity := identityOf(write.file)
+	replace := slices.DeleteFunc(slices.Clone(write.file.Names), func(entry string) bool { return entry == name })
 	for i, hub := range hubs {
 		outcome := registerAndSweep(d, hub, identity, replace)
 		outcome.CheckedLocally, outcome.UnpushedNote = checks[i].outcome.CheckedLocally, checks[i].outcome.UnpushedNote

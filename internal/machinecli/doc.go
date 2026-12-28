@@ -102,11 +102,12 @@
 // The hubs are the live hubs of the machine record and the hub of the working directory, each once.
 // A name this machine already holds, as its current name, a former name or its hostname rule's name,
 // passes the check against the owners the boards record.
+// The set builds on the machine file as it stands at its write, so what another writer added after the read is kept.
 // The machine file is rewritten only when it differs from what the verb would write.
 // The file keeps its machine id and its forgotten names.
 // It also keeps the former names, the old name and the hostname rule's name, and drops empty entries.
 // The new name comes last.
-// A file with no id gets a fresh one.
+// A file with no id gets a fresh one, unless another writer adds one before the verb writes: that id stands.
 // A file whose id a hub's registry holds under a name that is not one of the file's names is a copy.
 // A name counts as the file's when it is the current name, one of its names or one of its forgotten names.
 // A copy of another machine's file gets a fresh id.
@@ -125,7 +126,7 @@
 // `lym machine name --forget-former <name>` is exclusive with a positional name.
 // It drops a name the machine file holds as a former name.
 // The name leaves the file's names and joins its forgotten names.
-// The file keeps its id; a file with none gets one.
+// The file keeps its id, also one another writer adds before the verb writes; a file with none gets one.
 // A name the file already forgot passes, so the re-run of a registration that failed finishes it.
 // The name then leaves this machine's registry entry on each swept hub.
 // A hub whose registration fails is reported with the re-run, the other hubs go on, and the verb exits non-zero.

@@ -70,7 +70,8 @@ func forgetRerun(name string) string {
 	return fmt.Sprintf("re-run `lym machine name --forget-former %s`", name)
 }
 
-// forgetFormer drops name from the machine file's names into its forgotten names, keeping the id.
+// forgetFormer drops name from the machine file's names into its forgotten names.
+// The file keeps its id, also one added while the hubs are listed.
 // It then registers this machine on each swept hub with name forgotten, so the name leaves its registry entry.
 // It lists every reference to name it can see on those hubs.
 // A name the file already forgot is accepted, so the re-run of a registration that failed finishes it.
@@ -113,7 +114,16 @@ func forgetFormer(d deps, cwd, name string) (forgetResult, error) {
 	file.ID = id
 	result := forgetResult{Name: name, File: cur.file, Names: file.Names, Forgotten: file.Forgotten, Hubs: []hubOutcome{}, References: []formerReference{}}
 	if needsWrite(cur, file) {
-		if err := state.WriteJSON(cur.file, cur.lock, file); err != nil {
+		err := state.UpdateJSON(cur.file, cur.lock, func(onDisk machinename.File, _ bool) (machinename.File, error) {
+			if onDisk.ID != "" {
+				file.ID = onDisk.ID
+			}
+			return file, nil
+		})
+		if errors.Is(err, state.ErrDecode) {
+			return forgetResult{}, fmt.Errorf("the machine file %s does not decode: %w; way forward: run `lym machine name <name>`, which rewrites the file, or remove the file", cur.file, err)
+		}
+		if err != nil {
 			return forgetResult{}, fmt.Errorf("write the machine file %s: %w; way forward: fix the file's directory, then %s", cur.file, err, forgetRerun(name))
 		}
 		result.Written = true
