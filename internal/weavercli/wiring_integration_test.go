@@ -100,10 +100,22 @@ func TestResetDepsFor_SeamsResetATaskPairThroughTheHub(t *testing.T) {
 		t.Fatalf("DirtyTracked() = %v, %v; want the tracked path alone", dirty, err)
 	}
 
+	if err := os.WriteFile(filepath.Join(taskTree, "later.txt"), []byte("someone's work"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := weaverengine.Reset(deps, false); err == nil || !strings.Contains(err.Error(), "commit them on the task branch") {
+		t.Fatalf("Reset() over a foreign edit = %v; want the refusal that says to commit it", err)
+	}
+	gitkit.Git(t, taskTree, "commit", "-m", "keep the edit", "--", "later.txt")
+	kept := gitkit.RevParse(t, taskTree, "HEAD")
+
 	result, err := weaverengine.Reset(deps, false)
 
 	if err != nil {
 		t.Fatalf("Reset() error = %v; want nil", err)
+	}
+	if tag := gitkit.Git(t, taskTree, "for-each-ref", "--format=%(refname:short)", "--points-at", kept); tag == "" || tag != result.KeptTag {
+		t.Errorf("refs on the old tip = %q, result tag = %q; want the commit the refusal asked for under the tag the result names", tag, result.KeptTag)
 	}
 	if got := gitkit.RevParse(t, taskTree, "HEAD"); got != start || result.StartSHA != start {
 		t.Errorf("HEAD = %q, result start = %q; want the run's start %q", got, result.StartSHA, start)

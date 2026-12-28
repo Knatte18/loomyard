@@ -22,8 +22,9 @@ func (c *weaverCLI) resetCmd() *cobra.Command {
 		Long: `Can be used to abandon a stopped Weaver run's work and run its plan again from the start.
 
 It moves the task branch back to the
-run's start commit, discarding the commits above it and the uncommitted changes
-the run left. It restores the plan directory to its content when the run began,
+run's start commit, discarding the uncommitted changes the run left. The commits
+above the start leave the branch but stay under a local tag on its old tip,
+set-aside/<slug>/<short sha>. It restores the plan directory to its content when the run began,
 renames the run record under a UTC-stamped name inside _lym/weaver/, clears the
 run's scratch files but its locks, and commits the plan restore and the
 archived record together.
@@ -31,16 +32,21 @@ archived record together.
 It refuses, changing nothing, while the row's run lock is held (wait for the row
 to stop, or pause it with "lym loom pause --after" the implementer row), while a
 merge is in progress, and while a tracked path the run did not leave is
-uncommitted (commit it, or restore it with "git checkout -- <path>").
+uncommitted (commit it, which the tag then keeps, or restore it with
+"git checkout -- <path>").
 
 A strand of the run that is still live refuses the reset. --stop-strand stops
 the strands the reset finds by the output files of this run's recorded attempts
 and fixers, and nothing else. Once it has stopped one, every tracked path left
 uncommitted counts as the run's own and is discarded with the reset. A reset
-whose commit failed is finished by running it again.
+that failed or was killed is finished by running it again. Do that before
+running the row, which refuses only while the old run's batches are still
+recorded.
 
-The envelope carries start_sha, plan_commit and archived, and finished when the
-call only completed an earlier reset's commit.
+The envelope carries start_sha, kept_tag, plan_commit and archived, and finished
+when the call only completed an earlier reset's commit. kept_tag is the tag on
+the old tip, empty when this call dropped no commit; after a reset that failed or
+was killed, the earlier tag is listed by "git tag --list 'set-aside/<slug>/*'".
 
 Example:
   lym weaver reset
@@ -63,8 +69,7 @@ Example:
 }
 
 // resetVerb resets the run and prints one envelope.
-// A reset that went through is ok with the start commit, the restored plan commit, the archived names
-// and whether it only finished an earlier reset's commit.
+// A reset that went through is ok with the fields of its result.
 // A refusal or a failure is an error envelope carrying the error text.
 func resetVerb(out io.Writer, deps weaverengine.ResetDeps, stopStrands bool) int {
 	result, err := weaverengine.Reset(deps, stopStrands)
@@ -77,6 +82,7 @@ func resetVerb(out io.Writer, deps weaverengine.ResetDeps, stopStrands bool) int
 	}
 	return output.Ok(out, map[string]any{
 		"start_sha":   result.StartSHA,
+		"kept_tag":    result.KeptTag,
 		"plan_commit": result.PlanCommit,
 		"archived":    archived,
 		"finished":    result.Finished,

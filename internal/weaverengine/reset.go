@@ -46,7 +46,8 @@ type ResetDeps struct {
 	// ReadPlanAt returns the plan file name as the records commit rev held it, and false when it was absent.
 	ReadPlanAt func(rev, name string) ([]byte, bool, error)
 	// ResetCode moves the task branch to sha, discarding the run's own uncommitted paths.
-	ResetCode func(sha string, ownPaths []string) error
+	// It keeps the branch's old tip under a local tag and returns the tag's name, empty when sha reaches that tip.
+	ResetCode func(sha string, ownPaths []string) (keptTag string, err error)
 	// RecordPending reports whether the run directory or the plan directory holds uncommitted changes.
 	RecordPending func() (bool, error)
 	// Commit commits the run directory and the plan directory with msg.
@@ -62,6 +63,8 @@ type ResetDeps struct {
 type ResetResult struct {
 	// StartSHA is the commit the task branch moved to, empty when the call only finished an earlier reset.
 	StartSHA string
+	// KeptTag names the local tag on the task branch's old tip, empty when the call dropped no commit from the branch.
+	KeptTag string
 	// PlanCommit is the records commit the plan was restored to, empty when the call only finished an earlier reset.
 	PlanCommit string
 	// Archived names the entries the run directory's record was renamed to.
@@ -89,6 +92,7 @@ func resetRefusal(reason, wayForward string) error {
 // It holds the run lock for its whole call.
 // Over an absent state file with a marker, it commits what the earlier reset left pending and removes the marker.
 // Otherwise it writes the marker and moves the task branch to the run's start commit.
+// The branch's old tip stays under a local tag, which the result names, as does an error after the tag was made.
 // It restores the plan to its content at the commit the run recorded and archives the run record in place.
 // It clears the scratch directory but its locks and the marker, and commits the restore and the record together.
 // A failed commit is returned naming the re-run, which finishes it.
@@ -159,20 +163,49 @@ func Reset(deps ResetDeps, stopStrands bool) (ResetResult, error) {
 	if err := os.WriteFile(marker, []byte(startSHA+"\n"), 0o644); err != nil {
 		return ResetResult{}, fmt.Errorf("weaver: reset: write the marker %s: %w", marker, err)
 	}
-	if err := deps.ResetCode(startSHA, own); err != nil {
+	keptTag, err := deps.ResetCode(startSHA, own)
+	if err != nil {
+		if keptTag != "" {
+			err = fmt.Errorf("the branch's tip is tagged %s: %w", keptTag, err)
+		}
 		return ResetResult{}, fmt.Errorf("weaver: reset: move the task branch to %s: %w; way forward: repair what the error names, then re-run `%s`", startSHA, err, resetRerun)
 	}
-	if err := restorePlan(deps, st.PlanRecordsCommit); err != nil {
-		return ResetResult{}, err
-	}
-	archived, err := archiveAndClear(deps)
+	archived, err := resetRecords(deps, st.PlanRecordsCommit, marker)
 	if err != nil {
+		if keptTag != "" {
+			err = fmt.Errorf("weaver: reset: the task branch's old tip is kept under the local tag %s: %w", keptTag, err)
+		}
 		return ResetResult{}, err
 	}
-	if err := commitReset(deps, marker); err != nil {
-		return ResetResult{}, err
+	return ResetResult{StartSHA: startSHA, KeptTag: keptTag, PlanCommit: st.PlanRecordsCommit, Archived: archived}, nil
+}
+
+// refuseUnfinishedReset refuses the run state st while it holds begun batches and a reset's marker stands in scratchDir.
+// The work of those batches may be off the task branch.
+func refuseUnfinishedReset(scratchDir string, st *State) error {
+	if !BegunBatches(st) {
+		return nil
 	}
-	return ResetResult{StartSHA: startSHA, PlanCommit: st.PlanRecordsCommit, Archived: archived}, nil
+	marker := filepath.Join(scratchDir, resetPendingFileName)
+	if _, err := os.Stat(marker); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("weaver: stat the reset marker %s: %w", marker, err)
+	}
+	return fmt.Errorf("weaver: an earlier reset did not finish, so the work of the recorded batches may be off the task branch; way forward: re-run `%s`, which finishes it", resetRerun)
+}
+
+// resetRecords restores the plan to its content at planCommit, archives the run record and commits both.
+// It removes the file marker once that commit lands, and returns the names the record's entries were renamed to.
+func resetRecords(deps ResetDeps, planCommit, marker string) (archived []string, err error) {
+	if err := restorePlan(deps, planCommit); err != nil {
+		return nil, err
+	}
+	if archived, err = archiveAndClear(deps); err != nil {
+		return nil, err
+	}
+	return archived, commitReset(deps, marker)
 }
 
 // resetOverAbsentState returns the result of a reset that finds no state file.
@@ -289,7 +322,7 @@ func refuseForeignPaths(deps ResetDeps, own []string) error {
 		return nil
 	}
 	return resetRefusal("tracked changes the run did not leave would be lost: "+strings.Join(foreign, ", "),
-		fmt.Sprintf("commit them on the task branch, or restore each with `git checkout -- <path>`, then re-run `%s`", resetRerun))
+		fmt.Sprintf("commit them on the task branch, whose old tip the reset keeps under a local tag it names, or restore each with `git checkout -- <path>`, then re-run `%s`", resetRerun))
 }
 
 // settleRecordedStrands stops the strands that wrote an output file the state records, when stopStrands is set.

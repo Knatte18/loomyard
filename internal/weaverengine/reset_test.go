@@ -64,9 +64,9 @@ func newResetHarness(t *testing.T) *resetHarness {
 			data, found := h.original[name]
 			return data, found, nil
 		},
-		ResetCode: func(sha string, own []string) error {
+		ResetCode: func(sha string, own []string) (string, error) {
 			h.moves = append(h.moves, resetMove{sha: sha, own: own})
-			return nil
+			return "kept-tag", nil
 		},
 		RecordPending: func() (bool, error) { return h.pending, nil },
 		Commit: func(msg string) error {
@@ -263,8 +263,8 @@ func TestReset(t *testing.T) {
 		if _, err := os.Stat(h.marker()); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("stat marker = %v; want none after the commit landed", err)
 		}
-		if result.StartSHA != h.start(st) || result.PlanCommit != "plan-commit" {
-			t.Errorf("result = %+v; want the start commit and the restored plan commit", result)
+		if result.StartSHA != h.start(st) || result.KeptTag != "kept-tag" || result.PlanCommit != "plan-commit" {
+			t.Errorf("result = %+v; want the start commit, the tag on the old tip and the restored plan commit", result)
 		}
 	})
 
@@ -329,7 +329,7 @@ func TestReset(t *testing.T) {
 		h.seed()
 		lockPath := filepath.Join(h.deps.Geom.ScratchDir, "run.lock")
 		heldDuringMove := false
-		h.deps.ResetCode = func(string, []string) error {
+		h.deps.ResetCode = func(string, []string) (string, error) {
 			probe, acquired, err := lock.TryAcquireWriteLock(lockPath)
 			if err != nil {
 				t.Errorf("TryAcquireWriteLock() error = %v", err)
@@ -338,7 +338,7 @@ func TestReset(t *testing.T) {
 				_ = probe.Release()
 			}
 			heldDuringMove = !acquired
-			return nil
+			return "", nil
 		}
 
 		if _, err := weaverengine.Reset(h.deps, false); err != nil {
@@ -363,8 +363,8 @@ func TestReset(t *testing.T) {
 
 		_, err := weaverengine.Reset(h.deps, false)
 
-		if err == nil || !strings.Contains(err.Error(), "lym weaver reset") || !strings.Contains(err.Error(), "the records repository is locked") {
-			t.Fatalf("Reset() error = %v; want one naming the re-run", err)
+		if err == nil || !strings.Contains(err.Error(), "lym weaver reset") || !strings.Contains(err.Error(), "the records repository is locked") || !strings.Contains(err.Error(), "kept-tag") {
+			t.Fatalf("Reset() error = %v; want one naming the re-run and the tag on the old tip", err)
 		}
 		if _, err := os.Stat(h.marker()); err != nil {
 			t.Fatalf("stat marker = %v; want it left by the failed commit", err)

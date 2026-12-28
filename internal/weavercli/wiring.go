@@ -55,17 +55,17 @@ func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 		ReadPlanAt: func(rev, name string) ([]byte, bool, error) {
 			return fabricengine.AnchoredFileAt(loc, rev, path.Join(planRel, name))
 		},
-		ResetCode: func(sha string, ownPaths []string) error {
+		ResetCode: func(sha string, ownPaths []string) (string, error) {
 			fab, err := fabricengine.Open(loc)
 			if err != nil {
-				return err
+				return "", err
 			}
 			origin, found, err := fabricengine.ReadOrigin(loc)
 			if err != nil {
-				return err
+				return "", err
 			}
 			if !found {
-				return fmt.Errorf("the pair has no fabric origin record, so its parent branch is unknown; way forward: run `lym fabric reconcile` to repair the pair")
+				return "", fmt.Errorf("the pair has no fabric origin record, so its parent branch is unknown; way forward: run `lym fabric reconcile` to repair the pair")
 			}
 			return fab.ResetPairCode(fabricengine.NewMutations(""), sha, origin.ParentBranch, ownPaths, fabricengine.EnvSyncOptions())
 		},

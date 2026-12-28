@@ -1174,21 +1174,39 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("FirstBatchBeginRemovesAStaleResetPendingMarker", func(t *testing.T) {
+	t.Run("ResetPendingMarkerGoesWithAFreshRunsFirstBatchAndStopsARunWithBegunBatches", func(t *testing.T) {
 		t.Parallel()
-		fx := newRunFixture(t, 1, "one")
-		marker := filepath.Join(fx.deps.Geom.ScratchDir, "reset-pending")
-		if err := os.MkdirAll(fx.deps.Geom.ScratchDir, 0o755); err != nil {
+		h := newResetHarness(t)
+		h.fx.runner.scripts = []attemptScript{{commit: true}, {commit: true}, {commit: true}, {commit: true}}
+		if err := os.MkdirAll(h.deps.Geom.ScratchDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(marker, []byte("sha\n"), 0o644); err != nil {
+		if err := os.WriteFile(h.marker(), []byte("sha\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 
-		requireDone(t, fx, mustRun(t, fx), 1)
+		requireDone(t, h.fx, mustRun(t, h.fx), 2)
 
-		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("stat reset-pending = %v; want the stale marker removed", err)
+		if _, err := os.Stat(h.marker()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("stat reset-pending = %v; want the stale marker removed", err)
+		}
+
+		// The reset dies right after it moved the branch, with both batches still recorded done.
+		readPlanAt := h.deps.ReadPlanAt
+		h.deps.ReadPlanAt = func(string, string) ([]byte, bool, error) { return nil, false, errors.New("killed here") }
+		if _, err := weaverengine.Reset(h.deps, false); err == nil || len(h.moves) != 1 {
+			t.Fatalf("Reset() = %v after %d branch moves; want it stopped after the one move", err, len(h.moves))
+		}
+
+		requireStuck(t, mustRun(t, h.fx), "an earlier reset did not finish", "way forward: re-run `lym weaver reset`")
+
+		h.deps.ReadPlanAt = readPlanAt
+		if _, err := weaverengine.Reset(h.deps, false); err != nil {
+			t.Fatalf("Reset() again = %v; want the interrupted reset finished", err)
+		}
+		requireDone(t, h.fx, mustRun(t, h.fx), 2)
+		if got := len(h.fx.runner.specs); got != 4 {
+			t.Errorf("attempts started = %d; want both batches built again after the reset", got)
 		}
 	})
 

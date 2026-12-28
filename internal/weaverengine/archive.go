@@ -18,7 +18,8 @@ import (
 const archiveTimestampFormat = "20060102T150405Z"
 
 // recordEntryNames are the entries of the run directory a run's record holds.
-var recordEntryNames = []string{stateFileName, reportsDirName, journalFileName, summaryparser.FileName, outcomeFileName}
+// The state file goes last, so an archive cut short still shows its begun batches.
+var recordEntryNames = []string{reportsDirName, journalFileName, summaryparser.FileName, outcomeFileName, stateFileName}
 
 // archiveRunInPlace renames the run record's entries inside the run directory under a UTC stamp, so no reader reads them.
 // An absent entry is skipped, and a stamped name already taken gets a numeric suffix.

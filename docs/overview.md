@@ -1219,7 +1219,8 @@ User-facing modules each get one `lym <module>` namespace:
   When only budget findings stand, some naming a landing the branch lacks,
   the batch gate and the plan-level verify each merge the parent branch and run again;
   a merge that conflicts stops the row for the run's parent.
-  `lym weaver reset` starts a stopped run over from its start commit and the plan it started with.
+  `lym weaver reset` starts a stopped run over from its start commit and the plan it started with,
+  and keeps the task branch's old tip under a local tag.
   The board status and the batten overview show the implementer beside the row, as `Weave · Weaver`;
   the shown implementer is display only, and every decision reads the row alone.
   Under that row the batten overview lists the batches:

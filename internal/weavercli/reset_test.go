@@ -66,7 +66,7 @@ func resetDeps(t *testing.T, begun bool) weaverengine.ResetDeps {
 	return weaverengine.ResetDeps{
 		Geom:          geom,
 		Runner:        stubRunner{},
-		ResetCode:     func(string, []string) error { return nil },
+		ResetCode:     func(string, []string) (string, error) { return "kept-tag", nil },
 		RecordPending: func() (bool, error) { return false, nil },
 		Commit:        func(string) error { return nil },
 		DirtyTracked:  func() ([]string, error) { return nil, nil },
@@ -77,7 +77,7 @@ func TestResetVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("OkEnvelopeCarriesTheStartCommitThePlanCommitAndTheArchivedNames", func(t *testing.T) {
+	t.Run("OkEnvelopeCarriesTheStartCommitTheKeptTagThePlanCommitAndTheArchivedNames", func(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
 
@@ -88,8 +88,8 @@ func TestResetVerb(t *testing.T) {
 			t.Fatalf("envelope %q: %v", out.String(), err)
 		}
 		archived, _ := envelope["archived"].([]any)
-		if code != 0 || envelope["ok"] != true || envelope["start_sha"] != "start-sha" || envelope["plan_commit"] != "" || len(archived) != 1 {
-			t.Errorf("resetVerb() = %d, %v; want ok with start sha %q and the archived state file", code, envelope, "start-sha")
+		if code != 0 || envelope["ok"] != true || envelope["start_sha"] != "start-sha" || envelope["kept_tag"] != "kept-tag" || envelope["plan_commit"] != "" || len(archived) != 1 {
+			t.Errorf("resetVerb() = %d, %v; want ok with start sha %q, kept tag %q and the archived state file", code, envelope, "start-sha", "kept-tag")
 		}
 	})
 

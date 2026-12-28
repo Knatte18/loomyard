@@ -132,6 +132,7 @@ func checkDeps(deps RunDeps) error {
 // Run drives one step of Weaver's row to a stop or to Done: every batch, then the plan-level verify and its fixers.
 // It holds the run lock for its whole call, and a held lock returns ErrRunBusy wrapped with the way forward.
 // It removes a stale plan-conflict record, and the outcome and summary of an earlier call, on entry.
+// It stops before any batch over begun batches that an unfinished reset left recorded.
 // A pass writes the summary and the outcome and commits.
 // Every stop is returned as a stuck result.
 // The exception is a stop whose cause is a build skew, returned as an error wrapping ErrBuildSkew.
@@ -170,6 +171,9 @@ func Run(deps RunDeps) (RunResult, error) {
 	}
 	if st == nil {
 		st = &State{}
+	}
+	if err := refuseUnfinishedReset(geom.ScratchDir, st); err != nil {
+		return stopOn(deps, st, "the run state", err)
 	}
 	if st.Batches == nil {
 		st.Batches = map[int]*runplan.BatchState{}

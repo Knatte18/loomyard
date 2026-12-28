@@ -59,6 +59,9 @@
 // A commit or a replay refuses while the branch stands where such a move started and a file of the move is uncommitted.
 // The error names the tag, the files and the way forward.
 //
+// `ResetPairCode` drops commits from a task branch on purpose, and keeps the old tip under a tag `set-aside/<slug>/`.
+// No verb deletes that tag.
+//
 // # Locks
 //
 // The engine takes and holds every lock a verb needs.

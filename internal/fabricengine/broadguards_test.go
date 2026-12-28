@@ -76,7 +76,8 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 				head := refAt(t, prime, "HEAD")
 				rec := fabricengine.NewMutations("")
 				err = tracedErr(t, "ResetPairCode", func() error {
-					return f.ResetPairCode(rec, head, "other", nil, fabricengine.SyncOptions{})
+					_, err := f.ResetPairCode(rec, head, "other", nil, fabricengine.SyncOptions{})
+					return err
 				})
 				return guardOutcome{target: prime, err: err, intact: func(t *testing.T) {
 					if got := refAt(t, prime, "HEAD"); got != head {
@@ -109,7 +110,8 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 				filekit.Write(t, foreign, dirt)
 				rec := fabricengine.NewMutations("")
 				err = tracedErr(t, "ResetPairCode", func() error {
-					return f.ResetPairCode(rec, earlier, "main", nil, fabricengine.SyncOptions{})
+					_, err := f.ResetPairCode(rec, earlier, "main", nil, fabricengine.SyncOptions{})
+					return err
 				})
 				return guardOutcome{target: code, err: err, intact: func(t *testing.T) {
 					if got := refAt(t, code, "HEAD"); got != head {
