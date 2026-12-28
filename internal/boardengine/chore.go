@@ -120,10 +120,17 @@ func (s *Store) settleChore(t *Task) {
 }
 
 // patchedEntry returns existing with fields laid over it, its labels settled for its recur.
+// It records on the store that existing was given a body when fields holds one.
 func (s *Store) patchedEntry(existing Task, fields map[string]any) (Task, error) {
 	patched, err := ApplyPatch(existing, fields)
 	if err != nil {
 		return Task{}, err
+	}
+	if _, given := fields["body"]; given {
+		if s.bodyGiven == nil {
+			s.bodyGiven = map[string]bool{}
+		}
+		s.bodyGiven[existing.Slug] = true
 	}
 	s.settleChore(&patched)
 	return patched, nil

@@ -609,6 +609,8 @@ producers:
           attempts: 3
         - name: description
           attempts: 3
+        - name: followup
+          attempts: 3
 
   # PR-Review lands the task through a GitHub pull request when the pull-request resolver says so.
   # It carries no entry_gate and no on_stuck, because its Stuck halts the run.

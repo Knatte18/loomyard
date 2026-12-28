@@ -262,9 +262,9 @@ func TestDarnVerifyBudget(t *testing.T) {
 			}
 		}
 		want := map[string]map[any]any{
-			loomshed.NameDarnWrite:     {"clean": 3, "verify": 7, "red-first": 3, "drift": 3, "description": 3},
+			loomshed.NameDarnWrite:     {"clean": 3, "verify": 7, "red-first": 3, "drift": 3, "description": 3, "followup": 3},
 			loomshed.NameCodeBurlerFix: {"clean": 3, "verify": 7},
-			loomshed.NameDescribe:      {"clean": 3, "description": 3},
+			loomshed.NameDescribe:      {"clean": 3, "description": 3, "followup": 3},
 		}
 		for _, row := range recipe.Producers {
 			gates, _ := row.Config["gates"].([]any)
@@ -279,7 +279,7 @@ func TestDarnVerifyBudget(t *testing.T) {
 		}
 	})
 
-	t.Run("on the sampler recipe only Code-Burler-Fix is stamped and Describe keeps its gate", func(t *testing.T) {
+	t.Run("on the sampler recipe only Code-Burler-Fix is stamped and Describe keeps its gates", func(t *testing.T) {
 		recipe, err := shedbuild.Parse(recipes.SamplerRecipe)
 		if err != nil {
 			t.Fatalf("shedbuild.Parse() error = %v; want nil", err)
@@ -295,7 +295,7 @@ func TestDarnVerifyBudget(t *testing.T) {
 		}
 		want := map[string]map[any]any{
 			loomshed.NameCodeBurlerFix: {"clean": 3, "verify": 7},
-			loomshed.NameDescribe:      {"clean": 3, "description": 3},
+			loomshed.NameDescribe:      {"clean": 3, "description": 3, "followup": 3},
 		}
 		for _, row := range recipe.Producers {
 			gates, _ := row.Config["gates"].([]any)
@@ -330,7 +330,7 @@ func TestDarnVerifyBudget(t *testing.T) {
 		}
 	})
 
-	t.Run("every recipe's Describe row runs the clean gate before the description gate", func(t *testing.T) {
+	t.Run("every recipe's Describe row runs the clean, the description and the followup gate, in that order", func(t *testing.T) {
 		describeRows := 0
 		for _, name := range shedrun.RecipeNames() {
 			recipe, err := parseEmbeddedRecipe(name)
@@ -347,7 +347,7 @@ func TestDarnVerifyBudget(t *testing.T) {
 				for _, g := range gates {
 					names = append(names, g.(map[string]any)["name"])
 				}
-				if want := []any{"clean", "description"}; !reflect.DeepEqual(names, want) {
+				if want := []any{"clean", "description", "followup"}; !reflect.DeepEqual(names, want) {
 					t.Errorf("%s recipe %s gate names = %v; want %v", name, row.Name, names, want)
 				}
 			}

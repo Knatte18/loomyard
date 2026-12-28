@@ -171,6 +171,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It refuses an intake strand's net change its listing does not allow.
 // It refuses a triage strand's net change its record does not allow.
 // The strand its record names may then make the one task of its create write.
+// It files the follow-up note of each research task the write releases.
+// It refuses a run's own session that closes or removes the note of its task.
 // It refuses a write whose entries the board cannot render, so nothing is saved for it.
 // It saves board.json and runs afterSave when non-nil.
 // It then moves or removes the decision record files of the entries the write renamed or removed,
@@ -304,20 +306,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err != nil {
 		return nil, "", err
 	}
-	// A returned entry was copied before the stamp, so it is read again to carry its dates and handle.
-	switch r := result.(type) {
-	case Task:
-		result, _ = store.GetTask(r.Slug)
-	case ImportResult:
-		r.Entry, _ = store.GetTask(r.Entry.Slug)
-		result = r
-	case RenameResult:
-		r.Task, _ = store.GetTask(r.Task.Slug)
-		result = r
-	case mergeResult:
-		r.task, _ = store.GetTask(r.task.Slug)
-		result = r
-	}
+	result = rereadResult(store, result)
 
 	// A filing moves waits onto its parts by itself, which the locks on actions pass.
 	var ownWait func(slug string) bool
@@ -379,6 +368,13 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	}
 	if err := checkArrasReleases(loaded, store.Tasks(), b.out.recipeOf, b.recordStored); err != nil {
 		return nil, "", err
+	}
+	// The guards above judge the session's own change, so lym's note is filed after them.
+	if _, ok := result.(rerenderOnly); !ok {
+		if err := b.settleFollowups(loaded, store, now); err != nil {
+			return nil, "", err
+		}
+		result = rereadResult(store, result)
 	}
 	if err := checkRenders(store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {
 		return nil, "", err

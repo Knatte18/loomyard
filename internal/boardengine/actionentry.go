@@ -68,6 +68,7 @@ func checkActionFields(t Task) error {
 		{budgetKey, t.Budget != nil},
 		{endPullRequestKey, t.EndPullRequest},
 		{evaluationKey, t.Evaluation},
+		{followupOffKey, t.FollowupOff},
 		{OriginBranchKey, t.OriginBranch != ""},
 		{ReviewPullRequestKey, t.ReviewPullRequest != 0},
 		{TriageSkipKey, t.TriageSkip != ""},

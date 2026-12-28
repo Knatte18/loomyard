@@ -590,6 +590,13 @@ User-facing modules each get one `lym <module>` namespace:
   Any session clears `recur`.
   An older lym does not know the type: it refuses a change to a chore and files none of its tasks,
   so update lym on every machine of the hub together.
+  The write that releases a task labelled `research` files its follow-up note, a `user` note that waits on the task,
+  unless an open `user` note already waits on it; the task's `followup` field names the note.
+  An evaluation of a goal, a study under profile `groundwork`, a task that reviews a branch
+  and a task whose `followup_off` is true get none.
+  The task's run writes the note's body, which stamps `followup_written`,
+  and cannot close the note or take its `user` label.
+  A task given up or removed takes a note nobody has written with it.
   An action names one script of `action.scripts` in its `script` field and waits on other entries through `depends_on`.
   It stands outside every project, in the Actions section of the README and the board page
   and among the root's own entries in the hub view.
@@ -2057,6 +2064,8 @@ User-facing modules each get one `lym <module>` namespace:
   the check judges each test by the red-first kind of its own language's row,
   and tests of a row that names the kind `none` pass the gate, since the check cannot judge them;
   the fix's commit carries a `Root-Cause:` trailer that the `Code-Review` perch checks.
+  Its `followup` gate entry holds the handoff while the entry's open follow-up note waits for the run's text,
+  and so does that of the `Describe` row of every recipe.
   `Drift-Verify` checks the writer's code by containment and has a judge rule on the expected changes.
   The judge also rules on each loosened check,
   an assertion, tolerance or limit widened or removed in a test existing at the review base,
@@ -3181,10 +3190,10 @@ It also leaves out a setup step, a note with `goal_need` `needed` and a `## Setu
 which names a step an orch takes before the tasks that wait on it can start.
 The dobby tells its orch of each open setup step of an approved goal on its first tick,
 and the board refuses every session but the operator's a task made of one.
-A darn run whose profile sets `darn.report_dir`, such as profile `research`,
-files one follow-up note of type `user` for a task labelled `research` whose report has findings that ask for a decision.
-The note names the report and those findings, and waits on the task until it lands,
-so the result reaches the operator instead of drowning among the run lines.
+A study's result reaches the operator through the follow-up note the board files when the study is released.
+The study's run writes into it where the report stands and each finding that asks for a decision, with its advice,
+or that none does, with the conclusion.
+The run cannot land before it has, and the note stands until the operator settles it.
 A finding that names work and needs no decision gets a note of its own, under the type of that work.
 
 The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note still a note due,

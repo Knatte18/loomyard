@@ -543,7 +543,7 @@
 // The task's slug is the note's with the period's key appended, such as `-20261214`, `-2026w51` or `-202612`.
 // It takes the note's title, brief, body, recipe, motif_reason and outsider mark.
 // Its labels are the note's with recur_type in place of the chore type, and its chore field names the note.
-// It takes the note's run_settings, profile, account and project too.
+// It takes the note's run_settings, profile, account, project and followup_off too.
 // The one write that files it releases it and stamps the period's key on the note as recur_filed.
 // It stamps the time as recur_filed_at too.
 // Recurrence is the line and the next filing every listing shows of a chore.
@@ -556,6 +556,34 @@
 // The same holds for a change to its period or a filed field.
 // Any session clears recur.
 // Every other recur key but recur_at is output only, all are cleared with recur, and the replay merges each as a field.
+//
+// # Follow-up notes
+//
+// The write that releases a task under the research label files its follow-up note, a user note that waits on the task.
+// The study's result reaches the operator through that note, whoever released the task.
+// None goes to an evaluation, a groundwork study, a review of a branch or a task whose followup_off is true.
+// An open user note that already waits on the task is taken as its follow-up note, and none is filed beside it.
+// The task records the note's slug as followup, so a release made again files no second one.
+// A done task that is released again gets a note for its new run.
+// A research task that already stood released when this rule came gets its note at the next write of the board.
+//
+// The note's slug is the task's slug then `-decisions`.
+// Where that passes MaxSlugLength, the task's slug is cut short, and a hash of the full slug goes before `-decisions`.
+// A number follows when another entry holds the slug.
+// The note joins the task's project, and it takes the task's outsider mark, since it carries the task's title.
+// A note that still holds the body lym filed is marked as one that can wait once it stands under an approved goal.
+// This covers a goal approved after the note was filed.
+// Its run marks it `needed` when a decision holds the goal.
+//
+// The run of the task writes the note's body, and that write stamps followup_written on the task.
+// A write that sets the text a note already holds counts too, once the note no longer holds the body lym filed.
+// UnfilledFollowup names the open note a run has yet to write.
+// The run's own session cannot close or remove the note, nor take its user label:
+// the operator settles it, or an orch on their word.
+// followup_stub marks a note that still holds the body lym filed.
+// Such a note is removed when its task is abandoned or removed, or stops owing a note before a run holds it.
+// A note that stays when its task is abandoned or is no longer a task stops waiting on it.
+// Every key here but followup_off is output only, and the replay merges each as a field.
 //
 // # Release queue
 //

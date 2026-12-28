@@ -475,6 +475,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		GateConfig:            func() (gateslot.Config, error) { return gateslot.Config{}, nil },
 		FormatStep:            func(context.Context, string) ([]string, error) { return nil, nil },
 		EntryLabels:           func() ([]string, error) { return nil, nil },
+		UnfilledFollowup:      func() (string, error) { return "", nil },
 		RedFirstCommand:       func(key string) string { return "lym gate red-first --gate " + key },
 		StatusPath:            filepath.Join(dir, "status.json"),
 		StatusLockPath:        filepath.Join(dir, "status.json.lock"),

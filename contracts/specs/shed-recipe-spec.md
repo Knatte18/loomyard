@@ -157,10 +157,12 @@ The row drives `Env.Seats`, and a nil seam is a construction error.
 A gate-capable row's `gates` key selects validators by name from a closed vocabulary, in order.
 Each element carries its own `attempts` budget (0 means off) and an optional `pass_on_cap`.
 An absent key is ungated, while an empty list, a duplicate name, or a negative budget is a construction error.
-The vocabulary is `clean`, `discussion`, `plan`, `parts`, `raddle`, `description`, `verify`, `drift`, `expectation`,
-`judgement` and `red-first`.
+The vocabulary is `clean`, `discussion`, `plan`, `parts`, `raddle`, `description`, `followup`, `verify`, `drift`,
+`expectation`, `judgement` and `red-first`.
 `clean` fails while git reports an uncommitted or untracked path in the worktree.
 It requires the absolute `Env.WorktreeRoot`.
+`followup` fails while the run's board entry has an open follow-up note that the run has not written.
+It requires `Env.UnfilledFollowup`, and it never judges the note's text.
 `verify` lints the comments, then runs the verify command the wiring tells in `Env.VerifyCommand`, which it requires.
 `Env.VerifyTreeScope`, when set, selects the darn form; the round form is the default.
 The darn form runs the tree-scoped command it answers for a diff wholly under the configured trees.

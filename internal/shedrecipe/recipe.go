@@ -142,6 +142,9 @@ type Env struct {
 	FormatStep func(ctx context.Context, base string) ([]string, error)
 	// EntryLabels is the told reader of the run's board entry labels, read by the "red-first" gate at each arrival.
 	EntryLabels func() ([]string, error)
+	// UnfilledFollowup is the told reader of the open follow-up note the run has not written, "" when none waits.
+	// The "followup" gate reads it at each arrival.
+	UnfilledFollowup func() (string, error)
 	// RedFirstCommand is the told renderer of the red-first call for a row's gate key, read by the "red-first" gate.
 	RedFirstCommand func(gateKey string) string
 	// GateFixer is the told wrap that hands a row's gate failure to a cold fixer; nil leaves every gate as written.

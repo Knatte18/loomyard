@@ -51,6 +51,10 @@
 // `list` carries where a goal project's goal stands as `goal_mark`, and `--text` shows it.
 // `upsert` takes `goal_need` on a note, `needed` or `can_wait`, and `list --text` shows it.
 //
+// The release of a task under the `research` label files its follow-up note, a `user` note its run then writes.
+// `upsert` takes `followup_off` on the task, or on the note it is made of: `true` before the release files none.
+// `get` carries the note's slug as `followup`, and `followup_written` once the run has written it.
+//
 // A payload's `run_settings` is checked before the store is written.
 // `profile` names a run profile in the hub's `profiles.yaml`, and `""` clears it.
 // `account` is `auto` or a hub letter, stored as text, and `""` clears it.

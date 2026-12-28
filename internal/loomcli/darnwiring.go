@@ -394,6 +394,10 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 		if err != nil {
 			return seatengine.Table{}, entryLabelsError{fmt.Errorf("the darn writer's prompt needs the entry's labels: %w; way forward: check that `lym board get <slug>` reads the run's entry, then re-step", err)}
 		}
+		followup, err := openFollowup(location)
+		if err != nil {
+			return seatengine.Table{}, entryLabelsError{fmt.Errorf("the darn writer's prompt needs the entry's follow-up note: %w; way forward: check that `lym board get <slug>` reads the run's entry, then re-step", err)}
+		}
 		boardCfg, err := boardengine.HubConfig(location.HubPath)
 		if err != nil {
 			return seatengine.Table{}, err
@@ -422,6 +426,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 			ExpectationSealed:  sealed,
 			BugEntry:           !cfg.Dossier && slices.Contains(labels, gateslot.BugLabel),
 			EntryLabels:        labels,
+			FollowupNote:       followup,
 			Vocabulary:         boardCfg.Vocabulary(),
 
 			NamesEmptyInvocations:   gateCfgAbsent || gateCfg.NamesEmptyInvocations(),
@@ -468,7 +473,8 @@ func expectationSealed(location *lymcwd.Location) (bool, error) {
 	return true, nil
 }
 
-// entryLabelsError is a failed read of the run's entry labels whose message already ends in its own way forward.
+// entryLabelsError is a failed read of the labels or the follow-up note of the run's entry.
+// Its message already ends in its own way forward.
 type entryLabelsError struct{ error }
 
 // Unwrap returns the read error the way forward was appended to.
@@ -476,7 +482,7 @@ func (e entryLabelsError) Unwrap() error { return e.error }
 
 // preflightTableError wraps err, a failed build of the darn writer's table.
 // A refusal of a stencil that a newer lym build wrote keeps its own way forward alone, since no config is at fault.
-// So does a failed read of the entry's labels.
+// So does a failed read of the run's entry.
 // Any other build error gains the way forward that fixes the config or model spec it names.
 func preflightTableError(err error) error {
 	var newer *stencilstore.NewerBoardCopyError

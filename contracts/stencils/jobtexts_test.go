@@ -246,6 +246,12 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"is never inferred from a question"},
 	},
 	{
+		job:     "how a study's run fills its follow-up note",
+		owner:   specs.BoardPolicyNotesSpecName,
+		owns:    ownedBy(specs.BoardPolicyNotesSpecName),
+		phrases: []string{"keeps what is still open in it", "mark the note holds for a decision still open"},
+	},
+	{
 		job:     "the comment count of a vetted intake issue",
 		owner:   specs.BoardIntakeSpecName,
 		owns:    ownedBy(specs.BoardIntakeSpecName),

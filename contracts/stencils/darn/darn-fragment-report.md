@@ -1,6 +1,6 @@
 <!-- This is the darn writer's report passage, for a run whose darn.report_dir is set.
-     internal/darnengine's DarnTable reads it for the writer's engine, fills report_dir, report_path, report_index, followup_slug and followup_type,
-     and appends it to the writer prompt's Step 4 list, followed by darn-fragment-study.
+     internal/darnengine's DarnTable reads it for the writer's engine, fills report_dir, report_path, report_index and followup_slug,
+     which is empty for a task with no open follow-up note, and appends it to the writer prompt's Step 4 list, followed by darn-fragment-study.
      An empty darn.report_dir, or darn.dossier on, leaves it out. -->
 
 ## The report this run commits
@@ -20,25 +20,23 @@ The change description summarizes the report and names its path.
 When the task carries the `research` type label, put the report's findings on the board once the report is committed,
 so its result reaches the operator instead of drowning among the run lines.
 
-- The findings that need a decision from the operator go in one follow-up note.
-  The note carries the type label `{{.followup_type}}`, and its slug is `{{.followup_slug}}`, exactly as written here,
-  so a later spawn rewrites the same note.
-  Its body names the report's path and each of those findings with the decision it asks for,
-  and says how the note is settled, as `lym board entry-types` says for a note of its type.
-  When no finding asks for a decision, file no such note,
-  and close one an earlier spawn filed under that slug as done with `lym board set-status`.
-  When a finding asks for a decision and the note stands closed, reopen it with that same verb.
+{{- if .followup_slug}}
+
+- The task's follow-up note, `{{.followup_slug}}`, already stands on the board and waits on this task.
+  The run cannot land before you have written its body, whatever the study found.
+  Fill it as `lym board policy notes` says for a study's run:
+  write the text to a file under `.scratch/`,
+  and set it with `lym board upsert '{"slug":"{{.followup_slug}}"}' --body-file <path>`.
+  File no other note for these findings, and neither close, reopen nor remove this one: the operator settles it.
+{{- end}}
+
 - A finding that names work and needs no decision, such as a bug or a wrong doc, goes in a note of its own,
   under the type label of that work.
   File these notes as `lym board policy notes` says.
   First look on the board for a note that already holds the finding, one an earlier spawn filed included,
   and put the finding into that note in place of filing another.
-- Each note this run files waits on this task, so it waits until the report lands.
-  Give the follow-up note its `depends_on` in the same `lym board upsert` that files it,
-  and set the wait of each other note with `lym board set-deps`.
-- Under a project with an approved goal, give the follow-up note its `goal_need`, as `lym board policy goal` says,
-  in that same `lym board upsert`.
-  Leave the other notes unmarked.
+  Set its wait on this task with `lym board set-deps`, so it waits until the report lands,
+  and give it no `goal_need`.
 
 Where a passage below says to commit a program the operator runs, follow these rules instead.
 Write a program that runs without a build, such as a shell script, under `.scratch/`, and do not commit it.

@@ -17,8 +17,22 @@
   such as joining a machine as a peer or running a trial by hand, or a decision that waits for their word.
   It stands on the board only while that holds.
   A step that waits on another entry is filed once that entry lands, never before, and carries no `depends_on` of its own.
-  The one exception is the note a research run files with the findings of its report that ask for a decision:
-  it holds all of them, is filed while the run goes, and names the run's task in `depends_on` until the report lands.
+  The one exception is the follow-up note of a study, which waits on the study's task in `depends_on` until it lands.
+  lym files it when a task under the `research` label is released,
+  or takes the open `user` note that already waits on the task, so file none yourself.
+  The study's run writes into it, and cannot land before it has.
+  The run reads the note first with `lym board get`:
+  when its entry has no `followup_stub`, it keeps what is still open in it and adds its own result.
+  The body names where the result stands, such as the report's path,
+  and each finding that asks for a decision, with the advice;
+  when no finding asks for one, it says so and gives the conclusion in a few plain lines.
+  It says how the note is settled, as `lym board entry-types` says for a note of its type.
+  Under a project with an approved goal, the run sets `goal_need` in the same write:
+  `needed` when the goal is not reached without a decision the note asks for,
+  and otherwise `can_wait`, leaving a `needed` mark the note holds for a decision still open.
+  The run never closes, reopens or removes the note: close it on the operator's word.
+  For a measurement you need only for your own work, set `followup_off` to `true` on the entry before its release.
+  A study under profile `groundwork`, a task that reviews a branch and an evaluation of a goal get no such note.
   An entry that waits on the step names its note in `depends_on`;
   until that note is filed, the entry is parked, its park reason naming the step and the entry the step waits on.
   Close the note done on the operator's word that the step is taken, or once the step shows done,

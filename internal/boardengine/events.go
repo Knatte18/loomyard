@@ -15,7 +15,7 @@ import (
 )
 
 // eventUnstampedKeys are the entry keys a write stamps as a consequence of its change, which an event leaves out.
-var eventUnstampedKeys = []string{"created", "revised", actionRunKey, actionMachineKey, actionSettledKey}
+var eventUnstampedKeys = []string{"created", "revised", actionRunKey, actionMachineKey, actionSettledKey, followupKey, followupWrittenKey, followupStubKey}
 
 // eventValuedKeys are the entry keys an event names with their values before and after, not by name alone.
 var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project", scriptKey, operatorReleaseKey, actionCommitKey, actionFailureKey, budgetKey, endPullRequestKey, goalApprovedKey, goalLevelKey, goalNeedKey}
@@ -194,6 +194,7 @@ func (b *Board) eventActor() string {
 // A merge names each entry it removed as merged into the entry it upserted,
 // and a merge that removed entries names that entry.
 // Any other event names the entry when the write touched exactly one.
+// A follow-up note lym filed, took back or freed from a wait beside another entry's change does not count.
 func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom, renamedTo string) (hubevents.Draft, bool) {
 	merged, isMerge := result.(mergeResult)
 	before := map[string]Task{}
@@ -243,6 +244,15 @@ func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom,
 		return hubevents.Draft{}, false
 	}
 
+	if len(touched) > 1 {
+		followups := map[string]bool{}
+		for _, task := range loaded {
+			followups[task.Followup] = true
+		}
+		touched = slices.DeleteFunc(touched, func(task Task) bool {
+			return task.FollowupStub || followups[task.Slug] && slices.Equal(changedTaskFields(before[task.Slug], task), []string{"depends_on"})
+		})
+	}
 	draft := hubevents.Draft{Actor: b.eventActor(), Kind: hubevents.KindBoardWrite, What: strings.Join(parts, eventPartSeparator), Why: b.why}
 	switch {
 	case isMerge && removed > 0:

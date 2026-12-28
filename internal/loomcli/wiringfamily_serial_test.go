@@ -81,7 +81,7 @@ func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {
 		}
 	})
 
-	t.Run("EntryLabelsReadTheRunsBoardEntryAtEachCall", func(t *testing.T) {
+	t.Run("EntryLabelsAndTheUnfilledFollowupReadTheRunsBoardEntryAtEachCall", func(t *testing.T) {
 		t.Setenv("BOARD_SKIP_GIT", "1")
 		board, err := boardengine.OpenHub(pair.HubPath)
 		if err != nil {
@@ -103,6 +103,20 @@ func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {
 		}
 		if got, err := deps.entryLabels(); err != nil || !slices.Equal(got, want) {
 			t.Errorf("entryLabels() = %v, %v; want %v and no error, read from the board at this call", got, err, want)
+		}
+
+		unfilled := unfilledFollowup(pair)
+		if got, err := unfilled(); err != nil || got != "" {
+			t.Errorf("unfilledFollowup() of a bug = %q, %v; want none and no error", got, err)
+		}
+		if _, err := board.UpsertTask(map[string]any{"slug": slug, "labels": []string{boardengine.LabelResearch}}); err != nil {
+			t.Fatalf("UpsertTask(research) error = %v; want nil", err)
+		}
+		if err := board.SetStatus(slug, nil); err != nil {
+			t.Fatalf("SetStatus(nil) error = %v; want nil", err)
+		}
+		if got, err := unfilled(); err != nil || got != slug+"-decisions" {
+			t.Errorf("unfilledFollowup() of a released study = %q, %v; want %q and no error", got, err, slug+"-decisions")
 		}
 	})
 }

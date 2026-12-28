@@ -27,7 +27,8 @@ type RenameResult struct {
 
 // Rename changes the slug of the entry that selector names to the slug to, under the write lock.
 // selector is a slug string, a numeric id or a Handle.
-// It replaces the old slug with to in every other entry's depends_on, holds, ahead_of, project, chore and order.
+// It replaces the old slug with to wherever another entry names it:
+// in depends_on, holds, ahead_of, project, chore, followup and order.
 // The entry keeps its id, handle, position and every other field, and no entry's dates are revised by the rename.
 // It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
 // It refuses an entry whose pair exists too.
@@ -54,7 +55,7 @@ func (b *Board) Rename(selector any, to string) (RenameResult, error) {
 }
 
 // Rename changes the slug of the entry that selector names to the slug to.
-// It rewrites every other entry's depends_on, holds, ahead_of, project, chore and order to match.
+// It rewrites every other entry's depends_on, holds, ahead_of, project, chore, followup and order to match.
 // It refuses an absent entry, an entry a run holds, a running action, a front task and a beam.
 // It refuses an entry whose pair exists too.
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
@@ -112,7 +113,7 @@ func (s *Store) Rename(selector any, to string) (RenameResult, error) {
 }
 
 // renameSlug replaces from with to in place in every entry.
-// It covers the slug, project, chore, depends_on, holds, ahead_of and order fields.
+// It covers the slug, project, chore, followup, depends_on, holds, ahead_of and order fields.
 func renameSlug(tasks []Task, from, to string) {
 	for i := range tasks {
 		if tasks[i].Slug == from {
@@ -123,6 +124,9 @@ func renameSlug(tasks []Task, from, to string) {
 		}
 		if tasks[i].Chore == from {
 			tasks[i].Chore = to
+		}
+		if tasks[i].Followup == from {
+			tasks[i].Followup = to
 		}
 		for _, slugs := range [][]string{tasks[i].DependsOn, tasks[i].Holds, tasks[i].AheadOf, tasks[i].Order} {
 			for j, slug := range slugs {

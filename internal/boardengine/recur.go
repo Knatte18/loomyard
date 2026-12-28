@@ -61,7 +61,7 @@ func recurPeriodKey(period string, at time.Time) string {
 }
 
 // recurGuardedFields names the board.json fields that decide how often a recurring note files a task and what it holds.
-var recurGuardedFields = []string{recurKey, recurAtKey, recurTypeKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", "account", "project"}
+var recurGuardedFields = []string{recurKey, recurAtKey, recurTypeKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", "account", "project", followupOffKey}
 
 // checkRecurChanges returns nil when the session strandName may make every change in after,
 // else an error for the first note in after it may not change.
@@ -239,7 +239,8 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 	return filed, nil
 }
 
-// recurringTaskFields returns the fields of the task named slug that note files, taken from the note's content, recipe, motif reason and settings.
+// recurringTaskFields returns the fields of the task named slug that note files.
+// They are taken from the note's content, recipe, motif reason, settings and followup_off.
 func recurringTaskFields(note Task, slug string) map[string]any {
 	fields := map[string]any{
 		"slug": slug, "kind": KindTask, "title": note.Title, "brief": note.Brief, "body": note.Body, "labels": choreTaskLabels(note),
@@ -253,6 +254,9 @@ func recurringTaskFields(note Task, slug string) map[string]any {
 	}
 	if len(note.RunSettings) > 0 {
 		fields["run_settings"] = cloneSettings(note.RunSettings)
+	}
+	if note.FollowupOff {
+		fields[followupOffKey] = true
 	}
 	return fields
 }

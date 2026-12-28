@@ -54,7 +54,7 @@ func TestAppendReplayLossesNamesABoardEntryForTheBoardsFindingsAlone(t *testing.
 func TestBoardWritesRecordEvents(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	b, dir := newTestBoard(t)
+	b, dir := newTestBoard(t, withStudyTypes)
 
 	if _, err := b.WithWhy("the operator asked for it").UpsertTask(map[string]any{"slug": "my-task", "title": "Mine", "kind": "task", "labels": bugLabels}); err != nil {
 		t.Fatalf("UpsertTask() = %v; want nil", err)
@@ -71,6 +71,12 @@ func TestBoardWritesRecordEvents(t *testing.T) {
 	if _, _, err := b.MergeTasks([]string{"my-note"}, map[string]any{"slug": "merged-task", "title": "Merged", "kind": "task", "labels": bugLabels}, nil); err != nil {
 		t.Fatalf("MergeTasks() = %v; want nil", err)
 	}
+	if _, err := b.UpsertTask(map[string]any{"slug": "study", "title": "Study", "kind": "task", "labels": studyLabels}); err != nil {
+		t.Fatalf("UpsertTask() = %v; want nil", err)
+	}
+	if err := b.SetStatus("study", nil); err != nil {
+		t.Fatalf("SetStatus() = %v; want nil", err)
+	}
 
 	span, err := hubevents.ReadSpan(dir, time.Time{})
 	if err != nil {
@@ -82,6 +88,8 @@ func TestBoardWritesRecordEvents(t *testing.T) {
 		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T1", "my-task", "changed T1 my-task: status running → none", ""},
 		{hubevents.KindBoardWrite, hubevents.ActorOperator, "B1", "my-note", "created B1 my-note (note)", ""},
 		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T2", "merged-task", "created T2 merged-task (task); merged B1 my-note into merged-task", ""},
+		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T3", "study", "created T3 study (task)", ""},
+		{hubevents.KindBoardWrite, hubevents.ActorOperator, "T3", "study", "changed T3 study: released, status draft → none; created U1 study-decisions (note)", ""},
 	}
 	var got []event
 	for _, e := range span.Events {

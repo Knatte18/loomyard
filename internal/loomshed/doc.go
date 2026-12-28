@@ -82,6 +82,8 @@
 // The hold lasts until a new commit or the parent's record.
 // Failing exits name their way forward, and any other exit code, a timeout or an unjudged run fails terminally.
 //
+// The follow-up gate (NewFollowupGate) holds a handoff while the entry's follow-up note waits for the run's text.
+//
 // The Plan-Write rotation archives the prior plan and the run record,
 // so the next Weaver run starts over the new plan instead of refusing the old record's plan drift.
 // `_lym/plan/`'s top-level files hold exactly one plan generation.

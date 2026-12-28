@@ -24,6 +24,7 @@
 - `user`: never a task itself. When the operator says yes to a decision it asks for,
   make a new task of the type the decided work has, whose body holds the decision and names the report it came from, if any.
   Close the note done once each of its decisions is answered and each yes has its task.
+  A study's follow-up note that asks for no decision is closed on the operator's word that they have read it.
 - `chore`: never a task itself. The board files a released task from it each period its `recur` names,
   with the chore's own recipe and profile, and under the type the note had before it became a chore.
 - Any other type the hub adds: a `darn` task, unless the type's description, which `lym board labels` prints, says otherwise.

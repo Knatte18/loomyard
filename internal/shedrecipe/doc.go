@@ -84,6 +84,13 @@
 // The hold lasts until a new commit or that record, so its entry is MayHold.
 // An entry without the label passes at once.
 //
+// # The followup gate
+//
+// The `followup` gate holds the handoff of a run whose board entry has an open follow-up note the run has not written.
+// It checks that the run wrote the note, and never judges the text.
+// A note the operator has closed or removed passes, and so does an entry with no such note.
+// Each row that writes the landing's change description names it, so no recipe lands past an unwritten note.
+//
 // # The gate fixer element
 //
 // An element of a "gates" list may carry the optional key "fixer", a `<module>.<key>` setting read through Env.Setting.

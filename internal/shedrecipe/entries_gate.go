@@ -46,6 +46,7 @@ const gateVerify = "verify"
 // and the non-nil env.RaddleWrite.Check.Board and env.RaddleWrite.Deps.StoreCold;
 // "description" requires the absolute env.DescriptionPath;
 // it forbids the patterns env.DescriptionTerms returns, none when it is nil;
+// "followup" requires a non-nil env.UnfilledFollowup;
 // "verify" requires the absolute env.WorktreeRoot and env.VerifyDir and a non-nil env.VerifyCommand,
 // and takes the optional env.VerifyMergeBase and env.VerifyTreeScope;
 // its site label is "<row name> gate";
@@ -288,6 +289,11 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 			forbidden = terms
 		}
 		return landingshed.NewDescriptionGate(env.DescriptionPath, forbidden), nil
+	case "followup":
+		if err := requireSeam(entry, "UnfilledFollowup", env.UnfilledFollowup); err != nil {
+			return nil, err
+		}
+		return loomshed.NewFollowupGate(env.UnfilledFollowup), nil
 	case gateVerify:
 		if err := requireAbsRoot(entry, "WorktreeRoot", env.WorktreeRoot); err != nil {
 			return nil, err
@@ -335,7 +341,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 	case "judgement":
 		return driftengine.NewJudgementGate(driftDepsFrom(env)), nil
 	default:
-		return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: config key %q must be %q, %q, %q, %q, %q, %q, %q, %q, %q, %q or %q, got %q", entry, "gates", index, "name", "clean", "discussion", "plan", "parts", "raddle", "description", "verify", "drift", "expectation", "judgement", "red-first", name)
+		return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: config key %q must be %q, %q, %q, %q, %q, %q, %q, %q, %q, %q, %q or %q, got %q", entry, "gates", index, "name", "clean", "discussion", "plan", "parts", "raddle", "description", "followup", "verify", "drift", "expectation", "judgement", "red-first", name)
 	}
 }
 

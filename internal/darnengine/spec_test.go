@@ -138,15 +138,6 @@ const (
 	studyRule   = "The task's body says who runs each trial program it asks for"
 )
 
-// Two task slugs at the board's slug length that differ only past the cut for the follow-up note's slug.
-// That cut ends in a hyphen.
-// The note slug of the first follows them.
-const (
-	longSlug         = "measure-timing-per-package-of-ab"
-	siblingLongSlug  = "measure-timing-per-package-of-cd"
-	longSlugNoteSlug = "`measure-timing-254595-decisions`"
-)
-
 func TestDarnSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -251,7 +242,7 @@ func TestDarnSpec(t *testing.T) {
 			configure:      func(in *DarnInputs) {},
 			reportDir:      reportDir,
 			wantInPrompt:   func(in DarnInputs) []string { return nil },
-			wantAfterStep4: []string{reportPath, reportIndex, "type label `user`", "`fix-the-thing-decisions`", studyRule},
+			wantAfterStep4: []string{reportPath, reportIndex, studyRule},
 			wantNone:       1,
 			wantNoParent:   true,
 		},
@@ -262,28 +253,18 @@ func TestDarnSpec(t *testing.T) {
 			dossier:         true,
 			wantInPrompt:    func(in DarnInputs) []string { return []string{measureNoSubagent} },
 			wantAfterStep4:  []string{dossierPath, studyRule},
-			wantNotInPrompt: []string{reportPath, "`fix-the-thing-decisions`", testEconomyHeading, loosenedCheckHeading},
+			wantNotInPrompt: []string{reportPath, testEconomyHeading, loosenedCheckHeading},
 			wantNone:        1,
 			wantNoParent:    true,
 		},
 		{
-			name:           "a slug at the board's limit has its follow-up note slug cut to fit and hashed, with no doubled hyphen",
-			configure:      func(in *DarnInputs) { in.Slug = longSlug },
+			name:           "a task with a follow-up note has the writer fill the note the board holds",
+			configure:      func(in *DarnInputs) { in.FollowupNote = "the-note" },
 			reportDir:      reportDir,
 			wantInPrompt:   func(in DarnInputs) []string { return nil },
-			wantAfterStep4: []string{reportDir + "/" + longSlug + ".md", longSlugNoteSlug},
+			wantAfterStep4: []string{reportPath, "`the-note`"},
 			wantNone:       1,
 			wantNoParent:   true,
-		},
-		{
-			name:            "a slug sharing another's cut names its own follow-up note",
-			configure:       func(in *DarnInputs) { in.Slug = siblingLongSlug },
-			reportDir:       reportDir,
-			wantInPrompt:    func(in DarnInputs) []string { return nil },
-			wantAfterStep4:  []string{"`measure-timing-e18d8a-decisions`"},
-			wantNotInPrompt: []string{longSlugNoteSlug},
-			wantNone:        1,
-			wantNoParent:    true,
 		},
 		{
 			name:      "an ungated writer builds with no measuring call",

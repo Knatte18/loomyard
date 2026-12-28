@@ -5,13 +5,10 @@
 package darnengine
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -68,14 +65,6 @@ func ConditionalPassageStencils() []string {
 // reportIndexName is the file name of the index in the report directory.
 // An index that defines a report preamble has every report open with it.
 const reportIndexName = "README.md"
-
-// The parts of the slug of a research task's follow-up note.
-const (
-	// followupNoteSuffix ends the slug.
-	followupNoteSuffix = "-decisions"
-	// followupNoteHashDigits is the count of hex digits of the task slug's SHA-256 a cut slug carries.
-	followupNoteHashDigits = 6
-)
 
 // darnRole is the agent-name role the darn writer's spawn carries.
 const darnRole = "darn"
@@ -136,6 +125,9 @@ type DarnInputs struct {
 	// EntryLabels are the labels of the task's board entry.
 	// Empty means they are not known, and the prompt then leaves out no passage on their account.
 	EntryLabels []string
+	// FollowupNote is the slug of the open follow-up note the run writes its result into.
+	// Empty means the task has none, and the prompt then names none.
+	FollowupNote string
 	// Vocabulary is the hub's label vocabulary, which tells the type labels among EntryLabels.
 	Vocabulary boardengine.Vocabulary
 	// ExpectationSealed reports that the run sealed a drift expectation before the writer starts,
@@ -312,8 +304,7 @@ func conditionValue(on bool) string {
 // With cfg.Dossier on, the report goes to in.DossierPath.
 // Otherwise it is committed under cfg.ReportDir, at `<report dir>/<slug>.md` when the task names no path.
 // When `<report dir>/README.md` defines a report preamble, a committed report opens with it, with an open status.
-// A committed report's passage names the type label and the slug of a research task's follow-up note.
-// That slug stays within the maximum slug length whatever the task slug's length.
+// A committed report's passage has the writer fill in.FollowupNote when the task has one.
 // It returns "" when cfg asks for no report.
 func reportPassage(in DarnInputs, engine string, cfg Config) (string, error) {
 	var name string
@@ -328,8 +319,7 @@ func reportPassage(in DarnInputs, engine string, cfg Config) (string, error) {
 			"report_dir":    cfg.ReportDir,
 			"report_path":   path.Join(cfg.ReportDir, in.Slug+".md"),
 			"report_index":  path.Join(cfg.ReportDir, reportIndexName),
-			"followup_slug": followupNoteSlug(in.Slug),
-			"followup_type": boardengine.UserType,
+			"followup_slug": in.FollowupNote,
 		}
 	default:
 		return "", nil
@@ -347,24 +337,6 @@ func reportPassage(in DarnInputs, engine string, cfg Config) (string, error) {
 		return "", fmt.Errorf("fill stencils %s and %s: %w", name, studyStencil, err)
 	}
 	return "\n\n" + strings.TrimSpace(string(filled)), nil
-}
-
-// followupNoteSlug returns the slug of the follow-up note a research task with slug files.
-// It is slug followed by the note's suffix when that fits the board's slug length.
-// Otherwise it is slug cut at a rune boundary, with no trailing hyphen, then a hash of the whole slug and the suffix,
-// so two task slugs sharing their cut name two notes.
-// Every spawn of the task names the same note.
-func followupNoteSlug(slug string) string {
-	if len(slug)+len(followupNoteSuffix) <= boardengine.MaxSlugLength {
-		return slug + followupNoteSuffix
-	}
-	sum := sha256.Sum256([]byte(slug))
-	tail := "-" + hex.EncodeToString(sum[:])[:followupNoteHashDigits] + followupNoteSuffix
-	room := boardengine.MaxSlugLength - len(tail)
-	for room > 0 && !utf8.RuneStart(slug[room]) {
-		room--
-	}
-	return strings.TrimRight(slug[:room], "-") + tail
 }
 
 // conditionalPassage returns the marker-free passage stencilsDir holds under name, led by a blank line, when on is set.

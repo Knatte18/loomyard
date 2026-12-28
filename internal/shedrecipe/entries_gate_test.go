@@ -68,7 +68,7 @@ func writeGateInput(t *testing.T, path, content string) {
 // validGateCases is one accepted entry per vocabulary name.
 func validGateCases() []gateSpecCase {
 	var cases []gateSpecCase
-	for _, name := range []string{"clean", "discussion", "plan", "parts", "description", "drift", "expectation", "judgement", "red-first"} {
+	for _, name := range []string{"clean", "discussion", "plan", "parts", "description", "followup", "drift", "expectation", "judgement", "red-first"} {
 		cases = append(cases, gateSpecCase{
 			name: "valid " + name,
 			cfg:  gatesCfg(name, 4),
@@ -186,6 +186,24 @@ func gateEnvCases() []gateSpecCase {
 			},
 		})
 	}
+
+	// The followup gate asks for the unfilled note at each arrival, and passes once none waits.
+	unfilled := "study-decisions"
+	cases = append(cases, gateSpecCase{
+		name: "followup until the run has written its note",
+		cfg:  gatesCfg("followup", 3),
+		edit: func(_ *testing.T, env *Env) { env.UnfilledFollowup = func() (string, error) { return unfilled, nil } },
+		check: func(t *testing.T, _ Env, spec shuttleengine.GateSpec) {
+			result := gateSpecResult(t, spec)
+			if result.Passed || !strings.Contains(result.Findings, `"study-decisions"`) || !strings.Contains(result.Findings, "way forward: write the note's body") {
+				t.Errorf("Gate() with an unfilled note = %+v; want a finding that names it and the way forward", result)
+			}
+			unfilled = ""
+			if result := gateSpecResult(t, spec); !result.Passed {
+				t.Errorf("Gate() with no unfilled note = %+v; want a pass", result)
+			}
+		},
+	})
 
 	var redFirstAsked []string
 	const dropped = "\n### Added after Discussion (parent, 2026-03-04): Keep the cache\n\nDecision: d.\n\nRationale: r.\n"
@@ -367,6 +385,7 @@ func refusedGateCases() []gateSpecCase {
 		{name: "PartsMaxBelowOne", cfg: gatesCfg("parts", 1), edit: envEdit(func(e *Env) { e.Setting = partsMaxSetting(0) }), refusal: []string{"arras.parts.max"}},
 		{name: "DriftNilCaptureCurrent", cfg: gatesCfg("drift", 1), edit: envEdit(func(e *Env) { e.Drift.CaptureCurrent = nil }), refusal: []string{"Drift.CaptureCurrent"}},
 		{name: "DriftNilHead", cfg: gatesCfg("drift", 1), edit: envEdit(func(e *Env) { e.Drift.Head = nil }), refusal: []string{"Drift.Head"}},
+		{name: "FollowupNilUnfilledFollowup", cfg: gatesCfg("followup", 1), edit: envEdit(func(e *Env) { e.UnfilledFollowup = nil }), refusal: []string{"UnfilledFollowup"}},
 		{name: "FixerOnARowThatReadsNone", cfg: Config{"gates": []any{map[string]any{"name": "plan", "attempts": 1, "fixer": "arras.plan.gate_fixer"}}}, refusal: []string{"fixer"}},
 	}
 
@@ -375,7 +394,7 @@ func refusedGateCases() []gateSpecCase {
 		cases = append(cases, gateSpecCase{
 			name:    "unknown name " + unknown,
 			cfg:     gatesCfg(unknown, 1),
-			refusal: []string{unknown, "clean", "discussion", "plan", "parts", "raddle", "description", "verify", "drift", "expectation", "judgement", "red-first"},
+			refusal: []string{unknown, "clean", "discussion", "plan", "parts", "raddle", "description", "followup", "verify", "drift", "expectation", "judgement", "red-first"},
 		})
 	}
 	for i := range cases {

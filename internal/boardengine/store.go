@@ -126,6 +126,8 @@ type Store struct {
 	foreign ForeignRecord
 	// now returns the time a listing reads the chores' next filings as of.
 	now func() time.Time
+	// bodyGiven holds the slugs of the entries a payload patched with a body since the last Load.
+	bodyGiven map[string]bool
 }
 
 // NewStore creates an empty Store over boardDir, which Load populates from disk.
@@ -150,6 +152,7 @@ func (s *Store) Load() error {
 	s.holds = nil
 	s.foreign = ForeignRecord{}
 	s.unknown = nil
+	s.bodyGiven = nil
 	if s.boardDir == "" {
 		return nil
 	}

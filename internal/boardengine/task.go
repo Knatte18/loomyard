@@ -190,6 +190,19 @@ type Task struct {
 	// Only the write that adds the note stamps it, and no write changes it.
 	// A payload naming it is refused as an unknown field.
 	FiledBy string `json:"filed_by,omitempty"`
+	// Followup is the slug of the user note a research task's result reaches the operator through.
+	// It is empty before the task's first release and for a task that owes no such note.
+	// Only the write critical section sets it, and a payload naming it is refused as an unknown field.
+	Followup string `json:"followup,omitempty"`
+	// FollowupWritten reports that the task's current run, or its last one, has written the body of that note.
+	// Only the write critical section sets it, and a payload naming it is refused as an unknown field.
+	FollowupWritten bool `json:"followup_written,omitempty"`
+	// FollowupStub marks a follow-up note that still holds the body lym filed it with.
+	// Only the write critical section sets it, and a payload naming it is refused as an unknown field.
+	FollowupStub bool `json:"followup_stub,omitempty"`
+	// FollowupOff has a release file no follow-up note for the task, whatever its labels.
+	// A note may carry it for the task made of it; a project and an action carry none.
+	FollowupOff bool `json:"followup_off,omitempty"`
 	// Script is the name of the configured script an action runs; only an action carries it.
 	Script string `json:"script,omitempty"`
 	// Holds lists the slugs of the tasks that must not land before the action is done; only an action carries it.
@@ -349,7 +362,8 @@ func CheckAccount(value string) error {
 // The owner, beam color and root-driven mark are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
-// A project carries none of depends_on, touches, profile or priority, and a beam project carries no run_settings.
+// A project carries none of depends_on, touches, profile, priority or followup_off,
+// and a beam project carries no run_settings.
 // A plain project's run_settings hold only the per-task beam keys other than account.
 // No entry's run_settings hold beam.task_account, which only the prime's and a beam's beam.yaml set.
 // An account takes one of its forms, and a beam project carries none.
@@ -496,6 +510,7 @@ func checkProjectFields(t Task) error {
 		{TouchesKey, len(t.Touches) > 0},
 		{"profile", t.Profile != ""},
 		{"priority", t.Priority != ""},
+		{followupOffKey, t.FollowupOff},
 	}
 	for _, c := range carried {
 		if c.present {

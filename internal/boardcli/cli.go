@@ -586,19 +586,19 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `A "notice" names siblings to chain or to give touches; a "warning" lists operator or orch steps.
 
 Required field:
-  "slug"       string — unique identifier
+  "slug"       string — unique id
 
 Optional fields:
   "title", "brief", "body", "status" string — title, one-line summary, markdown body, status
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
   "touches"    array  — paths the change touches; [] clears
-  "isolated"   bool   — no dependencies by design
+  "isolated", "followup_off" bool — no dependencies by design, no follow-up note
   "kind"      string — "task", "note", "project" or "action", default "note"
   "labels"     array  — replaces the list; a task needs a type label, a note exactly one
   "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
@@ -610,12 +610,12 @@ Optional fields:
     beam.autonomy, beam.run_watch, beam.window_placement, beam.plan_ahead and beam.gate_host are per task
   "profile"    string — a "lym board profiles" name; "" clears
   "account"    string — "auto" or a letter of claude.account_letters; "" clears
-  "project"    string — slug of its open project; "" leaves none
+  "project"    string — its open project; "" for none
   "order"      array  — a project's member slugs
   "lane"       string — "fast" starts a project's tasks first; "" clears
   "parked", "triage_skip", "motif_reason" string — a reason; "" clears
   "recur", "recur_at" string — daily, weekly or monthly, at "Monday 06:00"; "" clears
-  "script", "holds" — an action's script, slugs it holds back
+  "script", "holds" — an action's script and held slugs
   "budget", "end_pull_request", "evaluation", "goal_need" — lym board policy goal
 
 Example:
