@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shellguard"
-	"gopkg.in/yaml.v3"
 )
 
 // Config represents the resolved shuttle.yaml configuration.
@@ -185,9 +184,9 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, err
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal shuttle config: %w", err)
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 
 	if time.Duration(cfg.PollIntervalMS)*time.Millisecond < pollFloor {

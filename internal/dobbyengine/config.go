@@ -277,9 +277,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal beam config: %w", err))
+	cfg, err := configengine.Decode[Config](beamsetting.Module, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	for _, key := range []struct {
 		name  string
@@ -326,9 +326,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 				keyName(beamsetting.OrchWakeBatchedKey), class, strings.Join(batchable, ", "), beamsetting.OrchWakeBatchedKey))
 		}
 	}
-	var perTask map[string]any
-	if err := yaml.Unmarshal(resolved, &perTask); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal beam config: %w", err))
+	perTask, err := configengine.Decode[map[string]any](beamsetting.Module, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	// The refusal's way forward must write the layer that holds the value.
 	stack, err := configengine.StackLayers(dirs, ConfigSpec())

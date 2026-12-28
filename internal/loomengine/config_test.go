@@ -1074,6 +1074,38 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		})
 	}
 
+	// A value of the wrong type is marked invalid, however its error is worded.
+	for _, tt := range []struct{ module, template, key, value string }{
+		{LoomModule, ConfigTemplate(), "review.reviewer_model", "{model: opus}"},
+		{LoomModule, ConfigTemplate(), "code.fixer_fan", "{model: opus}"},
+		{LoomModule, ConfigTemplate(), "friction.timeout_min", "soon"},
+		{MotifModule, MotifConfigTemplate(), "discussion.reviewer_model", "{model: opus}"},
+		{MotifModule, MotifConfigTemplate(), "discussion.fixer_fan", "{model: opus}"},
+		{MotifModule, MotifConfigTemplate(), "discussion.advisors", "{model: opus}"},
+		{MotifModule, MotifConfigTemplate(), "discussion.timeout_min", "soon"},
+		{ArrasModule, TapestryConfigTemplate(), "plan.reviewer_model", "{model: opus}"},
+		{ArrasModule, TapestryConfigTemplate(), "plan.fixer_fan", "{model: opus}"},
+		{ArrasModule, TapestryConfigTemplate(), "plan.timeout_min", "soon"},
+	} {
+		dir := t.TempDir()
+		seedConfigsWith(t, dir, nil)
+		seedModuleConfig(t, dir, tt.module, templateWith(t, tt.template, map[string]string{tt.key: tt.value}))
+
+		dirs := configengine.Dirs{Anchor: dir}
+		var err error
+		switch tt.module {
+		case LoomModule:
+			_, err = LoadConfig(dirs, tt.module)
+		case MotifModule:
+			_, err = LoadMotifConfig(dirs, tt.module)
+		case ArrasModule:
+			_, err = LoadTapestryConfig(dirs, tt.module)
+		}
+		if !errors.Is(err, configengine.ErrInvalid) {
+			t.Errorf("loading %s with %s: %s = %v; want an ErrInvalid error", tt.module, tt.key, tt.value, err)
+		}
+	}
+
 	t.Run("an old key name in each file layer is judged by the move table", func(t *testing.T) {
 		t.Parallel()
 		movedNames := []string{"loom.code_max_bounces", "loom.code.max_bounces"}

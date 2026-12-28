@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/configengine"
 )
 
@@ -108,9 +106,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal codex config: %w", err))
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	if cfg.SandboxMode != sandboxAuto && cfg.SandboxMode != sandboxWorkspaceWrite && cfg.SandboxMode != sandboxFullAccess {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("%s %q is none of %s, %s and %s", keyName(sandboxModeConfigKey), cfg.SandboxMode, sandboxAuto, sandboxWorkspaceWrite, sandboxFullAccess))

@@ -17,12 +17,12 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/buildinfo"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
@@ -132,7 +132,7 @@ func checkInstalled(t *testing.T, installed, build string) {
 	if got := buildIDOf(t, installed); got != build {
 		t.Errorf("installed build = %s; want %s", got, build)
 	}
-	previous := filepath.Join(filepath.Dir(installed), lymdirs.FarmPreviousServerName)
+	previous := filepath.Join(filepath.Dir(installed), netdirs.FarmPreviousServerName)
 	waitUntil(t, "the removal of the previous binary", filepath.Dir(previous), func() bool { return !exists(previous) })
 }
 
@@ -152,10 +152,10 @@ func checkKeptPrevious(t *testing.T, installed, build, previousBuild string) {
 	if got := buildIDOf(t, installed); got != build {
 		t.Errorf("installed build = %s; want %s", got, build)
 	}
-	if got := buildIDOf(t, filepath.Join(installDir, lymdirs.FarmPreviousServerName)); got != previousBuild {
+	if got := buildIDOf(t, filepath.Join(installDir, netdirs.FarmPreviousServerName)); got != previousBuild {
 		t.Errorf("previous build = %s; want %s", got, previousBuild)
 	}
-	if got := storedSerial(t, filepath.Join(installDir, lymdirs.FarmPreviousReleaseDirName), netkit.Signer(1)); got != 1 {
+	if got := storedSerial(t, filepath.Join(installDir, netdirs.FarmPreviousReleaseDirName), netkit.Signer(1)); got != 1 {
 		t.Errorf("previous release serial = %d; want 1", got)
 	}
 }
@@ -224,7 +224,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	installed := lymbin.InstallFarm(t, r0)
 	installDir := filepath.Dir(installed)
 	storedDir := lymrelease.Dirs{State: installDir}.ReleaseDir()
-	previousDir := filepath.Join(installDir, lymdirs.FarmPreviousReleaseDirName)
+	previousDir := filepath.Join(installDir, netdirs.FarmPreviousReleaseDirName)
 	checkFarm := func(build string, serial uint64) {
 		t.Helper()
 		if got := buildIDOf(t, installed); got != build {
@@ -263,7 +263,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	restartFirst(signs(signer, r1, signed1))
 	farmkit.WaitState(t, first.Paths, farmHolding(r1Build, 10))
 	checkFarm(r1Build, 10)
-	if got := buildIDOf(t, filepath.Join(installDir, lymdirs.FarmPreviousServerName)); got != r0Build {
+	if got := buildIDOf(t, filepath.Join(installDir, netdirs.FarmPreviousServerName)); got != r0Build {
 		t.Errorf("previous build = %s; want %s", got, r0Build)
 	}
 	if got := storedSerial(t, previousDir, signer); got != 5 {
@@ -449,7 +449,7 @@ func TestUpdate(t *testing.T) {
 	t.Run("AServerStartedAsThePreviousBinaryPutsTheUpdateAtTheInstalledPathAndServesTheNextRun", func(t *testing.T) {
 		t.Parallel()
 		installed := lymbin.InstallFarm(t, bin)
-		previous := filepath.Join(filepath.Dir(installed), lymdirs.FarmPreviousServerName)
+		previous := filepath.Join(filepath.Dir(installed), netdirs.FarmPreviousServerName)
 		if err := os.Rename(installed, previous); err != nil {
 			t.Fatal(err)
 		}
@@ -471,7 +471,7 @@ func TestUpdate(t *testing.T) {
 		farm := startUpdatingFarm(t, installed, dirty, 1)
 
 		farmkit.WaitState(t, farm.listener.Paths, farmOf(dirtyBuild, ""))
-		if previous := filepath.Join(filepath.Dir(installed), lymdirs.FarmPreviousServerName); exists(previous) {
+		if previous := filepath.Join(filepath.Dir(installed), netdirs.FarmPreviousServerName); exists(previous) {
 			t.Errorf("%s exists; want no previous binary", previous)
 		}
 	})

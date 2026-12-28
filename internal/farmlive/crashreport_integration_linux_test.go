@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/netdirs"
 )
 
 func TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime(t *testing.T) {
@@ -42,7 +42,7 @@ func TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime(t *testing.T) {
 			`<UseSharedCompilation>false</UseSharedCompilation></PropertyGroup></Project>` + "\n",
 		"Program.cs": "System.Environment.FailFast(\"farm crash report probe\");\n",
 	} {
-		if err := os.WriteFile(filepath.Join(runDir, lymdirs.FarmRunTreeName, file), []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(runDir, netdirs.FarmRunTreeName, file), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

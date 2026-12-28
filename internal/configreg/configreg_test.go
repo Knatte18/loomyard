@@ -166,10 +166,6 @@ func TestModules_SeedOnlyAndHubWideFlags(t *testing.T) {
 		if m.SeedsFromPrime != wantSeedsFromPrime {
 			t.Errorf("Modules(): module %q SeedsFromPrime = %v; want %v", m.Name, m.SeedsFromPrime, wantSeedsFromPrime)
 		}
-		spec := m.Spec()
-		if spec.Name != m.Name || string(spec.Template) != m.Template() || !slices.Equal(spec.OpenMaps, m.OpenMaps) || !slices.Equal(spec.PerNameMaps, m.PerNameMaps) || spec.HubWide != m.HubWide || spec.SeedOnly != m.SeedOnly {
-			t.Errorf("Modules(): module %q Spec() = {Name: %q, OpenMaps: %v, PerNameMaps: %v, HubWide: %v, SeedOnly: %v}; want it to carry the entry's own name, template text, open maps, per-name maps, hub-wide flag and seed-only flag", m.Name, spec.Name, spec.OpenMaps, spec.PerNameMaps, spec.HubWide, spec.SeedOnly)
-		}
 	}
 	for _, engine := range shuttleengines.ConfigModules() {
 		if _, found := Lookup(engine.Name); !found {
@@ -221,7 +217,7 @@ func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 }
 
 // Categories must name only paths the template holds,
-// and the derived LocalKeys, LocalDenied and MachineKeys must match the record.
+// and the keys the local and the machine layer take must match the record.
 //
 //testtiming:keep pins the classification of every module's whole key set, which TestPrepareRunSettings never asserts
 func TestModules_EveryTemplateKeyClassified(t *testing.T) {
@@ -270,14 +266,12 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 				}
 			}
 			checkHubViewMarks(t, spec, units, specFunc)
-			if want := wantLocalKeys[m.Name]; m.HubWide && !slices.Equal(m.LocalKeys, want) {
-				t.Errorf("%s LocalKeys = %v; want %v; %s", m.Name, m.LocalKeys, want, keyListWayForward(fmt.Sprintf("wantLocalKeys[%q]", m.Name), m.LocalKeys, want))
+			localKeys, localDenied := splitByLocalLayer(spec)
+			if want := wantLocalKeys[m.Name]; m.HubWide && !slices.Equal(localKeys, want) {
+				t.Errorf("%s keys the local layer takes = %v; want %v; %s", m.Name, localKeys, want, keyListWayForward(fmt.Sprintf("wantLocalKeys[%q]", m.Name), localKeys, want))
 			}
-			if want := wantLocalDenied[m.Name]; !m.HubWide && !slices.Equal(m.LocalDenied, want) {
-				t.Errorf("%s LocalDenied = %v; want %v; %s", m.Name, m.LocalDenied, want, keyListWayForward(fmt.Sprintf("wantLocalDenied[%q]", m.Name), m.LocalDenied, want))
-			}
-			if m.HubWide && len(m.LocalDenied) != 0 || !m.HubWide && len(m.LocalKeys) != 0 {
-				t.Errorf("%s LocalKeys = %v, LocalDenied = %v; want only the list of its own kind", m.Name, m.LocalKeys, m.LocalDenied)
+			if want := wantLocalDenied[m.Name]; !m.HubWide && !slices.Equal(localDenied, want) {
+				t.Errorf("%s keys the local layer refuses = %v; want %v; %s", m.Name, localDenied, want, keyListWayForward(fmt.Sprintf("wantLocalDenied[%q]", m.Name), localDenied, want))
 			}
 			wantMachineKeys := []string{}
 			if m.Name == "beam" {
@@ -306,6 +300,20 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 			}
 		})
 	}
+}
+
+// splitByLocalLayer returns the paths spec classifies, sorted: those the local layer takes and those it refuses.
+func splitByLocalLayer(spec configengine.Spec) (taken, refused []string) {
+	for path, category := range spec.Categories {
+		if category == configengine.CategoryNone {
+			taken = append(taken, path)
+		} else {
+			refused = append(refused, path)
+		}
+	}
+	slices.Sort(taken)
+	slices.Sort(refused)
+	return taken, refused
 }
 
 // checkHubViewMarks checks that every one of units, the template's keys, is marked for the hub view.

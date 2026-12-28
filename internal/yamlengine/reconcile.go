@@ -193,9 +193,9 @@ func openMapOf(path string, openMaps []string) (string, bool) {
 	return "", false
 }
 
-// findValueNode returns the value node of the mapping key at the dotted path.
-// It returns nil when any step is absent or not a mapping.
-func findValueNode(node *yaml.Node, path string) *yaml.Node {
+// FindValueNode returns the value node of the mapping key at the dotted path under node, a document or a mapping.
+// It returns nil when any step is absent or not a mapping, and when node is nil.
+func FindValueNode(node *yaml.Node, path string) *yaml.Node {
 	if node == nil {
 		return nil
 	}
@@ -230,11 +230,11 @@ func findValueNode(node *yaml.Node, path string) *yaml.Node {
 func carryOpenMaps(templateNode, existingNode *yaml.Node, openMaps []string) []string {
 	var absent []string
 	for _, p := range openMaps {
-		templateValue := findValueNode(templateNode, p)
+		templateValue := FindValueNode(templateNode, p)
 		if templateValue == nil {
 			continue
 		}
-		existingValue := findValueNode(existingNode, p)
+		existingValue := FindValueNode(existingNode, p)
 		if existingValue == nil {
 			absent = append(absent, p)
 			continue
@@ -255,11 +255,11 @@ func carryOpenMaps(templateNode, existingNode *yaml.Node, openMaps []string) []s
 func mergePerNameMaps(templateNode, existingNode *yaml.Node, perNameMaps []string) (added, kept, dropped []string, err error) {
 	kept, dropped = []string{}, []string{}
 	for _, p := range perNameMaps {
-		templateValue := findValueNode(templateNode, p)
+		templateValue := FindValueNode(templateNode, p)
 		if templateValue == nil || templateValue.Kind != yaml.MappingNode {
 			continue
 		}
-		existingValue := findValueNode(existingNode, p)
+		existingValue := FindValueNode(existingNode, p)
 		if existingValue != nil && existingValue.Kind != yaml.MappingNode && (existingValue.Kind != yaml.ScalarNode || existingValue.Tag != "!!null") {
 			return nil, nil, nil, fmt.Errorf("%s holds a %s, not a map: rewrite %s as a map of name to value", p, nodeShape(existingValue), p)
 		}

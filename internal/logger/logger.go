@@ -124,12 +124,12 @@
 package logger
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -146,92 +146,25 @@ func DefaultOutput() io.Writer {
 	return os.Stderr
 }
 
+// out is the stderr sink's output for whole records.
+// It is guarded by sinkMu.
 var out io.Writer = DefaultOutput()
 
-// currentStderr is the stderr half's inner handler, which follows output redirections.
-var currentStderr slog.Handler = slog.NewTextHandler(out, &slog.HandlerOptions{Level: &levelVar})
+// durableHandler writes each record that the durable threshold admits to the durable sink.
+var durableHandler = slog.NewTextHandler(durableWriter{}, &slog.HandlerOptions{Level: durableLevel{}})
 
-// stderrHandlerSnapshot returns the current stderr-half handler, read under sinkMu.
-// The caller must not hold sinkMu across the Handle call that follows, to avoid deadlock.
-func stderrHandlerSnapshot() slog.Handler {
-	sinkMu.Lock()
-	h := currentStderr
-	sinkMu.Unlock()
-	return h
+// current is the package logger, which gives each record to the stderr sink and to the durable sink.
+// Each sink has a threshold of its own.
+var current atomic.Pointer[slog.Logger]
+
+// setStderrHandler makes the package logger print to the stderr sink through handler.
+func setStderrHandler(handler slog.Handler) {
+	current.Store(slog.New(slog.NewMultiHandler(handler, durableHandler)))
 }
 
-// log is the package logger: a slog.Logger over the composite handler, which fans each record out to two halves.
-// The stderr half is gated by levelVar.
-// The durable-sink half admits Info and above whatever levelVar holds, and Debug too while levelVar holds Debug.
-// log follows output redirections.
-var log = slog.New(newDualHandler())
-
-// dualHandler is the composite slog.Handler behind the package logger.
-// It fans every record out to two halves: the stderr half, gated by levelVar;
-// the durable-sink half admits Info and above whatever levelVar holds.
-type dualHandler struct {
-	// transform applies, in order, the WithAttrs and WithGroup calls that built this handler to a stderr handler.
-	// It is not baked into a stored stderr handler,
-	// so a SetOutput rebind stays visible to handlers derived before the rebind.
-	transform func(slog.Handler) slog.Handler
-	durable   durableHandler
-}
-
-// newDualHandler builds the root dualHandler with no accumulated
-// WithAttrs/WithGroup transform.
-func newDualHandler() dualHandler {
-	return dualHandler{transform: func(h slog.Handler) slog.Handler { return h }, durable: newDurableHandler()}
-}
-
-// stderr returns the stderr half for the current output, with this handler's transform applied.
-func (d dualHandler) stderr() slog.Handler {
-	return d.transform(stderrHandlerSnapshot())
-}
-
-// Enabled implements slog.Handler and reports whether either the stderr half or the durable half admits level.
-// So an Info record, which the stderr half rejects at the default Warn verbosity, still reaches the durable sink.
-func (d dualHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return d.stderr().Enabled(ctx, level) || d.durable.Enabled(ctx, level)
-}
-
-// Handle implements slog.Handler and gives record only to the halves whose own Enabled admits its level.
-// The halves must not share one gate, which would leak an Info record to stderr at the default Warn threshold.
-// Each half must get its own record.Clone(), since handlers given the same slog.Record may share its attribute storage.
-func (d dualHandler) Handle(ctx context.Context, record slog.Record) error {
-	stderr := d.stderr()
-	stderrEnabled := stderr.Enabled(ctx, record.Level)
-	durableEnabled := d.durable.Enabled(ctx, record.Level)
-
-	var firstErr error
-	if stderrEnabled {
-		if err := stderr.Handle(ctx, record.Clone()); err != nil {
-			firstErr = err
-		}
-	}
-	if durableEnabled {
-		if err := d.durable.Handle(ctx, record.Clone()); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	return firstErr
-}
-
-// WithAttrs implements slog.Handler by binding the same attrs into both halves.
-func (d dualHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	prevTransform := d.transform
-	return dualHandler{
-		transform: func(h slog.Handler) slog.Handler { return prevTransform(h).WithAttrs(attrs) },
-		durable:   d.durable.withAttrs(attrs),
-	}
-}
-
-// WithGroup implements slog.Handler by binding the same group name into both halves.
-func (d dualHandler) WithGroup(name string) slog.Handler {
-	prevTransform := d.transform
-	return dualHandler{
-		transform: func(h slog.Handler) slog.Handler { return prevTransform(h).WithGroup(name) },
-		durable:   d.durable.withGroup(name),
-	}
+// wholeRecords returns the handler that prints whole records to w at the stderr threshold.
+func wholeRecords(w io.Writer) slog.Handler {
+	return slog.NewTextHandler(w, &slog.HandlerOptions{Level: &levelVar})
 }
 
 // durableWriter is an io.Writer onto the durable sink.
@@ -250,7 +183,7 @@ func (durableWriter) Write(p []byte) (int, error) {
 	return writeDurable(p)
 }
 
-// durableLevel is the durable half's threshold: Debug while levelVar holds Debug, Info otherwise.
+// durableLevel is the durable sink's threshold: Debug while levelVar holds Debug, Info otherwise.
 type durableLevel struct{}
 
 // Level implements slog.Leveler.
@@ -261,40 +194,10 @@ func (durableLevel) Level() slog.Level {
 	return slog.LevelInfo
 }
 
-// durableHandler is the durable-sink half of the composite handler.
-// It writes each record that the durable threshold admits to the durable sink.
-type durableHandler struct {
-	inner slog.Handler
-}
-
-// newDurableHandler builds the durable half, formatting records as slog.NewTextHandler does.
-func newDurableHandler() durableHandler {
-	return durableHandler{inner: slog.NewTextHandler(durableWriter{}, &slog.HandlerOptions{Level: durableLevel{}})}
-}
-
-// Enabled reports whether level meets the durable threshold.
-func (d durableHandler) Enabled(_ context.Context, level slog.Level) bool {
-	return level >= durableLevel{}.Level()
-}
-
-// Handle formats record as text and writes it to the durable sink.
-func (d durableHandler) Handle(ctx context.Context, record slog.Record) error {
-	return d.inner.Handle(ctx, record)
-}
-
-// withAttrs returns a copy of d with attrs bound into the wrapped handler.
-func (d durableHandler) withAttrs(attrs []slog.Attr) durableHandler {
-	return durableHandler{inner: d.inner.WithAttrs(attrs)}
-}
-
-// withGroup returns a copy of d with name bound into the wrapped handler.
-func (d durableHandler) withGroup(name string) durableHandler {
-	return durableHandler{inner: d.inner.WithGroup(name)}
-}
-
 // init sets the stderr threshold to Warn and then applies the logging settings from the environment.
 func init() {
 	levelVar.Set(slog.LevelWarn)
+	setStderrHandler(wholeRecords(out))
 	configureFromEnv()
 }
 
@@ -323,7 +226,7 @@ func configureFromEnv() {
 // Debug reaches both the stderr output and the durable sink only at Debug verbosity.
 // SetVerbosity(2) or higher, or LYM_LOG_LEVEL=debug, sets that verbosity.
 func Debug(msg string, args ...any) {
-	log.With("trace", TraceID()).Debug(msg, args...)
+	current.Load().With("trace", TraceID()).Debug(msg, args...)
 }
 
 // Info logs msg at info level with the given key/value args.
@@ -331,19 +234,19 @@ func Debug(msg string, args ...any) {
 // It reaches the durable sink at every verbosity.
 // It reaches the stderr output only while the stderr threshold is at info or lower.
 func Info(msg string, args ...any) {
-	log.With("trace", TraceID()).Info(msg, args...)
+	current.Load().With("trace", TraceID()).Info(msg, args...)
 }
 
 // Warn logs msg at warn level with the given key/value args and adds the current trace id as the trace= field.
 // Warn reaches both the stderr output and the durable sink at default verbosity.
 func Warn(msg string, args ...any) {
-	log.With("trace", TraceID()).Warn(msg, args...)
+	current.Load().With("trace", TraceID()).Warn(msg, args...)
 }
 
 // Error logs msg at error level with the given key/value args and adds the current trace id as the trace= field.
 // Error reaches both the durable sink and the stderr output at any verbosity.
 func Error(msg string, args ...any) {
-	log.With("trace", TraceID()).Error(msg, args...)
+	current.Load().With("trace", TraceID()).Error(msg, args...)
 }
 
 // SetVerbosity maps a -v repeat count to a log level.
@@ -373,7 +276,7 @@ func SetOutput(w io.Writer) {
 	previous := shortened
 	shortened = nil
 	out = w
-	currentStderr = slog.NewTextHandler(w, &slog.HandlerOptions{Level: &levelVar})
+	setStderrHandler(wholeRecords(w))
 	sinkMu.Unlock()
 	if previous != nil {
 		previous.end()

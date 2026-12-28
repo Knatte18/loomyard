@@ -20,7 +20,7 @@ Code that writes a hub's tracked config, stencils or specs from the running bina
 first asks `sandboxhub.DevBuildLeaves` or `sandboxhub.RefuseDevBuild`,
 so a dev build rewrites no hub but its sandboxes.
 
-- The config registry never restates a key: `LocalKeys` and `LocalDenied` derive from `ConfigSpec().Categories`.
+- The config registry never restates what a `ConfigSpec` holds: `configreg.Modules` fills those fields from it.
 - No reconcile reads, rewrites or removes a machine file.
 - No cleanup, `lym-cleanup` included, deletes a local override file.
   The only removals are Seed-Child rewriting the pair's local layer to equal the task's run settings,

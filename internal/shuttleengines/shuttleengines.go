@@ -34,10 +34,6 @@ type constructor func(cfg shuttleengine.Config, dirs configengine.Dirs, seams La
 type ConfigModule struct {
 	// Name is the module identifier and its file's base name.
 	Name string
-	// Template returns the module's default YAML template.
-	Template func() string
-	// OpenMaps are the template's dotted paths whose entries belong to the operator.
-	OpenMaps []string
 	// Spec returns the module's layered-load spec.
 	Spec func() configengine.Spec
 	// CheckLoad runs the module's own loader under dirs and returns its error, discarding the loaded config.
@@ -92,10 +88,8 @@ var registry = map[string]entry{
 			return claudeengine.NewForWorktree(cfg, dirs, worktree)
 		},
 		config: ConfigModule{
-			Name:     claudeengine.ConfigSpec().Name,
-			Template: claudeengine.ConfigTemplate,
-			OpenMaps: claudeengine.ConfigOpenMaps(),
-			Spec:     claudeengine.ConfigSpec,
+			Name: claudeengine.ConfigSpec().Name,
+			Spec: claudeengine.ConfigSpec,
 			CheckLoad: func(dirs configengine.Dirs) error {
 				claude, err := claudeengine.LoadConfig(dirs)
 				if err != nil {
@@ -123,9 +117,8 @@ var registry = map[string]entry{
 			})
 		},
 		config: ConfigModule{
-			Name:     "codex",
-			Template: codexengine.ConfigTemplate,
-			Spec:     codexengine.ConfigSpec,
+			Name: "codex",
+			Spec: codexengine.ConfigSpec,
 			CheckLoad: func(dirs configengine.Dirs) error {
 				_, err := codexengine.LoadConfig(dirs)
 				return err

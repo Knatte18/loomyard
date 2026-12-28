@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"gopkg.in/yaml.v3"
 )
 
 // Template defaults.
@@ -133,9 +132,9 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, err
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal orch config: %w", err)
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 
 	switch cfg.CycleMode {

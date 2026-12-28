@@ -325,4 +325,15 @@ func TestMoveKeys(t *testing.T) {
 			}
 		})
 	}
+
+	for outcome, want := range map[yamlengine.MoveOutcome]string{
+		yamlengine.MoveDone:          "moved loom.old to loom.new",
+		yamlengine.MoveDroppedNull:   "dropped loom.old, which was null",
+		yamlengine.MoveDroppedNewSet: "dropped loom.old, since loom.new is set",
+		yamlengine.MoveDropped:       "dropped loom.old, which no loader reads",
+	} {
+		if got := (yamlengine.Move{Outcome: outcome}).Line("loom.old", "loom.new"); got != want {
+			t.Errorf("Move{Outcome: %q}.Line() = %q; want %q", outcome, got, want)
+		}
+	}
 }

@@ -12,13 +12,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
@@ -145,7 +145,7 @@ func TestAProbedReleaseIsInstalled(t *testing.T) {
 		t.Parallel()
 		trusted := netkit.Signer(2)
 		installDir := t.TempDir()
-		installed := filepath.Join(installDir, lymdirs.FarmServerName)
+		installed := filepath.Join(installDir, netdirs.FarmServerName)
 		mustDo(t, os.WriteFile(installed, []byte("old lym"), 0o700))
 		lym := filepath.Join(t.TempDir(), "lym")
 		mustDo(t, os.WriteFile(lym, []byte("new lym"), 0o700))

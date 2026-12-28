@@ -126,11 +126,5 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal reed config: %w", err)
-	}
-
-	return cfg, nil
+	return configengine.Decode[Config](ConfigSpec().Name, resolved)
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
@@ -99,12 +98,6 @@ type Module struct {
 	Reinterpretations []Reinterpretation
 	// Spec returns the module's layered-load spec: its name, template, open maps, hub-wide flag and per-key classification.
 	Spec func() configengine.Spec
-	// LocalKeys are the keys of a hub-wide module that a local override may set.
-	// It is nil for a per-worktree module.
-	LocalKeys []string
-	// LocalDenied are the dotted key paths a local override may not set in a per-worktree module.
-	// It is nil for a hub-wide module.
-	LocalDenied []string
 }
 
 // Reinterpretation records one change a binary made to what a value in a module's hub base file means.
@@ -136,14 +129,15 @@ type Reinterpretation struct {
 	CarryLocal func(worktrees []configengine.HubWorktree) (carried, flagged []string)
 }
 
-// withLocalBounds fills the module's LocalKeys or LocalDenied from its Spec, so the registry never restates a key.
-func withLocalBounds(m Module) Module {
+// filledFromSpec returns m with every field that its Spec also states taken from there.
+func filledFromSpec(m Module) Module {
 	spec := m.Spec()
-	if m.HubWide {
-		m.LocalKeys = configengine.LocalKeys(spec)
-		return m
-	}
-	m.LocalDenied = configengine.LocalDenied(spec)
+	m.Name = spec.Name
+	m.Template = func() string { return string(spec.Template) }
+	m.OpenMaps = spec.OpenMaps
+	m.PerNameMaps = spec.PerNameMaps
+	m.HubWide = spec.HubWide
+	m.SeedOnly = spec.SeedOnly
 	return m
 }
 
@@ -163,59 +157,58 @@ func checkLoadNamed[T any](load func(configengine.Dirs, string) (T, error), modu
 	}
 }
 
-// Modules returns every config module in alphabetical order, each with its name and template function.
-// Help text, errors and menu numbering follow this order, so a misordered entry is user-visible.
-// Keep new entries in sort order.
+// Modules returns every config module, sorted by name.
+// Help text, errors and menu numbering follow this order.
 func Modules() []Module {
 	modules := []Module{
-		{Name: actionconfig.ModuleName, Template: actionconfig.ConfigTemplate, PerNameMaps: actionconfig.ConfigPerNameMaps(), HubWide: true, CheckLoad: checkLoad(actionconfig.LoadConfig), Spec: actionconfig.ConfigSpec},
-		{Name: agentconfig.ModuleName, Template: agentconfig.ConfigTemplate, OpenMaps: agentconfig.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoad(agentconfig.Load), Reinterpretations: []Reinterpretation{{ID: agentconfig.BoardPolicySkillReinterpretationID, Rewrite: agentconfig.RenameBoardPolicySkill}}, Spec: agentconfig.ConfigSpec},
-		{Name: loomengine.ArrasModule, Template: loomengine.TapestryConfigTemplate, OpenMaps: loomengine.TapestryConfigOpenMaps(), CheckValues: loomengine.ValidateTapestryLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadTapestryConfig, loomengine.ArrasModule), Spec: loomengine.TapestryConfigSpec},
-		{Name: "batcher", Template: batcher.ConfigTemplate, PerNameMaps: batcher.ConfigPerNameMaps(), CheckLoad: checkLoad(batcher.LoadProfiles), Reinterpretations: []Reinterpretation{{ID: batcher.RetiredActiveReinterpretationID, Rewrite: batcher.RetireActive}}, Spec: batcher.ConfigSpec},
-		{Name: "batten", Template: battenshed.ConfigTemplate, CheckValues: battenshed.ValidateLocalValues, CheckLoad: checkLoad(battenshed.LoadConfig), Spec: battenshed.ConfigSpec},
-		{Name: beamsetting.Module, Template: dobbyengine.ConfigTemplate, PerNameMaps: dobbyengine.ConfigPerNameMaps(), CheckResult: dobbyengine.CheckAutonomyCells, CheckValues: dobbyengine.CheckLocalValues, CheckLoad: checkLoad(dobbyengine.LoadConfig), Reinterpretations: []Reinterpretation{{ID: dobbyengine.PerTaskSettingsReinterpretationID, Rewrite: dobbyengine.ReinterpretPerTaskSettings, RunsWithoutFile: true}, {ID: dobbyengine.PullRequestModesReinterpretationID, Rewrite: dobbyengine.ReinterpretPullRequestModes, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyUnattendedReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyUnattended, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyTwoLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyTwoLevels, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyLevels, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyOffOnReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyOffOn, RunsWithoutFile: true}, {ID: dobbyengine.PullRequestMergeInReinterpretationID, Rewrite: dobbyengine.ReinterpretPullRequestMergeIn, RunsWithoutFile: true}, {ID: dobbyengine.TriageBatchCapReinterpretationID, Rewrite: dobbyengine.FlagTriageBatchCap, RunsWithoutFile: true, FlagEntries: dobbyengine.FlagTriageBatchCapEntries}, {ID: dobbyengine.TriageFilerWaitReinterpretationID, Rewrite: dobbyengine.FlagTriageFilerWait, RunsWithoutFile: true, FlagEntries: dobbyengine.FlagTriageFilerWaitEntries}}, Spec: dobbyengine.ConfigSpec},
-		{Name: "board", Template: boardengine.ConfigTemplate, OpenMaps: boardengine.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoadNamed(boardengine.LoadConfig, "board"), Spec: boardengine.ConfigSpec},
-		{Name: "creel", Template: creelconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(creelconfig.LoadConfig), Spec: creelconfig.ConfigSpec},
-		{Name: "darn", Template: darnengine.ConfigTemplate, OpenMaps: darnengine.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoadNamed(darnengine.LoadConfig, "darn"), Spec: darnengine.ConfigSpec},
-		{Name: "desktop", Template: desktophook.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(desktophook.LoadConfig), Spec: desktophook.ConfigSpec},
-		{Name: "drift", Template: driftengine.ConfigTemplate, OpenMaps: driftengine.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoad(driftengine.LoadConfig), CheckDirs: driftengine.CheckDirs, Reinterpretations: []Reinterpretation{{ID: driftengine.SkipFileRetiredReinterpretationID, Rewrite: driftengine.DropSkipFileArguments}, {ID: driftengine.JudgeAskParentDefaultReinterpretationID, Rewrite: driftengine.DropJudgeAskParentFalse, RunsWithoutFile: true, CarryEntrySettings: driftengine.DropRunSettingsJudgeAskParentFalse, CarryLocal: driftengine.CarryJudgeAskParentDefault}}, Spec: driftengine.ConfigSpec},
-		{Name: "env", Template: envconfig.ConfigTemplate, PerNameMaps: envconfig.ConfigPerNameMaps(), HubWide: true, CheckLoad: checkLoad(envconfig.LoadConfig), Spec: envconfig.ConfigSpec},
-		{Name: "fabric", Template: fabricengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(fabricengine.LoadConfig), Spec: fabricengine.ConfigSpec},
-		{Name: "gate", Template: gateslot.ConfigTemplate, OpenMaps: gateslot.ConfigOpenMaps(), PerNameMaps: gateslot.ConfigPerNameMaps(), HubWide: true, CheckLoad: checkLoad(gateslot.LoadConfig), CheckDirs: gateslot.CheckDirs, Reinterpretations: []Reinterpretation{{ID: gateslot.RetiredCopiesReinterpretationID, Rewrite: gateslot.RetireHardenLiveCopies}, {ID: gateslot.OwnScopeReinterpretationID, Rewrite: gateslot.MoveWriterKeysToOwnScope}, {ID: gateslot.RiskProfileSettingsReinterpretationID, Rewrite: gateslot.FlagRiskProfileSettings}, {ID: gateslot.FarmTierParallelPerFarmReinterpretationID, Rewrite: gateslot.FlagFarmTierParallelPerTier}, {ID: gateslot.DiffOnlyNarrowingReinterpretationID, Rewrite: gateslot.FlagDiffOnlyNarrowing}, {ID: gateslot.RustCratesNarrowingReinterpretationID, Rewrite: gateslot.FlagRustCratesNarrowing}, {ID: gateslot.EveryLanguageNarrowingReinterpretationID, Rewrite: gateslot.FlagEveryLanguageNarrowing}, {ID: gateslot.BurlerFixCommentsLintReinterpretationID, Rewrite: gateslot.AddCommentsLintToBurlerFix}, {ID: gateslot.FarmEnabledEveryFarmReinterpretationID, Rewrite: gateslot.FlagFarmEnabledEveryFarm}, {ID: gateslot.TmuxTierNamedReinterpretationID, Rewrite: gateslot.FlagUnnamedTmuxTier}}, Spec: gateslot.ConfigSpec},
-		{Name: hardenshed.ConfigModule, Template: hardenshed.ConfigTemplate, OpenMaps: hardenshed.ConfigOpenMaps(), HubWide: true, CheckValues: hardenshed.CheckValues, CheckLoad: checkLoadNamed(hardenshed.LoadConfig, hardenshed.ConfigModule), Spec: hardenshed.ConfigSpec},
-		{Name: "heddle", Template: heddleengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(heddleengine.LoadConfig), Spec: heddleengine.ConfigSpec},
-		{Name: "hibernate", Template: hibernateconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(hibernateconfig.LoadConfig), Spec: hibernateconfig.ConfigSpec},
-		{Name: "ide", Template: ideconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(ideconfig.LoadConfig), Spec: ideconfig.ConfigSpec},
-		{Name: "landing", Template: landingshed.ConfigTemplate, OpenMaps: landingshed.ConfigOpenMaps(), HubWide: true, SeedsFromPrime: true, CheckLoad: checkLoadNamed(landingshed.LoadConfig, "landing"), Spec: landingshed.ConfigSpec},
-		{Name: "language", Template: languageconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(languageconfig.Load), Reinterpretations: []Reinterpretation{{ID: languageconfig.ScribeCodeSkillsReinterpretationID, Rewrite: languageconfig.RenameScribeSkills}}, Spec: languageconfig.ConfigSpec},
-		{Name: "lenses", Template: lenses.ConfigTemplate, OpenMaps: lenses.ConfigOpenMaps(), PerNameMaps: lenses.ConfigPerNameMaps(), CheckLoad: lenses.CheckLoad, Spec: lenses.ConfigSpec},
-		{Name: "logger", Template: loggerconfig.ConfigTemplate, CheckLoad: checkLoad(loggerconfig.Load), Spec: loggerconfig.ConfigSpec},
-		{Name: "loom", Template: loomengine.ConfigTemplate, OpenMaps: loomengine.ConfigOpenMaps(), CheckValues: loomengine.ValidateLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadConfig, "loom"), Reinterpretations: []Reinterpretation{{ID: loomengine.CodeAutoAcceptBlockingReinterpretationID, Rewrite: loomengine.FlagCodeAutoAccept, RunsWithoutFile: true}, {ID: loomengine.RaddleAutoApproveEveryLevelReinterpretationID, Rewrite: loomengine.FlagRaddleAutoApprove, RunsWithoutFile: true}}, Spec: loomengine.ConfigSpec},
-		{Name: "models", Template: modelspec.ConfigTemplate, SeedOnly: true, CheckLoad: checkLoad(modelspec.LoadRegistry), Spec: modelspec.ConfigSpec},
-		{Name: loomengine.MotifModule, Template: loomengine.MotifConfigTemplate, OpenMaps: loomengine.MotifConfigOpenMaps(), CheckValues: loomengine.ValidateMotifLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadMotifConfig, loomengine.MotifModule), Reinterpretations: []Reinterpretation{{ID: loomengine.DiscussionInteractiveEveryLevelReinterpretationID, Rewrite: loomengine.FlagDiscussionInteractive, RunsWithoutFile: true}}, Spec: loomengine.MotifConfigSpec},
-		{Name: "orch", Template: orchengine.ConfigTemplate, CheckLoad: checkLoadNamed(orchengine.LoadConfig, "orch"), Reinterpretations: []Reinterpretation{{ID: orchengine.RemoteControlOffReinterpretationID, Rewrite: orchengine.FlagRemoteControlDefault}}, Spec: orchengine.ConfigSpec},
-		{Name: runprofile.ModuleName, Template: runprofile.ConfigTemplate, HubWide: true, SeedOnly: true, RunSettingsBlocks: true, CheckLoad: checkProfiles, CheckWrite: checkProfilesWrite, Reinterpretations: []Reinterpretation{{ID: runprofile.PerRecipeBlocksReinterpretationID, Rewrite: runprofile.ReinterpretFlatProfiles}, {ID: dobbyengine.ProfilePullRequestModesReinterpretationID, Rewrite: dobbyengine.ReinterpretProfilePullRequestModes}, {ID: dobbyengine.ProfileAutonomyUnattendedReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyUnattended}, {ID: dobbyengine.ProfileAutonomyTwoLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyTwoLevels}, {ID: dobbyengine.ProfileAutonomyLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyLevels}, {ID: dobbyengine.ProfileAutonomyOffOnReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyOffOn}, {ID: driftengine.ProfileJudgeAskParentDefaultReinterpretationID, Rewrite: driftengine.DropProfileJudgeAskParentFalse}, {ID: runprofile.ArrasDroppedReinterpretationID, Rewrite: runprofile.ReinterpretArrasDropped}, {ID: runprofile.PawlDefaultReinterpretationID, Rewrite: runprofile.ReinterpretPawlDefault}, {ID: runprofile.ArrasBlocksReinterpretationID, Rewrite: runprofile.ReinterpretArrasBlocks}, {ID: runprofile.JacquardRenamedReinterpretationID, Rewrite: runprofile.ReinterpretJacquardRenamed}, {ID: dobbyengine.ProfileTriageBatchCapReinterpretationID, Rewrite: dobbyengine.FlagProfileTriageBatchCap}, {ID: dobbyengine.ProfileTriageFilerWaitReinterpretationID, Rewrite: dobbyengine.FlagProfileTriageFilerWait}}, Spec: runprofile.ConfigSpec},
-		{Name: "reed", Template: reedengine.ConfigTemplate, OpenMaps: reedengine.ConfigOpenMaps(), CheckLoad: checkLoadNamed(reedengine.LoadConfig, "reed"), Reinterpretations: []Reinterpretation{{ID: reedengine.BoardPolicySkillReinterpretationID, Rewrite: reedengine.RenameBoardPolicySkill, RunsWithoutFile: true}}, Spec: reedengine.ConfigSpec},
-		{Name: "report", Template: reportconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(reportconfig.LoadConfig), Spec: reportconfig.ConfigSpec},
-		{Name: "sampler", Template: samplerengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoadNamed(samplerengine.LoadConfig, "sampler"), Spec: samplerengine.ConfigSpec},
-		{Name: selfreportconfig.ModuleName, Template: selfreportconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(selfreportconfig.LoadConfig), Spec: selfreportconfig.ConfigSpec},
-		{Name: "shed", Template: sheddriver.ConfigTemplate, CheckValues: sheddriver.ValidateLocalValues, CheckLoad: checkLoad(sheddriver.LoadConfig), Spec: sheddriver.ConfigSpec},
-		{Name: "shuttle", Template: shuttleengine.ConfigTemplate, CheckLoad: checkLoadNamed(shuttleengine.LoadConfig, "shuttle"), Spec: shuttleengine.ConfigSpec},
-		{Name: "slack", Template: slackengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(slackengine.LoadConfig), Spec: slackengine.ConfigSpec},
-		{Name: "weaver", Template: weaverengine.ConfigTemplate, OpenMaps: weaverengine.ConfigOpenMaps(), CheckLoad: checkLoadNamed(weaverengine.LoadConfig, "weaver"), Spec: weaverengine.ConfigSpec},
-		{Name: viewconfig.ModuleName, Template: viewconfig.ConfigTemplate, OpenMaps: viewconfig.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoad(viewconfig.LoadConfig), Spec: viewconfig.ConfigSpec},
+		{CheckLoad: checkLoad(actionconfig.LoadConfig), Spec: actionconfig.ConfigSpec},
+		{CheckLoad: checkLoad(agentconfig.Load), Reinterpretations: []Reinterpretation{{ID: agentconfig.BoardPolicySkillReinterpretationID, Rewrite: agentconfig.RenameBoardPolicySkill}}, Spec: agentconfig.ConfigSpec},
+		{CheckValues: loomengine.ValidateTapestryLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadTapestryConfig, loomengine.ArrasModule), Spec: loomengine.TapestryConfigSpec},
+		{CheckLoad: checkLoad(batcher.LoadProfiles), Reinterpretations: []Reinterpretation{{ID: batcher.RetiredActiveReinterpretationID, Rewrite: batcher.RetireActive}}, Spec: batcher.ConfigSpec},
+		{CheckValues: battenshed.ValidateLocalValues, CheckLoad: checkLoad(battenshed.LoadConfig), Spec: battenshed.ConfigSpec},
+		{CheckResult: dobbyengine.CheckAutonomyCells, CheckValues: dobbyengine.CheckLocalValues, CheckLoad: checkLoad(dobbyengine.LoadConfig), Reinterpretations: []Reinterpretation{{ID: dobbyengine.PerTaskSettingsReinterpretationID, Rewrite: dobbyengine.ReinterpretPerTaskSettings, RunsWithoutFile: true}, {ID: dobbyengine.PullRequestModesReinterpretationID, Rewrite: dobbyengine.ReinterpretPullRequestModes, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyUnattendedReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyUnattended, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyTwoLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyTwoLevels, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyLevels, RunsWithoutFile: true}, {ID: dobbyengine.AutonomyOffOnReinterpretationID, Rewrite: dobbyengine.ReinterpretAutonomyOffOn, RunsWithoutFile: true}, {ID: dobbyengine.PullRequestMergeInReinterpretationID, Rewrite: dobbyengine.ReinterpretPullRequestMergeIn, RunsWithoutFile: true}, {ID: dobbyengine.TriageBatchCapReinterpretationID, Rewrite: dobbyengine.FlagTriageBatchCap, RunsWithoutFile: true, FlagEntries: dobbyengine.FlagTriageBatchCapEntries}, {ID: dobbyengine.TriageFilerWaitReinterpretationID, Rewrite: dobbyengine.FlagTriageFilerWait, RunsWithoutFile: true, FlagEntries: dobbyengine.FlagTriageFilerWaitEntries}}, Spec: dobbyengine.ConfigSpec},
+		{CheckLoad: checkLoadNamed(boardengine.LoadConfig, "board"), Spec: boardengine.ConfigSpec},
+		{CheckLoad: checkLoad(creelconfig.LoadConfig), Spec: creelconfig.ConfigSpec},
+		{CheckLoad: checkLoadNamed(darnengine.LoadConfig, "darn"), Spec: darnengine.ConfigSpec},
+		{CheckLoad: checkLoad(desktophook.LoadConfig), Spec: desktophook.ConfigSpec},
+		{CheckLoad: checkLoad(driftengine.LoadConfig), CheckDirs: driftengine.CheckDirs, Reinterpretations: []Reinterpretation{{ID: driftengine.SkipFileRetiredReinterpretationID, Rewrite: driftengine.DropSkipFileArguments}, {ID: driftengine.JudgeAskParentDefaultReinterpretationID, Rewrite: driftengine.DropJudgeAskParentFalse, RunsWithoutFile: true, CarryEntrySettings: driftengine.DropRunSettingsJudgeAskParentFalse, CarryLocal: driftengine.CarryJudgeAskParentDefault}}, Spec: driftengine.ConfigSpec},
+		{CheckLoad: checkLoad(envconfig.LoadConfig), Spec: envconfig.ConfigSpec},
+		{CheckLoad: checkLoad(fabricengine.LoadConfig), Spec: fabricengine.ConfigSpec},
+		{CheckLoad: checkLoad(gateslot.LoadConfig), CheckDirs: gateslot.CheckDirs, Reinterpretations: []Reinterpretation{{ID: gateslot.RetiredCopiesReinterpretationID, Rewrite: gateslot.RetireHardenLiveCopies}, {ID: gateslot.OwnScopeReinterpretationID, Rewrite: gateslot.MoveWriterKeysToOwnScope}, {ID: gateslot.RiskProfileSettingsReinterpretationID, Rewrite: gateslot.FlagRiskProfileSettings}, {ID: gateslot.FarmTierParallelPerFarmReinterpretationID, Rewrite: gateslot.FlagFarmTierParallelPerTier}, {ID: gateslot.DiffOnlyNarrowingReinterpretationID, Rewrite: gateslot.FlagDiffOnlyNarrowing}, {ID: gateslot.RustCratesNarrowingReinterpretationID, Rewrite: gateslot.FlagRustCratesNarrowing}, {ID: gateslot.EveryLanguageNarrowingReinterpretationID, Rewrite: gateslot.FlagEveryLanguageNarrowing}, {ID: gateslot.BurlerFixCommentsLintReinterpretationID, Rewrite: gateslot.AddCommentsLintToBurlerFix}, {ID: gateslot.FarmEnabledEveryFarmReinterpretationID, Rewrite: gateslot.FlagFarmEnabledEveryFarm}, {ID: gateslot.TmuxTierNamedReinterpretationID, Rewrite: gateslot.FlagUnnamedTmuxTier}}, Spec: gateslot.ConfigSpec},
+		{CheckValues: hardenshed.CheckValues, CheckLoad: checkLoadNamed(hardenshed.LoadConfig, hardenshed.ConfigModule), Spec: hardenshed.ConfigSpec},
+		{CheckLoad: checkLoad(heddleengine.LoadConfig), Spec: heddleengine.ConfigSpec},
+		{CheckLoad: checkLoad(hibernateconfig.LoadConfig), Spec: hibernateconfig.ConfigSpec},
+		{CheckLoad: checkLoad(ideconfig.LoadConfig), Spec: ideconfig.ConfigSpec},
+		{SeedsFromPrime: true, CheckLoad: checkLoadNamed(landingshed.LoadConfig, "landing"), Spec: landingshed.ConfigSpec},
+		{CheckLoad: checkLoad(languageconfig.Load), Reinterpretations: []Reinterpretation{{ID: languageconfig.ScribeCodeSkillsReinterpretationID, Rewrite: languageconfig.RenameScribeSkills}}, Spec: languageconfig.ConfigSpec},
+		{CheckLoad: lenses.CheckLoad, Spec: lenses.ConfigSpec},
+		{CheckLoad: checkLoad(loggerconfig.Load), Spec: loggerconfig.ConfigSpec},
+		{CheckValues: loomengine.ValidateLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadConfig, "loom"), Reinterpretations: []Reinterpretation{{ID: loomengine.CodeAutoAcceptBlockingReinterpretationID, Rewrite: loomengine.FlagCodeAutoAccept, RunsWithoutFile: true}, {ID: loomengine.RaddleAutoApproveEveryLevelReinterpretationID, Rewrite: loomengine.FlagRaddleAutoApprove, RunsWithoutFile: true}}, Spec: loomengine.ConfigSpec},
+		{CheckLoad: checkLoad(modelspec.LoadRegistry), Spec: modelspec.ConfigSpec},
+		{CheckValues: loomengine.ValidateMotifLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadMotifConfig, loomengine.MotifModule), Reinterpretations: []Reinterpretation{{ID: loomengine.DiscussionInteractiveEveryLevelReinterpretationID, Rewrite: loomengine.FlagDiscussionInteractive, RunsWithoutFile: true}}, Spec: loomengine.MotifConfigSpec},
+		{CheckLoad: checkLoadNamed(orchengine.LoadConfig, "orch"), Reinterpretations: []Reinterpretation{{ID: orchengine.RemoteControlOffReinterpretationID, Rewrite: orchengine.FlagRemoteControlDefault}}, Spec: orchengine.ConfigSpec},
+		{RunSettingsBlocks: true, CheckLoad: checkProfiles, CheckWrite: checkProfilesWrite, Reinterpretations: []Reinterpretation{{ID: runprofile.PerRecipeBlocksReinterpretationID, Rewrite: runprofile.ReinterpretFlatProfiles}, {ID: dobbyengine.ProfilePullRequestModesReinterpretationID, Rewrite: dobbyengine.ReinterpretProfilePullRequestModes}, {ID: dobbyengine.ProfileAutonomyUnattendedReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyUnattended}, {ID: dobbyengine.ProfileAutonomyTwoLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyTwoLevels}, {ID: dobbyengine.ProfileAutonomyLevelsReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyLevels}, {ID: dobbyengine.ProfileAutonomyOffOnReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyOffOn}, {ID: driftengine.ProfileJudgeAskParentDefaultReinterpretationID, Rewrite: driftengine.DropProfileJudgeAskParentFalse}, {ID: runprofile.ArrasDroppedReinterpretationID, Rewrite: runprofile.ReinterpretArrasDropped}, {ID: runprofile.PawlDefaultReinterpretationID, Rewrite: runprofile.ReinterpretPawlDefault}, {ID: runprofile.ArrasBlocksReinterpretationID, Rewrite: runprofile.ReinterpretArrasBlocks}, {ID: runprofile.JacquardRenamedReinterpretationID, Rewrite: runprofile.ReinterpretJacquardRenamed}, {ID: dobbyengine.ProfileTriageBatchCapReinterpretationID, Rewrite: dobbyengine.FlagProfileTriageBatchCap}, {ID: dobbyengine.ProfileTriageFilerWaitReinterpretationID, Rewrite: dobbyengine.FlagProfileTriageFilerWait}}, Spec: runprofile.ConfigSpec},
+		{CheckLoad: checkLoadNamed(reedengine.LoadConfig, "reed"), Reinterpretations: []Reinterpretation{{ID: reedengine.BoardPolicySkillReinterpretationID, Rewrite: reedengine.RenameBoardPolicySkill, RunsWithoutFile: true}}, Spec: reedengine.ConfigSpec},
+		{CheckLoad: checkLoad(reportconfig.LoadConfig), Spec: reportconfig.ConfigSpec},
+		{CheckLoad: checkLoadNamed(samplerengine.LoadConfig, "sampler"), Spec: samplerengine.ConfigSpec},
+		{CheckLoad: checkLoad(selfreportconfig.LoadConfig), Spec: selfreportconfig.ConfigSpec},
+		{CheckValues: sheddriver.ValidateLocalValues, CheckLoad: checkLoad(sheddriver.LoadConfig), Spec: sheddriver.ConfigSpec},
+		{CheckLoad: checkLoadNamed(shuttleengine.LoadConfig, "shuttle"), Spec: shuttleengine.ConfigSpec},
+		{CheckLoad: checkLoad(slackengine.LoadConfig), Spec: slackengine.ConfigSpec},
+		{CheckLoad: checkLoadNamed(weaverengine.LoadConfig, "weaver"), Spec: weaverengine.ConfigSpec},
+		{CheckLoad: checkLoad(viewconfig.LoadConfig), Spec: viewconfig.ConfigSpec},
 	}
 	for _, engine := range shuttleengines.ConfigModules() {
 		var reinterpretations []Reinterpretation
 		for _, change := range engine.Reinterpretations {
 			reinterpretations = append(reinterpretations, Reinterpretation{ID: change.ID, Rewrite: change.Rewrite})
 		}
-		modules = append(modules, Module{Name: engine.Name, Template: engine.Template, OpenMaps: engine.OpenMaps, CheckLoad: engine.CheckLoad, Reinterpretations: reinterpretations, Spec: engine.Spec})
+		modules = append(modules, Module{CheckLoad: engine.CheckLoad, Reinterpretations: reinterpretations, Spec: engine.Spec})
+	}
+	for i := range modules {
+		modules[i] = filledFromSpec(modules[i])
 	}
 	sort.Slice(modules, func(i, j int) bool { return modules[i].Name < modules[j].Name })
-	for i := range modules {
-		modules[i] = withLocalBounds(modules[i])
-	}
 	return modules
 }
 

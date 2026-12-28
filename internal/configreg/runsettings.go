@@ -349,7 +349,7 @@ func (s *SettingsMover) Move(document []byte, prefix []string) ([]byte, []string
 		object, probed = objectAt(document, prefix)
 	}
 	for _, own := range s.ownMoves {
-		if probed && !holdsOldKey(valueAt(object, own.module), own.moves) {
+		if probed && !holdsOldKey(yamlengine.FindValueNode(object, own.module), own.moves) {
 			continue
 		}
 		under := append(slices.Clone(prefix), own.module)
@@ -373,7 +373,7 @@ func (s *SettingsMover) crossMoveTable(document []byte, prefix []string, object 
 	table := map[string]string{}
 	for _, owned := range s.crossMoves {
 		area := dottedPath(owned.move.Module, owned.move.Key)
-		if probed && valueAt(object, area) == nil {
+		if probed && yamlengine.FindValueNode(object, area) == nil {
 			continue
 		}
 		leaves, err := owned.move.Leaves(document, prefix, area, dottedPath(owned.owner, owned.move.Path))
@@ -412,23 +412,11 @@ func objectAt(document []byte, prefix []string) (object *yaml.Node, probed bool)
 // holdsOldKey reports whether module, a module's object, holds one of the old dotted paths moves names.
 func holdsOldKey(module *yaml.Node, moves map[string]string) bool {
 	for old := range moves {
-		if valueAt(module, old) != nil {
+		if yamlengine.FindValueNode(module, old) != nil {
 			return true
 		}
 	}
 	return false
-}
-
-// valueAt returns the value at the dotted path under mapping, nil when a step is absent or no mapping.
-func valueAt(mapping *yaml.Node, path string) *yaml.Node {
-	node := mapping
-	for _, key := range strings.Split(path, ".") {
-		if node == nil || node.Kind != yaml.MappingNode {
-			return nil
-		}
-		node = childAt(node, key)
-	}
-	return node
 }
 
 // childAt returns the value of key in mapping, a key that may hold dots, nil when mapping lacks it.
@@ -450,17 +438,7 @@ func dottedPath(segments ...string) string {
 func moveLines(changes []yamlengine.Move, name func(path string) string) []string {
 	var lines []string
 	for _, change := range changes {
-		oldName, newName := name(change.Old), name(change.New)
-		switch change.Outcome {
-		case yamlengine.MoveDone:
-			lines = append(lines, fmt.Sprintf("moved %s to %s", oldName, newName))
-		case yamlengine.MoveDroppedNull:
-			lines = append(lines, fmt.Sprintf("dropped %s, which was null", oldName))
-		case yamlengine.MoveDroppedNewSet:
-			lines = append(lines, fmt.Sprintf("dropped %s, since %s is set", oldName, newName))
-		case yamlengine.MoveDropped:
-			lines = append(lines, fmt.Sprintf("dropped %s, which no loader reads", oldName))
-		}
+		lines = append(lines, change.Line(name(change.Old), name(change.New)))
 	}
 	return lines
 }

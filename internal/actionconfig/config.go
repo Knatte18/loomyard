@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -136,11 +134,12 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var file struct {
+	type configFile struct {
 		Scripts map[string]scriptEntry `yaml:"scripts"`
 	}
-	if err := yaml.Unmarshal(resolved, &file); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal action config: %w", err))
+	file, err := configengine.Decode[configFile](ModuleName, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	cfg := Config{Scripts: make(map[string]Script, len(file.Scripts))}
 	for _, name := range slices.Sorted(maps.Keys(file.Scripts)) {

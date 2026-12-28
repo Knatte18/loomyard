@@ -6,6 +6,7 @@ package configengine
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -43,14 +44,14 @@ func HubViewAccess(spec Spec, path string) (writable, marked bool) {
 	case CategoryGuard, CategoryExecutable, CategorySourcedFile:
 		return false, true
 	}
-	shown, isShown := longestCovering(spec.HubView.Shown, path)
-	written, isWritten := longestCovering(spec.HubView.Writable, path)
+	shown, isShown := longestCovering(slices.Values(spec.HubView.Shown), path)
+	written, isWritten := longestCovering(slices.Values(spec.HubView.Writable), path)
 	return isWritten && (!isShown || len(written) > len(shown)), isWritten || isShown
 }
 
 // longestCovering returns the longest of keys that is path or a dotted prefix of it, and whether there is one.
-func longestCovering(keys []string, path string) (longest string, found bool) {
-	for _, key := range keys {
+func longestCovering(keys iter.Seq[string], path string) (longest string, found bool) {
+	for key := range keys {
 		if (path == key || strings.HasPrefix(path, key+".")) && len(key) >= len(longest) {
 			longest, found = key, true
 		}

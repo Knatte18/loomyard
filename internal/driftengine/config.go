@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
-	"gopkg.in/yaml.v3"
 )
 
 //go:embed template.yaml
@@ -211,15 +210,12 @@ func ConfigSpec() configengine.Spec {
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.Load(dirs, ConfigSpec())
 	if err != nil {
-		if strings.Contains(err.Error(), "not initialized") {
-			return Config{}, fmt.Errorf("not initialized here; run \"lym fabric reconcile\"")
-		}
-		return Config{}, err
+		return Config{}, configengine.WithReconcileHint(err)
 	}
 
-	var file configFile
-	if err := yaml.Unmarshal(resolved, &file); err != nil {
-		return Config{}, fmt.Errorf("unmarshal drift config: %w", err)
+	file, err := configengine.Decode[configFile](ConfigModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 
 	capture, err := decodeStep(stepCapture, file.Capture)

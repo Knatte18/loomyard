@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"gopkg.in/yaml.v3"
 )
 
 //go:embed template.yaml
@@ -61,9 +60,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal report config: %w", err))
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	for _, check := range []struct {
 		key, unit string

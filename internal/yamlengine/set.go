@@ -169,10 +169,7 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 	if err := yaml.Unmarshal(template, &pristine); err != nil {
 		return SetResult{}, err
 	}
-	scalarOrLists := scalarOrListOpenMaps(&templateNode, openMaps)
-	entryKinds := perNameEntryKinds(&pristine, perNameMaps)
-	entryLeaves := perNameEntryLeaves(&pristine, perNameMaps, entryKinds)
-	addShapedEntries(perNameMaps, shapes, entryKinds, entryLeaves)
+	keys := newSettableKeys(&pristine, perNameMaps, shapes, openMaps)
 
 	var existingNode yaml.Node
 	if len(existing) > 0 {
@@ -183,15 +180,10 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 		carryPerNameEntries(&templateNode, &existingNode, perNameMaps)
 	}
 
-	templateLeaves := make(map[string]*yaml.Node)
-	collectLeafPaths(&templateNode, templateLeaves)
+	keys.readValues(&templateNode)
 	pristineLeaves := make(map[string]*yaml.Node)
 	collectLeafPaths(&pristine, pristineLeaves)
-
-	templateSequences := make(map[string]*yaml.Node)
-	collectSequencePaths(&templateNode, "", templateSequences)
-
-	known := knownKeys(templateLeaves, templateSequences, openMaps, perNameMaps, entryLeaves)
+	known := keys.known()
 
 	var preserved []string
 
@@ -200,10 +192,10 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 		existingLeaves := make(map[string]*yaml.Node)
 		collectLeafPaths(&existingNode, existingLeaves)
 
-		applyExistingOverrides(templateLeaves, existingLeaves)
+		applyExistingOverrides(keys.leaves, existingLeaves)
 		existingSequences := make(map[string]*yaml.Node)
 		collectSequencePaths(&existingNode, "", existingSequences)
-		applyExistingSequences(templateSequences, existingSequences)
+		applyExistingSequences(keys.sequences, existingSequences)
 
 		// A key the template has outgrown, or one the user hand-added, must never vanish,
 		// and only what templateNode holds is written.
@@ -211,88 +203,30 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 	}
 
 	// A single unknown key rejects the whole call rather than silently applying a partial write.
-	if unknown := unknownKeys(pairs, templateLeaves, templateSequences, openMaps, perNameMaps, entryLeaves); len(unknown) > 0 {
+	if unknown := keys.unknown(pairs); len(unknown) > 0 {
 		return SetResult{Unknown: unknown, Known: known}, nil
 	}
 	if err := shapedKeyError(pairs, openMaps, shapes); err != nil {
 		return SetResult{}, err
 	}
 
-	// Every key outside the open maps and per-name maps has a real node in templateNode:
-	// the working tree always contains every template leaf.
-	// Apply pairs in order, so a repeated key's later value wins.
-	for _, pair := range pairs {
-		if nestedKeys, found := scalarOrLists[pair.Key]; found {
-			value, err := scalarOrListNode(pair, nestedKeys)
-			if err != nil {
-				return SetResult{}, err
+	target := pairTarget{
+		root: documentRoot(&templateNode),
+		checkMap: func(path, holding string) error {
+			// The names of a map of the wrong shape were not carried, so templateNode does not show that shape.
+			if slices.Contains(perNameMaps, path) {
+				if err := mapShapeError(&existingNode, path, holding); err != nil {
+					return err
+				}
 			}
-			current := findValueNode(&templateNode, pair.Key)
-			value.HeadComment, value.LineComment, value.FootComment = current.HeadComment, current.LineComment, current.FootComment
-			*current = *value
-			continue
-		}
-		if slices.Contains(openMaps, pair.Key) {
-			if err := setWholeOpenMap(documentRoot(&templateNode), pair, shapes[pair.Key]); err != nil {
-				return SetResult{}, err
-			}
-			continue
-		}
-		if shape, shaped, _ := shapedOpenMapKey(pair.Key, openMaps, shapes); shaped {
-			if err := setShapedValue(documentRoot(&templateNode), pair, shape); err != nil {
-				return SetResult{}, err
-			}
-			continue
-		}
-		if open, name, ok := splitOpenMapKey(pair.Key, openMaps); ok {
-			if err := setOpenMapEntry(&templateNode, open, name, pair); err != nil {
-				return SetResult{}, err
-			}
-			continue
-		}
-		if perName, name, ok := splitPerNameKey(pair.Key, perNameMaps); ok {
-			if err := perNameShapeError(&existingNode, perName); err != nil {
-				return SetResult{}, err
-			}
-			if err := setPerNameEntry(&templateNode, perName, name, pair, entryKinds[perName]); err != nil {
-				return SetResult{}, err
-			}
-			continue
-		}
-		_, isLeaf := templateLeaves[pair.Key]
-		_, isSequence := templateSequences[pair.Key]
-		if perName, entryLeaf, ok := splitPerNameEntryKey(pair.Key, perNameMaps, entryLeaves); ok && !isLeaf && !isSequence {
-			if err := perNameShapeError(&existingNode, perName); err != nil {
-				return SetResult{}, err
-			}
-			if err := setPerNameEntryLeaf(documentRoot(&templateNode), pair, entryLeaf); err != nil {
-				return SetResult{}, err
-			}
-			continue
-		}
-		if sequence, ok := templateSequences[pair.Key]; ok {
-			if err := replaceSequence(sequence, pair); err != nil {
-				return SetResult{}, err
-			}
-			continue
-		}
-		leaf := templateLeaves[pair.Key]
-		leafTag := leaf.Tag
-		// Text may be what an earlier set wrote over a boolean or number, so the template's tag decides again.
-		// Any other tag stays: a key the template spells as an integer may hold a fraction in existing.
-		if leafTag == "!!str" {
-			declared := pristineLeaves[pair.Key]
-			if declared == nil {
-				_, declared, _ = splitPerNameEntryKey(pair.Key, perNameMaps, entryLeaves)
-			}
-			if declared != nil && declared.Kind == yaml.ScalarNode && declared.Tag != "!!null" {
-				leafTag = declared.Tag
-			}
-		}
-		if tag := scalarSetTag(leafTag, pair.Value); tag != leaf.Tag {
-			leaf.Tag, leaf.Style = tag, 0
-		}
-		leaf.Value = pair.Value
+			return mapShapeError(&templateNode, path, holding)
+		},
+		blockMaps:       true,
+		setOpenMapEntry: replaceEntry,
+		setValue:        func(pair KV) error { return keys.overwriteValue(pair, pristineLeaves) },
+	}
+	if err := keys.setPairs(target, pairs); err != nil {
+		return SetResult{}, err
 	}
 
 	dropTemplateNames(&templateNode, &pristine, perNameMaps)
@@ -388,35 +322,14 @@ func openMapEntryNode(pair KV) (*yaml.Node, error) {
 	return entry, nil
 }
 
-// setOpenMapEntry sets name under the open map at path open to the entry pair.Value spells, appending it when absent.
-// A null value becomes an empty mapping first;
-// the value at open must then be a mapping: a list or other shape is never converted.
-// The mapping is given block style,
-// so an empty {} template value is written as a block.
-func setOpenMapEntry(root *yaml.Node, open, name string, pair KV) error {
-	entry, err := openMapEntryNode(pair)
-	if err != nil {
-		return err
+// replaceEntry sets name to value in the mapping, appending it when absent.
+// The comments of a value it replaces go with that value.
+func replaceEntry(mapping *yaml.Node, name string, value *yaml.Node) {
+	if at := mappingIndex(mapping, name); at >= 0 {
+		mapping.Content[at+1] = value
+		return
 	}
-	mapping := findValueNode(root, open)
-	if mapping == nil {
-		return fmt.Errorf("open map %s is not in the template", open)
-	}
-	if mapping.Kind == yaml.ScalarNode && mapping.Tag == "!!null" {
-		*mapping = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	}
-	if mapping.Kind != yaml.MappingNode {
-		return fmt.Errorf("%s holds a %s, not a map: rewrite %s as a map of name to description", open, nodeShape(mapping), open)
-	}
-	mapping.Style = 0
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == name {
-			mapping.Content[i+1] = entry
-			return nil
-		}
-	}
-	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name}, entry)
-	return nil
+	mapping.Content = append(mapping.Content, stringNode(name), value)
 }
 
 // setWholeOpenMap replaces the open map pair.Key names in the mapping tree under root.
@@ -552,7 +465,7 @@ func splitPerNameKey(key string, perNameMaps []string) (perName, name string, ok
 func perNameEntryKinds(template *yaml.Node, perNameMaps []string) map[string]yaml.Kind {
 	kinds := make(map[string]yaml.Kind, len(perNameMaps))
 	for _, path := range perNameMaps {
-		value := findValueNode(template, path)
+		value := FindValueNode(template, path)
 		if value != nil && value.Kind == yaml.MappingNode && len(value.Content) > 1 {
 			kinds[path] = value.Content[1].Kind
 		}
@@ -570,7 +483,7 @@ func perNameEntryLeaves(template *yaml.Node, perNameMaps []string, entryKinds ma
 		if entryKinds[path] != yaml.MappingNode {
 			continue
 		}
-		entries := findValueNode(template, path)
+		entries := FindValueNode(template, path)
 		leaves[path] = make(map[string]*yaml.Node)
 		for i := 1; i < len(entries.Content); i += 2 {
 			entryLeaves := make(map[string]*yaml.Node)
@@ -604,17 +517,16 @@ func splitPerNameEntryKey(key string, perNameMaps []string, entryLeaves map[stri
 	return "", nil, false
 }
 
-// setPerNameEntryLeaf writes pair, a key P.<name>.<rest>, after leaf, the template entry's node at rest:
-// a YAML flow list when leaf is a list, else a scalar under the tag a set over leaf takes.
-// It writes into the mapping at P.<name> under root, creating each missing mapping on the way.
+// setValueLike writes pair at its key in the tree under root, after model, the template's node for that key:
+// a YAML flow list when model is a list, else a scalar under the tag a set over model takes.
+// It creates each missing mapping on the way.
 // Each value already on the way must be a mapping or null.
-func setPerNameEntryLeaf(root *yaml.Node, pair KV, leaf *yaml.Node) error {
-	parentPath, name := splitLastSegment(pair.Key)
-	parent, err := mappingAt(root, parentPath)
+func setValueLike(root *yaml.Node, pair KV, model *yaml.Node) error {
+	parent, name, err := parentMappingOf(root, pair.Key)
 	if err != nil {
 		return err
 	}
-	if leaf.Kind == yaml.SequenceNode {
+	if model.Kind == yaml.SequenceNode {
 		sequence := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 		if err := replaceSequence(sequence, pair); err != nil {
 			return err
@@ -622,18 +534,19 @@ func setPerNameEntryLeaf(root *yaml.Node, pair KV, leaf *yaml.Node) error {
 		setEntry(parent, name, sequence)
 		return nil
 	}
-	setEntry(parent, name, &yaml.Node{Kind: yaml.ScalarNode, Tag: scalarSetTag(leaf.Tag, pair.Value), Value: pair.Value})
+	setEntry(parent, name, &yaml.Node{Kind: yaml.ScalarNode, Tag: scalarSetTag(model.Tag, pair.Value), Value: pair.Value})
 	return nil
 }
 
-// perNameShapeError returns an error naming path and its shape when root holds neither a mapping nor null at path.
+// mapShapeError returns an error naming path and its shape when root holds neither a mapping nor null at path.
 // Otherwise it returns nil.
-func perNameShapeError(root *yaml.Node, path string) error {
-	value := findValueNode(root, path)
+// holding says what a map there gives each name.
+func mapShapeError(root *yaml.Node, path, holding string) error {
+	value := FindValueNode(root, path)
 	if value == nil || value.Kind == yaml.MappingNode || nodeShape(value) == "null" {
 		return nil
 	}
-	return fmt.Errorf("%s holds a %s, not a map: rewrite %s as a map of name to value", path, nodeShape(value), path)
+	return fmt.Errorf("%s holds a %s, not a map: rewrite %s as a map of name to %s", path, nodeShape(value), path, holding)
 }
 
 // perNameEntryNode returns the node pair.Value spells for an entry of a per-name map with entryKind entries:
@@ -662,36 +575,12 @@ func perNameEntryNode(pair KV, entryKind yaml.Kind) (*yaml.Node, error) {
 	}
 }
 
-// setPerNameEntry sets name in the per-name map at path perName to the entry pair spells, appending it when absent.
-// A null value at the path becomes an empty mapping first;
-// the value at perName must then be a mapping.
-// The mapping is given block style, so an empty {} template value is written as a block.
-func setPerNameEntry(root *yaml.Node, perName, name string, pair KV, entryKind yaml.Kind) error {
-	mapping := findValueNode(root, perName)
-	if mapping == nil {
-		return fmt.Errorf("per-name map %s is not in the template", perName)
-	}
-	if mapping.Kind == yaml.ScalarNode && mapping.Tag == "!!null" {
-		*mapping = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	}
-	if mapping.Kind != yaml.MappingNode {
-		return fmt.Errorf("%s holds a %s, not a map: rewrite %s as a map of name to value", perName, nodeShape(mapping), perName)
-	}
-	value, err := perNameEntryNode(pair, entryKind)
-	if err != nil {
-		return err
-	}
-	mapping.Style = 0
-	setEntry(mapping, name, value)
-	return nil
-}
-
 // carryPerNameEntries appends each name existing holds and the template lacks to the template's mapping at each path.
 // A path where either tree holds no mapping is skipped.
 func carryPerNameEntries(templateNode, existingNode *yaml.Node, perNameMaps []string) {
 	for _, p := range perNameMaps {
-		templateValue := findValueNode(templateNode, p)
-		existingValue := findValueNode(existingNode, p)
+		templateValue := FindValueNode(templateNode, p)
+		existingValue := FindValueNode(existingNode, p)
 		if templateValue == nil || existingValue == nil || templateValue.Kind != yaml.MappingNode || existingValue.Kind != yaml.MappingNode {
 			continue
 		}
@@ -710,8 +599,8 @@ func carryPerNameEntries(templateNode, existingNode *yaml.Node, perNameMaps []st
 // A path where either tree holds no mapping is skipped.
 func dropTemplateNames(tree, template *yaml.Node, perNameMaps []string) {
 	for _, p := range perNameMaps {
-		mapping := findValueNode(tree, p)
-		templateValue := findValueNode(template, p)
+		mapping := FindValueNode(tree, p)
+		templateValue := FindValueNode(template, p)
 		if mapping == nil || templateValue == nil || mapping.Kind != yaml.MappingNode || templateValue.Kind != yaml.MappingNode {
 			continue
 		}
@@ -740,7 +629,7 @@ func stringNode(value string) *yaml.Node {
 func scalarOrListOpenMaps(template *yaml.Node, openMaps []string) map[string][]string {
 	nestedKeys := map[string][]string{}
 	for _, path := range openMaps {
-		value := findValueNode(template, path)
+		value := FindValueNode(template, path)
 		if value == nil || value.Kind == yaml.MappingNode {
 			continue
 		}
@@ -791,6 +680,23 @@ func scalarOrListNode(pair KV, nestedKeys []string) (*yaml.Node, error) {
 		}
 	}
 	return sequence, nil
+}
+
+// setScalarOrList sets the key of pair in the tree under root to the scalar or list pair.Value spells.
+// It keeps the old value's comments and creates each missing mapping on the way.
+// Each value already on the way must be a mapping or null.
+// A mapping in the list may hold a list or mapping only under one of nestedKeys.
+func setScalarOrList(root *yaml.Node, pair KV, nestedKeys []string) error {
+	value, err := scalarOrListNode(pair, nestedKeys)
+	if err != nil {
+		return err
+	}
+	parent, name, err := parentMappingOf(root, pair.Key)
+	if err != nil {
+		return err
+	}
+	setEntry(parent, name, value)
+	return nil
 }
 
 // isScalarOrFlatMapping reports whether node is a scalar, or a mapping whose values outside nestedKeys are all scalars.

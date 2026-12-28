@@ -15,8 +15,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
@@ -318,7 +318,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 			}
 		}
 		// The farm's restore names no source it can reach, so its global packages folder holds what it was sent alone.
-		farmCache := filepath.Join(rig.diskPeers, farmkit.Peer, lymdirs.FarmNuGetPackagesDirName)
+		farmCache := filepath.Join(rig.diskPeers, farmkit.Peer, netdirs.FarmNuGetPackagesDirName)
 		if got := cachedPackages(t, farmCache); !slices.Equal(got, farmDotnetPackages) {
 			t.Errorf("the farm's global packages folder holds %q; want the %q it was sent", got, farmDotnetPackages)
 		}

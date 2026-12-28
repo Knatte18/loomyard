@@ -26,6 +26,7 @@ outcome: >-
   cut 22, the second copy of mail that leaves the hub (`cuts-mail-and-slack`),
   cut 25, plan and Weaver code nothing reads (`cuts-plan-weaver`),
   cut 26, one reader of code fences and of record sections (`cuts-record-parsers`),
+  cut 27, copies of loading, looking up and moving a config key (`cuts-config-loading`),
   cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`),
   and cut 31, test helpers and cases that stood in many files (`cuts-test-repeats`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),

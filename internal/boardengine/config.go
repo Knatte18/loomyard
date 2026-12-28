@@ -240,21 +240,22 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, err
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal board config: %w", err)
+	cfg, err := configengine.Decode[Config](ConfigSpec().Name, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	cfg.DefaultRecipe = shedrun.CurrentRecipeName(cfg.DefaultRecipe)
 	cfg.ActionScripts = func() (actionconfig.Config, error) {
 		return actionconfig.LoadConfig(configengine.Dirs{Board: dirs.Board})
 	}
 
-	var raw struct {
+	type labelNodes struct {
 		Types  yaml.Node `yaml:"types"`
 		Labels yaml.Node `yaml:"labels"`
 	}
-	if err := yaml.Unmarshal(resolved, &raw); err != nil {
-		return Config{}, fmt.Errorf("unmarshal board config: %w", err)
+	raw, err := configengine.Decode[labelNodes](ConfigSpec().Name, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	if cfg.Types, err = decodeLabels("types", &raw.Types); err != nil {
 		return Config{}, err

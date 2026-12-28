@@ -214,9 +214,9 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal hardener config: %w", err)
+	cfg, err := configengine.Decode[Config](ConfigModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	key, err := checkValues(resolved)
 	// A null substrate in an upper layer replaces the template's value yet passes checkValues,

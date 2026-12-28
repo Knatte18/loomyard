@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/envsource"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -53,6 +55,36 @@ func MarkInvalid(err error) error {
 		return nil
 	}
 	return invalidError{err: err}
+}
+
+// Decode returns the T that document spells, or the zero T with an error marked as ErrInvalid.
+// document is the resolved configuration of the module named module.
+func Decode[T any](module string, document []byte) (T, error) {
+	var value, zero T
+	if err := yaml.Unmarshal(document, &value); err != nil {
+		return zero, MarkInvalid(fmt.Errorf("unmarshal %s config: %w", module, err))
+	}
+	return value, nil
+}
+
+// reconcileHint is the refusal of a verb run in a directory that is not initialized, with the command that mends it.
+const reconcileHint = `not initialized here; run "lym fabric reconcile"`
+
+// WithReconcileHint returns err, but for an ErrNotInitialized the refusal that names the command to run.
+func WithReconcileHint(err error) error {
+	if errors.Is(err, ErrNotInitialized) {
+		return errors.New(reconcileHint)
+	}
+	return err
+}
+
+// WithReconcileHintForSession returns err, but for an ErrNotInitialized the refusal for a session.
+// That refusal names the command to run and says what a session refused the command does.
+func WithReconcileHintForSession(err error) error {
+	if errors.Is(err, ErrNotInitialized) {
+		return errors.New(reconcileHint + boardDirWayForwardClause)
+	}
+	return err
 }
 
 // FindBaseDir returns cwd when <cwd>/_lym exists, a strict check that does not walk up to parent directories.

@@ -1,5 +1,5 @@
 // sink.go implements the durable second sink: a per-process trace file, opened lazily.
-// The file opens on the first record the durable half admits, or when the process exits with a non-zero code.
+// The file opens on the first record the durable sink admits, or when the process exits with a non-zero code.
 // Writes are capped in size, and a single truncation marker is written once the cap is crossed.
 
 package logger

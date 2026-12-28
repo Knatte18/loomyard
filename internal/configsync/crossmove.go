@@ -93,21 +93,12 @@ func withLead(moved, target []byte, base bool) []byte {
 	return append(lead, moved...)
 }
 
-// crossMoveLines renders one line per change, naming the old file and both full key names.
-func crossMoveLines(oldFile, oldModule, newModule string, changes []yamlengine.Move) []string {
+// moveLines renders one line per change, naming the old file and both full key names.
+func moveLines(oldFile, oldModule, newModule string, changes []yamlengine.Move) []string {
 	var lines []string
 	for _, change := range changes {
 		oldName, newName := configengine.KeyName(oldModule, change.Old), configengine.KeyName(newModule, change.New)
-		switch change.Outcome {
-		case yamlengine.MoveDone:
-			lines = append(lines, fmt.Sprintf("%s moved %s to %s", oldFile, oldName, newName))
-		case yamlengine.MoveDroppedNull:
-			lines = append(lines, fmt.Sprintf("%s dropped %s, which was null", oldFile, oldName))
-		case yamlengine.MoveDroppedNewSet:
-			lines = append(lines, fmt.Sprintf("%s dropped %s, since %s is set", oldFile, oldName, newName))
-		case yamlengine.MoveDropped:
-			lines = append(lines, fmt.Sprintf("%s dropped %s, which no loader reads", oldFile, oldName))
-		}
+		lines = append(lines, oldFile+" "+change.Line(oldName, newName))
 	}
 	return lines
 }
@@ -179,7 +170,7 @@ func moveAcrossModules(layer crossLayer, apply bool, pending pendingFiles) ([]Re
 
 			source := touch(oldPath, entry.Module)
 			sources[oldPath] = true
-			source.Moved = append(source.Moved, crossMoveLines(oldPath, entry.Module, owner.Name, changes)...)
+			source.Moved = append(source.Moved, moveLines(oldPath, entry.Module, owner.Name, changes)...)
 			pending[oldPath] = movedOld
 			if movedNew != nil && !bytes.Equal(movedNew, target) {
 				touch(newPath, owner.Name)

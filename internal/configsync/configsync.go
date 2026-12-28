@@ -281,18 +281,7 @@ func moveOldKeys(m configreg.Module, file string, document []byte) ([]byte, []st
 	if err != nil {
 		return nil, nil, &FileError{Module: m.Name, Path: file, Err: fmt.Errorf("move the old keys of %s: %w", m.Name, err)}
 	}
-	for _, change := range changes {
-		oldName, newName := configengine.KeyName(m.Name, change.Old), configengine.KeyName(m.Name, change.New)
-		switch change.Outcome {
-		case yamlengine.MoveDone:
-			lines = append(lines, fmt.Sprintf("%s moved %s to %s", file, oldName, newName))
-		case yamlengine.MoveDroppedNull:
-			lines = append(lines, fmt.Sprintf("%s dropped %s, which was null", file, oldName))
-		case yamlengine.MoveDroppedNewSet:
-			lines = append(lines, fmt.Sprintf("%s dropped %s, since %s is set", file, oldName, newName))
-		}
-	}
-	return moved, lines, nil
+	return moved, append(lines, moveLines(file, m.Name, m.Name, changes)...), nil
 }
 
 // reconcileBaseWorktreeFile fully reconciles a per-worktree module's worktree file.

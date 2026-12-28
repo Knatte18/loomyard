@@ -93,7 +93,7 @@ Review holds this section.
   - The farm server's status record is no such JSON record and has no lock:
     the server is its one writer and replaces it whole through a rename,
     since a reader of another user may make no lock file there.
-    On a machine with the farm user it lies in `lymdirs.FarmStatusDir`, outside every user's state directory,
+    On a machine with the farm user it lies in `netdirs.FarmStatusDir`, outside every user's state directory,
     since the farm user writes it and the operator's user reads it.
 - A move of state from a hub's `.lym` to the machine-wide directory keeps every hub's older copy readable
   across the upgrade.

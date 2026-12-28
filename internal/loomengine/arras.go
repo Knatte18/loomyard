@@ -8,7 +8,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
@@ -245,13 +244,13 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		var shape *burlerengine.ModelSpecShapeError
 		if errors.As(err, &shape) {
-			return TapestryConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(ArrasModule, configengine.KeyAtLine(resolved, shape.Line)), err)
+			return TapestryConfig{}, configengine.MarkInvalid(fmt.Errorf("config key %q: %w", configengine.KeyName(ArrasModule, configengine.KeyAtLine(resolved, shape.Line)), err))
 		}
 		var fanShape *lenses.FanShapeError
 		if errors.As(err, &fanShape) {
-			return TapestryConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(ArrasModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
+			return TapestryConfig{}, configengine.MarkInvalid(fmt.Errorf("config key %q: %w", configengine.KeyName(ArrasModule, configengine.KeyAtLine(resolved, fanShape.Line)), err))
 		}
-		return TapestryConfig{}, fmt.Errorf("unmarshal arras config: %w", err)
+		return TapestryConfig{}, configengine.MarkInvalid(fmt.Errorf("unmarshal arras config: %w", err))
 	}
 
 	if _, err := modelspec.Parse(cfg.Plan.Model); err != nil {
@@ -375,15 +374,16 @@ func checkPerchBudget(dirs configengine.Dirs, spec configengine.Spec, perch stri
 	if err != nil {
 		return err
 	}
-	var runWide struct {
+	type runWideBudgets struct {
 		Review struct {
 			MaxBounces      int `yaml:"max_bounces"`
 			HardMaxBounces  int `yaml:"hard_max_bounces"`
 			AmendMaxBounces int `yaml:"amend_max_bounces"`
 		} `yaml:"review"`
 	}
-	if err := yaml.Unmarshal(loomResolved, &runWide); err != nil {
-		return fmt.Errorf("unmarshal loom config: %w", err)
+	runWide, err := configengine.Decode[runWideBudgets](LoomModule, loomResolved)
+	if err != nil {
+		return err
 	}
 	return reviewbudget.CheckResolved(dirs, spec, reviewbudget.Values{
 		RunSoft:     runWide.Review.MaxBounces,
@@ -400,10 +400,7 @@ func checkPerchBudget(dirs configengine.Dirs, spec configengine.Spec, perch stri
 func loadResolved(dirs configengine.Dirs, spec configengine.Spec) ([]byte, error) {
 	resolved, err := configengine.Load(dirs, spec)
 	if err != nil {
-		if strings.Contains(err.Error(), "not initialized") {
-			return nil, fmt.Errorf("not initialized here; run \"lym fabric reconcile\"; a session lym refuses the verb from reports status: FAILED and the orch runs it")
-		}
-		return nil, err
+		return nil, configengine.WithReconcileHintForSession(err)
 	}
 	return resolved, nil
 }

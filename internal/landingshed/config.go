@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
-	"gopkg.in/yaml.v3"
 )
 
 // Config represents the resolved landing.yaml configuration.
@@ -267,15 +266,12 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec.Name = module
 	resolved, err := configengine.Load(dirs, spec)
 	if err != nil {
-		if strings.Contains(err.Error(), "not initialized") {
-			return Config{}, fmt.Errorf("not initialized here; run \"lym fabric reconcile\"; a session lym refuses the verb from reports status: FAILED and the orch runs it")
-		}
-		return Config{}, err
+		return Config{}, configengine.WithReconcileHintForSession(err)
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal landing config: %w", err)
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 
 	if _, err := modelspec.Parse(cfg.Conflict); err != nil {

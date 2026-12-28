@@ -346,10 +346,7 @@ var inPlaceEditCommandPattern = commandRowPattern(inPlaceEditCommandIn) +
 // one inside a heredoc body or a quoted string does not.
 // A redirect inside the script of a shell -c in command position counts, one on a heredoc operator's line included.
 // A fd duplication such as 2>&1 and a target in quotes are no match.
-var redirectWritePattern = commandFieldPattern + `(` + topLevelReachPattern + commandWordPrefixPattern + shellDashCPattern +
-	`('` + singleQuotedScriptUnitPattern + `*(<<-?` + singleQuotedScriptLineUnitPattern + `*)?` +
-	`|\\"` + doubleQuotedScriptUnitPattern + `*(<<-?` + doubleQuotedScriptLineUnitPattern + `*)?)|` +
-	shellUnitPattern + `*(<<-?` + shellLineUnitPattern + `*)?)>[>|]?[[:space:]]*` + sourceFilePattern
+var redirectWritePattern = redirectIntoPattern(sourceFilePattern)
 
 // shellEditPattern is the grep -E pattern the shell-edit deny matches against the raw PreToolUse payload JSON.
 // It matches an in-place edit command or a redirect into a source file.

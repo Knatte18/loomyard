@@ -32,11 +32,11 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/costkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
+	"github.com/Knatte18/lymnet/netdirs"
 )
 
 // ErrStalePrebuilt marks a `gateslot.PrebuiltLymEnv` value that names a missing or non-executable file.
@@ -267,7 +267,7 @@ func InstallFarm(tb testing.TB, bin string) string {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { os.RemoveAll(dir) })
-	installed := filepath.Join(dir, lymdirs.FarmServerName)
+	installed := filepath.Join(dir, netdirs.FarmServerName)
 	CopyExecutable(tb, bin, installed)
 	return installed
 }

@@ -39,7 +39,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -237,7 +236,7 @@ func newFarmRig(t *testing.T) *farmRig {
 	rig := &farmRig{
 		hub: h, prime: h.PrimeWorktree(), lym: farm, farm: farm, testRoot: testRoot,
 		ramRoot: filepath.Join(testRoot, "ram"), paths: farmPaths(h.Location), machine: machine, stateHome: t.TempDir(),
-		diskPeers: filepath.Join(filepath.Dir(farm), lymdirs.FarmDiskRootDirName, lymdirs.FarmPeersDirName),
+		diskPeers: filepath.Join(filepath.Dir(farm), netdirs.FarmDiskRootDirName, netdirs.FarmPeersDirName),
 		marks:     marks,
 	}
 	if len(rig.paths.Socket) > farmSocketLimit {
@@ -1556,7 +1555,7 @@ func TestSeesTheWorktree(t *testing.T) {
 		t.Errorf("last record = %+v; want a run on %s with its test passed; the gate call printed:\n%s", records[len(records)-1], r.machine, out)
 	}
 	// A tree listed as held shows the run took the base-tree path, which a whole-tree fallback never lists.
-	held, err := filepath.Glob(filepath.Join(r.diskPeers, "*", lymdirs.FarmTreeStoreDirName, "*", lymdirs.FarmTreeListName))
+	held, err := filepath.Glob(filepath.Join(r.diskPeers, "*", netdirs.FarmTreeStoreDirName, "*", netdirs.FarmTreeListName))
 	if err != nil || len(held) != 1 {
 		t.Errorf("the farm's tree store lists = %q, %v; want one hub's list of held trees", held, err)
 	}

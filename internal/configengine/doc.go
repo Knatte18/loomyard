@@ -13,7 +13,9 @@
 //
 // A present file that fails to parse or resolve, or lacks a key inside a list element, yields an [ErrInvalid] error.
 // An absent base file or `_lym/`, an unreadable file and a base directory failure stay unmarked.
-// A caller marks its own unmarshal and validation failures with [MarkInvalid].
+// [Decode] turns the resolved document into the module's own type, and a failure there is an [ErrInvalid] error too.
+// A caller marks its own validation failures with [MarkInvalid].
+// For an absent `_lym/`, [WithReconcileHint] and [WithReconcileHintForSession] word the refusal with the way forward.
 //
 // [Set] writes dotted key=value pairs into a module's file with no editor.
 // It scaffolds an absent standalone or seed-only base from the template and writes a hub's base sparse.

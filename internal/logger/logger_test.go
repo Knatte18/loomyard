@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -115,6 +116,61 @@ func TestLogging_RoutesRecordsByLevelAndVerbosity(t *testing.T) {
 				t.Errorf("durable sink content does not contain the message")
 			}
 		})
+	}
+}
+
+func TestShortenWarnings_PrintsOneLinePerFaultUntilWholeWarningsReturn(t *testing.T) {
+	tiergate.Require(t, 0)
+	dir := t.TempDir()
+	SetDurableSinkDir(dir)
+	SetOutput(originalOut)
+	SetVerbosity(0)
+	t.Cleanup(func() {
+		SetOutput(originalOut)
+		SetDurableSinkDir("")
+	})
+	var short bytes.Buffer
+	assertShort := func(when, want string) {
+		t.Helper()
+		if got := short.String(); got != want {
+			t.Errorf("short form %s = %q; want %q", when, got, want)
+		}
+		short.Reset()
+	}
+
+	// The bubble's clock stands still while this goroutine runs, so no held warning is printed by its delay.
+	synctest.Test(t, func(t *testing.T) {
+		end := ShortenWarnings(&short)
+		Info("not shown")
+		Warn("disk is full", "hub", "alpha")
+		Warn("disk is full", "hub", "beta")
+		end()
+		assertShort("after end", "warning: disk is full (hubs alpha and beta); -v prints the whole text\n")
+
+		Warn("clock is off")
+		assertShort("once ended", "warning: clock is off; -v prints the whole text\n")
+
+		ShortenWarnings(&short)
+		Error("held until the form ends")
+		PrintWholeWarnings()
+		assertShort("at its end", "error: held until the form ends; -v prints the whole text\n")
+		Warn("whole again")
+		assertShort("after its end", "")
+	})
+
+	redirected := withCapturedOutput(t)
+	ShortenWarnings(&short)
+	Warn("to the redirected output")
+	assertShort("over a redirected output", "")
+	if got := redirected.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "to the redirected output") {
+		t.Errorf("redirected output = %q; want the whole record", got)
+	}
+
+	durable := readSoleSinkFile(t, dir)
+	for _, want := range []string{"not shown", "hub=alpha", "hub=beta", "clock is off", "held until the form ends", "whole again", "to the redirected output"} {
+		if !strings.Contains(durable, want) {
+			t.Errorf("durable sink = %q; want it to contain %q", durable, want)
+		}
 	}
 }
 

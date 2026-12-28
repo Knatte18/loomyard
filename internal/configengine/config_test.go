@@ -412,6 +412,18 @@ func TestMarkInvalid(t *testing.T) {
 	if configengine.MarkInvalid(nil) != nil {
 		t.Errorf("MarkInvalid(nil) = non-nil")
 	}
+
+	type size struct {
+		Name  string `yaml:"name"`
+		Width int    `yaml:"width"`
+	}
+	decoded, err := configengine.Decode[size]("sizes", []byte("name: wide\nwidth: many\n"))
+	if !errors.Is(err, configengine.ErrInvalid) || !strings.HasPrefix(err.Error(), "unmarshal sizes config: ") {
+		t.Errorf("Decode of a text for a number = %v; want an ErrInvalid error naming the module", err)
+	}
+	if decoded != (size{}) {
+		t.Errorf("Decode of a text for a number returned %+v; want the zero value", decoded)
+	}
 }
 
 // Not parallel: the rows swap the process-global logger output and set env variables.
@@ -540,8 +552,7 @@ func TestLoadOrTemplate_UnsetRequiredEnv_WrapsAsConfigTemplate(t *testing.T) {
 	}
 }
 
-// The sentinel is wrapped, not returned bare;
-// the error text must keep saying "not initialized", since it is matched on.
+// The sentinel is wrapped, not returned bare, and the error text keeps its words.
 //
 //testtiming:keep pins FindBaseDir's own return value and its wrapped sentinel, which the covering Edit rows only match as text
 func TestFindBaseDir(t *testing.T) {
@@ -591,6 +602,12 @@ func TestErrNotInitialized_NotMatchedByUnrelatedError(t *testing.T) {
 
 	if errors.Is(unrelated, configengine.ErrNotInitialized) {
 		t.Errorf("expected a hand-constructed error with the same text to NOT satisfy errors.Is against the sentinel")
+	}
+	if got := configengine.WithReconcileHint(unrelated); got != unrelated {
+		t.Errorf("WithReconcileHint(%v) = %v; want the error unchanged", unrelated, got)
+	}
+	if got := configengine.WithReconcileHintForSession(unrelated); got != unrelated {
+		t.Errorf("WithReconcileHintForSession(%v) = %v; want the error unchanged", unrelated, got)
 	}
 }
 

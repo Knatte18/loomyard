@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"gopkg.in/yaml.v3"
 )
 
 //go:embed template.yaml
@@ -84,9 +83,9 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, err
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal weaver config: %w", err))
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	for i, rung := range cfg.Ladder {
 		if _, err := modelspec.Parse(rung); err != nil {

@@ -20,13 +20,13 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
@@ -39,13 +39,13 @@ func newRunDirectory(t *testing.T, ramRoot, name string) string {
 	t.Helper()
 	runDir := filepath.Join(ramRoot, name)
 	for _, child := range []string{
-		lymdirs.FarmRunTreeName, lymdirs.FarmRunPoolName, lymdirs.FarmRunHomeName, lymdirs.FarmRunTmpName,
+		netdirs.FarmRunTreeName, netdirs.FarmRunPoolName, netdirs.FarmRunHomeName, netdirs.FarmRunTmpName,
 	} {
 		if err := os.MkdirAll(filepath.Join(runDir, child), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	gitkit.Git(t, filepath.Join(runDir, lymdirs.FarmRunTreeName), "init", "-q")
+	gitkit.Git(t, filepath.Join(runDir, netdirs.FarmRunTreeName), "init", "-q")
 	return runDir
 }
 
@@ -54,7 +54,7 @@ func runRequestOf(runDir, line string) farmwire.RunRequest {
 	return farmwire.RunRequest{
 		Tier:           "tier1",
 		Toolchain:      farmwire.Toolchain{Language: farmwire.LanguageGo},
-		Commands:       []farmwire.TierCommand{{Line: line, Dir: filepath.Join(runDir, lymdirs.FarmRunTreeName)}},
+		Commands:       []farmwire.TierCommand{{Line: line, Dir: filepath.Join(runDir, netdirs.FarmRunTreeName)}},
 		PipeWaitDelay:  10 * time.Second,
 		TimeoutSeconds: int(commandsDeadline / time.Second),
 		GraceSeconds:   1,
@@ -199,7 +199,7 @@ func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
 		t.Parallel()
 		ramRoot := t.TempDir()
 		runDir := newRunDirectory(t, ramRoot, "ab12")
-		tree := filepath.Join(runDir, lymdirs.FarmRunTreeName)
+		tree := filepath.Join(runDir, netdirs.FarmRunTreeName)
 		// The package imports nothing, since the run's module proxy holds no module.
 		if err := os.MkdirAll(filepath.Join(tree, "cmd", "lym"), 0o755); err != nil {
 			t.Fatal(err)
@@ -224,12 +224,12 @@ func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
 		if run.result.ExitCode != 0 || run.result.Refusal != "" {
 			t.Fatalf("run = %+v, output %q; want exit 0 and no refusal", run.result, run.output)
 		}
-		store := filepath.Join(ramRoot, lymdirs.FarmPrebuiltDirName, lymdirs.FarmPrebuiltStoreName)
+		store := filepath.Join(ramRoot, netdirs.FarmPrebuiltDirName, netdirs.FarmPrebuiltStoreName)
 		if want := "prebuilt=" + store + "/lym-"; !strings.HasPrefix(run.output, want) {
 			t.Errorf("output = %q; want it to start with %q", run.output, want)
 		}
 		// Only the run's own settings give the build a cache, since the build's environment holds no HOME.
-		if entries, err := os.ReadDir(filepath.Join(ramRoot, lymdirs.FarmGoCacheDirName)); err != nil || len(entries) == 0 {
+		if entries, err := os.ReadDir(filepath.Join(ramRoot, netdirs.FarmGoCacheDirName)); err != nil || len(entries) == 0 {
 			t.Errorf("the Go cache in the RAM root = %v, %v; want the build's entries", entries, err)
 		}
 		spawn := spawnLine(run.log, "spawning go build of lym")
@@ -309,7 +309,7 @@ func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
 				// A row that fails may leave its binary running, which no server is here to end.
 				t.Cleanup(func() { killExecutablesUnder(t, runDir) })
 				if tt.program != "" {
-					buildTestdataCommand(t, tt.program, filepath.Join(runDir, lymdirs.FarmRunTreeName, tt.program+".test"))
+					buildTestdataCommand(t, tt.program, filepath.Join(runDir, netdirs.FarmRunTreeName, tt.program+".test"))
 				}
 				request := runRequestOf(runDir, tt.line)
 				request.SamplePeriod = tt.samplePeriod

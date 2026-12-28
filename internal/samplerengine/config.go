@@ -6,11 +6,9 @@ package samplerengine
 import (
 	_ "embed"
 	"fmt"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/modelspec"
-	"gopkg.in/yaml.v3"
 )
 
 //go:embed template.yaml
@@ -69,15 +67,12 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	spec.Name = module
 	resolved, err := configengine.Load(dirs, spec)
 	if err != nil {
-		if strings.Contains(err.Error(), "not initialized") {
-			return Config{}, fmt.Errorf("not initialized here; run \"lym fabric reconcile\"")
-		}
-		return Config{}, err
+		return Config{}, configengine.WithReconcileHint(err)
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal sampler config: %w", err)
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 
 	if _, err := modelspec.Parse(cfg.Agent); err != nil {

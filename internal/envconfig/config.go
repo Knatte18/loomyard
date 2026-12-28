@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/configengine"
 )
 
@@ -77,9 +75,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal env config: %w", err))
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Vars)) {
 		upper := strings.ToUpper(name)

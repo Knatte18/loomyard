@@ -9,6 +9,7 @@ outcome: >-
   open; cut 1, the tackler and the arbiter as one attempt, is made (`cuts-one-attempt`),
   after the differences in its table were fixed (`tackler-arbiter-fix-each-lacks`, `arbiter-lacks-tackler-fixes`);
   cuts 2 to 6 are made (`cuts-loom-dead-paths`), but for the drift rows of cut 3;
+  of cut 7, "not initialized" is no longer found by its text (`cuts-config-loading`);
   the missing event of a goto through `lym shed`, met on the way, is fixed (`shed-goto-records-no-event`),
   and the other cuts stand as written.
 ```

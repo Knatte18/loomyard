@@ -1145,12 +1145,6 @@ func TestLayerFile(t *testing.T) {
 		})
 	}
 
-	if got, want := configengine.LocalKeys(layerSpec()), []string{"nested.deep"}; !slices.Equal(got, want) {
-		t.Errorf("LocalKeys = %v; want %v", got, want)
-	}
-	if got, want := configengine.LocalDenied(layerSpec()), []string{"list", "nested", "run"}; !slices.Equal(got, want) {
-		t.Errorf("LocalDenied = %v; want %v", got, want)
-	}
 	if got, want := configengine.MachineKeys(machine), []string{"port"}; !slices.Equal(got, want) {
 		t.Errorf("MachineKeys = %v; want %v", got, want)
 	}

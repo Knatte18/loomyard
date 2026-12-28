@@ -18,6 +18,7 @@ import (
 const (
 	modulePrefix     = "github.com/Knatte18/loomyard/"
 	templateIdentity = "ConfigTemplate"
+	specIdentity     = "ConfigSpec"
 	minScannedFiles  = 100
 )
 
@@ -42,7 +43,7 @@ func TestRegistration_MatchesDeclarers(t *testing.T) {
 	}
 	for dir := range registered {
 		if !declared[dir] {
-			t.Errorf("Modules() references %s.%s but no package declares it", dir, templateIdentity)
+			t.Errorf("Modules() references %s.%s but the package declares no %s", dir, specIdentity, templateIdentity)
 		}
 	}
 }
@@ -72,8 +73,9 @@ func declaresConfigTemplate(file *ast.File) bool {
 	return false
 }
 
-// registeredPackages returns the module-relative directory of every package whose ConfigTemplate is registered.
-// A template is registered when configreg.go's Modules() references it or shuttleengines.go's registry holds it.
+// registeredPackages returns the module-relative directory of every package whose ConfigSpec is registered.
+// A spec carries its package's template.
+// It is registered when configreg.go's Modules() references it or shuttleengines.go's registry holds it.
 // An engine's config module reaches Modules() through that registry.
 func registeredPackages(t *testing.T) map[string]bool {
 	t.Helper()
@@ -105,19 +107,19 @@ func registeredPackages(t *testing.T) map[string]bool {
 				importPaths[name] = p
 			}
 			for _, decl := range file.Decls {
-				// configreg.go lists templates in Modules();
+				// configreg.go lists specs in Modules();
 				// shuttleengines.go holds them in its registry, a package-level var.
 				switch d := decl.(type) {
 				case *ast.FuncDecl:
 					if registrar.file != "configreg.go" || d.Recv != nil || d.Name.Name != "Modules" {
 						continue
 					}
-					collectTemplatePackages(t, d.Body, importPaths, registered)
+					collectSpecPackages(t, d.Body, importPaths, registered)
 				case *ast.GenDecl:
 					if registrar.file != "shuttleengines.go" || d.Tok != token.VAR {
 						continue
 					}
-					collectTemplatePackages(t, d, importPaths, registered)
+					collectSpecPackages(t, d, importPaths, registered)
 				}
 			}
 		})
@@ -128,18 +130,18 @@ func registeredPackages(t *testing.T) map[string]bool {
 		}
 	}
 	if len(registered) == 0 {
-		t.Fatal("Modules() references no ConfigTemplate")
+		t.Fatal("Modules() references no ConfigSpec")
 	}
 	return registered
 }
 
-// collectTemplatePackages records into registered the package of every ConfigTemplate selector under root.
+// collectSpecPackages records into registered the package of every ConfigSpec selector under root.
 // importPaths maps each import name in root's file to its import path.
-func collectTemplatePackages(t *testing.T, root ast.Node, importPaths map[string]string, registered map[string]bool) {
+func collectSpecPackages(t *testing.T, root ast.Node, importPaths map[string]string, registered map[string]bool) {
 	t.Helper()
 	ast.Inspect(root, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != templateIdentity {
+		if !ok || sel.Sel.Name != specIdentity {
 			return true
 		}
 		ident, ok := sel.X.(*ast.Ident)
@@ -148,7 +150,7 @@ func collectTemplatePackages(t *testing.T, root ast.Node, importPaths map[string
 		}
 		p, ok := importPaths[ident.Name]
 		if !ok || !strings.HasPrefix(p, modulePrefix) {
-			t.Errorf("registry references %s.%s, which is not a module-local import", ident.Name, templateIdentity)
+			t.Errorf("registry references %s.%s, which is not a module-local import", ident.Name, specIdentity)
 			return true
 		}
 		registered[strings.TrimPrefix(p, modulePrefix)] = true

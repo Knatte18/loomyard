@@ -185,7 +185,7 @@ func loadConfig(dirs configengine.Dirs) (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	cfg, err := unmarshalConfig(resolved)
+	cfg, err := configengine.Decode[config](moduleName, resolved)
 	if err != nil {
 		return config{}, err
 	}
@@ -239,13 +239,4 @@ func layerOrigins(layers []configengine.LayerDoc) (origins, error) {
 		}
 	}
 	return found, nil
-}
-
-// unmarshalConfig decodes batcher.yaml's bytes, marking a failure configengine.ErrInvalid.
-func unmarshalConfig(data []byte) (config, error) {
-	var cfg config
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal batcher config: %w", err))
-	}
-	return cfg, nil
 }

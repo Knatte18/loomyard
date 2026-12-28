@@ -172,17 +172,17 @@ func LoadMotifConfig(dirs configengine.Dirs, module string) (MotifConfig, error)
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		var shape *burlerengine.ModelSpecShapeError
 		if errors.As(err, &shape) {
-			return MotifConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(MotifModule, configengine.KeyAtLine(resolved, shape.Line)), err)
+			return MotifConfig{}, configengine.MarkInvalid(fmt.Errorf("config key %q: %w", configengine.KeyName(MotifModule, configengine.KeyAtLine(resolved, shape.Line)), err))
 		}
 		var fanShape *lenses.FanShapeError
 		if errors.As(err, &fanShape) {
-			return MotifConfig{}, fmt.Errorf("config key %q: %w", configengine.KeyName(MotifModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
+			return MotifConfig{}, configengine.MarkInvalid(fmt.Errorf("config key %q: %w", configengine.KeyName(MotifModule, configengine.KeyAtLine(resolved, fanShape.Line)), err))
 		}
 		var advisorShape *advisorShapeError
 		if errors.As(err, &advisorShape) {
-			return MotifConfig{}, fmt.Errorf("config key %q: %w", FullKeyName(discussionAdvisorsKey), err)
+			return MotifConfig{}, configengine.MarkInvalid(fmt.Errorf("config key %q: %w", FullKeyName(discussionAdvisorsKey), err))
 		}
-		return MotifConfig{}, fmt.Errorf("unmarshal motif config: %w", err)
+		return MotifConfig{}, configengine.MarkInvalid(fmt.Errorf("unmarshal motif config: %w", err))
 	}
 	discussion := &cfg.Discussion
 

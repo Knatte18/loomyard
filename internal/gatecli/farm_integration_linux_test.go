@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
@@ -95,7 +94,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
 		// Once the root is ready the server logs there;
 		// a read of the log before then comes back empty.
-		logPath := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", root, "ram", lymdirs.FarmLogName)
+		logPath := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", root, "ram", netdirs.FarmLogName)
 		// readStderrAndLog returns the server's stderr followed by its log, as they stand so far.
 		readStderrAndLog := func() string {
 			logged, _ := os.ReadFile(logPath)

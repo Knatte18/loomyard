@@ -58,7 +58,7 @@ Every other "no I/O", "spawns nothing" or "reads nothing" above is held by revie
 
 No import-set test covers these, so the set is here.
 
-- `internal/actionconfig`: standard library, `configengine`, `yamlengine` and `gopkg.in/yaml.v3`.
+- `internal/actionconfig`: standard library, `configengine` and `yamlengine`.
   It holds settings only and never runs a script, since the board checks the script names in its `action.yaml`.
 - `internal/loomcore`: standard library only; does no I/O.
 - `internal/gatecore`: standard library only; does no I/O.

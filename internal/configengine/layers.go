@@ -191,16 +191,11 @@ func (m CrossMove) Leaves(document []byte, prefix []string, area, newArea string
 // It answers when path equals a MovedAway key, or lies under one, the rest of path following the new name.
 // The longest MovedAway key covering path decides.
 func MovedAwayName(spec Spec, path string) (newName string, moved bool) {
-	best := ""
-	for oldKey, name := range spec.MovedAway {
-		if path != oldKey && !strings.HasPrefix(path, oldKey+".") {
-			continue
-		}
-		if !moved || len(oldKey) > len(best) {
-			best, newName, moved = oldKey, name+strings.TrimPrefix(path, oldKey), true
-		}
+	oldKey, moved := longestCovering(maps.Keys(spec.MovedAway), path)
+	if !moved {
+		return "", false
 	}
-	return newName, moved
+	return spec.MovedAway[oldKey] + strings.TrimPrefix(path, oldKey), true
 }
 
 // LocalFile returns the path of a module's local override file under anchor:
@@ -253,19 +248,16 @@ func BaseLayer(dirs Dirs, spec Spec) Layer {
 	return LayerWorktree
 }
 
-// LocalKeys returns the sorted paths the spec classifies as CategoryNone, the keys the local layer may hold.
-func LocalKeys(spec Spec) []string {
-	return categoryPaths(spec, func(category Category) bool { return category == CategoryNone })
-}
-
-// LocalDenied returns the sorted paths the spec classifies outside CategoryNone: the keys the local layer refuses.
-func LocalDenied(spec Spec) []string {
-	return categoryPaths(spec, func(category Category) bool { return category != CategoryNone })
-}
-
 // MachineKeys returns the sorted paths the spec classifies as CategoryMachine, the keys the machine layer may hold.
 func MachineKeys(spec Spec) []string {
-	return categoryPaths(spec, func(category Category) bool { return category == CategoryMachine })
+	paths := []string{}
+	for path, category := range spec.Categories {
+		if category == CategoryMachine {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	return paths
 }
 
 // HasMachineLayer reports whether the spec has a machine file:
@@ -282,49 +274,17 @@ func HasMachineLayer(spec Spec) bool {
 	return false
 }
 
-// categoryPaths returns the sorted Categories paths whose category satisfies keep.
-func categoryPaths(spec Spec, keep func(Category) bool) []string {
-	paths := []string{}
-	for path, category := range spec.Categories {
-		if keep(category) {
-			paths = append(paths, path)
-		}
-	}
-	sort.Strings(paths)
-	return paths
-}
-
 // CoveringCategory returns the category of the longest Categories entry covering path, and whether any entry covers it.
 func CoveringCategory(spec Spec, path string) (Category, bool) {
-	best := ""
-	var category Category
-	found := false
-	for entry, entryCategory := range spec.Categories {
-		if path != entry && !strings.HasPrefix(path, entry+".") {
-			continue
-		}
-		if !found || len(entry) > len(best) {
-			best, category, found = entry, entryCategory, true
-		}
-	}
-	return category, found
+	entry, found := longestCovering(maps.Keys(spec.Categories), path)
+	return spec.Categories[entry], found
 }
 
 // retiredCovering returns the longest retired key equal to path or a dotted prefix of it.
 // It also reports that key's category and whether any retired key covers path.
 func retiredCovering(spec Spec, path string) (string, Category, bool) {
-	best := ""
-	var category Category
-	found := false
-	for key, keyCategory := range spec.RetiredKeys {
-		if path != key && !strings.HasPrefix(path, key+".") {
-			continue
-		}
-		if !found || len(key) > len(best) {
-			best, category, found = key, keyCategory, true
-		}
-	}
-	return best, category, found
+	key, found := longestCovering(maps.Keys(spec.RetiredKeys), path)
+	return key, spec.RetiredKeys[key], found
 }
 
 // MovedKeyIn returns the first old key of spec's MovedKeys, in sorted order, that doc holds, with its new dotted path.
@@ -338,7 +298,7 @@ func MovedKeyIn(spec Spec, doc []byte) (oldKey, newPath string, found bool, err 
 	}
 	for _, oldKey := range slices.Sorted(maps.Keys(spec.MovedKeys)) {
 		newPath := spec.MovedKeys[oldKey]
-		value := nodeAt(&parsed, oldKey)
+		value := yamlengine.FindValueNode(&parsed, oldKey)
 		if value == nil || (value.Kind == yaml.MappingNode && strings.HasPrefix(newPath, oldKey+".")) {
 			continue
 		}
@@ -431,7 +391,7 @@ func ValidateLocal(spec Spec, doc []byte) error {
 			return MarkInvalid(fmt.Errorf("key %q is not in the %s template", name, spec.Name))
 		}
 		if templateValue != nil {
-			docIsMapping := nodeAt(&docNode, path).Kind == yaml.MappingNode
+			docIsMapping := yamlengine.FindValueNode(&docNode, path).Kind == yaml.MappingNode
 			if docIsMapping != (templateValue.Kind == yaml.MappingNode) {
 				return MarkInvalid(fmt.Errorf("key %q: the %s template holds a different shape", name, spec.Name))
 			}
@@ -543,7 +503,7 @@ func ValidateMachine(spec Spec, doc []byte) error {
 		if templateValue == nil {
 			return MarkInvalid(fmt.Errorf("key %q is not in the %s template%s", name, spec.Name, machineRemoval))
 		}
-		docIsMapping := nodeAt(&docNode, path).Kind == yaml.MappingNode
+		docIsMapping := yamlengine.FindValueNode(&docNode, path).Kind == yaml.MappingNode
 		if docIsMapping != (templateValue.Kind == yaml.MappingNode) {
 			return MarkInvalid(fmt.Errorf("key %q: the %s template holds a different shape%s", name, spec.Name, machineRemoval))
 		}
@@ -572,7 +532,7 @@ var scalarEntry = &yaml.Node{Kind: yaml.ScalarNode}
 // P.<name> under a P holding no template entry is judged as a scalar.
 // It returns nil when neither holds the path.
 func templateValueAt(spec Spec, template *yaml.Node, path string) *yaml.Node {
-	if node := nodeAt(template, path); node != nil {
+	if node := yamlengine.FindValueNode(template, path); node != nil {
 		return node
 	}
 	for _, perName := range spec.PerNameMaps {
@@ -580,7 +540,7 @@ func templateValueAt(spec Spec, template *yaml.Node, path string) *yaml.Node {
 		if !found {
 			continue
 		}
-		entries := nodeAt(template, perName)
+		entries := yamlengine.FindValueNode(template, perName)
 		if entries == nil || entries.Kind != yaml.MappingNode {
 			continue
 		}
@@ -592,41 +552,12 @@ func templateValueAt(spec Spec, template *yaml.Node, path string) *yaml.Node {
 			if rest == "" {
 				return entries.Content[i]
 			}
-			if node := nodeAt(entries.Content[i], rest); node != nil {
+			if node := yamlengine.FindValueNode(entries.Content[i], rest); node != nil {
 				return node
 			}
 		}
 	}
 	return nil
-}
-
-// nodeAt returns the value node of the mapping key at the dotted path in a parsed document.
-// It returns nil when a step is absent or not a mapping.
-func nodeAt(doc *yaml.Node, path string) *yaml.Node {
-	node := doc
-	if node.Kind == yaml.DocumentNode {
-		if len(node.Content) == 0 {
-			return nil
-		}
-		node = node.Content[0]
-	}
-	for _, key := range strings.Split(path, ".") {
-		if node.Kind != yaml.MappingNode {
-			return nil
-		}
-		var next *yaml.Node
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			if node.Content[i].Value == key {
-				next = node.Content[i+1]
-				break
-			}
-		}
-		if next == nil {
-			return nil
-		}
-		node = next
-	}
-	return node
 }
 
 // LayerDoc is one present layer file: its layer, its path and its bytes, in the module's present shape.

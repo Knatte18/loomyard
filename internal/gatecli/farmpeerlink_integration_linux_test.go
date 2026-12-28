@@ -22,22 +22,22 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmserve"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 const (
 	// peerLinkFarmSSH is the destination the sender's record gives the rig's farm peer.
-	peerLinkFarmSSH = "ssh://" + lymdirs.FarmUserName + "@127.0.0.1:41001"
+	peerLinkFarmSSH = "ssh://" + netdirs.FarmUserName + "@127.0.0.1:41001"
 	// peerLinkOtherSSH is the destination of the second linked peer.
-	peerLinkOtherSSH = "ssh://" + lymdirs.FarmUserName + "@127.0.0.1:41002"
+	peerLinkOtherSSH = "ssh://" + netdirs.FarmUserName + "@127.0.0.1:41002"
 	// peerLinkOtherOrigin is a hub origin the server's policy accepts in place of the hub's own.
 	peerLinkOtherOrigin = "https://example.invalid/other.git"
 	// peerLinkOtherPeer is the machine name of a linked peer whose farm never connects.
@@ -128,9 +128,9 @@ func TestPeerLinkFlows(t *testing.T) {
 			Name: rig.machine, Mode: peerengine.ModeNone,
 			Hubs: []peerengine.AcceptedHub{{Origin: origin}},
 		})
-		installDir := filepath.Join(runnerState, lymdirs.OwnFarmInstallDirName)
-		stores := filepath.Join(installDir, lymdirs.OwnFarmStoresDirName)
-		disk := filepath.Join(installDir, lymdirs.FarmDiskRootDirName)
+		installDir := filepath.Join(runnerState, netdirs.OwnFarmInstallDirName)
+		stores := filepath.Join(installDir, netdirs.OwnFarmStoresDirName)
+		disk := filepath.Join(installDir, netdirs.FarmDiskRootDirName)
 		// The peers' files belong to a subordinate id, which this user cannot remove.
 		t.Cleanup(func() {
 			if out, err := execkit.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores, disk).CombinedOutput(); err != nil {
@@ -140,7 +140,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		stderr, readStderr := captureStderr(t)
 		t.Cleanup(func() {
 			if t.Failed() {
-				log, _ := os.ReadFile(filepath.Join(installDir, lymdirs.FarmLogName))
+				log, _ := os.ReadFile(filepath.Join(installDir, netdirs.FarmLogName))
 				t.Logf("own-user runner stderr:\n%s\nlog:\n%s", readStderr(), log)
 			}
 		})
@@ -154,7 +154,7 @@ func TestPeerLinkFlows(t *testing.T) {
 			farmkit.ProbeFlagsWithPolicy(t, farmkit.PolicyFile(t, farmkit.PeerPolicy(1))),
 		)
 		lymbin.StartUnprivilegedFarm(t, argv, stderr)
-		pidFile := filepath.Join(installDir, lymdirs.FarmServerPidName)
+		pidFile := filepath.Join(installDir, netdirs.FarmServerPidName)
 		eventuallyAt(t, "the runner serves", pidFile, func() bool {
 			_, err := os.Stat(pidFile)
 			return err == nil
@@ -167,7 +167,7 @@ func TestPeerLinkFlows(t *testing.T) {
 		}
 		pairing := farmkit.Pairing(token)
 		pairing.Peer, pairing.Origin, pairing.Farm = rig.machine, origin, linkRunnerName
-		farmkit.Carry(t, rig.paths.Farms, lymbin.FarmServerAt(filepath.Join(runnerState, lymdirs.OwnFarmStatusDirName)), pairing)
+		farmkit.Carry(t, rig.paths.Farms, lymbin.FarmServerAt(filepath.Join(runnerState, netdirs.OwnFarmStatusDirName)), pairing)
 		rig.awaitState(t, "the runner connects", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 
 		before := len(rig.records(t))
@@ -452,7 +452,7 @@ func (l *peerLink) stayAfterEitherSideForgets(t *testing.T) {
 // and that it serves the hub again.
 func (l *peerLink) dropAnEarlierBuildsPairing(t *testing.T) {
 	t.Helper()
-	pairings := filepath.Join(filepath.Dir(l.rig.farm), lymdirs.FarmPairingsDirName)
+	pairings := filepath.Join(filepath.Dir(l.rig.farm), netdirs.FarmPairingsDirName)
 	if err := os.MkdirAll(pairings, 0o700); err != nil {
 		t.Fatal(err)
 	}

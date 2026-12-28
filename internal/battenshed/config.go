@@ -6,8 +6,6 @@ import (
 	_ "embed"
 	"fmt"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 )
@@ -92,16 +90,16 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var keys map[string]any
-	if err := yaml.Unmarshal(resolved, &keys); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal batten config: %w", err))
+	keys, err := configengine.Decode[map[string]any](ConfigSpec().Name, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	if _, present := keys["driver_kind"]; present {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q: batten's own driver is always go, so batten.yaml holds no such key; remove the key from batten.yaml", configengine.KeyName("batten", "driver_kind")))
 	}
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal batten config: %w", err))
+	cfg, err := configengine.Decode[Config](ConfigSpec().Name, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	if err := sheddriver.CheckOverride("batten", cfg.ShedOverride()); err != nil {
 		return Config{}, err

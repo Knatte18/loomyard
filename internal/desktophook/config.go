@@ -79,9 +79,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, err
 	}
 
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal desktop config: %w", err))
+	cfg, err := configengine.Decode[Config](configModule, resolved)
+	if err != nil {
+		return Config{}, err
 	}
 	if cfg.WindowWaitMs < 0 {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q holds %d; want an integer of at least 0", configengine.KeyName(configModule, "window_wait_ms"), cfg.WindowWaitMs))

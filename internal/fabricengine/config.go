@@ -11,7 +11,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/secretpath"
-	"gopkg.in/yaml.v3"
 )
 
 // ExcludeListKey is fabric.yaml's key holding the paths a hub adds to the warp exclude list lym ships.
@@ -212,16 +211,7 @@ func ConfigSpec() configengine.Spec {
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.Load(dirs, ConfigSpec())
 	if err != nil {
-		if strings.Contains(err.Error(), "not initialized") {
-			return Config{}, fmt.Errorf("not initialized here; run \"lym fabric reconcile\"; a session lym refuses the verb from reports status: FAILED and the orch runs it")
-		}
-		return Config{}, err
+		return Config{}, configengine.WithReconcileHintForSession(err)
 	}
-
-	var cfg Config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return Config{}, fmt.Errorf("unmarshal fabric config: %w", err)
-	}
-
-	return cfg, nil
+	return configengine.Decode[Config](ConfigSpec().Name, resolved)
 }

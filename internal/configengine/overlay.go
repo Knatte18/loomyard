@@ -131,7 +131,7 @@ func selectorValue(spec Spec, doc []byte) (picked selection, held bool, err erro
 	if err := yaml.Unmarshal(doc, &parsed); err != nil {
 		return selection{}, false, MarkInvalid(err)
 	}
-	node := nodeAt(&parsed, selector)
+	node := yamlengine.FindValueNode(&parsed, selector)
 	if node == nil {
 		return selection{}, false, nil
 	}

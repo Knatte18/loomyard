@@ -11,7 +11,8 @@
 // The override holds only the module's machine keys and never sits in a worktree.
 // `<BoardDir>/_lym/config/` also holds each per-worktree module's repo default, the base layer of that module's stack.
 // A per-worktree module with machine keys reads the same machine override, above its worktree file.
-// A hub-wide module also reads the reading worktree's local override, restricted to the module's LocalKeys.
+// A hub-wide module also reads the reading worktree's local override.
+// That override holds only the keys the module's Spec opens to the local layer.
 //
 // # Run settings
 //

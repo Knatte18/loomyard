@@ -17,7 +17,6 @@ import (
 var battenshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/configengine",
 	"github.com/Knatte18/loomyard/internal/fsx",
-	"gopkg.in/yaml.v3",
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/pacedwait",

@@ -156,7 +156,7 @@ it reads `envsource.DotEnv(baseDir)` (typically `<cwd>/.env`) and overlays the O
 ## What it returns
 
 Resolved YAML bytes (as returned by `yamlengine.Resolve`).
-Each caller unmarshals them into its own config struct;
+Each caller decodes them into its own config struct, with `Decode` unless it words decode errors itself;
 a strict caller reads through `Load`, and a degrading caller through `LoadOrTemplate`.
 Callers never see raw YAML or unexpanded tokens.
 
@@ -225,12 +225,13 @@ On failure, an empty string and an error.
 - If stat fails for another reason, such as permission or IO: `stat _lym: <underlying error>`.
   It does not wrap `ErrNotInitialized`, since that failure is not absence.
 
-**Note on error rewrapping:** Some strict callers of `Load` match the substring `"not initialized"` in the error text
-to rewrap it into a module-level message: `not initialized here; run "lym fabric reconcile"`.
-`boardengine.LoadConfig` instead detects absence with `errors.Is(err, configengine.ErrNotInitialized)`
-and an absent-file check, and names the hub's `board.yaml`
+**Note on error rewrapping:** Some strict callers of `Load` pass its error through `WithReconcileHint`,
+which turns an `ErrNotInitialized` into `not initialized here; run "lym fabric reconcile"`
+and returns any other error unchanged.
+`WithReconcileHintForSession` does the same, and its message also says what a session refused that verb does.
+`boardengine.LoadConfig` instead tests `errors.Is(err, configengine.ErrNotInitialized)`
+and an absent file itself, and names the hub's `board.yaml`
 in a message that starts `board config <path> not initialized; run "lym fabric reconcile"`.
-Both the substring match and `errors.Is` against the `ErrNotInitialized` sentinel are supported.
 Do not conflate:
 - Raw `FindBaseDir` error: `not initialized: _lym/ directory not found`
 - Strict-caller rewrapped: `not initialized here; run "lym fabric reconcile"`
@@ -242,7 +243,7 @@ Loads and resolves a module's configuration from its layer stack under `dirs`.
 **Behavior:** Follows the flow under "Resolution model" above.
 A present file that fails to parse or resolve, or lacks a key inside a list element,
 yields an error satisfying `ErrInvalid`.
-A caller marks its own unmarshal and validation failures with `MarkInvalid`.
+`Decode` marks a failure to unmarshal the same way, and a caller marks its own validation failures with `MarkInvalid`.
 
 **Error cases:**
 

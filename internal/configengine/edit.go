@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
 )
 
@@ -115,7 +116,7 @@ func scaffoldWithoutPerNameEntries(spec Spec) string {
 		panic(fmt.Sprintf("%s config template does not parse: %v", spec.Name, err))
 	}
 	for _, path := range spec.PerNameMaps {
-		node := nodeAt(&template, path)
+		node := yamlengine.FindValueNode(&template, path)
 		if node == nil || node.Kind != yaml.MappingNode {
 			continue
 		}

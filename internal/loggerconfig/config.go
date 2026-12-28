@@ -63,9 +63,9 @@ func Load(dirs configengine.Dirs) (logger.RetentionBounds, error) {
 		return logger.RetentionBounds{}, err
 	}
 
-	var cfg config
-	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
-		return logger.RetentionBounds{}, fmt.Errorf("unmarshal logger config: %w", err)
+	cfg, err := configengine.Decode[config](moduleName, resolved)
+	if err != nil {
+		return logger.RetentionBounds{}, err
 	}
 
 	count, err := positiveInt(countKey, &cfg.Count)

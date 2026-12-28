@@ -34,6 +34,83 @@ type Move struct {
 	Outcome MoveOutcome
 }
 
+// Line returns what the move did as one line that calls its keys oldName and newName.
+// newName is unused for a key that has no new place.
+func (m Move) Line(oldName, newName string) string {
+	switch m.Outcome {
+	case MoveDone:
+		return fmt.Sprintf("moved %s to %s", oldName, newName)
+	case MoveDroppedNull:
+		return fmt.Sprintf("dropped %s, which was null", oldName)
+	case MoveDroppedNewSet:
+		return fmt.Sprintf("dropped %s, since %s is set", oldName, newName)
+	case MoveDropped:
+		return fmt.Sprintf("dropped %s, which no loader reads", oldName)
+	}
+	panic(fmt.Sprintf("yamlengine: unknown move outcome %q", m.Outcome))
+}
+
+// mappingUnder returns the mapping that prefix, one key per level, leads to from root.
+// It returns nil when a step is absent or not a mapping.
+func mappingUnder(root *yaml.Node, prefix []string) *yaml.Node {
+	under := root
+	for _, segment := range prefix {
+		at := mappingIndex(under, segment)
+		if at < 0 || under.Content[at+1].Kind != yaml.MappingNode {
+			return nil
+		}
+		under = under.Content[at+1]
+	}
+	return under
+}
+
+// moveKey takes the dotted key old out of the mapping from and puts it at the dotted newPath in the mapping to.
+// The two may be the same mapping.
+// A mapping it leaves empty in from is removed with its key.
+// The key lands nowhere when newPath is empty or held in to, or when its value is null.
+// Every value already on the way to newPath must be a mapping or null.
+// held reports whether from held old; when it did not, nothing changes.
+func moveKey(from, to *yaml.Node, old, newPath string) (change Move, held bool, err error) {
+	parentPath, name := splitLastSegment(old)
+	parent := from
+	if parentPath != "" {
+		parent = FindValueNode(from, parentPath)
+	}
+	if parent == nil || parent.Kind != yaml.MappingNode {
+		return Move{}, false, nil
+	}
+	at := mappingIndex(parent, name)
+	if at < 0 {
+		return Move{}, false, nil
+	}
+	key, value := parent.Content[at], parent.Content[at+1]
+
+	change = Move{Old: old, New: newPath, Outcome: MoveDone}
+	switch {
+	case newPath == "":
+		change.Outcome = MoveDropped
+	case nodeShape(value) == "null":
+		change.Outcome = MoveDroppedNull
+	case FindValueNode(to, newPath) != nil:
+		change.Outcome = MoveDroppedNewSet
+	}
+	removeKey(from, strings.Split(old, "."), "", nil)
+	if change.Outcome != MoveDone {
+		return change, true, nil
+	}
+
+	target, newName, err := parentMappingOf(to, newPath)
+	if err != nil {
+		return Move{}, true, fmt.Errorf("move %s to %s: %w", old, newPath, err)
+	}
+	// A flow mapping holding block entries and their comments marshals as invalid YAML, so it takes block style.
+	target.Style &^= yaml.FlowStyle
+	renamed := *key
+	renamed.Value = newName
+	target.Content = append(target.Content, &renamed, value)
+	return change, true, nil
+}
+
 // MoveKeys moves keys of the YAML document existing to their new places.
 // moves maps each old dotted key to its new dotted path, both under the mapping that prefix leads to.
 // prefix holds one key per level, so a key holding a dot is addressed as it is;
@@ -55,13 +132,9 @@ func MoveKeys(existing []byte, prefix []string, moves map[string]string) ([]byte
 	if root == nil {
 		return existing, nil, nil
 	}
-	under := root
-	for _, segment := range prefix {
-		at := mappingIndex(under, segment)
-		if at < 0 || under.Content[at+1].Kind != yaml.MappingNode {
-			return existing, nil, nil
-		}
-		under = under.Content[at+1]
+	under := mappingUnder(root, prefix)
+	if under == nil {
+		return existing, nil, nil
 	}
 
 	namesOwnArea := func(old string) bool { return strings.HasPrefix(moves[old], old+".") }
@@ -78,47 +151,18 @@ func MoveKeys(existing []byte, prefix []string, moves map[string]string) ([]byte
 
 	var done []Move
 	for _, old := range order {
-		parentPath, name := splitLastSegment(old)
-		parent := under
-		if parentPath != "" {
-			parent = findValueNode(under, parentPath)
+		if namesOwnArea(old) {
+			if value := FindValueNode(under, old); value != nil && value.Kind == yaml.MappingNode {
+				continue
+			}
 		}
-		if parent == nil || parent.Kind != yaml.MappingNode {
-			continue
-		}
-		at := mappingIndex(parent, name)
-		if at < 0 {
-			continue
-		}
-		key, value := parent.Content[at], parent.Content[at+1]
-		if value.Kind == yaml.MappingNode && namesOwnArea(old) {
-			continue
-		}
-
-		change := Move{Old: old, New: moves[old], Outcome: MoveDone}
-		switch {
-		case change.New == "":
-			change.Outcome = MoveDropped
-		case nodeShape(value) == "null":
-			change.Outcome = MoveDroppedNull
-		case findValueNode(under, change.New) != nil:
-			change.Outcome = MoveDroppedNewSet
-		}
-		removeKey(under, strings.Split(old, "."), "", nil)
-		done = append(done, change)
-		if change.Outcome != MoveDone {
-			continue
-		}
-
-		target, newName, err := parentMappingOf(under, change.New)
+		change, held, err := moveKey(under, under, old, moves[old])
 		if err != nil {
-			return nil, nil, fmt.Errorf("move %s to %s: %w", old, change.New, err)
+			return nil, nil, err
 		}
-		// A flow mapping holding block entries and their comments marshals as invalid YAML, so it takes block style.
-		target.Style &^= yaml.FlowStyle
-		renamed := *key
-		renamed.Value = newName
-		target.Content = append(target.Content, &renamed, value)
+		if held {
+			done = append(done, change)
+		}
 	}
 
 	if len(done) == 0 {
@@ -156,17 +200,9 @@ func AreaLeafMoves(document []byte, prefix []string, area, newArea, scalarLeaf s
 	if root == nil {
 		return table, nil
 	}
-	under := root
-	for _, segment := range prefix {
-		at := mappingIndex(under, segment)
-		if at < 0 || under.Content[at+1].Kind != yaml.MappingNode {
-			return table, nil
-		}
-		under = under.Content[at+1]
-	}
-	node := under
+	node := mappingUnder(root, prefix)
 	if area != "" {
-		node = findValueNode(under, area)
+		node = FindValueNode(node, area)
 	}
 	switch {
 	case node == nil:
@@ -225,45 +261,14 @@ func MoveBetween(from, to []byte, moves map[string]string) (movedFrom, movedTo [
 
 	landed := false
 	for _, old := range slices.Sorted(maps.Keys(moves)) {
-		parentPath, name := splitLastSegment(old)
-		parent := fromRoot
-		if parentPath != "" {
-			parent = findValueNode(fromRoot, parentPath)
-		}
-		if parent == nil || parent.Kind != yaml.MappingNode {
-			continue
-		}
-		at := mappingIndex(parent, name)
-		if at < 0 {
-			continue
-		}
-		key, value := parent.Content[at], parent.Content[at+1]
-
-		change := Move{Old: old, New: moves[old], Outcome: MoveDone}
-		switch {
-		case change.New == "":
-			change.Outcome = MoveDropped
-		case nodeShape(value) == "null":
-			change.Outcome = MoveDroppedNull
-		case findValueNode(toRoot, change.New) != nil:
-			change.Outcome = MoveDroppedNewSet
-		}
-		removeKey(fromRoot, strings.Split(old, "."), "", nil)
-		changes = append(changes, change)
-		if change.Outcome != MoveDone {
-			continue
-		}
-
-		target, newName, err := parentMappingOf(toRoot, change.New)
+		change, held, err := moveKey(fromRoot, toRoot, old, moves[old])
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("move %s to %s: %w", old, change.New, err)
+			return nil, nil, nil, err
 		}
-		// A flow mapping holding block entries and their comments marshals as invalid YAML, so it takes block style.
-		target.Style &^= yaml.FlowStyle
-		renamed := *key
-		renamed.Value = newName
-		target.Content = append(target.Content, &renamed, value)
-		landed = true
+		if held {
+			changes = append(changes, change)
+			landed = landed || change.Outcome == MoveDone
+		}
 	}
 
 	if len(changes) == 0 {

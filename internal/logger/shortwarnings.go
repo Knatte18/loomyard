@@ -34,10 +34,7 @@ func ShortenWarnings(w io.Writer) (end func()) {
 	previous := shortened
 	short := &shortWarnings{w: w}
 	shortened = short
-	currentStderr = shortHandler{
-		short: short,
-		whole: slog.NewTextHandler(w, &slog.HandlerOptions{Level: &levelVar}),
-	}
+	setStderrHandler(shortHandler{short: short, whole: wholeRecords(w)})
 	sinkMu.Unlock()
 	if previous != nil {
 		previous.flush()
@@ -53,7 +50,7 @@ func PrintWholeWarnings() {
 	short := shortened
 	if short != nil {
 		shortened = nil
-		currentStderr = slog.NewTextHandler(out, &slog.HandlerOptions{Level: &levelVar})
+		setStderrHandler(wholeRecords(out))
 	}
 	sinkMu.Unlock()
 	if short != nil {

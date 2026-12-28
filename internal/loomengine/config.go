@@ -788,13 +788,13 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		var shape *burlerengine.ModelSpecShapeError
 		if errors.As(err, &shape) {
-			return Config{}, fmt.Errorf("config key %q: %w", configengine.KeyName(LoomModule, configengine.KeyAtLine(resolved, shape.Line)), err)
+			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q: %w", configengine.KeyName(LoomModule, configengine.KeyAtLine(resolved, shape.Line)), err))
 		}
 		var fanShape *lenses.FanShapeError
 		if errors.As(err, &fanShape) {
-			return Config{}, fmt.Errorf("config key %q: %w", configengine.KeyName(LoomModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
+			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q: %w", configengine.KeyName(LoomModule, configengine.KeyAtLine(resolved, fanShape.Line)), err))
 		}
-		return Config{}, fmt.Errorf("unmarshal loom config: %w", err)
+		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal loom config: %w", err))
 	}
 
 	if _, err := modelspec.Parse(cfg.Raddle.Model); err != nil {

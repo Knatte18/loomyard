@@ -798,7 +798,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym config --layer default|worktree|machine|local` picks the layer a verb addresses,
   and `lym config <module> --resolved` prints the merged result with each unit annotated by its layer.
   A board task's `run_settings` reach the pair's local layer at batten's Seed-Child.
-  `configreg`'s `LocalKeys` and `LocalDenied` bound them.
+  The `Categories` of each module's `ConfigSpec` bound them.
   A task's `profile` names a run profile in the hub-wide, seed-only `profiles.yaml`.
   Seed-Child writes the profile's block for the task's recipe under the task's `run_settings`.
   A task naming no profile takes its recipe's default profile,

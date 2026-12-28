@@ -7,6 +7,8 @@
 // [MoveKeys] moves renamed keys to their new paths in one document, keeping their comments.
 // [AreaLeafMoves] expands an area to a table of leaf moves, which [MoveKeys] takes within one document.
 // [MoveBetween] moves keys from one document into another by the same rules.
+// Both report each change as a [Move], whose Line words it for a person.
+// [FindValueNode] looks up the value at a dotted path in a parsed document.
 //
 // # Layer operations
 //
