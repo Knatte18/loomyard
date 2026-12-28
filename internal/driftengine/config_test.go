@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/contracts/specs"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -133,18 +136,38 @@ func TestCheckRetiredPlaceholders(t *testing.T) {
 	}
 }
 
+// offeredScopes returns each different scope that text offers a reader to set, sorted:
+// the values its description of the key lists, and the value of each example setting.
+func offeredScopes(t *testing.T, text string) []string {
+	t.Helper()
+	var scopes []string
+	if listed := regexp.MustCompile(`regression scope, (.+?), which`).FindStringSubmatch(text); listed != nil {
+		scopes = strings.Split(strings.ReplaceAll(listed[1], " or ", ", "), ", ")
+	}
+	for _, example := range regexp.MustCompile(`"scope": "([^"]*)"`).FindAllStringSubmatch(text, -1) {
+		scopes = append(scopes, example[1])
+	}
+	slices.Sort(scopes)
+	scopes = slices.Compact(scopes)
+	if len(scopes) < 2 {
+		t.Fatalf("offeredScopes() = %q; want at least two different scopes read from the text", scopes)
+	}
+	return scopes
+}
+
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	capture := "capture: {command: \"profile --out {baseline_dir}\", timeout_min: 30}"
-	tests := []struct {
+	type loadCase struct {
 		name     string
 		contents string
 		seed     bool
 		want     Config
 		wantErr  []string
-	}{
+	}
+	tests := []loadCase{
 		{name: "template defaults", seed: true, contents: ConfigTemplate(), want: templateConfig(func(*Config) {})},
 		{
 			name: "a declared capture with no dir loads with an empty dir", seed: true,
@@ -271,6 +294,15 @@ func TestLoadConfig(t *testing.T) {
 			wantErr:  []string{"judge_model", "lym config drift"},
 		},
 		{name: "not initialized", wantErr: []string{`not initialized here; run "lym fabric reconcile"`}},
+	}
+	for source, text := range map[string]string{"template": ConfigTemplate(), "bench policy": string(specs.BoardPolicyBenchesSpec)} {
+		for _, scope := range offeredScopes(t, text) {
+			tests = append(tests, loadCase{
+				name: "the scope " + scope + " the " + source + " offers loads", seed: true,
+				contents: withKey(t, "scope", "scope: "+scope),
+				want:     templateConfig(func(c *Config) { c.Scope = scope }),
+			})
+		}
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -15,4 +15,4 @@
 - An entry that measures a `lym` verb its own change alters, such as the cost of a `lym gate test` call,
   plans only its before figures in its run.
 - Put a regression scope the operator decides in discussion in the entry's `run_settings` before its run starts:
-  `{"drift": {"scope": "full"}}`, `{"drift": {"scope": "off"}}` or `{"drift": {"scope": "partial", "skip": ["<test>", ...]}}`.
+  `{"drift": {"scope": "full"}}` or `{"drift": {"scope": "off"}}`.
