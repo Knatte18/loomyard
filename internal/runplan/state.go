@@ -26,13 +26,14 @@ import (
 const stateMutateLockName = "mutate.lock"
 
 // AcquireStateMutation acquires scratchDir's exclusive state-mutation lease, blocking until it is free.
-// Every holder's critical section is bounded, so the wait is short and never a deadlock risk.
+// Every holder's critical section is bounded, so the wait always ends and is never a deadlock risk.
 // Callers hold the lease across their whole load-mutate-save sequence.
 // A caller that spawns a strand under the lease holds it through that strand's startup window.
 // That window ends once the strand is past the provider's startup gates, and a startup timeout bounds it.
 // A concurrent acquire blocks on the lease for that time rather than failing.
-// An unbounded or poll-length wait never runs under the lease.
-// Release the lease as soon as the save lands.
+// A caller may also run remote git commands under the lease, each under its own deadline, so a wait can last minutes.
+// An unbounded wait, or a poll for an agent's output, never runs under the lease.
+// Release the lease as soon as the sequence it guards is done.
 func AcquireStateMutation(scratchDir string) (*lock.FileLock, error) {
 	if err := os.MkdirAll(scratchDir, 0o755); err != nil {
 		return nil, fmt.Errorf("runplan: create scratch dir %s: %w", scratchDir, err)

@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -79,23 +80,14 @@ func resetRefusal(reason, wayForward string) error {
 }
 
 // Reset starts the Weaver run over, or finishes an earlier reset that left its marker standing.
-// It refuses in this order, having changed nothing but the strands it stopped:
-// while the run lock is held;
-// over an absent state file, unless a reset's marker stands;
-// over a corrupt state file with no committed version that parses, or while a Weaver strand is live;
-// over a state with no begun batch;
-// while a merge is in progress;
-// while a probe by output file finds a strand of the run, unless stopStrands stops it;
-// while a tracked path the run did not leave is uncommitted;
-// and over a state in which no batch recorded a start commit.
-// The uncommitted edits of a strand it stopped count as the run's own.
-// It holds the run lock for its whole call.
-// Over an absent state file with a marker, it commits what the earlier reset left pending and removes the marker.
-// Otherwise it writes the marker and moves the task branch to the run's start commit.
-// The branch's old tip stays under a local tag, which the result names, as does an error after the tag was made.
-// It restores the plan to its content at the commit the run recorded and archives the run record in place.
-// It clears the scratch directory but its locks and the marker, and commits the restore and the record together.
-// A failed commit is returned naming the re-run, which finishes it.
+// It moves the task branch to the run's start commit and keeps the old tip under a local tag.
+// It restores the plan to its content at the commit the run recorded.
+// It archives the run record in place and commits it with the restored plan.
+// It clears the scratch directory, its locks excepted.
+// The uncommitted edits the run left are discarded, those of a strand it stopped included.
+// Set stopStrands to stop the run's live strands instead of refusing over them.
+// A refusal changes nothing but the strands the call stopped.
+// No run starts, and no other writer of the run state saves, during the call.
 func Reset(deps ResetDeps, stopStrands bool) (ResetResult, error) {
 	geom := deps.Geom
 	if err := os.MkdirAll(geom.ScratchDir, 0o755); err != nil {
@@ -110,6 +102,11 @@ func Reset(deps ResetDeps, stopStrands bool) (ResetResult, error) {
 			"wait for the row to stop, or pause it with `lym loom pause --after` the implementer row, then re-run `"+resetRerun+"`")
 	}
 	defer func() { _ = runLock.Release() }()
+	lease, err := runplan.AcquireStateMutation(geom.ScratchDir)
+	if err != nil {
+		return ResetResult{}, fmt.Errorf("weaver: reset: %w", err)
+	}
+	defer func() { _ = lease.Release() }()
 
 	st, loadErr := LoadState(geom.RunDir, geom.ScratchDir)
 	switch {

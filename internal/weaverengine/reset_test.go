@@ -323,36 +323,51 @@ func TestReset(t *testing.T) {
 		}
 	})
 
-	t.Run("HoldsTheRunLockForItsWholeCall", func(t *testing.T) {
+	t.Run("HoldsTheRunLockAndTheStateLeaseUntilTheRecordIsCommitted", func(t *testing.T) {
 		t.Parallel()
 		h := newResetHarness(t)
 		h.seed()
-		lockPath := filepath.Join(h.deps.Geom.ScratchDir, "run.lock")
-		heldDuringMove := false
-		h.deps.ResetCode = func(string, []string) (string, error) {
-			probe, acquired, err := lock.TryAcquireWriteLock(lockPath)
+		free := func(name string) bool {
+			probe, acquired, err := lock.TryAcquireWriteLock(filepath.Join(h.deps.Geom.ScratchDir, name))
 			if err != nil {
-				t.Errorf("TryAcquireWriteLock() error = %v", err)
+				t.Errorf("TryAcquireWriteLock(%s) error = %v", name, err)
 			}
 			if acquired {
 				_ = probe.Release()
 			}
-			heldDuringMove = !acquired
+			return acquired
+		}
+		names := []string{"run.lock", "mutate.lock"}
+		var probed []string
+		wantHeld := func(step string) {
+			probed = append(probed, step)
+			for _, name := range names {
+				if free(name) {
+					t.Errorf("%s free at the %s; want it held", name, step)
+				}
+			}
+		}
+		h.deps.ResetCode = func(string, []string) (string, error) {
+			wantHeld("branch move")
 			return "", nil
+		}
+		h.deps.Commit = func(string) error {
+			wantHeld("commit")
+			return nil
 		}
 
 		if _, err := weaverengine.Reset(h.deps, false); err != nil {
 			t.Fatalf("Reset() error = %v; want nil", err)
 		}
 
-		if !heldDuringMove {
-			t.Errorf("run lock free while the branch moved; want it held")
+		if want := []string{"branch move", "commit"}; !slices.Equal(probed, want) {
+			t.Errorf("probed at %v; want %v", probed, want)
 		}
-		probe, acquired, err := lock.TryAcquireWriteLock(lockPath)
-		if err != nil || !acquired {
-			t.Fatalf("TryAcquireWriteLock() after Reset = acquired %v, %v; want the lock released", acquired, err)
+		for _, name := range names {
+			if !free(name) {
+				t.Errorf("%s held after Reset; want it released", name)
+			}
 		}
-		_ = probe.Release()
 	})
 
 	t.Run("CommitFailureNamesTheReRunWhichFinishesIt", func(t *testing.T) {
