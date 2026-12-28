@@ -31,9 +31,9 @@ The hub's next gate call makes the hub's farm token and starts the hub's listene
 A second hub on the same machine needs step 3 alone.
 `lym peer list` shows whether runs may go to the farm machine, with the way forward when they may not.
 
-A gate call may be unable to read the worktree's toolchain of the hub's farm language.
+A gate call may be unable to read the worktree's toolchain of a tier's farm language.
 It then names what the worktree lacks and the way forward:
-a program on `PATH`, or, for a Python hub's `.venv`, the build command that makes it.
+a program on `PATH`, or, for a Python tier's `.venv`, the build command that makes it.
 It does so on an `auto` call as on a `farm` one.
 
 ### A WSL farm
@@ -1094,12 +1094,12 @@ A run also sends the farm the dependencies of those languages from this machine'
 those the lock files of each tier of such a language name.
 A tier whose dependencies cannot be sent is left out with a warning, so the other tiers' still go.
 When they would take the run's lease request over the farm's cap,
-those of a language that only another tier names are left out.
+those of a language `gate.farm.toolchains` does not name, other than the run's own, are left out.
 
-A hub whose tests also run the toolchain of a language no tier names lists that language in `gate.farm.toolchains`,
+A hub whose tests also run the toolchain of a language `gate.languages` does not list names that language in `gate.farm.toolchains`,
 such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose tests run `dotnet`.
 The farm then gets this machine's toolchain of that language too, as it resolves in the prime.
-A language a tier names needs no entry.
+A language `gate.languages` lists needs no entry.
 A python entry sends its CPython alone, with no wheels, while a Python tier's language sends both.
 That CPython travels with the hub machine's `uv`, and a typescript entry's Node distribution with `node` and `npm`.
 So a Go hub whose tests run `uv` or `node`, as lym's own do, names `python` and `typescript` there.

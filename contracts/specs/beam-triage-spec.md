@@ -6,6 +6,7 @@
 ## The line
 
 A `[dobby triage]` line lists the covered notes under the worktree it reaches: open notes holding a type label `beam.triage_types` names.
+Where the autonomy module takes the note, `bug` and `enhancement` count too, and under an approved goal every type does.
 A sweep line lists the notes triage did not take: a note triage does not cover, and a covered note still a note past the triage wait.
 In a listing, `new` marks a note no earlier line listed, and `due` one that has waited past the triage wait or that triage does not cover.
 Never take a note the line does not list.

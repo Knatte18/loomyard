@@ -178,7 +178,7 @@ func commandWords(command string) []string {
 // It wraps farmcaller.ErrRestoreElsewhere when a restore wrote its result away from its project.
 // It wraps errOverFrameCap when the request naming the dependencies is over the frame cap.
 // Another language's that cannot be read are left out with a warning.
-// So are those of a language only another tier names, when they take the request over the frame cap.
+// So are those of a language gate.farm.toolchains does not name, when they take the request over the frame cap.
 func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error) {
 	own := farmLanguage(e.cfg, run.tier)
 	facts := gateslot.FarmFacts(e.cfg.Languages)
@@ -276,7 +276,7 @@ func (e *execution) worktreeToolchain(language farmwire.Language) (farmwire.Tool
 }
 
 // dependencyToolchain returns the reader of the toolchain that picks the dependencies of language for a run of own.
-// It reads the worktree's for own and for a language a tier of the hub names.
+// It reads the worktree's for own and for a language gate.languages lists.
 // A language only gate.farm.toolchains names gets no version.
 // So it sends no dependency of a kind that reads the toolchain.
 func (e *execution) dependencyToolchain(own, language farmwire.Language) farmcaller.ToolchainReader {

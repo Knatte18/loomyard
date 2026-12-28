@@ -93,6 +93,12 @@ Each changed file counts for the tiers of a language by the first of these rules
 4. A source file of another language of the hub is skipped.
    A row that lists no source extension, such as `none`, skips none, since its tests may be of any language.
 5. Any other file runs the tiers whole.
+   A Markdown file under no package selects nothing for the `go` row.
+
+What a language's tools write selects nothing, whichever of rules 3 to 5 would fit it.
+For a row that narrows by import, that is a file under a directory one of its `tool_paths` names,
+and for `python` also a `.pyc` file and a file in any virtual environment.
+For the `rust` row, it is a file under one of its `tool_paths` at the worktree root or the workspace root.
 
 A tier left with no file runs nothing.
 A tier whose command takes no targets runs whole when any file is left.
@@ -479,7 +485,7 @@ that holds a tier of every row.
 
 ## Adding a kind
 
-A new kind is a new name in its concern's list in `internal/langtable/langtable.go`,
+A new kind is a new name in its concern's list in `internal/langtable`,
 and a new entry in that concern's registry.
 Each registry's package holds a test that fails while a declared kind has no entry.
 A farm kind's code spans both ends of a farm run, so it has a registry in each farm package that holds code for it.

@@ -327,7 +327,8 @@ Removes dotted keys from one layer's file of a module, through `yamlengine.Remov
 It is the non-interactive path of `lym config <module> --unset key`,
 so a removed key's value resolves from the layers below and the template.
 A key the template lacks, a retired key included, is removed like any other.
-A mapping the removal leaves empty is removed with its key.
+A mapping the removal leaves empty is removed with its key,
+except an entry of one of the spec's `ListMaps`, which stays as an empty mapping.
 
 **Error cases:**
 

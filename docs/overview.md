@@ -324,7 +324,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/autonomyengine/      the autonomy module each dobby runs with auto on, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
-├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch of an account whose login runs out within two days, and every dobby sends its own orch triage lines for the covered notes under its beam, or with auto on hands each line, and its intake and tidy lines, to the autonomy module
+├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also concludes the intake agent and trims the build caches of the hub's languages and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch of an account whose login runs out within two days, and every dobby sends its own orch triage lines for the covered notes under its beam, or with auto on hands each line, and its intake and tidy lines, to the autonomy module
 ├── internal/boardcli/            the board CLI command
 ├── internal/specverb/            the read-only verb that prints one deployed spec, the one text of a job several roles share, such as `lym board entry-types` and `lym beam triage-rules`
 ├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, and for the board and retro CLIs the calling session's checks too
@@ -422,7 +422,7 @@ github.com/Knatte18/loomyard/
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the peer service and the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
-├── internal/peercli/             the `lym peer` command: `start`, `slots`, which changes the machine's pool of run slots alone, `gaming`, which sets how many threads a WSL farm may use and the programs that lower that and its slots while they run, `join`, which opts the machine in and records its role, relaying between two peers included, and links it with a machine named by SSH destination or found on the local network, `leave`, `block`, `forget`, `keep-off`, `list`, the far end `admit` of a join over SSH and the forced command `link`, which relays a peer's SSH session to the peer service, thin calls into `lymnet/peerengine`
+├── internal/peercli/             the `lym peer` command: `start`, `slots`, which changes the machine's pool of run slots alone, `ram-root`, which shows or sets the size of the farm server's RAM root, `disk-root`, which shows, sets or empties what it keeps on disk, `gaming`, which sets how many threads a WSL farm may use and the programs that lower that and its slots while they run, `join`, which opts the machine in and records its role, relaying between two peers included, and links it with a machine named by SSH destination or found on the local network, `leave`, `block`, `forget`, `keep-off`, `list`, the far end `admit` of a join over SSH and the forced command `link`, which relays a peer's SSH session to the peer service, thin calls into `lymnet/peerengine`
 ├── internal/versioncli/          the `lym version` command: the running lym's build and the serial of the release this machine holds
 ├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages, and the lock a signing deploy holds there while it installs and signs
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token and the Claude accounts, each with its fix
@@ -464,7 +464,7 @@ github.com/Knatte18/loomyard/
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, and the shortnames of the hubs of the machine this hub owns as sandboxes
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
 ├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
-├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `inherit`, `status` and the hidden `relay`, `hook`, `bar` and `toggle`), their pane check and hub wiring
+├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `inherit`, `status` and the hidden `relay`, `hook` and `toggle`), their pane check and hub wiring
 ├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential file and the hub's setup, forwarding, away, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its relay commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
 ├── internal/output/              shared JSON output
 ├── internal/modelspec/           model-spec parser + models.yaml registry leaf
@@ -809,7 +809,7 @@ User-facing modules each get one `lym <module>` namespace:
   It mirrors git's own exit codes and surfaces conflicts as unified, worktree-relative paths.
   `merge-stage` marks resolved paths so `--continue`'s index gate can pass.
   It is the only route for a conflict under a wired junction name, which git refuses to stage through.
-  CLI surface is `lym fabric clone|add|list|remove|checkout|pairs|reconcile|prune|cleanup|unwire|shortname|status|commit|push|git-push|pull|sync|diff|merge-in|merge|merge-stage`.
+  CLI surface is `lym fabric clone|add|list|remove|checkout|pairs|reconcile|prune|cleanup|unwire|shortname|anchor|status|commit|push|git-push|pull|sync|diff|merge-in|merge|merge-stage`.
   `clone` takes the records URL first with the code URL optional.
   When omitted, the code URL is derived from the code binding recorded on the records main branch.
   `clone` also takes `--shortname` to record the repo's shortname as `.lym-shortname` on the records main branch,
@@ -1113,7 +1113,8 @@ User-facing modules each get one `lym <module>` namespace:
     (`apply_patch` in place of Read, Edit and Write).
     The python row is in every launch and asks the hidden `lym shuttle hook-python-allowed` on a match,
     its notice following `shuttle.deny_python` at launch.
-    The publish and push rows follow their switches, the refuse-raw row a non-empty `gate.refuse_raw` list,
+    The push row is in every launch.
+    The publish and `lym fabric git-push` rows follow their switches, the refuse-raw row a non-empty `gate.refuse_raw` list,
     and the `lym-dir-outside-anchor` row an anchor that is a subdirectory of the worktree root.
     The `foreign-script` row is installed and announced in every launch that is not interactive
     when the hub's language rows all list source extensions.
@@ -1435,15 +1436,15 @@ User-facing modules each get one `lym <module>` namespace:
   its runs in flight go on and land, and a front task still starts.
   The orch gets one notice naming the limit, and the operator a user note,
   which lym closes once nothing holds the work back.
+  When the project is the dobby's own beam, the dobby also turns auto and away off for that beam,
+  and so it does once the goal is reached or the approval is withdrawn;
+  the operator's `lym beam start-goal` sets the approved level again.
   While an open `user` note of the project states a step the goal waits for, its runs in flight go on and no task starts:
   the operator gets one knock-off post on `SLACK` for the note, the orch one notice,
   and the orch another once the last such note is closed and the work goes on.
   With auto on, a goal project where nothing runs though its goal is not reached and nothing holds it
   has its orch woken by the dobby within ten minutes.
   An orch that gets it going no more is started anew, and the operator is told once that has not helped either.
-  When the project is the dobby's own beam, the dobby also turns auto and away off for that beam,
-  and so it does once the goal is reached or the approval is withdrawn;
-  the operator's `lym beam start-goal` sets the approved level again.
   A front task's `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`,
   from a closed action table and on the subject's owner machine only.
   See the `internal/beamcli` package documentation.
@@ -1652,7 +1653,8 @@ User-facing modules each get one `lym <module>` namespace:
   In any other hub, the one it was made in included, a dev build refuses `lym beam start`, `lym beam start-goal`,
   `lym machine start` and `lym adopt`,
   as well as `lym stencil sync`, `lym config preset` and an applied `lym config reconcile`,
-  and every other verb leaves the hub's config, stencils and specs as they stand and warns of it once.
+  and every other verb brings none of the hub's config, stencils and specs up to date and warns of it once,
+  while an explicit edit, such as `lym config <module> --set`, is still saved.
   A run drives such a hub with `lym sandbox <shortname> <verb path>`, through one row of a closed verb table.
   Every Claude session shuttle launches gets, through one `append-system-prompt.txt` file,
   the sentence that tells it to follow `[creel]` mail and how to reply;
@@ -1669,7 +1671,7 @@ User-facing modules each get one `lym <module>` namespace:
 - **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs
   (`internal/slackcli` + `internal/slackengine`;
   `lym slack login`, `setup`, `start`, `stop`, `away`, `back`, `inherit` and `status`,
-  and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).
+  and the hidden `lym slack relay`, `hook` and `toggle`).
   `login` stores the app's bot token and app-level token in a machine credential file in one run
   and `setup` records the hub's one operator, each after Slack confirms it;
   only the operator's terminal may run them, `away` and `inherit`,
@@ -1825,14 +1827,14 @@ User-facing modules each get one `lym <module>` namespace:
   A linked machine that trusts that key has its listener install the release its farm offers.
   Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
   A tier run goes to the farm in the language of its tier.
-  The listener provisions the farm it holds for each language the hub's tiers name:
+  The listener provisions the farm it holds for each of the hub's languages:
   it sends its own toolchain distribution when the farm lacks its version,
   such as a Go distribution, a .NET SDK or a uv-managed CPython,
   and names the OS packages of `gate.farm.packages` with the libraries the toolchains load,
   such as the .NET runtime's:
   the peer link carries them into the peer setup script that `lym peer start` prints on the farm machine;
   a farm that lacks one serves without it.
-  `gate.farm.toolchains` names languages no tier names, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
+  `gate.farm.toolchains` names languages that are none of the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,
   and a run gets each on PATH and the dependencies the worktree's lock files name in it,
   but a python entry sends its CPython alone, with no wheels.
@@ -2015,7 +2017,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli`, `internal/loomengine`, `internal/loomshed`, `internal/loomrecipe`
   and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
+  The verbs are `lym loom start|resume|run|step|status|pause|goto|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|strip-notebooks|pr-comments|pr-continue|autorun-approve|sampler-done|arbiter|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
   the operator's, or under `beam.autonomy` off or on the run's parent's,
@@ -2152,7 +2154,7 @@ User-facing modules each get one `lym <module>` namespace:
   past the cap, or at once with `--no-wait`, they refuse with the retryable kind `driver_not_parked`.
   A Go driver waiting out a network failure is answered at once, naming the wait.
   Batten starts its child with `--no-wait`, and its Inner-Run retries the refusal,
-  at most once per `notice_probe_s`, without recording the approval as acted on.
+  at most once per `notice_probe_s`.
   `start` refuses with the retryable kind `driver_starting` when its spawned Go driver is still starting.
   Such a driver is alive but holds no driver lock when the handshake's wait ends.
   Batten's Inner-Run then yields, and adopts that driver on a later pass once it holds the lock.
@@ -2527,9 +2529,6 @@ User-facing modules each get one `lym <module>` namespace:
   A raddle run ends the entry done in its own Raddle-File, never as a Sketch.
   A darn run with `darn.dossier` on makes the entry a dossier in its Dossier-File:
   a note of the built-in type `dossier`, which never runs and waits for the operator's judgement.
-  `Finalize` runs the plan's verify command after a parent merge-in that changed the task tree.
-  A failure halts Stuck, with the command's output in the loom verify-output log.
-  A pending-verify marker keeps the gate armed across a resume until a verify passes.
   The `landing.fixer` model-spec and `landing.fixer_timeout_min` govern the merge fixer.
   They also govern the fix review session `Finalize` runs over an over-cap fixer change.
   `landing.deploy_branches` lists the base branches whose landing runs `landing.deploy`.
@@ -2762,7 +2761,10 @@ User-facing modules each get one `lym <module>` namespace:
   The `motif.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `arras.plan.assist_reviewer_fan` keys
   name the fan that perch's assistant reviewer runs.
   The forks of a code perch reach the diff through read-only git.
-  A round fails when the repository's git state changed while its forks ran, whatever their commands look like,
+  A round fails when the working tree, the index or HEAD changed while its forks ran,
+  or the branch's head on origin moved other than by taking in the branch's own commits,
+  whatever their commands look like,
+  when a branch, tag or stash changed that a fork's command writes,
   or when a fork tried to push from it.
   The `lenses.fans.review-code` and `lenses.fans.fix-code` fans carry lenses for a committed diff.
   The reviewer writes the review, Go accepts it and records its digest, and only then does a fixer start.
@@ -3163,7 +3165,8 @@ No quiet period counts a waiting note, and `beam.triage_batch_min` still bounds 
 Once its filer ends, the filer's notes go to triage together on one line at once, whatever the quiet period.
 
 With auto on, triage also covers bug and enhancement notes, whatever `beam.triage_types` holds,
-and every note, whatever its type and cadence, of a project whose goal the operator has approved.
+and every note, whatever its type and cadence, of a project whose goal the operator has approved,
+bar one that can wait for the goal.
 A note of such a project goes to triage at once when nothing runs in the worktree, and within five minutes otherwise,
 and the dobby never holds it back, at its first triage and after a period it was down for included.
 Triage leaves out a note whose `triage_skip` holds a reason, a `user` note,
@@ -3247,7 +3250,8 @@ on `operator` it mails the orch the line with the instruction to put its notes t
 The verb reads each note again and leaves out, naming it, one the agent may not take:
 a note whose `note-to-task` row at its own level and cell overrides gives the module no step,
 one under another beam, a Sketch, a dossier, a parked note, one with `outsider_text` or a `triage_skip`,
-a `user` note or setup step, a `feature` note the operator keeps and a note titled `Decision for <slug>:`.
+a `user` note or setup step, a note that can wait for its project's goal,
+a `feature` note the operator keeps and a note titled `Decision for <slug>:`.
 It refuses a run agent's session, any machine but the worktree's owner machine,
 and a worktree whose own level gives the module no `note-to-task` step.
 A line whose every note is left out is dropped with its notes kept fresh, and so is a line refused over a live agent;
@@ -3275,6 +3279,7 @@ While the module runs and no triage agent is in flight, the dobby also hands it
 a sweep line over the notes triage did not take,
 which starts one: a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
 A sweep line skips a Sketch, a dossier, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
+a `user` note or setup step, a note that can wait for its project's goal,
 a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
 It also skips a note that waits for the agent that filed it, one triage does not cover included.
@@ -3384,7 +3389,7 @@ the hold's reason names the step,
 and the relay files one user note on the board, which the board admits from the relay alone.
 The dobby has the relay take up such a halt on each probe tick too, so a hand-back that never reached it files the note.
 The note names the step and the commands that close the note, lift the hold and resume the run.
-Under an approved goal every halt stamped `settle: operator` gets such a note in place of its post.
+Under an approved goal every halt stamped `settle: operator` gets such a note in place of its post, and of the commands it names only the one that closes it.
 The note then stands in the goal's project and holds it, and the orch resumes the run once the note is closed.
 The board-tidy agent removes no note: at every level its report lists, under `## Removals`,
 each note whose whole work a landed task's commit already did,
@@ -3568,7 +3573,7 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   the reed view takes the foreground.
   A `.lym/lymrun.cmd` launcher makes it one click.
 - `reed`, `shuttle`, and `loom` each have a user-facing `lym <module>` CLI.
-  `lym shuttle run|open|agent|join|manifest|state|await|await-forks`
+  `lym shuttle run|open|agent|manifest|state|await|await-forks`
   lets an operator or another process drive one agent standalone.
   `burler` is composed by loom's own review segments (`lym burler run` is a debug-only wrapper, not a product verb),
   and `proc` alone is an internal library with no CLI of its own.

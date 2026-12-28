@@ -30,7 +30,7 @@
 // While live peers exist, a farm that names another peer is closed.
 // A connected farm that lacks the toolchain of a farm language of the hub, as the anchor worktree resolves it,
 // is sent this machine's distribution of it, and the packages of `gate.farm.packages`.
-// Those languages are the ones the hub's tiers name and the ones `gate.farm.toolchains` adds.
+// Those languages are the ones `gate.languages` lists and the ones `gate.farm.toolchains` adds.
 // The listener runs until SIGINT or SIGTERM.
 // It drains before it exits: it refuses new runs, and it ends once no run is active and no release install
 // is under way.
@@ -73,7 +73,7 @@
 // That is the row `gate.tiers.<tier>.scoper` names, or else the one language `gate.languages` lists.
 // It gets the dependencies its worktree names in that language that the farm lacks; this machine fetches and sends them.
 // A tier whose toolchain or dependencies this machine cannot read stays here, and the tiers of other languages still go.
-// The other languages the hub's tiers name, and those in `gate.farm.toolchains`, are sent beside the run's own.
+// The other languages `gate.languages` lists, and those in `gate.farm.toolchains`, are sent beside the run's own.
 // Such a language that this machine cannot read or send goes without, with a warning.
 // While the farm machine is throttled, the tier runs with the throttle's parallel.
 // Otherwise it runs with its `gate.farm.tier_parallel` entry for the farm machine, or else the farm's own thread count.

@@ -47,7 +47,8 @@ It carries `state: "running"`, empty `history`, and a `product` with only `slug`
 ```jsonc
 {
   "current_producer": "Preflight",             // Shed-owned: which producer this run is at; empty in a fresh seed, the run's start
-  "state": "running",                          // Shed-owned: running | paused | done | blocked | awaiting | failed
+  "state": "running",                          // Shed-owned: running | paused | done | blocked | awaiting | failed | cancelled
+    // a finished cancel writes cancelled; Shed itself never does
   "error": "",                                 // Shed-owned: human-readable detail for a failed, blocked or awaiting halt
     // awaiting is a review segment's escalation to the parent at its Bouncer row
     // a blocked halt carries the producer's own stuck reason, or "stuck with no OnStuck target" when it supplied none
@@ -179,24 +180,29 @@ Batten's Run-Shed row reads that clause and re-steps a failed child left so, onc
 The waits are read in order:
 
 1. a gate wait, read from the worktree's live gate wait records, which each gate caller writes while it waits for a gate slot;
-2. a parent lock wait or a wait for a held landing,
+2. a dialog wait, read from the run's agent sessions, one of which waits on a dialog;
+3. a parent lock wait or a wait for a held landing,
    read from the one record a landing row writes while it waits for either;
-3. a push lock wait, read from the record a landing row's task-branch push writes while it retries a busy push lock;
-4. a verify, read from the verify marker, running, waiting for a gate slot or waiting for the farm;
-5. a shuttle wait, read from the run's wait marker (a gate entry or the background-shell wait).
+4. a push lock wait, read from the record a landing row's task-branch push writes while it retries a busy push lock;
+5. a verify, read from the verify marker, running, held by a pause, waiting for a gate slot or waiting for the farm;
+6. a shuttle wait, read from the run's wait marker (a gate entry or the background-shell wait).
 
-A gate wait does not hide the others: its note is followed, after `; `, by the first other wait with a live pid.
+A gate wait does not hide the others: its note is followed, after `; `, by the first other wait that is live.
 
 The value is one line.
 A gate wait renders `<producer>: <site> waiting for a gate slot <elapsed>`, one clause per live record, oldest first and joined with `; `.
 A single `(holders: <worktree> <site>, ...)` clause follows the last one.
 For example:
 `Plan-Write: lym gate test ./internal/foo waiting for a gate slot 2m (holders: /hub/other lym gate test ./internal/bar)`.
+A dialog wait renders `<producer>: <strand> waits on a dialog <elapsed>`.
+Its elapsed is measured from the session's newest ask.
 A running verify or shuttle wait renders `<producer>: <what> running <elapsed> (<detail>)`.
 For example:
 `Code-Burler-Fix: verify running 6m (attempt 2; lym gate test --wait --gate code-burler-fix)`.
 A verify waiting for a gate slot renders `<producer>: verify waiting for a gate slot <elapsed> (<site>; holders: <worktree> <site>, ...)`.
 Its elapsed is measured from the wait start.
+A verify held by a pause renders `<producer>: verify held by a pause <elapsed> (<site>)`.
+Its elapsed is measured from the start of the hold.
 A verify the farm gave no verdict renders `<producer>: verify waiting for the farm <elapsed> (<site>)`.
 Its elapsed is measured from the start of the current pause.
 A parent lock wait renders `<producer>: waiting for the parent lock on <branch> held by <slug> <elapsed>`.
@@ -218,7 +224,9 @@ and a note from the waits above replaces it.
 `lym loom status --watch` appends the same note to its line.
 It decides whether a poll prints by the note with every `<elapsed>` left out,
 so a wait whose elapsed time alone grows prints no new line.
-The note is read from the markers, the wait records, the parent lock and push lock wait records and the round store.
+The note is read from the markers, the wait records,
+the records and session events of the run's agent sessions,
+the parent lock and push lock wait records and the round store.
 It is never read from the status file, so the file's schema above is unchanged.
 It is display only: no Go decision reads it.
 

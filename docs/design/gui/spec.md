@@ -80,9 +80,9 @@ served as plain files with no Node build step.
 - H2: one square per gate slot, filled when held; waiters and the farm's state follow.
 - H3: a dot per daemon, green when alive and red when not; `beams 2/2` counts beams whose dobby and orch are both alive.
   A click opens the beam list.
-- Autonomy: a switch in the top row between `off` and `on`, the root orch's `beam.autonomy`.
+- Autonomy: a switch between `off` and `on` for the prime and for each local beam with an orch,
+  that worktree's `beam.autonomy`; a beam's switch also offers `inherit`.
   A click writes the level as reed's status-bar buttons do, then redraws the switch from the setting.
-  A beam's own level is set in the beam list.
 - H4: per Claude account, a bar for the five-hour and the seven-day window.
   The bar turns amber past 80 % and red at 100 % or while the account is blocked.
   Hovering it shows its percentage, `resets_at` and `blocked_until`.
@@ -252,7 +252,3 @@ A session shows its time from start to end in place of its active time, since a 
 | run-halts | 4×2, its only size | 4×2 |
 | run-records | 3×2, without part and round counts | 4×2, 3×2 |
 | board | 6×4, with every column | 12×11, 6×4 |
-| cost-daily | 4×2, without totals over the bars and the legend | 8×3, 4×2 |
-| cost-live | 3×2, without the unknown-cost list | 4×3, 3×2 |
-| cost-landed | 5×2, without recipe and lines | 7×3, 5×2 |
-| cost-run | 4×2, without the token split and session rows | 5×3, 4×2 |

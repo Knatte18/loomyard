@@ -79,7 +79,7 @@ A later card naming the member by its old glyph therefore runs in a later batch.
 
 A `csharp` plan that names no Go code skips the checks that read Go source or the Go toolchain,
 and in one that does they leave the C# refs alone:
-`verify-nested-module`, `verify-module-wide`, `verify-package-missing`;
+`verify-nested-module`, `verify-package-missing`;
 the `.go` file-unit rule of `handle-malformed`;
 `delete-before-reference`, `caller-uncovered`, `rename-leaves-test`;
 `test-tier-unstated`, `seam-test-unlisted`, `doc-go-unlisted`;

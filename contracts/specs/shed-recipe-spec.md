@@ -134,7 +134,7 @@ A round whose fixer handed a `design` finding to the parent escalates first with
 Where `operator_settles_setting` is not true,
 a round holding a `decision`-class or handed finding whose judgment is refused escalates with cause `decision` too,
 with the refusal in its brief.
-The shipped Code-Review rows name it.
+The shipped Code-Review rows name `blocking_escalates`.
 A `Bouncer` row's optional `operator_settles_setting` key names a `module.key` setting holding a boolean, false when the key is absent.
 When true, no escalation of the segment awaits the run's parent:
 an escalated round is accepted at once, and `carry_over` files what it leaves open in the decision record,

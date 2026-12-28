@@ -348,7 +348,7 @@ A button is disabled, with the refusal as its tooltip, in these cases of the run
 `resume` when the act rule refuses it;
 `pause` and `goto` while the run has no loom run yet;
 `goto` while the loom run is running, unless the run is parked, or once it is done;
-and `decision` while `Discussion-Write` runs.
+and `decision` while `Discussion-Write` or `Goal-Approval` runs.
 A refusal that depends on what is entered, such as of a decision once Code-Review has closed the scope,
 shows when the verb answers.
 Every action but `cancel` is disabled while the run's task worktree does not stand on this machine,

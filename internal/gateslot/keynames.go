@@ -74,7 +74,7 @@ const FarmEnabledKey = "farm.enabled"
 // FarmPackagesKey is the gate.yaml key of the OS packages a tier run of the hub needs on the farm.
 const FarmPackagesKey = "farm.packages"
 
-// FarmToolchainsKey is the gate.yaml key of the languages no tier names whose toolchains a farm run needs on PATH.
+// FarmToolchainsKey is the gate.yaml key of the languages beyond gate.languages whose toolchains a farm run needs.
 const FarmToolchainsKey = "farm.toolchains"
 
 // FarmStorageKey is the gate.yaml key of where a farm keeps the hub's files: on its disk or in its RAM.
