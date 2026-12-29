@@ -52,7 +52,7 @@ Between the steps lym checks what came out.](docs/architecture/figures/one-task.
 A task lands in one of two ways:
 
 - **Through a pull request** on GitHub, which you comment on and approve. This is the default there.
-- **Straight into its parent branch**, once the reviews and tests are done.
+- **Straight into its parent branch**, once its tests pass and any review is done.
 
 Most tasks take a shorter way than the figure: [the recipes](docs/guides/how-a-task-runs.md#recipes).
 
