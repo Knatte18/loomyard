@@ -51,13 +51,14 @@ func (Reader) SelectsBelow(file string) bool {
 
 // TestSide reports whether rel is test-side: row names it a test file, or it is a conftest file.
 // It is too when it lies under a test directory of row.
-// A test directory is one whose name ends in one of row's test directory suffixes, and every file under it counts.
+// A test directory is one whose name ends in one of row's test directory suffixes, or one called __snapshots__.
+// Every file under it counts.
 func (Reader) TestSide(row langtable.Row, rel string) bool {
 	if row.IsTestFile(rel) || path.Base(rel) == ConftestName {
 		return true
 	}
 	return slices.ContainsFunc(strings.Split(path.Dir(rel), "/"), func(dir string) bool {
-		return slices.ContainsFunc(row.Plan.TestFiles.DirSuffixes, func(suffix string) bool { return strings.HasSuffix(dir, suffix) })
+		return dir == importimpact.SnapshotDirName || slices.ContainsFunc(row.Plan.TestFiles.DirSuffixes, func(suffix string) bool { return strings.HasSuffix(dir, suffix) })
 	})
 }
 

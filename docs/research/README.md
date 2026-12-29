@@ -121,7 +121,7 @@ and leaves the rest of the report as it was.
 - [python](bug-hunt-languages-2026-12/python.md) — faults in how lym handles ordinary Python projects, from setup to landing, with twenty-two filed as bug notes, two in quarry, those left unfiled and what was tried without a fault.
   Outcome: open; nothing has yet acted on the study.
 - [typescript](bug-hunt-languages-2026-12/typescript.md) — faults in the support for TypeScript projects, from setup to landing, with the eighteen filed as bug notes, three in quarry, what was tried without a fault and what was not tried.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `ts-scope-misses-package-names`, `ts-scope-misses-vitest-loaders`, `ts-scope-byte-order-mark` and `red-first-base-snapshot` are fixed; the other fourteen filed faults and the three in quarry are not yet acted on.
 
 ## burler — review rounds, lenses and fixers
 

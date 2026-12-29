@@ -67,7 +67,7 @@ func newReader(worktree, dir string, tracked importimpact.TrackedFiles, row lang
 	if reason := configs.otherPathsReason(dir, tracked, row); reason != "" {
 		return reader, reason
 	}
-	return reader, packageReason(worktree)
+	return reader, packageReason(worktree, dir, tracked, row)
 }
 
 // withTreeFallback returns derived, or the Whole Scope with fallback when fallback is set and derived narrows.

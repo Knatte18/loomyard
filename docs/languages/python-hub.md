@@ -147,7 +147,7 @@ The checkout keeps the head's text of:
 - each changed test file and `conftest.py`;
 - each changed file in a test-side directory.
 
-A test-side directory is one whose name ends in `tests`, with every directory below it.
+A test-side directory is one whose name ends in `tests` or is `__snapshots__`, with every directory below it.
 Every other changed file keeps the base's text.
 The worktree's `.venv` is linked into the checkout, so red-first runs no build step there.
 The tier needs `{targets}` in its command and `gate.tiers.<tier>.results` junit.

@@ -33,7 +33,8 @@ It runs no compiler and no vitest, and reads no vitest configuration.
 The row's source files are `.ts`, `.tsx`, `.mts` and `.cts`, and a `.d.ts` file is a `.ts` file.
 A test file is one whose name ends in `.test` or `.spec` and a source extension, vitest's default.
 The derivation reads the string specifiers of `import ... from`, `export ... from`, a side-effect `import '...'`,
-and `import(...)` and `require(...)` with one literal argument.
+and the literal first argument of `import(...)`, `require(...)`, `vi.importActual(...)` and `vi.importMock(...)`.
+A file that calls `import.meta.glob(...)` imports every file below the directory its pattern names before a wildcard.
 A relative specifier resolves as TypeScript's `bundler` module resolution does,
 and a bare specifier that matches a `paths` pattern of the tier's `tsconfig.json` resolves through its targets.
 With `baseUrl` set, a bare specifier also resolves against it.
@@ -47,9 +48,12 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 
 - a changed `package.json`, `tsconfig.json` or runner configuration,
   which is `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`;
+- a changed file below a `__mocks__` directory;
 - a `tsconfig.json` chain of the tier that extends a package or names a file the reader cannot read;
 - a `tsconfig*.json` in the tier's `dir` or below it that sets `paths` or `baseUrl`, beside the tier's own chain;
-- a worktree whose root `package.json` sets `imports` or `workspaces`.
+- a `package.json` at the worktree root, in the tier's `dir` or below it that sets `imports` or `workspaces`,
+  sets both `name` and `exports`, or has a `file:` or `link:` dependency;
+- a `package.json` below the tier's `dir` that sets `main`, `module` or `exports`.
 
 A diff whose paths are all inert is the empty scope, and one that selects no test file runs no test.
 In a hub of several languages, a changed source file of another one is skipped, as [the languages page](README.md#what-a-change-runs-in-each-language) says.
@@ -58,7 +62,7 @@ A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 The scope `own` runs as scope `diff`.
 
 Bound: the closure misses a file reached only through a computed specifier or a vitest `setupFiles` entry,
-a file a test reads by path, a test file outside the row's names,
+a file that only a file below a `__mocks__` directory imports, a file a test reads by path, a test file outside the row's names,
 and an alias declared only in Vite's `resolve.alias`.
 The landing gates run the whole suite, which catches what the closure misses.
 
@@ -184,7 +188,7 @@ It runs them once per tier of the gate key that holds `{targets}` and has counte
 A tier takes the changed files under its `dir`, relative to it, and a tier whose `dir` holds none runs nothing.
 
 The checkout keeps the head's text of each changed test-side file:
-a test file, or any file under a directory named `test`, `tests` or `__tests__`.
+a test file, or any file under a directory named `test`, `tests`, `__tests__`, `__snapshots__` or `__mocks__`.
 Every other changed file keeps the base's text.
 The worktree's `node_modules` is linked into the checkout, from the worktree root and from each tier's `dir`.
 When neither the worktree root nor a tier's `dir` holds a `node_modules`,

@@ -26,7 +26,7 @@
 // and the scan skips such a directory.
 // No Python source file forces a whole run of itself; a changed `pyproject.toml` or `uv.lock` does as a non-source path.
 // The test side of a diff is a test file of the row, a `conftest.py`,
-// and every file under a directory whose name ends in one of the row's test directory suffixes.
+// and every file under a directory whose name ends in one of the row's test directory suffixes or is `__snapshots__`.
 //
 // DeriveCards derives from a plan's card seeds.
 // A seed's file is a changed file; a seed's dotted module names every scanned file an absolute import of it names.

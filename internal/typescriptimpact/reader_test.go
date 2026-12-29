@@ -36,6 +36,11 @@ func TestReader_Imports(t *testing.T) {
 			want:   []string{"./polyfill"},
 		},
 		{
+			name:   "ImportAfterAByteOrderMark",
+			source: "\ufeffimport { a } from './a'\n",
+			want:   []string{"./a"},
+		},
+		{
 			name:   "LiteralDynamicImportAndRequire",
 			source: "const m = await import('./lazy');\nconst r = require(\"./cjs\");\nimport x = require('./eq');\n",
 			want:   []string{"./lazy", "./cjs", "./eq"},
@@ -44,6 +49,12 @@ func TestReader_Imports(t *testing.T) {
 			name:   "TemplateArgumentWithNoSubstitution",
 			source: "const m = await import(`./tpl`);\nconst r = require(`./cjs`);\n",
 			want:   []string{"./tpl", "./cjs"},
+		},
+		{
+			name: "VitestLoadersOfTheRealAndTheMockedModule",
+			source: "const a = await vi.importActual('./a');\nconst b = await vi.importActual<typeof import('./t')>('./b');\n" +
+				"const c = await vi.importMock<{ f: () => void }>(`./c`);\nawait vi.importActual(name);\n",
+			want: []string{"./a", "./b", "./t", "./c"},
 		},
 		{
 			name:   "JSXClosingTagOpensNoRegularExpression",
@@ -121,6 +132,8 @@ func TestReader_TestSide(t *testing.T) {
 		{"test/helpers/setup.ts", true},
 		{"tests/fixtures/data.json", true},
 		{"src/__tests__/util.ts", true},
+		{"src/__snapshots__/math.test.ts.snap", true},
+		{"src/__mocks__/api.ts", true},
 		{"src/math.ts", false},
 		{"src/testing/util.ts", false},
 	}

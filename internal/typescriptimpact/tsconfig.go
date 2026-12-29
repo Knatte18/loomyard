@@ -1,14 +1,11 @@
 // tsconfig.go reads the tier's tsconfig.json chain into the paths a bare specifier resolves through.
-// It also reads the settings of the other tsconfig files and the root package.json that make a derivation run whole.
+// It also reads the settings of the other tsconfig files that make a derivation run whole.
 
 package typescriptimpact
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,18 +23,10 @@ const (
 	// tsconfigPrefix and jsonExtension bound the base name of any TypeScript configuration, such as tsconfig.build.json.
 	tsconfigPrefix = "tsconfig"
 	jsonExtension  = ".json"
-	// packageJSONName is the base name of the worktree's root package manifest.
-	packageJSONName = "package.json"
 )
 
 // configDirTemplate is the text TypeScript replaces in a path setting with the directory of the configuration it builds.
 const configDirTemplate = "${configDir}"
-
-// packageWholeKeys are the root package.json keys that make a derivation run whole.
-var packageWholeKeys = []string{"imports", "workspaces"}
-
-// utf8BOM is the byte order mark a JSON file may open with.
-var utf8BOM = []byte("\xef\xbb\xbf")
 
 // tsconfigFile is the part of a tsconfig file the reader reads.
 type tsconfigFile struct {
@@ -230,28 +219,6 @@ func (c *configReader) otherPathsReason(dir string, tracked importimpact.Tracked
 		return fmt.Sprintf("scan failed: %v", err)
 	}
 	return reason
-}
-
-// packageReason returns the reason a derivation runs whole when worktree's root package.json sets imports or workspaces.
-// An absent package.json gives none, and one it cannot read gives that as the reason.
-func packageReason(worktree string) string {
-	data, err := os.ReadFile(filepath.Join(worktree, packageJSONName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
-	var fields map[string]json.RawMessage
-	if err == nil {
-		err = json.Unmarshal(bytes.TrimPrefix(data, utf8BOM), &fields)
-	}
-	if err != nil {
-		return fmt.Sprintf("cannot read %s: %v", packageJSONName, err)
-	}
-	for _, key := range packageWholeKeys {
-		if _, set := fields[key]; set {
-			return fmt.Sprintf("%s sets %s", packageJSONName, key)
-		}
-	}
-	return ""
 }
 
 // readJSONC decodes the file at file into into, reading it as JSON with comments and trailing commas, as tsconfig allows.

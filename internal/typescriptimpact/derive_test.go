@@ -136,6 +136,57 @@ func TestDeriveChanges(t *testing.T) {
 			want:    Scope{},
 		},
 		{
+			name:    "ChangedMock_Whole",
+			changed: []string{"web/src/__mocks__/api.ts"},
+			want:    Scope{Whole: true, Fallback: "web/src/__mocks__/api.ts forces a whole run"},
+		},
+		{
+			name: "GlobImports_SelectTheTestsWhosePatternsCanMatch",
+			extra: map[string]string{
+				"web/src/all.ts":           "export const all = (import.meta as any).glob(['./parts/*.ts', '!./parts/skip.ts'], { eager: true })\n",
+				"web/src/parts/math.ts":    "export const part = 1\n",
+				"web/test/all.test.ts":     "import { all } from '../src/all'\n",
+				"web/test/based.test.ts":   "const parts = import.meta.glob('./*.ts', { base: '../src/parts' })\n",
+				"web/test/helpers.test.ts": "const helpers = import.meta.glob('./helpers/*.ts')\n",
+				"web/test/rooted.test.ts":  "const parts = import.meta.glob<{ part: number }>('/src/{parts,lib}/**/*.ts')\n",
+			},
+			changed: []string{"web/src/parts/math.ts"},
+			want:    Scope{Files: []string{"test/all.test.ts", "test/based.test.ts", "test/rooted.test.ts"}},
+		},
+		{
+			name:    "ImportsInTheTierDir_Whole",
+			extra:   map[string]string{"web/package.json": `{"imports": {"#lib/*": "./src/lib/*.ts"}}`},
+			changed: []string{"web/src/lib/math.ts"},
+			want:    Scope{Whole: true, Fallback: "web/package.json sets imports"},
+		},
+		{
+			name:    "PackageThatCanImportItselfByName_Whole",
+			extra:   map[string]string{"web/package.json": `{"name": "web", "exports": "./src/lib/index.ts"}`},
+			changed: []string{"web/src/lib/math.ts"},
+			want:    Scope{Whole: true, Fallback: "web/package.json sets name and exports"},
+		},
+		{
+			name:    "FileDependency_Whole",
+			extra:   map[string]string{"package.json": `{"dependencies": {"zod": "^4.0.0", "shared": "file:./shared"}}`},
+			changed: []string{"web/src/lib/math.ts"},
+			want:    Scope{Whole: true, Fallback: "package.json has a local directory in its dependencies"},
+		},
+		{
+			name:    "MainOfAFolderBelowTheTierDir_Whole",
+			extra:   map[string]string{"web/src/lib/package.json": `{"main": "./math.ts"}`},
+			changed: []string{"web/src/lib/math.ts"},
+			want:    Scope{Whole: true, Fallback: "web/src/lib/package.json sets main"},
+		},
+		{
+			name: "PackageFilesThatNameNoFileOfTheTree_Narrow",
+			extra: map[string]string{
+				"web/package.json":         `{"name": "web", "main": "./src/lib/index.ts", "dependencies": {"zod": "^4.0.0"}}`,
+				"web/src/lib/package.json": `{"type": "module"}`,
+			},
+			changed: []string{"web/src/lib/math.ts"},
+			want:    Scope{Files: mathTests},
+		},
+		{
 			name: "BaseSharedByAnExtendsList_AppliesAgainThroughTheLaterEntry",
 			extra: map[string]string{
 				"web/tsconfig.json": `{"extends": ["./a", "./b"]}`,
