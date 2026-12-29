@@ -198,6 +198,9 @@ tiers:
 `gate.tiers.<tier>.all_targets` is what a whole run puts in `{targets}`,
 as filters that vitest matches against test file paths.
 List the directories that hold the project's tests.
+After a whole run the call names on stderr the directories of test files that no declared tier's filters match,
+with the `lym config gate` call that adds them.
+For a path that holds a space, the line names the key to change instead.
 
 `gate.tiers.<tier>.results` junit makes the gate put `--reporter=default --reporter=junit --outputFile.junit=<file>`
 at the front of the tier's `{args}`, so vitest writes the JUnit file and keeps its console output.
@@ -205,6 +208,7 @@ The gate then reads the run's counts and failed tests from that file.
 A call whose own words hold `--outputFile` is refused, since the gate owns the option.
 A narrowed scope's invocation also gets `--passWithNoTests`,
 so a share the tier's include globs do not match passes with zero tests.
+On this machine the call then names the share's files on stderr.
 A whole run that finds no test passes only while the tier's `dir` holds no file named as a test,
 as in a new project; otherwise it fails, since its targets then match none of the test files.
 

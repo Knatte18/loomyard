@@ -468,8 +468,8 @@ const forbiddenNoticeChars = forbiddenSteerChars + "\n\r"
 
 // gateRuleAnswers is the part of the gate rule that says what two answers of a gate call mean.
 // Each of its sentences ends in a period.
-// A result for a tree changed during the run, or for a project that skipped its tests, passes with nothing checked.
-const gateRuleAnswers = " A result whose stderr says the tree changed since the run started is for the earlier tree, so run the same command again for the current one. A gate line saying a tier ran no test of a project means the project skipped its own tests, and the pass covers none of them: when your change needs those tests, take the way forward that line names."
+// A result for a tree changed during the run, or for a project that ran no test, checks nothing of what it was run for.
+const gateRuleAnswers = " A result whose stderr says the tree changed since the run started is for the earlier tree, so run the same command again for the current one. A gate line saying a tier ran no test of a project means none of the tests of that project ran, so a pass covers none of them: when your change needs those tests, take the way forward that line names."
 
 // Rows returns a fresh slice of the shell guard rows in table order.
 // foreground is the engine's phrase for running a long command in the foreground.

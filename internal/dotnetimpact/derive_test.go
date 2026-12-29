@@ -69,6 +69,21 @@ func TestDeriveCards(t *testing.T) {
 			}}},
 		},
 		{
+			name: "RazorComponent_PassesTheTypesItNamesOn",
+			extra: map[string]string{
+				"cs/Lib/Counter.razor":        "@inject Circle Shape\n<p title=\"it's @Shape\">Don't @(new Circle())</p>\n",
+				"cs/Lib.Tests/CircleTests.cs": "namespace Lib.Tests; class CircleTests : BunitContext { [Fact] public void M() { Render<Counter>(); } }",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want:  circleScope(),
+		},
+		{
+			name:  "FileOfTopLevelStatements_Whole",
+			extra: map[string]string{"cs/Lib/Program.cs": "Run();"},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Program.cs", File: "cs/Lib/Program.cs"}},
+			want:  Scope{Whole: true, Fallback: "cs/Lib/Program.cs declares no type"},
+		},
+		{
 			name: "InertSeedDroppedBesideRealOne",
 			seeds: []planparser.Seed{
 				{Ref: "docs/readme.md", File: "docs/readme.md"},

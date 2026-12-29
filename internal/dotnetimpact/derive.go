@@ -1,4 +1,4 @@
-// derive.go declares the entry points of the derivation, DeriveDiff and DeriveCards, and the tree scan they share.
+// derive.go declares the package's entry points DeriveDiff, DeriveCards and TestProjects, and the tree scan they share.
 
 package dotnetimpact
 
@@ -104,9 +104,16 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 			if !inside {
 				return wholeScope(fmt.Sprintf("%s lies outside %s", target.File, dir)), nil
 			}
-			if _, err := os.Stat(filepath.Join(worktree, filepath.FromSlash(target.File))); err == nil {
+			data, err := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(target.File)))
+			switch {
+			case err == nil:
+				if parseSource(target.File, data).declaresNothing() {
+					return wholeScope(noTypeReason(target.File)), nil
+				}
 				s.Files[rel] = true
-			} else if len(target.Names) == 0 {
+			case !os.IsNotExist(err):
+				return readFallback(ctx, err)
+			case len(target.Names) == 0:
 				return wholeScope(fmt.Sprintf("%s is absent from the working tree and names no type", target.File)), nil
 			}
 		}
@@ -121,6 +128,26 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 		return Scope{}, nil
 	}
 	return scanAndNarrow(worktree, dir, s), nil
+}
+
+// TestProjects returns the `.csproj` files under dir whose project holds a non-abstract test class, in path order.
+// dir is relative to worktree, and the paths are relative to dir.
+// A test class with no single `.csproj` in the nearest directory above it that holds one counts for no project.
+func TestProjects(worktree, dir string) ([]string, error) {
+	files, projects, err := readTree(filepath.Join(worktree, filepath.FromSlash(dir)))
+	if err != nil {
+		return nil, err
+	}
+	sources, index := parseSources(files), newProjectIndex(projects)
+	classes, byName := declaredClasses(sources)
+	holding := map[string]bool{}
+	for _, ref := range classes {
+		owners := index.nearest(sources[ref.file].Rel)
+		if len(owners) == 1 && !ref.decl.Abstract && isTestClass(ref.decl, byName, map[string]bool{}) {
+			holding[owners[0]] = true
+		}
+	}
+	return sortedKeys(holding), nil
 }
 
 // scanAndNarrow returns the Scope that s selects in the tier's tree at dir, relative to worktree.
@@ -153,9 +180,15 @@ func relativeToDir(dir, rel string) (string, bool) {
 // declaredInEitherVersion returns the names of the types and extension members the C# file declares.
 // It reads the base version and the working tree, so the names include a renamed or deleted one.
 // An attribute class counts under its short name too.
-// A missing version declares none.
-// reason is non-empty, and err is nil, when neither version declares a type.
+// A version with top-level statements declares `Program` too, and a missing version declares none.
+// reason is non-empty, and err is nil, when neither version declares a type or an extension member.
 func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (names []string, reason string, err error) {
+	declaresNothing := true
+	add := func(data []byte) {
+		source := parseSource(file, data)
+		names = append(names, source.declaredNames()...)
+		declaresNothing = declaresNothing && source.declaresNothing()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
@@ -171,22 +204,22 @@ func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (
 		if err != nil {
 			return nil, "", err
 		}
-		names = parseSource(file, []byte(content)).declaredNames()
+		add([]byte(content))
 	}
 	data, readErr := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(file)))
 	switch {
 	case readErr == nil:
-		names = append(names, parseSource(file, data).declaredNames()...)
+		add(data)
 	case !os.IsNotExist(readErr):
 		return nil, "", readErr
 	}
-	if len(names) == 0 {
-		return nil, fmt.Sprintf("%s declares no type", file), nil
+	if declaresNothing {
+		return nil, noTypeReason(file), nil
 	}
 	return names, "", nil
 }
 
-// readTree returns the text of every `.cs` file under dir by its path, which is relative to dir and slash-separated.
+// readTree returns the text of every `.cs` and `.razor` file under dir by its slash path relative to dir.
 // It lists every `.csproj` in path order.
 // It skips build output, git, scratch and record directories below dir, and a link to a file that does not exist.
 func readTree(dir string) (files map[string][]byte, projects []string, err error) {
@@ -207,7 +240,7 @@ func readTree(dir string) (files map[string][]byte, projects []string, err error
 		}
 		rel = filepath.ToSlash(rel)
 		switch path.Ext(rel) {
-		case ".cs":
+		case ".cs", razorExtension:
 			data, err := os.ReadFile(p)
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil

@@ -105,7 +105,7 @@ const (
 
 // The texts on a project that ran no test, in the list of a writer that runs the gate and of one whose gate has a fixer.
 const (
-	ungatedSkippedProject = "bar the way forward a gate line names for a project that skipped its own tests"
+	ungatedSkippedProject = "bar the way forward a gate line names for a project that ran no test"
 	gatedSkippedProject   = "`IsTestProject` condition"
 )
 

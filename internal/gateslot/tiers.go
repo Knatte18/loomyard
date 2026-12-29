@@ -147,7 +147,8 @@ func (t Tier) CounterKind() (langtable.CounterKind, bool) {
 	return langtable.CounterKindNamed(t.Counter)
 }
 
-// NamesEmptyInvocation reports whether a passing run of the tier prints a line naming a project that ran no test.
+// NamesEmptyInvocation reports whether the tier runs projects that may skip their tests or be left unbuilt,
+// so that a passing run of it prints a line naming a project that ran no test.
 func (t Tier) NamesEmptyInvocation() bool {
 	kind, declared := t.CounterKind()
 	return declared && kind.Declaration().NamesEmptyInvocation

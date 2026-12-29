@@ -348,7 +348,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if sc.form == scopeCard && code == 0 {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
-	printLines(request.stderr, languageClosingLines(cfg, plan, sc))
+	printLines(request.stderr, languageClosingLines(cfg, request, plan, reached, sc))
 	return exitAfterSignal(caught, code)
 }
 

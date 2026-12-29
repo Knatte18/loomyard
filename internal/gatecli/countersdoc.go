@@ -53,6 +53,9 @@
 // Work done in the held slots before the command, such as a shared build, is no part of `wait`.
 // The prebuild of a `--copies` run is in neither figure; a run without copies counts it in `wall`.
 // A passing `vstest` invocation that reports no test prints a line to stderr and the log.
+// It fails the run when its project was never restored, since `dotnet test --no-build` then exits 0 without a test.
+// A run on the farm gets neither the line nor the failure.
+// A passing `vitest` or `pytest` invocation of a narrowed share that reports no test prints a line too.
 //
 // The verb writes the run record and log under the board's gate directory inside a hub,
 // so they outlive the worktree; elsewhere it writes them under the worktree's `.lym` gate directory.

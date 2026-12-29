@@ -19,8 +19,8 @@
 3. Test with `lym gate test` after the last edit of each commit: it computes its scope from your changes.
    Commit a step once that run passes, so each commit leaves the tree green.
    Never run a raw test command or a module-wide run
-{{- if .names_empty_invocations}}, bar the way forward a gate line names for a project that skipped its own tests,
-   and check that such a run's summary line reports the tests.
+{{- if .names_empty_invocations}}, bar the way forward a gate line names for a project that ran no test,
+   and when that way forward is a test run, check that its summary line reports the tests.
    When the hub refuses that command, name the skipped tests to your parent, or with no parent in the change description.
 {{- else}}.
 {{- end}}

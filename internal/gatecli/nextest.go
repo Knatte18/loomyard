@@ -37,7 +37,7 @@ const nextestToolConfigName = "nextest-tool.toml"
 // the JUnit counter, with a tool config file written before each invocation.
 // On a farm run, the farm writes that file, from the text the run's request carries.
 func nextestCounterKind() counterKind {
-	kind := junitCounterKind(nextestRunner, nextestResultsWords, nextestOwnedResultsWord, nil, nextestOneTest)
+	kind := junitCounterKind(nextestRunner, nextestResultsWords, nextestOwnedResultsWord, nil, emptyShare{}, nextestOneTest)
 	kind.prepareResults = writeNextestToolConfig
 	kind.farmResults = nextestFarmResults
 	kind.holdsFilterset = nextestHoldsFilterset

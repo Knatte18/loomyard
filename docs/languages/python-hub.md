@@ -132,6 +132,10 @@ tiers:
     timeout_min: 20
 ```
 
+After a whole run the call names on stderr the directories of test files under the tier's `dir`
+that no declared tier's `all_targets` hold, with the `lym config gate` call that adds them.
+For a path that holds a space, the line names the key to change instead.
+
 `gate.tiers.<tier>.results` junit makes the gate put `--junit-xml=<file>` at the front of the `{args}` words.
 The gate then reads the run's counts and failed tests from that file.
 A call whose own words hold `--junit-xml` or `--junitxml` is refused, since the gate owns the option.
@@ -140,6 +144,7 @@ The tier fails when its command exits 0 over a file that records a failure,
 as `coverage run -m pytest {targets} {args}; coverage report` can.
 A tier chooses its tests with pytest markers in its command, such as `-m "not slow"` above.
 A tier whose markers select none of a narrowed scope's tests passes with zero tests.
+On this machine the call then names the share's files on stderr.
 A unittest or doctest suite runs through pytest's own collection.
 
 ## Red-first

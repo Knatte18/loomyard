@@ -67,22 +67,26 @@ type scopeKind struct {
 	// closingLines returns the lines a call prints after its report of runs;
 	// nil when the call prints none.
 	closingLines func(cfg gateslot.Config, runs []tierRun, sc scope) []string
+	// tests finds the language's tests, so that a call can name those no whole run reaches;
+	// its zero value names none, as for a language whose targets take in every test by themselves.
+	tests testPlaces
 }
 
 // scopeKinds holds the gate's code for each scope kind the language table declares.
 var scopeKinds = map[langtable.ScopeKind]scopeKind{
 	langtable.ScopeWhole:               {derive: deriveWholeScope, guardsRefusalIsConfig: true, namesUnrunNestedModules: true},
 	langtable.ScopeGoPackages:          {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true, readsTierTests: true},
-	langtable.ScopeDotnetProjects:      {derive: dotnetShares.derive, diffShare: dotnetShares.diff, wholeAcrossProjects: true, oneTargetPerInvocation: true, closingLines: unrunProjectLines},
-	langtable.ScopePythonTestFiles:     importScopeKind(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff}),
-	langtable.ScopeTypeScriptTestFiles: importScopeKind(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}),
+	langtable.ScopeDotnetProjects:      {derive: dotnetShares.derive, diffShare: dotnetShares.diff, wholeAcrossProjects: true, oneTargetPerInvocation: true, closingLines: unrunProjectLines, tests: dotnetTestPlaces},
+	langtable.ScopePythonTestFiles:     importScopeKind(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff}, importTestPlaces(pythonimpact.Reader{}.DropsDir, pytestRuns)),
+	langtable.ScopeTypeScriptTestFiles: importScopeKind(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}, importTestPlaces(typescriptimpact.Reader{}.DropsDir, vitestRuns)),
 	langtable.ScopeRustCrates:          {derive: rustShares.derive, diffShare: rustShares.diff},
 }
 
 // importScopeKind returns the gate's code for a scope kind that narrows by import closure through derivations.
-func importScopeKind(derivations importDerivations) scopeKind {
+// tests finds the test files of its language.
+func importScopeKind(derivations importDerivations, tests testPlaces) scopeKind {
 	shares := importShares(derivations)
-	return scopeKind{derive: shares.derive, diffShare: shares.diff}
+	return scopeKind{derive: shares.derive, diffShare: shares.diff, tests: tests}
 }
 
 // dirShares are a scope kind's derivations of the share of the tiers that run in one directory.

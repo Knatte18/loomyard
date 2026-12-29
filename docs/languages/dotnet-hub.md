@@ -12,7 +12,7 @@ Project names below are examples, so use the hub's own.
 A computed, `--base` or `--card` scope of a tier of the `dotnet` row
 is the test projects and test classes a change can reach.
 A tier is of that row when `gate.languages` lists `dotnet` alone or the tier's `scoper` names it.
-`internal/dotnetimpact` derives them from C# source alone.
+`internal/dotnetimpact` derives them from C# and Razor source alone.
 It starts from the changed `.cs` files and the types they declare.
 It closes that set over every file whose identifiers name a type already in it.
 It then selects each test class whose file is in the closure.
@@ -34,9 +34,20 @@ A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 
 A call of an extension method, or a use of an extension property, counts as naming the class that declares it.
 An attribute's short name counts too: `[Retry]` names the class `RetryAttribute`.
+Four shapes name or declare a type for more than their own file:
+
+- a `global using static` or a `global using` alias names its type in every file of the project
+- a file of top-level statements declares `Program`, which a test names in `WebApplicationFactory<Program>`
+- a `.razor` file declares the component it is named after, and names every word it holds
+- a non-abstract class with NUnit's `[SetUpFixture]`, its own or inherited,
+  selects every test class of its namespace and those below it,
+  or of its whole project when it has no namespace
 
 Bound: the closure misses a reference that spells neither a type's name nor an extension member's,
 such as a reflection lookup by a computed name or a `foreach` over an extension `GetEnumerator`.
+It also misses a name given only in a `Using` item of an MSBuild file or in an `_Imports.razor`,
+a test written in a `.razor` file,
+and tests that MSTest's `[AssemblyInitialize]` or an xUnit collection fixture named by a string runs around.
 The whole gates catch those, so the gate keys below keep the whole solution at landing.
 
 The `dotnet` scoper plans no guard step and no vet step, and `--guards` is refused in a hub none of whose languages takes Go's gate extras.
@@ -51,7 +62,7 @@ tiers:
   tier0:
     about: fast tests of the whole solution
     command: dotnet test {targets} --no-build {filter} {args}
-    all_targets: NORCE.Models.Tests/NORCE.Models.Tests.csproj NORCE.Models.Gated/NORCE.Models.Gated.csproj
+    all_targets: Models.sln
     counter: vstest
     results: trx
     shared_build: true
@@ -61,6 +72,14 @@ tiers:
 
 `{targets}` renders the selected test project, or for a whole run each word of the tier's `all_targets` in turn,
 since `dotnet test` takes one project or solution file.
+Name the solution file the build step builds in `all_targets`:
+a test project added to the solution then runs at every whole gate with no change to the config.
+A list of projects costs an edit of `all_targets` for each new one,
+and until then its tests run at no whole gate, the landing's included.
+After a whole run the call names on stderr each test project under the tier's `dir` that no declared tier's targets reach,
+directly or through a solution file, a solution filter or a directory, with the `lym config gate` call that adds it.
+When the longer value would not run, as beside an option, the line names the key to change instead.
+The line fails nothing, since a run cannot change the config and a project may be left out on purpose.
 Put options in the `command`, never in `all_targets`:
 a value holding a word that starts with `-`, or a slash switch such as `/p:Name=value`,
 goes into one command, which fails when it names several projects.
@@ -126,6 +145,14 @@ It restores implicitly, so there is no separate restore step:
 NuGet's no-op restore does real work only when a project file or package reference changed.
 The properties on the command make the gated and baseline projects test projects,
 so the tiers' `--no-build` runs find them built.
+A test project the solution does not list is never built, and `dotnet test --no-build` then exits 0 without running a test.
+The gate fails such a run when the project's directory holds no `obj/project.assets.json`,
+and names the `dotnet sln add` call that puts the project in the solution.
+It does not judge a project whose `obj` directory may be moved, such as with `UseArtifactsOutput` or `--artifacts-path`,
+by its build files and what they import, the tier's command, the words after `--` or the names in the tier's `env`.
+An import whose path a build works out counts as one that may move it,
+apart from `$(MSBuildThisFileDirectory)`, which the gate follows, and the search for a `Directory.Build.props` above.
+It does not judge a run on the farm either.
 lym adds no switch to the command, and the words after `--` never reach it.
 Its output passes into the call's output and its own log.
 The step has its own `timeout_min`, counted from the slot hold,

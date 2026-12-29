@@ -33,6 +33,9 @@ type counterKind struct {
 	farmResults func() ([]string, farmwire.ResultsConfig)
 	// shareWords follow the results words in the {args} of an invocation that runs a narrowed share of the tier.
 	shareWords []string
+	// emptyShare words the line on a passing narrowed share that reported no test.
+	// Its zero value is for a kind that gets no such line.
+	emptyShare emptyShare
 	// ownedResultsWord returns the first word of args that sets the results file the gate sets itself.
 	// It returns "" when none does,
 	// and a logger word keeps its value, as `--logger trx;LogFileName=a.trx`.
@@ -65,6 +68,25 @@ type counterKind struct {
 	// It is nil exactly when repeatsRunning is.
 	repeatedTest func(line []byte) string
 }
+
+// emptyShare says why a narrowed share may run no test and what to do about it.
+type emptyShare struct {
+	// cause is a clause naming what makes the runner report no test.
+	cause string
+	// wayForward follows the words "way forward: ".
+	wayForward string
+}
+
+var (
+	pytestEmptyShare = emptyShare{
+		cause:      "as it does when the files hold nothing its config collects, or the options of the run deselect every test",
+		wayForward: "when no other tier runs them, check that the files hold tests the config collects and that neither the tier's command nor the words after \"--\" deselect them all, then re-run the same command",
+	}
+	vitestEmptyShare = emptyShare{
+		cause:      "as it does when the include patterns of its config leave the files out",
+		wayForward: "when no other tier runs them, add the files to those patterns, then re-run the same command",
+	}
+)
 
 // counterKinds holds the gate's code for every counter kind.
 var counterKinds = map[langtable.CounterKind]counterKind{
@@ -101,10 +123,10 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 		passingOutputWords: `--logger "console;verbosity=detailed"`,
 		oneTest:            vstestOneTest,
 	},
-	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil, pytestOneTest),
-	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestOneTest),
+	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil, pytestEmptyShare, pytestOneTest),
+	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestEmptyShare, vitestOneTest),
 	langtable.CounterNextest: nextestCounterKind(),
-	langtable.CounterJUnit:   junitCounterKind(anyCommandRunner, nil, nil, nil, anyCommandOneTest),
+	langtable.CounterJUnit:   junitCounterKind(anyCommandRunner, nil, nil, nil, emptyShare{}, anyCommandOneTest),
 	langtable.CounterExitCode: {
 		build:   func(out io.Writer) counter { return newExitCodeCounter(out) },
 		oneTest: anyCommandOneTest,
@@ -143,13 +165,14 @@ func isSubtestOf(name, parent string) bool {
 // junitCounterKind returns the code of a counter kind that reads the JUnit XML file a test run writes.
 // resultsWords and ownedResultsWord are the test run's own words, and shareWords those of a narrowed share.
 // All three are nil for a test run whose tier command names the file itself.
-// one is how a call names one test of the kind.
-func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string, one oneTest) counterKind {
+// empty words the line on a narrowed share that ran no test, and one is how a call names one test of the kind.
+func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string, empty emptyShare, one oneTest) counterKind {
 	return counterKind{
 		oneTest:          one,
 		build:            func(out io.Writer) counter { return newJUnitCounter(runner, out) },
 		resultsWords:     resultsWords,
 		shareWords:       shareWords,
+		emptyShare:       empty,
 		ownedResultsWord: ownedResultsWord,
 		readInvocation: func(c counter, file string, exit int, holdsTestFile func() bool) int {
 			return c.(*junitCounter).readInvocation(file, exit, holdsTestFile)

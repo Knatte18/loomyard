@@ -153,6 +153,9 @@ var (
 	builtAssemblyExtensions = []string{".dll", ".exe"}
 )
 
+// sharedPropsFile is the build file whose settings every project below its directory takes.
+const sharedPropsFile = "Directory.Build.props"
+
 // unrunProjectLines returns one stderr line per test project of sc that no run of runs reaches, in path order.
 // It considers only the projects selected for runs whose command takes no targets.
 // A run or a tier of another language than cfg's own reaches none.
