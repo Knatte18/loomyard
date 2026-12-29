@@ -351,7 +351,8 @@ each reason it fails:
     reviewer not the diff
   - more than comments and docstrings changed in a source file since HEAD
 A directive comment, such as //go:build or # noqa, counts as code.
-The comment directly above import "C" in a Go file does too.
+The comment directly above import "C" in a Go file does too, as do the >>>
+examples of a Python docstring and the code blocks of a Rust doc comment.
 
 Layout fails no block: check formats each source file of the block in which only
 comments and docstrings changed, with its language's formatter, unless the hub

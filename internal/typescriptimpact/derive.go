@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -49,12 +50,16 @@ func deriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 }
 
 // newReader returns the reader of the tier's tree at dir in worktree.
-// It tries row's source extensions and resolves through the paths and baseUrl of the tier's tsconfig.json chain.
+// The reader tries row's source and runner extensions.
+// It resolves through the paths and baseUrl of the tier's tsconfig.json chain.
 // It also returns the reason the tree's settings make a narrowing derivation run whole, empty when they do not.
 // tracked are the worktree's tracked files.
 func newReader(worktree, dir string, tracked importimpact.TrackedFiles, row langtable.Row) (Reader, string) {
 	treeRoot := filepath.Join(worktree, filepath.FromSlash(dir))
-	reader := Reader{extensions: row.Files.SourceExtensions}
+	reader := Reader{
+		extensions:          slices.Concat(row.Files.SourceExtensions, row.Files.RunnerExtensions),
+		componentExtensions: row.Files.ComponentExtensions,
+	}
 	configs := &configReader{worktree: worktree, visited: map[string]bool{}, extending: map[string]bool{}}
 	tierConfig := filepath.Join(treeRoot, tsconfigName)
 	if _, err := os.Stat(tierConfig); err == nil {
@@ -67,7 +72,7 @@ func newReader(worktree, dir string, tracked importimpact.TrackedFiles, row lang
 	if reason := configs.otherPathsReason(dir, tracked, row); reason != "" {
 		return reader, reason
 	}
-	return reader, packageReason(worktree)
+	return reader, packageReason(worktree, dir, tracked, row)
 }
 
 // withTreeFallback returns derived, or the Whole Scope with fallback when fallback is set and derived narrows.

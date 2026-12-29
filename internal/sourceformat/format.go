@@ -24,7 +24,7 @@ import (
 const toolTimeout = 5 * time.Minute
 
 // formatter is the code behind one formatter kind;
-// a kind that ships no formatter sets neither field.
+// a kind that ships no formatter sets no field, and any other sets one.
 type formatter struct {
 	// source formats one file's bytes in-process.
 	source func(source []byte) ([]byte, error)
@@ -32,6 +32,9 @@ type formatter struct {
 	// Each skip names why some of the files are in no run;
 	// with neither a run nor a skip, nothing is formatted or noted.
 	runs func(root string, files []string) (runs []toolRun, skips []toolSkip)
+	// rewrite formats files of language, slash paths under root, in place.
+	// It returns a note per skip or failure.
+	rewrite func(ctx context.Context, root, language string, files []string) []string
 }
 
 // formatters maps each formatter kind to the code that formats a source file of it.
@@ -41,7 +44,7 @@ var formatters = map[langtable.FormatterKind]formatter{
 	langtable.FormatterRuffFormat:       {runs: ruffRuns},
 	langtable.FormatterNodePackage:      {runs: singleRun(nodePackageTool)},
 	langtable.FormatterDotnetWhitespace: {runs: singleRun(dotnetWhitespaceTool)},
-	langtable.FormatterRustfmt:          {runs: rustfmtRuns},
+	langtable.FormatterRustfmt:          {rewrite: formatCrateFiles},
 }
 
 // toolRun is one run of a formatting program.
@@ -50,8 +53,6 @@ type toolRun struct {
 	// args come before the files.
 	args  []string
 	files []string
-	// throughStdin makes the program run once per file, on the file's text on standard input, with no file argument.
-	throughStdin bool
 }
 
 // toolSkip is why a number of files are left unformatted.
@@ -115,7 +116,8 @@ type languageFiles struct {
 // A file whose extension no row holds, or whose row ships no formatter, is left alone.
 // So is a file of any language under a `testdata` directory.
 // A file an in-process formatter cannot parse is left alone with a note.
-// Files whose program is missing get one note per reason, and a program run that fails gets one;
+// Files whose program is missing get one note per reason,
+// and a program failure that leaves a file of the request unformatted gets one;
 // a failed program's rewrites so far stand.
 // Formatting never fails its caller.
 func Format(ctx context.Context, request Request) Outcome {
@@ -144,11 +146,16 @@ func Format(ctx context.Context, request Request) Outcome {
 	outcome := Outcome{originals: before}
 	for _, group := range groups {
 		code := formatters[group.row.Plan.Formatter]
-		if code.source != nil {
-			outcome.Notes = append(outcome.Notes, formatInProcess(request.Root, group.files, before, code.source)...)
-			continue
+		var notes []string
+		switch {
+		case code.source != nil:
+			notes = formatInProcess(request.Root, group.files, before, code.source)
+		case code.rewrite != nil:
+			notes = code.rewrite(ctx, request.Root, group.row.Name, group.files)
+		default:
+			notes = runTool(ctx, request, group, code)
 		}
-		outcome.Notes = append(outcome.Notes, runTool(ctx, request, group, code)...)
+		outcome.Notes = append(outcome.Notes, notes...)
 	}
 	for _, file := range request.Files {
 		source, held := before[file]
@@ -208,23 +215,24 @@ func runTool(ctx context.Context, request Request, group *languageFiles, code fo
 	runs, skips := code.runs(request.Root, group.files)
 	var notes []string
 	for _, skip := range skips {
-		unformatted := fmt.Sprintf("no %s file was formatted", language)
-		if skip.files < len(group.files) {
-			unformatted = fmt.Sprintf("%d of %d %s files were not formatted", skip.files, len(group.files), language)
-		}
-		notes = append(notes, fmt.Sprintf("%s: %s, so %s", language, skip.reason, unformatted))
+		notes = append(notes, skipNote(language, skip, len(group.files)))
 	}
 	for _, run := range runs {
-		if run.throughStdin {
-			notes = append(notes, formatThroughStdin(ctx, request.Root, language, run)...)
-			continue
-		}
 		words := slices.Concat([]string{run.program}, run.args, run.files)
 		if note := runProgram(ctx, request, language, words); note != "" {
 			notes = append(notes, note)
 		}
 	}
 	return slices.Compact(notes)
+}
+
+// skipNote returns the note that names skip, which left files of the total files of language unformatted.
+func skipNote(language string, skip toolSkip, total int) string {
+	unformatted := fmt.Sprintf("no %s file was formatted", language)
+	if skip.files < total {
+		unformatted = fmt.Sprintf("%d of %d %s files were not formatted", skip.files, total, language)
+	}
+	return fmt.Sprintf("%s: %s, so %s", language, skip.reason, unformatted)
 }
 
 // runProgram runs words, a formatting program and its arguments over files of language.

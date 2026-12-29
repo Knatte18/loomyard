@@ -483,24 +483,23 @@ func isGoToolSource(file string) bool {
 	return !slices.ContainsFunc(strings.Split(dir, "/"), ignoredByGoTool)
 }
 
-// partitionedAnswers returns the targets of answers whose ambiguous candidates
-// no single build environment selects together.
+// partitionedAnswers returns the targets of answers whose ambiguous candidates are one member.
+// Such a member is declared once per constraint set or branch.
 // worktreeRoot is the root the candidate files are read under.
-// An answer whose candidates are not all Go source is not partitioned.
 func partitionedAnswers(worktreeRoot string, answers map[string]quarry.ResolveResult) map[string]bool {
 	partitioned := make(map[string]bool)
 	for target, answer := range answers {
-		if len(answer.Candidates) >= 2 && classifyAmbiguity(candidatesGoSource(answer.Candidates), worktreeRoot, answer.Candidates).Partitioned {
+		if len(answer.Candidates) >= 2 && classifyAmbiguity(worktreeRoot, answer.Candidates).Partitioned {
 			partitioned[target] = true
 		}
 	}
 	return partitioned
 }
 
-// answerSymbols returns the declarations a resolve answer names:
-// the symbols of a found or multipart answer,
-// the candidates of an ambiguous one that partitioned reports partitioned by build constraints,
-// and none for a not_found or any other ambiguous one.
+// answerSymbols returns the declarations a resolve answer names.
+// Those are the symbols of a found or multipart answer.
+// An ambiguous answer names its candidates when partitioned reports that constraint or branch partitions them.
+// A not_found answer and any other ambiguous one name none.
 // readable is false for an answer whose status is none of found, multipart, ambiguous and not_found,
 // a pre-resolution rejection included.
 func answerSymbols(r quarry.ResolveResult, partitioned bool) (symbols []quarry.Symbol, readable bool) {

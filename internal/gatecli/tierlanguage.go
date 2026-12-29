@@ -239,14 +239,16 @@ func inputLine(number int, touched string) string {
 	return fmt.Sprintf("gate test: %s runs whole, since the change touches %s, which %s matches", tierName(number), touched, tierKeyName(tierName(number), tierInputPathsLeaf))
 }
 
-// languageClosingLines returns the closing lines of each of the hub's languages for the call's runs over sc.
-func languageClosingLines(cfg gateslot.Config, runs []tierRun, sc scope) []string {
+// languageClosingLines returns the closing lines of each of the hub's languages for a call of request over sc.
+// planned are the runs the call was to make, and reached those of them it got to.
+func languageClosingLines(cfg gateslot.Config, request testRequest, planned, reached []tierRun, sc scope) []string {
 	var lines []string
 	for _, name := range cfg.HubLanguages() {
 		view := cfg.ViewOf(name)
 		if closingLines := scopeKindOf(view).closingLines; closingLines != nil {
-			lines = append(lines, closingLines(view, runs, sc)...)
+			lines = append(lines, closingLines(view, planned, sc)...)
 		}
+		lines = append(lines, unreachedTestLines(view, request, reached, sc)...)
 	}
 	return lines
 }

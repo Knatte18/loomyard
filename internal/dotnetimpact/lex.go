@@ -9,6 +9,9 @@ import (
 	"unicode/utf8"
 )
 
+// byteOrderMark is the character some editors open a C# file with, which is no part of its code.
+const byteOrderMark = '\uFEFF'
+
 // token is one identifier or one punctuation character of a C# source file.
 type token struct {
 	// text is the identifier without a verbatim `@` prefix, or the one punctuation character.
@@ -74,12 +77,15 @@ func (l *lexer) code(inHole bool) {
 		case c >= '0' && c <= '9':
 			l.skipWord()
 		default:
-			r, _ := utf8.DecodeRuneInString(l.src[l.pos:])
-			if r == '_' || unicode.IsLetter(r) {
+			r, size := utf8.DecodeRuneInString(l.src[l.pos:])
+			switch {
+			case r == byteOrderMark:
+				l.pos += size
+			case r == '_' || unicode.IsLetter(r):
 				start := l.pos
 				l.skipWord()
 				l.tokens = append(l.tokens, token{text: l.src[start:l.pos], ident: true, pos: start})
-			} else {
+			default:
 				l.emitPunct()
 			}
 		}

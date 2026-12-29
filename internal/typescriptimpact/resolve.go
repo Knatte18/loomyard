@@ -28,11 +28,14 @@ const declarationInfix = ".d"
 // indexName is the base name, before its extension, of the file a directory specifier names.
 const indexName = "index"
 
+// globWildcards are the characters that open a wildcard, a set, a group or an escape of a glob pattern.
+const globWildcards = "*?[{(\\"
+
 // resolver resolves the specifiers of a scanned tree's files to the files they name.
 type resolver struct {
 	// files holds the tree's files by slash path from its root.
 	files map[string]bool
-	// extensions are the source extensions a specifier's path is tried with.
+	// extensions are the extensions a specifier's path is tried with.
 	extensions []string
 	// mapping is what a bare specifier resolves through; nil for a tree whose tsconfig sets neither paths nor baseUrl.
 	mapping *pathMapping
@@ -40,7 +43,11 @@ type resolver struct {
 
 // filesOf returns the files imported names.
 // A relative specifier resolves against the importing file's directory, and a bare one through the mapping.
+// A glob pattern names every file below the directory its fixed part spells.
 func (r resolver) filesOf(imported Import) []string {
+	if imported.Glob {
+		return r.filesBelow(globDir(imported))
+	}
 	if isRelative(imported.Specifier) {
 		return r.candidates(path.Join(path.Dir(imported.From), imported.Specifier))
 	}
@@ -54,13 +61,52 @@ func (r resolver) filesOf(imported Import) []string {
 	return found
 }
 
+// filesBelow returns every file of the tree below dir, a slash path from the tree's root.
+func (r resolver) filesBelow(dir string) []string {
+	var found []string
+	for file := range r.files {
+		if dir == "." || strings.HasPrefix(file, dir+"/") {
+			found = append(found, file)
+		}
+	}
+	return found
+}
+
+// globDir returns the slash directory, from the tree's root, that holds every file of the tree the glob pattern matches.
+// It is the part of the pattern before its first wildcard or escape, cut at a slash.
+// A relative pattern starts from the importing file's directory, and one that opens with a slash from the tree's root.
+// For any other pattern, such as one through an alias, it is the tree's root.
+// It is the root too for a pattern that leaves the tree, and for one that holds `..` after its first wildcard.
+func globDir(imported Import) string {
+	pattern := imported.Specifier
+	fixed := pattern
+	if wildcard := strings.IndexAny(pattern, globWildcards); wildcard >= 0 {
+		// A `..` may stand inside a group, where it is no whole path segment.
+		if strings.Contains(pattern[wildcard:], "..") {
+			return "."
+		}
+		fixed = pattern[:wildcard]
+	}
+	fixed = fixed[:strings.LastIndex(fixed, "/")+1]
+	dir := "."
+	if isRelative(pattern) {
+		dir = path.Join(path.Dir(imported.From), fixed)
+	} else if rooted, ok := strings.CutPrefix(fixed, "/"); ok {
+		dir = path.Clean(rooted)
+	}
+	if strings.HasPrefix(dir, "..") {
+		return "."
+	}
+	return dir
+}
+
 // isRelative reports whether specifier is a path relative to the file that names it.
 func isRelative(specifier string) bool {
 	return specifier == "." || specifier == ".." || strings.HasPrefix(specifier, "./") || strings.HasPrefix(specifier, "../")
 }
 
 // candidates returns every file of the tree that target, a slash path from the tree's root, names.
-// Those are the path as written, its extension substitutions, the path with each source extension and its index file.
+// Those are the path as written, its extension substitutions, the path with each tried extension and its index file.
 // The last three also cover their declaration files.
 // A target outside the tree names no file.
 func (r resolver) candidates(target string) []string {

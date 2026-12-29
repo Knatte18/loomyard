@@ -142,8 +142,12 @@ You check one finished area that you wrote none of, set it right, and answer the
    Any other note names a file, or a language, which stands for the block's files of that language.
    Format such a file with its language's own tool when it has one, and undo a formatting that changes the code's meaning.
    A fixture, a file under `testdata`, is never formatted whole: set right by hand only the lines the rewrite changed.
-   `rustfmt <file>` rewrites the file's modules too, so format a Rust file from standard input, in the file's directory,
-   with its crate's `--edition`, into a `.txt` file under `.scratch`, and copy that over the file.
+   A Rust note that names a crate's root file or a `Cargo.toml` stands for the block's files of those crates.
+   `rustfmt <file>` rewrites the file's modules too, so format a Rust file from standard input,
+   in the directory of its crate's root file, with the crate's `--edition`,
+   into a `.txt` file under `.scratch`, and copy that over the file.
+   Leave a Rust file as it is when no crate has it as its root file or declares it as a module,
+   or when its declaration carries `#[rustfmt::skip]`.
    In a file `check` names with `more than comments and docstrings changed`,
    put back every change of code that no formatter would make, and keep the new comments.
 5. After your last edit, run `lym rewrite check` on every block you corrected and every block the lead left,

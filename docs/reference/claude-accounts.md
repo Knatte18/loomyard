@@ -97,8 +97,8 @@ In the prime or a beam it moves the orch instead, as [The orch's account](#the-o
 ## When an account is used
 
 - A fresh launch under `auto` picks an account anew.
-  A resume stays on the account its session ran under,
-  unless that one is no longer registered.
+  A resume stays on the account its session ran under.
+  When that account was not recorded or is no longer registered, the resume settles on one anew.
 - A fresh launch whose letter has no registered number, or whose account holds no login, is refused.
   No launch falls back to `~/.claude` or to another number.
 - On macOS lym cannot see a login in the keychain, so an existing account directory counts as logged in.

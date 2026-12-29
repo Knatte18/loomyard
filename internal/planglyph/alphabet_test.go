@@ -26,17 +26,20 @@ func TestAlphabetCodes_CoverEveryTableAlphabet(t *testing.T) {
 			continue
 		}
 		missing := map[string]bool{
-			"displayName":       code.displayName == "",
-			"declarationOwner":  code.declarationOwner == nil,
-			"renameDeclaration": code.renameDeclaration == nil,
-			"interfaceMethod":   code.interfaceMethod == nil,
-			"resignAccepted":    code.resignAccepted == nil,
-			"resignWay":         code.resignWay == nil,
-			"nameFailureWay":    code.nameFailureWay == nil,
-			"rejectedBodyWay":   !code.namesRejectedBodies && code.rejectedBodyWay == "",
-			"selfGlyphHolds":    code.selfGlyphHolds == nil,
-			"mayDeclareUnread":  code.mayDeclareUnread == nil,
-			"sameOwner":         code.sameOwner == nil,
+			"displayName":        code.displayName == "",
+			"declarationOwner":   code.declarationOwner == nil,
+			"renameDeclaration":  code.renameDeclaration == nil,
+			"interfaceMethod":    code.interfaceMethod == nil,
+			"resignAccepted":     code.resignAccepted == nil,
+			"resignWay":          code.resignWay == nil,
+			"nameFailureWay":     code.nameFailureWay == nil,
+			"rejectedBodyWay":    !code.namesRejectedBodies && code.rejectedBodyWay == "",
+			"selfGlyphHolds":     code.selfGlyphHolds == nil,
+			"mayDeclareUnread":   code.mayDeclareUnread == nil,
+			"sameOwner":          code.sameOwner == nil,
+			"classifyCandidates": code.classifyCandidates == nil,
+			"checkMove":          code.checkMove == nil,
+			"skipComments":       code.skipComments == nil,
 		}
 		for field, isMissing := range missing {
 			if isMissing {

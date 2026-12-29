@@ -1047,6 +1047,73 @@ func TestDaemon_Lifecycle(t *testing.T) {
 				})
 			}
 		}},
+		{"ClientThatMayStartNoDaemonFailsWithAWayForwardAndConnectsToOneStartedMeanwhile", func(t *testing.T, r *rig) {
+			withheld := func() (creelengine.Spawn, error) { return creelengine.Spawn{}, creelengine.ErrStartWithheld }
+			// The waits before the twelve connects are 1, 2 and 4 seconds and then nine of 8 seconds.
+			for timeout, wantWaited := range map[time.Duration]time.Duration{0: 79 * time.Second, 10 * time.Second: 10 * time.Second} {
+				clock := creelfake.NewClock(epoch)
+				waiting := callAsync(creelengine.NewClient(r.geom, externalClaim(), withheld, clock), creelengine.Request{Verb: creelengine.VerbLog}, timeout)
+				done := make(chan struct{})
+				if timeout == 0 {
+					go clock.AutoAdvance(done)
+				} else {
+					// The timeout and the first wait are both armed before the clock moves.
+					clock.AwaitWaits(2)
+					clock.Advance(timeout)
+				}
+				got := result(t, waiting)
+				close(done)
+				if !errors.Is(got.err, creelengine.ErrStartWithheld) || !strings.Contains(got.err.Error(), "way forward: ") {
+					t.Errorf("Call with timeout %v = %v; want ErrStartWithheld with a way forward", timeout, got.err)
+				}
+				if waited := clock.Now().Sub(epoch); waited != wantWaited {
+					t.Errorf("Call with timeout %v gave up after %v; want %v", timeout, waited, wantWaited)
+				}
+			}
+
+			clock := creelfake.NewClock(epoch)
+			waiting := callAsync(creelengine.NewClient(r.geom, externalClaim(), withheld, clock), creelengine.Request{Verb: creelengine.VerbLog}, 0)
+			clock.AwaitWaits(1)
+			// The daemon signals each request it has stored and answered as pending.
+			stored := make(chan struct{}, 2)
+			r.beforeOutcomeWait = func(_, _ func() bool) { stored <- struct{}{} }
+			daemon := r.start()
+			clock.Advance(time.Second)
+			if got := result(t, waiting); got.err != nil {
+				t.Errorf("Call = %v; want it to connect to the daemon another process started", got.err)
+			}
+
+			// Alpha stays busy, so each inject is stored and still waits when its daemon stops.
+			r.del.SetIdle(alpha, false)
+			inject := creelengine.Request{Verb: creelengine.VerbInject, Receiver: alpha, Text: "/clear", Wait: true}
+			// loseDaemon makes the waiting inject, stops the daemon under it and returns what the call ends with.
+			// armed is the number of waits the client holds once it is about to reconnect.
+			loseDaemon := func(daemon *running, timeout time.Duration, armed int) error {
+				clientClock := creelfake.NewClock(epoch)
+				waiting := callAsync(creelengine.NewClient(r.geom, externalClaim(), withheld, clientClock), inject, timeout)
+				select {
+				case <-stored:
+				case <-time.After(10 * time.Second):
+					t.Fatal("the daemon did not store the inject")
+				}
+				if err := daemon.stop(); err != nil {
+					t.Fatalf("stop: %v", err)
+				}
+				clientClock.AwaitWaits(armed)
+				done := make(chan struct{})
+				defer close(done)
+				go clientClock.AutoAdvance(done)
+				return result(t, waiting).err
+			}
+
+			err := loseDaemon(daemon, 0, 1)
+			if !errors.Is(err, creelengine.ErrStartWithheld) || !strings.Contains(err.Error(), "lym creel log --id 1`") || strings.Contains(err.Error(), "run the command again") {
+				t.Errorf("inject --wait whose daemon stopped = %v; want ErrStartWithheld naming request 1, with no advice to send it again", err)
+			}
+			if err := loseDaemon(r.start(), 10*time.Second, 2); !errors.Is(err, creelengine.ErrWaitTimeout) {
+				t.Errorf("inject --wait that timed out after its daemon stopped = %v; want ErrWaitTimeout", err)
+			}
+		}},
 		{"ClientWhoseSpawnedDaemonExitsAtOnceReturnsTheLogErrorWithoutTheBackoff", func(t *testing.T, r *rig) {
 			exited := make(chan creelengine.SpawnExit, 1)
 			exited <- creelengine.SpawnExit{}

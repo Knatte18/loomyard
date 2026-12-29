@@ -4,6 +4,9 @@ package importimpact
 
 import "github.com/Knatte18/loomyard/internal/langtable"
 
+// SnapshotDirName is the directory that snapshot tests keep their expected values in, beside the test file.
+const SnapshotDirName = "__snapshots__"
+
 // Scope is the answer of a derivation.
 type Scope struct {
 	// Whole is set when the derivation cannot narrow the run,
@@ -17,9 +20,9 @@ type Scope struct {
 }
 
 // Reader is a language's import reader: what the derivation needs of a language beyond its row's facts.
-// S is the reader's specifier, one import as the reader reads it from a source file.
+// S is the reader's specifier, one import as the reader reads it from a scanned file.
 type Reader[S any] interface {
-	// Imports returns the specifiers the source of file imports, in source order.
+	// Imports returns the specifiers the source of file imports.
 	// file is the file's slash path from the root of the scanned tree.
 	Imports(file string, source []byte) []S
 	// Resolver returns the resolution of a specifier to the files it names among files.

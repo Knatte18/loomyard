@@ -61,7 +61,10 @@
    and without leave make the change without the run.
 {{- end}}
 {{- if .names_empty_invocations}}
-   When that report says a project ran no test, the property that makes it run is the one its project file's `IsTestProject` condition names.
+   When that report says a project was never built, take the way forward that line names,
+   which adds the project to the solution, and run the gate call again.
+   When it says a project ran no test for another cause and the project file has an `IsTestProject` condition,
+   the property that makes its tests run is the one that condition names.
    When the tier's command holds `{args}`, run the same gate call once more with `-p:<property>=true` among the args after `--`,
    and never the raw command the report's line suggests.
    When that run still runs no test, or the tier's command holds no `{args}`, name the tests to your parent.

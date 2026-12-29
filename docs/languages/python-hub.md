@@ -21,6 +21,8 @@ For a hub that has another language, see [the languages page](README.md#setting-
 A computed, `--base` or `--card` scope of a tier of the `python` row is the pytest test files a change can reach,
 derived from the `import` statements and `pytest_plugins` lists of the Python source.
 It runs no interpreter and reads no pytest configuration.
+A `lazy` import counts, as does a plugin added to `pytest_plugins` by a method such as `append`.
+The names in the `__all__` of an `__init__.py` count as imports of the package's submodules.
 A test file is a `.py` file named `test_*.py` or `*_test.py`,
 and a `conftest.py` the change reaches selects every test file in and below its directory.
 A change runs whole, naming the reason on stderr, for:
@@ -85,15 +87,24 @@ tiers:
     timeout_min: 20
 ```
 
+- After a whole run the call names on stderr the directories of test files under the tier's `dir`
+  that no tier's `all_targets` hold, with the call that adds them, or the key to change for a path that holds a space.
 - A call whose own words hold `--junit-xml` or `--junitxml` is refused, since the gate owns the option.
-- No tests collected, as when the markers select none, passes with zero tests.
+- No tests collected, as when the markers select none or a module skips itself whole, passes.
+  When the markers select none of a narrowed scope's tests, a call on this machine names the files on stderr.
+- The tier fails when its command exits 0 over a JUnit file that records a failure,
+  as `coverage run -m pytest {targets} {args}; coverage report` can.
 - A unittest or doctest suite runs through pytest's own collection.
 
 ## Red-first
 
 `lym gate red-first` runs the test functions the diff adds or changes, by node id, in a checkout of the merge base.
+A test function is one named `test*` at module level, in a class named `Test*`,
+or in a class with a base whose name ends in `TestCase`, such as `unittest.TestCase`.
+A fixture is none, and neither is a function in a class pytest skips for its constructor,
+or in a class or module whose body last sets `__test__` to False.
 The checkout keeps the head's text of each changed test file and `conftest.py`,
-and of each changed file in or below a directory whose name ends in `tests`.
+and of each changed file in or below a directory whose name ends in `tests` or is `__snapshots__`.
 Every other changed file keeps the base's text.
 The tier needs `{targets}` in its command and results `junit`.
 
@@ -108,7 +119,12 @@ Bound:
 - The base runs with the head's dependencies.
 - A test file that fails to import on the base counts red, and stops the other files' named tests from running.
 - A change only to a fixture or helper names no test, so red-first finds none.
-- A source module in a test-side directory keeps the head's text, so red-first refuses the run.
+- A unittest case whose base has another name than `*TestCase` is seen only when its own name opens with `Test`.
+- A `Test*` class that inherits its constructor is still named to pytest, which skips the class,
+  so the run may judge no test.
+- A conditional `__test__` line, constructor or fixture is not seen, so the test it replaces or turns off is still named.
+- A source module in one of the directories that keep the head's text brings the fix to the base,
+  so red-first refuses the run.
 
 ## Inert paths and gate keys
 

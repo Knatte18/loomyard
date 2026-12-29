@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -141,7 +142,7 @@ func TestHubDirectory(t *testing.T) {
 		}
 	})
 
-	t.Run("Spawn hands the client seam the hub path and the log path", func(t *testing.T) {
+	t.Run("Spawn hands the client seam the hub path and the log path, and starts nothing inside a tent", func(t *testing.T) {
 		previous := seam
 		t.Cleanup(func() { seam = previous })
 		var gotHub, gotLog string
@@ -149,9 +150,18 @@ func TestHubDirectory(t *testing.T) {
 			gotHub, gotLog = hubPath, logPath
 			return creelengine.Spawn{PID: 7}, nil
 		}
+		// The tests themselves may run inside a tent.
+		t.Setenv(agentname.TentEnv, "")
 		spawned, err := newHubDirectory(selfGeometry, t.TempDir(), recordsOf(t.TempDir()), nil).Spawn("/hubs/other", "/logs/other.log")
 		if err != nil || spawned.PID != 7 || gotHub != "/hubs/other" || gotLog != "/logs/other.log" {
 			t.Errorf("Spawn() = (%+v, %v) with the seam called for (%q, %q); want pid 7 for (/hubs/other, /logs/other.log)", spawned, err, gotHub, gotLog)
+		}
+
+		gotHub = ""
+		t.Setenv(agentname.TentEnv, "1")
+		_, err = newHubDirectory(selfGeometry, t.TempDir(), recordsOf(t.TempDir()), nil).Spawn("/hubs/other", "/logs/other.log")
+		if !errors.Is(err, creelengine.ErrStartWithheld) || gotHub != "" {
+			t.Errorf("Spawn() inside a tent = %v with the seam called for %q; want ErrStartWithheld and no call", err, gotHub)
 		}
 	})
 

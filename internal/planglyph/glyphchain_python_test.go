@@ -18,6 +18,10 @@ import (
 // circleFile is the fixture module shapes.circle, under the src source root that holds no __init__.py.
 const circleFile = "src/shapes/circle.py"
 
+// pythonBranchPairs is a module that defines load once per clause of an if, and save once per clause of a try.
+// Its class Config defines the property root, with a setter, once per clause of an if.
+const pythonBranchPairs = "import sys\n\nif sys.version_info >= (3, 11):\n    def load(path):\n        return 1\nelif sys.version_info >= (3, 9):\n    def load(path):\n        return 2\nelse:\n    def load(path):\n        return 3\n\ntry:\n    import fast\n\n    def save(path):\n        return fast.save(path)\nexcept ImportError:\n    def save(path):\n        return None\n\n\nclass Config:\n    if sys.platform == \"win32\":\n        @property\n        def root(self):\n            return 1\n\n        @root.setter\n        def root(self, value):\n            pass\n    else:\n        @property\n        def root(self):\n            return 2\n\n        @root.setter\n        def root(self, value):\n            pass\n"
+
 func TestGlyphChain_Python(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -128,6 +132,40 @@ func TestGlyphChain_Python(t *testing.T) {
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:shapes.circle#Circle.resize",
 				build:     []codeEdit{replaceText(circleFile, "def scale(self, by):", "def resize(self, by):")},
+			},
+			{
+				name:      "a property with a setter renames from its getter and passes its done-check once both are renamed",
+				cards:     []string{renameCard("shapes.circle#Circle.radius", "plan:shapes.circle#Circle.width")},
+				sections:  []plankit.Section{renameMechanic},
+				canonical: "plan:shapes.circle#Circle.width",
+				build: []codeEdit{
+					replaceText(circleFile, "@property\n    def radius(self):", "@property\n    def width(self):"),
+					replaceText(circleFile, "@radius.setter\n    def radius(self, value):", "@width.setter\n    def width(self, value):"),
+				},
+			},
+			{
+				name:  "a function defined once per branch of an if or a try resolves as one declaration",
+				cards: []string{editCard("compat#load", "compat#save", "compat#Config.root")},
+				files: map[string]string{"src/compat.py": pythonBranchPairs},
+			},
+			{
+				name:         "a function defined again in a branch, or in the else and body of a try, is glyph-ambiguous",
+				cards:        []string{editCard("compat#load"), editCard("compat#save")},
+				files:        map[string]string{"src/compat.py": "def load(path):\n    return 1\n\nif FAST:\n    def load(path):\n        return 2\n\ntry:\n    def save(path):\n        return 1\nexcept OSError:\n    pass\nelse:\n    def save(path):\n        return 2\n"},
+				planFindings: []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}, {"glyph-ambiguous", "2-card2", SeverityBlocking}},
+				dispatch:     []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}, {"glyph-ambiguous", "2-card2", SeverityBlocking}},
+			},
+			{
+				name:      "a Create of a function written once per branch passes its done-check",
+				cards:     []string{createCard(&createLeg{draft: "plan:shapes.circle#draft", head: "def perimeter(radius):"})},
+				canonical: "plan:shapes.circle#perimeter",
+				build:     []codeEdit{appendText(circleFile, "\n\ntry:\n    from math import tau\n\n    def perimeter(radius):\n        return tau * radius\nexcept ImportError:\n    def perimeter(radius):\n        return 6 * radius\n")},
+			},
+			{
+				name:       "a function still defined in its branches is delete-not-done",
+				cards:      []string{deleteCard("compat#load")},
+				files:      map[string]string{"src/compat.py": pythonBranchPairs},
+				doneChecks: []findingKey{{"delete-not-done", "1-card1", SeverityBlocking}},
 			},
 			{
 				name:      "a class renames to the canonical handle",

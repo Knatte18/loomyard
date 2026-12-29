@@ -23,8 +23,8 @@ import (
 // a plan with a part scope reports none, since that verdict rests on cards outside the part.
 // It also reports delete-before-reference: a deleted Go member whose reference a later card's Edit code holds,
 // and a deleted package whose import a later card's Go Edit code holds.
-// A member that resolves not_found, ambiguous without being partitioned by build constraints, or unreadably is skipped,
-// since it has a finding of its own.
+// A member is skipped when it has a finding of its own:
+// one that resolves not_found or unreadably, or ambiguous with no constraint or branch partitioning it.
 // Under a non-glyph language it returns nothing and needs no repository at worktreeRoot.
 // An infrastructure error is wrapped in ErrQuarryUnavailable;
 // a failed type load is not one, since caller-uncovered then answers from its scan.

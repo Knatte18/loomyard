@@ -20,5 +20,9 @@ func TestMain(m *testing.M) {
 	if err := os.Unsetenv(agentname.StrandNameEnv); err != nil {
 		panic(err)
 	}
+	// An inherited tent mark would keep the tests of the daemon start from reaching the spawn.
+	if err := os.Unsetenv(agentname.TentEnv); err != nil {
+		panic(err)
+	}
 	os.Exit(testmain.Main(m))
 }

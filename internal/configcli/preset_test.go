@@ -49,7 +49,7 @@ func TestApplyPreset(t *testing.T) {
 			language:    "typescript",
 			wantCommits: 3,
 			wantWritten: []string{"gate", "lenses", "language"},
-			wantBuild:   "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit",
+			wantBuild:   `{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    "references": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi`,
 			wantTier0:   "npx vitest run {targets} {args}",
 			wantSkills:  []string{"scribe:typescript-code", "scribe:typescript-testing"},
 		},

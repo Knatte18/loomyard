@@ -473,6 +473,8 @@ func TestCreelCLI(t *testing.T) {
 	tiergate.Require(t, 1)
 	// LYM_STRAND_NAME and the client seam are process-global, so no row runs in parallel.
 	t.Setenv(agentname.StrandNameEnv, "")
+	// A process marked as inside a tent would start no daemon.
+	t.Setenv(agentname.TentEnv, "")
 
 	t.Run("every verb refuses a standalone repository naming that creel needs a hub", func(t *testing.T) {
 		repo := t.TempDir()

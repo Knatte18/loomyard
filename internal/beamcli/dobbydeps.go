@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -446,6 +447,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			settings.forget()
 			parents.ForgetBoardAnswers()
 		},
+		CreelAnswers: func() (bool, error) { return creelcli.HubDaemonAnswers(prime) },
+		StartCreel:   func() error { return creelcli.StartHubDaemon(prime) },
 		Watch: func() (<-chan struct{}, func() dobbyengine.WatchChanges, func(), error) {
 			return openDobbyWatch(dobbyWatchDirs(prime, pause.RecordPath, boardDir, hibernateRequestPath))
 		},

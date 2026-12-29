@@ -1,5 +1,6 @@
-// buildenv.go classifies an ambiguous resolve answer as a constraint-partitioned member or a genuine ambiguity.
-// A member declared once per mutually exclusive build-constraint set, as in `//go:build linux` and `//go:build !linux` files,
+// buildenv.go classifies an ambiguous resolve answer as one partitioned member or a genuine ambiguity.
+// It holds the rule for Go build constraints.
+// A Go member declared once per mutually exclusive set, as in `//go:build linux` and `//go:build !linux` files,
 // is one member to the compiler, because no build environment compiles two of its declarations.
 
 package planglyph
@@ -11,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -49,39 +51,54 @@ var pinnedBuildPairs = []buildPair{
 // a larger set is reported as not partitioned.
 const maxFreeTags = 4
 
-// noConstraint is the description of a candidate file carrying no build constraint.
+// noConstraint is the description of a candidate under no constraint or branch.
 const noConstraint = "no constraint"
 
-// constrainedCandidate is an ambiguous answer's candidate with the text of its file's build constraint.
+// constrainedCandidate is an ambiguous answer's candidate with the text of the constraint or branch it is declared under.
 type constrainedCandidate struct {
 	quarry.Symbol
 	Constraint string
 }
 
 // ambiguity is the classification of one ambiguous answer.
-// Partitioned reports that no single build environment selects two candidate files;
+// Partitioned reports that the candidates are one member, declared once per constraint set or branch;
 // Candidates holds every candidate in the answer's order, each described.
 type ambiguity struct {
 	Partitioned bool
 	Candidates  []constrainedCandidate
 }
 
-// classifyAmbiguity describes the build constraint of each candidate's file under worktreeRoot,
+// classifyAmbiguity describes what each candidate is declared under, in its file under worktreeRoot,
+// and reports whether the candidates are one member, by the rule of their glyph alphabet.
+// Candidates of several alphabets are not partitioned, and each is described as carrying no constraint.
+func classifyAmbiguity(worktreeRoot string, candidates []quarry.Symbol) ambiguity {
+	if len(candidates) == 0 {
+		return ambiguity{}
+	}
+	lang := candidates[0].Glyph.Lang
+	if slices.ContainsFunc(candidates, func(s quarry.Symbol) bool { return s.Glyph.Lang != lang }) {
+		return unconstrainedCandidates(worktreeRoot, candidates)
+	}
+	return codeOf(lang).classifyCandidates(worktreeRoot, candidates)
+}
+
+// unconstrainedCandidates describes every candidate as carrying no constraint, and the answer as not partitioned.
+func unconstrainedCandidates(_ string, candidates []quarry.Symbol) ambiguity {
+	result := ambiguity{Candidates: make([]constrainedCandidate, len(candidates))}
+	for i, candidate := range candidates {
+		result.Candidates[i] = constrainedCandidate{Symbol: candidate, Constraint: noConstraint}
+	}
+	return result
+}
+
+// goBuildCandidates describes the build constraint of each candidate's file under worktreeRoot,
 // and reports the answer partitioned when no single build environment selects two candidate files.
-// goSource reports whether the candidates are Go source.
-// Without it no file is read, and every candidate is described as carrying no constraint.
 // Fewer than two candidates, two candidates in one file, a candidate set holding a file that is not a .go file,
 // a candidate set naming more free tags than the cap allows, a file that cannot be read
 // and a constraint line that cannot be parsed all yield not partitioned, with every candidate still described.
 // A file that is not a .go file is described as carrying no constraint, so a name such as Foo_windows.cs is never read as one.
-func classifyAmbiguity(goSource bool, worktreeRoot string, candidates []quarry.Symbol) ambiguity {
+func goBuildCandidates(worktreeRoot string, candidates []quarry.Symbol) ambiguity {
 	result := ambiguity{Candidates: make([]constrainedCandidate, len(candidates))}
-	if !goSource {
-		for i, candidate := range candidates {
-			result.Candidates[i] = constrainedCandidate{Symbol: candidate, Constraint: noConstraint}
-		}
-		return result
-	}
 	sources := make(map[string][]byte, len(candidates))
 	readable := true
 	allGo := true

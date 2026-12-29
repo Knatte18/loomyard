@@ -265,7 +265,8 @@ func (r *tierResult) failOnStrayFiles(stderr io.Writer, line string) {
 // When the resulting GOFLAGS of a tier Go's extras act on carries `-trimpath`, it logs a line saying so.
 // That line, logged before the first command, is left in the result's trimpathNote, not printed.
 // The tier's own command, and each covered tier's share, gets env with its tier's env and test cache flag.
-// A passing `vstest` invocation that reported no test prints the line naming it to stderr and the log.
+// A passing invocation that reported no test may print a line naming it to stderr and the log.
+// It fails the run when its project was never built, and the line is then among the causes.
 // A failed run prints and logs each run-level message its test results files report, such as a test host crash.
 // It counts each among the causes.
 // A run with no invocation passes at once with nothing discovered.
@@ -349,6 +350,8 @@ type tierEnd struct {
 	stops gaterun.Stops
 	// left are the invocations with a command that may not have run, since one before it ended the run.
 	left []invocation
+	// causes are the lines, already printed and logged, that say why an invocation whose command passed failed the run.
+	causes []string
 	// timedOut is set when the tier's timeout ended the commands.
 	timedOut bool
 	// timeout is the tier's timeout.
@@ -375,7 +378,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	}
 	counted := counter.result()
 
-	var causes []string
+	causes := slices.Clone(end.causes)
 	if exit != 0 {
 		// A crashed test host fails the run with no failed test, so its results file's message is the only cause.
 		for _, line := range resultsFileLines(run, counter) {
@@ -679,7 +682,8 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // A tier with memory_mb runs each command under that cap, refusing one it cannot start under it.
 // A kill at that cap, or at the session's cap a tier without one keeps, is among the stops.
 // It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
-// After each passing `vstest` invocation that reported no test, it hands notice the line naming it.
+// A passing command that reported no test may hand notice a line naming its invocation.
+// It counts as failed when its project was never built.
 // A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.
 // quiet hears of a command that prints nothing for a while.
 // It returns the first non-zero exit code, the commands it rendered, what the guards stopped and the invocations left,
@@ -724,9 +728,20 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		dir := resolveRunDir(request.root, invocation.dir)
 		steps := invocationSteps(ctx, run, invocation, dir, cached, env, commandEnv, request)
 		for j, step := range steps {
-			command, stepExit, stepStops, stepRefusal := runCommandStep(ctx, run, step, invocation, dir, counter, guards, request, notice)
+			discoveredBefore := counter.Counts().discovered
+			command, stepExit, stepStops, stepRefusal := runCommandStep(ctx, run, step, invocation, dir, request.root, counter, guards)
 			if command != "" {
 				end.commands = append(end.commands, command)
+			}
+			if stepRefusal == "" && stepExit == 0 && ctx.Err() == nil && !stepStops.Stopped() {
+				line, fails := judgeEmptyPass(run, invocation, dir, request.root, counter.Counts().discovered-discoveredBefore)
+				if line != "" {
+					notice(line)
+				}
+				if fails {
+					stepExit = gatecore.FailedExit
+					end.causes = append(end.causes, line)
+				}
 			}
 			if stepRefusal != "" {
 				if end.exit == 0 {
@@ -753,10 +768,10 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 }
 
 // runCommandStep renders the command of step for invocation inv of run and runs it in dir under ctx, into counter.
+// dir is an absolute directory of the worktree at root.
 // It returns the rendered command, empty when it could not be rendered, its exit code, what the guards stopped,
 // and a refusal when the command could not be run at all.
-// After a passing `vstest` command that reported no test, it hands notice the line naming it.
-func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir string, counter counter, guards gaterun.Guards, request testRequest, notice func(string)) (command string, exit int, stops gaterun.Stops, refusal string) {
+func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir, root string, counter counter, guards gaterun.Guards) (command string, exit int, stops gaterun.Stops, refusal string) {
 	results, args := startInvocationResults(run, counter, inv.share)
 	resultsFile, err := quoteAll([]string{results.path})
 	if err == nil {
@@ -766,7 +781,6 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 		results.discard()
 		return "", 0, gaterun.Stops{}, err.Error()
 	}
-	discoveredBefore := counter.Counts().discovered
 
 	outcome := gaterun.RunCommand(ctx, gaterun.Command{
 		Tier: tierName(run.number), Line: command, Dir: dir, Env: step.env, Output: counter,
@@ -777,7 +791,7 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 	runErr := outcome.WaitErr
 	exit = gaterun.TierExitCode(runErr)
 	logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", outcome.CapKilled, "session_cap_kill", outcome.CarriedCapKilled)
-	exit = results.finish(counter, exit)
+	exit = results.finish(counter, exit, func() bool { return holdsTestFile(run.tier, root, dir) })
 	if errors.Is(runErr, proc.ErrMemoryCap) && ctx.Err() == nil {
 		if run.tier.MemoryMB == 0 {
 			return command, 0, gaterun.Stops{}, gaterun.ScopeStartRefusal("the command of "+tierName(run.number), dir, runErr)
@@ -787,13 +801,7 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 	if !outcome.Started && ctx.Err() == nil {
 		return command, 0, gaterun.Stops{}, fmt.Sprintf("gate test: could not start the shell for %s in %s: %v; way forward: make the tier's dir an existing directory and put the platform shell on PATH, then re-run the same command", tierName(run.number), dir, runErr)
 	}
-	if exit != 0 || ctx.Err() != nil || stops.Stopped() {
-		return command, exit, stops, ""
-	}
-	if line := noTestNotice(run, inv, dir, counter.Counts().discovered-discoveredBefore); line != "" {
-		notice(line)
-	}
-	return command, 0, gaterun.Stops{}, ""
+	return command, exit, stops, ""
 }
 
 // guardStepRun returns the guard step of one tier group for the module at moduleDir.

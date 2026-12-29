@@ -12,9 +12,9 @@ import (
 
 // closure returns the Scope of seeds over sources.
 // dir is the tier's directory, slash-separated and relative to the worktree.
-// sources maps each scanned source file, relative to the tier's dir, to its text.
+// sources maps each scanned file, relative to the tier's dir, to its text.
 // seeds are the changed source files relative to the tier's dir, deleted and renamed-away paths included.
-// The closure holds the seeds and every source file that imports them, directly or through other files.
+// The closure holds the seeds and every scanned file that imports them, directly or through other files.
 // Importing a seed counts even when sources lacks that seed.
 // A test file of sources in the closure is selected.
 // So is every test file of sources in the directory, or below it, of a file in the closure the reader says selects below.

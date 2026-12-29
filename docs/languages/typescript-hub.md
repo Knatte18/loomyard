@@ -20,19 +20,31 @@ For a hub that has another language, see [the languages page](README.md#setting-
 A computed, `--base` or `--card` scope of a tier of the `typescript` row is the vitest test files a change can reach,
 derived from the imports in `.ts`, `.tsx`, `.mts` and `.cts` source, `tsconfig.json` `paths` and `baseUrl` included.
 It runs no compiler and no vitest, and reads no vitest configuration.
-A test file is one whose name ends in `.test` or `.spec` and a source extension.
+
+- Imports are also read from `.js`, `.jsx`, `.mjs`, `.cjs`, `.vue` and `.svelte` files,
+  but a change to such a file itself runs the tier whole.
+- `vi.importActual(...)` and `vi.importMock(...)` count as imports.
+  `import.meta.glob(...)` imports every file below the directory its pattern names before a wildcard.
+- A test file is one whose name ends in `.test` or `.spec` and a source extension.
+
 A change runs whole, naming the reason on stderr, in cases such as:
 
 - a changed `package.json`, `tsconfig.json`, `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`;
+- a changed file below a `__mocks__` directory;
 - a tier's `tsconfig.json` chain that extends a package or names an unreadable file;
 - another `tsconfig*.json` in or below the tier's `dir` that sets `paths` or `baseUrl`;
-- a worktree whose root `package.json` sets `imports` or `workspaces`.
+- a `package.json` at the worktree root, in the tier's `dir` or below it that sets `imports` or `workspaces`,
+  sets both `name` and `exports`, or has a `file:` or `link:` dependency;
+- a `package.json` below the tier's `dir` that sets `main`, `module` or `exports`.
 
 In a hub of several languages, see also [what a change runs](README.md#what-a-change-runs-in-each-language)
 and [a file in another tier's folder](README.md#a-file-in-another-tiers-folder).
 
 Bound: the scope misses a file reached only through a computed specifier or a vitest `setupFiles` entry,
-a file a test reads by path, a test file outside those names,
+a file that only a file below a `__mocks__` directory imports, a file a test reads by path,
+a test file outside those names,
+a file named by the `src` attribute of a component's `<script>`,
+a file reached only through a file of another extension, such as `.astro` or `.mdx`,
 and an alias declared only in Vite's `resolve.alias`.
 The landing gates run the whole suite, which catches these.
 
@@ -48,7 +60,7 @@ languages:
   typescript:
     build:
       about: install the lock into node_modules when it changed, then type check
-      command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
+      command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    \"references\": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi"
       timeout_min: 10
 ```
 
@@ -58,10 +70,25 @@ Keep the guard in front of `npm ci`:
 so a package that needs one, such as a native module, does not work.
 Keep `typescript` and `vitest` in the project's dependencies.
 
+The type check reads the `tsconfig.json` of the build's folder.
+When that config has `references`, as in Vite's template, the check is `npx tsc -b --force`,
+which checks the referenced projects too.
+Without `--force`, TypeScript 5 skips a project whose own files did not change,
+also when an installed dependency's types did.
+`tsc -b` writes a `.tsbuildinfo` file for each project,
+and JavaScript and declaration files for a project without `noEmit`:
+
+- Set `noEmit` in the root config and in each project that only a root with `"files": []` references.
+- A project referenced by a config that has files of its own must be `composite` and may not set `noEmit`.
+  Give it an `outDir`, or the JavaScript lands beside its source, where vitest can load it in the source's place.
+- Add the `outDir`, such as `**/dist/**`, to `test.exclude` in the vitest configuration,
+  beside vitest's own defaults (`configDefaults.exclude`), since vitest 5 otherwise also runs the compiled tests there.
+- Keep these files out of git, as below, since a new `.d.ts` file git does not ignore counts as a changed source file.
+
 Agent sessions export `npm_config_yes=false` and `npm_config_cache=~/.npm/agent-sessions`,
 so that npx runs no registry package the project does not hold.
 A fresh task worktree holds no `node_modules` until its first gate call,
-so `npx tsc --noEmit` fails there with `canceled`; a session type checks by running a gate call.
+so `npx tsc` fails there with `canceled`; a session type checks by running a gate call.
 
 Bound:
 
@@ -75,6 +102,8 @@ Bound:
   reinstalls under that call, so its tests fail,
   and a red-first check then running can pass falsely.
   Run the gate again once the install ends.
+- `tsc -b --force` writes the output of a project without `noEmit` again in every build,
+  so a vitest run of a concurrent call of the worktree that reads it can find a file half written, and fail.
 
 A tier run on the farm installs in the farm's tree, so it leaves the worktree with no `node_modules`.
 
@@ -84,8 +113,11 @@ Keep the tool output out of git:
 node_modules/
 coverage/
 .vitest/
+*.tsbuildinfo
+dist/
 ```
 
+`dist/` stands for the `outDir` of the projects `tsc -b` writes output for.
 A tracked file in a folder of one of these names, such as `src/coverage`, is source.
 Then anchor the ignore pattern, as in `/coverage/`, so a new file there can be added.
 
@@ -109,8 +141,18 @@ tiers:
 ```
 
 - `all_targets` are filters that vitest matches against test file paths.
+  After a whole run the call names on stderr the directories of test files that no tier's filters match,
+  with the call that adds them, or the key to change for a path that holds a space.
 - A call whose own words hold `--outputFile` is refused, since the gate owns the option.
-- A narrowed share the include globs do not match passes with zero tests.
+- A narrowed share the include globs do not match passes with zero tests, and a call on this machine names its files.
+- A whole run that finds no test fails, unless the tier's `dir` holds no file named as a test, as in a new project.
+- A leftover `it.only` fails the run, since the gate sets `--allowOnly=false`.
+  To focus a test, name it with `-t` after `--`.
+- The tier fails when its command exits 0 over a JUnit file that records a failure.
+  From vitest 5 on that file records unhandled errors too,
+  so `dangerouslyIgnoreUnhandledErrors` does not keep them from failing the tier.
+- vitest writes no reason for a skipped test,
+  so one that skips on the farm for a program the farm lacks is not run again on this machine.
 - A tier with more than one invocation stays on this machine.
 
 ## Red-first
@@ -119,7 +161,7 @@ tiers:
 the test files the diff adds or changes and the working tree still holds,
 once per tier of the gate key that holds `{targets}` and has counter `vitest`, over the files under its `dir`.
 The checkout keeps the head's text of each changed test file
-and each changed file under a directory named `test`, `tests` or `__tests__`.
+and each changed file under a directory named `test`, `tests`, `__tests__`, `__snapshots__` or `__mocks__`.
 Every other changed file keeps the base's text.
 No type check judges the base.
 

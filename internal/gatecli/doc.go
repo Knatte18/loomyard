@@ -317,6 +317,12 @@
 // A landing gate that a `--tier0-base` call narrows lacks that cover.
 // So does a tier that sets `gate.tiers.<tier>.diff_only` or that a low-risk change narrows.
 //
+// A whole run of a `dotnet`, `python` or `typescript` tier may leave tests under the tier's `dir` out.
+// The call then names on stderr those that no target of a declared tier of that language reaches.
+// The line gives the `lym config gate` call that adds them to `all_targets`.
+// When the longer value would not run, it names that key alone.
+// It changes no exit code or record.
+//
 // Under the `dotnet` scoper the forms are derived over test projects and their classes.
 // A narrowed share runs each selected test project once in the tier's `dir`.
 // The project path is `{targets}` and its class terms render into `{filter}`.
@@ -347,7 +353,7 @@
 // The scope plans no guard step and no vet step,
 // and a hub none of whose languages takes Go's extras refuses `--guards`, naming its languages.
 // A narrowed project invocation is partial and writes no green entry.
-// The class closure misses only references that spell neither a changed type's name nor an extension member's;
+// The class closure misses the references the package doc of `internal/dotnetimpact` names;
 // the `finalize` gate, which runs whole, catches those.
 // A landing gate a `--tier0-base` call narrows is not one of them.
 // Nor is a `gate.tiers.<tier>.diff_only` tier or a tier a low-risk change narrows.

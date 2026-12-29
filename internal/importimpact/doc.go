@@ -28,7 +28,8 @@
 // a changed source file lies outside the tier's `dir`;
 // a seed names neither a file nor a name, or a seed's name resolves to no file;
 // or a git read, the scan or a source read fails.
-// The scan reads the source files below the tier's `dir`.
+// The scan reads the files below the tier's `dir` that have one of the row's source, runner or component extensions,
+// so a chain of imports may pass through a file whose own change runs whole.
 // It skips the directories the reader drops, `.git`, `_lym`, `.lym` and `.scratch`.
 // Below the row's tool paths it reads only the files git tracks and the seeds' own.
 // WalkFiles offers that walk to a reader that looks for other files.

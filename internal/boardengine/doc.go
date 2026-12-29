@@ -854,7 +854,7 @@
 // A task or note's touches are the repository-relative paths its change is expected to touch, stored cleaned.
 // A task whose run has started is expected to change the paths Config.RunPaths reads for it, when it reads any:
 // those its branch changed against its parent and those its plan's cards target.
-// While the run has no plan, its touches stand in for the targets.
+// Its touches are added while the run has no plan, and when a target of the plan names no path.
 // The chaining rule judges two tasks by those paths:
 // they overlap when a path of one is equal to or under a path of the other.
 // When either has no paths, they overlap on a shared module label instead, a label the vocabulary reports as no type.

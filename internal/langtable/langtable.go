@@ -368,6 +368,8 @@ type Files struct {
 	SourceExtensions []string `yaml:"source_extensions"`
 	// RunnerExtensions are the extensions of the other files the language's test runners run, such as a .js test file.
 	RunnerExtensions []string `yaml:"runner_extensions"`
+	// ComponentExtensions are the extensions of the files that hold a script of the language beside markup, such as .vue.
+	ComponentExtensions []string `yaml:"component_extensions"`
 	// FixtureDirs are the names of directories whose files tests read by path.
 	FixtureDirs []string `yaml:"fixture_dirs"`
 	// ToolPaths are the names of the directories the language's tools write to, such as a venv or a cache.
@@ -749,7 +751,8 @@ func parseRow(spelled rowFile) (Row, error) {
 	refusal := func(format string, args ...any) error {
 		return fmt.Errorf("language table: row %q: "+format, append([]any{spelled.Name}, args...)...)
 	}
-	extensions := slices.Concat(spelled.Files.SourceExtensions, spelled.Files.RunnerExtensions, spelled.Files.ShellGuardExtensions, spelled.Files.BuildConfig.Extensions)
+	extensions := slices.Concat(spelled.Files.SourceExtensions, spelled.Files.RunnerExtensions, spelled.Files.ComponentExtensions,
+		spelled.Files.ShellGuardExtensions, spelled.Files.BuildConfig.Extensions)
 	if spelled.Gate.Narrowing != nil {
 		extensions = append(extensions, spelled.Gate.Narrowing.Extension)
 	}

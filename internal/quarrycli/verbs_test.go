@@ -341,6 +341,21 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 	const oneFunc = "package sub\n\nfunc Baz() {}\n"
 	const scratchFuncs = "package out\n\n// Qux does.\nfunc Qux() {}\n\nfunc Keep() {}\n"
 	const grouped = "package sub\n\nconst (\n\tA = 1\n\tB = 2\n)\n\nvar x, y = 1, 2\n\ntype R interface {\n\tRead()\n}\n"
+	const twoMethods = "class A:\n    def keep(self):\n        return 1\n\n    def helper(self):\n        return 2\n"
+	const oneMethod = "class A:\n    # The only one.\n    def helper(self):\n        return 2\n\n\ndef after():\n    return 4\n"
+	const pyFunc = "def other():\n    return 3\n"
+	// The string's own lines stand left of the class body.
+	const pyClassWithText = "class B:\n    def text(self):\n        return \"\"\"\nx = (\n\"\"\"\n\n\ndef other():\n    return 3\n"
+	const tryImport = "try:\n    import json\nexcept ImportError:\n    json = None\n"
+	const decorated = "@cache\ndef slow():\n    return 4\n"
+	const awaitingDefault = "async def outer():\n    def inner(x=await ready()):\n        return x\n\n    return inner\n"
+	const constPair = "export const a = 1,\n  b = 2;\n"
+	const commentedConstPair = "export const /* first */ a = 1,\n  b = 2;\n"
+	const letPairCommaFirst = "export let count // how many\n  , total: number;\n"
+	const csharpPair = "class C\n{\n    int a = 1,\n        b = 2;\n}\n"
+	const primaryConstructor = "class Service(ILog log)\n{\n    void Run() => log.Write();\n}\n"
+	const positionalRecord = "record Person(\n    string First,\n    string Last);\n"
+	const membersOnBraceLines = "class C\n{ void First() { }\n    void Last() { } }\n"
 	// The records sibling of the worktree w, as a path from the fixture's root.
 	sibling := fabricengine.RecordsWorktreePath(&lymcwd.Location{}, "w")
 
@@ -523,6 +538,216 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			args:   []string{"move", "sub#R", "sub/r.go"},
 			wantFiles: map[string]string{
 				"sub/r.go": "type R interface {\n\tRead()\n}\n",
+			},
+		},
+		{
+			name:       "FirstNameOfTypeScriptConstRefused",
+			files:      map[string]string{"m.ts": constPair},
+			args:       []string{"move", "m.ts#a", "dest.ts"},
+			wantFiles:  map[string]string{"m.ts": constPair},
+			wantExit:   1,
+			wantAbsent: "dest.ts",
+		},
+		{
+			name:       "FirstNameOfTypeScriptConstAfterCommentRefused",
+			files:      map[string]string{"m.ts": commentedConstPair},
+			args:       []string{"move", "m.ts#a", "dest.ts"},
+			wantFiles:  map[string]string{"m.ts": commentedConstPair},
+			wantExit:   1,
+			wantAbsent: "dest.ts",
+		},
+		{
+			name:       "FirstNameOfTypeScriptLetWithLeadingCommaRefused",
+			files:      map[string]string{"m.ts": letPairCommaFirst},
+			args:       []string{"move", "m.ts#count", "dest.ts"},
+			wantFiles:  map[string]string{"m.ts": letPairCommaFirst},
+			wantExit:   1,
+			wantAbsent: "dest.ts",
+		},
+		{
+			name:       "FirstNameOfCSharpFieldRefused",
+			files:      map[string]string{"C.cs": csharpPair},
+			args:       []string{"move", "global#C.a", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": csharpPair},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "CSharpPrimaryConstructorRefused",
+			files:      map[string]string{"C.cs": primaryConstructor},
+			args:       []string{"move", "global#Service.Service(ILog)", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": primaryConstructor},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "CSharpPositionalParameterOnItsOwnLineRefused",
+			files:      map[string]string{"C.cs": positionalRecord},
+			args:       []string{"move", "global#Person.First", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": positionalRecord},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "CSharpPositionalParameterBeforeClosingParenthesisRefused",
+			files:      map[string]string{"C.cs": positionalRecord},
+			args:       []string{"move", "global#Person.Last", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": positionalRecord},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "MemberAfterOpeningBraceRefused",
+			files:      map[string]string{"C.cs": membersOnBraceLines},
+			args:       []string{"move", "global#C.First()", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": membersOnBraceLines},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "MemberBeforeClosingBraceRefused",
+			files:      map[string]string{"C.cs": membersOnBraceLines},
+			args:       []string{"move", "global#C.Last()", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": membersOnBraceLines},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:  "MemberWithTrailingComment",
+			files: map[string]string{"C.cs": "class C\n{\n    int a;\n\n    void F() { } // last\n}\n"},
+			args:  []string{"move", "global#C.F()", "dest.cs"},
+			wantFiles: map[string]string{
+				"C.cs":    "class C\n{\n    int a;\n\n}\n",
+				"dest.cs": "    void F() { } // last\n",
+			},
+		},
+		{
+			name:       "MemberBeforeCommentThatRunsOnRefused",
+			files:      map[string]string{"C.cs": "class C\n{\n    void F() { } /* note\n    more */\n}\n"},
+			args:       []string{"move", "global#C.F()", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": "class C\n{\n    void F() { } /* note\n    more */\n}\n"},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:  "TypeScriptEnumMemberBeforeAnother",
+			files: map[string]string{"m.ts": "enum E {\n  A = 1,\n  B = 2,\n}\n"},
+			args:  []string{"move", "m.ts#E.A", "dest.ts"},
+			wantFiles: map[string]string{
+				"m.ts":    "enum E {\n  B = 2,\n}\n",
+				"dest.ts": "  A = 1,\n",
+			},
+		},
+		{
+			name:      "PythonMethodToModuleLevelRefused",
+			files:     map[string]string{"shapes.py": twoMethods, "dest.py": pyFunc},
+			args:      []string{"move", "shapes#A.helper", "dest.py"},
+			wantFiles: map[string]string{"shapes.py": twoMethods, "dest.py": pyFunc},
+			wantExit:  1,
+		},
+		{
+			name:       "PythonMethodToNewFileRefused",
+			files:      map[string]string{"shapes.py": twoMethods},
+			args:       []string{"move", "shapes#A.helper", "dest.py"},
+			wantFiles:  map[string]string{"shapes.py": twoMethods},
+			wantExit:   1,
+			wantAbsent: "dest.py",
+		},
+		{
+			name:      "PythonFunctionIntoClassBodyRefused",
+			files:     map[string]string{"shapes.py": twoMethods, "dest.py": pyFunc},
+			args:      []string{"move", "dest#other", "shapes.py:5"},
+			wantFiles: map[string]string{"shapes.py": twoMethods, "dest.py": pyFunc},
+			wantExit:  1,
+		},
+		{
+			name:      "PythonFunctionBeforeExceptClauseRefused",
+			files:     map[string]string{"dest.py": pyFunc, "clause.py": tryImport},
+			args:      []string{"move", "dest#other", "clause.py:3"},
+			wantFiles: map[string]string{"dest.py": pyFunc, "clause.py": tryImport},
+			wantExit:  1,
+		},
+		{
+			name:      "PythonFunctionAfterDecoratorRefused",
+			files:     map[string]string{"dest.py": pyFunc, "decorated.py": decorated},
+			args:      []string{"move", "dest#other", "decorated.py:2"},
+			wantFiles: map[string]string{"dest.py": pyFunc, "decorated.py": decorated},
+			wantExit:  1,
+		},
+		{
+			name:      "PythonAwaitingFunctionIntoPlainDefRefused",
+			files:     map[string]string{"src.py": awaitingDefault, "dest.py": pyFunc},
+			args:      []string{"move", "src#outer.inner", "dest.py"},
+			wantFiles: map[string]string{"src.py": awaitingDefault, "dest.py": pyFunc},
+			wantExit:  1,
+		},
+		{
+			name:      "OnlyMethodOfPythonClassRefused",
+			files:     map[string]string{"shapes.py": oneMethod, "dest.py": pyClassWithText},
+			args:      []string{"move", "shapes#A.helper", "dest.py:7"},
+			wantFiles: map[string]string{"shapes.py": oneMethod, "dest.py": pyClassWithText},
+			wantExit:  1,
+		},
+		{
+			name:  "PythonMethodToEndOfAnotherClass",
+			files: map[string]string{"shapes.py": twoMethods, "dest.py": pyClassWithText},
+			args:  []string{"move", "shapes#A.helper", "dest.py:7"},
+			wantFiles: map[string]string{
+				"shapes.py": "class A:\n    def keep(self):\n        return 1\n",
+				"dest.py":   "class B:\n    def text(self):\n        return \"\"\"\nx = (\n\"\"\"\n\n    def helper(self):\n        return 2\n\ndef other():\n    return 3\n",
+			},
+		},
+		{
+			name:  "PythonMethodWithinItsClass",
+			files: map[string]string{"shapes.py": twoMethods},
+			args:  []string{"move", "shapes#A.helper", "shapes.py:2"},
+			wantFiles: map[string]string{
+				"shapes.py": "class A:\n\n    def helper(self):\n        return 2\n\n    def keep(self):\n        return 1\n",
+			},
+		},
+		{
+			name:  "PythonByteOrderMarkStaysInItsFile",
+			files: map[string]string{"first.py": "\ufeffdef first():\n    return 1\n\n\ndef keep():\n    return 2\n", "dest.py": pyFunc},
+			args:  []string{"move", "first#first", "dest.py"},
+			wantFiles: map[string]string{
+				"first.py": "\ufeffdef keep():\n    return 2\n",
+				"dest.py":  pyFunc + "\ndef first():\n    return 1\n",
+			},
+		},
+		{
+			name:  "CSharpByteOrderMarkStaysInItsFile",
+			files: map[string]string{"First.cs": "\ufeffclass First { }\n\nclass Keep { }\n"},
+			args:  []string{"move", "global#First", "dest.cs"},
+			wantFiles: map[string]string{
+				"First.cs": "\ufeffclass Keep { }\n",
+				"dest.cs":  "class First { }\n",
+			},
+		},
+		{
+			name:  "TypeScriptByteOrderMarkStaysInItsFile",
+			files: map[string]string{"first.ts": "\ufeffexport const first = 1;\n\nexport const keep = 2;\n"},
+			args:  []string{"move", "first.ts#first", "dest.ts"},
+			wantFiles: map[string]string{
+				"first.ts": "\ufeffexport const keep = 2;\n",
+				"dest.ts":  "export const first = 1;\n",
+			},
+		},
+		{
+			name:  "RustByteOrderMarkStaysInItsFile",
+			files: map[string]string{"first.rs": "\ufefffn first() {}\n\nfn keep() {}\n"},
+			args:  []string{"move", "first.rs#first", "dest.rs"},
+			wantFiles: map[string]string{
+				"first.rs": "\ufefffn keep() {}\n",
+				"dest.rs":  "fn first() {}\n",
+			},
+		},
+		{
+			name:   "GoByteOrderMarkStaysInItsFile",
+			source: "\ufeff" + twoFuncs,
+			args:   []string{"move", "sub/a.go:1-1", "sub/new.go"},
+			wantFiles: map[string]string{
+				"sub/a.go":   "\ufeff// Foo does.\nfunc Foo() {}\n\nfunc Bar() {}\n",
+				"sub/new.go": "package sub\n",
 			},
 		},
 		{

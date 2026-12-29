@@ -9,6 +9,8 @@
 // so a renamed or deleted type counts too.
 // DeriveCards starts from the files and types that a plan's cards target.
 // Neither counts an inert path.
+// A changed or targeted file that declares no type or extension member gives a Whole Scope.
+// TestProjects lists every test project under a directory, whatever changed.
 //
 // A test class carries `TestFixture`, `TestClass` or a test method,
 // or is non-abstract and derives from a class that does.
@@ -20,7 +22,13 @@
 // directly or through the types of other files.
 // A file that names an extension method or property counts as naming the class that declares it.
 // A file that names `Retry` counts as naming a class `RetryAttribute`, since an attribute list may leave out the ending.
+// A `global using static` or `global using` alias that names a type counts as naming it in every file of its project.
+// A file of top-level statements declares `Program`.
+// A `.razor` file declares the component it is named after, and names every word it holds.
 // A selected abstract test class selects every class deriving from it.
+// A class with NUnit's `SetUpFixture` in a file that would select its test classes selects those its code runs around:
+// the test classes of its project in its namespace or below, and all of them when it has no namespace.
+// Such a class may inherit the attribute, and an abstract one selects none that way.
 // A selected class belongs to the `.csproj` in the nearest ancestor directory of its file, up to the tier's `dir`.
 // Files under `bin`, `obj`, `.scratch`, `.git`, `_lym` and `.lym` directories are not read.
 //
@@ -40,8 +48,12 @@
 // A change inside a method's string literal or comment counts.
 // TestAttributeFiles reads the files that declare test attributes, which ChangedTests needs beside the changed ones.
 //
-// Bound: a selection misses only references that spell neither a type's name nor an extension member's.
+// Bound: a selection misses a reference that spells neither a type's name nor an extension member's.
 // Such are a reflection lookup by a computed string and a `foreach` over an extension `GetEnumerator`.
+// It also misses a name spelled only in a `Using` item of an MSBuild file or in an `_Imports.razor`.
+// Of code that runs around tests that do not name it, only `SetUpFixture` is followed.
+// MSTest's `AssemblyInitialize` and an xUnit collection fixture named by a string are missed.
+// A test written in a `.razor` file is not seen.
 // Only a whole run catches those.
 // Bound: a non-test attribute type declared outside the scanned sources gives categories that are not seen.
 // Bound: a test attribute declared outside the scanned sources under a name with another ending is not seen.

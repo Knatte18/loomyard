@@ -265,6 +265,8 @@ languages:
       source_extensions: [.ts, .tsx, .mts, .cts]
       # vitest runs a JavaScript test file too.
       runner_extensions: [.js, .jsx, .mjs, .cjs]
+      # A Vue or Svelte component imports from the script it holds, and a test imports the component.
+      component_extensions: [.vue, .svelte]
       fixture_dirs: []
       # vitest's reporters write under .vitest by default, and its cache lies under node_modules/.vite.
       tool_paths: [node_modules, coverage, .vitest]
@@ -337,7 +339,11 @@ languages:
       gate:
         languages.typescript.build:
           about: install the lock into node_modules when it changed, then type check
-          command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
+          # `tsc --noEmit` follows no project reference, and `tsc -b` writes output for a project without noEmit.
+          # Without --force, `tsc -b` of TypeScript 5 skips a project whose own files did not change,
+          # also when an installed dependency's types did.
+          # --showConfig prints the root config's own keys at four spaces, with no comments.
+          command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    \"references\": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi"
           timeout_min: 10
         tiers.tier0:
           about: the vitest suite

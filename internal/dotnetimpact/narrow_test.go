@@ -122,6 +122,70 @@ func TestNarrow(t *testing.T) {
 			}}},
 		},
 		{
+			name: "GlobalUsingStatic_SelectsEveryClassOfItsProjectAlone",
+			extra: map[string]string{
+				"A.Tests/GlobalUsings.cs": "global using Lib;\nglobal using static Lib.Unused;",
+				"A.Tests/SquareTests.cs":  "class SquareTests { [Fact] void M() { Square(2); } }",
+			},
+			projects: []string{"A.Tests/A.csproj", "Lib/Lib.csproj", "Lib.Tests/Lib.Tests.csproj"},
+			files:    []string{"Lib/Unused.cs"},
+			want:     Scope{Projects: []Project{{Path: "A.Tests/A.csproj", Terms: []string{"FullyQualifiedName~SquareTests"}}}},
+		},
+		{
+			name: "GlobalUsingAlias_SelectsEveryClassOfItsProjectAlone",
+			extra: map[string]string{
+				"A.Tests/GlobalUsings.cs": "global using Amount = Lib.Unused;",
+				"A.Tests/AmountTests.cs":  "class AmountTests { [Fact] void M() { new Amount(); } }",
+			},
+			projects: []string{"A.Tests/A.csproj", "Lib/Lib.csproj", "Lib.Tests/Lib.Tests.csproj"},
+			files:    []string{"Lib/Unused.cs"},
+			want:     Scope{Projects: []Project{{Path: "A.Tests/A.csproj", Terms: []string{"FullyQualifiedName~AmountTests"}}}},
+		},
+		{
+			name: "Delegate_PassesTheTypesItNamesOn",
+			extra: map[string]string{
+				"Lib/Rule.cs":            "namespace Lib; public delegate (Unused, T) Rule<T>(int quantity) where T : class;",
+				"Lib/Shop.cs":            "namespace Lib; class Shop(Rule<int> rule) { Action a = delegate { }; }",
+				"Lib.Tests/ShopTests.cs": "class ShopTests { [Fact] void M() { new Shop(q => default); } }",
+			},
+			files: []string{"Lib/Unused.cs"},
+			want:  Scope{Projects: []Project{{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~ShopTests"}}}},
+		},
+		{
+			name: "TopLevelStatements_DeclareProgram",
+			extra: map[string]string{
+				"Lib/Program.cs":        "\uFEFFusing Lib;\nusing var host = Build(args);\nhost.Add<Unused>();",
+				"Lib.Tests/ApiTests.cs": "class ApiTests(WebApplicationFactory<Program> factory) { [Fact] void M() { factory.CreateClient(); } }",
+			},
+			files: []string{"Lib/Unused.cs"},
+			want:  Scope{Projects: []Project{{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~ApiTests"}}}},
+		},
+		{
+			name: "SetUpFixture_SelectsTheClassesOfItsNamespace",
+			extra: map[string]string{
+				"Lib.Tests/Base.cs":  "namespace Shop.Infra; [SetUpFixture] public abstract class InfraSetUp { [OneTimeSetUp] public void Up() => Unused.Run(); }",
+				"Lib.Tests/SetUp.cs": "namespace Shop.Db; public class SetUp : InfraSetUp { }",
+				"Lib.Tests/Db.cs": "namespace Shop.Db { class RowTests { [Test] void M() { } } }\n" +
+					"namespace Shop.Infra { class InfraTests { [Test] void M() { } } }\n" +
+					"namespace Shop.Db.Sql { class QueryTests { [Test] void M() { } } }\nnamespace Shop.DbLess { class CartTests { [Test] void M() { } } }",
+			},
+			files: []string{"Lib/Unused.cs"},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~Shop.Db.RowTests", "FullyQualifiedName~Shop.Db.Sql.QueryTests"},
+			}}},
+		},
+		{
+			name: "SetUpFixtureWithoutNamespace_SelectsTheClassesOfItsProject",
+			extra: map[string]string{
+				"A.Tests/SetUp.cs":  "[SetUpFixture] class SetUp { [OneTimeSetUp] void Up() => Unused.Run(); }",
+				"A.Tests/ATests.cs": "namespace A; class ATests { [Test] void M() { } }",
+			},
+			projects: []string{"A.Tests/A.csproj", "Lib/Lib.csproj", "Lib.Tests/Lib.Tests.csproj"},
+			files:    []string{"Lib/Unused.cs"},
+			want:     Scope{Projects: []Project{{Path: "A.Tests/A.csproj", Terms: []string{"FullyQualifiedName~A.ATests"}}}},
+		},
+		{
 			name: "TwoTestProjects_EachGetsItsOwn",
 			extra: map[string]string{
 				"A.Tests/ATests.cs": "[TestFixture] class ATests { [Test] void M() { new Circle(); } }",

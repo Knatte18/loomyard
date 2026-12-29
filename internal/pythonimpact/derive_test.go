@@ -43,10 +43,26 @@ func TestDeriveChanges(t *testing.T) {
 			want:    Scope{Files: []string{"flat/test_calc.py", "flat/test_dotted.py"}},
 		},
 		{
-			name:    "TierDirPackage_SelectsTestsImportingItByNameOrRelatively",
+			name:    "TierDirPackage_SelectsTestsImportingItByNameRelativelyOrThroughAll",
 			changed: []string{"app/__init__.py"},
 			// test_square reaches it through a relative import in the module it imports.
-			want: Scope{Files: []string{"flat/test_dotted.py", "test_star.py", "tests/test_square.py"}},
+			// test_solids reaches it through the submodules its package names in __all__.
+			want: Scope{Files: []string{"flat/test_dotted.py", "flat/test_solids.py", "test_star.py", "tests/test_square.py"}},
+		},
+		{
+			name:    "StarImportReachesSubmoduleOfAll",
+			changed: []string{"app/src/solids/cube.py"},
+			want:    Scope{Files: []string{"flat/test_solids.py"}},
+		},
+		{
+			name:    "StarImportReachesSubmoduleAddedToAll",
+			changed: []string{"app/src/solids/prism.py"},
+			want:    Scope{Files: []string{"flat/test_solids.py"}},
+		},
+		{
+			name:    "LazyImport_IsRead",
+			changed: []string{"app/src/shapes/cone.py"},
+			want:    Scope{Files: []string{"flat/test_lazy.py", "flat/test_lazy_from.py"}},
 		},
 		{
 			name:    "ChangedConftest_SelectsTestsBelowIt",

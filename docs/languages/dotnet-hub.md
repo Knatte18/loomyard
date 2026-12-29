@@ -8,7 +8,7 @@ Project names below are examples, so use the hub's own.
 ## The dotnet scoper
 
 A computed, `--base` or `--card` scope of a tier of the `dotnet` row
-is the test projects and test classes a change can reach, derived from C# source alone:
+is the test projects and test classes a change can reach, derived from C# and Razor source alone:
 the changed types, closed over every file that names one of them.
 A tier is of that row when `gate.languages` lists `dotnet` alone or the tier's `scoper` names it.
 A tier whose command holds `{targets}` runs once per selected test project, with the selected classes as `{filter}`.
@@ -20,11 +20,22 @@ A change runs whole, naming the reason on stderr, for:
 - a `.cs` file outside the tier's `dir`, or one that declares no type;
 - a test class with no single `.csproj` above it.
 
+Four shapes name or declare a type for more than their own file:
+
+- a `global using static` or a `global using` alias names its type in every file of the project;
+- a file of top-level statements declares `Program`, which a test names in `WebApplicationFactory<Program>`;
+- a `.razor` file declares the component it is named after, and names every word it holds;
+- a non-abstract class with NUnit's `[SetUpFixture]`, its own or inherited,
+  selects every test class of its namespace and those below it, or of its whole project when it has no namespace.
+
 In a hub of several languages, see also [what a change runs](README.md#what-a-change-runs-in-each-language)
 and [a file in another tier's folder](README.md#a-file-in-another-tiers-folder).
 
 Bound: the closure misses a reference that spells neither a type's name nor an extension member's,
 such as a reflection lookup by a computed name or a `foreach` over an extension `GetEnumerator`.
+It also misses a name given only in a `Using` item of an MSBuild file or in an `_Imports.razor`,
+a test written in a `.razor` file,
+and tests that MSTest's `[AssemblyInitialize]` or an xUnit collection fixture named by a string runs around.
 The landing gates catch those, since they run the whole solution.
 
 The `dotnet` scoper plans no guard step and no vet step,
@@ -40,7 +51,7 @@ tiers:
   tier0:
     about: fast tests of the whole solution
     command: dotnet test {targets} --no-build {filter} {args}
-    all_targets: NORCE.Models.Tests/NORCE.Models.Tests.csproj NORCE.Models.Gated/NORCE.Models.Gated.csproj
+    all_targets: Models.sln
     counter: vstest
     results: trx
     shared_build: true
@@ -49,7 +60,12 @@ tiers:
 ```
 
 - `{targets}` is the selected test project, or for a whole run each word of `all_targets` in turn.
-  Put options in the `command`, never in `all_targets`:
+- Name the solution file the build step builds in `all_targets`, so a test project added to it runs at every whole gate.
+  A list of projects needs an edit for each new one, and until then its tests run at no whole gate, the landing's included.
+- After a whole run the call names on stderr each test project under the tier's `dir` that no tier's targets reach,
+  with the call that adds it, or the key to change when that call would not work.
+  The line fails nothing.
+- Put options in the `command`, never in `all_targets`:
   a value with a word such as `-x` or `/p:Name=value` goes into one command,
   which fails when it names several projects.
 - A run over several projects stays on this machine, and so does any run of a tier with `results: trx`.
@@ -85,6 +101,10 @@ languages:
 - A call runs each distinct step once per machine, and relies on MSBuild's incremental build.
   It restores implicitly, so there is no separate restore step.
 - Properties that make gated projects test projects go on this command, so the `--no-build` runs find them built.
+- A test project the solution does not list is never built, and `dotnet test --no-build` then exits 0 without a test.
+  On this machine the gate fails such a run when the project's directory holds no `obj/project.assets.json`,
+  and names the `dotnet sln add` call that adds the project.
+  It does not judge a project whose `obj` directory may be moved, such as with `UseArtifactsOutput` or `--artifacts-path`.
 - A scope that selects no test class still runs the build, so a compile break fails the gate.
 - A build that fails or times out on this machine fails every tier that uses it, naming the build's log;
   one that fails on the farm fails that tier run alone.

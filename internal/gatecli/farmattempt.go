@@ -657,7 +657,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		}
 		exit := result.ExitCode
 		if results != nil {
-			exit = kind.readInvocation(counter, results.path, exit)
+			// A tier with a results file runs one invocation at most on the farm.
+			exit = kind.readInvocation(counter, results.path, exit, func() bool {
+				return holdsTestFile(run.tier, request.root, resolveRunDir(request.root, run.invocations[0].dir))
+			})
 		}
 		var left []invocation
 		if !result.AllRan {

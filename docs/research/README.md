@@ -63,7 +63,9 @@ for an `acted-on` study it opens with neither.
 
 ## bug-hunt — code read for faults no test caught
 
-Every fault these hunts filed is fixed, but for one remnant in `bug-hunt-fabric`; what is left was found and not filed.
+The hunts under `bug-hunt-languages-2026-12/` still have filed faults open.
+Every fault the other hunts filed is fixed, but for one remnant in `bug-hunt-fabric`;
+what is left of those was found and not filed.
 
 - [bug-hunt-gate](bug-hunt-gate.md) — the gate, gate slot, cold fixer, farm and drift packages.
   Outcome: open; about twenty unfiled faults stand, such as records removed or rewritten outside their lock and a farm update that a kill can leave with no binary.
@@ -85,6 +87,16 @@ Every fault these hunts filed is fixed, but for one remnant in `bug-hunt-fabric`
   Outcome: open; unfiled faults stand, such as a new sandbox hub that a concurrent clear can delete while it is built.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the code cuts of 2026-12-28 removed or merged.
   Outcome: open; one refusal still says that a watching batten run resumes the run, which it never does.
+- [csharp-gate](bug-hunt-languages-2026-12/csharp-gate.md) — faults in how lym restores, builds and tests C# projects on this machine and on the farm, each shown by a run or a test and filed as a bug note, with what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
+- [csharp-code](bug-hunt-languages-2026-12/csharp-code.md) — faults in how lym looks up C# names, checks plans, moves code, picks and judges tests and is set up for C#, with the seventeen filed as bug notes, four in quarry, what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
+- [bug-hunt-languages-2026-12/rust](bug-hunt-languages-2026-12/rust.md) — faults in how lym handles Rust projects, from the preset to the landing gates, each shown by a test and filed as a bug note, with those left unfiled, the faults in quarry, what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
+- [python](bug-hunt-languages-2026-12/python.md) — faults in how lym handles ordinary Python projects, from setup to landing, with twenty-two filed as bug notes, two in quarry, those left unfiled and what was tried without a fault.
+  Outcome: open; nothing has yet acted on the study.
+- [typescript](bug-hunt-languages-2026-12/typescript.md) — faults in the support for TypeScript projects, from setup to landing, with the eighteen filed as bug notes, three in quarry, what was tried without a fault and what was not tried.
+  Outcome: open; `ts-scope-misses-package-names`, `ts-scope-misses-vitest-loaders`, `ts-scope-byte-order-mark`, `red-first-base-snapshot` and `ts-scope-stops-at-js-and-vue` are fixed; the other thirteen filed faults and the three in quarry are not yet acted on.
 
 ## burler — review rounds, lenses and fixers
 
@@ -196,6 +208,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 ## platform — where lym runs
 
+- [lym-in-tent-trial](lym-in-tent-trial.md) — a trial of lym inside a tent of tenter v1.1.0 on the sandbox hub `sand`: mail, commands, hooks, git, processes, links and start time.
+  Outcome: open; nothing has yet acted on the study.
 - [sandboxing-options-2026-10-30](platform/sandboxing-options-2026-10-30.md) — sandboxing options for a closed area for lym.
   Outcome: declined; no `bwrap` area was built, and the closed area later built on Landlock was removed from lym (`remove-closed-area`).
 - [landlock-cost-2026-12](platform/landlock-cost-2026-12.md) — what the closed area's Landlock ruleset and seccomp filter cost per process start, file operation and git step on Neve.

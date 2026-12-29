@@ -1,13 +1,14 @@
-// source.go reads one C# file into its identifier set and its type declarations, with their test attributes.
+// source.go reads one source file into its identifier set and its type declarations, with their test attributes.
 
 package dotnetimpact
 
 import (
+	"path"
 	"slices"
 	"strings"
 )
 
-// typeDecl is one type a C# source file declares.
+// typeDecl is one type a source file declares.
 type typeDecl struct {
 	// Name is the type's name without its type parameters.
 	Name string
@@ -15,7 +16,8 @@ type typeDecl struct {
 	Namespace string
 	// Outer are the names of the enclosing types, outermost first.
 	Outer []string
-	// Kind is `class`, `struct`, `interface`, `record`, `record struct` or `enum`.
+	// Kind is `class`, `struct`, `interface`, `record`, `record struct`, `enum` or `delegate`.
+	// The type of a Razor file has the kind `component`.
 	Kind string
 	// Abstract reports an `abstract` modifier.
 	Abstract bool
@@ -25,6 +27,8 @@ type typeDecl struct {
 	Base string
 	// TestAttributed reports a `TestFixture` or `TestClass` attribute on the type.
 	TestAttributed bool
+	// SetUpFixture reports a `SetUpFixture` attribute on the type, whose code runs around other classes' tests.
+	SetUpFixture bool
 	// HasTestMethod reports a member carrying a test-method attribute.
 	HasTestMethod bool
 	// TestMethods are the type's own methods that carry a test-method attribute, in source order.
@@ -59,7 +63,7 @@ type traits struct {
 	Unknown bool
 }
 
-// sourceFile is the read of one C# source file.
+// sourceFile is the read of one C# or Razor source file.
 type sourceFile struct {
 	// Rel is the file's slash path relative to the tier's `dir`.
 	Rel string
@@ -69,15 +73,29 @@ type sourceFile struct {
 	Types []typeDecl
 	// Extensions are the names of the extension members the file declares, in source order.
 	Extensions []string
+	// GlobalUsings are the identifiers of the file's `global using` directives that name a type.
+	GlobalUsings map[string]bool
+	// TopLevel reports statements outside every type, which make the file the project's `Program`.
+	TopLevel bool
 	// CustomCategories reports a file through which a test may get a category no attribute on it spells out:
 	// it declares a category or trait attribute type, or gives one to its whole assembly or module.
 	CustomCategories bool
 }
 
+// declaresNothing reports whether the file declares no type and no extension member.
+// Top-level statements do not count, since nothing says what a change to them reaches.
+func (s sourceFile) declaresNothing() bool {
+	return len(s.Types) == 0 && len(s.Extensions) == 0
+}
+
 // declaredNames returns the names by which another file uses what the file declares: its types and extension members.
+// A file of top-level statements also declares `Program`.
 // A class whose name ends in `Attribute` also counts under the name without that ending, as an attribute list spells it.
 func (s sourceFile) declaredNames() []string {
-	names := make([]string, 0, len(s.Types)+len(s.Extensions))
+	names := make([]string, 0, len(s.Types)+len(s.Extensions)+1)
+	if s.TopLevel {
+		names = append(names, programName)
+	}
 	for _, decl := range s.Types {
 		names = append(names, decl.Name)
 		if short, ok := attributeShortName(decl.Name); ok && decl.Kind == "class" {
@@ -113,6 +131,8 @@ type attribute struct {
 
 var (
 	typeAttributes = []string{"TestFixture", "TestClass"}
+	// setUpAttributes mark a class whose code runs around the tests of its namespace.
+	setUpAttributes = []string{"SetUpFixture"}
 	// frameworkMethodAttributes are the test-method attributes whose arguments are known to name a test or not.
 	frameworkMethodAttributes = []string{"Test", "TestCase", "TestCaseSource", "Theory", "Fact", "TestMethod", "DataTestMethod"}
 	typeKeywords              = []string{"class", "struct", "interface", "enum", "record"}
@@ -185,11 +205,14 @@ func parseSource(rel string, data []byte) sourceFile {
 	return parseSourceMarking(rel, data, nil)
 }
 
-// parseSourceMarking reads the C# source data of the file rel into its identifiers, types and extension members.
+// parseSourceMarking reads the C# or Razor source data of the file rel into its identifiers, types and extension members.
 // An attribute marks a test method by its name alone or by being in declared.
 // A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
 // The attributes of every branch count, since which branch builds cannot be told.
 func parseSourceMarking(rel string, data []byte, declared testAttributeNames) sourceFile {
+	if path.Ext(rel) == razorExtension {
+		return parseRazor(rel, data)
+	}
 	tokens, conditional := lex(data)
 	p := &sourceParser{
 		src:            string(data),
@@ -205,9 +228,11 @@ func parseSourceMarking(rel string, data []byte, declared testAttributeNames) so
 		}
 	}
 	for p.i < len(p.tokens) {
+		p.file.TopLevel = p.file.TopLevel || p.startsTopLevelStatement()
 		p.step()
 	}
 	p.file.Extensions = p.extensionMembers()
+	p.file.GlobalUsings = p.globalUsingNames()
 	if conditional {
 		for i := range p.file.Types {
 			decl := &p.file.Types[i]
@@ -243,6 +268,8 @@ func (p *sourceParser) step() {
 		p.testMethod()
 	case t.ident && t.text == "namespace" && !p.after("."):
 		p.namespaceDecl()
+	case p.isIdent(p.i, "delegate"):
+		p.delegateDecl()
 	case t.ident && slices.Contains(typeKeywords, t.text) && p.startsTypeDecl():
 		p.typeDecl()
 	default:
@@ -669,6 +696,7 @@ func (p *sourceParser) typeDecl() {
 		Abstract:       p.hasModifier("abstract"),
 		Partial:        p.hasModifier("partial"),
 		TestAttributed: p.hasPending(typeAttributes),
+		SetUpFixture:   p.hasPending(setUpAttributes),
 		Renamed:        p.pendingRenamed,
 		Traits:         p.pendingTraits,
 	}
@@ -696,6 +724,20 @@ func (p *sourceParser) typeDecl() {
 		p.frames = append(p.frames, frame{kind: frameType, name: name, decl: len(p.file.Types) - 1})
 	}
 	p.i = next + 1
+}
+
+// delegateDecl reads the delegate declaration whose keyword is at the cursor, up to its constraints or its `;`.
+// An anonymous method and a function pointer type declare nothing, and only their keyword is passed over.
+func (p *sourceParser) delegateDecl() {
+	head := p.headEnd(p.i+1, len(p.tokens))
+	names := p.appendMemberBefore(nil, p.i+1, head)
+	ends := p.isPunct(head, ";") || p.isIdent(head, "where")
+	if len(names) == 0 || !ends || !p.isPunct(head-1, ")") || p.isPunct(p.i+1, "*") {
+		p.i++
+		return
+	}
+	p.file.Types = append(p.file.Types, typeDecl{Name: names[0], Namespace: p.namespace(), Outer: p.outerTypes(), Kind: "delegate"})
+	p.i = head
 }
 
 // skipTypeParameters returns the index after the `<...>` at start, or start when there is none.
@@ -749,6 +791,11 @@ func (p *sourceParser) outerTypes() []string {
 // isPunct reports whether the token at index is the punctuation text.
 func (p *sourceParser) isPunct(index int, text string) bool {
 	return index >= 0 && index < len(p.tokens) && !p.tokens[index].ident && p.tokens[index].text == text
+}
+
+// isIdent reports whether the token at index is the identifier or keyword text.
+func (p *sourceParser) isIdent(index int, text string) bool {
+	return index >= 0 && index < len(p.tokens) && p.tokens[index].ident && p.tokens[index].text == text
 }
 
 // matching returns the index of the token closing the open at index, or the last token index when it never closes.

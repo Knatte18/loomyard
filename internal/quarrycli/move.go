@@ -48,7 +48,10 @@ destination names, in another file or the same one.
 source is path:start-end, a repository-relative file and a 1-based inclusive line
 span, or a glyph naming one declaration, from its doc comment to its end as
 lym quarry resolve reports. A glyph for a grouped member, a name of a multi-name
-declaration or a declaration sharing a line is refused: use path:start-end.
+declaration, a parameter in a type's header or a declaration whose lines hold
+other code is refused: use path:start-end. So is
+a Python declaration that does not fit the destination at its indentation, or
+that is all its block holds.
 
 destination is a repository-relative path, where the block goes after the last
 line and which is created when missing, or path:line, where the block goes before
@@ -138,9 +141,22 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 	if err != nil {
 		return nil, destinationError(err)
 	}
+	checkMove := func(destinationContent []byte) error {
+		if symbol == nil {
+			return nil
+		}
+		move := planglyph.DeclarationMove{Symbol: *symbol, Source: sourceContent, Destination: destinationContent, Within: same, At: at}
+		if err := planglyph.CheckMove(move); err != nil {
+			return fmt.Errorf("%s: %w", source, err)
+		}
+		return nil
+	}
 	if same {
 		moved, err := linemove.Within(sourceContent, span, at)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkMove(sourceContent); err != nil {
 			return nil, err
 		}
 		if err := replaceFile(sourceDir, sourceName, moved); err != nil {
@@ -166,6 +182,9 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 
 	newSource, newDestination, err := linemove.Between(sourceContent, span, destinationContent, at)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkMove(destinationContent); err != nil {
 		return nil, err
 	}
 	if err := destinationDir.MkdirAll(filepath.Dir(destinationName), 0o755); err != nil {
@@ -321,7 +340,7 @@ func moveSourceOf(repoRoot, source string) (string, linemove.Span, *quarry.Symbo
 // A grouped member lacks its group's keyword,
 // and lines shared with another declaration would take that one along.
 func checkStandalone(repoRoot, source string, symbol quarry.Symbol, content []byte) error {
-	refusal := fmt.Errorf("%s does not stand alone: it is part of a grouped or multi-name declaration, or shares a line with another; move it by path:start-end", source)
+	refusal := fmt.Errorf("%s does not stand alone: it is part of a grouped or multi-name declaration or of a type's header, or shares a line with another; move whole lines by path:start-end", source)
 
 	lines := strings.Split(string(content), "\n")[symbol.Start-1 : symbol.End]
 	signature, _, _ := strings.Cut(symbol.Signature, "\n")
@@ -347,7 +366,8 @@ func checkStandalone(repoRoot, source string, symbol quarry.Symbol, content []by
 	return nil
 }
 
-// sharesLines reports whether other holds a line of moved and is neither a member of moved nor a declaration around it.
+// sharesLines reports whether other holds a line of moved.
+// A member of moved does not count, and nor does an owner that holds moved in its body.
 func sharesLines(moved, other quarry.Symbol) bool {
 	if other.End < moved.Start || other.Start > moved.End {
 		return false
@@ -358,7 +378,8 @@ func sharesLines(moved, other quarry.Symbol) bool {
 	inside := other.Start >= moved.Start && other.End <= moved.End
 	member := inside && len(otherChain) >= len(movedChain) && slices.Equal(otherChain[:len(movedChain)], movedChain)
 	around := other.Start <= moved.Start && other.End >= moved.End && (other.Start < moved.Start || other.End > moved.End)
-	owner := around && len(movedChain) > len(otherChain) && slices.Equal(movedChain[:len(otherChain)], otherChain)
+	inBody := moved.DeclStart >= other.BodyStart
+	owner := around && inBody && len(movedChain) > len(otherChain) && slices.Equal(movedChain[:len(otherChain)], otherChain)
 	return !member && !owner
 }
 

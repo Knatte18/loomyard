@@ -14,13 +14,16 @@ import (
 type junitResults struct {
 	counts   tierCounts
 	failures []runFailure
+	// toolSkips are the skipped tests whose reason names a missing program or host capability, in file order.
+	toolSkips []toolSkip
 	// nodes are the names of the test cases that were not skipped, as a failed test's name is, in file order.
 	nodes []string
 	// cases are the file's test cases, in file order.
 	cases []junitTestCase
 	// failedSuites are the names of the testsuite elements that record a failure or an error, in file order.
+	// A suite that counts only the failures of its todo tests is none.
 	failedSuites []string
-	// rootFailed says that the file's root element counts a failure or an error.
+	// rootFailed says that the file's root element counts a failure or an error besides those of todo tests.
 	rootFailed bool
 }
 
@@ -51,7 +54,17 @@ type junitTestCase struct {
 	Name      string        `xml:"name,attr"`
 	Failure   *junitProblem `xml:"failure"`
 	Error     *junitProblem `xml:"error"`
-	Skipped   *struct{}     `xml:"skipped"`
+	Skipped   *junitSkip    `xml:"skipped"`
+}
+
+// junitTodoType is the type of the skipped element of a test marked as not done yet, whose failure is expected.
+const junitTodoType = "todo"
+
+// junitSkip is a skipped element: the kind of skip and the reason it gives.
+type junitSkip struct {
+	Type    string `xml:"type,attr"`
+	Message string `xml:"message,attr"`
+	Text    string `xml:",chardata"`
 }
 
 // junitProblem is a failure or error element: the cause a test or a collection failed with.
@@ -73,6 +86,8 @@ func (e foreignRootError) Error() string {
 // It also returns the names of the suites that record a failure or an error, and whether the root element counts one.
 // A test case holding a failure or error element counts as failed, one holding a skipped element as skipped,
 // and any other as passed.
+// A todo test counts as skipped, also when it failed.
+// A skipped test whose reason names a missing program or host capability is a tool skip too, with no package.
 // A failed test is named `<classname>.<name>`.
 // When the classname is empty, as pytest writes a collection error, the name is `<name>` alone.
 // vitest's classname is the test file's path and its name the test's full title.
@@ -91,7 +106,8 @@ func readJUnitResults(path string) (junitResults, error) {
 	if root := file.XMLName.Local; root != "testsuites" && root != "testsuite" {
 		return junitResults{}, foreignRootError(root)
 	}
-	results := junitResults{cases: file.Cases, rootFailed: file.Failures > 0 || file.Errors > 0}
+	root := junitSuite{Cases: file.Cases, Suites: file.Suites}
+	results := junitResults{cases: file.Cases, rootFailed: file.Failures+file.Errors > root.failedTodos()}
 	for _, suite := range file.Suites {
 		results.addSuite(suite)
 	}
@@ -100,10 +116,7 @@ func readJUnitResults(path string) (junitResults, error) {
 		if testCase.Skipped == nil {
 			results.nodes = append(results.nodes, testCase.node())
 		}
-		problem := testCase.Failure
-		if problem == nil {
-			problem = testCase.Error
-		}
+		problem := testCase.problem()
 		switch {
 		case problem != nil:
 			results.counts.failed++
@@ -112,6 +125,9 @@ func readJUnitResults(path string) (junitResults, error) {
 			results.failures = append(results.failures, runFailure{test: testCase.node(), lines: lines[:kept], dropped: len(lines) - kept})
 		case testCase.Skipped != nil:
 			results.counts.skipped++
+			if skip, lacks := toolSkipOf("", testCase.node(), testCase.Skipped.Message, testCase.Skipped.Text); lacks {
+				results.toolSkips = append(results.toolSkips, skip)
+			}
 		default:
 			results.counts.passed++
 		}
@@ -122,12 +138,42 @@ func readJUnitResults(path string) (junitResults, error) {
 // addSuite adds the test cases of suite and of the suites inside it, and the names of those that record a failure.
 func (r *junitResults) addSuite(suite junitSuite) {
 	r.cases = append(r.cases, suite.Cases...)
-	if suite.Failures > 0 || suite.Errors > 0 {
+	if suite.Failures+suite.Errors > suite.failedTodos() {
 		r.failedSuites = append(r.failedSuites, suite.Name)
 	}
 	for _, inner := range suite.Suites {
 		r.addSuite(inner)
 	}
+}
+
+// failedTodos returns how many todo tests of the suite, and of the suites inside it, failed.
+func (s junitSuite) failedTodos() int {
+	count := 0
+	for _, testCase := range s.Cases {
+		if testCase.isTodo() && (testCase.Failure != nil || testCase.Error != nil) {
+			count++
+		}
+	}
+	for _, inner := range s.Suites {
+		count += inner.failedTodos()
+	}
+	return count
+}
+
+// isTodo reports whether the test is marked as not done yet.
+func (c junitTestCase) isTodo() bool {
+	return c.Skipped != nil && c.Skipped.Type == junitTodoType
+}
+
+// problem returns what failed the test, or nil for a test that did not fail or is a todo.
+func (c junitTestCase) problem() *junitProblem {
+	switch {
+	case c.isTodo():
+		return nil
+	case c.Failure != nil:
+		return c.Failure
+	}
+	return c.Error
 }
 
 // node returns the name the failure report gives the test case.

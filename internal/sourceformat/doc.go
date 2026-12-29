@@ -15,16 +15,27 @@
 //   - `node-package` runs the formatter the worktree's package manifest declares:
 //     prettier, else Biome's formatter, from the worktree's `node_modules`; a manifest that declares neither formats nothing.
 //   - `dotnet-whitespace` runs `dotnet format whitespace` in folder mode, which changes only whitespace.
-//   - `rustfmt` runs `rustfmt`:
-//     each file takes the edition its nearest `Cargo.toml` names, when it names one.
-//     The modules a file declares are left alone.
+//   - `rustfmt` runs `rustfmt` over the crates `cargo metadata` names, and rewrites a file only when `cargo fmt` would.
+//     Each file takes the edition of its crate, and the config rustfmt finds from the crate's root file.
+//     A file that is no crate's root file and that no crate declares as a module is left alone,
+//     as is a module skipped where it is declared.
+//     A crate that does not parse is left alone,
+//     with a note when a requested file is its root file or lies in its package's directory.
+//     A formatting rustfmt completes while it reports a fault is written, with no note.
 //
 // A program comes from the worktree's own environments or from PATH, as its kind says; nothing is downloaded.
-// `dotnet` and `rustfmt` always come from PATH.
+// `dotnet`, `cargo` and `rustfmt` always come from PATH.
 // The repository's own formatter config decides the style.
+// A file that the project's ruff, prettier or Biome config excludes is left alone.
+// prettier and Biome run from the worktree root.
+// So prettier's exclusions are those of the `.prettierignore` there, and Biome 1's those of the config there.
+// Biome 2 also applies a nested config, and ruff applies the config nearest each file.
+// A file in rustfmt's `ignore` list is left alone where rustfmt applies the list, which only a nightly does.
+// So is a C# file that an `.editorconfig` marks as generated code.
 // A file of any language under a `testdata` directory is a fixture a test reads, so it is never rewritten.
 // A missing program skips the files it would format, and the outcome names the skip.
-// A program that fails leaves its files as it left them and adds a note; formatting never fails its caller.
+// A program that fails leaves its files as it left them and adds a note, save where `rustfmt` above says otherwise.
+// Formatting never fails its caller.
 // Every program run has a timeout.
 //
 // # The format step

@@ -147,19 +147,42 @@ func TestCardTargetPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	card := planparser.Card{
-		Number: 1,
-		Slug:   "a",
-		TargetGroups: []planparser.TargetGroup{
-			{Type: planparser.CardTypeEdit, Refs: []string{"internal/a/a.go", "internal/b", "internal/a/a.go"}},
-			{Type: planparser.CardTypeRename, Pairs: []planparser.MovePair{{Old: "internal/c/old.go", New: "internal/c/new.go"}}},
+	tests := []struct {
+		language     string
+		groups       []planparser.TargetGroup
+		want         []string
+		wantComplete bool
+	}{
+		{
+			language: "go",
+			groups: []planparser.TargetGroup{
+				{Type: planparser.CardTypeEdit, Refs: []string{"internal/a/a.go", "internal/b", "internal/a/a.go"}},
+				{Type: planparser.CardTypeRename, Pairs: []planparser.MovePair{{Old: "internal/c/old.go", New: "internal/c/new.go"}}},
+			},
+			want:         []string{"internal/a/a.go", "internal/b", "internal/c/new.go"},
+			wantComplete: true,
 		},
-		Uses: []string{"internal/u/u.go"},
+		{
+			language: "csharp",
+			groups: []planparser.TargetGroup{
+				{Type: planparser.CardTypeEdit, Refs: []string{"Shop.Orders#Order.Total", "src/Shop/Shop.csproj#"}},
+			},
+			want: []string{"src/Shop/Shop.csproj"},
+		},
+		{
+			language: "none",
+			groups: []planparser.TargetGroup{
+				{Type: planparser.CardTypeEdit, Refs: []string{"Shop.Order", "src/Shop/Shop.csproj"}},
+			},
+			want: []string{"Shop.Order", "src/Shop/Shop.csproj"},
+		},
 	}
-	got := planparser.CardTargetPaths(&planparser.Plan{Language: "go"}, card)
-	want := []string{"internal/a/a.go", "internal/b", "internal/c/new.go"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("CardTargetPaths() = %v; want %v", got, want)
+	for _, tt := range tests {
+		card := planparser.Card{Number: 1, Slug: "a", TargetGroups: tt.groups, Uses: []string{"internal/u/u.go"}}
+		got, complete := planparser.CardTargetPaths(&planparser.Plan{Language: tt.language}, card)
+		if !reflect.DeepEqual(got, tt.want) || complete != tt.wantComplete {
+			t.Errorf("CardTargetPaths() under %s = %v, %t; want %v, %t", tt.language, got, complete, tt.want, tt.wantComplete)
+		}
 	}
 }
 

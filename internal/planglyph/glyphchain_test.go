@@ -351,6 +351,29 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			doneCheck:    &findingKey{"delete-not-done", "1-card1", SeverityBlocking},
 		},
 		{
+			name:      "a member declared once per #if branch resolves as one, and its Delete is not done while both stand",
+			cards:     []string{deleteCard("Shop#Vm.Now()")},
+			files:     map[string]string{"shop/Vm.cs": "namespace Shop;\n\npublic class Vm\n{\n#if NET8_0_OR_GREATER\n    public int Now() => 1;\n#elif NETSTANDARD\n    public int Now() => 2;\n#else\n    public int Now() => 3;\n#endif\n}\n"},
+			doneCheck: &findingKey{"delete-not-done", "1-card1", SeverityBlocking},
+		},
+		{
+			name:         "a member declared twice in one #if branch is glyph-ambiguous",
+			cards:        []string{editCard("Shop#Vm.Now()")},
+			files:        map[string]string{"shop/Vm.cs": "namespace Shop;\n\npublic class Vm\n{\n#if NET8_0_OR_GREATER\n    public int Now() => 1;\n    public int Now() => 2;\n#endif\n}\n"},
+			planFindings: []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
+			dispatch:     []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
+		},
+		{
+			name:     "a partial type in two files renames to the canonical handle",
+			cards:    []string{renameCard("Shop#Order", "plan:Shop#Purchase")},
+			sections: []plankit.Section{renameMechanic},
+			files: map[string]string{
+				"shop/Order.cs":            "namespace Shop;\n\npublic partial class Order\n{\n    public int Id { get; set; }\n}\n",
+				"shop/Order.Validation.cs": "namespace Shop;\n\npublic partial class Order\n{\n    public bool IsValid() => Id > 0;\n}\n",
+			},
+			canonical: "plan:Shop#Purchase",
+		},
+		{
 			name:      "a generic type renames to the canonical handle with its arity",
 			cards:     []string{renameCard(namespace+"#Box<>", "plan:"+namespace+"#Crate<>")},
 			sections:  []plankit.Section{renameMechanic},
@@ -629,6 +652,15 @@ func TestGlyphChain_ResignScenarios(t *testing.T) {
 			planGate: collision("1-card1"),
 			dispatch: collision("1-card1"),
 			detail:   []string{drawText, "free signature"},
+		},
+		{
+			name:     "a C# head minting an overload declared once per branch is a collision",
+			language: "csharp",
+			cards:    []string{resignCard(resignLeg{namespace + "#Sketch.Draw(int)", "public void Draw(string text)"})},
+			files: map[string]string{"csharp/Sketch.cs": "namespace Glyphchain.Sharp\n{\n    public class Sketch\n    {\n        public void Draw(int count) { }\n" +
+				"#if NET8_0\n        public void Draw(string text) { }\n#else\n        public void Draw(string text) { }\n#endif\n    }\n}\n"},
+			planGate: collision("1-card1"),
+			dispatch: collision("1-card1"),
 		},
 		{
 			name:     "a C# head minting an overload an earlier card deletes is clean",

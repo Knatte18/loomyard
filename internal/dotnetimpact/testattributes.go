@@ -32,7 +32,9 @@ func (n testAttributeNames) namedIn(source sourceFile) bool {
 
 // declaredIn reports whether the source declares an attribute of the set.
 func (n testAttributeNames) declaredIn(source sourceFile) bool {
-	return slices.ContainsFunc(source.Types, func(decl typeDecl) bool { return n[strings.TrimSuffix(decl.Name, "Attribute")] })
+	return slices.ContainsFunc(source.Types, func(decl typeDecl) bool {
+		return decl.Kind == "class" && n[strings.TrimSuffix(decl.Name, "Attribute")]
+	})
 }
 
 // declaredTestAttributes returns the attributes the sources derive, directly or not, from a test-method attribute.
@@ -58,7 +60,7 @@ func declaredTestAttributes(sources []sourceFile) testAttributeNames {
 	return declared
 }
 
-// parseSources reads files, which maps the path of each `.cs` file to its text, into sources sorted by path.
+// parseSources reads files, which maps the path of each `.cs` and `.razor` file to its text, into sources sorted by path.
 // A test-method attribute that one of the files declares marks the tests of all of them.
 func parseSources(files map[string][]byte) []sourceFile {
 	sources, declared := parseWithDeclared(files)

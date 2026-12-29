@@ -205,10 +205,8 @@ func renameSignatureUnrenamed(card, oldRef string, sym quarry.Symbol) Finding {
 // Its signature is the declaration's head and its kind stays unset.
 // Otherwise the symbol is the resolved answer's own.
 // Old must then resolve found with a symbol declaration, not a self glyph's file or unit.
-//
-// Do not accept a multipart answer: it holds several declarations the language itself allows to differ,
-// so taking one would be an arbitrary choice,
-// and a Rename pair's old side must name exactly one declaration to derive from.
+// A multipart answer whose parts are one symbol, such as a property's accessors, gives its first part.
+// The parts share the name and the glyph, which are all the new declaration serves to predict.
 func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, results map[string]quarry.ResolveResult) (quarry.Symbol, Finding, bool) {
 	if head, ok := plan.Ahead.Declaration(oldRef); ok {
 		if g, err := planparser.ParseRef(plan, oldRef); err == nil && !g.IsSelf() {
@@ -217,10 +215,17 @@ func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, r
 	}
 
 	r, resolved := results[oldRef]
+	multipart := resolved && r.Status == quarry.StatusMultipart && len(r.Symbols) > 0
+	if multipart && codeOf(r.Symbols[0].Glyph.Lang).renamesParts {
+		return r.Symbols[0], Finding{}, true
+	}
 	if !resolved || r.Status != quarry.StatusFound {
 		detail := fmt.Sprintf("Rename pair's old side %q did not resolve found; nothing to derive the new declaration from", oldRef)
-		if resolved && r.Status == quarry.StatusAmbiguous {
-			if classified := classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates); classified.Partitioned {
+		if multipart {
+			detail = fmt.Sprintf("Rename pair's old side %q has several declarations (%s), and a rename derives its new declaration from exactly one; "+
+				"name their files under Edit instead", oldRef, declarationList(r.Symbols, r.Symbols[0].Glyph.Unit))
+		} else if resolved && r.Status == quarry.StatusAmbiguous {
+			if classified := classifyAmbiguity(worktreeRoot, r.Candidates); classified.Partitioned {
 				detail = partitionedRenameOldDetail(oldRef, classified.Candidates)
 			}
 		} else if plan.Ahead.Creates(oldRef) {
@@ -276,14 +281,14 @@ func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string
 }
 
 // partitionedRenameOldDetail returns the rename-old-unresolved detail
-// for an old side declared once per build-constraint set:
+// for an old side declared once per build-constraint set or branch:
 // it names each candidate's file and constraint, and the two ways forward.
 // One declaration head serves every file,
 // since the head only computes the new glyph and partitioned declarations share one glyph,
 // so a Create per file is never the way forward.
 func partitionedRenameOldDetail(oldRef string, candidates []constrainedCandidate) string {
 	return fmt.Sprintf(
-		"Rename pair's old side %q is declared once per build-constraint set (%s), and a rename derives its new declaration from exactly one; "+
+		"Rename pair's old side %q is declared once per build-constraint set or branch (%s), and a rename derives its new declaration from exactly one; "+
 			"delete the old member and create the new member's handle once, with one declaration head, on a card that edits each of the old member's files, or edit each file's body instead; "+
 			"a Create per file is no way forward, since a second claim on the handle is handle-collision",
 		oldRef, candidateList(candidates),

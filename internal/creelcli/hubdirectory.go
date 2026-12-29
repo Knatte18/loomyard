@@ -131,7 +131,7 @@ func (d *hubDirectory) Geometry(hubPath string) (creelengine.Geometry, error) {
 
 // Spawn starts the background process of the hub at hubPath, which logs to logPath.
 func (d *hubDirectory) Spawn(hubPath, logPath string) (creelengine.Spawn, error) {
-	return seam.spawn(hubPath, logPath)
+	return startDaemon(hubPath, logPath)
 }
 
 // RepositoryName answers the repository name of the hub at hubPath, read from its origin remote.

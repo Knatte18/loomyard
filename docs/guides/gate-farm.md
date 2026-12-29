@@ -309,6 +309,7 @@ Settings in the hub's gate config:
 Upkeep and finalize gate calls prefer the farm.
 Tests that skip on the farm for a program or host capability it lacks are run again on your machine,
 except in an upkeep call, which names them.
+vitest gives no reason for a skip, so a test it skips there is not run again.
 
 Files that tests write in the tree come back to your worktree, apart from hidden, source, build and config files.
 Git-ignored writes do not come back, and a stderr line names other files that were dropped.

@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Scope is the answer of a derivation.
@@ -36,7 +37,7 @@ type Project struct {
 type seed struct {
 	// Files are the changed or targeted `.cs` paths relative to the tier's `dir`.
 	Files map[string]bool
-	// Types are the seeded names of types and extension members.
+	// Types are the seeded names of types and extension members, `Program` among them for top-level statements.
 	// An attribute class counts under its short name too.
 	Types map[string]bool
 }
@@ -64,18 +65,13 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 		}
 	}
 
-	var classes []classRef
-	byName := map[string][]classRef{}
+	classes, byName := declaredClasses(sources)
+	projectDirs := make([]string, len(sources))
 	for i, source := range sources {
-		for _, decl := range source.Types {
-			ref := classRef{index: len(classes), file: i, decl: decl}
-			classes = append(classes, ref)
-			byName[decl.Name] = append(byName[decl.Name], ref)
-		}
+		projectDirs[i] = index.nearestDir(source.Rel)
 	}
-
-	closure := nameClosure(sources, s)
-	selected := selectClasses(sources, classes, byName, closure, s)
+	reached := closeOver(sources, projectDirs, s)
+	selected := selectClasses(sources, projectDirs, classes, byName, reached, s)
 	customCategories := slices.ContainsFunc(sources, func(source sourceFile) bool { return source.CustomCategories })
 
 	terms := map[string][]string{}
@@ -113,42 +109,78 @@ func wholeScope(reason string) Scope {
 	return Scope{Whole: true, Fallback: reason}
 }
 
-// nameClosure returns the seeded names and the names of the types and extension members declared in the seed files.
-// The set also holds, transitively, those declared in a file whose identifiers hold a name of the set.
-// An attribute class counts under its short name too.
-func nameClosure(sources []sourceFile, s seed) map[string]bool {
-	closure := map[string]bool{}
+// noTypeReason returns the reason of a Whole Scope for a changed or targeted file that declares no type.
+func noTypeReason(file string) string {
+	return fmt.Sprintf("%s declares no type", file)
+}
+
+// declaredClasses returns every type declaration of the sources in order, and the same by type name.
+func declaredClasses(sources []sourceFile) (classes []classRef, byName map[string][]classRef) {
+	byName = map[string][]classRef{}
+	for i, source := range sources {
+		for _, decl := range source.Types {
+			ref := classRef{index: len(classes), file: i, decl: decl}
+			classes = append(classes, ref)
+			byName[decl.Name] = append(byName[decl.Name], ref)
+		}
+	}
+	return classes, byName
+}
+
+// reach is what a seed reaches through the sources.
+type reach struct {
+	// names are the names of the reached types and extension members.
+	names map[string]bool
+	// projects are the directories of the projects whose every file counts as naming one of names.
+	projects map[string]bool
+}
+
+// holds reports whether the source, whose project lies in projectDir, names something reached.
+func (r reach) holds(source sourceFile, projectDir string) bool {
+	return r.projects[projectDir] || holdsAny(source.Identifiers, r.names)
+}
+
+// closeOver returns what the seed reaches.
+// That is the seeded names, the names the seed files declare and, transitively, those a file naming one of them declares.
+// A `global using` that names one of them makes every file of its project name it.
+// projectDirs holds the directory of each source's project.
+func closeOver(sources []sourceFile, projectDirs []string, s seed) reach {
+	reached := reach{names: map[string]bool{}, projects: map[string]bool{}}
 	for name := range s.Types {
-		closure[name] = true
+		reached.names[name] = true
 	}
 	for _, source := range sources {
 		if s.Files[source.Rel] {
 			for _, name := range source.declaredNames() {
-				closure[name] = true
+				reached.names[name] = true
 			}
 		}
 	}
 	for changed := true; changed; {
 		changed = false
-		for _, source := range sources {
-			if !namesAny(source, closure) {
+		for i, source := range sources {
+			if !reached.projects[projectDirs[i]] && holdsAny(source.GlobalUsings, reached.names) {
+				reached.projects[projectDirs[i]] = true
+				changed = true
+			}
+			if !reached.holds(source, projectDirs[i]) {
 				continue
 			}
 			for _, name := range source.declaredNames() {
-				if !closure[name] {
-					closure[name] = true
+				if !reached.names[name] {
+					reached.names[name] = true
 					changed = true
 				}
 			}
 		}
 	}
-	return closure
+	return reached
 }
 
-// namesAny reports whether the file's identifiers hold any name of the set.
-func namesAny(source sourceFile, names map[string]bool) bool {
+// holdsAny reports whether identifiers holds any name of names.
+func holdsAny(identifiers, names map[string]bool) bool {
 	for name := range names {
-		if source.Identifiers[name] {
+		if identifiers[name] {
 			return true
 		}
 	}
@@ -156,14 +188,28 @@ func namesAny(source sourceFile, names map[string]bool) bool {
 }
 
 // selectClasses marks the test classes the seed selects.
-// A test class is selected when its file is a seed file or holds a name of the closure.
+// A test class is selected when its file is a seed file or names something reached.
 // Every class deriving, transitively, from a selected abstract class is selected too.
-func selectClasses(sources []sourceFile, classes []classRef, byName map[string][]classRef, closure map[string]bool, s seed) []bool {
+// So is every test class whose tests a set-up fixture in such a file runs around:
+// a non-abstract class with a `SetUpFixture` attribute, its own or one of its base chain.
+func selectClasses(sources []sourceFile, projectDirs []string, classes []classRef, byName map[string][]classRef, reached reach, s seed) []bool {
 	selected := make([]bool, len(classes))
 	for _, ref := range classes {
 		source := sources[ref.file]
-		if isTestClass(ref.decl, byName, map[string]bool{}) && (s.Files[source.Rel] || namesAny(source, closure)) {
+		if !s.Files[source.Rel] && !reached.holds(source, projectDirs[ref.file]) {
+			continue
+		}
+		if isTestClass(ref.decl, byName, map[string]bool{}) {
 			selected[ref.index] = true
+		}
+		if ref.decl.Abstract || !isSetUpFixture(ref.decl, byName, map[string]bool{}) {
+			continue
+		}
+		for _, other := range classes {
+			if projectDirs[other.file] == projectDirs[ref.file] && isInNamespace(other.decl.Namespace, ref.decl.Namespace) &&
+				!other.decl.Abstract && isTestClass(other.decl, byName, map[string]bool{}) {
+				selected[other.index] = true
+			}
 		}
 	}
 	for changed := true; changed; {
@@ -182,6 +228,11 @@ func selectClasses(sources []sourceFile, classes []classRef, byName map[string][
 		}
 	}
 	return selected
+}
+
+// isInNamespace reports whether namespace is outer or lies in it; the empty outer holds every namespace.
+func isInNamespace(namespace, outer string) bool {
+	return outer == "" || namespace == outer || strings.HasPrefix(namespace, outer+".")
 }
 
 // isTestClass reports whether decl is a class that carries a test attribute or has a test method.
@@ -209,6 +260,19 @@ func baseReachesTest(name string, byName map[string][]classRef, visited map[stri
 		}
 	}
 	return false
+}
+
+// isSetUpFixture reports whether decl or a class of its base chain has a `SetUpFixture` attribute.
+// It resolves the chain by name in the scanned sources, and visited guards a cyclic one.
+func isSetUpFixture(decl typeDecl, byName map[string][]classRef, visited map[string]bool) bool {
+	if decl.SetUpFixture {
+		return true
+	}
+	if decl.Base == "" || visited[decl.Base] {
+		return false
+	}
+	visited[decl.Base] = true
+	return slices.ContainsFunc(byName[decl.Base], func(base classRef) bool { return isSetUpFixture(base.decl, byName, visited) })
 }
 
 // filterTerm returns the `dotnet test` filter term selecting the class.

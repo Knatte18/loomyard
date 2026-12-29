@@ -3,6 +3,7 @@
 package rewriteengine
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/linemove"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -140,7 +142,8 @@ func SelectFiles(worktree string, paths []string, round Round, include, exclude 
 		}
 		// The mark stands at the top of a file;
 		// further down it is a generator's own text.
-		if generatedPattern.Match(source[:min(len(source), 2000)]) {
+		top := bytes.TrimPrefix(source[:min(len(source), 2000)], []byte(linemove.ByteOrderMark))
+		if generatedPattern.Match(top) {
 			continue
 		}
 		large := round.isLarge(len(source))

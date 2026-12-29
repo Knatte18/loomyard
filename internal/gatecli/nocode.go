@@ -1,17 +1,22 @@
-// nocode.go finds what a tier has nothing to run over:
-// a language the repository holds no code of yet, and a run directory where a whole run matches no package.
+// nocode.go finds what a tier has nothing to run over.
+// That is a language the repository holds no code of yet, or a run directory where a whole run matches no package.
+// It is also a run directory that holds no test file.
 
 package gatecli
 
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -102,6 +107,49 @@ func rowsWithoutCode(rows []langtable.Row, location *lymcwd.Location, request te
 	}
 	dropHeld(paths)
 	return lacking
+}
+
+// holdsTestFile reports whether dir, a directory of the worktree at root, holds a file named as a test of a language.
+// The language is the one whose test runner the counter of tier reads.
+// A file with one of the language's runner extensions counts when its name is that of a test.
+// Files git ignores count too, but not those in the language's tool directories.
+// A tier whose counter is of no language reports true, and so does a failure to read the tree, which is only logged.
+func holdsTestFile(tier gateslot.Tier, root, dir string) bool {
+	kind, _ := tier.CounterKind()
+	row, owned := langtable.Shipped().CounterOwner(kind)
+	if !owned {
+		return true
+	}
+	found := false
+	rel, err := filepath.Rel(root, dir)
+	if err == nil {
+		err = importimpact.WalkFiles(root, rel, row, importimpact.TrackedIn(root), func(string) bool { return false }, func(file string) error {
+			if !namesRunnableTestFile(row, filepath.ToSlash(file)) {
+				return nil
+			}
+			found = true
+			return fs.SkipAll
+		})
+	}
+	if err != nil && !found {
+		logger.Warn("gate test: could not look for test files, so the run is judged as if there are some", "dir", dir, "cause", err)
+		return true
+	}
+	return found
+}
+
+// namesRunnableTestFile reports whether file, a slash-separated path, names a test file the test runner of row runs.
+// A file with a runner extension is one when the same name with a source extension is a test file's.
+func namesRunnableTestFile(row langtable.Row, file string) bool {
+	if row.NamesTestFile(file) {
+		return true
+	}
+	extension := path.Ext(file)
+	if !slices.Contains(row.Files.RunnerExtensions, extension) {
+		return false
+	}
+	stem := strings.TrimSuffix(file, extension)
+	return slices.ContainsFunc(row.Files.SourceExtensions, func(source string) bool { return row.NamesTestFile(stem + source) })
 }
 
 // changeStart returns the revision the change under test starts from:

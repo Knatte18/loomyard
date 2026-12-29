@@ -1,6 +1,7 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
 // naming owners, renaming, re-signing, rejected Create handle bodies and interface methods.
-// It holds unit containment, unread declarations and owner matching too.
+// It holds unit containment, unread declarations, owner matching, comments and the check of a moved declaration too,
+// and the rules for ambiguous candidates, multipart answers and the owners of members.
 
 package planglyph
 
@@ -51,6 +52,20 @@ type alphabetCode struct {
 	mayDeclareUnread func(unit, file string, hasSymbols bool, source func() ([]byte, error)) (bool, error)
 	// sameOwner reports whether wanted, the owner chain of a member that was not found, may stand for the chain declared.
 	sameOwner func(wanted, declared []string) bool
+	// classifyCandidates describes what each candidate of an ambiguous answer is declared under.
+	// It also reports whether the candidates are one member.
+	// It reads the candidates' files under worktreeRoot.
+	classifyCandidates func(worktreeRoot string, candidates []quarry.Symbol) ambiguity
+	// renamesParts reports whether the parts of a multipart answer are one symbol,
+	// so a Rename pair's declaration can be derived from its first part.
+	renamesParts bool
+	// memberOwners is the rule for which owners give a member a glyph.
+	// It is nil when a member has a glyph whatever its owner is.
+	memberOwners *memberOwnerRule
+	// checkMove returns an error, naming the way forward, when move would break the code it leaves or the code it joins.
+	checkMove func(move DeclarationMove) error
+	// skipComments returns the offset of the first byte at or after at that is neither white space nor in a comment.
+	skipComments func(source string, at int) int
 }
 
 // alphabetCodes maps each glyph alphabet the language table names to its code.
@@ -68,58 +83,77 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		selfGlyphHolds:      noUnitHold,
 		mayDeclareUnread:    noUnreadDeclaration,
 		sameOwner:           slices.Equal[[]string],
+		classifyCandidates:  goBuildCandidates,
+		checkMove:           noMoveCheck,
+		skipComments:        skipSpaceAndComments,
 	},
 	glyph.CSharp: {
-		displayName:       "C#",
-		declarationOwner:  csharpOwner,
-		renameDeclaration: csharpRenameDeclaration,
-		interfaceMethod:   noInterfaceMethod,
-		resignAccepted:    csharpResignAccepted,
-		resignWay:         csharpResignWay,
-		nameFailureWay:    csharpNameFailureWay,
-		rejectedBodyWay:   "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
-		selfGlyphHolds:    noUnitHold,
-		mayDeclareUnread:  csharpMayDeclareUnread,
-		sameOwner:         csharpSameOwner,
+		displayName:        "C#",
+		declarationOwner:   csharpOwner,
+		renameDeclaration:  csharpRenameDeclaration,
+		interfaceMethod:    noInterfaceMethod,
+		resignAccepted:     csharpResignAccepted,
+		resignWay:          csharpResignWay,
+		nameFailureWay:     csharpNameFailureWay,
+		rejectedBodyWay:    "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
+		selfGlyphHolds:     noUnitHold,
+		mayDeclareUnread:   csharpMayDeclareUnread,
+		sameOwner:          csharpSameOwner,
+		classifyCandidates: csharpBranches.classify,
+		renamesParts:       true,
+		checkMove:          noMoveCheck,
+		skipComments:       skipSpaceAndComments,
 	},
 	glyph.Python: {
-		displayName:       "Python",
-		declarationOwner:  dottedOwner,
-		renameDeclaration: headRenameDeclaration,
-		interfaceMethod:   noInterfaceMethod,
-		resignAccepted:    resignNamesTarget,
-		resignWay:         pythonResignWay,
-		nameFailureWay:    noNameFailureWay,
-		rejectedBodyWay:   "spell the handle plan:<module>#<owner.member> in the Python alphabet, with no parameter list",
-		selfGlyphHolds:    pythonModuleHolds,
-		mayDeclareUnread:  pythonMayDeclareUnread,
-		sameOwner:         slices.Equal[[]string],
+		displayName:        "Python",
+		declarationOwner:   dottedOwner,
+		renameDeclaration:  headRenameDeclaration,
+		interfaceMethod:    noInterfaceMethod,
+		resignAccepted:     resignNamesTarget,
+		resignWay:          pythonResignWay,
+		nameFailureWay:     noNameFailureWay,
+		rejectedBodyWay:    "spell the handle plan:<module>#<owner.member> in the Python alphabet, with no parameter list",
+		selfGlyphHolds:     pythonModuleHolds,
+		mayDeclareUnread:   pythonMayDeclareUnread,
+		sameOwner:          slices.Equal[[]string],
+		classifyCandidates: pythonBranches.classify,
+		renamesParts:       true,
+		checkMove:          pythonCheckMove,
+		skipComments:       skipPythonSpaceAndComments,
 	},
 	glyph.TypeScript: {
-		displayName:       "TypeScript",
-		declarationOwner:  dottedOwner,
-		renameDeclaration: typeScriptRenameDeclaration,
-		interfaceMethod:   noInterfaceMethod,
-		resignAccepted:    resignNamesTarget,
-		resignWay:         typeScriptResignWay,
-		nameFailureWay:    noNameFailureWay,
-		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the TypeScript alphabet, with no parameter list",
-		selfGlyphHolds:    noUnitHold,
-		mayDeclareUnread:  noUnreadDeclaration,
-		sameOwner:         slices.Equal[[]string],
+		displayName:        "TypeScript",
+		declarationOwner:   dottedOwner,
+		renameDeclaration:  typeScriptRenameDeclaration,
+		interfaceMethod:    noInterfaceMethod,
+		resignAccepted:     resignNamesTarget,
+		resignWay:          typeScriptResignWay,
+		nameFailureWay:     noNameFailureWay,
+		rejectedBodyWay:    "spell the handle plan:<file path>#<owner.member> in the TypeScript alphabet, with no parameter list",
+		selfGlyphHolds:     noUnitHold,
+		mayDeclareUnread:   noUnreadDeclaration,
+		sameOwner:          slices.Equal[[]string],
+		classifyCandidates: unconstrainedCandidates,
+		renamesParts:       true,
+		memberOwners:       typeScriptMemberOwners,
+		checkMove:          typeScriptCheckMove,
+		skipComments:       skipSpaceAndComments,
 	},
 	glyph.Rust: {
-		displayName:       "Rust",
-		declarationOwner:  dottedOwner,
-		renameDeclaration: rustRenameDeclaration,
-		interfaceMethod:   noInterfaceMethod,
-		resignAccepted:    resignNamesTarget,
-		resignWay:         rustResignWay,
-		nameFailureWay:    noNameFailureWay,
-		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the Rust alphabet, with no parameter list",
-		selfGlyphHolds:    noUnitHold,
-		mayDeclareUnread:  noUnreadDeclaration,
-		sameOwner:         slices.Equal[[]string],
+		displayName:        "Rust",
+		declarationOwner:   dottedOwner,
+		renameDeclaration:  rustRenameDeclaration,
+		interfaceMethod:    noInterfaceMethod,
+		resignAccepted:     resignNamesTarget,
+		resignWay:          rustResignWay,
+		nameFailureWay:     noNameFailureWay,
+		rejectedBodyWay:    "spell the handle plan:<file path>#<owner.member> in the Rust alphabet, with no parameter list",
+		selfGlyphHolds:     noUnitHold,
+		mayDeclareUnread:   noUnreadDeclaration,
+		sameOwner:          slices.Equal[[]string],
+		classifyCandidates: rustCfgCandidates,
+		checkMove:          noMoveCheck,
+		skipComments:       skipRustSpaceAndComments,
 	},
 }
 

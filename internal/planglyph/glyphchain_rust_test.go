@@ -28,9 +28,11 @@ func TestGlyphChain_Rust(t *testing.T) {
 	t.Run("gates and done-checks", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name         string
-			cards        []string
-			sections     []plankit.Section
+			name     string
+			cards    []string
+			sections []plankit.Section
+			// files are written into the fixture copy before the plan is checked.
+			files        map[string]string
 			planFindings []findingKey
 			dispatch     []findingKey
 			// canonical is the handle card 1's file must hold once the plan gate has canonicalized it, when set.
@@ -62,6 +64,24 @@ func TestGlyphChain_Rust(t *testing.T) {
 				canonical: "plan:" + rustCartFile + "#Cart.remove",
 				build: []codeEdit{replaceText(rustCartFile, "    pub fn count(&self) -> usize {",
 					"    pub fn remove(&mut self, item: &str) {\n        self.items.retain(|kept| kept != item);\n    }\n\n    pub fn count(&self) -> usize {")},
+			},
+			{
+				name:  "a function declared once per cfg attribute resolves as one declaration",
+				cards: []string{editCard("src/os.rs#home")},
+				files: map[string]string{"src/os.rs": "#[cfg(unix)]\nfn home() -> u32 {\n    1\n}\n\n#[inline]\n#[cfg(not(unix))]\nfn home() -> u32 {\n    2\n}\n"},
+			},
+			{
+				name:         "a function declared twice with one cfg attribute is glyph-ambiguous",
+				cards:        []string{editCard("src/os.rs#home")},
+				files:        map[string]string{"src/os.rs": "#[cfg(unix)]\nfn home() -> u32 {\n    1\n}\n\n#[cfg_attr(unix, inline)]\nfn home() -> u32 {\n    2\n}\n"},
+				planFindings: []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
+				dispatch:     []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
+			},
+			{
+				name:      "a Create of a function written once per cfg attribute passes its done-check",
+				cards:     []string{createCard(&createLeg{draft: "plan:" + rustCartFile + "#draft", head: "pub fn home() -> u32"})},
+				canonical: "plan:" + rustCartFile + "#home",
+				build:     []codeEdit{appendText(rustCartFile, "\n#[cfg(unix)]\npub fn home() -> u32 {\n    1\n}\n\n#[cfg(not(unix))]\npub fn home() -> u32 {\n    2\n}\n")},
 			},
 			{
 				name:         "a Create handle body the Rust alphabet rejects is handle-name-failed",
@@ -109,6 +129,7 @@ func TestGlyphChain_Rust(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				root := copyChainFixture(t, "rustchain")
+				applyEdits(t, root, wholeFiles(tt.files))
 				dir, plan := writeLanguagePlan(t, "rust", tt.cards, tt.sections...)
 				assertPlanGate(t, plan, root, tt.planFindings)
 				assertDispatch(t, plan, root, tt.dispatch)

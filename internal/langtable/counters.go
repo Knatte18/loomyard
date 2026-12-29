@@ -72,8 +72,9 @@ type Counter struct {
 	// OneInvocationPerResultsFile says the kind's results file holds one invocation,
 	// and the farm sends back one file per run, so a farm run of more than one invocation stays on the calling machine.
 	OneInvocationPerResultsFile bool
-	// NamesEmptyInvocation makes a passing invocation whose output reported no test print a line naming it.
-	// The kind's test run exits 0 over a project that skips its tests, so the gate's pass would cover none of them.
+	// NamesEmptyInvocation covers a run whose target is a project that may skip its tests or be left unbuilt:
+	// a passing invocation whose output reported no test then prints a line naming it.
+	// The kind's test run exits 0 over such a project, so the gate's pass would cover none of its tests.
 	NamesEmptyInvocation bool
 	// NamesOneTestByTargetAlone says the kind's runner runs a path its command holds beside the test a later word names,
 	// so a call names one test alone only through a target.

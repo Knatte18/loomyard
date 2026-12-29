@@ -13,7 +13,8 @@ type Import struct {
 	// Module is the module's dotted name with its dots as slashes, such as `a/b/c` for `a.b.c`.
 	// It is empty for a relative import of the scanned tree's root package.
 	Module string
-	// Anchored means Module is a path from the root of the scanned tree, resolved from a relative import;
+	// Anchored means Module is a path from the root of the scanned tree.
+	// A relative import and an item of a package's `__all__` give such a path;
 	// an absolute import names every file whose worktree-relative path ends in Module.
 	Anchored bool
 }
@@ -21,10 +22,18 @@ type Import struct {
 // pytestPluginsName is the module-level variable whose string items name the plugin modules pytest imports.
 const pytestPluginsName = "pytest_plugins"
 
+// exportsName is the module-level variable whose string items name what a star import of the module takes.
+const exportsName = "__all__"
+
+// lazyKeyword is the soft keyword that may stand before an import statement since Python 3.15.
+const lazyKeyword = "lazy"
+
 // importsOf returns the modules the Python source of file imports, in source order.
 // file is the file's slash-separated path from the root of the scanned tree, which a relative import resolves against.
-// It reads every `import a.b` and `from a.b import c` statement anywhere in the file, nested blocks included,
-// and the string items of a `pytest_plugins` assignment.
+// It reads every `import a.b` and `from a.b import c` statement anywhere in the file, nested blocks included.
+// The `lazy` form of either statement counts the same.
+// It also reads the string items a statement assigns to `pytest_plugins` or hands to a method of it, such as `append`.
+// Each string item a package's `__init__.py` gives `__all__` counts as an import of the submodule of that name.
 // `from a.b import c` gives both `a/b` and `a/b/c`, since c may be a submodule.
 // A relative import that climbs above the tree's root is left out.
 func importsOf(file string, source []byte) []Import {
@@ -34,6 +43,10 @@ func importsOf(file string, source []byte) []Import {
 	for i := 0; i < len(tokens); {
 		tok := tokens[i]
 		if start && tok.kind == tokenName {
+			if tok.text == lazyKeyword && opensImport(tokens, i+1) {
+				i++
+				continue
+			}
 			var found []Import
 			switch tok.text {
 			case "import":
@@ -42,6 +55,8 @@ func importsOf(file string, source []byte) []Import {
 				found, i = readFromImport(file, tokens, i+1)
 			case pytestPluginsName:
 				found, i = readPytestPlugins(tokens, i+1)
+			case exportsName:
+				found, i = readExports(file, tokens, i+1)
 			default:
 				i++
 			}
@@ -53,6 +68,11 @@ func importsOf(file string, source []byte) []Import {
 		i++
 	}
 	return imports
+}
+
+// opensImport reports whether tokens[i] is the keyword that opens an import statement.
+func opensImport(tokens []token, i int) bool {
+	return i < len(tokens) && tokens[i].kind == tokenName && (tokens[i].text == "import" || tokens[i].text == "from")
 }
 
 // readImport reads the names of an `import` statement from tokens[i].
@@ -131,25 +151,53 @@ func relativeBase(file string, level int) (string, bool) {
 	return base, true
 }
 
-// readPytestPlugins reads the string items of a `pytest_plugins` assignment from tokens[i], the token after the name.
+// readPytestPlugins reads the string items a statement assigns to `pytest_plugins` or hands to a method such as `append`.
+// tokens[i] is the token after the name.
 // Each string is split at commas, since pytest reads a string value as a comma-separated list.
 // It returns the modules and the index of the logical line's end.
 func readPytestPlugins(tokens []token, i int) ([]Import, int) {
+	items, end := readStringItems(tokens, i)
 	var imports []Import
-	assigned := false
-	for ; i < len(tokens) && tokens[i].kind != tokenNewline && !tokens[i].isOp(";"); i++ {
-		switch {
-		case tokens[i].isOp("="):
-			assigned = true
-		case assigned && tokens[i].kind == tokenString:
-			for _, item := range strings.Split(tokens[i].text, ",") {
-				if module := strings.TrimSpace(item); module != "" {
-					imports = append(imports, Import{Module: strings.ReplaceAll(module, ".", "/")})
-				}
+	for _, item := range items {
+		for _, name := range strings.Split(item, ",") {
+			if module := strings.TrimSpace(name); module != "" {
+				imports = append(imports, Import{Module: strings.ReplaceAll(module, ".", "/")})
 			}
 		}
 	}
-	return imports, i
+	return imports, end
+}
+
+// readExports reads the string items file gives `__all__` from tokens[i], the token after the name.
+// It returns each as the module of that name in file's package, and the index of the logical line's end.
+// It returns no module when file is not a package's `__init__.py`.
+func readExports(file string, tokens []token, i int) ([]Import, int) {
+	items, end := readStringItems(tokens, i)
+	if path.Base(file) != packageFileName {
+		return nil, end
+	}
+	var imports []Import
+	for _, item := range items {
+		imports = append(imports, Import{Module: path.Join(path.Dir(file), item), Anchored: true})
+	}
+	return imports, end
+}
+
+// readStringItems returns the string literals a statement assigns to a variable or hands to a method of it.
+// tokens[i] is the token after the variable's name.
+// The int is the index of the logical line's end.
+func readStringItems(tokens []token, i int) ([]string, int) {
+	var items []string
+	inValue := false
+	for ; i < len(tokens) && tokens[i].kind != tokenNewline && !tokens[i].isOp(";"); i++ {
+		switch {
+		case tokens[i].isOp("=") || tokens[i].isOp("("):
+			inValue = true
+		case inValue && tokens[i].kind == tokenString:
+			items = append(items, tokens[i].text)
+		}
+	}
+	return items, i
 }
 
 // readDotted reads a dotted name `a.b.c` from tokens[i], and returns its parts and the index after it.

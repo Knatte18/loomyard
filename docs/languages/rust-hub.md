@@ -75,7 +75,9 @@ tiers:
   another profile's settings, such as `ci`'s, do not reach the gate's runs.
 - The gate owns `--profile`, `-P` and `--tool-config-file`:
   it refuses a call with one after `--`, and a tier command that names a profile makes cargo-nextest fail.
-- No test selected reads as a pass with zero tests.
+- No test selected reads as a pass when the JUnit file holds no test but skipped ones and records no failure.
+- The tier fails when its command exits 0 over a file that records a failure;
+  a test that passes on a retry records none.
 - A tier may choose its tests with a filterset, such as `-E 'not test(slow)'`,
   but the gate then refuses a call's own filterset,
   so keep it out of a tier whose tests a call selects by name.
@@ -89,10 +91,19 @@ and no tier the preset writes runs doctests, so run `cargo test --doc` by hand o
 
 ## Formatting
 
-lym runs `rustfmt` from PATH over the `.rs` files the task branch changed and commits the rewrite,
-with each file's edition from the nearest `Cargo.toml`.
-The modules a changed file declares are left alone.
-A machine with no `rustfmt` formats no Rust file, and the step names the skip.
+lym rewrites those `.rs` files the task branch changed that `cargo fmt` would rewrite, and commits the rewrite.
+It reads the crates and their editions from `cargo metadata`, run at the nearest `Cargo.toml` above each changed file,
+so a workspace may lie in any folder.
+A file takes the edition of its crate and the `rustfmt.toml` that rustfmt finds from the crate's root file.
+
+These are left alone:
+
+- a module skipped by `#[rustfmt::skip]`, also where the attribute stands on its declaration;
+- a file that is no crate's root file and that no crate declares as a module, such as a fragment only an `include!` reads;
+- a file in rustfmt's `ignore` list, which only a nightly applies;
+- every file of a crate that does not parse; the step then names the crate's root file.
+
+A machine with no `rustfmt` or no `cargo` on PATH formats no Rust file, and the step names the skip.
 
 ## Inert paths and gate keys
 

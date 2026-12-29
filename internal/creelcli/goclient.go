@@ -22,7 +22,7 @@ const goCallTimeout = 30 * time.Second
 const replyPeekTimeout = 2 * time.Second
 
 // GoClient is the client of one hub's service, signing as a program or as a strand.
-// It starts the hub's service on its first call when none answers, unless it was built to start none.
+// It starts the hub's service on its first call when none answers, unless it was built to start none or runs in a tent.
 type GoClient struct {
 	client    *creelengine.Client
 	shortname string
@@ -81,7 +81,7 @@ func newGoClient(location *lymcwd.Location, claim func(shortname string) (creele
 		return nil, err
 	}
 	hubPath := location.HubPath
-	client := creelengine.NewClient(geometry, signed, func() (creelengine.Spawn, error) { return seam.spawn(hubPath, geometry.DaemonLogPath) }, seam.clock)
+	client := creelengine.NewClient(geometry, signed, func() (creelengine.Spawn, error) { return startDaemon(hubPath, geometry.DaemonLogPath) }, seam.clock)
 	return &GoClient{client: client, shortname: geometry.Shortname, journalDir: geometry.JournalDir}, nil
 }
 

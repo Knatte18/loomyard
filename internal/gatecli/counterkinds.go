@@ -33,6 +33,9 @@ type counterKind struct {
 	farmResults func() ([]string, farmwire.ResultsConfig)
 	// shareWords follow the results words in the {args} of an invocation that runs a narrowed share of the tier.
 	shareWords []string
+	// emptyShare words the line on a passing narrowed share that reported no test.
+	// Its zero value is for a kind that gets no such line.
+	emptyShare emptyShare
 	// ownedResultsWord returns the first word of args that sets the results file the gate sets itself.
 	// It returns "" when none does,
 	// and a logger word keeps its value, as `--logger trx;LogFileName=a.trx`.
@@ -42,7 +45,8 @@ type counterKind struct {
 	// readInvocation reads into c the results at path of an invocation that ended with exit.
 	// It returns the exit code the invocation is judged by.
 	// path is empty when no place for the results could be made.
-	readInvocation func(c counter, path string, exit int) int
+	// holdsTestFile reports whether the invocation's directory holds a test file the kind's test runner could run.
+	readInvocation func(c counter, path string, exit int, holdsTestFile func() bool) int
 	// runMessages returns the lines that name tier and tell why its run failed, as its results files give them.
 	runMessages func(c counter, tier string) []string
 	// selectTests returns the words that, added to a run's own {args}, limit the test run to the tests in names.
@@ -65,6 +69,25 @@ type counterKind struct {
 	repeatedTest func(line []byte) string
 }
 
+// emptyShare says why a narrowed share may run no test and what to do about it.
+type emptyShare struct {
+	// cause is a clause naming what makes the runner report no test.
+	cause string
+	// wayForward follows the words "way forward: ".
+	wayForward string
+}
+
+var (
+	pytestEmptyShare = emptyShare{
+		cause:      "as it does when the files hold nothing its config collects, or the options of the run deselect every test",
+		wayForward: "when no other tier runs them, check that the files hold tests the config collects and that neither the tier's command nor the words after \"--\" deselect them all, then re-run the same command",
+	}
+	vitestEmptyShare = emptyShare{
+		cause:      "as it does when the include patterns of its config leave the files out",
+		wayForward: "when no other tier runs them, add the files to those patterns, then re-run the same command",
+	}
+)
+
 // counterKinds holds the gate's code for every counter kind.
 var counterKinds = map[langtable.CounterKind]counterKind{
 	langtable.CounterGoJSON: {
@@ -81,7 +104,7 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 		resultsWords:     vstestResultsArgs,
 		ownedResultsWord: vstestOwnedResultsWord,
 		startInvocation:  func(c counter) { c.(*vstestCounter).startInvocation() },
-		readInvocation: func(c counter, dir string, exit int) int {
+		readInvocation: func(c counter, dir string, exit int, _ func() bool) int {
 			if dir == "" {
 				return exit
 			}
@@ -100,10 +123,10 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 		passingOutputWords: `--logger "console;verbosity=detailed"`,
 		oneTest:            vstestOneTest,
 	},
-	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil, pytestOneTest),
-	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestOneTest),
+	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil, pytestEmptyShare, pytestOneTest),
+	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestEmptyShare, vitestOneTest),
 	langtable.CounterNextest: nextestCounterKind(),
-	langtable.CounterJUnit:   junitCounterKind(anyCommandRunner, nil, nil, nil, anyCommandOneTest),
+	langtable.CounterJUnit:   junitCounterKind(anyCommandRunner, nil, nil, nil, emptyShare{}, anyCommandOneTest),
 	langtable.CounterExitCode: {
 		build:   func(out io.Writer) counter { return newExitCodeCounter(out) },
 		oneTest: anyCommandOneTest,
@@ -142,16 +165,19 @@ func isSubtestOf(name, parent string) bool {
 // junitCounterKind returns the code of a counter kind that reads the JUnit XML file a test run writes.
 // resultsWords and ownedResultsWord are the test run's own words, and shareWords those of a narrowed share.
 // All three are nil for a test run whose tier command names the file itself.
-// one is how a call names one test of the kind.
-func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string, one oneTest) counterKind {
+// empty words the line on a narrowed share that ran no test, and one is how a call names one test of the kind.
+func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string, empty emptyShare, one oneTest) counterKind {
 	return counterKind{
 		oneTest:          one,
 		build:            func(out io.Writer) counter { return newJUnitCounter(runner, out) },
 		resultsWords:     resultsWords,
 		shareWords:       shareWords,
+		emptyShare:       empty,
 		ownedResultsWord: ownedResultsWord,
-		readInvocation:   func(c counter, file string, exit int) int { return c.(*junitCounter).readInvocation(file, exit) },
-		runMessages:      func(c counter, tier string) []string { return c.(*junitCounter).RunMessages(tier) },
+		readInvocation: func(c counter, file string, exit int, holdsTestFile func() bool) int {
+			return c.(*junitCounter).readInvocation(file, exit, holdsTestFile)
+		},
+		runMessages: func(c counter, tier string) []string { return c.(*junitCounter).RunMessages(tier) },
 	}
 }
 
@@ -186,10 +212,14 @@ const pytestJUnitArg = "--junit-xml="
 // A narrowed share whose files the tier's include globs do not match finds none.
 const vitestPassWithNoTests = "--passWithNoTests"
 
+// vitestRefuseOnly makes the test run fail on a test marked `.only`, which leaves every other test of its file unrun.
+// Without it vitest refuses the mark only where CI is set.
+const vitestRefuseOnly = "--allowOnly=false"
+
 // vitestResultsWords returns the words that ask the test run for the JUnit XML file at file.
-// The console reporter is kept beside it.
+// The console reporter is kept beside it, and a leftover `.only` fails the run.
 func vitestResultsWords(file string) []string {
-	return []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file}
+	return []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, vitestRefuseOnly}
 }
 
 // pytestOwnedResultsWord returns the first word of args that names the JUnit XML file, alone or with `=<value>`.

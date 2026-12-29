@@ -51,6 +51,9 @@ What is left to decide is the hub's tests:
 
   The run fails when the command exits non-zero, writes no file,
   writes XML of another format than JUnit's, or exits 0 over a file that records a failure.
+  A test the file marks as skipped with type `todo` counts as skipped, also when it failed.
+  A runner that lets a mark in the source focus one test, as jest and mocha do with `.only`, leaves the others unrun,
+  so make the command refuse the mark, as mocha's `--forbid-only` does.
 - **A check that reports no count, such as a build, a linter or a spelling check.**
   Give it counter `exit-code` and no results: exit code 0 passes and any other fails.
 
@@ -211,6 +214,9 @@ The `files` group:
 - `source_extensions`: the language's source files; no two rows share one.
 - `runner_extensions`: other files the test runners run, such as `.js` for TypeScript.
   A tier of the row that takes targets runs nothing in a repository with no file of either list.
+- `component_extensions`, optional: files that hold a script of the language beside markup, such as `.vue` for TypeScript.
+  A row that narrows by import reads the imports of the files of all three lists,
+  and a change to a file of the last two still runs its tiers whole.
 - `fixture_dirs`: directories whose files tests read by path.
 - `tool_paths`: directories the language's tools write to.
 - `shell_guard_extensions`: files the shell guard refuses a shell write to,
@@ -253,10 +259,18 @@ A plan may change code of several rows; `contracts/specs/loom-plan-spec.md` says
 - `glyph_alphabet`: quarry's name for the alphabet a plan's refs parse in; without one, glyph checks are off.
 - `test_files`: the test files, by `name_suffixes`, `name_prefixes` and `dir_suffixes`.
   The landing's fixer cap reads them; a row without patterns reads every path as a test file.
+  Whatever the patterns, the cap also counts as a test file a code file
+  under a directory with the word test, tests, spec or specs in its name, such as `MyApp.Test` or `__tests__`,
+  and a snapshot file: `*.verified.*`, `*.approved.*`, `*.received.*`, `*.snap` and everything under `__snapshots__`.
 - `kind`: the plan kind.
 - `formatter`: rewrites a source file to canonical formatting.
   Once a run's row that writes code has passed its gates, lym formats each file the task branch changed
-  and commits the rewrite, leaving files under a `testdata` directory as they are.
+  and commits the rewrite.
+  It leaves these files as they are: those under a `testdata` directory,
+  those the project's ruff, prettier or Biome config excludes,
+  and C# files their `.editorconfig` marks with `generated_code = true`.
+  prettier and Biome run from the worktree root, so only the `.prettierignore` and the Biome 1 config there count.
+  Biome 2 also applies a nested config, and ruff applies the config nearest each file.
   `lym config gate --set format=false` turns formatting off.
   lym ships no verb that formats a file on demand, so use the language's own tool, such as `gofmt`.
 - `import_remover`: removes unused imports while `gate.unused_imports.remove` is true; off by default.

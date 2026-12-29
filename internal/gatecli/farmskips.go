@@ -92,8 +92,7 @@ func describeToolSkips(skips []toolSkip) string {
 	if len(skips) > 1 {
 		count = fmt.Sprintf("%d tests", len(skips))
 	}
-	first := skips[0]
-	return fmt.Sprintf("%s for a missing program or host capability (first %s %s: %s)", count, first.pkg, first.test, first.reason)
+	return fmt.Sprintf("%s for a missing program or host capability (first %s: %s)", count, skips[0].name(), skips[0].reason)
 }
 
 // skippedTestsRun returns run narrowed to the packages and tests of skips, which a farm skips,
@@ -222,11 +221,11 @@ func (e *execution) runSkippedHere(run, skipped tierRun, missed []toolSkip, resu
 	return result
 }
 
-// nameToolSkips returns the package and test of each of skips, joined by commas.
+// nameToolSkips returns the name of each of skips, joined by commas.
 func nameToolSkips(skips []toolSkip) string {
 	names := make([]string, len(skips))
 	for i, skip := range skips {
-		names[i] = skip.pkg + " " + skip.test
+		names[i] = skip.name()
 	}
 	return strings.Join(names, ", ")
 }

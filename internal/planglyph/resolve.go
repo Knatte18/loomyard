@@ -60,8 +60,9 @@ func sortedCards(cards []planparser.Card) []planparser.Card {
 // attributed to every card that references the target.
 // found and multipart both pass with no finding:
 // multipart marks one symbol the language lets be declared in several places, not a defect.
-// ambiguous is the blocking finding glyph-ambiguous, listing every candidate by its ID, file and build constraint,
-// unless the candidates are partitioned by build constraints, which pass like multipart.
+// ambiguous is the blocking finding glyph-ambiguous.
+// Its detail lists every candidate by its ID, file and constraint or branch.
+// Candidates that constraint or branch partitions are no finding, and pass like multipart.
 // A self glyph two alphabets both match is ambiguous with no candidates,
 // and its detail names the matching languages and the way forward instead of an empty list.
 // not_found is the blocking finding glyph-not-found,
@@ -101,7 +102,7 @@ func statusFindings(plan *planparser.Plan, worktreeRoot string, results []quarry
 				})
 			}
 		case verdict == planindex.GlyphFound:
-			// Found, multipart and an ambiguous answer partitioned by build constraint pass with no finding.
+			// Found, multipart and a partitioned ambiguous answer pass with no finding.
 		case verdict == planindex.GlyphAmbiguous:
 			detail := fmt.Sprintf("target %q is ambiguous among candidates: %s", r.Target, candidateList(classified.Candidates))
 			if crossDetail, crossAlphabet := crossAlphabetDetail(r); crossAlphabet {
@@ -199,7 +200,7 @@ func unreadMemberDetail(target string, unitFound bool, files []string) string {
 
 // resolveVerdict returns the glyph-not-found status policy's verdict on r.
 // Found and multipart are GlyphFound; not_found is GlyphMissing;
-// ambiguous is GlyphFound when the candidates are partitioned by build constraint, else GlyphAmbiguous.
+// ambiguous is GlyphFound when the candidates are partitioned by build constraint or branch, else GlyphAmbiguous.
 // readable is false for a pre-resolution rejection and for an unknown status,
 // which are GlyphMissing, so the policy fails closed.
 // classified is the classification of an ambiguous answer and is the zero value for any other answer.
@@ -208,7 +209,7 @@ func resolveVerdict(worktreeRoot string, r quarry.ResolveResult) (verdict planin
 	case quarry.StatusFound, quarry.StatusMultipart:
 		return planindex.GlyphFound, true, ambiguity{}
 	case quarry.StatusAmbiguous:
-		classified = classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates)
+		classified = classifyAmbiguity(worktreeRoot, r.Candidates)
 		if classified.Partitioned {
 			return planindex.GlyphFound, true, classified
 		}
@@ -221,11 +222,10 @@ func resolveVerdict(worktreeRoot string, r quarry.ResolveResult) (verdict planin
 }
 
 // candidateList renders the ambiguous candidates of a resolve answer for an operator-facing detail:
-// each candidate's ID, with its declaring file and build constraint appended in parentheses
+// each candidate's ID, with its declaring file and constraint or branch appended in parentheses
 // when it carries a file.
 // The file must not be left out.
-// In the one ambiguity Go produces, the same name declared twice in one unit,
-// every candidate shares a single glyph ID, so an ID alone locates neither declaration.
+// Candidates that declare one name in one unit share a single glyph ID, so an ID alone locates neither declaration.
 func candidateList(candidates []constrainedCandidate) string {
 	parts := make([]string, 0, len(candidates))
 	for _, cand := range candidates {

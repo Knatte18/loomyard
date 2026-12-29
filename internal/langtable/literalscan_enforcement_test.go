@@ -38,7 +38,7 @@ var literalExemptions = []scankit.Entry{
 	{Key: "internal/planparser/nestedmodules.go", Why: "the nested Go module check of the go plan kind"},
 	{Key: "internal/planparser/verifypackage.go", Why: "the verify-package check of the go plan kind"},
 	{Key: "internal/sourceformat/nodepackage.go", Why: "the package manifest read of the node-package formatter kind"},
-	{Key: "internal/sourceformat/rustfmt.go", Why: "the manifest edition read of the rustfmt formatter kind"},
+	{Key: "internal/sourceformat/rustfmt.go", Why: "the manifest search of the rustfmt formatter kind"},
 	{Key: "internal/planglyph/buildenv.go", Why: "the build environment reference check of the go plan kind"},
 	{Key: "internal/planglyph/callercoverage.go", Why: "the caller coverage reference check of the go plan kind"},
 	{Key: "internal/planglyph/deleteorder.go", Why: "the delete order reference check of the go plan kind"},
@@ -58,12 +58,13 @@ var literalExemptions = []scankit.Entry{
 }
 
 // rowLiterals returns every file-name fact of table's rows a literal may copy:
-// the source, runner and shell guard extensions, and the build configuration base names and extensions.
+// the source, runner, component and shell guard extensions, and the build configuration base names and extensions.
 func rowLiterals(table langtable.Table) []string {
 	var literals []string
 	for _, row := range table.Rows() {
 		literals = append(literals, row.Files.SourceExtensions...)
 		literals = append(literals, row.Files.RunnerExtensions...)
+		literals = append(literals, row.Files.ComponentExtensions...)
 		literals = append(literals, row.Files.ShellGuardExtensions...)
 		literals = append(literals, row.Files.BuildConfig.BaseNames...)
 		literals = append(literals, row.Files.BuildConfig.Extensions...)

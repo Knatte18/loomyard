@@ -1,4 +1,4 @@
-// lex.go reads the module specifiers of a TypeScript source through a lexer that drops comments and literals.
+// lex.go splits a TypeScript source into tokens, its comments dropped.
 
 package typescriptimpact
 
@@ -38,10 +38,11 @@ type lexer struct {
 	openBraces []int
 }
 
-// lex returns the tokens of source, a leading `#!` line skipped.
+// lex returns the tokens of source, a leading byte order mark and a `#!` line after it skipped.
 // An unterminated string or regular expression runs to the end of its line.
 // The opening of an unterminated template or block comment is punctuation, and what follows it is code.
 func lex(source []byte) []token {
+	source = bytes.TrimPrefix(source, utf8BOM)
 	l := &lexer{source: source}
 	if bytes.HasPrefix(source, []byte("#!")) {
 		l.skipLine()
@@ -251,44 +252,4 @@ func isOneOf(text string, options []string) bool {
 		}
 	}
 	return false
-}
-
-// specifiers returns the module specifiers source imports, in source order.
-// They are the string literals after `from` in an import or export statement and after a side-effect `import`.
-// They are also the lone argument of an `import(...)` or `require(...)` call.
-// That argument is a string literal or a template literal with no substitution.
-// A property access such as `obj.require(...)` imports nothing.
-func specifiers(source []byte) []string {
-	tokens := lex(source)
-	at := func(i int) token {
-		if i < len(tokens) {
-			return tokens[i]
-		}
-		return token{kind: tokenValue}
-	}
-	isPunct := func(i int, text string) bool {
-		return at(i).kind == tokenPunct && at(i).text == text
-	}
-	var found []string
-	// inStatement is set inside an import or export statement, whose `from` names a specifier.
-	inStatement := false
-	for i, current := range tokens {
-		switch {
-		case isPunct(i, ";"):
-			inStatement = false
-		// A dot that follows another ends a spread, which is no property access.
-		case current.kind != tokenName || i > 0 && isPunct(i-1, ".") && !(i > 1 && isPunct(i-2, ".")):
-		case current.text == "import" && at(i+1).kind == tokenString:
-			found = append(found, at(i+1).text)
-		case (current.text == "import" || current.text == "require") && isPunct(i+1, "(") && (at(i+2).kind == tokenString || at(i+2).kind == tokenTemplate) &&
-			(isPunct(i+3, ")") || isPunct(i+3, ",")):
-			found = append(found, at(i+2).text)
-		case current.text == "import" && !isPunct(i+1, "(") && !isPunct(i+1, ".") || current.text == "export":
-			inStatement = true
-		case current.text == "from" && inStatement && at(i+1).kind == tokenString:
-			found = append(found, at(i+1).text)
-			inStatement = false
-		}
-	}
-	return found
 }

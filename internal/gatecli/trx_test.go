@@ -62,9 +62,10 @@ running: A</Text></RunInfo>
 		path         string
 		wantCounts   tierCounts
 		wantFailures []runFailure
-		// wantMessages and wantRead are what the TRX reader alone reports.
-		wantMessages []string
-		wantRead     bool
+		// wantMessages, wantToolSkips and wantRead are what the TRX reader alone reports.
+		wantMessages  []string
+		wantToolSkips []toolSkip
+		wantRead      bool
 		// wantErr is what the JUnit reader alone reports.
 		wantErr bool
 	}{
@@ -93,6 +94,15 @@ running: A</Text></RunInfo>
 			wantCounts:   tierCounts{discovered: 4, failed: 3, skipped: 1},
 			wantFailures: []runFailure{{test: "Errored"}, {test: "TimedOut"}, {test: "Aborted"}},
 			wantRead:     true,
+		},
+		{
+			name: "a TRX skip that names a missing program is a tool skip, whether its reason is an error message or output", reader: "trx",
+			files: map[string]string{"skips.trx": trxRun(`<UnitTestResult testName="M" outcome="NotExecuted"><Output><ErrorInfo><Message>farmtool is not on PATH</Message></ErrorInfo></Output></UnitTestResult>` +
+				`<UnitTestResult testName="O" outcome="NotExecuted"><Output><StdOut>no farmtool on PATH</StdOut></Output></UnitTestResult>` +
+				`<UnitTestResult testName="Other" outcome="NotExecuted"><Output><ErrorInfo><Message>not written yet</Message></ErrorInfo></Output></UnitTestResult>`)},
+			wantCounts:    tierCounts{discovered: 3, skipped: 3},
+			wantToolSkips: []toolSkip{{test: "M", reason: "farmtool is not on PATH"}, {test: "O", reason: "no farmtool on PATH"}},
+			wantRead:      true,
 		},
 		{name: "a malformed TRX file reads nothing", reader: "trx", files: map[string]string{"bad.trx": "<TestRun"}},
 		{name: "a missing TRX directory reads nothing", reader: "trx", path: "none"},
@@ -189,6 +199,9 @@ running: A</Text></RunInfo>
 				}
 				if diff := cmp.Diff(tt.wantMessages, got.runMessages); diff != "" {
 					t.Errorf("readTRXResults() run messages mismatch (-want +got):\n%s", diff)
+				}
+				if diff := cmp.Diff(tt.wantToolSkips, got.toolSkips, cmp.AllowUnexported(toolSkip{})); diff != "" {
+					t.Errorf("readTRXResults() tool skips mismatch (-want +got):\n%s", diff)
 				}
 				counts, failures = got.counts, got.failures
 			case "junit":

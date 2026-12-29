@@ -130,11 +130,17 @@ and leaves the refs of the other languages alone.
   the member may exist, and the way forward is then to name the file in its place.
   A `_test.go` file the card changes goes under `Custom` on a card of its own, since `edit-test-file` refuses it under `Edit`;
   `Uses` still takes it when the card only reads it.
-  A member declared once per mutually exclusive build-constraint set resolves as one member.
+  A member declared once per mutually exclusive build-constraint set or branch resolves as one member:
+  Go files no build environment selects together, clauses of one Python `if` or `try` that exclude each other,
+  branches of one C# `#if`, or Rust items that each carry a `cfg` attribute.
 - `create-already-exists` *(planglyph)* — a `Create` target whose name a declaration already holds.
   `create-new-unit` is its informational partner for a target in a unit that does not exist yet.
   `create-unverified`, informational too, is a target not found while quarry could not read a file that may declare it whole.
   Way forward: search the text of the named file for the name before creating it.
+- `create-member-without-glyph` *(planglyph)* — a TypeScript `Create` target whose owner gives its members no glyph,
+  such as a type alias, a variable holding an object, or a type in a `declare global` block.
+  An owner that is neither in the tree nor created by a card counts as one.
+  Way forward: name the owner, or the file, in place of the member.
 - `redundant-package-target` — a package self glyph beside another ref of that package in one card's targets:
   a member glyph, a file self glyph or a `plan:` handle.
   A handle a `Rename` pair claims as its `New` side belongs to the `Old` glyph's unit.
@@ -161,6 +167,12 @@ and leaves the refs of the other languages alone.
 - `rename-from-not-glyph` — a symbol pair's `Old` side is no glyph, or is a self glyph beside a handle `New` side;
   a file pair is exempt.
 - `rename-old-unresolved` *(planglyph)* — a pair's `Old` side does not resolve in the tree.
+  One symbol declared in several parts resolves:
+  a Python property and its accessors, a C# partial type, or merged TypeScript declarations such as overloads.
+  A member declared once per build-constraint set or branch is refused as an `Old` side,
+  although it resolves elsewhere.
+  Way forward: delete the old member and create the new member's handle once,
+  on a card that edits each of the old member's files, or edit each file's body instead.
   A symbol the same plan creates does not resolve either.
   Way forward: give the `Create` target its final name.
   Under an unmerged plan-ahead record, an `Old` side a dependency's snapshot plan creates through a `Create` declaration

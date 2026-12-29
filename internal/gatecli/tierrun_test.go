@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -715,8 +716,11 @@ func TestRunTierNoTestNotice(t *testing.T) {
 	command := "case \"{targets}\" in *ran*) echo '" + summary + "';; *bad*) exit 3;; *) echo 'Restored the project';; esac"
 	// notice builds the expected line; project "{dir}" stands for the invocation's run directory.
 	notice := func(project, classes string) string {
-		return "gate test: tier0 ran no test of " + project + classes + ": dotnet test exited 0 and reported no test, as a test project does that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it names no property and sees no skip inside an invocation that ran some test; way forward: when those tests must run and the hub's gate.refuse_raw does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property its project file's IsTestProject condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent"
+		return "gate test: tier0 ran no test of " + project + classes + ": dotnet test exited 0 and reported no test, as it does for a project the build step does not build and for one that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it cannot tell which, names no property and sees no skip inside an invocation that ran some test; way forward: check that the solution the build step builds lists the project and builds it; when its project file has an IsTestProject condition, those tests must run and the hub's gate.refuse_raw does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property that condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent"
 	}
+	const unbuilt = "gate test: tier0 ran no test of new/new.csproj: dotnet test exited 0, but the project was never built, since its directory holds no obj/project.assets.json, as when the solution the build step builds does not list it; way forward: run dotnet sln add new/new.csproj, naming the solution file too when the directory holds several, then re-run the same command"
+	const leftOut = "gate test: tier0 ran no test of e2e/a.spec.ts: the run passed and reported no test, as it does when the include patterns of its config leave the files out, so the gate's pass covers none of their tests; way forward: when no other tier runs them, add the files to those patterns, then re-run the same command"
+	const deselected = "gate test: tier0 ran no test of tests/test_a.py: the run passed and reported no test, as it does when the files hold nothing its config collects, or the options of the run deselect every test, so the gate's pass covers none of their tests; way forward: when no other tier runs them, check that the files hold tests the config collects and that neither the tier's command nor the words after \"--\" deselect them all, then re-run the same command"
 	filtered := func(others, wayForward string) string {
 		return "gate test: tier0 ran no test of slow.csproj: dotnet test exited 0 and no test of slow.csproj matched the filter among the words after \"--\"; " + others + "; way forward: " + wayForward
 	}
@@ -724,9 +728,13 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		name        string
 		counter     string
 		invocations []invocation
+		// files are the files of the run directory.
+		files map[string]string
 		// args are the call's own words after `--`, and otherTiers the declared tiers the call does not run.
 		args       []string
 		otherTiers []int
+		// commandTail is appended to the tier's command.
+		commandTail string
 		// wantExit is the tier's exit code.
 		wantExit int
 		want     []string
@@ -754,6 +762,32 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		},
 		{name: "AWholeRunThatReportsNoTestIsNamed", counter: counterVSTest, invocations: []invocation{{targets: []string{"all.sln"}}}, want: []string{notice("all.sln", "")}},
 		{name: "AnInvocationWithNoTargetsNamesItsRunDirectory", counter: counterVSTest, invocations: []invocation{{}}, want: []string{notice("{dir}", "")}},
+		{
+			name: "AProjectThatWasNeverBuiltFailsTheRun", counter: counterVSTest, invocations: []invocation{{targets: []string{"new/new.csproj"}}},
+			files: map[string]string{"new/new.csproj": "<Project />"}, wantExit: 1, want: []string{unbuilt},
+		},
+		{
+			name: "ABuiltProjectWithNoTestPasses", counter: counterVSTest, invocations: []invocation{{targets: []string{"new/new.csproj"}}},
+			files: map[string]string{"new/new.csproj": "<Project />", "new/obj/project.assets.json": "{}"}, want: []string{notice("new/new.csproj", "")},
+		},
+		{
+			name: "AProjectWhoseBuildOutputIsElsewherePasses", counter: counterVSTest, invocations: []invocation{{targets: []string{"new/new.csproj"}}},
+			files: map[string]string{"new/new.csproj": "<Project />", "Directory.Build.props": "<UseArtifactsOutput>true</UseArtifactsOutput>"},
+			want:  []string{notice("new/new.csproj", "")},
+		},
+		{
+			name: "AProjectWhoseCommandMovesTheBuildOutputPasses", counter: counterVSTest, invocations: []invocation{{targets: []string{"new/new.csproj"}}},
+			files: map[string]string{"new/new.csproj": "<Project />"}, commandTail: " # --artifacts-path out",
+			want: []string{notice("new/new.csproj", "")},
+		},
+		{
+			name: "ANarrowedPytestShareThatReportsNoTestIsNamed", counter: counterPytest,
+			invocations: []invocation{{targets: []string{"tests/test_a.py"}, share: true}}, want: []string{deselected},
+		},
+		{
+			name: "ANarrowedVitestShareThatReportsNoTestIsNamed", counter: counterVitest,
+			invocations: []invocation{{targets: []string{"e2e/a.spec.ts"}, share: true}}, want: []string{leftOut},
+		},
 		{name: "AFailingInvocationPrintsNoLine", counter: counterVSTest, invocations: []invocation{{targets: []string{"bad.csproj"}}}, wantExit: 3},
 		{name: "AGoJSONRunPrintsNoLine", counter: counterGoJSON, invocations: []invocation{{targets: []string{"slow"}}}},
 	}
@@ -761,12 +795,13 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
+			plankit.WriteTree(t, dir, tt.files)
 			for i := range tt.invocations {
 				tt.invocations[i].dir = dir
 			}
 			var stderr bytes.Buffer
 			request := testRequest{root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
-			run := tierRun{number: 0, tier: gateslot.Tier{Command: command, Counter: tt.counter, TimeoutMin: 1}, invocations: tt.invocations, args: tt.args, otherTiers: tt.otherTiers}
+			run := tierRun{number: 0, tier: gateslot.Tier{Command: command + tt.commandTail, Counter: tt.counter, TimeoutMin: 1}, invocations: tt.invocations, args: tt.args, otherTiers: tt.otherTiers}
 
 			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
 
@@ -783,6 +818,9 @@ func TestRunTierNoTestNotice(t *testing.T) {
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("runTier() stderr lines = %q; want %q", got, want)
+			}
+			if tt.wantExit != 0 && !slices.Equal(result.causes, want) {
+				t.Errorf("runTier() causes = %q; want %q", result.causes, want)
 			}
 			for _, line := range want {
 				if !strings.Contains(string(result.log), line+"\n") {
@@ -806,16 +844,50 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 		counter string
 		// recording is the file of testdata/junit the command copies, "" for a command that writes none.
 		recording string
-		exit      int
+		// content is the text of the file the command copies instead of a recording.
+		content string
+		// treeFile is a file the run's directory holds, empty for none.
+		treeFile string
+		exit     int
 		// namedFile makes the run write to a file the test names, which must stay after counting.
 		namedFile    bool
 		wantExit     int
 		wantCounts   [4]int
 		wantFailures []string
 		// wantCauses may name the file as {file}.
-		wantCauses []string
+		wantCauses    []string
+		wantToolSkips []toolSkip
 	}{
 		{name: "APassingFileCountsItsTests", recording: "passed.xml", wantCounts: [4]int{3, 2, 0, 1}},
+		{
+			name: "APytestCommandThatExitsZeroOverAFailedTestFails", recording: "failed.xml", wantExit: 1,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"test_failing.test_breaks"},
+			wantCauses: []string{"gate test: pytest of tier0 exited with code 0, but its JUnit XML file records a failed test"},
+		},
+		{
+			// pytest writes one skipped test for a module that skips itself whole, and ends with its code for no test.
+			name: "AModuleThatSkipsItselfWholePassesAndNamesTheProgramItLacks", exit: 5,
+			content: `<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="1" tests="1">` +
+				`<testcase classname="" name="test_lacking" time="0.000"><skipped type="pytest.skip" message="collection skipped">` +
+				`('/w/test_lacking.py', 3, 'Skipped: farmtool is not on PATH')</skipped></testcase></testsuite></testsuites>`,
+			wantCounts:    [4]int{1, 0, 0, 1},
+			wantToolSkips: []toolSkip{{test: "test_lacking", reason: "('/w/test_lacking.py', 3, 'Skipped: farmtool is not on PATH')"}},
+		},
+		{
+			// Node's reporter writes both elements for a failing todo test and counts it among the suite's failures.
+			name: "AFailingTodoTestCountsAsSkipped", counter: counterJUnit,
+			content: `<testsuites><testsuite name="s" errors="0" tests="1" failures="1" skipped="1">` +
+				`<testcase name="later" classname="test" failure="not yet"><skipped type="todo" message="true"/>` +
+				`<failure type="testCodeFailure" message="not yet">not yet</failure></testcase></testsuite></testsuites>`,
+			wantCounts: [4]int{1, 0, 0, 1},
+		},
+		{
+			name: "AFailureASuiteCountsBesideItsFailingTodoTestFails", counter: counterJUnit, wantExit: 1,
+			content: `<testsuites><testsuite name="s" errors="0" tests="1" failures="2" skipped="1">` +
+				`<testcase name="later" classname="test"><skipped type="todo" message="true"/><failure message="not yet"/></testcase></testsuite></testsuites>`,
+			wantCounts: [4]int{1, 0, 0, 1},
+			wantCauses: []string{"gate test: the command of tier0 exited with code 0, but its JUnit XML file records a failure of the suite s"},
+		},
 		{
 			name: "AFailedTestIsNamedWithTheExitCode", recording: "failed.xml", exit: 1, wantExit: 1,
 			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"test_failing.test_breaks"},
@@ -843,7 +915,28 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			wantCounts: [4]int{1, 0, 1, 0}, wantFailures: []string{"src/broken.test.ts.src/broken.test.ts"},
 			wantCauses: []string{"gate test: vitest of tier0 exited with code 1"},
 		},
+		{
+			name: "AVitestCommandThatExitsZeroOverAFailedTestFails", counter: counterVitest, recording: "vitest-failed.xml", wantExit: 1,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"src/failing.test.ts.halves > breaks"},
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 0, but its JUnit XML file records a failed test"},
+		},
 		{name: "AVitestRunThatFoundNoTestPasses", counter: counterVitest, recording: "vitest-no-tests.xml"},
+		{
+			name: "AVitestRunOfATreeWithNoTestFilePasses", counter: counterVitest, recording: "vitest-no-tests.xml", exit: 1,
+			treeFile: "src/a.ts",
+		},
+		{
+			name: "AVitestRunThatFoundNoTestFailsInATreeWithATestFile", counter: counterVitest, recording: "vitest-no-tests.xml", exit: 1, wantExit: 1,
+			treeFile: "lib/a.test.ts",
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 1, and its JUnit XML file holds no test, as when its targets match no test file; " +
+				"way forward: name targets that hold test files, in the call or in gate.tiers.tier0.all_targets"},
+		},
+		{
+			name: "AVitestRunThatFoundNoTestFailsInATreeWithAJavaScriptTestFile", counter: counterVitest, recording: "vitest-no-tests.xml", exit: 1, wantExit: 1,
+			treeFile: "lib/a.test.js",
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 1, and its JUnit XML file holds no test, as when its targets match no test file; " +
+				"way forward: name targets that hold test files, in the call or in gate.tiers.tier0.all_targets"},
+		},
 		{
 			name: "AVitestRunThatWritesNoFileFailsNamingIt", counter: counterVitest, namedFile: true, wantExit: 1,
 			wantCauses: []string{"gate test: tier0 wrote no readable JUnit XML file at {file}: open {file}: no such file or directory"},
@@ -868,7 +961,17 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
+			if tt.treeFile != "" {
+				plankit.WriteTree(t, dir, map[string]string{tt.treeFile: ""})
+			}
 			copyRecording := ":"
+			if tt.content != "" {
+				source := filepath.Join(t.TempDir(), "content.xml")
+				if err := os.WriteFile(source, []byte(tt.content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				copyRecording = "cp '" + source + "' \"${a#*=}\""
+			}
 			if tt.recording != "" {
 				recording, err := filepath.Abs(filepath.Join("testdata", "junit", tt.recording))
 				if err != nil {
@@ -924,6 +1027,9 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			}
 			if !slices.Equal(result.causes, wantCauses) {
 				t.Errorf("runTier() causes = %q; want %q", result.causes, wantCauses)
+			}
+			if !slices.Equal(result.toolSkips, tt.wantToolSkips) {
+				t.Errorf("runTier() tool skips = %+v; want %+v", result.toolSkips, tt.wantToolSkips)
 			}
 			_, statErr := os.Stat(file)
 			if kept := statErr == nil; kept != (tt.namedFile && tt.recording != "") {

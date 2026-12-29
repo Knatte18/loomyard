@@ -16,6 +16,9 @@ import (
 // ConftestName is the base name of the pytest file whose fixtures reach every test file in its directory and below.
 const ConftestName = "conftest.py"
 
+// packageFileName is the base name of the file that runs when its directory is imported as a package.
+const packageFileName = "__init__.py"
+
 // venvMarker is the file whose presence makes a directory a virtual environment.
 const venvMarker = "pyvenv.cfg"
 
@@ -23,7 +26,7 @@ const venvMarker = "pyvenv.cfg"
 const compiledExtension = ".pyc"
 
 // Reader is Python's import reader.
-// Its specifiers are the modules a file's import statements and `pytest_plugins` name.
+// Its specifiers are the modules a file's import statements, `pytest_plugins` and a package's `__all__` name.
 type Reader struct{}
 
 var _ importimpact.Reader[Import] = Reader{}
@@ -51,13 +54,14 @@ func (Reader) SelectsBelow(file string) bool {
 
 // TestSide reports whether rel is test-side: row names it a test file, or it is a conftest file.
 // It is too when it lies under a test directory of row.
-// A test directory is one whose name ends in one of row's test directory suffixes, and every file under it counts.
+// A test directory is one whose name ends in one of row's test directory suffixes, or one called __snapshots__.
+// Every file under it counts.
 func (Reader) TestSide(row langtable.Row, rel string) bool {
 	if row.IsTestFile(rel) || path.Base(rel) == ConftestName {
 		return true
 	}
 	return slices.ContainsFunc(strings.Split(path.Dir(rel), "/"), func(dir string) bool {
-		return slices.ContainsFunc(row.Plan.TestFiles.DirSuffixes, func(suffix string) bool { return strings.HasSuffix(dir, suffix) })
+		return dir == importimpact.SnapshotDirName || slices.ContainsFunc(row.Plan.TestFiles.DirSuffixes, func(suffix string) bool { return strings.HasSuffix(dir, suffix) })
 	})
 }
 
@@ -89,7 +93,7 @@ func newModuleIndex(dir string, files []string) moduleIndex {
 	index := moduleIndex{bySuffix: map[string][]string{}, byPath: map[string][]string{}}
 	for _, file := range files {
 		module := strings.TrimSuffix(file, ".py")
-		if path.Base(file) == "__init__.py" {
+		if path.Base(file) == packageFileName {
 			module = path.Dir(file)
 		}
 		index.byPath[module] = append(index.byPath[module], file)
@@ -120,7 +124,7 @@ func (index moduleIndex) filesOf(imported Import) []string {
 			files = append(files, index.bySuffix[module]...)
 		}
 	}
-	// A relative import runs the `__init__.py` of the tree's root too.
+	// An anchored import, a relative one or an `__all__` item, counts as running the `__init__.py` of the tree's root.
 	if imported.Anchored {
 		files = append(files, index.byPath["."]...)
 	}

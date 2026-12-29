@@ -8,13 +8,21 @@
 // Whether a tier may go to the farm comes from its kind's declaration, never from its name.
 // Two kinds belong to no language and take any command.
 // `junit` reads the JUnit XML file the command writes at the path `{results_file}` gives it.
-// Such a run fails too when the command exits 0 over a file that records a failure.
 // `exit-code` goes by the command's exit code alone.
 // The summary line of such a tier says `no tests counted`, its record carries `uncounted`,
 // and its failure report shows the last lines of the output.
 // A tier that sets no `results` keeps the console counts.
 // With `results: junit`, the counts and failed tests come from one JUnit XML file per invocation.
 // A missing or cut file, and an XML file whose root element is neither `testsuites` nor `testsuite`, fails the tier.
+// So does a command that exits 0 over a file that records a failure, whatever the counter.
+// A test marked todo counts as skipped, also when it failed.
+// pytest and cargo-nextest each have an exit code that says it ran no test.
+// That code passes when the file holds only skipped tests and records no failure.
+// vitest's exit code 1 over a file with no test passes when the run's directory holds no test file.
+// Otherwise the run's message says that its targets may match none.
+// A leftover `.only` fails a vitest run.
+// A skip whose reason in a JUnit or TRX file names a missing program or host capability counts as one in Go does.
+// Bound: vitest writes no skip reason into its file, so such a skip of its tests goes unseen.
 // With `results: trx`, they come from the TRX files the gate asks for, and replace the console counts.
 // An invocation that wrote no readable TRX file keeps the console counts.
 // A run-level error message in those files, such as a test host crash, is listed among the causes.
@@ -45,6 +53,9 @@
 // Work done in the held slots before the command, such as a shared build, is no part of `wait`.
 // The prebuild of a `--copies` run is in neither figure; a run without copies counts it in `wall`.
 // A passing `vstest` invocation that reports no test prints a line to stderr and the log.
+// It fails the run when its project was never restored, since `dotnet test --no-build` then exits 0 without a test.
+// A run on the farm gets neither the line nor the failure.
+// A passing `vitest` or `pytest` invocation of a narrowed share that reports no test prints a line too.
 //
 // The verb writes the run record and log under the board's gate directory inside a hub,
 // so they outlive the worktree; elsewhere it writes them under the worktree's `.lym` gate directory.

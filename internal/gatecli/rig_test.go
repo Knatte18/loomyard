@@ -965,13 +965,17 @@ func editRedFirstCalc(t *testing.T, root, from, to string) {
 
 // pythonCallFixture is the worktree of a python call test.
 // It holds a module calc.py and a test file with its data under app, the tier's directory.
-// The diff changes calc.py and data.json, and changes the test file from baseTests to headTests.
+// It also holds a snapshot under app, outside the test directory.
+// The diff changes calc.py, data.json and the snapshot, and changes the test file from baseTests to headTests.
 // The working tree also holds a virtual environment the base's commit lacks.
 type pythonCallFixture struct {
 	// testFile is the base name of the test file under app/tests.
 	testFile             string
 	baseTests, headTests string
 }
+
+// pythonSnapshotPath is the worktree-relative slash path of the snapshot a python call test's diff changes.
+const pythonSnapshotPath = "app/checks/__snapshots__/calc_test.ambr"
 
 // testPath returns the worktree-relative slash path of testFile under app/tests.
 func (f pythonCallFixture) testPath() string {
@@ -980,17 +984,21 @@ func (f pythonCallFixture) testPath() string {
 
 // changed returns the worktree-relative slash paths that differ between the base and the working tree.
 func (f pythonCallFixture) changed() []string {
-	return []string{"app/calc.py", f.testPath(), "app/tests/data.json"}
+	return []string{"app/calc.py", f.testPath(), "app/tests/data.json", pythonSnapshotPath}
 }
 
 // baseFiles returns the files of the base's commit.
 func (f pythonCallFixture) baseFiles() map[string]string {
-	return map[string]string{"app/calc.py": "base calc\n", f.testPath(): f.baseTests, "app/tests/data.json": "base data\n"}
+	return map[string]string{
+		"app/calc.py": "base calc\n", f.testPath(): f.baseTests, "app/tests/data.json": "base data\n", pythonSnapshotPath: "base snapshot\n",
+	}
 }
 
 // headFiles returns the files of the working tree; withVenv adds its virtual environment.
 func (f pythonCallFixture) headFiles(withVenv bool) map[string]string {
-	files := map[string]string{"app/calc.py": "head calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n"}
+	files := map[string]string{
+		"app/calc.py": "head calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n", pythonSnapshotPath: "head snapshot\n",
+	}
 	if withVenv {
 		files["app/.venv/pyvenv.cfg"] = pythonVenvConfig
 	}
@@ -998,10 +1006,11 @@ func (f pythonCallFixture) headFiles(withVenv bool) map[string]string {
 }
 
 // checkoutFiles returns the files a checkout of the base holds when a tier runs.
-// They are the base's code, the working tree's tests and data and the linked environment.
+// They are the base's code, the working tree's tests, data and snapshot and the linked environment.
 func (f pythonCallFixture) checkoutFiles() map[string]string {
 	return map[string]string{
-		"app/calc.py": "base calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n", "app/.venv/pyvenv.cfg": pythonVenvConfig,
+		"app/calc.py": "base calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n", pythonSnapshotPath: "head snapshot\n",
+		"app/.venv/pyvenv.cfg": pythonVenvConfig,
 	}
 }
 
