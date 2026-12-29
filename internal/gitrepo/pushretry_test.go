@@ -34,6 +34,7 @@ func TestRetryablePushRefusal_ClassifiesByTheReasonOnThePushedRefsLine(t *testin
 	}{
 		{"bare failed", pushRejection(" ! [remote rejected] feat -> feat (failed)\n"), "feat", nil, true},
 		{"bare failed with remote lines around it", pushRejection(remoteNoise + " ! [remote rejected] feat -> feat (failed)\n" + remoteNoise + "error: failed to push some refs\n"), "feat", nil, true},
+		{"failed for a commit pushed by name", pushRejection(" ! [remote rejected] 21cda53eea691478c0039220e95b9ddcbd31a5de -> feat (failed)\n"), "feat", nil, true},
 		{"failed in full branch form", pushRejection(" ! [remote rejected] refs/heads/feat -> refs/heads/feat (failed)\n"), "feat", nil, true},
 		{"failed in full tag form", pushRejection(" ! [remote rejected] refs/tags/v1 -> refs/tags/v1 (failed)\n"), "v1", nil, true},
 		{"failed in short form for a full tag ref", pushRejection(" ! [remote rejected] archive/s/abc -> archive/s/abc (failed)\n"), "refs/tags/archive/s/abc", nil, true},

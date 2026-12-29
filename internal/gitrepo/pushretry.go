@@ -42,9 +42,10 @@ const remoteRejectedPrefix = "! [remote rejected]"
 
 // retryablePushRefusal finds the "! [remote rejected] <src> -> <dst> (<reason>)" line in err's stderr that refuses ref.
 // It returns that line and reports whether the refusal is retryable.
-// The line belongs to ref when source and destination both name it, as a short or full refs/heads/ or refs/tags/ name.
+// The line belongs to ref when its destination names it, as a short or full refs/heads/ or refs/tags/ name.
 // A destination also names ref when it maps through ns to ref's local name.
 // That is how git prints a push into a namespaced remote.
+// The source may be anything, such as the name of the pushed commit.
 // The refusal is retryable when its reason is exactly "(failed)" or contains "cannot lock ref" or one of extraReasons.
 // Every other stderr line is ignored, and an empty ref matches no line.
 func retryablePushRefusal(err error, ref string, ns RefNamespace, extraReasons []string) (line string, retryable bool) {
@@ -58,7 +59,7 @@ func retryablePushRefusal(err error, ref string, ns RefNamespace, extraReasons [
 		if !found {
 			continue
 		}
-		source, afterArrow, found := strings.Cut(rest, " -> ")
+		_, afterArrow, found := strings.Cut(rest, " -> ")
 		if !found {
 			continue
 		}
@@ -67,7 +68,7 @@ func retryablePushRefusal(err error, ref string, ns RefNamespace, extraReasons [
 			continue
 		}
 		reason = "(" + reason
-		if !namesRef(strings.TrimSpace(source), ref, ns) || !namesRef(strings.TrimSpace(destination), ref, ns) {
+		if !namesRef(strings.TrimSpace(destination), ref, ns) {
 			continue
 		}
 		if reason == "(failed)" || strings.Contains(reason, "cannot lock ref") || containsAny(reason, extraReasons) {

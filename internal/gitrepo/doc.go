@@ -127,7 +127,7 @@
 // A branch with no upstream takes that remote branch as its upstream once that push succeeds.
 // No push rebases, so a rejected one returns ErrPushRejected and leaves the local commits and the worktree as they were.
 //
-// PushRebaseFree also retries a push the remote refuses on the pushed branch.
+// PushRebaseFree, PushBranch and PushCommit retry a push whose branch the remote refuses for a transient reason.
 // The retry uses no force and runs inside whatever lock the caller holds.
 // A push that exhausts its attempts returns an error wrapping ErrPushRetriesExhausted and the last push error.
 // It never returns ErrPushRejected.
