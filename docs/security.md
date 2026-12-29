@@ -76,7 +76,7 @@ Its agents are trusted to mean well and expected to make mistakes.
 - **An agent that works against the user.**
   Since the tent around sessions was removed (`60beb0e38`), an agent and whatever it builds or runs has the user's own rights:
   files, logins and network.
-  Every Claude Code session runs with bypass permissions.
+  A Claude Code session runs with bypass permissions, unless it is opened with `lym shuttle open --permission-mode prompt`.
   A Codex session asks for no approval either, and by default its writes are bounded only where Codex's own sandbox can start
   (`codex.sandbox_mode`).
   The shell guards read the text of a command and are guardrails, not a barrier (`internal/shellguard/doc.go`).
