@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
@@ -215,28 +214,14 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	settled, noneReason := "", ""
-	made, err := fz.ownCommitToSettle(commit, own)
-	if err == nil {
-		settled, noneReason, err = fz.settleLanding(made)
-	}
-	if err != nil {
+	work := landedWork{head: commit, batch: landedBatch{tip: commit}}
+	if work.made, err = fz.ownCommitToSettle(commit, own); err != nil {
 		return fz.keptRecordFailure(ctx, "keep the landing commit", err)
 	}
-	if settled == "" && own {
-		settled = commit
+	if work.made != "" {
+		work.judged = work.made + "^1"
 	}
-	// The landed diff of the run's landing commit starts at its first parent.
-	base := ""
-	switch {
-	case settled != "":
-		base = settled + "^1"
-	case noneReason == fabricengine.LandingNoNetChange:
-		// The run brought the parent nothing, which the record says of the parent's head.
-		settled, base = commit, commit
-	}
-	fz.recordLanding(settled, base, landedBatch{tip: commit})
-	return fz.pushParent(ctx, commit, notice)
+	return fz.finishLanding(ctx, work, notice)
 }
 
 // ownLandingCommit returns the commit that landed the run on the parent branch, and true.

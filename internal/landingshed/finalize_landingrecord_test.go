@@ -5,6 +5,7 @@ package landingshed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -120,6 +121,101 @@ func (r *landingRecordRun) record() shedrun.LandingRecord {
 	return rec
 }
 
+// landingAnswer is what one landing recorded about itself.
+type landingAnswer struct {
+	// Kept is the landing commit in the run's landing record.
+	Kept   string
+	Landed shedrun.LandedCommit
+	// DiffFrom is the commit the landed diff was measured from, empty when it was not measured.
+	DiffFrom string
+	// GatedTip and GatedRuns are what the cost baselines were settled with.
+	GatedTip  string
+	GatedRuns []string
+	// Pushed is the tip handed to the parent's pusher, and MarkedAtPush whether a move mark stood then.
+	Pushed       string
+	MarkedAtPush bool
+}
+
+// recordAnswer queues the runs "me" and "other" and wires the seams a landing records through.
+// It returns the read of what the landing recorded.
+func (r *landingRecordRun) recordAnswer() func() landingAnswer {
+	r.t.Helper()
+	var answer landingAnswer
+	r.deps.Queue = &landingqueue.Store{Dir: r.t.TempDir(), Branch: "main", Alive: func(int, string) bool { return true }}
+	for _, slug := range []string{"me", "other"} {
+		if err := r.deps.Queue.Join(landingqueue.Entry{Slug: slug, TaskHead: "task-head"}); err != nil {
+			r.t.Fatalf("Join(%s) error = %v", slug, err)
+		}
+	}
+	marked := func() bool {
+		_, found, err := r.deps.Queue.ReadMark()
+		if err != nil {
+			r.t.Errorf("ReadMark() error = %v", err)
+		}
+		return found
+	}
+	r.deps.RecordsHead = func() (string, error) { return "records-head", nil }
+	r.deps.RecordsToHold = func(records string) (string, error) { return records, nil }
+	r.deps.FirstParent = func(string) (string, error) { return "first-parent", nil }
+	r.deps.WriteLedgerLanding = func(slug, _, _ string) error {
+		if !marked() {
+			r.t.Errorf("the batch wrote the ledger landing of %s with no move mark standing", slug)
+		}
+		return nil
+	}
+	r.deps.RecordLandedSize = func(from, _ string) error { answer.DiffFrom = from; return nil }
+	r.deps.SettleBaselines = func(tip string, runs []string) error {
+		answer.GatedTip, answer.GatedRuns = tip, runs
+		return nil
+	}
+	r.deps.LandLocally = func(tip string) error {
+		answer.Pushed, answer.MarkedAtPush = tip, marked()
+		return nil
+	}
+	return func() landingAnswer {
+		r.t.Helper()
+		rec, _, err := shedrun.ReadLandingRecord(r.deps.KeptDir)
+		if err != nil {
+			r.t.Fatalf("ReadLandingRecord() error = %v", err)
+		}
+		answer.Kept = rec.LandingCommit
+		if len(r.landed) != 1 {
+			r.t.Fatalf("landings recorded for the dobby = %+v; want one", r.landed)
+		}
+		answer.Landed = r.landed[0]
+		return answer
+	}
+}
+
+// landLone lands the run alone on the gated parent commit "parent-head".
+// A non-empty mergedOnto is the parent commit an earlier merge on GitHub landed on.
+func (r *landingRecordRun) landLone(mergedOnto string) *ending {
+	r.t.Helper()
+	fz := r.finalize()
+	fz.gated = gatedPair{parentHead: "parent-head", taskHead: "task-head"}
+	fz.mergedOnto = mergedOnto
+	moved, end := fz.landGated(context.Background(), r.merger, &prLanding{}, landingText{}, "")
+	if moved != "" {
+		r.t.Fatalf("landGated() says %q; want a landing", moved)
+	}
+	return end
+}
+
+// landBatch lands the run at "own1" as the leader of a batch whose other run lands at "other2".
+func (r *landingRecordRun) landBatch() *ending {
+	r.t.Helper()
+	fz := r.finalize()
+	// A zero guard re-checks no lock.
+	fz.guard = parentGuard{}
+	var members []batchMember
+	for _, slug := range []string{"me", "other"} {
+		members = append(members, batchMember{entry: landingqueue.Entry{Slug: slug, TaskHead: "task-head"}, deps: r.deps})
+	}
+	prefix := []fabricengine.ChainCommit{{Slug: "me", Commit: "own1"}, {Slug: "other", Commit: "other2"}}
+	_, end := fz.landPrefix(context.Background(), r.merger, "parent-head", prefix, members, "")
+	return end
+}
+
 func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -195,15 +291,104 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 		}
 	})
 
-	t.Run("ASearchThatFindsNoCommitRecordsTheLandingCommitAsUnknown", func(t *testing.T) {
+	t.Run("EachWayToLandRecordsItsOwnCommitAndTheStartOfItsDiff", func(t *testing.T) {
 		t.Parallel()
-		run := newLandingRecordRun(t)
-		run.found = fabricengine.LandingSearch{None: fabricengine.LandingNotFound}
-		run.upToDate()
+		lone := func(run *landingRecordRun) *ending { return run.landLone("") }
+		loneAfterGitHubMerge := func(run *landingRecordRun) *ending { return run.landLone("onto") }
+		held := func(run *landingRecordRun) *ending { return run.finalize().landHeld(context.Background(), "") }
+		found := fabricengine.LandingSearch{Commit: "found222"}
+		noNetChange := fabricengine.LandingSearch{None: fabricengine.LandingNoNetChange}
+		notFound := fabricengine.LandingSearch{None: fabricengine.LandingNotFound}
+		batch := []string{"me", "other"}
+		for _, tt := range []struct {
+			name string
+			land func(*landingRecordRun) *ending
+			// parentHolds makes the parent hold the run's work before the landing.
+			parentHolds bool
+			// search is what a search for the landing commit answers, and noSearch wires none.
+			search   fabricengine.LandingSearch
+			noSearch bool
+			// recorded is a landing commit an earlier call kept, which the parent holds.
+			recorded string
+			// queued is the commit the run's queue entry names as its landing, which the parent holds.
+			queued string
+			// noFirstParent fails the read of a commit's first parent.
+			noFirstParent bool
+			want          landingAnswer
+		}{
+			{name: "Lone", land: lone,
+				want: landingAnswer{Kept: "land111", Landed: shedrun.LandedCommit{Commit: "land111"}, DiffFrom: "parent-head", GatedTip: "land111", Pushed: "land111", MarkedAtPush: true}},
+			{name: "LoneAfterAMergeOnGitHub", land: loneAfterGitHubMerge,
+				want: landingAnswer{Kept: "land111", Landed: shedrun.LandedCommit{Commit: "land111"}, DiffFrom: "onto", GatedTip: "land111", Pushed: "land111", MarkedAtPush: true}},
+			{name: "LoneHeldAndFound", land: lone, parentHolds: true, search: found,
+				want: landingAnswer{Kept: "found222", Landed: shedrun.LandedCommit{Commit: "found222"}, DiffFrom: "found222^1", GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "LoneHeldAndFoundAfterAMergeOnGitHub", land: loneAfterGitHubMerge, parentHolds: true, search: found,
+				want: landingAnswer{Kept: "found222", Landed: shedrun.LandedCommit{Commit: "found222"}, DiffFrom: "onto", GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "LoneHeldWithNoNetChange", land: lone, parentHolds: true, search: noNetChange,
+				want: landingAnswer{Landed: shedrun.LandedCommit{Commit: "parent-head", EmptyDiff: true}, DiffFrom: "parent-head", GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "LoneHeldWithNoNetChangeAfterAMergeOnGitHub", land: loneAfterGitHubMerge, parentHolds: true, search: noNetChange,
+				want: landingAnswer{Landed: shedrun.LandedCommit{Commit: "parent-head"}, DiffFrom: "onto", GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "LoneHeldAndNotFound", land: lone, parentHolds: true, search: notFound,
+				want: landingAnswer{GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "LoneHeldAndNotFoundAfterAMergeOnGitHub", land: loneAfterGitHubMerge, parentHolds: true, search: notFound,
+				want: landingAnswer{GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "LoneHeldWithNoSearch", land: lone, parentHolds: true, noSearch: true,
+				want: landingAnswer{Landed: shedrun.LandedCommit{Commit: "parent-head", EmptyDiff: true}, DiffFrom: "parent-head", GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "HeldNamedByTheQueueEntry", land: held, queued: "own444",
+				want: landingAnswer{Kept: "own444", Landed: shedrun.LandedCommit{Commit: "own444"}, DiffFrom: "own444^1", GatedTip: "own444", Pushed: "own444"}},
+			{name: "HeldNamedByTheQueueEntryAndAnEarlierRecord", land: held, queued: "own444", recorded: "kept333",
+				want: landingAnswer{Kept: "kept333", Landed: shedrun.LandedCommit{Commit: "kept333"}, DiffFrom: "kept333^1", GatedTip: "own444", Pushed: "own444"}},
+			// A held run with no landing commit of its own never records the parent's head, which another run may have made.
+			{name: "HeldAndFound", land: held, search: found,
+				want: landingAnswer{Kept: "found222", Landed: shedrun.LandedCommit{Commit: "found222"}, DiffFrom: "found222^1", GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "HeldAndNotFound", land: held, search: notFound,
+				want: landingAnswer{GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "HeldWithNoSearch", land: held, noSearch: true,
+				want: landingAnswer{GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "HeldWithNoNetChange", land: held, search: noNetChange,
+				want: landingAnswer{Landed: shedrun.LandedCommit{Commit: "parent-head", EmptyDiff: true}, DiffFrom: "parent-head", GatedTip: "parent-head", Pushed: "parent-head"}},
+			{name: "BatchLeader", land: (*landingRecordRun).landBatch,
+				want: landingAnswer{Kept: "own1", Landed: shedrun.LandedCommit{Commit: "own1"}, DiffFrom: "first-parent", GatedTip: "other2", GatedRuns: batch, Pushed: "own1"}},
+			{name: "BatchLeaderWhoseFirstParentDoesNotRead", land: (*landingRecordRun).landBatch, noFirstParent: true,
+				want: landingAnswer{Kept: "own1", Landed: shedrun.LandedCommit{Commit: "own1"}, GatedTip: "other2", GatedRuns: batch, Pushed: "own1"}},
+		} {
+			run := newLandingRecordRun(t)
+			answer := run.recordAnswer()
+			run.found = tt.search
+			if tt.noSearch {
+				run.deps.FindLanding = nil
+			}
+			if tt.parentHolds {
+				run.upToDate()
+			}
+			if tt.noFirstParent {
+				run.deps.FirstParent = func(string) (string, error) { return "", errors.New("no such commit") }
+			}
+			if tt.recorded != "" {
+				run.held[tt.recorded] = true
+				if err := shedrun.WriteLandingRecord(run.deps.KeptDir, shedrun.LandingRecord{LandingCommit: tt.recorded}); err != nil {
+					t.Fatalf("%s: WriteLandingRecord() error = %v", tt.name, err)
+				}
+			}
+			if tt.queued != "" {
+				run.held[tt.queued] = true
+				if err := run.deps.Queue.SetOutcome("me", landingqueue.OutcomeLanded, tt.queued); err != nil {
+					t.Fatalf("%s: SetOutcome() error = %v", tt.name, err)
+				}
+			}
 
-		run.requireDone()
+			end := tt.land(run)
 
-		requireLanded(t, run, shedrun.LandedCommit{})
+			if end == nil || end.err != nil || end.outcome != shedengine.Done {
+				t.Fatalf("%s: the landing ended with %+v; want Done", tt.name, end)
+			}
+			if diff := cmp.Diff(tt.want, answer()); diff != "" {
+				t.Errorf("%s: what the landing recorded mismatch (-want +got):\n%s", tt.name, diff)
+			}
+			if _, marked, err := run.deps.Queue.ReadMark(); err != nil || marked {
+				t.Errorf("%s: move mark standing = %v, %v; want none after the landing", tt.name, marked, err)
+			}
+		}
 	})
 
 	t.Run("ABeamLandingHoldsTheBeamsPullRequestURL", func(t *testing.T) {
@@ -274,23 +459,6 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 			if commit, own, err := run.finalize().ownLandingCommit(); commit != tt.want || own != tt.wantOwn || err != nil {
 				t.Errorf("ownLandingCommit() with newest landing %s = %q, %v, %v; want %q and %v", tt.newest, commit, own, err, tt.want, tt.wantOwn)
 			}
-		}
-
-		// A held run with no landing commit of its own never records the parent's head, which another run may have made.
-		for _, tt := range []struct {
-			found fabricengine.LandingSearch
-			want  shedrun.LandedCommit
-		}{
-			{fabricengine.LandingSearch{Commit: "found222"}, shedrun.LandedCommit{Commit: "found222"}},
-			{fabricengine.LandingSearch{None: "not found"}, shedrun.LandedCommit{}},
-			{fabricengine.LandingSearch{None: fabricengine.LandingNoNetChange}, shedrun.LandedCommit{Commit: "parent-head", EmptyDiff: true}},
-		} {
-			unowned := newLandingRecordRun(t)
-			unowned.found = tt.found
-			if end := unowned.finalize().landHeld(context.Background(), ""); end.err != nil || end.outcome != shedengine.Done {
-				t.Fatalf("landHeld() with search answer %+v = %+v; want Done", tt.found, end)
-			}
-			requireLanded(t, unowned, tt.want)
 		}
 	})
 

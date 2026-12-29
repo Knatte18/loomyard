@@ -140,8 +140,11 @@ func (fz *Finalize) writeLandingRecord(rec shedrun.LandingRecord) error {
 // It is commit when commit is the run's own and the landing record names no landing commit the parent holds.
 // It is empty otherwise.
 func (fz *Finalize) ownCommitToSettle(commit string, own bool) (string, error) {
-	if !own || fz.deps.KeptDir == "" {
+	if !own {
 		return "", nil
+	}
+	if fz.deps.KeptDir == "" {
+		return commit, nil
 	}
 	rec, _, err := shedrun.ReadLandingRecord(fz.deps.KeptDir)
 	if err != nil {

@@ -1,11 +1,13 @@
 // finalize_queue_rules_test.go covers the queue rules Finalize applies to a landing over fake seams:
-// the entry a run writes when it joins the queue, the guards on a batch's move of the parent,
+// the entry a run writes when it joins the queue, the marks, guards and refusals of a move of the parent,
 // and the halt of a batch gate whose worktree cannot be put back on its branch.
 
 package landingshed
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -86,9 +88,12 @@ func TestJoinQueue_WritesTheEntryALandingTakes(t *testing.T) {
 
 // basePinnedParent is a parent pair that answers a scripted head and records each move of its code branch.
 type basePinnedParent struct {
-	head  string
-	moved bool
-	moves [][2]string
+	head    string
+	moved   bool
+	moveErr error
+	moves   [][2]string
+	// onMove runs at each move, before it is answered.
+	onMove func()
 }
 
 // HeadSHA returns the scripted head.
@@ -113,13 +118,18 @@ func (p *basePinnedParent) CodeDirtyPaths() (string, []string, error) { return "
 // MoveCodeTo records the move from base to tip and returns the scripted answer.
 func (p *basePinnedParent) MoveCodeTo(base, tip string) (bool, error) {
 	p.moves = append(p.moves, [2]string{base, tip})
-	return p.moved, nil
+	p.onMove()
+	return p.moved, p.moveErr
 }
 
-func TestLandPrefix_MovesTheParentOnlyFromItsBaseWhileTheLockIsHeld(t *testing.T) {
+func TestParentMove_MarksGuardsAndRefusesAsEachWayToLandDoes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	oneMove := [][2]string{{"base", "chain-1"}}
+	dirty := &fabricengine.MergeGuardError{Reasons: []string{"worktree dirty"}, Checkout: "/hub/parent", DirtyPaths: []string{"a b.go"}}
+	detached := &fabricengine.MergeGuardError{Reasons: []string{"checkout is not on a branch"}}
+	broken := errors.New("index locked")
 	tests := []struct {
 		name string
 		// head is the parent's head when the move is judged;
@@ -127,16 +137,42 @@ func TestLandPrefix_MovesTheParentOnlyFromItsBaseWhileTheLockIsHeld(t *testing.T
 		head string
 		// moved is what the parent's move answers.
 		moved bool
+		// moveErr is what the parent's move fails with.
+		moveErr error
 		// lockLost leaves the parent lock with no record naming the run.
 		lockLost bool
-		// wantLanded is the first answer: true when the call ends, false when the chain is built again.
+		// alone lands the run with no batch.
+		alone     bool
+		pushesOff bool
+		// recordsUnread fails the read of the run's records commit.
+		recordsUnread bool
+		// wantLanded is the first answer: true when the call ends, false when the parent is to be read again.
 		wantLanded bool
 		wantHalt   bool
+		// wantReason is part of the reason of a Stuck that halts nothing, and wantErr part of the call's error.
+		wantReason string
+		wantErr    string
 		wantMoves  [][2]string
+		// wantNoMark asserts that no mark stood during the move, and wantMarkKept that one stands after the call.
+		wantNoMark   bool
+		wantMarkKept bool
+		// wantRecords is the records commit the mark holds during the move, the run's own head when empty.
+		wantRecords string
 	}{
 		{name: "AParentThatMovedFromTheBaseIsNotMoved", head: "moved-head", wantLanded: false},
-		{name: "AMoveThatFastForwardsNothingBuildsTheChainAgain", head: "base", wantLanded: false, wantMoves: [][2]string{{"base", "chain-1"}}},
+		{name: "AMoveThatFastForwardsNothingBuildsTheChainAgain", head: "base", wantLanded: false, wantMoves: oneMove},
 		{name: "ALockThatNoLongerNamesTheRunHaltsBeforeAnyMove", head: "base", lockLost: true, wantLanded: true, wantHalt: true},
+		{name: "ABatchMarksItsMoveWithPushesOffToo", head: "base", pushesOff: true, wantMoves: oneMove},
+		{name: "ADirtyParentStopsABatch", head: "base", moveErr: dirty, wantLanded: true, wantReason: `/hub/parent has uncommitted tracked paths: "a b.go"`, wantMoves: oneMove},
+		{name: "ADetachedParentStopsABatchNamingTheBranchToCheckOut", head: "base", moveErr: detached, wantLanded: true, wantReason: `check out the parent branch "main"`, wantMoves: oneMove},
+		{name: "AFailedMoveFailsABatch", head: "base", moveErr: broken, wantLanded: true, wantErr: "move the parent onto the chain: index locked", wantMoves: oneMove},
+		{name: "AMoveThatFastForwardsNothingSendsALoneRunBack", head: "base", alone: true, wantMoves: oneMove, wantMarkKept: true},
+		{name: "ALoneRunMarksNoMoveWithPushesOff", head: "base", alone: true, pushesOff: true, wantMoves: oneMove, wantNoMark: true},
+		{name: "ADirtyParentStopsALoneRun", head: "base", alone: true, moveErr: dirty, wantLanded: true, wantReason: `/hub/parent has uncommitted tracked paths: "a b.go"`, wantMoves: oneMove, wantMarkKept: true},
+		{name: "ADetachedParentStopsALoneRunAsAFailedMerge", head: "base", alone: true, moveErr: detached, wantLanded: true, wantReason: "parent-side merge failed: fabricengine: merge preconditions failed: checkout is not on a branch", wantMoves: oneMove, wantMarkKept: true},
+		{name: "AFailedMoveStopsALoneRun", head: "base", alone: true, moveErr: broken, wantLanded: true, wantReason: "parent-side merge failed: index locked", wantMoves: oneMove, wantMarkKept: true},
+		{name: "AnUnreadableRecordsCommitMarksABatchWithItsEntrysOwn", head: "base", recordsUnread: true, wantMoves: oneMove, wantRecords: "entry-records"},
+		{name: "AnUnreadableRecordsCommitFailsALoneRunBeforeItsMove", head: "base", alone: true, recordsUnread: true, wantLanded: true, wantErr: "read the records commit the landing holds"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -146,30 +182,63 @@ func TestLandPrefix_MovesTheParentOnlyFromItsBaseWhileTheLockIsHeld(t *testing.T
 			deps.Queue = &landingqueue.Store{Dir: t.TempDir(), Branch: "main"}
 			deps.RecordsHead = func() (string, error) { return "records-head", nil }
 			deps.RecordsToHold = func(records string) (string, error) { return records, nil }
-			fz := &Finalize{deps: deps}
+			deps.LandLocally = func(string) error { return nil }
+			deps.BuildChain = chainLandingAt("chain-1")
+			deps.PushSkipped = tt.pushesOff
+			if tt.recordsUnread {
+				deps.RecordsHead = func() (string, error) { return "", errors.New("records unreadable") }
+			}
+			fz := &Finalize{deps: deps, gated: gatedPair{parentHead: "base", taskHead: "task-head"}}
 			if tt.lockLost {
 				fz.guard = newParentGuard(deps)
 			}
-			parent := &basePinnedParent{head: tt.head, moved: tt.moved}
-			members := []batchMember{{entry: landingqueue.Entry{Slug: "me", TaskHead: "task-head"}, deps: deps}}
-			prefix := []fabricengine.ChainCommit{{Slug: "me", Commit: "chain-1"}}
+			parent := &basePinnedParent{head: tt.head, moved: tt.moved, moveErr: tt.moveErr}
+			parent.onMove = func() {
+				mark, marked, err := deps.Queue.ReadMark()
+				if err != nil || marked == tt.wantNoMark {
+					t.Errorf("move mark standing during the move = %v, %v; want %v", marked, err, !tt.wantNoMark)
+				}
+				wantRecords := cmp.Or(tt.wantRecords, "records-head")
+				if !tt.wantNoMark && (len(mark.Members) != 1 || mark.Members[0].Records != wantRecords) {
+					t.Errorf("marked members = %+v; want one holding records commit %q", mark.Members, wantRecords)
+				}
+			}
 
-			landed, end := fz.landPrefix(context.Background(), parent, "base", prefix, members, "")
+			var landed bool
+			var end *ending
+			if tt.alone {
+				var moved string
+				_, moved, end = fz.moveParentToGated(context.Background(), parent, fabricengine.ChainLink{Slug: "me", TaskHead: "task-head"})
+				landed = moved == ""
+			} else {
+				members := []batchMember{{entry: landingqueue.Entry{Slug: "me", TaskHead: "task-head", RecordsHead: "entry-records"}, deps: deps}}
+				prefix := []fabricengine.ChainCommit{{Slug: "me", Commit: "chain-1"}}
+				landed, end = fz.landPrefix(context.Background(), parent, "base", prefix, members, "")
+			}
 
 			if landed != tt.wantLanded {
-				t.Errorf("landPrefix() landed = %v; want %v", landed, tt.wantLanded)
+				t.Errorf("the call ends = %v; want %v", landed, tt.wantLanded)
 			}
-			if halted := end != nil && end.outcome == shedengine.Stuck && end.out.Halt; halted != tt.wantHalt || (end != nil) != tt.wantHalt {
-				t.Errorf("landPrefix() ending = %+v; want a halting Stuck = %v", end, tt.wantHalt)
+			if wantEnd := tt.wantHalt || tt.wantReason != "" || tt.wantErr != ""; (end != nil) != wantEnd {
+				t.Fatalf("ending = %+v; want one: %v", end, wantEnd)
+			}
+			if end != nil && (end.out.Halt != tt.wantHalt || (end.err == nil) != (end.outcome == shedengine.Stuck)) {
+				t.Errorf("ending = %+v; want an error or a Stuck, halting = %v", end, tt.wantHalt)
 			}
 			if tt.wantHalt && !strings.HasPrefix(end.out.Reason, LandingStopPrefix) {
-				t.Errorf("landPrefix() reason = %q; want it to open with %q", end.out.Reason, LandingStopPrefix)
+				t.Errorf("reason = %q; want it to open with %q", end.out.Reason, LandingStopPrefix)
+			}
+			if tt.wantReason != "" && !strings.Contains(end.out.Reason, tt.wantReason) {
+				t.Errorf("reason = %q; want it to hold %q", end.out.Reason, tt.wantReason)
+			}
+			if tt.wantErr != "" && (end.err == nil || !strings.Contains(end.err.Error(), tt.wantErr)) {
+				t.Errorf("error = %v; want it to hold %q", end.err, tt.wantErr)
 			}
 			if len(parent.moves) != len(tt.wantMoves) || (len(tt.wantMoves) == 1 && parent.moves[0] != tt.wantMoves[0]) {
 				t.Errorf("parent moves = %v; want %v", parent.moves, tt.wantMoves)
 			}
-			if _, marked, err := deps.Queue.ReadMark(); err != nil || marked {
-				t.Errorf("move mark standing = %v, %v; want none after the call", marked, err)
+			if _, marked, err := deps.Queue.ReadMark(); err != nil || marked != tt.wantMarkKept {
+				t.Errorf("move mark standing = %v, %v after the call; want %v", marked, err, tt.wantMarkKept)
 			}
 		})
 	}

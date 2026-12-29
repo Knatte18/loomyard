@@ -914,7 +914,7 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 		return true, end
 	}
 
-	mark := landingqueue.MoveMark{Base: base}
+	marked := make([]landingqueue.MarkMember, 0, len(prefix))
 	for i, link := range prefix {
 		member := members[index[i]]
 		records, err := member.deps.RecordsHead()
@@ -925,29 +925,27 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 			logger.Warn("landingshed: read the records commit to hold failed, so the landing holds the one its entry names", "producer", finalizeName, "slug", link.Slug, "cause", err)
 		}
 		records = markRecords(records, err != nil, member.entry.RecordsHead)
-		mark.Members = append(mark.Members, landingqueue.MarkMember{Slug: link.Slug, Commit: link.Commit, TaskHead: member.entry.TaskHead, Records: records})
-	}
-	if err := fz.deps.Queue.WriteMark(mark); err != nil {
-		return failed("mark the move", err)
+		marked = append(marked, landingqueue.MarkMember{Slug: link.Slug, Commit: link.Commit, TaskHead: member.entry.TaskHead, Records: records})
 	}
 	fz.removeDetachMarker()
-	moved, err := parent.MoveCodeTo(base, prefix[len(prefix)-1].Commit)
+	tip := prefix[len(prefix)-1].Commit
+	moved, end, err := fz.moveParent(ctx, parent, base, tip, marked)
+	if !moved {
+		fz.removeMoveMark()
+	}
 	var guardErr *fabricengine.MergeGuardError
 	switch {
 	case errors.As(err, &guardErr):
-		fz.removeMoveMark()
 		return true, stuck(ctx, finalizeName, fz.dirtyParentReason(guardErr))
 	case err != nil:
-		fz.removeMoveMark()
 		return failed("move the parent onto the chain", err)
 	case !moved:
-		fz.removeMoveMark()
-		return false, nil
+		return end != nil, end
 	}
 
 	// A hub with pushes skipped records no landing: each run's own call commits its records and marks its task done.
 	ledger := decideHandOff(fz.deps.PushSkipped, true).ledger
-	for _, member := range mark.Members {
+	for _, member := range marked {
 		if ledger {
 			if err := fz.deps.WriteLedgerLanding(member.Slug, member.Commit, member.Records); err != nil {
 				return failed("write the landing of "+member.Slug, err)
@@ -960,14 +958,11 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	fz.removeMoveMark()
 
 	own := prefix[0].Commit
-	if _, _, err := fz.settleLanding(own); err != nil {
-		return true, fz.keptRecordFailure(ctx, "keep the run's own chain commit as the landing commit", err)
-	}
 	diffBase, err := fz.deps.FirstParent(own)
 	if err != nil {
 		logger.Warn("landingshed: read the first parent of the landing commit failed", "producer", finalizeName, "cause", err)
 		diffBase = ""
 	}
-	fz.recordLanding(own, diffBase, landedBatch{tip: prefix[len(prefix)-1].Commit, slugs: chainSlugs(prefix)})
-	return true, fz.pushParent(ctx, own, notice)
+	batch := landedBatch{tip: tip, slugs: chainSlugs(prefix)}
+	return true, fz.finishLanding(ctx, landedWork{made: own, head: own, judged: diffBase, batch: batch}, notice)
 }
