@@ -40,6 +40,9 @@ type switchRow struct {
 	// setting is the worktree's beam.account;
 	// empty tells the worktree none, which reads as auto.
 	setting string
+	// pinnedMeanwhile is the pinned row the operator sets once the switch has read the row, under an auto setting;
+	// nil sets none.
+	pinnedMeanwhile *accountRow
 	// blocked maps an account id to the time a stored limit blocks it until.
 	blocked map[string]time.Time
 	// message is the usage-limit text of the turn end.
@@ -81,6 +84,16 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir, AccountMoved: func() { *moves++ }}
 	if row.setting != "" {
 		worktree.Account = toldAccountSetting(row.setting)
+	}
+	if row.pinnedMeanwhile != nil {
+		told := toldAccountSetting(beamsetting.AccountAuto)
+		// The switch resolves the setting between its read of the row and its write.
+		worktree.Account = func(pin string) (shuttleengine.WorktreeAccount, error) {
+			if pin == "" {
+				seedRows(t, accountDir, map[string]accountRow{"t": *row.pinnedMeanwhile})
+			}
+			return told(pin)
+		}
 	}
 	engine, _ := engineWithAccounts(t, "", worktree, row.registered...)
 	loginAccounts(t, engine.home, 1, 2)
@@ -217,6 +230,17 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
 				rowIs(t, after, map[string]accountRow{"t": *autoOn("1")})
+			},
+		},
+		{
+			name: "APinSetWhileTheAccountsAreJudgedIsKeptAndReportsFalse", registered: registeredOneTwo, launched: "1", row: autoOn("1"),
+			pinnedMeanwhile: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true},
+			check: func(t *testing.T, after switchState) {
+				blockedUntil(t, after, "1", statedReset)
+				rowIs(t, after, map[string]accountRow{"t": {Value: "B", Letter: "B", Account: "2", Pinned: true}})
+				if after.launched.Account != "1" {
+					t.Errorf("run record = %+v; want it left on account 1", after.launched)
+				}
 			},
 		},
 		{

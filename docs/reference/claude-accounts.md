@@ -336,6 +336,7 @@ A run whose resolved setting is `auto`, a pin included,
 switches to the first other unblocked logged-in account of the pick's order that the hub's letters map to,
 rewrites its run directory's account record and updates the row.
 The setting stays `auto`.
+A pin set while the switch judges the accounts is kept, and the run is then judged under it.
 A run on a fixed letter waits out the limit's reset, as does an `auto` run with no other candidate.
 Neither falls back to `~/.claude` or to an unregistered number.
 

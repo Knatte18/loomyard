@@ -63,13 +63,6 @@ type launchedAccount struct {
 	Account string `json:"account"`
 }
 
-// known reports whether the record names an account number, or the `default` an older build recorded.
-// Any other account, such as a name an older record holds, counts as no recorded account.
-func (l launchedAccount) known() bool {
-	_, numbered := parseAccountNumber(l.Account)
-	return numbered || l.Account == beamsetting.AccountLegacyDefault
-}
-
 // statusLineAccount returns the account the session's status line records its usage reading under:
 // the launched account, and `default` for a session an older build recorded with none.
 func (l launchedAccount) statusLineAccount() string {
