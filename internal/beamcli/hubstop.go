@@ -39,7 +39,8 @@ type detachedStop struct {
 
 // hubStopReport is the envelope of the detached `beam stop --all`: what each step of the sequence did.
 type hubStopReport struct {
-	// PauseOwned reports whether the stop added its own hub pause entry; false when a standing hub entry covered it.
+	// PauseOwned reports whether the stop owns a hub pause entry, added by it or left by a killed stop;
+	// false when another's standing hub entry covered it.
 	PauseOwned bool `json:"pause_owned"`
 	// Unconfirmed names what still withheld the pause's confirmation when the stop went on without it.
 	Unconfirmed string `json:"unconfirmed,omitempty"`
@@ -51,7 +52,8 @@ type hubStopReport struct {
 	Sessions []reedcli.DownReport `json:"sessions"`
 	// Reaped holds each run process no run owned that the stop ended.
 	Reaped []tenderengine.ReapedProcess `json:"reaped"`
-	// PauseLifted reports whether the stop lifted the pause entry it added.
+	// PauseLifted reports whether the stop lifted the pause entry it owns;
+	// false when that entry was gone, or had passed to someone who asked for a hub pause meanwhile.
 	PauseLifted bool `json:"pause_lifted"`
 	// Failures names each step that failed; the sequence goes on past every one.
 	Failures []string `json:"failures"`
@@ -64,7 +66,7 @@ type hubStopSteps struct {
 	downSession func(location *lymcwd.Location) (reedcli.DownReport, error)
 	beamDown    func(location *lymcwd.Location) (orchcli.BeamDownReport, error)
 	reap        func() (tenderengine.ReapReport, error)
-	lift        func(ref tenderengine.EntryRef) error
+	lift        func(ref tenderengine.EntryRef) (tenderengine.ResumeReport, error)
 }
 
 // stopAll runs `beam stop --all` and prints its envelope.
@@ -150,13 +152,12 @@ func hubStopStepsFor(ctx context.Context, prime *lymcwd.Location, requester stri
 			}
 			return tenderengine.Reap(deps)
 		},
-		lift: func(ref tenderengine.EntryRef) error {
+		lift: func(ref tenderengine.EntryRef) (tenderengine.ResumeReport, error) {
 			deps, err := tender()
 			if err != nil {
-				return err
+				return tenderengine.ResumeReport{}, err
 			}
-			_, err = tenderengine.Lift(deps, ref)
-			return err
+			return tenderengine.Lift(deps, ref)
 		},
 	}
 }
@@ -177,8 +178,8 @@ func hubStopWorktrees(prime *lymcwd.Location) (beams, tasks []*lymcwd.Location, 
 // It pauses the hub and confirms the pause.
 // It downs each task pair's processes and reed session.
 // It takes down the prime's and each beam's orch and dobby, and downs the beams' reed sessions.
-// It then ends the run processes no run owns, lifts the pause entry it added, and downs the prime's reed session last.
-// A hub entry that stood before it covers the stop and stays.
+// It then ends the run processes no run owns, lifts the pause entry it owns, and downs the prime's reed session last.
+// Another's hub entry that stood before it covers the stop and stays.
 // It goes on past an unconfirmed pause, naming what withheld it, and past every failed step, naming each.
 func runHubStop(prime *lymcwd.Location, steps hubStopSteps) hubStopReport {
 	report := hubStopReport{
@@ -234,11 +235,11 @@ func runHubStop(prime *lymcwd.Location, steps hubStopSteps) hubStopReport {
 	}
 	// A pause lifted before its confirmation was lifted by the operator; there is no entry left for the stop to lift.
 	if paused.Owned != nil && paused.Outcome != hibernateengine.ConfirmationLifted {
-		if err := steps.lift(*paused.Owned); err != nil {
+		lifted, err := steps.lift(*paused.Owned)
+		if err != nil {
 			failed("lift the stop's own pause entry", err)
-		} else {
-			report.PauseLifted = true
 		}
+		report.PauseLifted = err == nil && len(lifted.Resumed) > 0
 	}
 	downSession(prime, &report.Sessions)
 	return report

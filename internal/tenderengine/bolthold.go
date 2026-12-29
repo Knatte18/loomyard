@@ -62,11 +62,11 @@ const boltHoldSuccessorCaller = "dobby"
 // so its sessions and network calls are held.
 // Each bolt-hold entry of a Scope slug that left Hold, or holds its parent lock, is lifted;
 // so is every one once the hold stands no longer.
-// A bolt-hold entry that records another machine than req.Machine is replaced by one that records req.Machine.
-// One carrying a hold reason is instead rewritten in place to record req.Machine.
-// The rewrite keeps its pause time, sessions and reason.
+// A bolt-hold entry that records another machine than req.Machine is rewritten in place to record req.Machine.
+// The rewrite keeps its pause time, sessions and any hold reason.
 // A bolt-hold entry that carries a hold reason is never lifted: it becomes a hold entry, its sessions still held,
 // so the run stays held until a resume names its slug.
+// That holds for a reason set while the sync runs too.
 // Only bolt-hold entries are written or lifted, so an operator's hub entry or slug entry stands.
 // A failed read or write for one slug is joined into the returned error and leaves that slug's entries as they are.
 func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
@@ -92,12 +92,12 @@ func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
 		own, hasOwn := ownEntry(record, slug)
 		switch {
 		case req.Standing && held[slug] && !holdsLock:
-			if hasOwn && !(own.Caller == pauserecord.BoltHoldCaller && own.Machine != req.Machine) {
-				continue
-			}
-			if hasOwn && own.HoldReason != "" {
-				// Lifting a hold to pause again would give its sessions resume lines, and a failed pause would lose it.
-				changed, err := rewriteBoltHold(deps, own, func(entry *pauserecord.Entry) { entry.Machine = req.Machine })
+			if hasOwn {
+				if own.Caller != pauserecord.BoltHoldCaller || own.Machine == req.Machine {
+					continue
+				}
+				// Lifting the entry to pause again would give its sessions resume lines, and a failed pause would lose the hold.
+				changed, err := moveBoltHold(deps, own, req.Machine)
 				if err != nil {
 					failures = append(failures, fmt.Errorf("bolt hold: move the hold of %s: %w", slug, err))
 					continue
@@ -107,13 +107,6 @@ func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
 				}
 				continue
 			}
-			if hasOwn {
-				// The hold moved to another machine: replace the entry so the refusals name the current one.
-				if _, err := Lift(deps, EntryRef{Scope: slug, Caller: pauserecord.BoltHoldCaller, PausedAt: own.PausedAt}); err != nil {
-					failures = append(failures, fmt.Errorf("bolt hold: lift the entry of %s: %w", slug, err))
-					continue
-				}
-			}
 			paused, err := Pause(deps, PauseRequest{Slug: slug, Grace: req.Grace, Caller: pauserecord.BoltHoldCaller, HoldMachine: req.Machine})
 			if err != nil {
 				failures = append(failures, fmt.Errorf("bolt hold: hold %s: %w", slug, err))
@@ -122,47 +115,56 @@ func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
 			if !paused.AlreadyPaused {
 				report.Written = append(report.Written, slug)
 			}
-		case hasOwn && own.Caller == pauserecord.BoltHoldCaller && own.HoldReason != "":
-			changed, err := rewriteBoltHold(deps, own, func(entry *pauserecord.Entry) {
-				entry.Caller, entry.Machine = boltHoldSuccessorCaller, ""
-			})
-			if err != nil {
-				failures = append(failures, fmt.Errorf("bolt hold: keep the hold of %s: %w", slug, err))
-				continue
-			}
-			if changed {
-				report.Holds = append(report.Holds, slug)
-			}
 		case hasOwn && own.Caller == pauserecord.BoltHoldCaller:
-			lifted, err := Lift(deps, EntryRef{Scope: slug, Caller: pauserecord.BoltHoldCaller, PausedAt: own.PausedAt})
+			lifted, kept, err := endBoltHold(deps, own)
 			if err != nil {
-				failures = append(failures, fmt.Errorf("bolt hold: lift the entry of %s: %w", slug, err))
+				failures = append(failures, fmt.Errorf("bolt hold: end the entry of %s: %w", slug, err))
 				continue
 			}
-			if len(lifted.Resumed) > 0 {
+			if lifted {
 				report.Dropped = append(report.Dropped, slug)
+			}
+			if kept {
+				report.Holds = append(report.Holds, slug)
 			}
 		}
 	}
 	return report, errors.Join(failures...)
 }
 
-// rewriteBoltHold applies change to the live bolt-hold entry own, in place under the record lock.
-// It reports whether it applied the change.
+// moveBoltHold makes the live bolt-hold entry own record machine, and reports whether it did.
 // The entry stays live, so no session is given a resume line.
 // An entry no longer live, or no longer a bolt-hold one, is left as it is.
-func rewriteBoltHold(deps Deps, own pauserecord.Entry, change func(entry *pauserecord.Entry)) (changed bool, err error) {
+func moveBoltHold(deps Deps, own pauserecord.Entry, machine string) (changed bool, err error) {
+	ref := refOf(own)
 	_, err = pauserecord.Update(deps.RecordPath, deps.Now(), func(record *pauserecord.Record) error {
 		for i := range record.Live {
-			live := &record.Live[i]
-			if sameEntry(*live, own) && live.Caller == pauserecord.BoltHoldCaller {
-				change(live)
+			if ref.names(record.Live[i]) {
+				record.Live[i].Machine = machine
 				changed = true
 			}
 		}
 		return nil
 	})
 	return changed && err == nil, err
+}
+
+// endBoltHold ends the live bolt-hold entry own.
+// An entry that carries a hold reason when the record is written becomes a hold entry and stays live, reported as kept.
+// Any other is lifted, its sessions given their resume line, and reported as lifted.
+// An entry no longer live, or no longer a bolt-hold one, is left as it is and reported as neither.
+func endBoltHold(deps Deps, own pauserecord.Entry) (lifted, kept bool, err error) {
+	ref := refOf(own)
+	report, err := liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
+		for i := range record.Live {
+			if live := &record.Live[i]; ref.names(*live) && live.HoldReason != "" {
+				live.Caller, live.Machine = boltHoldSuccessorCaller, ""
+				kept = true
+			}
+		}
+		return ref.takeFrom(record), nil
+	}, func(entry pauserecord.Entry, _ pauserecord.Session) bool { return ref.names(entry) })
+	return len(report.Resumed) > 0, kept && err == nil, err
 }
 
 // ownEntry returns the live entry of record whose scope is slug.

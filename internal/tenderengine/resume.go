@@ -56,6 +56,9 @@ type ResumeReport struct {
 	Spawned []string `json:"spawned"`
 	// SpawnFailed holds the spawns that failed or could not be judged, each with the reason; none fails the lift.
 	SpawnFailed []SessionNote `json:"spawn_failed"`
+	// TakenBy is the caller the entry a lift by identity named belongs to by now, which therefore stays live;
+	// empty when no such entry stands.
+	TakenBy string `json:"taken_by,omitempty"`
 }
 
 // StatusReport describes the hub's pauses: what they hold, and what runs, waits, stalls or runs stale.
@@ -225,26 +228,47 @@ type EntryRef struct {
 	PausedAt time.Time `json:"paused_at"`
 }
 
+// refOf returns the ref that names entry.
+func refOf(entry pauserecord.Entry) EntryRef {
+	return EntryRef{Scope: entry.Scope, Caller: entry.Caller, PausedAt: entry.PausedAt}
+}
+
+// names reports whether entry is the one ref names.
+func (ref EntryRef) names(entry pauserecord.Entry) bool {
+	return entry.Scope == ref.Scope && entry.Caller == ref.Caller && entry.PausedAt.Equal(ref.PausedAt)
+}
+
+// takeFrom removes the entry ref names from the live entries of record and returns what it removed.
+func (ref EntryRef) takeFrom(record *pauserecord.Record) []pauserecord.Entry {
+	var taken, kept []pauserecord.Entry
+	for _, live := range record.Live {
+		if ref.names(live) {
+			taken = append(taken, live)
+		} else {
+			kept = append(kept, live)
+		}
+	}
+	record.Live = kept
+	return taken
+}
+
 // Lift lifts the live entry ref names and gives the sessions it owns one resume line each.
 // An entry that is no longer live, a newer entry of the same scope, and an entry another caller added match nothing;
 // the call then lifts nothing and succeeds.
+// The report names the caller an entry ref once named has passed to.
 // An entry already lifted whose sessions are still owed their line has those lines sent.
 func Lift(deps Deps, ref EntryRef) (ResumeReport, error) {
-	named := func(entry pauserecord.Entry) bool {
-		return entry.Scope == ref.Scope && entry.Caller == ref.Caller && entry.PausedAt.Equal(ref.PausedAt)
-	}
-	return liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
-		var targets, kept []pauserecord.Entry
+	takenBy := ""
+	report, err := liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
 		for _, live := range record.Live {
-			if named(live) {
-				targets = append(targets, live)
-			} else {
-				kept = append(kept, live)
+			if live.Scope == ref.Scope && live.PausedAt.Equal(ref.PausedAt) && live.Caller != ref.Caller {
+				takenBy = live.Caller
 			}
 		}
-		record.Live = kept
-		return targets, nil
-	}, func(entry pauserecord.Entry, _ pauserecord.Session) bool { return named(entry) })
+		return ref.takeFrom(record), nil
+	}, func(entry pauserecord.Entry, _ pauserecord.Session) bool { return ref.names(entry) })
+	report.TakenBy = takenBy
+	return report, err
 }
 
 // liftEntries moves the entries pick selects from the record to its resumed list under the record lock.

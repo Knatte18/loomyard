@@ -1,7 +1,7 @@
 // doc.go carries the package godoc for hibernateconfig.
 
 // Package hibernateconfig owns the hub-wide hibernate.yaml:
-// whether the wake from a `lym hibernate request` lifts the hub pause that request added.
+// whether the wake from a `lym hibernate request` lifts that request's own hub pause.
 //
 // The module's key, hibernate.resume_on_wake, is off in the template.
 // The operator often works on another machine while this one sleeps, and does not want runs to go on after the wake.

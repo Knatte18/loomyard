@@ -119,6 +119,7 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 		},
 		HubPath:    location.HubPath,
 		Executable: executable,
+		Alive:      parentlock.ProcessAlive,
 		Orchs: func() ([]tenderengine.Orch, error) {
 			return hubOrchs(location, pairByWorktree)
 		},

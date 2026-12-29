@@ -19,8 +19,10 @@ func TestPauseAndConfirm(t *testing.T) {
 	busy := []statusReading{{sessions: []tenderengine.SessionStatus{sessionReading("a", "busy")}}}
 	tests := []struct {
 		name string
-		// standing adds a live hub entry of another caller before the pause.
-		standing     bool
+		// standing, when set, is the caller label of a live hub entry added before the pause.
+		standing string
+		// holder, when set, is the running process that holds the standing entry.
+		holder       *pauserecord.Holder
 		readings     []statusReading
 		wantOwned    bool
 		wantOutcome  Confirmation
@@ -32,8 +34,17 @@ func TestPauseAndConfirm(t *testing.T) {
 			wantOutcome: ConfirmationReached, wantCallers: []string{caller},
 		},
 		{
-			name: "a hub entry already standing covers the caller, which owns none and leaves it live", standing: true,
+			name: "a hub entry already standing covers the caller, which owns none and leaves it live", standing: "EXTERNAL",
 			wantOutcome: ConfirmationReached, wantCallers: []string{"EXTERNAL"},
+		},
+		{
+			name: "the entry a killed run of the same caller left is owned, so the caller lifts it", standing: caller, wantOwned: true,
+			wantOutcome: ConfirmationReached, wantCallers: []string{caller},
+		},
+		{
+			name: "the entry a run of the same caller still holds is not owned", standing: caller,
+			holder:      &pauserecord.Holder{PID: 7, StartTime: "other-start"},
+			wantOutcome: ConfirmationReached, wantCallers: []string{caller},
 		},
 		{
 			name: "a session busy through the whole wait times out naming it and lifts nothing", readings: busy, wantOwned: true,
@@ -44,8 +55,18 @@ func TestPauseAndConfirm(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			w := newFakeWorld(t)
-			if tt.standing {
-				w.addHubEntry("EXTERNAL")
+			if tt.standing != "" {
+				w.addHubEntry(tt.standing)
+			}
+			if tt.holder != nil {
+				w.alive[tt.holder.PID] = tt.holder.StartTime
+				_, err := pauserecord.Update(w.recordPath, w.now(), func(record *pauserecord.Record) error {
+					record.Live[0].Holder = tt.holder
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			w.readings = tt.readings
 

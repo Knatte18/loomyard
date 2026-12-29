@@ -469,7 +469,7 @@ github.com/Knatte18/loomyard/
 ├── internal/tenderengine/        the pause, resume, revive and status sequences over seams: the entry, the grace, the Esc, the resume line and the revive line
 ├── internal/hibernatecli/        the `lym hibernate` commands (`request`, `cancel`, `status`), their hub wiring, the prime dobby's carrier, the `systemctl` spawn, and the hub pause and confirmation `lym beam stop --all` runs
 ├── internal/hibernateengine/     the hibernate request file, the submit, cancel and status sequences, and the carrier the prime's dobby runs the request with, over seams
-├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
+├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts that request's own hub pause
 ├── internal/viewconfig/          the hub-wide `view.yaml` config: the hub view's layouts
 ├── internal/hubview/             the hub view's loopback server, its trust checks, layouts, panels and board writes
 ├── internal/viewcli/             the `lym view` CLI command (`open`, `serve`) and the hubs it hands the hub view
@@ -1650,11 +1650,13 @@ User-facing modules each get one `lym <module>` namespace:
   it waits for the trigger, also after a restart, pauses the hub through tender's engine,
   confirms every session paused, hibernates the machine, detects the wake and reconciles the hub with origin,
   then posts creel mail to the orch when it is done or failed.
+  The orch also gets mail when the request cannot read the run it waits for, and the request then goes on waiting.
   The wake lifts the request's own pause entry only when the request resumes on wake,
   chosen by `--resume-on-wake` or else the hub-wide `hibernate.resume_on_wake`, off by default;
   otherwise the hub stays paused until `lym tender resume` or `lym hibernate cancel` lifts it,
   and a new request is refused meanwhile.
-  `cancel` ends the request and lifts the entry, and is refused while the machine is going into hibernation;
+  `cancel` ends the request and lifts the entry unless someone has since asked for a hub pause,
+  and is refused while the machine is going into hibernation;
   `status` changes nothing and any caller may run it.
   Only the orch or an external caller may request or cancel; an agent asks its parent session.
   The sequence waits a fixed window for the pause to confirm and for the wake,

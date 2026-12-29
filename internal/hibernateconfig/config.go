@@ -24,7 +24,7 @@ const resumeOnWakeKey = "resume_on_wake"
 
 // Config represents the resolved hibernate.yaml configuration.
 type Config struct {
-	// ResumeOnWake reports whether the wake lifts the hub pause a hibernate request added.
+	// ResumeOnWake reports whether the wake lifts a hibernate request's own hub pause.
 	// It applies to a request that does not choose for itself.
 	ResumeOnWake bool `yaml:"resume_on_wake"`
 }

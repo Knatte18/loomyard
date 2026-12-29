@@ -69,7 +69,7 @@ func NewDobbyCarrier(prime *lymcwd.Location) (*hibernateengine.Carrier, error) {
 }
 
 // PauseHub pauses the hub of location and confirms that it is quiet on this machine.
-// The entry it adds records caller as its caller label;
+// The entry it owns records caller as its caller label;
 // requester is the strand the confirmation leaves out when it is the orch's.
 func PauseHub(location *lymcwd.Location, caller, requester string) (hibernateengine.HubPause, error) {
 	deps, err := hubDeps(location)
@@ -92,7 +92,7 @@ func hubDeps(location *lymcwd.Location) (hibernateengine.Deps, error) {
 	}
 	dir := hibernateDir(location)
 	selfPID := os.Getpid()
-	selfStart, _ := proc.StartTime(selfPID)
+	selfStart, _ := proc.StartReading(selfPID)
 
 	tenderDeps := func() (tenderengine.Deps, error) {
 		deps, _, err := tendercli.HubDeps(location, hibernateengine.PauseCaller)

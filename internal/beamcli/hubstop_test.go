@@ -1,5 +1,5 @@
-// hubstop_test.go pins the order of the hub stop's sequence, that the stop lifts only a pause entry it added,
-// that it goes past an unconfirmed pause and each failed step, and the command the caller starts detached.
+// hubstop_test.go pins the order of the hub stop's sequence and the command the caller starts detached.
+// It also pins that the stop lifts only its own pause entry and goes past an unconfirmed pause and each failed step.
 
 package beamcli
 
@@ -150,9 +150,9 @@ func TestRunHubStop(t *testing.T) {
 					}
 					return tenderengine.ReapReport{Ended: []tenderengine.ReapedProcess{{PID: 9, Role: "loop"}}}, nil
 				},
-				lift: func(ref tenderengine.EntryRef) error {
+				lift: func(ref tenderengine.EntryRef) (tenderengine.ResumeReport, error) {
 					lifted = append(lifted, ref)
-					return record("lift")
+					return tenderengine.ResumeReport{Resumed: []string{ref.Scope}}, record("lift")
 				},
 			}
 

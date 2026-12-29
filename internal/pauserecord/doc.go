@@ -22,6 +22,9 @@
 // Coverage carries that reason only while every live entry covering the slug is such an entry,
 // so a reader can tell a pause that stands with no one acting on it from a hold or a pause someone chose.
 //
+// An entry whose `Holder` is set belongs to a program that lifts it itself.
+// Once that process no longer runs, a later process of the same program can take the entry over.
+//
 // SleepWatch detects machine sleep, and AwakeSince measures time net of sleeps and pauses,
 // so an idle clock can measure awake, unpaused time.
 // WokeWithin tells whether a sleep ended within a grace, so a notice can wait for the network to come back.

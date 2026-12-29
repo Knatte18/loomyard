@@ -197,11 +197,12 @@
 // `stop --all` takes the hub down on this machine, every worktree whoever owns it, and writes no tracked record.
 // It runs detached, so the end of the session it ran from does not cut it.
 // It goes past every failed step and names each in its report, which goes to lym's log.
-// A hub pause entry already standing covers the stop and stays.
+// Another's hub pause entry already standing covers the stop and stays.
+// The stop's own stays too once someone asks for a hub pause while it runs.
 // It writes no pause intent, and a Bolt hold stays as it stands.
 // Bound: the stop ends agent steps mid-step; a run's transitions are pushed or owed,
 // so the cut step runs again once `lym beam start --all` or `lym s` brings the hub back.
-// A stop that dies midway leaves its pause entry, which `lym tender resume` lifts.
+// A stop that dies midway leaves its pause entry, which the next `stop --all` or `lym tender resume` lifts.
 //
 // # root-drive
 //

@@ -97,6 +97,8 @@ type Deps struct {
 	HubPath string
 	// Executable is the running lym's own executable path, empty when it is unknown.
 	Executable string
+	// Alive reports whether the process with pid and start time is running; nil reads none as running.
+	Alive func(pid int, startTime string) bool
 	// NetOps lists the network operations in flight.
 	NetOps func() ([]pauserecord.NetOp, error)
 	// Locks lists the parent lock records.

@@ -205,6 +205,27 @@ func TestResume(t *testing.T) {
 				}
 			}
 		}},
+		{"a program's lift of its hub pause leaves the pause live once someone else asked for one too", func(t *testing.T) {
+			e := newEnv(t, newPair("p1"))
+			var own EntryRef
+			_, err := Pause(e.deps(), PauseRequest{Caller: "hibernate", Added: func(entry pauserecord.Entry) error {
+				own = EntryRef{Scope: entry.Scope, Caller: entry.Caller, PausedAt: entry.PausedAt}
+				return nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.pause("", time.Second)
+
+			report, err := Lift(e.deps(), own)
+
+			if err != nil || len(report.Resumed) != 0 || report.TakenBy != "EXTERNAL" {
+				t.Errorf("report %+v, err %v; want nothing lifted and the new caller named", report, err)
+			}
+			if live := e.record().Live; len(live) != 1 {
+				t.Errorf("live entries = %+v; want the operator's hub pause", live)
+			}
+		}},
 		{"a send refused by a pause added after the lift claims the session into it, which owns it and gives the session no line now", func(t *testing.T) {
 			p := newPair("p1", "a")
 			e := newEnv(t, p)

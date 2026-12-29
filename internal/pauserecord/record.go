@@ -54,6 +54,12 @@ type Session struct {
 	LineOwed bool `json:"line_owed"`
 }
 
+// Holder identifies the process of a program that pauses for its own work and lifts the pause itself.
+type Holder struct {
+	PID       int    `json:"pid"`
+	StartTime string `json:"start_time"`
+}
+
 // Entry is one pause: its scope, its timing and the sessions it interrupted.
 type Entry struct {
 	// Scope is ScopeHub or the covered pair's slug.
@@ -75,6 +81,8 @@ type Entry struct {
 	// A run such an entry alone covers counts as stalled once the pause stands;
 	// a chosen pause keeps it from counting as stalled.
 	LymReason string `json:"lym_reason,omitempty"`
+	// Holder is the process that lifts the entry itself, nil when none is recorded.
+	Holder *Holder `json:"holder,omitempty"`
 }
 
 // Record is the whole file: at most one live entry per scope.

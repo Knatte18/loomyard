@@ -35,14 +35,16 @@ func TestSyncBoltHold(t *testing.T) {
 	lockReadFails := errors.New("lock store unreadable")
 
 	tests := []struct {
-		name        string
-		live        []pauserecord.Entry
-		req         BoltHoldRequest
-		wantWritten []string
-		wantDropped []string
-		wantLive    []string
-		wantErr     string
-		wantHolds   []string
+		name string
+		live []pauserecord.Entry
+		req  BoltHoldRequest
+		// holdMeanwhile, when set, is the reason of a hold set on each slug after the sync read the record.
+		holdMeanwhile string
+		wantWritten   []string
+		wantDropped   []string
+		wantLive      []string
+		wantErr       string
+		wantHolds     []string
 		// wantHoldEntries holds the live entries to check field by field, matched by scope;
 		// a zero PausedAt or nil Sessions is left unchecked.
 		wantHoldEntries []pauserecord.Entry
@@ -75,7 +77,7 @@ func TestSyncBoltHold(t *testing.T) {
 			wantLive:    []string{"p3:EXTERNAL"},
 		},
 		{
-			name:        "ReplacesABoltHoldEntryOfAnotherMachineWithOneOfTheHoldsMachine",
+			name:        "MovesABoltHoldEntryOfAnotherMachineToTheHoldsMachine",
 			live:        []pauserecord.Entry{boltHold("p1")},
 			req:         BoltHoldRequest{Machine: "bergen", Standing: true, Hold: []string{"p1"}, Scope: []string{"p1"}},
 			wantWritten: []string{"p1"},
@@ -141,14 +143,42 @@ func TestSyncBoltHold(t *testing.T) {
 				Sessions: []pauserecord.Session{recorded("p1", "a")},
 			}},
 		},
+		{
+			name:            "AHoldSetWhileTheSyncSettlesAClearedHoldBecomesAHoldEntry",
+			live:            []pauserecord.Entry{boltHold("p1")},
+			req:             BoltHoldRequest{Machine: "oslo", Scope: []string{"p1"}},
+			holdMeanwhile:   "waits on review",
+			wantHolds:       []string{"p1"},
+			wantLive:        []string{"p1:dobby"},
+			wantHoldEntries: []pauserecord.Entry{{Scope: "p1", PausedAt: now, Caller: "dobby", HoldReason: "waits on review"}},
+		},
+		{
+			name:          "AHoldSetWhileTheSyncMovesTheEntryToAnotherMachineKeepsItsReason",
+			live:          []pauserecord.Entry{boltHold("p1")},
+			req:           BoltHoldRequest{Machine: "bergen", Standing: true, Hold: []string{"p1"}, Scope: []string{"p1"}},
+			holdMeanwhile: "waits on review",
+			wantWritten:   []string{"p1"},
+			wantLive:      []string{"p1:bolt-hold"},
+			wantHoldEntries: []pauserecord.Entry{{
+				Scope: "p1", PausedAt: now, Caller: pauserecord.BoltHoldCaller, Machine: "bergen", HoldReason: "waits on review",
+			}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, newPair("p1"), newPair("p2"), newPair("p3"))
 			e.seedLive(tt.live...)
+			req := tt.req
+			if tt.holdMeanwhile != "" {
+				// The parent lock is asked after the record was read, so a hold set there is set beside the sync.
+				req.HoldsParentLock = func(slug string) (bool, error) {
+					_, err := Pause(e.deps(), PauseRequest{Slug: slug, HoldReason: tt.holdMeanwhile})
+					return false, err
+				}
+			}
 
-			report, err := SyncBoltHold(e.deps(), tt.req)
+			report, err := SyncBoltHold(e.deps(), req)
 
 			if tt.wantErr == "" && err != nil {
 				t.Fatalf("SyncBoltHold() error = %v; want none", err)

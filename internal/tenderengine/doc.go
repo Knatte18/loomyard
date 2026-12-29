@@ -10,6 +10,10 @@
 // It records an entry and waits a short grace for busy sessions and network operations to finish.
 // It then interrupts every covered session still in a running turn with Esc, and reports what it saw.
 // A live entry of the same scope adds no entry.
+// A program that lifts its pause itself names its process in the request's `Holder`.
+// Its pause takes over the live entry an earlier process of the same caller left when it ended before the lift.
+// A hub pause someone chose makes a live hub entry theirs,
+// so a program's lift leaves the hub paused and names the new caller under `taken_by`.
 // A hold is a slug pause whose request carries a hold reason: the orch holds that run until a resume names its slug.
 // A hold over a slug with a live entry sets the reason on that entry.
 // An entry resumed during the grace ends the sequence with no Esc.
@@ -54,6 +58,7 @@
 // It writes and lifts only `bolt-hold` entries, so an operator's hub entry or slug entry stands.
 // A `bolt-hold` entry that carries a hold reason is not lifted once the hold clears:
 // it becomes a hold entry of the dobby's, so the run stays held.
+// Which of the two happens is decided under the record's lock, so a hold set while the sync runs is kept too.
 // While a hold stands, a resume leaves every `bolt-hold` entry standing.
 // `Deps.BoltHold` reads the hold the local Bolt records, and a nil seam reads none.
 // A resume brings the Bolt up to date through `Deps.PullBolt`,

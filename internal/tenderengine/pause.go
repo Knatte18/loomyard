@@ -3,6 +3,7 @@
 package tenderengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"time"
@@ -38,8 +39,14 @@ type PauseRequest struct {
 	// Caller, when set, is the caller the added entry records in place of the default.
 	// Only the record changes; the session the pause skips as the caller's own does not.
 	Caller string
-	// Added, when set, is called once with the entry the pause adds, after it is on disk and before any Esc.
-	// A scope that already had a live entry adds none and calls no Added.
+	// Holder, when set, is the process of a program that lifts the pause itself, recorded in the added entry.
+	// A live entry of the scope with the same caller, whose own holder no longer runs, is taken over:
+	// the entry stays as it is but for its holder, and the program is to lift it.
+	// A hub request with neither Holder nor LymReason is a pause someone chose:
+	// it makes a live hub entry its own caller's, so the program that added the entry no longer lifts it.
+	Holder *pauserecord.Holder
+	// Added, when set, is called once with the entry the pause adds or takes over, after it is on disk and before any Esc.
+	// Over any other live entry of the scope it is not called.
 	// An error ends the pause at once with it wrapped; the entry stays live.
 	Added func(entry pauserecord.Entry) error
 	// Owner, when set, is asked first for the machine that owns the pair's run and the adopt subject that takes it over.
@@ -166,39 +173,17 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 	}
 
 	var entry pauserecord.Entry
+	owned := false
 	now := deps.Now()
 	_, err := pauserecord.Update(deps.RecordPath, now, func(record *pauserecord.Record) error {
-		for i := range record.Live {
-			if record.Live[i].Scope == scope {
-				if req.HoldReason != "" {
-					record.Live[i].HoldReason = req.HoldReason
-				}
-				if req.LymReason == "" {
-					record.Live[i].LymReason = ""
-				}
-				entry, report.AlreadyPaused = record.Live[i], true
-				return nil
-			}
-		}
-		caller := deps.Caller
-		if req.Caller != "" {
-			caller = req.Caller
-		}
-		if caller == "" {
-			caller = externalCaller
-		}
-		entry = pauserecord.Entry{
-			Scope: scope, PausedAt: now, GraceEnd: now.Add(req.Grace), Caller: caller, Sessions: []pauserecord.Session{},
-			Machine: req.HoldMachine, HoldReason: req.HoldReason, LymReason: req.LymReason,
-		}
-		record.Live = append(record.Live, entry)
+		entry, report.AlreadyPaused, owned = enterPause(deps, req, scope, now, record)
 		return nil
 	})
 	if err != nil {
 		return report, err
 	}
 	report.PausedAt, report.GraceEnd = entry.PausedAt, entry.GraceEnd
-	if req.Added != nil && !report.AlreadyPaused {
+	if req.Added != nil && owned {
 		if err := req.Added(entry); err != nil {
 			return report, fmt.Errorf("pause: report the added entry: %w", err)
 		}
@@ -267,6 +252,52 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 		}
 	}
 	return report, nil
+}
+
+// enterPause puts the pause req asks for into record and returns the live entry of scope that stands for it.
+// joined reports that the entry stood already, so none was added.
+// owned reports that the entry is the request's own, added now at the time now or taken over.
+func enterPause(deps Deps, req PauseRequest, scope string, now time.Time, record *pauserecord.Record) (entry pauserecord.Entry, joined, owned bool) {
+	caller := cmp.Or(req.Caller, deps.Caller, externalCaller)
+	for i := range record.Live {
+		if record.Live[i].Scope == scope {
+			owned = joinEntry(deps, req, caller, &record.Live[i])
+			return record.Live[i], true, owned
+		}
+	}
+	entry = pauserecord.Entry{
+		Scope: scope, PausedAt: now, GraceEnd: now.Add(req.Grace), Caller: caller, Sessions: []pauserecord.Session{},
+		Machine: req.HoldMachine, HoldReason: req.HoldReason, LymReason: req.LymReason, Holder: req.Holder,
+	}
+	record.Live = append(record.Live, entry)
+	return entry, false, true
+}
+
+// joinEntry settles what a pause of caller changes in live, the entry that already stands for its scope.
+// It reports whether the request took the entry over.
+func joinEntry(deps Deps, req PauseRequest, caller string, live *pauserecord.Entry) (takenOver bool) {
+	if req.HoldReason != "" {
+		live.HoldReason = req.HoldReason
+	}
+	if req.LymReason == "" {
+		live.LymReason = ""
+	}
+	if req.Holder == nil {
+		if chosen := req.LymReason == ""; chosen && live.Scope == pauserecord.ScopeHub {
+			live.Caller, live.Holder = caller, nil
+		}
+		return false
+	}
+	if live.Caller != caller || heldByAnother(deps, live.Holder, *req.Holder) {
+		return false
+	}
+	live.Holder = req.Holder
+	return true
+}
+
+// heldByAnother reports whether holder is a running process other than asking; a nil holder is none.
+func heldByAnother(deps Deps, holder *pauserecord.Holder, asking pauserecord.Holder) bool {
+	return holder != nil && *holder != asking && deps.Alive != nil && deps.Alive(holder.PID, holder.StartTime)
 }
 
 // coveredSessions lists the live sessions of every pair scope covers.

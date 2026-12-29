@@ -59,7 +59,7 @@ type Request struct {
 	// DaemonPID and DaemonStart identify the daemon that carries the request, the prime's dobby; zero until one takes it up.
 	DaemonPID   int    `json:"daemon_pid"`
 	DaemonStart string `json:"daemon_start"`
-	// Owned names the pause entry the request's sequence added, nil until it adds one.
+	// Owned names the pause entry the request's sequence added or took over, nil until it owns one.
 	Owned *tenderengine.EntryRef `json:"owned,omitempty"`
 	// ResumeOnWake reports whether the wake lifts the owned entry; false keeps it live once the request has ended.
 	ResumeOnWake bool  `json:"resume_on_wake"`

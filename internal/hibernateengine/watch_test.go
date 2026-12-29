@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -491,6 +492,42 @@ func TestSequence(t *testing.T) {
 				t.Errorf("got %+v, %v, pauses %d; want failed with the reason and no pause", got, err, w.pauseCount())
 			}
 		}},
+		{"a trigger that cannot be read names the error as its reason, tells the orch once and fires once the status reads again", func(t *testing.T) {
+			w := newFakeWorld(t)
+			statusPath := filepath.Join(t.TempDir(), "status.json")
+			if err := os.WriteFile(statusPath, []byte(`{"state":"runn`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w.seed(w.ownRequest(TriggerAfter, "p1"))
+			deps := w.deps()
+			deps.RunStatus = func(string) (RunStatus, bool, error) {
+				status, found, err := state.ReadJSON[shedengine.Status](statusPath, statusPath+".lock")
+				return RunStatus{State: status.State, Producer: status.CurrentProducer}, found, err
+			}
+			var waiting Request
+			var told []string
+			w.onSleep = func() {
+				if w.elapsed() < time.Hour || waiting.Phase != "" {
+					return
+				}
+				waiting, told = w.request(), w.noticeList()
+				if err := state.WriteJSON(statusPath, statusPath+".lock", shedengine.Status{State: shedengine.StateDone}); err != nil {
+					t.Error(err)
+				}
+			}
+
+			got, err := runCarrier(deps)
+
+			if waiting.Phase != PhaseWaiting || !strings.Contains(waiting.Reason, "p1") || !strings.Contains(waiting.Reason, "decode failed") {
+				t.Errorf("request while the status is damaged = %+v; want it waiting with the run and the read error as its reason", waiting)
+			}
+			if len(told) != 1 || !strings.Contains(told[0], "p1") || !strings.Contains(told[0], "decode failed") {
+				t.Errorf("notices while the status is damaged = %q; want one naming the run and the read error", told)
+			}
+			if err != nil || got.Phase != PhaseDone {
+				t.Errorf("got %+v, %v; want done once the status was mended", got, err)
+			}
+		}},
 		{"an after-all trigger fires once no run is in flight, at once with no runs, and skips a slug whose status is missing", func(t *testing.T) {
 			for _, tc := range []struct {
 				name       string
@@ -685,6 +722,26 @@ func TestSequence(t *testing.T) {
 					t.Errorf("%s: notice = %q; want no claim that a pause was kept", tc.name, w.noticeList()[0])
 				}
 			}
+		}},
+		{"a hub pause the operator asks for while the request's own stands outlives the wake, and the notice names the operator's", func(t *testing.T) {
+			w := newFakeWorld(t)
+			w.onStatus = func(call int) {
+				if call > 0 {
+					return
+				}
+				deps := tenderengine.Deps{RecordPath: w.recordPath, Now: w.now, Sleep: w.sleep}
+				if _, err := tenderengine.Pause(deps, tenderengine.PauseRequest{}); err != nil {
+					t.Error(err)
+				}
+			}
+
+			got, err := watchNow(t, w)
+
+			live := w.liveEntries()
+			if err != nil || got.Phase != PhaseDone || w.hibernates() != 1 || len(live) != 1 || live[0].Caller != "EXTERNAL" {
+				t.Errorf("got %+v, %v, hibernate calls %d, live %+v; want done after one hibernate with the operator's hub pause live", got, err, w.hibernates(), live)
+			}
+			requireNotice(t, w, "EXTERNAL asked for a hub pause too, so the hub stays paused")
 		}},
 		{"a parked push holding a paused pair's push lock gives that pair a pause entry naming the resume and lifts the hub entry", func(t *testing.T) {
 			w := newFakeWorld(t)

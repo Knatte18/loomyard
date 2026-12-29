@@ -7,8 +7,8 @@ by: weak-waits-forever, darn writer on claude-opus-5-6 with claude-sonnet-5-6 re
 status: open
 outcome: >-
   open; of the thirteen filed weaknesses, `draft-stops-run-deadline`, `reed-op-lock-hung-tmux`, `farm-hold-silent-listener`,
-  `slack-post-blocks-all-orchs`, `slack-dial-no-deadline`, `board-lock-behind-git-signer`
-  and `gh-token-bound-outlived` are fixed; the other six are not yet acted on.
+  `slack-post-blocks-all-orchs`, `slack-dial-no-deadline`, `board-lock-behind-git-signer`,
+  `hibernate-unread-trigger-untold` and `gh-token-bound-outlived` are fixed; the other five are not yet acted on.
 ```
 
 lym has thirteen places where a wait or a retry has no end, or one so late that a run or a hub stands still.

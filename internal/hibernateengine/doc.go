@@ -41,8 +41,9 @@
 // A request no live daemon carries is cancelled in any phase, the way out after a crash or a cold boot.
 // Cancel stops no process; it lifts the pause entry the request owns, by identity.
 // A request that owns no entry lifts nothing, so a hub pause that stood before the request stays.
-// Bound: a dobby that ends between its pause's record write and the write of its owned entry leaves that entry live;
-// `lym tender resume` lifts it.
+// Bound: a dobby that ends between its pause's record write and the write of its owned entry leaves that entry live.
+// The next pause of a request takes the entry over.
+// A cancel before that pause lifts nothing, and `lym tender resume` lifts the entry.
 //
 // # The carrier
 //
@@ -63,11 +64,20 @@
 // It sends no key and no text of its own: every interrupt and resume line is tender's, under its guards.
 //
 // The trigger wait writes the reason it still waits into the request, so status shows it.
+// A trigger that cannot be read, such as a damaged status file, gives the error as that reason.
+// Once it has stood so for some minutes the orch gets one notice, and the wait goes on, so a mended file still fires.
+// Bound: the failed readings are counted in memory,
+// so a process that takes the request up again counts anew and may tell the orch once more.
 // Bound: the wait has no deadline, since the operator cancels a request whose run halted.
 //
 // Firing pauses the hub and confirms the pause through `PauseAndConfirm`.
 // The pause's owned entry is recorded in the request before the grace.
-// A pause that found a live hub entry owns none, so neither the sequence nor Cancel lifts that pause.
+// A pause that found another's live hub entry owns none, so neither the sequence nor Cancel lifts that pause.
+// A live hub entry of the same caller whose process no longer runs is taken over and owned.
+// A hub pause someone asks for while the owned entry stands makes that entry theirs, and the request then lifts nothing.
+// A notice that follows an attempted lift of such an entry names who it belongs to.
+// A failed request that keeps the pause past the wake says only that the hub stays paused.
+// Its `Owned` still names the entry it added or took over, as it does for an entry lifted meanwhile.
 // A pause lifted during its grace cancels the request; a pause error fails it.
 //
 // Confirmation needs a live hub entry, no network operation in flight and the land lock free.
@@ -93,5 +103,6 @@
 // A line over one kilobyte, or one spanning lines, is written whole to `Deps.NoticePath`,
 // and a short line naming that file is queued in its place.
 // A refused notice is retried with a growing wait, since the orch's session may not be listed right after a wake.
+// One sent while the request still waits for its trigger is retried at the trigger's next reading instead.
 // A hub that records no orch strand has no receiver, so `Notify` answers nil without queueing.
 package hibernateengine

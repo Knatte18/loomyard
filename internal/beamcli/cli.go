@@ -517,8 +517,9 @@ session is idle, no network call is in flight and no land lock is held; past
 hibernate's wait it goes on and names what was still busy. It then downs each task
 pair's processes and reed session as "lym reed down" does, takes down the prime's and
 each beam's orch and dobby, downs the beams' reed sessions, ends the run processes no
-run owns as "lym tender reap" does, lifts the pause entry it added, and downs the
-prime's reed session last. A hub pause that stood before it, and a Bolt hold, stay.
+run owns as "lym tender reap" does, lifts its own pause entry, one a killed stop
+left included, and downs the prime's reed session last. Another caller's hub
+pause, and a Bolt hold, stay.
 Its report goes to lym's log. "lym beam start --all" or "lym s" brings the hub back.
 
 Example:

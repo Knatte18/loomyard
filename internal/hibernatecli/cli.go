@@ -80,9 +80,10 @@ func requestCmd() *cobra.Command {
 Records the hub's one hibernate request and returns. The prime's dobby
 takes it up: it waits for the trigger, pauses the hub, confirms every session
 paused, hibernates the machine, and on wake reconciles the hub with origin. It
-posts creel mail to the orch when it is done or failed. A prime's dobby that is
-down takes it up once started; the envelope says whether it runs, and else names
-"lym beam start root".
+posts creel mail to the orch when it is done or failed, and also when it cannot
+read the run it waits for, after which it goes on waiting. A prime's dobby that
+is down takes it up once started; the envelope says whether it runs, and else
+names "lym beam start root".
 
 The wake lifts the request's pause only when ` + resumeOnWakeName + ` is
 on or --resume-on-wake is given; --resume-on-wake=false keeps the pause for this
@@ -131,15 +132,15 @@ func chooseResumeOnWake(flagGiven, flag bool, dirs configengine.Dirs) (bool, err
 func cancelCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "cancel",
-		Short:       "withdraw the pending hibernate request and lift the pause it added",
+		Short:       "withdraw the pending hibernate request and lift its pause",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to keep the machine awake after all, once a hibernate has been asked for.
 
-Ends the pending request and lifts the pause it added; the prime's dobby drops
+Ends the pending request and lifts its pause; the prime's dobby drops
 it at its next step. With no request, or an ended one, it succeeds with nothing
-cancelled, still lifting a pause an ended one left or kept. Once the machine is
-going into hibernation it is refused until the wake. Only the orch or an external
-caller may cancel.
+cancelled, still lifting a pause an ended one left or kept. A pause someone has
+since asked for stays. Once the machine is going into hibernation it is refused
+until the wake. Only the orch or an external caller may cancel.
 
 Example:
   lym hibernate cancel`,

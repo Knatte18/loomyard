@@ -223,8 +223,10 @@ as after a crash, has no running turn: it is reported under "skipped" and the
 pause goes on.
 
 With no slug it covers the whole hub; with a slug it covers that pair. A repeated
-pause adds no entry and interrupts only the sessions in a running turn now. The
-orchestrator is interrupted by its own watcher at the grace end, not by pause.
+pause adds no entry and interrupts only the sessions in a running turn now. A
+hub pause asked for while one stands becomes the caller's, so a hibernate
+request or hub stop that added it no longer lifts it. The orchestrator is
+interrupted by its own watcher at the grace end, not by pause.
 
 --hold <reason> makes a slug's pause a hold: the entry carries the reason, a
 resume with no slug leaves it standing, and the dobby never resumes the run when

@@ -41,6 +41,8 @@ const (
 	triggerPollBase = time.Second
 	// triggerPollCeiling is the longest wait between two trigger readings.
 	triggerPollCeiling = 30 * time.Second
+	// unreadNoticeAfter is how much awake time the trigger must have failed to read before the orch is told.
+	unreadNoticeAfter = 5 * time.Minute
 	// noticeLineBound is the longest notice line queued as it is;
 	// a longer one goes to Deps.NoticePath instead.
 	noticeLineBound = 1 << 10
@@ -53,8 +55,9 @@ const (
 	noticeRetryWindow = 10 * time.Minute
 )
 
-// keptPauseOutcome is the tail of a notice whose request kept its owned pause entry live after the wake.
-const keptPauseOutcome = "it kept its pause, as the request asked, so the hub stays paused; `lym tender resume` lifts it."
+// keptPauseOutcome is the tail of a notice whose request leaves the hub pause standing past the wake.
+// It holds whoever the pause belongs to by then.
+const keptPauseOutcome = "the request does not lift the hub pause at the wake, so the hub stays paused; `lym tender resume` lifts it."
 
 // runGoneError reports that the batten status an after trigger waits for no longer exists.
 type runGoneError struct{ slug string }
@@ -73,7 +76,7 @@ func (e runGoneError) Error() string {
 // and a failed write of the request or a refused notice never keeps that entry live.
 // A request that does not resume on wake keeps the entry live on every path after the wake, a failure included,
 // so the hub stays paused until the operator lifts it.
-// A request cancelled meanwhile ends the sequence quietly, with the entry its pause added lifted.
+// A request cancelled meanwhile ends the sequence quietly, with the entry its pause owns lifted.
 // The sequence sends no key and no interrupt or resume line of its own.
 func carry(deps Deps, r Request) (Request, error) {
 	if r.Phase == PhaseHibernating || r.Phase == PhaseResuming {
@@ -103,7 +106,7 @@ func carry(deps Deps, r Request) (Request, error) {
 		},
 		Carried: func() bool { return stillOurs(deps) },
 	})
-	// kept holds the entry the pause added even when recording it in the request fails, so the sequence can still lift it.
+	// kept holds the entry the pause owns even when recording it in the request fails, so the sequence can still lift it.
 	kept := paused.Owned
 	switch paused.Outcome {
 	case ConfirmationNone:
@@ -161,7 +164,7 @@ func carry(deps Deps, r Request) (Request, error) {
 		if err != nil {
 			return fail(deps, r, kept, err.Error())
 		}
-		outcome = wakeOutcome(lifted)
+		outcome = liftOutcome(lifted)
 	case r.Owned == nil && kept != nil:
 		// The kept entry stays live,
 		// and recording it lets the finished request name it to a cancel.
@@ -177,7 +180,7 @@ func carry(deps Deps, r Request) (Request, error) {
 }
 
 // withdrawn ends the sequence of a request that is no longer this process's or has gone terminal, as after a cancel;
-// it lifts kept, the entry the sequence's pause added, by identity, and returns err.
+// it lifts kept, the entry the sequence's pause owns, by identity, and returns err.
 // A cancel lifts the entry the request records, but it may have read the request before the pause recorded it;
 // a lift of an entry already lifted lifts nothing.
 func withdrawn(deps Deps, r Request, kept *tenderengine.EntryRef, err error) (Request, error) {
@@ -196,9 +199,7 @@ func withdrawn(deps Deps, r Request, kept *tenderengine.EntryRef, err error) (Re
 // headline is queued in its place with the file named, so the notice stays one short line.
 // The last refusal is returned.
 func sendNotice(deps Deps, line, headline string) error {
-	if len(line) > noticeLineBound || strings.Contains(line, "\n") {
-		line = headline + " " + writeNoticeFile(deps, line)
-	}
+	line = queueableLine(deps, line, headline)
 	delay, waited := noticeRetryBase, time.Duration(0)
 	for {
 		err := deps.Notify(line)
@@ -210,6 +211,15 @@ func sendNotice(deps Deps, line, headline string) error {
 		waited += delay
 		delay = min(delay*2, noticeRetryCeiling)
 	}
+}
+
+// queueableLine returns the notice to queue for line: line itself when it is one line within the length bound.
+// Any other is written whole to Deps.NoticePath, and headline with the file named is returned in its place.
+func queueableLine(deps Deps, line, headline string) string {
+	if len(line) > noticeLineBound || strings.Contains(line, "\n") {
+		return headline + " " + writeNoticeFile(deps, line)
+	}
+	return line
 }
 
 // writeNoticeFile writes line whole to Deps.NoticePath and returns the sentence that names the file.
@@ -226,11 +236,14 @@ func writeNoticeFile(deps Deps, line string) string {
 	return fmt.Sprintf("The whole notice is in %s.", deps.NoticePath)
 }
 
-// wakeOutcome says what became of the request's pause entry, as the tail of the wake notice.
-func wakeOutcome(lifted *tenderengine.ResumeReport) string {
+// liftOutcome says, as the tail of a notice, what became of the request's pause entry when it was to be lifted.
+// A nil lifted is a request that owned no entry.
+func liftOutcome(lifted *tenderengine.ResumeReport) string {
 	switch {
 	case lifted == nil:
 		return "it owned no pause, so the hub pause that stood before the request still stands."
+	case lifted.TakenBy != "":
+		return fmt.Sprintf("%s asked for a hub pause too, so the hub stays paused; `lym tender resume` lifts it.", lifted.TakenBy)
 	case len(lifted.Resumed) == 0:
 		return "its pause had already been lifted."
 	}
@@ -240,7 +253,7 @@ func wakeOutcome(lifted *tenderengine.ResumeReport) string {
 // keptOutcome says, for the tail of a wake notice, what became of the pause entry of r when r keeps it past the wake.
 func keptOutcome(r Request) string {
 	if r.Owned == nil {
-		return wakeOutcome(nil)
+		return liftOutcome(nil)
 	}
 	return keptPauseOutcome
 }
@@ -349,8 +362,9 @@ func failRequest(deps Deps, r Request, kept *tenderengine.EntryRef, reason strin
 	case !lift:
 		outcome = keptPauseOutcome
 	default:
-		if _, liftErr = deps.Lift(*target); liftErr == nil {
-			outcome = "its pause was lifted."
+		var lifted tenderengine.ResumeReport
+		if lifted, liftErr = deps.Lift(*target); liftErr == nil {
+			outcome = liftOutcome(&lifted)
 		} else {
 			outcome = "its pause could not be lifted."
 		}
@@ -363,9 +377,13 @@ func failRequest(deps Deps, r Request, kept *tenderengine.EntryRef, reason strin
 // It reports false when the request ended meanwhile:
 // failed because the batten status an after trigger waits for is gone, or not carried here, as after a cancel.
 // The wait has no deadline, since the operator cancels a request whose run halted.
+// A trigger that cannot be read keeps the wait going with the error as its reason,
+// and the orch is told once of each unbroken row of failed readings that lasts some minutes.
+// A process that takes the request up again counts that row anew.
 func waitForTrigger(deps Deps, r Request) (Request, bool, error) {
 	delay := triggerPollBase
 	lastReason := r.Reason
+	var unread unreadTrigger
 	for {
 		if !stillOurs(deps) {
 			return r, false, nil
@@ -377,10 +395,12 @@ func waitForTrigger(deps Deps, r Request) (Request, bool, error) {
 			ended, finishErr := finish(deps, r, PhaseFailed, gone.Error())
 			return ended, false, finishErr
 		case err != nil:
-			logger.Debug("hibernate: the trigger reading failed", "error", err)
-			reason = lastReason
+			reason = fmt.Sprintf(`%v; the request keeps waiting and goes on once that reads; run "lym hibernate cancel" to withdraw the request`, err)
+			unread.failed(deps, reason)
 		case fire:
 			return r, true, nil
+		default:
+			unread = unreadTrigger{}
 		}
 		if reason != lastReason {
 			next, moved, err := advance(deps, PhaseWaiting, reason)
@@ -396,15 +416,53 @@ func waitForTrigger(deps Deps, r Request) (Request, bool, error) {
 	}
 }
 
+// unreadTrigger is an unbroken row of failed trigger readings; its zero value is none.
+type unreadTrigger struct {
+	failing bool
+	// since is the awake time of the first failed reading.
+	since time.Duration
+	// told reports whether the orch has been told of this row.
+	told bool
+	// reason is the reason line, the notice to queue, was built from; both are empty until a notice is due.
+	reason, line string
+	// refused is the row of refused deliveries of the notice.
+	refused logger.Episode
+}
+
+// failed adds one failed reading with its reason.
+// It queues one notice for the orch once the readings have failed for the notice's bound.
+// A refused notice is logged and tried again at the next failed reading, so it never holds up the wait.
+func (u *unreadTrigger) failed(deps Deps, reason string) {
+	awake := deps.Awake()
+	if !u.failing {
+		u.failing, u.since = true, awake
+	}
+	if u.told || awake-u.since < unreadNoticeAfter {
+		return
+	}
+	const headline = "[lym hibernate] The hibernate request cannot read what it waits for"
+	// Building the line may write the notice file, so a retry with the same reason queues the line it has.
+	if u.reason != reason {
+		u.reason, u.line = reason, queueableLine(deps, headline+": "+reason, headline+".")
+	}
+	if err := deps.Notify(u.line); err != nil {
+		u.refused.Fail("hibernate: the notice of an unreadable trigger was not delivered, retrying at the next reading", "error", err)
+		return
+	}
+	u.refused.Recover("hibernate: the notice of an unreadable trigger was delivered")
+	u.told = true
+}
+
 // triggerReading reads the request's trigger once: whether it fires, and otherwise why it still waits.
 // An after trigger whose status has gone fails with a runGoneError.
+// Any other error names what could not be read.
 func triggerReading(deps Deps, r Request) (fire bool, reason string, err error) {
 	switch r.Trigger {
 	case TriggerAfter:
 		status, found, err := deps.RunStatus(r.Slug)
 		switch {
 		case err != nil:
-			return false, "", err
+			return false, "", unreadStatusError(r.Slug, err)
 		case !found:
 			return false, "", runGoneError{slug: r.Slug}
 		case battenrecipe.PastLand(status.State, status.Producer):
@@ -416,13 +474,13 @@ func triggerReading(deps Deps, r Request) (fire bool, reason string, err error) 
 	case TriggerAfterAll:
 		slugs, err := deps.RunSlugs()
 		if err != nil {
-			return false, "", err
+			return false, "", fmt.Errorf("the batten runs cannot be listed: %w", err)
 		}
 		var inFlight []string
 		for _, slug := range slugs {
 			status, found, err := deps.RunStatus(slug)
 			if err != nil {
-				return false, "", err
+				return false, "", unreadStatusError(slug, err)
 			}
 			if found && status.State == shedengine.StateRunning {
 				inFlight = append(inFlight, slug)
@@ -434,6 +492,11 @@ func triggerReading(deps Deps, r Request) (fire bool, reason string, err error) 
 		return false, "waiting for the batten runs in flight: " + strings.Join(inFlight, ", "), nil
 	}
 	return true, "", nil
+}
+
+// unreadStatusError returns err, a failed read of the batten status of slug, with the run named.
+func unreadStatusError(slug string, err error) error {
+	return fmt.Errorf("the batten status of %s cannot be read: %w", slug, err)
 }
 
 // Confirmation is how one PauseAndConfirm ended.
@@ -459,7 +522,7 @@ type PauseConfirmRequest struct {
 	// Requester is the caller's strand;
 	// the readings leave its session out when it parses as the orch.
 	Requester string
-	// Added, when set, is called with the entry the pause added, after it is on disk and before the grace.
+	// Added, when set, is called with the entry the pause owns, after it is on disk and before the grace.
 	// Its error ends the pause with the entry live.
 	Added func(tenderengine.EntryRef) error
 	// Confirming, when set, is called once the pause holds and before the first reading.
@@ -472,7 +535,7 @@ type PauseConfirmRequest struct {
 
 // HubPause is what one PauseAndConfirm did.
 type HubPause struct {
-	// Owned is the hub entry the pause added, nil when a live hub entry already stood and covers the caller.
+	// Owned is the hub entry the pause added or took over, nil when another's live hub entry covers the caller.
 	// It is set on every outcome once the entry is on disk, so the caller can still lift it.
 	Owned *tenderengine.EntryRef
 	// Outcome is how the pause and the wait for its confirmation ended.
@@ -483,14 +546,15 @@ type HubPause struct {
 
 // PauseAndConfirm pauses the hub with a ten second grace
 // and waits for a confirmation that the pause holds the hub quiet on this machine.
-// It owns only an entry it added.
-// A live hub entry already standing, the operator's or another caller's, adds none.
-// It covers the caller and stays as it is.
+// It owns the entry it adds,
+// and a live hub entry of the same caller whose process no longer runs, as a killed run leaves it.
+// Any other live hub entry, the operator's or another caller's, covers the caller and stays as it is.
 // PauseAndConfirm lifts no entry on any outcome.
 // A pause lifted during its grace ends as ConfirmationLifted with no reading.
 func PauseAndConfirm(deps Deps, req PauseConfirmRequest) (HubPause, error) {
 	var result HubPause
-	report, err := deps.Pause(tenderengine.PauseRequest{Grace: pauseGrace, Caller: req.Caller, Added: func(entry pauserecord.Entry) error {
+	holder := &pauserecord.Holder{PID: deps.SelfPID, StartTime: deps.SelfStart}
+	report, err := deps.Pause(tenderengine.PauseRequest{Grace: pauseGrace, Caller: req.Caller, Holder: holder, Added: func(entry pauserecord.Entry) error {
 		ref := tenderengine.EntryRef{Scope: entry.Scope, Caller: entry.Caller, PausedAt: entry.PausedAt}
 		result.Owned = &ref
 		if req.Added == nil {

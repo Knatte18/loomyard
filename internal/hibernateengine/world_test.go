@@ -5,7 +5,6 @@ package hibernateengine
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -221,60 +220,35 @@ func (w *fakeWorld) landLockHeld() (bool, string, error) {
 	return held, w.landLockAction, nil
 }
 
-// pause adds an entry with the PauseCaller label unless one of the scope is live, runs onPause, then calls Added.
-// The scope is the request's slug, or the hub when it names none;
-// a pair pause fails with the pairPauseErr of its slug and adds no entry.
+// pause performs a real pause on the world's record, with PauseCaller as the default caller and no pair to interrupt.
+// It runs onPause before the request's Added, and lays the world's scripted busy and refused sessions over the report.
+// A pair pause fails with the pairPauseErr of its slug and adds no entry.
 func (w *fakeWorld) pause(req tenderengine.PauseRequest) (tenderengine.PauseReport, error) {
-	scope := pauserecord.ScopeHub
-	if req.Slug != "" {
-		scope = req.Slug
-	}
 	w.mu.Lock()
 	w.pauses = append(w.pauses, req)
 	pauseErr, hook := w.pauseErr, w.onPause
+	stillBusy, refused, resumed := w.stillBusy, w.refused, w.resumedDuringGrace
 	if req.Slug != "" {
-		pauseErr, hook = w.pairPauseErr[req.Slug], nil
-		if pauseErr != nil {
+		pauseErr, hook = nil, nil
+		if err := w.pairPauseErr[req.Slug]; err != nil {
 			w.mu.Unlock()
-			return tenderengine.PauseReport{Scope: scope}, pauseErr
+			return tenderengine.PauseReport{Scope: req.Slug}, err
 		}
-	}
-	report := tenderengine.PauseReport{
-		Scope:              scope,
-		StillBusy:          append([]string{}, w.stillBusy...),
-		Refused:            append([]tenderengine.SessionNote{}, w.refused...),
-		ResumedDuringGrace: w.resumedDuringGrace,
 	}
 	w.mu.Unlock()
 
-	now := w.now()
-	var entry pauserecord.Entry
-	_, err := pauserecord.Update(w.recordPath, now, func(record *pauserecord.Record) error {
-		for _, live := range record.Live {
-			if live.Scope == scope {
-				report.AlreadyPaused = true
-				return nil
-			}
+	if added := req.Added; hook != nil && added != nil {
+		req.Added = func(entry pauserecord.Entry) error {
+			hook()
+			return added(entry)
 		}
-		caller := PauseCaller
-		if req.Caller != "" {
-			caller = req.Caller
-		}
-		entry = pauserecord.Entry{Scope: scope, PausedAt: now, GraceEnd: now.Add(req.Grace), Caller: caller, Sessions: []pauserecord.Session{}}
-		record.Live = append(record.Live, entry)
-		return nil
-	})
+	}
+	report, err := tenderengine.Pause(tenderengine.Deps{RecordPath: w.recordPath, Caller: PauseCaller, Alive: w.isAlive, Now: w.now, Sleep: w.sleep}, req)
 	if err != nil {
 		return report, err
 	}
-	if hook != nil {
-		hook()
-	}
-	if !report.AlreadyPaused && req.Added != nil {
-		if err := req.Added(entry); err != nil {
-			return report, fmt.Errorf("pause: report the added entry: %w", err)
-		}
-	}
+	report.StillBusy, report.Refused = stillBusy, refused
+	report.ResumedDuringGrace = report.ResumedDuringGrace || resumed
 	return report, pauseErr
 }
 
