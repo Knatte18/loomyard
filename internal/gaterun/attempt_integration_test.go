@@ -68,8 +68,10 @@ func TestRunAttempt(t *testing.T) {
 		lines []string
 		// files are written under the root, by slash path, before the attempt.
 		files map[string]string
-		// dir, when set, is the commands' directory in place of the root.
+		// dir, when set, is the commands' directory in place of the root; a relative one is under the root.
 		dir string
+		// keepGoing starts the later commands after a failed one.
+		keepGoing bool
 		// mainSource, when set, asks for the prebuild of a module whose cmd/lym it is.
 		mainSource string
 		// noCommandModule asks for the prebuild of a root with no cmd/lym.
@@ -102,6 +104,7 @@ func TestRunAttempt(t *testing.T) {
 		{name: "GuardStopRunsNoFurtherCommand", lines: []string{"true", "touch marker"}, guardKill: true, wantAbsent: []string{"marker"}},
 		{name: "TwoPassingCommandsRunInOrder", lines: []string{"echo first", "echo second"}, wantOutput: "first\nsecond\n"},
 		{name: "FailingCommandStopsTheNext", lines: []string{"exit 3", "touch marker"}, wantExit: 3, wantAbsent: []string{"marker"}},
+		{name: "ShellThatCannotStartAfterAFailureKeepsIt", lines: []string{`rm -r "$PWD"; exit 3`, "echo late"}, files: map[string]string{"sub/.keep": ""}, dir: "sub", keepGoing: true, wantExit: 3},
 		{name: "TimeoutKillsTheCommand", lines: []string{"sleep 30"}, timeout: 200 * time.Millisecond, wantExit: 1, wantTimedOut: true},
 		{name: "CrashSignalReadsAsItsShellCode", lines: []string{"kill -ABRT $$"}, wantExit: 134},
 		{name: "NewFileUnderTheRootIsStray", lines: []string{"echo x > left.txt; echo x > ../beside.txt"}, wantStray: []string{`"left.txt"`}},
@@ -140,8 +143,10 @@ func TestRunAttempt(t *testing.T) {
 				}
 			}
 			dir := root
-			if tt.dir != "" {
+			if filepath.IsAbs(tt.dir) {
 				dir = tt.dir
+			} else if tt.dir != "" {
+				dir = filepath.Join(root, tt.dir)
 			}
 			// marker is on every process the row starts, so a survivor is found by it.
 			marker := "LYM_ATTEMPT_ROW=" + root
@@ -152,6 +157,7 @@ func TestRunAttempt(t *testing.T) {
 				Guards:     Guards{PipeWaitDelay: DefaultPipeWaitDelay},
 				Timeout:    tt.timeout,
 				Root:       root,
+				KeepGoing:  tt.keepGoing,
 				GoBinary:   "go",
 				Parallel:   1,
 				BuildFlags: tt.buildFlags,

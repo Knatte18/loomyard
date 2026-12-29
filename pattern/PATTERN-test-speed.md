@@ -82,7 +82,7 @@ In `lymnet/`, `//lym:guard` and `//lym:only` mark nothing.
   The whole verify catches it only on a diff touching production code, never on `main`;
   from a tree-scoped darn diff it can reach the parent (bounded by `darn.tree_scope`).
 - `//lym:only <key>...`: runs only at those keys and without `--gate`; an unknown key refuses the gate.
-  It runs at any key when a test of the same name in another package has to run, since a skip goes by name alone.
+  It, or a watched test, runs anyway when a same-named test of another package has to, as a skip goes by name alone.
   A whole-repository `cmd/lym` guard with no `//lym:watch` names `darn-guards finalize`,
   as do the tree-sitter and Linux cross-compile checks.
   A check that need not stop a task names `upkeep`: the dead-code guard (beside `darn-guards`)
@@ -99,8 +99,7 @@ In `lymnet/`, `//lym:guard` and `//lym:only` mark nothing.
   nor does one no pattern set bounds.
   A misplaced or malformed `//lym:watch`, or one with no pattern, refuses the gate.
   Bounds: a file nested deeper than the patterns reach does not run the guard in a narrowed gate,
-  though a whole gate does,
-  and a watched or held-back test that shares its name with a test another package has to run is not skipped.
+  though a whole gate does.
 - `//lym:seam <unit>#<Type>`: one per struct a reflective test walks, nested included;
   outside the module the unit is the import path.
   `TestSeamMarkers_ReflectiveTestsAreMarked` in `internal/testkit/envkit` enforces it.
@@ -126,7 +125,8 @@ The gate fails a change taking a touched package past its time budget, cost base
 - Over time or cost: cut to fewer, broader tests, after merging the parent where the finding asks.
   `gate.package_budget_exempt` sets ceilings an agent never lifts.
 - A new case is a row or assertion in an existing test; a new top-level test only where none covers the area.
-- A change that must cost more or add a test runs `lym gate baseline raise <package>... --reason <why>`, the only raise.
+- A change that must cost more or add a test runs `lym gate baseline raise <package>... --reason <why>`,
+  the only way past a finding; a landing itself sets the count baselines to what it measured.
 - A test builds its commands, git aside, through `execkit` and polls through `pollkit`, so cost counts them.
   `internal/proc`'s in-package tests and `lymnet/`'s keep `os/exec`.
 - A task or decision that aims at cheaper tests states its aim and result

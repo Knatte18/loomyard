@@ -5,7 +5,7 @@
 // Its verb `red-first` runs the tests the worktree's diff adds or changes on the base's code.
 // It reports whether any of them failed there.
 // Its verb `baseline raise` states a rise of Go test packages' cost or test count.
-// It is the one way up for their cost baselines and for the tests a package holds past its merge base's.
+// It is the one way for a change past a package's cost baseline, or past its merge base's test count, to land.
 // Its verb `timed-host-rule` prints the rule on the `--host` value of the gate calls whose times a run compares.
 //
 // The module is not standalone-capable.
@@ -132,6 +132,7 @@
 // A test function opening with `tiergate.Require(t, N)` counts for tier N alone, and any other for every tier.
 // A test of the network module opens with `tiercheck.Require(t, N)`, which counts the same way.
 // An invocation with no package left runs no command and says so on stderr.
+// A run of explicit targets also names there each package directory left out beside those that run.
 // Bound: a tier whose `LYM_TEST_TIER` names a range runs the tests of tiers it does not `covers`,
 // and a package holding only those is left out.
 // Only a tier of the go-packages scope kind has its targets' test files read:
@@ -308,8 +309,12 @@
 // The other targets stay in the tier's own invocation, which is left out when none is left for it.
 // A wildcard typed above a nested module, such as `./...`, holds no package of it, as `go` reads it.
 // The guard step, `//lym:only` and `--guards` read the root module alone.
-// A tier run stops at its first failing invocation,
+// A tier run over explicit targets goes on past a failing invocation, so the named packages of every module run.
+// It stops there only under `-failfast`, or when a timeout or a guard ended the invocation.
+// Any other tier run stops at its first failing invocation,
 // so a failure in the root module leaves the nested ones unrun until it is fixed and the call is run again.
+// The failure report names the targets a run left unrun.
+// A farm of an earlier build stops at the first failure over explicit targets too, and the report then names the rest.
 //
 // One slot hold and one `gate.tiers.<tier>.timeout_min` cover every invocation.
 // An empty scope, such as a diff of Markdown files only, runs no listed tier's command, bar a tier with `carry: false`:
@@ -882,6 +887,7 @@
 // A baseline and a cost measured on Linux hold the kernel counts too, which no call is judged against.
 // A baseline set under a rise names it in `raised_by`.
 // A tier's baseline names in `counts_lowered_by` the landing commit that last lowered its counts.
+// A later landing that raises them past their noise drops that name.
 // It names in `cpu_lowered_by`, per machine, the commit that last lowered that CPU time.
 // Each key is absent when no commit is known.
 // Its `counts_source` names each judged count's last setting or lowering measurement by machine, commit and time.

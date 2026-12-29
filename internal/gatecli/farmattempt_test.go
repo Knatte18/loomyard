@@ -458,6 +458,7 @@ func TestFarmRunRequest(t *testing.T) {
 			Command: "go test {targets}", TimeoutMin: 2,
 			Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(root, "login"), "LYM_TEST_TIER": "0-1", "SHADOW": "a"},
 		},
+		scopeForm:   scopeTargets,
 		invocations: []invocation{{dir: "sub", targets: []string{"./a"}}},
 	}
 	request := testRequest{
@@ -485,8 +486,8 @@ func TestFarmRunRequest(t *testing.T) {
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("sent env = %q; want %q", got.Env, wantEnv)
 	}
-	if got.Watching || got.Revision != "abc123" || !got.Modified || got.TimeoutSeconds != 120 || got.GraceSeconds != 30 || got.Tier != "tier1" {
-		t.Errorf("request = %+v; want the watchdog off, the identity abc123 modified, timeout 120 s, grace 30 s and tier1", got)
+	if got.Watching || got.Revision != "abc123" || !got.Modified || got.TimeoutSeconds != 120 || got.GraceSeconds != 30 || got.Tier != "tier1" || !got.KeepGoing {
+		t.Errorf("request = %+v; want the watchdog off, the identity abc123 modified, timeout 120 s, grace 30 s, tier1 and one that keeps going", got)
 	}
 
 	cacheFlags := []struct {

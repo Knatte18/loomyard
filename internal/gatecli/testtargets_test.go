@@ -217,7 +217,10 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 		// command replaces the tier's echo command when set.
 		command string
 		// laterDir is the directory of every invocation after the first, below the module; empty is the module's own.
-		laterDir   string
+		laterDir string
+		// scopeForm is the form of the run's scope, and args are the call's words.
+		scopeForm  string
+		args       []string
 		wantOutput string
 		wantStderr string
 		wantExit   int
@@ -228,6 +231,13 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			name:        "the command gets the kept packages in {test_targets} and every target in {targets}",
 			invocations: [][]string{{"./a", "./b"}},
 			wantOutput:  "narrowed ./a\nwhole ./a ./b\n",
+		},
+		{
+			name:        "explicit targets without a test of the tier are named beside the ones that run",
+			invocations: [][]string{{"./a", "./b"}},
+			scopeForm:   scopeTargets,
+			wantOutput:  "narrowed ./a\nwhole ./a ./b\n",
+			wantStderr:  "gate test: no package of ./b in " + moduleDir + " holds a tier1 test, so tier1 runs none there\n",
 		},
 		{
 			name:        "an invocation left with no package runs no command and says so",
@@ -268,6 +278,35 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			wantExit:    3,
 			wantUnrun:   []string{gateslot.ReportUnrunLine(nil)},
 		},
+		{
+			name:        "explicit targets of another module run after a failing one, and the first exit code stands",
+			invocations: [][]string{{"./a"}, {"./..."}},
+			scopeForm:   scopeTargets,
+			command:     "echo ran {targets}; test {targets} = ./... && exit 4; exit 3",
+			laterDir:    "b",
+			wantOutput:  "ran ./a\nran ./...\n",
+			wantExit:    3,
+		},
+		{
+			name:        "explicit targets under -failfast stop at the failing one",
+			invocations: [][]string{{"./a"}, {"./..."}},
+			scopeForm:   scopeTargets,
+			args:        []string{"-failfast"},
+			command:     "echo ran {targets}; exit 3",
+			laterDir:    "b",
+			wantOutput:  "ran ./a\n",
+			wantExit:    3,
+			wantUnrun:   []string{gateslot.ReportUnrunLine(nil), gateslot.ReportUnrunLine([]string{"./b/..."})},
+		},
+		{
+			name:        "a command that cannot start after a failed one keeps the failure and names what it left",
+			invocations: [][]string{{"./a"}, {"./..."}},
+			scopeForm:   scopeTargets,
+			command:     "exit 3",
+			laterDir:    "absent",
+			wantExit:    3,
+			wantUnrun:   []string{gateslot.ReportUnrunLine([]string{"./absent/..."})},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -277,7 +316,10 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			run := tierRun{number: 1, tier: gateslot.Tier{Command: "echo narrowed {test_targets} && echo whole {targets}", Counter: counterGoJSON}}
+			run := tierRun{
+				number: 1, tier: gateslot.Tier{Command: "echo narrowed {test_targets} && echo whole {targets}", Counter: counterGoJSON},
+				scopeForm: tt.scopeForm, args: tt.args,
+			}
 			if tt.command != "" {
 				run.tier.Command = tt.command
 			}

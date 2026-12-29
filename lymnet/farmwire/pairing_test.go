@@ -200,14 +200,14 @@ func TestDecodePairing(t *testing.T) {
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
 				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "toolchain", "extra_toolchains",
 				"dependency_bytes", "extra_dependencies", "base_tree", "pack_bytes", "removed", "build_key,omitempty",
-				"results_format,omitempty", "results_config,omitempty", "measures_load,omitempty",
+				"results_format,omitempty", "results_config,omitempty", "measures_load,omitempty", "keep_going,omitempty",
 			}},
 			{farmwire.GuardKill{}, []string{"line", "slice_pressure", "binary", "pid", "dir", "filter", "held_mb"}},
 			{farmwire.RunResult{}, []string{
 				"started", "exit_code", "guard_kills", "process_cap", "memory_cap", "timed_out", "stray_files",
 				"low_free_space", "cache_fault,omitempty", "refusal", "unpack_seconds", "prebuild_seconds", "command_seconds", "build_reused,omitempty",
 				"crash_reports,omitempty", "extra_toolchains,omitempty", "written,omitempty", "written_unnamed,omitempty",
-				"written_uncarried,omitempty", "written_unknown,omitempty", "cpus,omitzero", "busy_share,omitempty",
+				"written_uncarried,omitempty", "written_unknown,omitempty", "cpus,omitzero", "busy_share,omitempty", "all_ran,omitempty",
 			}},
 			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
 			{farmwire.QueueReport{}, []string{

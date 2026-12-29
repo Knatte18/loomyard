@@ -51,6 +51,10 @@ type Job struct {
 	// FirstPassed is called once the first command passed and before the next starts;
 	// nil asks for no call.
 	FirstPassed func()
+	// KeepGoing asks for the later commands to run after one that failed.
+	// A first command that FirstPassed waits for still ends the job when it fails.
+	// So does any command that a guard or the timeout stopped.
+	KeepGoing bool
 }
 
 // Overrides are the changes to every command's environment that win over what the command holds.

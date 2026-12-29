@@ -237,7 +237,8 @@ func runRequest(ctx context.Context, opts RunnerOptions, request runnerRequest) 
 			MemoryQuit:     request.MemoryQuitBytes,
 			MemoryGuarding: request.MemoryGuarding,
 		},
-		Timeout: time.Duration(request.TimeoutSeconds+request.GraceSeconds) * time.Second,
+		Timeout:   time.Duration(request.TimeoutSeconds+request.GraceSeconds) * time.Second,
+		KeepGoing: request.KeepGoing,
 	}
 	if request.Prebuild {
 		store := prebuiltStoreDir(root)

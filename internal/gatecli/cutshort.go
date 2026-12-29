@@ -1,4 +1,4 @@
-// cutshort.go words what a failed tier run left unrun, for its failure report:
+// cutshort.go says whether a tier run goes on past a failed command, and words what a failed run left unrun:
 // the rest of a package whose test binary ended early, and the commands after the failed one.
 
 package gatecli
@@ -17,14 +17,19 @@ import (
 // cutShort are the packages whose test binary ended before its last test.
 // left are the invocations of run with a command that may not have run.
 // A vet run and a run whose tier counts no `go test -json` events give none.
-// A run under -failfast gives the one line that names no target, since any of its packages may have left tests unrun.
+// A run under -failfast gives the line that names no target, since any of its packages may have left tests unrun.
+// The line naming the targets it did not start follows, when it can name them.
 func unrunTestLines(run tierRun, request testRequest, cutShort []string, left []invocation) []string {
 	kind, declared := run.tier.CounterKind()
 	if run.vetStep || !declared || kind != langtable.CounterGoJSON {
 		return nil
 	}
 	if stopsAtFirstFailedTest(run) {
-		return []string{gateslot.ReportUnrunLine(nil)}
+		lines := []string{gateslot.ReportUnrunLine(nil)}
+		if targets := callTargets(request.root, run.tier.Dir, left); len(targets) > 0 {
+			lines = append(lines, gateslot.ReportUnrunLine(targets))
+		}
+		return lines
 	}
 	var lines []string
 	for _, pkg := range cutShort {
@@ -34,6 +39,12 @@ func unrunTestLines(run tierRun, request testRequest, cutShort []string, left []
 		lines = append(lines, gateslot.ReportUnrunLine(callTargets(request.root, run.tier.Dir, left)))
 	}
 	return lines
+}
+
+// goesOnPastFailure reports whether run starts its later commands after one that failed.
+// A run of explicit targets does, so that every named package runs, bar one told to stop at the first failed test.
+func goesOnPastFailure(run tierRun) bool {
+	return run.scopeForm == scopeTargets && !stopsAtFirstFailedTest(run)
 }
 
 // stopsAtFirstFailedTest reports whether the command or the args of run tell go test to start no test after a failed one.

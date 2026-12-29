@@ -1,4 +1,4 @@
-// baseline_test.go covers the cost baseline record: how a settled measurement sets and lowers a package's baselines.
+// baseline_test.go covers the cost baseline record: how a settled measurement sets and moves a package's baselines.
 // It also covers how a stated rise keeps them open for the task that stated it until it lapses.
 
 package gateslot_test
@@ -78,14 +78,14 @@ func TestPackageBaselines(t *testing.T) {
 			want: baseline(30, 40, map[string]float64{"neve": 9}, at), wantFound: true,
 		},
 		{
-			name: "a costlier measurement leaves each count and the CPU time where they were", keep: true, settle: true, host: "neve", slug: "s2",
+			name: "a costlier landing takes the counts up and leaves the CPU time where it was", keep: true, settle: true, host: "neve", slug: "s2",
 			cost: cost(50, 60, 12), now: at.Add(time.Hour),
-			want: baseline(30, 40, map[string]float64{"neve": 9}, at.Add(time.Hour)), wantFound: true,
+			want: baseline(50, 60, map[string]float64{"neve": 9}, at.Add(time.Hour)), wantFound: true,
 		},
 		{
-			name: "a cheaper count follows down while the CPU time of another machine joins beside", keep: true, settle: true, host: "septim", slug: "s2",
+			name: "a cheaper landing takes them down while the CPU time of another machine joins beside", keep: true, settle: true, host: "septim", slug: "s2",
 			cost: cost(20, 45, 3), now: at.Add(2 * time.Hour),
-			want: baseline(20, 40, map[string]float64{"neve": 9, "septim": 3}, at.Add(2*time.Hour)), wantFound: true,
+			want: baseline(20, 45, map[string]float64{"neve": 9, "septim": 3}, at.Add(2*time.Hour)), wantFound: true,
 		},
 		{name: "a stated rise drops the baseline", raise: true, slug: "s3", now: at.Add(3 * time.Hour)},
 		{name: "a second task's rise stands beside it", raise: true, slug: "s4", now: at.Add(3 * time.Hour)},
@@ -267,15 +267,21 @@ func TestPackageBaselines(t *testing.T) {
 		}
 	})
 
-	t.Run("a landing names its commit on each figure it sets or lowers, as lowered only on one it lowers", func(t *testing.T) {
+	t.Run("a landing names its commit on each figure it sets, as lowered only on one it lowers", func(t *testing.T) {
 		t.Parallel()
 		landings := gateslot.BaselinesPath(t.TempDir())
+		// The record starts with figures that name no measurement, as an earlier build left them.
+		unnamed := `{"packages":{"` + pkg + `":{"tiers":{"0":{"counts":{"processes":10,"git_calls":10,"tmux_servers":0,"sleep_seconds":1},` +
+			`"cpu_seconds":{"neve":2},"updated":"2026-11-01T12:00:00Z"}}}}}`
+		if err := os.WriteFile(landings, []byte(unnamed), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		from := func(host, commit string) gateslot.FigureSource {
 			return gateslot.FigureSource{Host: host, Commit: commit, At: at}
 		}
-		// counts names the measurement of the git calls and, beside it, the one of every other count.
-		counts := func(gitCalls, others gateslot.FigureSource) gateslot.CountsSource {
-			return gateslot.CountsSource{Processes: &others, GitCalls: &gitCalls, TmuxServers: &others, SleepSeconds: &others}
+		// counts names the measurement of the sleep time and, before it, the one of every other count.
+		counts := func(others, sleep gateslot.FigureSource) gateslot.CountsSource {
+			return gateslot.CountsSource{Processes: &others, GitCalls: &others, TmuxServers: &others, SleepSeconds: &sleep}
 		}
 		for _, tt := range []struct {
 			commit     string
@@ -284,22 +290,28 @@ func TestPackageBaselines(t *testing.T) {
 			cost       testcost.Cost
 			wantCounts string
 			wantCPU    map[string]string
-			// wantCountsFrom and wantCPUFrom are the measurements that last set or lowered the counts and each CPU time.
+			// wantCountsFrom and wantCPUFrom are the measurements the counts and each CPU time are from.
 			wantCountsFrom gateslot.CountsSource
 			wantCPUFrom    map[string]gateslot.FigureSource
 		}{
 			{commit: "c1", host: "neve", cost: cost(30, 40, 9),
 				wantCountsFrom: counts(from("neve", "c1"), from("neve", "c1")), wantCPUFrom: map[string]gateslot.FigureSource{"neve": from("neve", "c1")}},
 			{commit: "c2", host: "neve", cost: cost(50, 60, 12),
-				wantCountsFrom: counts(from("neve", "c1"), from("neve", "c1")), wantCPUFrom: map[string]gateslot.FigureSource{"neve": from("neve", "c1")}},
+				wantCountsFrom: counts(from("neve", "c2"), from("neve", "c1")), wantCPUFrom: map[string]gateslot.FigureSource{"neve": from("neve", "c1")}},
 			{commit: "c3", host: "septim", cost: cost(50, 60, 12),
-				wantCountsFrom: counts(from("neve", "c1"), from("neve", "c1")),
+				wantCountsFrom: counts(from("septim", "c3"), from("neve", "c1")),
 				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c1"), "septim": from("septim", "c3")}},
 			{commit: "c4", host: "neve", cost: cost(20, 60, 12), wantCounts: "c4",
 				wantCountsFrom: counts(from("neve", "c4"), from("neve", "c1")),
 				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c1"), "septim": from("septim", "c3")}},
 			{commit: "c5", host: "neve", cost: cost(20, 60, 5), wantCounts: "c4", wantCPU: map[string]string{"neve": "c5"},
-				wantCountsFrom: counts(from("neve", "c4"), from("neve", "c1")),
+				wantCountsFrom: counts(from("neve", "c5"), from("neve", "c1")),
+				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c5"), "septim": from("septim", "c3")}},
+			{commit: "c5-noise", host: "neve", cost: cost(21, 60, 5), wantCounts: "c4", wantCPU: map[string]string{"neve": "c5"},
+				wantCountsFrom: counts(from("neve", "c5-noise"), from("neve", "c1")),
+				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c5"), "septim": from("septim", "c3")}},
+			{commit: "c5-raises", host: "neve", cost: cost(40, 60, 5), wantCPU: map[string]string{"neve": "c5"},
+				wantCountsFrom: counts(from("neve", "c5-raises"), from("neve", "c1")),
 				wantCPUFrom:    map[string]gateslot.FigureSource{"neve": from("neve", "c5"), "septim": from("septim", "c3")}},
 			{commit: "c6", host: "neve", raise: true, cost: cost(90, 90, 20),
 				wantCountsFrom: counts(from("neve", "c6"), from("neve", "c6")), wantCPUFrom: map[string]gateslot.FigureSource{"neve": from("neve", "c6")}},

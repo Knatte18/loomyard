@@ -45,6 +45,7 @@ func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farm
 		Final:        gaterun.FinalEnv{Set: job.Final.Set, Unset: job.Final.Unset, GoFlags: job.Final.GoFlags},
 		TierOnlyLogs: true,
 		FirstPassed:  job.FirstPassed,
+		KeepGoing:    job.KeepGoing,
 	}
 	if prebuild := job.Prebuild; prebuild != nil {
 		attempt.BuildRoot = job.Tree
@@ -79,6 +80,7 @@ func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farm
 		WrittenUnnamed:   len(ran.Written) - named,
 		WrittenUncarried: ran.WrittenUncarried,
 		WrittenUnknown:   ran.WrittenUnknown,
+		AllRan:           ran.AllRan,
 	}
 }
 

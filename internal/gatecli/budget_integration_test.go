@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
@@ -69,9 +70,10 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		commit   string
 		gitCalls int
 		cpu      float64
-		// host is the machine that measured it, empty for neve.
+		// host is the machine that measured it, empty for neve; heldFarm was held to fewer CPUs than it has.
 		host string
 	}
+	const heldFarm = "heldfarm"
 	// judge runs the package at gitCalls, cpu and sleep seconds asleep.
 	// It returns the run's cost findings, the packages whose baseline is behind and the run's causes.
 	// The baseline is 30 git calls, 4 CPU seconds and no sleep.
@@ -89,6 +91,9 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 				host = landing.host
 			}
 			measured := []gateslot.Measurement{{Tier: 0, Host: host, Costs: map[string]testcost.Cost{pkg: costOf(landing.gitCalls, landing.cpu)}}}
+			if host == heldFarm {
+				measured[0].CPUs = farmwire.CPUs{Allowed: 4, Online: 8}
+			}
 			if err := gateslot.KeepMeasurement(path, "seed", gateslot.MeasuredTree{ID: tree}, measured, now); err != nil {
 				t.Fatal(err)
 			}
@@ -135,18 +140,25 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		{name: "RiseALittlePastTheNewestLandingTheBranchHolds", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 8, later: []landing{{held, 36, 6.5, ""}}, passes: true},
 		{name: "SleepBesideGitCallsTheBranchAlreadyHad", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, sleep: 36, later: []landing{{held, 39, 4, ""}}, passes: true},
 		{
-			name: "RiseFarPastTheNewestLandingTheBranchHolds", countsBy: held, cpuBy: held, gitCalls: 46, cpu: 10,
+			name: "RiseFarPastTheNewestLandingTheBranchHolds", countsBy: held, cpuBy: held, gitCalls: 50, cpu: 12,
 			later: []landing{{held, 37, 6.5, ""}, {landed, 39, 5, "septim"}},
 			wantCause: []string{
-				"the git calls baseline was measured in tier0 on neve at landing " + held + " on ",
+				"the git calls baseline was measured in tier0 on septim at landing " + landed + " on ",
 				"the newest landing's run measured 39 on septim at landing " + landed + " on ",
-				"this change added 9 git calls to the 37 ", "the CPU seconds baseline was measured in tier0 on neve at landing " + held + " on ",
-				"the newest landing's run on that machine measured 6.5 on neve at landing " + held + " on ", "this change added 3.5 CPU seconds to the 6.5 ",
+				"this change added 13 git calls to the 37 ", "the CPU seconds baseline was measured in tier0 on neve at landing " + held + " on ",
+				"the newest landing's run on that machine measured 6.5 on neve at landing " + held + " on ", "this change added 5.5 CPU seconds to the 6.5 ",
 			},
 		},
-		{name: "RiseOnlyALandingTheBranchLacksHad", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{landed, 40, 4, ""}}, want: landed},
-		{name: "RiseWithinTheAllowanceOverALandingTheBranchLacks", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{landed, 37, 4, ""}}, want: landed},
-		{name: "CheaperParentLandingAfterTheHeldOne", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{held, 40, 4, ""}, {landed, 35, 4, ""}}, passes: true},
+		{name: "CPURiseALandingTheBranchHoldsHad", countsBy: held, cpuBy: held, gitCalls: 30, cpu: 44, later: []landing{{held, 30, 40, ""}}, passes: true},
+		{
+			name: "RisePastALandingMeasuredOnAHeldFarm", countsBy: held, cpuBy: held, gitCalls: 80, cpu: 4,
+			later:     []landing{{held, 39, 4, ""}, {held, 60, 4, heldFarm}},
+			wantCause: []string{"the newest landing's run measured 60 on " + heldFarm + " at landing " + held + " on ", "this change added 20 git calls to the 60 "},
+		},
+		{name: "RiseWithinTheMarginOfALandingFarPastTheOnesBefore", countsBy: held, cpuBy: held, gitCalls: 70, cpu: 4, later: []landing{{held, 60, 4, ""}}, passes: true},
+		{name: "RiseOnlyALandingTheBranchLacksHad", countsBy: held, cpuBy: held, gitCalls: 30, cpu: 20, later: []landing{{landed, 30, 20, ""}}, want: landed},
+		{name: "RiseWithinTheAllowanceOverALandingTheBranchLacks", countsBy: held, cpuBy: held, gitCalls: 30, cpu: 10, later: []landing{{landed, 30, 8, ""}}, want: landed},
+		{name: "CheaperParentLandingAfterTheHeldOne", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{held, 40, 4, ""}, {landed, 30, 4, ""}}, passes: true},
 		{name: "CheaperLandingElsewhereAfterTheHeldOne", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{held, 40, 4, ""}, {elsewhere, 30, 4, ""}}, passes: true},
 	}
 	for _, tt := range tests {

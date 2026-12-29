@@ -45,7 +45,10 @@ var _ farmjob.Jobs = Jobs{}
 type Jobs struct{}
 
 // Run implements farmjob.Jobs.
-// Each command runs in `sh -c`, in a process group of its own, and the first that fails stops the job.
+// Each command runs in `sh -c`, in a process group of its own.
+// The first that fails stops the job, unless the job keeps going.
+// A command whose shell cannot start refuses the job.
+// After a failed command it ends the job instead, and the refusal goes to output.
 // A job that asks for the CPU watchdog, the memory guard or a prebuild is refused.
 // Of the other guards it applies the pipe wait delay alone.
 func (Jobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farmwire.RunResult {
@@ -68,18 +71,34 @@ func (Jobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farmwire
 		cmd.WaitDelay = job.Guards.PipeWaitDelay
 		err := runInGroup(cmd)
 		result.Started = cmd.Process != nil
-		result.ExitCode = exitCodeOf(err)
-		if !result.Started && bounded.Err() == nil {
-			return farmwire.RunResult{Refusal: fmt.Sprintf("farmstart: could not start the shell for %s in %s: %v; "+
-				"way forward: make the command's directory an existing directory and put sh on PATH", job.Tier, command.Dir, err)}
+		exit := exitCodeOf(err)
+		failedBefore := result.ExitCode != 0
+		if !failedBefore {
+			result.ExitCode = exit
 		}
-		if result.ExitCode == 0 {
+		if !result.Started && bounded.Err() == nil {
+			refusal := fmt.Sprintf("farmstart: could not start the shell for %s in %s: %v; "+
+				"way forward: make the command's directory an existing directory and put sh on PATH", job.Tier, command.Dir, err)
+			if !failedBefore {
+				return farmwire.RunResult{Refusal: refusal}
+			}
+			// A refusal would drop the earlier failure from the result.
+			fmt.Fprintln(output, refusal)
+			result.Started = true
+			break
+		}
+		if exit == 0 {
 			completed++
 		}
-		if i == 0 && job.FirstPassed != nil && result.ExitCode == 0 && bounded.Err() == nil {
+		awaited := i == 0 && job.FirstPassed != nil
+		if awaited && exit == 0 && bounded.Err() == nil {
 			job.FirstPassed()
 		}
-		if result.ExitCode != 0 || bounded.Err() != nil {
+		if bounded.Err() != nil {
+			break
+		}
+		result.AllRan = i == len(job.Commands)-1
+		if exit != 0 && (awaited || !job.KeepGoing) {
 			break
 		}
 	}

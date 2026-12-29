@@ -228,7 +228,8 @@ func RerunTargets(log string) (targets []FailedTest, ok bool) {
 // UnrunTargets returns what the tier and guard runs of the first failure report in log left unrun, each once.
 // Those are each package whose test binary ended before its last test, and each target a run did not get to.
 // Each comes as a FailedTest with no Test, whose Package is the import path or the target as typed at the worktree root.
-// named is false when a run ended early and its report does not name what it left.
+// named is false when a report holds a line that says a run ended early and names no target.
+// It is false then even where another line of the report names some.
 // A log with no report gives none.
 func UnrunTargets(log string) (targets []FailedTest, named bool) {
 	report, _ := parseFailureReport(log)

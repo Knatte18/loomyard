@@ -224,6 +224,9 @@ type RunRequest struct {
 	ResultsConfig *ResultsConfig `json:"results_config,omitempty"`
 	// MeasuresLoad asks the farm to read the load of its CPUs just before the commands and just after them.
 	MeasuresLoad bool `json:"measures_load,omitempty"`
+	// KeepGoing asks the farm to run the later commands after one that failed, bar a failed build of BuildKey.
+	// A farm of an earlier build stops at the first that failed.
+	KeepGoing bool `json:"keep_going,omitempty"`
 }
 
 // AsksForJUnitFile reports whether the request names the JUnit results format.
@@ -260,8 +263,9 @@ type GuardKill struct {
 // RunResult is how a run ended on the farm: the exit code and the facts only the farm can observe.
 type RunResult struct {
 	// Started reports whether the commands started.
-	Started  bool `json:"started"`
-	ExitCode int  `json:"exit_code"`
+	Started bool `json:"started"`
+	// ExitCode is the first failed command's, 0 when every command passed.
+	ExitCode int `json:"exit_code"`
 	// GuardKills holds the memory guard's kills.
 	GuardKills []GuardKill `json:"guard_kills"`
 	// ProcessCap is the process cap's line once it killed the run's processes, empty otherwise.
@@ -310,6 +314,9 @@ type RunResult struct {
 	// It is the larger of those read just before and just after a run whose request asks for it.
 	// It is 0 when none was read, as from a farm of an earlier build.
 	BusyShare float64 `json:"busy_share,omitempty"`
+	// AllRan reports that every command ran to its own end, passing or failing.
+	// It is false from a farm of an earlier build, which does not tell.
+	AllRan bool `json:"all_ran,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

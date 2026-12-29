@@ -294,26 +294,30 @@
 //
 // # Cost baselines
 //
-// The cost baseline record, BaselinesPath in the hub's gate directory, holds each Go test package's least measured cost.
+// The cost baseline record, BaselinesPath in the hub's gate directory, holds the cost each Go test package is judged by.
 // Per tier it keeps the package's counts, and its CPU time per machine.
 // KeepMeasurement keeps what a task's gate call measured under the git tree the call ran on, which changes no baseline.
 // SettleMeasurement folds in what was measured on the tree that landed, once the task's work has landed.
 // A task's gate runs on several trees, such as before and after a merge of the parent or over a part of a batch,
 // so a measurement of a tree that did not land is dropped there.
-// A baseline so follows its package down and never rises by itself.
+// The processes, git calls and tmux servers of a baseline are those of the newest landing, higher or lower.
+// So a rise that landed with a notice, such as one of an untouched package, is not charged to the next change.
+// Its sleep and CPU times follow their package down alone, since load on a machine raises both.
+// One whose measurement the record does not name is set again at the next landing, so that each figure names its landing.
 // `cpu_counts` names how many CPUs a farm had when its CPU time was measured.
 // A farm held to fewer CPUs than it has gives its counts alone, since its runs cost more CPU time than they need.
 // A CPU time of a farm that has another number of CPUs than before replaces the baseline's.
 // Counts the fold lowers name the landing commit in `counts_lowered_by`,
 // and each CPU time it lowers names it per machine in `cpu_lowered_by`,
 // so a branch that lacks that landing, and may still run the tests it replaced, can be told.
+// A later landing that lowers no count clears `counts_lowered_by` when a count rises past its noise.
 // A figure set where there was none, such as after a rise, names no commit there.
 // `counts_source` and `cpu_source` name the machine, landing commit and time of every figure's measurement:
 // the first per judged count, and the second per machine,
 // and `landed` keeps per machine the newest landing's whole measurement, so a cost finding can name both.
 // `landed_before` keeps those of a few landings before it, so the figure of a landing a branch holds is not lost.
 // The sleep time is sampled, so it follows down only past SleepSlack.
-// RaiseBaselines is the one way up: a stated rise drops a package's baselines and keeps them open for its task.
+// RaiseBaselines lets a change past its baselines land: a stated rise drops them and keeps them open for its task.
 // Each task's rise of a package stands beside the others.
 // Only a landing of a task that raised it sets them again, until BaselineRaiseHold lapses the rise,
 // and the baseline so set names the rise in `raised_by`.

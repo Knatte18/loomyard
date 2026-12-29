@@ -1,5 +1,6 @@
 // baseline.go keeps the cost baselines of a hub's Go test packages in the hub's gate directory.
-// A baseline holds a package's counts per tier and its CPU time per tier and machine, and only a stated rise lifts it.
+// A baseline holds a package's counts per tier and its CPU time per tier and machine.
+// Its processes, git calls and tmux servers are what the newest landing measured, and its times the least one measured.
 // A task's measurement waits in the record beside the baselines until the task's work lands.
 
 package gateslot
@@ -47,28 +48,29 @@ type PackageBaseline struct {
 	Raise []BaselineRaise `json:"raise,omitempty"`
 }
 
-// TierBaseline is the least one package cost in the measured runs of one tier.
+// TierBaseline is the cost of one package in one tier that a change is judged against.
 type TierBaseline struct {
-	// Counts holds, per count, the least any measured run made.
-	// The sleep time is lowered only by a measurement below it by more than SleepSlack.
-	// The kernel counts are kept and reported, and no call is judged against them.
+	// Counts holds the processes, git calls and tmux servers of the newest landing's run.
+	// Its sleep time is the least a landing's run took, lowered only by one below it by more than SleepSlack.
+	// Its kernel counts are the least too; they are kept and reported, and no call is judged against them.
 	Counts testcost.Counts `json:"counts"`
 	// CPUSeconds maps a machine name to the least CPU time a measured run on that machine took.
 	CPUSeconds map[string]float64 `json:"cpu_seconds,omitempty"`
 	// CPUCounts maps a machine name to how many CPUs it had when its CPU time was measured.
 	// A machine that named none, as the gate's own does, has no entry.
 	CPUCounts map[string]int `json:"cpu_counts,omitempty"`
-	// Updated is when a measurement last set or lowered the baseline.
+	// Updated is when a landing's measurement was last folded into the baseline.
 	Updated time.Time `json:"updated"`
 	// RaisedBy is the stated rise the baseline was set under, nil for one no rise set.
 	RaisedBy *BaselineRaise `json:"raised_by,omitempty"`
 	// CountsLoweredBy is the landing commit whose measurement last lowered a judged count.
 	// It is empty while no landing has lowered one, or when the one that last did named no commit.
+	// A later landing that lowered no judged count empties it too when a count rose past its noise.
 	// A branch that lacks it may still run the costlier tests that landing replaced.
 	CountsLoweredBy string `json:"counts_lowered_by,omitempty"`
 	// CPULoweredBy maps a machine name to the landing commit that last lowered its CPU time, as CountsLoweredBy does.
 	CPULoweredBy map[string]string `json:"cpu_lowered_by,omitempty"`
-	// CountsSource holds, per judged count, the measurement that last set or lowered it.
+	// CountsSource holds, per judged count, the measurement its figure is from.
 	CountsSource CountsSource `json:"counts_source,omitzero"`
 	// CPUSource maps a machine name to the measurement that last set or lowered its CPU time.
 	CPUSource map[string]FigureSource `json:"cpu_source,omitempty"`
@@ -91,28 +93,12 @@ type FigureSource struct {
 }
 
 // CountsSource says where each judged count of a baseline was measured.
-// A field is nil for a count no measurement has set or lowered since the record began to keep it.
+// A field is nil for a count no landing has measured since the record began to keep it.
 type CountsSource struct {
 	Processes    *FigureSource `json:"processes,omitempty"`
 	GitCalls     *FigureSource `json:"git_calls,omitempty"`
 	TmuxServers  *FigureSource `json:"tmux_servers,omitempty"`
 	SleepSeconds *FigureSource `json:"sleep_seconds,omitempty"`
-}
-
-// nameLowered names source for each judged count that after holds lower than before.
-func (s *CountsSource) nameLowered(before, after testcost.Counts, source *FigureSource) {
-	if after.Processes < before.Processes {
-		s.Processes = source
-	}
-	if after.GitCalls < before.GitCalls {
-		s.GitCalls = source
-	}
-	if after.TmuxServers < before.TmuxServers {
-		s.TmuxServers = source
-	}
-	if after.SleepSeconds < before.SleepSeconds {
-		s.SleepSeconds = source
-	}
 }
 
 // LandedCost is what one landing's measurement of a package cost, without its kernel counts.
@@ -167,6 +153,13 @@ type PendingMeasurement struct {
 	At           time.Time     `json:"at"`
 	Measurements []Measurement `json:"measurements"`
 }
+
+// How far two runs of the same tests may differ in each of these counts, so that a rise within it is noise.
+const (
+	ProcessNoise    = 2
+	GitCallNoise    = 2
+	TmuxServerNoise = 1
+)
 
 // SleepSlack returns how far a sampled sleep time may differ from base, in seconds, by sampling error alone.
 // base is itself a sampled value, so a small base says little of the package's usual sleep.
@@ -243,13 +236,17 @@ func KeepMeasurement(path, slug string, tree MeasuredTree, measured []Measuremen
 // It is for a landing of the work of slug and of every task of landed, which slug's gate covered.
 // A measurement of any other tree is dropped, and so is every one when the tree is unknown.
 // A package with no baseline in a tier takes the measured cost as its baseline there.
-// One with a baseline keeps the lower of the two values of each count and the lower CPU time on the host,
-// so a baseline follows its package down and never rises by itself.
-// A measurement on a farm held to fewer CPUs than it has sets and lowers counts alone, since it costs more CPU time.
+// One with a baseline takes the measured processes, git calls and tmux servers, higher or lower,
+// so the next change is never charged with a rise that has landed.
+// It keeps the lower of the two sleep times and the lower CPU time on the host, since load on a machine raises both.
+// A sleep or CPU time whose measurement the record does not name is replaced, higher or lower, so that it names one.
+// A measurement on a farm held to fewer CPUs than it has sets counts alone, since it costs more CPU time.
 // A CPU time measured with another number of CPUs than the baseline's replaces it, higher or lower.
 // A lowered judged count or CPU time names landing's commit as what lowered it.
+// A judged count is lowered or raised by how it ended against the baseline from before landing, per tier.
+// The counts lose their name when landing lowered none of them and raised one past its noise.
 // A figure set where there was none names no such commit, since it replaced no costlier one and may follow a rise.
-// Every figure set or lowered names its measurement as its source.
+// Every figure taken from a measurement names it as its source.
 // Each measured cost is also kept as the package's newest landed one on its host, a costlier one included.
 // The one it replaces is kept among the landings before it, when it names another commit.
 // A rise of slug or of a task of landed ends, and the measured costs become the package's baselines afresh.
@@ -308,6 +305,9 @@ func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, sl
 	if ended != nil {
 		entry.Tiers = nil
 	}
+	// before holds, per measured tier that had a baseline, its counts from before the first of measurements.
+	before := map[int]testcost.Counts{}
+	seen := map[int]bool{}
 	for _, measurement := range measurements {
 		cost, measured := measurement.Costs[pkg]
 		if !measured {
@@ -315,17 +315,13 @@ func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, sl
 		}
 		source := FigureSource{Host: measurement.Host, Commit: commit, At: measurement.At}
 		current, found := entry.Tiers[measurement.Tier]
-		if found {
-			counts := lowerCounts(current.Counts, cost.Counts)
-			if judgedCounts(counts) != judgedCounts(current.Counts) {
-				current.CountsLoweredBy = commit
-			}
-			current.CountsSource.nameLowered(current.Counts, counts, &source)
-			current.Counts = counts
-		} else {
-			every := CountsSource{Processes: &source, GitCalls: &source, TmuxServers: &source, SleepSeconds: &source}
-			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended, CountsSource: every}
+		if !found {
+			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended}
+		} else if !seen[measurement.Tier] {
+			before[measurement.Tier] = current.Counts
 		}
+		seen[measurement.Tier] = true
+		current.foldCounts(cost.Counts, source)
 		if !measurement.CPUs.Held() {
 			whole := cost
 			whole.Counts = judgedCounts(cost.Counts)
@@ -337,6 +333,11 @@ func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, sl
 			entry.Tiers = map[int]TierBaseline{}
 		}
 		entry.Tiers[measurement.Tier] = current
+	}
+	for tier, counts := range before {
+		current := entry.Tiers[tier]
+		current.nameCountsLanding(counts, commit)
+		entry.Tiers[tier] = current
 	}
 	if b.Packages == nil {
 		b.Packages = map[string]PackageBaseline{}
@@ -355,17 +356,49 @@ func (b *TierBaseline) keepLanded(landing LandedCost) {
 	b.Landed = withEntry(b.Landed, host, landing)
 }
 
+// foldCounts folds measured, the counts source measured, into b's counts.
+// b takes the processes, git calls and tmux servers whatever they were.
+// It takes the sleep time when it is lower by more than SleepSlack, or when b names no measurement of its own.
+// Each kernel count follows down on its own.
+func (b *TierBaseline) foldCounts(measured testcost.Counts, source FigureSource) {
+	before := b.Counts
+	sleptLess := measured.SleepSeconds < before.SleepSeconds-SleepSlack(before.SleepSeconds)
+	b.Counts.Processes, b.Counts.GitCalls, b.Counts.TmuxServers = measured.Processes, measured.GitCalls, measured.TmuxServers
+	b.CountsSource.Processes, b.CountsSource.GitCalls, b.CountsSource.TmuxServers = &source, &source, &source
+	if sleptLess || b.CountsSource.SleepSeconds == nil {
+		b.Counts.SleepSeconds, b.CountsSource.SleepSeconds = measured.SleepSeconds, &source
+	}
+	b.Counts.Kernel = before.Kernel.Lower(measured.Kernel)
+}
+
+// nameCountsLanding updates which landing last lowered b's judged counts after the landing commit.
+// before are the counts from before that landing's measurements.
+// It names commit when a count ended lower, and names none when one rose past its noise and none ended lower.
+func (b *TierBaseline) nameCountsLanding(before testcost.Counts, commit string) {
+	now := b.Counts
+	switch {
+	case now.Processes < before.Processes || now.GitCalls < before.GitCalls || now.TmuxServers < before.TmuxServers ||
+		now.SleepSeconds < before.SleepSeconds-SleepSlack(before.SleepSeconds):
+		b.CountsLoweredBy = commit
+	case now.Processes > before.Processes+ProcessNoise || now.GitCalls > before.GitCalls+GitCallNoise ||
+		now.TmuxServers > before.TmuxServers+TmuxServerNoise:
+		b.CountsLoweredBy = ""
+	}
+}
+
 // foldCPU folds seconds, the CPU time source measured on its machine with count CPUs, into b's CPU time there.
 // A count of 0 is unknown.
-// b takes seconds when it has no CPU time there, a higher one, or one measured with another known count.
+// b takes seconds when it has no CPU time there, a higher one or one measured with another known count.
+// It also takes seconds in place of a CPU time that names no measurement.
 // A CPU time it keeps also keeps its own count, or none.
 func (b *TierBaseline) foldCPU(seconds float64, count int, source FigureSource) {
 	host := source.Host
 	least, found := b.CPUSeconds[host]
+	_, sourced := b.CPUSource[host]
 	counted := b.CPUCounts[host]
 	recounted := count > 0 && counted > 0 && count != counted
 	lowered := found && !recounted && seconds < least
-	if !found || recounted || lowered {
+	if !found || !sourced || recounted || lowered {
 		b.CPUSeconds = withEntry(b.CPUSeconds, host, seconds)
 		b.CPUSource = withEntry(b.CPUSource, host, source)
 		delete(b.CPULoweredBy, host)
@@ -437,21 +470,4 @@ func updateBaselines(path string, change func(PackageBaselines) PackageBaselines
 func judgedCounts(counts testcost.Counts) testcost.Counts {
 	counts.Kernel = nil
 	return counts
-}
-
-// lowerCounts returns baseline with each count lowered to measured's where that is lower.
-// The sleep time is lowered only when measured's is lower by more than SleepSlack.
-// A baseline with no kernel counts takes measured's.
-func lowerCounts(baseline, measured testcost.Counts) testcost.Counts {
-	sleep := baseline.SleepSeconds
-	if measured.SleepSeconds < sleep-SleepSlack(sleep) {
-		sleep = measured.SleepSeconds
-	}
-	return testcost.Counts{
-		Processes:    min(baseline.Processes, measured.Processes),
-		GitCalls:     min(baseline.GitCalls, measured.GitCalls),
-		TmuxServers:  min(baseline.TmuxServers, measured.TmuxServers),
-		SleepSeconds: sleep,
-		Kernel:       baseline.Kernel.Lower(measured.Kernel),
-	}
 }

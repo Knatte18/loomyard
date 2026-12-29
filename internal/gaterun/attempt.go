@@ -54,6 +54,9 @@ type Attempt struct {
 	// FirstPassed, when set, runs once the first command exited 0 with no guard stop and time left.
 	// It runs before the next command starts, and its time counts toward the timeout.
 	FirstPassed func()
+	// KeepGoing starts the later commands after one that exited non-zero.
+	// A first command that FirstPassed waits for still ends the attempt when it fails.
+	KeepGoing bool
 }
 
 // AttemptResult is how one attempt ended.
@@ -61,11 +64,14 @@ type AttemptResult struct {
 	// Refusal is why the attempt could not run, empty for one that did.
 	Refusal string
 	// Started reports whether the shell of the last command tried started.
+	// It is also set when that shell did not start after a command had failed, since the attempt then judged that failure.
 	Started bool
-	// ExitCode is 0 for a passing attempt, and otherwise the failing command's own code.
+	// ExitCode is 0 for a passing attempt, and otherwise the first failing command's own code.
 	// A command that a crash signal ended reads as 128 plus the signal's number.
 	// An attempt that timed out or was cancelled reads as 1.
 	ExitCode int
+	// AllRan reports that every command ran to its own end, passing or failing.
+	AllRan bool
 	// Stops is what the guards stopped.
 	Stops Stops
 	// TimedOut reports that the attempt's timeout ended it.
@@ -88,7 +94,10 @@ type AttemptResult struct {
 
 // RunAttempt prebuilds `lym` when the attempt asks, then runs its commands in order under its guards and timeout.
 // It writes the commands' output and the guards' lines to output.
-// It stops at the first command that exits non-zero, that a guard stopped or that the context ended.
+// It stops at the first command that a guard stopped or that the context ended.
+// It stops at the first that exits non-zero too, unless the attempt keeps going.
+// A command whose shell cannot start refuses the attempt.
+// After a failed command it ends the attempt instead, and the refusal goes to output.
 // A command finds the prebuilt binary through gateslot.PrebuiltLymEnv.
 // A failed attempt whose prebuilt binary is gone once its commands end writes gateslot.PrebuiltLostNoticeLine to output.
 // When the root's untracked files cannot be listed, before or after the commands, no stray file is checked for.
@@ -159,21 +168,34 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 		outcome := RunCommand(bounded, command, guards)
 		result.Started = outcome.Started
 		result.Stops = outcome.Stops
-		result.ExitCode = TierExitCode(outcome.WaitErr)
-		logger.Info("gate test: tier command ended", "tier", attempt.Tier, "exit", result.ExitCode, "error", outcome.WaitErr)
-		if !outcome.Started && bounded.Err() == nil {
-			return AttemptResult{
-				Refusal:         fmt.Sprintf("gate test: could not start the shell for %s in %s: %v; way forward: make the tier's dir an existing directory and put the platform shell on PATH, then re-run the same command", attempt.Tier, command.Dir, outcome.WaitErr),
-				PrebuildSeconds: result.PrebuildSeconds,
-			}
+		exit := TierExitCode(outcome.WaitErr)
+		failedBefore := result.ExitCode != 0
+		if !failedBefore {
+			result.ExitCode = exit
 		}
-		if result.ExitCode == 0 {
+		logger.Info("gate test: tier command ended", "tier", attempt.Tier, "exit", exit, "error", outcome.WaitErr)
+		if !outcome.Started && bounded.Err() == nil {
+			refusal := fmt.Sprintf("gate test: could not start the shell for %s in %s: %v; way forward: make the tier's dir an existing directory and put the platform shell on PATH, then re-run the same command", attempt.Tier, command.Dir, outcome.WaitErr)
+			if !failedBefore {
+				return AttemptResult{Refusal: refusal, PrebuildSeconds: result.PrebuildSeconds}
+			}
+			// A refusal would drop the earlier failure from the result.
+			fmt.Fprintln(shared, refusal)
+			result.Started = true
+			break
+		}
+		if exit == 0 {
 			completed++
 		}
-		if i == 0 && attempt.FirstPassed != nil && result.ExitCode == 0 && bounded.Err() == nil && !result.Stops.Stopped() {
+		awaited := i == 0 && attempt.FirstPassed != nil
+		if awaited && exit == 0 && bounded.Err() == nil && !result.Stops.Stopped() {
 			attempt.FirstPassed()
 		}
-		if result.ExitCode != 0 || bounded.Err() != nil || result.Stops.Stopped() {
+		if bounded.Err() != nil || result.Stops.Stopped() {
+			break
+		}
+		result.AllRan = i == len(attempt.Commands)-1
+		if exit != 0 && (awaited || !attempt.KeepGoing) {
 			break
 		}
 	}

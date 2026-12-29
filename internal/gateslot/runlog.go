@@ -205,7 +205,7 @@ type RunRecord struct {
 	TestCountFindings []TestCountRise `json:"test_count_findings,omitempty"`
 	// CostNotices lists the rises past a cost baseline that the run reports without failing on them, sorted by package.
 	// They are those of packages the change under test does not touch.
-	// Beside them stand those that add no more than their allowance to what the newest landing the tree holds measured.
+	// Beside them stand those within an allowance over what the newest landing the tree holds measured.
 	// So do those that count only beside a count's rise the change made and had none:
 	// of the sleep time, and of the CPU time on a farm that cannot tell whether it had its baseline's CPUs.
 	CostNotices []CostOverrun `json:"cost_notices,omitempty"`

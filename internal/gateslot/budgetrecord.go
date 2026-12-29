@@ -104,7 +104,7 @@ type CostOverrun struct {
 	// It is unset when the run alone measured one of them, such as when the re-run judged no cost of the package.
 	Repeated bool `json:"repeated,omitempty"`
 	// LackedCommit is the commit of a landing that lowered a count or CPU time baseline of the package,
-	// or to whose figure one of its rises adds no more than its allowance lets a change add to the baseline.
+	// or over whose figure one of its rises is within the allowance, taken over the baseline or that figure.
 	// It is set when the parent branch holds that commit and the tree under test lacks it.
 	// Such a rise may be the parent branch's rather than the change's own, so merging that branch comes first.
 	LackedCommit string `json:"lacked_commit,omitempty"`
@@ -188,7 +188,7 @@ const (
 	budgetWayForward = "cut each over-budget package's tests to fewer, broader ones, as PATTERN-test-speed asks, until it runs within its time budget"
 	// costWayForward is the way forward of a cost finding.
 	costWayForward = "cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
-		"until it costs no more than its baseline allows or this change adds no more than that allowance to what the newest landing it holds measured; " +
+		"until it costs no more than its baseline allows or this change adds no more than the allowance to what the newest landing it holds measured; " +
 		"when the change must make it costlier, state why with lym gate baseline raise <package> --reason <why>, then re-run the same command"
 	// costMergeWayForward is the way forward of a cost finding that names a landing the tree lacks.
 	// That landing lowered a baseline, or the rise is within the allowance over what it measured.

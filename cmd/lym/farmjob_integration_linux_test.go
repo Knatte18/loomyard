@@ -46,6 +46,8 @@ func TestFarmJobs_TheStandInAnswersAsTheGateDoes(t *testing.T) {
 		timeout time.Duration
 		// marks has FirstPassed write the file that MARKER names.
 		marks       bool
+		keepGoing   bool
+		wantAllRan  bool
 		wantExit    int
 		wantOutput  string
 		wantRefusal bool
@@ -56,15 +58,21 @@ func TestFarmJobs_TheStandInAnswersAsTheGateDoes(t *testing.T) {
 			env:   []string{"SET=command", "UNSET=command", "GOFLAGS=-v"},
 			final: farmjob.Overrides{Set: []string{"SET=final"}, Unset: []string{"UNSET"}, GoFlags: []string{"-trimpath"}},
 
-			wantOutput: "final unset -v -trimpath\n",
+			wantOutput: "final unset -v -trimpath\n", wantAllRan: true,
 		},
 		{name: "AFailingCommandStopsTheJob", lines: []string{"exit 7", "echo unreached"}, wantExit: 7},
-		{name: "ACrashSignal", lines: []string{"kill -ABRT $$"}, wantExit: 134},
+		{
+			name:  "AFailingCommandStopsNoJobThatKeepsGoing",
+			lines: []string{"exit 7", "echo reached; exit 3", "echo last"}, keepGoing: true,
+			wantExit: 7, wantOutput: "reached\nlast\n", wantAllRan: true,
+		},
+		{name: "AFailingFirstCommandThatIsWaitedForStopsAJobThatKeepsGoing", lines: []string{"exit 7", "echo unreached"}, keepGoing: true, marks: true, wantExit: 7},
+		{name: "ACrashSignal", lines: []string{"kill -ABRT $$"}, wantExit: 134, wantAllRan: true},
 		{
 			name:       "FirstPassedRunsBeforeTheSecondCommand",
 			lines:      []string{"true", `if [ -e "$MARKER" ]; then echo after; else echo before; fi`},
 			marks:      true,
-			wantOutput: "after\n",
+			wantOutput: "after\n", wantAllRan: true,
 		},
 		{name: "ACommandThatOutlivesTheTimeout", lines: []string{"sleep 60"}, timeout: time.Second, wantExit: 1},
 		{name: "AMissingDirectory", lines: []string{"true"}, dir: "missing", wantRefusal: true},
@@ -75,11 +83,12 @@ func TestFarmJobs_TheStandInAnswersAsTheGateDoes(t *testing.T) {
 			run := func(jobs farmjob.Jobs) (farmwire.RunResult, string) {
 				tree, marker := newTree(t), filepath.Join(t.TempDir(), "first-passed")
 				job := farmjob.Job{
-					Tier:    "tier1",
-					Tree:    tree,
-					Final:   tt.final,
-					Guards:  farmjob.Guards{PipeWaitDelay: time.Second},
-					Timeout: tt.timeout,
+					Tier:      "tier1",
+					Tree:      tree,
+					Final:     tt.final,
+					Guards:    farmjob.Guards{PipeWaitDelay: time.Second},
+					Timeout:   tt.timeout,
+					KeepGoing: tt.keepGoing,
 				}
 				if job.Timeout == 0 {
 					job.Timeout = time.Minute
@@ -105,8 +114,8 @@ func TestFarmJobs_TheStandInAnswersAsTheGateDoes(t *testing.T) {
 			gate, gateOutput := run(gateJobs{})
 			standIn, standInOutput := run(farmstart.Jobs{})
 
-			if gate.ExitCode != tt.wantExit || (gate.Refusal != "") != tt.wantRefusal || gate.Started == tt.wantRefusal {
-				t.Errorf("gate Run() = %+v; want exit %d, a refusal %v", gate, tt.wantExit, tt.wantRefusal)
+			if gate.ExitCode != tt.wantExit || (gate.Refusal != "") != tt.wantRefusal || gate.Started == tt.wantRefusal || gate.AllRan != tt.wantAllRan {
+				t.Errorf("gate Run() = %+v; want exit %d, a refusal %v, all ran %v", gate, tt.wantExit, tt.wantRefusal, tt.wantAllRan)
 			}
 			if !tt.wantRefusal && gateOutput != tt.wantOutput {
 				t.Errorf("gate Run() output = %q; want %q", gateOutput, tt.wantOutput)

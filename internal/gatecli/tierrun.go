@@ -258,7 +258,7 @@ func (r *tierResult) failOnStrayFiles(stderr io.Writer, line string) {
 // runTierCommands runs the tier of run once in ctx with its slots held.
 // It prebuilds `lym` when the tier asks and a test the run executes may use it.
 // Each invocation's command then runs through the platform shell as a tied child.
-// The run stops at the first non-zero exit.
+// The run stops at the first non-zero exit, bar a run of explicit targets, which goes on over the other targets.
 // The tier's gate.tiers.<tier>.timeout_min bounds the prebuild and every invocation together, counted from the call;
 // a tier that outlives it has its process tree killed, exits 1 and prints and logs the line saying it timed out.
 // env is the environment every command gets, before the tier's own env is added.
@@ -335,128 +335,6 @@ func mustStartTests(number int, tier gateslot.Tier, request testRequest) bool {
 // tierDeclaration returns what tier number declares that decides whether its runs start their tests or reuse a pass.
 func tierDeclaration(number int, tier gateslot.Tier) gatecore.TierDeclaration {
 	return gatecore.TierDeclaration{NoCarry: tier.NoCarry, Manual: tier.Manual, Billed: tier.Billed(number)}
-}
-
-// cachedCoveredTiers returns the tiers run's tier covers whose runs keep the `go test` result cache, ascending.
-// Each has the run's counter and a command that takes targets and {args},
-// so it can run a share of the run's packages and the share keeps the run's args.
-// A run that must start its tests gets none, since every test it covers must start too.
-func cachedCoveredTiers(run tierRun, request testRequest) []int {
-	if mustStartTests(run.number, run.tier, request) {
-		return nil
-	}
-	var cached []int
-	for number, tier := range run.coveredTiers {
-		if tier.TestCache && !mustStartTests(number, tier, request) && tier.Counter == run.tier.Counter && gateslot.HoldsTargets(tier.Command) && strings.Contains(tier.Command, "{args}") {
-			cached = append(cached, number)
-		}
-	}
-	slices.Sort(cached)
-	return cached
-}
-
-// coveredShare is the packages of one invocation that run under the command of a tier the run's tier covers.
-type coveredShare struct {
-	number   int
-	packages []string
-}
-
-// splitCachedCovered splits testTargets, the packages of one invocation in the module at moduleDir.
-// A package that holds a test of one tier of cached and of no other tier the run executes goes to that tier's share.
-// The shares come in the order of cached.
-// Every other target, one that names no directory such as an import path included, stays in rest, in its order.
-func splitCachedCovered(moduleDir string, run tierRun, cached []int, testTargets []string) (shares []coveredShare, rest []string) {
-	if len(cached) == 0 {
-		return nil, testTargets
-	}
-	executed := append([]int{run.number}, run.tier.Covers...)
-	byTier := map[int][]string{}
-	for _, target := range testTargets {
-		number, alone := 0, false
-		if strings.HasPrefix(target, ".") {
-			number, alone = soleCachedTier(filepath.Join(moduleDir, filepath.FromSlash(target)), executed, cached)
-		}
-		if !alone {
-			rest = append(rest, target)
-			continue
-		}
-		byTier[number] = append(byTier[number], target)
-	}
-	for _, number := range cached {
-		if packages := byTier[number]; len(packages) > 0 {
-			shares = append(shares, coveredShare{number: number, packages: packages})
-		}
-	}
-	return shares, rest
-}
-
-// soleCachedTier returns the tier of cached that the package in dir holds tests of.
-// It also reports whether those are its only tests among the tiers of executed.
-func soleCachedTier(dir string, executed, cached []int) (int, bool) {
-	for _, number := range cached {
-		others := slices.DeleteFunc(slices.Clone(executed), func(other int) bool { return other == number })
-		if impactset.HoldsTierTest(dir, []int{number}) && !impactset.HoldsTierTest(dir, others) {
-			return number, true
-		}
-	}
-	return 0, false
-}
-
-// commandStep is one command an invocation runs: the tier whose command it renders, the words its placeholders take,
-// and the environment it runs with.
-type commandStep struct {
-	number int
-	tier   gateslot.Tier
-	// targets fill {targets},
-	// and testTargets fill {test_targets}.
-	targets     []string
-	testTargets []string
-	env         []string
-}
-
-// invocationSteps returns the commands invocation inv of run makes in dir.
-// That is the tier's own command over all the invocation's targets.
-// A command that holds {test_targets}, in a run whose scope kind reads Go test files, takes the narrowed targets instead.
-// A line on request.stderr says so when no command runs there.
-// A package whose tests belong to one tier of cached alone may run under that tier's command; a nil cached allows none.
-// env is the call's environment before any tier's env, and commandEnv is the one the tier's own command gets.
-func invocationSteps(ctx context.Context, run tierRun, inv invocation, dir string, cached []int, env, commandEnv []string, request testRequest) []commandStep {
-	if !strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) || !run.readsGoTests(request) {
-		return []commandStep{{number: run.number, tier: run.tier, targets: inv.targets, testTargets: inv.targets, env: commandEnv}}
-	}
-	steps, skipped := narrowedSteps(ctx, run, inv, dir, cached, env, commandEnv, request)
-	if skipped != "" {
-		printLine(request.stderr, skipped)
-	}
-	return steps
-}
-
-// narrowedSteps returns the commands one invocation of run makes when the tier's command holds {test_targets}.
-// It also returns the line saying why no command runs there, empty when one does.
-// The tier's own command takes the packages of the invocation's targets that hold a test of a tier the run executes.
-// A package whose tests belong to one tier of cached alone runs first, under that tier's own command and env,
-// so `go test` reuses the results the tier's own runs keep.
-// When that would leave the tier's own command no package, the invocation is not split:
-// the tier's own command runs over every kept package, so whatever else it runs still covers them.
-// env is the call's environment before any tier's env,
-// and commandEnv is the one the tier's own command gets.
-func narrowedSteps(ctx context.Context, run tierRun, inv invocation, dir string, cached []int, env, commandEnv []string, request testRequest) ([]commandStep, string) {
-	testTargets := tierTestTargets(ctx, request.goBinary, dir, run, inv.targets, commandEnv)
-	shares, rest := splitCachedCovered(dir, run, cached, testTargets)
-	steps := make([]commandStep, 0, len(shares)+1)
-	for _, share := range shares {
-		tier := run.coveredTiers[share.number]
-		steps = append(steps, commandStep{number: share.number, tier: tier, targets: share.packages, testTargets: share.packages, env: numberedTierEnv(share.number, tier, env, request)})
-	}
-	targets, own := renderTargetList(inv.targets, " ", "targets"), tierName(run.number)
-	switch {
-	case len(rest) > 0:
-		return append(steps, commandStep{number: run.number, tier: run.tier, targets: inv.targets, testTargets: rest, env: commandEnv}), ""
-	case len(shares) == 0:
-		return nil, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", targets, dir, own, own)
-	default:
-		return []commandStep{{number: run.number, tier: run.tier, targets: inv.targets, testTargets: testTargets, env: commandEnv}}, ""
-	}
 }
 
 // tierEnd is how the commands of a tier run ended.
@@ -787,13 +665,15 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 
 // runInvocations prebuilds `lym` when the tier asks and a test the run executes may use it.
 // It then runs each invocation of run in order under ctx, stopping at the first non-zero exit.
+// A run of explicit targets goes on past it, unless its words stop at the first failed test.
+// It still stops once ctx ends or a guard stopped a command.
 // env is the call's environment before the tier's own env is added.
 // Under a scope kind that reads Go test files, a command holding {test_targets} first narrows each invocation's targets.
 // It keeps the packages holding a test of the tier.
 // It runs those whose tests belong to one covered tier that keeps its test results under that tier's command.
 // An invocation whose every package would go to covered tiers runs unsplit under the tier's own command.
 // An invocation with no package holding a test the run executes runs no command.
-// A line on request.stderr says so.
+// A line on request.stderr says so, and in a run of explicit targets names each package directory left out.
 // While a command runs, the process cap watches every process carrying env's run marker, when env sets one,
 // and the memory guard watches its test binaries, when the request turns it on.
 // A tier with memory_mb runs each command under that cap, refusing one it cannot start under it.
@@ -802,8 +682,9 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // After each passing `vstest` invocation that reported no test, it hands notice the line naming it.
 // A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.
 // quiet hears of a command that prints nothing for a while.
-// It returns that exit code, the commands it rendered, what the guards stopped and the invocations left,
-// and a refusal when a command could not be run at all.
+// It returns the first non-zero exit code, the commands it rendered, what the guards stopped and the invocations left,
+// and a refusal when a command could not be run at all and none had failed before it.
+// After a failed command, one that cannot be run ends the run instead, and notice gets the refusal as a line.
 // An invocation counts as left when any of its commands did not run.
 func runInvocations(ctx context.Context, run tierRun, counter counter, env []string, request testRequest, quiet gaterun.QuietWatch, notice func(string)) (end tierEnd, refusal string) {
 	if len(run.invocations) == 0 {
@@ -848,10 +729,19 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 				end.commands = append(end.commands, command)
 			}
 			if stepRefusal != "" {
-				return end, stepRefusal
+				if end.exit == 0 {
+					return end, stepRefusal
+				}
+				// A refusal would drop the earlier failure from the result.
+				notice(stepRefusal)
+				end.left = run.invocations[i:]
+				return end, ""
 			}
-			if stepExit != 0 || ctx.Err() != nil || stepStops.Stopped() {
-				end.exit, end.stops, end.left = stepExit, stepStops, run.invocations[i:]
+			if end.exit == 0 {
+				end.exit = stepExit
+			}
+			if ctx.Err() != nil || stepStops.Stopped() || (stepExit != 0 && !goesOnPastFailure(run)) {
+				end.stops, end.left = stepStops, run.invocations[i:]
 				if j == len(steps)-1 {
 					end.left = run.invocations[i+1:]
 				}
@@ -904,28 +794,6 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 		notice(line)
 	}
 	return command, 0, gaterun.Stops{}, ""
-}
-
-// tierTestTargets returns the packages of targets in the module at moduleDir that hold a test run's tier executes.
-// The tiers counted are run's own and those it covers.
-// A target that names no directory, such as an import path, is kept.
-// It returns targets unnarrowed when their packages cannot be listed or the narrowed list exceeds the command budget:
-// the narrowing only saves time, so a failure around it runs every target.
-func tierTestTargets(ctx context.Context, goBinary, moduleDir string, run tierRun, targets, env []string) []string {
-	packages, err := expandPackages(ctx, goBinary, moduleDir, run.tier, targets, env)
-	if err != nil {
-		logger.Warn("gate test: could not list the packages to keep those with a test of the tier; every target runs", "tier", tierName(run.number), "dir", moduleDir, "cause", err)
-		return targets
-	}
-	tiers := append([]int{run.number}, run.tier.Covers...)
-	kept := slices.DeleteFunc(packages, func(pkg string) bool {
-		return strings.HasPrefix(pkg, ".") && !impactset.HoldsTierTest(filepath.Join(moduleDir, filepath.FromSlash(pkg)), tiers)
-	})
-	if len(strings.Join(kept, " ")) > greenCommandBudget {
-		logger.Info("gate test: the packages with a test of the tier exceed the command budget; every target runs", "tier", tierName(run.number), "packages", len(kept))
-		return targets
-	}
-	return kept
 }
 
 // guardStepRun returns the guard step of one tier group for the module at moduleDir.

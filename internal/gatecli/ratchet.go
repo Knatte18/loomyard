@@ -82,11 +82,11 @@ func fixedFloor(least float64) func(float64) float64 {
 // costCounts are the counts the ratchet judges, in the order a finding names them.
 // The kernel counts are not among them: they are recorded and reported until their spread between runs is known.
 var costCounts = []costCount{
-	{name: "processes", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.Processes) },
+	{name: "processes", floor: fixedFloor(gateslot.ProcessNoise), of: func(c testcost.Counts) float64 { return float64(c.Processes) },
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.Processes }},
-	{name: "git calls", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.GitCalls) },
+	{name: "git calls", floor: fixedFloor(gateslot.GitCallNoise), of: func(c testcost.Counts) float64 { return float64(c.GitCalls) },
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.GitCalls }},
-	{name: "tmux servers", floor: fixedFloor(1), of: func(c testcost.Counts) float64 { return float64(c.TmuxServers) },
+	{name: "tmux servers", floor: fixedFloor(gateslot.TmuxServerNoise), of: func(c testcost.Counts) float64 { return float64(c.TmuxServers) },
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.TmuxServers }},
 	{name: "sleep seconds", timed: true, floor: gateslot.SleepSlack, of: func(c testcost.Counts) float64 { return c.SleepSeconds },
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.SleepSeconds }},
@@ -213,7 +213,7 @@ func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, h
 		var rises []gateslot.CostRise
 		for _, count := range costCounts {
 			base, got := count.of(baseline.Counts), count.of(measured.cost.Counts)
-			if allowed := base + max(base*p.countMargin, count.floor(base)); got > allowed {
+			if allowed := base + p.allowanceOver(count.name, base); got > allowed {
 				rises = append(rises, gateslot.CostRise{Measure: count.name, Baseline: base, Measured: got, Allowed: allowed})
 			}
 		}
@@ -362,7 +362,8 @@ func (e *execution) sortRises(run tierRun, host costHost, overrun gateslot.CostO
 // and it fails the run as a budget-only failure when nothing else failed it.
 // An untouched one past its baseline passes with a notice line on stderr.
 // So does a CPU time that rerun repeats on a loaded host, which the record keeps apart as unconfirmed.
-// So does a rise that adds no more than its allowance to what the newest landing the branch holds measured.
+// So does a rise within an allowance over what the newest landing the branch holds measured.
+// That allowance is the larger of the one over the baseline and the one the ratchet allows over that figure.
 // So does one that counts only beside a count's rise, when the change made no such rise:
 // a rise of the sleep time, or of the CPU time on a farm that may have had other CPUs than its baseline's.
 // A finalize call's run adds the costs of the packages that passed in it to the call's measurements.
@@ -447,7 +448,8 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 // splitInherited splits overrun into the rises the change under test made and those its branch had from its parent.
 // overrun, of a run of tier, must name the origin of each rise.
 // A rise is judged against the figure of the newest landing that HEAD of the worktree under test holds.
-// It is inherited when it adds no more to that figure than its allowance lets a change add to the baseline.
+// It is inherited when it is within an allowance over that figure:
+// the larger of the one the rise has over its baseline and the one the ratchet allows over the figure.
 // The origin of each returned rise names that figure.
 func (e *execution) splitInherited(overrun gateslot.CostOverrun, tier int) (own, inherited gateslot.CostOverrun) {
 	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, tier)
@@ -456,8 +458,15 @@ func (e *execution) splitInherited(overrun gateslot.CostOverrun, tier int) (own,
 	for i, origin := range overrun.Origins {
 		rise := overrun.Rises[i]
 		part := &own
-		origin.Held = e.heldFigure(rise.Measure, comparableLandings(baseline, overrun.Host, rise.Measure))
-		if withinAllowanceOver(rise, origin.Held) {
+		var figures []gateslot.LandedFigure
+		if figure, found := unkeptFigure(baseline, overrun.Host, rise.Measure); found {
+			figures = append(figures, figure)
+		}
+		for _, landing := range comparableLandings(baseline, overrun.Host, rise.Measure) {
+			figures = append(figures, landedFigure(landing, rise.Measure))
+		}
+		origin.Held = e.heldFigure(figures)
+		if e.ratchet.withinAllowanceOver(rise, origin.Held) {
 			part = &inherited
 		}
 		part.Rises, part.Origins = append(part.Rises, rise), append(part.Origins, origin)
@@ -494,32 +503,41 @@ func comparableLandings(baseline gateslot.TierBaseline, host, measure string) []
 	return landings
 }
 
-// heldFigure returns the figure of measure from the newest landing of landings that HEAD holds.
+// heldFigure returns the first figure of figures whose landing HEAD holds.
 // It returns nil when HEAD holds none, also when it cannot read whether HEAD holds a landing.
-// landings must come newest first.
-func (e *execution) heldFigure(measure string, landings []gateslot.LandedCost) *gateslot.LandedFigure {
-	for _, landing := range landings {
-		if landing.Commit == "" {
+// figures must come newest first.
+func (e *execution) heldFigure(figures []gateslot.LandedFigure) *gateslot.LandedFigure {
+	for _, figure := range figures {
+		if figure.Commit == "" {
 			continue
 		}
-		held, err := fabricengine.HeadContains(e.location.WorktreePath(), landing.Commit)
+		held, err := fabricengine.HeadContains(e.location.WorktreePath(), figure.Commit)
 		if err != nil {
 			logger.Warn("gate test: could not read whether the branch holds a landing of a package, so its rise counts as the change's own",
-				"commit", landing.Commit, "cause", err)
+				"commit", figure.Commit, "cause", err)
 			return nil
 		}
 		if held {
-			figure := landedFigure(landing, measure)
 			return &figure
 		}
 	}
 	return nil
 }
 
-// withinAllowanceOver reports whether rise adds no more to held than its allowance lets a change add to the baseline.
-// It may always add the noise of its measure, and a nil held allows nothing.
-func withinAllowanceOver(rise gateslot.CostRise, held *gateslot.LandedFigure) bool {
-	return held != nil && rise.Measured <= held.Value+max(rise.Allowed-rise.Baseline, noiseOf(rise.Measure, held.Value))
+// allowanceOver returns how far a figure of measure, one a rise names, may rise over base without being a rise.
+// For a CPU time it holds only while the CPU check is on.
+func (p ratchetPolicy) allowanceOver(measure string, base float64) float64 {
+	if measure == gateslot.CPUMeasure {
+		return base*(p.cpuFactor-1) + gateslot.CPUSlackSeconds
+	}
+	return max(base*p.countMargin, costCountNamed(measure).floor(base))
+}
+
+// withinAllowanceOver reports whether rise is within an allowance over held.
+// That allowance is the larger of the one the rise has over its baseline and the one over held's own value.
+// A nil held allows nothing.
+func (p ratchetPolicy) withinAllowanceOver(rise gateslot.CostRise, held *gateslot.LandedFigure) bool {
+	return held != nil && rise.Measured <= held.Value+max(rise.Allowed-rise.Baseline, p.allowanceOver(rise.Measure, held.Value))
 }
 
 // landedFigure returns what landing measured of measure, one a rise names.
@@ -528,14 +546,6 @@ func landedFigure(landing gateslot.LandedCost, measure string) gateslot.LandedFi
 		return gateslot.LandedFigure{FigureSource: landing.FigureSource, Value: landing.CPUSeconds()}
 	}
 	return gateslot.LandedFigure{FigureSource: landing.FigureSource, Value: costCountNamed(measure).of(landing.Counts)}
-}
-
-// noiseOf returns how far two runs of the same tests may differ in measure, one a rise names, around value.
-func noiseOf(measure string, value float64) float64 {
-	if measure == gateslot.CPUMeasure {
-		return gateslot.CPUSlackSeconds
-	}
-	return costCountNamed(measure).floor(value)
 }
 
 // costCountNamed returns the judged count called name.
@@ -611,7 +621,7 @@ func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int)
 		}
 	}
 	for i, origin := range finding.Origins {
-		if origin.Landed != nil && origin.Landed.Commit != "" && withinAllowanceOver(finding.Rises[i], origin.Landed) && e.lacksCommit(origin.Landed.Commit) {
+		if origin.Landed != nil && origin.Landed.Commit != "" && e.ratchet.withinAllowanceOver(finding.Rises[i], origin.Landed) && e.lacksCommit(origin.Landed.Commit) {
 			return origin.Landed.Commit
 		}
 	}
@@ -622,6 +632,7 @@ func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int)
 // Each origin also holds the newest landing's figure of the same measure where the record keeps one:
 // a CPU time only from the finding's own machine, and a count from the newest landing of any machine.
 // A landing measured on several machines gives the count of the finding's own machine where it has one.
+// A later landing whose measurement set the baseline's count, and which no kept one holds, gives that count instead.
 // For a measurement the baseline does not name, a CPU time gives the landing that last lowered it on that machine,
 // and a count gives an empty source.
 func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gateslot.RiseOrigin {
@@ -630,12 +641,7 @@ func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gatesl
 		return nil
 	}
 	own, ownFound := baseline.Landed[finding.Host]
-	newest, newestFound := own, ownFound
-	for _, host := range slices.Sorted(maps.Keys(baseline.Landed)) {
-		if landed := baseline.Landed[host]; !newestFound || landed.LandedAt.After(newest.LandedAt) {
-			newest, newestFound = landed, true
-		}
-	}
+	newest, newestFound := newestLanding(baseline, finding.Host)
 	origins := make([]gateslot.RiseOrigin, 0, len(finding.Rises))
 	for _, rise := range finding.Rises {
 		origin := gateslot.RiseOrigin{Measure: rise.Measure, Tier: number, RunTier: tier}
@@ -656,13 +662,50 @@ func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gatesl
 		if source := count.source(baseline.CountsSource); source != nil {
 			origin.Source = *source
 		}
-		if newestFound {
+		if figure, found := unkeptFigure(baseline, finding.Host, rise.Measure); found {
+			origin.Landed = &figure
+		} else if newestFound {
 			figure := landedFigure(newest, rise.Measure)
 			origin.Landed = &figure
 		}
 		origins = append(origins, origin)
 	}
 	return origins
+}
+
+// newestLanding returns the newest landed measurement baseline keeps of any machine.
+// Among those that landed together it takes that of host.
+// It reports false when baseline keeps none.
+func newestLanding(baseline gateslot.TierBaseline, host string) (gateslot.LandedCost, bool) {
+	newest, found := baseline.Landed[host]
+	for _, other := range slices.Sorted(maps.Keys(baseline.Landed)) {
+		if landed := baseline.Landed[other]; !found || landed.LandedAt.After(newest.LandedAt) {
+			newest, found = landed, true
+		}
+	}
+	return newest, found
+}
+
+// unkeptFigure returns the count of measure in baseline, one a rise names, as a landing's figure.
+// That landing is later than every one baseline keeps a measurement of, and raised the count past the newest of them.
+// It reports false when no such landing set the count or baseline keeps no measurement.
+// It also reports false for a CPU time and for a count that grows with the tests' time.
+// host is the machine whose kept measurement wins among those that landed together.
+func unkeptFigure(baseline gateslot.TierBaseline, host, measure string) (gateslot.LandedFigure, bool) {
+	if measure == gateslot.CPUMeasure {
+		return gateslot.LandedFigure{}, false
+	}
+	count := costCountNamed(measure)
+	if count.timed {
+		return gateslot.LandedFigure{}, false
+	}
+	source := count.source(baseline.CountsSource)
+	newest, found := newestLanding(baseline, host)
+	value := count.of(baseline.Counts)
+	if source == nil || source.Commit == "" || !found || !baseline.Updated.After(newest.LandedAt) || value <= count.of(newest.Counts) {
+		return gateslot.LandedFigure{}, false
+	}
+	return gateslot.LandedFigure{FigureSource: *source, Value: value}, true
 }
 
 // lacksCommit reports whether the parent branch holds commit and HEAD of the worktree under test lacks it.

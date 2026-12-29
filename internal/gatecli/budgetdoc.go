@@ -116,6 +116,7 @@
 // With no such figure recorded, the line says how the parent branch's session measures one.
 // It fails the run as a budget finding does, and the budget line names its package too.
 // A baseline names the landing commit that last lowered its counts, and each machine's CPU time.
+// A later landing that raises the counts past their noise and lowers none drops the name of the counts.
 // A branch may lack the commit that lowered a figure it rose past.
 // Such a branch may still run the costlier tests that landing replaced.
 // One that lacks a newest landing whose figure a rise is within the allowance of has not merged what it measured.
@@ -124,14 +125,17 @@
 // The budget line names such packages in a `baselines behind` clause.
 // An untouched package past its baseline passes with a notice line on stderr.
 // So does a rise of a touched one that earlier landings made:
-// the change adds no more to the figure of the newest landing HEAD holds than the allowance lets it add to the baseline.
-// Bound: landings that each add less than the allowance raise a package's cost step by step, with only that notice.
+// it is within an allowance over the figure of the newest landing HEAD holds.
+// That allowance is the larger of the one over the baseline and the one the ratchet allows over that figure.
+// So is a count of a later landing that the record holds only as the baseline, such as one measured on a held farm.
+// Bound: landings that each add less than the allowance raise a package's cost, and its baseline, step by step.
 // The record keeps a few landings per machine, so a newer one the branch lacks does not hide that figure.
 // A landing older than one a machine's full history may have dropped is not read.
 // The measure may always stand above that landing's figure by its noise, the count's floor or the second of CPU time.
 // A `finalize` call keeps what its runs measured under the git tree it ran on, in its task's pending measurement.
-// The task's landing folds what was measured on the tree that landed into the baselines,
-// so a baseline follows its package down.
+// The task's landing folds what was measured on the tree that landed into the baselines.
+// The baselines of the processes, git calls and tmux servers become what it measured, higher or lower.
+// Those of the sleep and CPU time only follow down, since load on a machine raises both.
 // A call that fails still keeps the packages that passed in it.
 // A landing may follow once the failed tests alone have passed again.
 // A call whose passes were carried from a tree that differs by inert files or formatting alone keeps that tree's figures.
@@ -142,7 +146,8 @@
 // A package whose tests always skip so on a host gets no baseline from it,
 // and a raise of it drops a baseline that no landing on that host sets again.
 // A run that skipped watched tests keeps nothing.
-// `lym gate baseline raise <package>... --reason <why>` is the one way up: it records the rise for the worktree's task.
+// `lym gate baseline raise <package>... --reason <why>` lets a change past its baseline land:
+// it records the rise for the worktree's task.
 // That task's landing sets the packages' baselines again, once no other task's rise of them is left.
 // While the rise holds, the test count check passes the packages too,
 // in that task's calls and on a batch's chain commit.
