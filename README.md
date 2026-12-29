@@ -206,3 +206,18 @@ a set of Claude Code skills and Python tools, which drew on:
 - [claude-code-plugins](https://github.com/motlin/claude-code-plugins) (Craig Motlin)
 - Autoboard (Willie Tran), the largest inspiration; its repository has since been removed
 - [skills](https://github.com/mattpocock/skills) (Matt Pocock)
+
+LoomYard has since taken ideas from others too:
+
+- **Matt Pocock's skills**, again: in most languages it knows,
+  `lym` checks that a bug fix comes with a test that fails without the fix.
+- **[energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer)** (Dag Brattli):
+  C# reviews look for parameters a caller could swap by mistake.
+- **Boris Cherny**, who created Claude Code: regular jobs on LoomYard's own board fix flaky tests and check old docs.
+- **[Published experiments](docs/research/goal-driven-research.md)** with agents that work alone for hours,
+  among them Anthropic's and Cursor's: they were studied before projects could work towards a goal.
+- **[Tools with a similar view](docs/research/gui-contents-research.md#what-comparable-tools-show)**,
+  such as GitHub Actions, GitLab, LangSmith and Temporal: they shaped the hub view.
+
+The [survey reports](docs/research/README.md#survey--ideas-from-outside-projects) tell more,
+also of what was turned down.
