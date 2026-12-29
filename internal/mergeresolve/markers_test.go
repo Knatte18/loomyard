@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestScanUnresolved(t *testing.T) {
+func TestScanMarked(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -20,7 +20,6 @@ func TestScanUnresolved(t *testing.T) {
 		asDirectory bool
 		absent      bool
 		want        []string
-		wantErr     bool
 	}{
 		{name: "ours marker", content: "<<<<<<< HEAD\nmine\n", want: []string{"f.txt"}},
 		{name: "middle marker", content: "=======\n", want: []string{"f.txt"}},
@@ -28,8 +27,8 @@ func TestScanUnresolved(t *testing.T) {
 		{name: "mid-line marker passes", content: "note: this line mentions <<<<<<< HEAD only in passing\nordinary content\n"},
 		{name: "marker after a line of several MiB", content: strings.Repeat("a", 3<<20) + "\n<<<<<<< HEAD\nmine\n", want: []string{"f.txt"}},
 		{name: "mid-line marker in a line of several MiB passes", content: "a" + strings.Repeat("=", 3<<20) + "\nordinary content\n"},
-		{name: "deleted file is resolved", absent: true},
-		{name: "read error is a genuine failure", asDirectory: true, wantErr: true},
+		{name: "absent file holds no marker", absent: true},
+		{name: "a path that is no regular file holds no marker", asDirectory: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,12 +45,12 @@ func TestScanUnresolved(t *testing.T) {
 				}
 			}
 
-			unresolved, err := scanUnresolved(dir, []string{"f.txt"})
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("scanUnresolved() error = %v; want error = %v", err, tt.wantErr)
+			marked, err := scanMarked(dir, []string{"f.txt"})
+			if err != nil {
+				t.Fatalf("scanMarked() error = %v; want nil", err)
 			}
-			if len(unresolved) != len(tt.want) || (len(tt.want) == 1 && unresolved[0] != tt.want[0]) {
-				t.Errorf("scanUnresolved() = %v; want %v", unresolved, tt.want)
+			if len(marked) != len(tt.want) || (len(tt.want) == 1 && marked[0] != tt.want[0]) {
+				t.Errorf("scanMarked() = %v; want %v", marked, tt.want)
 			}
 		})
 	}

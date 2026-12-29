@@ -4,7 +4,7 @@
 Finalize fixes its own merge and test failures with the merge fixer.
 A parent that moved, a conflict or a large merge does not send a task run back:
 Finalize merges the parent in place, resolves a conflict and gates the merged tree.
-A conflict whose two sides ask for different results halts it, since you decide which holds.
+A conflict the conflict session cannot settle halts it, such as one whose two sides ask for different results, since you decide which holds.
 
 A landing halt reaches you with the status marked `hand_back`.
 Never answer one with a goto to Plan-Bouncer.
@@ -22,7 +22,8 @@ Never answer one with a goto to Plan-Bouncer.
   Fix the tests on the parent branch with a task of their own, or on the task branch,
   then run `lym loom resume` in the task worktree; a resume with nothing fixed halts again.
   A reason saying the tests got no verdict on the parent commit needs only the resume.
-- **An open conflict with the parent:** the reason names what the task and the parent branch each ask for.
+- **An open conflict with the parent:** the reason gives the conflict session's account:
+  what the task and the parent branch each ask for, or what it could not find out or lacked.
   Nothing was merged.
   Decide which result holds and take the way forward the reason names.
 - **An undecodable attempt record:** remove that record by the path the reason names, which grants the entry a fresh cap.

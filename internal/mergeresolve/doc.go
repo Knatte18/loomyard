@@ -5,12 +5,20 @@
 // and a conflicting merge then aborts and reports stuck, with no session.
 //
 // A conflict counts as resolved only when no conflict marker remains in the conflicted paths;
-// the session's own claim of success never decides.
-// A session hands back a conflict whose sides ask for different results by naming both in its report.
+// for a path that held marker lines, the session's own claim of success never decides.
+// Git leaves no marker in a binary file both sides changed, nor in a file one side deleted and the other changed.
+// `Resolve` notes such paths before the first session and names them in the prompt,
+// and each stays unresolved until a session's report states what it chose for it.
+// That the file is unchanged or gone proves nothing, since either can be the right resolution or one nobody made.
+// A choice the worktree contradicts settles nothing: deleted for a path that exists, or edited for an absent one.
+// A retry is told only the paths still unresolved.
+// A session hands back a conflict it cannot settle by naming it in its report.
+// Such a conflict has sides that ask for different results.
+// Or the session cannot find out what the other side did, or the result needs content the worktree lacks.
 // `Resolve` then aborts the merge with no retry, and `Result.HandedBack` tells that stuck verdict from the others.
 // Staging and concluding a merge cannot be undone,
 // so every exit before the merge concludes aborts it and reports stuck.
-// A scan still dirty after the last retry aborts the merge and reports stuck instead of concluding it.
+// A path still unresolved after the last retry aborts the merge and reports stuck instead of concluding it.
 //
 // `Resolve` takes the source branch and a tip.
 // An empty tip merges the source branch by name.

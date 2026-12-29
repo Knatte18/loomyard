@@ -83,7 +83,7 @@ func mergeInEnding(ctx context.Context, deps Deps, merge mergeresolve.Result) *e
 	}
 	wayForward := "settle the conflict on the task branch, then `lym loom resume`"
 	if deps.EscalateJudgedFirst {
-		wayForward = "record which result holds with `lym loom decision add` in the task worktree, then `lym loom resume`, whose conflict session reads it in the decision record"
+		wayForward = "record which result holds with `lym loom decision add` in the task worktree, then `lym loom resume`, whose conflict session reads it in the decision record; when the result needs content the task worktree lacks, such as the parent branch's version of a binary file, settle the conflict on the task branch, then `lym loom resume`"
 	}
 	return landingHalt(ctx, finalizeName, HaltOpenConflict, LandingStopPrefix+merge.Reason+"; way forward: "+wayForward)
 }

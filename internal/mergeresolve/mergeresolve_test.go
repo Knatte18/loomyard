@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,7 +105,7 @@ func (f *fakeMergeSurface) indexOf(name string) int {
 
 // conflictStencilFixture is a minimal, valid conflict stencil carrying exactly the markers
 // that a conflict spec fills.
-const conflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nRecord: {{.decision_record_path}}\nHeading: {{.open_conflict_heading}}\nReport: {{.report_path}}\n"
+const conflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nMarkerless:\n{{.markerless_paths}}\nChoices: {{.markerless_choices}}\n\nRecord: {{.decision_record_path}}\nHeading: {{.open_conflict_heading}}\nReport: {{.report_path}}\n"
 
 // newTestDeps returns a Deps wired against fake, shuttle, and a fresh worktree/scratch/stencils
 // directory tree under t.TempDir(), with the conflict stencil fixture seeded.
@@ -208,15 +209,21 @@ func TestResolve_ConflictThenCleanScan_StagesThenConcludes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	paths := []string{"a.txt"}
+	paths := []string{"a.txt", "kept.bin"}
 	fake := &fakeMergeSurface{mergeInResult: fabriclayout.MergeResult{Conflicts: paths}}
 	deps := newTestDeps(t, fake, nil)
 	writeConflictedFixture(t, deps, "a.txt", conflictedContent)
+	// The underline is the file's own text, and no marker, also after the session.
+	writeConflictedFixture(t, deps, "kept.bin", "Title\n=======\none side\x00\n")
 
 	shuttle := &shedfake.MergeShuttle{
 		Results: []shuttleengine.Result{{Outcome: shuttleengine.OutcomeDone}},
 		DuringRun: func(callNumber int, spec shuttleengine.Spec) {
 			writeConflictedFixture(t, deps, "a.txt", resolvedContent)
+			report := "a.txt conflicted.\n\n- `kept.bin`: kept — the other side changed nothing the task needs\n"
+			if err := os.WriteFile(spec.OutputFiles[0], []byte(report), 0o644); err != nil {
+				t.Errorf("WriteFile(report): %v", err)
+			}
 		},
 	}
 	deps.Shuttle = shuttle
@@ -230,10 +237,10 @@ func TestResolve_ConflictThenCleanScan_StagesThenConcludes(t *testing.T) {
 		t.Fatalf("Resolve() error = %v; want nil", err)
 	}
 	if res.Outcome != OutcomeResolved {
-		t.Errorf("Resolve() outcome = %q; want %q", res.Outcome, OutcomeResolved)
+		t.Errorf("Resolve() outcome = %q (%s); want %q", res.Outcome, res.Reason, OutcomeResolved)
 	}
-	if len(fake.stagedPaths) != 1 || fake.stagedPaths[0] != "a.txt" {
-		t.Errorf("staged paths = %v; want [\"a.txt\"]", fake.stagedPaths)
+	if !slices.Equal(fake.stagedPaths, paths) {
+		t.Errorf("staged paths = %v; want %v", fake.stagedPaths, paths)
 	}
 	if !fake.calledAny("MergeContinue") {
 		t.Error("MergeContinue was never called")
@@ -251,8 +258,11 @@ func TestResolve_SessionThatSettlesNoMerge_AbortsStuckWithoutStaging(t *testing.
 	t.Parallel()
 
 	const handBack = "a.txt conflicts.\n\n## Open conflict\n\n- a.txt: the task asks for \"Welcome\",\n  the parent for \"Welcome back\".\n\n## b.txt\n\nNo merged text gives both.\n"
+	const longMarkers = "<<<<<<<< HEAD:task.txt\nmine\n========\ntheirs\n>>>>>>>> main:parent.txt\n"
 	tests := []struct {
 		name string
+		// start is what the merge leaves in the conflicted file.
+		start string
 		// content is what the session leaves in the conflicted file, and report its report; an empty report writes none.
 		content      string
 		report       string
@@ -260,10 +270,14 @@ func TestResolve_SessionThatSettlesNoMerge_AbortsStuckWithoutStaging(t *testing.
 		wantSessions int
 		wantInReason []string
 	}{
-		{name: "markers left by both sessions", content: conflictedContent, wantSessions: 2, wantInReason: []string{"a.txt"}},
-		{name: "untracked files", content: resolvedContent, untracked: []string{"new/one.go", "two.go"}, wantSessions: 1, wantInReason: []string{"new/one.go", "two.go"}},
-		{name: "a conflict handed back", content: conflictedContent, report: handBack, wantSessions: 1, wantInReason: []string{`the task asks for "Welcome", the parent for "Welcome back". ## b.txt No merged text gives both.; report: `}},
-		{name: "a conflict handed back with the markers removed", content: resolvedContent, report: handBack, wantSessions: 1, wantInReason: []string{`"Welcome back"`}},
+		{name: "markers left by both sessions", start: conflictedContent, content: conflictedContent, wantSessions: 2, wantInReason: []string{"a.txt"}},
+		{name: "markers longer than seven characters left by both sessions", start: longMarkers, content: longMarkers, report: "- `a.txt`: edited — holds both changes\n", wantSessions: 2, wantInReason: []string{"a.txt"}},
+		{name: "a markerless file changed with no choice reported", start: "one side\n", content: resolvedContent, report: "- `a.txt`: undecided\n- `a.txt.bak`: kept\n- `a.txt`: edited by both sides, undecided\n", wantSessions: 2, wantInReason: []string{"a.txt"}},
+		{name: "a markerless file reported deleted and left in place", start: "one side\n", content: "one side\n", report: "- `a.txt`: deleted — nothing reads it\n", wantSessions: 2, wantInReason: []string{"a.txt"}},
+		{name: "a heading underline is no conflict marker before the first session", start: "Title\n=======\nbody\n", content: resolvedContent, wantSessions: 2, wantInReason: []string{"a.txt"}},
+		{name: "untracked files", start: conflictedContent, content: resolvedContent, untracked: []string{"new/one.go", "two.go"}, wantSessions: 1, wantInReason: []string{"new/one.go", "two.go"}},
+		{name: "a conflict handed back", start: conflictedContent, content: conflictedContent, report: handBack, wantSessions: 1, wantInReason: []string{`the task asks for "Welcome", the parent for "Welcome back". ## b.txt No merged text gives both.; report: `}},
+		{name: "a conflict handed back with the markers removed", start: conflictedContent, content: resolvedContent, report: handBack, wantSessions: 1, wantInReason: []string{`"Welcome back"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -273,7 +287,7 @@ func TestResolve_SessionThatSettlesNoMerge_AbortsStuckWithoutStaging(t *testing.
 				untrackedFiles: tt.untracked,
 			}
 			deps := newTestDeps(t, fake, nil)
-			writeConflictedFixture(t, deps, "a.txt", conflictedContent)
+			writeConflictedFixture(t, deps, "a.txt", tt.start)
 			shuttle := &shedfake.MergeShuttle{RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
 				writeConflictedFixture(t, deps, "a.txt", tt.content)
 				if tt.report != "" {
@@ -696,7 +710,7 @@ func TestBuildConflictSpec_SkillsAndParentDirective(t *testing.T) {
 				deps.ConflictSpec = tt.conflictSpec
 			}
 
-			spec, err := buildConflictSpec(deps, []string{"a.txt"}, 1)
+			spec, err := buildConflictSpec(deps, ConflictPaths{All: []string{"a.txt"}}, 1)
 			if err != nil {
 				t.Fatalf("buildConflictSpec error = %v; want nil", err)
 			}

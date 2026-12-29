@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -29,8 +30,10 @@ const maxConflictAttempts = 2
 // A non-empty tip is the commit merged in place of source's own tip;
 // an empty tip merges source by name.
 //
-// A conflict counts as resolved only when no line of a conflicted file starts with a conflict marker,
+// A conflicted file with marker lines counts as resolved only when no line of it starts with a conflict marker,
 // whatever the session reports, since a concluded merge cannot be undone.
+// A conflicted file git left no marker in also needs the session's report to state what it chose for it,
+// and the file must not contradict that choice.
 func (r *Resolver) Resolve(ctx context.Context, source, tip string) (Result, error) {
 	if err := entryErr(ctx); err != nil {
 		return Result{}, err
@@ -93,11 +96,19 @@ func (r *Resolver) mergeInErrorResult(ctx context.Context, mergeErr error) (Resu
 
 // resolveConflicts runs at most a fixed number of conflict-resolution sessions over conflicts
 // and returns the merge's verdict.
-// A session's own claim of success is not trusted: the content of the conflicted files is verified.
+// For a path with marker lines a session's own claim of success is not trusted: the file's content is verified.
+// A path with no opening marker before the first session needs a stated choice.
+// It stays unresolved until a session's report states one that the worktree does not contradict.
+// Only an opening marker makes such a path marked afterwards, so a line of its own text is never taken for one.
 // A conflict the session hands back is trusted: the merge is aborted with no further session.
 func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Result, error) {
+	opened, err := scanOpened(r.deps.WorktreeRoot, conflicts)
+	if err != nil {
+		return Result{}, fmt.Errorf("mergeresolve: scan conflicts before the first session: %w", err)
+	}
+	open := ConflictPaths{All: conflicts, Markerless: pathsWithout(conflicts, opened)}
 	for attempt := 1; attempt <= maxConflictAttempts; attempt++ {
-		spec, err := buildConflictSpec(r.deps, conflicts, attempt)
+		spec, err := buildConflictSpec(r.deps, open, attempt)
 		if err != nil {
 			return Result{}, fmt.Errorf("mergeresolve: build conflict spec for attempt %d: %w", attempt, err)
 		}
@@ -118,37 +129,73 @@ func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Re
 		}
 
 		reportPath := spec.OutputFiles[0]
-		openConflict, handedBack, err := readOpenConflict(reportPath)
+		report, err := readReport(reportPath)
 		if err != nil {
 			return Result{}, fmt.Errorf("mergeresolve: conflict session report (attempt %d): %w", attempt, err)
 		}
-		if handedBack {
-			if openConflict == "" {
-				openConflict = "the session named neither side's wish"
-			}
-			res, err := r.abortAndStuck(ctx, fmt.Sprintf("the conflict session handed back a conflict that needs a decision: %s; report: %s", openConflict, reportPath))
-			res.HandedBack = err == nil
-			return res, err
+		if wishes, handedBack := openConflict(report); handedBack {
+			return r.handBack(ctx, wishes, reportPath)
 		}
 
-		unresolved, err := scanUnresolved(r.deps.WorktreeRoot, conflicts)
+		marked, err := scanResolution(r.deps.WorktreeRoot, conflicts, opened)
 		if err != nil {
 			return Result{}, fmt.Errorf("mergeresolve: scan conflict resolution (attempt %d): %w", attempt, err)
 		}
+		unsettled, err := unsettledPaths(report, r.deps.WorktreeRoot, open.Markerless)
+		if err != nil {
+			return Result{}, fmt.Errorf("mergeresolve: conflict session choices (attempt %d): %w", attempt, err)
+		}
 
-		if len(unresolved) == 0 {
+		if len(marked) == 0 && len(unsettled) == 0 {
 			return r.concludeResolved(ctx, conflicts, attempt)
 		}
 
 		if attempt == maxConflictAttempts {
-			return r.abortAndStuck(ctx, fmt.Sprintf("conflict markers still present after %d attempt(s) in: %s", attempt, strings.Join(unresolved, ", ")))
+			return r.abortAndStuck(ctx, unresolvedReason(attempt, marked, unsettled))
 		}
 		// The retry takes a fresh attempt number, so its report path differs from this attempt's
 		// and the retry is not refused for an output file that already exists.
+		open = ConflictPaths{All: slices.Concat(marked, pathsWithout(unsettled, marked)), Markerless: unsettled}
 	}
 
 	// Unreachable: the final attempt always returns from inside the loop.
 	return Result{}, fmt.Errorf("mergeresolve: resolveConflicts: exhausted attempts without a terminal result")
+}
+
+// handBack aborts the merge and returns the stuck verdict of a conflict a session handed back.
+// wishes is what the report at reportPath says of the conflict, and may be empty.
+func (r *Resolver) handBack(ctx context.Context, wishes, reportPath string) (Result, error) {
+	if wishes == "" {
+		wishes = "the session named neither side's wish"
+	}
+	res, err := r.abortAndStuck(ctx, fmt.Sprintf("the conflict session handed back a conflict that needs a decision: %s; report: %s", wishes, reportPath))
+	res.HandedBack = err == nil
+	return res, err
+}
+
+// unresolvedReason words the stuck reason for the paths still unresolved after the given number of sessions.
+// marked are the paths that hold a conflict marker.
+// unsettled are the markerless ones no report states a fitting choice for.
+func unresolvedReason(attempts int, marked, unsettled []string) string {
+	var causes []string
+	if len(marked) > 0 {
+		causes = append(causes, fmt.Sprintf("conflict markers still present after %d attempt(s) in: %s", attempts, strings.Join(marked, ", ")))
+	}
+	if len(unsettled) > 0 {
+		causes = append(causes, fmt.Sprintf("no choice that fits the worktree reported after %d attempt(s) for conflicted path(s) without markers: %s", attempts, strings.Join(unsettled, ", ")))
+	}
+	return strings.Join(causes, "; ")
+}
+
+// pathsWithout returns those of paths that are not in excluded, in their order.
+func pathsWithout(paths, excluded []string) []string {
+	var kept []string
+	for _, path := range paths {
+		if !slices.Contains(excluded, path) {
+			kept = append(kept, path)
+		}
+	}
+	return kept
 }
 
 // concludeResolved stages and concludes the merge whose conflicts the session numbered attempt resolved.

@@ -103,7 +103,8 @@ type Deps struct {
 	// EscalateJudgedFirst is the told decision whether a merge fixer's escalate halts with `EscalateStopPrefix`,
 	// so the arbiter judges it before the orch, or with `LandingStopPrefix` as a hand-back.
 	// It is true where the arbiter has a decision verb to settle the escalation.
-	// It also decides an open conflict's way forward: a recorded decision when set, else an edit of the task branch.
+	// It also decides an open conflict's way forward.
+	// When set it is a recorded decision, or an edit of the task branch for content the task lacks; else it is the edit.
 	EscalateJudgedFirst bool
 
 	// OpenFabric opens the fabric over the task worktree's own pair.

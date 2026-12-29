@@ -58,7 +58,7 @@ const (
 	HaltRemoteMoved HaltKind = "remote-moved"
 	// HaltEscalate is a merge fixer's escalate on a run whose Deps.EscalateJudgedFirst is unset, so no arbiter judges it.
 	HaltEscalate HaltKind = "escalate"
-	// HaltOpenConflict is a merge of the parent whose two sides ask for different results, which needs a decision.
+	// HaltOpenConflict is a merge of the parent with a conflict handed back, which needs a decision or missing content.
 	HaltOpenConflict HaltKind = "open-conflict"
 	// HaltAttemptRecord is a fixer attempt record that does not decode.
 	HaltAttemptRecord HaltKind = "attempt-record"

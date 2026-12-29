@@ -60,7 +60,7 @@ type Deps struct {
 	// Shuttle is the seam this package spawns a fresh conflict-resolution session through.
 	Shuttle Shuttle
 	// WorktreeRoot is the absolute root the conflicted paths from the merge seam are relative to.
-	// The marker scan reads files under it.
+	// The marker scan and the check of each stated choice read files under it.
 	WorktreeRoot string
 	// ScratchDir is the absolute scratch directory the conflict-resolution report is written into.
 	// The caller creates it before every write into it.
@@ -108,8 +108,9 @@ type Result struct {
 	// that is left to the caller, which knows its own name and scratch path conventions.
 	Reason string
 	// HandedBack reports whether the session handed the conflict back for a decision.
-	// It does so when no merged text gives both sides what they asked for.
-	// Reason then holds what each side asked for.
+	// It does so for a conflict whose sides ask for results no merged text gives both.
+	// It does so too when it cannot find out what the other side did, or lacks content the right result needs.
+	// Reason then holds what the session said of the conflict.
 	HandedBack bool
 	// AlreadyUpToDate reports whether the merge was a no-op.
 	// That happens when the pair was already ahead of source.

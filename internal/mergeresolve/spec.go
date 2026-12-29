@@ -27,28 +27,20 @@ const ConflictRole = "conflict"
 // The attempt number and ".md" follow it.
 const reportNamePrefix = "conflict-resolution-r"
 
-// buildConflictSpec builds the shuttleengine.Spec for one conflict-resolution attempt.
-// attempt is the number of the session: 1 for the first try, 2 for the retry.
-// paths are the worktree-relative conflicted paths the session is told to resolve.
-//
-// The prompt comes from a stencil, never a Go string literal, per the Stencil Ownership Invariant.
-// It is rendered for the engine deps.Shuttle resolves the model choice to.
-//
-// OutputFiles names exactly one fresh, absolute path: the resolution report at
-// <ScratchDir>/<reportNamePrefix><attempt>.md.
-// The entry must be absolute, because a relative one resolves against a worktree root,
-// and on an anchored layout that root is not this scratch directory's parent,
-// so the report would land in the wrong directory.
-// It must differ per attempt (r1, r2), because the spec validator rejects an entry that already exists on disk,
-// so a retry that reused the first attempt's path would fail before the session started.
-// It must never be a conflicted path: those exist on disk, so the validator would reject them,
-// and the pre-run archive step would archive the files that need resolving.
-//
-// buildConflictSpec also creates ScratchDir with os.MkdirAll, because a told directory may not exist yet.
-// Creating a told directory is legal under the Told-Geometry Invariant; deriving one is not.
-//
-// The spec runs in the landing segment, because the session resolves a merge while the run lands.
-func buildConflictSpec(deps Deps, paths []string, attempt int) (shuttleengine.Spec, error) {
+// ConflictPaths are the worktree-relative conflicted paths one session is told to resolve.
+type ConflictPaths struct {
+	// All holds every path the session resolves.
+	All []string
+	// Markerless holds those of All that git left no conflict marker in.
+	Markerless []string
+}
+
+// buildConflictSpec returns the spec of the session numbered attempt, which resolves paths.
+// attempt is 1 for the first try and one higher for each retry.
+// The spec's one output file is the session's resolution report.
+// Its path is absolute, lies in the scratch directory and differs per attempt.
+// The scratch directory exists afterwards.
+func buildConflictSpec(deps Deps, paths ConflictPaths, attempt int) (shuttleengine.Spec, error) {
 	choice, err := shuttleengine.ResolveModelChoice(deps.ConflictSpec, deps.Registry)
 	if err != nil {
 		return shuttleengine.Spec{}, fmt.Errorf("mergeresolve: buildConflictSpec: conflict model-spec: %w", err)
@@ -81,11 +73,11 @@ func buildConflictSpec(deps Deps, paths []string, attempt int) (shuttleengine.Sp
 	}, nil
 }
 
-// RenderConflictPrompt renders the conflict-resolution prompt for the worktree-relative conflicted paths.
+// RenderConflictPrompt renders the conflict-resolution prompt for paths.
 // The session writes its resolution report to reportPath.
 // The edit directive in it is the copy for the named engine, so the prompt suits the engine the session runs on.
 // It reads the stencils from deps.StencilsDir and needs no shuttle.
-func RenderConflictPrompt(deps Deps, paths []string, reportPath, engine string) (string, error) {
+func RenderConflictPrompt(deps Deps, paths ConflictPaths, reportPath, engine string) (string, error) {
 	template, err := stencilstore.ReadForEngine(deps.StencilsDir, engine, conflictStencilName)
 	if err != nil {
 		return "", err
@@ -98,8 +90,14 @@ func RenderConflictPrompt(deps Deps, paths []string, reportPath, engine string) 
 	if err != nil {
 		return "", err
 	}
+	markerless := "None: every listed path holds marker lines."
+	if len(paths.Markerless) > 0 {
+		markerless = renderConflictedPaths(paths.Markerless)
+	}
 	prompt, err := stencil.Fill(template, map[string]string{
-		"conflicted_paths":         renderConflictedPaths(paths),
+		"conflicted_paths":         renderConflictedPaths(paths.All),
+		"markerless_paths":         markerless,
+		"markerless_choices":       fmt.Sprintf("`%s`, `%s` or `%s`", choiceKept, choiceEdited, choiceDeleted),
 		"decision_record_path":     deps.DecisionRecordPath,
 		"open_conflict_heading":    openConflictHeading,
 		"report_path":              reportPath,

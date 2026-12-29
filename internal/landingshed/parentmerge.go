@@ -247,7 +247,7 @@ func mergeTipIn(ctx context.Context, deps Deps, producer, tip string, refuseConf
 		leftovers.dropBase(producer)
 		if merge.HandedBack {
 			// The caller puts its own full stop after the reason.
-			return "", merge.Reason + "; way forward: record which result holds with `lym loom decision add` in the task worktree, or with `lym loom decision rule --by parent` once the task's scope is closed, then `lym loom resume`, whose conflict session reads it in the decision record", nil
+			return "", merge.Reason + "; way forward: record which result holds with `lym loom decision add` in the task worktree, or with `lym loom decision rule --by parent` once the task's scope is closed, then `lym loom resume`, whose conflict session reads it in the decision record; when the result needs content the task worktree lacks, such as the parent branch's version of a binary file, settle the conflict on the task branch, then `lym loom resume`", nil
 		}
 		return "", merge.Reason, nil
 	}

@@ -384,7 +384,7 @@ func buildConflict(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 		DecisionRecordPath: standInPath(env, "decision-record.md"),
 		ParentName:         env.ParentName,
 	},
-		[]string{"conflicted.txt"}, standInPath(env, "conflict-report.md"), engine)
+		mergeresolve.ConflictPaths{All: []string{"conflicted.txt"}}, standInPath(env, "conflict-report.md"), engine)
 	if err != nil {
 		return shuttleengine.Spec{}, err
 	}

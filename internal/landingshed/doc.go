@@ -30,7 +30,8 @@
 //
 // A merge or test failure at Finalize ends in the merge fixer or a halt to the orch,
 // and Finalize never sends the run back to an earlier row.
-// A merge conflict whose two sides ask for different results halts to the orch with both named, and nothing is merged.
+// A merge conflict the conflict session cannot settle halts to the orch with the session's account.
+// Two sides that ask for different results make such a conflict, and nothing is merged.
 // The resumed run merges again, and its conflict session reads the decision in the decision record.
 // The task worktree must be clean before and after each merge and after the verify,
 // so nothing uncommitted is merged over or reviewed.

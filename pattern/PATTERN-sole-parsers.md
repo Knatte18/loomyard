@@ -15,7 +15,8 @@ A consumer of a format reads only the model its sole parser returns.
 - The lens report's outcome: `internal/lensreport`.
 - The burler review file and the fixer-report frontmatter: `internal/burlerengine`.
 - The merge fixer's report and the fix review's report: `internal/landingshed`.
-- The conflict session's report, of which only the open-conflict section is read: `internal/mergeresolve`.
+- The conflict session's report, of which only the open-conflict section
+  and the choices for conflicted paths without markers are read: `internal/mergeresolve`.
 - Bridge envelope: `internal/slackengine`.
 - The Bouncer's verification file: `internal/shedadapters`, through `parseVerification`.
 - A review segment's hard-cap grant: `internal/shedadapters`, through `ReadHardCapGrant`,

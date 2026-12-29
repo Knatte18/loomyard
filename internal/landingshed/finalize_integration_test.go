@@ -266,8 +266,10 @@ func TestFinalize_OverRealHub(t *testing.T) {
 	// Every pair forks from the prime, so each holds the directory proj, whose own rules ignore its build output.
 	writeWithParents(t, filepath.Join(h.PrimeWorktree(), "proj", ".gitignore"), "bin/\nobj/\n")
 	writeWithParents(t, filepath.Join(h.PrimeWorktree(), "proj", "src.txt"), "source\n")
-	gitkit.Git(t, h.PrimeWorktree(), "add", "-f", "proj")
-	gitkit.Git(t, h.PrimeWorktree(), "commit", "-q", "-m", "add proj")
+	writeWithParents(t, filepath.Join(h.PrimeWorktree(), "both.bin"), "base\x00\n")
+	writeWithParents(t, filepath.Join(h.PrimeWorktree(), "gone.txt"), "a file the parent deletes\n")
+	gitkit.Git(t, h.PrimeWorktree(), "add", "-f", "proj", "both.bin", "gone.txt")
+	gitkit.Git(t, h.PrimeWorktree(), "commit", "-q", "-m", "add proj, both.bin and gone.txt")
 	// A push of a pair starts a git process to list the commits its parent has not pushed, so the prime owes none.
 	gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "origin", "HEAD")
 	hubforge.AddPair(t, h, "parent")
@@ -294,13 +296,20 @@ func TestFinalize_OverRealHub(t *testing.T) {
 }
 
 // stepSquashesAResolvedConflict lands a task whose code conflicts with the parent's.
-// The first call's session hands the conflict back, and the second call's resolves it.
+// Git leaves no marker in two of the conflicts: a binary file both changed, and a file the parent deleted.
+// The first call's session hands the conflict back, the second call's sessions say nothing of those two,
+// and the third call's session resolves every conflict.
 // The records side is no merge participant, so a file only the task's records hold must not reach the parent's.
 func stepSquashesAResolvedConflict(t *testing.T, h *hubforge.Hub) {
 	hubforge.AddPair(t, h, "task")
 	taskCode, parentCode, parentRecords := h.PairCodeWorktree("task"), h.PairCodeWorktree("parent"), h.PairRecordsSibling("parent")
 	gitkit.CommitFile(t, taskCode, "conflict.txt", "task content\n", "task: add conflict.txt")
 	gitkit.CommitFile(t, parentCode, "conflict.txt", "parent content\n", "parent: add conflict.txt")
+	gitkit.CommitFile(t, taskCode, "both.bin", "task\x00\n", "task: change both.bin")
+	gitkit.CommitFile(t, parentCode, "both.bin", "parent\x00\n", "parent: change both.bin")
+	gitkit.CommitFile(t, taskCode, "gone.txt", "a file the task changes\n", "task: change gone.txt")
+	gitkit.Git(t, parentCode, "rm", "-q", "gone.txt")
+	gitkit.Git(t, parentCode, "commit", "-q", "-m", "parent: delete gone.txt")
 	gitkit.CommitFile(t, h.PairRecordsSibling("task"), "task-note.txt", "task records note\n", "task: add task-note.txt")
 	parentRecordsBefore := gitkit.RevParse(t, parentRecords, "HEAD")
 	deps := realHubDeps(t, h, "task")
@@ -322,7 +331,20 @@ func stepSquashesAResolvedConflict(t *testing.T, h *hubforge.Hub) {
 		t.Errorf("task head = %s after a conflict handed back; want it unmoved at %s", got, taskBefore)
 	}
 
-	shuttle := resolutionShuttle(taskCode, "resolved content\n", "conflict.txt")
+	deps.Shuttle = resolutionShuttle(taskCode, "resolved content\n", "conflict.txt")
+	requireStuckAndParentUnmoved(t, h, deps, "both.bin", "gone.txt")
+
+	resolving := resolutionShuttle(taskCode, "resolved content\n", "conflict.txt", "both.bin")
+	shuttle := &shedfake.MergeShuttle{RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
+		if err := os.Remove(filepath.Join(taskCode, "gone.txt")); err != nil {
+			return shuttleengine.Result{}, err
+		}
+		report := "- `both.bin`: edited — holds both changes\n- `gone.txt`: deleted — nothing reads it\n"
+		if err := os.WriteFile(spec.OutputFiles[0], []byte(report), 0o644); err != nil {
+			return shuttleengine.Result{}, err
+		}
+		return resolving.Run(spec)
+	}}
 	deps.Shuttle = shuttle
 
 	requireRealDone(t, deps)
@@ -337,10 +359,13 @@ func stepSquashesAResolvedConflict(t *testing.T, h *hubforge.Hub) {
 			t.Errorf("conflict session Skills = %v; want %v", shuttle.Specs[0].Skills, want)
 		}
 	}
-	codeContent, err := os.ReadFile(filepath.Join(parentCode, "conflict.txt"))
-	if err != nil || string(codeContent) != "resolved content\n" {
-		t.Errorf("parent code conflict.txt = %q, %v; want the resolved content", codeContent, err)
+	for _, name := range []string{"conflict.txt", "both.bin"} {
+		codeContent, err := os.ReadFile(filepath.Join(parentCode, name))
+		if err != nil || string(codeContent) != "resolved content\n" {
+			t.Errorf("parent code %s = %q, %v; want the resolved content", name, codeContent, err)
+		}
 	}
+	requirePresence(t, parentCode, false, "gone.txt")
 	requirePresence(t, parentRecords, false, "task-note.txt")
 	if got := gitkit.RevParse(t, parentRecords, "HEAD"); got != parentRecordsBefore {
 		t.Errorf("parent records HEAD = %q; want it unmoved at %q", got, parentRecordsBefore)
