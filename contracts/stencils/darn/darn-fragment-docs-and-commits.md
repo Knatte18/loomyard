@@ -4,7 +4,8 @@
      It declares no marker. -->
 
 4. Update, in the same commits as the code, the docs the change makes stale: the package doc of each package whose behavior changes, `doc.go` for a Go package;
-   the repository's overview doc when a module table or execution stack it shows changes;
+   the repository's overview doc only where the change makes it wrong, or adds or removes a module it lists,
+   since what a module does goes in its package doc and never in the overview;
    and, when the repository has a `PATTERN.md`, its entry for a cross-cutting invariant the change changes,
    or adds when the new entry passes the bar the constraints in this prompt name.
    An entry of `PATTERN.local.md` takes no commit: ask your parent to record its change in the decision record, and with no parent give the entry's new text in the change description, for the operator to write with `lym heddle set` once the task has landed.

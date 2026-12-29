@@ -160,7 +160,9 @@ producers:
             extend it with the behaviour the review surfaced and keep its coverage check green in the same change;
             with no such file, creating one is not required.
             Update the module's package doc in the same commit as the fix,
-            and the repository's overview doc and `PATTERN.md` too, where it has them, when invariants or the module table move.
+            and `PATTERN.md` too, where the repository has one, when invariants move.
+            Edit the repository's overview doc only where the fix makes it wrong:
+            what a module does goes in its package doc and never in the overview.
         fix-scope: source
         # The round fixes code, so its seat loads the hub's language skills after its own.
         # A run narrows them to the languages its task touches.
