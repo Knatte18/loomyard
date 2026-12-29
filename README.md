@@ -1,8 +1,16 @@
 # LoomYard
 
-LoomYard lets many AI agents work on your project at once, each on a task of its own.
-You say what you want; agents plan, write and review it, and the finished change lands in your git repository.
-It works for code in any language, and for text.
+LoomYard is a multi-agent orchestration system for projects kept in git, software or text.
+You say what you want done, and it takes the task from there to a finished change merged into your project.
+
+You mostly talk to one agent, the orch, which oversees many others.
+Each task gets agents of its own, which discuss, plan, write and review the change as the task needs,
+and many tasks are worked on at once.
+
+The agents are [Claude Code](https://claude.ai/code) sessions, and some of them can run on OpenAI Codex instead.
+They work on code in any language, and on text with no code at all.
+Go, .NET, Python, TypeScript and Rust [get more checks](docs/languages/README.md#another-language-or-no-code),
+such as a plan's symbols looked up in the code.
 
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
@@ -22,8 +30,6 @@ You choose whether it goes through a pull request, which you comment on and appr
 - **Work that survives a crash.** A stopped run goes on from the step it had reached.
 - **Tests spread over your machines.** The [gate farm](#your-machines-together) runs them where they finish first.
 - **Mail between your machines.** The orchs, your main agents, write to each other over a direct link or Slack.
-
-The agents are [Claude Code](https://claude.ai/code) sessions, and some of them can run on OpenAI Codex instead.
 
 ## Whom you talk to
 
