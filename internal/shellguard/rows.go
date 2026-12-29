@@ -6,6 +6,7 @@ package shellguard
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -366,7 +367,7 @@ func notWordFrom(wordBreakers string, suffixes []string, firstExcluded string) s
 	excluded := bracketBody(wordBreakers, string(letters), firstExcluded)
 	alternatives := []string{`[^` + excluded + `][^` + wordBreakers + `]*`}
 	for _, letter := range letters {
-		alternatives = append(alternatives, string(letter)+notWordFrom(wordBreakers, children[letter], ""))
+		alternatives = append(alternatives, regexp.QuoteMeta(string(letter))+notWordFrom(wordBreakers, children[letter], ""))
 	}
 	group := `(` + strings.Join(alternatives, "|") + `)`
 	if !terminal && firstExcluded == "" {
@@ -489,6 +490,7 @@ func Rows(foreground string, refuseRaw []string, stray StrayLymDirs, languages l
 		rows = append(rows, foreignScriptRows(languages, hub)...)
 	}
 	rows = append(rows, readOnlyRows()...)
+	rows = append(rows, forkTargetRow())
 	if stray.Root != "" {
 		rows = append(rows, strayLymDirsRow(stray))
 	}

@@ -229,6 +229,14 @@ func repositoryRoot(workDir string) (string, error) {
 // The item is keyed to this engine alone, since it guards an input field of Claude Code's Agent tool.
 const agentWorktreeDenyKey = "agent-worktree-deny"
 
+// editTrailingSpaceDenyKey is the guard key of the deny on an edit whose old or new text ends on a space.
+// The item is keyed to this engine alone, since it guards two input fields of Claude Code's edit tools.
+const editTrailingSpaceDenyKey = "edit-trailing-space-deny"
+
+// forkEditDenyKey is the guard key of the deny on a fork's use of the edit tools.
+// The item is keyed to this engine alone, since it guards the file-writing tools of Claude Code.
+const forkEditDenyKey = "fork-edit-deny"
+
 // readOnlyEditDenyKey is the guard key of the deny on an edit of any file but the run's output files.
 // The item is keyed to this engine alone, since it guards the file-writing tools of Claude Code.
 const readOnlyEditDenyKey = "read-only-edit-deny"
@@ -246,17 +254,27 @@ func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, language
 			Proof: command,
 		}
 	}
-	claudeKeys := map[string]string{steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey, steerAgentWorktreeDeny: agentWorktreeDenyKey}
+	claudeKeys := map[string]string{
+		steerAskUserQuestionDeny:   shuttleengine.QuestionDenyKey,
+		steerAgentWorktreeDeny:     agentWorktreeDenyKey,
+		steerEditTrailingSpaceDeny: editTrailingSpaceDenyKey,
+		steerForkEditDeny:          forkEditDenyKey,
+	}
 	var candidates []manifestCandidate
 	for _, deny := range claudeDenies() {
 		candidate := guard(claudeKeys[deny.steer], deny.command)
-		if deny.steer == steerAgentWorktreeDeny {
+		if deny.steer != steerAskUserQuestionDeny {
 			candidate.Item.Engine = engineName
 		}
 		candidates = append(candidates, candidate)
 	}
 	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray, languages, hub...) {
-		candidates = append(candidates, guard(row.Name, renderShellGuard(row, lymPath).command))
+		candidate := guard(row.Name, renderShellGuard(row, lymPath).command)
+		// Only Claude Code's payload is known to mark a fork's call, so no other engine installs the row.
+		if row.Switch == shellguard.SwitchForkTarget {
+			candidate.Item.Engine = engineName
+		}
+		candidates = append(candidates, candidate)
 	}
 	readOnlyEdit := guard(readOnlyEditDenyKey, readOnlyEditDenyCommand(outputFiles))
 	readOnlyEdit.Item.Engine = engineName

@@ -85,26 +85,21 @@ func runsDir(prime *lymcwd.Location) string {
 
 // readBoard reads what the start and the settling of an action rest on.
 func readBoard(prime *lymcwd.Location) (actionengine.Reading, error) {
-	boardDir := fabriclayout.BoardDir(prime.HubPath)
-	tasks, err := boardengine.ReadTasks(boardDir)
+	board, err := boardengine.Read(fabriclayout.BoardDir(prime.HubPath))
 	if err != nil {
 		return actionengine.Reading{}, fmt.Errorf("read the board: %w", err)
-	}
-	owners, err := boardengine.ReadOwners(boardDir)
-	if err != nil {
-		return actionengine.Reading{}, err
 	}
 	here, err := machinename.ReadIdentity()
 	if err != nil {
 		return actionengine.Reading{}, err
 	}
-	_, frontOpen := fronttask.OpenFront(tasks, "")
+	_, frontOpen := fronttask.OpenFront(board.Tasks, "")
 	return actionengine.Reading{
-		Tasks: tasks, Dependencies: boardengine.DependenciesAt(boardDir, tasks), FrontOpen: frontOpen,
+		Tasks: board.Tasks, Dependencies: board.Waits(), FrontOpen: frontOpen,
 		// Every adopt hold holds every slug but an adopt's fix task, which is never an action.
-		AdoptHolds: len(owners.Holds) > 0,
+		AdoptHolds: len(board.Owners.Holds) > 0,
 		Machine:    here.Name,
-		IsHere:     func(machine string) bool { return !boardengine.OwnedElsewhere(machine, owners.Registry, here) },
+		IsHere:     func(machine string) bool { return !boardengine.OwnedElsewhere(machine, board.Owners.Registry, here) },
 	}, nil
 }
 
@@ -183,12 +178,7 @@ func pauseCovers(path, slug string) bool {
 
 // readStanding reads whether the run runID of the action slug may start its script.
 func readStanding(prime *lymcwd.Location, slug, runID string) (actionengine.Standing, error) {
-	boardDir := fabriclayout.BoardDir(prime.HubPath)
-	tasks, err := boardengine.ReadTasks(boardDir)
-	if err != nil {
-		return actionengine.Standing{}, err
-	}
-	owners, err := boardengine.ReadOwners(boardDir)
+	board, err := boardengine.Read(fabriclayout.BoardDir(prime.HubPath))
 	if err != nil {
 		return actionengine.Standing{}, err
 	}
@@ -196,14 +186,14 @@ func readStanding(prime *lymcwd.Location, slug, runID string) (actionengine.Stan
 	if err != nil {
 		return actionengine.Standing{}, err
 	}
-	action, running := boardengine.RunningAction(tasks)
+	action, running := boardengine.RunningAction(board.Tasks)
 	if !running || action.Slug != slug || action.ActionRun != runID {
 		return actionengine.Standing{Blocked: "the board no longer names this run"}, nil
 	}
 	standing := actionengine.Standing{Script: action.Script, Commit: action.OperatorReleaseCommit}
-	if front, open := fronttask.OpenFront(tasks, ""); open {
+	if front, open := fronttask.OpenFront(board.Tasks, ""); open {
 		standing.Blocked = fmt.Sprintf("the front task %s is open in the prime", front.Slug)
-	} else if hold, held := owners.HoldOf(slug); held {
+	} else if hold, held := board.Owners.HoldOf(slug); held {
 		standing.Blocked = fmt.Sprintf("an adopt by the machine %q holds the hub", hold.Machine)
 	} else if moving {
 		// The pull leaves the code behind under an anchor change,

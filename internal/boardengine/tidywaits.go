@@ -33,7 +33,7 @@ func (b *Board) CandidateWaits(beam string) ([]CandidateWait, error) {
 		return nil, err
 	}
 	pathsOf := b.expectedPaths()
-	bySlug, edges := tasksBySlug(tasks), NewDependencies(tasks).WaitEdges()
+	bySlug, edges := tasksBySlug(tasks), newDependencies(tasks).WaitEdges()
 	var candidates []CandidateWait
 	for _, link := range pathFreeLinks(tasks, pathsOf) {
 		task := bySlug[link.Task]
@@ -132,7 +132,7 @@ func (b *Board) checkTidyWaits(loaded, after []Task) error {
 	if !dropped {
 		return nil
 	}
-	if one, other, found := unorderedOverlap(after, NewDependencies(loaded).WaitEdges(), NewDependencies(after).WaitEdges(), b.vocab, pathsOf); found {
+	if one, other, found := unorderedOverlap(after, newDependencies(loaded).WaitEdges(), newDependencies(after).WaitEdges(), b.vocab, pathsOf); found {
 		return fmt.Errorf("the board-tidy agent %s cannot drop this wait, since it alone orders %q and %q, which overlap; %s", b.strandName, one, other, keep)
 	}
 	return nil

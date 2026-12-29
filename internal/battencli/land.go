@@ -100,7 +100,7 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 				return err
 			}
 			pruned, err := board.Prune(true)
-			logger.Info("battencli: land board prune", "slug", slug, "removed", pruned.Removed, "raddle_stores", pruned.RaddleStores)
+			logger.Info("battencli: land board prune", "slug", slug, "removed", pruned.Removed, "raddle_stores", pruned.RaddleStores, "dossier_reports", pruned.DossierReports)
 			return err
 		},
 		LandLock:        HubLock(LandLock(location)),

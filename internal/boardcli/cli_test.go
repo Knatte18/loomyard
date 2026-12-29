@@ -111,6 +111,7 @@ func TestCLI(t *testing.T) {
 		{"Promote_Refusals", stepPromote_Refusals},
 		{"Queue", stepQueue},
 		{"Raddle", stepRaddle},
+		{"Dossier", stepDossier},
 		{"TaskSessionFilesNotesOnly", stepTaskSessionFilesNotesOnly},
 		{"Rename", stepRename},
 		{"Prune", stepPrune},

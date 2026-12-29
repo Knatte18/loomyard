@@ -120,9 +120,13 @@
 //
 // The deny hooks and the notice are built from one deny list in settings.go.
 // Every row is a guardrail over static text and not a barrier.
-// The rows cover Agent calls with `isolation: "worktree"`, shell commands such as python, tmux, script and push,
+// One row covers Agent calls with `isolation: "worktree"`, and one edits whose old or new text ends on a space.
+// The others cover shell commands such as python, tmux, script and push,
 // and the prefixes the hub lists in `gate.refuse_raw`.
 // The spec's `DenyPublish` and `ReadOnly` add rows, and `AllowRawTmux` and `AllowPush` drop theirs.
+// The spec's `ForkTargetDir` adds two rows that refuse only a fork's calls:
+// every use of an edit tool, and a shell write outside a `.scratch` directory.
+// The session itself and its fresh subagents still write.
 // A change of `shuttle.deny_python` reaches running sessions, while a change of `gate.refuse_raw` does not.
 //
 // The session scope (scope.go, `claude.session_scope`) decides what a session loads besides lym's own text:

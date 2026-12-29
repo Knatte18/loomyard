@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ func TestForkAuditNamesOnlyWhatChangedWhileTheForksRan(t *testing.T) {
 	gitkit.Git(t, target, "init", "-b", "task")
 	gitkit.Git(t, target, "commit", "--allow-empty", "-m", "first")
 
-	record := RunState{RunID: "run-1", StrandGUID: guid, SessionID: "session-1", Outcome: runOutcomeRunning, OutputFiles: []string{output}}
+	record := RunState{RunID: "run-1", StrandGUID: guid, SessionID: "session-1", Outcome: runOutcomeRunning, OutputFiles: []string{output}, ForkTargetDir: target}
 	if err := saveRunState(runDir, record); err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +71,16 @@ func TestForkAuditNamesOnlyWhatChangedWhileTheForksRan(t *testing.T) {
 	}
 
 	await()
-	if audit, err := run.auditForks(engine); err != nil || audit.Target != nil {
+	engine.AuditForksResult = ForkAudit{Forks: []ForkReport{{WritePaths: []string{
+		output, filepath.Join(target, "review.lens-scope.md"), filepath.Join(target, ".scratch", "a.txt"),
+		filepath.Join(root, "outside.txt"), filepath.Join(target, "internal", "a.go"),
+	}}}}
+	audit, err := run.auditForks(engine)
+	if err != nil || audit.Target != nil {
 		t.Fatalf("auditForks() before any mark = target %+v, %v; want none", audit.Target, err)
+	}
+	if got := audit.Forks[0].TargetWritePaths; !slices.Equal(got, []string{"internal/a.go"}) {
+		t.Errorf("written paths in the target = %q; want internal/a.go alone", got)
 	}
 
 	start()
@@ -90,7 +99,7 @@ func TestForkAuditNamesOnlyWhatChangedWhileTheForksRan(t *testing.T) {
 	write(filepath.Join(target, "new.txt"))
 	start()
 	await()
-	if got := audited(); len(got.Changes) != 1 || !strings.Contains(got.Changes[0].What, "new.txt") || got.EndUnmarked {
+	if got := audited(); len(got.Changes) != 1 || !slices.Equal(got.Changes[0].Paths, []string{"new.txt"}) || got.EndUnmarked {
 		t.Errorf("target after a fork wrote new.txt = %+v; want that one change, kept by the second fork's mark", got)
 	}
 

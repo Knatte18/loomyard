@@ -150,15 +150,15 @@ func hubStartGuard(location *lymcwd.Location, slug string) startGuard {
 			return "", nil
 		},
 		GoalHold: func() (*boardengine.GoalHoldError, error) {
-			tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(location.HubPath))
+			board, err := boardengine.Read(fabriclayout.BoardDir(location.HubPath))
 			if err != nil {
 				return nil, err
 			}
-			index := slices.IndexFunc(tasks, func(task boardengine.Task) bool { return task.Slug == slug })
+			index := slices.IndexFunc(board.Tasks, func(task boardengine.Task) bool { return task.Slug == slug })
 			if index < 0 {
 				return nil, nil
 			}
-			return boardengine.GoalsAt(fabriclayout.BoardDir(location.HubPath), tasks).StartRefusal(tasks[index], time.Now()), nil
+			return board.Goals().StartRefusal(board.Tasks[index], time.Now()), nil
 		},
 		PairParts: func() (fabriclayout.PairParts, error) {
 			cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(location))
@@ -268,7 +268,7 @@ func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error 
 	}
 	entry := tasks[index]
 	if boardengine.IsDossier(entry.Kind, entry.Labels) {
-		return startRefusal{fmt.Sprintf("%s is a dossier, which never runs; way forward: file a task or a project of its own with `lym board upsert`, whose body holds the dossier's conclusion and names the dossier", slug)}
+		return startRefusal{fmt.Sprintf("%s is a dossier, which never runs; way forward: file a task or a project of its own with `lym board upsert`, whose body holds the dossier's conclusion and whose %s names the dossier", slug, boardengine.DossiersKey)}
 	}
 	board, err := boardengine.OpenHub(location.HubPath)
 	if err != nil {

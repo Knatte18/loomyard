@@ -17,7 +17,7 @@ import (
 // forkingAdd returns the facts of an add that forks a new pair and has passed every read, as change leaves them.
 func forkingAdd(change func(*fabriccore.AddFacts)) fabriccore.AddFacts {
 	facts := fabriccore.AddFacts{
-		Slug: "pt", RunsRootRel: "runs", ActingWorktree: "prime",
+		Slug: "pt", RunRecordRels: []string{"runs", "kept"}, ActingWorktree: "prime",
 		CodePath: "/hub/pt", RecordsPath: "/hub/pt-weft",
 		CodeBranch: "pt", RecordsBranch: "pt-weft",
 		HasRemote: true, RecordsRepo: true, HeadBranch: "trunk",
@@ -45,9 +45,9 @@ func describeAction(action fabriccore.Action) string {
 }
 
 // walkAdd drives the rule from its first read with every action succeeding and producing what a real run produces.
-// The resolve finds the records branch, and tracked is whether the fork's start point tracks run records.
+// The resolve finds the records branch, and tracked holds the directories of run records the fork's start point tracks.
 // Every read but the first must come under the lock.
-func walkAdd(t *testing.T, facts fabriccore.AddFacts, tracked bool) fabriccore.Snapshot {
+func walkAdd(t *testing.T, facts fabriccore.AddFacts, tracked []string) fabriccore.Snapshot {
 	t.Helper()
 	facts.Read = map[fabriccore.Field]bool{}
 	return walkFlow(t, fabriccore.AddRule, fabriccore.Snapshot{Add: facts},
@@ -62,7 +62,9 @@ func walkAdd(t *testing.T, facts fabriccore.AddFacts, tracked bool) fabriccore.S
 		func(action fabriccore.Action) fabriccore.Outcome {
 			outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
 			outcome.Produced.BranchExists = action.Kind == fabriccore.ActionWeftBranchResolve
-			outcome.Produced.Tracked = tracked && action.Kind == fabriccore.ActionRecordsFork
+			if action.Kind == fabriccore.ActionRecordsFork {
+				outcome.Produced.TrackedRunRecords = tracked
+			}
 			return outcome
 		})
 }
@@ -126,7 +128,7 @@ func TestAddFlow(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				snapshot := walkAdd(t, forkingAdd(tt.change), false)
+				snapshot := walkAdd(t, forkingAdd(tt.change), nil)
 				if got := ranNames(snapshot); !slices.Equal(got, tt.want) {
 					t.Errorf("actions = %q; want %q", got, tt.want)
 				}
@@ -149,22 +151,31 @@ func TestAddFlow(t *testing.T) {
 		tests := []struct {
 			name    string
 			change  func(*fabriccore.AddFacts)
-			tracked bool
+			tracked []string
 			// wantPaths are the commit's paths, nil for no commit.
 			wantPaths []string
-			want      fabriclayout.Origin
+			// wantMove are the anchor move's paths, nil for no move.
+			wantMove []string
+			want     fabriclayout.Origin
 		}{
 			{
 				name:      "TrackedRunRecordsJoinTheCommit",
-				tracked:   true,
-				wantPaths: []string{fabriclayout.OriginRecordRel(), "runs"},
+				tracked:   []string{"runs", "kept"},
+				wantPaths: []string{fabriclayout.OriginRecordRel(), "runs", "kept"},
+				want:      fabriclayout.Origin{ParentBranch: "trunk", ParentWorktree: "prime"},
+			},
+			{
+				name:      "UntrackedRunRecordsStayOutOfTheCommit",
+				tracked:   []string{"kept"},
+				wantPaths: []string{fabriclayout.OriginRecordRel(), "kept"},
 				want:      fabriclayout.Origin{ParentBranch: "trunk", ParentWorktree: "prime"},
 			},
 			{
 				name:      "AnAnchorMoveAlreadyCommittedTheirDeletion",
 				change:    func(f *fabriccore.AddFacts) { f.AnchorTo = "sub" },
-				tracked:   true,
+				tracked:   []string{"runs", "kept"},
 				wantPaths: []string{fabriclayout.OriginRecordRel()},
+				wantMove:  []string{"sub", "runs", "kept"},
 				want:      fabriclayout.Origin{ParentBranch: "trunk", ParentWorktree: "prime"},
 			},
 			{
@@ -197,13 +208,19 @@ func TestAddFlow(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				snapshot := walkAdd(t, forkingAdd(tt.change), tt.tracked)
-				var paths []string
+				var paths, moved []string
 				written := false
 				for _, outcome := range snapshot.Outcomes {
 					written = written || outcome.Action.Kind == fabriccore.ActionOriginRecordWrite
-					if outcome.Action.Kind == fabriccore.ActionCommit {
+					switch outcome.Action.Kind {
+					case fabriccore.ActionCommit:
 						paths = outcome.Action.Paths
+					case fabriccore.ActionAnchorMove:
+						moved = outcome.Action.Paths
 					}
+				}
+				if !slices.Equal(moved, tt.wantMove) {
+					t.Errorf("anchor move paths = %q; want %q", moved, tt.wantMove)
 				}
 				if !slices.Equal(paths, tt.wantPaths) || written != (tt.wantPaths != nil) {
 					t.Errorf("written = %v with commit paths %q; want %q", written, paths, tt.wantPaths)
@@ -304,7 +321,7 @@ func TestAddRollback(t *testing.T) {
 	// failedAt returns the snapshot of an add in which the action described is the last one run, and failed.
 	failedAt := func(t *testing.T, change func(*fabriccore.AddFacts), at string) fabriccore.Snapshot {
 		t.Helper()
-		snapshot := walkAdd(t, forkingAdd(change), false)
+		snapshot := walkAdd(t, forkingAdd(change), nil)
 		index := slices.Index(ranNames(snapshot), at)
 		if index < 0 {
 			t.Fatalf("the walk ran no %q: %q", at, ranNames(snapshot))

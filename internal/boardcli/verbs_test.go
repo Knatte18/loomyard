@@ -166,6 +166,31 @@ func stepRaddle(t *testing.T, f *cliFixture) {
 	}
 }
 
+// stepDossier pins that dossier prints a report verbatim, also once a prune took the dossier off the board.
+// It also pins that prune prints the reports it removes, and that a slug no dossier has is an error.
+func stepDossier(t *testing.T, f *cliFixture) {
+	mustUpsert(t, `{"slug":"study","title":"Study","kind":"note","labels":["dossier"],"body":"# Report\n"}`)
+	wantReport := func(when string) {
+		t.Helper()
+		if exitCode, stdout := runCLI(t, "dossier", "study"); exitCode != 0 || stdout != "# Report\n" {
+			t.Errorf("dossier study %s = exit %d, %q; want exit 0 and the report verbatim", when, exitCode, stdout)
+		}
+	}
+	wantReport("while open")
+	mustUpsert(t, `{"slug":"work","title":"Work","kind":"task","labels":["bug"],"dossiers":["study"]}`)
+	runJSON(t, 0, "prune", "--apply")
+	wantReport("after a prune")
+
+	runJSON(t, 0, "remove", "work")
+	if pruned := runJSON(t, 0, "prune", "--apply"); !reflect.DeepEqual(pruned["dossier_reports"], []any{"study"}) {
+		t.Errorf("prune = %v; want dossier_reports [study], which no entry names now", pruned)
+	}
+	result := runJSON(t, 1, "dossier", "study")
+	if message, _ := result["error"].(string); !strings.Contains(message, "lym board get") {
+		t.Errorf("dossier of an unknown slug = %v; want an error naming lym board get", result)
+	}
+}
+
 // stepTaskSessionFilesNotesOnly pins that the verbs carry the caller's strand name to the board: a run agent's new task is refused and its note is accepted.
 // It also pins that each verb that adds a note answers with the project the board chose for it.
 func stepTaskSessionFilesNotesOnly(t *testing.T, f *cliFixture) {

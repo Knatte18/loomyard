@@ -47,11 +47,11 @@ func hubGoalDeps(prime, worktree *lymcwd.Location) dobbyengine.GoalDeps {
 // The read gives "" for a run under none.
 func hubGoalProject(prime *lymcwd.Location) func(run string) (string, error) {
 	return func(run string) (string, error) {
-		tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(prime.HubPath))
+		board, err := boardengine.Read(fabriclayout.BoardDir(prime.HubPath))
 		if err != nil {
 			return "", err
 		}
-		project, _ := boardengine.NewGoals(tasks).Of(run)
+		project, _ := board.Goals().Of(run)
 		return project.Slug, nil
 	}
 }

@@ -225,7 +225,7 @@ func TestRemoveTaskStripsTheSlugFromDependsOn(t *testing.T) {
 			if err != nil || !slices.Equal(waiter.DependsOn, want) {
 				t.Errorf("after removing a project with status %q, the waiter = %v, %v; want depends_on %v", status, waiter.DependsOn, err, want)
 			}
-			if refusal := boardengine.NewDependencies(s.Tasks()).RemovedWait(waiter); (refusal != nil) != (len(want) > 0) {
+			if refusal := boardengine.NewReading(s.Tasks(), boardengine.ForeignRecord{}).Waits().RemovedWait(waiter); (refusal != nil) != (len(want) > 0) {
 				t.Errorf("RemovedWait() after removing a project with status %q = %v; want a refusal exactly when it had not landed", status, refusal)
 			}
 		}

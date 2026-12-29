@@ -201,7 +201,7 @@ func batchGateClosure(deps RunDeps, name, call, reportPath string, notes *batchG
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}
-		if deps.MergeParent == nil || !res.BudgetOnly() || res.Unjudged() || res.BudgetBaselinesBehind == "" {
+		if deps.MergeParent == nil || res.Verdict() != verifytree.VerdictBudgetOnly || res.BudgetBaselinesBehind == "" {
 			return judgeBatchGate(res, call, attempt, notes)
 		}
 		moved, note, err := verifytree.MergeForBaselines(geom.WorktreeRoot, batchGateSite, attempt, deps.MergeParent)
@@ -246,7 +246,7 @@ func judgeBatchGate(res verifytree.Result, call string, attempt int, notes *batc
 		notes.unjudged = unjudged
 		return shuttleengine.GateResult{Terminal: true, Findings: unjudged}, nil
 	}
-	if res.BudgetOnly() {
+	if res.Verdict() == verifytree.VerdictBudgetOnly {
 		return shuttleengine.GateResult{Terminal: true, Findings: budgetFindings(res)}, nil
 	}
 	output, err := readVerifyLog(res.Log)
@@ -274,7 +274,7 @@ func reportAfterMerge(reportPath, note string) shuttleengine.GateResult {
 
 // unjudgedFindings words a verify that judged no code, which no code change mends.
 func unjudgedFindings(res verifytree.Result) string {
-	return fmt.Sprintf("The verify command's %s, so no test judged the code: %s. No change to the code mends it; before it runs again, note that %s; output: %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice(), res.Log)
+	return fmt.Sprintf("The verify command's %s, so no test judged the code: %s. No change to the code mends it; before it runs again, note that %s; output: %s.", res.UnjudgedStop(), res.Detail, res.Cause.Advice(), res.Log)
 }
 
 // budgetFindings words a verify whose only failures are test packages over time budget, cost baseline or test count.

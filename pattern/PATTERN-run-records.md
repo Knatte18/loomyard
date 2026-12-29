@@ -42,5 +42,7 @@ Each has its one writer:
 The row gate fixer records live in their kept subdirectory from spawn on,
 so a fixer's end, outcome and verdict reach the archive.
 A review artifact added later, such as a Describe reviewer's findings, is kept in the run's tracked records too.
+The records fork that fabric's `add` makes for a new pair leaves the parent's kept directory out,
+so that pair's run starts with none of its parent's kept records.
 
 Review alone holds it.

@@ -95,7 +95,7 @@ type failureRecorder struct {
 // The record's kind is that key, and its tier is the first failing tier the log's summary lines name;
 // a log without one, such as a refusal before the first tier, takes the highest tier of the key.
 // A result that is not a failed run writes none.
-// Nor does a timeout, an unjudged run, a budget-only run or a shell that could not start.
+// Nor does a timeout, an unjudged run, a budget-only run or a shell that gave no exit code.
 // Those results name no failing test a fixer could mend.
 // A gate told a recorder that writes no record removes the one an earlier failed verify left,
 // so that record is never read as this verify's failure.
@@ -113,10 +113,10 @@ func (g verifyGate) recordFailure(result verifytree.Result) bool {
 }
 
 // writeFailure writes the landing failure record for a failed verify result, and reports whether it did.
-// A timeout, an unjudged run, a budget-only run and a shell that could not start write none.
+// A timeout, an unjudged run, a budget-only run and a shell that gave no exit code write none.
 func (g verifyGate) writeFailure(result verifytree.Result) bool {
 	kind := verifytree.FailureKind(g.key)
-	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.ExitCode < 0 {
+	if result.Status != verifytree.StatusFailed || result.Verdict() != verifytree.VerdictFailed {
 		return false
 	}
 	failure := verifytree.LandingFailure{
@@ -310,7 +310,7 @@ func (g verifyGate) gateCall(producer, skipped string, fields ...any) (command s
 // its tests failed on the missing binary whatever the code.
 func (g verifyGate) runJudged(ctx context.Context, producer string, site verifytree.Site, command string) (verifytree.Result, error) {
 	result, err := g.verify(ctx, g.paths, site, command)
-	if err != nil || result.Status != verifytree.StatusFailed || !result.ConfigRefused && !result.PrebuiltLost {
+	if err != nil || result.Cause != gateslot.CauseConfigRefused && result.Cause != gateslot.CausePrebuiltLost {
 		return result, err
 	}
 	logger.Warn("landingshed: the verify judged no code, as its gate config did not load or its prebuilt lym binary vanished; it runs once more before the row is judged", "producer", producer, "detail", result.Detail, "log", result.Log)
@@ -328,8 +328,6 @@ func (g verifyGate) runJudged(ctx context.Context, producer string, site verifyt
 // It returns a non-empty Stuck reason naming the gate when the call fails or the tree is dirty.
 // It returns ("", false, nil) when the producer may proceed.
 // halting is set when the failed call's result is unjudged.
-// That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
-// It is also a build or tier that needs a program that was not found.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // The reason is then a halt reason opening with `LandingStopPrefix`, for a halt with no fixer.
 // A pass, and a skip over a tree already recorded as passed, remove a landing failure record an earlier failed call left.
@@ -356,13 +354,19 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 	if reason == "" && err == nil {
 		g.clearFailure()
 	}
-	return reason, result.Status == verifytree.StatusFailed && (result.Unjudged() || result.BudgetOnly()), result, err
+	return reason, haltsRow(result), result, err
+}
+
+// haltsRow reports whether result halts its row with no fixer: it judged no code, or failed on test budgets alone.
+func haltsRow(result verifytree.Result) bool {
+	verdict := result.Verdict()
+	return verdict == verifytree.VerdictUnjudged || verdict == verifytree.VerdictBudgetOnly
 }
 
 // rerunTestFailure runs the failed tests of the failed verify first once more on the same head.
 // It returns the result the gate judges.
 // A test can fail on a race with another test, so only a failure whose report lists tier and guard runs alone is rerun.
-// A timeout, an unjudged run, a budget-only run and a shell that could not start come back as they are.
+// A timeout, an unjudged run, a budget-only run and a shell that gave no exit code come back as they are.
 // So do a build, vet or lint failure and a log with no report.
 // So does a package that failed outside any test, unless its only failure there is a process its tests left running.
 // The rerun runs the report's failed tests alone, and each such package whole.
@@ -374,7 +378,7 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 // When first also carries budget findings, it returns first's budget findings alone on first's log instead, which halts.
 // Any other rerun result comes back, so a failure the rerun repeats is judged on the rerun's log.
 func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site verifytree.Site, first verifytree.Result) (verifytree.Result, error) {
-	if first.Status != verifytree.StatusFailed || first.TimedOut || first.Unjudged() || first.BudgetOnly() || first.ExitCode < 0 || first.Log == "" {
+	if first.Status != verifytree.StatusFailed || first.Verdict() != verifytree.VerdictFailed || first.Log == "" {
 		return first, nil
 	}
 	content, err := os.ReadFile(first.Log)
@@ -500,7 +504,7 @@ func failedTestsProbe(producer string, failed verifytree.Result, firstRun gateFa
 
 // repeatsFailure runs probe for producer at the site of the row's gate key.
 // It returns the probe's result and the probed tests that failed again, as the report of a judged failure names them.
-// A pass, a skip, a timeout, an unjudged or budget-only run and a shell that could not start give none.
+// A pass, a skip, a timeout, an unjudged or budget-only run and a shell that gave no exit code give none.
 // So does a failure whose log is unreadable or names none of the probed tests, such as a build failure.
 // A gate told no command, which runs nothing, gives none too.
 func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe testsProbe) (result verifytree.Result, again []gateslot.FailedTest, err error) {
@@ -512,7 +516,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 	if err != nil {
 		return result, nil, fmt.Errorf("landingshed: %s: %w", producer, err)
 	}
-	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.ExitCode <= 0 {
+	if result.Status != verifytree.StatusFailed || result.Verdict() != verifytree.VerdictFailed || result.ExitCode == 0 {
 		return result, nil, nil
 	}
 	content, err := os.ReadFile(result.Log)
@@ -542,8 +546,6 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 // It returns ("", false, nil) on a pass or a skip.
 // A dirty result returns the dirty reason.
 // halting is set when the failed call's result is unjudged.
-// That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
-// It is also a build or tier that needs a program that was not found.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`,
 // to halt the row with as it stands.
@@ -564,7 +566,7 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 	case verifytree.StatusDirty:
 		return dirtyReason("when the pr-review gate was about to run", result.Dirty), false, nil
 	case verifytree.StatusFailed:
-		return g.headFailureReason(result), result.Unjudged() || result.BudgetOnly(), nil
+		return g.headFailureReason(result), haltsRow(result), nil
 	default:
 		return "", false, fmt.Errorf("landingshed: %s: unknown pr-review gate status %q", producer, result.Status)
 	}
@@ -574,21 +576,22 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 // headFailureReason is the reason a failed run of the pr-review gate gives:
 // the failing tier or the build, the log and the instruction to fix it in a new commit.
 // After a CPU watchdog quit it also names the window and the `gate.busy_quit_sec` way forward.
-// A timeout, an unjudged run, a budget-only run and a shell that could not start name no tier.
+// A timeout, an unjudged run, a budget-only run and a shell that gave no exit code name no tier.
 // None of them names a failing test.
 // An unjudged run is a halt reason opening with `LandingStopPrefix`:
 // no change to the code mends it, and there is no commit to make.
 // A budget-only run is one too, naming the packages and the way forward.
 func (g verifyGate) headFailureReason(result verifytree.Result) string {
-	switch {
-	case result.TimedOut:
+	if result.TimedOut {
 		return fmt.Sprintf("the pr-review gate timed out: %s; output: %s; fix the hanging test or build in a new commit", result.Detail, result.Log)
-	case result.Unjudged():
-		return fmt.Sprintf("%sthe pr-review gate's %s (%s), so no test judged the head and no change to the code mends it; output: %s; way forward: `lym loom resume`, which runs the gate again, and %s", LandingStopPrefix, result.UnjudgedStop(), result.Detail, result.Log, result.UnjudgedAdvice())
-	case result.BudgetOnly():
+	}
+	switch result.Verdict() {
+	case verifytree.VerdictUnjudged:
+		return fmt.Sprintf("%sthe pr-review gate's %s (%s), so no test judged the head and no change to the code mends it; output: %s; way forward: `lym loom resume`, which runs the gate again, and %s", LandingStopPrefix, result.UnjudgedStop(), result.Detail, result.Log, result.Cause.Advice())
+	case verifytree.VerdictBudgetOnly:
 		return fmt.Sprintf("%sthe pr-review gate's %s, so no fixer gets it; output: %s; way forward: %s", LandingStopPrefix, result.BudgetStop(), result.Log, result.BudgetAdvice())
-	case result.ExitCode < 0:
-		return fmt.Sprintf("the pr-review gate could not start: %s; output: %s", result.Detail, result.Log)
+	case verifytree.VerdictNoExit:
+		return noExitReason(result, "the pr-review gate", "")
 	}
 	var log string
 	if content, err := os.ReadFile(result.Log); err == nil {
@@ -605,6 +608,16 @@ func (g verifyGate) headFailureReason(result verifytree.Result) string {
 		}
 	}
 	return fmt.Sprintf("the pr-review gate %s; output: %s%s; fix it in a new commit", what, result.Log, watchdogClause(result.Log))
+}
+
+// noExitReason returns the reason for result, a failed run whose shell gave no exit code and whose log names no cause.
+// It says that the shell could not start, and why, or that a signal ended it.
+// `what` names the gate, and `when` is a clause that follows what happened, opening with a space, or empty.
+func noExitReason(result verifytree.Result, what, when string) string {
+	if result.Detail == "" {
+		return fmt.Sprintf("%s's shell was ended by a signal%s; output: %s", what, when, result.Log)
+	}
+	return fmt.Sprintf("%s could not start%s: %s; output: %s", what, when, result.Detail, result.Log)
 }
 
 // watchdogClause returns the clause a failed verify's reason carries when its log holds the CPU watchdog's line.
@@ -648,13 +661,12 @@ func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBran
 		if result.TimedOut {
 			return fmt.Sprintf("%s timed out after merging parent branch %q: %s; output: %s; fix the hanging test on the task branch, or, for a tier that is slow but healthy, rewrite the tier whole from the prime with `lym config gate --set 'tiers.tier<N>={...}'`, carrying every key of the tier and the raised %s, since a dotted key under the tier writes an entry the loader refuses; a session that is not the prime reports status: FAILED and the orch runs it; then resume", what, parentBranch, result.Detail, result.Log, gateKeyName("tiers.tier<N>.timeout_min")), nil
 		}
-		if result.ExitCode < 0 {
-			return fmt.Sprintf("%s could not start after merging parent branch %q: %s; output: %s", what, parentBranch, result.Detail, result.Log), nil
-		}
-		if result.Unjudged() {
-			return fmt.Sprintf("%s%s's %s after merging parent branch %q (%s), so no test judged the code and no fixer runs; output: %s; way forward: `lym loom resume`, which runs the gate again, and %s", LandingStopPrefix, what, result.UnjudgedStop(), parentBranch, result.Detail, result.Log, result.UnjudgedAdvice()), nil
-		}
-		if result.BudgetOnly() {
+		switch result.Verdict() {
+		case verifytree.VerdictNoExit:
+			return noExitReason(result, what, fmt.Sprintf(" after merging parent branch %q", parentBranch)), nil
+		case verifytree.VerdictUnjudged:
+			return fmt.Sprintf("%s%s's %s after merging parent branch %q (%s), so no test judged the code and no fixer runs; output: %s; way forward: `lym loom resume`, which runs the gate again, and %s", LandingStopPrefix, what, result.UnjudgedStop(), parentBranch, result.Detail, result.Log, result.Cause.Advice()), nil
+		case verifytree.VerdictBudgetOnly:
 			return fmt.Sprintf("%s%s's %s, after merging parent branch %q, so no rerun or fixer runs; output: %s; way forward: %s", LandingStopPrefix, what, result.BudgetStop(), parentBranch, result.Log, result.BudgetAdviceReturning("run "+gotoResumeStep(producer))), nil
 		}
 		watchdog := watchdogClause(result.Log)
@@ -675,25 +687,25 @@ func gotoResumeStep(row string) string {
 }
 
 // gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
-// Such a result judged no code:
-// by a farm fault, a memory pressure stop, a gate config refusal, a runner crash, a lost binary or a missing toolchain.
-// Or its only failures are test packages over their time budget, cost baseline or test count.
+// Such a result judged no code,
+// or its only failures are test packages over their time budget, cost baseline or test count.
 // It returns none for any other result.
 func gateHaltKind(result verifytree.Result) HaltKind {
-	switch {
-	case result.FarmFault:
+	switch result.Cause {
+	case gateslot.CauseFarmFault:
 		return HaltNoFailingRun
-	case result.MemoryPressure:
+	case gateslot.CauseMemoryPressure:
 		return HaltMemoryPressure
-	case result.ConfigRefused:
+	case gateslot.CauseConfigRefused:
 		return HaltConfigRefused
-	case result.RunnerCrash:
+	case gateslot.CauseRunnerCrash:
 		return HaltRunnerCrash
-	case result.PrebuiltLost:
+	case gateslot.CausePrebuiltLost:
 		return HaltPrebuiltLost
-	case result.MissingToolchain:
+	case gateslot.CauseMissingToolchain:
 		return HaltMissingToolchain
-	case result.BudgetOnly():
+	}
+	if result.Verdict() == verifytree.VerdictBudgetOnly {
 		return HaltBudgetOnly
 	}
 	return ""

@@ -20,7 +20,11 @@ func TestVerifyGate_TerminalOnlyWhenNoTestJudgedTheCode(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	farmFault := gateslot.FarmFaultLine("tier1 (not run)")
+	farmFault := gateslot.Unjudged{Cause: gateslot.CauseFarmFault, Named: "tier1 (not run)"}.Line()
+	crash := gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: "tier1 (exit 134, SIGABRT)"}.Line()
+	timeout := gateslot.TierTimeoutLine("tier2", 30*time.Minute)
+	loneBudget := gateslot.BudgetLine([]string{"example.com/m/slow"}, nil, nil, false)
+	loneBudgetBehind := gateslot.BudgetLine([]string{"example.com/m/slow"}, nil, []string{"example.com/m/slow"}, false)
 	tests := []struct {
 		name string
 		log  string
@@ -34,8 +38,15 @@ func TestVerifyGate_TerminalOnlyWhenNoTestJudgedTheCode(t *testing.T) {
 		wantFindings  string
 		wantWaited    time.Duration
 		wantRuns      int
+		// wantMerges is how often the gate asks for a merge of the parent, which is refused here.
+		wantMerges int
 	}{
-		{name: "a runner crash line is terminal", log: gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)"), exit: "134", farmLimit: time.Hour, wantTerminal: true, wantFindings: "tier1 (exit 134, SIGABRT)", wantRuns: 1},
+		{name: "a config refusal line is terminal", log: gateslot.Unjudged{Cause: gateslot.CauseConfigRefused, Named: `scope "newer"`}.Line(), exit: "1", farmLimit: time.Hour, wantTerminal: true, wantFindings: `scope "newer"`, wantRuns: 1},
+		{name: "a timeout is not terminal", log: timeout, exit: "1", farmLimit: time.Hour, wantFindings: "timed out", wantRuns: 1},
+		{name: "a timeout beside a lone budget finding is terminal and named as a timeout", log: timeout + "\n" + loneBudget, exit: "1", farmLimit: time.Hour, wantTerminal: true, wantFindings: "timed out", wantRuns: 1},
+		{name: "a lone budget finding behind its baseline asks for the parent's merge", log: loneBudgetBehind, exit: "1", farmLimit: time.Hour, wantTerminal: true, wantFindings: "example.com/m/slow", wantRuns: 1, wantMerges: 1},
+		{name: "a runner crash beside such a finding asks for that merge too", log: crash + "\n" + loneBudgetBehind, exit: "134", farmLimit: time.Hour, wantTerminal: true, wantFindings: "tier1 (exit 134, SIGABRT)", wantRuns: 1, wantMerges: 1},
+		{name: "a runner crash line is terminal", log: crash, exit: "134", farmLimit: time.Hour, wantTerminal: true, wantFindings: "tier1 (exit 134, SIGABRT)", wantRuns: 1},
 		{name: "a missing toolchain line is terminal", log: "lym gate test: missing toolchain: build of rust (exit 127, cargo not found); way forward: install it", exit: "127", farmLimit: time.Hour, wantTerminal: true, wantFindings: "build of rust (exit 127, cargo not found)", wantRuns: 1},
 		{name: "a gate call that ended on its own error is terminal", log: `{"error":"the farm on septim takes no run of this hub","ok":false}`, exit: "1", farmLimit: time.Hour, wantTerminal: true, wantFindings: "the farm on septim takes no run of this hub", wantRuns: 1},
 		{name: "a gate call that refused its scope is not terminal", log: `{"error":"no such package","ok":false,"scope_refused":true}`, exit: "1", farmLimit: time.Hour, wantFindings: "no such package", wantRuns: 1},
@@ -59,7 +70,13 @@ func TestVerifyGate_TerminalOnlyWhenNoTestJudgedTheCode(t *testing.T) {
 				return nil
 			}}
 
-			got, err := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler gate", func() (string, error) { return command, nil }, nil, nil, nil, nil, farmWait, goComments, VerifyBudget{}, nil, false)()
+			merges := 0
+			mergeParent := func(context.Context) (string, string, error) {
+				merges++
+				return "", "the parent stays where it is", nil
+			}
+
+			got, err := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler gate", func() (string, error) { return command, nil }, nil, nil, nil, nil, farmWait, goComments, VerifyBudget{}, mergeParent, false)()
 
 			if err != nil {
 				t.Fatalf("gate() error = %v; want nil", err)
@@ -72,6 +89,9 @@ func TestVerifyGate_TerminalOnlyWhenNoTestJudgedTheCode(t *testing.T) {
 			}
 			if runs := len(verifyLogs(t, verifyDir)); runs != tt.wantRuns {
 				t.Errorf("the command ran %d times; want %d", runs, tt.wantRuns)
+			}
+			if merges != tt.wantMerges {
+				t.Errorf("the gate asked for %d parent merges; want %d", merges, tt.wantMerges)
 			}
 		})
 	}

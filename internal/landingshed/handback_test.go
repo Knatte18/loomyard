@@ -7,6 +7,7 @@ package landingshed
 import (
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -21,16 +22,18 @@ func TestGateHaltKind(t *testing.T) {
 		want          HaltKind
 		wantTransient bool
 	}{
-		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, HaltMemoryPressure, true},
-		{"MemoryPressureBesideBudget", verifytree.Result{MemoryPressure: true, BudgetFindings: "pkg over budget"}, HaltMemoryPressure, true},
-		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, HaltConfigRefused, false},
-		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, HaltRunnerCrash, false},
-		{"RunnerCrashBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, HaltRunnerCrash, false},
-		{"PrebuiltLost", verifytree.Result{PrebuiltLost: true}, HaltPrebuiltLost, true},
-		{"FarmFault", verifytree.Result{FarmFault: true}, HaltNoFailingRun, true},
-		{"MissingToolchain", verifytree.Result{MissingToolchain: true}, HaltMissingToolchain, false},
+		{"MemoryPressure", verifytree.Result{Cause: gateslot.CauseMemoryPressure}, HaltMemoryPressure, true},
+		{"MemoryPressureBesideBudget", verifytree.Result{Cause: gateslot.CauseMemoryPressure, BudgetFindings: "pkg over budget"}, HaltMemoryPressure, true},
+		{"ConfigRefused", verifytree.Result{Cause: gateslot.CauseConfigRefused}, HaltConfigRefused, false},
+		{"RunnerCrash", verifytree.Result{Cause: gateslot.CauseRunnerCrash}, HaltRunnerCrash, false},
+		{"RunnerCrashBesideBudget", verifytree.Result{Cause: gateslot.CauseRunnerCrash, BudgetFindings: "pkg over budget"}, HaltRunnerCrash, false},
+		{"PrebuiltLost", verifytree.Result{Cause: gateslot.CausePrebuiltLost}, HaltPrebuiltLost, true},
+		{"FarmFault", verifytree.Result{Cause: gateslot.CauseFarmFault}, HaltNoFailingRun, true},
+		{"MissingToolchain", verifytree.Result{Cause: gateslot.CauseMissingToolchain}, HaltMissingToolchain, false},
 		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, HaltBudgetOnly, true},
+		{"BudgetOnlyBesideATimeout", verifytree.Result{TimedOut: true, BudgetFindings: "pkg over budget"}, HaltBudgetOnly, true},
 		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "", false},
+		{"TimedOut", verifytree.Result{TimedOut: true}, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

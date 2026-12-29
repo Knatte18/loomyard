@@ -73,7 +73,7 @@ type redFirstRunFacts struct {
 
 // redFirstRunFactsOf returns the facts in res that decide a red-first run's verdict.
 func redFirstRunFactsOf(res verifytree.Result) redFirstRunFacts {
-	return redFirstRunFacts{status: res.Status, exitCode: res.ExitCode, timedOut: res.TimedOut, unjudged: res.Unjudged()}
+	return redFirstRunFacts{status: res.Status, exitCode: res.ExitCode, timedOut: res.TimedOut, unjudged: res.Verdict() == verifytree.VerdictUnjudged}
 }
 
 // redFirstRunVerdict is what a red-first run means for the gate.

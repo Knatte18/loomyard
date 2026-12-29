@@ -22,9 +22,9 @@ const (
 	toolNotebookEdit = "NotebookEdit"
 )
 
-// readOnlyEditMatcher is the PreToolUse matcher of the read-only edit deny: every tool that writes a file.
+// fileWritingToolsMatcher is the PreToolUse matcher of every tool that writes a file.
 // Claude Code reads a matcher of letters and `|` alone as a list of exact tool names.
-const readOnlyEditMatcher = toolEdit + "|" + toolWrite + "|" + toolMultiEdit + "|" + toolNotebookEdit
+const fileWritingToolsMatcher = toolEdit + "|" + toolWrite + "|" + toolMultiEdit + "|" + toolNotebookEdit
 
 // noticeReadOnlyEditDeny announces the read-only edit deny in the system prompt.
 const noticeReadOnlyEditDeny = "Your edit tools refuse every path but your output file."
@@ -86,7 +86,7 @@ func readOnlyEditDenyCommand(outputFiles []string) string {
 // addReadOnlyEditDeny returns the settings document with the read-only edit deny added to its PreToolUse hooks.
 // Every other key of the document is kept.
 func addReadOnlyEditDeny(settings []byte, outputFiles []string) ([]byte, error) {
-	return addPreToolUseEntry(settings, hookEntry{Matcher: readOnlyEditMatcher, Hooks: []hookCommand{{Type: "command", Command: readOnlyEditDenyCommand(outputFiles)}}})
+	return addPreToolUseEntry(settings, hookEntry{Matcher: fileWritingToolsMatcher, Hooks: []hookCommand{{Type: "command", Command: readOnlyEditDenyCommand(outputFiles)}}})
 }
 
 // addPreToolUseEntry returns the settings document with added appended to its PreToolUse hooks.

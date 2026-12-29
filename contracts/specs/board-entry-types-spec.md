@@ -18,8 +18,11 @@
 - `sketch`: only its raddle task, made by promoting the Sketch with `lym board promote`,
   which splits the Sketch's decision record into tasks or a project.
 - `dossier`: never a task itself. It is the report of a finished `groundwork` run, and the operator judges it.
-  On a yes, make a new task or project whose body holds the dossier's conclusion and names the dossier's slug,
-  never the whole report, and keep the dossier until that work is done.
+  On a yes, make a new task or project whose `dossiers` holds the dossier's slug,
+  and whose body holds the dossier's conclusion, never the whole report.
+  That write takes the dossier off the open entries, so never close or delete it yourself;
+  `lym board dossier <slug>` prints its report for as long as an entry names it.
+  Work that rests on several dossiers names each of them, and several entries may name the same one.
   On a no, delete the dossier.
 - `user`: never a task itself. When the operator says yes to a decision it asks for,
   make a new task of the type the decided work has, whose body holds the decision and names the report it came from, if any.
@@ -81,7 +84,8 @@ Notes about different packages stay apart, whatever theme they share.
 - Give a task `touches` when you make or release it:
   the repository-relative directories or files its change is expected to touch, read from its body and the code.
 - Two tasks overlap when a path of one is equal to or under a path of the other.
-  A task whose run has started is judged by the paths its branch changed and its plan targets, over its `touches`.
+  A task whose run has started is judged by the paths its branch changed and its plan targets,
+  and by its `touches` in place of the targets while it has no plan.
 - When two overlapping tasks wait on the same entry, chain one after the other through `depends_on`.
   Whenever you set a `depends_on`, check every other task waiting on the same entry for overlap, not only running ones.
   Where a role's own instructions say which waits to set or leave out, they decide.

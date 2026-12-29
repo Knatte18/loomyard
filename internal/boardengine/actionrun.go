@@ -76,7 +76,7 @@ func RunningAction(tasks []Task) (Task, bool) {
 func (b *Board) StartNextAction(runID, machine string) (Task, bool, error) {
 	written := false
 	result, _, err := b.actionRunWriter().boardCriticalSection(func(store *Store) (any, error) {
-		next, found := NextAction(store.tasks, NewDependencies(store.tasks).WithForeign(store.foreign))
+		next, found := NextAction(store.tasks, newDependencies(store.tasks).withForeign(store.foreign))
 		if !found {
 			return noWrite{result: Task{}}, nil
 		}

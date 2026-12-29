@@ -22,7 +22,7 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, langtable.Row{}))
 	goLanguage, _ := shipped.Lookup("go")
 	everyGo := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, goLanguage))
-	everySwitch := shellguard.SwitchInputs{DenyPython: true, DenyPublish: true, ReadOnly: true}
+	everySwitch := shellguard.SwitchInputs{DenyPython: true, DenyPublish: true, ReadOnly: true, ForkTarget: true}
 	rawTmuxAllowed, pushAllowed := everySwitch, everySwitch
 	rawTmuxAllowed.AllowRawTmux, pushAllowed.AllowPush = true, true
 	autonomous := guardInputs{SwitchInputs: everySwitch, languages: shipped, hubLanguages: []langtable.Row{goLanguage}}
@@ -30,7 +30,7 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	interactive.Interactive = true
 	// switchedRows are the rows a launch spec turns on.
 	// The python row is not one of them: it is installed under every input.
-	switchedRows := []string{"publish", "read-only-lym", "read-only-git", "read-only-write"}
+	switchedRows := []string{"publish", "read-only-lym", "read-only-git", "read-only-write", "fork-target-write"}
 	tests := []struct {
 		name      string
 		refuseRaw []string
@@ -39,7 +39,7 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	}{
 		{"EverySwitchOn", sampleRefuseRaw, guardInputs{SwitchInputs: everySwitch}, every},
 		{"SwitchesOff", sampleRefuseRaw, guardInputs{}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return slices.Contains(switchedRows, name) })},
-		{"ReadOnlyAlone", sampleRefuseRaw, guardInputs{SwitchInputs: shellguard.SwitchInputs{ReadOnly: true}}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" })},
+		{"ReadOnlyAlone", sampleRefuseRaw, guardInputs{SwitchInputs: shellguard.SwitchInputs{ReadOnly: true}}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" || name == "fork-target-write" })},
 		{"RawTmuxAllowed", sampleRefuseRaw, guardInputs{SwitchInputs: rawTmuxAllowed}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "tmux-script" })},
 		{"PushAllowed", sampleRefuseRaw, guardInputs{SwitchInputs: pushAllowed}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "hand-push" })},
 		{"NoRefuseList", nil, guardInputs{SwitchInputs: everySwitch}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "refuse-raw" })},

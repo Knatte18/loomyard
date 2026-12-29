@@ -1275,7 +1275,8 @@ BEGIN {
 					t.Errorf("gate error = %q; want it to hold %q", message, want)
 				}
 			}
-			if _, refused := gateslot.FindConfigRefusal(g.stdout.String()); refused != tc.wantConfigRefusal {
+			unjudged, _ := gateslot.FindUnjudged(g.stdout.String())
+			if refused := unjudged.Cause == gateslot.CauseConfigRefused; refused != tc.wantConfigRefusal {
 				t.Errorf("config refusal line in stdout %q = %t; want %t", g.stdout.String(), refused, tc.wantConfigRefusal)
 			}
 			requireNoRecord(t, g, "the gate refused")

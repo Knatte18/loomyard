@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -38,7 +37,7 @@ func (FabricReplay) Name() string { return "board" }
 
 // Claims reports whether path, a Bolt-root-relative slash path, is a file of the board:
 // the entry store, a rendered overview file, the view projection or the viewer page;
-// a design file, a decision record or a file of a raddle store directory.
+// a design file, a decision record, a stored dossier report or a file of a raddle store directory.
 func (FabricReplay) Claims(path string) bool {
 	if path == boardFile || path == BoardDataFile || path == BoardPageFile || isBoardOverview(path) {
 		return true
@@ -47,6 +46,9 @@ func (FabricReplay) Claims(path string) bool {
 		return true
 	}
 	if _, record := boardRecordSlug(path); record {
+		return true
+	}
+	if _, report := dossierReportSlug(path); report {
 		return true
 	}
 	_, store := raddleStorePath(path)
@@ -203,6 +205,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: "account", Get: func(t Task) any { return t.Account }, Set: func(dst *Task, src Task) { dst.Account = src.Account }},
 		{Name: "owner_machine", Get: func(t Task) any { return t.OwnerMachine }, Set: func(dst *Task, src Task) { dst.OwnerMachine = src.OwnerMachine }},
 		{Name: "project", Get: func(t Task) any { return t.Project }, Set: func(dst *Task, src Task) { dst.Project = src.Project }},
+		{Name: DossiersKey, Get: func(t Task) any { return orEmpty(t.Dossiers) }, Set: func(dst *Task, src Task) { dst.Dossiers = slices.Clone(src.Dossiers) }},
 		{Name: "order", Get: func(t Task) any { return orEmpty(t.Order) }, Set: func(dst *Task, src Task) { dst.Order = slices.Clone(src.Order) }},
 		{Name: "lane", Get: func(t Task) any { return t.Lane }, Set: func(dst *Task, src Task) { dst.Lane = src.Lane }},
 		{Name: OriginBranchKey, Get: func(t Task) any { return t.OriginBranch }, Set: func(dst *Task, src Task) { dst.OriginBranch = src.OriginBranch }},
@@ -345,7 +348,9 @@ func (FabricReplay) Runs(data []byte) ([]fabriclayout.LedgerRun, error) {
 type replayRun struct {
 	store *Store
 	// origin is the entries as origin's tip holds them, the baseline the run lock judges each change's net effect against.
-	origin      []Task
+	origin []Task
+	// commit is the entries as the commit leaves them.
+	commit      []Task
 	base        map[string]Task
 	refusedAdds map[string]bool
 	// lostAdds holds the slugs of the added entries origin already held under a different entry, whose add was reported lost.
@@ -475,10 +480,13 @@ func (r *replayRun) changeRegistry() {
 }
 
 // Apply re-applies the request's commit onto the board directory:
-// its entries, design files, decision records and raddle store files.
+// its entries, design files, decision records, dossier reports and raddle store files.
 // It reports what it kept and what it set aside.
 // A decision record the commit writes for an entry origin does not hold is reported lost and not written;
 // every other record file lands by the design-file rule.
+// So does a dossier report, except that one an entry of origin names is never removed.
+// A new link to a report boardDir then lacks is dropped from its entry and reported lost.
+// A dossier the commit closes for work that did not land stays open.
 // A raddle store file lands by the same rule;
 // unless the commit's store.json for its directory records as filed an entry whose add was refused or lost.
 // The directory's files are then all set aside and reported refused, naming the decision record.
@@ -525,7 +533,7 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 	vocabulary := cfg.Vocabulary()
 
 	var baseJSON, parentJSON, commitJSON []byte
-	var designFiles, recordFiles []fabriclayout.ReplayFile
+	var designFiles, recordFiles, dossierReports []fabriclayout.ReplayFile
 	storeFiles := map[string][]fabriclayout.ReplayFile{}
 	for _, file := range req.Files {
 		if file.Path == boardFile {
@@ -534,6 +542,8 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 			designFiles = append(designFiles, file)
 		} else if _, record := boardRecordSlug(file.Path); record {
 			recordFiles = append(recordFiles, file)
+		} else if _, report := dossierReportSlug(file.Path); report {
+			dossierReports = append(dossierReports, file)
 		} else if sketch, store := raddleStorePath(file.Path); store {
 			storeFiles[sketch] = append(storeFiles[sketch], file)
 		}
@@ -594,7 +604,7 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 
 	run := &replayRun{
 		parentForeign: parentForeign, commitForeign: commitForeign,
-		store: store, origin: cloneTasks(store.Tasks()), base: base, refusedAdds: map[string]bool{}, lostAdds: map[string]bool{},
+		store: store, origin: cloneTasks(store.Tasks()), commit: commitTasks, base: base, refusedAdds: map[string]bool{}, lostAdds: map[string]bool{},
 		baseHolds: baseOwners.Holds, parentHolds: parentOwners.Holds, commitHolds: commitOwners.Holds,
 		baseMachines: baseOwners.Registry, parentMachines: parentOwners.Registry, commitMachines: commitOwners.Registry,
 	}
@@ -657,6 +667,11 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 		}
 		designsApplied = designsApplied || applied
 	}
+	reportsApplied, err := run.applyDossierReports(req.Dir, dossierReports)
+	if err != nil {
+		return fabriclayout.ReplayResult{}, err
+	}
+	designsApplied = designsApplied || reportsApplied
 	// Store files go last, since whether a directory lands depends on how the adds of the entries it records went.
 	for _, sketch := range slices.Sorted(maps.Keys(storeFiles)) {
 		files := storeFiles[sketch]
@@ -697,31 +712,6 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 		return fabriclayout.ReplayResult{}, fmt.Errorf("render: %w", err)
 	}
 	return run.result, nil
-}
-
-// storeSetAsideReason reports whether the files of one raddle store directory are set aside, with the reason.
-// They are when the commit's store.json among them records as filed an entry whose add was refused or lost.
-// The store is the done marker of the entries it names, so origin never holds one without them.
-// A store.json that cannot be decoded sets them aside too, since origin would then refuse every slug-making write.
-func (r *replayRun) storeSetAsideReason(files []fabriclayout.ReplayFile) (string, bool) {
-	for _, file := range files {
-		if filepath.Base(file.Path) != raddleStoreFileName || file.After == nil {
-			continue
-		}
-		var record RaddleStoreEntry
-		if err := json.Unmarshal(file.After, &record); err != nil {
-			return fmt.Sprintf("its store.json cannot be decoded: %v", err), true
-		}
-		for _, slug := range record.Filed {
-			switch {
-			case r.refusedAdds[slug]:
-				return fmt.Sprintf("the add of filed entry %q was refused", slug), true
-			case r.lostAdds[slug]:
-				return fmt.Sprintf("the add of filed entry %q was lost to the entry origin holds", slug), true
-			}
-		}
-	}
-	return "", false
 }
 
 // lost adds a lost finding for field of entry to the result, with reason.
@@ -915,6 +905,9 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 		return label, err
 	}
 	if err := checkReplayedApproval(before, origin, commit, incoming); err != nil {
+		return label, err
+	}
+	if err := r.checkDossierClosed(origin, incoming); err != nil {
 		return label, err
 	}
 	if err := r.store.validateWrite(r.store.tasks, incoming); err != nil {

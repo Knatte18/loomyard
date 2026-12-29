@@ -281,6 +281,7 @@ type runActs struct {
 // A run stays in the call, with a Warn, when one of these does not read:
 // its status, locks, status time, cancel, child recipe, worktree path or hand-over mark.
 // Its view then carries in Unread the error, which names the file, beside what was read before it.
+// It also carries what its driver locks read as, and which of them does not read, whichever read failed.
 // Nothing is done to its pair.
 // It carries whether a driver of the run waits out a network failure, or died while it did;
 // a wait that does not read leaves the run not waiting, with one Warn per episode.
@@ -293,10 +294,11 @@ func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dob
 // dobbyRunViews builds the RunView of each batten run among slugs that geom's worktree drives, as DobbyRunsOf does.
 // A nil acts starts no pusher, settles no code tip and removes no hand-over mark, and leaves in every run it judges.
 func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, acts *runActs, slugs []string) ([]dobbyengine.RunView, error) {
-	entries, err := boardengine.ReadTasks(geom.BoardDir)
+	board, err := boardengine.Read(geom.BoardDir)
 	if err != nil {
 		return nil, fmt.Errorf("read the board: %w", err)
 	}
+	entries := board.Tasks
 	runs, err := battenRunsWhere(prime, parents, &unreadableRunParent, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver == geom.Slug })
 	if err != nil {
 		return nil, err
@@ -309,7 +311,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	for _, entry := range entries {
 		entryOf[entry.Slug] = entry
 	}
-	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
+	dependencies := board.Waits()
 	now := time.Now()
 	receiver := noticeReceiver(prime, geom.WorktreeName)
 	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
@@ -391,13 +393,11 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 // readRunMarks records on view the locks, the status time and the marks of its run, whose pair is pair.
 // The dobby must know each of them before it acts on the run.
 // The first that does not read is returned as an error naming its file.
+// The driver locks are recorded whichever read fails.
 // readOnly leaves a stale hand-over mark in place.
 func readRunMarks(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readOnly bool) error {
 	slug := view.Slug
-	reads := []struct {
-		path string
-		read func(path string) error
-	}{
+	err := readInOrder([]markRead{
 		// The loop lock is read before the status time, so a free lock means that time holds the loop's last write.
 		{shedrun.LoopLock(prime, slug), func(path string) (err error) { view.LoopLockHeld, err = lock.Held(path); return }},
 		{shedrun.StatusFile(prime, slug), func(path string) (err error) { view.StatusModified, err = modTimeOf(path); return }},
@@ -406,13 +406,12 @@ func readRunMarks(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readO
 			view.CancelMarker = reading.Present
 			return err
 		}},
-		{shedrun.DriverLock(prime, slug), func(path string) (err error) { view.DriverLockHeld, err = lock.Held(path); return }},
-		{shedrun.DriverLock(pair, shedrun.SelfRunID), func(path string) (err error) {
-			if view.Run == runfsm.Parked {
-				view.ChildDriverLockHeld, err = lock.Held(path)
-			}
-			return
-		}},
+	})
+	// A parked run's slot rests on the driver locks, so they are read after a failed read too.
+	if err := cmp.Or(err, readDriverLocks(view, prime, pair)); err != nil {
+		return err
+	}
+	return readInOrder([]markRead{
 		{shedrun.ChildRecipeFile(prime, slug), func(string) error {
 			recipe, err := shedrun.ReadChildRecipe(prime, slug)
 			view.Motif = recipe == shedrun.RecipeMotif
@@ -420,13 +419,41 @@ func readRunMarks(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readO
 		}},
 		{pair.WorktreePath(), func(path string) (err error) { view.PairPresent, err = markerExists(path); return }},
 		{fabriclayout.HandOverMarkPath(prime.HubPath, slug), func(string) error { return readHandOverMark(view, prime, pair, readOnly) }},
-	}
+	})
+}
+
+// markRead is one read of a run's file or lock at path.
+type markRead struct {
+	path string
+	read func(path string) error
+}
+
+// readInOrder makes each of reads up to the first that fails, whose error it returns naming the path.
+func readInOrder(reads []markRead) error {
 	for _, r := range reads {
 		if err := r.read(r.path); err != nil {
 			return fmt.Errorf("read %s: %w", r.path, err)
 		}
 	}
 	return nil
+}
+
+// readDriverLocks records on view whether the driver lock of its run is held, and that of the child in pair when parked.
+// A lock that does not read is recorded as unread, and the first such error is returned, naming the lock.
+func readDriverLocks(view *dobbyengine.RunView, prime, pair *lymcwd.Location) error {
+	held := func(path string) (bool, bool, error) {
+		held, err := lock.Held(path)
+		if err != nil {
+			return false, true, fmt.Errorf("read %s: %w", path, err)
+		}
+		return held, false, nil
+	}
+	var err, childErr error
+	view.DriverLockHeld, view.DriverLockUnread, err = held(shedrun.DriverLock(prime, view.Slug))
+	if view.Run == runfsm.Parked {
+		view.ChildDriverLockHeld, view.ChildDriverLockUnread, childErr = held(shedrun.DriverLock(pair, shedrun.SelfRunID))
+	}
+	return cmp.Or(err, childErr)
 }
 
 // readHandOverMark records on view whether this machine's hand-over mark of its run, whose pair is pair, still holds.
@@ -825,11 +852,7 @@ func startOrder(tasks []boardengine.Task, died map[string]bool) []boardengine.Ta
 // The views come in the order tasks start in.
 // The tasks whose start died come first, then the other released tasks, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
-	tasks, err := boardengine.ReadTasks(boardDir)
-	if err != nil {
-		return nil, err
-	}
-	owners, err := boardengine.ReadOwners(boardDir)
+	board, err := boardengine.Read(boardDir)
 	if err != nil {
 		return nil, err
 	}
@@ -837,9 +860,8 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	if err != nil {
 		return nil, err
 	}
-	dependencies := boardengine.DependenciesAt(boardDir, tasks)
-	parks := boardengine.NewParks(tasks)
-	goals, now := boardengine.GoalsAt(boardDir, tasks), time.Now()
+	tasks, owners := board.Tasks, board.Owners
+	dependencies, parks, goals, now := board.Waits(), board.Parks(), board.Goals(), time.Now()
 	rootDriven := boardengine.RootDrivenBeams(tasks)
 	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}
 	for _, task := range tasks {

@@ -26,12 +26,12 @@ var fileLengthRoots = scankit.SourceRoots()
 // and the entry goes once the file is at or under the cap, or the file is gone.
 var fileLengthRatchet = map[string]int{
 	"internal/battencli/wire.go":              1357,
-	"internal/boardcli/cli.go":                1367,
+	"internal/boardcli/cli.go":                1340,
 	"internal/creelengine/verbs.go":           1322,
 	"internal/driftengine/verify.go":          1283,
 	"internal/fabricengine/destroy.go":        2420,
 	"internal/fabricengine/pushclassified.go": 1031,
-	"internal/landingshed/finalize.go":        1067,
+	"internal/landingshed/finalize.go":        1066,
 	"internal/loomcli/checklist.go":           1027,
 	"internal/loomcli/decision.go":            1838,
 	"internal/loomcli/wiring.go":              1333,

@@ -59,7 +59,7 @@ func depsCommand(board func() *boardengine.Board) *cobra.Command {
 A listed link joins two open tasks of this board whose expected paths share none: no path of one
 is equal to or under a path of the other. A task's expected paths
 are its "` + boardengine.TouchesKey + `", or, once its run has started on this machine, the paths its branch
-changed and its plan's cards target. A link where either task has no paths is left out.
+changed and its plan's cards target, or its "` + boardengine.TouchesKey + `" in place of the targets while it has no plan. A link where either task has no paths is left out.
 Each link carries both tasks' paths. Takes no payload, and writes nothing: a task that builds on another's result
 needs its link whatever paths the two share, so drop a listed link with "lym board set-deps"
 only when the waiting task needs nothing the other makes.

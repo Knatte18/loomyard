@@ -159,8 +159,30 @@ type transcriptBlock struct {
 	Name  string         `json:"name"`
 	Input map[string]any `json:"input"`
 	Text  string         `json:"text"`
-	// ToolUseID is carried by a tool_result block.
-	ToolUseID string `json:"tool_use_id"`
+	// ToolUseID, IsError and Content are carried by a tool_result block.
+	// Content is a string or an array of blocks.
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
+	Content   json.RawMessage `json:"content"`
+}
+
+// isHookRefusal reports whether the block is the result of a tool call that a PreToolUse hook refused.
+// Claude Code words such a result as an error that opens with the event, the tool and "hook error".
+func (b transcriptBlock) isHookRefusal() bool {
+	if b.Type != "tool_result" || !b.IsError {
+		return false
+	}
+	var text string
+	if json.Unmarshal(b.Content, &text) != nil {
+		var parts []transcriptBlock
+		if json.Unmarshal(b.Content, &parts) != nil || len(parts) == 0 {
+			return false
+		}
+		text = parts[0].Text
+	}
+	tool, hooked := strings.CutPrefix(text, hookEventPreToolUse+":")
+	_, message, named := strings.Cut(tool, " ")
+	return hooked && named && strings.HasPrefix(message, "hook error:")
 }
 
 // transcriptLine is one JSONL line of a Claude session transcript,
@@ -235,10 +257,9 @@ func writePath(block transcriptBlock) string {
 
 // parentTranscriptFacts is what the audit reads from the parent session's own transcript.
 type parentTranscriptFacts struct {
-	// spawnCalls counts Agent tool_use blocks, and namedSpawns those with a non-empty name.
-	spawnCalls  int
-	namedSpawns int
-	// namedForkSpawns counts the named spawns whose subagent_type is the fork type.
+	// spawnCalls counts Agent tool_use blocks.
+	spawnCalls int
+	// namedForkSpawns counts the spawns with a non-empty name whose subagent_type is the fork type.
 	namedForkSpawns int
 	// writeCalls counts Write/Edit/NotebookEdit blocks; writes holds the paths of those with one.
 	writeCalls int
@@ -252,7 +273,6 @@ type parentTranscriptFacts struct {
 // addTo adds the facts to those audit already holds.
 func (f parentTranscriptFacts) addTo(audit *shuttleengine.ForkAudit) {
 	audit.SpawnCalls += f.spawnCalls
-	audit.NamedSpawns += f.namedSpawns
 	audit.NamedForkSpawns += f.namedForkSpawns
 	audit.ParentWriteCalls += f.writeCalls
 	audit.ParentWrites = append(audit.ParentWrites, f.writes...)
@@ -275,11 +295,10 @@ func auditParentTranscript(path string, counted map[string]bool) (parentTranscri
 			switch block.Name {
 			case "Agent":
 				facts.spawnCalls++
-				if name, _ := block.Input["name"].(string); name != "" {
-					facts.namedSpawns++
-					if subagentType, _ := block.Input["subagent_type"].(string); subagentType == forkSubagentType {
-						facts.namedForkSpawns++
-					}
+				name, _ := block.Input["name"].(string)
+				subagentType, _ := block.Input["subagent_type"].(string)
+				if name != "" && subagentType == forkSubagentType {
+					facts.namedForkSpawns++
 				}
 			case "Write", "Edit", "NotebookEdit":
 				facts.writeCalls++
@@ -337,6 +356,7 @@ func isFreshSubagent(meta subagentMeta, metaFound bool) bool {
 // whose ReportReturned says whether the final assistant message carried a text block.
 // meta is what the .meta.json beside the transcript holds, and metaFound reports whether it was read and parsed.
 // A tool call whose id is in inherited, the ids its spawning transcript holds, is inherited history and is left out.
+// An edit a hook refused changed nothing, so it counts as a tool call and not as a write.
 func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherited map[string]bool) (shuttleengine.ForkReport, error) {
 	// The parent's own spawning Agent call is replayed as the fork transcript's inherited-context boundary entry;
 	// counting it would flag every legitimate fork as a nested-Agent violation.
@@ -348,8 +368,16 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 		FreshSubagent:  isFreshSubagent(meta, metaFound),
 	}
 	reportReturned := false
+	// A call's result follows it, so which writes and commands were refused is known only at the end.
+	var writes, commands []transcriptBlock
+	refused := map[string]bool{}
 	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type != "assistant" {
+			for _, block := range line.Message.Content {
+				if block.isHookRefusal() {
+					refused[block.ToolUseID] = true
+				}
+			}
 			return
 		}
 		// ReportReturned means the final assistant message carried text,
@@ -367,15 +395,9 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 				case "Agent":
 					report.AgentCalls++
 				case "Write", "Edit", "NotebookEdit":
-					report.WriteCalls++
-					// A write block with no path counts in WriteCalls and adds nothing to WritePaths.
-					if filePath := writePath(block); filePath != "" {
-						report.WritePaths = append(report.WritePaths, filePath)
-					}
+					writes = append(writes, block)
 				case "Bash":
-					if cmd, _ := block.Input["command"].(string); cmd != "" {
-						report.BashCommands = append(report.BashCommands, cmd)
-					}
+					commands = append(commands, block)
 				}
 			case "text":
 				if block.Text != "" {
@@ -389,6 +411,36 @@ func auditForkTranscript(path string, meta subagentMeta, metaFound bool, inherit
 		return shuttleengine.ForkReport{}, fmt.Errorf("claudeengine: read subagent transcript %q: %w", path, err)
 	}
 	report.ReportReturned = reportReturned
-
+	addForkWrites(&report, writes, refused)
+	addForkCommands(&report, commands, refused)
 	return report, nil
+}
+
+// addForkWrites adds to report the calls of the file-writing tools in writes, leaving out those whose id is in refused.
+func addForkWrites(report *shuttleengine.ForkReport, writes []transcriptBlock, refused map[string]bool) {
+	for _, block := range writes {
+		if refused[block.ID] {
+			continue
+		}
+		report.WriteCalls++
+		// A write block with no path counts in WriteCalls and adds nothing to WritePaths.
+		if filePath := writePath(block); filePath != "" {
+			report.WritePaths = append(report.WritePaths, filePath)
+		}
+	}
+}
+
+// addForkCommands adds to report the command of each Bash call in commands.
+// The index of a command whose call id is in refused is added to the refused calls as well.
+func addForkCommands(report *shuttleengine.ForkReport, commands []transcriptBlock, refused map[string]bool) {
+	for _, block := range commands {
+		command, _ := block.Input["command"].(string)
+		if command == "" {
+			continue
+		}
+		report.BashCommands = append(report.BashCommands, command)
+		if refused[block.ID] {
+			report.RefusedBashCalls = append(report.RefusedBashCalls, len(report.BashCommands)-1)
+		}
+	}
 }

@@ -110,13 +110,33 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 		},
 		{
 			name: "ARunThatCrashedItsRunnerWithNoTestDiscoveredRanTests", exitCode: 139,
-			captured: tierSummary(0, 139) + gateslot.RunnerCrashLine("tier0 (exit 139, SIGSEGV)") + "\n",
+			captured: tierSummary(0, 139) + lineOf(gateslot.CauseRunnerCrash, "tier0 (exit 139, SIGSEGV)") + "\n",
 			want:     dotnetVerdict{outcome: redFirstUnjudged},
 		},
 		{
 			name: "ARunStoppedForMemoryPressureWithNoTestDiscoveredRanTests", exitCode: 1,
-			captured: tierSummary(0, 1) + gateslot.MemoryPressureLine("tier0 (exit 1)") + "\n",
+			captured: tierSummary(0, 1) + lineOf(gateslot.CauseMemoryPressure, "tier0 (exit 1)") + "\n",
 			want:     dotnetVerdict{outcome: redFirstUnjudged},
+		},
+		{
+			name: "ARunTheFarmGaveNoVerdictRanTests", exitCode: 1,
+			captured: tierSummary(0, 1) + lineOf(gateslot.CauseFarmFault, "tier0 (exit 1)") + "\n",
+			want:     dotnetVerdict{outcome: redFirstUnjudged},
+		},
+		{
+			name: "ARunThatLackedAProgramSaysNothingOfItsTests", exitCode: 127,
+			captured: tierSummary(0, 127) + lineOf(gateslot.CauseMissingToolchain, "tier0 (exit 127, dotnet not found)") + "\n",
+			want:     dotnetVerdict{outcome: redFirstUnjudged},
+		},
+		{
+			name: "ARunThatLostItsBinaryIsARunWithoutTests", exitCode: 1,
+			captured: tierSummary(0, 1) + lineOf(gateslot.CausePrebuiltLost, "tier0 (exit 1)") + "\n",
+			want:     dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
+		},
+		{
+			name: "AConfigRefusalLineLeavesAFailedTierARunWithoutTests", exitCode: 1,
+			captured: lineOf(gateslot.CauseConfigRefused, `scope "newer"`) + "\n" + tierSummary(0, 1),
+			want:     dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
 		},
 		{
 			name: "ARunThatDiscoveredTestsAndJudgedNoneRanTests", exitCode: 1, captured: tierSummary(3, 1),

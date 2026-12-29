@@ -24,7 +24,7 @@ func commandSweepingTemp(sweepTemp tempSweep) *cobra.Command {
 	var apply bool
 	cmd := &cobra.Command{
 		Use:         "cleanup",
-		Short:       "remove the hub prime's routine leftovers: finished batten runs, done board entries, unused raddle stores, old handoffs, scratch, logs and temp",
+		Short:       "remove the hub prime's routine leftovers: finished batten runs, done board entries, unused raddle stores and dossier reports, old handoffs, scratch, logs and temp",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to keep the hub from filling up with finished work's leftovers.
 
@@ -44,7 +44,7 @@ pair is only reported, and an unreachable origin is a warning.
 Segments, in order:
   batten      done runs' records and scratch, and aged orphan scratch (lym batten cleanup);
               push_spawned says its records push was started, not that origin took it
-  board       done board entries and unused raddle stores (lym board prune)
+  board       done board entries, unused raddle stores and dossier reports (lym board prune)
   orch        every handoff but the last one the orchestrator cycled from
   scratch     old children of the prime's .scratch/ that no open board entry cites
   logs        trace files past the retention bounds, in the prime and the board, and

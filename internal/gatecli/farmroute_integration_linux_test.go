@@ -802,7 +802,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if len(tt.wantRecords) == 2 && !tt.keptOff && !tt.rerunBuildFails && !listedAfterFarm {
 		t.Error("the rerun's untracked listing was not taken after the farm attempt")
 	}
-	if end.crash != tt.wantCrash || end.shortage != "" || end.pressureStop || end.halt || !end.ran {
+	crash, _ := end.unjudgedBy(gateslot.CauseRunnerCrash)
+	_, pressured := end.unjudgedBy(gateslot.CauseMemoryPressure)
+	if crash.Named != tt.wantCrash || end.shortage != "" || pressured || end.halt || !end.ran {
 		t.Errorf("runGreenAware() = %+v; want a run that ran with crash %q, no shortage, no pressure stop and no halt",
 			end, tt.wantCrash)
 	}

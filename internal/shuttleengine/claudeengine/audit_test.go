@@ -7,6 +7,7 @@ package claudeengine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,9 +54,8 @@ func TestAuditForks_FullLayout(t *testing.T) {
 	if audit.SpawnCalls != 2 {
 		t.Errorf("SpawnCalls = %d; want 2 (two Agent tool_use entries in parent-spawns.jsonl)", audit.SpawnCalls)
 	}
-	if audit.NamedSpawns != 1 || audit.NamedForkSpawns != 1 {
-		t.Errorf("NamedSpawns/NamedForkSpawns = %d/%d; want 1/1 (only the second spawn carries a name, and it is a fork)",
-			audit.NamedSpawns, audit.NamedForkSpawns)
+	if audit.NamedForkSpawns != 1 {
+		t.Errorf("NamedForkSpawns = %d; want 1 (only the second spawn carries a name, and it is a fork)", audit.NamedForkSpawns)
 	}
 	if len(audit.Forks) != 3 {
 		t.Fatalf("len(Forks) = %d; want 3", len(audit.Forks))
@@ -95,11 +95,14 @@ func TestAuditForks_FullLayout(t *testing.T) {
 	if len(mutating.WritePaths) != 1 || mutating.WritePaths[0] != "/tmp/repo/notes.md" {
 		t.Errorf("mutating fork WritePaths = %v; want [\"/tmp/repo/notes.md\"]", mutating.WritePaths)
 	}
-	if len(mutating.BashCommands) != 1 || mutating.BashCommands[0] != "git commit -am 'oops'" {
-		t.Errorf("mutating fork BashCommands = %v; want [\"git commit -am 'oops'\"]", mutating.BashCommands)
+	if want := []string{"git commit -am 'oops'", "touch refused.md"}; !slices.Equal(mutating.BashCommands, want) {
+		t.Errorf("mutating fork BashCommands = %v; want %v", mutating.BashCommands, want)
 	}
-	if mutating.ToolCalls["Write"] != 1 || mutating.ToolCalls["Bash"] != 1 {
-		t.Errorf("mutating fork ToolCalls = %v; want Write:1, Bash:1", mutating.ToolCalls)
+	if want := []int{1}; !slices.Equal(mutating.RefusedBashCalls, want) {
+		t.Errorf("mutating fork RefusedBashCalls = %v; want %v", mutating.RefusedBashCalls, want)
+	}
+	if mutating.ToolCalls["Write"] != 1 || mutating.ToolCalls["Edit"] != 1 || mutating.ToolCalls["Bash"] != 2 {
+		t.Errorf("mutating fork ToolCalls = %v; want Write:1, the refused Edit:1 and Bash:2", mutating.ToolCalls)
 	}
 	if mutating.ReportReturned {
 		t.Error("mutating fork ReportReturned = true; want false (transcript ends with a tool_result, no final text message)")

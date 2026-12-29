@@ -38,9 +38,9 @@ func newPairAnchor(reader *snapshotReader, fork *lymcwd.Location, requested stri
 // moveForkedWeftToAnchor moves the content of the new pair's forked weft from the anchor of fork to the anchor to.
 // It leaves a move record standing for the caller to remove, and holds no lock once it returns.
 // The move is one weft commit, which also writes the marker when the branch records none.
-// When the fork point tracked run records, which the fork left off the disk, the commit carries their deletion.
-// runsRootRel is the run-records root, relative to an anchor.
-func moveForkedWeftToAnchor(rec *Mutations, reader *snapshotReader, fork *lymcwd.Location, slug, to, runsRootRel string, runRecordsTracked bool) error {
+// trackedRunRecordRels are the anchor-relative directories of run records that the fork point tracked.
+// The fork left them off the disk, and the commit carries their deletion.
+func moveForkedWeftToAnchor(rec *Mutations, reader *snapshotReader, fork *lymcwd.Location, slug, to string, trackedRunRecordRels []string) error {
 	weftPath := RecordsWorktreePath(fork, slug)
 	weft := reader.repo(weftPath)
 	names, err := RepoWiredNames(fork)
@@ -70,8 +70,8 @@ func moveForkedWeftToAnchor(rec *Mutations, reader *snapshotReader, fork *lymcwd
 	}
 	defer func() { _ = writeLock.Release() }()
 
-	if runRecordsTracked {
-		root := filepath.ToSlash(fabriclayout.ScopedPathspec(fork.AnchorRel, []string{runsRootRel})[0])
+	for _, rel := range trackedRunRecordRels {
+		root := filepath.ToSlash(fabriclayout.ScopedPathspec(fork.AnchorRel, []string{rel})[0])
 		if err := unstageTree(weftPath, root); err != nil {
 			return fmt.Errorf("stage the deletion of the run records in %s: %w", weftPath, err)
 		}

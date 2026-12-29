@@ -70,7 +70,7 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 	for _, task := range tasks {
 		bySlug[task.Slug] = task
 	}
-	goals := NewGoals(tasks)
+	goals := newGoals(tasks)
 	offered := func(slug string) bool {
 		reading := level(slug)
 		reading.GoalApproved = goals.Approved(slug)
@@ -166,7 +166,7 @@ func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string
 		}
 	}
 
-	waitsOn := NewDependencies(tasks).WaitEdges()
+	waitsOn := newDependencies(tasks).WaitEdges()
 	for i := range units {
 		units[i].Revised = map[string]time.Time{units[i].Slug: bySlug[units[i].Slug].Revised}
 		for _, slug := range units[i].Tasks {

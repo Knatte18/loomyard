@@ -66,6 +66,14 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 			t.Fatalf("Execute(add %s) = %d; want 0\noutput: %s", beam, code, output)
 		}
 		beamHead := gitkit.CommitFile(t, h.PairCodeWorktree(beam), "beam-only.txt", "beam\n", "commit on the beam")
+		const inherited = "beam-note.txt"
+		runRecords := []string{
+			filepath.Join(shedrun.RunsRootRel(), beam, "note.txt"),
+			filepath.Join(shedrun.KeptDirRel(), lymdirs.KeptLandingFixerDirName, "Finalize-e1-fixer-1.md"),
+		}
+		for _, rel := range append([]string{inherited}, runRecords...) {
+			gitkit.CommitFile(t, h.PairRecordsSibling(beam), rel, "beam\n", "record of the beam")
+		}
 
 		code, output := runFabric(t, prime, "add", member, "--parent", beam)
 		if code != 0 {
@@ -78,6 +86,19 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		origin, found, err := fabricengine.ReadOriginFor(h.Location, member)
 		if err != nil || !found || origin.ParentWorktree != beam {
 			t.Errorf("ReadOriginFor(%q) = (%+v, %v, %v); want a record naming %q as the parent worktree", member, origin, found, err, beam)
+		}
+		records := h.PairRecordsSibling(member)
+		tracked := strings.Split(gitkit.Git(t, records, "ls-tree", "-r", "--name-only", "HEAD"), "\n")
+		if !slices.Contains(tracked, inherited) {
+			t.Errorf("member's records track %q; want %s inherited from the beam", tracked, inherited)
+		}
+		for _, rel := range runRecords {
+			if slices.Contains(tracked, filepath.ToSlash(rel)) {
+				t.Errorf("member's records track the beam's run record %s", rel)
+			}
+			if _, err := os.Stat(filepath.Join(records, rel)); !os.IsNotExist(err) {
+				t.Errorf("Stat(%s) in the member's records = %v; want the beam's run record absent", rel, err)
+			}
 		}
 	}) {
 		return

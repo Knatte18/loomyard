@@ -1,5 +1,5 @@
 // forkcommands.go reads from a fork's Bash commands what a comparison of the target cannot show.
-// That is a push to a remote, and whether the fork wrote a branch, a tag or the stash that changed.
+// That is a push to a remote, and which command, if any, made a change the comparison found.
 
 package burlerengine
 
@@ -83,6 +83,8 @@ type forkPush struct {
 
 // refWrite is a git call that can write a ref of the target's repository.
 type refWrite struct {
+	// command is the Bash command as the transcript holds it.
+	command    string
 	subcommand string
 	// words holds the words of the call that can name a ref it writes.
 	words []string
@@ -96,6 +98,10 @@ type refWrite struct {
 type forkCommands struct {
 	pushes    []forkPush
 	refWrites []refWrite
+	// fileWrites holds the shell commands that write files.
+	fileWrites []fileWrite
+	// checkoutWrites holds one entry per git call that writes HEAD, the index or the working tree of the target.
+	checkoutWrites []checkoutWrite
 }
 
 // placement is what the audit knows of the repository a git call ran in.
@@ -133,18 +139,23 @@ type gitCall struct {
 
 // readForkCommands reads commands, one fork's Bash commands in transcript order.
 // Each command starts in the same unknown directory, and a call that only asks for help is skipped.
-func readForkCommands(commands []string) forkCommands {
+// A command whose index is in refused never ran, so it wrote nothing; a push in it still counts as attempted.
+func readForkCommands(commands []string, refused []int) forkCommands {
 	var read forkCommands
 	made := madeRepositories{}
-	for _, command := range commands {
+	for at, command := range commands {
+		ran := !slices.Contains(refused, at)
 		dir, dirKnown := ".", true
 		// afterGroup turns true at the command's first parenthesis or backquote.
 		// The shell leaves a group's directory at its end, which the split words do not show.
 		afterGroup := false
-		segments, bodiesFrom := splitShellSegments(command)
+		segments, targets, bodiesFrom := splitShellSegments(command)
 		for i, segment := range segments {
 			words, grouped, namesRepository := commandWords(segment)
 			afterGroup = afterGroup || grouped
+			if names := writtenNames(words, targets[i], dir); ran && i < bodiesFrom && len(names) > 0 {
+				read.fileWrites = append(read.fileWrites, fileWrite{command: command, names: names})
+			}
 			var unplaced string
 			noted := false
 			switch {
@@ -158,8 +169,11 @@ func readForkCommands(commands []string) forkCommands {
 					continue
 				}
 				unplaced, noted = made.follow(call)
-				if made.mayWriteTargetRefs(call) {
-					read.refWrites = append(read.refWrites, made.refWriteOf(call))
+				if ran && made.mayWriteTargetRefs(call) {
+					read.refWrites = append(read.refWrites, made.refWriteOf(call, command))
+				}
+				if ran && writesCheckout(call) && made.refPlacementOf(call) == placedOutside {
+					read.checkoutWrites = append(read.checkoutWrites, checkoutWriteOf(call, command))
 				}
 			case hidesPush(words):
 				unplaced, noted = unplacedWrapped, true
@@ -219,7 +233,7 @@ func shellTextPushes(args []string) bool {
 		if !strings.HasPrefix(args[i], "-") || strings.HasPrefix(args[i], "--") || !strings.Contains(args[i], "c") {
 			continue
 		}
-		segments, _ := splitShellSegments(args[i+1])
+		segments, _, _ := splitShellSegments(args[i+1])
 		for _, segment := range segments {
 			words, _, _ := commandWords(segment)
 			if len(words) > 0 && (runsPush(words) || hidesPush(words)) {
@@ -428,9 +442,9 @@ func (made madeRepositories) mayWriteTargetRefs(call gitCall) bool {
 	})
 }
 
-// refWriteOf returns what call, which may write refs of the target, can write.
-func (made madeRepositories) refWriteOf(call gitCall) refWrite {
-	write := refWrite{subcommand: call.subcommand, words: writtenRefWords(call), outside: made.refPlacementOf(call) == placedOutside}
+// refWriteOf returns what call, a part of command that may write refs of the target, can write.
+func (made madeRepositories) refWriteOf(call gitCall, command string) refWrite {
+	write := refWrite{command: command, subcommand: call.subcommand, words: writtenRefWords(call), outside: made.refPlacementOf(call) == placedOutside}
 	if call.subcommand == "push" {
 		write.prefixes = made.pushedPrefixes(call)
 	}
@@ -587,14 +601,18 @@ func (made madeRepositories) pushedPrefixes(call gitCall) []string {
 	return prefixes
 }
 
-// writesRef reports whether a git call of the fork that can write refs writes ref, as far as its words tell.
+// refWriter returns the first command of the fork whose git call writes ref, as far as its words tell.
+// found reports whether there is one.
 // ref is the full name of a branch, a tag or the stash.
 // For a checked-out branch only a call outside the throwaway repositories counts.
 // Its worktree moves it, and git refuses a push to it.
-func (c forkCommands) writesRef(ref string, checkedOut bool) bool {
-	return slices.ContainsFunc(c.refWrites, func(write refWrite) bool {
-		return (write.outside || !checkedOut) && write.writes(ref)
-	})
+func (c forkCommands) refWriter(ref string, checkedOut bool) (command string, found bool) {
+	for _, write := range c.refWrites {
+		if (write.outside || !checkedOut) && write.writes(ref) {
+			return write.command, true
+		}
+	}
+	return "", false
 }
 
 // writes reports whether the call writes ref.

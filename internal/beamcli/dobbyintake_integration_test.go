@@ -227,6 +227,12 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		}
 	}
 
+	for run, want := range map[string]string{"setup-step": "game", "bug-task": ""} {
+		if project, err := hubGoalProject(prime)(run); err != nil || project != want {
+			t.Errorf("hubGoalProject(%s) = %q, %v; want %q, nil", run, project, err, want)
+		}
+	}
+
 	primeDeps := hubTriageDeps(prime, prime, "", h.BoardDir())
 	if level, err := primeDeps.Level(); level != dobbyengine.AutonomyOn || err != nil {
 		t.Errorf("the prime's triage Level() = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOn)

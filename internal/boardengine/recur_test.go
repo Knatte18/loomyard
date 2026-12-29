@@ -334,6 +334,7 @@ func TestRecurIsSetByTheOperatorOrAnOrchAlone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const runAgent, orch = "ly:other:darn", "ly:orch"
+	types := append(slices.Clone(choreTypes), boardengine.Label{Name: boardengine.DossierType})
 	tests := []struct {
 		name, strandName string
 		// write is the upsert the session makes over a board holding the weekly note upkeep, done when done is set.
@@ -344,6 +345,7 @@ func TestRecurIsSetByTheOperatorOrAnOrchAlone(t *testing.T) {
 		{"RunAgentChangesThePeriod", runAgent, map[string]any{"slug": "upkeep", "recur": boardengine.RecurDaily}, false, true},
 		{"RunAgentSetsTheTime", runAgent, map[string]any{"slug": "upkeep", "recur_at": "Monday 06:00"}, false, true},
 		{"RunAgentChangesTheFiledBody", runAgent, map[string]any{"slug": "upkeep", "body": "Do something else."}, false, true},
+		{"RunAgentAddsADossier", runAgent, map[string]any{"slug": "upkeep", "dossiers": []string{"study"}}, false, true},
 		{"RunAgentReopensADoneNote", runAgent, map[string]any{"slug": "upkeep", "status": nil}, true, true},
 		{"RunAgentSkipsItInTriage", runAgent, map[string]any{"slug": "upkeep", "triage_skip": "upkeep"}, false, false},
 		{"RunAgentClearsRecur", runAgent, map[string]any{"slug": "upkeep", "recur": ""}, false, false},
@@ -352,9 +354,13 @@ func TestRecurIsSetByTheOperatorOrAnOrchAlone(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			operator, path := newTestBoard(t, withChoreTypes)
+			operator, path := newTestBoard(t, func(cfg *boardengine.Config) { cfg.Types = types })
 			if _, err := operator.UpsertTask(recurringNote("upkeep", boardengine.RecurWeekly)); err != nil {
 				t.Fatalf("UpsertTask(recurring note) = %v; want nil", err)
+			}
+			study := map[string]any{"slug": "study", "title": "Study", "kind": "note", "labels": []string{boardengine.DossierType}}
+			if _, err := operator.UpsertTask(study); err != nil {
+				t.Fatalf("UpsertTask(dossier) = %v; want nil", err)
 			}
 			if tt.done {
 				if _, err := operator.UpsertTask(map[string]any{"slug": "upkeep", "status": "done"}); err != nil {
@@ -362,7 +368,7 @@ func TestRecurIsSetByTheOperatorOrAnOrchAlone(t *testing.T) {
 				}
 			}
 			session := boardengine.New(boardengine.Config{Path: path, Readme: "Home.md", DesignPrefix: "proposal-",
-				Types: choreTypes, Labels: testLabels, SkipGit: true, StrandName: tt.strandName})
+				Types: types, Labels: testLabels, SkipGit: true, StrandName: tt.strandName})
 			_, err := session.UpsertTask(tt.write)
 			switch {
 			case !tt.refused && err != nil:

@@ -48,6 +48,7 @@
 // Codex has no deny of a path other than the output files:
 // the engine's only hook on `apply_patch` runs after the patch and cannot refuse it.
 // So the engine meets no read-only requirement.
+// The fork target row is never installed, since no field of Codex's hook payload is known to mark the call of a fork.
 // An autonomous launch also denies Codex's question tools.
 //
 // The batching nudge is a PostToolUse hook.

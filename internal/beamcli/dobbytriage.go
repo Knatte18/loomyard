@@ -67,15 +67,14 @@ func readTriageNotes(prime, worktree *lymcwd.Location, boardDir string, reads *l
 // A chain that does not read is logged once per episode in reads and marks the note ChainUnread.
 // A filing run or its profile that does not read is logged there the same way.
 func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine.Vocabulary, bundledFixes string, isDriverRun func(boardengine.Task) (bool, error), reads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
-	tasks, err := boardengine.ReadTasks(boardDir)
+	board, err := boardengine.Read(boardDir)
 	if err != nil {
 		return nil, err
 	}
-	parks := boardengine.NewParks(tasks)
+	tasks := board.Tasks
+	parks, goals, dependencies := board.Parks(), board.Goals(), board.Waits()
 	inFlight := filingRunsInFlight(prime, tasks, isDriverRun, reads)
 	bundledReading := bundledFixesReading(prime, tasks, bundledFixes, reads)
-	goals := boardengine.NewGoals(tasks)
-	dependencies := boardengine.DependenciesAt(boardDir, tasks)
 	waitsOn := dependencies.WaitEdges()
 	expectedPaths := expectedPathsReader(prime)
 	var notes []dobbyengine.NoteView
@@ -156,7 +155,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 }
 
 // expectedPathsReader returns the reader of the paths a task is expected to change over the hub of prime.
-// A task with a run status gives the paths its branch and plan name.
+// A task with a run status gives the paths its branch and plan name, and its touches too while it has no plan.
 // Any other task, or a run whose paths do not read, gives its recorded touches.
 // Each started run is read once.
 func expectedPathsReader(prime *lymcwd.Location) func(boardengine.Task) []string {

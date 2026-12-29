@@ -43,7 +43,7 @@ func viewFixture() []boardengine.Task {
 	return []boardengine.Task{
 		{ID: 1, Handle: "P1", Slug: "alpha", Title: "Alpha", Kind: project, Labels: []string{"enhancement"}, Brief: "Alpha brief.", Body: "Alpha design.",
 			Beam: true, Lane: boardengine.LaneFast},
-		{ID: 2, Handle: "P2", Slug: "beta", Title: "Beta", Kind: project, Labels: []string{"bug"}, Project: "alpha"},
+		{ID: 2, Handle: "P2", Slug: "beta", Title: "Beta", Kind: project, Labels: []string{"bug"}, Project: "alpha", Dossiers: []string{"study"}},
 		{ID: 3, Handle: "P3", Slug: "gamma", Title: "Gamma", Kind: project, Labels: []string{"bug"}, Status: strPtr(boardengine.StatusDone)},
 		{ID: 4, Handle: "P4", Slug: "delta", Title: "Delta", Kind: project, Labels: []string{"bug"}, Project: "gamma"},
 		{ID: 5, Handle: "T1", Slug: "base", Title: "Base", Kind: task, Labels: []string{"enhancement", "area"}, Body: scriptBody, Recipe: "tapestry",
@@ -54,7 +54,8 @@ func viewFixture() []boardengine.Task {
 		{ID: 9, Handle: "T5", Slug: "wip", Title: "Wip", Kind: task, Labels: []string{"bug"}, Profile: "fast", Status: strPtr(boardengine.RunStatus("running", "loom"))},
 		{ID: 10, Handle: "T6", Slug: "drafty", Title: "Drafty", Kind: task, Labels: []string{"enhancement"}, Status: strPtr(boardengine.StatusDraft)},
 		{ID: 11, Handle: "T7", Slug: "finished", Title: "Finished", Kind: task, Labels: []string{"bug"}, Status: strPtr(boardengine.StatusDone)},
-		{ID: 12, Handle: "T8", Slug: "decided", Title: "Decided", Kind: task, Labels: []string{"enhancement"}, Body: "Decided design.", Discussed: true},
+		{ID: 12, Handle: "T8", Slug: "decided", Title: "Decided", Kind: task, Labels: []string{"enhancement"}, Body: "Decided design.", Discussed: true,
+			Dossiers: []string{"study", "survey"}},
 		{ID: 13, Handle: "T9", Slug: "alphatask", Title: "Alpha task", Kind: task, Labels: []string{"bug"}, Project: "alpha", DependsOn: []string{"base"}},
 		{ID: 14, Handle: "T10", Slug: "gtask", Title: "Gamma task", Kind: task, Labels: []string{"bug"}, Project: "gamma"},
 		{ID: 15, Handle: "B1", Slug: "bugnote", Title: "Bug note", Kind: note, Labels: []string{"bug", "area"}, Brief: "A bug.", Priority: boardengine.PriorityHigh},
@@ -177,7 +178,7 @@ func TestRenderBoardData(t *testing.T) {
 			{Handle: "P0", Slug: "root", Title: "Root: entries under no project", Labels: []string{}, Owner: viewPrimeOwner},
 			{Handle: "P1", Slug: "alpha", Title: "Alpha", Brief: "Alpha brief.", Labels: []string{"enhancement"}, Parent: "P0", DesignFile: "design-alpha.md",
 				Owner: viewPrimeOwner, Beam: true, Lane: boardengine.LaneFast},
-			{Handle: "P2", Slug: "beta", Title: "Beta", Labels: []string{"bug"}, Parent: "P1", Owner: viewPrimeOwner},
+			{Handle: "P2", Slug: "beta", Title: "Beta", Labels: []string{"bug"}, Parent: "P1", Owner: viewPrimeOwner, DossierFiles: []string{"dossier/study.md"}},
 			// The README nests an open project under a done one beneath the root.
 			{Handle: "P4", Slug: "delta", Title: "Delta", Labels: []string{"bug"}, Parent: "P0", Owner: viewPrimeOwner},
 			{Handle: "P6", Slug: "hold", Title: "Hold", Labels: []string{"bug"}, Parent: "P0", Owner: viewPrimeOwner,
@@ -226,6 +227,9 @@ func TestRenderBoardData(t *testing.T) {
 		}
 		if got := entries["decided"]; got.DecisionFile != "decision-decided.md" || got.DesignFile != "design-decided.md" || base.DecisionFile != "" {
 			t.Errorf("decided files = %q, %q, base decision file %q; want both files named and base's empty", got.DesignFile, got.DecisionFile, base.DecisionFile)
+		}
+		if got := entries["decided"].DossierFiles; !slices.Equal(got, []string{"dossier/study.md", "dossier/survey.md"}) {
+			t.Errorf("decided dossier files = %v; want the stored report of each dossier it names", got)
 		}
 		if bug := entries["bugnote"]; !slices.Equal(bug.Types, []string{"bug"}) || !slices.Equal(bug.Areas, []string{"area"}) {
 			t.Errorf("bugnote types, areas = %v, %v; want [bug], [area]", bug.Types, bug.Areas)

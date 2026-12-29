@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitmark"
 	"github.com/Knatte18/loomyard/internal/lensreport"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -48,7 +49,7 @@ const forkTargetFileName = "fork-target.json"
 const forkTargetOriginDeadline = 15 * time.Second
 
 // ScratchDirName is the directory of a worktree that holds throwaway files.
-const ScratchDirName = ".scratch"
+const ScratchDirName = shellguard.ScratchDirName
 
 // forkTargetMark is one mark of the target, or why it could not be taken.
 type forkTargetMark struct {
@@ -114,19 +115,39 @@ func markForkEnd(runDir string) error {
 	})
 }
 
-// auditForks audits the run's forks through auditor and adds what became of the run's target while they ran.
+// auditForks audits the run's forks through auditor.
+// It adds what each wrote into the run's target and what became of that target while they ran.
 func (run *Run) auditForks(auditor ForkAuditor) (ForkAudit, error) {
 	audit, err := auditor.AuditForks(run.sessions().turned, run.runner.paneCwd)
 	if err != nil {
 		return ForkAudit{}, err
 	}
+	if dir := run.state.ForkTargetDir; dir != "" {
+		ignored := ignoredInForkTarget(dir, run.state.OutputFiles)
+		for i := range audit.Forks {
+			audit.Forks[i].TargetWritePaths = pathsInTarget(dir, audit.Forks[i].WritePaths, ignored)
+		}
+	}
 	audit.Target = compareForkTarget(run.runDir, run.state.OutputFiles)
 	return audit, nil
 }
 
+// ignoredInForkTarget returns a predicate over the slash-separated paths under dir.
+// It reports whether a path is no part of the target at dir.
+// The outputFiles, the lens reports beside them and anything under a scratch directory are none.
+func ignoredInForkTarget(dir string, outputFiles []string) func(rel string) bool {
+	return func(rel string) bool {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		isLensReport := slices.ContainsFunc(outputFiles, func(output string) bool {
+			stem, _, _ := strings.Cut(lensreport.PathPattern(output), "<lens>")
+			return strings.HasPrefix(path, stem) && strings.HasSuffix(path, ".md")
+		})
+		return slices.Contains(strings.Split(rel, "/"), ScratchDirName) || slices.Contains(outputFiles, path) || isLensReport
+	}
+}
+
 // compareForkTarget compares the marks in runDir, nil when the run's target was never marked.
-// The run's own outputFiles and the lens reports beside them are no part of the target.
-// Neither is anything under a scratch directory.
+// The run's own outputFiles, the lens reports beside them and scratch directories are left out.
 func compareForkTarget(runDir string, outputFiles []string) *ForkTarget {
 	path := filepath.Join(runDir, forkTargetFileName)
 	record, found, err := state.ReadJSON[forkTargetRecord](path, path+".lock")
@@ -137,14 +158,7 @@ func compareForkTarget(runDir string, outputFiles []string) *ForkTarget {
 	if !found || len(record.Waves) == 0 {
 		return nil
 	}
-	ignored := func(rel string) bool {
-		path := filepath.Join(record.Dir, filepath.FromSlash(rel))
-		isLensReport := slices.ContainsFunc(outputFiles, func(output string) bool {
-			stem, _, _ := strings.Cut(lensreport.PathPattern(output), "<lens>")
-			return strings.HasPrefix(path, stem) && strings.HasSuffix(path, ".md")
-		})
-		return slices.Contains(strings.Split(rel, "/"), ScratchDirName) || slices.Contains(outputFiles, path) || isLensReport
-	}
+	ignored := ignoredInForkTarget(record.Dir, outputFiles)
 	target := &ForkTarget{}
 	for _, wave := range record.Waves {
 		into, after := &target.Changes, wave.After
@@ -157,6 +171,22 @@ func compareForkTarget(runDir string, outputFiles []string) *ForkTarget {
 		target.Uncompared = append(target.Uncompared, uncompared...)
 	}
 	return target
+}
+
+// pathsInTarget returns those of the absolute paths that lie in dir and are not ignored.
+// Each is relative to dir, with forward slashes.
+func pathsInTarget(dir string, paths []string, ignored func(rel string) bool) []string {
+	var inside []string
+	for _, path := range paths {
+		rel, err := filepath.Rel(dir, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if rel = filepath.ToSlash(rel); !ignored(rel) {
+			inside = append(inside, rel)
+		}
+	}
+	return inside
 }
 
 // compare names what changed at dir between the mark and after, and what could not be compared.

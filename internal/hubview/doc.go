@@ -33,7 +33,7 @@
 // The Board layout's board panel is one table of the page hub's open projects and their entries.
 // Every entry is one line with the same columns, filtered by state and type, and done entries show only when asked for.
 // The filters, the folded projects and the expanded entries are part of the page's query, so a refresh keeps them.
-// A design file or decision record the board's view lists opens as a page of its own, rendered from its markdown.
+// A design file, decision record or dossier report in the board's view opens as its own page, rendered from markdown.
 //
 // The board panel also writes the board, in the server's own process beside the action table.
 // A write is POST /h/<shortname>/board/<op>.

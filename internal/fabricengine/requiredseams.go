@@ -23,6 +23,8 @@ type RunRecordPaths struct {
 	TreeStatusRel func(runID string) (string, error)
 	// RunsRootRel returns the path of the directory every run's records sit under, relative to an anchor.
 	RunsRootRel func() string
+	// ForkDroppedRels returns the anchor-relative directories of run records that a new pair's fork leaves out.
+	ForkDroppedRels func() []string
 	// RunDirRel returns the path of one run's record directory, relative to the anchor of l.
 	RunDirRel func(l *lymcwd.Location, runID string) string
 	// SelfRunID is the run ID of a pair's own run.

@@ -96,8 +96,8 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 			if !json.Valid([]byte(envelope)) {
 				t.Fatalf("red-first printed %q; want the envelope on its last line", out.String())
 			}
-			_, runnerCrashed := gateslot.FindRunnerCrash(out.String())
-			if code != 0 && (strings.Contains(envelope, "as its toolchain crashed") || runnerCrashed) {
+			unjudged, _ := gateslot.FindUnjudged(out.String())
+			if code != 0 && (strings.Contains(envelope, "as its toolchain crashed") || unjudged.Cause == gateslot.CauseRunnerCrash) {
 				t.Fatalf("red-first = exit %d, envelope %q; the host's dotnet crashed in the build, or in the test run and its rerun, which is no red-first verdict", code, envelope)
 			}
 			if code != 0 {

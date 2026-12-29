@@ -623,7 +623,10 @@ func (v *scriptedVerify) run(_ verifytree.Site, command string) (verifytree.Resu
 	if script.status == "" {
 		script.status = verifytree.StatusFailed
 	}
-	res := verifytree.Result{Status: script.status, ExitCode: 1, TimedOut: script.timedOut, RunnerCrash: script.crash, Dirty: script.dirty, Detail: "scripted", BudgetFindings: script.budget, OtherFailuresStand: script.othersStand}
+	res := verifytree.Result{Status: script.status, ExitCode: 1, TimedOut: script.timedOut, Dirty: script.dirty, Detail: "scripted", BudgetFindings: script.budget, OtherFailuresStand: script.othersStand}
+	if script.crash {
+		res.Cause = gateslot.CauseRunnerCrash
+	}
 	if script.status == verifytree.StatusFailed || script.rawLog != "" {
 		res.Log = filepath.Join(v.dir, fmt.Sprintf("verify-%d.log", index))
 		body := fmt.Sprintf("--- FAIL: %s (0.00s)\n    broken\nFAIL\nFAIL\texample.test/pkg\t0.01s\n", script.failing)

@@ -64,8 +64,7 @@ const (
 	// A move counts only when the new tip holds commits that the task head after the session lacks.
 	fixerEndPushed fixerEnd = "pushed"
 	// fixerEndGateHalt is a landing gate after a turn whose result no turn mends.
-	// That is a result that judged no code, such as a runner crash or a gate config refusal.
-	// It is also a result whose failures are all over a time budget.
+	// Such a result judged no code, or its failures are all over a time budget.
 	fixerEndGateHalt fixerEnd = "gate-halt"
 	// fixerEndParentMoved is a landing gate that still fails after a turn while the parent branch has moved.
 	// The parent is merged and gated again before the fixer gets another turn.

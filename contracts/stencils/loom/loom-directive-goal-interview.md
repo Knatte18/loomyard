@@ -17,11 +17,11 @@ Where this section and a step below differ, follow this section.
 
 ### Before your first question
 
-Read the project, and then every dossier its body names, each one whole:
+Read the project, and then every dossier its `dossiers` or its body names, each one whole:
 
 ```bash
 lym board get '{"slug":"{{.goal_project}}"}'
-lym board get '{"slug":"<dossier-slug>"}'
+lym board dossier <dossier-slug>
 ```
 
 The dossiers are the study this project rests on.

@@ -582,6 +582,8 @@ User-facing modules each get one `lym <module>` namespace:
   Prune removes the store once neither the Sketch nor any entry it filed is on the board.
   `lym report raddle` still reads it from the board branch's history,
   but once `fabric.bolt_squash` has folded the days, that read can miss a removed store or give a wrong filing time.
+  An entry's `dossiers` names the dossiers it came from, and a task or project that names an open one closes it.
+  `lym board dossier <slug>` prints the report, stored on the Bolt as `dossier/<slug>.md` until prune finds no entry naming it.
   `lym board intake` lists the open issues of the hub's own GitHub repository not yet on the board.
   It imports one as a note or folds it into an entry, and it closes noise with a stated reason.
   The hub's repository is the one its recorded binding names, else its origin remote.
@@ -700,7 +702,8 @@ User-facing modules each get one `lym <module>` namespace:
   and leaves out every section with no entry.
   No done entry stands in the README or a project's file; `lym board list`, `get` and `find` still show it until a prune.
   Each section is one numbered table that links each slug to its design doc.
-  A discussed entry's row also carries a `Sketch` link to the decision record `decision-<slug>.md`.
+  A discussed entry's row also carries a `Sketch` link to the decision record `decision-<slug>.md`,
+  and the row of an entry that came from a dossier a link to the dossier's stored report.
   Every open project, the root included as `P0` with its file `project-root.md`,
   has a section that splits its entries the same way and nests the projects under it,
   each with its own slug, age, owner and entries.
@@ -1016,6 +1019,7 @@ User-facing modules each get one `lym <module>` namespace:
   For a run whose spec names a `ForkTargetDir`, the fork audit names what changed in that worktree's git state
   between the forks' start and the end of this wait;
   the Claude engine records the start through the hidden `lym shuttle hook-fork-target`.
+  That engine also refuses such a fork its edit tools, and a shell write outside a `.scratch` directory.
   `lym shuttle state` is read-only:
   it lists the session state of each running run
   (busy, idle-done, idle-stalled, idle-fresh, asking, dead or unknown, with its cause, since and history),
@@ -3099,9 +3103,10 @@ User-facing modules each get one `lym <module>` namespace:
   Should the resumed teardown refuse again, the leftover is not a run record.
   The reason then names committing or removing it by hand.
   Uncommitted content in the task worktree itself keeps fabric's refusal, and neither case is ever forced with `--force`.
-  A fresh pair's records branch starts without its parent's `_lym/shed/` run records.
+  A fresh pair's records branch starts without its parent's `_lym/shed/` run records and `_lym/kept/` kept records.
   Fabric's `add` drops them in the pair's first records commit,
-  so a child never sees prime's batten records or any other run's.
+  so a child never sees prime's batten records or any other run's,
+  and its landing never reports its parent's fixer changes as its own.
   `Worktree-Create` and `Worktree-Teardown` wait for a prime lock another run holds, polling every 2 s for up to 10 min.
   They halt `blocked` only once that wait runs out.
   `Worktree-Create` holds it only while fabric's `add` reads the fork point and writes the hub's worktree registry.

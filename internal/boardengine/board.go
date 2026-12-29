@@ -175,6 +175,9 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // The strand its record names may then make the one task of its create write.
 // It files the follow-up note of each research task the write releases.
 // It refuses a run's own session that closes or removes the note of its task.
+// It refuses a new link to a dossier the board does not know, and a slug the report of a dossier is stored under.
+// It marks a dossier done once a task or a project names it, and moves the waits on it onto that work.
+// It stores the report of every dossier an entry names before the save.
 // It refuses a write whose entries the board cannot render, so nothing is saved for it.
 // It copies a renamed entry's decision record to the new slug's name, and refuses the write when that fails.
 // It saves board.json and runs afterSave when non-nil.
@@ -338,6 +341,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkNewSlugs(loaded, store.Tasks(), renamedTo, b.validateSlug, raddleStore, raddleStoreErr); err != nil {
 		return nil, "", err
 	}
+	if err := b.checkDossierLinks(loaded, store.Tasks(), renamedFrom, renamedTo); err != nil {
+		return nil, "", err
+	}
 	if err := checkTaskCreation(b.strandName, triageStrand, b.sandboxOwnerRun, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
@@ -379,9 +385,13 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	// The guards above judge the session's own change, so lym's marks are set and its note is filed after them.
+	var dossierReports map[string]string
 	if _, ok := result.(rerenderOnly); !ok {
 		startPolishRounds(loaded, store.tasks, now)
 		if err := b.settleFollowups(loaded, store, now); err != nil {
+			return nil, "", err
+		}
+		if dossierReports, err = b.settleDossiers(loaded, store); err != nil {
 			return nil, "", err
 		}
 		result = rereadResult(store, result)
@@ -402,6 +412,10 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		if formerRecordPath, err = copyDecisionRecord(b.boardPath, renamedFrom, renamedTo); err != nil {
 			return nil, "", err
 		}
+	}
+	// The reports go before the save, so a stop between the two never leaves a closed dossier without its report.
+	if err := b.writeDossierReports(dossierReports); err != nil {
+		return nil, "", err
 	}
 	// Save before the derived .md view (JSON is authoritative).
 	if err := store.Save(); err != nil {
@@ -699,13 +713,15 @@ func (b *Board) loadStore() (*Store, error) {
 }
 
 // Dependencies indexes entries of this board, judging each dependency on another hub's entry by the board's record.
+// A record that does not read is only logged, once per episode, and then every such dependency counts as pending.
 func (b *Board) Dependencies(entries []Task) Dependencies {
-	return DependenciesAt(b.boardPath, entries)
+	return newDependencies(entries).withForeign(readForeignRecordLogged(b.boardPath))
 }
 
 // Goals returns the goals of entries, judging the dependencies on other hubs' entries by the board's record of them.
+// A record that does not read is only logged, once per episode, and then every such dependency counts as pending.
 func (b *Board) Goals(entries []Task) Goals {
-	return GoalsAt(b.boardPath, entries)
+	return newGoals(entries).withForeign(readForeignRecordLogged(b.boardPath))
 }
 
 // View returns the board's view projection as a write would see the board: loaded, with nothing saved.
@@ -902,62 +918,6 @@ func (b *Board) PromoteTo(idOrSlug any, recipe, account string, dependsOn []stri
 		Task: result.(Task), Siblings: report.Siblings,
 		RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
 	}, nil
-}
-
-// PruneResult is what a prune removed or, in a dry run, would remove.
-type PruneResult struct {
-	// Removed holds the slugs of the removed entries.
-	Removed []string
-	// RaddleStores holds the Sketch slug of each removed raddle store directory.
-	RaddleStores []string
-	// RenderWarning is set when the prune is saved but writing the board files failed;
-	// it names the cause and `lym board rerender`.
-	RenderWarning string
-}
-
-// Prune removes every done entry under the write lock, except an abandoned entry and a project a kept entry names.
-// It also keeps an action for a week after it settled.
-// It then removes the raddle store directory of every Sketch whose own entry and filed entries are all off the board.
-// That store's done marker and slug guard then guard nothing.
-// The render that follows drops the removed entries' design docs.
-// A raddle store that cannot be read is logged and kept whole, so the entries still prune.
-// A store directory that cannot be removed is logged with its path, left out of the result, and the prune goes on.
-// With apply false it is a dry run:
-// the entries and stores a pruning run would remove are reported, and nothing is saved, removed or rendered.
-// A dry run still takes the board write lock, creating the board directory and the lock file when they are absent.
-func (b *Board) Prune(apply bool) (PruneResult, error) {
-	var result PruneResult
-	_, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
-		result.Removed = store.Prune(b.now())
-		raddleStore, err := ReadRaddleStore(b.boardPath)
-		if err != nil {
-			logger.Warn("boardengine: prune keeps every raddle store, since the store cannot be read", "cause", err)
-		}
-		result.RaddleStores = raddleStore.offBoard(store.Tasks())
-		if !apply {
-			return noWrite{}, nil
-		}
-		return nil, nil
-	}, func() error {
-		// A failed removal fails nothing: board.json is saved by now,
-		// and the decision records, render and sync of the pruned entries must still run.
-		removed := make([]string, 0, len(result.RaddleStores))
-		for _, sketch := range result.RaddleStores {
-			dir := RaddleStoreDir(b.boardPath, sketch)
-			if err := os.RemoveAll(dir); err != nil {
-				logger.Warn("boardengine: prune left a raddle store it could not remove; remove the directory by hand", "sketch", sketch, "path", dir, "cause", err)
-				continue
-			}
-			removed = append(removed, sketch)
-		}
-		result.RaddleStores = removed
-		return nil
-	})
-	if err != nil {
-		return PruneResult{}, err
-	}
-	result.RenderWarning = renderWarning
-	return result, nil
 }
 
 // Find returns the entries whose slug, title, brief or body contains text and that carry every label in labels.

@@ -265,7 +265,7 @@ func (g *redFirstGate) verify() (verifytree.Result, redFirstRunVerdict, *shuttle
 		logger.Info("loomshed: red-first gate passed unjudged, the check cannot judge the tests", "gate", g.siteLabel, "attempt", g.attempt, "log", res.Log)
 		return res, run, &shuttleengine.GateResult{Passed: true}, nil
 	}
-	logger.Warn("loomshed: red-first gate failed", "gate", g.siteLabel, "attempt", g.attempt, "exitCode", res.ExitCode, "timedOut", res.TimedOut, "runnerCrash", res.RunnerCrash, "memoryPressure", res.MemoryPressure, "log", res.Log)
+	logger.Warn("loomshed: red-first gate failed", "gate", g.siteLabel, "attempt", g.attempt, "exitCode", res.ExitCode, "timedOut", res.TimedOut, "runnerCrash", res.Cause == gateslot.CauseRunnerCrash, "memoryPressure", res.Cause == gateslot.CauseMemoryPressure, "log", res.Log)
 	return res, run, nil, nil
 }
 
@@ -291,7 +291,7 @@ func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 	case redFirstRunTimedOut:
 		fmt.Fprintf(&b, "The red-first check timed out, so it judged none of the diff's tests: %s. %s", res.Detail, redFirstNoMend)
 	case redFirstRunUnjudged:
-		fmt.Fprintf(&b, "The red-first check's %s, so it judged none of the diff's tests: %s. No change to the code mends it, so the run stops here; resuming it runs the check again, and %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice())
+		fmt.Fprintf(&b, "The red-first check's %s, so it judged none of the diff's tests: %s. No change to the code mends it, so the run stops here; resuming it runs the check again, and %s.", res.UnjudgedStop(), res.Detail, res.Cause.Advice())
 	case redFirstRunGreen:
 		fmt.Fprintf(&b, "Every test the diff adds or changes passed on the merge base, so none of them fails before the change.\n\n"+
 			"Way forward: when the change fixes a bug, make a test fail on the merge base and pass with the fix, "+

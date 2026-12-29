@@ -61,7 +61,7 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 		run tierRun
 		end runEnd
 	}
-	crash := runEnd{code: 134, ran: true, crash: "SIGABRT"}
+	crash := runEnd{code: 134, ran: true, unjudged: []gateslot.Unjudged{crashReason}}
 	tests := []struct {
 		name  string
 		steps []step
@@ -118,13 +118,13 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 		{
 			name: "ABuildThatLacksItsToolchainClosesWithTheMissingToolchainLineOnce",
 			steps: []step{
-				{tierRun{number: 0}, runEnd{code: 127, ran: true, blockedBy: "build", missingToolchain: "cargo not found"}},
-				{tierRun{number: 6}, runEnd{code: 127, ran: true, blockedBy: "build", missingToolchain: "cargo not found"}},
+				{tierRun{number: 0}, runEnd{code: 127, ran: true, blockedBy: "build", unjudged: []gateslot.Unjudged{lackingReason}}},
+				{tierRun{number: 6}, runEnd{code: 127, ran: true, blockedBy: "build", unjudged: []gateslot.Unjudged{lackingReason}}},
 			},
 			wantLabels:  []string{"build (exit 127, cargo not found: an infrastructure stop, not a test failure)", "tier0 (blocked by the build)", "tier6 (blocked by the build)"},
 			wantCode:    127,
 			wantFirst:   "build",
-			wantClosing: gateslot.MissingToolchainLine("build (exit 127, cargo not found)"),
+			wantClosing: lineOf(gateslot.CauseMissingToolchain, "build (exit 127, cargo not found)"),
 		},
 		{
 			name:        "ACrashAloneClosesWithTheRunnerCrashLine",

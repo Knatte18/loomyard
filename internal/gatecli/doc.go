@@ -20,8 +20,6 @@
 // so a failure the change under test did not cause hides no later check.
 // `--stop-on-fail` ends the call at its first failed run instead, naming the failed run and every run it skipped.
 // A run that judged no code stops nothing.
-// Such a run crashed its test runner, or was stopped for a memory limit other load filled, in its run and its rerun.
-// Or it lost its prebuilt lym binary, lacked a program its command starts, or got no verdict for the farm's own state.
 // `--no-carry` treats every tier of the call as a `carry: false` tier.
 // A call over an unchanged tree then still runs its tests.
 // When a run failed, the call prints the failure report, then closes with one stderr line naming each failed run.
@@ -498,7 +496,7 @@
 // Every verb acts on code, so a directory in a records worktree resolves to the code worktree it pairs with.
 // Inside a hub the config is the hub's, this machine's override included.
 // An absent gate.yaml, an invalid one and a hub with no tier are refused with a way forward.
-// A present config that does not load also closes the call's stderr with `gateslot.ConfigRefusalLine`,
+// A present config that does not load also closes the call's stderr with the line of `gateslot.CauseConfigRefused`,
 // so a site reads the call as one that ran no test.
 // The call loads the config once, at its start: its slot waits keep the limits of that load when a later read fails.
 // A plain git worktree of a hub's repository, made outside the hub, takes that hub's config, slots and run records.
@@ -823,9 +821,7 @@
 // The same holds for a path of the card's uncommitted work that the fixer committed or reverted.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
 // So does a failed spawn.
-// So does a red verdict holding the line of a failure that judged no code:
-// `gateslot.RunnerCrashLine`, `gateslot.MemoryPressureLine`, `gateslot.PrebuiltLostLine` or `gateslot.FarmFaultLine`.
-// `gateslot.MissingToolchainLine` is such a line too.
+// So does a red verdict holding the line of a failure that judged no code, which `gateslot.FindUnjudged` finds.
 // So does a red verdict whose budget line states no other failure, since cutting tests to a time is the writer's call;
 // the report a fixer gets for other failures leaves the budget line out.
 // A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.

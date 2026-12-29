@@ -273,7 +273,7 @@ func (b *Board) RecordEvaluation(given []GivenAnswer) (Task, string, error) {
 			return nil, fmt.Errorf("the session %q belongs to no run of an evaluation, and only that run answers the checks of a goal; "+
 				"way forward: leave the answers to the next evaluation, which lym files once no work waits under the goal", b.strandName)
 		}
-		above, stands := NewGoals(store.tasks).Of(slug)
+		above, stands := newGoals(store.tasks).Of(slug)
 		if !stands {
 			return nil, fmt.Errorf("the evaluation %q stands under no approved goal, so there is nothing to answer; way forward: say so in the change description and end the run", slug)
 		}
@@ -432,7 +432,7 @@ func checkWaitingNotes(strandName string, loaded, after []Task, result any) erro
 		return nil
 	}
 	merge, _ := result.(mergeResult)
-	goals, afterBySlug := NewGoals(loaded), tasksBySlug(after)
+	goals, afterBySlug := newGoals(loaded), tasksBySlug(after)
 	for _, note := range loaded {
 		if isDone(note) || !(IsSetupStep(note) || goals.WaitsForGoal(note)) {
 			continue

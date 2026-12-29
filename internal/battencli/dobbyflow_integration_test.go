@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
@@ -54,7 +55,7 @@ func TestDobby_ReadsEveryRunStateTheHubHoldsOverOneHub(t *testing.T) {
 	t.Run("DobbyRunsStartsThePusherOfOnlyAPairThisMachineOwns", func(t *testing.T) { dobbyFlowPusherRows(t, h) })
 	t.Run("ViewReaderDrawsALiveDobbysRunsFromItsListing", func(t *testing.T) { dobbyFlowViewReader(t, h) })
 	t.Run("HubSlotsCountsTheOtherDobbiesRuns", func(t *testing.T) { dobbyFlowHubSlotRows(t, h) })
-	t.Run("DobbyRunsReadsWhatAParkedRunsSlotRestsOn", func(t *testing.T) { dobbyFlowParkedSlotRounds(t, h) })
+	t.Run("DobbyRunsReadsWhatARunsSlotRestsOnAndWhetherItTakesOne", func(t *testing.T) { dobbyFlowParkedSlotRounds(t, h) })
 	t.Run("DobbyOrphansListsOnlyAPairNoBoardEntryAndNoRunDirectoryNames", func(t *testing.T) { dobbyFlowOrphanRows(t, h) })
 }
 
@@ -395,6 +396,8 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 		name string
 		// entries are the board's entries.
 		entries string
+		// otherHubs is the board's record of the other hubs' entries, empty for none.
+		otherHubs string
 		// primeLayer, when set, is the prime's own beam.yaml, the Bolt checkout's file.
 		primeLayer string
 		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
@@ -407,6 +410,10 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 			entries: `{"id":0,"slug":"dep","title":"D","kind":"task","status":"draft"},` +
 				`{"id":1,"slug":"alpha","title":"S","kind":"task","status":"draft","depends_on":["dep"]}`,
 			want: dobbyengine.HubSlots{MaxRuns: 8}},
+		{name: "AParkedRunWhoseWaitOnAnotherHubIsRecordedDoneCounts", parked: true, childDriverHeld: true,
+			entries:   `{"id":0,"slug":"alpha","title":"S","kind":"task","status":"draft","depends_on":["ten:landed"]}`,
+			otherHubs: `"ten:landed":{"handle":"T3","state":"done"}`,
+			want:      dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 		{name: "AParkedRunNothingResumesIsLeftOut", parked: true, entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 8}},
 		{name: "AParkedRunWhoseChildDriverLockIsHeldCounts", parked: true, childDriverHeld: true, entries: draft,
@@ -434,7 +441,7 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 				filekit.Write(t, layerPath, tt.primeLayer)
 				t.Cleanup(func() { filekit.Write(t, layerPath, string(seeded)) })
 			}
-			writeHubBoard(t, h, `{"version":1,"entries":[`+tt.entries+`]}`)
+			writeHubBoard(t, h, `{"version":1,"foreign_waits":{`+tt.otherHubs+`},"entries":[`+tt.entries+`]}`)
 			pair := dobbyFlowPair(t, h, "alpha")
 			if tt.parked {
 				// A park mark is read only for a pair whose child run is running.
@@ -465,10 +472,12 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 // It reads a run on a detached HEAD as listed, and as set aside when no landing's marker stands.
 // It reads no code tip wait for a landing's run whose marked branch holds a tip that origin lacks.
 // It reads a run whose child status does not read as set aside, and one whose own status does not read as unread.
+// A parked run whose driver lock does not read takes a slot, and another failed read hides no held driver lock.
 func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 	// reading is the part of a run's view a round compares.
+	// takesSlot is whether the run alone holds the next task back under a beam.max_runs of one.
 	type reading struct {
-		parked, dependencyPending, childDriverLockHeld, childDriving, unread, setAside, codeTipWait bool
+		parked, dependencyPending, childDriverLockHeld, childDriving, unread, setAside, codeTipWait, takesSlot bool
 	}
 	// role is the state a round sets one run up in, and the reading it wants of that run.
 	type role struct {
@@ -486,6 +495,8 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 		childStatusUnreadable bool
 		// statusUnreadable makes the run's own status a directory.
 		statusUnreadable bool
+		// unreadableLock, when set, names the lock file of the run that is made a directory.
+		unreadableLock func(prime, pair *lymcwd.Location) string
 		// detached puts the pair on a detached HEAD that lacks the code tip the run's last transition names.
 		// marked leaves the marker a landing writes beside it.
 		detached, marked bool
@@ -501,15 +512,30 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 		{
 			name: "ParkedRunsAndAWorkingRun",
 			// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
-			board: `{"version":1,"entries":[` +
+			board: `{"version":1,"foreign_waits":{"ten:landed":{"handle":"T3","state":"done"}},"entries":[` +
 				`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},` +
 				`{"id":1,"slug":"alpha","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]},` +
-				`{"id":2,"slug":"beta","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},` +
+				`{"id":2,"slug":"beta","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["ten:landed"]},` +
 				`{"id":3,"slug":"gamma","title":"K","kind":"task","labels":["bug"],"status":"running · Weaver"}]}`,
 			roles: map[string]role{
 				"alpha": {parked: true, childDriverHeld: true, want: reading{parked: true, dependencyPending: true, childDriverLockHeld: true}},
 				"beta":  {parked: true, want: reading{parked: true}},
-				"gamma": {childDriverHeld: true, want: reading{childDriving: true}},
+				"gamma": {childDriverHeld: true, want: reading{childDriving: true, takesSlot: true}},
+			},
+		},
+		{
+			name: "ParkedRunsWithALockThatDoesNotRead",
+			board: `{"version":1,"entries":[` +
+				`{"id":0,"slug":"alpha","title":"D","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},` +
+				`{"id":1,"slug":"beta","title":"C","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},` +
+				`{"id":2,"slug":"gamma","title":"L","kind":"task","labels":["bug"],"status":"running · Ahead-Await"}]}`,
+			roles: map[string]role{
+				"alpha": {parked: true, want: reading{parked: true, unread: true, takesSlot: true},
+					unreadableLock: func(prime, _ *lymcwd.Location) string { return shedrun.DriverLock(prime, "alpha") }},
+				"beta": {parked: true, want: reading{parked: true, unread: true, takesSlot: true},
+					unreadableLock: func(_, pair *lymcwd.Location) string { return shedrun.DriverLock(pair, shedrun.SelfRunID) }},
+				"gamma": {parked: true, childDriverHeld: true, want: reading{parked: true, childDriverLockHeld: true, unread: true, takesSlot: true},
+					unreadableLock: func(prime, _ *lymcwd.Location) string { return shedrun.LoopLock(prime, "gamma") }},
 			},
 		},
 		{
@@ -519,9 +545,9 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				`{"id":1,"slug":"beta","title":"U","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
 				`{"id":2,"slug":"gamma","title":"S","kind":"task","labels":["bug"],"status":"running · Weaver"}]}`,
 			roles: map[string]role{
-				"alpha": {childDriverHeld: true, lockNamed: true, want: reading{}},
-				"beta":  {childDriverHeld: true, staleMarker: true, want: reading{}},
-				"gamma": {childRunHeld: true, want: reading{childDriving: true}},
+				"alpha": {childDriverHeld: true, lockNamed: true, want: reading{takesSlot: true}},
+				"beta":  {childDriverHeld: true, staleMarker: true, want: reading{takesSlot: true}},
+				"gamma": {childRunHeld: true, want: reading{childDriving: true, takesSlot: true}},
 			},
 		},
 		{
@@ -541,9 +567,9 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				`{"id":1,"slug":"beta","title":"U","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
 				`{"id":2,"slug":"gamma","title":"O","kind":"task","labels":["bug"],"status":"landing · Finalize"}]}`,
 			roles: map[string]role{
-				"alpha": {childDriverHeld: true, detached: true, marked: true, want: reading{childDriving: true}},
-				"beta":  {childDriverHeld: true, detached: true, want: reading{childDriving: true, setAside: true}},
-				"gamma": {childDriverHeld: true, detached: true, marked: true, unpushedTip: true, want: reading{childDriving: true}},
+				"alpha": {childDriverHeld: true, detached: true, marked: true, want: reading{childDriving: true, takesSlot: true}},
+				"beta":  {childDriverHeld: true, detached: true, want: reading{childDriving: true, setAside: true, takesSlot: true}},
+				"gamma": {childDriverHeld: true, detached: true, marked: true, unpushedTip: true, want: reading{childDriving: true, takesSlot: true}},
 			},
 		},
 		{
@@ -552,12 +578,21 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				`{"id":0,"slug":"alpha","title":"C","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
 				`{"id":1,"slug":"beta","title":"S","kind":"task","labels":["bug"],"status":"running · Weaver"}]}`,
 			roles: map[string]role{
-				"alpha": {childStatusUnreadable: true, want: reading{setAside: true}},
-				"beta":  {statusUnreadable: true, want: reading{unread: true}},
+				"alpha": {childStatusUnreadable: true, want: reading{setAside: true, takesSlot: true}},
+				"beta":  {statusUnreadable: true, want: reading{unread: true, takesSlot: true}},
 			},
 		},
 	}
 	noPusher := func(runpusher.Target) (bool, error) { return false, nil }
+	takesSlot := func(run dobbyengine.RunView) bool {
+		noStatus := ""
+		view := dobbyengine.BuildView(dobbyengine.ViewInput{
+			Worktree: "prime", Config: dobbyengine.Config{MaxRuns: 1}, Runs: []dobbyengine.RunView{run},
+			Tasks:  []dobbyengine.TaskView{{Slug: "next", Kind: "task", Status: &noStatus, Parent: "prime"}},
+			Covers: func(string) bool { return false },
+		})
+		return len(view.Waiting) == 1 && view.Waiting[0].AtMaxRuns
+	}
 	for _, round := range rounds {
 		t.Run(round.name, func(t *testing.T) {
 			// The lock records are released last of the cleanups, after the held locks, the park marks and the run files.
@@ -615,6 +650,20 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 						t.Fatalf("MkdirAll(the child recipe) = %v; want nil", err)
 					}
 				}
+				if run.unreadableLock != nil {
+					path := run.unreadableLock(h.Location, pair)
+					if err := os.RemoveAll(path); err != nil {
+						t.Fatalf("RemoveAll(%q) = %v; want nil", path, err)
+					}
+					if err := os.MkdirAll(path, 0o755); err != nil {
+						t.Fatalf("MkdirAll(%q) = %v; want nil", path, err)
+					}
+					t.Cleanup(func() {
+						if err := os.RemoveAll(path); err != nil {
+							t.Errorf("RemoveAll(%q) = %v; want nil", path, err)
+						}
+					})
+				}
 			}
 
 			views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), filepath.Join(t.TempDir(), "pause.json"), noPusher)
@@ -624,7 +673,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 			}
 			got := map[string]reading{}
 			for _, view := range views {
-				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.ChildDriverLockHeld, view.ChildDriving, view.Unread != "", view.SetAside != "", view.Verdict.Reason == runfsm.ReasonCodeTip}
+				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.ChildDriverLockHeld, view.ChildDriving, view.Unread != "", view.SetAside != "", view.Verdict.Reason == runfsm.ReasonCodeTip, takesSlot(view)}
 			}
 			want := map[string]reading{}
 			for slug, run := range round.roles {

@@ -298,7 +298,10 @@
 // MarkForkStart marks the start of a span ahead of a fork, and Runner.AwaitForks marks its end.
 // Forks spawned after such an end open a new span, so what the session does between two waits is in none.
 // The audit of a done run compares each span and sets ForkAudit.Target; the policy over it is the caller's.
+// It also names, per subagent, the edits the subagent made in the target with the edit tools, in a span or not.
 // A span whose end was not marked is compared with the end of the run, and reported apart.
+// An engine whose tool hooks can tell a fork's call refuses the fork's writes as well.
+// ForkReport leaves a refused edit out of its write counts, and marks each shell command call a hook refused.
 //
 // # Display marks
 //

@@ -90,7 +90,11 @@ func writeDobbyState(dobby proc.TreeRecord, sleeps ...pauserecord.Interval) func
 func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	boardDir := t.TempDir()
+	prime := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "main", AnchorRel: "."}
+	boardDir := fabriclayout.BoardDir(prime.HubPath)
+	if err := os.MkdirAll(boardDir, 0o755); err != nil {
+		t.Fatalf("create the board directory: %v", err)
+	}
 	entries := strings.Join([]string{
 		`{"id":0,"slug":"released","title":"R","kind":"task","labels":["bug"],"parked":"waits for a kernel","depends_on":["open-dep","done-dep","removed-dep","beam-dep"]}`,
 		`{"id":1,"slug":"open-dep","title":"O","kind":"task","labels":["bug"],"status":"draft"}`,
@@ -104,14 +108,19 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 		`{"id":9,"slug":"closed","title":"C","kind":"project","labels":["bug"],"status":"done","budget":{"hours":1000000,"runs":1,"evaluations":1},"goal_approved":"2026-10-01T08:00:00Z","goal_runs":[{"slug":"landed","at":"2026-10-01T09:00:00Z"}]}`,
 		`{"id":10,"slug":"left","title":"T","kind":"task","labels":["bug"],"project":"closed"}`,
 		`{"id":11,"slug":"built","title":"J","kind":"project","labels":["bug"],"body":"## Goal\n\nWin.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n","budget":{"hours":1000000,"runs":9,"evaluations":9},"goal_approved":"2026-10-01T08:00:00Z","goal_runs":[{"slug":"landed","at":"2026-10-01T09:00:00Z"}]}`,
+		`{"id":12,"slug":"stepped","title":"E","kind":"project","labels":["bug"],"body":"## Goal\n\nWin.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n","budget":{"hours":1000000,"runs":9,"evaluations":9},"goal_approved":"2026-10-01T08:00:00Z"}`,
+		`{"id":13,"slug":"step-now","title":"N","kind":"note","labels":["user"],"project":"stepped","depends_on":["ten:landed"]}`,
+		`{"id":14,"slug":"step-later","title":"A","kind":"note","labels":["user"],"project":"stepped","depends_on":["ten:open"]}`,
+		`{"id":15,"slug":"behind-step","title":"I","kind":"task","labels":["bug"],"project":"stepped","depends_on":["ten:landed","ten:open"]}`,
 	}, ",")
 	holds := `[{"kind":"adopt","machine":"oslo","at":"2026-11-17T09:00:00Z","subjects":[]}]`
-	content := `{"version":1,"holds":` + holds + `,"entries":[` + entries + `]}`
+	foreignWaits := `{"ten:landed":{"handle":"T3","state":"done"},"ten:open":{"handle":"T4","state":"open"}}`
+	content := `{"version":1,"holds":` + holds + `,"foreign_waits":` + foreignWaits + `,"entries":[` + entries + `]}`
 	if err := os.WriteFile(filepath.Join(boardDir, "board.json"), []byte(content), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
-	prime := &lymcwd.Location{WorktreeName: "main"}
 	parents := NewDobbyParents(prime)
+	parents.known["behind-step"] = ""
 	parents.known["released"] = "beam-a"
 	parents.known["spent"], parents.known["spent-front"], parents.known["left"] = "beam-dep", "beam-dep", "beam-dep"
 
@@ -152,6 +161,18 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	}
 	if closed := bySlug["closed"]; !slices.Equal(closed.BudgetReached, reached) || closed.GoalStands {
 		t.Errorf("DobbyTasks() BudgetReached, GoalStands of a done project that holds a task = %v, %v; want %v, false", closed.BudgetReached, closed.GoalStands, reached)
+	}
+	// Another hub's entry recorded done ends the wait on it, for a task and for the operator's step that holds a goal.
+	behind := bySlug["behind-step"]
+	if want := []string{"ten:open"}; !slices.Equal(behind.PendingDependencies, want) {
+		t.Errorf("DobbyTasks() PendingDependencies of a task that waits on other hubs' entries = %v; want %v", behind.PendingDependencies, want)
+	}
+	wantSteps := []string{"step-now"}
+	if stepped := bySlug["stepped"]; !slices.Equal(boardengine.StepSlugs(stepped.OperatorSteps), wantSteps) || !slices.Equal(boardengine.StepSlugs(behind.OperatorSteps), wantSteps) {
+		t.Errorf("DobbyTasks() OperatorSteps of a goal and of its task = %v, %v; want %v for both", stepped.OperatorSteps, behind.OperatorSteps, wantSteps)
+	}
+	if hold, err := hubStartGuard(prime, "behind-step").GoalHold(); err != nil || hold == nil || hold.Project != "stepped" || !slices.Equal(boardengine.StepSlugs(hold.Steps), wantSteps) {
+		t.Errorf("GoalHold() of behind-step = %+v, %v; want stepped holding it for %v", hold, err, wantSteps)
 	}
 	if draft := bySlug["open-dep"]; draft.Parent != "" {
 		t.Errorf("DobbyTasks() draft Parent = %q; want none read for a task with a status", draft.Parent)

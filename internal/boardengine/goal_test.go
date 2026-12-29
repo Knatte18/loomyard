@@ -414,7 +414,7 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListTasksFull() error = %v; want nil", err)
 			}
-			goals := boardengine.NewGoals(tasks)
+			goals := boardengine.NewReading(tasks, boardengine.ForeignRecord{}).Goals()
 			for _, task := range tasks {
 				refusal := goals.StartRefusal(task, time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC))
 				if boardengine.IsRunStatus(task.Status) && refusal != nil {

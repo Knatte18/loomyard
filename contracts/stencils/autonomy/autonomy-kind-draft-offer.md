@@ -18,7 +18,8 @@ set-deps replaces the whole list, so pass every entry the line says it depends o
 and add each task the line names as overlapping it and each entry its body says must land first,
 that is still open.
 Compare the `touches` of a task the line names with the draft's, with `lym board get`,
-except a task whose status is a run status: its run's own paths named it, or its touches where those paths did not read.
+except a task whose status is a run status:
+the paths `lym board entry-types` judges a started run by named it, or its touches alone where those paths did not read.
 Add such a task without comparing touches, and where it records none, set them with `lym board upsert`.
 For every other task, where either records none, the name rests on a module label alone.
 That is a prompt to fill `touches`, not a chain:

@@ -84,7 +84,7 @@ func (fz *Finalize) parentFailure(ctx context.Context, parentCommit string, fail
 	if end != nil {
 		return end
 	}
-	if onParent.Unjudged() || failedWithNoFailingRun(onParent) {
+	if onParent.Verdict() == verifytree.VerdictUnjudged || failedWithNoFailingRun(onParent) {
 		reason := fmt.Sprintf("%sthe failed tests of the landing gate got no verdict on parent branch %q alone, at %s, so no run is blamed and no fixer runs; "+
 			"output of the parent's run: %s; way forward: `lym loom resume`, which merges the parent and gates again",
 			LandingStopPrefix, fz.deps.ParentBranch, parentCommit, onParent.Log)

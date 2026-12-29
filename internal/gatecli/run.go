@@ -74,7 +74,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 
 	location, inHub, plainRoot, cfg, refusal, loadErr := loadGate(dir)
 	if loadErr != nil {
-		printLine(request.stderr, gateslot.ConfigRefusalLine(loadErr.Error()))
+		printLine(request.stderr, gateslot.Unjudged{Cause: gateslot.CauseConfigRefused, Named: loadErr.Error()}.Line())
 	}
 	if refusal != "" {
 		return output.Err(out, refusal)
@@ -294,7 +294,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	closeHalted := func(end runEnd) int {
 		exe.printReport(inHub)
 		failed.printClosing(request.stderr, true)
-		if line := failed.unjudged.closingLine(); line != "" && len(failed.unjudged.faulted) > 0 && exe.ctx.Err() == nil {
+		if line := failed.unjudged.closingLine(); line != "" && len(failed.unjudged.labelsOf(gateslot.CauseFarmFault)) > 0 && exe.ctx.Err() == nil {
 			printLine(request.stderr, line)
 		}
 		budget.printLine(request.stderr)
@@ -871,12 +871,10 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	budget, behind := findingPackages(record)
 	return runEnd{
-		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
-		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
-		farmFault:    faultedOnFarm(result) && e.ctx.Err() == nil,
-		restoreError: nugetRestoreError(result.log), missingToolchain: e.missingToolchainOf(run, record, result.log),
-		stayedHere: e.stayedHereCause(record),
-		budget:     budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
+		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, log: endLog,
+		unjudged:     e.unjudgedReasons(run, result),
+		restoreError: nugetRestoreError(result.log), stayedHere: e.stayedHereCause(record),
+		budget: budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: unconfirmed,
 	}
 }

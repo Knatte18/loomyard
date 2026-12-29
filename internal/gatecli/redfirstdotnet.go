@@ -217,8 +217,9 @@ type dotnetVerdict struct {
 	red []dotnetimpact.ChangedTest
 	// buildError is the first compile error of the project's files when its tests did not build on the base.
 	buildError string
-	// noTestRan is set for an unjudged run whose tiers discovered no test, unless a tier timed out,
-	// crashed its runner, was stopped for memory pressure, got no farm verdict or lacked a program.
+	// noTestRan is set for an unjudged run whose tiers discovered no test.
+	// It is not when a tier timed out or the gate itself says the run judged no code.
+	// Of the gate's reasons, a lost prebuilt binary and a config refusal do not count here.
 	// A failing run sets it only when a tier or a build of it ran and failed, and no refusal ended the run.
 	noTestRan bool
 }
@@ -233,10 +234,10 @@ type dotnetVerdict struct {
 // A test that reads a member only the change adds does not build on the base.
 // A failing run that makes no test red judges none of them.
 // It reports noTestRan when the output's summary lines show a failed tier or build and no test discovered.
-// It does not when the run timed out, crashed its runner, was stopped for memory pressure or got no farm verdict.
-// Such a tier may have started tests before it ended.
-// A run that lacked a program reports none either, since it says nothing about the tests.
-// Nor does a refused run, whose output holds an error envelope, even beside an earlier failed tier or build.
+// It does not when the run timed out, or when its output gives a reason for judging no code.
+// Such a run may have started tests before it ended, or says nothing about the tests.
+// Two reasons are exceptions and still report noTestRan: a lost prebuilt binary and a config refusal.
+// Nor does a refused run report it, whose output holds an error envelope, even beside an earlier failed tier or build.
 func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.ChangedTest, projectDir string) dotnetVerdict {
 	discovered, summarized := gateslot.TierDiscovered(captured)
 	if exitCode == 0 {
@@ -259,13 +260,10 @@ func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.Cha
 		return dotnetVerdict{outcome: redFirstRed, red: tests, buildError: buildError}
 	}
 	_, timedOut := gateslot.FindTierTimeout(captured)
-	_, crashed := gateslot.FindRunnerCrash(captured)
-	_, pressured := gateslot.FindMemoryPressureStop(captured)
-	_, faulted := gateslot.FindFarmFault(captured)
-	_, lacking := gateslot.FindMissingToolchain(captured)
+	_, unjudged := gateslot.FindUnjudged(captured, gateslot.CausePrebuiltLost, gateslot.CauseConfigRefused)
 	_, _, commandFailed := gateslot.FailedTier(captured)
 	_, refused := output.ErrorEnvelopeLine(captured)
-	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: commandFailed && !refused && discovered == 0 && !timedOut && !crashed && !pressured && !faulted && !lacking}
+	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: commandFailed && !refused && discovered == 0 && !timedOut && !unjudged}
 }
 
 // failedNameMatches reports whether name, a failed test's name in a VSTest result, names the test method method.

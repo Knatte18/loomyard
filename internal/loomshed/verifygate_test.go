@@ -59,13 +59,13 @@ func TestVerifyFailureFindings(t *testing.T) {
 		},
 		{
 			name:    "a runner crash names the crashed runs instead of an exit code",
-			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)"},
+			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, Cause: gateslot.CauseRunnerCrash, Detail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)"},
 			want:    []string{"test runner crashed in its run and its one rerun", "tier1 (exit 134, SIGABRT)", "the run stops here"},
 			wantNot: []string{"failed with exit code", "could not start", "timed out"},
 		},
 		{
 			name:    "a memory pressure stop names the stopped runs and no crash",
-			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, MemoryPressure: true, Detail: "gate test stopped for a memory limit other load filled: tier1 (exit 1)"},
+			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, Cause: gateslot.CauseMemoryPressure, Detail: "gate test stopped for a memory limit other load filled: tier1 (exit 1)"},
 			want:    []string{"stopped for a memory limit other load filled", "tier1 (exit 1)", "the run stops here", "the other load has to end"},
 			wantNot: []string{"failed with exit code", "crashed", "timed out"},
 		},

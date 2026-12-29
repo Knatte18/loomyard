@@ -63,6 +63,7 @@ type Spec struct {
 	// The run records that worktree's git state before its forks start and once they have finished,
 	// and the fork audit names what changed.
 	// An empty value records nothing, and so does an engine without the ForkSpawnReader capability.
+	// An engine whose tool hooks can tell a fork's call also refuses a fork's writes outside a scratch directory.
 	ForkTargetDir string
 	// DenyPublish, when true, makes the engine install a shell guard for this one run and announce it.
 	// The guard refuses gh calls beyond reads, comments, and title and body edits,

@@ -28,6 +28,8 @@ type BriefTask struct {
 	HasProposal bool      `json:"has_proposal"`
 	// Project is the slug of the project the entry belongs to, empty for an entry under no project.
 	Project string `json:"project,omitempty"`
+	// Dossiers lists the slugs of the dossiers the entry came from; empty for none.
+	Dossiers []string `json:"dossiers,omitempty"`
 	// Lane is a project's lane, empty for every other entry and for a project in no lane.
 	Lane string `json:"lane,omitempty"`
 	// Driven is RootDrivenText or SelfDrivenText for a beam project, and empty for every other entry.
@@ -94,7 +96,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 
 	owners := ownersOf(s.primeOwner, s.tasks)
 	parentOf := parentOfOrPrime(s.parentOf)
-	dependencies := NewDependencies(s.tasks).WithForeign(s.foreign)
+	dependencies := newDependencies(s.tasks).withForeign(s.foreign)
 	queue := QueuePositions(s.tasks)
 	parks, goals, now := NewParks(s.tasks), s.goals(), s.now()
 	result := make([]BriefTask, 0, len(s.tasks))
@@ -139,6 +141,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			Layer:        layerMap[t.Slug],
 			HasProposal:  t.Body != "",
 			Project:      t.Project,
+			Dossiers:     t.Dossiers,
 			Lane:         t.Lane,
 			Queue:        queue[t.Slug],
 			OwnerMachine: owner,

@@ -92,8 +92,9 @@ func runRecordPaths() *fabricengine.RunRecordPaths {
 			_, statusRel, err := shedrun.TreeRunFileRels(runID)
 			return statusRel, err
 		},
-		RunsRootRel: shedrun.RunsRootRel,
-		RunDirRel:   shedrun.RunDirRel,
-		SelfRunID:   shedrun.SelfRunID,
+		RunsRootRel:     shedrun.RunsRootRel,
+		ForkDroppedRels: func() []string { return []string{shedrun.RunsRootRel(), shedrun.KeptDirRel()} },
+		RunDirRel:       shedrun.RunDirRel,
+		SelfRunID:       shedrun.SelfRunID,
 	}
 }

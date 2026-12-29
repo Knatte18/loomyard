@@ -278,7 +278,7 @@ func TestResultEnvelope_ForkCountNilGuard(t *testing.T) {
 			Verdict:    burlerengine.VerdictBlocking,
 			ReviewPath: "/state/dir/review.md",
 			ForkAudit: &shuttleengine.ForkAudit{
-				Forks: []shuttleengine.ForkReport{{TranscriptPath: "a"}, {TranscriptPath: "b"}},
+				Forks: []shuttleengine.ForkReport{{TranscriptPath: "a"}, {TranscriptPath: "b"}, {TranscriptPath: "fresh", FreshSubagent: true}, {TranscriptPath: "nested", SpawnerTranscriptPath: "fresh"}},
 			},
 			ClusterWarnings: []string{`fork "b" never returned a final report`},
 			Review:          burlerengine.Half{SessionID: "rs", StrandGUID: "rg", LastAssistantMessage: "rm", RunDir: "/kept/r"},

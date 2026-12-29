@@ -89,8 +89,8 @@ func (f *actionFlow) launch(slug, runID string) error {
 }
 
 // release writes the board afresh with the released action ship, which runs script.
-// The action waits on the task dep, whose status is depStatus,
-// and the released task after waits on the action.
+// The action waits on the task dep, whose status is depStatus, and on another hub's entry the board has recorded done.
+// The released task after waits on the action.
 func (f *actionFlow) release(script, depStatus string) {
 	f.t.Helper()
 	f.releaseFor(script, depStatus, "")
@@ -101,8 +101,19 @@ func (f *actionFlow) releaseFor(script, depStatus, commit string) {
 	f.t.Helper()
 	boardkit.WriteBoard(f.t, f.hub.BoardDir(),
 		`{"id":1,"handle":"T1","slug":"dep","title":"Dep","kind":"task","labels":["bug"],"issues":[],"status":`+depStatus+`}`,
-		`{"id":2,"handle":"A1","slug":"ship","title":"Ship","kind":"action","labels":[],"issues":[],"script":"`+script+`","operator_release_commit":"`+commit+`","status":null,"depends_on":["dep"],"released":"2026-12-01T00:00:00Z"}`,
+		`{"id":2,"handle":"A1","slug":"ship","title":"Ship","kind":"action","labels":[],"issues":[],"script":"`+script+`","operator_release_commit":"`+commit+`","status":null,"depends_on":["dep","ten:landed"],"released":"2026-12-01T00:00:00Z"}`,
 		`{"id":3,"handle":"T2","slug":"after","title":"After","kind":"task","labels":["bug"],"issues":[],"status":null,"depends_on":["ship"]}`)
+	board, err := f.keeper.OpenBoard()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	done := boardengine.StatusDone
+	otherHub := func(string) ([]boardengine.Task, error) {
+		return []boardengine.Task{{Slug: "landed", Handle: "T3", Kind: boardengine.KindTask, Status: &done}}, nil
+	}
+	if _, err := board.RefreshForeignWaits(otherHub, boardengine.ForeignRefs); err != nil {
+		f.t.Fatalf("RefreshForeignWaits() = %v; want nil", err)
+	}
 }
 
 // start starts the next action and reports whether one started.

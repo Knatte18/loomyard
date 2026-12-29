@@ -40,7 +40,7 @@ const (
 // `foreign` judges a dependency on another hub's entry.
 // One that is not met weighs as one on a ready task.
 func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, error) {
-	dependencies := NewDependencies(tasks).WithForeign(foreign)
+	dependencies := newDependencies(tasks).withForeign(foreign)
 	layerMap := make(map[string]string)
 
 	for _, t := range tasks {

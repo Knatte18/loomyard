@@ -38,30 +38,7 @@ const (
 
 	buildTimeoutPrefix = "lym gate test: build timeout: "
 	buildTierName      = "build"
-
-	runnerCrashPrefix = "lym gate test: runner crash: "
-
-	memoryPressurePrefix = "lym gate test: memory pressure stop: "
-
-	configRefusalPrefix = "lym gate test: config refusal: "
 )
-
-// ConfigRefusalLine renders the line a gate call closes with when it ran no test because its gate config did not load.
-// cause is the load's error, written on the line with every run of whitespace as one space.
-// The line marks a call that judged no code.
-func ConfigRefusalLine(cause string) string {
-	return configRefusalPrefix + strings.Join(strings.Fields(cause), " ")
-}
-
-// FindConfigRefusal returns the cause the first config refusal line in log names, and false when log holds none.
-func FindConfigRefusal(log string) (cause string, ok bool) {
-	for _, line := range strings.Split(log, "\n") {
-		if cause, found := strings.CutPrefix(strings.TrimRight(line, "\r"), configRefusalPrefix); found {
-			return cause, true
-		}
-	}
-	return "", false
-}
 
 // The tier patterns take whatever stands between the tier and `discovered`.
 // A field added to the line goes there, so a log and a reader built from different versions still agree.
@@ -477,44 +454,13 @@ func FindTierTimeout(log string) (tier string, ok bool) {
 	return "", false
 }
 
-// RunnerCrashLine renders the line a gate call closes with when every failed run crashed its test runner on a signal.
-// Each such run and its one rerun ended on a signal with no failing test, so no test judged the code.
-// runs names each such run with its exit code and signal, and holds no semicolon.
-// The line names the way forward, since no change to the code under test mends a runtime's crash.
-func RunnerCrashLine(runs string) string {
-	return fmt.Sprintf("%s%s; every failed run ended on a signal with no failing test, in its run and its one rerun, so no test judged the code; way forward: re-run the same command, and when the runner crashes again, look in the runs' logs for a fault of the runtime itself, such as a .NET CLR or Go runtime error",
-		runnerCrashPrefix, runs)
-}
-
-// FindRunnerCrash returns the runs the first runner crash line in log names, and false when log holds none.
-func FindRunnerCrash(log string) (runs string, ok bool) {
-	return findClosingRuns(log, runnerCrashPrefix)
-}
-
-// MemoryPressureLine renders the line a gate call closes with when no failed run judged the code,
-// and the memory guard stopped runs of it in their run and their one rerun for a memory limit other load filled.
-// runs names each such run with its exit code, and holds no semicolon.
-// The line names the way forward, since no change to the code under test frees memory other processes hold.
-func MemoryPressureLine(runs string) string {
-	return fmt.Sprintf("%s%s; the memory guard killed a test binary of each in its run and its one rerun because other load had nearly filled the memory limit the call runs under, so no test judged the code; way forward: wait for that load to end, then re-run the same command",
-		memoryPressurePrefix, runs)
-}
-
-// FindMemoryPressureStop returns the runs the first memory pressure line in log names, and false when log holds none.
-func FindMemoryPressureStop(log string) (runs string, ok bool) {
-	return findClosingRuns(log, memoryPressurePrefix)
-}
-
-// findClosingRuns returns the runs the first line of log opening with prefix names, up to its first semicolon.
+// findLineAfter returns what follows prefix on the first line of log opening with it.
 // It reports false when no line opens with prefix.
-func findClosingRuns(log, prefix string) (runs string, ok bool) {
+func findLineAfter(log, prefix string) (rest string, ok bool) {
 	for _, line := range strings.Split(log, "\n") {
-		rest, found := strings.CutPrefix(strings.TrimRight(line, "\r"), prefix)
-		if !found {
-			continue
+		if rest, found := strings.CutPrefix(strings.TrimRight(line, "\r"), prefix); found {
+			return rest, true
 		}
-		runs, _, _ = strings.Cut(rest, ";")
-		return runs, true
 	}
 	return "", false
 }

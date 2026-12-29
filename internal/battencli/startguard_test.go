@@ -825,7 +825,7 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 			board:       fmt.Sprintf(`{"id":0,"slug":%q,"title":"J","kind":"note","labels":["dossier"]}`, slug),
 			wantRefusal: true,
 			wantText: "some-slug is a dossier, which never runs; way forward: file a task or a project of its own with `lym board upsert`, " +
-				"whose body holds the dossier's conclusion and names the dossier",
+				"whose body holds the dossier's conclusion and whose dossiers names the dossier",
 		},
 	}
 	for _, tt := range tests {

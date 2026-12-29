@@ -512,8 +512,8 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 17 {
-				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, tmux and script, session bus, hub tmux server, amend, LLM credit, push and hand push denies and the web hook", preToolUse)
+			if !tt.wantAskUserEntry && !tt.denyPublish && len(preToolUse) != 18 {
+				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, edit trailing space, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, tmux and script, session bus, hub tmux server, amend, LLM credit, push and hand push denies and the web hook", preToolUse)
 			}
 		})
 	}

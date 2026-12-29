@@ -1,5 +1,6 @@
 // merge.go — what a merge carries from the entries it removes onto the entry it upserts:
-// the outsider mark, the issues, the creation date, the project, and each wait, hold and order naming a removed slug.
+// the outsider mark, the issues, the dossiers, the creation date and the project.
+// A merge also carries each wait, hold and order naming a removed slug.
 // It also holds the refusal of a merge that removes a project a surviving entry still names.
 // It holds the refusal of a merge that would end an action's hold on open work too.
 
@@ -36,6 +37,26 @@ func (s *Store) carriedIssues(own []int, removeSlugs []string) []int {
 				if !slices.Contains(carried, n) {
 					carried = append(carried, n)
 				}
+			}
+		}
+	}
+	return carried
+}
+
+// carriedDossiers returns the dossiers the entry into names after a merge that removes removeSlugs.
+// They are own, then in removeSlugs order each removed dossier and the dossiers each removed entry names.
+// Each is named once, and into never names itself.
+func (s *Store) carriedDossiers(into string, own, removeSlugs []string) []string {
+	carried := slices.Clone(own)
+	for _, slug := range removeSlugs {
+		removed, _ := s.GetTask(slug)
+		named := removed.Dossiers
+		if IsDossier(removed.Kind, removed.Labels) {
+			named = append([]string{slug}, named...)
+		}
+		for _, dossier := range named {
+			if dossier != into && !slices.Contains(carried, dossier) {
+				carried = append(carried, dossier)
 			}
 		}
 	}
@@ -106,7 +127,7 @@ func (s *Store) mergeOrders(removeSlugs []string, into string) {
 // A done entry and a running action keep their depends_on as it is.
 // The old depends_on slices are left unchanged.
 func moveWaits(tasks, standing []Task, removeSlugs []string, into string) {
-	dependencies := NewDependencies(standing)
+	dependencies := newDependencies(standing)
 	// A slug the board does not hold names no entry this merge removes.
 	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool {
 		_, held := dependencies.bySlug[slug]

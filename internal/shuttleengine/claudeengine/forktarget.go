@@ -1,5 +1,5 @@
 // forktarget.go implements the fork-target hook: the PreToolUse entry that marks a run's target before its forks start.
-// It also tells a fork's spawn in that hook's input.
+// It also tells a fork's spawn in that hook's input, and holds the deny of a fork's edit tools.
 
 package claudeengine
 
@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -40,6 +41,25 @@ func addForkTargetHook(settings []byte, runDir, targetDir string) ([]byte, error
 		}
 	}
 	return addPreToolUseEntry(settings, forkTargetHookEntry(runDir, targetDir))
+}
+
+// steerForkEditDeny refuses a fork's edit tool call and names where a trial file goes instead.
+const steerForkEditDeny = "a fork of this session changes no file with the edit tools. Report what should change, and leave the change to the session. A trial file goes under " + shuttleengine.ScratchDirName + "/, written by a shell command. This call is refused."
+
+// noticeForkEditDeny announces the deny of a fork's edit tools in the system prompt, which every fork inherits.
+const noticeForkEditDeny = "The edit tools are refused in a fork of this session, whatever the path."
+
+// forkEditDeny returns the deny of every edit tool call a fork makes.
+// It is installed for a run whose forks must leave a worktree unchanged.
+// A call of the session itself or of a fresh subagent passes.
+func forkEditDeny() standingDeny {
+	return standingDeny{
+		matcher:   fileWritingToolsMatcher,
+		command:   "grep -Eq " + shell.Posix().Quote(shellguard.ForkCallPattern) + " && echo '" + shellguard.DenyOutput(steerForkEditDeny) + "'; true",
+		steer:     steerForkEditDeny,
+		notice:    noticeForkEditDeny,
+		installed: func(in denyInputs) bool { return in.forkTarget },
+	}
 }
 
 // IsForkSpawn reports whether a PreToolUse hook input is an Agent call by which the session forks itself.

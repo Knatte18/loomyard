@@ -267,6 +267,14 @@
 // that is never a degrade-to-solo.
 // The audit's warnings on the forks that did run come back beside that error.
 // Any fork with Agent calls, writes or a name is a hard error, and so is a changed target.
+// A write that a guard refused as it happened is none.
+// The handler may also start a fresh subagent, such as one for a lookup.
+// Neither it nor what it spawns counts as a fork, and each may spawn, take a name and write outside the target.
+// Its edit tool calls into the target are a hard error whenever it made them.
+// Its shell commands are read for a push whenever they ran, like a fork's.
+// A change such a command makes in the target counts only inside a span in which the forks ran:
+// one made before, between or after those spans is not seen.
+// A subagent whose kind is not recorded counts as a fork.
 // The error of a review round and of a fixer's self-check alike ends with its way forward.
 // The way forward says when the target did not change.
 // A fork that ran clean but returned no report is a ReviewResult.ClusterWarnings entry and never fails the round.
@@ -288,8 +296,15 @@
 // It is nothing for a branch some worktree has checked out, which that worktree moves.
 // A target or a point of it that could not be compared is a warning, never a halt.
 //
+// The error of a changed target names each fork or subagent and each of its commands that accounts for a change.
+// A command accounts for a changed file by the file's name, or by a git call that can change files.
+// It accounts for any other change by a git call that can make that kind of change.
+// For a ref and for the branch on origin, one command of each is named.
+// It thus names a likely cause: another one's command may write a file of the same name.
+// When no command accounts for a change or a changed path, the error names it and every transcript.
+//
 // The comparison cannot see a push to a remote.
-// The forks' Bash commands are therefore read for a push and for the names of the shared refs they write.
+// The forks' Bash commands are therefore read for a push and for the files and shared refs they write.
 // A `git push` from a repository that is no throwaway one is a hard error, even when it was refused.
 // The fork makes a throwaway repository with git init or git clone.
 // A worktree that git worktree add made from such a repository is one too.

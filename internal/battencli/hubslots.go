@@ -36,10 +36,11 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
 	}
-	entries, err := boardengine.ReadTasks(geom.BoardDir)
+	board, err := boardengine.Read(geom.BoardDir)
 	if err != nil {
 		return dobbyengine.HubSlots{}, fmt.Errorf("read the board: %w", err)
 	}
+	entries := board.Tasks
 	runs, err := battenRunsWhere(prime, parents, &unreadableRunParent, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver != geom.Slug })
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
@@ -48,17 +49,13 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	for _, entry := range entries {
 		entryOf[entry.Slug] = entry
 	}
-	owners, err := boardengine.ReadOwners(geom.BoardDir)
-	if err != nil {
-		return dobbyengine.HubSlots{}, err
-	}
 	here, err := machinename.ReadIdentity()
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
 	}
 	reader := &slotFactReader{
-		prime: prime, parents: parents, entries: entries, entryOf: entryOf, owners: owners, here: here,
-		dependencies: boardengine.DependenciesAt(geom.BoardDir, entries),
+		prime: prime, parents: parents, entries: entries, entryOf: entryOf, owners: board.Owners, here: here,
+		dependencies: board.Waits(),
 		listing:      pairteardown.NewRunListing(prime, parents.Of, entryOf),
 	}
 	others := 0

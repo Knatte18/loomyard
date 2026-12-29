@@ -11,8 +11,7 @@ package shuttleengine
 type ForkAudit struct {
 	Forks              []ForkReport // In discovery order.
 	SpawnCalls         int          // Agent tool invocations in parent's transcripts (attempts, not confirmations).
-	NamedSpawns        int          // SpawnCalls with a name parameter (defect signal; named forks lose inherited context).
-	NamedForkSpawns    int          // NamedSpawns whose subagent type is the fork type (a named fresh subagent, or a named call that records no subagent type, is not counted).
+	NamedForkSpawns    int          // SpawnCalls with a name parameter whose subagent type is the fork type (defect signal; a named fork loses its inherited context).
 	ParentWriteCalls   int          // Write/Edit/NotebookEdit tool_use blocks in parent's transcripts.
 	ParentWrites       []string     // File paths of every parent Write/Edit/NotebookEdit block, in transcript order.
 	ParentBashCommands []string     // Verbatim Bash commands in parent's transcripts.
@@ -29,11 +28,16 @@ type ForkAudit struct {
 type ForkReport struct {
 	TranscriptPath string         // Path to the subagent's transcript file.
 	AgentCalls     int            // Agent tool_use attempts inside the subagent's transcript (counted even when denied; defect signal).
-	WriteCalls     int            // Write/Edit/NotebookEdit tool_use attempts (defect signal; forks expected to review, not mutate).
-	WritePaths     []string       // File paths of every fork Write/Edit/NotebookEdit block, in transcript order (analog of ForkAudit.ParentWrites).
+	WriteCalls     int            // Write/Edit/NotebookEdit tool_use attempts no hook refused (defect signal; forks expected to review, not mutate).
+	WritePaths     []string       // File paths of every Write/Edit/NotebookEdit block WriteCalls counts, in transcript order (analog of ForkAudit.ParentWrites).
 	BashCommands   []string       // Every Bash tool_use command string in the subagent's transcript, verbatim and in order.
 	ToolCalls      map[string]int // Tool_use count keyed by tool name.
 	ReportReturned bool           // Whether fork produced a final assistant message ("report returned" signal).
+	// TargetWritePaths holds the WritePaths that lie in the run's target, relative to its root with forward slashes.
+	// The run fills it, not the engine.
+	TargetWritePaths []string
+	// RefusedBashCalls holds the indexes into BashCommands of the calls a hook refused, so they never ran.
+	RefusedBashCalls []int
 	// FreshSubagent is true for a subagent started with a fresh context and false for a fork.
 	FreshSubagent bool
 	// SpawnerTranscriptPath is the spawning subagent's TranscriptPath, empty when the parent session spawned this one.

@@ -66,6 +66,13 @@ type Change struct {
 	Ref string
 	// CheckedOut reports that Ref is a branch some worktree had checked out in either mark, which that worktree moves.
 	CheckedOut bool
+	// Origin reports a change of the worktree's branch on origin.
+	Origin bool
+	// Head reports a change of the marked worktree's HEAD.
+	Head bool
+	// Paths holds every path a change of the working tree covers, slash-separated and relative to the worktree's root.
+	// It is empty for any other change.
+	Paths []string
 }
 
 // Take marks the git worktree whose root is dir.
@@ -157,7 +164,7 @@ func Compare(dir string, before, after Mark, ignored func(path string) bool) ([]
 	repo := gitrepo.New(dir)
 	var changes []Change
 	if before.Branch != after.Branch || before.Head != after.Head {
-		changes = append(changes, Change{What: fmt.Sprintf("HEAD moved from %s to %s", before.describeHead(), after.describeHead())})
+		changes = append(changes, Change{What: fmt.Sprintf("HEAD moved from %s to %s", before.describeHead(), after.describeHead()), Head: true})
 	}
 	if before.IndexError == "" && after.IndexError == "" && before.Index != after.Index {
 		changes = append(changes, Change{What: "the index changed"})
@@ -168,7 +175,7 @@ func Compare(dir string, before, after Mark, ignored func(path string) bool) ([]
 			return nil, err
 		}
 		if paths = slices.DeleteFunc(paths, ignored); len(paths) > 0 {
-			changes = append(changes, Change{What: "the working tree changed: " + nameSome(paths)})
+			changes = append(changes, Change{What: "the working tree changed: " + NameSome(paths), Paths: paths})
 		}
 	}
 	changes = append(changes, refChanges(before, after)...)
@@ -177,7 +184,7 @@ func Compare(dir string, before, after Mark, ignored func(path string) bool) ([]
 		return nil, err
 	}
 	if moved {
-		changes = append(changes, Change{What: fmt.Sprintf("branch %s on origin %s", after.Branch, describeMove(before.Origin, after.Origin))})
+		changes = append(changes, Change{What: fmt.Sprintf("branch %s on origin %s", after.Branch, describeMove(before.Origin, after.Origin)), Origin: true})
 	}
 	return changes, nil
 }
@@ -260,8 +267,8 @@ func shortObject(object string) string {
 	return object[:min(12, len(object))]
 }
 
-// nameSome lists the first of paths and counts the rest.
-func nameSome(paths []string) string {
+// NameSome lists the first of paths and counts the rest.
+func NameSome(paths []string) string {
 	if len(paths) <= maxNamedPaths {
 		return strings.Join(paths, ", ")
 	}

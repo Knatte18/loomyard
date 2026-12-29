@@ -41,9 +41,8 @@ func TestAuditForks_ParentWritesAndBashInOrder(t *testing.T) {
 	if audit.Forks == nil || len(audit.Forks) != 0 {
 		t.Errorf("Forks = %#v; want an empty, non-nil slice", audit.Forks)
 	}
-	if audit.SpawnCalls != 4 || audit.NamedSpawns != 3 || audit.NamedForkSpawns != 1 {
-		t.Errorf("SpawnCalls/NamedSpawns/NamedForkSpawns = %d/%d/%d; want 4/3/1",
-			audit.SpawnCalls, audit.NamedSpawns, audit.NamedForkSpawns)
+	if audit.SpawnCalls != 4 || audit.NamedForkSpawns != 1 {
+		t.Errorf("SpawnCalls/NamedForkSpawns = %d/%d; want 4/1", audit.SpawnCalls, audit.NamedForkSpawns)
 	}
 	if audit.ParentWriteCalls != 4 {
 		t.Errorf("ParentWriteCalls = %d; want 4 (two Writes, Edit, NotebookEdit)", audit.ParentWriteCalls)

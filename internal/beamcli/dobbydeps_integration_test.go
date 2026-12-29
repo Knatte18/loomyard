@@ -98,6 +98,18 @@ func TestHubDobbyDeps_BeamAndPrimeSeams(t *testing.T) {
 		t.Errorf("prime BeamDescribe.Record is set; want the prime's dobby to rewrite no description")
 	}
 
+	// The run of task1 has no plan and has committed one path outside its touches.
+	// The waits of same-touches and same-commit therefore stand, and the wait of apart alone may be dropped.
+	gitkit.CommitFile(t, h.PairCodeWorktree("task1"), "docs/committed.md", "c", "task1: first commit")
+	writeBoardFile(t, h, `{"version":1,"entries":[`+
+		`{"id":1,"slug":"task1","title":"Task 1","kind":"task","labels":["bug"],"touches":["internal/x"],"status":"running · Darn-Write"},`+
+		`{"id":2,"slug":"same-touches","title":"Same touches","kind":"task","labels":["bug"],"touches":["internal/x/a.go"],"depends_on":["task1"]},`+
+		`{"id":3,"slug":"same-commit","title":"Same commit","kind":"task","labels":["bug"],"touches":["docs"],"depends_on":["task1"]},`+
+		`{"id":4,"slug":"apart","title":"Apart","kind":"task","labels":["bug"],"touches":["internal/y"],"depends_on":["task1"]}]}`)
+	if waits, err := primeDeps.TidyWaits(); err != nil || len(waits) != 1 || waits[0].Task != "apart" || waits[0].Dependency != "task1" {
+		t.Errorf("prime TidyWaits() = %+v, %v; want the wait of apart on task1 alone", waits, err)
+	}
+
 	// Only the prime's dobby runs the upkeep checks, and only in a hub of the language that has marked tests.
 	if beamDeps.UpkeepCall != nil {
 		t.Errorf("beam UpkeepCall is set; want nil, since the upkeep checks run on the main branch alone")

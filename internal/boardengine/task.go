@@ -82,6 +82,9 @@ type Task struct {
 	OwnerMachine string `json:"owner_machine,omitempty"`
 	// Project names the project entry this entry belongs to; empty means it belongs to none.
 	Project string `json:"project,omitempty"`
+	// Dossiers lists the slugs of the dossiers the entry came from, nil for none; an action carries none.
+	// The board stores the report of each one.
+	Dossiers []string `json:"dossiers,omitempty"`
 	// Order lists the slugs of the project's member entries in plan order; only a project carries it.
 	Order []string `json:"order,omitempty"`
 	// Beam reports whether a project is a beam, a long-lived pair that runs its members; only a project carries it.
@@ -366,7 +369,7 @@ func CheckAccount(value string) error {
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
 // A park's reason, a note's triage skip reason and a motif reason are stored trimmed.
-// Touches are stored cleaned, each once, and a malformed path is refused.
+// Touches are stored cleaned, each once, and a malformed path is refused; so are the dossiers it names.
 // An entry that is not a note holds no triage skip.
 // One that does not recur holds no filing time and no record of a filing.
 // A filing time that reads is stored in one form.
@@ -395,6 +398,9 @@ func normalizeTask(t *Task) error {
 		return err
 	}
 	t.Touches = touches
+	if t.Dossiers, err = normalizeDossiers(t.Slug, t.Dossiers); err != nil {
+		return err
+	}
 	if t.Priority == PriorityNormal {
 		t.Priority = ""
 	}

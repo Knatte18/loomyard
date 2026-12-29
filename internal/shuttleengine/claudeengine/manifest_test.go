@@ -140,6 +140,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				item(shuttleengine.ChannelPromptEngine, "prompt-engine", shuttleengine.DeliveryDelivered),
 				guard("question-deny"),
 				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: agentWorktreeDenyKey, Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
+				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: editTrailingSpaceDenyKey, Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
 				item(shuttleengine.ChannelSkillLoad, "scribe:prose", shuttleengine.DeliveryDelivered),
 				item(shuttleengine.ChannelNotice, "deny-notice", shuttleengine.DeliveryDelivered),
 				item(shuttleengine.ChannelNotice, "creel-trust", shuttleengine.DeliveryDelivered),
@@ -152,7 +153,19 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				item(shuttleengine.ChannelPluginContext, "scribe@market/emit", shuttleengine.DeliveryNative),
 				shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSettings, Key: "settings", Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
 			),
-			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly))), guard(readOnlyEditDenyKey)),
+			wantAbsent: append(slices.Concat(guards(shellRowNames(shellguard.SwitchDenyPublish)), guards(shellRowNames(shellguard.SwitchReadOnly)), guards(shellRowNames(shellguard.SwitchForkTarget))), guard(readOnlyEditDenyKey), guard(forkEditDenyKey)),
+		},
+		{
+			// Both fork denies are keyed to this engine, for comparison on this engine's launches alone.
+			name: "ForkTargetSpecHoldsTheForkDenies", spec: func() shuttleengine.Spec {
+				spec := base
+				spec.ForkTargetDir = "/work/target"
+				return spec
+			}(),
+			want: []shuttleengine.ManifestItem{
+				{Channel: shuttleengine.ChannelGuard, Key: "fork-target-write", Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
+				{Channel: shuttleengine.ChannelGuard, Key: forkEditDenyKey, Engine: engineName, Delivery: shuttleengine.DeliveryDelivered},
+			},
 		},
 		{
 			name: "HandWrittenPrompt", spec: func() shuttleengine.Spec {
