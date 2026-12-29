@@ -8,7 +8,7 @@ The [figure of one task](../architecture/README.md#one-task-from-start-to-landin
 
 You mostly talk to the **orch**.
 It files tasks, starts them on your word and brings you what needs you.
-Three agents of a single run also talk with you, each in the run's own window:
+These agents of a single run also talk with you, each in the run's own window:
 
 | Agent | What it does | How you get it |
 |---|---|---|
