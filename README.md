@@ -41,24 +41,26 @@ Agents do only the work that needs judgment, such as writing a plan or reviewing
 - **Mail between your machines.** The orchs, your main agents, write to each other over a direct link or Slack.
 - **State in git.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
-## Two repositories, or one
+## Two repositories that move as one
 
-LoomYard writes a lot down: the board, the decisions, the plans, the reviews and where each run stands.
-All of it is kept in git, and you choose where.
+LoomYard writes a lot down: the decisions, the plans, the reviews and where each run stands.
+None of it goes into your project's branches.
+It goes into a second repository, the **weft**, which rides piggyback on your project.
 
-![Two ways to keep LoomYard's records.
-With two repositories, your project has one, and the records, which are the board, decisions, plans and reviews,
-have another beside it.
-With one repository, called piggyback, the records ride along in your project's own repository, under refs/lym/,
-outside its branches and tags. GitHub's branch and tag lists do not show them.](docs/architecture/figures/repositories.svg)
+![The weft rides piggyback on your project.
+Your project's repository holds the code or the text, on the branches main, task-1 and task-2.
+The weft holds decisions, plans, reviews and each run's state, on the branches main-weft, task-1-weft and task-2-weft.
+Each branch LoomYard works on has a twin in the weft, and the two are checked out side by side.
+The weft is a repository of its own.
+It can also lie inside your project's repository,
+out of sight of its branches and tags.](docs/architecture/figures/repositories.svg)
 
-- **Two repositories.** The records get a repository of their own, and your project's repository is left to your project.
-- **One repository, piggyback.** You need no second repository.
-  The records ride along in the project's own, under `refs/lym/`, where neither its branches nor its tags are touched.
-  An ordinary `git clone` does not fetch them.
+- **A twin for each branch LoomYard works on.** The branch `task-1` in your project has `task-1-weft` in the weft.
+- **Side by side.** The two are checked out beside each other, and `lym` handles them as one repository.
+- **No second repository to spare?** The weft can lie inside your project's own, under `refs/lym/`.
+  GitHub's branch and tag lists do not show it there.
 
-[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) tells how to set up each,
-and [what to watch out for](docs/guides/getting-started.md#hazards-of-one-repository) with one.
+[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) tells how to set up either.
 
 ## Whom you talk to
 
