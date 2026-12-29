@@ -6,7 +6,8 @@ commit: fb6988314
 by: weak-two-at-once, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; fifteen faults are filed as bug notes, none of them fixed yet.
+  open; `bolt-hold-sync-lifts-hold`, `hub-pause-joined-then-lifted` and `intake-concludes-newer-agent`
+  are not yet acted on; the other twelve filed faults are fixed.
 ```
 
 A hunt through lym's code for one kind of fault: two processes, runs or machines that read and write the same thing.

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -19,14 +20,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // PartialPullError reports a Fabric.Pull call whose warp-side work did not complete.
 // WeftPulled reports whether the weft arm completed.
 // It never reports a weft-side failure on its own:
 // a weft stop is a *WeftStopError, joined with it when both sides failed.
-// Stage names the warp-side step that failed, such as "fetch", "reset" or "reanchor".
+// Stage names the warp-side step that failed, such as "fetch", "fast-forward", "reset" or "reanchor".
 type PartialPullError struct {
 	WeftPulled bool
 	Stage      string
@@ -155,13 +158,25 @@ func weftSHAOrEmpty(f *Fabric) (string, error) {
 }
 
 // recordWarpAdvance records KindRepoAdvanced in rec, with the new warp HEAD as Detail,
-// when a hard reset moved HEAD past before.
+// when HEAD is no longer at before.
 func (f *Fabric) recordWarpAdvance(rec *Mutations, before string) {
 	after, err := f.code.CurrentSHA()
 	if err != nil || after == before {
 		return
 	}
 	rec.Append(fabriclayout.KindRepoAdvanced, f.warpPath, after)
+}
+
+// codeMoveHook is a test seam, nil in production.
+// It is called with a code checkout's path right before a rule moves that checkout to its upstream.
+// An atomic pointer lets parallel tests read it without a race.
+var codeMoveHook atomic.Pointer[func(worktree string)]
+
+// signalCodeMove reports worktree to the test hook, when one is set.
+func signalCodeMove(worktree string) {
+	if hook := codeMoveHook.Load(); hook != nil {
+		(*hook)(worktree)
+	}
 }
 
 // Pull runs fabric's unified pull.
@@ -176,6 +191,11 @@ func (f *Fabric) recordWarpAdvance(rec *Mutations, before string) {
 // Its error is joined with a weft stop when both happened.
 // A local commit is unpushed only when no value of the remote-tracking ref's reflog reaches it.
 // A code branch that holds all of origin's and commits of its own reads as level, unless origin rewound it.
+// A code branch that is only behind origin is fast-forwarded, and is reset only past a rewritten origin.
+// The reset does not wait for the branch's parent lock while another run holds or is queued for it:
+// the pull then fails.
+// A code commit made before the move of the code side begins is kept,
+// and the move then fails unless it is a fast-forward and the branch already holds origin's tip.
 // A warp fetch that cannot reach origin returns an error that gitexec.IsTransportFailure reports.
 // Its remote calls, and a replay, go through the pause gate opts.Context carries, else the process's.
 // The end of that gate's context ends a wait there.
@@ -195,8 +215,8 @@ func (f *Fabric) carrying(ctx context.Context) *Fabric {
 		return f
 	}
 	carried := *f
-	carried.code = gitrepo.NewContext(ctx, f.warpPath)
-	carried.records = gitrepo.NewContext(ctx, f.weftPath)
+	carried.code = openCheckout(ctx, f.warpPath)
+	carried.records = openCheckout(ctx, f.weftPath)
 	return &carried
 }
 
@@ -287,7 +307,7 @@ type pullRead struct {
 func (s *pullRead) reader() *snapshotReader {
 	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldPullOpening, func(*fabriccore.Snapshot) error {
-		// A pull hard-resets and re-anchors warp, which would discard an in-progress merge.
+		// A pull may hard-reset and re-anchor warp, which would discard an in-progress merge.
 		s.facts.OpeningRead = true
 		s.facts.MergeRecord, s.facts.OpeningErr = s.f.mergeRecordExists()
 		return nil
@@ -608,6 +628,19 @@ func (s *pullRead) readWarpAnchor(reader *snapshotReader) {
 	s.facts.AnchorWarpSHA, s.facts.AnchorRecordsSHA = anchor.WarpSHA, anchor.WeftSHA
 }
 
+// runCodeFastForward fast-forwards the code checkout of the run's pair to the action's SHA, from the head Expect.
+// It records the advance when the head moved.
+// It produces the warning of a failed worktree event, which never fails the move.
+func runCodeFastForward(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	signalCodeMove(f.warpPath)
+	if err := f.code.MergeFFOnly(action.SHA); err != nil {
+		return fabriccore.Produced{}, err
+	}
+	f.recordWarpAdvance(env.rec, action.Expect)
+	return fabriccore.Produced{Warning: f.fireTookIn(action.Expect, action.SHA)}, nil
+}
+
 // runReanchorCommit makes the empty records commit that binds the correspondence to the action's SHA.
 // It commits under the records write lock.
 // It commits nothing while files of an unfinished branch move are uncommitted.
@@ -843,4 +876,34 @@ func (f *Fabric) withTransportCause(reader *snapshotReader, fetchErr error) erro
 		return errors.Join(fetchErr, probeErr)
 	}
 	return fetchErr
+}
+
+// runResetHard resets the code checkout of the run's pair to the action's SHA through the gate, from the head Expect.
+// It runs under the parent lock of the checked-out branch, and a hold of that lock by this process counts as its own.
+// A checkout no longer at Expect is left alone.
+// It records the advance when the head moved.
+// It produces the warning of a failed worktree event, which never fails the reset.
+func runResetHard(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	signalCodeMove(f.warpPath)
+	process := proc.SelfRecord()
+	heldHere := func(owner parentlock.Owner) bool {
+		return owner.PID == process.PID && owner.StartTime == process.StartTime
+	}
+	err := underParentLock(f.code, filepath.Dir(f.weftPath), f.warpPath, heldHere, func() error {
+		head, err := f.code.CurrentSHA()
+		if err != nil {
+			return fmt.Errorf("read the head of %s again before its reset: %w", f.warpPath, err)
+		}
+		if head != action.Expect {
+			return fmt.Errorf("the branch at %s moved from %s to %s since it was judged, so it was left alone; run the pull again",
+				f.warpPath, action.Expect, head)
+		}
+		return f.ResetHard(env.rec, action.SHA)
+	})
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	f.recordWarpAdvance(env.rec, action.Expect)
+	return fabriccore.Produced{Warning: f.fireTookIn(action.Expect, action.SHA)}, nil
 }

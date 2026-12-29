@@ -41,7 +41,7 @@ type FastForwardFacts struct {
 
 // FastForwardRule answers the next step of a fast-forward of a pair.
 // A merge record, a dirty code worktree and a head that is no ancestor of the upstream each end it with nothing listed.
-// Otherwise the records side is pulled, its failure logged and gone past, and the code side then reset to the upstream.
+// Otherwise the records side is pulled, its failure logged and gone past, and the code side then fast-forwarded.
 func FastForwardRule(snapshot Snapshot) Answer {
 	facts := snapshot.FastForward
 	switch {
@@ -54,14 +54,14 @@ func FastForwardRule(snapshot Snapshot) Answer {
 	case facts.Dirty || !facts.FastForward:
 		return Answer{}
 	}
-	if _, ran := ranKind(snapshot, ActionResetHard); ran {
+	if _, ran := ranKind(snapshot, ActionCodeFastForward); ran {
 		return Answer{}
 	}
 	var actions []Action
 	if !facts.SkipGit {
 		actions = append(actions, Action{Kind: ActionWeftPull, Path: facts.WeftPath, Guarded: true})
 	}
-	return Answer{Actions: append(actions, Action{Kind: ActionResetHard, SHA: facts.Upstream, Expect: facts.Head})}
+	return Answer{Actions: append(actions, Action{Kind: ActionCodeFastForward, SHA: facts.Upstream, Expect: facts.Head})}
 }
 
 // FastForwardVerdict reports why the fast-forward the snapshot ended on left the pair unmoved, empty for no refusal.

@@ -89,10 +89,11 @@ func init() {
 		fabriccore.ActionShortnameWrite:   runShortnameWrite,
 		fabriccore.ActionHubTeardown:      runHubTeardown,
 
-		fabriccore.ActionWeftPull:       runWeftPull,
-		fabriccore.ActionRecordsReplay:  runRecordsReplay,
-		fabriccore.ActionResetHard:      runResetHard,
-		fabriccore.ActionReanchorCommit: runReanchorCommit,
+		fabriccore.ActionWeftPull:        runWeftPull,
+		fabriccore.ActionRecordsReplay:   runRecordsReplay,
+		fabriccore.ActionCodeFastForward: runCodeFastForward,
+		fabriccore.ActionResetHard:       runResetHard,
+		fabriccore.ActionReanchorCommit:  runReanchorCommit,
 
 		fabriccore.ActionBoardPull:          runBoardPull,
 		fabriccore.ActionBoltSquashOwedPush: runBoltSquashOwedPush,

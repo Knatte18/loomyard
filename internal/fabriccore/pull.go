@@ -56,8 +56,15 @@ const (
 	// Store, Path, Ref, Ended and, for a realign of the board, Base, the commit its local commits are counted from.
 	// It produces the paths it stopped on, and PathsErr after a refusal over uncommitted paths it could not read.
 	ActionRecordsReplay ActionKind = "records_replay"
+	// ActionCodeFastForward fast-forwards the code checkout of the verb's pair from the head Expect to SHA:
+	// SHA and Expect.
+	// A checkout that has diverged from SHA is left alone and the action fails.
+	// One that already holds SHA is left alone and the action is done.
+	// It produces Warning.
+	ActionCodeFastForward ActionKind = "code_fast_forward"
 	// ActionResetHard resets the code checkout of the verb's pair from the head Expect to SHA:
 	// SHA and Expect.
+	// It runs under the branch's parent lock, and a checkout no longer at Expect is left alone and the action fails.
 	// It produces Warning.
 	ActionResetHard ActionKind = "reset_hard"
 	// ActionReanchorCommit commits an empty records commit that names a code commit: SHA. It produces Commit.
@@ -348,10 +355,10 @@ func pullCodeNext(snapshot Snapshot) Answer {
 	case facts.FastForwardErr != nil:
 		return Answer{}
 	case facts.FastForward:
-		if wasReset {
+		if _, forwarded := ranKind(snapshot, ActionCodeFastForward); forwarded {
 			return Answer{}
 		}
-		return Answer{Actions: []Action{reset}}
+		return Answer{Actions: []Action{{Kind: ActionCodeFastForward, SHA: facts.WarpUpstream, Expect: facts.WarpHead}}}
 	case !facts.RewriteRead:
 		return askPull(PhasePreLock, FieldWarpRewrite)
 	case facts.RewriteErr != nil:
@@ -483,6 +490,7 @@ func pullCodeVerdict(snapshot Snapshot, outcome *PullOutcome) {
 	failed("reflog", facts.UnreachedErr)
 	failed("read-pairs", facts.PairsErr)
 	failed("anchor-walk", facts.AnchorErr)
+	failed("fast-forward", actionErr(ActionCodeFastForward))
 	failed("reset", actionErr(ActionResetHard))
 	failed("reanchor", actionErr(ActionReanchorCommit))
 
@@ -498,11 +506,14 @@ func pullCodeVerdict(snapshot Snapshot, outcome *PullOutcome) {
 		outcome.WarpRefused = PullRefusalNoAnchor
 	}
 
-	reset, ran := ranKind(snapshot, ActionResetHard)
-	if !ran || reset.Class != OutcomeDone {
+	moved, ran := ranKind(snapshot, ActionCodeFastForward)
+	if !ran {
+		moved, ran = ranKind(snapshot, ActionResetHard)
+	}
+	if !ran || moved.Class != OutcomeDone {
 		return
 	}
-	outcome.WarpAdvanced, outcome.NewWarpHEAD, outcome.SeamWarning = true, facts.WarpUpstream, reset.Produced.Warning
+	outcome.WarpAdvanced, outcome.NewWarpHEAD, outcome.SeamWarning = true, facts.WarpUpstream, moved.Produced.Warning
 	if facts.AnchorFound {
 		outcome.AnchorWarpSHA, outcome.AnchorWeftSHA = facts.AnchorWarpSHA, facts.AnchorRecordsSHA
 	}

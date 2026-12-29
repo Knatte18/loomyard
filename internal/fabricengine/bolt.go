@@ -121,11 +121,25 @@ func (b *Bolt) acquireWriteLock() (*lock.FileLock, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := lock.AcquireWriteLock(path)
+	l, err := AcquireBoardWriteLock(path)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
 	}
 	return l, nil
+}
+
+// boardLockQuietWait is how long a wait for the board write lock lasts before its holder is logged.
+const boardLockQuietWait = 5 * time.Second
+
+// AcquireBoardWriteLock takes the board write lock at lockPath, waiting without bound while another holder has it.
+// A wait of more than some seconds is logged once, with the holder.
+func AcquireBoardWriteLock(lockPath string) (*lock.FileLock, error) {
+	l, acquired, err := lock.AcquireWriteLockWithin(lockPath, boardLockQuietWait)
+	if err != nil || acquired {
+		return l, err
+	}
+	logger.Warn("fabricengine: still waiting for the board write lock", "lock", lockPath, "waited", boardLockQuietWait, "holder", lock.HolderNote(lockPath))
+	return lock.AcquireWriteLock(lockPath)
 }
 
 // judgeWrittenPaths returns which of paths, relative to the repo at root, are written files and which a commit stages.

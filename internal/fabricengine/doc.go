@@ -68,6 +68,11 @@
 //
 //   - Records writes take the weft write lock, and pushes take `fabric.push.lock`.
 //     A verb never waits on one of the two while it holds the other.
+//     A commit reads the merge state of the pair under the write lock, before it stages anything.
+//   - Commits in the records and the board carry no signature, whatever the user's git config says,
+//     since a signing program that waits for a passphrase would hold the write lock against every other writer.
+//     A code commit is signed as the config says.
+//   - A wait of more than some seconds for the board write lock is logged with the lock's holder.
 //   - A fetch, pull or push that writes remote-tracking refs holds the store's remote-refs lock.
 //     So does a gc that prunes, since a fetch beside it could write a ref to an object it is about to prune.
 //     So does a tag write, for the same reason; a branch written to an old unreachable commit takes no lock.
@@ -75,6 +80,10 @@
 //     holds the board write lock and the push lock, and judges the realign verdict again under them.
 //   - A pair's teardown lock, `fabriclayout.TeardownLockPath`, is shared by the pair's push.
 //     Work that makes, tears down, rebuilds, archives, hands over or takes over the pair takes it exclusive.
+//   - The parent reset of a hand-over and the hard reset of a pull past a rewritten origin
+//     hold the branch's parent lock, which package parentlock owns.
+//     Each reads the branch's tip again under the lock, and leaves the branch alone when the tip moved.
+//     Neither waits for a lock another run holds or is queued for: the verb fails and can be run again.
 //   - A hub workspace regeneration holds `HubWorkspaceLockPath`.
 //
 // # Which commits belong together

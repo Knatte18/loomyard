@@ -87,7 +87,12 @@ func TestCommitFlow(t *testing.T) {
 			"each matches a secret-file pattern lym ships or fabric.yaml's secret_paths adds",
 			"way forward: delete each named file or move it out of the repository, then commit again"), goesOn},
 		{"AFailedSecretsReadCommitsNothing", snapshot(func(f *fabriccore.CommitFacts) { f.SecretsErr = failure }), done, fabriccore.CommitOutcome{}},
-		{"BothSidesLock", snapshot(nil), fabriccore.Answer{Phase: fabriccore.PhaseUnderLock}, goesOn},
+		{"BothSidesLock", snapshot(nil),
+			fabriccore.Answer{Phase: fabriccore.PhaseUnderLock, Read: []fabriccore.Field{fabriccore.FieldCommitMergeState}}, goesOn},
+		{"AMergeStartedBeforeTheLockCommitsNothing", locked(func(f *fabriccore.CommitFacts) {
+			f.MergeRefusal = fabriccore.CommitRefusalForeignMergeState
+		}), done, fabriccore.CommitOutcome{}},
+		{"AFailedMergeStateReadCommitsNothing", locked(func(f *fabriccore.CommitFacts) { f.MergeErr = failure }), done, fabriccore.CommitOutcome{}},
 
 		{"TheHeadIsReadAgainAfterTheWarpCommit", locked(nil), bothSides, goesOn},
 		{"WeftNamesTheRereadHead", locked(nil, landed(ranActions(false, warpCommit), both...)...), list(plainWeft), goesOn},

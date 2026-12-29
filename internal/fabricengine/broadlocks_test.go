@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -52,7 +53,7 @@ func TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited(t *testing.T) {
 	}
 }
 
-func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.T) {
+func TestRecordsWriteLock_CommitAndMergeInJudgeWhatHappenedWhileTheyWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -62,6 +63,29 @@ func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.
 	setupConflictingDivergence(t, prime, "feature", "clash.txt")
 
 	release, held, err := fabricengine.HoldRecordsWriteLock(h.PrimeRecords(), time.Minute)
+	if err != nil || !held {
+		t.Fatalf("HoldRecordsWriteLock() = (held %v, %v); want the lock held", held, err)
+	}
+	commitFinish := parkOnHeldLock(t, fabricengine.WeftWriteLockPathForTest(t, f), release, func() error {
+		_, commitErr := traced(t, "Commit", func() (fabriclayout.CommitResult, error) {
+			return f.Commit([]string{"clash.txt"}, "commit clash.txt", nil, fabricengine.SyncOptions{})
+		})
+		return commitErr
+	})
+	if _, err := gitexec.Run([]string{"merge", "--no-commit", "--no-ff", "feature"}, prime); err == nil {
+		t.Fatal("git merge feature met no conflict; the fixture must conflict")
+	}
+	commitErr := commitFinish()
+	var foreign *fabricengine.ErrForeignMergeState
+	if !errors.As(commitErr, &foreign) {
+		t.Errorf("Commit(clash.txt) over a merge started during the wait error = %v; want ErrForeignMergeState", commitErr)
+	}
+	if syncGit(t, prime, "ls-files", "-u") == "" {
+		t.Errorf("clash.txt is marked resolved with the text %q; want it left unmerged", syncGit(t, prime, "show", ":clash.txt"))
+	}
+	syncGit(t, prime, "merge", "--abort")
+
+	release, held, err = fabricengine.HoldRecordsWriteLock(h.PrimeRecords(), time.Minute)
 	if err != nil || !held {
 		t.Fatalf("HoldRecordsWriteLock() = (held %v, %v); want the lock held", held, err)
 	}

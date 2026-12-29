@@ -60,7 +60,8 @@ const (
 	// Path, Ref (the tag), SHA and Message (the side).
 	ActionOwnerTag ActionKind = "owner_tag"
 	// ActionParentReset resets the parent branch checked out at Path under an archive tag, through the engine's gate:
-	// Path, SHA (the upstream) and Ref (the tag).
+	// Path, SHA (the upstream), Ref (the tag) and Slug.
+	// It runs under the branch's parent lock, which the run Slug may already hold.
 	ActionParentReset ActionKind = "parent_reset"
 	// ActionNoticePost posts a notice about the run Slug: Message (the line), Ref (the topic) and Slug.
 	ActionNoticePost ActionKind = "notice_post"
@@ -176,6 +177,7 @@ type Action struct {
 	// Slug is the pair a commit, tag or removal acts on as a whole:
 	// a commit of its pending records, a set-aside tag of its records tip, a teardown of its worktree,
 	// or the removal of a directory refilled at its task worktree's path.
+	// On an action about a run it is that run.
 	Slug string
 	// Local marks a pair's commit or tag of a run that waits on no other writer and keeps its records tip under a local tag.
 	// On an ActionWeftBranchResolve it leaves origin unconsulted.
@@ -424,7 +426,8 @@ type Produced struct {
 	// PathsErr is the failure of the read of those uncommitted paths.
 	Paths    []string
 	PathsErr error
-	// Warning is the worktree event that an ActionResetHard failed to deliver, empty when none failed.
+	// Warning is the worktree event that a move of the code checkout failed to deliver, empty when none failed.
+	// An ActionCodeFastForward and an ActionResetHard set it.
 	Warning string
 	// Commit is the new commit of an ActionReanchorCommit, ActionWeftCommit, StoreCode ActionCommit or ActionMergeConclude.
 	Commit string

@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fsx"
-	flock "github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -211,7 +210,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err != nil {
 		return nil, "", err
 	}
-	lock, err := flock.AcquireWriteLock(lockPath)
+	lock, err := fabricengine.AcquireBoardWriteLock(lockPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("acquire lock: %w", err)
 	}

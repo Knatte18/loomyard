@@ -264,15 +264,15 @@ fetched and inspected against its upstream tracking ref:
     warp HEAD is no longer an ancestor of the fetched tip) is auto-reconciled
     when it is safe: weft's correspondence is re-anchored to the nearest
     surviving Warp-SHA, warp is reset to the new tip, and a new empty weft
-    anchor commit records the fresh correspondence. The result reports the
-    re-anchor baseline (anchor_warp_sha, anchor_weft_sha) and the new anchor
-    commit (reanchor_weft_sha).
-  - Three cases abort loudly and make no change to warp: local warp already
+    anchor commit records the fresh correspondence.
+  - These cases abort loudly and make no change to warp: local warp already
     carries a commit no push of this machine reached AND the remote diverged,
     the warp rewrite is so thorough that no recorded correspondence survives
     (no safe baseline to re-anchor against), or origin rewound a task branch
-    past commits this checkout holds (the refusal names the two ways to settle
-    it).
+    past commits this checkout holds.
+  - A pull past a rewritten origin also leaves warp alone while another run
+    holds or is queued for the branch's parent lock, or when the branch moved
+    meanwhile. A fast-forward fails over a diverged branch. Run pull again.
   - A warp worktree with uncommitted tracked changes is refused before warp
     is moved at all — commit or stash, then re-run.`,
 		RunE: func(cmd *cobra.Command, args []string) error {

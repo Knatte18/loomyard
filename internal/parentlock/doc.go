@@ -4,8 +4,9 @@
 //
 // The package is told every directory it works on and derives none beyond Dir.
 //
-// Moving, merging into or landing on a local parent branch happens only when a run finalizes.
+// Merging into or landing on a local parent branch happens only when a run finalizes.
 // It happens under this lock for that parent (PATTERN-landing).
+// A reset that drops commits from a branch runs under that branch's lock too.
 //
 // # Record
 //
@@ -45,6 +46,8 @@
 // A wait is kept on disk as a Wait record at WaitRecordPath.
 // A held landing is kept as one too, which names what holds it, before the lock is asked for.
 // ReadWait ignores such a record once its writing process is dead.
+//
+// HoldOnce holds the lock over one short action and does not wait for it.
 //
 // # Idle
 //

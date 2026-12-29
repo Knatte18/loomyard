@@ -24,7 +24,7 @@ func TestFastForwardAndParentTips(t *testing.T) {
 	}
 	unchanged := func(*fabriccore.FastForwardFacts) {}
 	pull := fabriccore.Action{Kind: fabriccore.ActionWeftPull, Path: "/weft", Guarded: true}
-	reset := fabriccore.Action{Kind: fabriccore.ActionResetHard, SHA: "up", Expect: "head"}
+	forward := fabriccore.Action{Kind: fabriccore.ActionCodeFastForward, SHA: "up", Expect: "head"}
 
 	checkFlowEnds(t, fabriccore.FastForwardRule, fabriccore.FastForwardVerdict, []flowEndRow[fabriclayout.FastForwardRefusal]{
 		{"AMergeRecordRefuses", with(func(f *fabriccore.FastForwardFacts) { f.RecordExists, f.OriginRead = true, false }), fabriccore.Answer{},
@@ -32,10 +32,10 @@ func TestFastForwardAndParentTips(t *testing.T) {
 		{"ADirtyWorktreeRefuses", with(func(f *fabriccore.FastForwardFacts) { f.Dirty = true }), fabriccore.Answer{}, fabriclayout.FastForwardDirty},
 		{"AHeadThatIsNoAncestorRefuses", with(func(f *fabriccore.FastForwardFacts) { f.FastForward = false }), fabriccore.Answer{},
 			fabriclayout.FastForwardNotFastForward},
-		{"TheWeftPullThenTheResetAreListed", with(unchanged), fabriccore.Answer{Actions: []fabriccore.Action{pull, reset}}, ""},
+		{"TheWeftPullThenTheFastForwardAreListed", with(unchanged), fabriccore.Answer{Actions: []fabriccore.Action{pull, forward}}, ""},
 		{"SkipGitLeavesTheWeftPullOut", with(func(f *fabriccore.FastForwardFacts) { f.SkipGit = true }),
-			fabriccore.Answer{Actions: []fabriccore.Action{reset}}, ""},
-		{"TheResetEndsTheFlow", with(unchanged, ranActions(false, pull, reset)...), fabriccore.Answer{}, ""},
+			fabriccore.Answer{Actions: []fabriccore.Action{forward}}, ""},
+		{"TheFastForwardEndsTheFlow", with(unchanged, ranActions(false, pull, forward)...), fabriccore.Answer{}, ""},
 	})
 
 	t.Run("ParentTips", func(t *testing.T) {

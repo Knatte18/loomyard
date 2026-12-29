@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/lock"
 )
 
 // StencilSeedResult reports the landed commit's SHA and whether a commit was made.
@@ -40,7 +39,7 @@ func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []
 	if err != nil {
 		return StencilSeedResult{}, err
 	}
-	l, err := lock.AcquireWriteLock(lockPath)
+	l, err := AcquireBoardWriteLock(lockPath)
 	if err != nil {
 		return StencilSeedResult{}, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
 	}

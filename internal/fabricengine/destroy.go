@@ -1901,6 +1901,9 @@ func resetKeepUnderArchive(rec *Mutations, req pathRequest, reader *snapshotRead
 	if onOrigin[archiveTag] != leftTip {
 		return &destructiveRefusal{Check: CheckOwnership, What: req.what, Target: req.target, Reason: fmt.Sprintf("the archive tag %q is not on %s at the tip %s the reset leaves", archiveTag, originRemoteName, leftTip)}
 	}
+	if err := requireTipStands(repo, req.target, leftTip); err != nil {
+		return err
+	}
 	if err := repo.ResetKeep(sha); err != nil {
 		return err
 	}
@@ -2371,22 +2374,6 @@ func runRefMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, err
 	return fabriccore.Produced{}, err
 }
 
-// runParentReset resets the parent branch checked out at the action's Path to SHA, its upstream.
-// The reset goes through the gate under the archive tag Ref.
-func runParentReset(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	req := pathRequest{
-		what:      "reset the parent branch to its upstream under an archive tag",
-		container: filepath.Dir(action.Path),
-		target:    action.Path,
-		ownership: ownedWarpCheckout(action.Path),
-		dirtiness: dirtinessNA("git reset --keep carries uncommitted changes across and refuses by itself where one touches a file the reset moves"),
-	}
-	if err := resetKeepUnderArchive(env.rec, req, env.reader, action.SHA, action.Ref); err != nil {
-		return fabriccore.Produced{}, fmt.Errorf("reset the parent branch at %s to its upstream: %w", action.Path, err)
-	}
-	return fabriccore.Produced{}, nil
-}
-
 // runReplayPick picks Commits on top of SHA and moves the checkout at Path there from Before, through the gate.
 // The gate refuses a tracked change on any of Paths.
 // It produces the picks that became empty, the paths a pick conflicted on and whether the move was left half made.
@@ -2421,18 +2408,6 @@ func runMovePathsRestore(env *runEnv, action fabriccore.Action) (fabriccore.Prod
 // The reset goes over the tracked changes the merge left.
 func runMergeReset(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	return fabriccore.Produced{}, env.fabric.resetMergeSides(env.rec, action.SHA)
-}
-
-// runResetHard resets the code checkout of the run's pair to the action's SHA through the gate, from the head Expect.
-// It records the advance when the head moved.
-// It produces the warning of a failed worktree event, which never fails the reset.
-func runResetHard(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	f := env.fabric
-	if err := f.ResetHard(env.rec, action.SHA); err != nil {
-		return fabriccore.Produced{}, err
-	}
-	f.recordWarpAdvance(env.rec, action.Expect)
-	return fabriccore.Produced{Warning: f.fireTookIn(action.Expect, action.SHA)}, nil
 }
 
 // resetMergeSides restores the warp checkout to warpSHA, the SHA it had before the merge started.

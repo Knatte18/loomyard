@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
@@ -551,6 +552,24 @@ func requireNoRecordsChange(t *testing.T, f *fabricengine.Fabric, warpSHA string
 	for _, entry := range res.Entries {
 		if entry.Side == fabriclayout.SideWeft {
 			t.Errorf("Diff(%s) lists the records path %s; want none, since no records commit followed", warpSHA, entry.Path)
+		}
+	}
+}
+
+// holdParentLock takes the parent lock of branch in h as the run slug, owned by the live process pid.
+// The record names no start time, so it stands for as long as pid runs.
+// It returns the release.
+func holdParentLock(t *testing.T, h *hubforge.Hub, branch, slug string, pid int) (release func()) {
+	t.Helper()
+	locks := &parentlock.Store{Dir: parentlock.Dir(h.BoardDir())}
+	owner := parentlock.Owner{Slug: slug, RunID: "holder", PID: pid}
+	if attempt, err := locks.TryAcquire(branch, owner); err != nil || !attempt.Granted {
+		t.Fatalf("TryAcquire(%s) = %+v, %v; want the lock granted", branch, attempt, err)
+	}
+	return func() {
+		t.Helper()
+		if released, err := locks.Release(branch, owner); err != nil || !released {
+			t.Errorf("Release(%s) = %v, %v; want the lock still held until here", branch, released, err)
 		}
 	}
 }

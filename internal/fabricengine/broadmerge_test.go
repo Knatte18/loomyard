@@ -366,6 +366,8 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		if err != nil || !found || mark.Machine != entry.Machine || mark.At != entry.At {
 			t.Errorf("ReadHandOverMark() = %+v, %v, %v; want the mark of machine %q at %q", mark, found, err, entry.Machine, entry.At)
 		}
+
+		requireHandOverSparesOtherRuns(t, h, f, branch, upstream, req)
 	})
 
 	t.Run("LeavesTheParentHoldingAnotherRunsLandingThePairMergedIn", func(t *testing.T) {
@@ -430,6 +432,72 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 			t.Errorf("ReadHandOverMark() = found %v, %v; want the mark written", found, err)
 		}
 	})
+}
+
+// requireHandOverSparesOtherRuns lands the pair of req on the prime again and hands it over beside another run.
+// It fails the test unless the prime keeps a commit the other run lands during the reset.
+// The prime must also stay as it is while the other run holds its parent lock.
+// The hand-over must still reset the prime to upstream while the handed-over run holds that lock itself.
+func requireHandOverSparesOtherRuns(t *testing.T, h *hubforge.Hub, f *fabricengine.Fabric, branch, upstream string, req fabricengine.HandOverRequest) {
+	t.Helper()
+	prime := h.PrimeWorktree()
+	commitFile(t, h.PairCodeWorktree(req.Slug), "again.txt", "again\n")
+	if _, err := f.Merge(branch, fabriclayout.MergeOptions{Message: broadLandingMessage(req.Slug)}); err != nil {
+		t.Fatalf("second Merge(%s) error = %v", branch, err)
+	}
+	merge := refAt(t, prime, "HEAD")
+	handOver := func() error {
+		return tracedErr(t, "HandOverTips", func() error {
+			_, err := fabricengine.HandOverTips(h.Location, req)
+			return err
+		})
+	}
+
+	// Origin answers the reset's look-up of the archive tag through this script, and another run lands while it does.
+	landed := filepath.Join(t.TempDir(), "landed")
+	script := filepath.Join(t.TempDir(), "upload-pack.sh")
+	text := fmt.Sprintf(`#!/bin/sh
+if [ ! -e '%[1]s' ] && [ -n "$(git --git-dir='%[2]s' for-each-ref --points-at %[3]s refs/tags)" ]; then
+	: > '%[1]s'
+	{
+		echo other > '%[4]s/other-run.txt'
+		git -C '%[4]s' add other-run.txt
+		git -C '%[4]s' -c user.name=other -c user.email=other@example.com commit -q -m 'land another-run'
+		git -C '%[4]s' rev-parse HEAD > '%[1]s'
+	} >/dev/null 2>&1
+fi
+exec git upload-pack "$@"
+`, landed, h.CodeBare, merge, prime)
+	if err := os.WriteFile(script, []byte(text), 0o755); err != nil {
+		t.Fatalf("write the upload-pack script: %v", err)
+	}
+	syncGit(t, prime, "config", "remote.origin.uploadpack", script)
+	err := handOver()
+	sha, readErr := os.ReadFile(landed)
+	other := strings.TrimSpace(string(sha))
+	if readErr != nil || other == "" {
+		t.Fatalf("the other run landed nothing: %q, %v; hand-over error %v", sha, readErr, err)
+	}
+	if got := refAt(t, prime, "HEAD"); err == nil || got != other {
+		t.Errorf("HandOverTips() error = %v with the prime at %s; want an error and the other run's landing %s kept", err, got, other)
+	}
+	syncGit(t, prime, "config", "--unset", "remote.origin.uploadpack")
+	syncGit(t, prime, "reset", "--quiet", "--hard", merge)
+
+	release := holdParentLock(t, h, headBranch(t, prime), "another-run", os.Getpid())
+	err = handOver()
+	if got := refAt(t, prime, "HEAD"); err == nil || !strings.Contains(err.Error(), "another-run") || got != merge {
+		t.Errorf("HandOverTips() under another run's parent lock error = %v with the prime at %s; want one naming the holder and the prime left at %s",
+			err, got, merge)
+	}
+	release()
+
+	release = holdParentLock(t, h, headBranch(t, prime), req.Slug, os.Getpid())
+	err = handOver()
+	if got := refAt(t, prime, "HEAD"); err != nil || got != upstream {
+		t.Errorf("HandOverTips() under the run's own parent lock error = %v with the prime at %s; want it reset to %s", err, got, upstream)
+	}
+	release()
 }
 
 // broadHeldContext returns a context whose network gate reads a live pause of slug, and whether a call waited there.

@@ -163,6 +163,29 @@ func SetSquashHooks(b *Bolt, afterPull func(), beforeImport func([]fabriccore.Ch
 	b.squash = squashHooks{afterPull: afterPull, beforeImport: beforeImport, beforePush: beforePush}
 }
 
+// codeMoveHooks maps a code checkout to the function its test runs before the checkout's next move.
+var codeMoveHooks sync.Map
+
+// installCodeMoveDispatch installs the code-move hook once for the process.
+var installCodeMoveDispatch sync.Once
+
+// BeforeCodeMoveForTest runs hook once, right before a rule next moves the code checkout at worktree to its upstream.
+// Only a move of that checkout runs it, so parallel tests each reach into their own.
+func BeforeCodeMoveForTest(t *testing.T, worktree string, hook func()) {
+	t.Helper()
+
+	installCodeMoveDispatch.Do(func() {
+		dispatch := func(moving string) {
+			if registered, ok := codeMoveHooks.LoadAndDelete(moving); ok {
+				registered.(func())()
+			}
+		}
+		codeMoveHook.Store(&dispatch)
+	})
+	codeMoveHooks.Store(worktree, hook)
+	t.Cleanup(func() { codeMoveHooks.Delete(worktree) })
+}
+
 // lockWaitWaiters maps a lock path to the channel its test waits on.
 var lockWaitWaiters sync.Map
 

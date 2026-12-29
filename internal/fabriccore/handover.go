@@ -237,7 +237,7 @@ func handOverParent(facts HandOverFacts) Answer {
 	tag := fabriclayout.OwnerArchiveTagName(facts.Slug, parent.Tip)
 	return Answer{Actions: []Action{
 		{Kind: ActionOwnerTag, Path: facts.ParentDir, Ref: tag, SHA: parent.Tip, Message: "parent"},
-		{Kind: ActionParentReset, Path: facts.ParentDir, SHA: parent.Upstream, Ref: tag},
+		{Kind: ActionParentReset, Path: facts.ParentDir, SHA: parent.Upstream, Ref: tag, Slug: facts.Slug},
 	}}
 }
 

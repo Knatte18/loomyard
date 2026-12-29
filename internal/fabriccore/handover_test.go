@@ -65,7 +65,7 @@ func TestHandOverFlows(t *testing.T) {
 	pairArchives := []fabriccore.Action{archive("/pair", "code"), archive("/pair-weft", "records")}
 	primeArchive := fabriccore.Action{Kind: fabriccore.ActionOwnerArchive, Path: "/prime-weft", Ref: "run", Message: "records"}
 	parentTag := fabriccore.Action{Kind: fabriccore.ActionOwnerTag, Path: "/parent", Ref: "archive-owner/run/merge0000000", SHA: mergeSHA, Message: "parent"}
-	parentReset := fabriccore.Action{Kind: fabriccore.ActionParentReset, Path: "/parent", SHA: "up", Ref: "archive-owner/run/merge0000000"}
+	parentReset := fabriccore.Action{Kind: fabriccore.ActionParentReset, Path: "/parent", SHA: "up", Ref: "archive-owner/run/merge0000000", Slug: "run"}
 	mark := fabriccore.Action{Kind: fabriccore.ActionHandOverMarkWrite, Slug: "run", Ref: "oslo", Message: "then"}
 	notice := func(line string) fabriccore.Answer {
 		return fabriccore.Answer{Actions: []fabriccore.Action{{Kind: fabriccore.ActionNoticePost, Message: line, Ref: "hand-over/run", Slug: "run"}, mark}}

@@ -89,6 +89,18 @@ func (r *snapshotReader) publishing(publish func(snapshot *fabriccore.Snapshot))
 	r.publish = publish
 }
 
+// openCheckout returns a new handle on the checkout at dir, whose remote calls go through the gate network carries.
+// A nil network carries none.
+// The commits a handle on a records or board checkout makes carry no signature:
+// they are made under a lock every other writer waits for, and a signing program may wait for a person.
+func openCheckout(network context.Context, dir string) *gitrepo.Repo {
+	repo := gitrepo.NewContext(network, dir)
+	if isRecordsCheckout(dir) {
+		return repo.WithoutCommitSigning()
+	}
+	return repo
+}
+
 // RepoHandles holds one repository handle per directory for a caller that makes many reads at one moment,
 // so that each repository's objects are opened and indexed once for all of the reads.
 // A handle kept across reads never answers a stale ref.
@@ -109,7 +121,7 @@ func (h *RepoHandles) repo(dir string) *gitrepo.Repo {
 	defer h.mu.Unlock()
 	repo, held := h.repos[dir]
 	if !held {
-		repo = gitrepo.New(dir)
+		repo = openCheckout(nil, dir)
 		h.repos[dir] = repo
 	}
 	return repo
@@ -129,10 +141,7 @@ func (r *snapshotReader) repo(dir string) *gitrepo.Repo {
 	}
 	repo, held := r.repos[dir]
 	if !held {
-		repo = gitrepo.New(dir)
-		if r.network != nil {
-			repo = gitrepo.NewContext(r.network, dir)
-		}
+		repo = openCheckout(r.network, dir)
 		r.repos[dir] = repo
 	}
 	return repo

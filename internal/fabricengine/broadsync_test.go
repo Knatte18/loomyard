@@ -229,6 +229,16 @@ func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 		requireSyncTip(t, p.code, "HEAD", second)
 		requireSyncTip(t, p.records, "HEAD", recordsBefore)
 		requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeOrigin)
+
+		syncGit(t, p.code, "push", "origin", p.codeBranch)
+		commitFromOtherMachine(t, p.hub.CodeBare, p.codeBranch, "ahead.txt", "ahead\n")
+		var meanwhile string
+		fabricengine.BeforeCodeMoveForTest(t, p.code, func() { meanwhile = commitFile(t, p.code, "meanwhile.txt", "meanwhile\n") })
+		err = tracedErr(t, "Pull", func() error { _, err := f.Pull(fabricengine.SyncOptions{}); return err })
+		if err == nil || meanwhile == "" {
+			t.Errorf("Pull() over a commit %q made before its move error = %v; want a refusal", meanwhile, err)
+		}
+		requireSyncTip(t, p.code, "HEAD", meanwhile)
 	})
 
 	t.Run("PrimeReanchorsOnARewrittenOriginAndRefusesOverUnpushedWork", func(t *testing.T) {
@@ -269,6 +279,21 @@ func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 		}
 		requireSyncTip(t, prime, "HEAD", codeBefore)
 		syncGit(t, records, "restore", "--", "_lym/dropped.md")
+
+		var meanwhile string
+		fabricengine.BeforeCodeMoveForTest(t, prime, func() { meanwhile = commitFile(t, prime, "meanwhile.txt", "meanwhile\n") })
+		if _, err := f.Pull(fabricengine.SyncOptions{}); err == nil || meanwhile == "" {
+			t.Errorf("Pull() over a rewritten origin and a commit %q made before its reset error = %v; want a refusal", meanwhile, err)
+		}
+		requireSyncTip(t, prime, "HEAD", meanwhile)
+		syncGit(t, prime, "reset", "--quiet", "--hard", codeBefore)
+		// The record names no start time, so the pull takes its owner for another live process and not for its own.
+		release := holdParentLock(t, h, branch, "another-run", os.Getpid())
+		if _, err := f.Pull(fabricengine.SyncOptions{}); err == nil || !strings.Contains(err.Error(), "another-run") {
+			t.Errorf("Pull() over a rewritten origin under another run's parent lock error = %v; want one naming the holder", err)
+		}
+		requireSyncTip(t, prime, "HEAD", codeBefore)
+		release()
 
 		res, err := traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
 		if err != nil {

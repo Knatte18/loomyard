@@ -84,6 +84,7 @@ func TestPullFlow(t *testing.T) {
 		f.AnchorRead, f.AnchorFound, f.AnchorWarpSHA, f.AnchorRecordsSHA = true, true, "aw", "ar"
 	})
 
+	forwardAction := fabriccore.Action{Kind: fabriccore.ActionCodeFastForward, SHA: "up", Expect: "head"}
 	resetAction := fabriccore.Action{Kind: fabriccore.ActionResetHard, SHA: "up", Expect: "head"}
 	reanchorAction := fabriccore.Action{Kind: fabriccore.ActionReanchorCommit, SHA: "up"}
 	resetDone := ran(resetAction)
@@ -153,9 +154,10 @@ func TestPullFlow(t *testing.T) {
 		{"DirtyWarp", at(steps(notAhead, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirty = true, true })), done,
 			fetchedWarp(fabriccore.PullOutcome{WarpRefused: fabriccore.PullRefusalDirty})},
 		{"DirtyReadFailure", at(steps(notAhead, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirtyErr = true, failure })), done, stage("dirty-check")},
-		{"FastForwardResets", at(forward), actions(resetAction), goesOn},
-		{"FastForwarded", at(forward, resetDone), done, fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{WarpAdvanced: true, NewWarpHEAD: "up"}})},
-		{"ResetFailure", at(forward, failedWith(resetAction)), done, stage("reset")},
+		{"FastForwardNeverResets", at(forward), actions(forwardAction), goesOn},
+		{"FastForwarded", at(forward, ran(forwardAction)), done, fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{WarpAdvanced: true, NewWarpHEAD: "up"}})},
+		{"FastForwardFailure", at(forward, failedWith(forwardAction)), done, stage("fast-forward")},
+		{"ResetFailure", at(paired(0), failedWith(resetAction)), done, rewrittenStage("reset")},
 		{"RewriteIsJudgedBeforeAnyReset", at(rewritten), ask(fabriccore.FieldWarpRewrite), goesOn},
 		{"RewriteReadFailure", at(steps(judged, func(f *fabriccore.PullFacts) { f.RewriteErr = failure })), done, rewrittenStage("reflog")},
 		{"RewoundTask", at(steps(rewound, func(f *fabriccore.PullFacts) { f.WarpBranchRead = true })), done, refused(fabriccore.PullOutcome{WarpRefused: fabriccore.PullRefusalRewound})},

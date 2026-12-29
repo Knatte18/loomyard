@@ -124,6 +124,14 @@
 // An error from finishing the move, after the move record was removed, fails nothing and is reported as `push_error`.
 // The verb holds no lock against a session, a hand pass or a `lym beam dobby` started meanwhile.
 //
+// # Pull
+//
+// A `lym fabric pull` that re-anchors the records reports the fields below.
+// Its baseline is in `anchor_warp_sha` and `anchor_weft_sha`.
+// Its new anchor commit is in `reanchor_weft_sha`.
+// The refusal over a task branch that origin rewound names the two ways to settle it.
+// A pull run again after a refusal judges the branch as it then stands, so it may refuse for another reason.
+//
 // # Push by hand
 //
 // `lym fabric git-push` runs git push with the arguments after `--`.

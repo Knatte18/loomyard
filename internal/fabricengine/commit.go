@@ -10,7 +10,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -40,6 +39,7 @@ var spawnDetachedPushFn = SpawnDetachedPush
 
 // Commit classifies files into warp and weft paths against the repo-wide routing set, never a raw pathspec.
 // It commits each side under one combined write lock.
+// A merge in progress refuses the commit, one that started while the commit waited for that lock included.
 // Commit(nil, msg, tags, opts) records a baseline under those tags without weft content.
 // When something landed it starts an async, fire-and-forget push;
 // in the hub's prime that push covers the records side only.
@@ -67,22 +67,8 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 	defer func() { res.Mutations = rec.Snapshot() }()
 
 	// Refuse before any classification or locking; foreign merge state pre-empts git's own partial-commit error.
-	// *ErrMergeInProgress would misdirect the operator in the foreign case.
-	recordExists, err := f.mergeRecordExists()
-	if err != nil {
+	if err := mergeRefusalError(f.readMergeRefusal()); err != nil {
 		return fabriclayout.CommitResult{}, err
-	}
-	var foreignProbes fabriccore.ForeignProbes
-	if !recordExists {
-		if foreignProbes, err = f.readForeignProbes(); err != nil {
-			return fabriclayout.CommitResult{}, err
-		}
-	}
-	switch fabriccore.CommitGuard(recordExists, foreignProbes) {
-	case fabriccore.CommitRefusalMergeInProgress:
-		return fabriclayout.CommitResult{}, &ErrMergeInProgress{}
-	case fabriccore.CommitRefusalForeignMergeState:
-		return fabriclayout.CommitResult{}, &ErrForeignMergeState{}
 	}
 
 	read, snapshot, err := f.runCommit(rec, files, msg, snapshotTags, trailers, opts)
@@ -94,6 +80,9 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 		if readErr != nil {
 			return fabriclayout.CommitResult{}, readErr
 		}
+	}
+	if err := mergeRefusalError(facts.MergeRefusal, facts.MergeErr); err != nil {
+		return fabriclayout.CommitResult{}, err
 	}
 	outcome := fabriccore.CommitVerdict(snapshot)
 	failed, _ := fabriccore.LastFailure(snapshot)
@@ -126,6 +115,35 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 		cause = outcome.InvalidTag
 	}
 	return result, &PartialCommitError{warpSHA: result.WarpSHA, Err: cause}
+}
+
+// readMergeRefusal returns the merge state of the pair that refuses a commit.
+func (f *Fabric) readMergeRefusal() (fabriccore.CommitRefusal, error) {
+	recordExists, err := f.mergeRecordExists()
+	if err != nil {
+		return fabriccore.CommitRefusalNone, err
+	}
+	var foreignProbes fabriccore.ForeignProbes
+	if !recordExists {
+		if foreignProbes, err = f.readForeignProbes(); err != nil {
+			return fabriccore.CommitRefusalNone, err
+		}
+	}
+	return fabriccore.CommitGuard(recordExists, foreignProbes), nil
+}
+
+// mergeRefusalError returns the error a commit refused over refusal ends in, or readErr when reading it failed.
+// It returns nil when neither stands.
+func mergeRefusalError(refusal fabriccore.CommitRefusal, readErr error) error {
+	switch {
+	case readErr != nil:
+		return readErr
+	case refusal == fabriccore.CommitRefusalMergeInProgress:
+		return &ErrMergeInProgress{}
+	case refusal == fabriccore.CommitRefusalForeignMergeState:
+		return &ErrForeignMergeState{}
+	}
+	return nil
 }
 
 // commitRead represents one commit run on f: the facts of the commit, the loaded config and the push request.
@@ -186,7 +204,7 @@ func (s *commitRead) lock(phase fabriccore.Phase) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	writeLock, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
+	writeLock, err := acquireWeftWriteLock(lockDir)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
 	}
@@ -200,6 +218,9 @@ func (s *commitRead) reader() *snapshotReader {
 		fabriccore.FieldCommitPaths:    func() { s.facts.PathsErr = s.readPaths() },
 		fabriccore.FieldCommitSecrets:  func() { s.facts.SecretsErr = s.readSecrets() },
 		fabriccore.FieldCommitWarpHead: func() { s.readWarpHead(reader) },
+		fabriccore.FieldCommitMergeState: func() {
+			s.facts.MergeRefusal, s.facts.MergeErr = s.f.readMergeRefusal()
+		},
 	}
 	for field, read := range reads {
 		reader.field(field, func(*fabriccore.Snapshot) error {

@@ -168,7 +168,7 @@ func commitDirty(boardPath string, bolt *fabricengine.Bolt, lockWait time.Durati
 // The error wraps fabricengine.ErrPushLockBusy when the write lock is still held after the wait.
 func acquireBoardWriteLock(lockPath string, lockWait time.Duration) (*flock.FileLock, error) {
 	if lockWait == fabriclayout.LockWaitUnbounded {
-		lock, err := flock.AcquireWriteLock(lockPath)
+		lock, err := fabricengine.AcquireBoardWriteLock(lockPath)
 		if err != nil {
 			return nil, fmt.Errorf("acquire write lock: %w", err)
 		}

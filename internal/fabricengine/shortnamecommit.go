@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/lock"
 )
 
 // CommitShortname writes shortname to the hub's .lym-shortname record and commits that file alone onto weft:main.
@@ -20,7 +19,7 @@ func CommitShortname(hub, shortname, message string, rec *Mutations) (sha string
 	if err != nil {
 		return "", false, err
 	}
-	l, err := lock.AcquireWriteLock(lockPath)
+	l, err := AcquireBoardWriteLock(lockPath)
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
 	}

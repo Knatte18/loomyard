@@ -64,6 +64,9 @@ type Repo struct {
 	// A bare repository's handle names its directory with --git-dir: lym's git takes no bare repository a call does not name.
 	gitDirArgs []string
 
+	// unsignedCommits makes the handle's commits without a signature, whatever git's config asks for.
+	unsignedCommits bool
+
 	// ctx carries the network gate this handle's remote calls and lock admissions go through, and its end ends them;
 	// nil carries none and never ends.
 	ctx context.Context
@@ -98,6 +101,22 @@ func (r *Repo) callContext() context.Context {
 // NewBare returns a Repo wrapping the bare repository at path. It performs no I/O.
 func NewBare(path string) *Repo {
 	return &Repo{path: path, gitDirArgs: bareGitDirArgs}
+}
+
+// WithoutCommitSigning returns a new Repo on the same checkout, with the same network gate.
+// It makes its commits without a signature, whatever `commit.gpgsign` says.
+// Such a commit never runs the user's signing program, which may wait for a passphrase.
+// It performs no I/O.
+func (r *Repo) WithoutCommitSigning() *Repo {
+	return &Repo{path: r.path, gitDirArgs: r.gitDirArgs, ctx: r.ctx, unsignedCommits: true}
+}
+
+// commitArgs returns the arguments of a `git commit` with args.
+func (r *Repo) commitArgs(args ...string) []string {
+	if r.unsignedCommits {
+		return append([]string{"-c", "commit.gpgsign=false", "commit"}, args...)
+	}
+	return append([]string{"commit"}, args...)
 }
 
 // run executes a git subcommand against the checkout.
@@ -208,7 +227,7 @@ func (r *Repo) StageAndCommit(msg string, files []string) (sha string, committed
 		return "", false, fmt.Errorf("gitrepo: git add: %w", err)
 	}
 
-	commitArgs := append([]string{"commit", "-m", msg, "--"}, files...)
+	commitArgs := append(r.commitArgs("-m", msg, "--"), files...)
 	if _, commitErr := r.runChecked(commitArgs...); commitErr != nil {
 		diffArgs := append([]string{"diff", "--cached", "--quiet", "--ignore-submodules=none", "--"}, files...)
 		if _, diffErr := r.runChecked(diffArgs...); diffErr == nil {
@@ -277,7 +296,7 @@ func (r *Repo) CommitEmpty(msg string) (sha string, err error) {
 		return "", err
 	}
 
-	_, err = r.runChecked("commit", "--allow-empty", "-m", msg)
+	_, err = r.runChecked(r.commitArgs("--allow-empty", "-m", msg)...)
 	if err != nil {
 		return "", fmt.Errorf("gitrepo: git commit --allow-empty: %w", err)
 	}
@@ -292,7 +311,7 @@ func (r *Repo) CommitEmpty(msg string) (sha string, err error) {
 // CommitEmptyKeepingStaged records an empty commit with msg on a branch that has a commit, and returns its SHA.
 // Every staged path stays staged and out of the commit.
 func (r *Repo) CommitEmptyKeepingStaged(msg string) (sha string, err error) {
-	if _, err := r.runChecked("commit", "--allow-empty", "--only", "-m", msg); err != nil {
+	if _, err := r.runChecked(r.commitArgs("--allow-empty", "--only", "-m", msg)...); err != nil {
 		return "", fmt.Errorf("gitrepo: git commit --allow-empty --only: %w", err)
 	}
 
@@ -304,7 +323,7 @@ func (r *Repo) CommitEmptyKeepingStaged(msg string) (sha string, err error) {
 // Any other path already staged in the index stays staged and stays out of the commit.
 // It returns the new HEAD SHA.
 func (r *Repo) CommitPathAllowEmpty(msg, relPath string) (sha string, err error) {
-	if _, err := r.runChecked("commit", "--allow-empty", "-m", msg, "--", relPath); err != nil {
+	if _, err := r.runChecked(r.commitArgs("--allow-empty", "-m", msg, "--", relPath)...); err != nil {
 		return "", fmt.Errorf("gitrepo: git commit --allow-empty: %w", err)
 	}
 
@@ -314,7 +333,7 @@ func (r *Repo) CommitPathAllowEmpty(msg, relPath string) (sha string, err error)
 // CommitPaths commits paths as the working tree and index hold them, with msg.
 // Each path is read literally, never as a pattern, and any other staged path stays staged and out of the commit.
 func (r *Repo) CommitPaths(msg string, paths []string) error {
-	args := append([]string{"commit", "-q", "-m", msg, "--"}, paths...)
+	args := append(r.commitArgs("-q", "-m", msg, "--"), paths...)
 	if _, err := r.runCheckedEnv([]string{"GIT_LITERAL_PATHSPECS=1"}, args...); err != nil {
 		return fmt.Errorf("gitrepo: git commit: %w", err)
 	}
@@ -347,7 +366,7 @@ func (r *Repo) StageAllAndCommit(msg string) (sha string, committed bool, err er
 		return "", false, fmt.Errorf("gitrepo: git diff --cached --quiet: %w", diffErr)
 	}
 
-	if _, err := r.runChecked("commit", "-m", msg); err != nil {
+	if _, err := r.runChecked(r.commitArgs("-m", msg)...); err != nil {
 		return "", false, fmt.Errorf("gitrepo: git commit: %w", err)
 	}
 

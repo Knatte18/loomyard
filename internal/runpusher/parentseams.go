@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/parentlock"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -90,34 +89,10 @@ func pairOf(hubPath, run string) (pair *lymcwd.Location, standing bool, err erro
 // It does not wait for the lock.
 func resetUnderParentLock(parent *lymcwd.Location, branch, head string) error {
 	locks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(parent.HubPath))}
-	process := proc.SelfRecord()
-	// The owner names no pair path, so a lookup of the lock a run in that pair holds never takes this record for it.
-	owner := parentlock.Owner{
-		Slug: parent.WorktreeName,
-		// The process id is part of the run id, so two processes resetting one parent exclude each other.
-		RunID:     fmt.Sprintf("parent-reset-%d", process.PID),
-		PID:       process.PID,
-		StartTime: process.StartTime,
-	}
-	var holder string
-	once := parentlock.Waiter{
-		OnWait: func(record parentlock.Record) { holder = record.Owner.Slug },
-		// Reporting a pause at once keeps the reset from waiting for the lock and leaves no ticket behind.
-		Paused: func() bool { return true },
-	}
-	_, err := locks.Acquire(context.Background(), branch, owner, once)
-	if errors.Is(err, parentlock.ErrPaused) {
-		return fmt.Errorf("the parent lock of %s is not free (holder %q)", branch, holder)
-	}
-	if err != nil {
-		return fmt.Errorf("take the parent lock of %s: %w", branch, err)
-	}
-	defer func() {
-		if _, err := locks.Release(branch, owner); err != nil {
-			logger.Warn("runpusher: the parent lock of a reset is not released", "branch", branch, "error", err)
-		}
-	}()
-	return fabricengine.ResetParentToOrigin(parent, head)
+	noHoldOfOurs := func(parentlock.Owner) bool { return false }
+	return locks.HoldOnce(branch, parent.WorktreeName, noHoldOfOurs, func() error {
+		return fabricengine.ResetParentToOrigin(parent, head)
+	})
 }
 
 // BoardDoneWrite returns the done write of the board of the hub at hubPath:

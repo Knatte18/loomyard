@@ -19,6 +19,8 @@ const (
 	FieldCommitSecrets Field = "commit_secrets"
 	// FieldCommitWarpHead is the warp HEAD a weft commit corresponds to.
 	FieldCommitWarpHead Field = "commit_warp_head"
+	// FieldCommitMergeState is the merge state that refuses the commit, read under the records write lock.
+	FieldCommitMergeState Field = "commit_merge_state"
 )
 
 // ActionWeftCommit commits the weft pathspec of the verb's pair: Paths, Message and AllowEmpty.
@@ -61,6 +63,10 @@ type CommitFacts struct {
 	WarpHead    string
 	WarpUnborn  bool
 	WarpHeadErr error
+
+	// MergeRefusal is the merge state that stands under the lock and refuses the commit, and none when nothing does.
+	MergeRefusal CommitRefusal
+	MergeErr     error
 }
 
 // WeftSide reports whether the commit takes the weft side: it has weft files or tags and does not skip it.
@@ -70,6 +76,7 @@ func (f CommitFacts) WeftSide() bool {
 
 // CommitRule answers the next step of a commit.
 // A commit takes the warp side before the weft side, whose commit names a born warp's HEAD.
+// Merge state found under the lock ends the commit before either side is staged.
 func CommitRule(snapshot Snapshot) Answer {
 	facts := snapshot.Commit
 	ask := func(field Field) Answer { return Answer{Phase: PhasePreLock, Read: []Field{field}} }
@@ -91,11 +98,13 @@ func CommitRule(snapshot Snapshot) Answer {
 	case len(facts.WarpFiles) == 0 && !facts.WeftSide():
 		return Answer{}
 	case !slices.Contains(snapshot.Phases, PhaseUnderLock):
-		answer := Answer{Phase: PhaseUnderLock}
+		answer := Answer{Phase: PhaseUnderLock, Read: []Field{FieldCommitMergeState}}
 		if len(facts.WarpFiles) == 0 {
-			answer.Read = []Field{FieldCommitWarpHead}
+			answer.Read = append(answer.Read, FieldCommitWarpHead)
 		}
 		return answer
+	case facts.MergeErr != nil || facts.MergeRefusal != CommitRefusalNone:
+		return Answer{}
 	case lastFailed(snapshot):
 		return Answer{}
 	}
