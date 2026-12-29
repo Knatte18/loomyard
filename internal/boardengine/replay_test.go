@@ -147,6 +147,14 @@ func withGoalRuns(slugs ...string) func(*Task) {
 	}
 }
 
+// withGoalIdle gives the entry an approved goal with one idle stretch ending at to, open when to is zero.
+func withGoalIdle(to time.Time) func(*Task) {
+	return func(task *Task) {
+		task.GoalApproved = time.Date(2026, 10, 1, 6, 0, 0, 0, time.UTC)
+		task.GoalIdle = []GoalIdle{{From: time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC), To: to}}
+	}
+}
+
 // withEvaluation gives the entry one evaluation of its goal by the task slug, with no answers.
 func withEvaluation(slug string) func(*Task) {
 	return func(task *Task) {
@@ -1050,6 +1058,34 @@ func TestFabricReplay(t *testing.T) {
 				}
 				if want := []string{"first", "ours", "theirs"}; !slices.Equal(slugs, want) {
 					t.Errorf("goal_runs = %v; want %v", slugs, want)
+				}
+			},
+		},
+		{
+			name:        "AnEndStretchOriginClosedStaysOpenOnTheProjectTheCommitMarkedDone",
+			base:        []Task{replayEntry("a", asProject, withGoalIdle(time.Time{}))},
+			origin:      []Task{replayEntry("a", asProject, withGoalIdle(holdAt))},
+			parent:      []Task{replayEntry("a", asProject, withGoalIdle(time.Time{}))},
+			commit:      []Task{replayEntry("a", asProject, withGoalIdle(time.Time{}), withStatus(StatusDone))},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if idle := got["a"].GoalIdle; len(idle) != 1 || !idle[0].To.IsZero() {
+					t.Errorf("goal_idle = %+v; want the one stretch open", idle)
+				}
+			},
+		},
+		{
+			name:   "ALaterStretchTheCommitOpenedDoesNotMoveTheEndOfAProjectOriginMarkedDone",
+			base:   []Task{replayEntry("a", asProject, withGoalIdle(time.Time{}))},
+			origin: []Task{replayEntry("a", asProject, withGoalIdle(time.Time{}), withStatus(StatusDone))},
+			parent: []Task{replayEntry("a", asProject, withGoalIdle(time.Time{}))},
+			commit: []Task{replayEntry("a", asProject, withGoalIdle(holdAt), func(task *Task) {
+				task.GoalIdle = append(task.GoalIdle, GoalIdle{From: holdAt.Add(time.Hour)})
+			})},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if idle := got["a"].GoalIdle; len(idle) != 1 || !idle[0].To.IsZero() {
+					t.Errorf("goal_idle = %+v; want the one stretch open", idle)
 				}
 			},
 		},

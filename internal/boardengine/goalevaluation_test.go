@@ -479,4 +479,40 @@ func TestEvaluationRounds(t *testing.T) {
 	if task, _, err := operator.GetTask("game"); err != nil || len(task.GoalRuns) != 1 || !task.GoalRuns[0].Landed {
 		t.Errorf("goal_runs after a pushed done status = %+v, %v; want the merge's start landed", task.GoalRuns, err)
 	}
+
+	// The hours end with a pushed done status, and at the last start for a project whose end the board did not record.
+	hoursLater := func(when string, want int) {
+		t.Helper()
+		task, _, err := operator.GetTask("game")
+		if use := boardengine.GoalUseAt(task, now.Add(72*time.Hour)); err != nil || use.Hours != want {
+			t.Errorf("hours used %s = %d, %v; want %d", when, use.Hours, err, want)
+		}
+	}
+	now = time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
+	do(operator.SetStatusPushed(context.Background(), "game", &done))
+	hoursLater("after a pushed done status", 27)
+	seedBoardJSON(t, boardPath,
+		`{"id":0,"slug":"game","title":"Game","kind":"project","labels":["bug"],"status":"done","goal_approved":"2026-10-01T06:00:00Z",`+
+			`"goal_runs":[{"slug":"`+merge+`","at":"2026-10-01T07:00:00Z"}]}`,
+	)
+	hoursLater("by a project done with no end recorded", 1)
+	do(operator.SetStatusPushed(context.Background(), "game", nil))
+	hoursLater("after such a project is reopened", 73)
+
+	// A start under a done project moves neither its end nor what it reports as reached.
+	seedBoardJSON(t, boardPath,
+		`{"id":0,"slug":"game","title":"Game","kind":"project","labels":["bug"],"status":"done","goal_approved":"2026-10-01T06:00:00Z",`+
+			`"budget":{"hours":100,"runs":2,"evaluations":9},"goal_runs":[{"slug":"`+merge+`","at":"2026-10-01T07:00:00Z"}]}`,
+		`{"id":1,"slug":"first","title":"First","kind":"task","labels":["bug"],"project":"game"}`,
+		`{"id":2,"slug":"second","title":"Second","kind":"task","labels":["bug"],"project":"game"}`,
+	)
+	start("first")
+	hoursLater("after a start under a project done with no end recorded", 1)
+	ended, _, err := operator.GetTask("game")
+	do(err)
+	if reached := boardengine.LimitsReachedAtEnd(ended, now); len(reached) != 0 {
+		t.Errorf("LimitsReachedAtEnd() after a start under a done project = %v; want none", reached)
+	}
+	_, err = operator.ClaimRunStart("second", starting)
+	refuses("a start past the runs of a done project", err, "runs 2 of 2")
 }

@@ -311,6 +311,7 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 		_, err := b.UpsertTask(map[string]any{"slug": "game", "status": boardengine.StatusDone})
 		return err
 	}
+	reopenGame := func(b *boardengine.Board) error { return errors.Join(finishGame(b), b.SetStatus("game", nil)) }
 	// steps files open notes for the operator under game: one that holds it, one that can wait and one task two comes before.
 	steps := func(slugs ...string) func(b *boardengine.Board) error {
 		return func(b *boardengine.Board) error {
@@ -350,7 +351,9 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 		// wantReached is the limits the refusal names, and wantSteps the operator's steps.
 		wantRefused, wantReached string
 		wantSteps                []string
-		wantUse                  boardengine.GoalUse
+		// readAfter is how long after the claims the use is read.
+		readAfter time.Duration
+		wantUse   boardengine.GoalUse
 	}{
 		{name: "AnOperatorStepHoldsEveryTaskButAFrontOne", approvedAt: "2026-10-01T06:00:00Z", arrange: steps("login"), claims: []string{"fix", "loose", "one"},
 			wantRefused: "one", wantSteps: []string{"login"}, wantUse: boardengine.GoalUse{Hours: 2}},
@@ -368,7 +371,11 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 			wantUse: boardengine.GoalUse{Hours: 2, Runs: 1}},
 		{name: "AGoalNotApprovedCountsNothing", claims: []string{"one", "two", "deep", "judge"}},
 		{name: "ADoneProjectStillHoldsItsTasks", approvedAt: "2026-09-30T22:00:00Z", arrange: finishGame, claims: []string{"one"},
-			wantRefused: "one", wantReached: "hours 10 of 10", wantUse: boardengine.GoalUse{Hours: 10}},
+			wantRefused: "one", wantReached: "hours 10 of 10", readAfter: 24 * time.Hour, wantUse: boardengine.GoalUse{Hours: 10}},
+		{name: "TheHoursEndWhenTheProjectIsDone", approvedAt: "2026-10-01T06:00:00Z", arrange: finishGame, claims: []string{"one"},
+			readAfter: 24 * time.Hour, wantUse: boardengine.GoalUse{Hours: 2, Runs: 1}},
+		{name: "TheHoursOfAReopenedProjectGoOn", approvedAt: "2026-10-01T06:00:00Z", arrange: reopenGame, claims: []string{"one"},
+			readAfter: 3 * time.Hour, wantUse: boardengine.GoalUse{Hours: 5, Runs: 1}},
 		{name: "AnOuterBudgetHoldsATaskUnderANestedGoal", approvedAt: "2026-10-01T06:00:00Z", arrange: approveLevels,
 			claims: []string{"one", "two", "deep"}, wantRefused: "deep", wantReached: "runs 2 of 2", wantUse: boardengine.GoalUse{Hours: 2, Runs: 2}},
 		{name: "AStartUnderANestedGoalCountsOnTheOuterBudget", approvedAt: "2026-10-01T06:00:00Z", arrange: approveLevels,
@@ -424,8 +431,12 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 				}
 				return
 			}
-			if got := boardengine.GoalUseAt(game, time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)); got != tt.wantUse {
+			readAt := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC).Add(tt.readAfter)
+			if got := boardengine.GoalUseAt(game, readAt); got != tt.wantUse {
 				t.Errorf("GoalUseAt() = %+v; want %+v", got, tt.wantUse)
+			}
+			if reached := boardengine.ReachedText(boardengine.UsedUpLimits(game, readAt)); tt.readAfter > 0 && reached != tt.wantReached {
+				t.Errorf("UsedUpLimits() = %q; want %q", reached, tt.wantReached)
 			}
 		})
 	}

@@ -124,7 +124,7 @@ type Store struct {
 	// foreign is the board.json record of the other hubs' entries that the board's entries wait on.
 	// It can also hold this machine's unread marks.
 	foreign ForeignRecord
-	// now returns the time a listing reads the chores' next filings as of.
+	// now returns the time a listing reads the chores' next filings as of, and at which a status write ends a project.
 	now func() time.Time
 	// bodyGiven holds the slugs of the entries a payload patched with a body since the last Load.
 	bodyGiven map[string]bool
@@ -509,6 +509,7 @@ var ErrTaskNotFound = errors.New("task not found")
 // SetStatus sets or clears the status field of the entry that selector identifies.
 // The selector is a slug string, a numeric id or a Handle.
 // A status that is not a run status also clears the entry's ahead_of.
+// The hours of an approved goal's budget stop counting when its project becomes done, and go on when it is reopened.
 // It returns an error wrapping ErrTaskNotFound when no entry matches.
 func (s *Store) SetStatus(selector any, status *string) error {
 	i, found := s.index(selector)
@@ -520,8 +521,10 @@ func (s *Store) SetStatus(selector any, status *string) error {
 	if err := s.validateWrite(s.tasks, incoming); err != nil {
 		return err
 	}
+	wasDone := isDone(s.tasks[i])
 	s.tasks[i].Status = status
 	clearEndedRunFacts(&s.tasks[i])
+	settleGoalEnd(&s.tasks[i], wasDone, s.now())
 	if IsDoneStatus(status) {
 		markMergeLanded(s.tasks, s.tasks[i].Slug)
 	}

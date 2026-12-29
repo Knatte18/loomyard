@@ -125,7 +125,9 @@ type Task struct {
 	// Only RecordEvaluation adds to it, and a payload naming it is refused as an unknown field.
 	GoalEvaluations []GoalEvaluation `json:"goal_evaluations,omitempty"`
 	// GoalIdle are the stretches since the approval in which nothing could work towards the goal, oldest first.
-	// Only RecordGoalIdle writes it, and a payload naming it is refused as an unknown field.
+	// The last one is open while the project is done.
+	// Only the board itself changes it, from a reading of the idle time, the project's status or a replay.
+	// A payload naming it is refused as an unknown field.
 	GoalIdle []GoalIdle `json:"goal_idle,omitempty"`
 	// GoalParentIn is the slug of the latest evaluation the parent branch was found in the project's branch for.
 	// Only RecordGoalParentIn writes it, and a payload naming it is refused as an unknown field.

@@ -95,7 +95,8 @@ Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "
 "end_pull_request" is whether the project's beam lands through a pull request the operator approves.
 "approved" is the time of the operator's approval and "level" the level they chose with it, "manual", "auto"
 or "full auto", which "lym board policy levels" explains; both are null while no approval stands. "used" and "reached" count
-from it: "used" holds the hours, runs and evaluations, and "reached" names each limit that is used up,
+from it: "used" holds the hours, runs and evaluations, and the hours stop counting when the project is done.
+"reached" names each limit that is used up, for a done project leaving out the runs started after it was done,
 with "evaluations_without_progress" once that many in a row showed none, 2 when the budget sets no number.
 "on_hold_for" lists the user notes whose steps the work waits for.
 "accepted" lists the shoulds accepted as good enough, each with its reason and the agent that agreed.
@@ -157,7 +158,7 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	if !project.GoalApproved.IsZero() {
 		now := time.Now()
 		reached := []string{}
-		for _, limit := range boardengine.UsedUpLimits(project, now) {
+		for _, limit := range boardengine.LimitsReachedAtEnd(project, now) {
 			reached = append(reached, limit.Name)
 		}
 		envelope["approved"], envelope["level"] = project.GoalApproved, project.ApprovedLevel()

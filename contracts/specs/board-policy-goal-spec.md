@@ -58,6 +58,7 @@ The decision record of a goal interview holds the same limits, each once, under 
 - `hours` counts from the approval the time in which the project could work.
   It leaves out the time the machine sleeps, the time every agent of the project waits for a usage limit to reset,
   and the time the project is on hold for the operator.
+  The count ends when the project is done.
 - `runs` counts each start of a task's run in the project, evaluations included.
 - `evaluations` counts the starts of tasks that carry `"evaluation":true`, which lym sets on those it files.
   Set it on no other task.

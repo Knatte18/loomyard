@@ -226,9 +226,10 @@ func (b *Board) changeProject(selector any, change func(project *Task) error) (T
 // keepGoalFacts gives each project of after the approval and what was recorded under it, as loaded holds them:
 // the starts, the evaluations, the idle stretches, the accepted checks and the polish round.
 // The level chosen with the approval stays with it.
+// A project the write marks done at now is idle from then on, and one it reopens is idle no longer.
 // A merge of the parent that the write marks done counts as landed.
 // An accepted check the write changed or took out of the goal is accepted no longer.
-func keepGoalFacts(loaded, after []Task) {
+func keepGoalFacts(loaded, after []Task, now time.Time) {
 	before := tasksBySlug(loaded)
 	for i := range after {
 		prior, existed := before[after[i].Slug]
@@ -239,6 +240,7 @@ func keepGoalFacts(loaded, after []Task) {
 		after[i].GoalRuns = slices.Clone(prior.GoalRuns)
 		after[i].GoalEvaluations = slices.Clone(prior.GoalEvaluations)
 		after[i].GoalIdle, after[i].GoalParentIn = slices.Clone(prior.GoalIdle), prior.GoalParentIn
+		settleGoalEnd(&after[i], isDone(prior), now)
 		after[i].GoalAccepted = slices.Clone(prior.GoalAccepted)
 		after[i].GoalPolish = clonePolish(prior.GoalPolish)
 		if prior.Body == after[i].Body {

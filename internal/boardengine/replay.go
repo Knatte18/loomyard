@@ -890,6 +890,7 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 	if len(applied) == 0 {
 		return "", nil
 	}
+	restoreMergedGoalEnd(&incoming, origin, commit)
 	if commit.Revised.After(incoming.Revised) {
 		incoming.Revised = commit.Revised
 	}

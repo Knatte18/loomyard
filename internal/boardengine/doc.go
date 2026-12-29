@@ -492,6 +492,12 @@
 // One marked as one that can wait holds nothing, and neither does one that waits on another entry itself.
 // `goal_idle` holds the stretches in which nothing could work, and the budget's hours leave them out.
 // RecordGoalIdle writes them, and NextGoalIdle settles them from one reading.
+// The write that marks the project done opens one too, and the write that reopens it ends that one,
+// so the hours of a done project stay what they were when it was done.
+// A done project with no open stretch ended before the board kept such an end,
+// and its hours count up to its last start or evaluation.
+// The first start or reopening after that records that time as the end.
+// LimitsReachedAtEnd names the limits a done project had reached, leaving out the runs started after its recorded end.
 //
 // Goals answers which approved goal an entry stands under:
 // that of the nearest project above it that has one and is not done.
@@ -503,6 +509,8 @@
 // It refuses a start past a limit, or in a project that waits for the operator, with a *GoalHoldError.
 // A front task is neither counted nor refused, since a running task may need it to land.
 // The replay joins the `goal_runs` two machines wrote, their `goal_evaluations` and their `goal_idle`.
+// The other machine, unaware that a project is done, may close its end stretch or open a later one.
+// The merged project keeps the end of its hours.
 // It refuses a change that would leave an approval over other facts than those it was given over:
 // the goal, the budget and `end_pull_request`.
 // It drops an acceptance whose check reads differently from the one it was made against.

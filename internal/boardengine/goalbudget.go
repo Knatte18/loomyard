@@ -80,6 +80,7 @@ func (t Task) GoalStands() bool {
 }
 
 // GoalUseAt returns what project, whose goal is approved, has used of its budget at now.
+// The hours of a done project are those it had used when it was done.
 func GoalUseAt(project Task, now time.Time) GoalUse {
 	use := GoalUse{Hours: int(workedTime(project, now) / time.Hour)}
 	for _, run := range project.GoalRuns {
@@ -119,6 +120,17 @@ func UsedUpLimits(project Task, now time.Time) []ReachedLimit {
 		limits = append(limits, ReachedLimit{stalledLimitName, standing.WithoutProgress, project.stallLimit()})
 	}
 	return limits
+}
+
+// LimitsReachedAtEnd returns the limits project, whose goal is approved, is to be reported as having reached at now.
+// For a project that is not done they are those used up at now.
+// For a done one with a recorded end they leave out the run starts counted after it.
+// Those starts still count against what its budget lets start.
+func LimitsReachedAtEnd(project Task, now time.Time) []ReachedLimit {
+	if end, ended := openStretch(project.GoalIdle); ended && isDone(project) {
+		project.GoalRuns = slices.DeleteFunc(slices.Clone(project.GoalRuns), func(run GoalRun) bool { return run.At.After(end.From) })
+	}
+	return UsedUpLimits(project, now)
 }
 
 // Goals answers which approved goal each entry of one board reading stands under.
@@ -263,6 +275,10 @@ func (s *Store) countGoalRun(task Task, now time.Time) error {
 	}
 	for _, project := range goals.approvedAbove(task.Slug) {
 		index, _ := s.index(project.Slug)
+		if isDone(project) {
+			// The start would otherwise move the end of a project with none recorded.
+			recordMissingGoalEnd(&s.tasks[index])
+		}
 		s.tasks[index].GoalRuns = append(s.tasks[index].GoalRuns, GoalRun{Slug: task.Slug, At: entryTime(now), Evaluation: task.Evaluation})
 	}
 	return nil

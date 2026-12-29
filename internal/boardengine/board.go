@@ -290,7 +290,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		stampReleases(loaded, store.tasks, now)
 	}
 	if !b.goalWrite {
-		keepGoalFacts(loaded, store.tasks)
+		keepGoalFacts(loaded, store.tasks, now)
 	}
 	stampDates(loaded, store.tasks, now, promotedSlug)
 	stampRecurSet(loaded, store.tasks, now)
@@ -535,6 +535,7 @@ func (b *Board) writePushed(ctx context.Context, message, what string, mutate fu
 		store.vocab = &b.vocab
 		store.parentOf = b.parentOf
 		store.pairExists = b.pairExists
+		store.now = b.now
 		if err := store.Load(); err != nil {
 			return nil, err
 		}

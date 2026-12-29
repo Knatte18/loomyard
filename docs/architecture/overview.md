@@ -756,7 +756,8 @@ User-facing modules each get one `lym <module>` namespace:
   The board counts each run started under an approved goal, and refuses a start once a limit is reached.
   It refuses one too while an open `user` note of the project states a step the goal waits for,
   and the project is on hold until the operator has closed that note.
-  The hours of the budget leave out the time in which nothing could work, which the board keeps in `goal_idle`.
+  The hours of the budget leave out the time in which nothing could work, which the board keeps in `goal_idle`,
+  and they stop counting when the project is done.
   `lym board accept-check` records a should accepted as good enough, with the independent agent that agreed.
   An evaluation, a task lym files under an approved goal, answers each check with `lym board answer-goal`,
   and the board settles from the answers whether the goal is reached or the work has stalled.

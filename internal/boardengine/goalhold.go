@@ -56,7 +56,8 @@ func holdsGoal(entry Task) bool {
 }
 
 // GoalIdle is one stretch in which nothing could work towards a project's goal:
-// the machine slept, every agent waited for a usage limit to reset, or the project was on hold for the operator.
+// the machine slept, every agent waited for a usage limit to reset, the project was on hold for the operator,
+// or it was done.
 type GoalIdle struct {
 	From time.Time `json:"from"`
 	// To is zero while the stretch goes on.
@@ -114,8 +115,84 @@ func joinGoalIdle(a, b []GoalIdle) []GoalIdle {
 	return joined
 }
 
-// workedTime returns how long the work under project's approved goal could go on up to now.
+// settleGoalEnd opens an idle stretch at now on project when a write has made it done, and ends it when one reopens it.
+// wasDone is whether the project was done before the write.
+// A reopened project with no end recorded is idle from its last start or evaluation until now.
+// An entry with no approved goal is left as it is.
+func settleGoalEnd(project *Task, wasDone bool, now time.Time) {
+	if project.GoalApproved.IsZero() || isDone(*project) == wasDone {
+		return
+	}
+	if wasDone {
+		recordMissingGoalEnd(project)
+	}
+	project.GoalIdle, _ = NextGoalIdle(project.GoalIdle, project.GoalApproved, now, isDone(*project), nil)
+}
+
+// recordMissingGoalEnd opens an idle stretch on project, which is or was done, when it holds no open one.
+// The stretch starts at its last start or evaluation.
+// An entry with no approved goal is left as it is.
+func recordMissingGoalEnd(project *Task) {
+	if _, ended := openStretch(project.GoalIdle); ended || project.GoalApproved.IsZero() {
+		return
+	}
+	project.GoalIdle = openGoalIdleFrom(project.GoalIdle, lastGoalRecord(*project))
+}
+
+// restoreMergedGoalEnd gives a done project that lost the end of its hours in a merge that end back.
+// merged is the merge of the entries origin and commit, and the end is the one either of them holds as done.
+// An end of merged that is no later than theirs stands.
+func restoreMergedGoalEnd(merged *Task, origin, commit Task) {
+	if merged.GoalApproved.IsZero() || !isDone(*merged) {
+		return
+	}
+	for _, side := range []Task{origin, commit} {
+		end, ended := openStretch(side.GoalIdle)
+		if !ended || !isDone(side) || !side.GoalApproved.Equal(merged.GoalApproved) {
+			continue
+		}
+		if held, open := openStretch(merged.GoalIdle); open && !held.From.After(end.From) {
+			continue
+		}
+		merged.GoalIdle = openGoalIdleFrom(merged.GoalIdle, end.From)
+	}
+}
+
+// openGoalIdleFrom returns stretches with one that is open from from in place of those that start there or later.
+func openGoalIdleFrom(stretches []GoalIdle, from time.Time) []GoalIdle {
+	// Of two stretches that start together the join keeps the ended one, so those from there on go first.
+	earlier := slices.DeleteFunc(slices.Clone(stretches), func(stretch GoalIdle) bool { return !stretch.From.Before(from) })
+	return joinGoalIdle(earlier, []GoalIdle{{From: from}})
+}
+
+// openStretch returns the stretch of stretches that still goes on, and reports whether there is one.
+func openStretch(stretches []GoalIdle) (GoalIdle, bool) {
+	open := slices.IndexFunc(stretches, func(stretch GoalIdle) bool { return stretch.To.IsZero() })
+	if open < 0 {
+		return GoalIdle{}, false
+	}
+	return stretches[open], true
+}
+
+// lastGoalRecord returns the time of the latest run start or evaluation under project's approved goal,
+// and that of the approval when it has none.
+func lastGoalRecord(project Task) time.Time {
+	last := project.GoalApproved
+	for _, run := range project.GoalRuns {
+		last = later(last, run.At)
+	}
+	for _, evaluation := range project.GoalEvaluations {
+		last = later(last, evaluation.At)
+	}
+	return last
+}
+
+// workedTime returns how long the work under project's approved goal could go on up to now, or until project was done.
 func workedTime(project Task, now time.Time) time.Duration {
+	if _, ended := openStretch(project.GoalIdle); isDone(project) && !ended {
+		// A board.json from before the board recorded a project's end holds no stretch for it.
+		now = lastGoalRecord(project)
+	}
 	idle := make([]pauserecord.Interval, len(project.GoalIdle))
 	for i, stretch := range project.GoalIdle {
 		idle[i] = pauserecord.Interval{Start: stretch.From, End: stretch.To}
