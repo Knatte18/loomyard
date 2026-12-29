@@ -114,6 +114,8 @@ and leaves the rest of the report as it was.
   Outcome: open; `card-fence-hides-labels` is fixed; the other four filed weaknesses are not yet acted on.
 - [python](bug-hunt-languages-2026-12/python.md) — faults in how lym handles ordinary Python projects, from setup to landing, with twenty-two filed as bug notes, two in quarry, those left unfiled and what was tried without a fault.
   Outcome: open; nothing has yet acted on the study.
+- [typescript](bug-hunt-languages-2026-12/typescript.md) — faults in the support for TypeScript projects, from setup to landing, with the eighteen filed as bug notes, three in quarry, what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
 
 ## burler — review rounds, lenses and fixers
 
