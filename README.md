@@ -97,7 +97,6 @@ and only once you have approved each machine for the other in Slack.](docs/archi
 - [The architecture in figures](docs/architecture/README.md), and [in full](docs/architecture/overview.md).
 - [The hub view](docs/guides/hub-view.md): your runs and tasks in the browser.
 - [Languages](docs/languages/README.md): what Go, .NET, Python, TypeScript and Rust get, and any other project.
-- [Security](docs/security.md): the threat model.
 - [Research](docs/research/README.md) and [benchmarks](docs/benchmarks/): what has been measured.
 - [PATTERN.md](PATTERN.md) and [contracts/](contracts/): the rules of the code, the formats and the prompts.
 
