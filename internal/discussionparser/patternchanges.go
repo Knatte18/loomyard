@@ -327,3 +327,15 @@ func DeclaredPatternChanges(recordPath string) ([]string, error) {
 	}
 	return bullets, nil
 }
+
+// DraftPatternChanges returns the bullets of the `## PATTERN changes` section of a decision record still being written.
+// The bullets come in order and carry no appended suffix.
+// A malformed section counts as declaring nothing, so the session that mends it can be launched.
+// An empty recordPath, a record that does not exist and a record without the section declare nothing either.
+func DraftPatternChanges(recordPath string) ([]string, error) {
+	bullets, err := DeclaredPatternChanges(recordPath)
+	if errors.Is(err, ErrPatternChangesInvalid) {
+		return nil, nil
+	}
+	return bullets, err
+}

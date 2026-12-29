@@ -273,6 +273,18 @@ func discussionRows(t *testing.T) []seatRow {
 			},
 		},
 		seatRow{
+			name: "a malformed PATTERN changes section still launches the chair that mends it", table: discussionSeats, anchorRel: "backend",
+			cfg: seatConfig(withAdvisors(1)),
+			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
+				writeDeclaredPatternRecord(t, layout, malformedDeclaredBullet)
+			},
+			check: func(t *testing.T, b builtSeats) {
+				if directive := b.table.Values["pattern_directive"]; directive == "" || strings.Contains(directive, malformedDeclaredBullet) {
+					t.Errorf("pattern_directive = %q; want the directive without the malformed bullet", directive)
+				}
+			},
+		},
+		seatRow{
 			name: "an on-disk edit of the chair stencil reaches the chair prompt", table: discussionSeats, anchorRel: "backend",
 			cfg: seatConfig(withAdvisors(1)),
 			plant: func(t *testing.T, _ *lymcwd.Location, stencilsDir string) {
@@ -539,10 +551,6 @@ func discussionRefusalRows() []seatRow {
 			stencils: func(t *testing.T) string { return filepath.Join(t.TempDir(), "does-not-exist") },
 			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
 				writeSeatFile(t, filepath.Join(layout.WorktreePath(), "PATTERN.md"), "- PATTERN-sample: a rule\n")
-			}},
-		{name: "malformed PATTERN changes section", wantErr: []string{"lym loom validate-discussion", "lym loom start"},
-			plant: func(t *testing.T, layout *lymcwd.Location, _ string) {
-				writeDeclaredPatternRecord(t, layout, malformedDeclaredBullet)
 			}},
 		{name: "unparsable chair model", cfg: seatConfig(setModel("opus[effort")), wantErr: []string{"discussion role model-spec"}},
 		{name: "advisor the registry does not define", wantErr: []string{"discussion.advisors", "entry 2", "ghost", "set the entry's model to a model-spec the registry defines"},

@@ -51,6 +51,8 @@
 // It lists the PATTERN entries the task adds, changes or removes.
 // Validate checks its bullets.
 // It refuses an `adds` or `changes` bullet whose rule text would run past the PATTERN format's rule-text cap.
+// DeclaredPatternChanges refuses a malformed section.
+// DraftPatternChanges reads one as declaring nothing, for a session that writes or mends the record.
 //
 // The package takes told absolute paths and declares no on-disk location of its own.
 // It must import only the standard library, `internal/codefence` and `internal/fsx`,

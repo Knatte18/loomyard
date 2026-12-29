@@ -96,6 +96,7 @@
 // `wire` loads the hub's `sampler.yaml` and `hardener.yaml` strictly, refusing a malformed file before any row builds.
 // It fills `Env.GateFixer` through `gateFixerSeam`, so a failure at a writer's idle boundary goes to a cold fixer first.
 // The seam returns the spec unchanged on the prime and outside a hub.
+// A malformed `## PATTERN changes` section refuses the launch of every fixer but the discussion gate's, which mends it.
 //
 // # Start
 //

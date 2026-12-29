@@ -229,23 +229,31 @@ func TestFixerSpec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AgentGateCall() error = %v; want nil", err)
 	}
+	malformedRecord := filepath.Join(t.TempDir(), "decision-record.md")
+	if err := os.WriteFile(malformedRecord, []byte("## PATTERN changes\n\nOne line of prose.\n\n- `PATTERN-a` — adds: New rule.\n"), 0o644); err != nil {
+		t.Fatalf("write the malformed record: %v", err)
+	}
 	choice := shuttleengine.ModelChoice{Engine: "claude", Model: "claude-opus-test"}
 	tests := []struct {
 		name    string
 		entry   string
 		forked  bool
+		record  string
 		segment segmentcolor.Segment
 		want    []string
 		notWant []string
 	}{
-		{"DarnVerify", "verify", false, segmentcolor.Darn, []string{darnCall, in.worktreeRoot, in.decisionRecordPath}, nil},
-		{"PlanUnforked", "plan", false, segmentcolor.Plan, []string{planCheckCommand, in.planDir, in.lensReviewPath}, []string{"--lens-review "}},
-		{"PlanForked", "plan", true, segmentcolor.Plan, []string{planLensReviewCheckCommand, in.lensReviewPath}, nil},
-		{"Discussion", "discussion", false, segmentcolor.Discussion, []string{discussionCheckCommand, in.supportLogPath, in.relevantPath}, nil},
+		{"DarnVerify", "verify", false, "", segmentcolor.Darn, []string{darnCall, in.worktreeRoot, in.decisionRecordPath}, nil},
+		{"PlanUnforked", "plan", false, "", segmentcolor.Plan, []string{planCheckCommand, in.planDir, in.lensReviewPath}, []string{"--lens-review "}},
+		{"PlanForked", "plan", true, "", segmentcolor.Plan, []string{planLensReviewCheckCommand, in.lensReviewPath}, nil},
+		{"Discussion", "discussion", false, "", segmentcolor.Discussion, []string{discussionCheckCommand, in.supportLogPath, in.relevantPath}, nil},
+		{"DiscussionOverAMalformedPatternSection", "discussion", false, malformedRecord, segmentcolor.Discussion, []string{discussionCheckCommand, in.decisionRecordPath}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			in := in
+			in.patternRecordPath = tt.record
 			req := shedrecipe.GateFixerRequest{Row: "Row", Entry: tt.entry, Forked: tt.forked}
 			build, err := fixerSpec(in, req, choice)
 			if err != nil {

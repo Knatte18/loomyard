@@ -104,14 +104,17 @@ type gateFixerBody struct {
 	stencil string
 	segment segmentcolor.Segment
 	values  func(in gateFixerInputs, req shedrecipe.GateFixerRequest) (map[string]string, error)
+	// patternChanges reads the declared PATTERN changes of the record at recordPath.
+	// It accepts a malformed section only for a fixer whose job is to mend that record.
+	patternChanges func(recordPath string) ([]string, error)
 }
 
 // gateFixerBodies maps the gate entry that carries a fixer to its body.
 var gateFixerBodies = map[string]gateFixerBody{
-	darnGateEntry:       {"gatefix-body-darn", segmentcolor.Darn, darnFixerValues},
-	planGateEntry:       {"gatefix-body-plan", segmentcolor.Plan, planFixerValues},
-	discussionGateEntry: {"gatefix-body-discussion", segmentcolor.Discussion, discussionFixerValues},
-	guardsGateEntry:     {"gatefix-body-guards", segmentcolor.Weaver, guardsFixerValues},
+	darnGateEntry:       {"gatefix-body-darn", segmentcolor.Darn, darnFixerValues, discussionparser.DeclaredPatternChanges},
+	planGateEntry:       {"gatefix-body-plan", segmentcolor.Plan, planFixerValues, discussionparser.DeclaredPatternChanges},
+	discussionGateEntry: {"gatefix-body-discussion", segmentcolor.Discussion, discussionFixerValues, discussionparser.DraftPatternChanges},
+	guardsGateEntry:     {"gatefix-body-guards", segmentcolor.Weaver, guardsFixerValues, discussionparser.DeclaredPatternChanges},
 }
 
 // darnFixerValues returns the values that fill the markers of the Darn-Write fixer's body.
@@ -312,7 +315,7 @@ func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shutt
 	notePath := friction.NotePath(in.frictionDir, "gate-fixer-"+strings.ToLower(req.Row))
 	engine := in.engines.EngineName(choice)
 	return func(reportPath, replyPath string) (gatefixer.Spec, error) {
-		patternChanges, err := discussionparser.DeclaredPatternChanges(in.patternRecordPath)
+		patternChanges, err := body.patternChanges(in.patternRecordPath)
 		if err != nil {
 			return gatefixer.Spec{}, err
 		}

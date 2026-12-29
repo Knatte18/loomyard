@@ -66,6 +66,7 @@ func discussionModeRules(autonomous, advisors bool) string {
 // A lead with no advisors decides each question itself, as its prompt says.
 // The lead's prompt carries lym's glossary, so the interview and the record keep lym's words.
 // The PATTERN directive renders the PATTERN changes the decision record declares.
+// It renders none when that section is malformed, since the lead is the one to mend it.
 // A PATTERN directive or Tier 2 friction directive that cannot be rendered is left empty;
 // the friction failure is logged, and it never fails the table.
 // fixerOn reports whether a cold fixer clears the row's discussion gate,
@@ -85,9 +86,9 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: discussion role model-spec: %w", err)
 	}
 
-	declaredChanges, err := discussionparser.DeclaredPatternChanges(DiscussionDecisionRecord(layout))
+	declaredChanges, err := discussionparser.DraftPatternChanges(DiscussionDecisionRecord(layout))
 	if err != nil {
-		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: %w re-step the row with %q", err, "lym loom start")
+		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: read the declared PATTERN changes: %w; way forward: make the decision record readable, then re-step the row with %q", err, "lym loom start")
 	}
 	patternDirective, err := pattern.Directive(layout.AnchorPath(), layout.WorktreePath(), stencilsDir, pattern.RoleDesigner, declaredChanges)
 	if err != nil {
