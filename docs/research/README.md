@@ -112,6 +112,8 @@ and leaves the rest of the report as it was.
   Outcome: open; `intake-concludes-newer-agent` is not yet acted on; the other fourteen filed faults are fixed.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the cuts of 2026-12-28 removed or merged, with the five weaknesses filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; `card-fence-hides-labels` is fixed; the other four filed weaknesses are not yet acted on.
+- [bug-hunt-languages-2026-12/rust](bug-hunt-languages-2026-12/rust.md) — faults in how lym handles Rust projects, from the preset to the landing gates, each shown by a test and filed as a bug note, with those left unfiled, the faults in quarry, what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
 - [python](bug-hunt-languages-2026-12/python.md) — faults in how lym handles ordinary Python projects, from setup to landing, with twenty-two filed as bug notes, two in quarry, those left unfiled and what was tried without a fault.
   Outcome: open; nothing has yet acted on the study.
 - [typescript](bug-hunt-languages-2026-12/typescript.md) — faults in the support for TypeScript projects, from setup to landing, with the eighteen filed as bug notes, three in quarry, what was tried without a fault and what was not tried.
