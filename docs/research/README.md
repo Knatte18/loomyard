@@ -366,6 +366,11 @@ and leaves the rest of the report as it was.
 - [glyph-audit-2026-10-17](glyph/glyph-audit-2026-10-17/report.md) — what Webster forks read.
   Outcome: the Webster kick-start pack was removed in every layout, since no layout lowered exploration against no pack; glyphs stay in plans and plan gates (`c4ef8c0cd`).
 
+## hindsight — audits of a stretch of time in the hub
+
+- [hindsight-20261229-062100](hindsight/hindsight-20261229-062100/report.md) — a night of fault fixes, from 2026-12-28 21:00 to 2026-12-29 06:21 UTC: waits between tasks that shared no changed file, drafts that waited while places stood free, and what woke the orch, with six proposals.
+  Outcome: open; nothing has yet acted on the study.
+
 ## languages — hubs of a language
 
 - [hub-several-languages](hub-several-languages.md) — what one hub of several languages gets today, place by place, three designs for it, and the tasks the recommended one takes.
