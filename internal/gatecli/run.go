@@ -691,7 +691,7 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 // A module carried over an inert-only diff gets its whole entry for the current tree before the run goes on.
 // The first slotted tier that opts into a build step runs it inside its slots, before its own command.
 // A pass in which a test skipped for a program or host capability its host lacks is not recorded.
-// Nor is one whose budget re-run neither machine could run, so a later call measures its packages again.
+// Nor is one whose budget re-run confirmed nothing, so a later call measures its packages again.
 func (e *execution) runGreenAware(run tierRun) runEnd {
 	defer func() { e.placement, e.builtHere = nil, false }()
 	var plan greenPlan
@@ -815,6 +815,7 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 // It also prints the tier's `-trimpath` line when it has one.
 // For a tier Go's extras act on, it prints a started line for the tier run, or for each copy.
 // A run whose tests skipped for a missing program or host capability names them in a line after its summary line.
+// A pass whose budget re-run confirmed nothing gets a line there too.
 // It returns the tier's exit code.
 // A refusal is answered instead, so its stdout stays one JSON envelope, and it halts the call.
 // A run that a terminating signal cancelled halts the call as well.
@@ -851,6 +852,10 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	printLine(e.request.stderr, gateslot.TierSummaryLine(shown, logPath))
 	printLines(e.request.stderr, result.toolSkipLines(runLabel(run)))
+	unconfirmed := budgetUnconfirmed(record)
+	if unconfirmed && record.ExitCode == 0 {
+		printLine(e.request.stderr, unconfirmedBudgetLine(runLabel(run)))
+	}
 	if run.getsGoNotices(e.request) {
 		e.printStartedLines(run, result)
 	}
@@ -872,9 +877,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		restoreError: nugetRestoreError(result.log), missingToolchain: e.missingToolchainOf(run, record, result.log),
 		stayedHere: e.stayedHereCause(record),
 		budget:     budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
-		budgetUnconfirmed: len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
-			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
-		}),
+		budgetUnconfirmed: unconfirmed,
 	}
 }
 

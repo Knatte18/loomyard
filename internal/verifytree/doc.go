@@ -12,6 +12,8 @@
 // A pass writes none when HEAD moved during the run or the worktree is dirty after it.
 // The command may then have read another tree than the one it started on.
 // Bound: an edit made and undone within the run goes unseen.
+// A pass also writes none when its log holds the gate's line that a run's pass is not carried.
+// Result.Uncarried reports such a pass, so tests that skipped for a missing program run once the machine has it.
 // A record in an older format, or a malformed one, reads as no record.
 // Every site of one worktree shares one directory, Dir(anchorRoot).
 //

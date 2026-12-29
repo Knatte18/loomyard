@@ -237,8 +237,16 @@ func TestVerify_Scenario(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a commit or an uncommitted edit during the run leaves no record", func(t *testing.T) {
-		command := "echo c > c.txt && git add c.txt && git commit -q -m mid-run"
+	if !t.Run("a pass the gate does not carry, a commit or an uncommitted edit during the run leaves no record", func(t *testing.T) {
+		command := "echo 'gate test: tier1 skipped 1 test on this machine, so its pass is not carried; way forward: give this machine the program, then re-run the same command'"
+		if res := mustVerify(t, p, command); res.Status != StatusPassed || !res.Uncarried {
+			t.Fatalf("Verify of a pass that is not carried = (%q, uncarried %v); want (%q, true)", res.Status, res.Uncarried, StatusPassed)
+		}
+		if fileExists(p.Record) {
+			t.Error("a record was written although the gate said its pass is not carried")
+		}
+
+		command = "echo c > c.txt && git add c.txt && git commit -q -m mid-run"
 		if res := mustVerify(t, p, command); res.Status != StatusPassed {
 			t.Fatalf("Verify = %q; want %q", res.Status, StatusPassed)
 		}

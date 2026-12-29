@@ -1,0 +1,70 @@
+// greendoc.go holds the package documentation's section on the green record:
+// what it holds, when a tier or a package is carried from it and when a pass is left out of it.
+
+// # Green record
+//
+// `lym gate test` carries a green tier forward over an unchanged tree, at every site and manual run alike.
+// The record is `green.json` in the worktree's never-tracked gate directory, and an unreadable file reads as empty.
+// A call in a hub also reads the hub's record, `green-hub.json` in the hub's gate directory, for HEAD's tree.
+// Every pass it records goes to both records,
+// so a call in one worktree carries a tier that a run in another worktree passed on the same tree.
+// That serves a beam's landing, whose merged tree its last member's landing gate often passed in its own worktree.
+// It also serves a landing batch's chain gate, whose tree can be one a member's pre-verify passed.
+// The hub's record holds only passes that ran on their tree, never an inert carry,
+// and it keeps the entries of the 50 trees written last.
+// A tier's fingerprint hashes its declaration without `gate.tiers.<tier>.parallel` and `gate.tiers.<tier>.slots`.
+// It leaves out `gate.tiers.<tier>.timeout_min` and `gate.tiers.<tier>.test_timeout_min` too.
+// It adds the declaration of the tier's build step for a `shared_build` tier, wherever the step is declared.
+// It adds the hub's `gate.inert_paths` when non-empty.
+// A changed command, env, targets, counter, filter, build or inert list therefore never carries.
+//
+// A pass also carries to a tree that the format step made from the pass's tree.
+// A formatted-trees record in the same gate directory names such trees, over any number of steps.
+// A formatter keeps behaviour, so no tier runs again over the formatting.
+// A removal of unused imports keeps it too once each build of those files' languages has passed without them.
+// The record names the tree of such a removal as well.
+// A carried entry keeps the `ran_on_tree` of the entry it copies,
+// so a call of Finalize's gate key takes a pass that ran on the earlier tree.
+// Bound: a test that reads source text, such as a line cap, is not rerun when only formatting changes that text.
+//
+// A worktree dirty at the call's start neither reads nor writes the record.
+// On a clean worktree each listed tier subtracts what the record holds green for the current tree:
+// a whole entry covers every target, and for a Go tier a package entry covers its packages.
+// For a tier of any other language only a whole entry carries.
+// An entry with empty args covers a request with empty args, the guard step's own `-run` filter and the watch skip;
+// any other args need an exact match, so `-- -count=1` reruns.
+// An entry records the held tests apart from its args.
+// It covers a request, or serves as its base, only when that request holds back each test the entry held back.
+// A tier with nothing left is carried: it takes no slot, runs no command and writes a run record with `carried` set.
+// Each entry names the logs of the runs whose passes it stands on.
+// The record of a tier carried whole or in part lists those logs as `reused_from`.
+// For a tier carried whole, a line before its summary line says it is carried and ran no test.
+// That line names those logs, and `--no-carry` as the way to run its tests again.
+// A tier with `carry: false` is never carried and writes no entry.
+// Neither the billed tier nor a manual tier is carried, since such a tier runs only when a call names it.
+// Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;
+// that call still writes its passes, so a later call of another key can carry them.
+//
+// A pass is recorded only when HEAD's tree is still the one the call started on and the worktree is still clean.
+// A pass in which a test skipped for a program or host capability its host lacks is not recorded,
+// and a line after its summary line names the first such test and the way to run it.
+// Nor is a pass whose package budget re-run confirmed nothing, so a later call measures the package again.
+// Neither machine could then run that re-run, or other work kept its machine busy.
+// A line after the summary line says of such a pass too that it is not carried.
+// A whole run makes `all_targets` in the tier's own module and `./...` in a nested one.
+// A pass writes a module's whole entry when its invocations there together ran all of those.
+// It also writes one when an invocation's carried part and passed remainder cover them.
+// Else an invocation of a Go tier writes the packages it ran.
+// A diff base needs a whole entry at one commit for the tier's module and for every nested one.
+// Each write keeps the current tree's entries and each fingerprint's 20 newest whole-green commits;
+// only a whole entry with empty args outlives its tree and can serve as a base.
+// The record only saves time, so a failure around it is logged and decides nothing: every tier runs.
+//
+// Bound: a carried tier trusts a pass over the same tree, tier declaration and args on any worktree of the hub,
+// so a flaky test that passed once is not rerun.
+// A Go toolchain change, inherited environment variables outside the tier's `env` and ignored files are outside it.
+// An uncommitted edit made and undone while a run goes on is outside it too, since the worktree is read only after it.
+// The record never leaves the machine, so an adopted run tests afresh.
+// A forged or hand-edited whole entry carries every later gate on that tree.
+// That is accepted: a session that can write the worktree can change the code and tests under review.
+package gatecli

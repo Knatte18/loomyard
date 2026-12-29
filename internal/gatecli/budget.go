@@ -635,6 +635,19 @@ func (b budgetRuns) printLine(stderr io.Writer) {
 	printLine(stderr, gateslot.BudgetLine(b.packages, b.testsChanged, b.baselinesBehind, b.othersStand))
 }
 
+// budgetUnconfirmed reports whether record's budget re-run confirmed no time, or a CPU time only on a loaded host.
+func budgetUnconfirmed(record gateslot.RunRecord) bool {
+	return len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
+		return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
+	})
+}
+
+// unconfirmedBudgetLine returns the stderr line of the passing run labelled label whose budget re-run confirmed nothing.
+func unconfirmedBudgetLine(label string) string {
+	return gateslot.UncarriedPassLine(label+" ran a package over its budget or cost baseline and its re-run confirmed nothing, as its budget notice says",
+		"re-run the same command once a machine that can run it is free of other load")
+}
+
 // findingPackages returns the packages record's time, test count and cost findings name, in that order,
 // and those of its cost findings that name a landing the tree under test lacks.
 func findingPackages(record gateslot.RunRecord) (budget, behind []string) {

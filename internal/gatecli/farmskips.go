@@ -359,10 +359,10 @@ func toolSkipLine(label, host string, exitCode int, skips []toolSkip) string {
 	if host != "" {
 		where, lacking = "the farm machine "+host, "the farm"
 	}
-	consequence := "so its pass is not carried"
+	cause := fmt.Sprintf("%s skipped %s on %s", label, describeToolSkips(skips), where)
+	wayForward := fmt.Sprintf("give %s the program or capability the reason names, then re-run the same command", lacking)
 	if exitCode != 0 {
-		consequence = "so those tests did not run"
+		return fmt.Sprintf("gate test: %s, so those tests did not run; way forward: %s", cause, wayForward)
 	}
-	return fmt.Sprintf("gate test: %s skipped %s on %s, %s; way forward: give %s the program or capability the reason names, then re-run the same command",
-		label, describeToolSkips(skips), where, consequence, lacking)
+	return gateslot.UncarriedPassLine(cause, wayForward)
 }

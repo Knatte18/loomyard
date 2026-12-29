@@ -108,7 +108,7 @@ type PassFacts struct {
 	Halted bool
 	// ToolSkipped is set when a test of the run skipped for a program or host capability its host lacks.
 	ToolSkipped bool
-	// BudgetUnconfirmed is set when neither machine could run the run's budget re-run.
+	// BudgetUnconfirmed is set when the run's budget re-run confirmed nothing.
 	BudgetUnconfirmed bool
 	// GreenOpen is set when the call holds a green record.
 	GreenOpen bool

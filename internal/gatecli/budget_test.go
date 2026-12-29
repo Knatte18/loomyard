@@ -530,7 +530,8 @@ func TestBudgetJudgment(t *testing.T) {
 			t.Parallel()
 
 			probes := 0
-			request := testRequest{gate: tt.gate, diff: tt.diff, root: root, stderr: io.Discard, hostLoad: func(context.Context) float64 {
+			var stderr bytes.Buffer
+			request := testRequest{gate: tt.gate, diff: tt.diff, root: root, stderr: &stderr, hostLoad: func(context.Context) float64 {
 				probes++
 				if probes > len(tt.hostBusy) {
 					return 0
@@ -627,6 +628,10 @@ func TestBudgetJudgment(t *testing.T) {
 			}
 			if end.budgetUnconfirmed != tt.wantUnconfirmed {
 				t.Errorf("report() budgetUnconfirmed = %v; want %v", end.budgetUnconfirmed, tt.wantUnconfirmed)
+			}
+			wantUncarried := tt.wantExit == 0 && (tt.wantUnconfirmed || len(tt.toolSkips) > 0)
+			if got := strings.Contains(stderr.String(), "so its pass is not carried"); got != wantUncarried {
+				t.Errorf("stderr says the pass is not carried = %v; want %v; stderr:\n%s", got, wantUncarried, stderr.String())
 			}
 			if diff := cmp.Diff(tt.wantTestsChanged, end.testsChanged); diff != "" {
 				t.Errorf("report() testsChanged mismatch (-want +got):\n%s", diff)

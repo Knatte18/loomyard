@@ -668,7 +668,7 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe te
 // The gate it hands over is the batch gate, which writes no failure record.
 // The worktree is clean before the first run, so what a run of that gate changes in tracked files is discarded after it.
 // A verify call that finds the tree dirty is made again when that discard leaves the tree clean.
-// A pass of that gate is remembered for the life of the process,
+// A pass of that gate, bar an uncarried one, is remembered for the life of the process,
 // and a later call of the same command on the same tree is skipped while the gate config allows it.
 // It puts the worktree back on the task branch on every way out.
 // It writes the detach marker and leaves it standing.
@@ -741,7 +741,7 @@ type batchPass struct {
 
 // batchVerify wraps verify for the batch gate over commit, checked out in the detached task worktree.
 // The returned call discards what a run changed in tracked files.
-// It answers a skip for a pass it remembers on the tree of commit.
+// It answers a skip for a pass it remembers on the tree of commit, and remembers no uncarried pass.
 func (fz *Finalize) batchVerify(commit string, verify verifyFunc) verifyFunc {
 	return func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error) {
 		fingerprint, reuses := gateFingerprint(site, command)
@@ -759,7 +759,7 @@ func (fz *Finalize) batchVerify(commit string, verify verifyFunc) verifyFunc {
 			if err := errors.Join(err, fz.discardGateChanges(commit)); err != nil {
 				return result, err
 			}
-			if result.Status == verifytree.StatusPassed {
+			if result.Status == verifytree.StatusPassed && !result.Uncarried {
 				if fz.batchPasses == nil {
 					fz.batchPasses = map[batchPass]bool{}
 				}

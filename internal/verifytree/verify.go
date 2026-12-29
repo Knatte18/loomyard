@@ -47,7 +47,8 @@ type Status string
 
 const (
 	// StatusPassed means the command ran and exited 0.
-	// The record names the tree the run started on, unless HEAD moved or the worktree is dirty when the run ends.
+	// The record names the tree the run started on, unless HEAD moved or the worktree is dirty when the run ends,
+	// or the result is Uncarried.
 	StatusPassed Status = "passed"
 	// StatusSkipped means the record already held a pass that stands for this call, so nothing ran.
 	StatusSkipped Status = "skipped"
@@ -145,6 +146,9 @@ type Result struct {
 	// the status stays StatusFailed.
 	// It means a build or a tier needed a program its shell did not find, and no failed run judged the code.
 	MissingToolchain bool
+	// Uncarried is set when the passed command's log says that a run's pass is not carried, or cannot be read.
+	// The pass counts for this call alone, and no later call may stand on it.
+	Uncarried bool
 	// FarmWaited is how long the call paused for the farm before this result, whatever its status.
 	FarmWaited time.Duration
 	// BudgetFindings names, joined by ", ", the test packages over budget that the failed command's log finds.
@@ -464,6 +468,7 @@ func DirtyPaths(worktree string) ([]string, error) {
 // An exit 0 returns StatusPassed.
 // The pass is recorded only when HEAD still names the tree and commit the run started on and the worktree is clean,
 // so a commit that lands mid-run, or an edit still uncommitted at the run's end, costs the next call a re-run.
+// So does a pass whose log says it is not carried, such as one that skipped tests for a missing program.
 // Recording it replaces command's entry and drops every other entry naming a different tree, except site.BaseCommand's.
 //
 // A non-zero exit, or a shell that could not start, returns StatusFailed.
@@ -557,7 +562,8 @@ func waitOutPause(ctx context.Context, p Paths, site Site, command string) (bool
 
 // runAndRecord runs the command of run, whose tree, commit and gate fingerprint the caller read.
 // It writes the running marker for the run and removes it after.
-// It records a pass as run, stamped with its time, unless a commit landed mid-run or the worktree is dirty after it.
+// It records a pass as run, stamped with its time.
+// It records none that is uncarried, that a commit landed during, or that leaves the worktree dirty.
 // stopped is true when the site's hold stopped the command past a pause's grace end, while ctx itself had not ended.
 // The result then names only the stopped run's log.
 func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Result, stopped bool, err error) {
@@ -611,13 +617,25 @@ func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Re
 	if err != nil {
 		return Result{}, false, err
 	}
-	if unchanged {
+	uncarried := passUncarried(logPath)
+	if unchanged && !uncarried {
 		run.VerifiedAt = time.Now()
 		if err := writeRecord(p.Record, readRecord(p.Record).withPass(run, site.BaseCommand)); err != nil {
 			return Result{}, false, err
 		}
 	}
-	return Result{Status: StatusPassed, Tree: tree, Log: logPath}, false, nil
+	return Result{Status: StatusPassed, Tree: tree, Log: logPath, Uncarried: uncarried}, false, nil
+}
+
+// passUncarried reports whether the log at logPath of a passing command says that a run's pass is not carried.
+// A log that cannot be read counts as saying so, which only costs a re-run.
+func passUncarried(logPath string) bool {
+	log, err := os.ReadFile(logPath)
+	if err != nil {
+		logger.Warn("verifytree: could not read the log of a passing verify command, so its pass is not recorded", "log", logPath, "cause", err)
+		return true
+	}
+	return gateslot.NamesUncarriedPass(string(log))
 }
 
 // commandEnv returns the environment a verify command runs in.

@@ -41,7 +41,7 @@ type Finalize struct {
 	// gate is the post-merge verify gate the merged tree passes through.
 	// A zero value carries no command, so no gate runs.
 	gate verifyGate
-	// batchPasses holds the passes of the batch gate in this process.
+	// batchPasses holds the passes of the batch gate in this process, bar uncarried ones.
 	batchPasses map[batchPass]bool
 	// premerge clears the merge-in a previous attempt left parked.
 	// A zero value runs no probe.

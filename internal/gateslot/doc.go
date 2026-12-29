@@ -278,6 +278,9 @@
 // Each such line has one renderer.
 // It also has one finder.
 // So a runtime's crash, or a memory limit other load filled, is told from a failing test.
+// UncarriedPassLine renders the line of a passing run whose pass stands for no later run.
+// NamesUncarriedPass finds it.
+// Such a run skipped tests for what its host lacks, or its budget re-run confirmed nothing.
 // BudgetLine renders the budget line, which names the test packages over their time budget, cost baseline or test count.
 // FindBudgetFindings finds it.
 // The line says whether another failure stands beside them, so a result whose only failures they are can be told.

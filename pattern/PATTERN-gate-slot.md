@@ -85,6 +85,7 @@ and Finalize's reruns and tier0 narrowing in `internal/landingshed`'s.
   so its command is `lym gate test --wait` or `lym gate red-first` calls, which take their own slots and bound themselves.
 - No site verifies a dirty tree: `Verify` refuses one with its paths before running anything.
 - Only `Verify` writes the verified-tree record, and only after a pass; no prompt names its path.
+  A pass whose log says it is not carried, on the line `gateslot.UncarriedPassLine` renders, is never recorded.
 - Only Finalize writes or removes the landing failure record.
 - Each row runs its own gate key's call, and records are per command,
   so a pass carries only to a site running the same command.
