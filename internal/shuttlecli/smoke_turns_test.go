@@ -205,8 +205,9 @@ func (w *turnWatch) awaitSignal(kind shuttleengine.SessionSignalKind, runMayEnd 
 	}
 }
 
-// finishDone waits until Wait returns, keeping the events snapshot current, and fails unless the run ended done.
-func (w *turnWatch) finishDone() {
+// finishDone waits until Wait returns, keeping the events snapshot current, and returns the run's result.
+// It fails unless the run ended done.
+func (w *turnWatch) finishDone() shuttleengine.Result {
 	w.t.Helper()
 	var res waitOutcome
 	if !pollkit.Until(turnScenarioTimeout, time.Second, func() bool {
@@ -226,6 +227,7 @@ func (w *turnWatch) finishDone() {
 	if res.result.Outcome != shuttleengine.OutcomeDone {
 		w.t.Fatalf("run.Wait outcome = %q; want %q", res.result.Outcome, shuttleengine.OutcomeDone)
 	}
+	return res.result
 }
 
 // noticeCount returns the number of notices the runner has sent so far.

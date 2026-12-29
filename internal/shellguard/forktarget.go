@@ -10,10 +10,8 @@ import "strings"
 const SwitchForkTarget Switch = "fork_target"
 
 // ForkCallPattern is the grep -E pattern matching the PreToolUse payload of a call that a fork of the session makes.
-// The payload names the type of the agent that calls in a field of its own.
+// The payload names the type of the agent that calls in a field of its own, which Claude Code sets to fork for a fork.
 // Text of a tool's input never matches, since its quotes are escaped there.
-// No recorded PreToolUse payload shows the value fork:
-// it is taken from the agentType Claude Code records beside a fork's transcript.
 // With another value both fork guards let every call pass, and only the comparison after the round remains.
 const ForkCallPattern = `"agent_type"[[:space:]]*:[[:space:]]*"fork"`
 
