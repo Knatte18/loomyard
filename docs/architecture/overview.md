@@ -5,7 +5,8 @@ It takes a task from a written request to a reviewed change merged into the proj
 Its core is **`lym`**, one Go binary that decides what happens next,
 keeps the state, runs git and checks each agent's output files.
 Agents do the work that needs judgment, such as writing a plan or reviewing a diff.
-The [README](../../README.md) introduces the workflow and its main commands.
+The [README](../../README.md) introduces it in figures,
+and [How a task runs](../guides/how-a-task-runs.md) tells the steps and the recipes.
 
 `lym` is a tree of CLI modules.
 They include **board**, the task list;

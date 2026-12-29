@@ -39,7 +39,7 @@
   <path d="M257,104 H623" class="line both"/>
   <text x="440" y="95" class="mid">test runs and their results</text>
   <path d="M257,146 H623" class="line both"/>
-  <text x="440" y="137" class="mid">mail between the orchs, the agents you talk to</text>
+  <text x="440" y="137" class="mid">mail between the orchs, your main agents</text>
   <path d="M257,188 H623" class="line both"/>
   <text x="440" y="179" class="mid">signed new versions of lym, the program itself</text>
 

@@ -41,5 +41,5 @@
 
   <text x="40" y="290" class="name">You set how many rounds there may be.</text>
   <text x="40" y="314">When they are spent, the task goes on, gets one more round,</text>
-  <text x="40" y="338">or stops and asks the orch, the agent you talk to.</text>
+  <text x="40" y="338">or stops and asks the orch, the agent you mostly talk to.</text>
 </svg>

@@ -4,8 +4,9 @@ Each machine that runs a Slack relay has its own Slack app, `lym-<machine>`.
 The app holds a bot token and an app-level token, and no user token.
 The bot makes and joins the channels itself, so the operator never adds it to a channel by hand.
 
-![Two parts.
-When you are away from the desk, the orch asks you in Slack: shall old reports get the Export button too?
+![An example with an invented task, in two parts.
+When you are away from the desk, the orch, the agent you mostly talk to, asks you in Slack:
+shall old reports get the Export button too?
 You answer on your phone, yes, all of them, and the work goes on.
 Each orch gets a channel of its own once you turn on its slack button.
 What you write in the channel reaches the orch as if you sat at the machine.

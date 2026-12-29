@@ -20,6 +20,8 @@
   </defs>
   <rect x="1" y="1" width="878" height="628" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
   <text x="30" y="40" class="title">Slack, when you are away from the desk</text>
+  <rect x="640" y="20" width="210" height="28" rx="2" class="paper" stroke-dasharray="6 4"/>
+  <text x="745" y="39" class="small mid">Example: an invented task</text>
 
   <rect x="40" y="62" width="250" height="224" rx="24" fill="#ffffff" stroke="#b45309" stroke-width="3"/>
   <use href="#person" x="70" y="92"/>
@@ -30,14 +32,14 @@
   <rect x="124" y="206" width="150" height="44" rx="8" class="you"/>
   <text x="199" y="233" class="mid">Yes, all of them.</text>
 
-  <rect x="430" y="110" width="170" height="80" rx="24" class="agent"/>
-  <text x="515" y="145" class="name mid">Orch</text>
-  <text x="515" y="167" class="small mid">the agent you talk to</text>
+  <rect x="430" y="110" width="200" height="80" rx="24" class="agent"/>
+  <text x="530" y="145" class="name mid">Orch</text>
+  <text x="530" y="167" class="small mid">the agent you mostly talk to</text>
   <path d="M430,135 H296" class="line"/>
   <text x="363" y="126" class="mid">asks</text>
   <path d="M290,170 H424" class="line"/>
   <text x="363" y="191" class="mid">you answer</text>
-  <path d="M600,150 H664" class="line"/>
+  <path d="M630,150 H664" class="line"/>
   <rect x="670" y="110" width="180" height="80" rx="24" class="agent"/>
   <text x="760" y="145" class="name mid">The work</text>
   <text x="760" y="167" class="name mid">goes on</text>

@@ -1,7 +1,7 @@
 # Getting started
 
 How to build `lym`, make a hub for a project and start working in it.
-The [README](../../README.md) explains the concepts this page uses.
+[How a task runs](how-a-task-runs.md) explains the words this page uses.
 
 ## What you need
 
@@ -104,7 +104,7 @@ cd <hub>/<project>
 lym s                                # adopt the prime if another machine owns it, bring up dobby and orch, then attach
 ```
 
-Tell the orch what you want, or file a task yourself and release it:
+Tell the orch what you want, or file a task yourself and release it, here with an invented task:
 
 ```bash
 lym board upsert '{"slug":"fix-login","title":"Fix the login redirect","brief":"Redirect loops after logout","kind":"task","labels":["bug"]}'
