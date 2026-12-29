@@ -99,6 +99,9 @@ An empty value starts no such agent.
 
 ## Work
 
+The agents work without asking for permission first, with the same access to the machine as you have;
+[Security](../security.md) has the details.
+
 ```bash
 cd <hub>/<project>
 lym s                                # adopt the prime if another machine owns it, bring up dobby and orch, then attach

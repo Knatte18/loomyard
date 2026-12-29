@@ -91,15 +91,13 @@ and only once you have approved each machine for the other in Slack.](docs/archi
 2. Run `lym s` in the project's folder. It starts the orch and opens its window.
 3. Tell the orch what you want done. It takes it from there.
 
-**Permissions:** the agents run with bypass permissions, so they never ask first and can do what you can on the machine.
-Read the [threat model](docs/security.md) before you start.
-
 ## Read more
 
 - [How a task runs](docs/guides/how-a-task-runs.md): the steps, the recipes and what needs you.
 - [The architecture in figures](docs/architecture/README.md), and [in full](docs/architecture/overview.md).
 - [The hub view](docs/guides/hub-view.md): your runs and tasks in the browser.
 - [Languages](docs/languages/README.md): what Go, .NET, Python, TypeScript and Rust get, and any other project.
+- [Security](docs/security.md): the threat model.
 - [Research](docs/research/README.md) and [benchmarks](docs/benchmarks/): what has been measured.
 - [PATTERN.md](PATTERN.md) and [contracts/](contracts/): the rules of the code, the formats and the prompts.
 
