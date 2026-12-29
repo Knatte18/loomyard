@@ -1,5 +1,6 @@
 // sketch_test.go pins the runs that end as a note: the Sketch of a Discussion-only run and the dossier of a study.
 // It covers the one write of MakeSketch and MakeDossier on a run-held task and the entries each leaves alone.
+// It covers how a dossier closes once work names it, and how long its report is kept.
 // It also covers the migration of a task an older binary left discussed.
 
 package boardengine_test
@@ -128,9 +129,9 @@ func TestMakeSketch(t *testing.T) {
 		}
 	})
 
-	t.Run("DependedOnEntryBecomesASketchAndItsDependentKeepsWaiting", func(t *testing.T) {
+	t.Run("DependentKeepsWaitingOnASketchAndOnADossierUntilWorkNamesIt", func(t *testing.T) {
 		t.Parallel()
-		b, _ := newTestBoard(t, withSketchVocabulary)
+		b, boardPath := newTestBoard(t, withSketchVocabulary)
 		mustUpsert(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": bugLabels})
 		mustUpsert(t, b, map[string]any{"slug": "after", "title": "After", "kind": "task", "labels": bugLabels, "depends_on": []string{"motif"}})
 
@@ -143,6 +144,90 @@ func TestMakeSketch(t *testing.T) {
 		if got := mustGetEntry(t, b, "after"); !slices.Equal(got.DependsOn, []string{"motif"}) {
 			t.Errorf("dependent depends_on = %v; want [motif]", got.DependsOn)
 		}
+
+		dossiers := []string{"study", "survey"}
+		for _, slug := range dossiers {
+			mustUpsert(t, b, map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": bugLabels})
+			if err := b.MakeDossier(slug, "Report of "+slug+".\n"); err != nil {
+				t.Fatalf("MakeDossier(%q) error = %v; want nil", slug, err)
+			}
+		}
+		wantReports := func(want bool) {
+			t.Helper()
+			for _, slug := range dossiers {
+				report, found, err := b.DossierReport(slug)
+				if err != nil || found != want || (want && string(report) != "Report of "+slug+".\n") {
+					t.Errorf("DossierReport(%q) = %q, %t, %v; want its whole report = %t", slug, report, found, err, want)
+				}
+			}
+		}
+		mustUpsert(t, b, map[string]any{"slug": "waiter", "title": "Waiter", "kind": "task", "labels": bugLabels, "depends_on": []string{"study"}})
+
+		mustUpsert(t, b, map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": bugLabels, "dossiers": []string{"study"}})
+		if got := mustGetEntry(t, b, "study"); got.Status != nil {
+			t.Errorf("dossier status = %q; want it open while only a note names it", *got.Status)
+		}
+
+		alone := map[string]any{"slug": "alone", "title": "Alone", "kind": "task", "labels": bugLabels, "isolated": true, "dossiers": []string{"study"}}
+		if _, err := b.UpsertTask(alone); err == nil || !strings.Contains(err.Error(), "isolated task") {
+			t.Errorf("UpsertTask(%v) error = %v; want a refusal to move the wait onto an isolated task", alone, err)
+		}
+
+		if _, err := b.UpsertTasksBatch([]map[string]any{
+			{"slug": "group", "title": "Group", "kind": "project", "labels": bugLabels, "body": "Conclusion.", "dossiers": []string{"study"}},
+			{"slug": "part", "title": "Part", "kind": "task", "labels": bugLabels, "project": "group", "dossiers": []string{"study"}},
+			{"slug": "sibling", "title": "Sibling", "kind": "task", "labels": bugLabels, "project": "group", "depends_on": []string{"study"}},
+		}); err != nil {
+			t.Fatalf("UpsertTasksBatch() error = %v; want nil", err)
+		}
+		if got := mustGetEntry(t, b, "study"); !boardengine.IsDoneStatus(got.Status) {
+			t.Errorf("dossier status = %v; want done once a project names it", got.Status)
+		}
+		if got := mustGetEntry(t, b, "waiter").DependsOn; !slices.Equal(got, []string{"group"}) {
+			t.Errorf("waiter depends_on = %v; want [group], the project the dossier led to", got)
+		}
+		if got := mustGetEntry(t, b, "sibling").DependsOn; !slices.Equal(got, []string{"part"}) {
+			t.Errorf("sibling depends_on = %v; want [part], since it stands under the project itself", got)
+		}
+		part, _, err := b.MergeTasks([]string{"survey"}, map[string]any{"slug": "part"}, nil)
+		if err != nil || !slices.Equal(part.Dossiers, dossiers) {
+			t.Errorf("MergeTasks() dossiers, error = %v, %v; want %v, the merged dossier among them", part.Dossiers, err, dossiers)
+		}
+		for name, slug := range map[string]string{"Home.md": "study", "project-group.md": "survey", "proposal-group.md": "study"} {
+			page, err := os.ReadFile(filepath.Join(boardPath, name))
+			if link := "](" + boardengine.DossierReportRel(slug) + ")"; err != nil || !strings.Contains(string(page), link) {
+				t.Errorf("%s = %q, %v; want a link holding %q", name, page, err, link)
+			}
+		}
+
+		if _, err := b.Rename("study", "other"); err == nil || !strings.Contains(err.Error(), "way forward") {
+			t.Errorf("Rename() of a dossier with a stored report error = %v; want a refusal with a way forward", err)
+		}
+		if pruned, err := b.Prune(true); err != nil || !slices.Equal(pruned.Removed, []string{"study"}) || len(pruned.DossierReports) != 0 {
+			t.Errorf("Prune(true) = %+v, %v; want the closed dossier removed and no report", pruned, err)
+		}
+		wantReports(true)
+		for _, refused := range []map[string]any{
+			{"slug": "study", "title": "Again", "kind": "note", "labels": bugLabels},
+			{"slug": "stray", "title": "Stray", "kind": "note", "labels": bugLabels, "dossiers": []string{"nothing"}},
+		} {
+			if _, err := b.UpsertTask(refused); err == nil || !strings.Contains(err.Error(), "way forward") {
+				t.Errorf("UpsertTask(%v) error = %v; want a refusal with a way forward", refused, err)
+			}
+		}
+
+		for _, slug := range []string{"sibling", "part", "group", "idea"} {
+			if err := b.RemoveTask(slug); err != nil {
+				t.Fatalf("RemoveTask(%q) error = %v; want nil", slug, err)
+			}
+		}
+		for _, apply := range []bool{false, true} {
+			wantReports(true)
+			if pruned, err := b.Prune(apply); err != nil || !slices.Equal(pruned.DossierReports, dossiers) {
+				t.Errorf("Prune(%t) dossier reports, error = %v, %v; want %v", apply, pruned.DossierReports, err, dossiers)
+			}
+		}
+		wantReports(false)
 	})
 }
 

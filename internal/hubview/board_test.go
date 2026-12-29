@@ -22,6 +22,7 @@ import (
 // boardTestHub returns a hub over a real board in a temp hub directory.
 // The board holds an open project with a nested one that has an approved goal, a held project and a done one.
 // It also holds a running task and a task with a design file and a decision record.
+// That task and the nested project came from a dossier whose report is stored.
 // It holds a released action that a task waits on, a done action and a parked draft action.
 // It holds a recurring note stored under another type label than chore.
 // The rest are a draft, a parked task, a done task and a note.
@@ -31,14 +32,14 @@ func boardTestHub(t *testing.T) Hub {
 	boardDir := fabriclayout.BoardDir(hubPath)
 	boardkit.WriteBoard(t, boardDir,
 		`{"id":1,"handle":"P1","slug":"alpha","title":"Alpha","kind":"project","labels":["enhancement"],"beam":true,"brief":"Alpha brief."}`,
-		`{"id":2,"handle":"P2","slug":"beta","title":"Beta","kind":"project","labels":["bug"],"project":"alpha",`+
+		`{"id":2,"handle":"P2","slug":"beta","title":"Beta","kind":"project","labels":["bug"],"project":"alpha","dossiers":["study"],`+
 			`"body":"## Goal\n\nWin **big**.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n",`+
 			`"budget":{"hours":900,"runs":9,"evaluations":3},"goal_approved":"2029-12-30T12:00:00Z"}`,
 		`{"id":3,"handle":"P3","slug":"gamma","title":"Gamma","kind":"project","labels":["bug"],"status":"done"}`,
 		`{"id":4,"handle":"P4","slug":"hold","title":"Hold","kind":"project","labels":["bug"],"parked":"waits on review"}`,
 		`{"id":5,"handle":"T1","slug":"wip","title":"Running thing","kind":"task","labels":["bug"],"project":"alpha","profile":"fast","status":"running · loom"}`,
 		`{"id":6,"handle":"T2","slug":"ready1","title":"Ready one","kind":"task","labels":["bug"],"brief":"Ready brief.",`+
-			`"body":"# Ready body\n\n<script>alert(1)</script>\n","discussed":true,"created":"2029-12-29T12:00:00Z"}`,
+			`"body":"# Ready body\n\n<script>alert(1)</script>\n","discussed":true,"dossiers":["study"],"created":"2029-12-29T12:00:00Z"}`,
 		`{"id":7,"handle":"T3","slug":"later","title":"Later","kind":"task","labels":["bug"],"depends_on":["ready1"]}`,
 		`{"id":8,"handle":"T4","slug":"drafty","title":"Drafty","kind":"task","labels":["bug"],"status":"draft"}`,
 		`{"id":9,"handle":"T5","slug":"parkedtask","title":"Parked task","kind":"task","labels":["bug"],"parked":"needs a decision"}`,
@@ -54,8 +55,12 @@ func boardTestHub(t *testing.T) Hub {
 	files := map[string]string{
 		"design-ready1.md":   "# Ready body\n\n<script>alert(1)</script>\n",
 		"decision-ready1.md": "# Sketch\n",
+		"dossier/study.md":   "# Report\n",
 	}
 	for name, content := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(boardDir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(boardDir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -197,7 +202,8 @@ func TestBoardPanel(t *testing.T) {
 		wantHolds(t, render(t, hub, url.Values{boardOpenParam: {"beta,bugnote,alpha,ship"}}),
 			"Win <strong>big</strong>.", "No check has been tried yet", "<li>M1, a must: not answered yet · make</li>",
 			"of 900 hours, 0 of 9 runs and 0 of 3 evaluations.", "<p>Alpha brief.</p>", "<li>priority: high</li>",
-			"<li>script: deploy</li>", "<li>waited on by: T7</li>", "<li>status: released</li>")
+			"<li>script: deploy</li>", "<li>waited on by: T7</li>", "<li>status: released</li>",
+			`<a href="/h/aa/b/dossier%2Fstudy.md" target="_blank" rel="noopener">`)
 
 		expanded := render(t, hub, url.Values{boardOpenParam: {"ready1"}})
 		wantHolds(t, expanded,
@@ -205,6 +211,7 @@ func TestBoardPanel(t *testing.T) {
 			"<li>created: 2029-12-29T12:00:00Z</li>", "<h1>Ready body</h1>", "queue place: ",
 			`<a href="/h/aa/b/design-ready1.md" target="_blank" rel="noopener">`,
 			`<a href="/h/aa/b/decision-ready1.md" target="_blank" rel="noopener">`,
+			`<a href="/h/aa/b/dossier%2Fstudy.md" target="_blank" rel="noopener">`,
 			`href="/h/aa/l/board"`,
 		)
 		wantLacks(t, expanded, "<script>", "alert(1)")
@@ -236,7 +243,9 @@ func TestBoardPanel(t *testing.T) {
 		}{
 			{"/h/aa/b/design-ready1.md", http.StatusOK, "<h1>Ready body</h1>"},
 			{"/h/aa/b/decision-ready1.md", http.StatusOK, "<h1>Sketch</h1>"},
+			{"/h/aa/b/dossier%2Fstudy.md", http.StatusOK, "<h1>Report</h1>"},
 			{"/h/aa/b/board.json", http.StatusNotFound, "Board layout"},
+			{"/h/aa/b/dossier%2Funnamed.md", http.StatusNotFound, "Board layout"},
 		} {
 			status, body := get(tt.target)
 			if status != tt.status || !strings.Contains(body, tt.holds) {

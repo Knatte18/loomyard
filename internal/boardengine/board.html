@@ -246,7 +246,7 @@ input[type="search"] {
   }
 
   function fileHref(name) {
-    return './' + encodeURIComponent(name);
+    return './' + name.split('/').map(encodeURIComponent).join('/');
   }
 
   // Filters.
@@ -385,6 +385,10 @@ input[type="search"] {
       headingNodes.push(' ');
       headingNodes.push(h('a', { href: fileHref(project.design_file), text: 'design' }));
     }
+    (project.dossier_files || []).forEach(function (name) {
+      headingNodes.push(' ');
+      headingNodes.push(h('a', { href: fileHref(name), text: name }));
+    });
     block.appendChild(h('h2', {}, headingNodes));
     if (goal) {
       block.appendChild(h('strong', { text: 'Goal' }));
@@ -515,6 +519,9 @@ input[type="search"] {
     if (entry.decision_file) {
       links.push(h('a', { href: fileHref(entry.decision_file), text: 'decision record' }));
     }
+    (entry.dossier_files || []).forEach(function (name) {
+      links.push(h('a', { href: fileHref(name), text: name }));
+    });
     if (links.length > 0) {
       var linkLine = h('div', { class: 'facts' });
       links.forEach(function (link, index) {

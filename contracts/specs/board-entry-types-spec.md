@@ -18,8 +18,11 @@
 - `sketch`: only its raddle task, made by promoting the Sketch with `lym board promote`,
   which splits the Sketch's decision record into tasks or a project.
 - `dossier`: never a task itself. It is the report of a finished `groundwork` run, and the operator judges it.
-  On a yes, make a new task or project whose body holds the dossier's conclusion and names the dossier's slug,
-  never the whole report, and keep the dossier until that work is done.
+  On a yes, make a new task or project whose `dossiers` holds the dossier's slug,
+  and whose body holds the dossier's conclusion, never the whole report.
+  That write takes the dossier off the open entries, so never close or delete it yourself;
+  `lym board dossier <slug>` prints its report for as long as an entry names it.
+  Work that rests on several dossiers names each of them, and several entries may name the same one.
   On a no, delete the dossier.
 - `user`: never a task itself. When the operator says yes to a decision it asks for,
   make a new task of the type the decided work has, whose body holds the decision and names the report it came from, if any.

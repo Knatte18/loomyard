@@ -572,7 +572,7 @@
 // The task's slug is the note's with the period's key appended, such as `-20261214`, `-2026w51` or `-202612`.
 // It takes the note's title, brief, body, recipe, motif_reason and outsider mark.
 // Its labels are the note's with recur_type in place of the chore type, and its chore field names the note.
-// It takes the note's run_settings, profile, account, project and followup_off too.
+// It takes the note's run_settings, profile, account, project, dossiers and followup_off too.
 // The one write that files it releases it and stamps the period's key on the note as recur_filed.
 // It stamps the time as recur_filed_at too.
 // Recurrence is the line and the next filing every listing shows of a chore.
@@ -800,10 +800,20 @@
 // Board.MakeDossier makes an entry a dossier in one write, dropping its run and recipe fields.
 // It refuses an absent or done entry, so its caller never takes a report for stored that is not.
 // A dossier never runs and takes no run status, and a write that makes it a task or a project is refused.
-// The work it leads to is an entry of its own, whose body holds the conclusion and names the dossier.
-// The dossier stays on the board until that work is done, and one answered with a no is removed.
-// An entry that depends on a dossier waits until the dossier is off the board.
-// Closing it done ends the wait only once a prune removes the entry.
+// The work it leads to is an entry of its own, whose body holds the conclusion and whose `dossiers` names the dossier.
+// An entry may name several dossiers there, and several entries may name one.
+// The write that leaves a task or a project naming an open dossier marks the dossier done.
+// It also moves the wait of each open entry on the dossier onto the open work that names it.
+// A moved wait that closes a cycle, names an isolated entry or puts an action's wait in an open beam refuses the write.
+// A dossier no task or project names stays open, and one answered with a no is removed.
+//
+// The report of every dossier an entry names is stored beside board.json, as `dossier/<slug>.md`.
+// Board.DossierReport reads it, also once the dossier has left the board.
+// Prune removes a report once its dossier is off the board and no entry names it.
+// A slug whose report is stored is taken by no new entry,
+// and its dossier is not renamed while an entry names it.
+// The entries a raddle run files name the dossiers of the run's entry.
+// An entry a merge keeps names those of the entries the merge removes, and each dossier it removes.
 //
 // # Raddle store
 //
@@ -959,7 +969,7 @@
 // FabricReplay is the board's Bolt replayer, named `board`.
 // It is also the run ledger that gives the ended set and the owners.
 // It claims `board.json`, the render outputs and the `design-<slug>.md` and `decision-<slug>.md` files at the Bolt root.
-// It also claims the files directly in a raddle store directory.
+// It also claims the files directly in a raddle store directory, and the stored dossier reports.
 // Apply re-applies a local board commit onto the board checked out at origin's tip, one change at a time.
 // A change passes the kind, label and dependency checks and the run lock, and an add passes the slug rule too.
 // The record of other hubs' entries merges by dependency: what the commit added or changed lands on origin's.
@@ -968,7 +978,10 @@
 // A change to an entry that a check refuses is tried again after the commit's other adds and changes.
 // Removals and those kind changes apply after the other entry changes, so their order in the commit decides nothing.
 // A removal that lands drops the removed slug from every ahead_of and order.
-// The promotion, park, task-creation and raddle store rules run only on a direct write.
+// A dossier the commit closes stays open when none of the work that names it landed.
+// The removal of a report is lost while an entry on origin names its dossier.
+// A link the replay adds to a dossier whose report origin no longer stores is dropped and reported lost.
+// The promotion, park, task-creation, dossier link and raddle store rules run only on a direct write.
 // The one exception is the release of a raddle-filed draft whose park the replay leaves lifted.
 // An added entry takes the next id of origin's board.json and a handle free there, never its local one.
 // A decision record the commit writes for an entry origin does not hold is reported lost and not written.

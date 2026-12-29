@@ -581,6 +581,8 @@ User-facing modules each get one `lym <module>` namespace:
   Prune removes the store once neither the Sketch nor any entry it filed is on the board.
   `lym report raddle` still reads it from the board branch's history,
   but once `fabric.bolt_squash` has folded the days, that read can miss a removed store or give a wrong filing time.
+  An entry's `dossiers` names the dossiers it came from, and a task or project that names an open one closes it.
+  `lym board dossier <slug>` prints the report, stored on the Bolt as `dossier/<slug>.md` until prune finds no entry naming it.
   `lym board intake` lists the open issues of the hub's own GitHub repository not yet on the board.
   It imports one as a note or folds it into an entry, and it closes noise with a stated reason.
   The hub's repository is the one its recorded binding names, else its origin remote.
@@ -699,7 +701,8 @@ User-facing modules each get one `lym <module>` namespace:
   and leaves out every section with no entry.
   No done entry stands in the README or a project's file; `lym board list`, `get` and `find` still show it until a prune.
   Each section is one numbered table that links each slug to its design doc.
-  A discussed entry's row also carries a `Sketch` link to the decision record `decision-<slug>.md`.
+  A discussed entry's row also carries a `Sketch` link to the decision record `decision-<slug>.md`,
+  and the row of an entry that came from a dossier a link to the dossier's stored report.
   Every open project, the root included as `P0` with its file `project-root.md`,
   has a section that splits its entries the same way and nests the projects under it,
   each with its own slug, age, owner and entries.

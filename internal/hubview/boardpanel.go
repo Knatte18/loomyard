@@ -90,6 +90,8 @@ type projectDetail struct {
 	Brief     string
 	Facts     []string
 	DesignURL string
+	// Dossiers links the report of each dossier the project came from.
+	Dossiers []boardFile
 	// Goal is nil for a project that is no goal project, and GoalText its goal's text, rendered.
 	Goal     *boardengine.GoalView
 	GoalText template.HTML
@@ -234,7 +236,7 @@ func doneProjectEntry(project boardengine.ViewProject) boardengine.ViewEntry {
 	return boardengine.ViewEntry{
 		Handle: project.Handle, Slug: project.Slug, Title: title, Kind: boardengine.KindProject, Project: project.Parent,
 		Areas: project.Labels, Section: doneSection, Brief: project.Brief, Owner: project.Owner,
-		Created: project.Created, DesignFile: project.DesignFile,
+		Created: project.Created, DesignFile: project.DesignFile, DossierFiles: project.DossierFiles,
 	}
 }
 
@@ -315,6 +317,7 @@ func (c boardContext) heading(project boardengine.ViewProject) (boardProject, er
 	if project.DesignFile != "" {
 		detail.DesignURL = boardFileURL(c.request.Hub.Shortname, project.DesignFile)
 	}
+	detail.Dossiers = c.fileLinks(project.DossierFiles...)
 	heading.Detail = &detail
 	return heading, nil
 }
@@ -371,22 +374,35 @@ func boardFileURL(shortname, name string) string {
 	return hubURL(shortname) + "/b/" + url.PathEscape(name)
 }
 
-// namesFile reports whether name is the design file of a project or entry of view, or the decision file of an entry.
+// fileLinks returns a link to each board file of names, leaving out an empty name.
+func (c boardContext) fileLinks(names ...string) []boardFile {
+	var links []boardFile
+	for _, name := range names {
+		if name != "" {
+			links = append(links, boardFile{Name: name, URL: boardFileURL(c.request.Hub.Shortname, name)})
+		}
+	}
+	return links
+}
+
+// namesFile reports whether a project or an entry of view lists name as one of its files.
+// The files are the design file, the dossier reports and an entry's decision file.
 func namesFile(view boardengine.BoardView, name string) bool {
 	for _, project := range view.Projects {
-		if project.DesignFile == name {
+		if project.DesignFile == name || slices.Contains(project.DossierFiles, name) {
 			return true
 		}
 	}
 	for _, entry := range view.Entries {
-		if entry.DesignFile == name || entry.DecisionFile == name {
+		if entry.DesignFile == name || entry.DecisionFile == name || slices.Contains(entry.DossierFiles, name) {
 			return true
 		}
 	}
 	return false
 }
 
-// serveBoardFile answers the page of one design file or decision record of the hub's board, rendered from its markdown.
+// serveBoardFile answers the page of one file of the hub's board, rendered from its markdown.
+// The file is a design file, a decision record or a dossier report.
 // Only a file the board's current view lists is read, so the URL reaches no other file.
 func (s *Server) serveBoardFile(w http.ResponseWriter, r *http.Request) {
 	hub, _, ok := s.lookupHub(w, r)

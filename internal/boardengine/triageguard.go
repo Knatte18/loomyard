@@ -206,7 +206,7 @@ func (b *Board) judgeTriageRemove(record TriageRecord, before map[string]Task, t
 // The body, labels, touches, kind, recipe, profile and status of task may change,
 // and its priority and goal mark may be cleared.
 // Its title may change only when the write folds in other notes.
-// Its issues must be the union of the listed note's and the removed notes' issues.
+// Its issues must be the union of the listed note's and the removed notes' issues, and its dossiers that of theirs.
 // Its depends_on may hold only entries that the listed note or a removed note depends on.
 // Its project may be the listed note's or a removed note's.
 func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, removed []Task) error {
@@ -247,6 +247,7 @@ func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, remo
 		case slices.Contains([]string{"kind", "body", "labels", TouchesKey, "recipe", "profile", "status"}, field):
 		case field == "title" && len(removed) > 0:
 		case field == "issues" && sameIssues(task.Issues, carried):
+		case field == DossiersKey && slices.Equal(slices.Sorted(slices.Values(task.Dossiers)), namedDossiers(append([]Task{prior}, removed...))):
 		case field == "depends_on" && !slices.ContainsFunc(task.DependsOn, func(dep string) bool { return !slices.Contains(waits, dep) }):
 		case field == "priority" && task.Priority == "":
 		case field == goalNeedKey && task.GoalNeed == "":

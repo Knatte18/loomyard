@@ -56,6 +56,8 @@ type ViewProject struct {
 	Parent string `json:"parent"`
 	// DesignFile is the name of the project's design file, empty when it has none.
 	DesignFile string `json:"design_file"`
+	// DossierFiles are the paths, relative to the board directory, of the reports of the dossiers the project came from.
+	DossierFiles []string `json:"dossier_files,omitempty"`
 	// Done reports whether the project is done.
 	Done bool `json:"done"`
 	// Owner is the project's effective owner, the prime owner for the root.
@@ -105,6 +107,8 @@ type ViewEntry struct {
 	// DesignFile and DecisionFile are the file names that exist for the entry, empty when it has none.
 	DesignFile   string `json:"design_file"`
 	DecisionFile string `json:"decision_file"`
+	// DossierFiles are the paths, relative to the board directory, of the reports of the dossiers the entry came from.
+	DossierFiles []string `json:"dossier_files,omitempty"`
 	// Revision is EntryRevision of the stored entry.
 	Revision string `json:"revision"`
 	// Priority is the stored priority, empty for normal.
@@ -217,20 +221,21 @@ func (b boardView) viewProjects() []ViewProject {
 	add := func(project Task, parentHandle string, done bool) {
 		parked, _ := b.parks.Of(project.Slug)
 		projects = append(projects, ViewProject{
-			Handle:     project.Handle,
-			Slug:       project.Slug,
-			Title:      project.Title,
-			Brief:      project.Brief,
-			Labels:     nonNil(project.Labels),
-			Parent:     parentHandle,
-			DesignFile: b.designFile(project),
-			Done:       done,
-			Owner:      b.ownerOf(project.Slug),
-			Created:    timeText(project.Created),
-			Beam:       project.Beam,
-			Lane:       project.Lane,
-			Parked:     parked,
-			Goal:       goalViewOf(project, b.parks, b.goals, b.now),
+			Handle:       project.Handle,
+			Slug:         project.Slug,
+			Title:        project.Title,
+			Brief:        project.Brief,
+			Labels:       nonNil(project.Labels),
+			Parent:       parentHandle,
+			DesignFile:   b.designFile(project),
+			DossierFiles: dossierFiles(project),
+			Done:         done,
+			Owner:        b.ownerOf(project.Slug),
+			Created:      timeText(project.Created),
+			Beam:         project.Beam,
+			Lane:         project.Lane,
+			Parked:       parked,
+			Goal:         goalViewOf(project, b.parks, b.goals, b.now),
 		})
 	}
 	var walk func(parent Task)
@@ -316,6 +321,7 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 	if twl.Discussed {
 		entry.DecisionFile = DecisionFileName(twl.Slug)
 	}
+	entry.DossierFiles = dossierFiles(twl.Task)
 	for _, dep := range b.unmetDependencies(twl.Task) {
 		name, _ := b.waitName(dep)
 		entry.WaitsOn = append(entry.WaitsOn, name)

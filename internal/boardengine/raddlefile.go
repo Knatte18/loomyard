@@ -177,6 +177,7 @@ func (b *Board) FileRaddle(f RaddleFiling) (string, error) {
 // and it sets the entry's record body hash to the sha256 of the filed body.
 // A dependency on the run's entry or on a slug the store does not hold is dropped;
 // a dependency on another hub's entry is kept.
+// The filed entry names the dossiers the run's entry names.
 func (b *Board) fileRaddleEntry(store *Store, f RaddleFiling, entry RaddleEntry, project string, recordFiles *[]string) error {
 	fields := map[string]any{"slug": entry.Slug, "title": entry.Title, "kind": entry.Kind, "labels": entry.Labels, "body": entry.Body}
 	if project != "" {
@@ -198,6 +199,9 @@ func (b *Board) fileRaddleEntry(store *Store, f RaddleFiling, entry RaddleEntry,
 	}
 	if len(dependsOn) > 0 {
 		fields["depends_on"] = dependsOn
+	}
+	if run, _ := store.GetTask(f.RunEntry); len(run.Dossiers) > 0 {
+		fields[DossiersKey] = run.Dossiers
 	}
 	if _, err := store.UpsertTask(fields); err != nil {
 		return fmt.Errorf("file entry %q: %w", entry.Slug, err)

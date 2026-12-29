@@ -186,11 +186,7 @@ func (c boardContext) detail(e boardengine.ViewEntry) (boardDetail, error) {
 	if c.writes && queueable(e) {
 		detail.Moves = c.queueButtons(e)
 	}
-	for _, name := range []string{e.DesignFile, e.DecisionFile} {
-		if name != "" {
-			detail.Files = append(detail.Files, boardFile{Name: name, URL: boardFileURL(c.request.Hub.Shortname, name)})
-		}
-	}
+	detail.Files = c.fileLinks(append([]string{e.DesignFile, e.DecisionFile}, e.DossierFiles...)...)
 	if e.Body != "" {
 		body, err := renderMarkdown([]byte(e.Body))
 		if err != nil {

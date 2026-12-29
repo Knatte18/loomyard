@@ -23,7 +23,7 @@ import (
 func newRaddleTestBoard(t *testing.T) (*Board, string) {
 	t.Helper()
 	path := t.TempDir()
-	types := []Label{{Name: SketchType}, {Name: "bug"}, {Name: "enhancement"}}
+	types := []Label{{Name: SketchType}, {Name: DossierType}, {Name: "bug"}, {Name: "enhancement"}}
 	listed := func(string) error { return nil }
 	return New(Config{Path: path, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: []Label{{Name: "board"}}, SkipGit: true, ForeignHub: listed}), path
 }
@@ -114,6 +114,8 @@ func TestFileRaddle(t *testing.T) {
 		holdParts bool
 		// wantDraft lists the filed tasks left draft; every other filed task is released.
 		wantDraft []string
+		// wantDossiers is what every filed entry names as its dossiers.
+		wantDossiers []string
 	}{
 		{
 			name: "TapestryShapeFilesOneReleasedTask", parts: []RaddleEntry{raddlePart("plan-t")},
@@ -145,6 +147,17 @@ func TestFileRaddle(t *testing.T) {
 			projectEntry:  raddleProject("plan-proj"),
 			parts:         []RaddleEntry{raddlePart("plan-a"), raddlePart("plan-b")},
 			wantProjectOf: map[string]string{"plan-proj": "", "plan-a": "plan-proj", "plan-b": "plan-proj"},
+		},
+		{
+			name:          "EveryFiledEntryNamesTheDossierOfTheRunsEntry",
+			projectEntry:  raddleProject("plan-proj"),
+			parts:         []RaddleEntry{raddlePart("plan-a")},
+			wantProjectOf: map[string]string{"plan-proj": "", "plan-a": "plan-proj"},
+			setup: func(t *testing.T, b *Board) {
+				upsertForRaddle(t, b, map[string]any{"slug": "study", "title": "Study", "kind": "note", "labels": []string{DossierType}, "body": "Report."})
+				upsertForRaddle(t, b, map[string]any{"slug": "plan", "dossiers": []string{"study"}})
+			},
+			wantDossiers: []string{"study"},
 		},
 		{
 			name:          "AFilingWithoutReleasePartsFilesThePartsDraft",
@@ -224,6 +237,9 @@ func TestFileRaddle(t *testing.T) {
 				entry := entryForRaddle(t, b, slug)
 				if entry.Project != wantProject || !entry.Discussed {
 					t.Errorf("entry %q project, discussed = %q, %t; want %q, true", slug, entry.Project, entry.Discussed, wantProject)
+				}
+				if !slices.Equal(entry.Dossiers, tt.wantDossiers) {
+					t.Errorf("entry %q dossiers = %v; want %v", slug, entry.Dossiers, tt.wantDossiers)
 				}
 				wantRecipe := shedrun.RecipeArras
 				if tt.projectEntry != nil && slug == tt.projectEntry.Slug {

@@ -195,6 +195,7 @@ func (b *Board) eventActor() string {
 // and a merge that removed entries names that entry.
 // Any other event names the entry when the write touched exactly one.
 // A follow-up note lym filed, took back or freed from a wait beside another entry's change does not count.
+// Neither does a dossier the write closed beside one.
 func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom, renamedTo string) (hubevents.Draft, bool) {
 	merged, isMerge := result.(mergeResult)
 	before := map[string]Task{}
@@ -250,6 +251,9 @@ func (b *Board) boardWriteDraft(loaded, written []Task, result any, renamedFrom,
 			followups[task.Followup] = true
 		}
 		touched = slices.DeleteFunc(touched, func(task Task) bool {
+			if IsDossier(task.Kind, task.Labels) && isDone(task) && !isDone(before[task.Slug]) {
+				return true
+			}
 			return task.FollowupStub || followups[task.Slug] && slices.Equal(changedTaskFields(before[task.Slug], task), []string{"depends_on"})
 		})
 	}

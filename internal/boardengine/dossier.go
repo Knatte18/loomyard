@@ -81,5 +81,5 @@ func checkDossierLabel(t Task, prior *Task) error {
 	if !wasDossier && !slices.Contains(t.Labels, DossierType) {
 		return nil
 	}
-	return fmt.Errorf("%s %q is a dossier or carries the %s type label, and a dossier never runs, so it stays a note; way forward: file a task or a project of its own with `lym board upsert`, whose body holds the dossier's conclusion and names the dossier", t.Kind, t.Slug, DossierType)
+	return fmt.Errorf("%s %q is a dossier or carries the %s type label, and a dossier never runs, so it stays a note; way forward: file a task or a project of its own with `lym board upsert`, whose body holds the dossier's conclusion and whose %s names the dossier", t.Kind, t.Slug, DossierType, DossiersKey)
 }

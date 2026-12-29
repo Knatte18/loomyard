@@ -304,7 +304,7 @@ Example:
 		Long: `Can be used to clear finished work off the board, after seeing what would go.
 Without --apply it is a dry run: it prints the slugs it would remove and changes nothing.
 With --apply it removes the done entries, strips their slugs from other depends_on, and prints them under "removed". A done project that a kept entry names stays, and a done action stays 7 days after it settled.
-It also removes, as "raddle_stores", the store of each Sketch that is off the board with all it filed. "applied" is true or false.
+It also removes, as "raddle_stores", the store of each Sketch that is off the board with all it filed, and, as "dossier_reports", the report of each dossier off the board that no entry names. "applied" is true or false.
 
 Example:
   lym board prune
@@ -318,7 +318,7 @@ Example:
 			if pruned.Removed == nil {
 				pruned.Removed = []string{}
 			}
-			return outputOkWithNoticeAndWarning(out, map[string]any{"removed": pruned.Removed, "raddle_stores": pruned.RaddleStores, "applied": pruneApply},
+			return outputOkWithNoticeAndWarning(out, map[string]any{"removed": pruned.Removed, "raddle_stores": pruned.RaddleStores, "dossier_reports": pruned.DossierReports, "applied": pruneApply},
 				"", pruned.RenderWarning)
 		}),
 	}
@@ -352,33 +352,6 @@ Examples:
 	}
 	findCmd.Flags().BoolVar(&findText, "text", false, "print the compact one-line-per-task listing instead of JSON")
 	findCmd.Flags().StringArrayVar(&findLabels, "label", nil, "keep only entries carrying this label; repeatable, all must match")
-
-	raddleCmd := &cobra.Command{
-		Use:         "raddle <slug>",
-		Short:       "print the approved raddle proposal that filed a Sketch or one of its entries",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Can be used to see how a Sketch was split into entries, also after the Sketch has left the board.
-Prints its raddle run's approved proposal.yaml, verbatim, with no envelope; the slug is the Sketch's or any its run filed.
-It works until prune has removed the Sketch and all it filed, and on another machine once its board pulled the store.
-An error for a slug the store does not hold: "lym report raddle" lists the stored Sketches and the removed ones the board's history still shows.
-
-Example:
-  lym board raddle my-sketch`,
-		Args: cobra.ExactArgs(1),
-		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			proposal, found, err := b.RaddleProposal(args[0])
-			if err != nil {
-				return outputError(out, err.Error())
-			}
-			if !found {
-				return outputError(out, fmt.Sprintf("the raddle store holds no Sketch or filed entry %q: `lym report raddle` lists the stored Sketches and the removed ones the board's history still shows", args[0]))
-			}
-			if _, err := out.Write(proposal); err != nil {
-				return outputError(out, err.Error())
-			}
-			return 0
-		}),
-	}
 
 	rerenderCmd := &cobra.Command{
 		Use:         "rerender",
@@ -468,7 +441,8 @@ Examples:
 	cmd.AddCommand(
 		promoteCmd,
 		queueCmd,
-		raddleCmd,
+		raddleCommand(board),
+		dossierCommand(board),
 		renameCmd,
 		pruneCmd,
 		findCmd,
@@ -574,7 +548,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, dossiers?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to add work or an idea to the board, or change an entry.
@@ -584,22 +558,21 @@ Fields:
   "slug"       string — unique id, required
   "title", "brief", "body", "status" string — brief is one line, body markdown
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
-  "touches"    array  — paths it changes; [] clears
+  "touches", "dossiers" array — paths changed, dossiers it came from; [] clears
   "isolated", "followup_off" bool — no dependencies by design, no follow-up note
   "kind"      string — "task", "note", "project" or "action", default "note"
-  "labels"     array  — replaces the list; a task needs a type label, a note exactly one
+  "labels"     array  — replaces all; a task needs a type label, a note exactly one
   "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
   "priority"   string — a note's "high", "normal" or "low"; "normal" clears
   "short_name" string — label; default the slug
-  "issues"     array  — hub issues
   "created", "revised" string — RFC 3339 creation and scope change
   "run_settings" object — config keys per module; {} clears; beam.pull_request, beam.land_notice,
     beam.autonomy, beam.run_watch, beam.window_placement, beam.plan_ahead and beam.gate_host are per task
   "profile"    string — a "lym board profiles" name; "" clears
   "account"    string — "auto" or a letter of claude.account_letters; "" clears
   "project"    string — its open project; "" for none
-  "order"      array  — a project's member slugs
-  "lane"       string — "fast" starts its tasks first; "" clears
+  "order", "issues" array — a project's member slugs, hub issues
+  "lane"      string — "fast" starts its tasks first; "" clears
   "parked", "triage_skip", "motif_reason" string — a reason; "" clears
   "recur", "recur_at" string — daily, weekly or monthly, at "Monday 06:00"; "" clears
   "script", "holds" — an action's script and held slugs

@@ -88,7 +88,7 @@ and `gate.farm.enabled` in the [farm panel](#farm).
 | `/h/<shortname>/p/<panel>?l=<layout>&w=<width>&h=<height>` | one panel at its tile's size |
 | `/h/<shortname>/header` | the [header](#header) of the hub's pages |
 | `/h/<shortname>/r/<slug>/<record>` | one record the run of `<slug>` wrote under its tracked `_lym/` directory, rendered from its markdown |
-| `/h/<shortname>/b/<file>` | one design file or decision record the board's view lists, rendered from its markdown; any other name answers 404 and names the `Board` layout |
+| `/h/<shortname>/b/<file>` | one design file, decision record or dossier report the board's view lists, rendered from its markdown; any other name answers 404 and names the `Board` layout |
 | `/static/<file>` | the served scripts and styles |
 | `POST /h/<shortname>/autonomy` | sets `beam.autonomy` of the local beam in the form field `worktree`, or of the hub's prime when it is empty, to the field `level`: `off`, `on` or, for a beam, `inherit` |
 | `POST /h/<shortname>/board/<op>` | one [board write](#board-writes) of the form posted, answered with the Board panel drawn anew; the query is the panel's own |
@@ -391,10 +391,10 @@ A done project is a row of the project it stands under, with its goal mark after
 A click on a row opens the entry's detail under it:
 its brief, slug, labels, priority, status, park reason, owner, account, age and other facts,
 its place in the release queue with the buttons that move it, its body,
-and the links to its design file and decision record, which open at `/h/<shortname>/b/<file>`.
+and the links to its design file, dossier reports and decision record, which open at `/h/<shortname>/b/<file>`.
 An action's detail also has its script, what waits on it, with each task whose landing it holds marked as in `T4 (held)`,
 and how the last run of the script ended: the commit it ran at, when it settled and why it failed.
-The `details` link of a project's heading opens its brief, facts and design file link.
+The `details` link of a project's heading opens its brief, facts and links to its design file and dossier reports.
 For a goal project that detail also holds the goal, the count of the checks passed, each check with its latest answer
 and what is used of the budget, or what is wrong with a goal form that cannot be read.
 

@@ -2,7 +2,7 @@
 // Entries carry a kind and labels.
 //
 // Every verb prints JSON, one object per line, errors included, except `entry-types`, `policy` and `intake rules`,
-// which print markdown, and `raddle`, `get --body` and `get --record`, which print a stored text verbatim.
+// which print markdown, and `raddle`, `dossier`, `get --body` and `get --record`, which print a stored text verbatim.
 // `list` and `find` take `--text` for a compact listing instead.
 //
 // `open` opens the Board layout of the hub view in the default browser, and starts the hub view server when none runs.
@@ -140,6 +140,11 @@
 // `raddle <slug>` prints, verbatim and with no envelope, the approved raddle proposal the raddle store holds for the slug.
 // It only reads, and works after a landing has pruned the Sketch.
 // `prune` removes the raddle store once neither the Sketch nor any entry it filed is on the board.
+//
+// `upsert` takes `dossiers`, the slugs of the dossiers an entry came from, on every entry but an action.
+// A task or a project that names an open dossier closes it in the same write.
+// `dossier <slug>` prints a dossier's whole report, also once the dossier has left the board.
+// `prune` removes the report once neither the dossier nor any entry that names it is on the board.
 //
 // `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.

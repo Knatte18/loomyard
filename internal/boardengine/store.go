@@ -752,6 +752,7 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 // MergeTasks removes the removeSlugs entries, upserts one entry, and optionally sets a status.
 // upsert must name a non-empty string slug and only keys that UpsertPayloadKeys returns.
 // The upserted entry's issues are its own, then those of each removed entry; a merge never loses a recorded issue.
+// It names the dossiers each removed entry names, and each removed dossier, unless it is an action.
 // Its creation time is the oldest known among the upserted and removed entries.
 // An upserted entry with no project of its own takes the project of the first removed entry the store holds.
 // Every order that names a removed slug names the upserted slug once, in its place.
@@ -835,6 +836,9 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	upsert["issues"] = incoming.Issues
 	if !incoming.Created.IsZero() {
 		upsert["created"] = incoming.Created
+	}
+	if carried := s.carriedDossiers(slugStr, incoming.Dossiers, removeSlugs); len(carried) > 0 && incoming.Kind != KindAction {
+		upsert[DossiersKey] = carried
 	}
 	if incoming.Project == "" && incoming.Kind != KindAction {
 		if carried := s.firstRemovedProject(removeSlugs); carried != "" {

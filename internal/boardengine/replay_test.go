@@ -79,6 +79,14 @@ func asIsolated(task *Task) { task.Isolated = true }
 // asNote turns the entry into a note.
 func asNote(task *Task) { task.Kind = KindNote }
 
+// asDossier turns the entry into a dossier.
+func asDossier(task *Task) { task.Kind, task.Labels = KindNote, []string{DossierType} }
+
+// withDossiers gives the entry slugs as the dossiers it came from.
+func withDossiers(slugs ...string) func(*Task) {
+	return func(task *Task) { task.Dossiers = slugs }
+}
+
 // withOwner gives the entry owner as its owner machine.
 func withOwner(owner string) func(*Task) {
 	return func(task *Task) { task.OwnerMachine = owner }
@@ -1332,6 +1340,63 @@ func TestFabricReplay(t *testing.T) {
 			},
 		},
 		{
+			name:   "WorkThatNamesADossierLandsWithTheDossierClosedItsWaitsMovedAndItsReport",
+			base:   []Task{replayEntry("d", asDossier), replayEntry("w", withDependsOn("d"))},
+			origin: []Task{replayEntry("d", asDossier), replayEntry("w", withDependsOn("d"))},
+			parent: []Task{replayEntry("d", asDossier), replayEntry("w", withDependsOn("d"))},
+			commit: []Task{replayEntry("d", asDossier, withStatus(StatusDone)), replayEntry("w", withDependsOn("t")),
+				replayEntry("t", withDossiers("d"))},
+			designs:     []fabriclayout.ReplayFile{{Path: "dossier/d.md", After: []byte("report")}},
+			wantEntries: map[string]string{"d": "d", "w": "w", "t": "t"},
+			check: func(t *testing.T, dir string, got map[string]Task) {
+				if !isDone(got["d"]) || !reflect.DeepEqual(got["t"].Dossiers, []string{"d"}) || !reflect.DeepEqual(got["w"].DependsOn, []string{"t"}) {
+					t.Errorf("d status, t dossiers, w depends_on = %v, %v, %v; want done, [d], [t]", got["d"].Status, got["t"].Dossiers, got["w"].DependsOn)
+				}
+				wantOriginFile("dossier/d.md", "report")(t, dir, nil)
+			},
+		},
+		{
+			name:        "DossierStaysOpenWhenTheWorkThatNamesItIsRefused",
+			base:        []Task{replayEntry("d", asDossier)},
+			origin:      []Task{replayEntry("d", asDossier)},
+			parent:      []Task{replayEntry("d", asDossier)},
+			commit:      []Task{replayEntry("d", asDossier, withStatus(StatusDone)), replayEntry("t", withDossiers("d"), withDependsOn("ghost"))},
+			wantEmpty:   true,
+			wantRefused: map[string]string{"t": "ghost", "d": "did not land"},
+			wantEntries: map[string]string{"d": "d", "t": ""},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if isDone(got["d"]) {
+					t.Error("d is done; want the dossier open, since no work on origin names it")
+				}
+			},
+		},
+		{
+			name:        "RemovedReportStaysWhileAnEntryOfOriginNamesItsDossier",
+			base:        []Task{replayEntry("a")},
+			origin:      []Task{replayEntry("a"), replayEntry("t", withDossiers("d"))},
+			parent:      []Task{replayEntry("a")},
+			commit:      []Task{replayEntry("a")},
+			originFiles: map[string]string{"dossier/d.md": "report"},
+			designs:     []fabriclayout.ReplayFile{{Path: "dossier/d.md", Base: []byte("report"), Before: []byte("report")}},
+			wantEmpty:   true,
+			wantLost:    []fabriclayout.ReplayFinding{{Entry: "dossier/d.md", Field: "dossier report", Reason: "an entry on origin names the dossier"}},
+			check:       wantOriginFile("dossier/d.md", "report"),
+		},
+		{
+			name:        "ALinkToAReportOriginNoLongerStoresIsDropped",
+			base:        []Task{replayEntry("a")},
+			origin:      []Task{replayEntry("a")},
+			parent:      []Task{replayEntry("a")},
+			commit:      []Task{replayEntry("a"), replayEntry("t", withDossiers("d"))},
+			wantEntries: map[string]string{"a": "a", "t": "t"},
+			wantLost:    []fabriclayout.ReplayFinding{{Entry: "t", Field: "dossiers", Reason: "origin no longer stores the dossier's report", Local: "d"}},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if len(got["t"].Dossiers) != 0 {
+					t.Errorf("t dossiers = %v; want none", got["t"].Dossiers)
+				}
+			},
+		},
+		{
 			name:        "DiscussedFlagSetByTheCommitLandsOnOriginsEntry",
 			base:        []Task{replayEntry("a")},
 			origin:      []Task{replayEntry("a")},
@@ -1685,6 +1750,8 @@ func TestFabricReplay_Ledger(t *testing.T) {
 			{"RaddleStoreFileOneLevelDeeper", "raddle/x/y/store.json", false},
 			{"RaddleStoreDirectory", "raddle/x", false},
 			{"RaddleStoreFileOfAnEmptySketch", "raddle//store.json", false},
+			{"DossierReport", "dossier/x.md", true},
+			{"DossierReportOneLevelDeeper", "dossier/x/y.md", false},
 			{"NestedReadme", "dir/README.md", false},
 			{"SubdirectoryReadme", "sub/README.md", false},
 			{"OtherStore", "heddle.json", false},

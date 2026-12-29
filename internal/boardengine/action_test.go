@@ -319,6 +319,13 @@ func actionWaitRows() []actionRow {
 			_, _, err := b.MergeTasks([]string{"t"}, map[string]any{"slug": "u"}, nil)
 			return err
 		}, refusal: `name "outer" in depends_on`},
+		{name: "a closing dossier moves no wait inside a beam", seed: []string{
+			actionEntry(`"draft"`, `,"depends_on":["d"]`), beamEntry("outer", ""), taskEntry("t", "null", `,"project":"outer"`),
+			`{"id":902,"slug":"d","title":"D","kind":"note","labels":["dossier"],"issues":[]}`,
+		}, write: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "t", "dossiers": []string{"d"}})
+			return err
+		}, refusal: `name "outer" in depends_on`},
 		{name: "a wait on the outermost beam is accepted", seed: []string{actionEntry(`"draft"`, ""), beamEntry("outer", "")},
 			write: actionUpsert(map[string]any{"depends_on": []string{"outer"}}), status: "draft", script: "deploy"},
 		{name: "a front task that waits on an open action is refused", seed: []string{actionEntry(`"draft"`, "")}, write: func(b *boardengine.Board) error {

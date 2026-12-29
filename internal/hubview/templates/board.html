@@ -94,6 +94,9 @@
 {{- define "facts" -}}
 <ul class="facts">{{range .}}<li>{{.}}</li>{{end}}</ul>
 {{- end -}}
+{{- define "files" -}}
+<p>{{range .}}<a href="{{.URL}}" target="_blank" rel="noopener">{{.Name}}</a> {{end}}</p>
+{{- end -}}
 {{- define "project-detail" -}}
 {{- with .Brief}}<p>{{.}}</p>{{end}}
 {{- with .Goal}}
@@ -110,12 +113,13 @@
 {{- end}}
 {{- with .Facts}}{{template "facts" .}}{{end}}
 {{- with .DesignURL}}<p><a href="{{.}}" target="_blank" rel="noopener">design</a></p>{{end}}
+{{- with .Dossiers}}{{template "files" .}}{{end}}
 {{- end -}}
 {{- define "entry-detail" -}}
 {{- with .Brief}}<p>{{.}}</p>{{end}}
 {{- with .Facts}}{{template "facts" .}}{{end}}
 {{- with .Queue}}<div>queue place: {{.}}{{range $.Moves}} {{template "write" .}}{{end}}</div>{{end}}
-{{- with .Files}}<p>{{range .}}<a href="{{.URL}}" target="_blank" rel="noopener">{{.Name}}</a> {{end}}</p>{{end}}
+{{- with .Files}}{{template "files" .}}{{end}}
 {{- with .Body}}<div class="markdown">{{.}}</div>{{end}}
 {{- end -}}
 {{- define "project" -}}

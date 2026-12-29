@@ -78,6 +78,7 @@ func checkActionFields(t Task) error {
 		{recurKey, t.Recur != ""},
 		{"issues", len(t.Issues) > 0},
 		{"short_name", t.ShortName != ""},
+		{DossiersKey, len(t.Dossiers) > 0},
 	}
 	for _, c := range carried {
 		if !c.present {

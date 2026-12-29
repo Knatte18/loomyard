@@ -268,7 +268,7 @@ func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error 
 	}
 	entry := tasks[index]
 	if boardengine.IsDossier(entry.Kind, entry.Labels) {
-		return startRefusal{fmt.Sprintf("%s is a dossier, which never runs; way forward: file a task or a project of its own with `lym board upsert`, whose body holds the dossier's conclusion and names the dossier", slug)}
+		return startRefusal{fmt.Sprintf("%s is a dossier, which never runs; way forward: file a task or a project of its own with `lym board upsert`, whose body holds the dossier's conclusion and whose %s names the dossier", slug, boardengine.DossiersKey)}
 	}
 	board, err := boardengine.OpenHub(location.HubPath)
 	if err != nil {

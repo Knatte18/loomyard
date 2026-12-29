@@ -512,6 +512,7 @@ func (b boardView) fileHeader(project Task) []string {
 // The age is left out when the created date is unknown.
 // A plain project's own account follows the age when it sets one; a beam keeps its account in its beam.yaml.
 // The project's lane follows when it has one, and then the park it stands under when one holds it.
+// A link to the report of each dossier the project came from comes last.
 // The root's line names only the prime owner, since the root has no board entry to give it a slug or an age.
 func (b boardView) projectFacts(project Task) string {
 	if project.Slug == "" {
@@ -530,6 +531,7 @@ func (b boardView) projectFacts(project Task) string {
 	if park := b.parkText(project); park != "" {
 		parts = append(parts, park)
 	}
+	parts = append(parts, dossierLinks(project)...)
 	return strings.Join(append(parts, "Owner "+primeOwnerText(b.ownerOf(project.Slug))), " · ")
 }
 
@@ -813,13 +815,14 @@ func sketchLink(slug string) string {
 
 // slugColumnCell returns a table's Slug cell: the slug as a code span, linked to its design doc when it has a body,
 // with a Sketch link to the decision record for a discussed entry.
-// The link stacks under the slug, so the mark adds no column.
+// It also links the report of each dossier the entry came from.
+// The links stack under the slug, so they add no column.
 func slugColumnCell(t Task, designPrefix string) string {
-	cell := slugCell(t, designPrefix)
-	if !t.Discussed {
-		return cell
+	lines := []string{slugCell(t, designPrefix)}
+	if t.Discussed {
+		lines = append(lines, sketchLink(t.Slug))
 	}
-	return cell + cellBreak + sketchLink(t.Slug)
+	return strings.Join(append(lines, dossierLinks(t)...), cellBreak)
 }
 
 // priorityCell returns H for a high priority, L for a low one and empty for normal.
@@ -946,7 +949,8 @@ func labelsCell(t Task, types []string) string {
 }
 
 // renderDesigns returns one design-doc file entry per entry with a non-empty body, using the configured design prefix.
-// The doc is a header (title, metadata line, decision record link, dependencies) followed by the body byte-for-byte.
+// The doc is a header followed by the body byte-for-byte.
+// The header holds the title, the metadata line, the decision record link, the dossier links and the dependencies.
 // The decision record link stands only in a discussed entry's header.
 func renderDesigns(entries []Task, designPrefix string) map[string]string {
 	hasBody := make(map[string]bool, len(entries))
@@ -962,6 +966,9 @@ func renderDesigns(entries []Task, designPrefix string) map[string]string {
 		header := []string{"# " + e.Title, "", metaLine(e, kindName(e.Kind)), ""}
 		if e.Discussed {
 			header = append(header, recordLinePrefix+sketchLink(e.Slug), "")
+		}
+		if links := dossierLinks(e); len(links) > 0 {
+			header = append(header, "Came from: "+strings.Join(links, ", "), "")
 		}
 		if len(e.DependsOn) > 0 {
 			deps := make([]string, len(e.DependsOn))
