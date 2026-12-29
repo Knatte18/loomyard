@@ -326,8 +326,7 @@ No card author writes either.
 
 ## Numbering and commit subject
 
-Cards are numbered flat across the plan, from the overview's `first_card:` (default `1`) upward with no gap,
-so a rework generation can continue the numbering of the one it retires.
+Cards are numbered flat across the plan, from the overview's `first_card:` (default `1`) upward with no gap.
 The file prefix `NN` (zero-padded) equals the heading `N`.
 
 A card is inserted or removed with `lym loom insert-card` or `lym loom remove-card`.

@@ -43,10 +43,8 @@ func TestWait_DialogNotice(t *testing.T) {
 	// steps[k] runs after the (k+1)th sleep, at (k+1)*dialogTick on the run clock.
 	// It runs just before that tick's wait-loop pass.
 	tests := []struct {
-		name   string
-		events string
-		// noReader makes the engine parse session signals but read no input box.
-		noReader   bool
+		name       string
+		events     string
 		tooShort   bool
 		outstand   []BackgroundTask
 		interact   bool
@@ -134,7 +132,6 @@ func TestWait_DialogNotice(t *testing.T) {
 			steps:  map[int]func(*dialogEnv){30: func(env *dialogEnv) { env.reed.CaptureErr = nil }},
 			wantAt: []time.Duration{155 * time.Second}, wantPersisted: []int64{4}, wantFinal: 4, wantCaptureEpisode: true,
 		},
-		{name: "an engine that reads no input box sends nothing", events: "ASK\n", noReader: true},
 		{name: "a pane too short to draw the box sends nothing", events: "ASK\n", tooShort: true},
 		{
 			name: "a further ask after the notice advances the persisted offset past it", events: "ASK\n",
@@ -153,12 +150,7 @@ func TestWait_DialogNotice(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			buf := logcapture.CaptureVerbose(t)
-			var engine Engine
-			if tt.noReader {
-				engine = &sessionFakeEngine{waitingEngine: waitingEngine{outstanding: tt.outstand}}
-			} else {
-				engine = &readinessEngine{idleEngine: idleEngine{sessionFakeEngine: sessionFakeEngine{waitingEngine: waitingEngine{outstanding: tt.outstand}}}, tooShort: tt.tooShort}
-			}
+			engine := &readinessEngine{idleEngine: idleEngine{sessionFakeEngine: sessionFakeEngine{waitingEngine: waitingEngine{outstanding: tt.outstand}}}, tooShort: tt.tooShort}
 			reed := &fakeReed{StatusQueue: liveStrandStatus(true), CaptureQueue: []string{dialogPaneNoBox}}
 			if tt.failCapture {
 				reed.CaptureErr = errors.New("pane gone")

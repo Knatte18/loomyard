@@ -281,7 +281,7 @@ func TestRunner_SessionIdle_ReturnsScriptedClassification(t *testing.T) {
 			name:   "no signal at a zero offset reads unknown and falls back to the pane",
 			probes: []probe{{capture: idleFrame, want: IdleProbe{Idle: true, NoTurn: true}}},
 		},
-		{name: "a pane with no readable box is held for an engine that reads one", probes: []probe{{events: turnEnded, capture: "no box here", want: atEnd(IdleProbe{Reason: readinessReasonNoInputBox, NoInputBox: true}), wantReason: "no input box"}}},
+		{name: "a pane with no readable box is held", probes: []probe{{events: turnEnded, capture: "no box here", want: atEnd(IdleProbe{Reason: readinessReasonNoInputBox, NoInputBox: true}), wantReason: "no input box"}}},
 		{
 			name:           "a styled capture that loses the box reads the plain capture's box",
 			styledLosesBox: true,

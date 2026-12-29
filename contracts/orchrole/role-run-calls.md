@@ -76,7 +76,8 @@ Make that checkout a worktree of its own, and never plan or grant a call that de
 You diagnose; the run's own agents change the run.
 Say how in a message to the run's live agent, the producing strand;
 `lym loom goto` is for when no agent of the run is alive to take it.
-To stop a run at a point, run `lym loom pause --before <row>` or `--after <row>` in the task worktree.
+To stop a run at a point, run `lym loom pause --before <row> --by <your full strand name>`
+or `lym loom pause --after <row> --by <your full strand name>` in the task worktree.
 The run's driver is a process that takes no messages:
 address it through the `lym loom` verbs (pause, goto, decision, resume).
 A scope correction on a run whose decision record exists goes through `lym loom decision add <slug> --by parent`,
@@ -119,4 +120,4 @@ An instruction outside a role's limits goes to the party in the right column, ne
 |---|---|---|
 | Weaver's implementer | builds its batch's cards, never pushes, writes only its report under `_lym/weaver` | you, once it reports `NEEDS_PARENT` |
 | Review judge | reads and judges, edits no target | the producer it sent back |
-| Discussion, Plan, Rework | write their own output files only | you, through a decision or a goto |
+| Discussion, Plan | write their own output files only | you, through a decision or a goto |

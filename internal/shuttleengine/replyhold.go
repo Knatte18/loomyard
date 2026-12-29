@@ -53,18 +53,13 @@ func (run *Run) holdForReply() bool {
 }
 
 // agentBusy reports whether the run's pane shows the agent mid-turn.
-// An engine that cannot read idleness and a pane that cannot be captured read as not busy,
-// so the hold never depends on a reading it cannot take.
+// A pane that cannot be captured reads as not busy, so the hold never depends on a reading it cannot take.
 func (run *Run) agentBusy() bool {
-	cycler, ok := run.engine.(SessionCycler)
-	if !ok {
-		return false
-	}
 	capture, err := run.runner.reed.CapturePane(run.state.StrandGUID)
 	if err != nil {
 		return false
 	}
-	return run.engine.Startup(capture) != StartupReady || !cycler.IdleSession(capture)
+	return run.engine.Startup(capture) != StartupReady || !run.engine.IdleSession(capture)
 }
 
 // releaseReplyHold ends the held turn end once consecutive probes find no reply awaited.

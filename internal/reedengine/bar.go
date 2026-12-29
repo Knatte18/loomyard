@@ -69,7 +69,7 @@ const (
 	FarmThrottleOffVerb = "off"
 )
 
-// FarmThrottledWord is the word of the farm field that says the hub's farm machine is throttled.
+// FarmThrottledWord is the word of the farm field that says a farm machine paired with this machine is throttled.
 // The field is pushed into @lym_farm_status.
 const FarmThrottledWord = "throttled"
 
@@ -174,7 +174,7 @@ const (
 	farmThrottledCondition = "#{m:*" + FarmThrottledWord + "*,#{" + farmStatusOption + "}}"
 
 	// farmFieldFormat is the farm field, a user range, and the space after it.
-	// It draws nothing while the field is unset or empty, and is lit yellow while the farm machine is throttled.
+	// It draws nothing while the field is unset or empty, and is lit yellow while the field shows a throttle.
 	farmFieldFormat = "#{?#{" + farmStatusOption + "},#[range=user|" + farmFieldRange + " #{?" + farmThrottledCondition + ",bg=yellow fg=black bold," + unlitButtonStyle + "}] #{" + farmStatusOption + "} #[norange default] ,}"
 
 	// statusFormatSessions is status-format[1]: the prime's session button, then one button per other session.

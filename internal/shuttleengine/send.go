@@ -246,7 +246,7 @@ func busyReading(sc sendContext, hold *turnStartHold, stray *strayClear, picker 
 	if err != nil {
 		return busyHold{reason: fmt.Sprintf("the pane could not be captured: %v", err)}
 	}
-	reading := sessionReadiness(sc, sc.engine, hold, capture)
+	reading := sessionReadiness(sc, hold, capture)
 	if reading.draft != "" {
 		character, isCandidate := strayCandidate(sc.engine, capture)
 		switch {
@@ -949,15 +949,11 @@ func (run *Run) sendWithin(text string) error {
 }
 
 // boundaryIdle reports whether the writer's turn boundary is idle in fact.
-// An engine without an idle-session reading, or without session signal parsing, reports true at once.
+// An engine without session signal parsing reports true at once.
 // Otherwise a turn start that no later turn end matches means the writer began a new turn after the boundary.
 // Then the call reports false, clears the boundary and the unsent re-prompt mark, and records that it cleared them.
 func (run *Run) boundaryIdle() bool {
-	engine := run.engine
-	if _, ok := engine.(SessionCycler); !ok {
-		return true
-	}
-	turnStart, _, found := unmatchedTurnStart(engine, run.state.EventsPath)
+	turnStart, _, found := unmatchedTurnStart(run.engine, run.state.EventsPath)
 	if !found {
 		return true
 	}
@@ -977,14 +973,13 @@ func (run *Run) boundaryIdle() bool {
 // That turn end is either a gated Done arrival or a held turn end with nothing to evaluate.
 func (run *Run) startHoldReleased() bool {
 	engine := run.engine
-	cycler := engine.(SessionCycler)
 	turnStart, restarted, found := unmatchedTurnStart(engine, run.state.EventsPath)
 	if !found {
 		run.startCleared = false
 		return false
 	}
 	capture, err := run.runner.reed.CapturePane(run.state.StrandGUID)
-	paneIdle := err == nil && engine.Startup(capture) == StartupReady && cycler.IdleSession(capture)
+	paneIdle := err == nil && engine.Startup(capture) == StartupReady && engine.IdleSession(capture)
 	if run.startHold.holds(engine, turnStart, restarted, paneIdle, run.clock.Now()) {
 		return false
 	}

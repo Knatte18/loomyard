@@ -60,7 +60,7 @@ func (r *Runner) attachCommand() string {
 // watchDialog advances the dialog latch one tick.
 // It notifies the parent once when the newest ask is the dialog notice bound old and no input box has shown since.
 // It does nothing for an interactive run or for a runner with no notifier.
-// It also does nothing for an engine that cannot parse session signals or read an input box.
+// It also does nothing for an engine that cannot parse session signals.
 // A failed capture is logged, changes nothing and is retried on a later tick.
 // A pane too short to draw the input box also changes nothing and is retried on a later tick.
 // While a pause covers the run the latch stands but no notice is sent.
@@ -70,8 +70,7 @@ func (run *Run) watchDialog() {
 		return
 	}
 	parser, canParse := run.engine.(SessionSignalParser)
-	_, canRead := run.engine.(InputBoxReader)
-	if !canParse || !canRead {
+	if !canParse {
 		return
 	}
 	run.foldDialogAsks(parser)

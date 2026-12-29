@@ -70,8 +70,7 @@ type Plan struct {
 	refs refLanguages
 
 	// FirstCard mirrors the overview frontmatter's optional first_card: key, the number of the plan's first card.
-	// It is 1 when the key is absent or invalid,
-	// so a rework generation can number its cards on from the generation it retires.
+	// It is 1 when the key is absent or invalid.
 	FirstCard int
 
 	// FirstCardInvalid is the raw text of a first_card: value that is not a positive integer,

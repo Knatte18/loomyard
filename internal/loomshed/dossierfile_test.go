@@ -39,7 +39,7 @@ func TestDossierFile_FilesTheWholeReportOrHaltsWithItKept(t *testing.T) {
 		{name: "NoReport", wantReason: []string{"dossier.md", "way forward:", "--to Darn-Write"}},
 		{name: "ABlankReport", report: " \n", wantReason: []string{"dossier.md", "way forward:", "--to Darn-Write"}},
 		{name: "ABranchThatChangesCode", report: report, changed: []string{"a.go", "b.go"}, wantReason: []string{"a.go, b.go", "way forward:"}},
-		{name: "ABoardRefusal", report: report, boardErr: fmt.Errorf("%w: gone", boardengine.ErrDossierRefused), wantFiled: []string{report}, wantReason: []string{"gone", "dossier.md", "way forward:"}},
+		{name: "ABoardRefusal", report: report, boardErr: fmt.Errorf("%w: gone", boardengine.ErrDossierRefused), wantFiled: []string{report}, wantReason: []string{"gone", "dossier.md", "way forward:", "only the orch or the operator restores"}},
 		{name: "AFailedBoardWrite", report: report, boardErr: boom, wantFiled: []string{report}, wantErr: boom},
 	}
 	for _, tt := range tests {

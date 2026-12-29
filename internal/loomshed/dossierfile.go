@@ -71,7 +71,9 @@ func (p *dossierFile) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 	err = p.deps.MakeDossier(string(report))
 	if errors.Is(err, boardengine.ErrDossierRefused) {
 		return p.halt(ctx, fmt.Sprintf("%v; the report is kept at %s; "+
-			"way forward: fix what the refusal names, or restore an absent or done entry of the run as an open task with \"lym board upsert\" or \"lym board set-status\", then run \"lym loom resume\"", err, p.deps.ReportPath))
+			"way forward: fix what the refusal names, then run \"lym loom resume\"; "+
+			"only the orch or the operator restores an absent or done entry of the run as an open task, with \"lym board upsert\" or \"lym board set-status\", "+
+			"so a run's agent names the entry to the orch", err, p.deps.ReportPath))
 	}
 	if err != nil {
 		return "", shedengine.OutputPointer{}, p.fail(ctx, "make the board entry a dossier", err)

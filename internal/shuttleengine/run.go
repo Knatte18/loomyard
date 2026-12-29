@@ -1175,7 +1175,7 @@ func (r *Runner) Interrupt(guid string) error {
 // The provider restores a prompt into the box after the interrupt key, and this call clears it.
 // The key is guarded as for Interrupt, and a refused key clears nothing.
 // The clear runs only when the box read empty before the key.
-// It runs at most once per call, and only for an engine that can clear a restored prompt and read the box.
+// It runs at most once per call, and only for an engine that can clear a restored prompt.
 // It never runs without a passing guard reading.
 // A box that held a draft before the key gets the key alone and nil.
 // So does a restored prompt that the guard reading finds unsafe to clear.

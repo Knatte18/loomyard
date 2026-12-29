@@ -76,7 +76,7 @@ func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest
 	shared := slices.DeleteFunc(skipNames(partition.Held), func(name string) bool { return slices.Contains(request.held, name) })
 	if len(shared) > 0 {
 		printLine(request.stderr, fmt.Sprintf("gate test: --gate %q holds back no test named %s, since another package of the hub declares a test of that name that is not held back and a skip goes by name alone;"+
-			"way forward: give the test marked //lym:only a name of its own", request.gate, strings.Join(shared, " or ")))
+			" way forward: give the test marked //lym:only a name of its own", request.gate, strings.Join(shared, " or ")))
 	}
 	return request, nil
 }

@@ -1,4 +1,5 @@
-// status.go holds `lym beam status`: the dobby, orch, accounts and adopt views of the prime and of every local beam.
+// status.go holds `lym beam status`:
+// the dobby, orch, accounts and adopt views of the prime and of every local self-driven beam.
 
 package beamcli
 
@@ -21,7 +22,7 @@ import (
 )
 
 // statusResult is the envelope of `beam status`:
-// one entry per local beam, the prime's first, one adopt check item per subject the hub holds a record of,
+// the prime's entry, then one per local self-driven beam, one adopt check item per subject the hub holds a record of,
 // and the adopt hold the hub's Bolt records, if there is one.
 // It also carries machine_refused, the refusal that keeps every dobby of this machine from starting, when there is one,
 // and the account block a beam's window draws, absent when no engine keeps accounts.
@@ -52,7 +53,7 @@ func statusCmd() *cobra.Command {
 	var buildListing bool
 	cmd := &cobra.Command{
 		Use:         "status",
-		Short:       "show the dobby and the orch of the prime and of every local beam",
+		Short:       "show the dobby and the orch of the prime and of every local self-driven beam",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to see at a glance what runs on this machine and why a released task has not started.
 

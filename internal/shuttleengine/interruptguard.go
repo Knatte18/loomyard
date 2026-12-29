@@ -56,14 +56,13 @@ var ErrInterruptClearFailed = errors.New("shuttle: the interrupt key was sent, b
 // It sends the provider's restored-prompt clear at most once, never an Escape, C-c or Enter,
 // and only when the box holds text, the pane is ready with no running turn and the operator is not active.
 // Otherwise it sends nothing and returns nil, and any text stays as a draft for the next send to hold on.
-// It does the same for an engine that cannot read the box or the running turn, or clear a restored prompt.
+// It does the same for an engine that cannot read the running turn or clear a restored prompt.
 // Text that survives the clear is only logged.
 // An error wraps ErrInterruptClearFailed.
 func clearRestoredPrompt(reed ReedOps, engine Engine, clock Clock, guid string) error {
 	clearer, canClear := engine.(RestoredPromptClearer)
-	reader, canRead := engine.(InputBoxReader)
 	guard, canGuard := engine.(InterruptGuard)
-	if !canClear || !canRead || !canGuard {
+	if !canClear || !canGuard {
 		return nil
 	}
 	read := func() (string, boxReading, error) {
@@ -101,7 +100,7 @@ func clearRestoredPrompt(reed ReedOps, engine Engine, clock Clock, guid string) 
 	if err := playInputs(reed, guid, clearer.RestoredPromptClearSequence(capture)); err != nil {
 		return interruptClearFailed(guid, "clear the restored prompt", err)
 	}
-	clock.Sleep(reader.SubmitSettle())
+	clock.Sleep(engine.SubmitSettle())
 	_, after, err := read()
 	if err != nil {
 		return interruptClearFailed(guid, "capture the pane after the clear", err)
@@ -185,11 +184,7 @@ func closeRewindPicker(reed ReedOps, engine Engine, clock Clock, guid, capture s
 		clock.Sleep(guard.InterruptSettle())
 	}
 	after, err := reed.CapturePane(guid)
-	var box boxReading
-	if err == nil {
-		box = readBox(engine, after)
-	}
-	if err != nil || (box.reader && !box.read) {
+	if err != nil || !readBox(engine, after).read {
 		return fmt.Errorf("%w: strand %q: one interrupt key was sent, but the picker or another dialog is still on screen; nothing more was sent, so close it in the pane, then retry", ErrRewindPickerOpen, guid)
 	}
 	return fmt.Errorf("%w: strand %q: one interrupt key closed it; nothing was typed or interrupted, so read the pane before giving the session a turn", ErrRewindPickerOpen, guid)

@@ -13,15 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// sessionCycler returns the engine's SessionCycler capability.
-func (r *Runner) sessionCycler(engine Engine) (SessionCycler, error) {
-	cycler, ok := engine.(SessionCycler)
-	if !ok {
-		return nil, fmt.Errorf("shuttle: the engine does not implement the SessionCycler capability (ContextTokens, CompactedSince, IdleSession, ClearSessionSequence, CompactSessionSequence, ReloadPluginsSequence), so it cannot cycle a session")
-	}
-	return cycler, nil
-}
-
 // skillLoader returns the engine's SkillLoader capability.
 func (r *Runner) skillLoader(engine Engine) (SkillLoader, error) {
 	loader, ok := engine.(SkillLoader)
@@ -179,11 +170,7 @@ func (r *Runner) ContextTokens(guid string, turnEnd Event) (ContextReading, erro
 	if err != nil {
 		return ContextReading{}, err
 	}
-	cycler, err := r.sessionCycler(engine)
-	if err != nil {
-		return ContextReading{}, err
-	}
-	return cycler.ContextTokens(turnEnd), nil
+	return engine.ContextTokens(turnEnd), nil
 }
 
 // CompactedSince returns the newest compaction boundary after since in the transcript that turnEnd names.
@@ -201,11 +188,7 @@ func (r *Runner) CompactedSince(guid string, turnEnd Event, since time.Time) (Co
 	if err != nil {
 		return CompactionBoundary{}, false, err
 	}
-	cycler, err := r.sessionCycler(engine)
-	if err != nil {
-		return CompactionBoundary{}, false, err
-	}
-	boundary, found := cycler.CompactedSince(turnEnd, since)
+	boundary, found := engine.CompactedSince(turnEnd, since)
 	return boundary, found, nil
 }
 
@@ -364,10 +347,6 @@ func (r *Runner) SessionIdle(guid string) (IdleProbe, error) {
 	if err != nil {
 		return IdleProbe{}, err
 	}
-	cycler, err := r.sessionCycler(engine)
-	if err != nil {
-		return IdleProbe{}, err
-	}
 	if err := requireLiveStrand(r.reed, guid); err != nil {
 		return IdleProbe{}, err
 	}
@@ -384,10 +363,10 @@ func (r *Runner) SessionIdle(guid string) (IdleProbe, error) {
 		if err != nil {
 			return IdleProbe{}, err
 		}
-		reading := sessionReadiness(sc, cycler, r.holdFor(guid), capture)
+		reading := sessionReadiness(sc, r.holdFor(guid), capture)
 		switch {
 		case reading.ready:
-			if !cycler.IdleSession(capture) {
+			if !engine.IdleSession(capture) {
 				logger.Debug("shuttle: readiness reads ready beside a pane that does not show idle", "strandGUID", guid, "paneTail", paneTail(r.reed, guid))
 			}
 			if hold := operatorActivityHold(r.reed, guid, &r.activityFailures); hold != "" {
@@ -401,13 +380,13 @@ func (r *Runner) SessionIdle(guid string) (IdleProbe, error) {
 		}
 		logger.Debug("shuttle: session readiness unknown, reading the pane", "strandGUID", guid, "cause", reading.cause)
 	}
-	probe := IdleProbe{Idle: cycler.IdleSession(capture)}
+	probe := IdleProbe{Idle: engine.IdleSession(capture)}
 	probe.NoTurn = probe.Idle
 	if !probe.Idle {
-		probe.TooShort = cycler.PaneTooShort(capture)
 		box := readBox(engine, capture)
+		probe.TooShort = box.tooShort
 		probe.Draft = strings.TrimSpace(box.text) != ""
-		probe.NoInputBox = box.reader && !box.read && !probe.TooShort
+		probe.NoInputBox = !box.read && !probe.TooShort
 		if guard, ok := engine.(InterruptGuard); ok {
 			probe.NoTurn = box.read && !probe.TooShort && !guard.RunningTurn(capture)
 		}
@@ -428,17 +407,13 @@ func (r *Runner) sendSessionSequence(guid string, landing SessionStartSource, se
 	if err != nil {
 		return err
 	}
-	cycler, err := r.sessionCycler(engine)
-	if err != nil {
-		return err
-	}
 	sc, err := r.newSendContext(state, runDir)
 	if err != nil {
 		return err
 	}
 	sc.hold = r.holdFor(guid)
 	sc.landingStart = landing
-	return sendSequence(sc, sequenceFor(cycler))
+	return sendSequence(sc, sequenceFor(engine))
 }
 
 // ClearSession sends the provider's clear-session command into the live pane of the run identified by guid.

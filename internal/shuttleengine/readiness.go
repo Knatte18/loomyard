@@ -51,14 +51,12 @@ type readiness struct {
 
 // boxReading is what a pane capture says about the provider's input box.
 type boxReading struct {
-	// read is true when the engine reads an input box and found one.
+	// read is true when the capture shows an input box the engine can read.
 	read bool
 	// text is the box's text; meaningful only when read is true.
 	text string
 	// tooShort is true when the pane is too short to draw the box.
 	tooShort bool
-	// reader is true when the engine can read an input box at all, so read false then means the capture shows none.
-	reader bool
 }
 
 // boxCapture returns the pane capture of strand guid that a box reading decides on.
@@ -78,18 +76,14 @@ func boxCapture(reed ReedOps, engine Engine, guid string) (string, error) {
 		return "", err
 	}
 	capture := styledReader.PlainBoxCapture(styled)
-	boxReader, reads := engine.(InputBoxReader)
-	if !reads {
-		return capture, nil
-	}
-	if _, found := boxReader.InputBoxText(capture); found {
+	if _, found := engine.InputBoxText(capture); found {
 		return capture, nil
 	}
 	plain, err := reed.CapturePane(guid)
 	if err != nil {
 		return capture, nil
 	}
-	if _, found := boxReader.InputBoxText(plain); !found {
+	if _, found := engine.InputBoxText(plain); !found {
 		return capture, nil
 	}
 	lines := strings.Split(styled, "\n")
@@ -103,26 +97,17 @@ func boxCapture(reed ReedOps, engine Engine, guid string) (string, error) {
 }
 
 // readBox reads the input box out of capture.
-// An engine that cannot read an input box reads none and is never too short.
 func readBox(engine Engine, capture string) boxReading {
-	reader, ok := engine.(InputBoxReader)
-	if !ok {
-		return boxReading{}
-	}
-	box := boxReading{reader: true}
-	box.text, box.read = reader.InputBoxText(capture)
-	if cycler, ok := engine.(SessionCycler); ok {
-		box.tooShort = cycler.PaneTooShort(capture)
-	}
-	return box
+	text, read := engine.InputBoxText(capture)
+	return boxReading{read: read, text: text, tooShort: engine.PaneTooShort(capture)}
 }
 
 // judgeReadiness turns a session state, whether a turn start is still unmatched and the box reading into a readiness.
 // A finished, stalled or freshly started session and one waiting on input at a turn end are ready.
 // So is one busy only on background work.
-// All of these are ready provided no turn start is unmatched and the box, where one is read, is blank.
+// All of these are ready provided no turn start is unmatched and the box is read and blank.
 // A running turn, a question awaiting an answer and a dead process are held.
-// So are a pane too short, a pane with no input box for an engine that reads one, and a draft in the box.
+// So are a pane too short, a pane with no input box, and a draft in the box.
 // An unmatched turn start is held as well.
 // An unknown state is neither ready nor held.
 // Each state that can be ready sets noTurn and turnEndedAt when no turn start is unmatched, even in a held reading:
@@ -153,11 +138,11 @@ func judgeReadiness(state SessionState, unmatched bool, box boxReading) readines
 	switch {
 	case box.tooShort:
 		return readiness{reason: readinessReasonPaneTooShort, noTurn: noTurn, turnEndedAt: turnEndedAt}
-	case box.reader && !box.read:
+	case !box.read:
 		return readiness{reason: readinessReasonNoInputBox, noTurn: noTurn, turnEndedAt: turnEndedAt}
 	case unmatched:
 		return readiness{reason: "a turn start has no turn end"}
-	case box.read && strings.TrimSpace(box.text) != "":
+	case strings.TrimSpace(box.text) != "":
 		draft := strings.TrimSpace(box.text)
 		return readiness{reason: fmt.Sprintf("the input box holds a draft: %q", draft), draft: draft, noTurn: noTurn, turnEndedAt: turnEndedAt}
 	}
@@ -184,7 +169,7 @@ func readinessState(rs RunState, engine Engine, now time.Time) SessionState {
 // So does the pane reading idle for turnStartIdleOverride.
 // A released turn start does not count as a running turn.
 // A turn start the engine reads in flight is not released by the idle pane.
-func sessionReadiness(sc sendContext, cycler SessionCycler, hold *turnStartHold, capture string) readiness {
+func sessionReadiness(sc sendContext, hold *turnStartHold, capture string) readiness {
 	if sc.recordless {
 		return judgeReadiness(SessionState{Name: SessionUnknown, Cause: sessionCauseNoRunRecord}, false, boxReading{})
 	}
@@ -196,7 +181,7 @@ func sessionReadiness(sc sendContext, cycler SessionCycler, hold *turnStartHold,
 
 	unmatched := false
 	if turnStart, restarted, found := unmatchedTurnStart(sc.engine, sc.eventsPath); found {
-		paneIdle := sc.engine.Startup(capture) == StartupReady && cycler.IdleSession(capture)
+		paneIdle := sc.engine.Startup(capture) == StartupReady && sc.engine.IdleSession(capture)
 		unmatched = hold.holds(sc.engine, turnStart, restarted, paneIdle, now)
 		if !unmatched && state.Name == SessionBusy && state.Cause == SessionCauseTurn {
 			state = SessionState{Name: SessionIdleStalled, Cause: sessionCauseReleasedTurn, Since: state.Since}

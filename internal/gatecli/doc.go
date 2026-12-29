@@ -100,11 +100,8 @@
 // Every tier run's record lists the memory guard's kills in it under `guard_kills`, whatever their cause.
 // Each entry names the killed test binary, its pid, package directory and test filter.
 // It also gives the memory the killed tree held and whether other load drove the kill.
-// A call closes with `gateslot.RunnerCrashLine` when every failed run of it crashed so.
-// It closes with `gateslot.MemoryPressureLine` instead when the guard stopped one of them so twice,
-// and every other failed run crashed or was stopped so too.
-// Either needs no failing test, failed build or lint finding beside those runs;
-// the line tells a runtime's crash or a full memory limit from a failing test.
+// A call that failed closes with one line saying so when none of its failures judged the code.
+// `closingLine` chooses the line, which tells a runtime's crash or a full memory limit from a failing test.
 // Bound: one rerun per tier run, and a test that aborts its own runner is reported as a crash, not a failing test.
 // The shared build gets the same one rerun after such a crash, and its rerun's verdict is the build's.
 // The budget re-run of the Package time budget section is a run of its own, after the run whose verdict stands.
@@ -164,12 +161,8 @@
 // In a hub's worktree the pool keeps those builds, and unchanged source gets an earlier one back.
 // The verb then exports `gateslot.PrebuiltLymEnv`.
 // A failed run whose binary is gone once its commands end prints and logs `gateslot.PrebuiltLostNoticeLine`.
-// Such a run judged no code and stops no `--stop-on-fail` call.
-// A call in which no failed run judged the code closes with `gateslot.PrebuiltLostLine` when one lost its binary so.
-// A farm fault among them closes the call with `gateslot.FarmFaultLine` instead.
-// Failing that, a memory pressure stop among them closes it with its own line.
-// The prebuilt-lost line marks a call that judged no code.
-// It builds only when a test it runs may use the binary.
+// Such a run judged no code, which `closingLine` counts, and it stops no `--stop-on-fail` call.
+// The tier builds only when a test it runs may use the binary.
 // A command that takes no targets runs whole, so it always builds.
 // For one that takes targets, that is so when a targeted package's test file imports `internal/testkit/lymbin`.
 // It is also so when the kit's own directory is targeted, or when a target is a `...` pattern or no directory.

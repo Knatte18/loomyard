@@ -162,7 +162,7 @@ func planFindingsHaveBlocking(findings []planglyph.Finding) bool {
 
 // validatePlanCmd builds the `validate-plan` subcommand:
 // the standalone form of the checks the Plan-Write, twill Plan-Write and Plan-Burler-Fix gates run, for use before handoff.
-// It also runs the plan-unapproved approval check, which no gate runs.
+// Its --require-approved mode instead runs the plan-format checks with the plan-unapproved check, which no gate runs.
 func (c *loomCLI) validatePlanCmd() *cobra.Command {
 	var requireApproved, overlay, lensReview bool
 	var part string
@@ -176,10 +176,13 @@ func (c *loomCLI) validatePlanCmd() *cobra.Command {
 It parses the worktree's plan and checks it in one of five modes.
 Informational findings stand under their own key, even on success.
 
-No flag: the format-only check set Plan-Write's and Plan-Burler-Fix's own gate
+No flag: the check set Plan-Write's and Plan-Burler-Fix's own gate
 runs. Cards of batches Weaver's
 run record holds done are history, and their tree-dependent checks are skipped.
---require-approved: the same set plus the plan-unapproved check no gate runs.
+--require-approved: the plan-format checks plus the plan-unapproved check no
+gate runs. It leaves out the other checks of the no-flag mode, such as those
+against the run's records, the decision record and the hub's config, so a plan
+it passes can still fail the no-flag mode.
 --lens-review: the no-flag checks plus a check that lens-review.md holds a
 recorded lens review.
 
@@ -300,7 +303,7 @@ Example:
 		},
 	}
 
-	cmd.Flags().BoolVar(&requireApproved, "require-approved", false, "also run the plan-unapproved approval check, the one check no gate runs -- this flag is the sole way to reach it standalone")
+	cmd.Flags().BoolVar(&requireApproved, "require-approved", false, "run the plan-format checks plus the plan-unapproved approval check, which no gate runs, and leave out the no-flag mode's other checks, such as those against the run's records, the decision record and the hub's config")
 	cmd.Flags().BoolVar(&lensReview, "lens-review", false, "run the flag-less check set plus the check that the plan directory's lens-review.md holds a recorded lens review, as a twill Plan-Write run's own gate does")
 	cmd.Flags().BoolVar(&overlay, "overlay", false, "run the no-flag check set over the plan with the proposed plan file contents on stdin (one JSON object, file name to full content) laid over it, in memory, writing nothing")
 	cmd.Flags().StringVar(&part, "part", "", "check the named part's plan in the parts directory, as a part writer's own gate does; only on a run whose recipe has a Parts-Plan-Write row")

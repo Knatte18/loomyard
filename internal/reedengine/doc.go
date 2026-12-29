@@ -227,7 +227,8 @@
 // They are the server-global @lym_sync_status and @lym_farm_status.
 // They are also each session's @lym_slack_state and @lym_autonomy_state.
 // The bar only draws those options and runs no `#()` job, so a redraw starts no process.
-// The farm field says whether the hub's farm is up, the prime's beam.gate_host and the farm machine's throttle;
+// The farm field says whether the hub's farm is up, the prime's beam.gate_host,
+// and the throttle of a farm machine paired with this machine;
 // a click on it runs `lym gate farm throttle on`, or `off` while the field shows the throttle.
 // A click on a toggle writes the bar signal BarSignalFileName.
 // So does a change of a farm machine's throttle, in every hub of this machine's record of hubs.
