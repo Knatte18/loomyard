@@ -45,20 +45,20 @@ Agents do only the work that needs judgment, such as writing a plan or reviewing
 
 LoomYard writes a lot down: the decisions, the plans, the reviews and where each run stands.
 None of it goes into your project's branches.
-It goes into a second repository, the **weft**, which rides piggyback on your project.
+It goes into a second repository, the **records repository**, which rides piggyback on your project.
 
-![The weft rides piggyback on your project.
+![The records repository rides piggyback on your project.
 Your project's repository holds the code or the text, on the branches main, task-1 and task-2.
-The weft holds decisions, plans, reviews and each run's state, on the branches main-weft, task-1-weft and task-2-weft.
-Each branch LoomYard works on has a twin in the weft, and the two are checked out side by side.
-The weft is a repository of its own.
-It can also lie inside your project's repository,
+The records repository holds decisions, plans, reviews and each run's state,
+on a twin of main, a twin of task-1 and a twin of task-2.
+Each branch LoomYard works on has a twin there, and the two are checked out side by side.
+The records can also lie inside your project's repository,
 out of sight of its branches and tags.](docs/architecture/figures/repositories.svg)
 
-- **A twin for each branch LoomYard works on.** The branch `task-1` in your project has `task-1-weft` in the weft.
+- **A twin for each branch LoomYard works on.** The branch `task-1` in your project has a twin among the records.
 - **Side by side.** The two are checked out beside each other, and `lym` handles them as one repository.
-- **No second repository to spare?** The weft can lie inside your project's own, under `refs/lym/`.
-  GitHub's branch and tag lists do not show it there.
+- **No second repository to spare?** The records can lie inside your project's own, under `refs/lym/`.
+  GitHub's branch and tag lists do not show them there.
 
 [Getting started](docs/guides/getting-started.md#build-and-make-a-hub) tells how to set up either.
 

@@ -13,7 +13,7 @@
     </style>
   </defs>
   <rect x="1" y="1" width="878" height="428" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
-  <text x="30" y="40" class="title">The weft rides piggyback on your project</text>
+  <text x="30" y="40" class="title">The records repository rides piggyback on your project</text>
 
   <rect x="30" y="64" width="350" height="262" rx="4" class="group"/>
   <text x="205" y="94" class="name mid">Your project's repository</text>
@@ -26,20 +26,19 @@
   <text x="205" y="282" class="mid">task-2</text>
 
   <rect x="500" y="64" width="350" height="262" rx="4" class="group"/>
-  <text x="675" y="94" class="name mid">The weft</text>
+  <text x="675" y="94" class="name mid">The records repository</text>
   <text x="675" y="116" class="small mid">decisions, plans, reviews and each run's state</text>
   <rect x="530" y="134" width="290" height="46" rx="2" class="paper"/>
-  <text x="675" y="162" class="mid">main-weft</text>
+  <text x="675" y="162" class="mid">the twin of main</text>
   <rect x="530" y="194" width="290" height="46" rx="2" class="paper"/>
-  <text x="675" y="222" class="mid">task-1-weft</text>
+  <text x="675" y="222" class="mid">the twin of task-1</text>
   <rect x="530" y="254" width="290" height="46" rx="2" class="paper"/>
-  <text x="675" y="282" class="mid">task-2-weft</text>
+  <text x="675" y="282" class="mid">the twin of task-2</text>
 
   <path d="M357,157 H523" class="line"/>
   <path d="M357,217 H523" class="line"/>
   <path d="M357,277 H523" class="line"/>
 
-  <text x="30" y="362">Each branch LoomYard works on has a twin in the weft, and the two are checked out side by side.</text>
-  <text x="30" y="386" class="small">The weft is a repository of its own.</text>
-  <text x="30" y="408" class="small">It can also lie inside your project's repository, out of sight of its branches and tags.</text>
+  <text x="30" y="362">Each branch LoomYard works on has a twin there, and the two are checked out side by side.</text>
+  <text x="30" y="388" class="small">The records can also lie inside your project's repository, out of sight of its branches and tags.</text>
 </svg>
