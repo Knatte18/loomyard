@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -87,7 +88,7 @@ Run it from the anchor of any worktree of the hub.`,
 			return output.Ok(out, map[string]any{"slug": slug, "status": boardengine.StatusDraft})
 		}),
 	}
-	cmd.Flags().StringVar(&slug, "slug", "rewrite", "slug of the task, one the board does not hold")
+	cmd.Flags().StringVar(&slug, "slug", "rewrite", "slug of the task, one the board does not hold and a pair may take")
 	return cmd
 }
 
@@ -107,11 +108,10 @@ func fileTask(ctx context.Context, slug string) error {
 	if err != nil {
 		return fmt.Errorf("render stencil %q: %w", taskStencil, err)
 	}
-	config, err := boardengine.HubConfig(location.HubPath)
+	config, err := hubboard.SessionConfig(location)
 	if err != nil {
 		return err
 	}
-	config.StrandName = os.Getenv(agentname.StrandNameEnv)
 	board := boardengine.New(config)
 	if _, taken, err := board.GetTask(slug); err != nil {
 		return err

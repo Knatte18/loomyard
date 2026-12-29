@@ -3,13 +3,11 @@
 package reviewcli
 
 import (
-	"os"
-
 	"github.com/spf13/cobra"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -55,7 +53,7 @@ sooner, run "lym batten cancel <slug> --remove" while its agent works, or
 It runs anywhere in the hub and refuses, each naming its way forward:
   - a pull request that is closed, merged or from a fork
   - a branch origin lacks, or one the hub holds a local copy of
-  - a slug the board already holds
+  - a slug the board already holds, or one no pair may take
 
 Example:
   lym review hanf/login --slug login-review`,
@@ -70,11 +68,10 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
-			config, err := boardengine.HubConfig(prime.HubPath)
+			config, err := hubboard.SessionConfig(prime)
 			if err != nil {
 				return fail(err)
 			}
-			config.StrandName = os.Getenv(agentname.StrandNameEnv)
 			req.Target = args[0]
 			filed, err := reviewtask.File(ctx, req, reviewtask.HubDeps(prime, boardengine.New(config)))
 			if err != nil {

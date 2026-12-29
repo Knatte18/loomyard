@@ -95,6 +95,10 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 		t.Errorf("the body names no coordinator text:\n%s", filed.Body)
 	}
 	envelope.RequireErr(t, run(h.PrimeWorktree(), "new"), "--slug")
+	// A configured junction name may name no pair, so the board refuses a new task of that slug.
+	hubforge.SeedFabricConfig(t, h, "pathspec: notes\n")
+	envelope.RequireErr(t, run(h.PrimeWorktree(), "new", "--slug", "notes"), "reserved for lym hub geometry")
+	hubforge.SeedFabricConfig(t, h, "pathspec: \"\"\n")
 
 	worktree := h.PairCodeWorktree(hubforge.TemplatePairSlug)
 	long := strings.Repeat("// One more line.\n", 6)
