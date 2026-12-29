@@ -69,6 +69,7 @@ Between the steps lym checks what came out.](figures/one-task.svg)
 - This is the longest way a task can go, the `tapestry` recipe.
 - By default a task takes a [shorter recipe](../guides/how-a-task-runs.md#recipes),
   where one agent makes the change without a plan.
+- The orch does not choose `tapestry` itself: it takes a big task in several runs instead.
 
 ## lymnet, your machines together
 
@@ -108,7 +109,7 @@ Once Slack is set up, each orch gets a channel of its own when you turn on its s
 What you write there counts as if typed at the machine, and tells the orch that you are away.
 Between two of your machines, mail between the orchs goes first over the link between the machines.
 Slack carries it when there is no link, or when the link has not delivered it in two minutes,
-and only once you have approved each machine for the other in Slack.](figures/slack.svg)
+and only once you have approved each machine for the other in Slack and both orchs have their slack button on.](figures/slack.svg)
 
 Slack is optional.
 [The Slack app](../guides/slack-app.md) tells how to set it up and how to pair two machines.
@@ -116,7 +117,7 @@ Slack is optional.
 ## The review rounds
 
 ![A loop of three agents, none of whom wrote the work.
-They go over the decisions, the plan and the code.
+The decisions, the plan and the code each go through it.
 A fresh reviewer looks for faults, a fresh fixer mends what was found, and a judge decides whether another round is needed.
 If yes, a new round starts with a new reviewer and fixer; if no, the task goes to its next step.
 You set how many rounds there may be.
@@ -139,7 +140,7 @@ and lym has the result tried against each check of the goal.
 While the goal is not reached, new tasks are made for what is missing.
 Once it is reached, you decide when it lands on main.
 The project also stops for you when a limit of the budget is reached, with a report,
-and when a step needs you, such as a login: it goes on once you have taken it and closed its note.](figures/project-goal.svg)
+and when a step needs you, such as a login: it goes on once you have taken it and closed its note on the board.](figures/project-goal.svg)
 
 - A project here is several tasks on the board that belong together.
 - With a goal you have approved, it works on a branch of its own, and by itself unless you choose a lower level.

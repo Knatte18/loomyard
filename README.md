@@ -32,16 +32,14 @@ It decides what happens next, keeps the state, lands the changes and checks what
 Agents do only the work that needs judgment, such as writing a plan or reviewing a change, and each gets a narrow job.
 
 - **Written plans.** A big task gets a plan of small cards that later steps read.
-  In the five languages above, `lym` rejects a card that names a function
-  neither the code has nor the plan has created by then.
+  Once your project is set up for one of the five languages above,
+  `lym` rejects a card that names a function that is neither in the code nor made by the plan.
 - **Fresh reviewers.** Each review round starts a fresh session, never the one that wrote the work.
 - **Separate checkouts.** Each task works in its own copy of the code.
   A task that overlaps a running one can wait for it: the orch sets that on the board.
 - **Runs that survive a crash.** The steps are fixed and recorded, so a stopped run goes on where it was.
-- **Tests spread over your machines.** Once you turn on the [gate farm](#your-machines-together),
-  tests usually run where they should finish first.
-- **Mail between your machines.** The orch on one machine can write to the orch on another,
-  over a link between the machines or over Slack.
+- **Tests spread over your machines.** The [gate farm](#your-machines-together) can run them on other machines of yours.
+- **Mail between your machines.** The orch on one machine can write to the orch on another.
 - **State in git.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
 ## Two repositories that move as one
@@ -83,7 +81,7 @@ A long-lived branch that several tasks land into, a **beam**, can get an orch of
 ## From a task to a landed change
 
 You describe a task to the orch, which files it on the **board**, the project's list of tasks.
-When you release it, a background program starts a **run**, which takes the task through fixed steps.
+When you tell the orch to start it, `lym` starts a **run**, which takes the task through fixed steps.
 The run works on its own until it lands, stops or waits for you.
 
 ![An example with an invented task, “Add export to CSV”, step by step.
@@ -112,19 +110,19 @@ A task usually lands in one of two ways, once its tests pass and any review is d
 - **Straight into main**, or into the branch the task started from.
   You can choose this unless GitHub's rules require a pull request.
 
-The figure shows the longest way.
-By default a task takes a shorter one, where a single agent makes the change without a plan.
-Other [recipes](docs/guides/how-a-task-runs.md#recipes), the lists of steps a run can take,
-settle a design without writing code, split a big idea into tasks,
-or run a part of the program for real and mend what breaks.
+The CSV example shows every step in one run.
+By default a task takes a shorter way, where a single agent makes the change without a plan.
+The orch takes a big task in several runs instead:
+one settles the design, one splits it into smaller tasks, and each of those gets a run of its own.
+[Recipes](docs/guides/how-a-task-runs.md#recipes) are the lists of steps a run can take.
 
 ## How much it does without you
 
 - **When a run stops,** `lym` and the orch settle what they can, and the rest comes to you.
 - **You choose how much it does by itself.** [Autonomy](docs/architecture/overview.md#autonomy) is off at first.
   With it on, bugs and improvements noted on the board are made into tasks and started without you.
-  A new feature still waits for you, unless it belongs to a goal you approved.
-- **A group of tasks can work towards a goal.** The board calls such a group a project.
+  A new feature still waits for your yes.
+- **A group of tasks can work towards a goal.** The board calls such a group a project, inside your own project.
   You approve the goal, the checks that tell when it is reached, and a budget.
 
 ![An example with an invented game.
@@ -135,7 +133,7 @@ and lym has the result tried against each check of the goal.
 While the goal is not reached, new tasks are made for what is missing.
 Once it is reached, you decide when it lands on main.
 The project also stops for you when a limit of the budget is reached, with a report,
-and when a step needs you, such as a login: it goes on once you have taken it and closed its note.](docs/architecture/figures/project-goal.svg)
+and when a step needs you, such as a login: it goes on once you have taken it and closed its note on the board.](docs/architecture/figures/project-goal.svg)
 
 ## Your machines together
 
@@ -165,7 +163,7 @@ Once Slack is set up, each orch gets a channel of its own when you turn on its s
 What you write there counts as if typed at the machine, and tells the orch that you are away.
 Between two of your machines, mail between the orchs goes first over the link between the machines.
 Slack carries it when there is no link, or when the link has not delivered it in two minutes,
-and only once you have approved each machine for the other in Slack.](docs/architecture/figures/slack.svg)
+and only once you have approved each machine for the other in Slack and both orchs have their slack button on.](docs/architecture/figures/slack.svg)
 
 ## More of what it does
 
@@ -176,8 +174,7 @@ and only once you have approved each machine for the other in Slack.](docs/archi
   A limit on how many run at once keeps the machine usable.
 - **Regression checks.** A command you choose can record how the program behaves before a change and after it,
   and each difference is judged against what the task was meant to change.
-- **Beams.** A group of tasks can get a long-lived branch of its own, a beam.
-  The tasks land there, and the beam lands as one unit, usually on main.
+- **Beams.** Tasks that belong together can land in a beam first, and the beam lands as one unit, usually on main.
 - **Moving between machines.** Another of your machines can take over the work, runs included.
 - **Sessions you can open.** Every agent runs in an ordinary terminal session, so you can look in and write to it.
 - **An orch that keeps going.** `lym` clears or shortens the orch's context before it fills up.
@@ -187,7 +184,9 @@ and only once you have approved each machine for the other in Slack.](docs/archi
 1. Follow [Getting started](docs/guides/getting-started.md) to build `lym` and set it up for your project.
 2. Run `lym s` in `<hub>/<project>`, the checkout of your project that step 1 makes inside a new folder, the hub.
    It starts the orch and shows it in your terminal.
-3. Tell the orch what you want done. It takes it from there.
+3. Ask the orch to set up your project's [language and tests](docs/languages/README.md).
+   Until that is done, `lym` runs no tests before a task lands.
+4. Tell the orch what you want done. It takes it from there.
 
 ## Read more
 

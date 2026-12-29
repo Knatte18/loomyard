@@ -104,7 +104,10 @@ cd <hub>/<project>
 lym s                                # adopt the prime if another machine owns it, bring up dobby and orch, then attach
 ```
 
-Tell the orch what you want, or file a task yourself and release it, here with an invented task:
+First ask the orch to set up your project's [language and tests](../languages/README.md).
+Until that is done, `lym` runs no tests before a task lands.
+
+Then tell the orch what you want, or file a task yourself and release it, here with an invented task:
 
 ```bash
 lym board upsert '{"slug":"fix-login","title":"Fix the login redirect","brief":"Redirect loops after logout","kind":"task","labels":["bug"]}'

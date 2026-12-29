@@ -12,7 +12,7 @@ Once Slack is set up, each orch gets a channel of its own when you turn on its s
 What you write there counts as if typed at the machine, and tells the orch that you are away.
 Between two of your machines, mail between the orchs goes first over the link between the machines.
 Slack carries it when there is no link, or when the link has not delivered it in two minutes,
-and only once you have approved each machine for the other in Slack.](../architecture/figures/slack.svg)
+and only once you have approved each machine for the other in Slack and both orchs have their slack button on.](../architecture/figures/slack.svg)
 
 ## Manifest
 

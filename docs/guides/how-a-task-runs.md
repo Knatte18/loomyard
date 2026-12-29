@@ -12,7 +12,7 @@ These agents of a single run also talk with you, each in the run's own window:
 
 | Agent | What it does | How you get it |
 |---|---|---|
-| Interview agent | Asks you what the task should be, before any code. | Ask the orch for a task that interviews you. It sets `motif.discussion.interactive` to `true` for a task whose recipe has a discussion. |
+| Interview agent | Asks you what the task should be, before any code. | Ask the orch for a task that interviews you. It makes a `motif` task with `motif.discussion.interactive` set to `true`; the code comes in later runs. |
 | Sampler agent | Makes the change together with you. | Ask the orch for a task with the recipe `sampler`, and tell the agent when you are done. |
 | Pull request agent | Reads your comments, answers them and mends the change. | It comes with each task's pull request that waits for you; a beam's own pull request has none. Tell it in its window when you have commented. |
 
@@ -27,8 +27,8 @@ The longest recipe, `tapestry`, takes every step:
 1. **Start.** The run gets a checkout of the project, and one beside it for its records.
 2. **Discussion.** An agent writes a decision record: what to do, what was decided and what is left out.
 3. **Plan.** An agent writes small cards.
-   `lym` refuses a card that names code neither the project has nor the plan has created by then,
-   in [the languages it can index](../languages/README.md).
+   When the project is set up for [a language `lym` can index](../languages/README.md),
+   it refuses a card that names code that is neither in the project nor made by the plan.
 4. **Writing.** Fresh agents write the cards in batches, and `lym` runs the tests of each batch.
 5. **Code review.** Fresh agents review the whole change and mend it.
 6. **Landing.** The parent branch is merged in, the tests run again, and the change lands.
@@ -41,14 +41,16 @@ By default the decision record, the plan and the change each go through
 
 A recipe is the list of steps a run takes.
 The orch picks one; `board.default_recipe` holds for a task that names none, and is `darn` unless you change it.
+A big task it takes in several runs:
+`motif` settles the design, `raddle` splits it into parts, and each part runs as `darn` or `arras`.
 
 | Recipe | For |
 |---|---|
 | `darn` | A change one agent can make, test and commit, with no plan. |
-| `tapestry` | A task big enough to need a discussion and a plan. |
+| `tapestry` | A discussion, a plan and the code in one run. The orch never picks it: name it yourself with `lym board upsert`. |
 | `motif` | A discussion alone. It ends in a decision record on the board, a **Sketch**, and no code. |
 | `raddle` | Splitting a Sketch into tasks. The orch approves the split, unless `loom.raddle.auto_approve` is on. |
-| `arras` | A task whose decision record is ready: `tapestry` without the discussion. |
+| `arras` | A part that `raddle` split off and that needs a plan. Its decision record is ready, so it is `tapestry` without the discussion. |
 | `sampler` | A change you make together with an agent, or a review of someone else's branch. Fresh agents review it only when `sampler.code_review` is on. |
 | `hardener` | Running a part of the program for real, round after round, and mending what breaks. |
 

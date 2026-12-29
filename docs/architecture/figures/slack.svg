@@ -73,5 +73,6 @@
   <text x="440" y="555" class="small mid">not delivered the mail in two minutes</text>
 
   <use href="#person" x="54" y="592"/>
-  <text x="78" y="597">Slack carries it only once you have paired the two: there you approve each machine for the other.</text>
+  <text x="78" y="589">Slack carries it only once you have paired the two, approving each machine for the other,</text>
+  <text x="78" y="611">and while both orchs have their slack button on.</text>
 </svg>
