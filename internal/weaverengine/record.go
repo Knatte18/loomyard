@@ -22,6 +22,8 @@ const (
 	outcomeFailed      = "failed"
 	outcomeLost        = "lost"
 	outcomeNeedsParent = "needs_parent"
+	// outcomeUnjudged marks an attempt whose batch gate judged no code, so the attempt's work stands unjudged.
+	outcomeUnjudged = "unjudged"
 	// outcomeFault marks an attempt whose end Weaver could not judge, since a check or a write of its own failed.
 	outcomeFault = "fault"
 )
@@ -110,6 +112,8 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 		out = recordOutcome{Outcome: outcomeNeedsParent, Cause: in.Verdict.Need}
 		in.Record.Status = runplan.DigestStatusWaiting
 		in.Attempt.DriftGateFailed = in.Verdict.DriftGateFailed
+	case verdictUnjudged:
+		out = recordOutcome{Outcome: outcomeUnjudged, Cause: in.Verdict.Cause}
 	default:
 		return recordOutcome{}, fmt.Errorf("weaver: attempt %d of batch %s ended with unknown verdict %q", in.Attempt.Number, in.Label, in.Verdict.Kind)
 	}

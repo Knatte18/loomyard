@@ -71,7 +71,8 @@ type circlingDeps struct {
 	latestRound func(subdir string) (int, error)
 	// escalationPending reports whether the latest round at subdir carries an escalation no decision has answered.
 	escalationPending func(subdir string) (bool, error)
-	// hardCap returns the row's resolved hard cap, 0 meaning none, and the way forward that raises it.
+	// hardCap returns the hard cap the row's current review generation runs under, 0 meaning none,
+	// and the way forward that raises it.
 	hardCap func(row string) (hardCap int, raise string, err error)
 	// grantedHardCap returns hardCap as the segment's hard-cap grant at subdir raises it, hardCap without a grant.
 	grantedHardCap func(subdir string, hardCap int) (int, error)
@@ -198,7 +199,7 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 			}
 			// A round with no open escalation, or a malformed one, falls through to record, whose refusal names the way forward.
 			if pending {
-				return refuse("round %d at %s is at or past its perch's hard cap %d, so no review round runs past it; way forward: run `lym loom circling accept %s`, or raise the hard cap: %s, then run `lym loom circling continue %s`", latest, st.CurrentProducer, grantedCap, slug, raise, slug)
+				return refuse("round %d at %s is at or past the hard cap %d of its review generation, so no review round runs past it; way forward: run `lym loom circling accept %s`, or raise the hard cap: %s, then run `lym loom circling continue %s`", latest, st.CurrentProducer, grantedCap, slug, raise, slug)
 			}
 		}
 	}
@@ -591,14 +592,51 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// perchHardCap returns the hard cap of the Bouncer row's perch and the way forward that raises it.
+// perchHardCap returns the hard cap the Bouncer row's current review generation runs under,
+// and the way forward that raises it.
+// In a generation that reviews an amendment, the amendment allowance can lower the perch's configured cap,
+// and the way forward then raises the allowance, with the configured cap too where both hold the same round.
+func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, error) {
+	hardCap, raise, err := configuredHardCap(location, recipe, row)
+	if err != nil {
+		return 0, "", err
+	}
+	subdir, isBouncer, err := loomrecipe.BouncerRunSubdir(row)
+	if err != nil {
+		return 0, "", err
+	}
+	if !isBouncer || !shedadapters.IsAmendment(filepath.Join(loomengine.LoomReviewsDir(location), subdir)) {
+		return hardCap, raise, nil
+	}
+	dirs := fabricengine.ConfigDirs(location)
+	cfg, err := loomengine.LoadConfig(dirs, "loom")
+	if err != nil {
+		return 0, "", err
+	}
+	allowance := cfg.Review.AmendMaxBounces
+	amendmentCap := shedadapters.AmendmentHardCap(hardCap, allowance)
+	if amendmentCap <= allowance {
+		return amendmentCap, raise, nil
+	}
+	raiseAllowance, err := reviewbudget.Route(dirs, loomengine.ConfigSpec(), reviewbudget.RunAmendKey)
+	if err != nil {
+		return 0, "", err
+	}
+	raiseAllowance += "; an amendment's cap is one past that value"
+	if amendmentCap == hardCap {
+		raiseAllowance += "; and " + raise
+	}
+	return amendmentCap, raiseAllowance, nil
+}
+
+// configuredHardCap returns the hard cap the config gives the Bouncer row's perch and the way forward that raises it.
 // Every perch's cap is in loom.yaml, a darn run's Code-Review perch's included, except the plan and discussion perches'.
 // The plan perch's cap is arras.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
 // The discussion perch's cap is motif.discussion.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
 // The Code-Review cap of a run of recipe is that of the run profile the task's risk level picks, where it sets one,
 // and the way forward then raises it in that profile.
 // The Harden-Bouncer row's cap is hardener.hard_max_bounces.
-func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, error) {
+func configuredHardCap(location *lymcwd.Location, recipe, row string) (int, string, error) {
 	if row == loomshed.NameHardenBouncer {
 		return hardenHardCap(location)
 	}
@@ -737,8 +775,9 @@ Example:
 
 It records the parent's decision on an escalated round of any cause. On resume the Bouncer sends the segment back for another round. It runs one more
 round only below the perch's hard cap, which a granted extra round raises to one past the granted round in the generation that granted it, and is refused at or past it, where
-"accept" or raising the hard cap is the way forward. It resumes nothing
-itself: run "lym loom resume" in the task worktree.
+"accept" or raising the hard cap is the way forward. In a review of an
+amendment the cap is at most one past loom.review.amend_max_bounces. It resumes
+nothing itself: run "lym loom resume" in the task worktree.
 
 --in-scope <finding-id> (repeatable) answers a decision escalation by ruling
 a finding of the round's review in scope: a decision-class finding, or a design

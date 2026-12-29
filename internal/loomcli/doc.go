@@ -51,7 +51,8 @@
 // It has no plan, no review round and no reroute edge.
 // Its Finalize halts, behind its own prefix, while an open member or a pair forked from the beam still works.
 //
-// `decision add`, `replace` and `store` copy the committed record onto the board entry, never a beam's project record.
+// `decision add`, `replace`, `rule` and `store` copy the committed record onto the board entry.
+// None copies a beam's project record.
 // A failed copy is reported as `record_store_error` and never fails the verb.
 // `decisionCallerRefusal` is the caller rule of `decision add` and `decision replace`:
 // an orch on the run's beam chain, the run's own arbiter with `--by arbiter`,
@@ -158,7 +159,8 @@
 // Changes that a lym update alone made send no notice.
 // `lym stencil changed <slug>` prints the list in either case.
 // A failed compare never fails the verb.
-// `lym loom circling continue` refuses at or past the perch's hard cap, naming `circling accept` or raising the cap.
+// `lym loom circling continue` refuses at or past the review generation's hard cap.
+// The refusal names `circling accept` or raising the cap.
 // Its `--in-scope <finding-id>` rules in scope a finding of a decision escalation that the parent rules on:
 // a decision-class finding, or a design finding the round's fixer handed over.
 // The next round then carries it as fixer work; any other cause, and an id naming no such finding, is refused.
@@ -489,6 +491,6 @@
 // # Settlement events
 //
 // The verbs that settle a run's stop record one event in the hub's event record once their effect is done:
-// `circling continue` and `accept`, `decision add` and `replace`, `resume` and `goto`.
+// `circling continue` and `accept`, `decision add`, `replace` and `rule`, `resume` and `goto`.
 // Each but `decision add`, whose `--rationale` is the why, takes `--why` for the reason recorded with it.
 package loomcli

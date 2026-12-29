@@ -37,6 +37,8 @@ func TestVerifyGate_TerminalOnlyWhenNoTestJudgedTheCode(t *testing.T) {
 	}{
 		{name: "a runner crash line is terminal", log: gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)"), exit: "134", farmLimit: time.Hour, wantTerminal: true, wantFindings: "tier1 (exit 134, SIGABRT)", wantRuns: 1},
 		{name: "a missing toolchain line is terminal", log: "lym gate test: missing toolchain: build of rust (exit 127, cargo not found); way forward: install it", exit: "127", farmLimit: time.Hour, wantTerminal: true, wantFindings: "build of rust (exit 127, cargo not found)", wantRuns: 1},
+		{name: "a gate call that ended on its own error is terminal", log: `{"error":"the farm on septim takes no run of this hub","ok":false}`, exit: "1", farmLimit: time.Hour, wantTerminal: true, wantFindings: "the farm on septim takes no run of this hub", wantRuns: 1},
+		{name: "a gate call that refused its scope is not terminal", log: `{"error":"no such package","ok":false,"scope_refused":true}`, exit: "1", farmLimit: time.Hour, wantFindings: "no such package", wantRuns: 1},
 		{name: "a plain failure is not terminal", log: "FAIL", exit: "3", farmLimit: time.Hour, wantFindings: "exit code 3", wantRuns: 1},
 		{name: "a farm that takes runs again within the limit is waited out", log: farmFault, exit: "1", farmLimit: time.Hour, farmBackAfter: 2, wantPassed: true, wantWaited: 6 * time.Minute, wantRuns: 3},
 		{name: "a farm that gives no verdict past the limit is terminal", log: farmFault, exit: "1", farmLimit: 5 * time.Minute, wantTerminal: true, wantFindings: "tier1 (not run)", wantWaited: 5 * time.Minute, wantRuns: 3},

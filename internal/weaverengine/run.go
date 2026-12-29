@@ -400,7 +400,7 @@ func checkDoneCardsUnedited(deps RunDeps, plan *planparser.Plan, st *State) erro
 // runBatch runs the attempts of one begun batch from startRung until it records done or the run must stop.
 // A failed attempt climbs to the next rung, and a failure on the last rung stops the row.
 // A lost attempt is retried once on its rung, counted from the batch's latest re-entry attempt, and the next loss climbs.
-// A NEEDS_PARENT report stops the row at once.
+// A NEEDS_PARENT report stops the row at once, and so does a batch gate that judged no code.
 // An attempt that does not record done has its strand stopped after its outcome is recorded.
 // A failed stop of that strand stops the row with the kind the attempt's outcome names.
 // reentry marks the call's first attempt as a re-entry's.
@@ -455,7 +455,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			left := slices.DeleteFunc(slices.Clone(prior.Uncommitted), func(path string) bool { return !slices.Contains(dirty, path) })
 			uncommitted = strings.Join(left, "\n")
 			switch prior.Outcome {
-			case outcomeFailed, outcomeLost, outcomeFault:
+			case outcomeFailed, outcomeLost, outcomeFault, outcomeUnjudged:
 				failureDigest = fmt.Sprintf("Attempt %d, on rung %d, ended %s: %s", prior.Number, prior.Rung+1, prior.Outcome, prior.Cause)
 			case outcomeNeedsParent:
 				if failureDigest, err = parentStepDigest(deps, st.Stop, prior); err != nil {
@@ -493,7 +493,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		if err != nil {
 			return batchEnd{}, err
 		}
-		gateSpec, unmerged, err := batchGateSpec(deps, batch.Cards, reportPath)
+		gateSpec, notes, err := batchGateSpec(deps, batch.Cards, reportPath)
 		if err != nil {
 			return batchEnd{}, err
 		}
@@ -534,7 +534,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 				return batchEnd{}, errors.Join(err, stopAttempt(deps.Runner, attempt.StrandGUID))
 			}
 			result, waitErr := run.Wait()
-			verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate, unmerged.note)
+			verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate, *notes)
 		}
 
 		current, reparseErr := plan.Reparse()
@@ -633,6 +633,7 @@ func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 
 // nextAttemptRung judges what follows an attempt that ended with outcome without recording its batch done.
 // A needs-parent attempt stops the row.
+// So does an unjudged one, as a batch stop, since no stronger model mends a gate that judged no code.
 // A lost attempt retries on its own rung until the rung's lost allowance is spent, and any other ending climbs.
 // A fault attempt retries on its own rung with no allowance, since the fault says nothing of the model.
 // A climb past the last rung stops the row.
@@ -641,6 +642,8 @@ func nextAttemptRung(deps RunDeps, st *State, number int, attempt *AttemptState,
 	switch outcome {
 	case outcomeNeedsParent:
 		return attempt.Rung, stopKindNeedsParent
+	case outcomeUnjudged:
+		return attempt.Rung, stopKindBatch
 	case outcomeFault:
 		return attempt.Rung, ""
 	case outcomeLost:

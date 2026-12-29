@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
 // stopFirstBatch runs fx until its first batch stops on the last rung after three failed attempts.
@@ -42,7 +43,7 @@ func TestRun_Reentry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("PassingStoppedBatchIsRecordedDoneWithNoSpawnAlsoAfterAPendingCardIsEdited", func(t *testing.T) {
+	t.Run("StoppedBatchIsRecordedDoneWithNoSpawnOnceItsGateJudgesAndPassesAlsoAfterAPendingCardIsEdited", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one", "two")
 		stopFirstBatch(t, fx)
@@ -56,6 +57,25 @@ func TestRun_Reentry(t *testing.T) {
 		}
 		_ = card.Close()
 		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true})
+		// The state is that of a crash between an attempt whose gate judged no code and the record of its stop.
+		crashed := fx.loadState()
+		crashed.Stop, crashed.Attempts = nil, crashed.Attempts[:1]
+		crashed.Attempts[0].Outcome, crashed.Attempts[0].Cause = "unjudged", "the farm takes no run"
+		if err := weaverengine.SaveState(fx.deps.Geom.RunDir, fx.deps.Geom.ScratchDir, crashed); err != nil {
+			t.Fatal(err)
+		}
+		rename := runplan.ReportRename{Old: "internal/x#Old", New: "internal/x#New", Reason: "the old name collides"}
+		reported := runplan.Report{Status: runplan.ReportStatusOK, HeadSHA: "abc123", Renames: []runplan.ReportRename{rename}}
+		if err := writeReport(crashed.Attempts[0].ReportPath, &reported); err != nil {
+			t.Fatal(err)
+		}
+		fx.deps.Gate = shuttleengine.GateSpec{{Name: "drift", Attempts: 1, Gate: func() (shuttleengine.GateResult, error) {
+			return shuttleengine.GateResult{Passed: true}, nil
+		}}}
+		requireStuck(t, mustRun(t, fx), "the farm takes no run")
+		fx.verify.scripts = []verifyScript{{rawLog: `{"error":"no gate slot","ok":false}` + "\n"}, {crash: true}}
+		requireStuck(t, mustRun(t, fx), "no gate slot", "way forward: clear that cause")
+		requireStuck(t, mustRun(t, fx), "no test judged the code", "way forward: clear that cause")
 
 		requireDone(t, fx, mustRun(t, fx), 2)
 
@@ -71,8 +91,11 @@ func TestRun_Reentry(t *testing.T) {
 		if first.Digest.HeadSHA == "" || first.Digest.HeadSHA == head {
 			t.Errorf("batch 1 head = %q, HEAD = %q; want the end commit of the repaired batch", first.Digest.HeadSHA, head)
 		}
-		if got := len(fx.verify.calls); got != 2 {
-			t.Errorf("verify calls = %d; want the batch's gate and the plan-level verify", got)
+		if got := first.Digest.Renames; !slices.Equal(got, []runplan.ReportRename{rename}) {
+			t.Errorf("batch 1 renames = %v; want the one the unjudged attempt reported", got)
+		}
+		if got := len(fx.verify.calls); got != 4 {
+			t.Errorf("verify calls = %d; want the batch's gate three times and the plan-level verify", got)
 		}
 	})
 
@@ -105,6 +128,16 @@ func TestRun_Reentry(t *testing.T) {
 		{"RowWithGateEntries", func(fx *runFixture) {
 			fx.deps.Gate = shuttleengine.GateSpec{{Name: "drift", Attempts: 1, Gate: func() (shuttleengine.GateResult, error) {
 				return shuttleengine.GateResult{Passed: true}, nil
+			}}}
+		}},
+		{"UnjudgedStopWithAFailingGateEntry", func(fx *runFixture) {
+			st := fx.loadState()
+			st.Attempts[len(st.Attempts)-1].Outcome = "unjudged"
+			if err := weaverengine.SaveState(fx.deps.Geom.RunDir, fx.deps.Geom.ScratchDir, st); err != nil {
+				fx.t.Fatal(err)
+			}
+			fx.deps.Gate = shuttleengine.GateSpec{{Name: "drift", Attempts: 1, Gate: func() (shuttleengine.GateResult, error) {
+				return shuttleengine.GateResult{Findings: "coverage changed"}, nil
 			}}}
 		}},
 	}

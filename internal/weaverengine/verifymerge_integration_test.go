@@ -58,6 +58,33 @@ func TestRunVerify_OverARealHub(t *testing.T) {
 		return err == nil
 	}
 
+	// requireBatchGateEnd runs a batch gate whose failed call leaves the log at logPath, under an OK report.
+	// A call that judged no code must end the attempt so, and any other must fail it.
+	requireBatchGateEnd := func(name, logPath string, judgedNoCode bool, want []string) {
+		t.Helper()
+		reportPath := filepath.Join(t.TempDir(), "report.yaml")
+		if err := writeReport(reportPath, &runplan.Report{Status: runplan.ReportStatusOK, HeadSHA: gitkit.RevParse(t, task, "HEAD")}); err != nil {
+			t.Fatal(err)
+		}
+		gate, end := weaverengine.BatchGate(deps, "cat '"+filepath.ToSlash(logPath)+"'; exit 1", reportPath)
+		got, err := gate()
+		if err != nil {
+			t.Fatalf("batch gate over %s error = %v; want nil", name, err)
+		}
+		wantKind := "failed"
+		if judgedNoCode {
+			wantKind = "unjudged"
+		}
+		if kind, _ := end(got); got.Passed || got.Terminal != judgedNoCode || kind != wantKind {
+			t.Errorf("batch gate over %s passed = %v, terminal %v, attempt end %q; want a failure with terminal %v and the end %s", name, got.Passed, got.Terminal, kind, judgedNoCode, wantKind)
+		}
+		for _, text := range want {
+			if !strings.Contains(got.Findings, text) {
+				t.Errorf("batch gate over %s findings = %q; want %q in them", name, got.Findings, text)
+			}
+		}
+	}
+
 	// The gate runs in this process over the prime, on a hub that declares no tier.
 	// The comments lint reads Go files only on a hub that lists Go, which the template does not.
 	gateConfig := strings.Replace(gateslot.ConfigTemplate(), "\nlanguages: {}", "\nlanguages: {go: {}}", 1)
@@ -99,7 +126,14 @@ func TestRunVerify_OverARealHub(t *testing.T) {
 				t.Errorf("RunVerify() over the gate key %s findings = %q; want %q in them", tt.gate, findings, want)
 			}
 		}
+
+		requireBatchGateEnd(tt.gate, logPath, tt.halts, tt.want)
 	}
+	crashLog := filepath.Join(t.TempDir(), "crash.log")
+	if err := os.WriteFile(crashLog, []byte(gateslot.RunnerCrashLine("tier0 (exit 134, SIGABRT)")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	requireBatchGateEnd("a runner crash", crashLog, true, []string{"no test judged the code", "tier0 (exit 134, SIGABRT)"})
 
 	// A pass stands for the same call on the same tree only while the gate config the call runs under stands too.
 	ranPath := filepath.Join(t.TempDir(), "ran.txt")

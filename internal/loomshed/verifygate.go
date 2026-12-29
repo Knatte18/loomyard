@@ -95,7 +95,10 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // The run of failed tests alone never waits, since the full command follows it.
 // Every arrival reports the time it waited so, whatever its verdict.
 // An unjudged failure, one where no test judged the code, fails terminally and names the runs at fault.
-// No change the writer makes mends it, so no fixer gets it.
+// So does a gate call that ended on an error of its own before any run failed, and the findings quote that error.
+// So does a command whose shell could not start, and the findings say why.
+// No change the writer makes mends any of these, so no fixer gets it.
+// A call that refused its scope is the exception, since the tree's own code can cause that.
 // A failed command also fails terminally when its only failures are test packages over budget:
 // the time budget, the cost baseline or the test count.
 // The findings name the packages with each finding's measured counts from the log.
@@ -275,7 +278,10 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 				again.Findings = note + again.Findings
 				return again, nil
 			}
-			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged() || res.BudgetOnly()}, nil
+			log, _ := os.ReadFile(res.Log)
+			_, ended := endedCallError(res, log)
+			noShell := !res.TimedOut && res.ExitCode < 0 && res.Detail != ""
+			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged() || res.BudgetOnly() || ended || noShell}, nil
 		}
 	}
 	return func() (shuttleengine.GateResult, error) {
@@ -380,7 +386,16 @@ func commentLintFindings(findings []commentlint.Finding, base string) string {
 	return b.String()
 }
 
-// verifyFailureFindings renders a StatusFailed result with its exit code, timeout, unjudged or budget stop, and log path.
+// endedCallError returns the error the gate call of the failed result res ended on before any run failed.
+// log is the content of res's log.
+// It reports false for a timed-out call and for one that refused its scope, which a change to the tree may mend.
+func endedCallError(res verifytree.Result, log []byte) (string, bool) {
+	call, ended := verifytree.FindEndedCall(string(log))
+	return call.Error, ended && !call.ScopeRefused && !res.TimedOut
+}
+
+// verifyFailureFindings renders a StatusFailed result with its log path and what stopped it:
+// its exit code, timeout, unjudged or budget stop, or the error its gate call ended on.
 // It quotes each failing test and package the log names, with its own output.
 // It also quotes the gate's closing line of failed runs.
 // A log that names no failing test or package is quoted as its tail instead, cut at a line boundary.
@@ -390,6 +405,7 @@ func commentLintFindings(findings []commentlint.Finding, base string) string {
 // That paragraph names the window and the way forward for a healthy package that is CPU-bound.
 func verifyFailureFindings(res verifytree.Result, logPath string) string {
 	log, _ := os.ReadFile(logPath)
+	endedOn, ended := endedCallError(res, log)
 	var b strings.Builder
 	switch {
 	case res.TimedOut:
@@ -402,6 +418,8 @@ func verifyFailureFindings(res verifytree.Result, logPath string) string {
 			fmt.Fprintf(&b, "; %s", strings.Join(counts, "; "))
 		}
 		fmt.Fprintf(&b, ". No rerun or fixer mends it, so the run stops here; way forward: %s.", res.BudgetAdvice())
+	case ended:
+		fmt.Fprintf(&b, "The gate call ended before any run failed: %s. No change to the code mends it, so the run stops here; way forward: clear that cause, then resume the run, which runs the gate again.", endedOn)
 	default:
 		fmt.Fprintf(&b, "The verify command failed with exit code %d.", res.ExitCode)
 		if res.Detail != "" {

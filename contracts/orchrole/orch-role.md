@@ -251,7 +251,7 @@ Deciding when held runs go on stays with you.
 
 Give a why on every call you make that settles a stop, writes the board or changes config:
 
-- `--why "<reason>"` on `lym loom circling continue` and `accept`, `lym loom decision replace`,
+- `--why "<reason>"` on `lym loom circling continue` and `accept`, `lym loom decision replace` and `rule`,
   `lym loom resume`, a `goto`, `lym tender pause --hold`, `lym tender resume`, `lym batten cancel` and `lym config`.
 - `--rationale` on `lym loom decision add`, which is its why.
 - A `"why"` key in the payload of every board verb that writes.

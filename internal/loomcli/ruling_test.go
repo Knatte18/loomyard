@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -66,10 +67,14 @@ func TestDecisionRuleVerb(t *testing.T) {
 			row := cmp.Or(tt.row, reviewRow)
 			f.status.CurrentProducer, f.found = row, true
 			f.closedRows = map[string]bool{row: !tt.openScope}
+			f.pastRows = map[string]bool{row: true}
 			f.liveStrands = []string{"hub:task-a:darn"}
+			deps := f.deps()
+			var events []hubevents.Draft
+			deps.recordEvent = func(draft hubevents.Draft) { events = append(events, draft) }
 			var out bytes.Buffer
 
-			code := decisionRuleVerb(&out, "task-a", f.deps(), tt.in)
+			code := decisionRuleVerb(&out, "task-a", deps, tt.in)
 
 			record := readDecisionRecord(t, f.path)
 			section, sectionErr := rulingsSection(f.path)()
@@ -79,6 +84,9 @@ func TestDecisionRuleVerb(t *testing.T) {
 				}
 				if f.commits != 0 || record != prior || len(f.posts) != 0 {
 					t.Errorf("commits, record, posts = %d, %q, %v; want none, the prior record and none", f.commits, record, f.posts)
+				}
+				if len(events) != 0 || len(f.stored) != 0 {
+					t.Errorf("events, stored = %+v, %q; want neither after a refusal", events, f.stored)
 				}
 				if tt.record == "" && (section != "" || sectionErr != nil) {
 					t.Errorf("rulingsSection() after a refusal = %q, %v; want an empty section", section, sectionErr)
@@ -91,6 +99,12 @@ func TestDecisionRuleVerb(t *testing.T) {
 			}
 			if want := decisionPriorRecord + "\n## Rulings\n\n" + strings.ReplaceAll(block, "%s", id) + "<!-- /lym:ruling " + id + " -->\n"; record != want || f.commits != 1 {
 				t.Errorf("record, commits = %q, %d; want %q, 1", record, f.commits, want)
+			}
+			if len(events) != 1 || events[0].Kind != hubevents.KindSettle || events[0].Entry.Slug != "task-a" || events[0].What != "decision rule: keep the guard" {
+				t.Errorf("events = %+v; want one settle event of task-a naming the ruling", events)
+			}
+			if len(f.stored) != 1 || string(f.stored[0]) != record {
+				t.Errorf("stored = %q; want one board copy of the committed record %q", f.stored, record)
 			}
 			const wantNotice = "Parent ruling recorded with lym loom decision rule, in the decision record "
 			const wantQuote = `: "Ruled by parent on 2026-03-03, on finding D2: keep the guard". Act on it as your parent's instruction.`

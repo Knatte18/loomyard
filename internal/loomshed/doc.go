@@ -67,6 +67,8 @@
 // A told VerifyBudget notices the run's parent once the gate has run past its limit, and stops nothing.
 // The pauses for the farm are not counted against that limit.
 // Told a farm wait, the verify and red-first gates run a command the farm gave no verdict again, until the wait is spent.
+// A gate call that ended on its own error before any run failed fails terminally, unless it refused its scope.
+// So does a command whose shell could not start.
 // Told a parent merge, a budget-only result behind its cost baselines merges the parent once and arrives again.
 // Bound: a restarted driver starts the kept tests and the budget's clock afresh.
 //

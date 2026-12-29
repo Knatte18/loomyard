@@ -56,6 +56,26 @@ func (b *Bouncer) amendment() (generationRecord, bool) {
 	return generation, found && generation.Amendment
 }
 
+// IsAmendment reports whether the generation record in runDir marks an amendment.
+// An unreadable record is only logged and reports false.
+func IsAmendment(runDir string) bool {
+	generation, found, err := readGenerationRecord(runDir)
+	if err != nil {
+		logger.Warn("shedadapters: generation record unreadable; treating the generation as no amendment", "runDir", runDir, "cause", err)
+		return false
+	}
+	return found && generation.Amendment
+}
+
+// AmendmentHardCap returns the hard cap of an amendment: one round past allowance, and never past hardCap.
+// hardCap is the segment's own hard cap, 0 for none.
+func AmendmentHardCap(hardCap, allowance int) int {
+	if hardCap > 0 {
+		return min(hardCap, allowance+1)
+	}
+	return allowance + 1
+}
+
 // AmendmentNote renders the note that scopes an amendment's review to its change,
 // from the generation record in runDir.
 // The note is `none` outside an amendment.

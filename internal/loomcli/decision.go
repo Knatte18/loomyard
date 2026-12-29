@@ -841,11 +841,7 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	if scopeRefusal != "" {
 		return refuse("%s", scopeRefusal)
 	}
-	// A run whose board entry holds a copy of the record has that copy to refresh once the commit lands.
-	wayCommit := decisionWayFabricCommit
-	if due, _ := boardCopyDue(deps, currentRow); due {
-		wayCommit += `, then "lym loom decision store" once "lym fabric commit" has landed the record`
-	}
+	wayCommit := recordCommitWayForward(deps, currentRow)
 	hasPlan, err := deps.hasPlan()
 	if err != nil {
 		return refuse("read the run's recipe: %s; %s", err, decisionWayRetry)

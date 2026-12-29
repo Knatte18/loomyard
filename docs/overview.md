@@ -1220,6 +1220,8 @@ User-facing modules each get one `lym <module>` namespace:
   After the last batch, the plan-level verify runs the `weaver.verify_gate` key's call through `internal/verifytree`:
   a failure is rerun once, and one that survives goes to a cold verify fixer on the next ladder rung.
   A failure no source edit can fix, such as a call the host refused, stops the row with no fixer.
+  A batch gate that judged no code stops the row with no further attempt,
+  and the re-entry records the batch done once its checks, its gate and the row's own gate entries pass.
   When only budget findings stand, some naming a landing the branch lacks,
   the batch gate and the plan-level verify each merge the parent branch and run again;
   a merge that conflicts stops the row for the run's parent.
@@ -2332,9 +2334,9 @@ User-facing modules each get one `lym <module>` namespace:
   it is refused and `add` records the call.
   `add`, `replace`, `store`, `rule`, the arbiter's ruling writer and the review carry-over writer
   hold one per-run decision lock.
-  `add` and `replace` refresh the board copy of every stored record, a raddle run's included,
+  `add`, `replace` and `rule` refresh the board copy of every stored record, a raddle run's included,
   and `store` makes that copy by hand;
-  all three are refused on a raddle run whose filing is done.
+  `add`, `replace` and `store` are refused on a raddle run whose filing is done.
   A Sketch's stored record is folded with `lym board upsert --record-file`.
   Each refusal names its way forward by the run's current row.
   `--amends-plan` marks a decision that amends the approved plan.
@@ -2440,6 +2442,7 @@ User-facing modules each get one `lym <module>` namespace:
   The run's arbiter passes at a review segment's escalation while its attempt holds the stop, and never at Finalize.
   A `continue` past the soft cap runs one more round without spending budget;
   no round at or past the hard cap is continued.
+  In an amendment that cap is at most one past `loom.review.amend_max_bounces`.
   The arbiter may grant a segment one extra round past its hard cap with `lym loom circling continue --extra-round`,
   once per segment per run.
   For every reader of the cap, the grant raises it to one past the later of the cap and the granted round,

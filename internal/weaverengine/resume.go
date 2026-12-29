@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -156,7 +157,7 @@ func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *Atte
 	_, slug := runplan.BatchIdentity(batch)
 	label := fmt.Sprintf("%02d-%s", attempt.Batch, slug)
 
-	gateSpec, unmerged, err := batchGateSpec(deps, batch.Cards, attempt.ReportPath)
+	gateSpec, notes, err := batchGateSpec(deps, batch.Cards, attempt.ReportPath)
 	if err != nil {
 		return "", err
 	}
@@ -182,7 +183,7 @@ func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *Atte
 			return "", err
 		}
 		result, waitErr := run.Wait()
-		verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate, unmerged.note)
+		verdict = classifyAttempt(result, waitErr, attempt.ReportPath, deps.DriftGate, *notes)
 	}
 
 	out, stopErr, err := settleAttempt(settleInputs{Deps: deps, State: st, Plan: plan, Batch: batch, Label: label, Record: record, Attempt: attempt, Verdict: verdict})
@@ -385,9 +386,12 @@ func checkDriftAmended(deps RunDeps, st *State) error {
 // An edit to a card's text, the stopped batch's included, carries into the next attempt.
 // A verify stop sets `Verify`, unless a plan card is not yet built; then the stop is cleared.
 // A needs-parent stop returns its asking batch and rung.
-// A batch stop is recorded done, with `Batch` zero, when its checks pass at HEAD,
-// the row has no gate entries of its own, and its gate passes at HEAD.
+// A batch stop whose latest attempt's gate judged no code is recorded done, with `Batch` zero, on three conditions:
+// its checks pass at HEAD, its batch gate passes there, and then every gate entry of the row that is on passes.
+// Otherwise `Batch` is the stopped batch and `Rung` that attempt's rung.
+// Any other batch stop is recorded done the same way, but only when the row has no gate entries of its own.
 // Otherwise `Batch` is the stopped batch and `Rung` the last rung of the ladder.
+// A batch gate that judges no code at the re-entry is an error, and the stop stands.
 func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	geom := deps.Geom
 	if err := checkDriftAmended(deps, st); err != nil {
@@ -432,7 +436,7 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	}
 
 	number, slug := runplan.BatchIdentity(batch)
-	work := batchWork{
+	return reenterBatchStop(deps, batchWork{
 		Geom:        geom,
 		State:       st,
 		Plan:        plan,
@@ -441,21 +445,66 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 		Record:      record,
 		ReentryStep: deps.ReentryStep,
 		Clock:       deps.clock(),
+	})
+}
+
+// reenterBatchStop records the stopped batch of w's state done when its work at HEAD allows that.
+// Otherwise it returns that batch and the rung its next attempt starts on.
+func reenterBatchStop(deps RunDeps, w batchWork) (reentry, error) {
+	stop := w.State.Stop
+	rung := len(deps.Ladder) - 1
+	unjudged := false
+	var renames []runplan.ReportRename
+	if last := latestAttempt(w.State, stop.Batch); last != nil && last.Outcome == outcomeUnjudged {
+		// The ladder may have been shortened while the run was stopped.
+		unjudged, rung = true, min(last.Rung, rung)
+		renames = unrecordedRenames(last.ReportPath, w.Label)
 	}
-	deviations, finding, err := checkStoppedBatch(work)
+
+	deviations, finding, err := checkStoppedBatch(w, renames)
 	if err != nil {
 		return reentry{}, err
 	}
-	if finding == "" && len(deps.Gate) == 0 {
-		passed, err := stoppedBatchGatePasses(deps, batch)
+	if finding == "" && (unjudged || len(deps.Gate) == 0) {
+		passed, err := stoppedBatchGatePasses(deps, w.Batch)
 		if err != nil {
 			return reentry{}, err
 		}
 		if passed {
-			return reentry{}, recordDoneWithoutSpawn(work, deviations, deps.CommitRecords)
+			if passed, err = rowGatesPass(deps.Gate); err != nil {
+				return reentry{}, err
+			}
+		}
+		if passed {
+			return reentry{}, recordDoneWithoutSpawn(w, deviations, renames, deps.CommitRecords)
 		}
 	}
-	return reentry{Batch: stop.Batch, Rung: len(deps.Ladder) - 1}, nil
+	return reentry{Batch: stop.Batch, Rung: rung}, nil
+}
+
+// unrecordedRenames returns the renames that the report at path lists, for the batch label names.
+// A report that does not parse yields none.
+func unrecordedRenames(path, label string) []runplan.ReportRename {
+	report, err := runplan.ParseReport(path)
+	if err != nil {
+		logger.Warn("weaver: the unjudged attempt's report does not parse, so its renames are unknown", "batch", label, "report", path, "cause", err)
+		return nil
+	}
+	return report.Renames
+}
+
+// rowGatesPass reports whether every entry of gate that is on passes, asking them in order until one does not.
+func rowGatesPass(gate shuttleengine.GateSpec) (bool, error) {
+	for _, entry := range gate {
+		if entry.Attempts <= 0 {
+			continue
+		}
+		result, err := entry.Gate()
+		if err != nil || !result.Passed {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // keepBegunBatches records in st the partition plan runs as, and returns its batches.
@@ -479,10 +528,10 @@ func keepBegunBatches(deps RunDeps, st *State, plan *planparser.Plan) ([]batcher
 	return batches, nil
 }
 
-// checkStoppedBatch checks a stopped batch's work at HEAD.
+// checkStoppedBatch checks a stopped batch's work at HEAD, where renames are the glyph renames the batch reported.
 // It returns the scope guard's deviations, and the finding that keeps the batch from being done, empty when none does.
 // It checks no report's `head_sha`, since a repair committed after the stop moves HEAD past the last report.
-func checkStoppedBatch(w batchWork) (deviations []string, finding string, err error) {
+func checkStoppedBatch(w batchWork, renames []runplan.ReportRename) (deviations []string, finding string, err error) {
 	head, err := w.Geom.git().HeadSHA(w.Geom.WorktreeRoot)
 	if err != nil {
 		return nil, "", err
@@ -494,11 +543,11 @@ func checkStoppedBatch(w batchWork) (deviations []string, finding string, err er
 	if finding := uncommittedFinding(dirty); finding != "" {
 		return nil, finding, nil
 	}
-	return checkBatchWork(w, head, nil)
+	return checkBatchWork(w, head, renames)
 }
 
 // stoppedBatchGatePasses runs the call `batchGateCall` returns for batch at HEAD.
-// It reports whether the call passed.
+// It reports whether the call passed, and refuses a call that judged no code.
 func stoppedBatchGatePasses(deps RunDeps, batch batcher.Batch) (bool, error) {
 	call, err := batchGateCall(deps.Geom, batch.Cards)
 	if err != nil {
@@ -508,18 +557,27 @@ func stoppedBatchGatePasses(deps RunDeps, batch batcher.Batch) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("weaver: re-entry gate %q: %w", call, err)
 	}
+	if res.Status == verifytree.StatusFailed {
+		unjudged, err := noCodeJudgedFindings(res)
+		if err != nil {
+			return false, err
+		}
+		if unjudged != "" {
+			return false, fmt.Errorf("weaver: the stopped batch's gate judged no code, so no attempt starts: %s; way forward: clear that cause, then %s", strings.TrimSuffix(unjudged, "."), stepOrDefault(deps.ReentryStep))
+		}
+	}
 	return res.Status == verifytree.StatusPassed || res.Status == verifytree.StatusSkipped, nil
 }
 
 // recordDoneWithoutSpawn records a stopped batch done at HEAD without an attempt, and saves the run state.
-// The digest carries deviations and HEAD, since no report exists to distill one from.
+// The digest carries deviations, renames and HEAD.
 // commit commits the run records.
-func recordDoneWithoutSpawn(w batchWork, deviations []string, commit func(msg string) error) error {
+func recordDoneWithoutSpawn(w batchWork, deviations []string, renames []runplan.ReportRename, commit func(msg string) error) error {
 	head, err := w.Geom.git().HeadSHA(w.Geom.WorktreeRoot)
 	if err != nil {
 		return fmt.Errorf("weaver: read HEAD to record batch %s done: %w", w.Label, err)
 	}
-	digest := runplan.Digest{Status: runplan.DigestStatusDone, HeadSHA: head, Deviations: deviations}
+	digest := runplan.Digest{Status: runplan.DigestStatusDone, HeadSHA: head, Deviations: deviations, Renames: renames}
 	if err := markBatchDone(w, head, digest); err != nil {
 		return err
 	}

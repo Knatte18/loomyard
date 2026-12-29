@@ -509,7 +509,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{
 			"continue at the hard cap", shedadapters.CirclingContinue,
 			circlingFake{status: atPlanBouncer, found: true, latest: 4, hardCap: 4, pending: true, raise: loomRaise},
-			[]string{"at or past its perch's hard cap 4", "lym loom circling accept task-a", loomRaise, "lym loom circling continue task-a"},
+			[]string{"at or past the hard cap 4 of its review generation", "lym loom circling accept task-a", loomRaise, "lym loom circling continue task-a"},
 		},
 		{
 			"continue at the hard cap on a round that is not escalated", shedadapters.CirclingContinue,
@@ -524,7 +524,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{
 			"continue at the hard cap raised by the segment's grant", shedadapters.CirclingContinue,
 			circlingFake{status: atPlanBouncer, found: true, latest: 5, hardCap: 4, granted: 1, pending: true, raise: loomRaise},
-			[]string{"at or past its perch's hard cap 5", "lym loom circling accept task-a"},
+			[]string{"at or past the hard cap 5 of its review generation", "lym loom circling accept task-a"},
 		},
 		{
 			"a refused continue after the extra round was granted says the grant stands", shedadapters.CirclingContinue, grantThenRefused,
@@ -537,7 +537,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{
 			"continue whose hard cap comes from run_settings", shedadapters.CirclingContinue,
 			circlingFake{status: atPlanBouncer, found: true, latest: 5, hardCap: 4, pending: true, raise: localRaise},
-			[]string{"at or past its perch's hard cap 4", localRaise},
+			[]string{"at or past the hard cap 4 of its review generation", localRaise},
 		},
 		{
 			"hard cap unresolved", shedadapters.CirclingContinue,
@@ -587,6 +587,9 @@ func TestPerchHardCap(t *testing.T) {
 	t.Parallel()
 	localRunWideCap := func(t *testing.T, loc *lymcwd.Location) {
 		writeConfigFile(t, configengine.LocalFile(loc.AnchorPath(), "loom"), "review: {hard_max_bounces: 5}\n")
+	}
+	amendPlan := func(t *testing.T, loc *lymcwd.Location) {
+		writeConfigFile(t, filepath.Join(loomengine.LoomReviewsDir(loc), "plan", "generation-record.json"), `{"number":2,"amendment":true}`)
 	}
 	tests := []struct {
 		name      string
@@ -646,6 +649,35 @@ func TestPerchHardCap(t *testing.T) {
 			},
 			wantHard:  7,
 			wantRaise: []string{"lym config loom --layer default --set code.hard_max_bounces=<n>"},
+		},
+		{
+			name:         "an amendment's cap is one past its allowance, which raises it",
+			row:          loomshed.NamePlanBouncer,
+			seed:         amendPlan,
+			wantHard:     2,
+			wantRaise:    []string{"lym config loom --layer default --set review.amend_max_bounces=<n>"},
+			rejectRaised: []string{"hard_max_bounces"},
+		},
+		{
+			name: "an amendment whose allowance reaches the perch's cap raises both keys",
+			row:  loomshed.NamePlanBouncer,
+			seed: func(t *testing.T, loc *lymcwd.Location) {
+				amendPlan(t, loc)
+				writeConfigFile(t, configengine.LocalFile(loc.AnchorPath(), "loom"), "review: {amend_max_bounces: 3}\n")
+			},
+			wantHard:  4,
+			wantRaise: []string{"review.amend_max_bounces=<n>", "review.hard_max_bounces=<n>"},
+		},
+		{
+			name: "an amendment allowance past the perch's cap leaves that cap",
+			row:  loomshed.NamePlanBouncer,
+			seed: func(t *testing.T, loc *lymcwd.Location) {
+				amendPlan(t, loc)
+				writeConfigFile(t, configengine.LocalFile(loc.AnchorPath(), "loom"), "review: {amend_max_bounces: 9}\n")
+			},
+			wantHard:     4,
+			wantRaise:    []string{"review.hard_max_bounces=<n>"},
+			rejectRaised: []string{"amend_max_bounces"},
 		},
 	}
 	for _, tt := range tests {

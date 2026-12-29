@@ -1142,10 +1142,7 @@ func (b *Bouncer) retireContinue(round int) error {
 func (b *Bouncer) atHardCap(round int) bool {
 	hardCap := b.cfg.HardCap
 	if _, amendment := b.amendment(); amendment {
-		hardCap = b.cfg.AmendAllowance + 1
-		if b.cfg.HardCap > 0 {
-			hardCap = min(hardCap, b.cfg.HardCap)
-		}
+		hardCap = AmendmentHardCap(hardCap, b.cfg.AmendAllowance)
 	}
 	return hardCap > 0 && round >= grantedHardCap(b.cfg.RunDir, hardCap)
 }

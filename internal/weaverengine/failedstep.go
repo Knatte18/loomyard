@@ -60,6 +60,27 @@ func unfixableCause(res verifytree.Result, output string) string {
 	return "its machine ran short of resources: " + strings.Join(runs, ", ")
 }
 
+// noCodeJudgedFindings words the failed batch gate run res when it judged no code, and is empty for one that judged some.
+// Such a run is an unjudged one, one whose shell could not start,
+// or a gate call that ended on its own error with no refused scope.
+func noCodeJudgedFindings(res verifytree.Result) (string, error) {
+	if res.Unjudged() {
+		return unjudgedFindings(res), nil
+	}
+	if !res.TimedOut && res.ExitCode < 0 && res.Detail != "" {
+		return fmt.Sprintf("The batch gate failed because its shell could not start: %s. No change to the code mends it; output: %s.", res.Detail, res.Log), nil
+	}
+	output, err := readVerifyLog(res.Log)
+	if err != nil {
+		return "", err
+	}
+	call, ended := verifytree.FindEndedCall(output)
+	if !ended || call.ScopeRefused || res.TimedOut {
+		return "", nil
+	}
+	return fmt.Sprintf("The batch gate failed, and the gate call ended before any run failed: %s. No change to the code mends it; output: %s.", call.Error, res.Log), nil
+}
+
 // unfixableFindings words the halt of a verify that failed as res for cause, which no source edit can fix.
 func unfixableFindings(res verifytree.Result, cause string) string {
 	return fmt.Sprintf("The verify command failed twice, and %s. No change to the code mends it, so no fixer starts; way forward: clear that cause, then run the verify again; output: %s.", cause, res.Log)

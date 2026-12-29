@@ -1,7 +1,8 @@
 // ruling.go implements `lym loom decision rule`, which records a ruling on how a run goes on.
 // It also holds the recorder of an arbiter's rulings, and the landing's section that lists the rulings.
 // Every write goes into the decision record's `## Rulings` section under the run's decision lock.
-// A `decision rule` call also sends the run's live agents a notice quoting the ruling, except at the Describe row.
+// A `decision rule` call also records a hub event and copies the committed record onto the run's board entry.
+// It sends the run's live agents a notice quoting the ruling, except at the Describe row.
 
 package loomcli
 
@@ -29,12 +30,14 @@ import (
 
 // rulingInput holds the flag values of one `decision rule` call.
 // noChange says the call asks for no change to the work.
+// why is the reason recorded with the call's event.
 type rulingInput struct {
 	by       string
 	call     string
 	finding  string
 	followUp string
 	noChange bool
+	why      string
 }
 
 // decisionWayRuleOpenScope is the way forward of a ruling on a run whose scope is still open.
@@ -76,6 +79,15 @@ func writeRulings(recordPath string, rulings []discussionparser.Ruling, commit f
 	return nil
 }
 
+// recordCommitWayForward returns the way forward of a decision call whose record is written but not committed.
+// Where the run standing at currentRow has a board copy of the record to refresh, it names that step too.
+func recordCommitWayForward(deps decisionDeps, currentRow string) string {
+	if due, _ := boardCopyDue(deps, currentRow); due {
+		return decisionWayFabricCommit + `, then "lym loom decision store" once "lym fabric commit" has landed the record`
+	}
+	return decisionWayFabricCommit
+}
+
 // arbiterRulingRecorder returns the recorder of an arbiter's rulings in record, the decision record of location's run.
 // It holds the run's decision lock across the writes and the commit of the record alone.
 func arbiterRulingRecorder(location *lymcwd.Location, record runRecord) func([]discussionparser.Ruling) error {
@@ -102,7 +114,9 @@ func rulingID(by, finding, call string) string {
 
 // decisionRuleVerb runs `lym loom decision rule` over deps and prints its envelope to out, returning the exit code.
 // It records in.call as the parent's or the operator's ruling in the run's decision record and commits the record.
-// It then sends the run's live agents a notice quoting the ruling, and reports who got it on the envelope.
+// It then records a hub event of the call and copies the committed record onto the run's board entry when a copy is due.
+// A failed copy is reported on the envelope and never fails the verb.
+// It sends the run's live agents a notice quoting the ruling, and reports who got it on the envelope.
 // At the Describe row, a call with in.noChange is recorded without a notice.
 func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingInput) int {
 	refuse := func(format string, args ...any) int {
@@ -161,12 +175,14 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 	if err := writeRulings(deps.recordPath, []discussionparser.Ruling{ruling}, deps.commit); err != nil {
 		switch {
 		case errors.Is(err, errRulingCommit):
-			return refuse("%s; %s", err, decisionWayFabricCommit)
+			return refuse("%s; %s", err, recordCommitWayForward(deps, currentRow))
 		case errors.Is(err, fs.ErrNotExist):
 			return refuse("the run has no decision record at %s; %s", deps.recordPath, decisionWayNoRecord)
 		}
 		return refuse("%s; %s", err, decisionWayRuleWrite)
 	}
+	deps.recordEvent.settle(slug, "decision rule: "+call, in.why)
+	recordStoreError := copyRecordToBoard(deps, currentRow)
 	notified, heldBack, noticeErrors := []string{}, []decisionNoticeHeldBack{}, []decisionNoticeError{}
 	if row.Notify {
 		var halted shedengine.State
@@ -185,7 +201,7 @@ func decisionRuleVerb(out io.Writer, slug string, deps decisionDeps, in rulingIn
 		"ruling":        ruling.ID,
 		"notified":      notified,
 		"notice_errors": noticeErrors,
-	}, heldBack, ""))
+	}, heldBack, recordStoreError))
 }
 
 // decisionRuleCmd builds `decision rule`, whose target and side effects st's pre-run resolves.
@@ -202,7 +218,9 @@ once the task's scope closed at its first Code-Review round, or with --no-change
 at the Describe row.
 It writes the call as a block of the decision record's
 "## Rulings" section, which the run's agents and reviewers read, and commits
-the record. It then sends the run's live agents a notice quoting the ruling,
+the record. It copies the record onto the run's board entry as "decision add"
+does; a failed copy is "record_store_error" and never fails the verb.
+It then sends the run's live agents a notice quoting the ruling,
 and refuses a --call too long for that notice.
 
 A ruling sets no scope: work it leaves outside the run is a board note in the
@@ -231,6 +249,7 @@ Example:
 	cmd.Flags().StringVar(&in.finding, "finding", "", "the id of the review finding the ruling settles, when it settles one")
 	cmd.Flags().StringVar(&in.followUp, "follow-up", "", "the slug and title of the board note that carries the work the ruling leaves outside the run")
 	cmd.Flags().BoolVar(&in.noChange, "no-change", false, "the ruling asks for no change to the work, which the Describe row requires")
+	cmd.Flags().StringVar(&in.why, whyFlag, "", whyFlagHelp)
 	return cmd
 }
 

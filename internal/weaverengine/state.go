@@ -59,7 +59,7 @@ type AttemptState struct {
 	StrandName string `json:"strandName,omitempty"`
 	// InFlight reports whether the attempt's strand may still be running.
 	InFlight bool `json:"inFlight,omitempty"`
-	// Outcome is empty while the attempt is in flight, then done, failed, lost, needs_parent or fault.
+	// Outcome is empty while the attempt is in flight, then done, failed, lost, needs_parent, unjudged or fault.
 	Outcome string `json:"outcome,omitempty"`
 	// Cause says why an attempt that did not record done ended so.
 	Cause string `json:"cause,omitempty"`
