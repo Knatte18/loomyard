@@ -13,13 +13,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 )
 
-// The board.json keys of the facts of an action's last run; an upsert payload carries none of them.
+// The board.json keys of the facts of an action's last run and of its count of runner deaths;
+// an upsert payload carries none of them.
 const (
 	actionRunKey     = "action_run"
 	actionMachineKey = "action_machine"
 	actionCommitKey  = "action_commit"
 	actionFailureKey = "action_failure"
 	actionSettledKey = "action_settled"
+
+	actionRunnerDeathsKey = "action_runner_deaths"
 )
 
 // shownCommitLength is how many digits of a commit a row shows.
@@ -34,6 +37,9 @@ type ActionOutcome struct {
 	Commit string
 	// Failure says which step of the run failed and how, empty for any other end.
 	Failure string
+	// RunnerDeaths is the count the action carries to its next run:
+	// how many of its runs in a row ended with the runner dead before the script.
+	RunnerDeaths int
 }
 
 // NextAction returns the action of tasks to start now: the one released first among those nothing holds.
@@ -121,6 +127,7 @@ func (b *Board) SettleAction(slug, runID string, outcome ActionOutcome) (bool, e
 		}
 		settled = true
 		action := &store.tasks[i]
+		action.ActionRunnerDeaths = outcome.RunnerDeaths
 		if outcome.Status == "" {
 			clearActionRun(action)
 			action.Status = nil
@@ -144,6 +151,7 @@ func (b *Board) actionRunWriter() *Board {
 }
 
 // clearActionRun clears the facts of the last run from the action t.
+// The count of runner deaths spans several runs, and stays.
 func clearActionRun(t *Task) {
 	t.ActionRun, t.ActionMachine, t.ActionCommit, t.ActionFailure = "", "", "", ""
 	t.ActionSettled = time.Time{}

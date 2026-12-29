@@ -292,7 +292,7 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // and a run-held entry takes no change to them.
 // RunSettings, Profile, Account, Lane, OwnerMachine, Discussed and Touches are never compared.
 // Nor are RecordBodySHA256, AheadOf, Parked, MotifReason, OperatorRelease and the facts of an action's last run.
-// Nor is OperatorReleaseCommit.
+// Nor are OperatorReleaseCommit and ActionRunnerDeaths.
 // Nor are Evaluation, Budget, EndPullRequest, GoalNeed and the facts of an approved goal.
 // Nor are Followup, FollowupWritten, FollowupStub and FollowupOff.
 // A change to any of these fields is no scope change, so a run-held entry takes it.

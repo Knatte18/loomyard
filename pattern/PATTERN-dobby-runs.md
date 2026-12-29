@@ -82,6 +82,8 @@ the prime's dobby writes the entry, and only while the entry still names that ru
 - The runner has the commit on disk before it starts the script.
   A dead runner's record with no commit and no script process so proves that the script never started:
   the dobby records that outcome under the record's lock, unless a stop has marked the run, and the action is released again.
+  After a set number of such runs in a row the action fails instead, so that it is reported and frees the queue.
+  A run that gave way to a pause, a hold or a front task does not count.
 - Nothing starts a failed run again by itself, since its script may have changed something outside the hub.
 
 ### The stop

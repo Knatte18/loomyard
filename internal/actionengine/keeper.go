@@ -20,6 +20,8 @@ const (
 	claimBound = time.Minute
 	// reexecBound is how long the success of a script that replaces lym waits for this process to run the new binary.
 	reexecBound = 30 * time.Minute
+	// deathLimit is the number of runs in a row with the runner dead before the script that fails the action.
+	deathLimit = 3
 )
 
 // boardReasonLength caps how many characters of a failure the board keeps.
@@ -109,7 +111,10 @@ func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Ti
 			return boardengine.ActionOutcome{}, false, fmt.Errorf("record that the script of the action %s never started: %w", action.Slug, err)
 		}
 	}
-	facts := runFacts{observation: seen, unclaimed: k.unclaimedFor(action.ActionRun, seen, now), sinceEnd: now.Sub(seen.Ended)}
+	facts := runFacts{
+		observation: seen, unclaimed: k.unclaimedFor(action.ActionRun, seen, now), sinceEnd: now.Sub(seen.Ended),
+		earlierDeaths: action.ActionRunnerDeaths, runnerLog: run.RunnerLog(),
+	}
 	if seen.Result == ResultDone && facts.sinceEnd < reexecBound && !reexecFailed && k.CanReexec() && !k.RunsInstalled() {
 		script, err := k.Settings(action.Script)
 		if err != nil {
@@ -150,6 +155,10 @@ type runFacts struct {
 	awaitsReexec bool
 	// sinceEnd is how long ago the result was recorded.
 	sinceEnd time.Duration
+	// earlierDeaths is how many runs in a row before this one ended with the runner dead before the script.
+	earlierDeaths int
+	// runnerLog is the path of the file that holds the runner's own output.
+	runnerLog string
 }
 
 // judge returns how a run ended, and false while it goes on.
@@ -166,8 +175,14 @@ func judge(run runFacts) (boardengine.ActionOutcome, bool) {
 		return boardengine.ActionOutcome{}, false
 	case run.StoppedBy != "":
 		failure = stoppedFailure(run.StoppedBy)
+	case run.Result == ResultNotStarted && !run.RunnerDied:
+		return boardengine.ActionOutcome{RunnerDeaths: run.earlierDeaths}, true
 	case run.Result == ResultNotStarted:
-		return boardengine.ActionOutcome{}, true
+		deaths := run.earlierDeaths + 1
+		if deaths < deathLimit {
+			return boardengine.ActionOutcome{RunnerDeaths: deaths}, true
+		}
+		failure = fmt.Sprintf("the runner died before the script started in %d runs in a row; what the last one printed is in %s", deaths, run.runnerLog)
 	default:
 		failure = "the runner ended without an outcome"
 	}

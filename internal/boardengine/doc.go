@@ -108,6 +108,8 @@
 // The one released first goes first, though an action has no place in the release queue.
 // A start stamps the run's id and the machine on the action, and a settling applies only while that id still stands.
 // A run that ended before its script started leaves the action released, with its release stamps as they were.
+// The settling then writes how many runs in a row lost their runner before the script.
+// A start keeps that count, and a release of a draft or failed action clears it.
 // An ended run stamps the commit the script ran at, when it settled and, for a failed one, why.
 // The next release clears those facts, and a payload naming one is refused.
 // The release of a failed action is its retry.

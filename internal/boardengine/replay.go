@@ -258,6 +258,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: actionCommitKey, Get: func(t Task) any { return t.ActionCommit }, Set: func(dst *Task, src Task) { dst.ActionCommit = src.ActionCommit }},
 		{Name: actionFailureKey, Get: func(t Task) any { return t.ActionFailure }, Set: func(dst *Task, src Task) { dst.ActionFailure = src.ActionFailure }},
 		{Name: actionSettledKey, Get: func(t Task) any { return t.ActionSettled }, Set: func(dst *Task, src Task) { dst.ActionSettled = src.ActionSettled }},
+		{Name: actionRunnerDeathsKey, Get: func(t Task) any { return t.ActionRunnerDeaths }, Set: func(dst *Task, src Task) { dst.ActionRunnerDeaths = src.ActionRunnerDeaths }},
 		// The outsider mark is sticky: a side that set it wins, since no write clears it.
 		{Name: outsiderTextKey, Get: func(t Task) any { return t.OutsiderText }, Set: func(dst *Task, src Task) { dst.OutsiderText = dst.OutsiderText || src.OutsiderText }},
 	},

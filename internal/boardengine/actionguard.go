@@ -308,7 +308,7 @@ func checkMovedWaits(loaded, after []Task) error {
 // stamp gives the action now the stamp of the operator's release the write leaves it with.
 // The operator's release stamps the script's name and the one commit it holds for, if any.
 // Any other session's release clears the stamp and its commit.
-// A release also clears the facts of the last run.
+// A release also clears the facts of the last run and the count of runner deaths.
 // The operator's change of the script on a stamped action moves the stamp to the new name.
 // Another session's change of the script, the dependencies or the holds voids the stamp and makes the action a draft.
 func (w actionWrite) stamp(now *Task) {
@@ -318,6 +318,7 @@ func (w actionWrite) stamp(now *Task) {
 	switch {
 	case releases(before, existed, *now):
 		clearActionRun(now)
+		now.ActionRunnerDeaths = 0
 		now.OperatorRelease, now.OperatorReleaseCommit = "", ""
 		if w.strandName == "" {
 			now.OperatorRelease, now.OperatorReleaseCommit = now.Script, w.releaseCommit

@@ -229,6 +229,8 @@ type Task struct {
 	ActionFailure string `json:"action_failure,omitempty"`
 	// ActionSettled is when the action was marked done or failed, in whole UTC seconds.
 	ActionSettled time.Time `json:"action_settled,omitzero"`
+	// ActionRunnerDeaths is how many runs in a row since the last release ended with the runner dead before the script.
+	ActionRunnerDeaths int `json:"action_runner_deaths,omitempty"`
 
 	// Unknown holds the decoded entry's keys this binary does not know, each with its raw JSON value, nil when there are none.
 	// Encoding writes them back after the known fields in key order.

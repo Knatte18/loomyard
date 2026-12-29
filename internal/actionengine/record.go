@@ -46,6 +46,8 @@ type RunRecord struct {
 	// It is on disk before the script starts, so an empty one proves that the script never started.
 	Commit string `json:"commit,omitempty"`
 	Result Result `json:"result,omitempty"`
+	// RunnerDied tells a run whose runner died before its script started from one that gave way.
+	RunnerDied bool `json:"runner_died,omitempty"`
 	// Reason says why the run did not succeed.
 	Reason string `json:"reason,omitempty"`
 	// Ended is when the result was recorded.
@@ -143,7 +145,8 @@ func (r Run) recordDeathBeforeScript(now time.Time) (RunRecord, error) {
 	var written RunRecord
 	err := r.update(func(record *RunRecord) error {
 		if record.StoppedBy == "" {
-			record.Result, record.Reason, record.Ended = ResultNotStarted, "the runner ended before the script started", now.UTC()
+			record.Result, record.RunnerDied = ResultNotStarted, true
+			record.Reason, record.Ended = "the runner ended before the script started", now.UTC()
 		}
 		written = *record
 		return nil

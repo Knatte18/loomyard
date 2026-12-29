@@ -36,7 +36,8 @@ const (
 // the name of the script it runs, and the tasks that land only once it is done.
 // "operator_release" and "operator_release_commit" are output only as well:
 // the operator's release of an action stamps them.
-// So are the "action_" keys, the facts of an action's last run, and the other "goal_" keys, those of an approved goal.
+// So are the "action_" keys, the facts of an action's last run and its count of runner deaths,
+// and the other "goal_" keys, those of an approved goal.
 // "followup_off" is accepted on a task and a note: true has the task's release file no follow-up note.
 // The other "followup" keys are output only as well: the board stamps them.
 func UpsertPayloadKeys() (required, optional []string) {

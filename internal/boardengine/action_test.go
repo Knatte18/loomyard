@@ -37,6 +37,8 @@ type actionRow struct {
 	// run and commit are the facts of the action's last run after that write,
 	// and failure is text of its failure.
 	run, commit, failure string
+	// deaths is the action's count of runner deaths after that write.
+	deaths int
 }
 
 // The sessions the rows write from beside the operator.
@@ -145,6 +147,9 @@ func actionVerbRows() []verbRow {
 				t.Errorf("last run = %q at %q, failure %q; want %q at %q, a failure holding %q",
 					got.ActionRun, got.ActionCommit, got.ActionFailure, row.run, row.commit, row.failure)
 			}
+			if got.ActionRunnerDeaths != row.deaths {
+				t.Errorf("runner deaths = %d; want %d", got.ActionRunnerDeaths, row.deaths)
+			}
 		}})
 	}
 	return append(verbs, verbRow{name: "action/shows outside every project", facade: checkActionRender})
@@ -241,7 +246,7 @@ func actionStatusRows() []actionRow {
 // actionReleaseRows returns the rows on the release of an action and the stamp of the operator's release.
 func actionReleaseRows() []actionRow {
 	stamped := `,"operator_release":"deploy"`
-	lastRun := `,"action_run":"r0","action_machine":"m","action_commit":"c0","action_failure":"exit code 1","action_settled":"2026-01-01T00:00:00Z"`
+	lastRun := `,"action_run":"r0","action_machine":"m","action_commit":"c0","action_failure":"exit code 1","action_settled":"2026-01-01T00:00:00Z","action_runner_deaths":2`
 	confirmed := stamped + `,"operator_release_commit":"0123456789abcdef"`
 	// deploy releases the deploy of one commit and requires the action it released to be the one called slug,
 	// and the drafts it left waiting to be those of waiting.
@@ -393,7 +398,8 @@ func actionRunRows() []actionRow {
 	}
 	rows := []actionRow{
 		{name: "a ready action starts", seed: []string{publishEntry("null", "")}, write: start, status: "running", script: "publish", run: "r1"},
-		{name: "a stamped operator script starts and keeps its stamp", seed: []string{actionEntry("null", stamped)}, write: start, status: "running", stamp: "deploy", script: "deploy", run: "r1"},
+		{name: "a stamped operator script starts and keeps its stamp and its runner deaths", seed: []string{actionEntry("null", stamped+`,"action_runner_deaths":2`)},
+			write: start, status: "running", stamp: "deploy", script: "deploy", run: "r1", deaths: 2},
 		{name: "an operator script with no stamp becomes a draft", seed: []string{actionEntry("null", "")}, write: start, status: "draft", script: "deploy"},
 		{name: "a script that left the config fails", seed: []string{strings.Replace(actionEntry("null", ""), `"deploy"`, `"gone"`, 1)}, write: start, status: "failed", script: "gone", failure: `no longer names the script "gone"`},
 		{name: "the action released first starts", seed: []string{
@@ -407,7 +413,7 @@ func actionRunRows() []actionRow {
 		{name: "a run settles failed with its reason", seed: []string{actionEntry(`"running"`, stamped+running)},
 			write: settle("r1", boardengine.ActionOutcome{Status: "failed", Failure: "exit code 3"}), status: "failed", stamp: "deploy", script: "deploy", run: "r1", failure: "exit code 3"},
 		{name: "a run that never started its script leaves a parked action released", seed: []string{actionEntry(`"running"`, stamped+running+`,"parked":"later"`)},
-			write: settle("r1", boardengine.ActionOutcome{}), stamp: "deploy", script: "deploy"},
+			write: settle("r1", boardengine.ActionOutcome{RunnerDeaths: 1}), stamp: "deploy", script: "deploy", deaths: 1},
 		{name: "another run settles nothing", seed: []string{actionEntry(`"running"`, stamped+running)},
 			write: settle("r0", boardengine.ActionOutcome{Status: "done"}), status: "running", stamp: "deploy", script: "deploy", run: "r1"},
 	}
