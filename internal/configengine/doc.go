@@ -24,6 +24,7 @@
 // It checks the document with the spec's `CheckEntries` before it writes the file.
 // [Unset] removes dotted keys from a module's file the same way, so their values resolve from the layers below.
 // A file whose last key it removes keeps one comment line, so no write leaves a zero-length layer file.
+// [UnsetAndSet] does both in one write of the file.
 // [Edit] is the interactive counterpart.
 // An editor that leaves the file empty or whitespace-only aborts the edit with [ErrAborted],
 // so a layer cannot be emptied through the editor.

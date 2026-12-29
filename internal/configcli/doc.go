@@ -81,8 +81,9 @@
 // Either may name an entry by a level's earlier name.
 // Where the file does not hold that name, the write acts on the entry under the current one.
 // An editor save reconciles nothing, so that it can repair a file a reconcile cannot read.
-// No reader counts an entry at `off` in a file that does not yet use the current names.
-// A save that adds such an entry there, or changes its verdict, is refused.
+// In a file not yet carried to the current names, an entry at `off` counts only while the file holds neither of these:
+// a retired `beam.autonomy` value, or an earlier level name.
+// A save that adds such an entry there, or changes its verdict, is refused whatever names the file holds.
 //
 // A `--set` or `--unset` write on any layer and a hub-wide editor save are then checked by the module's own loader.
 // A hub-wide write of some modules is also checked against the hub's places.

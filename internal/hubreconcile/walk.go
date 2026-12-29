@@ -778,7 +778,7 @@ func ownWrites(prior, written map[string][]byte) map[string][]byte {
 
 // ownWritesKeepingCellMarker returns the part of prior that ownWrites returns for the worktree at anchor.
 // It leaves out the marker of the cell names when another process has changed the worktree's beam.yaml.
-// A cell that process set at off counts only beside the marker.
+// Beside a retired autonomy value or an earlier level name, a cell that process set at off counts only with the marker.
 func ownWritesKeepingCellMarker(prior, written map[string][]byte, anchor string) map[string][]byte {
 	own := ownWrites(prior, written)
 	beamFile := configengine.ConfigFile(anchor, dobbyengine.ConfigSpec().Name)

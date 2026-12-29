@@ -560,6 +560,8 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		h := newPassHarness(t, runningRun("task"), runningRun("other"))
 		reexecs := 0
 		h.d.deps.Reexec = func(func(), func(error)) { reexecs++ }
+		h.d.deps.BinaryReplaced = func() bool { return false }
+		logged := h.recordOwnLog()
 		h.fake.hold = true
 		h.tick(true)
 		h.fake.open["task"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
@@ -583,6 +585,9 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		h.d.reexecWhenIdle(context.Background())
 		if got := len(h.fake.spawned); got != 2 || reexecs != 1 {
 			t.Fatalf("passes, re-execs once the other pass exited = %d, %d; want no new pass and one re-exec", got, reexecs)
+		}
+		if slices.ContainsFunc(*logged, func(line string) bool { return strings.HasPrefix(line, "the hold for the re-exec ended") }) {
+			t.Errorf("log lines while the panicked pass held the passes = %q; want no end of a replaced binary's hold", *logged)
 		}
 
 		h.restartDobby()

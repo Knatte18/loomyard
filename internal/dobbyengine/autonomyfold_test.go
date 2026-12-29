@@ -57,6 +57,19 @@ func TestReinterpretAutonomyOffOn(t *testing.T) {
 			},
 		},
 		{
+			name:         "a halts level alone marks an off cell as one of the earlier level",
+			existing:     "autonomy: halts\nautonomy_cells:\n  queue-move@off: orch\n",
+			wantAutonomy: "off",
+			wantRewrote:  [][]string{{"beam.autonomy: halts is retired"}, {"queue-move@off: orch goes"}},
+		},
+		{
+			name:         "a retired autonomy value the file keeps leaves a moved off cell to the next rewrite",
+			existing:     "autonomy: unattended\nautonomy_cells:\n  queue-move@halts: operator\n",
+			wantAutonomy: "unattended",
+			wantCells:    map[string]string{"queue-move@off": "operator"},
+			wantRewrote:  [][]string{{"queue-move@halts: operator moves to queue-move@off"}},
+		},
+		{
 			name:         "the old note cells become note-to-task at their level, the strictest verdict winning",
 			existing:     "autonomy: on\nautonomy_cells:\n  task-from-note@full: operator\n  darn-from-triage@full: orch\n",
 			wantAutonomy: "on",

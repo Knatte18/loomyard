@@ -34,7 +34,7 @@ func (d *daemon) holdsPassesForReexec(now time.Time) bool {
 		return false
 	}
 	if !d.deps.BinaryReplaced() {
-		if d.passesHeld {
+		if d.passesHeld && !d.reexecHeldSince.IsZero() {
 			d.logOwn(now, fmt.Sprintf("the hold for the re-exec ended after %s: the lym binary did not read replaced on this tick", now.Sub(d.reexecHeldSince).Round(time.Second)))
 		}
 		d.reexecHeldSince = time.Time{}

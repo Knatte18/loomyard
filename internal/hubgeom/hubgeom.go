@@ -44,7 +44,9 @@ func ReconcileBeforeLoad(l *lymcwd.Location) {
 
 // ReconcileCellNames carries the hub's beam.yaml and that of the worktree l to the current names of the autonomy levels.
 // It reconciles only what is not carried yet, and does nothing outside a hub.
-// Call it before a write of an autonomy cell, since an entry at off counts only in a file that is carried.
+// Call it before a write of an autonomy cell.
+// A file that is not carried may still hold a retired beam.autonomy value or an earlier level name.
+// An entry at off does not count in such a file.
 func ReconcileCellNames(l *lymcwd.Location) error {
 	geometry, inHub := ReconcileGeometry(l)
 	if !inHub {

@@ -502,9 +502,13 @@
 //     ReinterpretAutonomyOffOn and RenameWorktreeValues also fold the beam.autonomy_cells entries:
 //     they rename halts and full cells, and drop those of removed rows and of verdicts their cells no longer allow.
 //     The reinterpretation marker of AutonomyOffOnReinterpretationID beside a beam.yaml says its cells use the current names.
-//     Without it, an off cell is one of an earlier level off that is gone, and it is ignored and dropped.
-//     ReinterpretAutonomyOffOn drops one only from a file that still holds an earlier name,
-//     so a rewrite cut off before its marker can be made again.
+//     In a file without it that still holds a retired beam.autonomy value or an earlier level name,
+//     an off cell is one of an earlier level off that is gone, and it is ignored and dropped.
+//     RenameWorktreeValues drops it in the call that renames that file's beam.autonomy.
+//     ReinterpretAutonomyOffOn, which renames halts and full alone,
+//     drops an off cell only from a file that still holds one of the two.
+//     A file without the marker that holds neither reads as current.
+//     A rewrite cut off before its marker can so be made again.
 //     Every path that checks the key takes the two levels alike and refuses any other value, naming them.
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.

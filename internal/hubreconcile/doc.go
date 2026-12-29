@@ -99,8 +99,9 @@
 //
 // The change that renamed beam.autonomy's levels to off and on also marks each worktree but the prime.
 // The marker has the name of the board's and stands beside the worktree's beam.yaml, tracked with it.
-// It says that the file's beam.autonomy_cells entries use the current level names,
-// so an entry at off without it is one of an earlier level off that is gone.
+// It says that the file's beam.autonomy_cells entries use the current level names.
+// A file without it may still hold a retired beam.autonomy value or an earlier level name.
+// An entry at off in such a file is one of an earlier level off that is gone.
 // The walk carries a worktree's entries and marks it in one commit, and only once the board is marked.
 //
 // # The prime's config

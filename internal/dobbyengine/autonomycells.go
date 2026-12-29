@@ -50,7 +50,8 @@ func (c AutonomyCells) Reading(level AutonomyLevel, read bool) stopclass.Reading
 // One file may set a cell under both names.
 // The current name then counts in a file that is carried to the current level names.
 // In any other file the stricter verdict of the two counts.
-// An entry at off in a file not yet carried to the current level names is skipped:
+// A file not yet carried may still hold a retired beam.autonomy value or an earlier level name.
+// An entry at off in such a file is skipped:
 // it is of an earlier level off that is gone.
 // A beam whose worktree is not on this machine, a parent the chain lists as absent
 // and a file that does not read or parse are unread places.
@@ -108,7 +109,7 @@ func (c *AutonomyCells) readFile(path string, hubFile bool) {
 		c.markUnread(path, fmt.Errorf("%s is no map of cell names to verdicts", beamsetting.AutonomyCellsKey))
 		return
 	}
-	current := cellNamesCurrent(path)
+	current := usesCurrentCellNames(path, document)
 	inFile := map[stopclass.Cell]stopclass.Verdict{}
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		cellName, gone := currentCellName(name, entries, current)
@@ -278,7 +279,7 @@ func verdictNames(verdicts []stopclass.Verdict) string {
 // It checks every layer's beam.autonomy_cells map, so a write over a file already holding a refused entry is refused too.
 // The refusal of an entry names the file that holds it.
 // An entry a build retired, of a removed row or with a verdict its cell no longer allows, is skipped.
-// So is one at off in a file not yet carried to the current level names.
+// So is one at off in a file not yet carried that still holds a retired beam.autonomy value or an earlier level name.
 // The default layer's file is the prime's Bolt beam.yaml, whose way forward is a default-layer write from the prime.
 func CheckAutonomyCells(dirs configengine.Dirs) error {
 	stack, err := configengine.StackLayers(dirs, ConfigSpec())
@@ -300,7 +301,7 @@ func CheckAutonomyCells(dirs configengine.Dirs) error {
 			return configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be a map of `<action>@<level>` names to verdicts; way forward: replace it with `%s: {}` in that file",
 				key, layer.Path, raw, beamsetting.AutonomyCellsKey))
 		}
-		current := cellNamesCurrent(layer.Path)
+		current := usesCurrentCellNames(layer.Path, document)
 		for _, name := range slices.Sorted(maps.Keys(cells)) {
 			cellName, gone := currentCellName(name, cells, current)
 			if gone || retiredAutonomyCell(cellName, cells[name]) {

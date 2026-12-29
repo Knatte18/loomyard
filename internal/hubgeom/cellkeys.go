@@ -20,7 +20,7 @@ import (
 // The names come sorted.
 // The saved file is the beam.yaml under dir, a board dir or a worktree's anchor.
 // before and after are its bytes around the save.
-// It returns none where the file uses the current level names, and none for bytes that do not parse.
+// It returns none where the file is marked as carried to the current level names, and none for bytes that do not parse.
 func FindUncarriedOffCells(dir string, before, after []byte) []string {
 	if hubreconcile.CellNamesCurrent(dir) {
 		return nil

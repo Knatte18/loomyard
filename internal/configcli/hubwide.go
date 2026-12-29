@@ -139,8 +139,8 @@ func admitCellWrite(dirs configDirs, module string, keys []string) (path string,
 	return path, hubgeom.ReconcileCellNames(dirs.location)
 }
 
-// refuseUncarriedOffCells refuses an editor save that adds or changes an autonomy cell no reader would count:
-// one at off in a beam module file that does not use the current level names.
+// refuseUncarriedOffCells refuses an editor save that adds or changes an autonomy cell that may not count:
+// one at off in a beam module file that is not yet carried to the current level names.
 // dir is the board dir or the anchor that holds the file.
 // before and after are the file's bytes around the save.
 // A save of another module, or in a worktree with no board, passes.
@@ -160,7 +160,7 @@ func refuseUncarriedOffCells(dirs configDirs, module, dir string, before, after 
 	for _, name := range names {
 		commands = append(commands, fmt.Sprintf(`"lym config %s%s --set %s.%s=<verdict>"`, module, layerFlag, beamsetting.AutonomyCellsKey, name))
 	}
-	return fmt.Errorf("%s would not count, since the file does not yet use the current autonomy level names; way forward: set it with %s, which carries the file first",
+	return fmt.Errorf("%s may not count, since the file is not yet carried to the current autonomy level names; way forward: set it with %s, which carries the file first",
 		strings.Join(names, ", "), strings.Join(commands, " and "))
 }
 
@@ -313,8 +313,8 @@ var errHubFileChanged = errors.New("hub config file changed while the editor was
 // errHubFileLoad marks an editor edit refused because the module's loader rejects the hub file with the edit.
 var errHubFileLoad = errors.New("hub config file would not load with the edit")
 
-// errHubUncarriedCells marks an editor edit refused because it adds autonomy cells the hub file would not count.
-var errHubUncarriedCells = errors.New("hub config file would not count the edit's autonomy cells")
+// errHubUncarriedCells marks an editor edit refused because it adds autonomy cells the hub file may not count.
+var errHubUncarriedCells = errors.New("hub config file may not count the edit's autonomy cells")
 
 // newHubCommit returns the hub-commit seam over the board repo at boardDir:
 // a scoped commit of the module file under the board write lock.
@@ -668,7 +668,7 @@ func editHubWide(dirs configDirs, out io.Writer, module configreg.Module, edit c
 		return output.Err(out, hubFileLoadRefusal(writeErr, module, path, staging))
 	}
 	if errors.Is(writeErr, errHubUncarriedCells) {
-		return output.Err(out, fmt.Sprintf("%v; %s unchanged; your edit is kept at %s; copy it out of that path before you re-open the editor, and re-apply only your other changes, since the cells at off in the copy are of an earlier level that is gone",
+		return output.Err(out, fmt.Sprintf("%v; %s unchanged; your edit is kept at %s; copy it out of that path before you re-open the editor, and re-apply only your other changes, since the cells at off in the copy may read as ones of an earlier level that is gone",
 			writeErr, path, staging))
 	}
 	_ = os.Remove(staging)

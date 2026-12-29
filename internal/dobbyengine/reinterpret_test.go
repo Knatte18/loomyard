@@ -147,6 +147,8 @@ func TestRenameWorktreeValues(t *testing.T) {
 		worktree string
 		// currentCells marks the worktree file as naming its autonomy cells by the current level names.
 		currentCells bool
+		// boardNotCarried leaves the hub's beam.yaml without the marker of the current level names.
+		boardNotCarried bool
 		// want is the worktree file's values after the rename.
 		want map[string]any
 		// wantRenamed are the key, old value, new value and opening of the meaning clause of each line, in order.
@@ -178,9 +180,18 @@ func TestRenameWorktreeValues(t *testing.T) {
 		},
 		{
 			name:        "a boolean false becomes off with the widening meaning",
-			worktree:    "autonomy: false\nmax_runs: 3\n",
+			worktree:    "autonomy: false\nmax_runs: 3\nautonomy_cells:\n  queue-move@off: orch\n",
 			want:        map[string]any{AutonomyKey: "off", MaxRunsKey: 3},
 			wantRenamed: [][4]string{{AutonomyKey, "false", "off", "which hands the orch the start queue's moves"}},
+			wantFolded:  []string{"queue-move@off: orch goes"},
+		},
+		{
+			name:            "an earlier level off cell goes with the level's rename before the hub file is carried",
+			worktree:        "autonomy: halts\nautonomy_cells:\n  queue-move@off: orch\n",
+			boardNotCarried: true,
+			want:            map[string]any{AutonomyKey: "off"},
+			wantRenamed:     [][4]string{{AutonomyKey, "halts", "off", "which keeps what it meant"}},
+			wantFolded:      []string{"queue-move@off: orch goes"},
 		},
 		{
 			name:        "a halts becomes off",
@@ -220,7 +231,9 @@ func TestRenameWorktreeValues(t *testing.T) {
 			t.Parallel()
 			board, anchor := t.TempDir(), t.TempDir()
 			writeBeamLayer(t, board, "max_runs: 5\n")
-			markCellsCurrent(t, board)
+			if !tt.boardNotCarried {
+				markCellsCurrent(t, board)
+			}
 			if tt.worktree != "" {
 				writeBeamLayer(t, anchor, tt.worktree)
 			}
@@ -254,6 +267,15 @@ func TestRenameWorktreeValues(t *testing.T) {
 			}
 			if got := readBeamValues(t, board); !reflect.DeepEqual(got, map[string]any{MaxRunsKey: 5}) {
 				t.Errorf("hub default beam.yaml = %v; want it unchanged", got)
+			}
+
+			// A process that ends before it marks the rewritten file leaves it to be rewritten again.
+			again, err := RenameWorktreeValues(board, anchor)
+			if err != nil || len(again) != 0 {
+				t.Errorf("second RenameWorktreeValues() = %q, %v; want no line and no error", again, err)
+			}
+			if got := readBeamValues(t, anchor); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("worktree beam.yaml after the second rename = %v; want %v", got, tt.want)
 			}
 		})
 	}

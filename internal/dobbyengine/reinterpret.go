@@ -207,6 +207,10 @@ func layerValues(dirs configengine.Dirs, layer configengine.Layer) (map[string]a
 // That file is tracked with the worktree's records.
 // Its beam.autonomy_cells entries of retired rows and level names are folded too.
 // They wait until the hub's own beam.yaml is carried to the current level names.
+// An entry at off goes only from an unmarked file that still holds one of these:
+// a retired beam.autonomy value, or an earlier level name.
+// A call that renames beam.autonomy in such a file drops those entries at once.
+// Rewriting the rewritten file again changes nothing.
 // A once-per-hub or once-per-machine marker must not guard this call, since one would pass over a worktree.
 // boardDir is the hub's Bolt checkout, whose default file the worktree file stacks over.
 // It returns one line per value rewritten or cell folded, naming the file.
@@ -218,6 +222,7 @@ func RenameWorktreeValues(boardDir, anchor string) (lines []string, err error) {
 	}
 	path := configengine.ConfigFile(anchor, ConfigSpec().Name)
 	var pairs []yamlengine.KV
+	renamesAutonomy := false
 	for _, renames := range renamedValues() {
 		for _, key := range slices.Sorted(maps.Keys(renames)) {
 			text, isText := renamedText(values[key])
@@ -227,12 +232,19 @@ func RenameWorktreeValues(boardDir, anchor string) (lines []string, err error) {
 			}
 			pairs = append(pairs, yamlengine.KV{Key: key, Value: replacement})
 			lines = append(lines, path+" "+rewriteLine(key, text, replacement))
+			renamesAutonomy = renamesAutonomy || key == AutonomyKey
 		}
 	}
 	var cellUnset []string
-	if cellNamesCurrent(configengine.ConfigFile(boardDir, ConfigSpec().Name)) {
+	switch {
+	case cellNamesMarked(configengine.ConfigFile(boardDir, ConfigSpec().Name)):
 		cellPairs, unset, cellLines := foldWorktreeCells(values, path)
 		pairs = append(pairs, cellPairs...)
+		lines = append(lines, cellLines...)
+		cellUnset = unset
+	case renamesAutonomy && !usesCurrentCellNames(path, values):
+		// The rename removes the sign that these entries are of the earlier level, so they cannot wait for the fold.
+		unset, cellLines := foldEarlierOffCells(values, path)
 		lines = append(lines, cellLines...)
 		cellUnset = unset
 	}
@@ -240,16 +252,9 @@ func RenameWorktreeValues(boardDir, anchor string) (lines []string, err error) {
 		return lines, nil
 	}
 	dirs := configengine.Dirs{Anchor: anchor, Board: boardDir}
-	if len(cellUnset) > 0 {
-		if err := configengine.Unset(dirs, ConfigSpec(), configengine.LayerWorktree, cellUnset); err != nil {
-			return nil, fmt.Errorf("fold the retired autonomy cells in %s: %w", path, err)
-		}
-	}
-	if len(pairs) == 0 {
-		return lines, nil
-	}
-	if err := configengine.Set(dirs, ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
-		return nil, fmt.Errorf("rename the retired beam values in %s: %w", path, err)
+	// One write: a file that lost its old cell names and never got the new ones could not be carried again.
+	if err := configengine.UnsetAndSet(dirs, ConfigSpec(), configengine.LayerWorktree, cellUnset, pairs); err != nil {
+		return nil, fmt.Errorf("rewrite the retired beam values in %s: %w", path, err)
 	}
 	return lines, nil
 }

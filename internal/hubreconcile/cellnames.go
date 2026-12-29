@@ -1,5 +1,7 @@
 // cellnames.go marks a config dir whose beam.yaml names the autonomy cells by the current level names.
-// A cell at off in a dir without the mark is one of an earlier level off that is gone.
+// Without the mark, a cell at off may stand beside a retired autonomy value or an earlier level name.
+// Such a cell is one of an earlier level off that is gone.
+// The rewrite of a board dir's own file drops it only beside halts or full.
 
 package hubreconcile
 

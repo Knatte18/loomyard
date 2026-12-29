@@ -37,11 +37,51 @@ func renamedAutonomyNames() map[string]map[string]string {
 	}
 }
 
-// cellNamesCurrent reports whether the beam.autonomy_cells entries of the beam.yaml at path use the current level names.
-func cellNamesCurrent(path string) bool {
+// cellNamesMarked reports whether the beam.yaml at path has the marker of the current level names beside it.
+func cellNamesMarked(path string) bool {
 	marker := filepath.Base(configengine.ReinterpretedMarkerRel(AutonomyOffOnReinterpretationID))
 	_, err := os.Stat(filepath.Join(filepath.Dir(path), marker))
 	return err == nil
+}
+
+// usesCurrentCellNames reports whether the autonomy cells of the beam.yaml at path use the current level names.
+// values holds the file's top-level values.
+// A marked file does.
+// So does a file that a rewrite cut off before its marker leaves:
+// it holds no retired beam.autonomy value and no earlier level name among its cells.
+func usesCurrentCellNames(path string, values map[string]any) bool {
+	return cellNamesMarked(path) || !holdsRetiredAutonomy(values)
+}
+
+// holdsRetiredAutonomy reports whether values holds a retired beam.autonomy value or a cell at an earlier level name.
+// values are the top-level values of a beam.yaml.
+func holdsRetiredAutonomy(values map[string]any) bool {
+	level, _ := renamedText(values[AutonomyKey])
+	for _, renames := range renamedValues() {
+		if _, isRetired := renames[AutonomyKey][level]; isRetired {
+			return true
+		}
+	}
+	entries, _ := values[beamsetting.AutonomyCellsKey].(map[string]any)
+	return holdsEarlierCell(entries)
+}
+
+// foldEarlierOffCells drops the beam.autonomy_cells entries of the earlier level off.
+// values holds the top-level values of the worktree file at path.
+// It returns the keys to unset, each under beam.autonomy_cells, and one line per drop.
+func foldEarlierOffCells(values map[string]any, path string) (unset, lines []string) {
+	entries, _ := values[beamsetting.AutonomyCellsKey].(map[string]any)
+	earlier := map[string]any{}
+	for name, value := range entries {
+		if _, level, _ := strings.Cut(name, stopclass.CellSeparator); level == earlierOff {
+			earlier[name] = value
+		}
+	}
+	fold := planCellFold(earlier, false)
+	for _, name := range fold.unset {
+		unset = append(unset, beamsetting.AutonomyCellsKey+"."+name)
+	}
+	return unset, fold.foldLines(path)
 }
 
 // currentCellName returns the name the entry name of a beam.autonomy_cells map reads as.
@@ -227,8 +267,10 @@ const autonomyOffWidening = "which hands the orch the start queue's moves, the p
 // The rename keeps what each value meant.
 // The file's beam.autonomy_cells entries are folded too.
 // An entry at halts or full moves to off or on.
-// One at off goes only while the file still holds an earlier name, since it is then of an earlier level that is gone.
-// In any other file it stays, so rewriting the rewritten bytes again changes nothing.
+// One at off goes only while the file still holds halts or full, as the level or in a cell's name.
+// It is then of an earlier level that is gone.
+// In any other file it stays.
+// Rewriting the rewritten bytes again changes nothing.
 // One of a retired row moves to the row that took its place or goes.
 // Comments outside that map stay.
 // The worktrees argument is unused: an earlier name in a worktree's files still reads,
@@ -253,6 +295,8 @@ func ReinterpretAutonomyOffOn(existing []byte, _ []configengine.HubWorktree) (re
 	for name, value := range mappingEntries(cells) {
 		entries[name] = value.Value
 	}
+	// Only a sign that this rewrite itself removes may mark an entry at off as an old one.
+	// A sign that outlived it would drop the moved cells on the next rewrite.
 	fold := planCellFold(entries, len(rewrote) == 0 && !holdsEarlierCell(entries))
 	rewrote = append(rewrote, fold.foldLines("the hub file's")...)
 	if fold.changed() {
@@ -314,7 +358,7 @@ func foldWorktreeCells(values map[string]any, path string) (pairs []yamlengine.K
 	if !isMap {
 		return nil, nil, nil
 	}
-	fold := planCellFold(entries, cellNamesCurrent(path))
+	fold := planCellFold(entries, usesCurrentCellNames(path, values))
 	for _, name := range slices.Sorted(maps.Keys(fold.set)) {
 		pairs = append(pairs, yamlengine.KV{Key: beamsetting.AutonomyCellsKey + "." + name, Value: fold.set[name]})
 	}

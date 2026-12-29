@@ -36,6 +36,11 @@ func TestLookupAutonomyCells(t *testing.T) {
 				local: "autonomy_cells:\n  cancel@on: operator\n",
 			},
 			{
+				// The file has no marker but holds no earlier level name either, so its off is the current level.
+				name: "unmarked", worktree: true,
+				file: "autonomy_cells:\n  adopt@off: operator\n  queue-move@off: orch\n",
+			},
+			{
 				// The accept-held, hard-cap-extend, resume and task-from-note rows are retired,
 				// and an off release-draft does not take the orch, so each leftover is skipped, whatever its verdict.
 				// The off entry of other-hub wins over the one under its earlier name.
@@ -47,11 +52,13 @@ func TestLookupAutonomyCells(t *testing.T) {
 			},
 		})
 		beamFile := configengine.ConfigFile(chain.Places[1].Anchor, beamsetting.Module)
-		boltFile := configengine.ConfigFile(chain.Places[2].Board, beamsetting.Module)
+		unmarkedFile := configengine.ConfigFile(chain.Places[2].Anchor, beamsetting.Module)
+		boltFile := configengine.ConfigFile(chain.Places[3].Board, beamsetting.Module)
 
 		got := LookupAutonomyCells(chain)
 
 		wantOverrides := map[stopclass.Cell]stopclass.Override{
+			{Action: stopclass.ActionAdopt, Level: stopclass.LevelOff}:     {Verdict: stopclass.VerdictOperator, Source: unmarkedFile},
 			{Action: stopclass.ActionQueueMove, Level: stopclass.LevelOff}: {Verdict: stopclass.VerdictOperator, Source: beamFile},
 			{Action: stopclass.ActionAdopt, Level: stopclass.LevelOn}:      {Verdict: stopclass.VerdictOperator, Source: beamFile},
 			{Action: stopclass.ActionCancel, Level: stopclass.LevelOn}:     {Verdict: stopclass.VerdictOperator, Source: beamFile},
@@ -147,8 +154,8 @@ func TestCheckAutonomyCells(t *testing.T) {
 			wantErr:  []string{"cancel@full", "module", "operator, orch"},
 		},
 		{
-			name:         "an off entry of a file that uses the current names is checked",
-			document:     "autonomy_cells:\n  queue-move@off: module\n",
+			name:         "an off entry of a marked file is checked, also beside an entry at an earlier name",
+			document:     "autonomy_cells:\n  queue-move@halts: orch\n  queue-move@off: module\n",
 			currentCells: true,
 			wantErr:      []string{"queue-move@off", "module", "operator, orch"},
 		},
