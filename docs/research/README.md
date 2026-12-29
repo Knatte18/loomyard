@@ -112,6 +112,8 @@ and leaves the rest of the report as it was.
   Outcome: open; `intake-concludes-newer-agent` is not yet acted on; the other fourteen filed faults are fixed.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the cuts of 2026-12-28 removed or merged, with the five weaknesses filed as bug notes, those left unfiled and the places found sound.
   Outcome: open; `card-fence-hides-labels` is fixed; the other four filed weaknesses are not yet acted on.
+- [typescript](bug-hunt-languages-2026-12/typescript.md) — faults in the support for TypeScript projects, from setup to landing, with the eighteen filed as bug notes, three in quarry, what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
 
 ## burler — review rounds, lenses and fixers
 
