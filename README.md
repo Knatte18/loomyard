@@ -12,9 +12,10 @@ Some of them can run on OpenAI Codex instead, but not the orch.
 They can work in any programming language, and on plain text.
 Go, .NET, Python, TypeScript and Rust [get extra checks](docs/languages/README.md#another-language-or-no-code).
 
-LoomYard is built on two sister projects.
-[Quarry](https://github.com/Knatte18/quarry) tells it what is in your code,
-and [Scribe](https://github.com/Knatte18/scribe) teaches the agents to write good code and clear text.
+To know what is in your code, LoomYard uses [Quarry](https://github.com/Knatte18/quarry),
+which finds and names every function and type in it.
+
+The agents learn to write good code and clear text from [Scribe](https://github.com/Knatte18/scribe), a set of skills.
 
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
@@ -48,9 +49,7 @@ Each of them gets one narrow job.
 - **Mail between machines.** The orch on one machine can write to the orch on another.
 - **State in git.** The state of each run is kept in git, and the board shows where every task stands.
 
-## Built on Quarry and Scribe
-
-### Quarry knows the code
+## Quarry knows the code
 
 An agent that plans from memory can easily get a function name wrong.
 [Quarry](https://github.com/Knatte18/quarry) reads the source code itself
@@ -65,8 +64,9 @@ It is built into `lym`, which uses it all the way through a run with a plan:
 - **Landing.** If the tests fail in a Go project, `lym` tries to trace the failure back to the cards behind it.
 
 Quarry reads Go, C#, Python, TypeScript and Rust. The checks work once your project is set up for one of them.
+It is also a command-line tool and a Go library that you can use without LoomYard.
 
-### Scribe knows how to write
+## Scribe knows how to write
 
 [Scribe](https://github.com/Knatte18/scribe) is a set of skills for Claude Code: rules the agents load before they start.
 Nearly every agent in LoomYard uses it, from the orch to the one that describes the finished change:
@@ -76,7 +76,7 @@ Nearly every agent in LoomYard uses it, from the orch to the one that describes 
 - **Tests.** Test what matters, with a few broad tests instead of many narrow ones.
 - **Your language.** Go, C#, Python, TypeScript and Rust have their own rules for code and tests.
 
-You can also use Quarry and Scribe on their own, without LoomYard.
+Scribe is a plugin of its own, so you can use the same rules in any Claude Code session.
 
 ## Two repositories that move as one
 
