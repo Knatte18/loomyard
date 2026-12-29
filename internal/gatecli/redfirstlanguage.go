@@ -25,10 +25,17 @@ type redFirstReport struct {
 	// base is the commit the tests ran on; set for a report with a verdict or with no test.
 	base string
 	// labels name the changed tests that ran, and red those of them that failed on the base.
+	// red leaves out the failures that show nothing about the bug.
 	labels, red []string
+	// passed names the changed tests that ran in a judged tier run and failed in none; set by a checkout run.
+	passed []string
+	// redIn and ranIn give, per changed test, the numbers of the tiers whose run found it failing and of those that ran it.
+	// A checkout run that runs each tier apart sets them.
+	redIn, ranIn map[string][]int
 	// extra holds more keys for the envelope of a red run.
 	extra map[string]any
-	// reason says why the run was refused, cancelled or cannot judge the tests; empty for any other end.
+	// reason says why the run was refused, cancelled or cannot judge the tests.
+	// For a red run it says why some failures on the base show nothing, and is empty when all of them count.
 	reason string
 }
 
@@ -74,6 +81,9 @@ func (r redFirstReport) print(out io.Writer) int {
 	switch r.exit {
 	case 0:
 		envelope := map[string]any{"base": r.base, "red_tests": r.red, "tests": r.labels}
+		if r.reason != "" {
+			envelope["unjudged"] = []string{r.reason}
+		}
 		maps.Copy(envelope, r.extra)
 		return output.Ok(out, envelope)
 	case gateslot.RedFirstGreenExit:
@@ -215,6 +225,7 @@ func runLanguagesRedFirst(ctx context.Context, languages []redFirstLanguage, dif
 // The first of these ends that a language has is the call's:
 // a red test, a refusal, tests the check cannot judge, every test green, and no test.
 // A red call lists the languages it did not judge under the envelope's `unjudged`.
+// Each red language's failures that show nothing about the bug are listed there too.
 // The report of a single language is returned as it is, and a call with none has no test.
 func joinRedFirstReports(base string, reports []languageReport) redFirstReport {
 	if len(reports) == 1 {
@@ -242,7 +253,7 @@ func joinRedFirstReports(base string, reports []languageReport) redFirstReport {
 		}
 	}
 	joined.reason = strings.Join(reasons[joined.exit], "; ")
-	if unjudged := slices.Concat(reasons[1], reasons[gateslot.RedFirstUnjudgedExit]); joined.exit == 0 && len(unjudged) > 0 {
+	if unjudged := slices.Concat(reasons[0], reasons[1], reasons[gateslot.RedFirstUnjudgedExit]); joined.exit == 0 && len(unjudged) > 0 {
 		if joined.extra == nil {
 			joined.extra = map[string]any{}
 		}

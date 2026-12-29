@@ -7,3 +7,8 @@ vitest-passed.xml | npx vitest run src/passing.test.ts --reporter=default --repo
 vitest-failed.xml | npx vitest run src/failing.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 1 | 2026-12-07 | vitest 5.1.2, Node v22.23.5, npm 10.9.9
 vitest-load-error.xml | npx vitest run src/broken.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 1 | 2026-12-07 | vitest 5.1.2, Node v22.23.5, npm 10.9.9
 vitest-no-tests.xml | npx vitest run src/halve.ts --passWithNoTests --reporter=default --reporter=junit --outputFile.junit=<file> | exit 0 | 2026-12-07 | vitest 5.1.2, Node v22.23.5, npm 10.9.9
+vitest-failed-fixed.xml | npx vitest run --root fixed src/failing.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 0 | 2026-12-29 | vitest 5.1.2, Node v22.24.0, npm 10.9.9
+vitest-load-error-fixed.xml | npx vitest run --root fixed src/broken.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 0 | 2026-12-29 | vitest 5.1.2, Node v22.24.0, npm 10.9.9
+failed-fixed.xml | python3 -m pytest fixed/test_failing.py | exit 0 | 2026-12-29 | pytest 9.1.1
+collection-error-fixed.xml | python3 -m pytest fixed/test_broken.py | exit 0 | 2026-12-29 | pytest 9.1.1
+class-parametrized-fixed.xml | python3 -m pytest fixed/tests | exit 0 | 2026-12-29 | pytest 9.1.1

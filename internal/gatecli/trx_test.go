@@ -150,6 +150,11 @@ running: A</Text></RunInfo>
 			}}},
 		},
 		{name: "JUnit no tests", reader: "junit", recording: "testdata/junit/no-tests.xml"},
+		{name: "JUnit fixed tests", reader: "junit", recording: "testdata/junit/failed-fixed.xml", wantCounts: tierCounts{discovered: 2, passed: 2}},
+		{name: "JUnit fixed collection error", reader: "junit", recording: "testdata/junit/collection-error-fixed.xml", wantCounts: tierCounts{discovered: 1, passed: 1}},
+		{name: "JUnit fixed parametrized test", reader: "junit", recording: "testdata/junit/class-parametrized-fixed.xml", wantCounts: tierCounts{discovered: 2, passed: 2}},
+		{name: "vitest JUnit fixed tests", reader: "junit", recording: "testdata/junit/vitest-failed-fixed.xml", wantCounts: tierCounts{discovered: 2, passed: 2}},
+		{name: "vitest JUnit fixed load error", reader: "junit", recording: "testdata/junit/vitest-load-error-fixed.xml", wantCounts: tierCounts{discovered: 1, passed: 1}},
 		{
 			name: "JUnit bare testsuite root", reader: "junit", path: "bare-suite.xml",
 			files:        map[string]string{"bare-suite.xml": `<testsuite name="pytest"><testcase classname="a" name="b"><failure message="boom" /></testcase></testsuite>`},

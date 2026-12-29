@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="2" time="0.034" timestamp="2026-12-30T00:17:18.844240+01:00" hostname="Neve"><testcase classname="test_failing" name="test_holds" time="0.000" /><testcase classname="test_failing" name="test_breaks" time="0.000" /></testsuite></testsuites>

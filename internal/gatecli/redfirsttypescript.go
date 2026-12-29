@@ -39,7 +39,12 @@ func (c checkoutRedFirstCall) runTypeScript(ctx context.Context) redFirstReport 
 	if len(files) == 0 {
 		return redFirstNoTest(c.base)
 	}
-	return c.run(ctx, files, checkoutLanguage{
+	return c.run(ctx, files, typescriptCheckoutLanguage)
+}
+
+// typescriptCheckoutLanguage returns the parts of a checkout run that runs files, worktree-relative slash paths.
+func typescriptCheckoutLanguage(files []string) checkoutLanguage {
+	return checkoutLanguage{
 		testSide:      typescriptimpact.Reader{}.TestSide,
 		packagesDir:   typescriptimpact.NodeModulesDirName,
 		packagesAbout: "npm package directory",
@@ -60,7 +65,7 @@ func (c checkoutRedFirstCall) runTypeScript(ctx context.Context) redFirstReport 
 			return judgeTypeScriptRedFirst(tier, results, files)
 		},
 		unranNote: ", as when a test file fails to load on the base and vitest records no test case of it, or every test of it is skipped",
-	})
+	}
 }
 
 // filesUnderTierDir returns each of files that lies under tier's dir, relative to that dir.
@@ -88,7 +93,8 @@ func filesUnderTierDir(tier gateslot.Tier, files []string) []string {
 // A file is red when a failed or errored test case names it, or a test suite of it records a failure or an error.
 // With none red, a run whose test cases and failed suites name none of files ran none of them, and is unjudged.
 // Its cause names the tier's dir as vitest's root.
-// Any other run is green, whatever its exit code, and lists the files a test case names that was not skipped.
+// Any other run is green, whatever its exit code.
+// A red or green verdict lists the files a test case names that was not skipped.
 func judgeTypeScriptRedFirst(tier gateslot.Tier, results junitResults, files []string) checkoutVerdict {
 	dir := path.Clean(filepath.ToSlash(tier.Dir))
 	var red, ran []string
@@ -112,7 +118,7 @@ func judgeTypeScriptRedFirst(tier gateslot.Tier, results junitResults, files []s
 	}
 	switch {
 	case len(red) > 0:
-		return checkoutVerdict{outcome: redFirstRed, red: red}
+		return checkoutVerdict{outcome: redFirstRed, red: red, ran: ran}
 	case !matched:
 		return checkoutVerdict{outcome: redFirstUnjudged, noTestRan: true, cause: fmt.Sprintf(
 			"no test case names a changed test file once its file is read from the tier's dir %s; "+

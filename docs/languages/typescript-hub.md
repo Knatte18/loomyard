@@ -271,6 +271,10 @@ Bound: a tier whose vitest root differs from its `dir`, through a config `root`,
 gets no judged red-first.
 Its names do not match the joined paths, and the check reads unjudged and names vitest's root as the cause.
 
+Bound: the checkout lacks every file git ignores, such as a local settings file.
+A test file that is red on the base runs once more there with every change in place,
+and reads unjudged, not red, when it does not pass.
+
 Bound: a test file that only edits old tests which still pass on the base reads green, as on any kind.
 
 ## Inert paths and gate keys

@@ -93,12 +93,13 @@ A Python or TypeScript checkout links in the worktree's ` + pythonimpact.VenvDir
 when the worktree holds none, each build of those tiers, ` + gateslot.LanguageBuildKeyName("") + ` by default, runs once there first, on this machine.
 A test that does not build or import on the base counts as failing there,
 except a TypeScript test file that vitest records neither as a test case nor as a failing suite, which reads unjudged.
-It exits 0 when a changed test failed on the base, and prints the red tests.
+It exits 0 when a changed test fails on the base and, in a checkout, also passes there with every change, naming it.
 It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base, since such a test does not show the bug.
 It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test.
 It exits ` + fmt.Sprint(gateslot.RedFirstUnjudgedExit) + ` when the run cannot judge the tests on the base:
 when they are of a language whose tests it cannot run on the base, such as none,
-or when the changed tests cannot be selected, no tier of the key can run them, or a changed test ran in no tier.
+or when the changed tests cannot be selected, no tier of the key can run them, or a changed test ran in no tier,
+or no red test passed with every change in place.
 It exits 1 for a refusal, when the build the run needs is undeclared, fails or makes nothing to link,
 or when tests ran and the run judged none of them.
 The package doc of internal/gatecli gives each scoper's selection and judgement.
@@ -128,9 +129,11 @@ Examples:
 // runRedFirst resolves the worktree's diff and runs its changed tests on the base's code.
 // It returns the verb's exit code.
 // The code is 0 when a changed test failed on the base.
+// A test run in a checkout of the base must also pass there with every change in place.
 // It is gateslot.RedFirstGreenExit when all passed.
 // It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
 // It is gateslot.RedFirstUnjudgedExit when changed tests cannot be selected or run on the base, or ran in no tier.
+// It is so too when no test that failed there passes with every change in place.
 // It is 1 for a refusal, a failed build the run needs, or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.
 // In a hub of several languages a red test of one decides alone, and then a refusal, unjudged tests and green tests.

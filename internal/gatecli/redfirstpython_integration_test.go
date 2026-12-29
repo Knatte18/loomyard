@@ -34,16 +34,21 @@ type pythonTierRuns struct {
 	// recordings maps a tier to the file under testdata/junit its run writes unchanged;
 	// a tier it lacks writes none.
 	recordings map[int]string
-	// exit is the exit code of every run.
+	// changeRecordings takes the place of recordings in the checkout that holds every change.
+	// A run there that writes a file exits 0, and one that writes none exits with exit.
+	changeRecordings map[int]string
+	// exit is the exit code of every run on the base.
 	exit int
+	// failsWithTheChange ends a run in the checkout that holds every change as one on the base ends.
+	failsWithTheChange bool
 	// wantTests are the names of the test functions of the fixture's test file the runs take as targets, in order.
 	wantTests []string
-	// tiers are the tiers run so far, in order.
-	tiers []int
-	files []string
+	// tiers are the tiers run on the base so far, in order, and changeTiers those run with every change.
+	tiers, changeTiers []int
+	files              []string
 }
 
-// run returns the exit code the type holds, for a request that names one tier and no carry.
+// run returns the exit code of the run, for a request that names one tier and no carry.
 // It records the tier and the JUnit file, and writes a fixed line to out.
 // When the tier has a recording, it writes that recording to the request's JUnit file.
 func (r *pythonTierRuns) run(_ context.Context, out io.Writer, request testRequest) int {
@@ -54,7 +59,19 @@ func (r *pythonTierRuns) run(_ context.Context, out io.Writer, request testReque
 		return 1
 	}
 	tier := request.tiers[0]
-	r.tiers = append(r.tiers, tier)
+	wantFiles := r.fixture.checkoutFiles()
+	module, err := os.ReadFile(filepath.Join(checkout, "app", "calc.py"))
+	if err != nil {
+		r.t.Error(err)
+	}
+	withTheChange := string(module) == "head calc\n"
+	if withTheChange {
+		wantFiles["app/calc.py"] = "head calc\n"
+		r.changeTiers = append(r.changeTiers, tier)
+	} else {
+		r.tiers = append(r.tiers, tier)
+	}
+	passes := withTheChange && !r.failsWithTheChange
 	var wantTargets []string
 	for _, name := range r.wantTests {
 		wantTargets = append(wantTargets, filepath.Join(checkout, "app", "tests", r.fixture.testFile+"::"+name))
@@ -69,12 +86,17 @@ func (r *pythonTierRuns) run(_ context.Context, out io.Writer, request testReque
 		r.t.Errorf("tier run JUnit file %s repeats an earlier run's; want one file per tier run", request.junitFile)
 	}
 	r.files = append(r.files, request.junitFile)
-	for rel, want := range r.fixture.checkoutFiles() {
+	for rel, want := range wantFiles {
 		if got, err := os.ReadFile(filepath.Join(checkout, filepath.FromSlash(rel))); err != nil || string(got) != want {
 			r.t.Errorf("checkout %s = %q, %v; want %q", rel, got, err, want)
 		}
 	}
-	if recording, writes := r.recordings[tier]; writes {
+	recordings := r.recordings
+	if passes {
+		recordings = r.changeRecordings
+	}
+	recording, writes := recordings[tier]
+	if writes {
 		data, err := os.ReadFile(filepath.Join("testdata", "junit", recording))
 		if err != nil {
 			r.t.Fatal(err)
@@ -84,6 +106,9 @@ func (r *pythonTierRuns) run(_ context.Context, out io.Writer, request testReque
 		}
 	}
 	_, _ = io.WriteString(out, "pytest ran\n")
+	if passes && writes {
+		return 0
+	}
 	return r.exit
 }
 
@@ -132,22 +157,34 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		// recordings is the recording each tier's run writes, by tier;
 		// a tier it lacks writes none.
 		recordings map[int]string
-		tierExit   int
-		wantTests  []string
-		// wantRuns are the tiers the call runs, in order;
+		// changeRecordings is the recording each tier's run with every change writes, by tier.
+		changeRecordings map[int]string
+		tierExit         int
+		// failsWithTheChange makes the runs in the checkout that holds every change fail as those on the base.
+		failsWithTheChange bool
+		wantTests          []string
+		// wantRuns are the tiers the call runs on the base, in order;
 		// none means the call runs no tier.
+		// The same tiers run again with every change when the tests are red on the base.
 		wantRuns     []int
 		wantExit     int
 		wantContains []string
 	}{
 		{
 			name: "ATestThatFailsOnTheBaseExitsZeroNamingItByNodeID", fixture: addsBreaks, recordings: map[int]string{0: "failed.xml"}, tierExit: 1,
-			wantTests: []string{"test_breaks"}, wantRuns: []int{0},
+			changeRecordings: map[int]string{0: "failed-fixed.xml"},
+			wantTests:        []string{"test_breaks"}, wantRuns: []int{0},
 			wantExit: 0, wantContains: []string{`"ok":true`, `"red_tests":["app/tests/test_failing.py::test_breaks"]`},
 		},
 		{
+			name: "ATestThatFailsWithTheChangeTooCannotBeJudgedAndNamesTheIgnoredFiles", fixture: addsBreaks,
+			recordings: map[int]string{0: "failed.xml"}, tierExit: 1, failsWithTheChange: true,
+			wantTests: []string{"test_breaks"}, wantRuns: []int{0},
+			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"app/tests/test_failing.py::test_breaks failed on the base", "app/settings.local"},
+		},
+		{
 			name: "AWorktreeWithNoVirtualEnvironmentBuildsOneThereAndLinksIt", fixture: addsBreaks, buildsVenv: true,
-			recordings: map[int]string{0: "failed.xml"}, tierExit: 1,
+			recordings: map[int]string{0: "failed.xml"}, changeRecordings: map[int]string{0: "failed-fixed.xml"}, tierExit: 1,
 			wantTests: []string{"test_breaks"}, wantRuns: []int{0},
 			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_failing.py::test_breaks"]`},
 		},
@@ -158,7 +195,8 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		},
 		{
 			name: "ATestFileThatDoesNotImportOnTheBaseExitsZero", fixture: addsNeverCollected, recordings: map[int]string{0: "collection-error.xml"}, tierExit: 2,
-			wantTests: []string{"test_never_collected"}, wantRuns: []int{0},
+			changeRecordings: map[int]string{0: "collection-error-fixed.xml"},
+			wantTests:        []string{"test_never_collected"}, wantRuns: []int{0},
 			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_broken.py::test_never_collected"]`},
 		},
 		{
@@ -169,7 +207,8 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		{
 			name: "AFailedParametrizedCaseOfAClassMethodNamesTheMethodByNodeID", fixture: addsParametrizedMethod,
 			recordings: map[int]string{0: "class-parametrized.xml"}, tierExit: 1,
-			wantTests: []string{"TestHalves::test_halves_evenly"}, wantRuns: []int{0},
+			changeRecordings: map[int]string{0: "class-parametrized-fixed.xml"},
+			wantTests:        []string{"TestHalves::test_halves_evenly"}, wantRuns: []int{0},
 			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_halves.py::TestHalves::test_halves_evenly"]`},
 		},
 		{
@@ -206,8 +245,21 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		{
 			name: "EachTierRunsOnceWithItsOwnJUnitFileAndOneRedTierDecides", tiers: []int{0, 1}, fixture: addsBreaks,
 			recordings: map[int]string{0: "no-tests.xml", 1: "failed.xml"}, tierExit: 1,
+			changeRecordings: map[int]string{0: "no-tests.xml", 1: "failed-fixed.xml"},
+			wantTests:        []string{"test_breaks"}, wantRuns: []int{0, 1},
+			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_failing.py::test_breaks"]`},
+		},
+		{
+			name: "ATierThatWritesNoJUnitFileInEitherRunKeepsWhatTheOtherProved", tiers: []int{0, 1}, fixture: addsBreaks,
+			recordings: map[int]string{0: "failed.xml"}, changeRecordings: map[int]string{0: "failed-fixed.xml"}, tierExit: 1,
 			wantTests: []string{"test_breaks"}, wantRuns: []int{0, 1},
 			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_failing.py::test_breaks"]`},
+		},
+		{
+			name: "ATierThatFoundTheTestFailingAndCannotRunItWithTheChangeProvesNothing", tiers: []int{0, 1}, fixture: addsBreaks,
+			recordings: map[int]string{0: "failed-fixed.xml", 1: "failed.xml"}, changeRecordings: map[int]string{0: "failed-fixed.xml"}, tierExit: 1,
+			wantTests: []string{"test_breaks"}, wantRuns: []int{0, 1},
+			wantExit: 1, wantContains: []string{"judged none of"},
 		},
 		{
 			name: "ADiffThatChangesNoTestFunctionExitsWithTheNoTestCode", fixture: addsNothing,
@@ -235,6 +287,7 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		gitkit.Git(t, prime, "commit", "-q", "-m", "seed the python fixtures")
 		return gitkit.RevParse(t, prime, "HEAD")
 	}
+	plankit.WriteTree(t, prime, map[string]string{"app/.gitignore": "*.local\n", "app/settings.local": "local\n"})
 	// changesHolds has another base text of test_failing.py than addsBreaks, so it has a commit of its own.
 	changesHoldsBase := commitBase(changesHolds)
 	sharedBase := commitBase(addsBreaks, addsAdds, addsNeverCollected, addsParametrizedMethod, addsOtherModulesMethod)
@@ -267,7 +320,10 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			if tt.exportFails {
 				exportRev = strings.Repeat("ab", 20)
 			}
-			runs := &pythonTierRuns{t: t, fixture: tt.fixture, recordings: tt.recordings, exit: tt.tierExit, wantTests: tt.wantTests}
+			runs := &pythonTierRuns{
+				t: t, fixture: tt.fixture, recordings: tt.recordings, changeRecordings: tt.changeRecordings, exit: tt.tierExit,
+				failsWithTheChange: tt.failsWithTheChange, wantTests: tt.wantTests,
+			}
 			call := checkoutRedFirstCall{
 				redFirstDiff: redFirstDiff{
 					request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
@@ -284,6 +340,13 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			}
 			if diff := cmp.Diff(tt.wantRuns, runs.tiers); diff != "" {
 				t.Errorf("run() tier runs mismatch (-want +got):\n%s", diff)
+			}
+			var wantChangeRuns []int
+			if tt.wantExit == 0 || tt.failsWithTheChange || tt.changeRecordings != nil {
+				wantChangeRuns = tt.wantRuns
+			}
+			if diff := cmp.Diff(wantChangeRuns, runs.changeTiers); diff != "" {
+				t.Errorf("run() tier runs with every change mismatch (-want +got):\n%s", diff)
 			}
 			for _, want := range tt.wantContains {
 				if !strings.Contains(out.String(), want) {

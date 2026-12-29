@@ -47,17 +47,21 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 		wantCounts string
 	}{
 		{
-			// Each row is slow, so one row holds both a test that fails on the base and one that passes there.
-			name: "OnlyTheTestThatFailsOnTheBaseIsNamedRed",
+			// Each row is slow, so one row holds a test of each kind.
+			// One shows the bug, one passes on the base, and one fails in every checkout since it reads a file git ignores.
+			name: "OnlyTheTestThatFailsOnTheBaseForTheBugIsNamedRed",
 			testMethods: []string{
 				"public void AreaIsPi() { Assert.That(new Circle().Area(), Is.EqualTo(System.Math.PI)); }",
 				"public void RadiusIsOne() { Assert.That(new Circle().Radius, Is.EqualTo(1)); }",
+				"public void SettingsStandBesideTheTests() { Assert.That(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(ThisFile())!, \"local.settings\"), Does.Exist); }\n\n" +
+					"    static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = \"\") => path;",
 			},
 			wantContains: []string{
 				`"red_tests":["Fixture.Tests.CircleTests.AreaIsPi"]`,
-				`"tests":["Fixture.Tests.CircleTests.AreaIsPi","Fixture.Tests.CircleTests.RadiusIsOne"]`,
+				`"tests":["Fixture.Tests.CircleTests.AreaIsPi","Fixture.Tests.CircleTests.RadiusIsOne","Fixture.Tests.CircleTests.SettingsStandBesideTheTests"]`,
+				`"unjudged":["Fixture.Tests.CircleTests.SettingsStandBesideTheTests failed on the base`, "Fixture.Tests/local.settings",
 			},
-			wantCounts: "discovered 2 passed 1 failed 1",
+			wantCounts: "discovered 3 passed 1 failed 2",
 		},
 		{
 			name:         "ATestThatReadsAMemberTheChangeAddsIsRedSinceItDoesNotBuildOnTheBase",
@@ -86,7 +90,10 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 			for _, method := range tt.testMethods {
 				circleTests += "\n    [Test]\n    " + method + "\n"
 			}
-			plankit.WriteTree(t, prime, map[string]string{"Circles/Circle.cs": circle, "Fixture.Tests/CircleTests.cs": circleTests + "}\n"})
+			plankit.WriteTree(t, prime, map[string]string{
+				"Circles/Circle.cs": circle, "Fixture.Tests/CircleTests.cs": circleTests + "}\n",
+				"Fixture.Tests/.gitignore": "local.settings\n", "Fixture.Tests/local.settings": "local\n",
+			})
 
 			// The build leaves an MSBuild node running until the SDK's idle timeout.
 			var out bytes.Buffer

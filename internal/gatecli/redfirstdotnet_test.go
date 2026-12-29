@@ -18,6 +18,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -185,6 +186,17 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 
 	redReport := gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  AddsTwo:\n"
 	addsTwoRun := []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{"FullyQualifiedName~Calc.Tests.CalcTests.AddsTwo"}}}
+	// The second test project Other.Tests, beside the first.
+	otherFiles := map[string]string{"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherHeadTests}
+	otherBase := map[string]string{"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherBaseTests}
+	otherChanged := []string{"Other.Tests/OtherTests.cs"}
+	bothRuns := append(slices.Clone(addsTwoRun), tierRunWant{"Other.Tests/Other.Tests.csproj", []string{"FullyQualifiedName~Other.Tests.OtherTests.Mul"}})
+	bothReport := gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  AddsTwo:\n  Mul:\n"
+	// runEnd is what one tier run ends with.
+	type runEnd struct {
+		exit   int
+		output string
+	}
 	rows := []struct {
 		name string
 		// command is tier0's command.
@@ -201,13 +213,22 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		// removeTestProject drops Calc.Tests.csproj from the working tree.
 		removeTestProject bool
 		// exportFails makes the export of the base's tree fail.
-		exportFails  bool
-		tierExit     int
-		tierOutput   string
+		exportFails bool
+		// tierExit and tierOutput are what every tier run on the base ends with.
+		tierExit   int
+		tierOutput string
+		// failsWithTheChange ends a tier run in the checkout that holds every change as one on the base ends.
+		// Otherwise that run passes.
+		failsWithTheChange bool
+		// changeEnds replaces, per test project, how its tier run with every change ends.
+		changeEnds map[string]runEnd
+		// links are directory links made in the working tree, each to the directory it names.
+		links        map[string]string
 		wantExit     int
 		wantContains []string
-		// wantRuns are the tier runs, in order.
+		// wantRuns are the tier runs on the base, in order.
 		// None means no tier runs.
+		// The same runs follow in the checkout that holds every change when the tests are red on the base.
 		wantRuns []tierRunWant
 		// wantAbsent are checkout files that the tier runs must find missing.
 		wantAbsent []string
@@ -215,6 +236,10 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		{
 			name: "ATestThatFailsOnTheBaseExitsZeroNamingIt", tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
 			wantExit: 0, wantContains: []string{`"ok":true`, `"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
+		},
+		{
+			name: "ATestThatFailsWithTheChangeTooCannotBeJudged", tierExit: 1, tierOutput: redReport, failsWithTheChange: true, wantRuns: addsTwoRun,
+			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"Calc.Tests.CalcTests.AddsTwo failed on the base abc123 but did not pass"},
 		},
 		{
 			name: "ATestMarkedByAnAttributeAnUnchangedFileDeclaresIsRun", tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
@@ -279,13 +304,51 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"Calc.Tests holds more than one .csproj"},
 		},
 		{
-			name: "TestsOfTwoProjectsRunOncePerProjectAndBothProjectsRedTestsAreNamed", tierExit: 1,
-			tierOutput:   gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  AddsTwo:\n  Mul:\n",
-			extraFiles:   map[string]string{"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherHeadTests},
-			extraBase:    map[string]string{"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherBaseTests},
-			extraChanged: []string{"Other.Tests/OtherTests.cs"},
-			wantRuns:     append(slices.Clone(addsTwoRun), tierRunWant{"Other.Tests/Other.Tests.csproj", []string{"FullyQualifiedName~Other.Tests.OtherTests.Mul"}}),
-			wantExit:     0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo","Other.Tests.OtherTests.Mul"]`},
+			name: "TestsOfTwoProjectsRunOncePerProjectAndBothProjectsRedTestsAreNamed", tierExit: 1, tierOutput: bothReport,
+			extraFiles: otherFiles, extraBase: otherBase, extraChanged: otherChanged, wantRuns: bothRuns,
+			wantExit: 0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo","Other.Tests.OtherTests.Mul"]`},
+		},
+		{
+			name: "AProjectThatDiscoversNoTestWithTheChangeKeepsWhatTheOtherProved", tierExit: 1, tierOutput: bothReport,
+			extraFiles: otherFiles, extraBase: otherBase, extraChanged: otherChanged, wantRuns: bothRuns,
+			changeEnds: map[string]runEnd{"Other.Tests/Other.Tests.csproj": {1, tierSummary(0, 1)}},
+			wantExit:   0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`, "Other.Tests.OtherTests.Mul failed on the base"},
+		},
+		{
+			name: "AProjectWhoseRunWithTheChangeJudgesNoneKeepsWhatTheOtherProved", tierExit: 1, tierOutput: bothReport,
+			extraFiles: otherFiles, extraBase: otherBase, extraChanged: otherChanged, wantRuns: bothRuns,
+			changeEnds: map[string]runEnd{"Other.Tests/Other.Tests.csproj": {1, tierSummary(3, 1)}},
+			wantExit:   0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`, "Other.Tests.OtherTests.Mul failed on the base"},
+		},
+		{
+			name: "ARunWithTheChangeThatTimesOutAfterAFailureProvesNoneOfTheProjectsTests", headTests: dotnetOverloadTests, tierExit: 1,
+			tierOutput: gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  Alpha:\n  Mid:\n  Zeta:\n",
+			wantRuns: []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{
+				"FullyQualifiedName~Calc.Tests.CalcTests.Alpha", "FullyQualifiedName~Calc.Tests.CalcTests.Mid", "FullyQualifiedName~Calc.Tests.CalcTests.Zeta",
+			}}},
+			changeEnds: map[string]runEnd{"Calc.Tests/Calc.Tests.csproj": {1, gateslot.FailureReportHeader +
+				"\ntier0 (exit 1), log /l/tier0.log:\n  Alpha:\n" + gateslot.TierTimeoutLine("tier0", 30*time.Minute) + "\n"}},
+			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"Calc.Tests.CalcTests.Zeta"},
+		},
+		{
+			name: "ARunWithTheChangeWhoseTestHostDiesAfterAFailureProvesNoneOfTheProjectsTests", headTests: dotnetOverloadTests, tierExit: 1,
+			tierOutput: gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  Alpha:\n  Mid:\n  Zeta:\n",
+			wantRuns: []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{
+				"FullyQualifiedName~Calc.Tests.CalcTests.Alpha", "FullyQualifiedName~Calc.Tests.CalcTests.Mid", "FullyQualifiedName~Calc.Tests.CalcTests.Zeta",
+			}}},
+			changeEnds: map[string]runEnd{"Calc.Tests/Calc.Tests.csproj": {1, "The active test run was aborted. Reason: Test host process crashed\n" +
+				gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  Alpha:\n"}},
+			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"Calc.Tests.CalcTests.Zeta"},
+		},
+		{
+			name: "APathThatChangedBetweenFileDirectoryAndLinkDoesNotStopTheCopy", tierExit: 0, tierOutput: tierSummary(2, 0), wantRuns: addsTwoRun,
+			extraBase:  map[string]string{"Calc.Tests/tool": "tool\n", "Calc.Tests/lib/a.txt": "a\n"},
+			extraFiles: map[string]string{"Calc.Tests/tool/main": "main\n", "Calc.Tests/moved/b.txt": "b\n"},
+			links:      map[string]string{"Calc.Tests/lib": "Calc.Tests/moved"},
+			// The order is git's: a link before the file it replaced a directory of, and a new file before the file it displaced.
+			extraChanged: []string{"Calc.Tests/lib", "Calc.Tests/lib/a.txt", "Calc.Tests/tool/main", "Calc.Tests/tool"},
+			wantAbsent:   []string{"Calc.Tests/lib/a.txt"},
+			wantExit:     gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug"},
 		},
 		{
 			name: "TheFilterTermsAreSortedAndHoldOverloadsOfOneMethodOnce", headTests: dotnetOverloadTests, tierExit: 0, tierOutput: tierSummary(4, 0),
@@ -332,6 +395,11 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			for rel, text := range head {
 				filekit.WriteIn(t, root, rel, text)
 			}
+			for link, target := range tt.links {
+				if err := fslink.CreateDirLink(filepath.Join(root, filepath.FromSlash(link)), filepath.Join(root, filepath.FromSlash(target))); err != nil {
+					t.Fatal(err)
+				}
+			}
 			base := memoryTree{
 				"Calc/Calc.csproj":             []byte("<Project />\n"),
 				"Calc/Calc.cs":                 []byte("base calc\n"),
@@ -342,7 +410,7 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			for rel, text := range tt.extraBase {
 				base[rel] = []byte(text)
 			}
-			var gotRuns []tierRunWant
+			var gotRuns, gotChangeRuns []tierRunWant
 			call := checkoutRedFirstCall{
 				redFirstDiff: redFirstDiff{
 					request: redFirstRequest{gate: "rf"},
@@ -371,11 +439,21 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 						t.Errorf("tier run target %s lies outside the checkout %s: %v", request.targets[0], checkout, err)
 						return 1
 					}
-					gotRuns = append(gotRuns, tierRunWant{filepath.ToSlash(project), request.terms})
+					calc, err := os.ReadFile(filepath.Join(checkout, "Calc", "Calc.cs"))
+					if err != nil {
+						t.Error(err)
+					}
+					withTheChange, wantCalc := string(calc) == "head calc\n", "base calc\n"
+					if withTheChange {
+						wantCalc = "head calc\n"
+						gotChangeRuns = append(gotChangeRuns, tierRunWant{filepath.ToSlash(project), request.terms})
+					} else {
+						gotRuns = append(gotRuns, tierRunWant{filepath.ToSlash(project), request.terms})
+					}
 					if !request.noCarry || !slices.Equal(request.tiers, []int{0}) {
 						t.Errorf("tier run request = noCarry %v, tiers %v; want no carry and tier0", request.noCarry, request.tiers)
 					}
-					for rel, want := range map[string]string{"Calc/Calc.cs": "base calc\n", "Calc.Tests/CalcTests.cs": headTests, "Calc.Tests/data.json": "head data\n"} {
+					for rel, want := range map[string]string{"Calc/Calc.cs": wantCalc, "Calc.Tests/CalcTests.cs": headTests, "Calc.Tests/data.json": "head data\n"} {
 						if got, err := os.ReadFile(filepath.Join(checkout, filepath.FromSlash(rel))); err != nil || string(got) != want {
 							t.Errorf("checkout %s = %q, %v; want %q", rel, got, err, want)
 						}
@@ -384,6 +462,14 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 						if _, err := os.Stat(filepath.Join(checkout, filepath.FromSlash(rel))); !errors.Is(err, os.ErrNotExist) {
 							t.Errorf("checkout %s: stat error = %v; want it absent, since the working tree deleted it", rel, err)
 						}
+					}
+					if end, ok := tt.changeEnds[filepath.ToSlash(project)]; ok && withTheChange {
+						_, _ = io.WriteString(out, end.output)
+						return end.exit
+					}
+					if withTheChange && !tt.failsWithTheChange {
+						_, _ = io.WriteString(out, tierSummary(1, 0))
+						return 0
 					}
 					_, _ = io.WriteString(out, strings.ReplaceAll(tt.tierOutput, "CHECKOUT", checkout))
 					return tt.tierExit
@@ -396,6 +482,13 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			}
 			if diff := cmp.Diff(tt.wantRuns, gotRuns, cmp.AllowUnexported(tierRunWant{})); diff != "" {
 				t.Errorf("run() tier runs mismatch (-want +got):\n%s", diff)
+			}
+			var wantChangeRuns []tierRunWant
+			if tt.wantExit == 0 || tt.failsWithTheChange || tt.changeEnds != nil {
+				wantChangeRuns = tt.wantRuns
+			}
+			if diff := cmp.Diff(wantChangeRuns, gotChangeRuns, cmp.AllowUnexported(tierRunWant{})); diff != "" {
+				t.Errorf("run() tier runs with every change mismatch (-want +got):\n%s", diff)
 			}
 			for _, want := range tt.wantContains {
 				if !strings.Contains(out.String(), want) {

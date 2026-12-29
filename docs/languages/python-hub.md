@@ -179,6 +179,9 @@ Bound:
 
 - The base runs with the head's dependencies, since the checkout uses the worktree's `.venv`.
 - A named test's file that fails to import on the base counts red, and stops the other files' named tests from running.
+- The checkout lacks every file git ignores, such as a local settings file.
+  A test that fails on the base runs once more there with every change in place,
+  and reads unjudged, not red, when it does not pass.
 - A change only to a fixture or helper names no test, so red-first finds none.
 - A unittest case whose base has another name than `*TestCase` is seen only when its own name opens with `Test`.
 - A `Test*` class that inherits its constructor is still named to pytest, which skips the class,
