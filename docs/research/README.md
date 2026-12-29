@@ -18,6 +18,8 @@ Some reports name a deleted report, or the commit that last held their own data.
 - A landing that carries out a part updates the preamble and the index entry to say what is left,
   and leaves the rest of the report as it was.
 - A `declined` study is kept, since it says why something was not done.
+- The newest report under `retro/` is kept until a later retro lands, as `acted-on` once it is finished,
+  since `lym retro` reads from its directory name where the next retro starts.
 - An `acted-on` study is kept only when code, a test, a prompt or a rule relies on a fact it alone states,
   or when the operator asked to keep it.
 
@@ -274,6 +276,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 - [spend-2026-12-02](tokens/spend-2026-12-02/report.md) — one week of Claude spend on every hub, by hub, row, role, model, effort and cache, and the five largest savings.
   Outcome: open; the Code-Review fixer on Haiku and the hub orch on Sonnet were neither tried nor turned down.
+- [review-spend-2026-12-10](tokens/review-spend-2026-12-10/report.md) — what Code-Review costs per run after the cache and lens cuts, where a fixer session spends, and three next cuts.
+  Outcome: open; each check fork writing its own lens-report file instead of the fixer copying it (rank 2) is neither built nor turned down.
 - [haiku-judge](tokens/haiku-judge.md) — Haiku as the Bouncer judge, per row.
   Outcome: declined; a Webster-Bouncer replay on Haiku agreed with Sonnet in 4 of 7 cases, and the operator kept the judge on Sonnet (`35f2bd46e`).
 - [session-scope-fix-launch-2026-11-06](tokens/session-scope-fix-launch-2026-11-06/report.md) — the session-scope fix in a real launch.
