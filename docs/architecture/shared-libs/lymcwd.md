@@ -190,4 +190,4 @@ A `scanned_non_empty` sub-test guards against a misconfigured walk that would si
 **`TestLeafInvariant_AllowlistOnly` (import cap):**
 It walks the package's own production `.go` files and fails on any import outside the allowlist.
 
-See [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md) for the full invariant specification.
+See [PATTERN-cwd-resolution](../../../pattern/PATTERN-cwd-resolution.md) for the full invariant specification.

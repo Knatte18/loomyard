@@ -11,7 +11,7 @@ outcome: >-
   and the unverified table dropped (`e3f97e797`).
 ```
 
-What in `README.md` no longer matched the code and [`docs/overview.md`](../overview.md), and what replaced it.
+What in `README.md` no longer matched the code and [`docs/architecture/overview.md`](../architecture/overview.md), and what replaced it.
 Checked on 2026-11-29 against the recipes, the config templates, `lym --help` and the overview.
 
 ## Stale statements

@@ -3,7 +3,7 @@
 Tracks how fast the board commands run, and how that changes across revisions.
 The benchmark suite lives in [`internal/boardengine/boardtest`](../../internal/boardengine/boardtest).
 
-Since the async-sync change (see [overview.md#modules](../overview.md#modules)) a write only touches the filesystem and returns;
+Since the async-sync change (see [overview.md#modules](../architecture/overview.md#modules)) a write only touches the filesystem and returns;
 the git round-trip happens in a detached background `Sync`.
 So the suites split into the **hot path** (writes + reads, no git) and the **background sync** (git).
 

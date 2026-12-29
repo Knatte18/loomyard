@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="690" viewBox="0 0 880 690" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <g id="check"><rect x="-10" y="-10" width="20" height="20" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/><path d="M-5,0 L-1,5 L6,-5" fill="none" stroke="#0f766e" stroke-width="2.5"/></g>
+    <style>
+      text { fill: #1e293b; font-size: 15px; }
+      .title { font-size: 21px; font-weight: 700; }
+      .name { font-size: 16px; font-weight: 700; }
+      .small { font-size: 14px; fill: #475569; }
+      .mid { text-anchor: middle; }
+      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
+      .agent { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
+      .lym { fill: #ccfbf1; stroke: #0f766e; stroke-width: 2; }
+      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="688" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
+  <text x="30" y="40" class="title">One task from start to landing: “Add export to CSV”</text>
+
+  <rect x="30" y="70" width="240" height="60" rx="8" class="you"/>
+  <use href="#person" x="52" y="97"/>
+  <text x="160" y="96" class="name mid">You ask</text>
+  <text x="160" y="117" class="small mid">the agent you talk to</text>
+  <path d="M270,100 H314" class="line"/>
+  <rect x="320" y="60" width="530" height="80" rx="2" class="paper"/>
+  <text x="336" y="83" class="name">An entry on the board, the list of tasks</text>
+  <text x="336" y="106">“Let people save the report table as a CSV file.”</text>
+
+  <rect x="30" y="168" width="240" height="60" rx="24" class="agent"/>
+  <text x="150" y="194" class="name mid">An agent settles</text>
+  <text x="150" y="215" class="small mid">what to do, and what not</text>
+  <path d="M270,198 H314" class="line"/>
+  <rect x="320" y="158" width="530" height="80" rx="2" class="paper"/>
+  <text x="336" y="181" class="name">Decision record</text>
+  <text x="336" y="204">Do: an Export button above the table, commas between fields.</text>
+  <text x="336" y="226">Not now: Excel files.</text>
+
+  <rect x="30" y="266" width="240" height="60" rx="24" class="agent"/>
+  <text x="150" y="292" class="name mid">An agent plans</text>
+  <text x="150" y="313" class="small mid">the work as small cards</text>
+  <path d="M270,296 H314" class="line"/>
+  <rect x="320" y="256" width="530" height="80" rx="2" class="paper"/>
+  <text x="336" y="279" class="name">Plan</text>
+  <text x="336" y="302">Card 1: write the table as CSV. Card 2: add the button.</text>
+  <text x="336" y="324">Card 3: test a field that holds a comma.</text>
+
+  <rect x="30" y="364" width="240" height="60" rx="24" class="agent"/>
+  <text x="150" y="390" class="name mid">Agents write</text>
+  <text x="150" y="411" class="small mid">the code and its tests</text>
+  <path d="M270,394 H314" class="line"/>
+  <rect x="320" y="354" width="530" height="80" rx="2" class="paper"/>
+  <text x="336" y="377" class="name">Commits</text>
+  <text x="336" y="400">“Write the table as CSV”, “Add the Export button”,</text>
+  <text x="336" y="422">“Test a field that holds a comma”</text>
+
+  <rect x="30" y="462" width="240" height="60" rx="24" class="agent"/>
+  <text x="150" y="488" class="name mid">Fresh agents review</text>
+  <text x="150" y="509" class="small mid">the change and mend it</text>
+  <path d="M270,492 H314" class="line"/>
+  <rect x="320" y="452" width="530" height="80" rx="2" class="paper"/>
+  <text x="336" y="475" class="name">Findings</text>
+  <text x="336" y="498">A quote mark inside a field breaks the row.</text>
+  <text x="336" y="520">Mended, with a test for it.</text>
+
+  <rect x="30" y="560" width="240" height="60" class="lym"/>
+  <text x="150" y="586" class="name mid">lym lands it</text>
+  <text x="150" y="607" class="small mid">once the tests pass with main</text>
+  <path d="M270,590 H314" class="line"/>
+  <rect x="320" y="550" width="530" height="80" rx="2" class="paper"/>
+  <text x="336" y="573" class="name">A change on main, the project itself</text>
+  <text x="336" y="596">“Add export to CSV”, with a text that says what changed and why.</text>
+  <text x="336" y="618" class="small">On GitHub you approve it first, unless you turn that off.</text>
+
+  <path d="M150,130 V164" class="line"/>
+  <path d="M150,228 V262" class="line"/>
+  <path d="M150,326 V360" class="line"/>
+  <path d="M150,424 V458" class="line"/>
+  <path d="M150,522 V556" class="line"/>
+  <use href="#check" x="178" y="247"/>
+  <use href="#check" x="178" y="345"/>
+  <use href="#check" x="178" y="443"/>
+  <use href="#check" x="178" y="541"/>
+
+  <use href="#check" x="42" y="658"/>
+  <text x="62" y="663">Here lym, the program that drives the run, checks what came out before the next step starts.</text>
+</svg>

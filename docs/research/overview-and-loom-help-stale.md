@@ -10,7 +10,7 @@ outcome: >-
   and the items left unchanged were fixed after (`271c9e0a9`, `stale-overview-help-leftovers`).
 ```
 
-What in the opening of [`docs/overview.md`](../overview.md) and in the `lym loom --help` text no longer matched the code, and what replaced it.
+What in the opening of [`docs/architecture/overview.md`](../architecture/overview.md) and in the `lym loom --help` text no longer matched the code, and what replaced it.
 Checked on 2026-11-29 against the README, the recipe files and the overview's module sections.
 
 ## Stale statements

@@ -5,7 +5,7 @@ It takes a task from a written request to a reviewed change merged into the proj
 Its core is **`lym`**, one Go binary that decides what happens next,
 keeps the state, runs git and checks each agent's output files.
 Agents do the work that needs judgment, such as writing a plan or reviewing a diff.
-The [README](../README.md) introduces the workflow and its main commands.
+The [README](../../README.md) introduces the workflow and its main commands.
 
 `lym` is a tree of CLI modules.
 They include **board**, the task list;
@@ -19,8 +19,7 @@ Loomyard grew out of [Millhouse](https://github.com/Knatte18/millhouse),
 a set of Claude Code skills and Python tools for running parallel sessions.
 See [Principles](#principles).
 
-[loomyard-overview.svg](images/loomyard-overview.svg) is a conceptual figure of how a board task becomes a landed commit,
-with a glossary of the weaving terms.
+[README.md](README.md) beside this file shows the architecture in figures.
 
 Module path: `github.com/Knatte18/loomyard`
 
@@ -85,7 +84,7 @@ The package-naming rule is in the `internal/clihelp` package documentation.
   applying the strict cwd gate.
 - `ResolveWorktree(root)` — the ungated variant.
   It serves callers that hold a worktree root rather than an acting cwd;
-  see `docs/shared-libs/lymcwd.md`.
+  see `docs/architecture/shared-libs/lymcwd.md`.
 - `ResolveWithin(cwd)` — accepts a cwd anywhere under the anchored directory or in the records sibling.
   It serves a verb that only reads, or rewrites only files its caller names,
   which a session runs from wherever its harness moved the cwd.
@@ -113,7 +112,7 @@ its root when no subdirectory anchor is recorded, and nothing more.
 It succeeds in any ordinary git repository run from its root;
 in that case the `HubPath` and `RepoName` it returns are fiction.
 Proving a worktree is lym-initialized and Fabric-wired is a different layer's job.
-See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the tier map.
+See [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md) for the tier map.
 
 **Raw `os.Getwd` and `git rev-parse --show-toplevel` are banned** outside the paths in `enforcementAllowlist`,
 chiefly `internal/lymcwd` and `cmd/lym/main.go`.
@@ -128,9 +127,9 @@ or in the embedded agent prompt templates.
 The fabric-sense phrase form of `host` is banned everywhere this test reaches, including inside the owner set.
 Examples are `host repo` and `hostBranch`;
 the bare word is not banned.
-See [PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md).
+See [PATTERN-fabric-boundary](../../pattern/PATTERN-fabric-boundary.md).
 
-See [PATTERN.md](../PATTERN.md) for details.
+See [PATTERN.md](../../PATTERN.md) for details.
 
 ## Documentation lifecycle
 
@@ -149,12 +148,17 @@ See [PATTERN.md](../PATTERN.md) for details.
 This `overview.md` is durable too, and holds
 principles, naming, the module and shared-lib map, the records contract, and this lifecycle convention.
 
-The root of `docs/` holds only this overview and the threat model, `security.md`.
+The root of `docs/` holds only the threat model, `security.md`.
 Every other document goes in a folder:
+`architecture/` for how LoomYard is built,
 `guides/` for setting up and using lym, `languages/` for what lym does per language and the setup of each language's hub,
-`reference/` for conventions and material to look up, `shared-libs/` for the shared infrastructure packages,
-`design/` for sketches and specs of an interface, `images/` for the figures the documents show,
+`reference/` for conventions and material to look up, `design/` for sketches and specs of an interface,
 `benchmarks/` for measurements, and `research/` for studies.
+
+`docs/architecture/` holds what describes the whole or a part that several modules share:
+its entrance `README.md`, this overview, the weaving glossary, `shared-libs/` for the shared infrastructure packages,
+and `figures/` for every figure the documents show, bar an interface sketch, which lies with its spec in `design/`.
+A change that makes a figure wrong corrects the figure and its alt text in the same commit.
 
 ## Records overlay model
 
@@ -191,7 +195,7 @@ This separation keeps code commits focused on project code and delegates lym inf
 
 | Artifact | Location | Repo | Purpose |
 |----------|----------|------|---------|
-| `_lym/config/` | Records worktree | Records | Live YAML configuration files for all modules (board, fabric); reconciled via `lym config reconcile`; a module resolves key by key through a layer stack, see [internal/configengine](../internal/configengine/doc.go) |
+| `_lym/config/` | Records worktree | Records | Live YAML configuration files for all modules (board, fabric); reconciled via `lym config reconcile`; a module resolves key by key through a layer stack, see [internal/configengine](../../internal/configengine/doc.go) |
 | `.env` | Records worktree | Records | Git-ignored per-machine environment variable overrides (KEY=value format) |
 | `_lym/raddle/` | Records worktree | Records | A raddle run's directory: its proposal, cold proposal, approval record, state, staged store files and part records, reached through the `_lym` junction like every other `_lym` subtree |
 | `_lym/usage/` | Records worktree | Records | A run's usage records: one file per agent session, the run's `run.json` and its `landed.json`, reached through the `_lym` junction like every other `_lym` subtree |
@@ -231,7 +235,7 @@ and read from the records main branch in the Bolt checkout, via `fabriclayout.Bo
 which can never be a per-worktree junction.
 `board.yaml` is hub-wide too:
 it is read and written at `<BoltDir>/_lym/config/board.yaml`, never in a worktree's `_lym/config/`.
-[internal/configengine](../internal/configengine/doc.go) describes a hub-wide module's layer stack.
+[internal/configengine](../../internal/configengine/doc.go) describes a hub-wide module's layer stack.
 `lym fabric reconcile` converges **every** worktree to the recorded set:
 it adds a junction missing on disk and removes one absent from the wired set.
 `lymcwd` itself stays config-blind.
@@ -246,7 +250,7 @@ At a subpath anchor nothing is wired or excluded at the repository root.
 `lym fabric reconcile` removes a root `.scratch` link and its `/.scratch` exclude line.
 
 No hub-level container, such as the Bolt checkout (`<hub>/_bolt`), is ever junctioned into a worktree;
-[PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) holds the rule.
+[PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md) holds the rule.
 
 The optional `fabric.pathspec` default is empty.
 A records-backed module is wired by appending its directory name to `fabric.pathspec`'s template default,
@@ -643,7 +647,7 @@ User-facing modules each get one `lym <module>` namespace:
   Set `operator_release: true` on every script whose tracked code agents change
   and that is not trusted with the operator's rights, since the script runs with them.
   Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,
-  or with `%lym deploy` in Slack for the script that also sets `replaces_lym` ([Deploying from Slack](guides/slack-app.md#deploying-from-slack)),
+  or with `%lym deploy` in Slack for the script that also sets `replaces_lym` ([Deploying from Slack](../guides/slack-app.md#deploying-from-slack)),
   and a later change of its script, waits or held tasks by another session makes it a draft again.
   A lym call the script makes passes as the operator's, so without that setting such code could release another action or write this config.
   A script must call no lym verb that waits for the land lock or for the parent lock of the prime's branch:
@@ -772,7 +776,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym view serve` is that server.
   Its page has the layouts Now, Runs, Board, Hubs and Settings, the last to set the hub's config.
   `lym board open` opens the Board layout of that page.
-  See [the hub view](guides/hub-view.md).
+  See [the hub view](../guides/hub-view.md).
 - **config** — bare `lym config` lists modules and verbs.
   `lym config <module>` edits that module's config.
   `lym config preset <language>`, run from the prime, writes the language row's preset into the hub's default layer.
@@ -807,7 +811,7 @@ User-facing modules each get one `lym <module>` namespace:
   The worktree's sparse file follows, and the untracked local override at `<anchor>/.lym/config/<module>.local.yaml` is last.
   The prime has no worktree file: the repo default is its tracked config, P0's,
   so `lym config <module>` in the prime writes that file.
-  See [internal/configengine](../internal/configengine/doc.go).
+  See [internal/configengine](../../internal/configengine/doc.go).
   A module's machine keys also take a machine override.
   Examples are `gate.slots`, `gate.tier_parallel`, `gate.farm.tier_parallel`, `codex.sandbox_mode` and `fabric.branch_prefix`.
   The override lives at `<BoltDir>/.lym/config/<module>.machine.yaml` and is never tracked.
@@ -830,7 +834,7 @@ User-facing modules each get one `lym <module>` namespace:
   No starting profile or default covers `pawl`, a beam's run.
   `lym config profiles --set <name>='<json object>'` adds or replaces one whole profile,
   and a dotted key such as `docs.darn.loom.code.max_bounces=0` sets one value inside it.
-  See [internal/runprofile](../internal/runprofile/doc.go).
+  See [internal/runprofile](../../internal/runprofile/doc.go).
 - **fabric** — the sole git-coordination module over the code and its records (`internal/fabriccli` + `internal/fabricengine`).
   It covers clone (the hub creator), dual-worktree add/remove, reconcile, status, prune and cleanup.
   Coordinated checkout switches code and records together and re-points junctions.
@@ -1099,7 +1103,7 @@ User-facing modules each get one `lym <module>` namespace:
   Every agent keeps the same tool set, the Agent tool included.
   The skills a session loads come from the hub's `agents.skills`, by the config role its spec names,
   followed by `language.skills` for a code role,
-  which in a run are narrowed to [the languages the task touches](languages/README.md#the-session-group);
+  which in a run are narrowed to [the languages the task touches](../languages/README.md#the-session-group);
   a launch whose model-spec names no effort takes `--effort` from the `agents.efforts` table by role and model.
   The appended prompt tells the session the explicit `effort` each Agent tool call takes,
   the skills a subagent's brief names, and that each fresh subagent's brief forbids `cd`.
@@ -1236,9 +1240,9 @@ User-facing modules each get one `lym <module>` namespace:
   Under each batch come Weaver's attempts, each with its state, time and tokens.
   Tokens show fresh beside cache reads, and are read every 30 seconds.
   See the `internal/weaverengine` and `internal/weavercli` package documentation,
-  and [implementer-spec.md](../contracts/specs/implementer-spec.md), the contract of that row.
+  and [implementer-spec.md](../../contracts/specs/implementer-spec.md), the contract of that row.
 - **planparser** — the sole parser of the on-disk flat card-list plan format
-  (`_lym/plan/`, see [loom-plan-spec.md](../contracts/specs/loom-plan-spec.md));
+  (`_lym/plan/`, see [loom-plan-spec.md](../../contracts/specs/loom-plan-spec.md));
   no other package reads that tree directly,
   and it also declares where that tree *is*:
   the worktree-relative form (`PlanDirName`/`PlanDirRel`)
@@ -1884,7 +1888,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm throttle status` lists each paired farm machine's throttle.
   The throttle is machine state in the farm machine's directory, never a config edit,
   and a gate call placed under it says so in its placement record and summary line.
-  The operator's one-time setup of a farm machine on the tailnet, over SSH or in WSL is in [gate-farm.md](guides/gate-farm.md).
+  The operator's one-time setup of a farm machine on the tailnet, over SSH or in WSL is in [gate-farm.md](../guides/gate-farm.md).
   A gate call in a hub with the farm on and a live peer creates the hub's farm token and starts the listener.
   The farm machine's own `lym` writes both root steps:
   `lym peer start` writes and prints the Windows script and the peer setup script.
@@ -1899,7 +1903,7 @@ User-facing modules each get one `lym <module>` namespace:
   and stops it once the role goes, no run is active and its disk root holds no peer's files.
   It reaches the farm user over the machine's own loopback sshd, and no other machine logs in there.
   The farm swaps its server only to a release signed by the key its own machine trusts and newer than the one it runs.
-  [gate-farm.md](guides/gate-farm.md) states the swap rule in full.
+  [gate-farm.md](../guides/gate-farm.md) states the swap rule in full.
   `lym gate farm listen` serves the hub's farm on a unix socket in the hub, holding one connection per live peer,
   or one farm of any machine with none live, each of a farm that proves it holds the hub's token,
   and relaying gate calls' runs to it,
@@ -2006,7 +2010,7 @@ User-facing modules each get one `lym <module>` namespace:
   as `gate.tiers.<tier>.diff_only` does,
   a high-risk change runs a `gate.tiers.<tier>.diff_only` tier whole and keeps Finalize from narrowing its gate call,
   and each level may name the run profile whose Code-Review settings, every `loom.code` key of its block, the run takes.
-  [dotnet-hub.md](languages/dotnet-hub.md) sets a .NET hub up.
+  [dotnet-hub.md](../languages/dotnet-hub.md) sets a .NET hub up.
   See the `internal/gatecli` package documentation.
 - **quarry** — the planner's only source of glyph spellings:
   read-only repository queries over the current worktree's own glyph alphabet, plus two verbs that write
@@ -2055,7 +2059,7 @@ User-facing modules each get one `lym <module>` namespace:
   The Darn-Write row's post-session guard and `lym loom validate-discussion` read it too.
 - **summaryparser** (`internal/summaryparser`) — the sole parser of the final-summary artifact's format
   and the sole declarer of its filename.
-  The format is defined in [loom-final-summary-spec.md](../contracts/specs/loom-final-summary-spec.md).
+  The format is defined in [loom-final-summary-spec.md](../../contracts/specs/loom-final-summary-spec.md).
   It takes told paths and declares no directory of its own.
   It imports only the standard library and `internal/codefence`.
   `internal/landingshed`'s `Finalize` and `internal/weaverengine` consume it;
@@ -2264,7 +2268,7 @@ User-facing modules each get one `lym <module>` namespace:
   Batten's Inner-Run yields on that refusal, and the dobby resumes the run once its dependencies land.
   Before `resume` spawns a driver it brings reed up and restores the run's status strand, as `start` does.
   It refuses every other state with its way forward.
-  [refusal-spec.md](../contracts/specs/refusal-spec.md) defines a way forward.
+  [refusal-spec.md](../../contracts/specs/refusal-spec.md) defines a way forward.
   `step` bootstraps idempotently, as `start` does, but never adds or removes the status strand.
   It drives one producer through `shedengine.Shed`'s own `Step` and emits a JSON envelope.
   It spawns no detached driver, which makes it the single-producer primitive an external supervisor drives.
@@ -2818,9 +2822,9 @@ User-facing modules each get one `lym <module>` namespace:
   The segment is `_lym/shed/<run-id>/` durable and `.lym/shed/<run-id>/` ephemeral.
   It also declares the run-id vocabulary, including the default literal `self`, and the `seed.json` contract:
   the closed `recipe`/`driver` vocabularies and the sole `ReadSeed`/`WriteSeed`/`List` reader-writer.
-  See [PATTERN-shed-driver](../pattern/PATTERN-shed-driver.md).
+  See [PATTERN-shed-driver](../../pattern/PATTERN-shed-driver.md).
   See the package documentation of each `internal/shed*` package and of `internal/loomrecipe`,
-  and [the recipe format](../contracts/specs/shed-recipe-spec.md).
+  and [the recipe format](../../contracts/specs/shed-recipe-spec.md).
 - **burler** — one review+fix round (`internal/burlerengine` and `internal/burlercli`).
   It runs two fresh sessions, a reviewer and a fixer, with no self-grading, over the shuttle file contract.
   Each is the unnamed lead of its own one-seat table on the seats engine, in strands `burler-review` and `burler-fix`.
@@ -2844,7 +2848,7 @@ User-facing modules each get one `lym <module>` namespace:
   It fixes a real finding with its own change when the proposed one is wrong.
   A round is profile-driven: `{overlay, source}` fix-scope, tool-use and `language-skills`.
   A code round's seats load the hub's `language.yaml` skills after their own,
-  in a `lym loom` run only those of [the languages the task touches](languages/README.md#the-session-group).
+  in a `lym loom` run only those of [the languages the task touches](../languages/README.md#the-session-group).
   Each review segment's `<module>.<segment>.reviewer_model` and `<module>.<segment>.fixer_model` keys
   pick each seat's model per round.
   They fall back to `loom.review.reviewer_model` and `loom.review.fixer_model`.
@@ -3140,7 +3144,7 @@ Above the engines sits a separate precondition-and-geometry layer.
 (worktree geometry, worktree-pair cleanliness, Fabric readiness/sync).
 `internal/hubgeom` and `internal/standalonegeom` are its hub-mode and told-mode constructors
 of the `Geometry` struct each engine is handed.
-See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md).
+See [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md).
 `internal/cliwire` sits between the two.
 It is the CLI-boundary resolver of a standalone-capable CLI.
 The CLI calls it once `preflight.ResolveMode` has chosen hub or standalone mode.
@@ -3581,7 +3585,7 @@ loom              phase machine: drive each phase through a Bouncer gate       [
 Regression sits beside this stack.
 The Drift rows are shed producers over seats,
 and the baseline capture is a detached registered process, not a gate tier.
-See [internal/driftengine](../internal/driftengine/doc.go).
+See [internal/driftengine](../../internal/driftengine/doc.go).
 
 The batten Shed nests loom's, as its own recipe.
 Its `Run-Shed` row seeds a task's run, tapestry, arras, motif, raddle, darn, sampler or hardener,
@@ -3590,7 +3594,7 @@ and polls that run's own persisted status for the verdict.
 There are two status files by design:
 the task's, committed on the task branch, and batten's own, durable under prime's own `_lym/shed/<slug>/`.
 Each resumes independently.
-See [PATTERN-pair-remote](../pattern/PATTERN-pair-remote.md).
+See [PATTERN-pair-remote](../../pattern/PATTERN-pair-remote.md).
 
 **Landing preconditions.** The relocation of run state requires no `lifecycle` or `loom` run in flight at landing:
 no migration reads or moves the old `.lym/lifecycle/<slug>/`/`_lym/loom/status.json` layouts,
@@ -3609,7 +3613,7 @@ for hub mode and told mode respectively.
 `preflight.ResolveMode` selects between them at a standalone-capable CLI's pre-run.
 A producer verb therefore runs in a directory that is not a git repository,
 with no hub, no fabric, and no orchestrator status seed.
-See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
+See [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md) for the rule.
 
 - **reed is three things, and it is built.**
   It is an **overlay** over tmux, **strand bookkeeping**,
@@ -3628,7 +3632,7 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   and the provider engine delivers them before the prompt, on the launch line or typed, never asked for by a stencil;
   every spawned role's opening stencil renders the parent directive,
   so a role escalates to its parent rather than the operator.
-  See [PATTERN-stencil-ownership](../PATTERN.md).
+  See [PATTERN-stencil-ownership](../../PATTERN.md).
 - **provider-invariant** — `shuttle` runs each agent through an **engine** from its registry,
   picked by `shuttle.engine` or per run by a model-spec naming one;
   the verdict/output contract is provider-invariant,
@@ -3706,8 +3710,8 @@ it builds every hub fixture in the repo through `fabriccli.CloneAndWire`, never 
 It asserts nothing about fabric either.
 `internal/testkit` holds the shared test kits, one package per kit, for test support used by two or more packages:
 builders, fixtures, the scan harness and stand-ins.
-[PATTERN-test-isolation](../pattern/PATTERN-test-isolation.md) states what a kit may import and assert.
-[PATTERN-test-stand-ins](../pattern/PATTERN-test-stand-ins.md) states what a test may stand in for.
+[PATTERN-test-isolation](../../pattern/PATTERN-test-isolation.md) states what a kit may import and assert.
+[PATTERN-test-stand-ins](../../pattern/PATTERN-test-stand-ins.md) states what a test may stand in for.
 `internal/testkit/scankit` is the harness every invariant scan runs on.
 It provides module-root lookup, file walk, allowlists that report stale entries,
 a vacuity floor and an import-allowlist assertion.
@@ -3749,17 +3753,17 @@ It also reads a frame for a test that plays one end of a connection, and fails t
 ## Other docs
 
 - `internal/loomengine`, `internal/loomcli`, `internal/loomshed` and `internal/loomrecipe` — the phased orchestrator (`lym loom`).
-- [reference/code-comment-conventions.md](reference/code-comment-conventions.md) — the doc-comment rule's standing rationale (Go only, for now).
-- [loom-final-summary-spec.md](../contracts/specs/loom-final-summary-spec.md) — the final-summary artifact contract.
+- [reference/code-comment-conventions.md](../reference/code-comment-conventions.md) — the doc-comment rule's standing rationale (Go only, for now).
+- [loom-final-summary-spec.md](../../contracts/specs/loom-final-summary-spec.md) — the final-summary artifact contract.
   It covers the format, the validation, and the consumers in `internal/landingshed`.
 - `internal/reedengine` package documentation — the window to the world: tmux overlay + strand bookkeeping + render.
 - `internal/shuttleengine` package documentation — run one LLM agent via a swappable engine over the file contract.
 - `internal/burlerengine` package documentation — one review+fix round: reviewer then fixer, no self-grading.
 - `internal/hardenshed` package documentation — the Hardener campaign's engine and its method:
   behaviour-based hardening of a live-substrate module by running it, driven by the `hardener` recipe.
-- [benchmarks/](benchmarks/board-performance.md) — board performance, tracked across revisions.
+- [benchmarks/](../benchmarks/board-performance.md) — board performance, tracked across revisions.
 - [shared-libs/](shared-libs/README.md) — the shared infrastructure plumbing.
-- [research/](research/README.md) — measurement studies of LoomYard's own runs and tools, grouped by topic, with an index.
-- [reference/weaving-glossary.md](reference/weaving-glossary.md) — weaving and textile terms that can serve as names in lym.
-- [reference/tmux_scripting.md](reference/tmux_scripting.md) — tmux command reference (vendored).
+- [research/](../research/README.md) — measurement studies of LoomYard's own runs and tools, grouped by topic, with an index.
+- [weaving-glossary.md](weaving-glossary.md) — weaving and textile terms that can serve as names in lym.
+- [reference/tmux_scripting.md](../reference/tmux_scripting.md) — tmux command reference (vendored).
 - The board — tasks and notes, and the single home for unscheduled ideas.

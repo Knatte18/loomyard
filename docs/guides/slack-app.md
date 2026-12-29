@@ -4,6 +4,15 @@ Each machine that runs a Slack relay has its own Slack app, `lym-<machine>`.
 The app holds a bot token and an app-level token, and no user token.
 The bot makes and joins the channels itself, so the operator never adds it to a channel by hand.
 
+![Two parts.
+When you are away from the desk, the orch asks you in Slack: shall old reports get the Export button too?
+You answer on your phone, yes, all of them, and the work goes on.
+Each orch gets a channel of its own once you turn on its slack button.
+What you write in the channel reaches the orch as if you sat at the machine.
+Between two of your machines, mail between the orchs goes first over the link between the machines.
+Slack carries it when there is no link, or when the link has not delivered it in two minutes,
+and only once you have approved each machine for the other in Slack.](../architecture/figures/slack.svg)
+
 ## Manifest
 
 Create the app from this manifest, with `<machine>` replaced by the machine's name:
@@ -48,6 +57,8 @@ it is chosen when the token is made.
    On a terminal it prompts for each token with echo off;
    otherwise it reads both from standard input, split at white space.
 6. Run `lym slack setup --operator <user-id>` in each hub with the operator's Slack member id.
+7. Press the `slack` button on the status bar of each orch that is to use Slack.
+   The button is off until then, and no relay starts while every orch's button is off.
 
 `lym slack login` stores both tokens in `slack.json` in lym's credential directory,
 `lym-credentials` under lym's per-user state directory:

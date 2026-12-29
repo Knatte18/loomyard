@@ -118,7 +118,7 @@ envelope reports each half's identity under review and fix.
 
 Example profile YAML:
   target:
-    paths: ["docs/overview.md"]
+    paths: ["docs/architecture/overview.md"]
     instructions: ""
   fasit:
     paths: ["_mill/discussion.md"]

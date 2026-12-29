@@ -2,7 +2,7 @@
 
 > **Status: Contract — pinned.** This doc pins the **recipe format**: the data file that names a `Shed` run's producers and their routing, which `internal/shedbuild` is the sole parser and `internal/shedrecipe`'s registry resolves engine names against.
 > A recipe is assembled into the `[]shedengine.ProducerDef` `shedengine.Shed` consumes; `internal/testkit/shedcheckkit` checks the assembled list in tests.
-> Kept as a durable Go-to-Go reference doc under `contracts/specs/`, not deleted on landing, per the [documentation lifecycle](../../docs/overview.md#documentation-lifecycle).
+> Kept as a durable Go-to-Go reference doc under `contracts/specs/`, not deleted on landing, per the [documentation lifecycle](../../docs/architecture/overview.md#documentation-lifecycle).
 > It is not a deployed spec: nothing outside this repository reads a recipe, and no agent ever writes one, so it carries no registry entry in `specs.go` and is never seeded into a target repo.
 > The shipped recipes live under `contracts/recipes/`, each read through its own recipe package.
 

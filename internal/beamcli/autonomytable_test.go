@@ -113,7 +113,7 @@ func TestOverviewAutonomyTable_MatchesTheRenderer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	data, err := os.ReadFile(filepath.Join(scankit.Root(t), "docs", "overview.md"))
+	data, err := os.ReadFile(filepath.Join(scankit.Root(t), "docs", "architecture", "overview.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,13 +121,13 @@ func TestOverviewAutonomyTable_MatchesTheRenderer(t *testing.T) {
 	want := autonomyTable(stopclass.Reading{})
 
 	if mismatch := overviewTableMismatch(doc, want); mismatch != "" {
-		t.Errorf("docs/overview.md: %s", mismatch)
+		t.Errorf("docs/architecture/overview.md: %s", mismatch)
 	}
 
 	// A changed verdict cell inside the markers must fail through the same cut and comparison.
 	start := strings.Index(doc, overviewTableStart)
 	if start < 0 {
-		t.Fatalf("docs/overview.md lacks the line %s", overviewTableStart)
+		t.Fatalf("docs/architecture/overview.md lacks the line %s", overviewTableStart)
 	}
 	mutated := doc[:start] + strings.Replace(doc[start:], "| orch |", "| lym |", 1)
 	if overviewTableMismatch(mutated, want) == "" {

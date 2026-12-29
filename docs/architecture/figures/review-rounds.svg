@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="390" viewBox="0 0 880 390" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <style>
+      text { fill: #1e293b; font-size: 15px; }
+      .title { font-size: 21px; font-weight: 700; }
+      .name { font-size: 16px; font-weight: 700; }
+      .small { font-size: 14px; fill: #475569; }
+      .mid { text-anchor: middle; }
+      .agent { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
+      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="388" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
+  <text x="30" y="40" class="title">The review rounds: nobody reviews their own work</text>
+  <text x="30" y="68">Three agents, none of whom wrote the work, go over the decisions, the plan and the code.</text>
+
+  <rect x="40" y="96" width="220" height="80" rx="24" class="agent"/>
+  <text x="150" y="131" class="name mid">A fresh reviewer</text>
+  <text x="150" y="154" class="small mid">looks for faults</text>
+
+  <rect x="330" y="96" width="220" height="80" rx="24" class="agent"/>
+  <text x="440" y="131" class="name mid">A fresh fixer</text>
+  <text x="440" y="154" class="small mid">mends what was found</text>
+
+  <rect x="620" y="96" width="220" height="80" rx="24" class="agent"/>
+  <text x="730" y="131" class="name mid">A judge</text>
+  <text x="730" y="154" class="small mid">is another round needed?</text>
+
+  <path d="M260,136 H326" class="line"/>
+  <path d="M550,136 H616" class="line"/>
+  <path d="M690,176 V222 H150 V180" class="line"/>
+  <text x="420" y="213" class="mid">yes: a new round, with a new reviewer and fixer</text>
+  <path d="M780,176 V276" class="line"/>
+  <text x="768" y="256" text-anchor="end">no</text>
+
+  <rect x="690" y="280" width="160" height="70" rx="2" class="paper"/>
+  <text x="770" y="311" class="name mid">The next step</text>
+  <text x="770" y="333" class="small mid">of the task</text>
+
+  <text x="40" y="290" class="name">You set how many rounds there may be.</text>
+  <text x="40" y="314">When they are spent, the task goes on, gets one more round,</text>
+  <text x="40" y="338">or stops and asks the orch, the agent you talk to.</text>
+</svg>

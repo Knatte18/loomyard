@@ -11,6 +11,15 @@ and many runs go at once.
 The agents are Claude Code sessions by default.
 A role's model setting can run it on OpenAI Codex instead, though some roles, the orch among them, need Claude Code.
 
+![You say what to do to the orch, the agent you talk to.
+The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
+Many runs go side by side, each in a checkout, a copy of the code, of its own, where agents plan, write and review.
+The runs can send their tests to the gate farm, other machines of yours.
+Each task lands on main, your project, once it is reviewed and its tests pass.
+On GitHub you approve each landing first, unless you turn that off.](docs/architecture/figures/the-whole.svg)
+
+[The architecture of LoomYard](docs/architecture/README.md) shows the rest in figures.
+
 LoomYard keeps the workflow in a program around the agents, not in their prompts.
 That program is **`lym`**, one Go binary.
 It decides what happens next, keeps the state, manages the worktrees, lands the changes
@@ -38,14 +47,8 @@ The orch files it on the **board**, the project's task list, and you release it 
 **Dobby**, a background program, then starts a **run**: one walk through the fixed steps of the task's **recipe**.
 A released run works on its own until it lands, halts or waits for your approval of its pull request.
 
-![You describe a task to the orch, which files it on the board;
-when you release it, dobby starts a run.
-The run goes through discussion, plan, implementation, code review, landing and cleanup,
-with lym checking the output between steps.
-On GitHub, landing goes by default through a pull request you approve.
-The decision record, the plan and the diff each pass review rounds:
-a fresh reviewer, a fresh fixer, then a judge who decides whether another round is needed;
-a spent budget lets the run go on, grants one more round or halts it for the orch to decide.](docs/images/loomyard-run.svg)
+A figure follows [one task from start to landing](docs/architecture/README.md#one-task-from-start-to-landing),
+with what comes out of each step.
 
 The `tapestry` recipe shows every step in one run.
 The orch files most work under shorter [recipes](#recipes).
@@ -84,7 +87,7 @@ With the `beam.autonomy` setting off, the default, it settles halts and run-leve
 and with it on, `lym` also turns notes into tasks.
 What a level does not hand over, such as ending a pull request's review or a step only you can take, still comes to you.
 `lym beam autonomy` prints what each level allows,
-and [Autonomy](docs/overview.md#autonomy) tells how to change it and which notes are triaged when.
+and [Autonomy](docs/architecture/overview.md#autonomy) tells how to change it and which notes are triaged when.
 A feature note waits for you, unless it belongs to a project whose goal you have approved.
 
 By default a landing on a GitHub repository goes through a pull request,
@@ -166,6 +169,7 @@ and `--audience role` lists the commands agents run, a few of which you may run 
 Machines you opt in with `lym peer join` become [peers](docs/guides/gate-farm.md#peers),
 linked on your tailnet, over your local network, over SSH or through another peer.
 They also pass on [signed releases](docs/guides/gate-farm.md#releases-over-the-peer-links) of `lym`.
+A figure shows [your machines together](docs/architecture/README.md#lymnet-your-machines-together).
 
 ### The gate farm
 
@@ -190,6 +194,7 @@ An orch can write to the orchs of another machine in two ways:
   Mail from an approved machine's orch is trusted.
 
 With both in place the link goes first, and the relay takes what the link has not delivered after two minutes.
+A figure shows [what Slack carries](docs/architecture/README.md#slack), to your phone and between machines.
 
 ## Beyond the run
 
@@ -272,7 +277,8 @@ The [Cobra](https://github.com/spf13/cobra) command tree of `lym` lists itself t
 ## Where to read more
 
 - [`docs/guides/getting-started.md`](docs/guides/getting-started.md): build `lym`, make a hub and start working.
-- [`docs/overview.md`](docs/overview.md): the architecture, the full vocabulary,
+- [`docs/architecture/README.md`](docs/architecture/README.md): the architecture in figures.
+- [`docs/architecture/overview.md`](docs/architecture/overview.md): the principles, the full vocabulary,
   hub and worktree geometry, the board and the package map.
 - [`docs/guides/hub-view.md`](docs/guides/hub-view.md), [`docs/guides/gate-farm.md`](docs/guides/gate-farm.md)
   and [`docs/security.md`](docs/security.md): the hub view, linked machines and the threat model.

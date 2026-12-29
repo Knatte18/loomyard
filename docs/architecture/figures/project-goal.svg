@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="520" viewBox="0 0 880 520" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <style>
+      text { fill: #1e293b; font-size: 15px; }
+      .title { font-size: 21px; font-weight: 700; }
+      .name { font-size: 16px; font-weight: 700; }
+      .small { font-size: 14px; fill: #475569; }
+      .mid { text-anchor: middle; }
+      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
+      .agent { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
+      .lym { fill: #ccfbf1; stroke: #0f766e; stroke-width: 2; }
+      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="518" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
+  <text x="30" y="40" class="title">A project with a goal works by itself until the goal is reached</text>
+
+  <rect x="30" y="74" width="240" height="76" rx="8" class="you"/>
+  <use href="#person" x="54" y="108"/>
+  <text x="162" y="107" class="name mid">You approve</text>
+  <text x="162" y="130" class="small mid">the goal and the budget</text>
+  <path d="M270,112 H324" class="line"/>
+  <rect x="330" y="64" width="520" height="96" rx="2" class="paper"/>
+  <text x="346" y="90"><tspan font-weight="700">Goal:</tspan> a player can finish the first level.</text>
+  <text x="346" y="116"><tspan font-weight="700">Check:</tspan> walk to the exit, and “Level complete” shows.</text>
+  <text x="346" y="142"><tspan font-weight="700">Budget:</tspan> 24 hours, 30 runs, and the result tried 5 times.</text>
+
+  <path d="M590,160 V186 H150 V216" class="line"/>
+
+  <rect x="30" y="220" width="240" height="80" rx="24" class="agent"/>
+  <text x="150" y="255" class="name mid">The project's orch</text>
+  <text x="150" y="278" class="small mid">an agent that makes the tasks</text>
+
+  <rect x="330" y="220" width="220" height="80" rx="24" class="agent"/>
+  <text x="440" y="255" class="name mid">Other agents</text>
+  <text x="440" y="278" class="small mid">do the tasks, one run each</text>
+
+  <rect x="610" y="220" width="240" height="80" class="lym"/>
+  <text x="730" y="255" class="name mid">lym has the result tried</text>
+  <text x="730" y="278" class="small mid">against each check of the goal</text>
+
+  <path d="M270,260 H326" class="line"/>
+  <path d="M550,260 H606" class="line"/>
+  <path d="M680,300 V346 H150 V304" class="line"/>
+  <text x="415" y="337" class="mid">not reached yet: new tasks for what is missing</text>
+  <path d="M780,300 V406" class="line"/>
+  <text x="768" y="384" text-anchor="end">reached</text>
+
+  <rect x="610" y="410" width="240" height="80" rx="8" class="you"/>
+  <use href="#person" x="634" y="446"/>
+  <text x="742" y="445" class="name mid">You decide</text>
+  <text x="742" y="468" class="small mid">when it lands on main</text>
+
+  <text x="30" y="408" class="name">It also stops for you</text>
+  <text x="30" y="434">when a limit of the budget is reached: you get a report;</text>
+  <text x="30" y="458">when a step needs you, such as a login: it goes on once</text>
+  <text x="30" y="482">you have taken it.</text>
+</svg>

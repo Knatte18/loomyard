@@ -434,7 +434,7 @@ A docstring is never a card of its own:
 the `Create`, `Edit` or `Rename` card that touches a symbol writes its doc comment.
 `docs/reference/code-comment-conventions.md` states the rules.
 `Prosa` is for documentation with no single-symbol owner:
-design docs, `docs/overview.md`, a `doc.go` header no code change triggers, a comment sweep.
+design docs, `docs/architecture/overview.md`, a `doc.go` header no code change triggers, a comment sweep.
 
 ## Worked example
 

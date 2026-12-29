@@ -111,7 +111,7 @@ and `lym config <module> --unset <key>` removes it.
 No reconcile touches a machine file.
 The refusal there names `lym config <module> --layer machine --unset <old>` and then a `--set` of the new path,
 in the machine layer when the new path is a machine key and in the hub's default layer otherwise.
-[PATTERN-config-layers](../../pattern/PATTERN-config-layers.md) holds the rule for the move.
+[PATTERN-config-layers](../../../pattern/PATTERN-config-layers.md) holds the rule for the move.
 
 ## Key names
 
@@ -175,11 +175,11 @@ while the hub's `beam.yaml` uses the earlier names of the autonomy levels.
 
 ## The `_lym` token
 
-[`internal/lymdirs` is the sole declarer](../../PATTERN.md) of the `"_lym"` token (`lymdirs.LymDirName`);
+[`internal/lymdirs` is the sole declarer](../../../PATTERN.md) of the `"_lym"` token (`lymdirs.LymDirName`);
 `internal/configengine` uses `lymdirs.LymDirName` like every other caller and does not declare or export the literal.
 Every module joins its own private relative-path constant onto a `baseDir` directly
 (e.g. `filepath.Join(baseDir, lymdirs.LymDirName, "plan")`), never onto a fused `"_lym/..."` literal;
-see the per-segment join rule in [PATTERN-cwd-resolution](../../pattern/PATTERN-cwd-resolution.md).
+see the per-segment join rule in [PATTERN-cwd-resolution](../../../pattern/PATTERN-cwd-resolution.md).
 
 ## Exported functions
 

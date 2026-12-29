@@ -1,7 +1,7 @@
 # Code comment conventions — Go only for now
 
 > **Status: implemented; a durable convention doc, not a module-design draft.**
-> It is the standing rationale for a rule this repository's code follows, so the [documentation lifecycle](../overview.md#documentation-lifecycle) does not treat it as a deletion candidate.
+> It is the standing rationale for a rule this repository's code follows, so the [documentation lifecycle](../architecture/overview.md#documentation-lifecycle) does not treat it as a deletion candidate.
 > Agents load and follow the rule from the `code-quality` and `golang-code` skills of the shared `scribe` plugin, [`Knatte18/scribe`](https://github.com/Knatte18/scribe), under `plugins/scribe/skills/`.
 > This document gives the "why" behind the rule, not the rule text.
 > C#/Python versions are deferred until Go is proven.

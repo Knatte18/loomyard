@@ -278,7 +278,7 @@ and leaves the rest of the report as it was.
 
 - [readme-refresh-module-layers](readme-refresh-module-layers.md) — which statements in the top-level `README.md` had fallen behind the code, and what replaced them.
   Outcome: the README was corrected (`abeb7b235`, `readme-refresh-module-layers`), the stale overview and help text fixed (`9fdace8a4`, `overview-and-loom-help-stale`) and the unverified table dropped (`e3f97e797`).
-- [overview-and-loom-help-stale](overview-and-loom-help-stale.md) — which statements in the opening of `docs/overview.md` and in `lym loom --help` had fallen behind the code, and what replaced them.
+- [overview-and-loom-help-stale](overview-and-loom-help-stale.md) — which statements in the opening of `docs/architecture/overview.md` and in `lym loom --help` had fallen behind the code, and what replaced them.
   Outcome: both texts were corrected (`9fdace8a4`, `overview-and-loom-help-stale`), and the items left unchanged were fixed after (`271c9e0a9`, `stale-overview-help-leftovers`).
 - [research-index-outcomes](research-index-outcomes.md) — what came of each study, how that was read, and what the studies an outside review cited led to.
   Outcome: each study's index line and report now carry an outcome line (`research-index-outcomes`).

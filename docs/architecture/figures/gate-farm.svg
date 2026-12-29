@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="420" viewBox="0 0 880 420" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <g id="monitor" fill="none" stroke="#2563eb" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
+    <style>
+      text { fill: #1e293b; font-size: 15px; }
+      .title { font-size: 21px; font-weight: 700; }
+      .name { font-size: 16px; font-weight: 700; }
+      .small { font-size: 14px; fill: #475569; }
+      .mid { text-anchor: middle; }
+      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
+      .lym { fill: #ccfbf1; stroke: #0f766e; stroke-width: 2; }
+      .machine { fill: #eff6ff; stroke: #2563eb; stroke-width: 2; }
+      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .dash { stroke-dasharray: 7 5; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="418" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
+  <text x="30" y="40" class="title">One test run on the gate farm, your machines that run tests</text>
+
+  <rect x="30" y="64" width="370" height="330" rx="10" class="machine"/>
+  <use href="#monitor" x="62" y="90"/>
+  <text x="90" y="96" class="name">The machine you work on</text>
+
+  <rect x="50" y="118" width="330" height="70" class="lym"/>
+  <text x="66" y="147" class="name">1. lym picks the machine</text>
+  <text x="66" y="170" class="small">expected to finish first: this one or a farm</text>
+
+  <rect x="100" y="220" width="280" height="50" rx="2" class="paper"/>
+  <text x="240" y="250" class="mid">passed, or what failed</text>
+
+  <rect x="50" y="308" width="330" height="66" rx="2" class="paper" stroke-dasharray="6 4"/>
+  <text x="66" y="336" class="name">Is the farm down?</text>
+  <text x="66" y="358" class="small">Then the tests run here.</text>
+  <path d="M74,188 V304" class="line dash"/>
+
+  <rect x="610" y="64" width="240" height="220" rx="10" class="machine"/>
+  <use href="#monitor" x="642" y="90"/>
+  <text x="670" y="96" class="name">A farm machine</text>
+  <rect x="630" y="124" width="200" height="140" rx="2" class="paper"/>
+  <text x="730" y="188" class="name mid">3. The tests</text>
+  <text x="730" y="210" class="name mid">run here</text>
+
+  <path d="M380,153 H626" class="line"/>
+  <text x="505" y="122" class="mid name">2. The code</text>
+  <text x="505" y="143" class="small mid">and the tools it lacks</text>
+  <path d="M630,245 H384" class="line"/>
+  <text x="505" y="235" class="mid name">4. The result</text>
+
+  <rect x="430" y="308" width="420" height="86" rx="8" class="you"/>
+  <use href="#person" x="456" y="350"/>
+  <text x="484" y="336">The farm is off until you turn it on</text>
+  <text x="484" y="358">for the project.</text>
+  <text x="484" y="380" class="small">The code goes without its git history.</text>
+</svg>
