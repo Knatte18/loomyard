@@ -8,10 +8,9 @@ Each task gets agents of its own, which discuss, plan, write and review the chan
 and many tasks are worked on at once.
 
 The agents are [Claude Code](https://claude.ai/code) sessions.
-Some of them, though not the orch, can run on OpenAI Codex instead.
-They work on code in any language, and on text with no code at all.
-Go, .NET, Python, TypeScript and Rust [get more checks](docs/languages/README.md#another-language-or-no-code),
-such as whether the functions a plan names exist.
+Some of them can run on OpenAI Codex instead, but not the orch.
+They can work in any programming language, and on plain text.
+Go, .NET, Python, TypeScript and Rust [get extra checks](docs/languages/README.md#another-language-or-no-code).
 
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
@@ -25,27 +24,28 @@ You choose whether it goes through a pull request, which you comment on and appr
 
 ## How it works
 
-LoomYard keeps the workflow in a program around the agents, not in their prompts.
-That program is **`lym`**.
-It decides what happens next, keeps the state, lands the changes and checks what each agent hands back.
+The agents do not run the workflow themselves.
+A program called **`lym`** does.
+It decides what happens next, keeps track of every run, checks what the agents hand back and lands the changes.
 
-Agents do only the work that needs judgment, such as writing a plan or reviewing a change, and each gets a narrow job.
+The agents do the work that needs judgment, such as writing a plan or reviewing a change.
+Each of them gets one narrow job.
 
-- **Written plans.** A big task gets a plan of small cards that later steps read.
-  Once your project is set up for one of the five languages above,
-  `lym` rejects a card that names a function that is neither in the code nor made by the plan.
-- **Fresh reviewers.** Each review round starts a fresh session, never the one that wrote the work.
+- **Written plans.** A big task gets a plan, split into small cards.
+  `lym` checks that the functions a card mentions exist, or that the plan creates them.
+  This works in the five languages above, once your project is set up for one.
+- **Fresh reviewers.** Each review round is done by new sessions, never by the one that did the work.
 - **Separate checkouts.** Each task works in its own copy of the code.
-  A task that overlaps a running one can wait for it: the orch sets that on the board.
-- **Runs that survive a crash.** The steps are fixed and recorded, so a stopped run goes on where it was.
-- **Tests spread over your machines.** The [gate farm](#your-machines-together) can run them on other machines of yours.
-- **Mail between your machines.** The orch on one machine can write to the orch on another.
-- **State in git.** `lym` keeps each run's state in git, and the board shows where each task stands.
+  If two tasks touch the same code, the orch can make one wait for the other.
+- **Runs that survive a crash.** Every step is recorded, so a stopped run continues where it was.
+- **Tests on several machines.** The [gate farm](#your-machines-together) can run tests on your other machines.
+- **Mail between machines.** The orch on one machine can write to the orch on another.
+- **State in git.** The state of each run is kept in git, and the board shows where every task stands.
 
 ## Two repositories that move as one
 
-LoomYard writes a lot down: the decisions, the plans, the reviews and where each run stands.
-None of it goes into your project's branches.
+LoomYard writes a lot down: decisions, plans, reviews and the state of each run.
+None of this ends up in your project's branches.
 It goes into a second repository, the **records repository**, which rides piggyback on your project.
 
 ![The records repository rides piggyback on your project.
@@ -56,12 +56,12 @@ Each branch LoomYard works on has a twin there, and the two are checked out side
 The records can also lie inside your project's repository,
 out of sight of its branches and tags.](docs/architecture/figures/repositories.svg)
 
-- **A twin for each branch LoomYard works on.** The branch `task-1` in your project has a twin among the records.
-- **Side by side.** The two are checked out beside each other, and `lym` handles them as one repository.
-- **No second repository to spare?** The records can lie inside your project's own, under `refs/lym/`.
-  GitHub's branch and tag lists do not show them there.
+- **Every branch has a twin.** When LoomYard works on `task-1` in your project, the records have a matching branch.
+- **Side by side.** The two are checked out next to each other, and `lym` treats them as one repository.
+- **Prefer a single repository?** The records can live inside your project's own repository, under `refs/lym/`.
+  They do not show up in GitHub's lists of branches and tags.
 
-[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) tells how to set up either.
+[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) shows how to set up either one.
 
 ## Whom you talk to
 
@@ -73,16 +73,16 @@ The sampler agent makes the change together with you; ask the orch for a sampler
 The pull request agent answers your comments and mends the work before it lands;
 it comes when a task's pull request waits for you.](docs/architecture/figures/who-you-talk-to.svg)
 
-[How a task runs](docs/guides/how-a-task-runs.md#whom-you-talk-to) tells how each is turned on.
+[How a task runs](docs/guides/how-a-task-runs.md#whom-you-talk-to) shows how to turn each of them on.
 
-Your project has one orch on its main branch.
-A long-lived branch that several tasks land into, a **beam**, can get an orch of its own.
+Your project's main branch has one orch.
+A **beam**, a long-lived branch where several tasks land, can have its own.
 
 ## From a task to a landed change
 
-You describe a task to the orch, which files it on the **board**, the project's list of tasks.
-When you tell the orch to start it, `lym` starts a **run**, which takes the task through fixed steps.
-The run works on its own until it lands, stops or waits for you.
+You describe a task to the orch, and the orch puts it on the **board**, the project's task list.
+When you say go, `lym` starts a **run**, which takes the task through fixed steps.
+The run works on its own until it lands, stops or needs you.
 
 ![An example with an invented task, “Add export to CSV”, step by step.
 You ask the orch, and an entry on the board says: let people save the report table as a CSV file.
@@ -95,35 +95,36 @@ lym lands the change on main once the tests pass with main, with a text that say
 It lands through a pull request you approve, or straight into main.
 Between the steps lym checks what came out.](docs/architecture/figures/one-task.svg)
 
-The figure shows only the review of the code.
-By default the decisions and the plan of such a run are reviewed too, all of them in **review rounds**:
+The figure only shows the code being reviewed.
+By default, the decisions and the plan are reviewed too, all in **review rounds**:
 
-- A fresh reviewer looks for faults, and a fresh fixer mends what was found.
-- A **judge**, who reads the reviews but never the work itself, says whether another round is needed.
-- You set how many rounds there may be; the code of such a run gets one unless you change it.
-  [A figure](docs/architecture/README.md#the-review-rounds) shows the loop.
+- A fresh reviewer looks for faults, and a fresh fixer corrects them.
+- A **judge** says whether another round is needed. It reads the reviews, never the work itself.
+- You set the maximum number of rounds. In a run like this one, the code gets one round by default.
 
-A task usually lands in one of two ways, once its tests pass and any review is done:
+[This figure](docs/architecture/README.md#the-review-rounds) shows how the rounds work.
 
-- **Through a pull request** on GitHub, which waits for you to comment on it and approve it.
-  This is the default there, except for tasks in a beam.
+When the tests pass and any review is done, the task lands, usually in one of two ways:
+
+- **Through a pull request** on GitHub that you comment on and approve.
+  This is the default on GitHub, except for tasks in a beam.
 - **Straight into main**, or into the branch the task started from.
   You can choose this unless GitHub's rules require a pull request.
 
-The CSV example shows every step in one run.
-By default a task takes a shorter way, where a single agent makes the change without a plan.
-The orch takes a big task in several runs instead:
-one settles the design, one splits it into smaller tasks, and each of those gets a run of its own.
-[Recipes](docs/guides/how-a-task-runs.md#recipes) are the lists of steps a run can take.
+The CSV example shows all the steps in one run.
+The default is simpler: a single agent makes the change, without a plan.
+For a big task, the orch uses several runs.
+One settles the design, one splits the work into smaller tasks, and each of those gets its own run.
+These different ways of running a task are called [recipes](docs/guides/how-a-task-runs.md#recipes).
 
 ## How much it does without you
 
-- **When a run stops,** `lym` and the orch settle what they can, and the rest comes to you.
-- **You choose how much it does by itself.** [Autonomy](docs/architecture/overview.md#autonomy) is off at first.
-  With it on, bugs and improvements noted on the board are made into tasks and started without you.
-  A new feature still waits for your yes.
-- **A group of tasks can work towards a goal.** The board calls such a group a project, inside your own project.
-  You approve the goal, the checks that tell when it is reached, and a budget.
+- **When a run stops,** `lym` and the orch sort out what they can. You get the rest.
+- **You decide how much it does on its own.** [Autonomy](docs/architecture/overview.md#autonomy) is off to begin with.
+  When you turn it on, bugs and improvements noted on the board become tasks and start without you.
+  New features still need your yes.
+- **You can set a goal.** You approve the goal, the checks that show when it is reached, and a budget.
+  A group of tasks then works towards it. On the board, such a group is called a project.
 
 ![An example with an invented game.
 You approve a goal and a budget: a player can finish the first level;
@@ -148,12 +149,12 @@ or through another of your machines once you allow it there.
 Test runs stay on their own machine until you say otherwise:
 they take a project's code to your other machines only when you turn that on for the project.](docs/architecture/figures/lymnet.svg)
 
-- **The gate farm** can run your tests on other machines you choose, usually where they should finish first.
+- **The gate farm** runs your tests on the machines you choose, usually the one that should finish first.
   It is off until you [set it up](docs/guides/gate-farm.md).
-- **Mail between machines** goes over [the link](docs/guides/gate-farm.md#peers),
-  or over [Slack](docs/guides/slack-app.md#pairing-two-machines) when there is none or it is slow to deliver.
+- **Mail between machines** goes over [the link between them](docs/guides/gate-farm.md#peers).
+  If there is no link, or it is slow, the mail can go over [Slack](docs/guides/slack-app.md#pairing-two-machines).
 
-You can also reach the orch from your phone, through Slack:
+You can also write to the orch from your phone, through Slack:
 
 ![An example with an invented task, in two parts.
 When you are away from the desk, you write in Slack to the orch, the agent you mostly talk to:
@@ -167,26 +168,26 @@ and only once you have approved each machine for the other in Slack and both orc
 
 ## More of what it does
 
-- **The hub view.** A [local web page](docs/guides/hub-view.md) shows what waits for you, the runs and the board.
-  You can act from it, such as resume a run or release a task.
-- **Tests that fit the change.** In Go, .NET, Python, TypeScript and Rust,
-  most test runs can cover only the code a change reaches.
-  A limit on how many run at once keeps the machine usable.
-- **Regression checks.** A command you choose can record how the program behaves before a change and after it,
-  and each difference is judged against what the task was meant to change.
-- **Beams.** Tasks that belong together can land in a beam first, and the beam lands as one unit, usually on main.
-- **Moving between machines.** Another of your machines can take over the work, runs included.
-- **Sessions you can open.** Every agent runs in an ordinary terminal session, so you can look in and write to it.
+- **The hub view.** A [local web page](docs/guides/hub-view.md) shows the runs, the board and what is waiting for you.
+  You can also use it to resume a run or start a task.
+- **Only the tests you need.** In Go, .NET, Python, TypeScript and Rust,
+  most test runs can skip the tests that a change does not affect.
+  `lym` also limits how many test runs go at once, so the machine stays usable.
+- **Regression checks.** `lym` can compare how your program behaves before and after a change,
+  and check that only what should change has changed.
+- **Beams.** Related tasks can land in a beam first, and then land together, usually on main.
+- **Moving between machines.** Another of your machines can take over the work, including runs in progress.
+- **Open sessions.** Every agent runs in a normal terminal session, so you can look in and write to it.
 - **An orch that keeps going.** `lym` clears or shortens the orch's context before it fills up.
 
 ## Start
 
 1. Follow [Getting started](docs/guides/getting-started.md) to build `lym` and set it up for your project.
-2. Run `lym s` in `<hub>/<project>`, the checkout of your project that step 1 makes inside a new folder, the hub.
-   It starts the orch and shows it in your terminal.
+   You then have a new folder, the hub, with a checkout of your project in it.
+2. Run `lym s` in that checkout, `<hub>/<project>`. The orch starts in your terminal.
 3. Ask the orch to set up your project's [language and tests](docs/languages/README.md).
-   Until that is done, `lym` runs no tests before a task lands.
-4. Tell the orch what you want done. It takes it from there.
+   Until you do, tasks land without being tested by `lym`.
+4. Tell the orch what you want done.
 
 ## Read more
 
@@ -199,24 +200,20 @@ and only once you have approved each machine for the other in Slack and both orc
 
 ## Lineage
 
-LoomYard is developed with LoomYard.
-It grew out of [Millhouse](https://github.com/Knatte18/millhouse),
-a set of Claude Code skills and Python tools, which drew on:
+LoomYard is built with LoomYard.
+It grew out of [Millhouse](https://github.com/Knatte18/millhouse), a set of Claude Code skills and Python tools.
+Millhouse was inspired by:
 
 - [claude-code-plugins](https://github.com/motlin/claude-code-plugins) (Craig Motlin)
 - Autoboard (Willie Tran), the largest inspiration; its repository has since been removed
 - [skills](https://github.com/mattpocock/skills) (Matt Pocock)
 
-LoomYard has since taken ideas from others too:
+LoomYard has since picked up more ideas:
 
-- **Matt Pocock's skills**, again: in most languages it knows,
-  `lym` checks that a bug fix comes with a test that fails without the fix.
-- **[energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer)** (Dag Brattli):
-  C# reviews look for parameters a caller could swap by mistake.
-- **[Published experiments](docs/research/goal-driven-research.md)** with agents that work alone for hours,
-  among them Anthropic's and Cursor's: they were studied before projects could work towards a goal.
-- **[Tools with a similar view](docs/research/gui-contents-research.md#what-comparable-tools-show)**,
-  such as GitHub Actions, GitLab, LangSmith and Temporal: they shaped the hub view.
-
-The [survey reports](docs/research/README.md#survey--ideas-from-outside-projects) tell more,
-also of what was turned down.
+- **Checking bug fixes**, from Matt Pocock's skills: the new test must fail without the fix.
+- **Spotting parameters that are easy to mix up**, in C# reviews,
+  from [energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer) (Dag Brattli).
+- **The hub view**, from GitHub Actions, GitLab, LangSmith and Temporal
+  ([study](docs/research/gui-contents-research.md#what-comparable-tools-show)).
+- **Working towards a goal**, after reading about experiments at Anthropic, Cursor and others
+  ([study](docs/research/goal-driven-research.md)).
