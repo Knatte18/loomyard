@@ -48,7 +48,9 @@ destination names, in another file or the same one.
 source is path:start-end, a repository-relative file and a 1-based inclusive line
 span, or a glyph naming one declaration, from its doc comment to its end as
 lym quarry resolve reports. A glyph for a grouped member, a name of a multi-name
-declaration or a declaration sharing a line is refused: use path:start-end.
+declaration or a declaration sharing a line is refused: use path:start-end. So is
+a Python declaration that does not fit the destination at its indentation, or
+that is all its block holds.
 
 destination is a repository-relative path, where the block goes after the last
 line and which is created when missing, or path:line, where the block goes before
@@ -138,9 +140,22 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 	if err != nil {
 		return nil, destinationError(err)
 	}
+	checkMove := func(destinationContent []byte) error {
+		if symbol == nil {
+			return nil
+		}
+		move := planglyph.DeclarationMove{Symbol: *symbol, Source: sourceContent, Destination: destinationContent, Within: same, At: at}
+		if err := planglyph.CheckMove(move); err != nil {
+			return fmt.Errorf("%s: %w", source, err)
+		}
+		return nil
+	}
 	if same {
 		moved, err := linemove.Within(sourceContent, span, at)
 		if err != nil {
+			return nil, err
+		}
+		if err := checkMove(sourceContent); err != nil {
 			return nil, err
 		}
 		if err := replaceFile(sourceDir, sourceName, moved); err != nil {
@@ -166,6 +181,9 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 
 	newSource, newDestination, err := linemove.Between(sourceContent, span, destinationContent, at)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkMove(destinationContent); err != nil {
 		return nil, err
 	}
 	if err := destinationDir.MkdirAll(filepath.Dir(destinationName), 0o755); err != nil {

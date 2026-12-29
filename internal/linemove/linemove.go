@@ -3,6 +3,7 @@
 package linemove
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 )
@@ -16,27 +17,31 @@ type Span struct {
 // Append is the insertion line that places the block after the last line of its destination.
 const Append = 0
 
+// ByteOrderMark is the mark a UTF-8 text may open with, which belongs to the text and to none of its lines.
+const ByteOrderMark = "\ufeff"
+
 // Between moves span's lines out of source into destination and returns both new texts.
 // The block goes before destination's line at, or after its last line when at is Append.
 func Between(source []byte, span Span, destination []byte, at int) (newSource, newDestination []byte, err error) {
-	sourceLines := splitLines(source)
+	sourceMark, sourceLines := splitLines(source)
 	if err := checkSpan(span, len(sourceLines)); err != nil {
 		return nil, nil, err
 	}
-	destinationLines := splitLines(destination)
+	destinationMark, destinationLines := splitLines(destination)
 	index, err := insertionIndex(at, len(destinationLines))
 	if err != nil {
 		return nil, nil, err
 	}
 
 	remaining, _ := cut(sourceLines, span)
-	return joinLines(remaining), joinLines(insert(destinationLines, index, blockOf(sourceLines, span))), nil
+	newDestinationLines := insert(destinationLines, index, blockOf(sourceLines, span))
+	return joinLines(sourceMark, remaining), joinLines(destinationMark, newDestinationLines), nil
 }
 
 // Within returns content with span's lines moved before line at, or after content's last line when at is Append.
 // Line at counts in content as given, before the move.
 func Within(content []byte, span Span, at int) ([]byte, error) {
-	lines := splitLines(content)
+	mark, lines := splitLines(content)
 	if err := checkSpan(span, len(lines)); err != nil {
 		return nil, err
 	}
@@ -55,7 +60,7 @@ func Within(content []byte, span Span, at int) ([]byte, error) {
 			shift++
 		}
 	}
-	return joinLines(insert(remaining, index-shift, blockOf(lines, span))), nil
+	return joinLines(mark, insert(remaining, index-shift, blockOf(lines, span))), nil
 }
 
 // checkSpan returns an error unless span names lines of a text of count lines.
@@ -79,22 +84,27 @@ func insertionIndex(at, count int) (int, error) {
 	return at - 1, nil
 }
 
-// splitLines splits content after each line break, so each line keeps its own break.
-// Joining the lines restores content.
-func splitLines(content []byte) []string {
-	if len(content) == 0 {
-		return nil
+// splitLines returns content's opening byte order mark and the lines after it, each with its own line break.
+// The mark is empty when content has none.
+// Joining the mark and the lines restores content.
+func splitLines(content []byte) (mark string, lines []string) {
+	text, marked := bytes.CutPrefix(content, []byte(ByteOrderMark))
+	if marked {
+		mark = ByteOrderMark
 	}
-	lines := strings.SplitAfter(string(content), "\n")
+	if len(text) == 0 {
+		return mark, nil
+	}
+	lines = strings.SplitAfter(string(text), "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return lines
+	return mark, lines
 }
 
-// joinLines concatenates lines back into one text.
-func joinLines(lines []string) []byte {
-	return []byte(strings.Join(lines, ""))
+// joinLines concatenates mark and lines back into one text.
+func joinLines(mark string, lines []string) []byte {
+	return []byte(mark + strings.Join(lines, ""))
 }
 
 // isBlank reports whether line holds nothing but white space.

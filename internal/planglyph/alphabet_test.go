@@ -37,6 +37,7 @@ func TestAlphabetCodes_CoverEveryTableAlphabet(t *testing.T) {
 			"selfGlyphHolds":    code.selfGlyphHolds == nil,
 			"mayDeclareUnread":  code.mayDeclareUnread == nil,
 			"sameOwner":         code.sameOwner == nil,
+			"checkMove":         code.checkMove == nil,
 		}
 		for field, isMissing := range missing {
 			if isMissing {

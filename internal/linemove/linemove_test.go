@@ -123,6 +123,15 @@ func TestBetween(t *testing.T) {
 			wantSource:      "f\r\n",
 			wantDestination: "w\r\nx\r\n\r\ng\r\n",
 		},
+		{
+			name:            "ByteOrderMarksStayAtTheStart",
+			source:          "\ufefff\n\ng\n",
+			span:            linemove.Span{Start: 1, End: 1},
+			destination:     "\ufeffx\n",
+			at:              1,
+			wantSource:      "\ufeffg\n",
+			wantDestination: "\ufefff\n\nx\n",
+		},
 		{name: "SpanPastEndRefused", source: "a\nb\n", span: linemove.Span{Start: 2, End: 3}, at: linemove.Append, wantErr: true},
 		{name: "SpanEndingBeforeStartRefused", source: "a\nb\n", span: linemove.Span{Start: 2, End: 1}, at: linemove.Append, wantErr: true},
 		{name: "LinePastDestinationRefused", source: "a\n", span: linemove.Span{Start: 1, End: 1}, destination: "x\n", at: 3, wantErr: true},
@@ -166,6 +175,7 @@ func TestWithin(t *testing.T) {
 		{name: "MoveDown", content: "a\n\nb\n\nc\n", span: linemove.Span{Start: 1, End: 1}, at: linemove.Append, want: "b\n\nc\n\na\n"},
 		{name: "MoveUp", content: "a\n\nb\n\nc\n", span: linemove.Span{Start: 5, End: 5}, at: 1, want: "c\n\na\n\nb\n"},
 		{name: "MoveBetweenLaterLines", content: "a\n\nb\n\nc\n", span: linemove.Span{Start: 1, End: 1}, at: 4, want: "b\n\na\n\nc\n"},
+		{name: "ByteOrderMarkStaysAtTheStart", content: "\ufeffa\n\nb\n", span: linemove.Span{Start: 1, End: 1}, at: linemove.Append, want: "\ufeffb\n\na\n"},
 		{name: "LineInsideSpanRefused", content: "a\nb\nc\n", span: linemove.Span{Start: 1, End: 2}, at: 2, wantErr: true},
 		{name: "LinePastEndRefused", content: "a\nb\n", span: linemove.Span{Start: 1, End: 1}, at: 4, wantErr: true},
 	}

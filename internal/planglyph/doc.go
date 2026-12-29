@@ -24,6 +24,8 @@
 // A plan whose language has no glyph alphabet runs none of the resolve-backed passes.
 // Its cards name files by path alone.
 //
+// CheckMove answers for no plan: it tells whether a declaration's lines can move on their own in its language.
+//
 // The finding types and ErrQuarryUnavailable are declared in internal/planindex, which links no tree-sitter;
 // this package aliases them, so errors.Is matches under either name.
 // NewSlottedIndex returns the real planindex.Index.

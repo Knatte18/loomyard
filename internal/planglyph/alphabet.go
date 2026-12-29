@@ -1,6 +1,6 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
 // naming owners, renaming, re-signing, rejected Create handle bodies and interface methods.
-// It holds unit containment, unread declarations and owner matching too.
+// It holds unit containment, unread declarations, owner matching and the check of a moved declaration too.
 
 package planglyph
 
@@ -51,6 +51,8 @@ type alphabetCode struct {
 	mayDeclareUnread func(unit, file string, hasSymbols bool, source func() ([]byte, error)) (bool, error)
 	// sameOwner reports whether wanted, the owner chain of a member that was not found, may stand for the chain declared.
 	sameOwner func(wanted, declared []string) bool
+	// checkMove returns an error, naming the way forward, when move would break the code it leaves or the code it joins.
+	checkMove func(move DeclarationMove) error
 }
 
 // alphabetCodes maps each glyph alphabet the language table names to its code.
@@ -68,6 +70,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		selfGlyphHolds:      noUnitHold,
 		mayDeclareUnread:    noUnreadDeclaration,
 		sameOwner:           slices.Equal[[]string],
+		checkMove:           noMoveCheck,
 	},
 	glyph.CSharp: {
 		displayName:       "C#",
@@ -81,6 +84,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		selfGlyphHolds:    noUnitHold,
 		mayDeclareUnread:  csharpMayDeclareUnread,
 		sameOwner:         csharpSameOwner,
+		checkMove:         noMoveCheck,
 	},
 	glyph.Python: {
 		displayName:       "Python",
@@ -94,6 +98,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		selfGlyphHolds:    pythonModuleHolds,
 		mayDeclareUnread:  pythonMayDeclareUnread,
 		sameOwner:         slices.Equal[[]string],
+		checkMove:         pythonCheckMove,
 	},
 	glyph.TypeScript: {
 		displayName:       "TypeScript",
@@ -107,6 +112,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		selfGlyphHolds:    noUnitHold,
 		mayDeclareUnread:  noUnreadDeclaration,
 		sameOwner:         slices.Equal[[]string],
+		checkMove:         typeScriptCheckMove,
 	},
 	glyph.Rust: {
 		displayName:       "Rust",
@@ -120,6 +126,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		selfGlyphHolds:    noUnitHold,
 		mayDeclareUnread:  noUnreadDeclaration,
 		sameOwner:         slices.Equal[[]string],
+		checkMove:         noMoveCheck,
 	},
 }
 
