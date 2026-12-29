@@ -605,31 +605,45 @@ func runTagPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, err
 
 // runPush pushes the commit of the action's Refspec to the Refspec's branch on its store's origin.
 // The Refspec reads "<commit>:refs/heads/<branch>".
+// With Path it pushes the branch Ref of the checkout there instead, nothing past a set SHA.
 // A commit that would publish a secret is not pushed, and returns an error wrapping ErrSecretFile.
-// With Path it pushes the branch Ref of the checkout there instead, nothing past a set SHA, and checks nothing.
 func runPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if action.Path != "" {
-		return fabriccore.Produced{}, pushCheckout(env.reader.repo(action.Path), action.Path, action.Ref, action.SHA)
+		return fabriccore.Produced{}, pushActionCheckout(env.reader, action)
 	}
 	root, err := env.storeDir(action.Store)
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
 	tip, branch, _ := strings.Cut(action.Refspec, ":refs/heads/")
-	repo := env.reader.repo(root)
-	ns, err := originNamespaceAt(repo, root)
-	if err != nil {
+	if _, err := originNamespaceAt(env.reader.repo(root), root); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("read the layout of the repo holding branch %q: %w", branch, err)
 	}
-	err = refuseSecretFiles(repo, root, tip)
-	if err == nil {
-		err = repo.PushCommit(originRemoteName, tip, branch, ns)
-	}
+	err = publishBranch(env.reader, branchPublication{dir: root, remote: originRemoteName, branch: branch, commit: tip})
 	if err != nil {
 		logger.Warn("fabricengine: pushing a branch before its archive tag failed; the tag still holds the local tip", "branch", branch, "error", err)
 		return fabriccore.Produced{}, err
 	}
 	return fabriccore.Produced{}, nil
+}
+
+// pushActionCheckout pushes the branch Ref of the checkout at the action's Path up to its SHA.
+// An empty Ref is the checked-out branch, and an empty SHA that branch's tip.
+func pushActionCheckout(reader *snapshotReader, action fabriccore.Action) error {
+	repo := reader.repo(action.Path)
+	branch, commit := action.Ref, action.SHA
+	var err error
+	if branch == "" {
+		if branch, err = repo.CurrentBranch(); err != nil {
+			return fmt.Errorf("gitrepo: git push: %w", err)
+		}
+	}
+	if commit == "" {
+		if commit, err = localBranchTip(repo, branch); err != nil {
+			return err
+		}
+	}
+	return publishBranch(reader, branchPublication{dir: action.Path, branch: branch, commit: commit})
 }
 
 // runSeamCall calls the seam the action names.

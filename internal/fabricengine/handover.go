@@ -131,7 +131,8 @@ func runRefCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	if err := env.reader.repo(dir).PushCommit(originRemoteName, action.SHA, action.Ref, gitrepo.RefNamespace{}); err != nil {
+	err = publishBranch(env.reader, branchPublication{dir: dir, remote: originRemoteName, branch: action.Ref, commit: action.SHA})
+	if err != nil {
 		return fabriccore.Produced{}, err
 	}
 	env.rec.AppendRef(fabriclayout.KindRemoteBranchUpdated, originRemoteName+"/"+action.Ref, action.SHA)
@@ -247,7 +248,7 @@ func (h *handOverRead) readOwedTip(reader *snapshotReader) error {
 	if err != nil || owed.OriginTip == owed.Tip {
 		return err
 	}
-	owed.Held, err = holdsPublishableCommit(reader.repo(codeDir), codeDir, owed.Tip)
+	owed.Held, err = holdsPublishableCommit(reader, codeDir, owed.Tip)
 	return err
 }
 
@@ -321,7 +322,7 @@ func (h *handOverRead) readParentAhead(reader *snapshotReader) error {
 	if err != nil || len(facts.Ahead) == 0 {
 		return err
 	}
-	publishable, err := holdsPublishableCommit(parent, parentDir, facts.Tip)
+	publishable, err := holdsPublishableCommit(reader, parentDir, facts.Tip)
 	if facts.Withheld = !publishable; err != nil || facts.Withheld {
 		return err
 	}

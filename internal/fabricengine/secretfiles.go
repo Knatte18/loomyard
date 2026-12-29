@@ -269,23 +269,22 @@ func refuseSecretSeed(seed *cloneSeed) error {
 }
 
 // refuseSecretFiles returns an error wrapping ErrSecretFile when a push of tip would publish a secret.
-// path is the hub's checkout of repo, and the error gives the way forward there.
-func refuseSecretFiles(repo *gitrepo.Repo, path, tip string) error {
-	commits, err := unpublishedSecretCommits(repo, path, tip)
+// path is the hub's checkout that holds tip, a full commit name, and the error gives the way forward there.
+func refuseSecretFiles(reader *snapshotReader, path, tip string) error {
+	commits, err := reader.unpublishedSecrets(path, tip)
 	if err != nil || len(commits) == 0 {
 		return err
 	}
 	return secretRefusal(commits, path, secretKeys())
 }
 
-// holdsPublishableCommit reports whether repo holds the commit sha and a push of it publishes no secret.
-// path is the hub's checkout of repo.
-func holdsPublishableCommit(repo *gitrepo.Repo, path, sha string) (bool, error) {
-	held, err := repo.HasCommit(sha)
+// holdsPublishableCommit reports whether the checkout at path holds the commit sha and a push of it publishes no secret.
+func holdsPublishableCommit(reader *snapshotReader, path, sha string) (bool, error) {
+	held, err := reader.repo(path).HasCommit(sha)
 	if err != nil || !held {
 		return false, err
 	}
-	commits, err := unpublishedSecretCommits(repo, path, sha)
+	commits, err := reader.unpublishedSecrets(path, sha)
 	if err != nil {
 		return false, err
 	}
@@ -295,38 +294,18 @@ func holdsPublishableCommit(repo *gitrepo.Repo, path, sha string) (bool, error) 
 	return len(commits) == 0, nil
 }
 
-// pushCheckedTip pushes the branch checked out at path as it now stands, once its tip is checked for secrets.
-// path is the hub's checkout of repo.
-func pushCheckedTip(repo *gitrepo.Repo, path string) error {
-	branch, err := repo.CurrentBranch()
-	if err != nil {
-		return err
-	}
-	tip, err := localBranchTip(repo, branch)
-	if err != nil {
-		return err
-	}
-	if err := refuseSecretFiles(repo, path, tip); err != nil {
-		return err
-	}
-	return pushCheckout(repo, path, branch, tip)
-}
-
 // pushRetriedTip pushes the job's checkout again after a rejection.
-// With no ceiling it sends the branch's tip as it is now, once that tip is checked for secrets.
+// With no ceiling it sends the branch's tip as it is now.
 func (j *pushJob) pushRetriedTip() error {
-	if j.opts.ceiling == "" {
+	tip := j.opts.ceiling
+	if tip == "" {
 		// The branch may have been amended since its first check, which would leave that commit abandoned.
-		tip, err := localBranchTip(j.repo, j.branch)
-		if err != nil {
+		var err error
+		if tip, err = localBranchTip(j.repo, j.branch); err != nil {
 			return err
 		}
-		if err := refuseSecretFiles(j.repo, j.path, tip); err != nil {
-			return err
-		}
-		j.facts.CheckedTip = tip
 	}
-	return pushCheckout(j.repo, j.path, j.branch, j.facts.SendLimit())
+	return publishBranch(j.reads, branchPublication{dir: j.path, branch: j.branch, commit: tip})
 }
 
 // readUnpushed reads whether the branch has unpushed commits, and which of them add a secret.
@@ -338,9 +317,14 @@ func (j *pushJob) readUnpushed() {
 		j.facts.CheckedTip, j.facts.SecretsErr = j.repo.CurrentSHA()
 	}
 	j.facts.Unpushed, j.facts.UnpushedErr = j.repo.HasUnpushed()
-	if j.facts.CheckedTip == "" || (!j.facts.Unpushed && j.facts.UnpushedErr == nil) {
+	if j.facts.CheckedTip == "" {
+		return
+	}
+	if !j.facts.Unpushed && j.facts.UnpushedErr == nil {
+		// The upstream holds the branch already, so sending it publishes nothing.
+		j.reads.rememberClean(j.path, j.facts.CheckedTip)
 		return
 	}
 	j.facts.SecretKeys = secretKeys()
-	j.facts.SecretCommits, j.facts.SecretsErr = unpublishedSecretCommits(j.repo, j.path, j.facts.CheckedTip)
+	j.facts.SecretCommits, j.facts.SecretsErr = j.reads.unpublishedSecrets(j.path, j.facts.CheckedTip)
 }

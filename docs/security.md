@@ -14,6 +14,7 @@ Its agents are trusted to mean well and expected to make mistakes.
 - A push of code, records or the board that would publish a private key or a GitHub, Slack or Anthropic token is refused,
   and so is a code push of a file with a secret's name:
   `internal/secretform`, `internal/secretpath`, `internal/fabricengine/secretfiles.go`.
+  `internal/fabricengine/publish.go` makes that check before each send, and a source guard holds other files to it.
   A raw `git push` is refused in every session, and `lym fabric git-push` makes the same check for a push by hand.
 - A pull request's title and body, and the message of its merge on GitHub, are refused when they hold such a key or token:
   `internal/pullrequest/text.go`.

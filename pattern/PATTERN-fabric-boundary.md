@@ -36,13 +36,16 @@ Review holds what `rawgitmutation_test.go`, `boardguard_test.go` and `destructiv
 - Every weft-commit caller passes a positive-only file list via `fabriclayout.ScopedPathspec`.
 - `Commit` hard-errors on a path under `fabriclayout.StructuralNeverCommittedDirs`,
   and refuses, before any lock, to add a new path `internal/secretpath` matches, `fabric.secret_paths` included.
-- A push of a code, records or board branch, a rescue branch, an archive tag or a hand-over's owed tip
-  refuses a line `internal/secretform` matches in every commit origin lacks, whoever made it,
-  also one a later commit deletes; an archive tag so refused stays local.
+- A push of a code, records or board branch, a rescue branch, an archive tag or a hand-over's owed tip,
+  and a leased move of a task branch, refuse a line `internal/secretform` matches in every commit origin lacks,
+  whoever made it, also one a later commit deletes; an archive tag so refused stays local.
   A code push refuses a path `internal/secretpath` matches the same way.
-  A new push path checks a fixed commit and sends it.
-  One exception: `PushArgs`, behind `lym fabric git-push`, sends refs,
-  so one that moves just before the transfer goes unchecked.
+- Only `internal/fabricengine/publish.go` sends a commit to origin.
+  A branch push or leased move sends the fixed commit it checked.
+  An archive tag is sent by name, so one that moves after its check goes unchecked.
+  `publishGuardTokens` in `cmd/lym/destructiveguard_test.go` bars `gitrepo`'s push methods elsewhere in the package.
+  `destructiveGuardTokenExemptions` there names each exception with its reason.
+  `PushArgs` checks and sends refs, so one that moves just before the transfer goes unchecked.
 - The refusal never prints the secret.
   A text that only looks like one passes once `fabric.secret_fixtures` lists its fingerprint.
 - A raw `git push` skips the check, so the shell guard refuses it in every session lym launches.
@@ -76,9 +79,10 @@ Review holds what `rawgitmutation_test.go`, `boardguard_test.go` and `destructiv
 ### Destruction chokepoint
 
 `internal/fabricengine/destroy.go` is the only file in `package fabricengine` permitted a destructive primitive,
-with three exceptions:
+with four exceptions:
 
 - the leased push of `boltsquash.go`, the one file that rewrites the board branch's history;
+- the leased move of a branch in `publish.go`, which only `destroy.go`'s gated `updateRemoteBranch` calls;
 - the leased delete of origin's archive tags in `housekeeping.go`,
   by a token-scoped exemption of the destructive guard that admits no other banned token;
 - a file removing what holds no work of the operator or an agent:
@@ -86,15 +90,14 @@ with three exceptions:
   a directory the call just emptied by moving its entries, through a removal that refuses a non-empty one,
   or a beam's workspace file with fabric's own mark, through the hub's `os.Root`.
 
-`destructiveGuardAllowlist` in `cmd/lym/destructiveguard_test.go` names each file of the third kind with its reason.
+`destructiveGuardAllowlist` in `cmd/lym/destructiveguard_test.go` names each file of the last kind with its reason.
 Bound: the `os.Root` removal in `hubworkspace_write.go` matches no banned token,
 so the list leaves that file out and review holds it.
 
 Every executor that deletes a path or a branch, locally or on a remote,
 checks containment, ownership, dirtiness and force in that order, stopping at the first failure.
 `--force` answers dirtiness only, never containment or ownership.
-In `Remove`, dirtiness also covers commits only a worktree's detached HEAD holds and unpushed work in its submodules,
-and a task worktree git refuses to remove is deleted by hand only under `--force`.
+A task worktree git refuses to remove is deleted by hand only under `--force`.
 No gate refusal is silently discarded.
 Three executors are excepted:
 
@@ -135,12 +138,8 @@ or expires the records store's archive tags on origin, past `fabric.origin_archi
 `PATTERN-pair-remote` says which.
 
 - The keys bind the operator too: a manual `git gc` works, and `git maintenance start` is outside lym's control.
-- `Topology.Remove` compacts only after a successful teardown; a failure there never fails the caller.
 - No object is pruned while another pair has a live reed session or the in-flight probe fails.
-- Gc deletes only unreachable loose objects older than a day, and never a worktree's admin entry.
-  A realign drops at once only the board's reflog entries that their ref's own tip no longer reaches,
-  and for HEAD those no ref reaches; any other entry goes only past git's default expiry.
-- The gc threshold is git's default `gc.auto`, not operator configuration.
+- Gc deletes only unreachable objects older than a day, and never a worktree's admin entry.
 
 ## Fabric isolation
 

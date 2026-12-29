@@ -61,25 +61,13 @@ var ErrPushAuthRefused = errors.New("gitrepo: push refused for authentication or
 // They use GitHub's wording, untranslated, so a translated git locale defeats the match.
 var authRefusalTriggers = []string{"Permission to", "denied to", "returned error: 403", "Authentication failed", "could not read Username"}
 
-// pushPlainWithRetry runs the plain push with retry.
+// pushPlainWithRetry pushes source to the origin ref name ns maps branch to on remote, with retry.
+// An empty remote means the default push remote, where a branch with no upstream takes that ref as its upstream.
+// The branch need not be checked out.
 // Every attempt and backoff runs outside the remote-refs lock.
 // Once an attempt succeeds, the pushed commit is recorded in the branch's tracking ref under the lock.
-// With both remote and branch empty, it pushes the checked-out branch to the default push remote.
-// It pushes to the branch of the same name there, and a branch with no upstream takes that branch as its upstream.
-// With a named branch it pushes source to the origin ref name ns maps the branch to on remote.
-// An empty source means refs/heads/<branch>, and the branch need not be checked out.
 // The commit recorded is the one source names when the push starts.
 func (r *Repo) pushPlainWithRetry(remote, source, branch string, ns RefNamespace) error {
-	if branch == "" {
-		current, err := r.CurrentBranch()
-		if err != nil {
-			return err
-		}
-		branch = current
-	}
-	if source == "" {
-		source = "refs/heads/" + branch
-	}
 	dest, err := r.resolvePushDestination(remote, branch, ns)
 	if err != nil {
 		return err
@@ -116,16 +104,6 @@ func (r *Repo) recordLandedPush(dest pushDestination, sha string, keepNewer bool
 	if err := r.recordPush(dest, sha, keepNewer); err != nil {
 		logger.Warn("gitrepo: push landed but its tracking ref was not recorded", "branch", dest.branch, "trackingRef", dest.trackingRef, "error", err)
 	}
-}
-
-// PushBranch pushes the local branch to the same-named branch on the named remote, without rebasing or forcing;
-// the branch need not be checked out.
-// A rejection returns an error wrapping ErrPushRejected with git's rejection line.
-// A refusal for want of authentication or permission wraps ErrPushAuthRefused.
-// A retryable remote refusal that outlasts the bounded retry wraps ErrPushRetriesExhausted.
-// The transfer runs outside the remote-refs lock, and the branch's remote-tracking ref is written under it afterwards.
-func (r *Repo) PushBranch(remote, branch string, ns RefNamespace) error {
-	return mapPlainPushError(r.pushPlainWithRetry(remote, "", branch, ns))
 }
 
 // PushCommit pushes the commit sha to the branch on the named remote, without rebasing or forcing.
@@ -199,21 +177,6 @@ func (r *Repo) DeleteRemoteTrackingRef(remote, branch string, ns RefNamespace) e
 		}
 		return nil
 	})
-}
-
-// PushRebaseFree pushes the checked-out branch without rebasing.
-// A branch with no upstream gets its remote branch as upstream.
-// A rejection returns an error wrapping ErrPushRejected with git's rejection line.
-// It covers a non-fast-forward and a remote reason such as a declining hook.
-// A remote "(failed)" or "cannot lock ref" refusal that outlasts the bounded retry
-// wraps ErrPushRetriesExhausted rather than mapping to ErrPushRejected.
-// A refusal for want of authentication or permission wraps ErrPushAuthRefused with git's refusal line.
-// It is never retried, and it never maps to ErrPushRejected.
-// It takes no push-serialising lock of its own;
-// the transfer runs outside the repository's remote-refs lock,
-// and the tracking ref and upstream are written under it afterwards.
-func (r *Repo) PushRebaseFree(ns RefNamespace) error {
-	return mapPlainPushError(r.pushPlainWithRetry("", "", "", ns))
 }
 
 // mapPlainPushError maps the error of a plain push to the package's classified push errors.

@@ -36,6 +36,12 @@
 // A whole-file allowlist row never exempts them; only a destructiveGuardTokenExemptions row does.
 // Each token exemption row must name an existing file that still holds its token, or the guard fails as stale.
 //
+// The guard also keeps the sending of commits to origin in internal/fabricengine/publish.go.
+// That file checks them for secrets.
+// The tokens in publishGuardTokens are gitrepo's push methods.
+// They too are checked in every scanned file, and only a destructiveGuardTokenExemptions row admits one.
+// A push method taken as a value, with no call parenthesis after it, goes unseen.
+//
 // This file also carries TestMutationRecord_FabricengineProductionSource, the Mutation Record Invariant's guard.
 // It pins two shapes by raw source inspection alone.
 // Both check internal/fabricengine/destroy.go and the mutating result types' declarations:
@@ -95,6 +101,15 @@ var destructiveGuardAlwaysScannedTokens = []string{
 	".DeleteRemoteTagsLeased(",
 }
 
+// publishGuardTokens are the calls of gitrepo's methods that send commits, checked in every scanned file.
+// Only a destructiveGuardTokenExemptions row exempts a file from one of them.
+var publishGuardTokens = []string{
+	".PushCommit(",
+	".PushTag(",
+	".PushArgs(",
+	".UpdateRemoteBranchLeased(",
+}
+
 // destructiveGuardTokenExemptions exempts one file from one banned token, leaving every other token barred in it.
 // Each row gives the reason the file's use of the token is safe.
 // The file must exist and contain the token, or the guard reports the row as stale.
@@ -104,6 +119,39 @@ var destructiveGuardTokenExemptions = []struct{ file, token, why string }{
 		token: ".DeleteRemoteTagsLeased(",
 		why: "its one call is the leased, batched delete of the records store's archive tags on origin past the hub-wide retention; " +
 			"git refuses a tag that moved off the commit the verb read",
+	},
+	{
+		file:  "internal/fabricengine/publish.go",
+		token: ".PushCommit(",
+		why:   "the one push of a commit onto a branch, made once the commit is checked for secrets",
+	},
+	{
+		file:  "internal/fabricengine/publish.go",
+		token: ".PushTag(",
+		why:   "the one push of an archive tag, made once the tagged commit is checked for secrets",
+	},
+	{
+		file:  "internal/fabricengine/publish.go",
+		token: ".UpdateRemoteBranchLeased(",
+		why: "the one leased move of a pair's branch, made once the commit is checked for secrets; " +
+			"only destroy.go's updateRemoteBranch calls it, after the gate",
+	},
+	{
+		file:  "internal/fabricengine/boltsquash.go",
+		token: ".UpdateRemoteBranchLeased(",
+		why: "the board squash rewrites history origin already holds under new commit names, " +
+			"so a check would read all of it again and could refuse over text origin has",
+	},
+	{
+		file:  "internal/fabricengine/destroy.go",
+		token: ".UpdateRemoteBranchLeased(",
+		why: "the seed of a new clone and its restore; refuseSecretSeed checks the seed beforehand with a refusal text of its own, " +
+			"and a failed seed is rolled back",
+	},
+	{
+		file:  "internal/fabricengine/handpush.go",
+		token: ".PushArgs(",
+		why:   "the push by hand, which checks each commit its own arguments name",
 	},
 }
 
@@ -214,6 +262,7 @@ var destructiveGuardReadOnlyResultTypes = []struct {
 // TestNoDestructiveBypass_FabricengineProductionSource walks internal/fabricengine's non-test .go files.
 // It fails if any of them, other than an allowlisted file, contains one of destructiveGuardBannedTokens.
 // Each token marks a destructive call or token construction reached outside the gate.
+// It also fails if one of them sends commits with a call of publishGuardTokens and has no exemption row for it.
 // A narrowed gate runs it only when a file under internal/fabricengine or scankit changes; a whole gate always runs it.
 //
 //lym:guard
@@ -265,8 +314,19 @@ func TestNoDestructiveBypass_FabricengineProductionSource(t *testing.T) {
 // A (file, token) pair in destructiveGuardTokenExemptions is skipped.
 // A whole-file allowlisted file is checked against destructiveGuardAlwaysScannedTokens only.
 // Any other file is checked against every banned token.
+// Each file is checked against publishGuardTokens, and a token on both lists is reported once.
 func destructiveGuardFailures(rel, content string, allowlisted bool) []string {
 	var failures []string
+	for _, tok := range publishGuardTokens {
+		reportedAsDestructive := !allowlisted && slices.Contains(destructiveGuardBannedTokens, tok)
+		if !strings.Contains(content, tok) || destructiveGuardTokenExempt(rel, tok) || reportedAsDestructive {
+			continue
+		}
+		failures = append(failures, fmt.Sprintf(
+			"%s: contains the push call %q — a commit is sent to origin only through internal/fabricengine/publish.go, which checks it for secrets (see `PATTERN-fabric-boundary`), or add a row to destructiveGuardTokenExemptions in cmd/lym/destructiveguard_test.go with a reason",
+			rel, tok,
+		))
+	}
 	for _, tok := range destructiveGuardBannedTokens {
 		if !strings.Contains(content, tok) || destructiveGuardTokenExempt(rel, tok) {
 			continue
@@ -323,6 +383,13 @@ func TestDestructiveGuardFailures(t *testing.T) {
 		{"LeasedBranchUpdateInHousekeepingFails", "internal/fabricengine/housekeeping.go", "repo.UpdateRemoteBranchLeased(ctx)\n", false, 1,
 			"destructiveGuardAllowlist", ""},
 		{"RemoveInAllowlistedFilePasses", "internal/fabricengine/boltsquash.go", "os.Remove(path)\n", true, 0, "", ""},
+		{"PushInUnlistedFileFails", "internal/fabricengine/runners.go", "repo.PushCommit(remote, sha, branch, ns)\n", false, 1,
+			"publish.go", ""},
+		{"PushInAllowlistedFileFails", "internal/fabricengine/destroy.go", "repo.PushTag(remote, tag, ns)\n", true, 1,
+			"publish.go", ""},
+		{"LeasedBranchUpdateInAllowlistedFileWithNoExemptionFails", "internal/fabricengine/junction.go", "repo.UpdateRemoteBranchLeased(ctx)\n", true, 1,
+			"publish.go", ""},
+		{"PushInPublishPasses", "internal/fabricengine/publish.go", "repo.PushCommit(remote, sha, branch, ns)\n", false, 0, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

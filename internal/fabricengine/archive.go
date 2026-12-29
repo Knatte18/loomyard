@@ -62,23 +62,10 @@ func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNames
 }
 
 // pushArchiveTag pushes the tag named tag in the repo at repoDir to origin, under the store's own archive prefix.
-// Some push refusals are retried over the archive delay schedule.
-// Those are a bare "(failed)", "cannot lock ref" and "missing necessary objects".
 // A tag that would publish a secret is not pushed, and returns an error wrapping ErrSecretFile.
 // KindTagPushed is recorded on rec only after the push observably succeeded.
 func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string) error {
-	tagRef := "refs/tags/" + tag
-	repo := reader.repo(repoDir)
-	ns, err := archiveTagNamespaceAt(reader, repoDir)
-	if err != nil {
-		return fmt.Errorf("push archive tag %q to %q: %w", tag, originRemoteName, err)
-	}
-	if err := refuseSecretFiles(repo, repoDir, tagRef); err != nil {
-		return fmt.Errorf("push archive tag %q to %q: %w", tag, originRemoteName, err)
-	}
-
-	pushTag := func() error { return repo.PushTag(originRemoteName, tag, ns) }
-	if err := gitrepo.PushWithRetryReasons(pushTag, tagRef, ns, archiveTagPushDelays(), nil, []string{"missing necessary objects"}); err != nil {
+	if err := publishArchiveTag(reader, repoDir, tag); err != nil {
 		return fmt.Errorf("push archive tag %q to %q: %w", tag, originRemoteName, err)
 	}
 	rec.Append(fabriclayout.KindTagPushed, repoDir, tag)

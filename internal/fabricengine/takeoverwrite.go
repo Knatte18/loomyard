@@ -243,7 +243,7 @@ func runTakeoverPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	if takeoverBeforePushHook != nil {
 		takeoverBeforePushHook(env.pushes)
 	}
-	return fabriccore.Produced{}, pushCheckedTip(env.reader.repo(action.Path), action.Path)
+	return fabriccore.Produced{}, publishCheckout(env.reader, action.Path)
 }
 
 // runHandOverMarkDrop drops the hand-over mark of the run Ref.
@@ -384,7 +384,7 @@ func (l *takeoverLanding) readBranch(reader *snapshotReader) error {
 func (l *takeoverLanding) readRetry(reader *snapshotReader) error {
 	weft, slug := l.facts.Weft, l.facts.Slug
 	repo := reader.repo(weft)
-	if err := repo.Fetch(); err != nil {
+	if err := reader.fetchAndDropCleanAnswers(repo); err != nil {
 		return fmt.Errorf("fetch %s to retry the takeover entry of run %q: %w", weft, slug, err)
 	}
 	upstream, hasUpstream, err := upstreamSHAAt(repo, weft)

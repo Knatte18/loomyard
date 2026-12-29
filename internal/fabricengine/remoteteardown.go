@@ -262,7 +262,7 @@ func (r *teardownRun) publishableTags(dir string, tags []string) ([]string, erro
 	}
 	var publishable []string
 	for _, tag := range tags {
-		ok, err := holdsPublishableCommit(r.reads.repo(dir), dir, refs["refs/tags/"+tag])
+		ok, err := holdsPublishableCommit(r.reads, dir, refs["refs/tags/"+tag])
 		if err != nil {
 			return nil, err
 		}
@@ -410,7 +410,7 @@ func archiveTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore
 	if tip == "" || dir == "" {
 		return nil
 	}
-	if publishable, err := holdsPublishableCommit(reader.repo(dir), dir, tip); err != nil || !publishable {
+	if publishable, err := holdsPublishableCommit(reader, dir, tip); err != nil || !publishable {
 		return nil
 	}
 	ns, err := archiveTagNamespaceAt(reader, dir)

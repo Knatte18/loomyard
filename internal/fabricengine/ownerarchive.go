@@ -150,7 +150,7 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 	if !fabriccore.OwnerTipToArchive(facts) {
 		return "", "", nil
 	}
-	refused := refuseSecretFiles(repo, dir, tip)
+	refused := refuseSecretFiles(reader, dir, tip)
 	if refused != nil && !errors.Is(refused, ErrSecretFile) {
 		return "", "", refused
 	}

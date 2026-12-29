@@ -109,7 +109,7 @@ func (f *Fabric) moveRemoteTaskBranch(rec *Mutations, req pathRequest, sha, pare
 
 	err = updateRemoteBranch(rec, remoteBranchUpdateRequest{
 		pathReq:      req,
-		repo:         f.code,
+		reads:        newSnapshotReader(),
 		remote:       originRemoteName,
 		branch:       branch,
 		parentBranch: parentBranch,

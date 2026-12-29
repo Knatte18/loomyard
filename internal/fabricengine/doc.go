@@ -14,8 +14,9 @@
 //
 // destroy.go is the one file that performs a destructive primitive.
 // One exception is the allowlisted leased push of boltsquash.go described below.
-// The other is housekeeping.go's leased delete of archive tags on origin.
-// The guard admits that call by a token-scoped exemption.
+// Another is housekeeping.go's leased delete of archive tags on origin.
+// The third is the leased move in publish.go, which destroy.go alone calls.
+// The guard admits the last two calls by a token-scoped exemption each.
 // The primitives are:
 // a removal of a path, a worktree, a link or a branch;
 // a branch delete or leased force push on a remote;
@@ -42,6 +43,12 @@
 // boltsquash.go is the one file that rewrites the board branch's history, by a leased force push of a squashed chain.
 // The push moves origin's board branch only while origin still holds the tip the verb read.
 // Its one `UpdateRemoteBranchLeased` call is exempt from the destructive guard for that reason.
+//
+// publish.go is the one file that sends a commit to origin.
+// It checks the commit for secrets first, and refuses one that would publish any with an error wrapping ErrSecretFile.
+// Its leased move of a branch runs only behind destroy.go's gate.
+// The guard lists the exceptions, each with its reason:
+// the squashed board history, the seed of a new clone and the push by hand.
 //
 // A replay of local commits never leaves one of the commits it started from on no ref, whenever its process ends.
 // A commit made while a replay moves the branch onto its picks is put back by a check after that move;

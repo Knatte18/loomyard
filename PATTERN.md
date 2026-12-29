@@ -21,7 +21,7 @@
 
 ## Fabric and git
 
-- `PATTERN-fabric-boundary` — Git on warp or weft: only `internal/fabricengine`, in-process; destroying, gc and expiry, and the board branch's rewrite each only in its one file; hub writes via a hub `os.Root`. (test) — [background](pattern/PATTERN-fabric-boundary.md)
+- `PATTERN-fabric-boundary` — Git on warp or weft: only `internal/fabricengine`, in-process; sending a commit to origin, destroying, gc and expiry, and the board branch's rewrite each only in its one file; hub writes via a hub `os.Root`. (test) — [background](pattern/PATTERN-fabric-boundary.md)
 - `PATTERN-decision-cores` — Deciding a fabric or loom verb: rules only in `fabriccore` or `loomcore`, over read facts, no git or I/O, as tier0 rows; `fabricengine` and `loomcli` keep reads, locks and effects, tested by broad flows. (test) — [background](pattern/PATTERN-decision-cores.md)
 - `PATTERN-single-repo-hub` — A one-repository hub: code and records stores of one origin, records and board under its `refs/lym/`; only fabric reads the layout. (test) — [background](pattern/PATTERN-single-repo-hub.md)
 - `PATTERN-gitrepo-client-boundary` — Running git or writing remote-tracking refs: only via gitexec/gitrepo, with lym's own hooks; only gitrepo/dotgit parse git output; fetch/pull/push under the remote-refs lock; an in-process git-dir write only as the background allows. (test) — [background](pattern/PATTERN-gitrepo-client-boundary.md)

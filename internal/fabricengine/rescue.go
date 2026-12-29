@@ -55,9 +55,6 @@ func PushRescue(ctx context.Context, l *lymcwd.Location, slug, repo, name string
 	if err != nil {
 		return fabriclayout.Rescue{}, fmt.Errorf("fabricengine: read the tip of %s: %w", dir, err)
 	}
-	if err := refuseSecretFiles(store, dir, tip); err != nil {
-		return fabriclayout.Rescue{}, err
-	}
 	ns, err := originNamespaceAt(store, dir)
 	if err != nil {
 		return fabriclayout.Rescue{}, err
@@ -65,7 +62,11 @@ func PushRescue(ctx context.Context, l *lymcwd.Location, slug, repo, name string
 	if name == "" {
 		name = fabriclayout.RescueBranchName(branch, now)
 	}
-	if err := store.PushCommit(originRemoteName, tip, name, ns); err != nil {
+	err = publishBranch(reader, branchPublication{dir: dir, remote: originRemoteName, branch: name, commit: tip})
+	if err != nil {
+		if neverSent(err) {
+			return fabriclayout.Rescue{}, err
+		}
 		if errors.Is(err, gitrepo.ErrPushRejected) {
 			return fabriclayout.Rescue{}, fmt.Errorf("%w: %s: %w", ErrRescueMoved, name, err)
 		}

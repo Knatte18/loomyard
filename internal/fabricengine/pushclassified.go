@@ -237,7 +237,7 @@ func (j *pushJob) reader() *snapshotReader {
 }
 
 // readSide reads the push's branch and repository into the job's facts.
-// With a branch that cannot be read, the push goes out unchecked.
+// A branch that cannot be read is left empty in the facts.
 func (j *pushJob) readSide() {
 	j.facts = fabriccore.PushSideFacts{
 		Read:          true,
@@ -336,7 +336,7 @@ var errOriginAhead = errors.New("fabricengine: origin holds commits the local br
 // A push with a ceiling resets nothing, since the named tip may lie past the ceiling.
 // It never rebases or merges, and forces only that reset.
 func (j *pushJob) repushOverOriginContained() (deferred bool, err error) {
-	if err := j.repo.Fetch(); err != nil {
+	if err := j.reads.fetchAndDropCleanAnswers(j.repo); err != nil {
 		return false, err
 	}
 	unpulled, err := j.repo.HasUnpulled()
@@ -354,7 +354,7 @@ func (j *pushJob) repushOverOriginContained() (deferred bool, err error) {
 		if !reset {
 			return false, errOriginAhead
 		}
-		if err := j.repo.Fetch(); err != nil {
+		if err := j.reads.fetchAndDropCleanAnswers(j.repo); err != nil {
 			return false, err
 		}
 	}
@@ -379,7 +379,7 @@ func (j *pushJob) resetUnnamedTip() (reset bool, err error) {
 	if err != nil || named == "" {
 		return false, err
 	}
-	publishable, err := holdsPublishableCommit(j.repo, j.path, named)
+	publishable, err := holdsPublishableCommit(j.reads, j.path, named)
 	if err != nil || !publishable {
 		return false, err
 	}
@@ -407,7 +407,7 @@ func (j *pushJob) resetUnnamedTip() (reset bool, err error) {
 			ownership: ownedPairWarpCheckout(j.repo, weft, j.path, weftPath, ""),
 			dirtiness: dirtinessNA("a move of origin's branch touches no checkout file"),
 		},
-		repo:     j.repo,
+		reads:    j.reads,
 		remote:   originRemoteName,
 		branch:   j.branch,
 		sha:      named,
@@ -851,7 +851,7 @@ func retryWeftPush(rec *Mutations, reader *snapshotReader, hubPath, weftPath, ru
 	if stop := emptyMarkerStop(repo, weftPath); stop != nil {
 		return false, stop
 	}
-	if err := repo.Fetch(); err != nil {
+	if err := reader.fetchAndDropCleanAnswers(repo); err != nil {
 		return false, fmt.Errorf("fabricengine: fetch the weft branch in %s: %w", weftPath, err)
 	}
 	var handedOver []string
@@ -887,7 +887,7 @@ func retryWeftPush(rec *Mutations, reader *snapshotReader, hubPath, weftPath, ru
 		if err != nil {
 			return false, err
 		}
-		return false, pushCheckout(repo, weftPath, branch, ceiling)
+		return false, publishBranch(reader, branchPublication{dir: weftPath, branch: branch, commit: ceiling})
 	}
 	if err := fetchBoltBranch(reader, hubPath); err != nil {
 		return false, err
@@ -909,7 +909,7 @@ func retryWeftPush(rec *Mutations, reader *snapshotReader, hubPath, weftPath, ru
 	if deferred || err != nil {
 		return deferred, err
 	}
-	return false, pushCheckedTip(repo, weftPath)
+	return false, publishCheckout(reader, weftPath)
 }
 
 // replayWeftOntoUpstream replays the weft's local commits onto its fetched upstream;

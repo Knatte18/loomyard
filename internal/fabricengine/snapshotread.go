@@ -50,7 +50,12 @@ type snapshotReader struct {
 	phase    fabriccore.Phase
 	// statuses holds the worktree statuses read in the current phase since the last action list.
 	statuses map[statusKey][]gitrepo.StatusEntry
+	// clean holds the commits found to publish no secret since the answers were last dropped.
+	clean map[checkedCommit]bool
 }
+
+// checkedCommit names a commit by its full name and the checkout it was checked in.
+type checkedCommit struct{ dir, commit string }
 
 // statusKey identifies a worktree status read by its directory, untracked mode and pathspec.
 type statusKey struct {
@@ -68,6 +73,7 @@ func newSnapshotReader() *snapshotReader {
 		repos:    map[string]*gitrepo.Repo{},
 		fileRefs: map[string]bool{},
 		statuses: map[statusKey][]gitrepo.StatusEntry{},
+		clean:    map[checkedCommit]bool{},
 	}
 	r.field(fabriccore.FieldSeams, readSeams)
 	return r
@@ -153,6 +159,32 @@ func (r *snapshotReader) callContext() context.Context {
 		return context.Background()
 	}
 	return r.network
+}
+
+// unpublishedSecrets returns the commits up to commit that origin lacks and that add a secret.
+// dir is the hub's checkout that holds commit, a full commit name.
+// A commit once found to publish none keeps that answer until the reader drops its clean answers.
+func (r *snapshotReader) unpublishedSecrets(dir, commit string) ([]fabriccore.SecretCommit, error) {
+	if r.clean[checkedCommit{dir, commit}] {
+		return nil, nil
+	}
+	commits, err := unpublishedSecretCommits(r.repo(dir), dir, commit)
+	if err == nil && len(commits) == 0 {
+		r.rememberClean(dir, commit)
+	}
+	return commits, err
+}
+
+// rememberClean notes that a push of commit from the checkout at dir publishes no secret.
+func (r *snapshotReader) rememberClean(dir, commit string) {
+	r.clean[checkedCommit{dir, commit}] = true
+}
+
+// fetchAndDropCleanAnswers fetches origin into repo and forgets every commit found to publish no secret.
+// Those answers rest on origin's tracking refs, which a fetch can move or prune.
+func (r *snapshotReader) fetchAndDropCleanAnswers(repo *gitrepo.Repo) error {
+	clear(r.clean)
+	return repo.Fetch()
 }
 
 // begin starts a rule run, in which no field has been read yet and no status is held.

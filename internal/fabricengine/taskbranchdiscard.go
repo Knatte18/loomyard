@@ -161,7 +161,7 @@ func (s *discardRead) readOrigin(reader *snapshotReader) error {
 	if s.facts.LocalTip == "" {
 		return nil
 	}
-	publishable, err := holdsPublishableCommit(repo, repoDir, s.facts.LocalTip)
+	publishable, err := holdsPublishableCommit(reader, repoDir, s.facts.LocalTip)
 	s.facts.LocalTipWithheld = !publishable
 	return err
 }

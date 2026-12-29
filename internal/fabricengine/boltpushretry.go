@@ -29,7 +29,7 @@ func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string, writ
 	}
 	defer leaveGate()
 	repo := reader.repo(boardDir)
-	if err := repo.Fetch(); err != nil {
+	if err := reader.fetchAndDropCleanAnswers(repo); err != nil {
 		return false, fmt.Errorf("fabricengine: fetch the board in %s: %w", boardDir, err)
 	}
 	pushLockPath, err := repo.PushLockPath()
@@ -53,5 +53,5 @@ func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string, writ
 	if deferred || err != nil {
 		return deferred, err
 	}
-	return false, pushCheckedTip(repo, boardDir)
+	return false, publishCheckout(reader, boardDir)
 }

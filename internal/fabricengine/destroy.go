@@ -151,11 +151,11 @@ type remoteBranchRequest struct {
 }
 
 // remoteBranchUpdateRequest is the gate's request for the leased push that moves a task pair's own branch on a remote.
-// Its pathReq is the path request over the pair's warp checkout, which must pass before the push.
+// Its pathReq is the path request over the pair's warp checkout, which must pass before the push and which it runs from.
 type remoteBranchUpdateRequest struct {
 	pathReq pathRequest
-	// repo is the pair's warp checkout, the repository the push runs from.
-	repo *gitrepo.Repo
+	// reads opens the checkout and knows which commits were already checked for secrets.
+	reads *snapshotReader
 	// remote is the remote name whose branch is moved.
 	remote string
 	// branch is the pair's own task branch; it must still be the checkout's current branch at push time.
@@ -1493,13 +1493,15 @@ func deleteRemoteBranch(rec *Mutations, repo *gitrepo.Repo, req remoteBranchRequ
 // It moves only the branch the checkout has checked out at push time, and never the parent branch.
 // A lease that no longer holds returns an error wrapping gitrepo.ErrLeaseRejected,
 // since the remote tip moved after the caller read it.
+// A move that would publish a secret is not made, and returns an error wrapping ErrSecretFile.
 // It appends KindRemoteBranchUpdated to rec only once the push succeeded.
 func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 	if err := checkPathRequest(req.pathReq); err != nil {
 		return err
 	}
 
-	current, err := req.repo.CurrentBranch()
+	dir := req.pathReq.target
+	current, err := req.reads.repo(dir).CurrentBranch()
 	if err != nil {
 		return &destructiveRefusal{Check: CheckOwnership, What: req.pathReq.what, Target: req.branch, Reason: fmt.Sprintf("cannot read the branch checked out at %s: %v", req.pathReq.target, err)}
 	}
@@ -1507,8 +1509,10 @@ func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 		return &destructiveRefusal{Check: CheckOwnership, What: req.pathReq.what, Target: req.branch, Reason: fmt.Sprintf("%s has %q checked out, not the pair's own branch %q", req.pathReq.target, current, req.branch)}
 	}
 
-	err = req.repo.UpdateRemoteBranchLeased(req.remote, req.branch, req.sha, req.leaseSHA, gitrepo.RefNamespace{})
+	err = publishMove(req.reads, branchPublication{dir: dir, remote: req.remote, branch: req.branch, commit: req.sha}, req.leaseSHA)
 	switch {
+	case neverSent(err):
+		return fmt.Errorf("the remote task branch %s was not moved to %s: %w", req.branch, req.sha, err)
 	case errors.Is(err, gitrepo.ErrLeaseRejected):
 		return &leaseLostError{message: fmt.Sprintf("the remote task branch %s moved while this reset ran, so it may now hold commits this checkout lacks; %s", req.branch, fabriccore.RemoteDivergenceWayForward(req.remote, req.branch))}
 	case err != nil:
@@ -1517,18 +1521,6 @@ func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 	rec.AppendRef(fabriclayout.KindRemoteBranchUpdated, req.remote+"/"+req.branch, req.sha)
 	return nil
 }
-
-// leaseLostError is the refusal of a remote branch move whose lease no longer holds.
-// It wraps gitrepo.ErrLeaseRejected so a caller tells it from a failed move.
-type leaseLostError struct {
-	message string
-}
-
-// Error returns the divergence advice.
-func (e *leaseLostError) Error() string { return e.message }
-
-// Unwrap returns gitrepo.ErrLeaseRejected.
-func (e *leaseLostError) Unwrap() error { return gitrepo.ErrLeaseRejected }
 
 // checkSeedPush runs the destructive gate for one origin ref of a seed push or its restore.
 // The hub must be the directory this clone created.
@@ -2365,7 +2357,7 @@ func runRefMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, err
 			ownership: ownedPairWarpCheckout(code, env.reader.repo(weftDir), codeDir, weftDir, ""),
 			dirtiness: dirtinessNA("a move of origin's branch touches no checkout file, and the worktree still holds the uncommitted files the archive keeps"),
 		},
-		repo:     code,
+		reads:    env.reader,
 		remote:   originRemoteName,
 		branch:   action.Ref,
 		sha:      action.SHA,

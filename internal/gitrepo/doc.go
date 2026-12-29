@@ -73,7 +73,7 @@
 //     so a tag lands before a pruning gc reads the refs, or fails after the prune.
 //     Bound: a branch written to an old unreachable commit takes no lock.
 //   - A push goes out in the repository's push round.
-//     That covers a plain push, as PushBranch, PushCommit and PushRebaseFree make,
+//     That covers a plain push, as PushCommit makes,
 //     a tag push, a remote-branch delete, and a leased update or delete.
 //     PushArgs, the push by git's own arguments, takes no part in a round.
 //     A push in a round passes the pause gate before it takes the round lock.
@@ -123,11 +123,11 @@
 //
 // A push only pushes: committing is the caller's separate, prior step, and push never stages anything.
 // Every push names its branch explicitly, except PushArgs, which sends what its arguments name.
-// PushRebaseFree sends the checked-out branch to the same-named branch of its push remote, its upstream remote or origin.
+// PushCommit with no remote named sends to the branch's push remote, its upstream remote or origin.
 // A branch with no upstream takes that remote branch as its upstream once that push succeeds.
 // No push rebases, so a rejected one returns ErrPushRejected and leaves the local commits and the worktree as they were.
 //
-// PushRebaseFree, PushBranch and PushCommit retry a push whose branch the remote refuses for a transient reason.
+// PushCommit retries a push whose branch the remote refuses for a transient reason.
 // The retry uses no force and runs inside whatever lock the caller holds.
 // A push that exhausts its attempts returns an error wrapping ErrPushRetriesExhausted and the last push error.
 // It never returns ErrPushRejected.

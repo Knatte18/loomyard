@@ -90,6 +90,46 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			},
 		},
 		{
+			name:       "ResetOntoACommitAddingASecretIsRefusedBeforeOriginMoves",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				pair, branch := pairLocationAndBranch(t, h, slug)
+				code := pair.WorktreePath()
+				f, err := fabricengine.Open(pair)
+				if err != nil {
+					t.Fatalf("Open() error = %v", err)
+				}
+				before := refAt(t, code, "HEAD")
+				head := commitFile(t, code, "pushed.txt", "pushed\n")
+				mustGit(code, "push", "--quiet", "origin", branch)
+				mustGit(code, "checkout", "--quiet", "-b", "side", before)
+				secret := commitFile(t, code, "config/.env", "TOKEN=x\n")
+				mustGit(code, "checkout", "--quiet", branch)
+				rec := fabricengine.NewMutations("")
+				err = tracedErr(t, "ResetPairCode", func() error {
+					_, err := f.ResetPairCode(rec, secret, "main", nil, fabricengine.SyncOptions{})
+					return err
+				})
+				return guardOutcome{target: code, err: err, intact: func(t *testing.T) {
+					if !errors.Is(err, fabricengine.ErrSecretFile) {
+						t.Errorf("ResetPairCode() error = %v; want ErrSecretFile", err)
+					}
+					if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got != head {
+						t.Errorf("origin's %s = %s after the refused reset; want %s", branch, got, head)
+					}
+					if got := refAt(t, code, "HEAD"); got != head {
+						t.Errorf("HEAD = %s after the refused reset; want %s", got, head)
+					}
+					if rec.Len() != 0 {
+						t.Errorf("the refused reset recorded %v; want nothing", rec.Entries())
+					}
+				}}
+			},
+		},
+		{
 			name:       "ResetOverTrackedChangesOutsideItsOwnPathsIsRefusedAtDirtiness",
 			wantCheck:  fabricengine.CheckDirtiness,
 			wantStands: true,

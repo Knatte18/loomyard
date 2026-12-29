@@ -788,6 +788,61 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireSyncPushFailure(t, p, err, fabriclayout.RepoCode, fabriclayout.PushFailureSecretFile)
 			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
 		}},
+		{"ARecordsRetryChecksTheTipItSends", func(t *testing.T, p syncPair) {
+			recordsBefore := refAt(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch)
+			// Put together at run time, so that this file holds no text of a secret's form.
+			token := "ghp_" + "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA2"
+			// The hook commits a secret text between the first push, which it declines, and the retry.
+			hook := filepath.Join(p.hub.RecordsBare, "hooks", "pre-receive")
+			syncWrite(t, hook, "#!/bin/sh\nunset $(git rev-parse --local-env-vars) GIT_QUARANTINE_PATH\n"+
+				"cd '"+p.records+"'\ntest -f log.txt && exit 0\n"+
+				"echo "+token+" > log.txt\ngit add log.txt\ngit commit --quiet -m secret\nexit 1\n")
+			if err := os.Chmod(hook, 0o755); err != nil {
+				t.Fatalf("make the pre-receive hook executable: %v", err)
+			}
+			commitFile(t, p.records, "records.txt", "records\n")
+
+			_, err := syncPush(t, p)
+
+			if !errors.Is(err, fabricengine.ErrSecretFile) {
+				t.Errorf("PushPairAnchored() error = %v; want one wrapping ErrSecretFile", err)
+			}
+			requireSyncPushFailure(t, p, err, fabriclayout.RepoRecords, fabriclayout.PushFailureSecretFile)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsBefore)
+		}},
+		{"ACommitMadeBetweenTheCheckAndThePushStaysLocal", func(t *testing.T, p syncPair) {
+			checked := commitFile(t, p.code, "code.txt", "code\n")
+			// The first push cannot reach origin, so the same checked commit is sent again after the wait.
+			syncGit(t, p.code, "remote", "set-url", "--push", "origin", filepath.Join(t.TempDir(), "no-such-remote.git"))
+			var unchecked string
+			opts := syncPushOptions()
+			opts.BackoffSleep = func(time.Duration) {
+				if unchecked == "" {
+					unchecked = commitFile(t, p.code, "config/.env", "TOKEN=x\n")
+					syncGit(t, p.code, "remote", "set-url", "--push", "origin", p.hub.CodeBare)
+				}
+			}
+
+			_, err := fabricengine.PushPairAnchored(p.location, opts, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
+
+			if err != nil || unchecked == "" {
+				t.Errorf("PushPairAnchored() error = %v with the commit %q made meanwhile; want nil and a commit", err, unchecked)
+			}
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, checked)
+			requireSyncTip(t, p.code, "HEAD", unchecked)
+		}},
+		{"ADetachedCodeCheckoutSendsNothing", func(t *testing.T, p syncPair) {
+			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
+			syncGit(t, p.code, "checkout", "--quiet", "--detach")
+			commitFile(t, p.code, "code.txt", "code\n")
+
+			_, err := syncPush(t, p)
+
+			if err == nil || !strings.Contains(err.Error(), "HEAD is detached") {
+				t.Errorf("PushPairAnchored() error = %v; want one naming the detached HEAD", err)
+			}
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
+		}},
 		{"RecordsSideOverAnUncommittedChangeIsDeferredAndOwed", func(t *testing.T, p syncPair) {
 			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
 			commitFile(t, p.code, "code.txt", "code\n")
