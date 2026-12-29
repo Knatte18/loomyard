@@ -1,4 +1,5 @@
 // dobbyteardown.go tears down the leftover pairs the dobby starts, each by its kind, and reads each teardown's result.
+// It also ends the session a beam's vanished worktree left up.
 
 package beamcli
 
@@ -42,6 +43,18 @@ func tearDownLeftovers(prime *lymcwd.Location, pairs []dobbyengine.LeftoverPair,
 		result <- results
 	}()
 	return result
+}
+
+// endGoneSession returns the seam that ends the session of the beam slug in the hub of prime.
+// The beam's worktree must be gone when it is called.
+func endGoneSession(prime *lymcwd.Location, slug string) func() (bool, error) {
+	return func() (bool, error) {
+		teardown, err := pairteardown.New(prime)
+		if err != nil {
+			return false, err
+		}
+		return teardown.EndGoneSession(slug)
+	}
 }
 
 // tearDownLeftover tears down one leftover pair that is not an ended run's.

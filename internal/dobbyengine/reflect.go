@@ -126,14 +126,11 @@ func (d *daemon) reflectUnderLock(now time.Time) (*pendingReflection, error) {
 		return nil, err
 	}
 	if record.Starter == "" {
-		d.keptReflection = ""
 		return d.prepareReflection(now)
 	}
 	if record.Starter != d.geom.WorktreeRoot {
-		d.keptReflection = ""
 		return nil, d.clearForeignReflection(now, record)
 	}
-	d.keptReflection = record.StrandGUID
 	return nil, d.settleReflection(now, record)
 }
 
@@ -162,6 +159,7 @@ func (d *daemon) clearForeignReflection(now time.Time, record FrictionReflection
 // A deadline passed, moved later by the agent's waits at a usage limit, ends the agent and counts a failed attempt;
 // every note stays for the next reflection.
 // Otherwise the agent is still running, and the dobby counts as busy.
+// Such an agent whose line never reached its session may be ended, and the next tick starts another.
 func (d *daemon) settleReflection(now time.Time, record FrictionReflection) error {
 	if _, err := os.Stat(record.ReportPath); err == nil {
 		return d.settleReflectionReport(now, record)
@@ -172,9 +170,27 @@ func (d *daemon) settleReflection(now time.Time, record FrictionReflection) erro
 	}
 	if now.Before(deadline) {
 		d.busy = true
-		return nil
+		if record.StrandGUID == "" {
+			return nil
+		}
+		return d.restartUndeliveredReflection(now, record.StrandGUID)
 	}
 	return d.failReflection(now, record)
+}
+
+// restartUndeliveredReflection ends the agent guid when its line never reached its session.
+// It clears the record, keeps every note and counts no failed attempt, so another agent is due at once.
+func (d *daemon) restartUndeliveredReflection(now time.Time, guid string) error {
+	agent := lineAgent{shuttle: d.deps.FrictionReflect.Shuttle, guid: guid, name: "friction reflection agent " + guid}
+	if !d.lineLost(now, &d.reflectionLine, agent) {
+		return nil
+	}
+	if err := d.clearReflection(); err != nil {
+		return err
+	}
+	d.stopReflectionStrand(guid)
+	d.noteLineRestart(now, &d.reflectionLine, agent.name)
+	return nil
 }
 
 // settleReflectionReport ends the agent of record, whose report exists, and deletes the notes it covered.
@@ -198,7 +214,6 @@ func (d *daemon) settleReflectionReport(now time.Time, record FrictionReflection
 	if err := state.WriteJSON(d.geom.FrictionReflectRetry, lockPath(d.geom.FrictionReflectRetry), FrictionRetry{}); err != nil {
 		return err
 	}
-	d.keptReflection = ""
 	d.logLine(now, fmt.Sprintf("friction reflection over %d notes reported: %s", len(record.Notes), record.ReportPath))
 	return nil
 }
@@ -237,7 +252,6 @@ func (d *daemon) failReflection(now time.Time, record FrictionReflection) error 
 	if err := d.clearReflection(); err != nil {
 		return err
 	}
-	d.keptReflection = ""
 	d.logLine(now, fmt.Sprintf("friction reflection failed attempt %d gave no report by its deadline; its notes stay, and the next starts at %s",
 		retry.Failures, retry.NextStart.UTC().Format(time.RFC3339)))
 	return nil
@@ -355,7 +369,6 @@ func (d *daemon) startReflectionAgent(now time.Time, pending pendingReflection) 
 		d.stopReflectionStrand(guid)
 		return fmt.Errorf("record the friction reflection agent's strand: %w", err)
 	}
-	d.keptReflection = guid
 	d.busy = true
 	logger.Info("dobbyengine: the friction reflection agent started", "worktree", d.geom.WorktreeName, "notes", len(pending.record.Notes), "report", pending.record.ReportPath)
 	d.logLine(now, fmt.Sprintf("friction reflection started over %d notes of %d runs: %s", len(pending.record.Notes), pending.runs, pending.record.ReportPath))

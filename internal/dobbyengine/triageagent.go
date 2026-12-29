@@ -44,34 +44,11 @@ const (
 	triageOutcomeGone = "gone"
 )
 
-// The bounds on restarting a triage agent whose line never reached its session.
-const (
-	// triageLineGrace is how long an agent reads idle with its line never started before the dobby restarts it.
-	// A delivered line starts its turn within seconds, but a provider can drop a line it read as submitted.
-	triageLineGrace = 2 * time.Minute
-	// triageLineRestarts caps such restarts since a line was last read as taken.
-	// Past it the agent stands, and its deadline hands its line on to the orch.
-	triageLineRestarts = 2
-)
-
-// TriageLineReading is what one reading of a triage agent's line finds.
-type TriageLineReading struct {
-	// Taken reports whether the line has started a turn.
-	Taken bool
-	// Idle reports whether the agent's session reads idle, or held with a draft in its input box.
-	// It is meaningful only while Taken is false.
-	Idle bool
-}
-
 // TriageAgentDeps are the seams the dobby concludes the triage agent through.
 // A nil Shuttle concludes no triage agent, and the autonomy module is then handed no triage line.
 type TriageAgentDeps struct {
-	// Shuttle stops a triage agent's strand and reads its waits at a usage limit.
+	// Shuttle stops a triage agent's strand, and reads its waits at a usage limit and whether it took its line.
 	Shuttle AgentShuttle
-	// LineUndelivered reads whether the line of strand guid has started a turn.
-	// It also reads whether the session reads idle or holds a draft.
-	// A nil LineUndelivered restarts no agent.
-	LineUndelivered func(guid string) (TriageLineReading, error)
 }
 
 // TriageAgentReport is what a triage agent writes to its report file.
@@ -198,48 +175,23 @@ func (d *daemon) concludeTriageAgent(ctx context.Context, now time.Time) {
 }
 
 // restartUndeliveredTriageAgent restarts agent when its line never reached its session.
-// Nothing waits on the agent once its start has sent the line, so a line the provider dropped is never typed again.
-// The line is undelivered while the session reads idle, or held with a draft in its input box, and no turn of it started.
-// The agent is restarted once the line has read undelivered without a break for a grace of a few minutes.
 // The restart ends the agent and removes the triage record with its notes unmarked.
 // An agent already marked ended has its restart finished without a reading.
-// Past a capped number of restarts with no line taken between them, the agent stands until its deadline.
-// A reading that fails is logged once per episode and changes nothing.
 func (d *daemon) restartUndeliveredTriageAgent(now time.Time, agent triageagent.Record) {
-	read := d.deps.Triage.Agent.LineUndelivered
-	if read == nil {
-		return
-	}
 	// No other path leaves a record ended with no report before its deadline, and the stopped strand reads no more.
 	if agent.Ended {
 		d.finishUndeliveredRestart(now, agent)
 		return
 	}
-	reading, err := read(agent.StrandGUID)
-	stepFailed(&d.triageLineReads, d.geom.WorktreeName, "read whether the triage agent took its line", err)
-	switch {
-	case err != nil:
-		return
-	case reading.Taken:
-		d.triageUndeliveredStrand, d.triageLineRestarts = "", 0
-		return
-	case !reading.Idle:
-		d.triageUndeliveredStrand = ""
-		return
-	case d.triageUndeliveredStrand != agent.StrandGUID:
-		d.triageUndeliveredStrand, d.triageUndeliveredSince = agent.StrandGUID, now
-		if d.triageLineRestarts >= triageLineRestarts && d.triageCapLoggedStrand != agent.StrandGUID {
-			d.triageCapLoggedStrand = agent.StrandGUID
-			d.logLine(now, fmt.Sprintf("triage agent %s sits idle with its line never started after %d restarts, so it stands until its deadline",
-				agent.Strand, triageLineRestarts))
-		}
-		return
-	case now.Sub(d.triageUndeliveredSince) < triageLineGrace || d.triageLineRestarts >= triageLineRestarts:
-		return
-	}
-	if d.endTriageAgent(agent) {
+	watched := lineAgent{shuttle: d.deps.Triage.Agent.Shuttle, guid: agent.StrandGUID, name: triageAgentName(agent)}
+	if d.lineLost(now, &d.triageLine, watched) && d.endTriageAgent(agent) {
 		d.finishUndeliveredRestart(now, agent)
 	}
+}
+
+// triageAgentName returns what the log calls agent.
+func triageAgentName(agent triageagent.Record) string {
+	return "triage agent " + agent.Strand
 }
 
 // finishUndeliveredRestart removes the record of agent, whose strand is stopped, and owes the line of a triage agent.
@@ -257,9 +209,7 @@ func (d *daemon) finishUndeliveredRestart(now time.Time, agent triageagent.Recor
 		return
 	}
 	stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "", nil)
-	d.triageUndeliveredStrand = ""
-	d.triageLineRestarts++
-	d.logLine(now, fmt.Sprintf("triage agent %s restarted: its session sat idle and its line never started a turn", agent.Strand))
+	d.noteLineRestart(now, &d.triageLine, triageAgentName(agent))
 }
 
 // readTriageAgentReport reads the report at path and reports whether it is written.

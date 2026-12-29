@@ -52,6 +52,10 @@
 // a teardown re-entered after a completed removal reports done;
 // one re-entered after an interruption finishes a half-removed pair.
 //
+// EndGoneSession ends the session of a pair whose task worktree vanished with no teardown.
+// It also deletes the launch scripts and strand identity records kept for that worktree outside it.
+// It leaves the rest of the pair.
+//
 // # Submodule work
 //
 // No archive or snapshot covers work that only a submodule of the pair holds, such as a commit it never pushed.

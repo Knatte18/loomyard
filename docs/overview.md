@@ -1416,6 +1416,10 @@ User-facing modules each get one `lym <module>` namespace:
   Every dobby also ends the session of a cold agent whose start was cut off,
   in its own worktree and in that of each root-driven beam it drives,
   after one `[dobby cut-off start]` line to the nearest live orch naming the agent and the way forward.
+  A board-tidy, describer, friction reflection or piecer agent that sits idle with its start line never started
+  is ended before its deadline and started again, a capped number of times, as the triage agent is.
+  A beam's dobby whose worktree is gone ends the worktree's reed session, with every agent in it,
+  stops the describer agents it started for the beams it drives, and exits.
   The prime's dobby also trims the build caches of the hub's languages daily,
   and after a landing into any beam on the machine once six hours have passed since the last trim.
   It also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`,
@@ -3276,11 +3280,12 @@ a halt handed to the orch and an agent's open question are chased to the orch as
 and so is a batten run's own stop.
 It writes a verdict file: `settled` with the last verb it ran and its why, or `escalate` with a question for the orch.
 A settled stop records a `lym-settle` event whose actor is `piecer`, batched as `beam.orch_wake_batched` decides.
-An escalate, an unreadable verdict and a piecer past its deadline send the stop's own line on to the orch,
+An escalate, an unreadable verdict, a piecer past its deadline
+and a piecer whose line never started and whose replacement does not start send the stop's own line on to the orch,
 ending with the piecer's reason;
 a chased stall's next chase then counts from that hand-on,
 and no chase or knock-off post goes while the piecer works.
-Before a piecer starts, and again before its stop goes on,
+Before a piecer starts, again before its stop goes on, and before a piecer whose line never started is replaced,
 the dobby drops a stop whose run's child has moved on from where it stood.
 
 The chase of an idle or row-overrun stall first goes to the dobby's own nudge.

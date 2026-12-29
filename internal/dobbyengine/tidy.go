@@ -6,6 +6,7 @@ package dobbyengine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,7 +38,8 @@ const (
 	tidyNoUpkeepStencilName = "beam-fragment-board-tidy-no-upkeep"
 )
 
-// AgentShuttle starts and stops dobby's agents, names their engine and reports their waits at usage limits.
+// AgentShuttle starts and stops dobby's agents and names their engine.
+// It also reports their waits at usage limits and whether they took their start line.
 type AgentShuttle interface {
 	// EngineName names the engine a launch with choice resolves to, which the prompt is rendered for.
 	EngineName(choice shuttleengine.ModelChoice) (string, error)
@@ -47,6 +49,8 @@ type AgentShuttle interface {
 	StopStrand(guid string) error
 	// UsageLimitWaitWithin reports how long the run of strand guid waited at usage limits inside the window from to.
 	UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error)
+	// LineUndelivered reads whether the start line of strand guid has started a turn, and else whether its session is idle.
+	LineUndelivered(guid string) (AgentLineReading, error)
 }
 
 // NamedAgentShuttle starts and stops the agents whose records carry their strand's full agent name.
@@ -368,7 +372,8 @@ func (d *daemon) upkeepCall() string {
 
 // settleTidy ends the agent in flight once its report exists or its deadline has passed.
 // The deadline moves out by the time the agent waited at usage limits.
-// It reports whether the agent is still running.
+// Before it, an agent whose line never reached its session may be ended, and the next tick starts another.
+// It reports whether an agent is still running or to be started again.
 // While the autonomy module runs, the module is handed the report with every open note's reading;
 // otherwise the line goes to the orch as a notice.
 // The line of a tidy that gave no report goes the same way.
@@ -409,7 +414,7 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 		})
 	}
 	if now.Before(d.agentDeadline(d.deps.TidyShuttle, tidy.StrandGUID, tidy.Deadline, now)) {
-		return true, nil
+		return true, d.restartUndeliveredTidy(now, *tidy)
 	}
 	d.stopTidyStrand(tidy.StrandGUID)
 	line := opening + " gave no report; " + carried
@@ -421,6 +426,29 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 		s.Tidy = nil
 		return nil
 	})
+}
+
+// restartUndeliveredTidy ends the agent of tidy when its line never reached its session.
+// Its landings stay counted and its waits read as given to no agent, so another agent is due for them at once.
+func (d *daemon) restartUndeliveredTidy(now time.Time, tidy TidyState) error {
+	agent := lineAgent{shuttle: d.deps.TidyShuttle, guid: tidy.StrandGUID, name: "board-tidy agent " + tidy.StrandGUID}
+	if !d.lineLost(now, &d.tidyLine, agent) {
+		return nil
+	}
+	err := UpdateState(d.geom.StatePath, func(s *State) error {
+		s.Tidy = nil
+		if tidy.Waits > 0 {
+			maps.DeleteFunc(s.TidyWaits, func(_ string, wait TidyWaitState) bool { return !wait.Judged })
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	d.tidyWaitsCheckedAt = time.Time{}
+	d.stopTidyStrand(tidy.StrandGUID)
+	d.noteLineRestart(now, &d.tidyLine, agent.name)
+	return nil
 }
 
 // postTidyLine sends a board-tidy line: handed to the autonomy module while it runs, and else text as a notice.

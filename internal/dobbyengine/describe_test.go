@@ -526,6 +526,19 @@ func TestDescribeStep(t *testing.T) {
 		if got := h.state().DrivenDescribes; len(got) != 0 || len(h.shuttle.started) != 1 {
 			t.Errorf("driven records, agents started = %+v, %d; want r's record dropped once it is no longer driven and no second agent", got, len(h.shuttle.started))
 		}
+
+		driven, drivenPullRequestErr = []string{"r"}, nil
+		h.landed = []string{"m1", "r1", "r2", "r3"}
+		h.parents["r3"] = "r"
+		h.step()
+		h.d.geom.Slug = "a"
+		h.d.deps.Now = func() time.Time { return h.now }
+		h.logged, h.shuttle.stopped = nil, nil
+		h.d.exitWorktreeGone()
+		want := []string{"stop: the worktree of beam a is gone", "stopped the describer agent strand-2 of driven beam r"}
+		if !slices.Equal(h.shuttle.stopped, []string{"strand-2"}) || !slices.Equal(h.logged, want) {
+			t.Errorf("strands stopped, log lines at a gone worktree = %v, %q; want [strand-2], %q", h.shuttle.stopped, h.logged, want)
+		}
 	})
 
 	t.Run("the prime's dobby rewrites nothing", func(t *testing.T) {

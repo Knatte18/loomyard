@@ -34,9 +34,16 @@
 //     A lock that stays held returns ErrDobbyRunning.
 //     Once it holds the lock it moves into a scope of its own capped at `beam.dobby_memory_max_mib`, through Deps.Confine.
 //     A fresh start logs the OOM kill that ended the dobby its state record names, read through Deps.OOMKills.
-//   - A beam dobby ends when its worktree is gone, after it stops the tidy and describer agents it last saw in flight.
+//   - A beam dobby ends when its worktree is gone, after it ends the worktree's session through Deps.EndGoneSession.
+//     That ends every agent in the worktree, and it stops each driven beam's describer, which runs in that beam's session.
 //     It tests for the worktree's `.git`, never for its root, since every state write recreates the record's directory.
 //     The prime's dobby never takes the exit.
+//   - A provider can drop the line that gives an agent its task, which leaves the agent idle until its deadline.
+//     Before the deadline, and with no output written, a board-tidy, describer, friction reflection, piecer or triage agent
+//     whose session read idle, or holding a draft, for `agentLineGrace` with its line never started is ended,
+//     and another is started over the same work.
+//     At most `agentLineRestarts` such restarts follow each other with no line read as taken between them,
+//     counted in memory, per dobby, for each agent kind, described beam and piecer stop; another dobby counts from zero.
 //   - A beam dobby whose owner reads as another machine hands its runs over through the catch-up, archives
 //     the beam's local tips and exits, unless a hold this machine wrote covers the beam's subject.
 //     A failed step logs once per episode and keeps the dobby up to retry.
@@ -309,7 +316,7 @@
 //   - The piecer's nudge verb is a creel post that waits for the agent's reply and prints it.
 //     It waits half of beam.piecer_timeout_min,
 //     capped at the piecer's keep-warm cap, read through Piecer.KeepWarmCap, and at 55 minutes.
-//   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
+//   - A stop whose child has moved on is dropped before its piecer starts or is replaced, and before the stop goes on.
 //   - The state record keeps each piecer in flight, so a re-exec settles it.
 //     A chased stall gets no knock-off post while its piecer works.
 //     The record carries the piecer's strand name, and PiecerRun reads from it the one run that strand may act on.
@@ -317,7 +324,8 @@
 //     so a format slip in the piecer's free text never hands its stop on.
 //   - A settled verdict records a lym-settle event with the piecer as actor and its why,
 //     batched as the batched report below decides, or else posted as a `[dobby piecer]` line.
-//   - An escalate, a verdict that does not read and a piecer past its deadline, moved out by its waits at a usage limit,
+//   - An escalate, a verdict that does not read, a piecer past its deadline, moved out by its waits at a usage limit,
+//     and a piecer ended because its line never started whose replacement does not start
 //     send the stop's own line on to the orch with the piecer's reason, and its run-notice or chase event as a wake.
 //     A chased stall's next chase counts from that hand-on.
 //     A line that fails is tried on later ticks and dropped after three.
@@ -687,7 +695,6 @@
 //     A record with no strand settles the same way.
 //   - Any other dobby leaves the record alone while the starter's worktree stands,
 //     and clears it, keeping every note and stopping no agent, once that worktree is gone or the deadline passed a day ago.
-//   - A beam dobby whose worktree is gone stops the reflection agent it started, as it does its tidy and describer agents.
 //   - The step writes only dobby log lines and posts nothing to the orch.
 //     A step that fails is logged once per episode and holds no other step of the tick.
 //
@@ -935,8 +942,7 @@
 //     Its grouping follows `lym beam triage-rules`, and each task's recipe and profile `lym board entry-types`.
 //   - At the end of every tick, whatever hold stands, the dobby concludes the agent once its report reads,
 //     or once its deadline, moved out by its waits at a usage limit, has passed.
-//     Before the deadline it ends an agent with no report whose session, idle or holding a draft, never started its line,
-//     and removes its record with its notes unmarked, so the line goes again, up to `triageLineRestarts` times.
+//     An agent it ends because its line never started has its record removed with its notes unmarked, so the line goes again.
 //     It marks the triage record ended before it stops the strand, so the board refuses the strand's writes from then on.
 //   - A settled report records one lym-settle event with the agent's strand as actor,
 //     naming each task made with its notes and each note skipped, waiting or gone.

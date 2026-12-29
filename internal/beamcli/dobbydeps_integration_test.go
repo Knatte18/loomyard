@@ -44,7 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
+func TestHubDobbyDeps_BeamAndPrimeSeams(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -58,10 +58,6 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 	beamDeps, err := hubDobbyDeps(prime, beamGeom)
 	if err != nil {
 		t.Fatalf("hubDobbyDeps(beam) = %v; want nil", err)
-	}
-	stopper, ok := beamDeps.PrimeTidyShuttle.(*runnerAgentShuttle)
-	if !ok || stopper.worktree != prime {
-		t.Errorf("beam PrimeTidyShuttle = %#v; want a *runnerAgentShuttle over the prime's location", beamDeps.PrimeTidyShuttle)
 	}
 	if beamDeps.BeamDescribe.Record == nil {
 		t.Errorf("beam BeamDescribe.Record = nil; want the description rewrite wired")
@@ -95,8 +91,8 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hubDobbyDeps(prime) = %v; want nil", err)
 	}
-	if primeDeps.PrimeTidyShuttle != nil {
-		t.Errorf("prime PrimeTidyShuttle = %#v; want nil", primeDeps.PrimeTidyShuttle)
+	if primeDeps.EndGoneSession != nil {
+		t.Errorf("prime EndGoneSession is set; want nil, since the prime's session is never ended this way")
 	}
 	if primeDeps.BeamDescribe.Record != nil {
 		t.Errorf("prime BeamDescribe.Record is set; want the prime's dobby to rewrite no description")

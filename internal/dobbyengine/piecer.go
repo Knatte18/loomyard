@@ -132,6 +132,16 @@ type PiecerState struct {
 	Attempts int `json:"attempts,omitempty"`
 }
 
+// sameStop reports whether other works on the stop of p.
+func (p PiecerState) sameStop(other PiecerState) bool {
+	return other.Slug == p.Slug && other.Key == p.Key
+}
+
+// lineKey returns the key of p's line watch.
+func (p PiecerState) lineKey() string {
+	return p.Slug + " " + p.Key
+}
+
 // piecerStop is one stop the dobby offers a piecer.
 type piecerStop struct {
 	slug  string
@@ -270,7 +280,7 @@ func (d *daemon) stopMovedOn(slug string, place StopPlace) (moved, read bool) {
 	return !found || placeOf(child) != place, true
 }
 
-// startPiecer launches a piecer on stop and records it in the state record.
+// startPiecer launches a piecer on stop and records it in the state record, in place of an earlier one on the same stop.
 // A change of beam.piecer or beam.piecer_timeout_min in the dobby's own beam.yaml takes effect on the next stop.
 // It leaves no unrecorded piecer running.
 func (d *daemon) startPiecer(now time.Time, stop piecerStop) error {
@@ -331,7 +341,7 @@ func (d *daemon) startPiecer(now time.Time, stop piecerStop) error {
 		StrandGUID: guid, Strand: strand, Dir: dir, Deadline: now.Add(timeout),
 	}
 	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Piecers = append(s.Piecers, piecer)
+		s.Piecers = append(slices.DeleteFunc(s.Piecers, piecer.sameStop), piecer)
 		return nil
 	})
 	if err != nil {
@@ -391,6 +401,7 @@ func (d *daemon) piecerStep(ctx context.Context, now time.Time) {
 // A settled verdict records the piecer's call once the piecer is removed from the state record.
 // An escalate hands the stop on at once.
 // A verdict that does not read may be caught mid-write, so it hands the stop on only once the deadline has passed.
+// Before the deadline, a piecer with no verdict whose line never reached its session may be replaced by another.
 // A piecer owing the orch a line retries the send on probe ticks only.
 func (d *daemon) settlePiecer(ctx context.Context, now time.Time, piecer PiecerState) {
 	if piecer.OwedLine != "" {
@@ -412,6 +423,9 @@ func (d *daemon) settlePiecer(ctx context.Context, now time.Time, piecer PiecerS
 		d.stopPiecerStrand(piecer.StrandGUID)
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer escalated: "+verdict.Question)
 	case now.Before(d.agentDeadline(d.deps.Piecer.Shuttle, piecer.StrandGUID, piecer.Deadline, now)):
+		if !written {
+			d.restartUndeliveredPiecer(ctx, now, piecer)
+		}
 	case written:
 		d.stopPiecerStrand(piecer.StrandGUID)
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer's verdict does not read: "+err.Error())
@@ -419,6 +433,32 @@ func (d *daemon) settlePiecer(ctx context.Context, now time.Time, piecer PiecerS
 		d.stopPiecerStrand(piecer.StrandGUID)
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer wrote no verdict by its deadline")
 	}
+}
+
+// restartUndeliveredPiecer ends piecer when its line never reached its session, and starts another on the same stop.
+// A stop whose run has moved on is dropped instead, and one whose new piecer does not start goes on to the orch.
+// While the run's child does not read, the piecer stands.
+func (d *daemon) restartUndeliveredPiecer(ctx context.Context, now time.Time, piecer PiecerState) {
+	agent := lineAgent{shuttle: d.deps.Piecer.Shuttle, guid: piecer.StrandGUID, name: "piecer " + piecer.Strand}
+	watch := watchOf(&d.piecerLines, piecer.lineKey())
+	if !d.lineLost(now, watch, agent) {
+		return
+	}
+	child, found, err := d.deps.RunNotices.ReadChild(piecer.Slug)
+	if err != nil {
+		return
+	}
+	d.stopPiecerStrand(piecer.StrandGUID)
+	if !found || placeOf(child) != piecer.Place {
+		d.handOnPiecerStop(ctx, now, piecer, "the piecer never took its line")
+		return
+	}
+	stop := piecerStop{slug: piecer.Slug, key: piecer.Key, class: piecer.Class, line: piecer.Line, child: child}
+	if err := d.startPiecer(now, stop); err != nil {
+		d.handOnPiecerStop(ctx, now, piecer, "the piecer never took its line and no other started: "+err.Error())
+		return
+	}
+	d.noteLineRestart(now, watch, agent.name)
 }
 
 // readPiecerVerdict reads the verdict at path and reports whether it is written.
@@ -648,13 +688,15 @@ func PiecerRun(path, strand string) (slug string, found bool, err error) {
 // A failed write is logged, and the next tick settles the piecer again.
 func (d *daemon) dropPiecer(piecer PiecerState) error {
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Piecers = slices.DeleteFunc(s.Piecers, func(p PiecerState) bool { return p.Slug == piecer.Slug && p.Key == piecer.Key })
+		s.Piecers = slices.DeleteFunc(s.Piecers, piecer.sameStop)
 		return nil
 	})
 	if err != nil {
 		logger.Warn("dobbyengine: a piecer could not be dropped from the state record", "slug", piecer.Slug, "key", piecer.Key, "error", err)
+		return err
 	}
-	return err
+	delete(d.piecerLines, piecer.lineKey())
+	return nil
 }
 
 // stopPiecerStrand ends a piecer's strand; a failure is logged, since the piecer ends on its own at its timeout.

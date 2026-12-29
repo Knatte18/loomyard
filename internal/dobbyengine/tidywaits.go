@@ -14,12 +14,8 @@ import (
 // tidyWaitsInterval is the least time between two checks for free places with a wait to judge.
 const tidyWaitsInterval = time.Minute
 
-// tidyMemory is what the dobby keeps in memory only for the agents that tidy and describe.
+// tidyMemory is what the dobby keeps in memory only for the board tidy.
 type tidyMemory struct {
-	// keptTidy and keptDescribe are the tidy and describer agents in flight the state record last showed.
-	// A beam dobby whose worktree is gone stops them.
-	keptTidy     *TidyState
-	keptDescribe *DescribeState
 	// tidyWaitsCheckedAt is when the dobby last looked for free places with a wait to judge.
 	tidyWaitsCheckedAt time.Time
 }

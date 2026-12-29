@@ -675,25 +675,27 @@ func handOverRun(slug string, pairPresent bool) RunView {
 	return run
 }
 
-// goneRig is a loop harness over an on-disk worktree, with log writes going to files and a recording tidy shuttle.
+// goneRig is a loop harness over an on-disk worktree, with log writes going to files and a counted end of its session.
 type goneRig struct {
 	h        *loopHarness
 	root     string
 	primeLog string
-	shuttle  *tidyShuttleFake
 	events   chan struct{}
 	checks   int
+	// sessionEnds counts the ends of the worktree's session, each of which answers sessionEnded and sessionErr.
+	sessionEnds  int
+	sessionEnded bool
+	sessionErr   error
 }
 
-// newGoneRig builds a rig for the dobby of slug, empty for the prime, whose state record holds startTidy.
-func newGoneRig(t *testing.T, slug string, startTidy *TidyState) *goneRig {
+// newGoneRig builds a rig for the dobby of slug, empty for the prime.
+func newGoneRig(t *testing.T, slug string) *goneRig {
 	t.Helper()
 	base := t.TempDir()
 	r := &goneRig{
 		h:        newLoopHarness(t, 3),
 		root:     filepath.Join(base, "worktree"),
 		primeLog: filepath.Join(base, "prime", "dobby.log"),
-		shuttle:  &tidyShuttleFake{},
 		events:   make(chan struct{}, 1),
 	}
 	beamDir := filepath.Join(r.root, ".lym", "beam")
@@ -710,29 +712,10 @@ func newGoneRig(t *testing.T, slug string, startTidy *TidyState) *goneRig {
 		LockPath: filepath.Join(beamDir, LockFileName), StatePath: filepath.Join(beamDir, StateFileName), LogPath: filepath.Join(beamDir, "dobby.log"),
 	}
 	r.h.deps.Log = func(path, line string, rotate bool) { _ = AppendLog(path, line, rotate) }
-	r.h.deps.PrimeTidyShuttle = r.shuttle
+	r.h.deps.EndGoneSession = func() (bool, error) { r.sessionEnds++; return r.sessionEnded, r.sessionErr }
 	r.h.deps.Watch = func() (<-chan struct{}, func() WatchChanges, func(), error) { return r.events, nil, func() {}, nil }
 	r.h.checkBinary = func(func(), func(error)) { r.checks++ }
-	if startTidy != nil {
-		r.setTidy(t, startTidy)
-	}
 	return r
-}
-
-// setTidy rewrites the state record's tidy in flight.
-func (r *goneRig) setTidy(t *testing.T, tidy *TidyState) {
-	t.Helper()
-	if err := UpdateState(r.h.geom.StatePath, func(s *State) error { s.Tidy = tidy; return nil }); err != nil {
-		t.Fatalf("UpdateState() = %v; want nil", err)
-	}
-}
-
-// setDescribe rewrites the state record's describer in flight.
-func (r *goneRig) setDescribe(t *testing.T, describe *DescribeState) {
-	t.Helper()
-	if err := UpdateState(r.h.geom.StatePath, func(s *State) error { s.Describe = describe; return nil }); err != nil {
-		t.Fatalf("UpdateState() = %v; want nil", err)
-	}
 }
 
 // removeWorktree removes the whole worktree, as a teardown does.
@@ -1419,8 +1402,6 @@ type triageAgentFake struct {
 	// entries are the board entries the board reading answers.
 	entries []TaskView
 	events  []hubevents.Draft
-	// reading is what every agent's line reads as: the zero value is a held session with its line never started.
-	reading TriageLineReading
 }
 
 // wire gives the daemon of h the triage agent's seams, a module, the board reading and an event recorder.
@@ -1428,7 +1409,7 @@ type triageAgentFake struct {
 func (f *triageAgentFake) wire(h *intakeHarness) {
 	d := h.d
 	f.shuttle.recordPath = d.geom.TriageRecord
-	d.deps.Triage.Agent = TriageAgentDeps{Shuttle: f.shuttle, LineUndelivered: func(string) (TriageLineReading, error) { return f.reading, nil }}
+	d.deps.Triage.Agent = TriageAgentDeps{Shuttle: f.shuttle}
 	d.deps.Module = ModuleDeps{
 		Runs: func() bool { return !f.moduleOff },
 		Hand: func(_ context.Context, line autonomyengine.Line) autonomyengine.Outcome { return f.hand(h, line) },
@@ -1554,6 +1535,13 @@ type tidyShuttleFake struct {
 	// usageWait and usageWaitErr are what UsageLimitWaitWithin answers for every strand.
 	usageWait    time.Duration
 	usageWaitErr error
+	// reading is what every agent's line reads as: the zero value is a held session with its line never started.
+	reading AgentLineReading
+}
+
+// LineUndelivered returns reading for every strand.
+func (f *tidyShuttleFake) LineUndelivered(string) (AgentLineReading, error) {
+	return f.reading, nil
 }
 
 // UsageLimitWaitWithin returns usageWait and usageWaitErr for every strand.

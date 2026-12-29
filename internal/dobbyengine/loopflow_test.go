@@ -309,7 +309,7 @@ func TestLoopFlow_LocksWakesReexecsCatchesUpAndExits(t *testing.T) {
 
 		t.Run("AGoneWorktreeEndsRun", func(t *testing.T) {
 			t.Parallel()
-			r := newGoneRig(t, "beam-a", nil)
+			r := newGoneRig(t, "beam-a")
 			r.h.perTick = func(int) error {
 				r.removeWorktree(t)
 				return nil

@@ -142,6 +142,12 @@ func BeamDescribeSpec(prompt, draftPath, engine string, model shuttleengine.Mode
 	}
 }
 
+// drivenDescriber is the describer agent of the driven beam slug, and the shuttle that stops its strand.
+type drivenDescriber struct {
+	slug    string
+	shuttle AgentShuttle
+}
+
 // describeTarget is one beam whose description the dobby rewrites: its own, or a root-driven beam whose tasks it drives.
 type describeTarget struct {
 	slug string
@@ -380,6 +386,9 @@ func (d *daemon) spawnDescribe(now time.Time, t describeTarget, landed []string)
 		d.stopDescribeStrand(t, guid)
 		return err
 	}
+	if !t.own {
+		d.rememberDrivenDescriber(t.slug, guid, t.seams.Shuttle)
+	}
 	logger.Info("dobbyengine: the describer agent started", "worktree", d.geom.WorktreeName, "beam", t.slug, "landings", len(landed), "draft", draftPath)
 	d.logLine(now, fmt.Sprintf("description rewrite started after %s: %s", strings.Join(landed, ", "), draftPath))
 	return nil
@@ -387,7 +396,8 @@ func (d *daemon) spawnDescribe(now time.Time, t describeTarget, landed []string)
 
 // settleDescribe ends the agent in flight of the beam t once its draft passes or its deadline has passed.
 // The deadline moves out by the time the agent waited at usage limits.
-// It reports whether the agent still runs.
+// Before it, an agent whose line never reached its session may be ended, and the next tick starts another.
+// It reports whether an agent still runs or is to be started again.
 // A passing draft is recorded as the beam's change description.
 // A record that fails, and a deadline passed with no passing draft, post one line to the nearest live orch naming why.
 // A record that committed the description but not the pull request update names `lym beam pr update` as the way forward.
@@ -420,7 +430,10 @@ func (d *daemon) settleDescribe(ctx context.Context, now time.Time, t describeTa
 		if readErr != nil {
 			return true, fmt.Errorf("check the describer agent's draft: %w", readErr)
 		}
-		return true, nil
+		if written {
+			return true, nil
+		}
+		return true, d.restartUndeliveredDescribe(now, t, describe.StrandGUID)
 	}
 	d.stopDescribeStrand(t, describe.StrandGUID)
 	cause := "no draft written"
@@ -432,6 +445,26 @@ func (d *daemon) settleDescribe(ctx context.Context, now time.Time, t describeTa
 	}
 	d.logLine(now, "description rewrite timed out: "+cause)
 	return d.concludeDescribe(ctx, t, describe, fmt.Sprintf("%s: the describer agent gave no valid description after %s by its deadline (%s)%s", t.slug, landings, cause, describeStandsWayForward))
+}
+
+// restartUndeliveredDescribe ends the agent guid of the beam t when its line never reached its session.
+// Its landings stay to be described, so another agent is due for them at once.
+func (d *daemon) restartUndeliveredDescribe(now time.Time, t describeTarget, guid string) error {
+	agent := lineAgent{shuttle: t.seams.Shuttle, guid: guid, name: "describer agent " + guid + " of " + t.slug}
+	watch := watchOf(&d.describeLines, t.slug)
+	if !d.lineLost(now, watch, agent) {
+		return nil
+	}
+	err := UpdateState(d.geom.StatePath, func(s *State) error {
+		t.update(s, func(_ *[]string, inFlight **DescribeState) { *inFlight = nil })
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	d.stopDescribeStrand(t, guid)
+	d.noteLineRestart(now, watch, agent.name)
+	return nil
 }
 
 // concludeDescribe posts line to the nearest live orch when it is not empty, then ends the agent and drops its landings.
@@ -482,10 +515,21 @@ func (d *daemon) endDescribe(t describeTarget, landings []string) error {
 	})
 }
 
+// rememberDrivenDescriber keeps in memory the describer agent guid of the driven beam slug.
+// The memory outlives the dobby's state record.
+func (d *daemon) rememberDrivenDescriber(slug, guid string, shuttle AgentShuttle) {
+	if d.drivenDescribers == nil {
+		d.drivenDescribers = map[string]drivenDescriber{}
+	}
+	d.drivenDescribers[guid] = drivenDescriber{slug: slug, shuttle: shuttle}
+}
+
 // stopDescribeStrand ends the strand of the describer agent of the beam t;
 // a failure is logged, since the agent ends on its own at its timeout.
 func (d *daemon) stopDescribeStrand(t describeTarget, guid string) {
 	if err := t.seams.Shuttle.StopStrand(guid); err != nil {
 		logger.Warn("dobbyengine: the describer agent's strand did not stop", "worktree", d.geom.WorktreeName, "beam", t.slug, "strand", guid, "error", err)
+		return
 	}
+	delete(d.drivenDescribers, guid)
 }

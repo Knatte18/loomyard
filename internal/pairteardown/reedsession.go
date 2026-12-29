@@ -62,6 +62,15 @@ func sessionsOfOtherPairs(live, pairSessions []string) []string {
 	return others
 }
 
+// EndGoneSession ends the session of the pair slug, whose task worktree must be gone.
+// It also deletes the launch scripts and strand identity records kept for that worktree outside it.
+// It leaves the rest of the pair.
+// It reports whether a session still stood.
+func (t *Teardown) EndGoneSession(slug string) (bool, error) {
+	ended, _, err := t.endReedSession(slug, true)
+	return ended, err
+}
+
 // endReedSession ends the pair's session, whether the task worktree is present or gone.
 // Once it is gone, the launch scripts kept for it outside the worktree are deleted too.
 func (t *Teardown) endReedSession(slug string, gone bool) (bool, string, error) {

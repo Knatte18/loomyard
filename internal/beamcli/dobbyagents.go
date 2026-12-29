@@ -31,32 +31,30 @@ import (
 
 // dobbyTriageAgentDeps fills the seams the dobby of worktree concludes its triage agent through.
 // The agent, which `lym board triage start` starts, runs in the worktree.
-// The seams also read whether the agent's session took its line.
 func dobbyTriageAgentDeps(worktree *lymcwd.Location) dobbyengine.TriageAgentDeps {
-	shuttle := &runnerAgentShuttle{worktree: worktree}
-	return dobbyengine.TriageAgentDeps{Shuttle: shuttle, LineUndelivered: shuttle.LineUndelivered}
+	return dobbyengine.TriageAgentDeps{Shuttle: &runnerAgentShuttle{worktree: worktree}}
 }
 
 // LineUndelivered reads whether the start prompt of strand guid has started a turn.
 // While it has not, it also reads whether the session is idle or holds a draft in its input box.
 // A draft is a line pasted but never submitted, so it counts as idle.
-func (s *runnerAgentShuttle) LineUndelivered(guid string) (dobbyengine.TriageLineReading, error) {
+func (s *runnerAgentShuttle) LineUndelivered(guid string) (dobbyengine.AgentLineReading, error) {
 	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
 	if s.err != nil {
-		return dobbyengine.TriageLineReading{}, s.err
+		return dobbyengine.AgentLineReading{}, s.err
 	}
 	taken, err := s.runner.PromptTaken(guid)
 	if err != nil {
-		return dobbyengine.TriageLineReading{}, err
+		return dobbyengine.AgentLineReading{}, err
 	}
 	if taken {
-		return dobbyengine.TriageLineReading{Taken: true}, nil
+		return dobbyengine.AgentLineReading{Taken: true}, nil
 	}
 	probe, err := s.runner.SessionIdle(guid)
 	if err != nil {
-		return dobbyengine.TriageLineReading{}, err
+		return dobbyengine.AgentLineReading{}, err
 	}
-	return dobbyengine.TriageLineReading{Idle: probe.Idle || probe.Draft}, nil
+	return dobbyengine.AgentLineReading{Idle: probe.Idle || probe.Draft}, nil
 }
 
 // dobbyFrictionReflectDeps fills the friction reflection step's seams for the dobby of worktree.

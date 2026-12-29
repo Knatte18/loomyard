@@ -530,7 +530,7 @@ func TestTriageAgent(t *testing.T) {
 	t.Run("AnAgentWhoseLineNeverReachedItsIdleSessionIsRestartedTwice", func(t *testing.T) {
 		t.Parallel()
 		h, f := newTriageAgentHarness(t)
-		f.reading = TriageLineReading{Idle: true}
+		f.shuttle.reading = AgentLineReading{Idle: true}
 		h.notes = []NoteView{immediateNote("alpha")}
 		triageTick(h, triageMinute(1))
 		triageTick(h, triageMinute(2))
@@ -564,9 +564,9 @@ func TestTriageAgent(t *testing.T) {
 		}
 
 		// A held reading with the line still untaken starts the grace again and leaves the restarts counted.
-		f.reading = TriageLineReading{}
+		f.shuttle.reading = AgentLineReading{}
 		triageTick(h, triageMinute(6))
-		f.reading = TriageLineReading{Idle: true}
+		f.shuttle.reading = AgentLineReading{Idle: true}
 		for minute := 7; minute <= 14; minute++ {
 			triageTick(h, triageMinute(minute))
 		}
@@ -575,9 +575,9 @@ func TestTriageAgent(t *testing.T) {
 		}
 
 		// A line read as taken resets the count, so the next idle agent with its line never started is restarted again.
-		f.reading = TriageLineReading{Taken: true, Idle: true}
+		f.shuttle.reading = AgentLineReading{Taken: true, Idle: true}
 		triageTick(h, triageMinute(15))
-		f.reading = TriageLineReading{Idle: true}
+		f.shuttle.reading = AgentLineReading{Idle: true}
 		for minute := 16; minute <= 18; minute++ {
 			triageTick(h, triageMinute(minute))
 		}
@@ -589,7 +589,7 @@ func TestTriageAgent(t *testing.T) {
 	t.Run("AnAgentWhoseLineWasTakenIsNeverRestarted", func(t *testing.T) {
 		t.Parallel()
 		h, f := newTriageAgentHarness(t)
-		f.reading = TriageLineReading{Taken: true, Idle: true}
+		f.shuttle.reading = AgentLineReading{Taken: true, Idle: true}
 		h.notes = []NoteView{immediateNote("alpha")}
 		for minute := 1; minute <= 10; minute++ {
 			triageTick(h, triageMinute(minute))

@@ -1,18 +1,18 @@
-// worktreegone.go is the end of a beam dobby whose worktree is gone:
-// how it reads that, and how it stops the agents it last saw in flight.
+// worktreegone.go is the end of a beam dobby whose worktree is gone.
+// It reads that, and ends the agents in the worktree's session and the describers of the beams the dobby drives.
 
 package dobbyengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
-
-	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // worktreeGone reports whether this is a beam dobby whose worktree's git link no longer exists.
@@ -30,34 +30,36 @@ func worktreeRootGone(root string) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// readKeptAgents reads the state record's tidy and describer agents in flight without creating a directory.
-// The prime's dobby, which never takes the exit, reads nothing.
-// A record that does not decode reads as absent with one Warn.
-func (d *daemon) readKeptAgents() (*TidyState, *DescribeState, error) {
-	if d.geom.Slug == "" {
-		return d.keptTidy, d.keptDescribe, nil
-	}
-	record, _, err := state.ReadJSON[State](d.geom.StatePath, lockPath(d.geom.StatePath))
-	if errors.Is(err, state.ErrDecode) {
-		logger.Warn("dobbyengine: the state record does not decode and reads as absent", "path", d.geom.StatePath, "error", err)
-		return nil, nil, nil
-	}
-	return record.Tidy, record.Describe, err
-}
-
-// rememberKeptAgents keeps the agents a read found, so a dobby whose worktree vanishes can stop those the last tick saw.
-// A failed read is logged once per episode and keeps the earlier ones.
-func (d *daemon) rememberKeptAgents(tidy *TidyState, describe *DescribeState, readErr error) {
-	if readErr != nil {
-		d.stateRead.Fail("dobbyengine: the state record is unreadable; the dobby goes on", "worktree", d.geom.WorktreeName, "error", readErr)
+// recallDrivenDescribers remembers each running describer agent of a driven beam that only the state record knows.
+// It does nothing for the prime's dobby, and passes over a record or a beam that does not read.
+func (d *daemon) recallDrivenDescribers() {
+	if d.geom.Slug == "" || d.deps.DrivenDescribe == nil {
 		return
 	}
-	d.stateRead.Recover("dobbyengine: the state record reads again", "worktree", d.geom.WorktreeName)
-	d.keptTidy, d.keptDescribe = tidy, describe
+	record, _, err := ReadState(d.geom.StatePath)
+	if err != nil {
+		return
+	}
+	for slug, driven := range record.DrivenDescribes {
+		describe := driven.Describe
+		// A line is owed only once the agent was told to stop.
+		if describe == nil || describe.OwedLine != "" {
+			continue
+		}
+		if _, known := d.drivenDescribers[describe.StrandGUID]; known {
+			continue
+		}
+		seams, err := d.deps.DrivenDescribe(slug)
+		if err != nil {
+			continue
+		}
+		d.rememberDrivenDescriber(slug, describe.StrandGUID, seams.Describe.Shuttle)
+	}
 }
 
 // exitWorktreeGone writes the reason a beam dobby ends to the prime's dobby log.
-// It also stops the tidy, describer and friction reflection agents the dobby last saw in flight.
+// It stops the describer agent of each driven beam, which runs in that beam's session.
+// It also ends the session of the gone worktree, and with it every agent that still runs there.
 // It touches nothing at the removed worktree's path.
 func (d *daemon) exitWorktreeGone() {
 	logPrime := func(text string) {
@@ -66,23 +68,25 @@ func (d *daemon) exitWorktreeGone() {
 		}
 	}
 	logPrime(fmt.Sprintf("stop: the worktree of beam %s is gone", d.geom.Slug))
-	if d.deps.PrimeTidyShuttle == nil {
+	bySlug := func(a, b string) int {
+		return cmp.Or(cmp.Compare(d.drivenDescribers[a].slug, d.drivenDescribers[b].slug), cmp.Compare(a, b))
+	}
+	for _, guid := range slices.SortedFunc(maps.Keys(d.drivenDescribers), bySlug) {
+		agent := d.drivenDescribers[guid]
+		if err := agent.shuttle.StopStrand(guid); err != nil {
+			logPrime(fmt.Sprintf("the describer agent %s of driven beam %s was not stopped: %v; way forward: run `lym reed remove %s` in the worktree of beam %s", guid, agent.slug, err, guid, agent.slug))
+			continue
+		}
+		logPrime(fmt.Sprintf("stopped the describer agent %s of driven beam %s", guid, agent.slug))
+	}
+	if d.deps.EndGoneSession == nil {
 		return
 	}
-	stop := func(kind, guid string) {
-		if err := d.deps.PrimeTidyShuttle.StopStrand(guid); err != nil {
-			logPrime(fmt.Sprintf("the %s agent %s of beam %s did not stop: %v; way forward: lym reed remove %s", kind, guid, d.geom.Slug, err, guid))
-			return
-		}
-		logPrime(fmt.Sprintf("stopped the %s agent %s of beam %s", kind, guid, d.geom.Slug))
-	}
-	if d.keptTidy != nil {
-		stop("board-tidy", d.keptTidy.StrandGUID)
-	}
-	if d.keptDescribe != nil {
-		stop("describer", d.keptDescribe.StrandGUID)
-	}
-	if d.keptReflection != "" {
-		stop("friction reflection", d.keptReflection)
+	ended, err := d.deps.EndGoneSession()
+	switch {
+	case err != nil:
+		logPrime(fmt.Sprintf("the session of beam %s did not end: %v; way forward: lym fabric remove %s", d.geom.Slug, err, d.geom.Slug))
+	case ended:
+		logPrime(fmt.Sprintf("ended the session of beam %s, which its worktree's removal had left up", d.geom.Slug))
 	}
 }

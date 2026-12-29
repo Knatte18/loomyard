@@ -43,6 +43,11 @@ func (s *shuttleFake) Start(spec shuttleengine.Spec) (string, error) {
 	return fmt.Sprintf("guid-%d", len(s.started)), nil
 }
 
+// LineUndelivered reads every line as taken.
+func (s *shuttleFake) LineUndelivered(string) (dobbyengine.AgentLineReading, error) {
+	return dobbyengine.AgentLineReading{Taken: true}, nil
+}
+
 // StopStrand records guid as stopped.
 func (s *shuttleFake) StopStrand(guid string) error {
 	s.stopped = append(s.stopped, guid)

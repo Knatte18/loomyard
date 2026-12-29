@@ -178,6 +178,7 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 type daemon struct {
 	goalMemory
 	tidyMemory
+	agentLines
 	geom Geometry
 	deps Deps
 	// probe is the floored probe interval.
@@ -194,9 +195,6 @@ type daemon struct {
 	piecerFailures logger.EpisodeSet
 	// held is the dobby lock once taken, nil before.
 	held *lock.FileLock
-	// keptReflection is the strand of the friction reflection agent this dobby started and last saw in flight.
-	keptReflection string
-	stateRead      logger.Episode
 	// loggedRuns holds the label last logged for each listed run, by slug, in memory only.
 	loggedRuns map[string]string
 	// primeOwed reports that a heartbeat failed to read the runs, so the next listing records labels silently.
@@ -272,6 +270,8 @@ type daemon struct {
 	drivenDescribeRead logger.Episode
 	// drivenDescribeSeams is the failure episode of each root-driven beam's rewrite seams, keyed by beam.
 	drivenDescribeSeams logger.EpisodeSet
+	// drivenDescribers holds, by strand, each describer agent of a driven beam that this process knows and has not stopped.
+	drivenDescribers map[string]drivenDescriber
 	// describeFailures is the failure episode of the description step, whose error never holds the steps after it.
 	describeFailures logger.Episode
 	// tidyFailures is the failure episode of the board-tidy step, whose error never holds the steps after it.
@@ -387,16 +387,6 @@ type daemon struct {
 	triageFailures           logger.Episode
 	triageAgentFailures      logger.Episode
 	triageHandOnPostedStrand string
-	// triageUndeliveredStrand is the triage agent first read idle with its line never started at triageUndeliveredSince.
-	// A session holding a draft in its input box counts as idle.
-	// triageLineRestarts counts the restarts of such agents since a line was last read as taken.
-	// triageLineReads is the failure episode of that reading.
-	// triageCapLoggedStrand is the strand whose line about standing past the restart cap was logged.
-	triageCapLoggedStrand   string
-	triageUndeliveredStrand string
-	triageUndeliveredSince  time.Time
-	triageLineRestarts      int
-	triageLineReads         logger.Episode
 	// intakeMarkReads is the failure episode of the triage step's read of the intake record.
 	intakeMarkReads logger.Episode
 	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.
@@ -474,7 +464,6 @@ func (d *daemon) recordStart() error {
 	if err != nil {
 		return err
 	}
-	d.keptTidy, d.keptDescribe = record.Tidy, record.Describe
 	// A recorded wait is a catch-up that has not succeeded,
 	// and a re-exec forgets that it is owed.
 	if record.CatchUp != nil {
@@ -536,6 +525,7 @@ func (d *daemon) wake(ctx context.Context) (ended bool) {
 		d.exitWorktreeGone()
 		return true
 	}
+	d.recallDrivenDescribers()
 	now := d.deps.Now()
 	d.probeDue = d.lastProbe.IsZero() || now.Sub(d.lastProbe) >= d.probe
 	if d.probeDue {
@@ -555,12 +545,10 @@ func (d *daemon) wake(ctx context.Context) (ended bool) {
 		return false
 	}
 
-	keptTidy, keptDescribe, readErr := d.readKeptAgents()
 	if d.worktreeGone() {
 		d.exitWorktreeGone()
 		return true
 	}
-	d.rememberKeptAgents(keptTidy, keptDescribe, readErr)
 
 	d.reexecWhenIdle(ctx)
 	return false

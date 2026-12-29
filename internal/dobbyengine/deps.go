@@ -65,9 +65,9 @@ type Deps struct {
 	Reexec func(beforeExec func(), failed func(error))
 	// StartTicks returns the start time `proc.StartTime` reads, empty when unreadable; nil reads this process's pid.
 	StartTicks func() string
-	// PrimeTidyShuttle stops the board-tidy, describer and friction reflection agents of a beam with no worktree.
-	// It runs at the prime's location; nil stops nothing.
-	PrimeTidyShuttle AgentShuttle
+	// EndGoneSession ends the session of this beam's worktree once the worktree is gone, with every agent in it.
+	// It reports whether a session still stood; nil ends nothing.
+	EndGoneSession func() (ended bool, err error)
 	// ReexecLockWait is how long a re-exec waits for the dobby lock; zero means ten seconds.
 	ReexecLockWait time.Duration
 	// FreshLockWait is how long a fresh start waits for the dobby lock; zero means lock.ProbeGrace.
