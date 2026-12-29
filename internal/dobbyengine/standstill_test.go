@@ -100,7 +100,7 @@ func TestStandstill_WakesTheOrchThenRestartsItThenTellsTheOperator(t *testing.T)
 	// waitsOnMembers gives the child beam a run that only waits on its members.
 	waitsOnMembers := func(h *passHarness) {
 		run := runningRun("child")
-		run.NoSlot = true
+		run.WaitsOnOthers = true
 		h.fake.runs = []RunView{run}
 	}
 	for _, tt := range []struct {

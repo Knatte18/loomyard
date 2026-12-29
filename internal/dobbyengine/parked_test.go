@@ -19,12 +19,12 @@ import (
 const parkRow = "Dependency-Await"
 
 // parkedRun returns a run judged parked at parkRow, whose verdict waits on the park alone.
-// pending says whether a dependency of its entry is pending, which also marks the run as NoSlot.
+// pending says whether a dependency of its entry is pending.
 func parkedRun(slug string, pending bool) RunView {
 	return RunView{
 		Slug: slug, State: runStateRunning, Run: runfsm.Parked, Producer: producerRunShed,
 		Verdict:           runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonParked, State: runfsm.Parked, ParkedAt: parkRow},
-		DependencyPending: pending, NoSlot: pending,
+		DependencyPending: pending,
 	}
 }
 

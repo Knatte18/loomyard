@@ -1,5 +1,5 @@
 // hubslots.go counts the slots of the hub's shared run limit that the runs of its other worktrees take:
-// it reads each run's board entry, state, owner and locks, and judges from them whether the run holds a slot.
+// it reads the facts of each run, its board entry, state, owner and locks, that the slot rule asks for.
 
 package battencli
 
@@ -21,11 +21,7 @@ import (
 
 // HubSlots returns the prime's beam.hub_max_runs setting and the count of runs the hub's other dobbies drive here.
 // A counted run is a batten run of the prime that geom's worktree does not drive and that takes a slot.
-// Its entry on the local board at geom.BoardDir is neither done nor gone, and no action holds it at Finalize.
-// It is no pawl run without its landing hold, and the board reads no other machine as its owner.
-// A run in state done takes a slot only while its driver lock is held, and one in state cancelled takes none.
-// A parked run takes none while a dependency of its entry is pending.
-// It takes none either once none is pending, while neither its batten nor its child driver lock is held.
+// Its board entry is read from the local board at geom.BoardDir.
 // A run whose seed or parent does not read is left out, with one Warn, and so is a done run whose driver lock does not.
 // A run whose owner does not read is counted, with one Warn.
 // An unreadable parent or owner warns once per episode.
@@ -60,104 +56,120 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
 	}
-	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
-	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
+	reader := &slotFactReader{
+		prime: prime, parents: parents, entries: entries, entryOf: entryOf, owners: owners, here: here,
+		dependencies: boardengine.DependenciesAt(geom.BoardDir, entries),
+		listing:      pairteardown.NewRunListing(prime, parents.Of, entryOf),
+	}
 	others := 0
 	for _, run := range runs {
-		entry, onBoard := entryOf[run.slug]
-		// Each early exit that does not count a run leaves one countsInHubSlots rejects on the facts read so far,
-		// so no later read is made.
-		facts := hubSlotFacts{precheck: slotPrecheckOf(entries, entry, onBoard, run.status.State)}
-		if facts.precheck == slotPrecheckLeavesOut {
-			continue
-		}
-		if facts.precheck == slotPrecheckNeedsDriverLock {
-			held, err := lock.Held(shedrun.DriverLock(prime, run.slug))
-			if err != nil {
-				logger.Warn("battencli: a done run's driver lock is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
-				continue
-			}
-			if !held {
-				continue
-			}
-			facts.driverLockHeld = true
-		}
-		ownership, err := owners.OwnershipOf(run.slug, here, parents.Of)
-		if err != nil {
-			// The run passed the precheck and the driver lock, so it counts as one owned here does.
-			unreadableSlotOwner.Fail(run.slug, "battencli: a run's owner is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
-			others++
-			continue
-		}
-		unreadableSlotOwner.Recover(run.slug, "battencli: a run's owner reads again", "slug", run.slug)
-		if ownership.Elsewhere {
-			continue
-		}
-		facts.ownedHere = true
-		// A run whose status does not read was warned of already and cannot be judged parked, so it counts.
-		if run.unreadable == nil {
-			facts.parkedFree, err = parkedHoldsNoSlot(prime, listing, run.slug, len(dependencies.Pending(entry)) > 0)
-			if err != nil {
-				logger.Warn("battencli: whether a run is parked is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
-			}
-		}
-		if countsInHubSlots(facts) {
+		if reader.takesSlot(run) {
 			others++
 		}
 	}
 	return dobbyengine.HubSlots{MaxRuns: cfg.HubMaxRuns, OtherRuns: others}, nil
 }
 
-// parkedHoldsNoSlot reports whether the run of slug is parked and holds no slot, judged from outside its dobby.
-// pending says whether a dependency of its entry is pending.
-func parkedHoldsNoSlot(prime *lymcwd.Location, listing *pairteardown.RunListing, slug string, pending bool) (bool, error) {
-	records, inputs, err := listing.Read(slug)
+// slotFactReader reads the slot facts of the runs of other dobbies, over one reading of the board.
+type slotFactReader struct {
+	prime        *lymcwd.Location
+	parents      *DobbyParents
+	entries      []boardengine.Task
+	entryOf      map[string]boardengine.Task
+	owners       boardengine.Owners
+	here         machinename.Identity
+	dependencies boardengine.Dependencies
+	listing      *pairteardown.RunListing
+}
+
+// takesSlot reports whether run takes a slot, reading no more of it than the slot rule asks for.
+func (r *slotFactReader) takesSlot(run dobbyRun) bool {
+	entry, onBoard := r.entryOf[run.slug]
+	facts := dobbyengine.SlotFacts{
+		State:         string(run.status.State),
+		EntryEnded:    entryEnded(entry, onBoard),
+		Review:        entry.OriginBranch != "",
+		WaitsOnOthers: waitsOnOthers(r.entries, entry),
+	}
+	for {
+		takes, next := dobbyengine.TakesSlot(facts)
+		switch next {
+		case dobbyengine.SlotReadNone:
+			return takes
+		case dobbyengine.SlotReadOwner:
+			facts.OwnedElsewhere = r.readOwnedElsewhere(run.slug)
+		case dobbyengine.SlotReadParked:
+			facts.Parked, facts.DependencyPending = r.readParked(run, entry)
+		case dobbyengine.SlotReadDriverLock:
+			facts.DriverLockHeld = r.readDriverLock(run)
+		case dobbyengine.SlotReadChildDriverLock:
+			facts.ChildDriverLockHeld = r.readChildDriverLock(run.slug)
+		default:
+			panic(fmt.Sprintf("battencli: the slot rule asks for the unknown read %d", next))
+		}
+	}
+}
+
+// readOwnedElsewhere reads whether another machine owns the run of slug, with one Warn per episode of failed reads.
+func (r *slotFactReader) readOwnedElsewhere(slug string) dobbyengine.SlotFact {
+	ownership, err := r.owners.OwnershipOf(slug, r.here, r.parents.Of)
 	if err != nil {
-		return false, err
+		unreadableSlotOwner.Fail(slug, "battencli: a run's owner is unreadable and the run counts in the hub count", "slug", slug, "error", err)
+		return dobbyengine.SlotFactUnread
+	}
+	unreadableSlotOwner.Recover(slug, "battencli: a run's owner reads again", "slug", slug)
+	return dobbyengine.SlotFactOf(ownership.Elsewhere)
+}
+
+// readParked reads whether run is parked, and whether a dependency of its entry is pending.
+func (r *slotFactReader) readParked(run dobbyRun, entry boardengine.Task) (parked dobbyengine.SlotFact, pending bool) {
+	if run.unreadable != nil {
+		// The listing warned of the status already.
+		return dobbyengine.SlotFactUnread, false
+	}
+	records, inputs, err := r.listing.Read(run.slug)
+	if err != nil {
+		warnParkedUnread(run.slug, err)
+		return dobbyengine.SlotFactUnread, false
 	}
 	reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
-	view := dobbyengine.RunView{Run: reading.State, DependencyPending: pending}
-	if view.Run != runfsm.Parked || pending {
-		return dobbyengine.ParkedHoldsNoSlot(view), nil
+	return dobbyengine.SlotFactOf(reading.State == runfsm.Parked), len(r.dependencies.Pending(entry)) > 0
+}
+
+// readDriverLock reads whether the driver lock of run is held, with a Warn that says what a failed read means for it.
+func (r *slotFactReader) readDriverLock(run dobbyRun) dobbyengine.SlotFact {
+	held, err := lock.Held(shedrun.DriverLock(r.prime, run.slug))
+	switch {
+	case err == nil:
+		return dobbyengine.SlotFactOf(held)
+	case run.status.State == shedengine.StateDone:
+		logger.Warn("battencli: a done run's driver lock is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
+	default:
+		warnParkedUnread(run.slug, err)
 	}
-	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	return dobbyengine.SlotFactUnread
+}
+
+// readChildDriverLock reads whether the driver lock of the child in the pair of slug's run is held.
+func (r *slotFactReader) readChildDriverLock(slug string) dobbyengine.SlotFact {
+	pair, err := lymcwd.NamedWorktree(r.prime.HubPath, slug)
 	if err != nil {
-		return false, err
+		warnParkedUnread(slug, err)
+		return dobbyengine.SlotFactUnread
 	}
-	if view.DriverLockHeld, err = lock.Held(shedrun.DriverLock(prime, slug)); err != nil {
-		return false, err
+	held, err := lock.Held(shedrun.DriverLock(pair, shedrun.SelfRunID))
+	if err != nil {
+		warnParkedUnread(slug, err)
+		return dobbyengine.SlotFactUnread
 	}
-	if view.ChildDriverLockHeld, err = lock.Held(shedrun.DriverLock(pair, shedrun.SelfRunID)); err != nil {
-		return false, err
-	}
-	return dobbyengine.ParkedHoldsNoSlot(view), nil
+	return dobbyengine.SlotFactOf(held)
+}
+
+// warnParkedUnread logs that err keeps the run of slug from being judged parked, so that it counts.
+func warnParkedUnread(slug string, err error) {
+	logger.Warn("battencli: whether a run is parked is unreadable and the run counts in the hub count", "slug", slug, "error", err)
 }
 
 // unreadableSlotOwner keeps one failure episode per run whose owner does not read, which the hub count counts.
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableSlotOwner logger.EpisodeSet
-
-// slotPrecheck is what a run's board entry and state alone say about whether it holds a hub slot.
-type slotPrecheck int
-
-const (
-	// slotPrecheckOpen means the entry and state leave the question to the run's owner and its parked judgment.
-	slotPrecheckOpen slotPrecheck = iota
-	// slotPrecheckLeavesOut means the run holds no slot.
-	slotPrecheckLeavesOut
-	// slotPrecheckNeedsDriverLock means the run holds a slot only while its driver lock is held.
-	slotPrecheckNeedsDriverLock
-)
-
-// slotPrecheckOf judges whether a run holds a hub slot from the board's entries, its own entry and its state alone.
-// A run whose entry ended or takes no slot holds none, and neither does a cancelled run.
-// A done run holds one only while its driver lock is held.
-func slotPrecheckOf(entries []boardengine.Task, entry boardengine.Task, onBoard bool, state shedengine.State) slotPrecheck {
-	switch {
-	case entryEnded(entry, onBoard), runTakesNoSlot(entries, entry), state == shedengine.StateCancelled:
-		return slotPrecheckLeavesOut
-	case state == shedengine.StateDone:
-		return slotPrecheckNeedsDriverLock
-	}
-	return slotPrecheckOpen
-}

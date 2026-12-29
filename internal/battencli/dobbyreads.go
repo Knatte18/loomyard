@@ -260,10 +260,10 @@ type runActs struct {
 // Each run carries where it stands against its Land row,
 // and a landed run carries the landing commit its landing recorded, empty when none is readable.
 // It carries whether its child ran the motif recipe.
-// By the local board at geom.BoardDir, it carries whether it takes no slot,
-// whether its entry ended, done or gone from the board,
+// Its entry is read from the local board at geom.BoardDir.
+// By it, the run carries whether it only waits on other entries and whether it reviews a branch.
+// It also carries whether the entry ended, done or gone from the board,
 // whether a dependency in its current depends_on is pending, and whether the entry carries a plan-ahead mark.
-// A parked run with a dependency pending takes no slot.
 // A parked run also carries whether its child's driver lock is held.
 // A running run carries whether its child drives.
 // Such a child's status reads running and its driver lock or its run lock is held.
@@ -319,7 +319,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		slug := run.slug
 		entry, onBoard := entryOf[slug]
 		view := statusRunView(slug, run.status, record.CoverageOf(slug, now), receiver)
-		view.NoSlot, view.EntryEnded, view.Review = runTakesNoSlot(entries, entry), entryEnded(entry, onBoard), entry.OriginBranch != ""
+		view.WaitsOnOthers, view.EntryEnded, view.Review = waitsOnOthers(entries, entry), entryEnded(entry, onBoard), entry.OriginBranch != ""
 		if run.unreadable != nil {
 			view.Unread = run.unreadable.Error()
 			views = append(views, view)
@@ -345,8 +345,6 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			view.AheadMarked = len(entry.AheadOf) > 0
 			view.Dossier = boardengine.IsDossier(entry.Kind, entry.Labels)
 		}
-		// A parked run that waits on a dependency takes no slot, whether or not the rest of it reads.
-		view.NoSlot = view.NoSlot || view.Run == runfsm.Parked && view.DependencyPending
 		view.PairKept, view.KeptSince = reading.PairKept, keptSince(reading, records.Batten)
 		view.OwnedElsewhere, view.BoltHeld = inputs.OwnedElsewhere, inputs.Held
 		if err := readRunMarks(&view, prime, pair, acts == nil); err != nil {
@@ -633,14 +631,13 @@ func keptSince(reading runfsm.Reading, batten shedengine.Status) time.Time {
 	return at
 }
 
-// runTakesNoSlot reports whether the run behind task takes no slot under its dobby's beam.max_runs:
-// a beam project whose status is a run status and whose run does not hold the beam.
-// A pawl run stands at Worktree-Create, Preflight, Record-Write, Beam-Up or Beam-Await with no hold.
-// It waits on its members there, and takes a slot from Finalize on.
-// A review task takes none either, since its run waits on the operator for as long as origin holds the branch.
-// Nor does a run at Finalize whose landing an action of entries holds, so what the action waits on can start.
-func runTakesNoSlot(entries []boardengine.Task, task boardengine.Task) bool {
-	return task.OriginBranch != "" || landingHeld(entries, task) || task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
+// waitsOnOthers reports whether the run behind task stands at a row where it only waits on other entries:
+// a beam project whose status is a run status and whose run does not hold the beam,
+// or a run at Finalize whose landing an action of entries holds.
+// A pawl run waits on its members at Worktree-Create, Preflight, Record-Write, Beam-Up and Beam-Await.
+// It has no hold there.
+func waitsOnOthers(entries []boardengine.Task, task boardengine.Task) bool {
+	return landingHeld(entries, task) || task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
 }
 
 // entryEnded reports whether a run's board entry ended:

@@ -175,7 +175,7 @@ func (d *daemon) standsStill(project TaskView, tasks []TaskView, current State, 
 }
 
 // beamsWaitingOnMembers returns the slugs of the beam projects whose own run does not move their tasks:
-// each whose run this dobby drives, at work and holding no slot, and each running one under those.
+// each whose run this dobby drives, at work but waiting on other entries, and each running one under those.
 func (d *daemon) beamsWaitingOnMembers(tasks []TaskView, current State) map[string]bool {
 	projects := map[string]bool{}
 	for _, task := range tasks {
@@ -185,7 +185,7 @@ func (d *daemon) beamsWaitingOnMembers(tasks []TaskView, current State) map[stri
 	}
 	var driven []string
 	for _, run := range d.knownRuns() {
-		if run.NoSlot && projects[run.Slug] && atWork(run, current) {
+		if run.WaitsOnOthers && projects[run.Slug] && atWork(run, current) {
 			driven = append(driven, run.Slug)
 		}
 	}

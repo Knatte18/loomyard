@@ -635,21 +635,6 @@ func (d *daemon) runsInFlight(current State) int {
 	return count
 }
 
-// slotsTaken counts the runs that take a slot under beam.max_runs.
-// A run takes none when the record marks it owned elsewhere or its RunView carries NoSlot.
-// Nor does one that is parked and awaits its resume, or one whose board entry is done or gone:
-// it has nothing left to start, even when it stopped short of its teardown.
-// inFlight reports whether a pass the dobby spawned for a slug is in flight.
-func slotsTaken(runs []RunView, record State, inFlight func(slug string) bool) int {
-	count := 0
-	for _, run := range runs {
-		if !record.Runs[run.Slug].OwnedElsewhere && !run.NoSlot && !run.EntryEnded && !awaitingResume(run, inFlight(run.Slug)) {
-			count++
-		}
-	}
-	return count
-}
-
 // planAheadRuns counts the runs that bound the plan-ahead starts under beam.max_runs,
 // including the plan-ahead first passes that left no run yet.
 // A run that current records as owned elsewhere is left out.

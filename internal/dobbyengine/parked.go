@@ -36,18 +36,8 @@ func resuming(run RunView, inFlight bool) bool {
 }
 
 // awaitingResume reports whether run is parked with no dependency pending and nothing resuming it.
-// Such a run takes no slot under beam.max_runs until a resume gives it one.
 func awaitingResume(run RunView, inFlight bool) bool {
 	return parked(run) && !run.DependencyPending && !resuming(run, inFlight)
-}
-
-// ParkedHoldsNoSlot reports whether run, as a reader outside its dobby sees it, is parked and holds no slot.
-// It holds none while a dependency of its entry is pending.
-// Once none is pending, it holds none while neither its batten nor its child driver lock is held.
-// Then nothing resumes it.
-// It is the slot rule for the runs of the hub's other dobbies under beam.hub_max_runs.
-func ParkedHoldsNoSlot(run RunView) bool {
-	return parked(run) && (run.DependencyPending || !resuming(run, false))
 }
 
 // settleParkedRuns keeps the park memory of each listed run and closes the parked runs that wait on a dependency.

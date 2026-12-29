@@ -173,15 +173,15 @@
 //
 // The slot rule:
 //
-//   - A run whose RunView carries NoSlot takes no slot under `beam.max_runs`.
-//     NoSlot marks a pawl run whose landing hold does not stand, while it only waits on its members,
-//     a parked run with a dependency pending, and a review, which also starts ahead of all others past both caps.
-//     It also marks a run at Finalize whose landing an action holds, so the tasks the action waits on can start.
-//   - A run whose RunView carries EntryEnded takes no slot either, whatever batten's state says.
-//   - A parked run with no dependency pending takes a slot only while a resume of it is in flight
+//   - TakesSlot alone judges which runs take a slot, for `beam.max_runs`, `beam.hub_max_runs` and the view.
+//     Its callers gather a run's SlotFacts, and it names the fact to read next while those read so far do not decide.
+//   - A pawl run whose landing hold does not stand takes none, since it only waits on its members.
+//     Nor does a run at Finalize whose landing an action holds, so the tasks the action waits on can start,
+//     nor a review, which also starts ahead of all others past both caps.
+//   - A run whose entry ended takes none either, whatever batten's state says.
+//   - A parked run takes none while a dependency is pending, and then one only while a resume of it is in flight
 //     or its batten or child driver lock is held.
-//   - The runs of the hub's other dobbies count under `beam.hub_max_runs` by the same rule,
-//     read from outside their dobby, where only a held batten or child driver lock shows a resume.
+//   - A run of another dobby is read from outside it, where only a held batten or child driver lock shows a resume.
 //
 // The parked runs:
 //

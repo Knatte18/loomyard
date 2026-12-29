@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -28,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -658,6 +660,63 @@ func TestBattenCLI_ActsOnEachMovedRule(t *testing.T) {
 
 			if want := (dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: read.otherRuns}); err != nil || got != want {
 				t.Errorf("HubSlots() as dobby %q over owner keys %q = (%+v, %v); want (%+v, nil)", read.dobby, read.members, got, err, want)
+			}
+		}
+
+		const draft = `{"id":0,"slug":"run","title":"R","kind":"task","status":"draft"}`
+		for _, tt := range []struct {
+			name, state string
+			// entries is the content of the board's entries array.
+			entries string
+			// lockHeld holds the run's driver lock, and lockUnread makes it a directory.
+			lockHeld, lockUnread bool
+			// ownerUnread puts the run under a parent whose origin record does not decode.
+			ownerUnread bool
+			otherRuns   int
+		}{
+			{name: "a done run under a held driver lock", state: "done", entries: draft, lockHeld: true, otherRuns: 1},
+			{name: "a done run whose driver lock does not read", state: "done", entries: draft, lockUnread: true},
+			{name: "a done run under a held driver lock whose owner does not read", state: "done", entries: draft, lockHeld: true, ownerUnread: true, otherRuns: 1},
+			{name: "a running run whose owner does not read", state: "running", entries: draft, ownerUnread: true, otherRuns: 1},
+			{name: "a cancelled run under a held driver lock", state: "cancelled", entries: draft, lockHeld: true},
+			{name: "a run whose entry is done", state: "running", entries: `{"id":0,"slug":"run","title":"R","kind":"task","status":"done"}`},
+			{name: "a run whose entry is gone", state: "running", entries: ""},
+			{name: "a beam run at Beam-Await", state: "running",
+				entries: `{"id":0,"slug":"run","title":"R","kind":"project","beam":true,"status":"running · Beam-Await"}`},
+			{name: "a run held at Finalize", state: "running",
+				entries: `{"id":0,"slug":"run","title":"R","kind":"task","status":"landing · Finalize"},` +
+					`{"id":1,"slug":"pawl","title":"P","kind":"action","holds":["run"]}`},
+			{name: "a run that reviews a branch", state: "running",
+				entries: `{"id":0,"slug":"run","title":"R","kind":"task","status":"draft","origin_branch":"hanf/login"}`},
+		} {
+			prime := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "main", AnchorRel: "."}
+			writeBoardHub(t, prime, "", `{"version":1,"entries":[`+tt.entries+`]}`)
+			parents := NewDobbyParents(prime)
+			parents.known["run"] = ""
+			filekit.Write(t, configengine.ConfigFile(fabriclayout.BoltDir(prime.HubPath), "beam"), dobbyengine.ConfigTemplate())
+			filekit.Write(t, shedrun.SeedFile(prime, "run"), `{"recipe":"batten","driver":"go"}`)
+			filekit.Write(t, shedrun.StatusFile(prime, "run"), `{"state":"`+tt.state+`","current_producer":"Run-Shed"}`)
+			if tt.lockHeld {
+				holdLock(t, shedrun.DriverLock(prime, "run"))
+			}
+			if tt.lockUnread {
+				if err := os.MkdirAll(shedrun.DriverLock(prime, "run"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.ownerUnread {
+				parents.known["run"] = "ghost"
+				ghost, err := lymcwd.NamedWorktree(prime.HubPath, "ghost")
+				if err != nil {
+					t.Fatal(err)
+				}
+				filekit.Write(t, fabricengine.OriginRecordPathFor(ghost, "ghost"), "{not json")
+			}
+
+			got, err := HubSlots(prime, dobbyengine.Geometry{BoardDir: fabriclayout.BoardDir(prime.HubPath), Slug: "a-beam"}, parents)
+
+			if want := (dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: tt.otherRuns}); err != nil || got != want {
+				t.Errorf("HubSlots() over %s = (%+v, %v); want (%+v, nil)", tt.name, got, err, want)
 			}
 		}
 	})

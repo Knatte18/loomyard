@@ -466,9 +466,9 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 	t.Run("a pawl run takes no slot until its landing hold stands", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name      string
-			noSlot    bool
-			wantStart int
+			name          string
+			waitsOnOthers bool
+			wantStart     int
 		}{
 			{"WithoutItsHoldItLeavesTheSlotFree", true, 1},
 			{"WithItsHoldItFillsTheSlot", false, 0},
@@ -477,7 +477,7 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				pawl := runningRun("pawl")
-				pawl.NoSlot = tt.noSlot
+				pawl.WaitsOnOthers = tt.waitsOnOthers
 				h := newPassHarness(t, pawl)
 				h.fake.maxRuns = 1
 				h.fake.tasks = []TaskView{readyTask("a")}
@@ -958,7 +958,7 @@ func heldTask(slug, dep string) TaskView {
 func parkedAheadRun(slug string) RunView {
 	run := runningRun(slug)
 	run.Run, run.Verdict = runfsm.Parked, waitVerdict(runfsm.ReasonParked)
-	run.NoSlot, run.DependencyPending, run.AheadMarked = true, true, true
+	run.DependencyPending, run.AheadMarked = true, true
 	return run
 }
 

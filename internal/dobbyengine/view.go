@@ -162,11 +162,6 @@ func BuildView(in ViewInput) View {
 		RunsFrom: in.RunsFrom, RunsListedAt: in.RunsListedAt,
 		Alive: in.Alive, MaxRuns: in.Config.MaxRuns, Runs: []ViewRun{}, Waiting: []WaitingTask{}, CatchUp: in.Record.CatchUp,
 	}
-	// A done run whose driver lock is held has a pass in flight, which keeps it in the scheduler's list and so in its slot count.
-	// A reader outside the dobby's process cannot tell the dobby's own pass from a hand-run driver, so the count is the closest the held lock gives.
-	slotRuns := slices.DeleteFunc(slices.Clone(in.Runs), func(run RunView) bool {
-		return run.State == runStateCancelled || run.State == runStateDone && !run.DriverLockHeld
-	})
 	listed := slices.Clone(in.Runs)
 	slices.SortFunc(listed, func(a, b RunView) int { return strings.Compare(a.Slug, b.Slug) })
 	for _, run := range listed {
@@ -194,7 +189,8 @@ func BuildView(in ViewInput) View {
 	}
 
 	// The driver locks the run views carry stand in for the dobby's own passes in flight, which no reader outside it sees.
-	taken := slotsTaken(slotRuns, in.Record, func(string) bool { return false })
+	// Such a reader cannot tell the dobby's own pass from a hand-run driver, so the count is the closest a held lock gives.
+	taken := slotsTaken(in.Runs, in.Record, func(string) bool { return false })
 	slots := in.Config.MaxRuns - taken
 	hubSlots := 0
 	if in.Hub != nil {

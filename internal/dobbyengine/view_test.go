@@ -208,7 +208,7 @@ func TestBuildView(t *testing.T) {
 			name: "APawlRunWithoutItsHoldTakesNoSlotAndWithItTakesOne",
 			mutate: func(in *ViewInput) {
 				waiting, holding := runningRun("waiting"), runningRun("holding")
-				waiting.NoSlot = true
+				waiting.WaitsOnOthers = true
 				in.Runs = []RunView{waiting, holding}
 				in.Tasks = []TaskView{readyTask("first"), readyTask("second")}
 			},

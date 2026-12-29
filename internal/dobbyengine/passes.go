@@ -117,10 +117,10 @@ type RunView struct {
 	// The dobby lifts such an entry itself when it has no hold reason.
 	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
 	Held bool
-	// NoSlot reports whether the run takes no slot under beam.max_runs:
-	// a pawl run whose landing hold does not stand, a parked run whose entry has a dependency pending, a review's run,
-	// or a run at Finalize whose landing an action holds.
-	NoSlot bool
+	// WaitsOnOthers reports whether the run stands at a row where it only waits on other entries:
+	// a pawl run whose landing hold does not stand, or a run at Finalize whose landing an action holds.
+	// Its JSON key is the one a saved listing of another build may carry for such a run.
+	WaitsOnOthers bool `json:"NoSlot"`
 	// Review reports whether the run's board entry names a branch on origin that the run reviews.
 	Review bool
 	// EntryEnded reports whether the run's board entry is done or gone from the board, whatever batten's state says.

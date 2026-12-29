@@ -1,6 +1,6 @@
 // dobbyreading_test.go pins what is read from the parent worktree's dobby:
 // its pid, its recorded sleeps and the shared awake clock;
-// the task views read from the board; and which runs take no slot.
+// the task views read from the board; and which runs only wait on other entries.
 
 package battencli
 
@@ -437,7 +437,7 @@ func TestDobbyTasks_PlanAhead(t *testing.T) {
 	}
 }
 
-func TestRunTakesNoSlot(t *testing.T) {
+func TestWaitsOnOthers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -468,8 +468,8 @@ func TestRunTakesNoSlot(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := runTakesNoSlot(entries, tt.task); got != tt.want {
-				t.Errorf("runTakesNoSlot(%+v) = %v; want %v", tt.task, got, tt.want)
+			if got := waitsOnOthers(entries, tt.task); got != tt.want {
+				t.Errorf("waitsOnOthers(%+v) = %v; want %v", tt.task, got, tt.want)
 			}
 		})
 	}

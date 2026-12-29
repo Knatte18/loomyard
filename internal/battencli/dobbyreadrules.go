@@ -1,5 +1,5 @@
 // dobbyreadrules.go holds the pure rules of what a dobby's run listing reads off a run:
-// whether its child drives, whether it takes a slot and whether a reading of it still stands.
+// whether its child drives, whether an action holds its landing and whether a reading of it still stands.
 
 package battencli
 
@@ -27,28 +27,6 @@ type driveFacts struct {
 // and the run is owed no batten pass.
 func childDrives(f driveFacts) bool {
 	return f.running && f.childRunning && (f.lockHeld || f.driverLive) && f.watchesNothing
-}
-
-// hubSlotFacts is what was read of a run of another worktree before judging whether it holds a hub slot.
-// A fact left unread is false.
-type hubSlotFacts struct {
-	// precheck is what the run's board entry and state alone say.
-	precheck slotPrecheck
-	// driverLockHeld reports that the run's driver lock read as held.
-	driverLockHeld bool
-	// ownedHere reports that the run's owner read and is not another machine.
-	ownedHere bool
-	// parkedFree reports that the run is parked holding no slot.
-	parkedFree bool
-}
-
-// countsInHubSlots reports whether a run counts against the hub's cap on runs in flight.
-func countsInHubSlots(f hubSlotFacts) bool {
-	switch {
-	case f.precheck == slotPrecheckLeavesOut, f.precheck == slotPrecheckNeedsDriverLock && !f.driverLockHeld:
-		return false
-	}
-	return f.ownedHere && !f.parkedFree
 }
 
 // landingHeld reports whether the run behind task stands at Finalize while an action of entries holds its landing.

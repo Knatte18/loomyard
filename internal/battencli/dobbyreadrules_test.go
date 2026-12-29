@@ -37,27 +37,6 @@ func TestDobbyReadRules(t *testing.T) {
 		}
 	})
 
-	t.Run("countsInHubSlots", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name  string
-			facts hubSlotFacts
-			want  bool
-		}{
-			{"AnotherDobbysRun", hubSlotFacts{precheck: slotPrecheckOpen, ownedHere: true}, true},
-			{"ADoneRunHoldingItsDriverLock", hubSlotFacts{precheck: slotPrecheckNeedsDriverLock, driverLockHeld: true, ownedHere: true}, true},
-			{"ADoneRunWhoseLockIsFree", hubSlotFacts{precheck: slotPrecheckNeedsDriverLock, ownedHere: true}, false},
-			{"AnOwnerElsewhereOrUnread", hubSlotFacts{precheck: slotPrecheckOpen}, false},
-			{"ARunItsEntryLeavesOut", hubSlotFacts{precheck: slotPrecheckLeavesOut, ownedHere: true}, false},
-			{"AParkedRunHoldingNoSlot", hubSlotFacts{precheck: slotPrecheckOpen, ownedHere: true, parkedFree: true}, false},
-		}
-		for _, tt := range tests {
-			if got := countsInHubSlots(tt.facts); got != tt.want {
-				t.Errorf("%s: countsInHubSlots(%+v) = %t; want %t", tt.name, tt.facts, got, tt.want)
-			}
-		}
-	})
-
 	t.Run("statusSteady", func(t *testing.T) {
 		t.Parallel()
 		written := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
