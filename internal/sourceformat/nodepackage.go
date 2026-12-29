@@ -25,7 +25,9 @@ type nodeFormatter struct {
 // nodeFormatters are the formatters the node-package kind runs, the first the manifest declares winning.
 var nodeFormatters = []nodeFormatter{
 	{pkg: "prettier", program: filepath.Join("node_modules", ".bin", "prettier"), args: []string{"--write"}},
-	{pkg: "@biomejs/biome", program: filepath.Join("node_modules", ".bin", "biome"), args: []string{"format", "--write"}},
+	// Biome fails when the project's config excludes every file named to it, unless told otherwise.
+	// Biome 1.5 and earlier, told so, also exits zero for a file it cannot parse, so such a file gets no note.
+	{pkg: "@biomejs/biome", program: filepath.Join("node_modules", ".bin", "biome"), args: []string{"format", "--write", "--no-errors-on-unmatched"}},
 }
 
 // nodeManifest holds the package lists of a package manifest that declare a formatter.

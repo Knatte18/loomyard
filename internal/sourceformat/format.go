@@ -50,7 +50,8 @@ type toolRun struct {
 	// args come before the files.
 	args  []string
 	files []string
-	// throughStdin makes the program run once per file, on the file's text on standard input, with no file argument.
+	// throughStdin makes the program format each file from its text on standard input.
+	// A file it would change is then checked by name.
 	throughStdin bool
 }
 

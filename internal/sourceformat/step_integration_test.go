@@ -149,8 +149,8 @@ func TestStepRun(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
 				t.Fatalf("MkdirAll: %v", err)
 			}
-			// The stand-in rewrites the files it is given after its `format` argument.
-			if err := os.WriteFile(program, []byte("#!/bin/sh\nshift\nfor file in \"$@\"; do echo 'x = 1' > \"$file\"; done\n"), 0o755); err != nil {
+			// The stand-in rewrites the files it is given after its `format --force-exclude` arguments.
+			if err := os.WriteFile(program, []byte("#!/bin/sh\nshift 2\nfor file in \"$@\"; do echo 'x = 1' > \"$file\"; done\n"), 0o755); err != nil {
 				t.Fatalf("WriteFile: %v", err)
 			}
 			if err := os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), []byte(".venv/\n"), 0o644); err != nil {

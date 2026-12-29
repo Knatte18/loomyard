@@ -136,11 +136,13 @@ Once the gates of a run's row that writes code have passed,
 lym runs `rustfmt` from PATH over the `.rs` files the task branch changed and commits the rewrite.
 Run on files alone, rustfmt parses them as the 2015 edition,
 so lym passes `--edition` per crate.
-It runs `rustfmt` once per file, on the file's text, from the file's directory.
+It runs `rustfmt` on each file's text, from the file's directory,
+and checks by name a file that run would change.
 A file's edition is the one the nearest `Cargo.toml` above it names in its `[package]` table;
 a package that sets `edition.workspace = true` takes the one in the root manifest's `[workspace.package]` table.
 A manifest that names none leaves the edition to rustfmt and the repository's `rustfmt.toml`.
 The modules a changed file declares are left alone.
+A file in rustfmt's `ignore` list is left alone where rustfmt applies the list, which only a nightly does.
 A machine with no `rustfmt` on PATH formats no Rust file, and the step names the skip.
 
 ## Inert paths and gate keys

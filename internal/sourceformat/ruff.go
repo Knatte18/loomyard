@@ -42,7 +42,8 @@ func ruffRuns(root string, files []string) (runs []toolRun, skips []toolSkip) {
 		}
 		at := slices.IndexFunc(runs, func(run toolRun) bool { return run.program == program })
 		if at < 0 {
-			runs = append(runs, toolRun{program: program, args: []string{"format"}})
+			// ruff formats a file named to it even when the project's config excludes the file, unless told otherwise.
+			runs = append(runs, toolRun{program: program, args: []string{"format", "--force-exclude"}})
 			at = len(runs) - 1
 		}
 		runs[at].files = append(runs[at].files, file)

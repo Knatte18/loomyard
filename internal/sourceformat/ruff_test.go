@@ -99,7 +99,7 @@ func TestRuffRuns(t *testing.T) {
 				if want.program != "" {
 					program = filepath.Join(root, filepath.FromSlash(want.program))
 				}
-				wantRuns = append(wantRuns, toolRun{program: program, args: []string{"format"}, files: want.files})
+				wantRuns = append(wantRuns, toolRun{program: program, args: []string{"format", "--force-exclude"}, files: want.files})
 			}
 
 			runs, skips := ruffRuns(root, tt.files)

@@ -55,6 +55,7 @@ func rustfmtRuns(root string, files []string) ([]toolRun, []toolSkip) {
 
 // formatThroughStdin rewrites each file of run, a slash path under root,
 // to what run's program writes when it reads the file's text in the file's directory.
+// A file the program would not change when named to it is left as it was.
 // It returns a note per file it left as it was because the program or the write failed.
 func formatThroughStdin(ctx context.Context, root, language string, run toolRun) []string {
 	var notes []string
@@ -69,6 +70,7 @@ func formatThroughStdin(ctx context.Context, root, language string, run toolRun)
 
 // formatFileThroughStdin rewrites the file at full to what run's program writes when it reads the file's text.
 // The file is left as it was unless the program exits zero within the time limit.
+// It is also left as it was when the program would not change the file named to it.
 func formatFileThroughStdin(ctx context.Context, full string, run toolRun) error {
 	info, err := os.Stat(full)
 	if err != nil {
@@ -81,22 +83,40 @@ func formatFileThroughStdin(ctx context.Context, full string, run toolRun) error
 	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	var formatted, complaints bytes.Buffer
-	cmd := exec.CommandContext(ctx, run.program, run.args...)
-	// The program looks for its config from its working directory, so a nested one applies.
-	cmd.Dir = filepath.Dir(full)
-	// A program on PATH can be a proxy whose child holds the pipes open after the timeout has killed the proxy.
-	cmd.WaitDelay = time.Second
+	cmd := commandInDirOf(ctx, full, run.program, run.args)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(source), &formatted, &complaints
-	logger.Info("sourceformat: running a program over a source file's text", "program", run.program)
-	err = cmd.Run()
-	logger.Info("sourceformat: the program ended", "program", run.program, "exitCode", cmd.ProcessState.ExitCode())
-	if err != nil {
+	if err := runLogged(cmd, run.program); err != nil {
 		return fmt.Errorf("%w: %s", err, outputTail(complaints.Bytes()))
 	}
 	if bytes.Equal(formatted.Bytes(), source) {
 		return nil
 	}
+	// rustfmt applies its `ignore` list only to a file named to it, never to text on its input,
+	// so a second run checks the file by name: it exits zero for a file it would not change.
+	// It skips the modules the file declares, which it would look up as if the file were a crate's root.
+	checkArgs := append(slices.Clone(run.args), "--config", "skip_children=true", "--check", "-l", filepath.Base(full))
+	if runLogged(commandInDirOf(ctx, full, run.program, checkArgs), run.program) == nil {
+		return nil
+	}
 	return os.WriteFile(full, formatted.Bytes(), info.Mode().Perm())
+}
+
+// commandInDirOf returns a command that runs program with args in full's directory and ends when ctx is done.
+func commandInDirOf(ctx context.Context, full, program string, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, program, args...)
+	// The program looks for its config from its working directory, so a nested one applies.
+	cmd.Dir = filepath.Dir(full)
+	// A program on PATH can be a proxy whose child holds the pipes open after the timeout has killed the proxy.
+	cmd.WaitDelay = time.Second
+	return cmd
+}
+
+// runLogged runs cmd, logs its start and exit code under the name program, and returns the run's error.
+func runLogged(cmd *exec.Cmd, program string) error {
+	logger.Info("sourceformat: running a program over a source file's text", "program", program)
+	err := cmd.Run()
+	logger.Info("sourceformat: the program ended", "program", program, "exitCode", cmd.ProcessState.ExitCode())
+	return err
 }
 
 // rustfmtEditionRuns groups the slash paths files under root by their crate's edition, one run per edition.

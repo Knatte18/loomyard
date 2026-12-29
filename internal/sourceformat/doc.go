@@ -22,6 +22,12 @@
 // A program comes from the worktree's own environments or from PATH, as its kind says; nothing is downloaded.
 // `dotnet` and `rustfmt` always come from PATH.
 // The repository's own formatter config decides the style.
+// A file that the project's ruff, prettier or Biome config excludes is left alone.
+// prettier and Biome run from the worktree root.
+// So prettier's exclusions are those of the `.prettierignore` there, and Biome 1's those of the config there.
+// Biome 2 also applies a nested config, and ruff applies the config nearest each file.
+// A file in rustfmt's `ignore` list is left alone where rustfmt applies the list, which only a nightly does.
+// So is a C# file that an `.editorconfig` marks as generated code.
 // A file of any language under a `testdata` directory is a fixture a test reads, so it is never rewritten.
 // A missing program skips the files it would format, and the outcome names the skip.
 // A program that fails leaves its files as it left them and adds a note; formatting never fails its caller.
