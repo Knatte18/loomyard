@@ -702,7 +702,7 @@ func (d *daemon) warnSlackReach(ctx context.Context, watched []string, warned bo
 		return
 	}
 	if len(watched) == 0 {
-		if warned && len(d.runs) == 0 {
+		if warned && len(d.knownRuns()) == 0 {
 			d.saveSlackReachWarned(false)
 		}
 		return

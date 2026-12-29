@@ -29,6 +29,7 @@ var dobbyengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/friction",
 	"github.com/Knatte18/loomyard/internal/frictionengine",
 	"github.com/Knatte18/loomyard/internal/gateslot",
+	"github.com/Knatte18/loomyard/internal/gitexec",
 	"github.com/Knatte18/loomyard/internal/hubevents",
 	"github.com/Knatte18/loomyard/internal/intakeagent",
 	"github.com/Knatte18/loomyard/internal/lock",

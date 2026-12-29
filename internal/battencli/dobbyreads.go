@@ -132,6 +132,7 @@ var unreadableLandingParent logger.EpisodeSet
 
 // unreadableRunRecords keeps one failure episode per run a listing leaves out because it cannot judge the run:
 // its pair, records, act inputs or child status do not read, or the child status keeps being written.
+// It serves a run listed as unread too.
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableRunRecords logger.EpisodeSet
 
@@ -267,8 +268,11 @@ type runActs struct {
 // It carries whether the registry reads its owner as another machine and whether a Bolt hold holds it.
 // It carries whether this machine's hand-over mark names it and still holds.
 // A mark from before this machine took the run back is removed.
-// A mark that cannot be compared or removed holds, with one Warn per episode,
-// and a mark that does not read fails the call.
+// A mark that cannot be compared or removed holds, with one Warn per episode.
+// A run stays in the call, with one Warn per episode, when one of these does not read:
+// its locks, status time, cancel, child recipe, worktree path or hand-over mark.
+// Its view then carries in Unread the error, which names the file, beside what was read before it.
+// Nothing is done to its pair.
 // It carries whether a driver of the run waits out a network failure, or died while it did;
 // a wait that does not read leaves the run not waiting, with one Warn per episode.
 // A paused run also carries whether its work already reached its parent, by the child's status in the task worktree.
@@ -318,7 +322,6 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			unreadableRunRecords.Fail(slug, "battencli: a run does not read and is left out of this tick", "slug", slug, "error", err)
 			continue
 		}
-		unreadableRunRecords.Recover(slug, "battencli: a run reads again", "slug", slug)
 		records, inputs, reading, verdict := judged.records, judged.inputs, judged.reading, judged.verdict
 		view.Run, view.Verdict, view.ChildStatusModified = reading.State, verdict, judged.childModified
 		if onBoard {
@@ -326,102 +329,20 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			view.AheadMarked = len(entry.AheadOf) > 0
 			view.Dossier = boardengine.IsDossier(entry.Kind, entry.Labels)
 		}
-		reachedParent := false
+		// A parked run that waits on a dependency takes no slot, whether or not the rest of it reads.
+		view.NoSlot = view.NoSlot || view.Run == runfsm.Parked && view.DependencyPending
 		view.PairKept, view.KeptSince = reading.PairKept, keptSince(reading, records.Batten)
 		view.OwnedElsewhere, view.BoltHeld = inputs.OwnedElsewhere, inputs.Held
-		reads := []func() error{
-			// The loop lock is read before the status time, so a free lock means that time holds the loop's last write.
-			func() (err error) { view.LoopLockHeld, err = lock.Held(shedrun.LoopLock(prime, slug)); return },
-			func() (err error) { view.StatusModified, err = modTimeOf(shedrun.StatusFile(prime, slug)); return },
-			func() error {
-				reading, err := readCancelMarker(prime, slug)
-				view.CancelMarker = reading.Present
-				return err
-			},
-			func() (err error) { view.DriverLockHeld, err = lock.Held(shedrun.DriverLock(prime, slug)); return },
-			func() (err error) {
-				if view.Run != runfsm.Parked {
-					return nil
-				}
-				view.ChildDriverLockHeld, err = lock.Held(shedrun.DriverLock(pair, shedrun.SelfRunID))
-				return
-			},
-			func() error {
-				driving, err := childDriving(prime, view.Run, records, parentLocks, pair, slug, now)
-				if err != nil {
-					unreadableChildDriving.Fail(slug, "battencli: whether a running run's child drives is unreadable, so it keeps its probe passes", "slug", slug, "error", err)
-					return nil
-				}
-				unreadableChildDriving.Recover(slug, "battencli: whether a running run's child drives reads again", "slug", slug)
-				view.ChildDriving = driving
-				return nil
-			},
-			func() error {
-				quiet, err := childHaltQuiet(prime, view.Run, records, judged.childModified, parentLocks, pair, slug, now)
-				if err != nil {
-					unreadableChildHalt.Fail(slug, "battencli: whether a halted run's child halt is quiet is unreadable, so it keeps its probe passes", "slug", slug, "error", err)
-					return nil
-				}
-				unreadableChildHalt.Recover(slug, "battencli: whether a halted run's child halt is quiet reads again", "slug", slug)
-				view.ChildHaltQuiet = quiet
-				return nil
-			},
-			func() error {
-				recipe, err := shedrun.ReadChildRecipe(prime, slug)
-				view.Motif = recipe == shedrun.RecipeMotif
-				return err
-			},
-			func() (err error) { view.PairPresent, err = markerExists(pair.WorktreePath()); return },
-			func() error {
-				stands, err := handOverMarkStands(pair, slug, prime.HubPath, acts == nil)
-				if err != nil && !stands {
-					return err
-				}
-				view.HandOverMarked = stands
-				if err != nil {
-					unjudgedHandOverMark.Fail(slug, "battencli: a run's hand-over mark cannot be compared with its takeover entry or removed, so the mark stands", "slug", slug, "error", err)
-					return nil
-				}
-				unjudgedHandOverMark.Recover(slug, "battencli: a run's hand-over mark is judged again", "slug", slug)
-				return nil
-			},
-			func() error {
-				if !view.Landed {
-					return nil
-				}
-				landed, err := shedrun.ReadLandedCommit(prime, slug)
-				if err != nil {
-					logger.Warn("battencli: a landed run's landing commit is unreadable and stays unknown", "slug", slug, "error", err)
-					return nil
-				}
-				view.LandingCommit, view.EmptyLanding = landed.Commit, landed.EmptyDiff
-				if landed.EmptyDiff {
-					view.ChangeDescription = filepath.ToSlash(filepath.Join(loomengine.LandingDirRel(), summaryparser.FileName))
-				}
-				return nil
-			},
-			func() error {
-				if run.status.State != shedengine.StatePaused {
-					unreadableReachedParent.Recover(slug, "battencli: the run left paused, so whether its work reached its parent is no longer read", "slug", slug)
-					return nil
-				}
-				reached, err := hubChildReachedParent(prime, slug)(run.status, true)
-				if err != nil {
-					unreadableReachedParent.Fail(slug, "battencli: whether a paused run's work reached its parent is unreadable, so the run stays paused", "slug", slug, "error", err)
-					return nil
-				}
-				unreadableReachedParent.Recover(slug, "battencli: whether a paused run's work reached its parent reads again", "slug", slug)
-				reachedParent = reached
-				return nil
-			},
+		if err := readRunMarks(&view, prime, pair, acts == nil); err != nil {
+			unreadableRunRecords.Fail(slug, "battencli: a run does not read and is listed as unread", "slug", slug, "error", err)
+			view.Unread = err.Error()
+			views = append(views, view)
+			continue
 		}
-		for _, read := range reads {
-			if err := read(); err != nil {
-				return nil, fmt.Errorf("read the run %s: %w", slug, err)
-			}
-		}
-		noSlot, reached := runViewFlags(view.Run == runfsm.Parked, view.DependencyPending, run.status.State == shedengine.StatePaused, reachedParent)
-		view.NoSlot, view.ReachedParent = view.NoSlot || noSlot, reached
+		unreadableRunRecords.Recover(slug, "battencli: a run reads again", "slug", slug)
+		readChildActivity(&view, prime, pair, judged, parentLocks, now)
+		readLanding(&view, prime)
+		view.ReachedParent = readReachedParent(prime, run)
 		if err := readRunWait(&view, prime, pair); err != nil {
 			unreadableRunWait.Fail(slug, "battencli: a run's network wait is unreadable and the run reads as not waiting", "slug", slug, "error", err)
 		} else {
@@ -449,6 +370,116 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// readRunMarks records on view the locks, the status time and the marks of its run, whose pair is pair.
+// The dobby must know each of them before it acts on the run.
+// The first that does not read is returned as an error naming its file.
+// readOnly leaves a stale hand-over mark in place.
+func readRunMarks(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readOnly bool) error {
+	slug := view.Slug
+	reads := []struct {
+		path string
+		read func(path string) error
+	}{
+		// The loop lock is read before the status time, so a free lock means that time holds the loop's last write.
+		{shedrun.LoopLock(prime, slug), func(path string) (err error) { view.LoopLockHeld, err = lock.Held(path); return }},
+		{shedrun.StatusFile(prime, slug), func(path string) (err error) { view.StatusModified, err = modTimeOf(path); return }},
+		{shedrun.StatusFile(prime, slug), func(string) error {
+			reading, err := readCancelMarker(prime, slug)
+			view.CancelMarker = reading.Present
+			return err
+		}},
+		{shedrun.DriverLock(prime, slug), func(path string) (err error) { view.DriverLockHeld, err = lock.Held(path); return }},
+		{shedrun.DriverLock(pair, shedrun.SelfRunID), func(path string) (err error) {
+			if view.Run == runfsm.Parked {
+				view.ChildDriverLockHeld, err = lock.Held(path)
+			}
+			return
+		}},
+		{shedrun.ChildRecipeFile(prime, slug), func(string) error {
+			recipe, err := shedrun.ReadChildRecipe(prime, slug)
+			view.Motif = recipe == shedrun.RecipeMotif
+			return err
+		}},
+		{pair.WorktreePath(), func(path string) (err error) { view.PairPresent, err = markerExists(path); return }},
+		{fabriclayout.HandOverMarkPath(prime.HubPath, slug), func(string) error { return readHandOverMark(view, prime, pair, readOnly) }},
+	}
+	for _, r := range reads {
+		if err := r.read(r.path); err != nil {
+			return fmt.Errorf("read %s: %w", r.path, err)
+		}
+	}
+	return nil
+}
+
+// readHandOverMark records on view whether this machine's hand-over mark of its run, whose pair is pair, still holds.
+// A mark that cannot be judged or removed holds, with one Warn per episode, and one that does not read is an error.
+func readHandOverMark(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readOnly bool) error {
+	stands, err := handOverMarkStands(pair, view.Slug, prime.HubPath, readOnly)
+	if err != nil && !stands {
+		return err
+	}
+	view.HandOverMarked = stands
+	if err != nil {
+		unjudgedHandOverMark.Fail(view.Slug, "battencli: a run's hand-over mark cannot be compared with its takeover entry or removed, so the mark stands", "slug", view.Slug, "error", err)
+		return nil
+	}
+	unjudgedHandOverMark.Recover(view.Slug, "battencli: a run's hand-over mark is judged again", "slug", view.Slug)
+	return nil
+}
+
+// readChildActivity records on view whether the child in pair of its run, judged as judged, drives or has a quiet halt.
+// A read that fails leaves the child not driving or its halt not quiet, with one Warn per episode.
+func readChildActivity(view *dobbyengine.RunView, prime, pair *lymcwd.Location, judged judgedRun, locks *parentlock.Store, now time.Time) {
+	slug := view.Slug
+	driving, err := childDriving(prime, view.Run, judged.records, locks, pair, slug, now)
+	if err != nil {
+		unreadableChildDriving.Fail(slug, "battencli: whether a running run's child drives is unreadable, so it keeps its probe passes", "slug", slug, "error", err)
+	} else {
+		unreadableChildDriving.Recover(slug, "battencli: whether a running run's child drives reads again", "slug", slug)
+		view.ChildDriving = driving
+	}
+	quiet, err := childHaltQuiet(prime, view.Run, judged.records, judged.childModified, locks, pair, slug, now)
+	if err != nil {
+		unreadableChildHalt.Fail(slug, "battencli: whether a halted run's child halt is quiet is unreadable, so it keeps its probe passes", "slug", slug, "error", err)
+		return
+	}
+	unreadableChildHalt.Recover(slug, "battencli: whether a halted run's child halt is quiet reads again", "slug", slug)
+	view.ChildHaltQuiet = quiet
+}
+
+// readLanding records on view what the landing of its run recorded, when the run landed.
+// A record that does not read leaves the landing commit empty, with a Warn.
+func readLanding(view *dobbyengine.RunView, prime *lymcwd.Location) {
+	if !view.Landed {
+		return
+	}
+	landed, err := shedrun.ReadLandedCommit(prime, view.Slug)
+	if err != nil {
+		logger.Warn("battencli: a landed run's landing commit is unreadable and stays unknown", "slug", view.Slug, "error", err)
+		return
+	}
+	view.LandingCommit, view.EmptyLanding = landed.Commit, landed.EmptyDiff
+	if landed.EmptyDiff {
+		view.ChangeDescription = filepath.ToSlash(filepath.Join(loomengine.LandingDirRel(), summaryparser.FileName))
+	}
+}
+
+// readReachedParent reports whether the work of run, when paused, already reached its parent.
+// A read that fails reports false, with one Warn per episode.
+func readReachedParent(prime *lymcwd.Location, run dobbyRun) bool {
+	if run.status.State != shedengine.StatePaused {
+		unreadableReachedParent.Recover(run.slug, "battencli: the run left paused, so whether its work reached its parent is no longer read", "slug", run.slug)
+		return false
+	}
+	reached, err := hubChildReachedParent(prime, run.slug)(run.status, true)
+	if err != nil {
+		unreadableReachedParent.Fail(run.slug, "battencli: whether a paused run's work reached its parent is unreadable, so the run stays paused", "slug", run.slug, "error", err)
+		return false
+	}
+	unreadableReachedParent.Recover(run.slug, "battencli: whether a paused run's work reached its parent reads again", "slug", run.slug)
+	return reached
 }
 
 // handOverMarkStands reports whether this machine's hand-over mark of slug's run, whose pair is pair, still holds.

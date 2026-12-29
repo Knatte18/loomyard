@@ -55,13 +55,21 @@ func (s LandNoticeState) read() bool {
 // The reading of beam.land_notice comes from Deps.LandNotice.
 // A failed read keeps the run's last reading and is logged once per episode.
 // A run past Land that was never read is read again at each tick, and its notice waits for a read to succeed.
+// The memory of a run set aside because its records do not read stays as it is.
 func (d *daemon) landNotices(ctx context.Context, now time.Time, runs []RunView) {
 	requests := d.readLandNoticeRequests(runs, d.unreadLandNoticeRuns(runs))
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		if s.LandNotices == nil {
 			s.LandNotices = map[string]LandNoticeState{}
 		}
+		kept := map[string]LandNoticeState{}
+		for _, run := range d.unreadRuns {
+			if note, remembered := s.LandNotices[run.Slug]; remembered {
+				kept[run.Slug] = note
+			}
+		}
 		rememberRuns(s.LandNotices, runs, requests)
+		maps.Copy(s.LandNotices, kept)
 		return nil
 	})
 	if err != nil {

@@ -21,7 +21,7 @@ func (note NoteView) judgedForGoal() bool {
 
 // nothingRuns reports whether this dobby has no start in flight and no run at work, as current last saw them.
 func (d *daemon) nothingRuns(current State) bool {
-	return len(d.flights) == 0 && !slices.ContainsFunc(d.runs, func(run RunView) bool { return atWork(run, current) })
+	return len(d.flights) == 0 && !slices.ContainsFunc(d.knownRuns(), func(run RunView) bool { return atWork(run, current) })
 }
 
 // tellSetupSteps tells the orch, once each, of the setup steps among notes that can be taken now.

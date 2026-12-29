@@ -163,6 +163,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // There it tells the orch what each new evaluation of a goal settled, and has the board file the next one that is due.
 // Starting runs the task's first pass, a full pass that claims it.
 // A slug with a pass in flight is never started twice.
+// Nor is a task whose first pass panicked or was given up started again in this process image.
 // The count covers the runs listed for this tick, halted and done ones included.
 // It leaves out runs recorded as owned elsewhere.
 // It leaves out pawl runs without their landing hold.
@@ -265,7 +266,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		if running >= cfg.MaxRuns && !pastMaxRuns {
 			break
 		}
-		if _, flying := d.flights[task.Slug]; flying || tried[task.Slug] {
+		if _, flying := d.flights[task.Slug]; flying || tried[task.Slug] || d.panickedHere[task.Slug] {
 			continue
 		}
 		// A task put ahead of the queue goes only while its project has no run going,
@@ -398,7 +399,7 @@ func (d *daemon) runGoing(slug string) bool {
 	if _, flying := d.flights[slug]; flying {
 		return true
 	}
-	return slices.ContainsFunc(d.runs, func(run RunView) bool {
+	return slices.ContainsFunc(d.knownRuns(), func(run RunView) bool {
 		return run.Slug == slug && !drivenNoFurther(run) && !run.EntryEnded
 	})
 }
@@ -536,7 +537,7 @@ func (d *daemon) noticeReadyBeamMembers(ctx context.Context, tasks []TaskView, r
 		}
 	}
 	listed := make(map[string]bool, len(d.runs))
-	for _, run := range d.runs {
+	for _, run := range d.knownRuns() {
 		listed[run.Slug] = true
 	}
 	for _, task := range tasks {
@@ -615,12 +616,14 @@ func (d *daemon) hubCapHolds(hub HubSlots, running int, now time.Time) bool {
 }
 
 // runsInFlight counts the runs this dobby drives that take a slot, including first passes that left no run yet.
+// A run that does not read takes the slot it would take if it did.
 func (d *daemon) runsInFlight(current State) int {
-	listed := make(map[string]bool, len(d.runs))
-	for _, run := range d.runs {
+	known := d.knownRuns()
+	listed := make(map[string]bool, len(known))
+	for _, run := range known {
 		listed[run.Slug] = true
 	}
-	count := slotsTaken(d.runs, current, func(slug string) bool {
+	count := slotsTaken(known, current, func(slug string) bool {
 		_, inFlight := d.flights[slug]
 		return inFlight
 	})
@@ -653,7 +656,7 @@ func slotsTaken(runs []RunView, record State, inFlight func(slug string) bool) i
 func (d *daemon) planAheadRuns(current State) int {
 	listed := make(map[string]bool, len(d.runs))
 	count := 0
-	for _, run := range d.runs {
+	for _, run := range d.knownRuns() {
 		listed[run.Slug] = true
 		if countsAhead(run, current) {
 			count++
@@ -780,6 +783,7 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 // Nor is a pass whose task the board reads as held by a goal once it exits:
 // its start record is cleared with no notice, since that hold is told on its own.
 // Any other exit that left no status file is a refused start.
+// A panicked or given-up one is not retried in this process image.
 func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.Time) {
 	claimed, err := d.deps.StatusExists(slug)
 	if err != nil {

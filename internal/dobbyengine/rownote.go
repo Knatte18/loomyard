@@ -20,6 +20,7 @@ type RowNoteState struct {
 }
 
 // rowNotes brings the row notes in line with the listed runs, given the recorded ones by slug.
+// The note of a run that does not read stands as recorded.
 func (d *daemon) rowNotes(ctx context.Context, recorded map[string]RowNoteState) {
 	seams := d.deps.WaitReminders
 	if seams.FileNote == nil || seams.CloseNote == nil {
@@ -29,6 +30,9 @@ func (d *daemon) rowNotes(ctx context.Context, recorded map[string]RowNoteState)
 	for _, run := range d.runs {
 		listed[run.Slug] = true
 		d.rowNote(ctx, run, recorded[run.Slug])
+	}
+	for _, run := range d.unreadRuns {
+		listed[run.Slug] = true
 	}
 	for _, slug := range slices.Sorted(maps.Keys(recorded)) {
 		if !listed[slug] {

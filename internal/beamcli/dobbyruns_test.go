@@ -366,14 +366,28 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 		}
 	})
 
-	t.Run("UnreadableChildRecipeFailsTheWholeListing", func(t *testing.T) {
-		if err := os.MkdirAll(shedrun.ChildRecipeFile(prime, "ahead"), 0o755); err != nil {
+	t.Run("UnreadableChildRecipeMarksOnlyItsOwnRunUnread", func(t *testing.T) {
+		before, err := listRuns()
+		if err != nil {
+			t.Fatalf("DobbyRuns() = _, %v; want nil", err)
+		}
+		recipe := shedrun.ChildRecipeFile(prime, "ahead")
+		if err := os.MkdirAll(recipe, 0o755); err != nil {
 			t.Fatalf("make the child-recipe path a directory: %v", err)
 		}
 
 		views, err := listRuns()
-		if err == nil || !strings.Contains(err.Error(), "read the run ahead") {
-			t.Errorf("DobbyRuns() with an unreadable child recipe = %v, %v; want an error naming the run ahead", views, err)
+		if err != nil || len(views) != len(before) {
+			t.Fatalf("DobbyRuns() with an unreadable child recipe = %d runs, %v; want all %d", len(views), err, len(before))
+		}
+		for _, view := range views {
+			if view.Slug == "ahead" {
+				if !strings.Contains(view.Unread, recipe) {
+					t.Errorf("DobbyRuns() ahead Unread = %q; want it to name %s", view.Unread, recipe)
+				}
+			} else if view.Unread != "" {
+				t.Errorf("DobbyRuns() %s Unread = %q; want none", view.Slug, view.Unread)
+			}
 		}
 	})
 }

@@ -136,7 +136,7 @@ func (d *daemon) standsStill(project TaskView, tasks []TaskView, current State, 
 		}
 	}
 	listed := map[string]bool{}
-	for _, run := range d.runs {
+	for _, run := range d.knownRuns() {
 		listed[run.Slug] = true
 		if !waiting[run.Slug] && standsUnder(projectOf, run.Slug, project.Slug) && atWork(run, current) {
 			return false, nil
@@ -183,7 +183,7 @@ func (d *daemon) beamsWaitingOnMembers(tasks []TaskView, current State) map[stri
 		}
 	}
 	var driven []string
-	for _, run := range d.runs {
+	for _, run := range d.knownRuns() {
 		if run.NoSlot && projects[run.Slug] && atWork(run, current) {
 			driven = append(driven, run.Slug)
 		}
@@ -283,7 +283,7 @@ func (d *daemon) standstillLine(slug string, tasks []TaskView, current State, st
 	projectOf := memberProjects(tasks)
 	waiting := d.beamsWaitingOnMembers(tasks, current)
 	var stopped []string
-	for _, run := range d.runs {
+	for _, run := range d.knownRuns() {
 		if !waiting[run.Slug] && standsUnder(projectOf, run.Slug, slug) && !drivenNoFurther(run) && !run.EntryEnded {
 			stopped = append(stopped, run.Slug)
 		}

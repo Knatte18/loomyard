@@ -64,7 +64,7 @@ func (d *daemon) trackOperatorPosts(now time.Time, current State) map[string][]O
 		return recorded
 	}
 	listed := map[string]RunView{}
-	for _, run := range d.runs {
+	for _, run := range d.knownRuns() {
 		listed[run.Slug] = run
 	}
 	posts := map[string][]OperatorPost{}

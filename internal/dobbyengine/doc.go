@@ -42,9 +42,13 @@
 //     A failed step logs once per episode and keeps the dobby up to retry.
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
+//   - No remote call sleeps the machine's wait on a host while the loop works between two sleeps of its own.
+//     Such a call is refused, and a later probe or catch-up tries again.
+//     A pass in flight runs in the same process, so its calls are refused too meanwhile.
 //   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight, holding new passes.
 //     A hold lasts a fixed bound at most, then passes start again; a further deploy or failed stat restarts the bound.
-//   - A pass that exits PassExitPanicked owes a re-exec once no pass is in flight; no pass starts while one is tried.
+//   - A pass that exits PassExitPanicked owes a re-exec once no pass is in flight, holding new passes to the same bound.
+//     The panicked run stays halted past it, and a task whose first pass panicked is not started again before the re-exec.
 //   - A pass still in flight after a fixed limit is given up with PassExitOverdue and then handled as a panicked one.
 //     The limit counts awake time alone and starts again after a pause over the run or a network wait.
 //     Every tick judges it, a held one included, but one under a standing anchor change.
@@ -59,10 +63,13 @@
 //   - Each tick lists the runs whose parent worktree is this dobby's, from the prime's local batten status files.
 //     It never reads the board for this, so a run whose task Land pruned is still driven through its teardown.
 //   - A probe tick reads every run, and so does a tick that owes every run a full pass,
-//     one after a tick that held its scheduling, failed to list or left out a run it had listed,
+//     one after a tick that held its scheduling, failed to list, left out a run it had listed
+//     or listed one that does not read,
 //     and one after a change of `board.json`, the pause records, the hibernate request or the runs directory.
 //     Any other tick reads again only the runs whose status files, batten's or the child's, changed or whose pass exited.
 //     A change the watch does not see, such as a ref a fetch moved, reaches an unchanged run at the next probe tick.
+//   - A listed run with RunView.Unread set is left alone: it gets no pass, and one notice per episode names its file.
+//     It keeps its state entry and its slot, and the tick goes on with the other runs.
 //   - Each listing is written to the Listing record at Geometry.ListingPath when it differs from the one last written,
 //     stamped with the tick's time.
 //     The record stands for a live dobby's runs only while its PID and start ticks name the process
@@ -494,6 +501,8 @@
 //     they rename halts and full cells, and drop those of removed rows and of verdicts their cells no longer allow.
 //     The reinterpretation marker of AutonomyOffOnReinterpretationID beside a beam.yaml says its cells use the current names.
 //     Without it, an off cell is one of an earlier level off that is gone, and it is ignored and dropped.
+//     ReinterpretAutonomyOffOn drops one only from a file that still holds an earlier name,
+//     so a rewrite cut off before its marker can be made again.
 //     Every path that checks the key takes the two levels alike and refuses any other value, naming them.
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
@@ -811,28 +820,7 @@
 //     A failure retries with a doubling delay and records State.CatchUp as a CatchUpWait,
 //     which keeps when failures of its reason began and whether its notice went out.
 //     A refused registration is noticed at once, and any other failure once, after 15 awake minutes, fresh starts included.
-//     A wait on origin posts no notice of its own, since the push summary below reports it.
-//
-// The push summary:
-//
-//   - A failed push sends no mail of its own.
-//     The prime's dobby, the one wired with Deps.PushSummary.Ledger, reads each tick what is owed to origin:
-//     the push ledger's owed entries, every run of the hub whose driver waits on the network,
-//     and the catch-up of its own and of every live beam dobby while it waits on origin.
-//     Only an anchor change stops the read.
-//   - The owed period starts at the earliest thing owed and lasts while anything is.
-//     A wake restarts the threshold so pushers catch up, unless a push is refused or two thresholds were spent awake.
-//     Once the period has lasted PushSummaryDeps.Threshold, one notice lists each owed branch with the time it became owed,
-//     its minutes and why its pusher does not push it: a refused one with its way forward,
-//     a gone worktree, the reason the push ledger records, the last failure of a push or its pusher or no attempt yet,
-//     the board's naming the board sync as its way forward.
-//     It also lists each waiting run with its producer, and each catch-up waiting on origin with its minutes.
-//     It says lym retries by itself only when every owed branch is retried; otherwise each other branch needs its step.
-//     No further summary follows in that period.
-//   - An entry holding only held records, dropped landings or owed hand-overs is listed as held.
-//     It opens and holds no period, so it does not block the all-clear.
-//   - Once nothing is owed after a summary, one notice says every branch is pushed, and the period ends.
-//   - A failed post is tried again on the next tick and logged once per episode.
+//     A wait on origin posts no notice of its own, since the push summary reports it.
 //
 // The intake:
 //

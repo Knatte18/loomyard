@@ -179,7 +179,7 @@ func (d *daemon) waitsForUsage(project string, tasks []TaskView, current State) 
 		}
 	}
 	limited := false
-	for _, run := range d.runs {
+	for _, run := range d.knownRuns() {
 		if !standsUnder(projectOf, run.Slug, project) || !atWork(run, current) {
 			continue
 		}

@@ -113,6 +113,37 @@ func TestIntakeStep_ConcludesAtEveryLevel(t *testing.T) {
 	}
 }
 
+func TestIntakeStep_LeavesAnAgentStartedWhileItConcludesTheLastOne(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	h := newIntakeHarness(t, 60)
+	h.level = AutonomyOn
+	h.startAgent(intakeStart)
+	h.writeReport("#5 waiting\ndone\n")
+	h.reed.Strands = nil
+	later := intakeStart.Add(time.Minute)
+	started := false
+	h.d.deps.Intake.Post = func(_ context.Context, line string, level AutonomyLevel) error {
+		// The finished agent's strand has ended, so the operator can start another while the line is on its way.
+		h.startAgent(later, intakeagent.ListedIssue{Number: 9})
+		started = true
+		return h.post(line, level)
+	}
+
+	h.tick(later, false)
+
+	if !started {
+		t.Fatalf("the dobby posted no line of the finished agent; posts %+v", h.posts)
+	}
+	record, found, err := intakeagent.ReadRecord(h.d.geom.IntakeRecord)
+	if err != nil || !found || !record.StartedAt.Equal(later) {
+		t.Errorf("ReadRecord() = %+v, %v, %v; want the record of the agent started meanwhile", record, found, err)
+	}
+	if len(h.reed.Strands) != 1 {
+		t.Errorf("strands = %+v, removed %q; want the newer agent left running", h.reed.Strands, h.reed.RemovedGUIDs)
+	}
+}
+
 func TestCutOffStartStep_NamesAndEndsOnlyASessionWhoseStartWasCutOff(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

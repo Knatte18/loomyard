@@ -213,7 +213,7 @@ func TestConclude_StopsReadsAndClears(t *testing.T) {
 				t.Errorf("Deadline() = %s, %v; want %s", deadline, err, want)
 			}
 
-			conclusion, found, err := intakeagent.Conclude(kit.shuttle, h.recordPath)
+			conclusion, found, err := intakeagent.Conclude(kit.shuttle, h.recordPath, record)
 
 			if err != nil || !found {
 				t.Fatalf("Conclude() = %v, %v; want a found record", found, err)
@@ -227,7 +227,7 @@ func TestConclude_StopsReadsAndClears(t *testing.T) {
 			if _, found, err := intakeagent.ReadRecord(h.recordPath); found || err != nil {
 				t.Errorf("ReadRecord() after Conclude = %v, %v; want no record", found, err)
 			}
-			if _, found, err := intakeagent.Conclude(kit.shuttle, h.recordPath); found || err != nil {
+			if _, found, err := intakeagent.Conclude(kit.shuttle, h.recordPath, record); found || err != nil {
 				t.Errorf("second Conclude() = %v, %v; want no record", found, err)
 			}
 		})

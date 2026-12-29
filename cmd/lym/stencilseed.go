@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/preflight"
@@ -111,6 +112,7 @@ func stencilSeedTarget(ctx context.Context) (hub, worktree string, ok bool) {
 // After a write that committed, it calls startBoardPusher with the Bolt checkout,
 // so that the seed commits reach origin without waiting for a later board write.
 // The pass is best-effort: a skipped pull or a failure is only logged.
+// It sleeps no standing wait on origin's host: the pull is refused, and a later command seeds.
 // A dev build in a hub that is not its sandbox seeds nothing.
 func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildvcs.Identity, startBoardPusher func(boltDir string) error) {
 	if sandboxhub.DevBuildLeaves(hub) {
@@ -143,7 +145,9 @@ func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildv
 	}
 
 	boltDir := fabriclayout.BoltDir(hub)
+	release := gitexec.HoldHostWaitsUnslept()
 	res, err := fabricengine.NewBolt(boltDir).PullThenCommitWritten(context.Background(), writes, fabricengine.NewMutations(hub))
+	release()
 	if err != nil {
 		logger.Warn("stencilseed: seeding the board failed", "error", err)
 		return

@@ -11,6 +11,8 @@
 // an absent or unreadable stamp counts as stale.
 // So does a per-worktree module whose repo default is absent.
 // A lock still held after Options' wait returns *LockTimeoutError and touches nothing.
+// No remote call under the lock sleeps the machine's wait on origin's host.
+// A board pull that wait refuses counts as a board that cannot be brought up to date.
 //
 // A dev build in a hub that is not its sandbox, as `internal/sandboxhub` decides, takes no lock and writes nothing:
 // no config, marker, stamp or rendered page.

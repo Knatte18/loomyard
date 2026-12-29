@@ -172,6 +172,8 @@ type RunState struct {
 	FailingPassCount int    `json:"failing_pass_count,omitempty"`
 	// Noticed holds the failing-pass texts already noticed.
 	Noticed []string `json:"noticed,omitempty"`
+	// UnreadNoticed reports whether the notice that the run does not read went out in the current episode.
+	UnreadNoticed bool `json:"unread_noticed,omitempty"`
 	// PassPanic is the mark of a pass of the run that panicked or was given up, nil while no such pass halts the run.
 	PassPanic *PassPanic `json:"pass_panic,omitempty"`
 	// Notice is the memory of the run notices of the run's child.

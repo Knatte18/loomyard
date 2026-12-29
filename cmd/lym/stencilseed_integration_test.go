@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hostwait"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
@@ -380,8 +382,10 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 // TestSeedStencils_NoOpAndEnvelopeUnderRoot requires that seeding stays a no-op under testing.Testing(),
 // or every untagged cmd/lym test driving a Runnable command would spawn git.
 // A pre-run seed must also never widen a command's envelope with a "mutations" or "partial" key.
+// A seed pass sleeps no standing wait on origin's host, since it runs ahead of an ordinary command.
 // A dev build's seed pass is a no-op too in a hub that is not its sandbox, and warns of it once.
-// It chdirs and stamps the build channel, which are process-global state, so it does not run in parallel.
+// It chdirs, installs the host gate and probe and stamps the build channel, which are process-global state,
+// so it does not run in parallel.
 func TestSeedStencils_NoOpAndEnvelopeUnderRoot(t *testing.T) {
 	tiergate.Require(t, 1)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -410,6 +414,27 @@ func TestSeedStencils_NoOpAndEnvelopeUnderRoot(t *testing.T) {
 		if _, has := result[key]; has {
 			t.Errorf("board list envelope carries a %q key; want none -- a pre-run seed must never widen a command's envelope", key)
 		}
+	}
+
+	// The hermetic git environment refuses the https transport, so no call reaches the network.
+	gitkit.Git(t, hub.BoardDir(), "remote", "set-url", "origin", "https://github.com/o/r.git")
+	now, slept := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC), time.Duration(0)
+	gate := hostwait.Gate{
+		Dir:   t.TempDir(),
+		Now:   func() time.Time { return now },
+		Sleep: func(d time.Duration) { now, slept = now.Add(d), slept+d },
+	}
+	t.Cleanup(gitexec.SetHostGate(gate))
+	t.Cleanup(gitexec.SetHostProbe(func(context.Context, string, string) bool { return false }))
+	if err := gate.NoteNetworkFailure("github.com", now); err != nil {
+		t.Fatalf("NoteNetworkFailure() = %v; want nil", err)
+	}
+	seedStencilsAt(hub.Path, hub.PrimeWorktree(), stencilstore.ModeProduction, buildvcs.Identity{}, func(boltDir string) error {
+		t.Errorf("a seed pass without origin started the board pusher of %s; want none", boltDir)
+		return nil
+	})
+	if slept != 0 {
+		t.Errorf("host wait a seed pass slept before the command = %v; want none", slept)
 	}
 
 	channel := buildinfo.Channel

@@ -7,7 +7,8 @@
 // a new note, a fold into a note, a close as noise or a close as already fixed.
 // It leaves an issue an outsider wrote to open and off the board, to wait for the operator's vetting.
 // It ends its report with the line `done` and sends no message.
-// Conclude ends the agent: it stops the strand, reads the report and clears the record.
+// Conclude ends the agent of the record it is given: it stops the strand, reads the report and clears the record.
+// It leaves an agent started since that record was read.
 // ReadReport reads a report without ending the agent, so it can be acted on before the record clears.
 //
 // The record stands from the start until the conclusion.

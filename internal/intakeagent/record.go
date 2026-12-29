@@ -106,9 +106,10 @@ func RecordVerdicts(path, strandName string, verdicts map[int]bool) error {
 	})
 }
 
-// takeRecord removes the record at path and returns it, with no other write of the record in between.
-// It reports false when none stands.
-func takeRecord(path string) (Record, bool, error) {
+// takeRecord removes the record at path that names the strand strandGUID and returns it as it stands by then.
+// No other write of the record comes in between.
+// It reports false when no record stands, and when the one that stands names another strand, which it leaves.
+func takeRecord(path, strandGUID string) (Record, bool, error) {
 	held, err := lock.AcquireWriteLock(lockPath(path))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -127,6 +128,9 @@ func takeRecord(path string) (Record, bool, error) {
 	var record Record
 	if err := json.Unmarshal(data, &record); err != nil {
 		return Record{}, false, fmt.Errorf("decode the intake record %s: %w", path, err)
+	}
+	if record.StrandGUID != strandGUID {
+		return Record{}, false, nil
 	}
 	if err := os.Remove(path); err != nil {
 		return Record{}, false, fmt.Errorf("clear the intake record: %w", err)

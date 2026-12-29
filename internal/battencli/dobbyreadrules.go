@@ -70,10 +70,3 @@ func statusSteady(before, after time.Time) bool {
 func listingCurrent(alive, ignore, found bool, listingPID, recordPID int, listingTicks, recordTicks string) bool {
 	return alive && !ignore && found && listingPID == recordPID && listingTicks == recordTicks
 }
-
-// runViewFlags returns what a run's state adds to its view.
-// noSlot reports a parked run with a pending dependency, which takes no slot.
-// reached reports a paused run whose work reached its parent.
-func runViewFlags(parked, dependencyPending, paused, reachedParent bool) (noSlot, reached bool) {
-	return parked && dependencyPending, paused && reachedParent
-}

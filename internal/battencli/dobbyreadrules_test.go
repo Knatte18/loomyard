@@ -91,24 +91,4 @@ func TestDobbyReadRules(t *testing.T) {
 			}
 		}
 	})
-
-	t.Run("runViewFlags", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name                                             string
-			parked, dependencyPending, paused, reachedParent bool
-			wantNoSlot, wantReached                          bool
-		}{
-			{name: "AParkedRunWithAPendingDependencyTakesNoSlot", parked: true, dependencyPending: true, wantNoSlot: true},
-			{name: "AParkedRunWithNoneKeepsItsSlot", parked: true},
-			{name: "APausedRunThatReachedItsParent", paused: true, reachedParent: true, wantReached: true},
-			{name: "ARunningRunNeverReadsAsReached", reachedParent: true, dependencyPending: true},
-		}
-		for _, tt := range tests {
-			noSlot, reached := runViewFlags(tt.parked, tt.dependencyPending, tt.paused, tt.reachedParent)
-			if noSlot != tt.wantNoSlot || reached != tt.wantReached {
-				t.Errorf("%s: runViewFlags() = %t, %t; want %t, %t", tt.name, noSlot, reached, tt.wantNoSlot, tt.wantReached)
-			}
-		}
-	})
 }

@@ -94,6 +94,7 @@ type Deps struct {
 	// Runs lists the batten runs whose parent is this dobby's worktree, read from the prime's status files, not the board.
 	// A run's parent is named by its pair's origin record, the prime for none;
 	// a run whose task Land pruned stays listed.
+	// A run with a record that does not read may be listed with RunView.Unread set.
 	Runs func() ([]RunView, error)
 	// RunsOf lists the runs among slugs as Runs lists them, leaving out a slug that names no run of this dobby's worktree.
 	// A nil RunsOf has every tick list every run.

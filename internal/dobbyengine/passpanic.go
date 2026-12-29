@@ -37,6 +37,10 @@ type panicRecovery struct {
 	panicReexecRetryAt time.Time
 	// panicReexecYield reports that a failed attempt owes the passes a probe tick, through which the re-exec holds none.
 	panicReexecYield bool
+	// panicHeldSince is when the owed re-exec's hold on the passes started, zero while it holds none and none was lifted.
+	// panicHoldLifted reports that this hold reached its bound and its line was logged.
+	panicHeldSince  time.Time
+	panicHoldLifted bool
 	// owedPanicMarks holds, by slug, the mark of each panicked pass that the state record has not taken yet.
 	owedPanicMarks map[string]PassPanic
 	// panickedHere holds the slugs whose pass panicked in this process image, whose goroutines may still run.
@@ -105,7 +109,7 @@ func (d *daemon) settlePanicHalts(now time.Time, runs []RunView, current State) 
 }
 
 // owePanicReexec remembers that a pass of slug panicked in this process image.
-// It owes the re-exec that ends the image, and holds every pass until it is tried.
+// It owes the re-exec that ends the image, and holds every pass of the tick in flight.
 // A nil Deps.Reexec owes none and holds nothing.
 func (d *daemon) owePanicReexec(slug string) {
 	if d.panickedHere == nil {
@@ -156,12 +160,30 @@ func (d *daemon) panicReexecDue(now time.Time) bool {
 
 // panicHoldsPasses reports whether the owed re-exec of a panicked pass holds the passes of the tick at now.
 // A probe tick ends the yield a failed attempt left, once it has been read.
+// One hold lasts as long at most as a replaced binary's.
+// Past that bound the re-exec waits for the next moment with no pass in flight, and one line is logged.
+// A failed attempt ends the hold, and the next one starts a fresh bound.
 func (d *daemon) panicHoldsPasses(now time.Time) bool {
-	holds := d.panicReexecDue(now) && !d.panicReexecYield
+	due := d.panicReexecDue(now) && !d.panicReexecYield
 	if d.probeDue {
 		d.panicReexecYield = false
 	}
-	return holds
+	if !due {
+		d.panicHeldSince, d.panicHoldLifted = time.Time{}, false
+		return false
+	}
+	if d.panicHeldSince.IsZero() {
+		d.panicHeldSince = now
+	}
+	stood := now.Sub(d.panicHeldSince)
+	if stood < reexecHoldBound {
+		return true
+	}
+	if !d.panicHoldLifted {
+		d.panicHoldLifted = true
+		d.logOwn(now, fmt.Sprintf("the hold after a pass that panicked or was given up ended after %s; the re-exec waits for a moment with no pass in flight", stood.Round(time.Second)))
+	}
+	return false
 }
 
 // panickedPassHalted logs and notices the halt of slug, whose pass panicked or was given up.

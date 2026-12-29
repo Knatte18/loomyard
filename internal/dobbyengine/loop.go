@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -156,7 +157,9 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 		d.logOwn(d.deps.Now(), fmt.Sprintf(logOpenOwnStart+"%d", os.Getpid()))
 	}
 	d.addLauncher()
+	release := gitexec.HoldHostWaitsUnslept()
 	d.heartbeat(d.deps.Now(), nil)
+	release()
 
 	var events <-chan struct{}
 	if d.deps.Watch != nil {
@@ -289,6 +292,8 @@ type daemon struct {
 	gateHoldPosts logger.EpisodeSet
 	// listedRuns is the run listing of the tick's pass step, done runs included.
 	listedRuns []RunView
+	// unreadRuns holds the runs the pass step listed that do not read, which listedRuns and runs lack.
+	unreadRuns []RunView
 	// listingKept reports whether listedRuns holds the listing of the last tick, which then scheduled,
 	// so the next tick may read again only the runs that changed.
 	listingKept bool
@@ -503,50 +508,12 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 	var wait time.Duration
 	woke := true
 	for ctx.Err() == nil {
-		if d.worktreeGone() {
-			d.exitWorktreeGone()
+		if d.wake(ctx) {
 			return nil
-		}
-		now := d.deps.Now()
-		d.probeDue = d.lastProbe.IsZero() || now.Sub(d.lastProbe) >= d.probe
-		if d.probeDue {
-			d.lastProbe = now
-			d.pullBolt(now)
-			if d.probeOwner(ctx, now) {
-				return nil
-			}
-		}
-
-		if err := d.tick(ctx, now); err != nil {
-			d.failures.Fail("dobbyengine: a tick failed; the loop goes on", "worktree", d.geom.WorktreeName, "error", err)
-			if !d.tickFailLogged {
-				d.tickFailLogged = true
-				d.logLine(now, "tick failing: "+oneLine(err.Error()))
-			}
-		} else {
-			d.failures.Recover("dobbyengine: ticks succeed again", "worktree", d.geom.WorktreeName)
-			if d.tickFailLogged {
-				d.tickFailLogged = false
-				d.logLine(now, "ticks succeed again")
-			}
-		}
-		d.lastTick = now
-		if now.Sub(d.lastHeartbeat) >= heartbeatInterval {
-			d.heartbeat(now, nil)
 		}
 		if ctx.Err() != nil {
 			break
 		}
-
-		keptTidy, keptDescribe, readErr := d.readKeptAgents()
-		if d.worktreeGone() {
-			d.exitWorktreeGone()
-			return nil
-		}
-		d.rememberKeptAgents(keptTidy, keptDescribe, readErr)
-
-		d.reexecWhenIdle(ctx)
-
 		wait = nextWait(wait, d.inFlight, woke)
 		if wait == 0 {
 			wait = d.probe
@@ -556,6 +523,61 @@ func (d *daemon) loop(ctx context.Context, events <-chan struct{}) error {
 	}
 	d.logOwn(d.deps.Now(), "stop: the context ended")
 	return nil
+}
+
+// wake does the work of one wake of the loop, from the probe to the binary check, and reports whether the dobby ended.
+// Meanwhile every remote call of the process, one of a pass in flight included, refuses a standing host wait.
+func (d *daemon) wake(ctx context.Context) (ended bool) {
+	defer gitexec.HoldHostWaitsUnslept()()
+	if d.worktreeGone() {
+		d.exitWorktreeGone()
+		return true
+	}
+	now := d.deps.Now()
+	d.probeDue = d.lastProbe.IsZero() || now.Sub(d.lastProbe) >= d.probe
+	if d.probeDue {
+		d.lastProbe = now
+		d.pullBolt(now)
+		if d.probeOwner(ctx, now) {
+			return true
+		}
+	}
+
+	d.noteTickOutcome(now, d.tick(ctx, now))
+	d.lastTick = now
+	if now.Sub(d.lastHeartbeat) >= heartbeatInterval {
+		d.heartbeat(now, nil)
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+
+	keptTidy, keptDescribe, readErr := d.readKeptAgents()
+	if d.worktreeGone() {
+		d.exitWorktreeGone()
+		return true
+	}
+	d.rememberKeptAgents(keptTidy, keptDescribe, readErr)
+
+	d.reexecWhenIdle(ctx)
+	return false
+}
+
+// noteTickOutcome logs the start and the end of an episode of failing ticks, given the error of the tick at now.
+func (d *daemon) noteTickOutcome(now time.Time, err error) {
+	if err != nil {
+		d.failures.Fail("dobbyengine: a tick failed; the loop goes on", "worktree", d.geom.WorktreeName, "error", err)
+		if !d.tickFailLogged {
+			d.tickFailLogged = true
+			d.logLine(now, "tick failing: "+oneLine(err.Error()))
+		}
+		return
+	}
+	d.failures.Recover("dobbyengine: ticks succeed again", "worktree", d.geom.WorktreeName)
+	if d.tickFailLogged {
+		d.tickFailLogged = false
+		d.logLine(now, "ticks succeed again")
+	}
 }
 
 // standingMove returns the path of the first anchor-move record of the geometry that exists, empty when none does.
@@ -581,7 +603,7 @@ func (d *daemon) standingMove() string {
 // while it stands owed the tick holds the scheduling and the landing step.
 // The push summary runs under every hold but an anchor change, since an unreachable origin holds the catch-up.
 // A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec or its bound.
-// So does a pass that panicked or was given up in this process image, until its re-exec.
+// So does a pass that panicked or was given up in this process image, until its re-exec or the same bound.
 // After that re-exec fails, such a pass holds none through the next probe tick, nor before the retry is due.
 func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if d.deps.TickStarts != nil {

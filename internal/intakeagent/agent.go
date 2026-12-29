@@ -197,12 +197,13 @@ type Conclusion struct {
 	Done bool
 }
 
-// Conclude ends the intake agent the record at recordPath names, clears the record and returns its report.
-// It reports false when no record stands.
+// Conclude ends the intake agent of judged, a record read before, clears the record at recordPath and returns the report.
+// It reports false when no record stands, and when the one that stands names another strand:
+// an agent started since judged was read keeps its record and its strand.
 // The strand's board writes are refused once the record is cleared, even if the strand does not stop;
 // that failure is only logged, since the strand ends on its own at its time limit.
-func Conclude(shuttle *shuttleengine.RoleShuttle, recordPath string) (Conclusion, bool, error) {
-	record, found, err := takeRecord(recordPath)
+func Conclude(shuttle *shuttleengine.RoleShuttle, recordPath string, judged Record) (Conclusion, bool, error) {
+	record, found, err := takeRecord(recordPath, judged.StrandGUID)
 	if err != nil || !found {
 		return Conclusion{}, found, err
 	}

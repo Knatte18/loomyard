@@ -443,6 +443,13 @@ func TestRun_SyncsBoltHoldEntries(t *testing.T) {
 		if len(*calls) != 1 || !slices.Equal((*calls)[0].scope, want.scope) || !slices.Equal((*calls)[0].held, want.held) {
 			t.Errorf("sync calls = %+v; want %+v", *calls, want)
 		}
+
+		h.fake.runs[0].Unread = "read /records/r-held.json: permission denied"
+		h.tick(false)
+
+		if len(*calls) != 2 || !slices.Equal((*calls)[1].held, want.held) {
+			t.Errorf("sync calls once the held run does not read = %+v; want it still held", *calls)
+		}
 	})
 
 	t.Run("the held list is empty once no run reads held", func(t *testing.T) {

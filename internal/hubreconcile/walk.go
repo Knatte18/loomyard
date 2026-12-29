@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -47,6 +48,7 @@ type walkHooks struct {
 // ensure brings the hub's config up to the running build, under the hub lock.
 // It returns at once when the build stamp is current, except for a pair call, which reconciles only that pair.
 // It writes nothing for a dev build in a hub that is not its sandbox.
+// No remote call of the process sleeps a host wait while it holds the lock.
 func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 	running := runningStamp()
 	pairCall := opts.Pair != ""
@@ -75,6 +77,7 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 		return &LockTimeoutError{Path: geom.LockPath(), Wait: wait, Holder: lock.HolderNote(geom.LockPath())}
 	}
 	defer func() { _ = hubLock.Release() }()
+	defer gitexec.HoldHostWaitsUnslept()()
 
 	revision := running.Identity.Label()
 

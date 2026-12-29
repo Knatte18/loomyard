@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -266,7 +267,7 @@ func (d *daemon) oweHandOverCatchUp(runs []RunView) {
 
 // syncBoltHold syncs the bolt-hold entries of the runs this dobby's catch-up covers with the listed runs the hold holds.
 // A covered run the tick did not list still has its entry dropped once the hold clears.
-// The hold holds the listed runs whose verdict reason is held:
+// The hold holds every listed run whose verdict reason is held, one that does not read included:
 // a run whose push is owed reads another reason and gets no entry, so its push passes the gate.
 // A failed sync is logged once per episode and the tick goes on.
 // A bolt-hold entry that carries a hold reason is not lifted once the hold clears but becomes the dobby's own hold entry,
@@ -278,7 +279,7 @@ func (d *daemon) syncBoltHold(ctx context.Context) {
 	scope, err := d.boltHoldScope()
 	if err == nil {
 		var held []string
-		for _, run := range d.listedRuns {
+		for _, run := range slices.Concat(d.listedRuns, d.unreadRuns) {
 			if run.Verdict.Reason == runfsm.ReasonHeld {
 				held = append(held, run.Slug)
 			}
@@ -306,8 +307,8 @@ func (d *daemon) boltHoldScope() ([]string, error) {
 	if d.deps.CatchUp.Runs != nil {
 		return d.deps.CatchUp.Runs()
 	}
-	scope := make([]string, 0, len(d.listedRuns))
-	for _, run := range d.listedRuns {
+	scope := make([]string, 0, len(d.listedRuns)+len(d.unreadRuns))
+	for _, run := range slices.Concat(d.listedRuns, d.unreadRuns) {
 		scope = append(scope, run.Slug)
 	}
 	return scope, nil

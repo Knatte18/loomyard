@@ -158,6 +158,12 @@ func TestReinterpretAutonomyOffOn(t *testing.T) {
 					t.Errorf("output autonomy_cells[%s] = %v; want %q", name, cells[name], want)
 				}
 			}
+
+			// A process that ends between the file's write and its marker's leaves the next one to rewrite the file again.
+			again, rewroteAgain, _, err := ReinterpretAutonomyOffOn(got, nil)
+			if err != nil || len(rewroteAgain) != 0 || string(again) != string(got) {
+				t.Errorf("a second rewrite = %q, %q, %v; want the first one's file back %q", again, rewroteAgain, err, got)
+			}
 		})
 	}
 }

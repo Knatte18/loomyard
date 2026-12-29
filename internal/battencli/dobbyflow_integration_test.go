@@ -458,7 +458,7 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 	// reading is the part of a run's view a round compares.
 	type reading struct {
-		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving bool
+		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving, unread bool
 	}
 	// role is the state a round sets one run up in, and the reading it wants of that run.
 	type role struct {
@@ -470,7 +470,9 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 		lockNamed bool
 		// staleMarker writes a batten-watched marker no orch strand accounts for.
 		staleMarker bool
-		want        reading
+		// recipeUnreadable makes the run's child-recipe record a directory, so the run does not read.
+		recipeUnreadable bool
+		want             reading
 	}
 	rounds := []struct {
 		name  string
@@ -501,6 +503,16 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				"alpha": {childDriverHeld: true, lockNamed: true, want: reading{}},
 				"beta":  {childDriverHeld: true, staleMarker: true, want: reading{}},
 				"gamma": {childRunHeld: true, want: reading{childDriving: true}},
+			},
+		},
+		{
+			name: "AParkedRunThatDoesNotReadAndWaitsOnADependency",
+			board: `{"version":1,"entries":[` +
+				`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},` +
+				`{"id":1,"slug":"alpha","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]}]}`,
+			roles: map[string]role{
+				"alpha": {parked: true, childDriverHeld: true, recipeUnreadable: true,
+					want: reading{parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true, unread: true}},
 			},
 		},
 	}
@@ -539,6 +551,11 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				if run.parked {
 					dobbyFlowParkAtCleanup(t, pair)
 				}
+				if run.recipeUnreadable {
+					if err := os.MkdirAll(shedrun.ChildRecipeFile(h.Location, slug), 0o755); err != nil {
+						t.Fatalf("MkdirAll(the child recipe) = %v; want nil", err)
+					}
+				}
 			}
 
 			views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), filepath.Join(t.TempDir(), "pause.json"), noPusher)
@@ -548,7 +565,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 			}
 			got := map[string]reading{}
 			for _, view := range views {
-				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld, view.ChildDriving}
+				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld, view.ChildDriving, view.Unread != ""}
 			}
 			want := map[string]reading{}
 			for slug, run := range round.roles {

@@ -1,4 +1,4 @@
-// reexechold.go bounds how long a replaced lym binary holds every pass while the re-exec waits for the passes in flight.
+// reexechold.go holds the bound of an owed re-exec's hold on every pass, and the hold of a replaced lym binary.
 // It also posts the notice of a re-exec that could not take its lock.
 
 package dobbyengine
@@ -12,7 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// reexecHoldBound is how long one hold of a replaced lym binary on every pass lasts at most.
+// reexecHoldBound is how long one hold of an owed re-exec on every pass lasts at most.
+// A replaced lym binary owes such a re-exec, and so does a pass that panicked or was given up.
 // A deploy follows every landing, and the re-exec waits for every pass in flight.
 // Without a bound, each landing would hold every run's next pass until the longest pass in flight ends.
 // The bound sits between the common short holds and the long ones a long pass in flight causes,

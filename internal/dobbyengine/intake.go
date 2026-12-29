@@ -66,6 +66,7 @@ func (d *daemon) intakeStep(ctx context.Context, now time.Time) error {
 // While the autonomy module runs, the module is handed the line with those issues.
 // The waiting issues it names are those of the agent's listing that no board entry records by now.
 // It clears the record and stops the strand only once the line has gone out.
+// An agent started while the line was on its way keeps its own record and strand.
 // An agent still running keeps the loop out of its idle backoff.
 // A failure is logged once per episode.
 func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level AutonomyLevel) bool {
@@ -114,7 +115,7 @@ func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level Autono
 		failed("post the intake line", err)
 		return false
 	}
-	if _, _, err := intakeagent.Conclude(d.deps.Intake.Shuttle, d.geom.IntakeRecord); err != nil {
+	if _, _, err := intakeagent.Conclude(d.deps.Intake.Shuttle, d.geom.IntakeRecord, record); err != nil {
 		failed("conclude the intake agent", err)
 		return false
 	}

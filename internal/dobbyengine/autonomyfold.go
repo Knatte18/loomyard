@@ -66,6 +66,17 @@ func currentCellName(name string, entries map[string]any, current bool) (cellNam
 	return cellName, held && current
 }
 
+// holdsEarlierCell reports whether an entry of a beam.autonomy_cells map is named by a level's earlier name.
+func holdsEarlierCell(entries map[string]any) bool {
+	for name := range entries {
+		_, level, _ := strings.Cut(name, stopclass.CellSeparator)
+		if _, isEarlier := stopclass.RenamedLevel(level); isEarlier {
+			return true
+		}
+	}
+	return false
+}
+
 // foldedNoteRows are the rows the note-to-task row took the place of.
 var foldedNoteRows = []stopclass.Action{
 	"task-from-note", "darn-from-triage", "darn-from-note", "motif-from-note",
@@ -216,7 +227,8 @@ const autonomyOffWidening = "which hands the orch the start queue's moves, the p
 // The rename keeps what each value meant.
 // The file's beam.autonomy_cells entries are folded too.
 // An entry at halts or full moves to off or on.
-// One at off goes, since it is of an earlier level that is gone.
+// One at off goes only while the file still holds an earlier name, since it is then of an earlier level that is gone.
+// In any other file it stays, so rewriting the rewritten bytes again changes nothing.
 // One of a retired row moves to the row that took its place or goes.
 // Comments outside that map stay.
 // The worktrees argument is unused: an earlier name in a worktree's files still reads,
@@ -241,7 +253,7 @@ func ReinterpretAutonomyOffOn(existing []byte, _ []configengine.HubWorktree) (re
 	for name, value := range mappingEntries(cells) {
 		entries[name] = value.Value
 	}
-	fold := planCellFold(entries, false)
+	fold := planCellFold(entries, len(rewrote) == 0 && !holdsEarlierCell(entries))
 	rewrote = append(rewrote, fold.foldLines("the hub file's")...)
 	if fold.changed() {
 		applyCellFold(cells, fold)

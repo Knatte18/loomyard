@@ -664,6 +664,79 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 	})
 
+	t.Run("a run that does not read is told of once and keeps its slot while the others get their passes", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("broken"), runningRun("task"))
+		h.fake.maxRuns, h.fake.tasks = 2, []TaskView{readyTask("next")}
+		h.tick(true)
+		h.fake.runs[0].Unread = "read /records/broken.json: unexpected end of JSON input"
+		h.tick(true)
+		h.tick(false)
+		h.restartDobby()
+		h.tick(true)
+
+		if broken, task, next := len(h.fake.spawnsOf("broken")), len(h.fake.spawnsOf("task")), len(h.fake.spawnsOf("next")); broken != 1 || task != 3 || next != 0 {
+			t.Errorf("passes of the run that does not read, of the other run, of the ready task = %d, %d, %d; want 1, 3, 0", broken, task, next)
+		}
+		if len(h.fake.notices) != 1 || !strings.HasPrefix(h.fake.notices[0], "broken: ") || !strings.Contains(h.fake.notices[0], "/records/broken.json") {
+			t.Errorf("notices over a re-exec = %q; want one naming the run and the file", h.fake.notices)
+		}
+		if h.stateOf("broken").LastPassExit.IsZero() {
+			t.Errorf("state of the run that does not read = %+v; want the one recorded before", h.stateOf("broken"))
+		}
+
+		h.fake.runs[0].Unread = ""
+		h.tick(true)
+		if got := len(h.fake.spawnsOf("broken")); got != 2 {
+			t.Errorf("passes of the run once it reads again = %d; want 2", got)
+		}
+		h.fake.runs[0].Unread = "read /records/broken.json: permission denied"
+		h.tick(true)
+		if len(h.fake.notices) != 2 {
+			t.Errorf("notices once the run fails to read again = %q; want a second one", h.fake.notices)
+		}
+	})
+
+	t.Run("a panicked pass holds the other runs no longer than a replaced binary does", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("panicked"), runningRun("slow"), runningRun("ready"))
+		reexecs := 0
+		h.d.deps.Reexec = func(func(), func(error)) { reexecs++ }
+		h.d.deps.CheckBinary = func(func(), func(error)) {}
+		h.fake.maxRuns, h.fake.tasks = 5, []TaskView{readyTask("first")}
+		h.fake.hold = true
+		h.tick(true)
+		h.fake.open["panicked"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
+		h.fake.open["first"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
+		h.fake.open["ready"] <- PassExit{}
+		h.fake.hold = false
+
+		// The pass of slow stays in flight, as one that waits for a landing does.
+		start := h.clock.now()
+		for h.clock.now().Sub(start) < 5*time.Hour && len(h.fake.spawnsOf("ready")) < 2 {
+			h.tick(true)
+			h.d.reexecWhenIdle(context.Background())
+		}
+		if held := h.clock.now().Sub(start); held < reexecHoldBound || held > 2*reexecHoldBound {
+			t.Errorf("the run ready got %d passes in %v after another run's pass panicked; want its next one after %v and within twice that",
+				len(h.fake.spawnsOf("ready")), held.Round(time.Second), reexecHoldBound)
+		}
+		if got := len(h.fake.spawnsOf("panicked")); got != 1 || reexecs != 0 {
+			t.Errorf("passes of the panicked run, re-execs with a pass in flight = %d, %d; want 1, 0", got, reexecs)
+		}
+		h.tick(true)
+		if got := len(h.fake.spawnsOf("first")); got != 1 {
+			t.Errorf("passes of the task whose first pass panicked, past the bound = %d; want 1", got)
+		}
+
+		h.fake.open["slow"] <- PassExit{}
+		h.tick(false)
+		h.d.reexecWhenIdle(context.Background())
+		if reexecs != 1 {
+			t.Errorf("re-execs once no pass is in flight = %d; want 1", reexecs)
+		}
+	})
+
 	t.Run("a failed panic re-exec releases the passes and is tried again a probe interval later", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, runningRun("task"), runningRun("other"))

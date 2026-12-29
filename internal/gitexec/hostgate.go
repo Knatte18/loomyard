@@ -52,6 +52,7 @@ func SetHostWaitLimit(limit func() time.Duration) {
 // HoldHostWaitsUnslept makes every remote call of this process refuse a standing host wait instead of sleeping it.
 // The hold lasts until release.
 // Take the hold under a lock other processes queue on, so no call sleeps a host wait while they wait on the lock.
+// Take it too around the work of a loop that must keep its pace.
 // A call still probes the host first, and runs when the host answers.
 // The refusal is the one SetHostWaitLimit's bound returns.
 // The hold covers the whole process: a call another goroutine makes meanwhile refuses a standing wait too.

@@ -42,6 +42,9 @@ though Finalize's join watch (`internal/landingshed/finalize_join.go`), which sp
 - **Host wait.** A taker of the remote-refs lock through `HoldRemoteRefs`, as each fetch, pull and push is,
   waits out origin's host wait first, and no call under the lock sleeps one (`internal/gitrepo`'s package doc).
   A taker through `WithFetchesHeldOff`, as a gc that prunes, and a tag write wait for no host.
+  Dobby's loop sleeps none between two of its own waits, and the hub's reconcile none under the hub lock,
+  nor does the stencil seed ahead of a command:
+  each holds `gitexec.HoldHostWaitsUnslept`, so a remote call is refused and tried again later.
 - **A test never waits out an interval.**
   A test that wants a fast loop injects a clock or a timing struct, never a sub-second configured value.
 

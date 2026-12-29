@@ -40,6 +40,9 @@ const (
 // RunView is what dobby reads of one batten run it drives.
 type RunView struct {
 	Slug string
+	// Unread is why a record of the run does not read, naming its file, and empty for a run that reads.
+	// The other fields of an unread run hold only what was read before that record.
+	Unread string `json:",omitempty"`
 	// State is batten's status state and Producer its current producer.
 	State    string
 	Producer string
@@ -271,6 +274,7 @@ type passEnd struct {
 
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
 // It records the listing it read in the listing record.
+// A run that does not read is planned no pass, keeps its state entry and is noticed once per episode.
 // A run a panicked or given-up pass halts is planned no pass, and leaves d.busy alone.
 // A run batten does not read running gets the full pass its lifted pause episode owes.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
@@ -287,8 +291,9 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("list the runs: %w", err)
 	}
 	d.logRunChanges(now, runs)
+	d.recordListing(now, runs)
+	runs = d.setAsideUnread(runs)
 	d.listedRuns = slices.Clone(runs)
-	d.recordListing(now, d.listedRuns)
 	d.oweHandOverCatchUp(d.listedRuns)
 	d.syncBoltHold(ctx)
 	runs = slices.DeleteFunc(runs, func(run RunView) bool {
@@ -296,13 +301,14 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		return drivenNoFurther(run) && !inFlight
 	})
 	d.runs = runs
-	if err := d.recordOwed(runs); err != nil {
+	if err := d.recordOwed(runs, d.unreadRuns); err != nil {
 		return err
 	}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
 		return err
 	}
+	d.noticeUnreadRuns(ctx, now, runs, current)
 	d.panicHalted, err = d.settlePanicHalts(now, runs, current)
 	if err != nil {
 		return err
@@ -343,7 +349,7 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	// Cleared only once planned, so a tick that fails before this keeps the exits for the next one.
 	d.exitsRead = nil
 	listed := make(map[string]bool, len(runs))
-	for _, run := range runs {
+	for _, run := range slices.Concat(runs, d.unreadRuns) {
 		listed[run.Slug] = true
 	}
 	for slug := range d.liftPending {
@@ -362,7 +368,7 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 // listRuns lists the runs the tick plans for.
 // A probe tick lists every run.
 // So does a tick that owes every run a full pass.
-// So does one whose last tick left no listing to build on.
+// So does one whose last tick left no listing to build on, or listed a run that does not read.
 // So does one after a watch change that may touch every run.
 // Any other tick reads again only the runs a watch change or a pass exit named.
 // It keeps the last listing's view of every other run, so a change of one run does not judge every run again.
@@ -523,12 +529,13 @@ func oneLine(text string) string {
 }
 
 // recordOwed owes every listed run a full pass while the dobby owes all, and drops the records of runs no longer listed.
-// It also records each listed run's next pause episode.
-func (d *daemon) recordOwed(runs []RunView) error {
+// It also records the next pause episode of each run of runs.
+// unread holds the listed runs that do not read, which runs lacks.
+func (d *daemon) recordOwed(runs, unread []RunView) error {
 	return UpdateState(d.geom.StatePath, func(s *State) error {
 		recordPauseEpisodes(s, runs)
-		listed := make(map[string]bool, len(runs))
-		for _, run := range runs {
+		listed := make(map[string]bool, len(runs)+len(unread))
+		for _, run := range slices.Concat(runs, unread) {
 			listed[run.Slug] = true
 			if d.owesAll {
 				rs := s.Runs[run.Slug]
