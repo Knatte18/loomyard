@@ -382,6 +382,11 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 		return findings, err
 	}
 	findings = append(findings, unverified...)
+	withoutGlyph, err := createOwnerFindings(repo, current, forthcomingCards, createIndex, finder)
+	if err != nil {
+		return findings, err
+	}
+	findings = append(findings, withoutGlyph...)
 	if len(done) == 0 {
 		findings = append(findings, languageMismatchFindings(current, results)...)
 	}

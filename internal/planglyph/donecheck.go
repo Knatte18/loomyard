@@ -295,7 +295,7 @@ func diskLookup(worktreeRoot, key string) (bool, string, error) {
 
 // lookupDescription renders what a done-check looked up and the answer it got, for a finding detail.
 // It names the resolve key and the answered status, for not_found whether the unit exists,
-// and for ambiguous each candidate's file and build constraint.
+// and for ambiguous each candidate's file and constraint or branch.
 func lookupDescription(key string, status quarry.Status, unitFound bool, candidates []constrainedCandidate) string {
 	description := fmt.Sprintf("looked up %q, quarry answered %s", key, status)
 	switch status {
@@ -315,7 +315,7 @@ func lookupDescription(key string, status quarry.Status, unitFound bool, candida
 // given index, the batched resolve's answers keyed by target.
 // Ambiguous candidates' files and onDisk entries' paths are read under worktreeRoot.
 // Each finding's detail names the lookup: the resolve key, quarry's status, the unit status of a
-// missing member, and each candidate's file and build constraint for an ambiguous answer.
+// missing member, and each candidate's file and constraint or branch for an ambiguous answer.
 // A Create or Rename new side answered not_found also names how many files declare its unit
 // and the nearest declarations of its name, read from declarations, the worktree's listed declarations.
 // It is a signature-mismatch finding instead when its unit declares its member only with other parameter lists.
@@ -356,11 +356,11 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 		// exactly such declarations, so an ambiguous answer must block a deletion verdict rather
 		// than pass it.
 		//
-		// An ambiguous answer whose candidates sit in files no single build environment selects together is one member declared per constraint set, so it counts as resolved.
+		// A partitioned ambiguous answer is one member declared once per constraint set or branch, so it counts as resolved.
 		// The Delete direction still blocks on it, since each of those declarations is still present.
 		var classified ambiguity
 		if r.Status == quarry.StatusAmbiguous {
-			classified = classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates)
+			classified = classifyAmbiguity(worktreeRoot, r.Candidates)
 		}
 		resolved := r.Status == quarry.StatusFound || r.Status == quarry.StatusMultipart || classified.Partitioned
 		stillExists := r.Status != quarry.StatusNotFound

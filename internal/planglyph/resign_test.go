@@ -47,6 +47,16 @@ func TestRebindResigns(t *testing.T) {
 			rewritten: true,
 		},
 		{
+			name: "a landed arrow of a member declared once per branch rewrites the later card",
+			edits: [][2]string{{
+				"        public void Draw(int count)\n        {\n        }\n",
+				"#if FAST\n        public void Draw(long count)\n        {\n        }\n#else\n        public void Draw(long count)\n        {\n        }\n#endif\n",
+			}},
+			cards:     []string{resignCard(drawArrow), editCard(draw)},
+			card2:     drawLong,
+			rewritten: true,
+		},
+		{
 			name:  "an arrow whose edit did not land is not done and rewrites nothing",
 			cards: []string{resignCard(drawArrow), editCard(draw)},
 			want:  []findingKey{{"resign-not-done", "1-card1", SeverityBlocking}},

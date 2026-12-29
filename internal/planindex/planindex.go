@@ -90,7 +90,8 @@ type Index interface {
 	// DoneChecks reports the declared work of cards that is missing from the tree at worktreeRoot.
 	DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error)
 	// RebindResigns carries the cards' recorded C# re-sign arrows into the plan.
-	// An arrow whose minted id does not resolve found in the tree at worktreeRoot is a blocking resign-not-done finding,
+	// A minted id lands when the tree at worktreeRoot holds it as one member, declared once or once per branch.
+	// An arrow whose minted id does not land is a blocking resign-not-done finding,
 	// and nothing is rewritten.
 	// Otherwise it rewrites each re-signed glyph to its minted id plan-wide through plan,
 	// so a later card naming the member by its old glyph names the minted id.
@@ -112,7 +113,7 @@ type GlyphVerdict string
 
 const (
 	// GlyphFound marks a glyph that resolves to one or more declarations,
-	// including a name declared once per mutually exclusive build constraint.
+	// including a name declared once per mutually exclusive build constraint or branch.
 	GlyphFound GlyphVerdict = "found"
 	// GlyphMissing marks a glyph that resolves to no declaration, or that the index could not read an answer for.
 	GlyphMissing GlyphVerdict = "missing"
@@ -123,7 +124,7 @@ const (
 // GlyphAnswer is the index's answer for one asked glyph.
 // Glyph is the asked glyph, verbatim.
 // Files holds the worktree-relative files declaring a found glyph, deduplicated, in answer order.
-// Candidates holds one entry per candidate of an ambiguous answer, naming its declaring file and build constraint.
+// Candidates holds one entry per candidate of an ambiguous answer, naming its file and its constraint or branch.
 type GlyphAnswer struct {
 	Glyph      string
 	Verdict    GlyphVerdict

@@ -47,21 +47,25 @@
 //     For a C# namespace, a file that yields no symbol at all counts as one that may,
 //     and so does a file with a namespace declaration naming the namespace's last dotted segment.
 //     For a Python module, a file that yields no symbol counts only when its path spells the module.
-//     A member whose declarations sit in files no single build environment selects together is one member,
-//     so a partitioned ambiguous answer resolves.
-//     Build constraints are read only when every candidate is Go source.
+//     A member declared once per constraint set or branch is one member, so a partitioned ambiguous answer resolves.
+//     In Go its declarations sit in files no single build environment selects together.
+//     In Python they stand in clauses of one if or try that exclude each other, and in C# in branches of one #if.
+//     In Rust each carries a cfg attribute of its own.
 //     A self glyph that two alphabets both match is ambiguous, and its detail names the way forward.
 //   - create-already-exists (blocking), create-new-unit (informational): the Create inversion over Create targets.
 //     A found, multipart or ambiguous Create target means a declaration already occupies the name.
 //   - create-unverified (informational): a Create target not found,
 //     while a file that may declare it could not be read whole.
+//   - create-member-without-glyph (blocking): a TypeScript Create target whose owner gives its members no glyph,
+//     such as a type alias or a variable, or whose owner is neither in the tree nor created by a card.
 //   - delete-before-reference (blocking for a resolved reference, informational for a name-only method match):
 //     a card that deletes a symbol whose reference a later card's Edit or Extends code still holds.
 //   - resign-head-mismatch (blocking): an Edit re-sign arrow whose head quarry.Name cannot name,
 //     or names as a member other than the arrow's own glyph.
 //     It reads plan text alone, so it runs wherever the resolve pass does.
 //   - resign-overload-collision (blocking): an accepted C# arrow whose minted id collides with another declaration.
-//   - resign-not-done (blocking): a recorded C# arrow whose minted id does not resolve found in the tree.
+//   - resign-not-done (blocking): a recorded C# arrow whose minted id resolves in the tree
+//     neither found nor as one member declared once per branch.
 //     It fails closed and rewrites nothing; when every minted id resolves, RebindResigns rewrites the old glyphs.
 //   - plan-language-mismatch (blocking): a go plan whose targets resolve into another row's files and none of its own.
 //   - redundant-file-target (blocking): a card lists a file self glyph beside a member glyph that resolves into it.
@@ -79,6 +83,8 @@
 //     a declaration that fails to parse, or two draft handles that canonicalize to the same glyph.
 //   - rename-old-unresolved (blocking): a Rename pair's Old side that does not resolve found,
 //     so no declaration can be derived for its handle-shaped New side.
+//     An Old side whose several declarations are one symbol, such as a property's accessors, derives from the first.
+//     A member declared once per constraint set or branch is refused as an Old side.
 //     An Old side the plan's ahead scope creates through a Create declaration derives from that declaration's head instead.
 //   - bind-count-mismatch (blocking): BindHandles, a card that owns more handles
 //     than the delta read when its batch is recorded matched.

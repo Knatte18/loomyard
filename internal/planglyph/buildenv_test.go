@@ -3,9 +3,11 @@
 package planglyph
 
 import (
+	"cmp"
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -17,18 +19,19 @@ func TestClassifyAmbiguity(t *testing.T) {
 
 	const body = "\n\npackage p\n"
 	tests := []struct {
-		name            string
-		files           map[string]string
-		candidateFiles  []string
-		notGoSource     bool
+		name           string
+		files          map[string]string
+		candidateFiles []string
+		// lang is the candidates' glyph alphabet, Go when empty.
+		lang            glyph.Language
 		wantPartitioned bool
 		wantConstraints []string
 	}{
 		{
-			name:            "Go files under a plan of no go plan kind are not read",
+			name:            "build constraints are not read for candidates of another alphabet",
 			files:           map[string]string{"a.go": "//go:build linux" + body, "b.go": "//go:build !linux" + body},
 			candidateFiles:  []string{"a.go", "b.go"},
-			notGoSource:     true,
+			lang:            glyph.TypeScript,
 			wantConstraints: []string{"no constraint", "no constraint"},
 		},
 		{
@@ -131,10 +134,10 @@ func TestClassifyAmbiguity(t *testing.T) {
 			applyEdits(t, root, wholeFiles(tt.files))
 			candidates := make([]quarry.Symbol, len(tt.candidateFiles))
 			for i, file := range tt.candidateFiles {
-				candidates[i] = quarry.Symbol{ID: "p#Member", File: file}
+				candidates[i] = quarry.Symbol{Glyph: glyph.Glyph{Lang: cmp.Or(tt.lang, glyph.Go)}, ID: "p#Member", File: file}
 			}
 
-			got := classifyAmbiguity(!tt.notGoSource, root, candidates)
+			got := classifyAmbiguity(root, candidates)
 
 			if got.Partitioned != tt.wantPartitioned {
 				t.Errorf("classifyAmbiguity(%v).Partitioned = %v; want %v", tt.candidateFiles, got.Partitioned, tt.wantPartitioned)

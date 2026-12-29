@@ -163,9 +163,9 @@ func unverifiedCreateFindings(plan *planparser.Plan, index map[string]quarry.Res
 // index holds the resolve answers keyed by the ref as the card spells it; a ref with no answer there is skipped.
 //
 // A found or multipart result is the blocking create-already-exists, naming the target and the status.
-// An ambiguous result is the same blocking finding, whether or not build constraints partition the candidates,
+// An ambiguous result is the same blocking finding, whether or not constraint or branch partitions the candidates,
 // since several existing declarations occupying the name contradict creating it exactly as one does;
-// it names every candidate's file and build constraint, or the matching alphabets when there are no candidates.
+// it names every candidate's file and constraint or branch, or the matching alphabets when there are no candidates.
 // A not_found result with unit: found passes: creating a package is creating its first symbol,
 // and the package does not exist apart from its files, so demanding unit: found of a Create target is incoherent.
 // A not_found result with unit: not_found is the informational create-new-unit, which names the target,
@@ -200,7 +200,7 @@ func createFindings(plan *planparser.Plan, worktreeRoot string, index map[string
 						Severity: SeverityBlocking,
 					})
 				case quarry.StatusAmbiguous:
-					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(candidatesGoSource(r.Candidates), worktreeRoot, r.Candidates).Candidates))
+					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(worktreeRoot, r.Candidates).Candidates))
 					if crossDetail, crossAlphabet := crossAlphabetDetail(r); crossAlphabet {
 						detail = fmt.Sprintf("Create target %q already resolves ambiguous: %s", t, crossDetail)
 					}

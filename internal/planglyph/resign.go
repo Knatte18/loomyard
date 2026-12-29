@@ -153,12 +153,12 @@ func mintedResignIDs(names []resignName) []string {
 
 // resignCollisionFindings reports the blocking resign-overload-collision for each accepted arrow that mints a new id.
 // It does so when that id collides with another declaration:
-// an overload that resolves found, a Create or Rename handle that binds to the same id,
+// an overload the tree declares, once or several times, a Create or Rename handle that binds to the same id,
 // or another arrow's minted id on a different target.
 // A collision is attributed to the later of the two cards and its detail names the earlier one.
 // A collision is lifted when a card in the span between the two declarations, the later one included,
 // deletes the colliding member, renames it away or re-signs it away.
-// For an overload that resolves found, that span runs from the first card through the arrow's own.
+// For an overload the tree declares, that span runs from the first card through the arrow's own.
 // answers holds the resolve answers by target, and names holds every accepted arrow.
 func resignCollisionFindings(plan *planparser.Plan, names []resignName, answers map[string]quarry.ResolveResult) []Finding {
 	// declaredHandle is one handle a card declares, with the card's index in the plan.
@@ -210,7 +210,7 @@ func resignCollisionFindings(plan *planparser.Plan, names []resignName, answers 
 			}
 		}
 
-		if answer, resolved := answers[arrow.id]; resolved && len(answer.Symbols) > 0 && !retiredWithin(0, at, arrow.id) {
+		if answer, resolved := answers[arrow.id]; resolved && len(answer.Symbols)+len(answer.Candidates) > 0 && !retiredWithin(0, at, arrow.id) {
 			findings = append(findings, collision(at, fmt.Sprintf(
 				"re-sign head %q mints %q, the id of an overload that already exists; change the head to a free signature, or remove or re-sign that overload on an earlier card",
 				arrow.head, arrow.id)))
@@ -277,10 +277,11 @@ func cardRetires(c planparser.Card, names []resignName, id string) bool {
 }
 
 // RebindResigns carries the C# re-sign arrows of cards, the cards of a recorded batch, into plan.
-// A minted id that differs from its arrow's target and does not resolve found in worktreeRoot's tree
-// means the card's edit does not match its arrow:
+// A minted id lands when worktreeRoot's tree resolves it to one member.
+// Such an answer is found, or ambiguous between the declarations of a member declared once per branch.
+// One that differs from its arrow's target and does not land means the card's edit does not match its arrow:
 // that is the blocking resign-not-done finding for that card, and nothing is rewritten.
-// When every such id resolves found, each old glyph is rewritten to its minted id plan-wide,
+// When every such id lands, each old glyph is rewritten to its minted id plan-wide,
 // so a later card naming the member by its old glyph names the minted id.
 // An arrow whose minted id is its target does nothing.
 // An infrastructure error from quarry wraps ErrQuarryUnavailable.
@@ -312,8 +313,11 @@ func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot 
 		if n.id == n.target.String() {
 			continue
 		}
-		// Fail closed: only a found answer shows the card's edit declares the arrow's head.
-		if answer := answers[n.id]; answer.Status != quarry.StatusFound {
+		// Fail closed: only a found or partitioned answer shows the card's edit declares the arrow's head.
+		answer := answers[n.id]
+		landed := answer.Status == quarry.StatusFound ||
+			(answer.Status == quarry.StatusAmbiguous && classifyAmbiguity(worktreeRoot, answer.Candidates).Partitioned)
+		if !landed {
 			number, _, _ := strings.Cut(n.card, "-")
 			findings = append(findings, Finding{
 				Check: "resign-not-done",
