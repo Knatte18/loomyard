@@ -16,8 +16,8 @@ and [the glossary](glossary.md) explains the weaving names.
 you
  └─ orch            talks with you, and keeps the board
      └─ dobby       starts the tasks that are ready, and keeps their runs going
-         └─ batten  one task's worktree: make it, run the task, land it, remove it
-             └─ loom           one run, row by row through its recipe
+         └─ batten  one task's worktree: make it, run the task in it, remove it
+             └─ loom           one run, row by row through its recipe, landing included
                  ├─ weaver     writes the code of a plan
                  └─ burler     one review and one fix
 
@@ -49,7 +49,7 @@ The rules that keep the code this way are in [PATTERN.md](../../PATTERN.md).
 ## Modules
 
 Most modules are a pair of packages under `internal/`: `<module>cli` for the commands and `<module>engine` for the work.
-The doc comment of each package tells the rest.
+The comments at the top of a package's files tell the rest.
 
 ### Tasks and runs
 
