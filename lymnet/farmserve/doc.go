@@ -682,6 +682,7 @@
 // They also turn GOSUMDB and GOTELEMETRY off, set GOTOOLCHAIN to local and append `-mod=readonly` to GOFLAGS.
 // A .NET run's settings include DOTNET_ROOT, the resolved directory of its `dotnet`.
 // They put the CLI's home in the run's HOME and name the global packages folder as NUGET_PACKAGES.
+// They name it as RestorePackagesPath too, which wins over a project's own property of that name.
 // They keep NuGet's other caches in the run's temp directory.
 // They also turn off telemetry, first-run notices, the developer certificate, workload notices and build node reuse.
 // They turn off NuGet's vulnerability audit too.

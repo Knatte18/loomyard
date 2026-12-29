@@ -54,11 +54,18 @@ func (dotnetSDKToolchain) crashReportPattern() string {
 // nugetLockDependencies is the dependency kind of NuGet packages, kept in a global packages folder among a peer's caches.
 type nugetLockDependencies struct{ cacheDirName }
 
-// settings returns the run's NUGET_PACKAGES setting.
+// settings returns the run's NUGET_PACKAGES and RestorePackagesPath settings.
 // Packages come from the global packages folder among the peer's caches, which that peer's runs share;
 // a restore that needs one it lacks reaches for a feed, which the run's network does not reach.
+// Both name that folder, also for a project that sets a RestorePackagesPath of its own.
 func (d nugetLockDependencies) settings(root string) []string {
-	return []string{"NUGET_PACKAGES=" + d.cache(root)}
+	cache := d.cache(root)
+	return []string{
+		"NUGET_PACKAGES=" + cache,
+		// A project's RestorePackagesPath wins over NUGET_PACKAGES.
+		// NuGet's restore targets read this variable apart from the project and let it win over the project's value.
+		"RestorePackagesPath=" + cache,
+	}
 }
 
 // markUsed implements usageMarker: it marks a use of each package version among files.

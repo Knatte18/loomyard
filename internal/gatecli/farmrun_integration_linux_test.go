@@ -386,7 +386,8 @@ type dotnetFarmRig struct {
 	*farmRig
 	// hubCache is this machine's global packages folder for every dotnet the rig runs, so the operator's stays untouched.
 	hubCache string
-	// restore restores the fixture from the feed and the test packages into hubCache, which writes its lock files.
+	// restore restores the fixture from the feed and the test packages, which writes its lock files.
+	// The packages go into hubCache, apart from those of a project that names a packages folder of its own.
 	restore func(t *testing.T)
 	// gate runs tier0 with args, wants it to exit with want, and returns its output and the run records of the call.
 	// The records are those sharing the call id of the hub's latest, in the order they were written.
@@ -416,7 +417,8 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
 	resolvingFeed := writeResolvingFeed(t)
 	hubCache := t.TempDir()
-	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache)
+	// An inherited RestorePackagesPath would win over hubCache. Empty, it also leaves a project's own in force.
+	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache, "RestorePackagesPath=")
 	for _, off := range proc.BuildServerOffEnv {
 		dotnetCallEnv = append(dotnetCallEnv, off.Name+"="+off.Value)
 	}

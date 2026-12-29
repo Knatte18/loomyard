@@ -1069,6 +1069,13 @@ One that only a package's `.nuspec` names is left out when the hub's folder lack
 The hub's folder is the one the restore used, as `packagesPath` in the project's `obj/project.assets.json` names it,
 so projects of one solution may have different ones.
 A package no such folder holds is read from the folder `dotnet nuget locals global-packages --list` prints.
+On the farm every project restores from the farm's one global packages folder, also one that sets `RestorePackagesPath`:
+the run's environment holds a `RestorePackagesPath` of its own, which NuGet's restore targets let win over the project's.
+Bound: a `-p:RestorePackagesPath=` on a command's line still wins over it,
+and so may the property of a project restored with `RestoreUseStaticGraphEvaluation`, which skips those targets.
+A test that runs a `dotnet` command that restores, with a `NUGET_PACKAGES` of its own,
+must set `RestorePackagesPath` to the same folder or to nothing,
+since the run's `RestorePackagesPath` otherwise wins and the restore uses the farm's shared folder.
 
 A run's `uv.lock`, `package-lock.json` or `Cargo.lock` is the one of the folder its tier or build runs in,
 or else the nearest above that folder in the worktree.

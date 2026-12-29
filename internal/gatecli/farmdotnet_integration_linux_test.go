@@ -33,7 +33,7 @@ const farmProvisionBound = 3 * time.Minute
 // framework is the target framework of every project, and absentFeed is the path of the only package source, which must not exist.
 func farmDotnetFixture(framework, absentFeed string) map[string]string {
 	return map[string]string{
-		".gitignore": "bin/\nobj/\n",
+		".gitignore": "bin/\nobj/\npackages/\n",
 		"Directory.Build.props": `<Project>
   <PropertyGroup>
     <TargetFramework>` + framework + `</TargetFramework>
@@ -81,9 +81,11 @@ public static class Greeter
 </Project>
 `,
 		// With no lock file, each restore of this project resolves its packages anew.
+		// It names a packages folder of its own, which git ignores.
 		"Unlocked/Unlocked.csproj": `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+    <RestorePackagesPath>../packages</RestorePackagesPath>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Fixture.Plain.Older" Version="1.0.0" />
