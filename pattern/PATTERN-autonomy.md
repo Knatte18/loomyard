@@ -29,14 +29,14 @@ A refusal that a verdict causes names that verdict and its way forward.
 A level a site could not read answers the row's `off` cell, never a comparison against an empty level,
 and reads no cell override.
 
-## Go asks the resolved cell and the overviews render it
+## Go asks the resolved cell and renders every copy of the table
 
 Go asks the table, the autonomy module included,
-and the overview's autonomy block, `lym beam autonomy` and `AUTONOMY.md` are rendered from the resolved table
+and `lym beam autonomy` and `AUTONOMY.md` are rendered from the resolved table
 (`stopclass.RenderActions`), never written by hand.
-The overview's block holds the shipped rendering, with no override.
+No document in the repository holds a copy of the table.
 
-Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/beamcli`.
+Review holds this rule.
 
 ## The orch reads the table, and no prose restates it
 

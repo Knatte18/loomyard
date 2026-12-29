@@ -92,7 +92,7 @@ There, `review` lands the task straight in, and `trail` stops the landing.
   A big task needs your word only once: the orch then starts the split, and the parts start by themselves.
   When `beam.autonomy` is on, `lym` and the orch turn bug and enhancement notes into tasks and start them without asking.
   A note about a new feature still waits for you, unless it belongs to a goal you have approved.
-  [Autonomy](../architecture/overview.md#autonomy) describes the levels.
+  `lym board policy levels` explains the levels, and `lym beam autonomy` shows who decides what.
 - **Pull requests.** With `review`, a pull request always waits for you, whatever the level.
 - **Goals.** On the board, a project is a group of tasks that belong together.
   It can [work towards a goal](../architecture/README.md#a-project-with-a-goal) once you have approved it.

@@ -574,8 +574,7 @@ func stuckWaitEnd(text string) *waitEnd {
 	return &waitEnd{outcome: shedengine.Stuck, pointer: shedengine.OutputPointer{Path: text, Reason: text, BudgetExempt: true}}
 }
 
-// report writes reason to the reason file when it differs from the last one written,
-// so `lym batten status` shows what the child is waited on for.
+// report writes reason to the reason file when it differs from the last one written.
 // It logs the reason at Info only the first time key is seen,
 // so a reason whose text only counts up logs once per state of the child.
 // key is the reason with its counters, countdowns and error tails left out.

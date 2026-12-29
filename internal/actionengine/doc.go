@@ -6,6 +6,8 @@
 // It runs the script in a prime level with origin, under the land lock and the parent lock of the prime's branch,
 // and records the outcome.
 // It holds both locks until the outcome is recorded, so no landing moves the prime while the script runs.
+// A script must call no lym verb that waits for the land lock or for the parent lock of the prime's branch:
+// its own runner holds both, so the call waits until the script's time limit ends it.
 // A release that holds for one commit fails the run, with no script started, when the pulled prime stands at another.
 // The run record is the only state it writes: it writes no board and sends no mail.
 //

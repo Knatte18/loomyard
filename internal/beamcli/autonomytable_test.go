@@ -1,42 +1,16 @@
-// autonomytable_test.go pins the overview's copy of the settlement table against the output of `lym beam autonomy`,
-// and the JSON cells that output carries for a reading with an override and an unread place.
+// autonomytable_test.go pins the JSON cells of `lym beam autonomy` for a reading with an override and an unread place.
 
 package beamcli
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/stopclass"
-	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-const (
-	overviewTableStart = "<!-- lym:autonomy-table -->"
-	overviewTableEnd   = "<!-- /lym:autonomy-table -->"
-)
-
-// overviewTableMismatch returns a description of any difference from want in the block between the table markers in doc,
-// or "" when the block equals want.
-func overviewTableMismatch(doc, want string) string {
-	_, afterStart, ok := strings.Cut(doc, overviewTableStart+"\n")
-	if !ok {
-		return "the document lacks the line " + overviewTableStart
-	}
-	block, _, ok := strings.Cut(afterStart, "\n"+overviewTableEnd)
-	if !ok {
-		return "the document lacks the line " + overviewTableEnd
-	}
-	if block != want {
-		return "the block between the markers is\n" + block + "\nwant\n" + want
-	}
-	return ""
-}
 
 func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -106,31 +80,5 @@ func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 	readOverrides := stopclass.Reading{Level: reading.Level, Read: true, Overrides: reading.Overrides}
 	if table := autonomyTable(readOverrides); !strings.Contains(table, "(set in "+boltFile+"; shipped orch)") {
 		t.Errorf("table without an unread place does not name the override's source:\n%s", table)
-	}
-}
-
-func TestOverviewAutonomyTable_MatchesTheRenderer(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	data, err := os.ReadFile(filepath.Join(scankit.Root(t), "docs", "architecture", "overview.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc := string(data)
-	want := autonomyTable(stopclass.Reading{})
-
-	if mismatch := overviewTableMismatch(doc, want); mismatch != "" {
-		t.Errorf("docs/architecture/overview.md: %s", mismatch)
-	}
-
-	// A changed verdict cell inside the markers must fail through the same cut and comparison.
-	start := strings.Index(doc, overviewTableStart)
-	if start < 0 {
-		t.Fatalf("docs/architecture/overview.md lacks the line %s", overviewTableStart)
-	}
-	mutated := doc[:start] + strings.Replace(doc[start:], "| orch |", "| lym |", 1)
-	if overviewTableMismatch(mutated, want) == "" {
-		t.Error("a changed verdict cell inside the markers reports no mismatch")
 	}
 }

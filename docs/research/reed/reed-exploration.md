@@ -13,7 +13,7 @@ outcome: >-
 
 Empirical evidence behind the `reed` module,
 which lives in `internal/reedengine`, `internal/reedengine/render` and `internal/reedcli`.
-For the package documentation see [overview.md#modules](../../architecture/overview.md#modules).
+For the package documentation see [`internal/reedengine`](../../../internal/reedengine/doc.go).
 The exploration asks:
 
 - what tmux supports in practice with Claude Code,
