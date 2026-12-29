@@ -92,16 +92,30 @@ func CardTargetDirs(plan *Plan, card Card, isFile func(path string) bool) []Targ
 // A glyph or `plan:` handle is its unit's path, the package directory for a Go package unit.
 // A Rename group contributes its pairs' New side alone.
 // Uses is excluded, since it is read rather than written.
+// complete reports whether every target names a path for certain, so paths holds them all.
+// A member of a unit that is no path, such as a C# namespace, names none.
+// A name with no slash may also be read as a unit or a symbol that is no path:
+// it then gives its spelling as a path, and complete is false.
 // A nil plan reads as the default language.
-func CardTargetPaths(plan *Plan, card Card) []string {
+func CardTargetPaths(plan *Plan, card Card) (paths []string, complete bool) {
 	if plan == nil {
 		plan = &Plan{}
 	}
-	var paths []string
+	complete = true
 	add := func(raw string) {
+		body := raw
+		if stripped, isHandle := HandleBody(raw); isHandle {
+			body = stripped
+		}
+		if isSymbolRef(raw) || readsAsDottedName(plan, body) {
+			complete = false
+		}
 		unit, _, ok := refUnit(plan, raw)
 		if !ok || unit == "" {
-			return
+			complete = false
+			if unit, ok = PathEntryPath(body); !ok || unit == "" {
+				return
+			}
 		}
 		if cleaned := path.Clean(unit); !slices.Contains(paths, cleaned) {
 			paths = append(paths, cleaned)
@@ -118,7 +132,7 @@ func CardTargetPaths(plan *Plan, card Card) []string {
 			add(ref)
 		}
 	}
-	return paths
+	return paths, complete
 }
 
 // ModulePackages is one module's Go package arguments among a set of cards' targets.

@@ -85,7 +85,7 @@ Notes about different packages stay apart, whatever theme they share.
   the repository-relative directories or files its change is expected to touch, read from its body and the code.
 - Two tasks overlap when a path of one is equal to or under a path of the other.
   A task whose run has started is judged by the paths its branch changed and its plan targets,
-  and by its `touches` in place of the targets while it has no plan.
+  and by its `touches` too while it has no plan or when a target of the plan names no path.
 - When two overlapping tasks wait on the same entry, chain one after the other through `depends_on`.
   Whenever you set a `depends_on`, check every other task waiting on the same entry for overlap, not only running ones.
   Where a role's own instructions say which waits to set or leave out, they decide.

@@ -1,5 +1,5 @@
-// runpaths.go reads the paths a started run is expected to change, from its branch and its plan,
-// or its task's touches while no plan names a target.
+// runpaths.go reads the paths a started run is expected to change.
+// It reads its branch, its plan, and its task's touches where the plan does not give every path.
 
 package hubboard
 
@@ -19,7 +19,8 @@ import (
 // RunPathsReader returns the reader of the paths a started run of the hub at location is expected to change.
 // They are the paths its branch changed since its merge base with its parent branch,
 // and the paths its plan's cards target.
-// While no plan that reads names a target, the task's touches stand in for the targets.
+// The task's touches are added while no plan that reads names a target.
+// They are also added when some target names no path, such as a member of a C# namespace.
 // A run whose worktree is not on this machine gives none, so the caller falls back to the task's touches.
 // A read that fails for any reason but a missing worktree or a missing origin record is logged with the task's slug.
 // It returns nil when location is nil, where no hub resolves.
@@ -40,9 +41,9 @@ func RunPathsReader(location *lymcwd.Location) func(boardengine.Task) []string {
 			warnRunPathsUnread(task.Slug, "the run's worktree location", err)
 			return nil
 		}
-		expected := planTargetPaths(peer, task.Slug)
-		if len(expected) == 0 {
-			expected = task.Touches
+		expected, complete := planTargetPaths(peer, task.Slug)
+		if !complete {
+			expected = append(expected, task.Touches...)
 		}
 		return append(branchChangedPaths(location, peer, task.Slug), expected...)
 	}
@@ -89,25 +90,30 @@ func branchChangedPaths(location, peer *lymcwd.Location, slug string) []string {
 }
 
 // planTargetPaths returns the paths the cards of the plan of the run of slug at peer target.
+// complete reports whether the plan names a target and paths holds the path of every one.
 // It returns none when peer holds no plan that parses or the hub's gate config does not read.
 // The repository root is left out: a target there names no path another path could lie under.
-func planTargetPaths(peer *lymcwd.Location, slug string) []string {
+func planTargetPaths(peer *lymcwd.Location, slug string) (paths []string, complete bool) {
 	planDefault, err := hubgeom.PlanDefault(peer)
 	if err != nil {
 		warnRunPathsUnread(slug, "the hub's gate config", err)
-		return nil
+		return nil, false
 	}
 	plan, err := planparser.ParsePlan(planDefault, planparser.PlanDir(peer.AnchorPath()))
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	var paths []string
+	complete = true
 	for _, card := range plan.Cards {
-		for _, target := range planparser.CardTargetPaths(plan, card) {
-			if target != "." {
-				paths = append(paths, target)
+		targets, cardComplete := planparser.CardTargetPaths(plan, card)
+		complete = complete && cardComplete
+		for _, target := range targets {
+			if target == "." {
+				complete = false
+				continue
 			}
+			paths = append(paths, target)
 		}
 	}
-	return paths
+	return paths, complete && len(paths) > 0
 }
