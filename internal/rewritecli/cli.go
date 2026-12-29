@@ -108,11 +108,10 @@ func fileTask(ctx context.Context, slug string) error {
 	if err != nil {
 		return fmt.Errorf("render stencil %q: %w", taskStencil, err)
 	}
-	config, err := hubboard.SessionConfig(location)
+	board, err := hubboard.OpenSession(location)
 	if err != nil {
 		return err
 	}
-	board := boardengine.New(config)
 	if _, taken, err := board.GetTask(slug); err != nil {
 		return err
 	} else if taken {

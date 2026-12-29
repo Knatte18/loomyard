@@ -5,7 +5,6 @@ package reviewcli
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -68,12 +67,12 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
-			config, err := hubboard.SessionConfig(prime)
+			board, err := hubboard.OpenSession(prime)
 			if err != nil {
 				return fail(err)
 			}
 			req.Target = args[0]
-			filed, err := reviewtask.File(ctx, req, reviewtask.HubDeps(prime, boardengine.New(config)))
+			filed, err := reviewtask.File(ctx, req, reviewtask.HubDeps(prime, board))
 			if err != nil {
 				return fail(err)
 			}

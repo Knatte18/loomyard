@@ -1,5 +1,5 @@
 // raddlewiring_test.go pins the history rule that gives Raddle-Write a fresh start.
-// It also pins the done marker Raddle-File reads from the raddle store.
+// It also pins the done marker Raddle-File reads from the raddle store, and how the board it files on judges a write.
 
 package loomcli
 
@@ -7,18 +7,88 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
+
+// Not parallel: it sets the state directory and the session's name in the process environment.
+func TestOpenHubBoard_JudgesWaitsAndGateCallsButNoSession(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Setenv(standalonestate.StateHomeEnv, t.TempDir())
+	t.Setenv("BOARD_SKIP_GIT", "1")
+	// A board that took this name would refuse the session every task it makes.
+	t.Setenv(agentname.StrandNameEnv, "ab:pair:weaver")
+	hub := boardkit.HubWithBoardConfig(t)
+	bolt := fabriclayout.BoltDir(hub)
+	if err := fabricengine.WriteShortname(bolt, "ab"); err != nil {
+		t.Fatalf("WriteShortname() = %v; want nil", err)
+	}
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatalf("UserStateDir() = %v; want nil", err)
+	}
+	records, err := hubregistry.Open(stateDir)
+	if err != nil {
+		t.Fatalf("hubregistry.Open() = %v; want nil", err)
+	}
+	if err := records.Record(hubregistry.Entry{HubPath: hub, Shortname: "ab"}); err != nil {
+		t.Fatalf("Record() = %v; want nil", err)
+	}
+	tmuxTier := []yamlengine.KV{{
+		Key: "tiers.tier2", Value: `{command: "go test {targets}", all_targets: ./..., timeout_min: 1, counter: go-json, tmux: true}`,
+	}}
+	if err := configengine.Set(configengine.Dirs{Board: bolt}, gateslot.ConfigSpec(), configengine.LayerDefault, tmuxTier); err != nil {
+		t.Fatalf("set the hub's tiers: %v", err)
+	}
+	board, err := openHubBoard(&lymcwd.Location{HubPath: hub, WorktreeName: "pair", AnchorRel: "."})
+	if err != nil {
+		t.Fatalf("openHubBoard() = %v; want nil", err)
+	}
+
+	tests := []struct {
+		slug      string
+		dependsOn []string
+		body      string
+		// wantError and wantWarning are parts of the refusal and of the steps warning; empty wants none.
+		wantError   string
+		wantWarning string
+	}{
+		{slug: "plain"},
+		{slug: "listed-hub", dependsOn: []string{"ab:elsewhere"}},
+		{slug: "unlisted-hub", dependsOn: []string{"zz:elsewhere"}, wantError: "lym creel hubs"},
+		{slug: "whole-tmux-tier", body: "Run `lym gate test --tier 2 --all`.", wantWarning: "`lym gate test --tier 2 --all`"},
+	}
+	for _, tt := range tests {
+		result, err := board.UpsertTaskReporting(map[string]any{
+			"slug": tt.slug, "title": tt.slug, "kind": boardengine.KindTask, "labels": []string{boardengine.LabelBug},
+			"depends_on": tt.dependsOn, "body": tt.body,
+		})
+		if (err != nil) != (tt.wantError != "") || err != nil && !strings.Contains(err.Error(), tt.wantError) {
+			t.Errorf("%s: UpsertTaskReporting() = %v; want an error containing %q", tt.slug, err, tt.wantError)
+		}
+		if (result.StepsWarning != "") != (tt.wantWarning != "") || !strings.Contains(result.StepsWarning, tt.wantWarning) {
+			t.Errorf("%s: steps warning = %q; want one containing %q", tt.slug, result.StepsWarning, tt.wantWarning)
+		}
+	}
+}
 
 func TestFreshRaddleEntry(t *testing.T) {
 	tiergate.Require(t, 0)

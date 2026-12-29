@@ -407,6 +407,8 @@ func TestAgentSession_FilesOnlyWhatItsHubAllows(t *testing.T) {
 		// wantIssues is how many issues reach GitHub, and wantNote whether the board gets the note.
 		wantIssues int
 		wantNote   bool
+		// wantFiledBy is the run the note names as its filer, empty for none.
+		wantFiledBy string
 	}{
 		{name: "create with no setting", strand: "ab:friction", verb: create, wantError: `selfreport.agent_issues of its hub is "off"; way forward: give the report to the operator`},
 		{name: "create under ask", setting: "agent_issues: ask\n", strand: "ab:some-task:darn", verb: create, wantError: "way forward: run `lym selfreport propose` with the same arguments"},
@@ -414,6 +416,8 @@ func TestAgentSession_FilesOnlyWhatItsHubAllows(t *testing.T) {
 		{name: "create from a hub the machine does not know", setting: "agent_issues: send\n", strand: "zz:orch", verb: create, wantError: "cannot be read, so nothing is filed"},
 		{name: "create under a setting that does not load", setting: "agent_issues: always\n", strand: "ab:orch", verb: create, wantError: "cannot be read, so nothing is filed"},
 		{name: "propose under ask", setting: "agent_issues: ask\n", strand: "ab:friction", verb: "propose", wantNote: true},
+		{name: "propose from a run", setting: "agent_issues: ask\n", strand: "ab:some-task:darn", verb: "propose", wantNote: true, wantFiledBy: "some-task"},
+		{name: "propose from the intake agent", setting: "agent_issues: ask\n", strand: "ab:intake", verb: "propose", wantError: "the intake strand ab:intake's write cannot be judged"},
 		{name: "propose with no setting", strand: "ab:friction", verb: "propose", wantError: "way forward: give the report to the operator"},
 	}
 	for _, tt := range tests {
@@ -459,6 +463,9 @@ func TestAgentSession_FilesOnlyWhatItsHubAllows(t *testing.T) {
 			note := notes[0]
 			if note.Kind != boardengine.KindNote || !slices.Equal(note.Labels, []string{"user"}) || env.Raw["note"] != note.Slug {
 				t.Errorf("entry = %s %q with labels %v; want the user note %v", note.Kind, note.Slug, note.Labels, env.Raw["note"])
+			}
+			if note.FiledBy != tt.wantFiledBy {
+				t.Errorf("note filed by %q; want %q", note.FiledBy, tt.wantFiledBy)
 			}
 			if !strings.Contains(note.Body, proposedCommand) {
 				t.Errorf("note body = %q; want it to hold %q", note.Body, proposedCommand)

@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/markdownquote"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfreportconfig"
@@ -43,6 +44,9 @@ It is for an agent's session where ` + selfreportconfig.KeyName() + ` is "ask";
 it takes create's flags. The same title, text and
 labels give one note. A note the operator has closed stays closed until a board
 prune removes it, and the report can be proposed anew after that.
+
+The board refuses the note of an agent whose writes it bounds to other work, such as
+the intake agent; such an agent gives the report to the operator in its final report.
 
 Before you write a report, read what it may hold: ` + contentRuleCommand + `
 A report that holds a secret, a home path, the login name or a name of the hub
@@ -94,17 +98,20 @@ func runPropose(out io.Writer, title string, cmd *cobra.Command) int {
 // fileProposal puts proposed on the board of session's hub as a user note and returns the note's slug.
 // A note that already proposes the same report is left as it stands.
 func fileProposal(session agentSession, proposed report) (string, error) {
-	config, err := boardengine.HubConfig(session.hubPath)
+	prime, err := primeOf(session.hubPath)
 	if err != nil {
 		return "", err
 	}
-	config.StrandName, config.HubShortname = session.name.String(), session.name.Shortname
-	board := boardengine.New(config).WithWhy("an agent proposes an issue on LoomYard's repository")
+	board, err := hubboard.OpenSession(prime)
+	if err != nil {
+		return "", err
+	}
+	board = board.WithWhy("an agent proposes an issue on LoomYard's repository")
 	slug := proposalSlug(proposed)
 	if _, stands, err := board.GetTask(slug); err != nil || stands {
 		return slug, err
 	}
-	_, err = board.UpsertTask(map[string]any{
+	if _, err := board.UpsertTask(map[string]any{
 		"slug":   slug,
 		"title":  "File on LoomYard's GitHub: " + proposed.title,
 		"kind":   boardengine.KindNote,
@@ -112,8 +119,11 @@ func fileProposal(session agentSession, proposed report) (string, error) {
 		"body":   proposalBody(slug, session.name.String(), proposed),
 		// Named so that the note of a run stays out of the run's project.
 		"project": "",
-	})
-	return slug, err
+	}); err != nil {
+		return "", fmt.Errorf("the board did not take the note; way forward for the agent: %s; cause, for the operator to settle: %w",
+			operatorFiles, err)
+	}
+	return slug, nil
 }
 
 // proposalSlug returns the slug of the note that proposes proposed, the same for the same title, text and labels.

@@ -12,9 +12,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
-// SetForeignHubSeams gives cfg the judge and the board reader of the hubs that dependencies name,
-// so the board's writes take a wait on an entry of a hub `lym creel hubs` lists.
-func SetForeignHubSeams(cfg *boardengine.Config) {
+// setForeignHubSeams gives cfg the judge and the board reader of the hubs that dependencies name,
+// so the board's writes take a wait on an entry of another hub that this machine has recorded.
+func setForeignHubSeams(cfg *boardengine.Config) {
 	cfg.ForeignHub, cfg.ForeignEntries = listedHub, hubEntries
 }
 

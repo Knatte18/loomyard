@@ -10,6 +10,8 @@
 // `lym selfreport propose` is for an agent's session under ask.
 // It files the report as a user note on the hub's own board and sends nothing to GitHub.
 // The note holds the exact title and text and the command that files the issue.
+// The board judges the note as any other write of the session,
+// so it refuses one from an agent whose writes it bounds to other work, such as the intake agent.
 //
 // The session is told by its strand name in the environment.
 // That stops a mistaken call, not a determined agent.

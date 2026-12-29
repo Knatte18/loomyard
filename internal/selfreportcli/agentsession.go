@@ -4,11 +4,14 @@ package selfreportcli
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
@@ -67,6 +70,11 @@ func findAgentHub(strandName string) (name agentname.Name, hubPath string, err e
 		return agentname.Name{}, "", err
 	}
 	return name, hubPath, nil
+}
+
+// primeOf returns the location of the prime worktree of the hub at hubPath, the one named after the hub.
+func primeOf(hubPath string) (*lymcwd.Location, error) {
+	return lymcwd.NamedWorktree(hubPath, strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix))
 }
 
 // requireMode refuses the session a command that only want allows, naming what its hub's mode has it do instead.

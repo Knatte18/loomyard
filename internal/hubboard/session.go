@@ -1,4 +1,4 @@
-// session.go builds the board config of the calling session, which judges the session's writes by its strand name.
+// session.go opens the board for the calling session, whose writes the board judges by the session's strand name.
 
 package hubboard
 
@@ -14,6 +14,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/triageagent"
 )
+
+// OpenSession opens the board of layout's hub for what a person or an agent asks for.
+// The board judges every write as one of the calling session, with every check it makes of a session's writes.
+func OpenSession(layout *lymcwd.Location) (*boardengine.Board, error) {
+	cfg, err := SessionConfig(layout)
+	if err != nil {
+		return nil, err
+	}
+	return boardengine.New(cfg), nil
+}
 
 // SessionConfig loads the board config of layout's hub for the writes of the calling session.
 // It carries the checks the board itself makes of a write, not those a command makes of its payload first.

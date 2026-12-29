@@ -137,7 +137,7 @@ func userNames() (home string, names privateNames, err error) {
 
 // addHub adds the names of the hub at hubPath: its repository, that repository's owner and every slug of its board.
 func (n *privateNames) addHub(hubPath string) error {
-	prime, err := lymcwd.NamedWorktree(hubPath, strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix))
+	prime, err := primeOf(hubPath)
 	if err != nil {
 		return err
 	}
