@@ -34,7 +34,7 @@
 
   <rect x="30" y="220" width="240" height="80" rx="24" class="agent"/>
   <text x="150" y="255" class="name mid">The project's orch</text>
-  <text x="150" y="278" class="small mid">an agent that makes the tasks</text>
+  <text x="150" y="278" class="small mid">an agent that leads the work</text>
 
   <rect x="330" y="220" width="220" height="80" rx="24" class="agent"/>
   <text x="440" y="255" class="name mid">Other agents</text>
@@ -59,5 +59,5 @@
   <text x="30" y="408" class="name">It also stops for you</text>
   <text x="30" y="434">when a limit of the budget is reached: you get a report;</text>
   <text x="30" y="458">when a step needs you, such as a login: it goes on once</text>
-  <text x="30" y="482">you have taken it.</text>
+  <text x="30" y="482">you have taken it and closed its note.</text>
 </svg>

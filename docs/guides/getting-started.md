@@ -1,7 +1,7 @@
 # Getting started
 
 How to build `lym`, make a hub for a project and start working in it.
-[How a task runs](how-a-task-runs.md) explains the words this page uses.
+[How a task runs](how-a-task-runs.md) explains the main words this page uses.
 
 ## What you need
 

@@ -7,16 +7,17 @@ You mostly talk to one agent, the orch, which oversees many others.
 Each task gets agents of its own, which discuss, plan, write and review the change as the task needs,
 and many tasks are worked on at once.
 
-The agents are [Claude Code](https://claude.ai/code) sessions, and some of them can run on OpenAI Codex instead.
+The agents are [Claude Code](https://claude.ai/code) sessions.
+Some of them, though not the orch, can run on OpenAI Codex instead.
 They work on code in any language, and on text with no code at all.
 Go, .NET, Python, TypeScript and Rust [get more checks](docs/languages/README.md#another-language-or-no-code),
-such as a plan's symbols looked up in the code.
+such as whether the functions a plan names exist.
 
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
 Three runs, Task 1, Task 2 and Task 3, go side by side, each in a checkout, a copy of the code, of its own.
 Agents write in each, and in Task 1 and Task 2 other agents review.
-You can talk to a run's agent too, when you choose it for the task:
+You can talk to a run's agent too:
 in Task 1 an agent asks you first, and in Task 3 you write together with one.
 The runs can send their tests to the gate farm, other machines of yours.
 A task lands on main, your project, once its tests pass and any review is done.
@@ -31,14 +32,16 @@ It decides what happens next, keeps the state, lands the changes and checks what
 Agents do only the work that needs judgment, such as writing a plan or reviewing a change, and each gets a narrow job.
 
 - **Written plans.** A big task gets a plan of small cards that later steps read.
-  In the languages `lym` can index, it rejects a card that names a function the code does not have,
-  unless the card says it creates it.
-- **Fresh reviewers.** Reviews run in fresh sessions, never in the session that wrote the work.
+  In the five languages above, `lym` rejects a card that names a function
+  neither the code has nor the plan has created by then.
+- **Fresh reviewers.** Each review round starts a fresh session, never the one that wrote the work.
 - **Separate checkouts.** Each task works in its own copy of the code.
   A task that overlaps a running one can wait for it: the orch sets that on the board.
 - **Runs that survive a crash.** The steps are fixed and recorded, so a stopped run goes on where it was.
-- **Tests spread over your machines.** The [gate farm](#your-machines-together) usually runs them where they finish first.
-- **Mail between your machines.** The orchs, your main agents, write to each other over a direct link or Slack.
+- **Tests spread over your machines.** Once you turn on the [gate farm](#your-machines-together),
+  tests usually run where they should finish first.
+- **Mail between your machines.** The orch on one machine can write to the orch on another,
+  over a link between the machines or over Slack.
 - **State in git.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
 ## Two repositories that move as one
@@ -64,7 +67,8 @@ out of sight of its branches and tags.](docs/architecture/figures/repositories.s
 
 ## Whom you talk to
 
-![Mostly you talk to the orch, which is always there: it takes your tasks and questions, and brings you what needs you.
+![Mostly you talk to the orch, which is there across all runs:
+it takes your tasks and questions, and brings you what needs you.
 Sometimes you talk to an agent of a single run.
 The interview agent asks you what the task should be, before any code; ask the orch for a task that interviews you.
 The sampler agent makes the change together with you; ask the orch for a sampler task.
@@ -72,6 +76,9 @@ The pull request agent answers your comments and mends the work before it lands;
 it comes when a task's pull request waits for you.](docs/architecture/figures/who-you-talk-to.svg)
 
 [How a task runs](docs/guides/how-a-task-runs.md#whom-you-talk-to) tells how each is turned on.
+
+Your project has one orch on its main branch.
+A long-lived branch that several tasks land into, a **beam**, can get an orch of its own.
 
 ## From a task to a landed change
 
@@ -84,47 +91,55 @@ You ask the orch, and an entry on the board says: let people save the report tab
 An agent settles what to do, or asks you, and writes a decision record:
 an Export button above the table, commas between fields, no Excel files now.
 An agent plans three cards: write the table as CSV, add the button, test a field that holds a comma.
-Agents write the code and its tests, one commit for each.
+Agents write the code and its tests, one commit for each card.
 Fresh agents review: a quote mark inside a field breaks the row, which is mended with a test.
 lym lands the change on main once the tests pass with main, with a text that says what changed and why.
 It lands through a pull request you approve, or straight into main.
 Between the steps lym checks what came out.](docs/architecture/figures/one-task.svg)
 
-In a run like this one, the decisions, the plan and the code each go through **review rounds**:
+The figure shows only the review of the code.
+By default the decisions and the plan of such a run are reviewed too, all of them in **review rounds**:
 
 - A fresh reviewer looks for faults, and a fresh fixer mends what was found.
-- A **judge**, who reads the reviews but never the work itself, decides whether another round is needed.
-- You set how many rounds there may be. [A figure](docs/architecture/README.md#the-review-rounds) shows the loop.
+- A **judge**, who reads the reviews but never the work itself, says whether another round is needed.
+- You set how many rounds there may be; the code of such a run gets one unless you change it.
+  [A figure](docs/architecture/README.md#the-review-rounds) shows the loop.
 
-A task lands in one of two ways:
+A task usually lands in one of two ways, once its tests pass and any review is done:
 
-- **Through a pull request** on GitHub, which you comment on and approve. This is the default there.
-- **Straight into its parent branch**, once its tests pass and any review is done.
+- **Through a pull request** on GitHub, which waits for you to comment on it and approve it.
+  This is the default there, except for tasks in a beam.
+- **Straight into main**, or into the branch the task started from.
+  You can choose this unless GitHub's rules require a pull request.
 
 The figure shows the longest way.
-Most tasks take a shorter one, where a single agent makes the change without a plan.
-Other [recipes](docs/guides/how-a-task-runs.md#recipes) settle a design without writing code,
-split a big idea into tasks, or run a part of the program for real and mend what breaks.
+By default a task takes a shorter one, where a single agent makes the change without a plan.
+Other [recipes](docs/guides/how-a-task-runs.md#recipes), the lists of steps a run can take,
+settle a design without writing code, split a big idea into tasks,
+or run a part of the program for real and mend what breaks.
 
 ## How much it does without you
 
-- **When a run stops,** the orch settles what it can and brings you the rest.
-- **You choose how much it does by itself.** With [autonomy](docs/architecture/overview.md#autonomy) on,
-  `lym` also makes tasks of notes on the board.
-- **A project can work towards a goal.** You approve the goal, the checks that tell when it is reached, and a budget.
+- **When a run stops,** `lym` and the orch settle what they can, and the rest comes to you.
+- **You choose how much it does by itself.** [Autonomy](docs/architecture/overview.md#autonomy) is off at first.
+  With it on, bugs and improvements noted on the board are made into tasks and started without you.
+  A new feature still waits for you, unless it belongs to a goal you approved.
+- **A group of tasks can work towards a goal.** The board calls such a group a project.
+  You approve the goal, the checks that tell when it is reached, and a budget.
 
 ![An example with an invented game.
 You approve a goal and a budget: a player can finish the first level;
 walk to the exit, and “Level complete” shows; 24 hours, 30 runs, and the result tried 5 times.
-The project's orch makes the tasks, other agents do them, and lym has the result tried against each check of the goal.
-While the goal is not reached, the orch makes new tasks for what is missing.
+The project's orch leads the work, other agents do the tasks,
+and lym has the result tried against each check of the goal.
+While the goal is not reached, new tasks are made for what is missing.
 Once it is reached, you decide when it lands on main.
 The project also stops for you when a limit of the budget is reached, with a report,
-and when a step needs you, such as a login: it goes on once you have taken it.](docs/architecture/figures/project-goal.svg)
+and when a step needs you, such as a login: it goes on once you have taken it and closed its note.](docs/architecture/figures/project-goal.svg)
 
 ## Your machines together
 
-![A laptop and a desktop, each let in by you with lym peer join.
+![A laptop and a desktop, each let in by you with lym peer join, where you also choose its role.
 The laptop sends its test runs out, and the desktop runs tests for the others.
 The link between them carries test runs and their results, mail between the orchs, your main agents,
 and signed new versions of lym.
@@ -132,21 +147,22 @@ A work machine, which you let in too, has no way to the laptop of its own:
 it reaches the desktop over SSH and the laptop through the desktop, which cannot read what passes.
 Machines reach each other over the tailnet, a private network between your devices, over the local network, over SSH,
 or through another of your machines once you allow it there.
-A project's code stays on its machine until you set that hub, the project's folder there, to send it.](docs/architecture/figures/lymnet.svg)
+Test runs stay on their own machine until you say otherwise:
+they take a project's code to your other machines only when you turn that on for the project.](docs/architecture/figures/lymnet.svg)
 
-- **The gate farm** runs your tests on whichever of your machines should finish first.
+- **The gate farm** can run your tests on other machines you choose, usually where they should finish first.
   It is off until you [set it up](docs/guides/gate-farm.md).
 - **Mail between machines** goes over [the link](docs/guides/gate-farm.md#peers),
-  or over [Slack](docs/guides/slack-app.md#pairing-two-machines) when there is none.
+  or over [Slack](docs/guides/slack-app.md#pairing-two-machines) when there is none or it is slow to deliver.
 
-Slack also reaches you on your phone:
+You can also reach the orch from your phone, through Slack:
 
 ![An example with an invented task, in two parts.
-When you are away from the desk, the orch, the agent you mostly talk to, asks you in Slack:
-shall old reports get the Export button too?
-You answer on your phone, yes, all of them, and the work goes on.
-Each orch gets a channel of its own once you turn on its slack button.
-What you write in the channel reaches the orch as if you sat at the machine.
+When you are away from the desk, you write in Slack to the orch, the agent you mostly talk to:
+let old reports get the Export button too.
+The orch answers there that it has made a task of it, and the work goes on.
+Once Slack is set up, each orch gets a channel of its own when you turn on its slack button.
+What you write there counts as if typed at the machine, and tells the orch that you are away.
 Between two of your machines, mail between the orchs goes first over the link between the machines.
 Slack carries it when there is no link, or when the link has not delivered it in two minutes,
 and only once you have approved each machine for the other in Slack.](docs/architecture/figures/slack.svg)
@@ -155,12 +171,13 @@ and only once you have approved each machine for the other in Slack.](docs/archi
 
 - **The hub view.** A [local web page](docs/guides/hub-view.md) shows what waits for you, the runs and the board.
   You can act from it, such as resume a run or release a task.
-- **Tests that fit the change.** Most test runs can cover only the code a change reaches,
-  and a limit on how many run at once keeps the machine usable.
-- **Regression checks.** A project can have its results captured before a change and compared after it,
-  against what the task was meant to change.
-- **Beams.** A project on the board can get a long-lived branch of its own, a beam.
-  Its tasks land there, and the beam lands on main as one unit.
+- **Tests that fit the change.** In Go, .NET, Python, TypeScript and Rust,
+  most test runs can cover only the code a change reaches.
+  A limit on how many run at once keeps the machine usable.
+- **Regression checks.** A command you choose can record how the program behaves before a change and after it,
+  and each difference is judged against what the task was meant to change.
+- **Beams.** A group of tasks can get a long-lived branch of its own, a beam.
+  The tasks land there, and the beam lands as one unit, usually on main.
 - **Moving between machines.** Another of your machines can take over the work, runs included.
 - **Sessions you can open.** Every agent runs in an ordinary terminal session, so you can look in and write to it.
 - **An orch that keeps going.** `lym` clears or shortens the orch's context before it fills up.
@@ -168,7 +185,8 @@ and only once you have approved each machine for the other in Slack.](docs/archi
 ## Start
 
 1. Follow [Getting started](docs/guides/getting-started.md) to build `lym` and set it up for your project.
-2. Run `lym s` in the project's folder. It starts the orch and opens its window.
+2. Run `lym s` in `<hub>/<project>`, the checkout of your project that step 1 makes inside a new folder, the hub.
+   It starts the orch and shows it in your terminal.
 3. Tell the orch what you want done. It takes it from there.
 
 ## Read more

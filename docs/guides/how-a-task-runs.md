@@ -26,14 +26,16 @@ The longest recipe, `tapestry`, takes every step:
 
 1. **Start.** The run gets a checkout of the project, and one beside it for its records.
 2. **Discussion.** An agent writes a decision record: what to do, what was decided and what is left out.
-3. **Plan.** An agent writes small cards. `lym` refuses a card that names code the project does not have,
+3. **Plan.** An agent writes small cards.
+   `lym` refuses a card that names code neither the project has nor the plan has created by then,
    in [the languages it can index](../languages/README.md).
 4. **Writing.** Fresh agents write the cards in batches, and `lym` runs the tests of each batch.
 5. **Code review.** Fresh agents review the whole change and mend it.
 6. **Landing.** The parent branch is merged in, the tests run again, and the change lands.
 7. **Cleanup.** The checkouts are removed.
 
-The decision record, the plan and the change each go through [review rounds](../architecture/README.md#the-review-rounds).
+By default the decision record, the plan and the change each go through
+[review rounds](../architecture/README.md#the-review-rounds).
 
 ## Recipes
 
@@ -56,12 +58,12 @@ The recipe files lie in [`contracts/recipes/`](../../contracts/recipes/).
 
 ## How the work lands
 
-`beam.pull_request` decides, for the whole project or for one task:
+`beam.pull_request` decides, for the whole hub, for one beam or for one task:
 
 | Value | How it lands |
 |---|---|
 | `review` | Through a GitHub pull request that waits until you approve or merge it, or say in the agent's window that you are satisfied. The default. |
-| `off` | Straight into the parent branch, unless GitHub's own rules ask for a pull request. |
+| `off` | Straight into the parent branch. When GitHub's own rules require a pull request, a task gets one that waits for you, as under `review`. |
 | `trail` | Through a pull request that is merged at once, so that GitHub keeps a trail. |
 
 A **beam**, a long-lived branch that several tasks land into, starts with `off`.
@@ -69,17 +71,22 @@ A project that is not on GitHub has no pull requests: `review` then lands straig
 
 ## What needs you
 
-- A run that stops goes to the orch, which settles what it can and brings you the rest.
-- With `beam.autonomy` on, `lym` also makes tasks of notes by itself.
+- When a run stops, `lym` first tries to settle it.
+  The orch takes what is left, and what only you can settle comes to you.
+- `beam.autonomy` is off by default.
+  With it on, `lym` and the orch also make tasks of bug and enhancement notes, and start them without asking.
+  A note of a new feature still waits for you, unless it belongs to a goal you approved.
   [Autonomy](../architecture/overview.md#autonomy) has the levels.
 - A pull request under `review` always waits for you, whatever the level.
-- A project can [work towards a goal](../architecture/README.md#a-project-with-a-goal) that you have approved.
+- A project on the board, a group of tasks that belong together,
+  can [work towards a goal](../architecture/README.md#a-project-with-a-goal) that you have approved.
 
 ## Words you will meet
 
 | Word | Meaning |
 |---|---|
 | hub | the folder that holds one project's checkouts, board and records |
+| records repository | where LoomYard keeps decisions, plans, reviews and each run's state, [beside your project's own](../architecture/README.md#two-repositories-that-move-as-one) |
 | prime | the checkout on the project's main branch |
 | dobby | the background program that starts and drives the runs |
 | judge | the agent that decides whether another review round is needed |

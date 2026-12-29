@@ -69,10 +69,10 @@
   <text x="524" y="250" class="name mid">Task 3</text>
   <rect x="442" y="295" width="164" height="28" rx="14" class="agent"/>
   <use href="#person" transform="translate(462 310) scale(0.7)"/>
-  <text x="535" y="314" class="small mid">you write with one</text>
+  <text x="539" y="314" class="small mid">you write with one</text>
 
   <use href="#person" transform="translate(58 389) scale(0.7)"/>
-  <text x="74" y="394" class="small">An agent you talk to directly, when you choose it for the task</text>
+  <text x="74" y="394" class="small">An agent you talk to directly</text>
 
   <rect x="690" y="190" width="160" height="222" rx="10" class="machine"/>
   <use href="#monitor" x="745" y="236"/>

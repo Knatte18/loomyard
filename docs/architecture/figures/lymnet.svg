@@ -27,6 +27,7 @@
   <use href="#person" x="60" y="172"/>
   <text x="82" y="170" class="small">you let it in with</text>
   <text x="82" y="189" class="small">lym peer join</text>
+  <text x="82" y="208" class="small">and choose its role</text>
 
   <rect x="630" y="64" width="220" height="180" rx="10" class="machine"/>
   <use href="#monitor" x="662" y="92"/>
@@ -35,6 +36,7 @@
   <use href="#person" x="660" y="172"/>
   <text x="682" y="170" class="small">you let it in with</text>
   <text x="682" y="189" class="small">lym peer join</text>
+  <text x="682" y="208" class="small">and choose its role</text>
 
   <path d="M257,104 H623" class="line both"/>
   <text x="440" y="95" class="mid">test runs and their results</text>
@@ -64,6 +66,6 @@
 
   <rect x="30" y="474" width="820" height="62" rx="8" class="you"/>
   <use href="#person" x="56" y="503"/>
-  <text x="84" y="500" class="name">A project's code stays on its machine until you say otherwise.</text>
-  <text x="84" y="522" class="small">It leaves only when you set that hub, the project's folder on that machine, to send it.</text>
+  <text x="84" y="500" class="name">Test runs stay on their own machine until you say otherwise.</text>
+  <text x="84" y="522" class="small">They take a project's code to your other machines only when you turn that on for the project.</text>
 </svg>

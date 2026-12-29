@@ -25,7 +25,7 @@
   <path d="M167,110 H253" class="line both"/>
   <rect x="260" y="72" width="220" height="76" rx="24" class="agent"/>
   <text x="370" y="106" class="name mid">The orch</text>
-  <text x="370" y="128" class="small mid">always there</text>
+  <text x="370" y="128" class="small mid">there across all runs</text>
   <text x="500" y="104">Takes your tasks and questions,</text>
   <text x="500" y="126">and brings you what needs you.</text>
 
@@ -50,6 +50,6 @@
   <rect x="260" y="396" width="220" height="72" rx="24" class="agent"/>
   <text x="370" y="428" class="name mid">Pull request agent</text>
   <text x="370" y="450" class="small mid">before it lands</text>
-  <text x="500" y="426">Answers your comments and mends the work.</text>
+  <text x="500" y="426">Answers your comments, mends the work.</text>
   <text x="500" y="448" class="small">Comes when a task's pull request waits for you.</text>
 </svg>

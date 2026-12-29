@@ -5,11 +5,11 @@ The app holds a bot token and an app-level token, and no user token.
 The bot makes and joins the channels itself, so the operator never adds it to a channel by hand.
 
 ![An example with an invented task, in two parts.
-When you are away from the desk, the orch, the agent you mostly talk to, asks you in Slack:
-shall old reports get the Export button too?
-You answer on your phone, yes, all of them, and the work goes on.
-Each orch gets a channel of its own once you turn on its slack button.
-What you write in the channel reaches the orch as if you sat at the machine.
+When you are away from the desk, you write in Slack to the orch, the agent you mostly talk to:
+let old reports get the Export button too.
+The orch answers there that it has made a task of it, and the work goes on.
+Once Slack is set up, each orch gets a channel of its own when you turn on its slack button.
+What you write there counts as if typed at the machine, and tells the orch that you are away.
 Between two of your machines, mail between the orchs goes first over the link between the machines.
 Slack carries it when there is no link, or when the link has not delivered it in two minutes,
 and only once you have approved each machine for the other in Slack.](../architecture/figures/slack.svg)

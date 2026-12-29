@@ -19,7 +19,7 @@ A figure marked “Example” shows an invented task or project, not something L
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
 Three runs, Task 1, Task 2 and Task 3, go side by side, each in a checkout, a copy of the code, of its own.
 Agents write in each, and in Task 1 and Task 2 other agents review.
-You can talk to a run's agent too, when you choose it for the task:
+You can talk to a run's agent too:
 in Task 1 an agent asks you first, and in Task 3 you write together with one.
 The runs can send their tests to the gate farm, other machines of yours.
 A task lands on main, your project, once its tests pass and any review is done.
@@ -28,9 +28,22 @@ You choose whether it goes through a pull request, which you comment on and appr
 `lym` starts the runs, keeps them apart and lands their work.
 The agents do what needs judgment.
 
+## Two repositories that move as one
+
+![The records repository rides piggyback on your project.
+Your project's repository holds the code or the text, on the branches main, task-1 and task-2.
+The records repository holds decisions, plans, reviews and each run's state,
+on a twin of main, a twin of task-1 and a twin of task-2.
+Each branch LoomYard works on has a twin there, and the two are checked out side by side.
+The records can also lie inside your project's repository,
+out of sight of its branches and tags.](figures/repositories.svg)
+
+[Getting started](../guides/getting-started.md#build-and-make-a-hub) tells how to set up either.
+
 ## Whom you talk to
 
-![Mostly you talk to the orch, which is always there: it takes your tasks and questions, and brings you what needs you.
+![Mostly you talk to the orch, which is there across all runs:
+it takes your tasks and questions, and brings you what needs you.
 Sometimes you talk to an agent of a single run.
 The interview agent asks you what the task should be, before any code; ask the orch for a task that interviews you.
 The sampler agent makes the change together with you; ask the orch for a sampler task.
@@ -46,7 +59,7 @@ You ask the orch, and an entry on the board says: let people save the report tab
 An agent settles what to do, or asks you, and writes a decision record:
 an Export button above the table, commas between fields, no Excel files now.
 An agent plans three cards: write the table as CSV, add the button, test a field that holds a comma.
-Agents write the code and its tests, one commit for each.
+Agents write the code and its tests, one commit for each card.
 Fresh agents review: a quote mark inside a field breaks the row, which is mended with a test.
 lym lands the change on main once the tests pass with main, with a text that says what changed and why.
 It lands through a pull request you approve, or straight into main.
@@ -54,11 +67,12 @@ Between the steps lym checks what came out.](figures/one-task.svg)
 
 - Each step leaves something written that the next step reads.
 - This is the longest way a task can go, the `tapestry` recipe.
-- Most tasks take a [shorter recipe](../guides/how-a-task-runs.md#recipes), where one agent makes the change without a plan.
+- By default a task takes a [shorter recipe](../guides/how-a-task-runs.md#recipes),
+  where one agent makes the change without a plan.
 
 ## lymnet, your machines together
 
-![A laptop and a desktop, each let in by you with lym peer join.
+![A laptop and a desktop, each let in by you with lym peer join, where you also choose its role.
 The laptop sends its test runs out, and the desktop runs tests for the others.
 The link between them carries test runs and their results, mail between the orchs, your main agents,
 and signed new versions of lym.
@@ -66,11 +80,11 @@ A work machine, which you let in too, has no way to the laptop of its own:
 it reaches the desktop over SSH and the laptop through the desktop, which cannot read what passes.
 Machines reach each other over the tailnet, a private network between your devices, over the local network, over SSH,
 or through another of your machines once you allow it there.
-A project's code stays on its machine until you set that hub, the project's folder there, to send it.](figures/lymnet.svg)
+Test runs stay on their own machine until you say otherwise:
+they take a project's code to your other machines only when you turn that on for the project.](figures/lymnet.svg)
 
 - lymnet is the part of LoomYard that links your machines.
 - [Peers](../guides/gate-farm.md#peers) tells how to link them.
-- The [threat model](../security.md) tells what a link defends against.
 
 ## One test run on the farm
 
@@ -81,16 +95,17 @@ When the farm is down, the tests run on your own machine.
 The farm is off until you turn it on for the project.](figures/gate-farm.svg)
 
 The figure shows the default setting, `beam.gate_host` at `auto`.
+The tests of a landing go to the farm first, whenever it has room.
 [Setting up a gate farm](../guides/gate-farm.md) has the setup and the exceptions.
 
 ## Slack
 
 ![An example with an invented task, in two parts.
-When you are away from the desk, the orch, the agent you mostly talk to, asks you in Slack:
-shall old reports get the Export button too?
-You answer on your phone, yes, all of them, and the work goes on.
-Each orch gets a channel of its own once you turn on its slack button.
-What you write in the channel reaches the orch as if you sat at the machine.
+When you are away from the desk, you write in Slack to the orch, the agent you mostly talk to:
+let old reports get the Export button too.
+The orch answers there that it has made a task of it, and the work goes on.
+Once Slack is set up, each orch gets a channel of its own when you turn on its slack button.
+What you write there counts as if typed at the machine, and tells the orch that you are away.
 Between two of your machines, mail between the orchs goes first over the link between the machines.
 Slack carries it when there is no link, or when the link has not delivered it in two minutes,
 and only once you have approved each machine for the other in Slack.](figures/slack.svg)
@@ -110,6 +125,8 @@ or stops and asks the orch, the agent you mostly talk to.](figures/review-rounds
 
 - The judge reads the review and the earlier rounds, never the work itself.
 - A review that finds nothing needs no fixer.
+- The fixes of the last round get no new review; by default the fixer checks them itself.
+- A review can stop and ask the orch before its rounds are spent, when it goes in circles or needs a decision.
 - By default the three are Claude sessions like the writer, so a review can share the writer's blind spots.
 
 ## A project with a goal
@@ -117,12 +134,13 @@ or stops and asks the orch, the agent you mostly talk to.](figures/review-rounds
 ![An example with an invented game.
 You approve a goal and a budget: a player can finish the first level;
 walk to the exit, and “Level complete” shows; 24 hours, 30 runs, and the result tried 5 times.
-The project's orch makes the tasks, other agents do them, and lym has the result tried against each check of the goal.
-While the goal is not reached, the orch makes new tasks for what is missing.
+The project's orch leads the work, other agents do the tasks,
+and lym has the result tried against each check of the goal.
+While the goal is not reached, new tasks are made for what is missing.
 Once it is reached, you decide when it lands on main.
 The project also stops for you when a limit of the budget is reached, with a report,
-and when a step needs you, such as a login: it goes on once you have taken it.](figures/project-goal.svg)
+and when a step needs you, such as a login: it goes on once you have taken it and closed its note.](figures/project-goal.svg)
 
-- A project is several tasks on the board that belong together.
-- With a goal you have approved, it works by itself, on a branch of its own.
+- A project here is several tasks on the board that belong together.
+- With a goal you have approved, it works on a branch of its own, and by itself unless you choose a lower level.
 - `lym board policy goal` prints how a goal, its checks and its budget are written.

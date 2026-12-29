@@ -13,7 +13,7 @@
     </style>
   </defs>
   <rect x="1" y="1" width="878" height="388" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
-  <text x="30" y="40" class="title">The review rounds: nobody reviews their own work</text>
+  <text x="30" y="40" class="title">The review rounds: fresh agents review the work</text>
   <text x="30" y="68">Three agents, none of whom wrote the work, go over the decisions, the plan and the code.</text>
 
   <rect x="40" y="96" width="220" height="80" rx="24" class="agent"/>
