@@ -409,9 +409,9 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 	return boardView{
 		ordered:      ordered,
 		bySlug:       bySlug,
-		dependencies: NewDependencies(entries).WithForeign(out.Foreign),
+		dependencies: newDependencies(entries).withForeign(out.Foreign),
 		parks:        NewParks(entries),
-		goals:        NewGoals(entries).WithForeign(out.Foreign),
+		goals:        newGoals(entries).withForeign(out.Foreign),
 		queue:        QueuePositions(entries),
 		primeOwner:   primeOwner,
 		ownerOf:      readmeOwners(ordered, primeOwner),

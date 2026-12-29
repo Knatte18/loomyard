@@ -50,7 +50,7 @@ func startPolishRounds(loaded, after []Task, now time.Time) {
 		if !project.GoalStands() || project.GoalPolish != nil || !checksMet(*project) || checksMet(before[project.Slug]) {
 			continue
 		}
-		notes := NewGoals(after).polishNotes(project.Slug)
+		notes := newGoals(after).polishNotes(project.Slug)
 		for j := range after {
 			if slices.Contains(notes, after[j].Slug) {
 				after[j].GoalNeed = GoalNeedNeeded

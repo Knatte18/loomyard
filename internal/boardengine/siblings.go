@@ -32,7 +32,7 @@ type Sibling struct {
 // A dependency on a project waits on the project and each of its landing members not yet done.
 // A pair is reported once, in the order of after, and lists the added dependencies found from either side.
 func addedSiblings(before, after []Task, v Vocabulary, pathsOf func(Task) []string) []Sibling {
-	dependencies := NewDependencies(after)
+	dependencies := newDependencies(after)
 	afterSlugs := make(map[string]Task, len(after))
 	for _, task := range after {
 		afterSlugs[task.Slug] = task

@@ -699,13 +699,15 @@ func (b *Board) loadStore() (*Store, error) {
 }
 
 // Dependencies indexes entries of this board, judging each dependency on another hub's entry by the board's record.
+// A record that does not read is only logged, once per episode, and then every such dependency counts as pending.
 func (b *Board) Dependencies(entries []Task) Dependencies {
-	return DependenciesAt(b.boardPath, entries)
+	return newDependencies(entries).withForeign(readForeignRecordLogged(b.boardPath))
 }
 
 // Goals returns the goals of entries, judging the dependencies on other hubs' entries by the board's record of them.
+// A record that does not read is only logged, once per episode, and then every such dependency counts as pending.
 func (b *Board) Goals(entries []Task) Goals {
-	return GoalsAt(b.boardPath, entries)
+	return newGoals(entries).withForeign(readForeignRecordLogged(b.boardPath))
 }
 
 // View returns the board's view projection as a write would see the board: loaded, with nothing saved.

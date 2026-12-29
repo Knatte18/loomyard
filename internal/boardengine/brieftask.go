@@ -94,7 +94,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 
 	owners := ownersOf(s.primeOwner, s.tasks)
 	parentOf := parentOfOrPrime(s.parentOf)
-	dependencies := NewDependencies(s.tasks).WithForeign(s.foreign)
+	dependencies := newDependencies(s.tasks).withForeign(s.foreign)
 	queue := QueuePositions(s.tasks)
 	parks, goals, now := NewParks(s.tasks), s.goals(), s.now()
 	result := make([]BriefTask, 0, len(s.tasks))

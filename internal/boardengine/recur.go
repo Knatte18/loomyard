@@ -173,7 +173,7 @@ func (b *Board) FileRecurring(now time.Time) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	parks, goals := NewParks(tasks), NewGoals(tasks)
+	parks, goals := NewParks(tasks), newGoals(tasks)
 	var filed []string
 	var refusals []error
 	for _, note := range tasks {

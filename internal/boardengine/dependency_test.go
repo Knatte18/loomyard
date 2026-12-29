@@ -75,7 +75,7 @@ func TestDependenciesPending(t *testing.T) {
 		{"OtherHubsEntryGoneUnseenDone", "ten:gone", true},
 		{"OtherHubsEntryNeverRead", "ten:never-read", true},
 	}
-	dependencies := boardengine.NewDependencies(entries).WithForeign(foreign)
+	dependencies := boardengine.NewReading(entries, foreign).Waits()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

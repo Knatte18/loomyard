@@ -396,6 +396,8 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 		name string
 		// entries are the board's entries.
 		entries string
+		// otherHubs is the board's record of the other hubs' entries, empty for none.
+		otherHubs string
 		// primeLayer, when set, is the prime's own beam.yaml, the Bolt checkout's file.
 		primeLayer string
 		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
@@ -408,6 +410,10 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 			entries: `{"id":0,"slug":"dep","title":"D","kind":"task","status":"draft"},` +
 				`{"id":1,"slug":"alpha","title":"S","kind":"task","status":"draft","depends_on":["dep"]}`,
 			want: dobbyengine.HubSlots{MaxRuns: 8}},
+		{name: "AParkedRunWhoseWaitOnAnotherHubIsRecordedDoneCounts", parked: true, childDriverHeld: true,
+			entries:   `{"id":0,"slug":"alpha","title":"S","kind":"task","status":"draft","depends_on":["ten:landed"]}`,
+			otherHubs: `"ten:landed":{"handle":"T3","state":"done"}`,
+			want:      dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 		{name: "AParkedRunNothingResumesIsLeftOut", parked: true, entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 8}},
 		{name: "AParkedRunWhoseChildDriverLockIsHeldCounts", parked: true, childDriverHeld: true, entries: draft,
@@ -435,7 +441,7 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 				filekit.Write(t, layerPath, tt.primeLayer)
 				t.Cleanup(func() { filekit.Write(t, layerPath, string(seeded)) })
 			}
-			writeHubBoard(t, h, `{"version":1,"entries":[`+tt.entries+`]}`)
+			writeHubBoard(t, h, `{"version":1,"foreign_waits":{`+tt.otherHubs+`},"entries":[`+tt.entries+`]}`)
 			pair := dobbyFlowPair(t, h, "alpha")
 			if tt.parked {
 				// A park mark is read only for a pair whose child run is running.
@@ -506,10 +512,10 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 		{
 			name: "ParkedRunsAndAWorkingRun",
 			// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
-			board: `{"version":1,"entries":[` +
+			board: `{"version":1,"foreign_waits":{"ten:landed":{"handle":"T3","state":"done"}},"entries":[` +
 				`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},` +
 				`{"id":1,"slug":"alpha","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]},` +
-				`{"id":2,"slug":"beta","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},` +
+				`{"id":2,"slug":"beta","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["ten:landed"]},` +
 				`{"id":3,"slug":"gamma","title":"K","kind":"task","labels":["bug"],"status":"running · Weaver"}]}`,
 			roles: map[string]role{
 				"alpha": {parked: true, childDriverHeld: true, want: reading{parked: true, dependencyPending: true, childDriverLockHeld: true}},

@@ -1,5 +1,9 @@
 // Package boardengine provides a one-shot, daemonless file-locked task tracker.
 // Reads and writes go through a Board, or through package functions that take a board directory.
+// Read is the one read for a caller that decides whether something can start:
+// one load gives the entries, the owners, the waits, the goals and the parks,
+// and a wait on another hub's entry is always judged by the board's record of it.
+// ReadTasks gives the entries alone, and ReadOwners the owners alone.
 // Anyone adds notes, the orchestrator curates.
 //
 // # Entries

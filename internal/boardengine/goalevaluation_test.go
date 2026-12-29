@@ -246,7 +246,7 @@ func TestEvaluationRounds(t *testing.T) {
 	}
 	for recipe, want := range map[string]bool{shedrun.RecipeMotif: false, shedrun.RecipeDarn: true} {
 		landed := boardengine.Task{Slug: "first", Kind: boardengine.KindTask, Recipe: recipe, Project: "game", Status: &done}
-		if got := boardengine.NewGoals([]boardengine.Task{approved, landed}).RoundOf(approved, now); got.Due != want {
+		if got := boardengine.NewReading([]boardengine.Task{approved, landed}, boardengine.ForeignRecord{}).Goals().RoundOf(approved, now); got.Due != want {
 			t.Errorf("RoundOf() after a done %s task alone: Due = %v; want %v", recipe, got.Due, want)
 		}
 	}
@@ -365,7 +365,7 @@ func TestEvaluationRounds(t *testing.T) {
 		do(err)
 		game, _, err := operator.GetTask("game")
 		do(err)
-		return boardengine.NewGoals(entries).RoundOf(game, now)
+		return boardengine.NewReading(entries, boardengine.ForeignRecord{}).Goals().RoundOf(game, now)
 	}
 	needs := func(when string, want map[string]string) {
 		t.Helper()

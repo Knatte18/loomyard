@@ -106,7 +106,7 @@ func (s *Store) mergeOrders(removeSlugs []string, into string) {
 // A done entry and a running action keep their depends_on as it is.
 // The old depends_on slices are left unchanged.
 func moveWaits(tasks, standing []Task, removeSlugs []string, into string) {
-	dependencies := NewDependencies(standing)
+	dependencies := newDependencies(standing)
 	// A slug the board does not hold names no entry this merge removes.
 	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool {
 		_, held := dependencies.bySlug[slug]

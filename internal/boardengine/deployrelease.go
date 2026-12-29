@@ -55,7 +55,7 @@ func (b *Board) ReleaseDeploy(script, commit string) (Task, []string, error) {
 // and the slugs of the drafts that one does hold back.
 // No action of script may run or be about to.
 func readyDeployDraft(store *Store, script string) (Task, bool, []string, error) {
-	parks, dependencies := NewParks(store.tasks), NewDependencies(store.tasks).WithForeign(store.foreign)
+	parks, dependencies := NewParks(store.tasks), newDependencies(store.tasks).withForeign(store.foreign)
 	var draft Task
 	var held []string
 	found := false

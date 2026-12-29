@@ -21,7 +21,7 @@ import (
 // a note never lands, so it holds no project open.
 // A dependency on a note is met only once the note is promoted and landed.
 // One on an operator step, a note of the user type, or on a setup step is met once the note is closed done.
-// A dependency on another hub's entry is met once the record WithForeign gives holds it seen done.
+// A dependency on another hub's entry is met once the board's record of those entries holds it seen done.
 type Dependencies struct {
 	bySlug  map[string]Task
 	members map[string][]string
@@ -30,9 +30,9 @@ type Dependencies struct {
 	foreign ForeignRecord
 }
 
-// NewDependencies returns a `Dependencies` for judging the dependencies among entries.
-// Every dependency on another hub's entry counts as pending until `WithForeign` gives the record of those entries.
-func NewDependencies(entries []Task) Dependencies {
+// newDependencies returns a `Dependencies` for judging the dependencies among entries.
+// Every dependency on another hub's entry counts as pending, since it holds no record of those entries.
+func newDependencies(entries []Task) Dependencies {
 	dependencies := Dependencies{bySlug: make(map[string]Task, len(entries)), members: map[string][]string{}}
 	for _, entry := range entries {
 		dependencies.bySlug[entry.Slug] = entry
@@ -43,9 +43,9 @@ func NewDependencies(entries []Task) Dependencies {
 	return dependencies
 }
 
-// WithForeign returns d judging each dependency on another hub's entry by record:
+// withForeign returns d judging each dependency on another hub's entry by record:
 // met once the record holds the entry seen done.
-func (d Dependencies) WithForeign(record ForeignRecord) Dependencies {
+func (d Dependencies) withForeign(record ForeignRecord) Dependencies {
 	d.foreign = record
 	return d
 }
@@ -114,7 +114,7 @@ func (d Dependencies) shown(dep string) string {
 
 // endsUnlanded reports whether a removal of entry from entries takes a project off the board before it landed.
 func endsUnlanded(entries []Task, entry Task) bool {
-	return entry.Kind == KindProject && !NewDependencies(entries).met(entry.Slug)
+	return entry.Kind == KindProject && !newDependencies(entries).met(entry.Slug)
 }
 
 // shownPending returns the dependencies of task that are not met, in depends_on order, each under its display name.
@@ -230,7 +230,7 @@ func (d Dependencies) overlap(a, b string) bool {
 // A cycle made of project membership alone returns nil,
 // since another rule refuses it, naming the project field to correct.
 func checkCycle(entries []Task, slug string) error {
-	dependencies := NewDependencies(entries)
+	dependencies := newDependencies(entries)
 	fronts := frontWaits(entries)
 	stored := make(map[string][]string, len(entries))
 	membership := make(map[string][]string, len(entries))

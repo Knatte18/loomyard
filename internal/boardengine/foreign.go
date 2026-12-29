@@ -98,7 +98,7 @@ type ForeignBoard struct {
 func (r ForeignRecord) Refreshed(refs []string, boards map[string]ForeignBoard) ForeignRecord {
 	indexes := make(map[string]Dependencies, len(boards))
 	for hub, board := range boards {
-		indexes[hub] = NewDependencies(board.Entries)
+		indexes[hub] = newDependencies(board.Entries)
 	}
 	refreshed := ForeignRecord{Entries: make(map[string]ForeignEntry, len(refs))}
 	for _, ref := range refs {
@@ -357,20 +357,6 @@ func (b *Board) seedForeignWaits(before []Task, store *Store) {
 
 // foreignRecordReads tracks failed reads of the record, so each episode of failure is logged once.
 var foreignRecordReads logger.Episode
-
-// DependenciesAt indexes entries,
-// judging each dependency on another hub's entry by the record of the board at boardDir.
-// A record that does not read is only logged, once per episode, and then every such dependency counts as pending.
-func DependenciesAt(boardDir string, entries []Task) Dependencies {
-	return NewDependencies(entries).WithForeign(readForeignRecordLogged(boardDir))
-}
-
-// GoalsAt returns the goals of entries.
-// It judges the dependencies on other hubs' entries by the record of the board at boardDir.
-// A board that does not read counts each of them pending, as an empty boardDir does.
-func GoalsAt(boardDir string, entries []Task) Goals {
-	return NewGoals(entries).WithForeign(readForeignRecordLogged(boardDir))
-}
 
 // readForeignRecordLogged returns the record of the board at boardDir, with this machine's unread marks added.
 // An empty boardDir gives an empty record.

@@ -119,7 +119,7 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 		removedSlugs = append(removedSlugs, task.Slug)
 	}
 
-	goals := NewGoals(loaded)
+	goals := newGoals(loaded)
 	for _, task := range after {
 		prior, existed := before[task.Slug]
 		if existed && len(changedFields(prior, task)) == 0 && prior.OutsiderText == task.OutsiderText {

@@ -143,24 +143,24 @@ type Goals struct {
 
 // dependencies returns the judge of the dependencies among the entries.
 func (g Goals) dependencies() Dependencies {
-	return NewDependencies(slices.Collect(maps.Values(g.bySlug))).WithForeign(g.foreign)
+	return newDependencies(slices.Collect(maps.Values(g.bySlug))).withForeign(g.foreign)
 }
 
-// NewGoals returns the goals of tasks, read as they stand.
-// Every dependency on another hub's entry counts as pending until `WithForeign` gives the record of those entries.
-func NewGoals(tasks []Task) Goals {
+// newGoals returns the goals of tasks, read as they stand.
+// Every dependency on another hub's entry counts as pending, since it holds no record of those entries.
+func newGoals(tasks []Task) Goals {
 	return Goals{bySlug: tasksBySlug(tasks)}
 }
 
-// WithForeign returns g judging each dependency on another hub's entry by record.
-func (g Goals) WithForeign(record ForeignRecord) Goals {
+// withForeign returns g judging each dependency on another hub's entry by record.
+func (g Goals) withForeign(record ForeignRecord) Goals {
 	g.foreign = record
 	return g
 }
 
 // goals returns the goals of the store's entries.
 func (s *Store) goals() Goals {
-	return NewGoals(s.tasks).WithForeign(s.foreign)
+	return newGoals(s.tasks).withForeign(s.foreign)
 }
 
 // Of returns the nearest project above the entry slug whose approved goal stands, and reports whether there is one.
@@ -291,7 +291,7 @@ func markMergeLanded(tasks []Task, slug string) {
 	if !fabriclayout.IsMergeTaskSlug(slug) {
 		return
 	}
-	for _, above := range NewGoals(tasks).approvedAbove(slug) {
+	for _, above := range newGoals(tasks).approvedAbove(slug) {
 		index := slices.IndexFunc(tasks, func(task Task) bool { return task.Slug == above.Slug })
 		runs := tasks[index].GoalRuns
 		for i := len(runs) - 1; i >= 0; i-- {

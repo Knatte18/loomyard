@@ -294,10 +294,11 @@ func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dob
 // dobbyRunViews builds the RunView of each batten run among slugs that geom's worktree drives, as DobbyRunsOf does.
 // A nil acts starts no pusher, settles no code tip and removes no hand-over mark, and leaves in every run it judges.
 func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, acts *runActs, slugs []string) ([]dobbyengine.RunView, error) {
-	entries, err := boardengine.ReadTasks(geom.BoardDir)
+	board, err := boardengine.Read(geom.BoardDir)
 	if err != nil {
 		return nil, fmt.Errorf("read the board: %w", err)
 	}
+	entries := board.Tasks
 	runs, err := battenRunsWhere(prime, parents, &unreadableRunParent, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver == geom.Slug })
 	if err != nil {
 		return nil, err
@@ -310,7 +311,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	for _, entry := range entries {
 		entryOf[entry.Slug] = entry
 	}
-	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
+	dependencies := board.Waits()
 	now := time.Now()
 	receiver := noticeReceiver(prime, geom.WorktreeName)
 	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
@@ -851,11 +852,7 @@ func startOrder(tasks []boardengine.Task, died map[string]bool) []boardengine.Ta
 // The views come in the order tasks start in.
 // The tasks whose start died come first, then the other released tasks, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
-	tasks, err := boardengine.ReadTasks(boardDir)
-	if err != nil {
-		return nil, err
-	}
-	owners, err := boardengine.ReadOwners(boardDir)
+	board, err := boardengine.Read(boardDir)
 	if err != nil {
 		return nil, err
 	}
@@ -863,9 +860,8 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	if err != nil {
 		return nil, err
 	}
-	dependencies := boardengine.DependenciesAt(boardDir, tasks)
-	parks := boardengine.NewParks(tasks)
-	goals, now := boardengine.GoalsAt(boardDir, tasks), time.Now()
+	tasks, owners := board.Tasks, board.Owners
+	dependencies, parks, goals, now := board.Waits(), board.Parks(), board.Goals(), time.Now()
 	rootDriven := boardengine.RootDrivenBeams(tasks)
 	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}
 	for _, task := range tasks {
