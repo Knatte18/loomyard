@@ -51,5 +51,5 @@
   <text x="370" y="428" class="name mid">Pull request agent</text>
   <text x="370" y="450" class="small mid">before it lands</text>
   <text x="500" y="426">Answers your comments and mends the work.</text>
-  <text x="500" y="448" class="small">Comes with each pull request you review.</text>
+  <text x="500" y="448" class="small">Comes when a task's pull request waits for you.</text>
 </svg>

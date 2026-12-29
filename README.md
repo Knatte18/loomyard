@@ -7,11 +7,11 @@ It works for code in any language, and for text.
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
 Three runs, Task 1, Task 2 and Task 3, go side by side, each in a checkout, a copy of the code, of its own.
-Agents write and review in each.
+Agents write in each, and in Task 1 and Task 2 other agents review.
 You can talk to a run's agent too, when you choose it for the task:
 in Task 1 an agent asks you first, and in Task 3 you write together with one.
 The runs can send their tests to the gate farm, other machines of yours.
-A task lands on main, your project, once it is reviewed and its tests pass.
+A task lands on main, your project, once its tests pass and any review is done.
 You choose whether it goes through a pull request, which you comment on and approve, or straight in.](docs/architecture/figures/the-whole.svg)
 
 ## What you get
@@ -21,7 +21,7 @@ You choose whether it goes through a pull request, which you comment on and appr
 - **A program in charge.** `lym` runs the steps and the tests; agents do what needs judgment.
 - **Work that survives a crash.** A stopped run goes on from the step it had reached.
 - **Tests spread over your machines.** The [gate farm](#your-machines-together) runs them where they finish first.
-- **Mail between your machines.** The agents write to each other over a direct link or Slack.
+- **Mail between your machines.** The orchs, your main agents, write to each other over a direct link or Slack.
 
 The agents are [Claude Code](https://claude.ai/code) sessions, and some of them can run on OpenAI Codex instead.
 
@@ -32,7 +32,7 @@ Sometimes you talk to an agent of a single run.
 The interview agent asks you what the task should be, before any code; ask the orch for a task that interviews you.
 The sampler agent makes the change together with you; ask the orch for a sampler task.
 The pull request agent answers your comments and mends the work before it lands;
-it comes with each pull request you review.](docs/architecture/figures/who-you-talk-to.svg)
+it comes when a task's pull request waits for you.](docs/architecture/figures/who-you-talk-to.svg)
 
 [How a task runs](docs/guides/how-a-task-runs.md#whom-you-talk-to) tells how each is turned on.
 

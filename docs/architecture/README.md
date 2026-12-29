@@ -18,11 +18,11 @@ A figure marked “Example” shows an invented task or project, not something L
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
 Three runs, Task 1, Task 2 and Task 3, go side by side, each in a checkout, a copy of the code, of its own.
-Agents write and review in each.
+Agents write in each, and in Task 1 and Task 2 other agents review.
 You can talk to a run's agent too, when you choose it for the task:
 in Task 1 an agent asks you first, and in Task 3 you write together with one.
 The runs can send their tests to the gate farm, other machines of yours.
-A task lands on main, your project, once it is reviewed and its tests pass.
+A task lands on main, your project, once its tests pass and any review is done.
 You choose whether it goes through a pull request, which you comment on and approve, or straight in.](figures/the-whole.svg)
 
 `lym` starts the runs, keeps them apart and lands their work.
@@ -35,7 +35,7 @@ Sometimes you talk to an agent of a single run.
 The interview agent asks you what the task should be, before any code; ask the orch for a task that interviews you.
 The sampler agent makes the change together with you; ask the orch for a sampler task.
 The pull request agent answers your comments and mends the work before it lands;
-it comes with each pull request you review.](figures/who-you-talk-to.svg)
+it comes when a task's pull request waits for you.](figures/who-you-talk-to.svg)
 
 [How a task runs](../guides/how-a-task-runs.md#whom-you-talk-to) tells how each is turned on.
 
@@ -110,6 +110,7 @@ or stops and asks the orch, the agent you mostly talk to.](figures/review-rounds
 
 - The judge reads the review and the earlier rounds, never the work itself.
 - A review that finds nothing needs no fixer.
+- By default the three are Claude sessions like the writer, so a review can share the writer's blind spots.
 
 ## A project with a goal
 

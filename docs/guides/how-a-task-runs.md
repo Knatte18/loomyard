@@ -14,9 +14,11 @@ Three agents of a single run also talk with you, each in the run's own window:
 |---|---|---|
 | Interview agent | Asks you what the task should be, before any code. | Ask the orch for a task that interviews you. It sets `motif.discussion.interactive` to `true` for a task whose recipe has a discussion. |
 | Sampler agent | Makes the change together with you. | Ask the orch for a task with the recipe `sampler`, and tell the agent when you are done. |
-| Pull request agent | Reads your comments, answers them and mends the change. | It comes with each pull request that waits for you. Tell it in its window when you have commented. |
+| Pull request agent | Reads your comments, answers them and mends the change. | It comes with each task's pull request that waits for you; a beam's own pull request has none. Tell it in its window when you have commented. |
 
 Without the interview, which is off by default, the discussion agent settles each question itself.
+The interview for a project's goal ends with one more agent,
+which settles what is open with you and takes your approval of the goal.
 
 ## The steps
 
@@ -45,7 +47,7 @@ The orch picks one; `board.default_recipe` holds for a task that names none, and
 | `motif` | A discussion alone. It ends in a decision record on the board, a **Sketch**, and no code. |
 | `raddle` | Splitting a Sketch into tasks. The orch approves the split, unless `loom.raddle.auto_approve` is on. |
 | `arras` | A task whose decision record is ready: `tapestry` without the discussion. |
-| `sampler` | A change you make together with an agent, or a review of someone else's branch. |
+| `sampler` | A change you make together with an agent, or a review of someone else's branch. Fresh agents review it only when `sampler.code_review` is on. |
 | `hardener` | Running a part of the program for real, round after round, and mending what breaks. |
 
 With the profile `groundwork`, a `darn` run studies whether something should be built.
@@ -63,7 +65,7 @@ The recipe files lie in [`contracts/recipes/`](../../contracts/recipes/).
 | `trail` | Through a pull request that is merged at once, so that GitHub keeps a trail. |
 
 A **beam**, a long-lived branch that several tasks land into, starts with `off`.
-A project that is not on GitHub has no pull requests.
+A project that is not on GitHub has no pull requests: `review` then lands straight in, and `trail` stops the landing.
 
 ## What needs you
 
