@@ -1015,6 +1015,7 @@ User-facing modules each get one `lym <module>` namespace:
   For a run whose spec names a `ForkTargetDir`, the fork audit names what changed in that worktree's git state
   between the forks' start and the end of this wait;
   the Claude engine records the start through the hidden `lym shuttle hook-fork-target`.
+  That engine also refuses such a fork its edit tools, and a shell write outside a `.scratch` directory.
   `lym shuttle state` is read-only:
   it lists the session state of each running run
   (busy, idle-done, idle-stalled, idle-fresh, asking, dead or unknown, with its cause, since and history),

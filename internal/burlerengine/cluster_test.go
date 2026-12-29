@@ -41,7 +41,8 @@ const (
 
 func TestAuditClusterRound(t *testing.T) {
 	tiergate.Require(t, 0)
-	headMoved := gitmark.Change{What: "HEAD moved from task at 1 to task at 2"}
+	headMoved := gitmark.Change{What: "HEAD moved from task at 1 to task at 2", Head: true}
+	notesWritten := gitmark.Change{What: "the working tree changed: internal/notes.md", Paths: []string{"internal/notes.md"}}
 	branchMade := gitmark.Change{What: "branch probe was created at 1", Ref: "refs/heads/probe"}
 	sideMade := gitmark.Change{What: "branch side was created at 1", Ref: "refs/heads/side"}
 	gluedBranchMade := gitmark.Change{What: "branch glued was created at 1", Ref: "refs/heads/glued"}
@@ -208,6 +209,64 @@ func TestAuditClusterRound(t *testing.T) {
 			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{headMoved, {What: "the index changed"}}},
 			wantN:          1,
 			wantErr:        "fork(s) changed the target: " + headMoved.What + "; the index changed",
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a changed file names each fork and command that wrote it",
+			forks: []shuttleengine.ForkReport{
+				forkRunning("a", "echo x > .scratch/trial-a/notes.md", "cp internal/notes.md .scratch/trial-a/", "cat notes.md"),
+				forkRunning("b", "ls", "cd internal && echo x > notes.md"),
+				forkRunning("c", "(echo x > notes.md)", "echo x >| notes.md", "chmod -x notes.md", "chmod --reference=r notes.md",
+					"sed -i.pre s/a/b/ notes.md", `echo x > "report (1)"`),
+			},
+			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{
+				notesWritten, {What: "the working tree changed: report (1)", Paths: []string{"report (1)"}},
+			}},
+			wantN: 3,
+			wantErr: notesWritten.What + `; the working tree changed: report (1) (fork "b" ran "cd internal && echo x > notes.md"; ` +
+				`fork "c" ran "(echo x > notes.md)"; fork "c" ran "echo x >| notes.md"; fork "c" ran "chmod -x notes.md"; ` +
+				`fork "c" ran "chmod --reference=r notes.md"; fork "c" ran "sed -i.pre s/a/b/ notes.md"; ` +
+				`fork "c" ran "echo x > \"report (1)\"") — `,
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a changed path no command accounts for is reported beside the one a command wrote",
+			forks: []shuttleengine.ForkReport{
+				forkRunning("a", "cd internal && echo x > notes.md"),
+				forkRunning("b", "go generate ./...", "git add -A", "git read-tree HEAD"),
+			},
+			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{
+				{What: "the working tree changed: internal/notes.md, internal/made.go", Paths: []string{"internal/notes.md", "internal/made.go"}},
+			}},
+			wantN: 2,
+			wantErr: `(fork "a" ran "cd internal && echo x > notes.md"; no fork command is seen to account for this: ` +
+				`the change of internal/made.go; read the transcripts of the forks: "a", "b") — `,
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a moved HEAD names each fork whose git command can move it and ran",
+			forks: []shuttleengine.ForkReport{
+				{TranscriptPath: "a", ReportReturned: true, BashCommands: []string{"git commit -m a", "git commit -m a"}, RefusedBashCalls: []int{0}},
+				forkRunning("b", "git stash list", "git -C .scratch/gitcheck-b commit -m x", "git add -A", "git commit -m b",
+					"git stash pop", "git stash branch side"),
+				{TranscriptPath: "r", ReportReturned: true, BashCommands: []string{"git commit -m r"}, RefusedBashCalls: []int{0}},
+			},
+			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{headMoved}},
+			wantN:          3,
+			wantErr:        headMoved.What + ` (fork "a" ran "git commit -m a"; fork "b" ran "git commit -m b"; fork "b" ran "git stash branch side") — `,
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a changed file no command accounts for names every fork's transcript",
+			forks: []shuttleengine.ForkReport{
+				forkRunning("a", "make", "go test ./x 2>&1", "sed -i s/a/b/ f", "chmod 644 g", "cp y internal/", "sed -i.safe s/a/b/ h"),
+				cleanFork("b"),
+			},
+			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{
+				{What: "the working tree changed: 1, b, 644, internal/other.go", Paths: []string{"1", "b", "644", "internal/other.go"}},
+			}},
+			wantN:          2,
+			wantErr:        `account for this: the change of 1, b, 644, internal/other.go; read the transcripts of the forks: "a", "b") — `,
 			wantWayForward: revertWayForward,
 		},
 		{
@@ -484,7 +543,7 @@ func TestReadForkCommandsNotesEachPushThatMayLeaveTheThrowawayRepositories(t *te
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pushes := readForkCommands(tt.commands).pushes
+			pushes := readForkCommands(tt.commands, nil).pushes
 			got := passes
 			if len(pushes) > 0 {
 				got = outside

@@ -159,6 +159,12 @@ func TestCompareNamesWhatChangedInTheWorktree(t *testing.T) {
 				if !strings.HasPrefix(change.What, tt.want[i]) || change.Ref != tt.wantRefs[i] {
 					t.Errorf("change %d = %+v; want %q on ref %q", i, change, tt.want[i], tt.wantRefs[i])
 				}
+				if want := strings.HasPrefix(tt.want[i], "branch task on origin "); change.Origin != want {
+					t.Errorf("change %d = %+v; want Origin %t", i, change, want)
+				}
+				if want := strings.HasPrefix(tt.want[i], "HEAD moved "); change.Head != want {
+					t.Errorf("change %d = %+v; want Head %t", i, change, want)
+				}
 			}
 		})
 	}

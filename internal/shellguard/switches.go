@@ -20,6 +20,9 @@ type SwitchInputs struct {
 	AllowRawTmux bool
 	// AllowPush is the launch spec's `AllowPush`.
 	AllowPush bool
+	// ForkTarget is set when the launch spec's `ForkTargetDir` names a worktree.
+	// An engine whose hook payload does not mark the call of a fork leaves it unset.
+	ForkTarget bool
 }
 
 // Installed reports whether a run with the given inputs installs the rows hanging on sw.
@@ -45,6 +48,8 @@ func (sw Switch) Announced(in SwitchInputs) bool {
 		return !in.AllowRawTmux
 	case SwitchDenyForeignScripts:
 		return !in.Interactive
+	case SwitchForkTarget:
+		return in.ForkTarget
 	}
 	panic(fmt.Sprintf("shellguard: switch %q has no rule, so its rows would stay uninstalled and unannounced", string(sw)))
 }

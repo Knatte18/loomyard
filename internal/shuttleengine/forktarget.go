@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitmark"
 	"github.com/Knatte18/loomyard/internal/lensreport"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -48,7 +49,7 @@ const forkTargetFileName = "fork-target.json"
 const forkTargetOriginDeadline = 15 * time.Second
 
 // ScratchDirName is the directory of a worktree that holds throwaway files.
-const ScratchDirName = ".scratch"
+const ScratchDirName = shellguard.ScratchDirName
 
 // forkTargetMark is one mark of the target, or why it could not be taken.
 type forkTargetMark struct {

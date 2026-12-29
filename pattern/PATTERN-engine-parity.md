@@ -22,6 +22,10 @@ Each engine's `Prepare` writes a manifest of what its session receives, through 
   and lists it as an omitted instruction-source item with its reason.
 - The guard `agent-worktree-deny` is keyed to the Claude engine,
   since no other engine has Claude Code's Agent tool and its field for a subagent's own git worktree.
+- The guard `edit-trailing-space-deny` is keyed to the Claude engine,
+  since no other engine has Claude Code's edit tools, which can drop a space that ends their old or new text.
+- The guards `fork-edit-deny` and `fork-target-write` are keyed to the Claude engine,
+  since only Claude Code's hook payload is known to mark the call of a fork.
 - The guard `read-only-edit-deny` is keyed to the Claude engine,
   since Codex's hooks cannot refuse an `apply_patch` call.
   A read-only launch requires an engine that can refuse edits outside the run's output files,

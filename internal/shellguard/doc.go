@@ -109,6 +109,10 @@
 // It also refuses in-place sed, perl and ruby, and the commands that change files.
 // A new lym verb or git subcommand is refused until listed.
 // These rows do not cover an engine's edit tools.
+// SwitchForkTarget, which the fork target row hangs on, is on for a launch spec that sets `ForkTargetDir`.
+// The row refuses a write into any path without a `.scratch` directory in it, and a git write in the current repository.
+// It refuses only a call whose payload names a fork as the caller, so the session itself and a fresh subagent pass.
+// An engine whose payload names no caller leaves the switch off.
 // A SwitchDenyRawTmux row is installed and announced for every run whose launch spec does not set `AllowRawTmux`.
 // The tmux and script row hangs on it, so an interactive session carries it too.
 // A tmux server or a script an agent starts outlives the command and every memory cap,

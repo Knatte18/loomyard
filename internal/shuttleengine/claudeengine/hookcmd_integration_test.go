@@ -639,11 +639,14 @@ func standingDenyRows(t *testing.T) []hookRow {
 	t.Helper()
 	shellDeny := func(row string) standingDeny { return renderShellGuard(shellRow(t, row), testLymPath) }
 	denies := claudeDenies()
-	agentIndex := slices.IndexFunc(denies, func(deny standingDeny) bool { return deny.steer == steerAgentWorktreeDeny })
-	if agentIndex < 0 {
-		t.Fatal("claudeDenies() holds no deny of a subagent's own worktree")
+	claudeDeny := func(steer string) standingDeny {
+		index := slices.IndexFunc(denies, func(deny standingDeny) bool { return deny.steer == steer })
+		if index < 0 {
+			t.Fatalf("claudeDenies() holds no deny with the steer %q", steer)
+		}
+		return denies[index]
 	}
-	agent := denies[agentIndex]
+	agent, trailingSpace := claudeDeny(steerAgentWorktreeDeny), claudeDeny(steerEditTrailingSpaceDeny)
 	bash := func(command string) map[string]any { return map[string]any{"command": command} }
 	outputFiles := []string{"/work/verdict.md"}
 	readOnlyEdit := standingDeny{command: readOnlyEditDenyCommand(outputFiles), steer: steerReadOnlyEditDeny(outputFiles)}
@@ -665,6 +668,11 @@ func standingDenyRows(t *testing.T) []hookRow {
 		{"AgentWorktreeIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "isolation": "worktree"}, true},
 		{"AgentNoIsolation", agent, "Agent", map[string]any{"description": "d", "prompt": "p", "subagent_type": "general-purpose"}, false},
 		{"AgentPromptQuotesTheField", agent, "Agent", map[string]any{"description": "d", "prompt": `never pass "isolation": "worktree"`}, false},
+		{"TrailingSpace_OldText", trailingSpace, "Edit", map[string]any{"file_path": "f", "old_string": "say \"a\" ", "new_string": "b"}, true},
+		{"TrailingSpace_NewText", trailingSpace, "Edit", map[string]any{"file_path": "f", "old_string": "a", "new_string": "b "}, true},
+		{"TrailingSpace_InAListOfEdits", trailingSpace, "MultiEdit", map[string]any{"file_path": "f", "edits": []map[string]any{{"old_string": "a", "new_string": "b"}, {"old_string": "c ", "new_string": "d "}}}, true},
+		{"TrailingSpace_SpacesInsideTheTexts", trailingSpace, "Edit", map[string]any{"file_path": "f", "old_string": " a b\n", "new_string": "\tc d"}, false},
+		{"TrailingSpace_TextQuotesTheField", trailingSpace, "Edit", map[string]any{"file_path": "f", "old_string": `{"old_string": "a "}`, "new_string": "b"}, false},
 		{"ReadOnlyEdit_OutputFile", readOnlyEdit, "Edit", map[string]any{"file_path": "/work/verdict.md", "old_string": "a", "new_string": "b"}, false},
 		{"ReadOnlyWrite_OutputFile", readOnlyEdit, "Write", map[string]any{"file_path": "/work/verdict.md", "content": "x"}, false},
 		{"ReadOnlyNotebookEdit_OutputFile", readOnlyEdit, "NotebookEdit", map[string]any{"notebook_path": "/work/verdict.md", "new_source": "x"}, false},
@@ -673,21 +681,31 @@ func standingDenyRows(t *testing.T) []hookRow {
 		{"ReadOnlyWrite_OutputFileNamedInTheContentOnly", readOnlyEdit, "Write", map[string]any{"file_path": "/work/other.go", "content": `"file_path": "/work/verdict.md"`}, true},
 		{"ReadOnlyWrite_NoPathField", readOnlyEdit, "Write", map[string]any{"content": "x"}, true},
 	}
-	var rows []hookRow
-	for _, tt := range tests {
-		rows = append(rows, hookRow{"Deny_" + tt.name, func(t *testing.T) {
-			payload := toolPayload(t, tt.tool, tt.input)
-			stdout, exitCode := runHookCommand(t, tt.deny.command, payload, os.Environ())
+	row := func(name string, deny standingDeny, payload string, denied bool) hookRow {
+		return hookRow{"Deny_" + name, func(t *testing.T) {
+			stdout, exitCode := runHookCommand(t, deny.command, payload, os.Environ())
 			want := ""
-			if tt.denied {
-				want = shellguard.DenyOutput(tt.deny.steer) + "\n"
+			if denied {
+				want = shellguard.DenyOutput(deny.steer) + "\n"
 			}
 			if stdout != want || exitCode != 0 {
-				t.Errorf("%s hook on %s: stdout = %q, exit = %d; want %q and exit 0", tt.tool, payload, stdout, exitCode, want)
+				t.Errorf("hook on %s: stdout = %q, exit = %d; want %q and exit 0", payload, stdout, exitCode, want)
 			}
-		}})
+		}}
 	}
-	return rows
+	var rows []hookRow
+	for _, tt := range tests {
+		rows = append(rows, row(tt.name, tt.deny, toolPayload(t, tt.tool, tt.input), tt.denied))
+	}
+	// The same call is refused in a fork alone.
+	call := toolPayload(t, "Write", map[string]any{"file_path": "f", "content": `"agent_type": "fork"`})
+	calledBy := func(agentType string) string { return `{"agent_id":"a1","agent_type":"` + agentType + `",` + call[1:] }
+	forkEdit := claudeDeny(steerForkEditDeny)
+	return append(rows,
+		row("ForkEdit_InAFork", forkEdit, calledBy(forkSubagentType), true),
+		row("ForkEdit_InAFreshSubagent", forkEdit, calledBy("general-purpose"), false),
+		row("ForkEdit_InTheSession", forkEdit, call, false),
+	)
 }
 
 // pythonDenyRows covers the python guard, which asks a stub `lym` whether the hub allows Python before it denies.

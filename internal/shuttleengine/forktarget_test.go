@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,7 +91,7 @@ func TestForkAuditNamesOnlyWhatChangedWhileTheForksRan(t *testing.T) {
 	write(filepath.Join(target, "new.txt"))
 	start()
 	await()
-	if got := audited(); len(got.Changes) != 1 || !strings.Contains(got.Changes[0].What, "new.txt") || got.EndUnmarked {
+	if got := audited(); len(got.Changes) != 1 || !slices.Equal(got.Changes[0].Paths, []string{"new.txt"}) || got.EndUnmarked {
 		t.Errorf("target after a fork wrote new.txt = %+v; want that one change, kept by the second fork's mark", got)
 	}
 

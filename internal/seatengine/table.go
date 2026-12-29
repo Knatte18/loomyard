@@ -112,6 +112,7 @@ type Seat struct {
 	ForkSubagents bool
 	// ForkTargetDir is the absolute root of the git worktree the seat's forks must leave unchanged.
 	// The fork audit then names what changed there; an empty value records nothing.
+	// An engine whose tool hooks can tell a fork's call also refuses a fork's writes outside a scratch directory.
 	ForkTargetDir string
 	// Requires lists what the seat requires of its engine beyond forks, which ForkSubagents implies.
 	Requires []shuttleengine.Requirement

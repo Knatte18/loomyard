@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/gitmark"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -44,6 +45,8 @@ func auditClusterRound(audit *shuttleengine.ForkAudit, wantN int) ([]string, err
 type targetVerdict struct {
 	// changed words each change held against the forks.
 	changed []string
+	// writers words which fork ran which command behind the changes held against the forks.
+	writers string
 	// warnings words each change held against no fork, and each point that was not compared.
 	warnings []string
 	// unattributed words each change that no fork command accounts for.
@@ -77,16 +80,22 @@ func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRu
 		verdict.compared = false
 		verdict.warnings = append(verdict.warnings, "the target was not compared: its git state was not recorded when the forks finished, and the session's own later changes hide theirs")
 	}
+	var held []gitmark.Change
 	for _, change := range changes {
-		written := slices.ContainsFunc(read, func(commands forkCommands) bool { return commands.writesRef(change.Ref, change.CheckedOut) })
+		written := slices.ContainsFunc(read, func(commands forkCommands) bool {
+			_, found := commands.refWriter(change.Ref, change.CheckedOut)
+			return found
+		})
 		switch {
 		case change.Ref == "" || written:
+			held = append(held, change)
 			verdict.changed = append(verdict.changed, change.What)
 		case !change.CheckedOut:
 			verdict.unattributed = append(verdict.unattributed, change.What)
 			verdict.warnings = append(verdict.warnings, change.What+" while the forks ran, and no fork command accounts for it")
 		}
 	}
+	verdict.writers = describeWriters(held, audit.Forks, read)
 	return verdict
 }
 
@@ -114,7 +123,7 @@ func (v targetVerdict) wayForward(pushed bool) string {
 func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings []string, violation error) {
 	read := make([]forkCommands, len(audit.Forks))
 	for i, fork := range audit.Forks {
-		read[i] = readForkCommands(fork.BashCommands)
+		read[i] = readForkCommands(fork.BashCommands, fork.RefusedBashCalls)
 	}
 	target := judgeTarget(audit, read, countsToRunEnd)
 	warnings = target.warnings
@@ -145,7 +154,7 @@ func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings [
 		}
 	}
 	if len(target.changed) > 0 {
-		return warnings, broken("fork(s) changed the target: %s — a fork must never change the target", strings.Join(target.changed, "; "))
+		return warnings, broken("fork(s) changed the target: %s (%s) — a fork must never change the target", strings.Join(target.changed, "; "), target.writers)
 	}
 	if outsideCommand != "" {
 		return warnings, broken("fork %q attempted a git push outside a throwaway repository (%q) — a fork must never push to a remote", outsidePush, outsideCommand)

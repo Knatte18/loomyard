@@ -299,6 +299,8 @@
 // Forks spawned after such an end open a new span, so what the session does between two waits is in none.
 // The audit of a done run compares each span and sets ForkAudit.Target; the policy over it is the caller's.
 // A span whose end was not marked is compared with the end of the run, and reported apart.
+// An engine whose tool hooks can tell a fork's call refuses the fork's writes as well.
+// ForkReport leaves a refused edit out of its write counts, and marks each shell command call a hook refused.
 //
 // # Display marks
 //

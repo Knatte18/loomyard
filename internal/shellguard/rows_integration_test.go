@@ -21,7 +21,7 @@ import (
 )
 
 // payloadDenied reports whether every pattern of the row matches, under a real grep -Eq run through sh,
-// the PreToolUse payload carrying the Bash command, and the description field when it is non-empty.
+// the PreToolUse payload of a fork carrying the Bash command, and the description field when it is non-empty.
 func payloadDenied(t *testing.T, row Row, command, description string) bool {
 	t.Helper()
 
@@ -34,6 +34,7 @@ func payloadDenied(t *testing.T, row Row, command, description string) bool {
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(map[string]any{
 		"hook_event_name": "PreToolUse",
+		"agent_type":      "fork",
 		"tool_name":       "Bash",
 		"tool_input":      toolInput,
 	}); err != nil {
@@ -867,6 +868,40 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"push", "in_a_shell_script_after_two_closed_heredocs", "cat <<EOF\na\nEOF\ncat <<MSG\nb c\nMSG\nbash -c 'git push'", true},
 		{"amend", "in_a_later_heredoc_body", "cat <<EOF\nx\nEOF\ncat <<EOF\ngit commit --amend\nEOF\nls", false},
 		{"push", "in_a_quoted_string_after_a_heredoc_holding_its_closing_word", "cat <<EOF\nx\nEOF\necho 'b\nEOF\ngit push'", false},
+
+		{"fork-target-write", "redirect", "echo x > notes.md", true},
+		{"fork-target-write", "append_after_a_read", "ls -la && echo x >> internal/x/notes.md", true},
+		{"fork-target-write", "redirect_of_both_streams", "go vet ./internal/x &> vet.log", true},
+		{"fork-target-write", "redirect_to_an_absolute_path", "echo x > /wt/task/notes.md", true},
+		{"fork-target-write", "redirect_to_a_quoted_path", `echo x > "notes.md"`, true},
+		{"fork-target-write", "redirect_in_a_shell_script", "bash -c 'echo x > notes.md'", true},
+		{"fork-target-write", "redirect_into_a_name_opening_like_the_scratch_directory", "echo x > .scratchy/a", true},
+		{"fork-target-write", "tee_behind_a_pipe", "git diff | tee diff.txt", true},
+		{"fork-target-write", "copy_out_of_the_scratch_directory", "cp .scratch/trial-x/a.go internal/x/a.go", true},
+		{"fork-target-write", "touch_before_a_discarded_stream", "touch a.go 2>/dev/null", true},
+		{"fork-target-write", "write_after_a_cd_elsewhere", "cd internal/x && touch a.go", true},
+		{"fork-target-write", "dd", "dd if=/dev/zero of=big.bin count=1", true},
+		{"fork-target-write", "git_commit", "git add -A && git commit -m x", true},
+		{"fork-target-write", "git_checkout_of_a_file", "git checkout HEAD~1 -- a.go", true},
+		{"fork-target-write", "git_stash", "git stash", true},
+		{"fork-target-write", "git_stash_pop", "git -c a.b=c stash pop", true},
+		{"fork-target-write", "git_checkout_with_dash_c_on_the_target", "git -C /wt/task checkout -- a.go", true},
+		{"fork-target-write", "git_commit_with_dash_c_on_the_starting_directory", "git -C . commit -m x", true},
+		{"fork-target-write", "git_index_plumbing", "git read-tree HEAD", true},
+		{"fork-target-write", "touch_with_an_outside_path_before_a_scratch_one", "touch internal/a .scratch/b", true},
+		{"fork-target-write", "move_out_of_the_target", "mv internal/a.go .scratch/t/", true},
+		{"fork-target-write", "touch_in_scratch_before_a_discarded_stream", "touch .scratch/t/a 2>/dev/null", false},
+
+		{"fork-target-write", "redirect_under_the_scratch_directory", "mkdir -p .scratch/trial-x && echo x > .scratch/trial-x/a.txt", false},
+		{"fork-target-write", "redirect_to_an_absolute_scratch_path", `echo x > "/wt/task/.scratch/trial-x/a.txt" 2>&1`, false},
+		{"fork-target-write", "relative_write_after_a_cd_into_the_scratch_directory", "cd .scratch/trial-x && echo x > a.txt && git add a.txt", false},
+		{"fork-target-write", "discarded_output", "go vet ./internal/x > /dev/null 2>&1", false},
+		{"fork-target-write", "output_to_the_error_stream", "echo x >&2", false},
+		{"fork-target-write", "copy_into_the_scratch_directory", "cp internal/x/a.go .scratch/trial-x/", false},
+		{"fork-target-write", "removal_of_a_stray_file", "rm notes.md", false},
+		{"fork-target-write", "git_reads", "git status && git diff main...HEAD && git log -3 && git stash list && git merge-base main HEAD", false},
+		{"fork-target-write", "git_write_in_a_throwaway_repository", "git init .scratch/gitcheck-x && git -C .scratch/gitcheck-x commit --allow-empty -m x", false},
+		{"fork-target-write", "arrow_and_command_in_quotes", `grep -n "a -> b; touch c" internal/x/f.go`, false},
 	}
 	// Each description names a command the row would deny as a command,
 	// in the payload's description field, beside a command that is harmless.
@@ -891,6 +926,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"read-only-lym", "x; lym creel send a b"},
 		{"read-only-git", "x; git push"},
 		{"read-only-write", "x; rm f > g"},
+		{"fork-target-write", "x; touch f > g"},
 		{"amend", "x; git commit --amend"},
 		{"llm-credit", "x; git commit -m 'Co-Authored-By: Claude <x@y>'"},
 		{"lym-dir-outside-anchor", "x; mkdir /home/u/hub/task/_lym"},

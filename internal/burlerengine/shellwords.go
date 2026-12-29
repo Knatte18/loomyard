@@ -71,13 +71,14 @@ func isUnexpandedShellWord(word string) bool {
 // bodiesFrom is the index of the first segment that may be a here-document's text read as a command:
 // every segment after the line that opens the first here-document whose body was split.
 // It is the number of segments when no body was split.
-func splitShellSegments(cmd string) (segments [][]string, bodiesFrom int) {
+// targets holds, for each segment, the words its output redirections name.
+func splitShellSegments(cmd string) (segments, targets [][]string, bodiesFrom int) {
 	// The runner may stand on any line, so the whole command is split before the bodies' fate is known.
-	if segments, _, allData := splitShellText(cmd, true); allData && !mayRunShellCode(segments) {
-		return segments, len(segments)
+	if segments, targets, _, allData := splitShellText(cmd, true); allData && !mayRunShellCode(segments) {
+		return segments, targets, len(segments)
 	}
-	segments, bodiesFrom, _ = splitShellText(cmd, false)
-	return segments, bodiesFrom
+	segments, targets, bodiesFrom, _ = splitShellText(cmd, false)
+	return segments, targets, bodiesFrom
 }
 
 // splitShellText splits cmd into segments.
@@ -86,9 +87,13 @@ func splitShellSegments(cmd string) (segments [][]string, bodiesFrom int) {
 // and the number of all segments when there is none.
 // allData is false when it was to leave out a body that the shell may not read as data alone.
 // It is also false when output goes to a >( ) process, which may read a body as commands.
-func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFrom int, allData bool) {
+// targets holds, for each segment, the words its output redirections name.
+// A duplicated or closed file descriptor, as in 2>&1 and >&-, is no target.
+func splitShellText(cmd string, skipsBodies bool) (segments, targets [][]string, bodiesFrom int, allData bool) {
 	bodiesFrom = -1
-	var words []string
+	var words, written []string
+	// writesNextWord reports whether the next word is the target of an output redirection.
+	writesNextWord := false
 	var word strings.Builder
 	inWord := false
 	wordQuoted := false
@@ -113,8 +118,11 @@ func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFr
 				hereDocuments = append(hereDocuments, hereDocument{delimiter: word.String(), quoted: wordQuoted, stripsTabs: stripsTabs})
 				readsDelimiter = false
 			}
-			if !dropNextWord {
+			switch {
+			case !dropNextWord:
 				words = append(words, word.String())
+			case writesNextWord:
+				written = append(written, word.String())
 			}
 			dropNextWord = false
 			resetWord()
@@ -124,8 +132,8 @@ func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFr
 		endWord()
 		dropNextWord = false
 		readsDelimiter = false
-		segments = append(segments, words)
-		words = nil
+		segments, targets = append(segments, words), append(targets, written)
+		words, written = nil, nil
 	}
 
 	runes := []rune(cmd)
@@ -169,8 +177,14 @@ func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFr
 			for follows(i, '<') || follows(i, '>') {
 				i++
 			}
+			// >| overrides noclobber and is no pipe.
+			if runes[i] == '>' && follows(i, '|') {
+				i++
+			}
+			duplicates := false
 			if follows(i, '&') {
 				i++
+				duplicates = i+1 < len(runes) && strings.ContainsRune("0123456789-", runes[i+1])
 			}
 			writesToProcess = writesToProcess || r == '>' && follows(i, '(')
 			if opensHereDocument {
@@ -179,7 +193,7 @@ func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFr
 					i++
 				}
 			}
-			dropNextWord = true
+			dropNextWord, writesNextWord = true, r == '>' && !duplicates
 		case r == ';' || r == '\n':
 			endSegment()
 			if r != '\n' {
@@ -188,7 +202,7 @@ func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFr
 			if skipsBodies && len(hereDocuments) > 0 {
 				end, data := endOfHereDocumentBodies(runes, i, hereDocuments)
 				if !data {
-					return nil, 0, false
+					return nil, nil, 0, false
 				}
 				i = end
 			}
@@ -221,7 +235,7 @@ func splitShellText(cmd string, skipsBodies bool) (segments [][]string, bodiesFr
 	if bodiesFrom < 0 {
 		bodiesFrom = len(segments)
 	}
-	return segments, bodiesFrom, !writesToProcess
+	return segments, targets, bodiesFrom, !writesToProcess
 }
 
 // mayRunShellCode reports whether a command of segments may run a here-document's body as shell code.

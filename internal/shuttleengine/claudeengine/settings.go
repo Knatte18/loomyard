@@ -35,6 +35,16 @@ const steerAgentWorktreeDeny = "a subagent of this session cannot get a git work
 // agentWorktreeIsolationPattern matches the Agent tool input field that asks for a git worktree of the subagent's own.
 const agentWorktreeIsolationPattern = `"isolation"[[:space:]]*:[[:space:]]*"worktree"`
 
+// steerEditTrailingSpaceDeny denies an edit whose old or new text ends on a space.
+// Claude Code can drop that space from the new text, and the edit then joins two words with no error.
+const steerEditTrailingSpaceDeny = "old_string and new_string must not end on a space: the space can be dropped without an error, which joins two words in the file. Make the edit again with both strings ending on the token that follows the space. This call is refused."
+
+// editTrailingSpacePattern matches an old or new text of an edit that ends on a space.
+// Text that quotes such a field inside another value never matches, since its quotes are escaped there.
+// Claude Code likely strips a trailing space from new_string before it records a call, though no hook payload shows it.
+// An edit whose old_string does not end on a space may then pass.
+const editTrailingSpacePattern = `"(old_string|new_string)"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)* "`
+
 // noticeAskUserQuestionDeny announces the AskUserQuestion deny in an autonomous run.
 const noticeAskUserQuestionDeny = "AskUserQuestion is unavailable: when blocked or needing operator input, state the question as your final message and end your turn without writing the result file; the run then waits for the answer, which arrives as your next turn."
 
@@ -317,6 +327,7 @@ func (in denyInputs) shellSwitchInputs() shellguard.SwitchInputs {
 	return shellguard.SwitchInputs{
 		Interactive: in.interactive, DenyPython: in.cfg.DenyPython, DenyPublish: in.denyPublish,
 		ReadOnly: in.readOnly, AllowRawTmux: in.allowRawTmux, AllowPush: in.allowPush,
+		ForkTarget: in.forkTarget,
 	}
 }
 
@@ -332,11 +343,16 @@ type guardSwitches struct {
 	allowRawTmux bool
 	// allowPush leaves out the deny of lym fabric git-push, which every other run carries.
 	allowPush bool
+	// forkTarget adds the denies of a fork's edit tools and of its shell writes outside a scratch directory.
+	forkTarget bool
 }
 
 // guardSwitchesOf returns the guard switches spec sets.
 func guardSwitchesOf(spec shuttleengine.Spec) guardSwitches {
-	return guardSwitches{denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux, allowPush: spec.AllowPush}
+	return guardSwitches{
+		denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux, allowPush: spec.AllowPush,
+		forkTarget: spec.ForkTargetDir != "",
+	}
 }
 
 // standingDeny is one PreToolUse deny lym installs, with the system-prompt sentence announcing it.
@@ -373,6 +389,13 @@ func claudeDenies() []standingDeny {
 			steer:     steerAgentWorktreeDeny,
 			installed: func(denyInputs) bool { return true },
 		},
+		{
+			matcher:   toolEdit + "|" + toolMultiEdit,
+			command:   "grep -Eq " + shell.Posix().Quote(editTrailingSpacePattern) + " && echo '" + shellguard.DenyOutput(steerEditTrailingSpaceDeny) + "'; true",
+			steer:     steerEditTrailingSpaceDeny,
+			installed: func(denyInputs) bool { return true },
+		},
+		forkEditDeny(),
 	}
 }
 

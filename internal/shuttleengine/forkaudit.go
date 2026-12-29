@@ -29,11 +29,13 @@ type ForkAudit struct {
 type ForkReport struct {
 	TranscriptPath string         // Path to the subagent's transcript file.
 	AgentCalls     int            // Agent tool_use attempts inside the subagent's transcript (counted even when denied; defect signal).
-	WriteCalls     int            // Write/Edit/NotebookEdit tool_use attempts (defect signal; forks expected to review, not mutate).
-	WritePaths     []string       // File paths of every fork Write/Edit/NotebookEdit block, in transcript order (analog of ForkAudit.ParentWrites).
+	WriteCalls     int            // Write/Edit/NotebookEdit tool_use attempts no hook refused (defect signal; forks expected to review, not mutate).
+	WritePaths     []string       // File paths of every Write/Edit/NotebookEdit block WriteCalls counts, in transcript order (analog of ForkAudit.ParentWrites).
 	BashCommands   []string       // Every Bash tool_use command string in the subagent's transcript, verbatim and in order.
 	ToolCalls      map[string]int // Tool_use count keyed by tool name.
 	ReportReturned bool           // Whether fork produced a final assistant message ("report returned" signal).
+	// RefusedBashCalls holds the indexes into BashCommands of the calls a hook refused, so they never ran.
+	RefusedBashCalls []int
 	// FreshSubagent is true for a subagent started with a fresh context and false for a fork.
 	FreshSubagent bool
 	// SpawnerTranscriptPath is the spawning subagent's TranscriptPath, empty when the parent session spawned this one.
