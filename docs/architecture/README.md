@@ -7,7 +7,7 @@ The same thing looks the same in all of them:
 - an agent is purple and rounded;
 - `lym`, the program, is green with sharp corners;
 - a machine is blue with a small screen;
-- everything else, such as the board, is white.
+- everything else, such as the board, is grey.
 
 A figure marked “Example” shows an invented task or project, not something LoomYard has.
 

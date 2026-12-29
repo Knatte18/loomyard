@@ -1,24 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="630" viewBox="0 0 880 630" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
-    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
-    <g id="monitor" fill="none" stroke="#2563eb" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b6c8"/></marker>
+    <g id="person" fill="#f0a53a"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <g id="monitor" fill="none" stroke="#60a5fa" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
     <style>
-      text { fill: #1e293b; font-size: 15px; }
+      text { fill: #e2e8f0; font-size: 15px; }
       .title { font-size: 21px; font-weight: 700; }
       .name { font-size: 16px; font-weight: 700; }
-      .small { font-size: 14px; fill: #475569; }
+      .small { font-size: 14px; fill: #b4c0d0; }
       .mid { text-anchor: middle; }
-      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
-      .agent { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
-      .lym { fill: #ccfbf1; stroke: #0f766e; stroke-width: 2; }
-      .machine { fill: #eff6ff; stroke: #2563eb; stroke-width: 2; }
-      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
-      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .you { fill: #4a3714; stroke: #f0a53a; stroke-width: 2; }
+      .agent { fill: #3a2c63; stroke: #a78bfa; stroke-width: 2; }
+      .lym { fill: #134540; stroke: #2dd4bf; stroke-width: 2; }
+      .machine { fill: #1b3358; stroke: #60a5fa; stroke-width: 2; }
+      .paper { fill: #2b3547; stroke: #8593a8; stroke-width: 1.5; }
+      .line { stroke: #a9b6c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
       .both { marker-start: url(#arrow); }
     </style>
   </defs>
-  <rect x="1" y="1" width="878" height="628" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
+  <rect x="1" y="1" width="878" height="628" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
   <text x="30" y="40" class="title">You say what you want, and many tasks are done at once</text>
 
   <rect x="30" y="68" width="160" height="68" rx="8" class="you"/>
@@ -45,7 +45,7 @@
   <path d="M60,143 V183" class="line both"/>
   <text x="74" y="168" class="small">you can talk to a run's agent too</text>
 
-  <rect x="30" y="190" width="600" height="222" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="30" y="190" width="600" height="222" rx="4" fill="#222b3a" stroke="#8593a8" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text x="46" y="214" class="small">Many runs side by side, each in a checkout (a copy of the code) of its own</text>
 
   <rect x="46" y="228" width="180" height="138" rx="2" class="paper"/>
@@ -93,8 +93,8 @@
   <path d="M330,412 V536" class="line"/>
   <path d="M524,412 V536" class="line"/>
   <text x="427" y="482" class="small mid">or straight into main</text>
-  <path d="M30,548 H850" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
-  <g fill="#ffffff" stroke="#1e293b" stroke-width="3"><circle cx="136" cy="548" r="8"/><circle cx="330" cy="548" r="8"/><circle cx="524" cy="548" r="8"/></g>
+  <path d="M30,548 H850" stroke="#e2e8f0" stroke-width="8" stroke-linecap="round"/>
+  <g fill="#2b3547" stroke="#e2e8f0" stroke-width="3"><circle cx="136" cy="548" r="8"/><circle cx="330" cy="548" r="8"/><circle cx="524" cy="548" r="8"/></g>
   <text x="850" y="530" text-anchor="end" class="name">main: your project</text>
   <text x="30" y="584">A task lands on main once its tests pass and any review is done.</text>
   <text x="30" y="607" class="small">You choose whether it goes through a pull request or straight in.</text>
