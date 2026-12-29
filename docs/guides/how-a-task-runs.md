@@ -20,7 +20,7 @@ Some runs also have an agent that talks to you directly, in the run's own window
 The interview is off by default. Without it, the agent that settles the task answers its own questions.
 
 If the interview is about a goal for [a group of tasks](#what-needs-you), one more agent takes over at the end.
-It clears up what is still open with you, and asks you to approve the goal.
+It goes through the remaining questions with you, and then asks you to approve the goal.
 
 ## The steps
 
@@ -42,7 +42,7 @@ By default, the decision record, the plan and the change are each reviewed in
 
 The agents that write and the agents that review follow the same rules for text, code and tests.
 The rules come from [Scribe](https://github.com/Knatte18/scribe).
-`agents.yaml` says which of them each agent loads, and `language.yaml` adds those for your language.
+`agents.yaml` lists the rules each agent loads, and `language.yaml` adds the ones for your language.
 
 ## Recipes
 
@@ -70,7 +70,8 @@ The recipe files are in [`contracts/recipes/`](../../contracts/recipes/).
 
 ## How the work lands
 
-You set `beam.pull_request` for the whole hub, for one beam or for one task:
+A **beam** is a long-lived branch where several tasks land.
+You set `beam.pull_request` for one task, for one beam or for the whole [hub](#words-you-will-meet):
 
 | Value | How it lands |
 |---|---|
@@ -78,16 +79,18 @@ You set `beam.pull_request` for the whole hub, for one beam or for one task:
 | `off` | Straight into the parent branch. If GitHub's rules require a pull request, the task gets one that waits for you, as with `review`. |
 | `trail` | Through a pull request that is merged at once, so that GitHub has a record of it. |
 
-A **beam** is a long-lived branch where several tasks land. For tasks in a beam, the default is `off`.
+For tasks in a beam, the default is `off`.
 
 A project that is not on GitHub has no pull requests.
 There, `review` lands the task straight in, and `trail` stops the landing.
 
 ## What needs you
 
-- **Stopped runs.** `lym` tries to sort out the stop first, and then the orch. You get what only you can settle.
-- **Starting tasks.** By default, tasks start only when you say so, because `beam.autonomy` is off.
-  When it is on, `lym` and the orch turn bug and enhancement notes into tasks and start them without asking.
+- **Stopped runs.** `lym` tries to sort out the stop first. If it cannot, the orch tries.
+  You get what only you can settle.
+- **Starting tasks.** By default, new tasks start only when you say so, because `beam.autonomy` is off.
+  A big task needs your word only once: the orch then starts the split, and the parts start by themselves.
+  When `beam.autonomy` is on, `lym` and the orch turn bug and enhancement notes into tasks and start them without asking.
   A note about a new feature still waits for you, unless it belongs to a goal you have approved.
   [Autonomy](../architecture/overview.md#autonomy) describes the levels.
 - **Pull requests.** With `review`, a pull request always waits for you, whatever the level.

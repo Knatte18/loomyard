@@ -23,8 +23,8 @@
 
   <rect x="30" y="70" width="240" height="60" rx="8" class="you"/>
   <use href="#person" x="52" y="97"/>
-  <text x="160" y="96" class="name mid">You ask</text>
-  <text x="160" y="117" class="small mid">the agent you mostly talk to</text>
+  <text x="168" y="96" class="name mid">You ask</text>
+  <text x="168" y="117" class="small mid">the agent you mostly talk to</text>
   <path d="M270,100 H314" class="line"/>
   <rect x="320" y="60" width="530" height="80" rx="2" class="paper"/>
   <text x="336" y="83" class="name">An entry on the board, the list of tasks</text>

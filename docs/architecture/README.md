@@ -38,7 +38,8 @@ Each branch LoomYard works on has a twin there, and the two are checked out side
 The records can also lie inside your project's repository,
 out of sight of its branches and tags.](figures/repositories.svg)
 
-The records can live in a repository of their own or inside your project's.
+LoomYard keeps its decisions, plans, reviews and the state of each run in the **records repository**.
+It can be a repository of its own or live inside your project's.
 [Getting started](../guides/getting-started.md#build-and-make-a-hub) shows how to set up both.
 
 ## Who you talk to
@@ -83,9 +84,9 @@ or stops and asks the orch, the agent you mostly talk to.](figures/review-rounds
 
 - The judge reads the reviews, never the work itself.
 - If the reviewer finds nothing and `lym`'s own checks pass, there is no fixer.
-- The fixes from the last round get no new review. By default, the fixer checks them itself.
-  If they fixed serious faults, another agent checks those fixes too.
-- The review can stop early and ask the orch if it goes in circles or needs a decision.
+- The fixes from the last round get no full review. By default, the fixer checks its own fixes.
+  If the faults were serious, another agent checks those fixes too.
+- If the review goes in circles or needs a decision, it can stop early and ask the orch.
 - By default, all three are Claude sessions, just like the writer. They can miss the same things the writer missed.
 
 ## A project with a goal
@@ -102,7 +103,8 @@ and when a step needs you, such as a login: it goes on once you have taken it an
 
 - Here, a project is a group of tasks on the board that belong together.
 - Once you approve its goal, the project works on its own branch.
-  Your approval also lets it work by itself, even if autonomy is off elsewhere, unless you choose a lower level.
+  Your approval also lets it work by itself, even if [autonomy](overview.md#autonomy) is off elsewhere.
+  You can choose a lower level of autonomy for it.
 - Run `lym board policy goal` to see how to write a goal, its checks and its budget.
 
 ## Quarry, the code reader
@@ -137,7 +139,7 @@ lymnet is the part of LoomYard that links your machines.
 ## One test run on the farm
 
 ![On the machine you work on, lym picks the machine expected to finish the tests first, this one or a farm machine.
-It sends the farm machine the code, without its git history, and the tools it lacks.
+It sends the farm machine the code, without its git history, and the language tools it lacks.
 The tests run there, and the result comes back: passed, or what failed.
 When the farm is down, the tests run on your own machine.
 The farm is off until you turn it on for the project.](figures/gate-farm.svg)

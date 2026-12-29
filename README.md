@@ -53,18 +53,19 @@ Each of them gets one narrow job.
 An agent that plans from memory can easily get a function name wrong.
 [Quarry](https://github.com/Knatte18/quarry) reads the source code itself
 and gives every function, type and method one exact name, such as `internal/shop#Cart.Add`.
-It is built into `lym`, which uses it from the first decisions to the landing:
+It reads Go, C#, Python, TypeScript and Rust.
+
+Quarry is built into `lym`. Once your project is set up for one of these languages, it is used in these steps:
 
 - **Decisions.** Before the planning, an agent writes down what was decided.
-  `lym` checks that the files it mentions exist and, in most of the languages, the functions too.
+  `lym` checks that the files it mentions exist and, in most of these languages, that the functions do too.
 - **Planning.** The agent looks up names in Quarry and copies them into the plan.
 - **Checking the plan.** `lym` rejects a card with a name that Quarry cannot find and the plan does not create.
 - **Writing.** After each batch of cards, Quarry shows what was added, removed and renamed.
   If something was renamed, `lym` can update the cards that are left.
 - **Landing.** If the tests fail in a Go project, `lym` tries to trace the failure back to the cards behind it.
 
-Quarry reads Go, C#, Python, TypeScript and Rust. The checks work once your project is set up for one of them.
-It is also a command-line tool and a Go library that you can use without LoomYard.
+Quarry is also a command-line tool and a Go library that you can use without LoomYard.
 
 ## Writing rules from Scribe
 
@@ -123,8 +124,8 @@ You describe a task to the orch, and the orch puts it on the **board**, the proj
 When you say go, `lym` starts a **run**, which takes the task through fixed steps.
 The run works on its own until it lands, stops or needs you.
 
-By default, a single agent makes the change, without a plan.
-The example below shows the longest kind of run, with every step:
+By default, a single agent makes the change, without a plan, and fresh agents review it.
+The example below shows the longest kind of run, where the decisions and a plan are written down first:
 
 ![An example with an invented task, “Add export to CSV”, step by step.
 You ask the orch, and an entry on the board says: let people save the report table as a CSV file.
@@ -137,13 +138,14 @@ lym lands the change on main once the tests pass with main, with a text that say
 It lands through a pull request you approve, or straight into main.
 Between the steps lym checks what came out.](docs/architecture/figures/one-task.svg)
 
-In the figure, only the code is reviewed.
-By default, the decisions and the plan are reviewed too, all in **review rounds**:
+The figure shows only the review of the code.
+In a run like this, the decisions and the plan are reviewed by default too.
+Each review goes in **review rounds**:
 
 - A fresh reviewer looks for faults, and a fresh fixer corrects them.
 - A **judge** says whether another round is needed. It reads the reviews, never the work itself.
-- You set how many rounds there can be. In the run above, the code gets one unless you change it.
-  If serious faults are left after the last round, `lym` can add a round or ask the orch.
+- You set how many rounds there can be. By default, the code gets one round.
+  If serious faults are left after the last round, `lym` asks the orch, which can order another.
 
 [This figure](docs/architecture/README.md#the-review-rounds) shows how the rounds work.
 
@@ -154,9 +156,10 @@ When the tests pass and any review is done, the task lands, usually in one of tw
 - **Straight into main**, or into the branch the task started from.
   You can choose this unless GitHub's rules require a pull request.
 
-For a big task, the orch uses several runs.
-One settles the design, one splits the work into smaller tasks, and each of those gets its own run.
-These different ways of running a task are called [recipes](docs/guides/how-a-task-runs.md#recipes).
+The orch never picks the longest kind of run itself.
+For a big task, it uses several runs instead:
+one settles the design, one splits the work into smaller tasks, and each of those gets its own run.
+The different kinds of run are called [recipes](docs/guides/how-a-task-runs.md#recipes).
 
 ## How much it does without you
 
@@ -241,7 +244,7 @@ You need Claude Code, Go, a C toolchain, git and tmux.
 - [How a task runs](docs/guides/how-a-task-runs.md): the steps, the recipes and what needs you.
 - [The architecture in figures](docs/architecture/README.md), and [in full](docs/architecture/overview.md).
 - [The hub view](docs/guides/hub-view.md): your runs and tasks in the browser.
-- [Languages](docs/languages/README.md): what Go, .NET, Python, TypeScript and Rust get, and any other project.
+- [Languages](docs/languages/README.md): what LoomYard does for Go, .NET, Python, TypeScript and Rust, and for any other project.
 - [Research](docs/research/README.md) and [benchmarks](docs/benchmarks/): what has been measured.
 - [PATTERN.md](PATTERN.md) and [contracts/](contracts/): the rules of the code, the formats and the prompts.
 

@@ -26,7 +26,7 @@
 
   <rect x="50" y="118" width="330" height="70" class="lym"/>
   <text x="66" y="147" class="name">1. lym picks the machine</text>
-  <text x="66" y="170" class="small">expected to finish first: this one or a farm</text>
+  <text x="66" y="170" class="small">expected to finish first, here or on the farm</text>
 
   <rect x="100" y="220" width="280" height="50" rx="2" class="paper"/>
   <text x="240" y="250" class="mid">passed, or what failed</text>
@@ -45,7 +45,7 @@
 
   <path d="M380,153 H626" class="line"/>
   <text x="505" y="122" class="mid name">2. The code</text>
-  <text x="505" y="143" class="small mid">and the tools it lacks</text>
+  <text x="505" y="143" class="small mid">and language tools it lacks</text>
   <path d="M630,245 H384" class="line"/>
   <text x="505" y="235" class="mid name">4. The result</text>
 
