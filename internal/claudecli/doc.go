@@ -4,7 +4,7 @@
 // `account set <account>` and `account show` run from a worktree of a hub, since accounts belong to a hub.
 // `set` and `show` carry the operator audience and print their result in the standard envelope.
 // `set` takes `auto` or a letter of the hub.
-// In a task worktree it writes the worktree's row only, and takes effect at the worktree's next launch.
+// In a task worktree it writes the worktree's row only, and takes effect at the worktree's next fresh launch.
 // In the prime or a beam it writes beam.account in the worktree's beam.yaml and commits it.
 // When that worktree's own files set no beam.task_account,
 // it first writes there the account its tasks resolved to, so the tasks keep their account.

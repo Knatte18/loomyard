@@ -43,7 +43,7 @@ type AccountKeeper interface {
 	DropAccount() error
 	// SetAccount pins the told task worktree to value, in the engine's own terms.
 	// A value that lets the engine pick clears the pin instead.
-	// It takes effect at the worktree's next launch the engine builds, and a running strand keeps its account.
+	// It takes effect at the worktree's next fresh launch the engine builds, and a running strand keeps its account.
 	SetAccount(value string) error
 	// CheckAccountValue checks that an account setting value is in a form the engine takes and is one the hub lists.
 	// With requireRegistered set it also checks that this machine registers the value's account.

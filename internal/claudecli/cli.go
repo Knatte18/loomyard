@@ -40,8 +40,9 @@ desktop launcher. A hub names its accounts by letter, and each machine maps a
 letter to its own account number. login starts Claude on an account in this
 terminal so you can type /login, and run starts your own session on one; both
 take a letter or a number. account set pins a task worktree to a letter, or
-clears the pin with auto, from its next Claude session on, and account show prints the worktree's account,
-the account setting it follows and where it is set, and each registered account's letters and usage.
+clears the pin with auto, from its next fresh Claude launch on, and account show
+prints the worktree's account, the account setting it follows and where it is
+set, and each registered account's letters and usage.
 statusline is what Claude Code's status line runs to record an account's usage.`,
 		RunE: clihelp.GroupRunE,
 	}
@@ -170,8 +171,10 @@ claude.account_numbers, must be registered on this machine and hold a login.
 set auto clears the pin, so the task takes its account from the hub again: its
 entry's account, else the nearest beam.task_account, else the nearest
 beam.account.
-The change takes effect at the worktree's next Claude launch, which carries the
-session's transcript over; a session already running keeps its account.
+The change takes effect at the worktree's next fresh Claude launch. A running
+session keeps its account, and a resume stays on the account recorded for its
+session; with no such record, or one that names default or an unregistered
+account, the resume resolves an account afresh and carries the transcript there.
 
 Run in the prime or a beam, set writes beam.account in that worktree's beam.yaml
 through lym config, which commits it. When the worktree sets no
@@ -221,7 +224,7 @@ Example:
 				}
 				return output.Ok(out, map[string]any{"set": map[string]any{
 					"account":      args[0],
-					"takes_effect": "at the worktree's next Claude launch; running sessions keep their account",
+					"takes_effect": "at the worktree's next fresh Claude launch; a running session keeps its account, and a resume stays on the registered account recorded for its session",
 				}})
 			})
 		},

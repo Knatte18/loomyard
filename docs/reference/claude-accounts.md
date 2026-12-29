@@ -131,8 +131,8 @@ For `auto` they are the account the latest pick took, and the first hub letter t
   Under `auto` each fresh launch picks anew by the forecast order, so the row's account decides no fresh launch.
   A worktree's creation only checks that its setting resolves, and picks nothing.
 - A resume stays on the account recorded in the run directory of its session.
-  A resume whose record names `default` or an unregistered account resolves an account afresh
-  and carries the transcript there.
+  A resume with no such record, or one that names `default` or an unregistered account,
+  resolves an account afresh and carries the transcript there.
 - A row is read only for display, unless it carries the pin marker
   or is the prime's or a beam's row, which the orch reserve reads.
   `lym claude account set <letter>` in a task worktree pins the row to the letter,
@@ -457,9 +457,8 @@ so a beam never launches its first orch on an account that refuses it.
   A failed request is logged and the stored reading stands.
   Each account is tried at most once per ten minutes across the machine's hubs.
 
-`lym claude account set` in a task worktree pins or unpins at the worktree's next Claude launch,
-which carries the session's transcript into the new account's directory.
-A running task session keeps its account.
+`lym claude account set` in a task worktree pins or unpins at the worktree's next fresh Claude launch.
+A running task session keeps its account, and a resume follows the rule under [Rows](#rows).
 It refuses a session of the task's own run:
 run it as the operator or an orch in the anchored directory of the task's worktree,
 for example with `env -C <anchored directory>`.

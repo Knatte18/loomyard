@@ -43,7 +43,7 @@ const statusBarAccountPrefix = "Account "
 // It resolves the told task worktree's row as a launch would.
 // A letter pins the worktree to it: its number must be registered and its directory must hold a login.
 // auto clears the pin, and the row resolves the worktree's setting up the hub as a launch with no pin would.
-// The row takes effect at the worktree's next launch, and a running strand keeps its account.
+// The row takes effect at the worktree's next fresh launch, and a running strand keeps its account.
 // The row of the prime and of a beam worktree follows beam.account in their beam.yaml at each launch.
 func (c *Claude) SetAccount(value string) error {
 	if _, err := loadConfigOrRefuse(c.dirs); err != nil {

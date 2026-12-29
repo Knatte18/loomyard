@@ -101,7 +101,7 @@ func (r *Runner) waitWhileCoveredReporting(slug string) (bool, error) {
 
 // waitForAccountRoom holds a fresh launch of spec until engine admits it.
 // The wait between two asks starts at accountRoomWaitBase and doubles to accountRoomWaitCeiling.
-// It returns at once for a resume, whose session keeps its account, and for an engine without the capability.
+// It returns at once for a resume and for an engine without the capability.
 // Every ask carries the session's expected time, which the launch estimate tells once before the first.
 // The first refusal is told on stderr and logged, and so is the admission that ends a wait.
 func (r *Runner) waitForAccountRoom(engine Engine, spec Spec) error {
