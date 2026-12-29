@@ -1,90 +1,101 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="525" viewBox="0 0 880 525" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="630" viewBox="0 0 880 630" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
-    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
-    <g id="monitor" fill="none" stroke="#2563eb" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b6c8"/></marker>
+    <g id="person" fill="#f0a53a"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <g id="monitor" fill="none" stroke="#60a5fa" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
     <style>
-      text { fill: #1e293b; font-size: 15px; }
+      text { fill: #e2e8f0; font-size: 15px; }
       .title { font-size: 21px; font-weight: 700; }
       .name { font-size: 16px; font-weight: 700; }
-      .small { font-size: 14px; fill: #475569; }
+      .small { font-size: 14px; fill: #b4c0d0; }
       .mid { text-anchor: middle; }
-      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
-      .agent { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
-      .lym { fill: #ccfbf1; stroke: #0f766e; stroke-width: 2; }
-      .machine { fill: #eff6ff; stroke: #2563eb; stroke-width: 2; }
-      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
-      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .you { fill: #4a3714; stroke: #f0a53a; stroke-width: 2; }
+      .agent { fill: #3a2c63; stroke: #a78bfa; stroke-width: 2; }
+      .lym { fill: #134540; stroke: #2dd4bf; stroke-width: 2; }
+      .machine { fill: #1b3358; stroke: #60a5fa; stroke-width: 2; }
+      .paper { fill: #2b3547; stroke: #8593a8; stroke-width: 1.5; }
+      .line { stroke: #a9b6c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
       .both { marker-start: url(#arrow); }
     </style>
   </defs>
-  <rect x="1" y="1" width="878" height="523" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
-  <text x="30" y="40" class="title">You talk to one agent, and many tasks are done at once</text>
+  <rect x="1" y="1" width="878" height="628" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
+  <text x="30" y="40" class="title">You say what you want, and many tasks are done at once</text>
 
-  <rect x="30" y="68" width="170" height="68" rx="8" class="you"/>
+  <rect x="30" y="68" width="160" height="68" rx="8" class="you"/>
   <use href="#person" x="50" y="98"/>
-  <text x="128" y="97" class="name mid">You</text>
-  <text x="128" y="119" class="small mid">say what to do</text>
+  <text x="122" y="97" class="name mid">You</text>
+  <text x="122" y="119" class="small mid">say what to do</text>
 
-  <rect x="240" y="68" width="180" height="68" rx="24" class="agent"/>
+  <rect x="226" y="68" width="208" height="68" rx="24" class="agent"/>
   <text x="330" y="97" class="name mid">Orch</text>
-  <text x="330" y="119" class="small mid">the agent you talk to</text>
+  <text x="330" y="119" class="small mid">the agent you mostly talk to</text>
 
-  <rect x="460" y="68" width="160" height="68" rx="2" class="paper"/>
-  <text x="540" y="97" class="name mid">Board</text>
-  <text x="540" y="119" class="small mid">the list of tasks</text>
+  <rect x="470" y="68" width="150" height="68" rx="2" class="paper"/>
+  <text x="545" y="97" class="name mid">Board</text>
+  <text x="545" y="119" class="small mid">the list of tasks</text>
 
   <rect x="660" y="68" width="190" height="68" class="lym"/>
   <text x="755" y="97" class="name mid">lym, the program</text>
   <text x="755" y="119" class="small mid">starts a run per task</text>
 
-  <path d="M200,102 H236" class="line"/>
-  <path d="M420,102 H456" class="line"/>
+  <path d="M190,102 H222" class="line"/>
+  <path d="M434,102 H466" class="line"/>
   <path d="M620,102 H656" class="line"/>
   <path d="M755,136 V162 H330 V186" class="line"/>
+  <path d="M60,143 V183" class="line both"/>
+  <text x="74" y="168" class="small">you can talk to a run's agent too</text>
 
-  <rect x="30" y="190" width="600" height="190" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <rect x="30" y="190" width="600" height="222" rx="4" fill="#222b3a" stroke="#8593a8" stroke-width="1.5" stroke-dasharray="6 4"/>
   <text x="46" y="214" class="small">Many runs side by side, each in a checkout (a copy of the code) of its own</text>
 
   <rect x="46" y="228" width="180" height="138" rx="2" class="paper"/>
-  <text x="136" y="250" class="name mid">Export to CSV</text>
-  <rect x="61" y="262" width="150" height="28" rx="14" class="agent"/>
-  <text x="136" y="281" class="small mid">an agent plans</text>
-  <rect x="61" y="295" width="150" height="28" rx="14" class="agent"/>
+  <text x="136" y="250" class="name mid">Task 1</text>
+  <rect x="54" y="262" width="164" height="28" rx="14" class="agent"/>
+  <use href="#person" transform="translate(74 277) scale(0.7)"/>
+  <text x="146" y="281" class="small mid">an agent asks you</text>
+  <rect x="54" y="295" width="164" height="28" rx="14" class="agent"/>
   <text x="136" y="314" class="small mid">an agent writes</text>
-  <rect x="61" y="328" width="150" height="28" rx="14" class="agent"/>
+  <rect x="54" y="328" width="164" height="28" rx="14" class="agent"/>
   <text x="136" y="347" class="small mid">an agent reviews</text>
 
   <rect x="240" y="228" width="180" height="138" rx="2" class="paper"/>
-  <text x="330" y="250" class="name mid">Mend the login</text>
-  <rect x="255" y="278" width="150" height="28" rx="14" class="agent"/>
+  <text x="330" y="250" class="name mid">Task 2</text>
+  <rect x="248" y="278" width="164" height="28" rx="14" class="agent"/>
   <text x="330" y="297" class="small mid">an agent writes</text>
-  <rect x="255" y="311" width="150" height="28" rx="14" class="agent"/>
+  <rect x="248" y="311" width="164" height="28" rx="14" class="agent"/>
   <text x="330" y="330" class="small mid">an agent reviews</text>
 
   <rect x="434" y="228" width="180" height="138" rx="2" class="paper"/>
-  <text x="524" y="250" class="name mid">New help page</text>
-  <rect x="449" y="278" width="150" height="28" rx="14" class="agent"/>
-  <text x="524" y="297" class="small mid">an agent writes</text>
-  <rect x="449" y="311" width="150" height="28" rx="14" class="agent"/>
-  <text x="524" y="330" class="small mid">an agent reviews</text>
+  <text x="524" y="250" class="name mid">Task 3</text>
+  <rect x="442" y="295" width="164" height="28" rx="14" class="agent"/>
+  <use href="#person" transform="translate(462 310) scale(0.7)"/>
+  <text x="539" y="314" class="small mid">you write with one</text>
 
-  <rect x="690" y="190" width="160" height="190" rx="10" class="machine"/>
-  <use href="#monitor" x="745" y="228"/>
-  <use href="#monitor" x="795" y="228"/>
-  <text x="770" y="278" class="name mid">Gate farm</text>
-  <text x="770" y="304" class="small mid">other machines of</text>
-  <text x="770" y="324" class="small mid">yours that can run</text>
-  <text x="770" y="344" class="small mid">the tests</text>
-  <path d="M637,290 H683" class="line both"/>
-  <text x="660" y="278" class="small mid">tests</text>
+  <use href="#person" transform="translate(58 389) scale(0.7)"/>
+  <text x="74" y="394" class="small">An agent you talk to directly</text>
 
-  <path d="M136,380 V438" class="line"/>
-  <path d="M330,380 V438" class="line"/>
-  <path d="M524,380 V438" class="line"/>
-  <path d="M30,450 H850" stroke="#1e293b" stroke-width="8" stroke-linecap="round"/>
-  <g fill="#ffffff" stroke="#1e293b" stroke-width="3"><circle cx="136" cy="450" r="8"/><circle cx="330" cy="450" r="8"/><circle cx="524" cy="450" r="8"/></g>
-  <text x="850" y="432" text-anchor="end" class="name">main: your project</text>
-  <text x="30" y="484">A task lands on main once it is reviewed and its tests pass.</text>
-  <text x="30" y="506" class="small">On GitHub you approve each landing first, unless you turn that off.</text>
+  <rect x="690" y="190" width="160" height="222" rx="10" class="machine"/>
+  <use href="#monitor" x="745" y="236"/>
+  <use href="#monitor" x="795" y="236"/>
+  <text x="770" y="288" class="name mid">Gate farm</text>
+  <text x="770" y="314" class="small mid">other machines of</text>
+  <text x="770" y="334" class="small mid">yours that can run</text>
+  <text x="770" y="354" class="small mid">the tests</text>
+  <path d="M637,300 H683" class="line both"/>
+  <text x="660" y="288" class="small mid">tests</text>
+
+  <rect x="30" y="448" width="246" height="62" rx="8" class="you"/>
+  <use href="#person" x="52" y="477"/>
+  <text x="170" y="474" class="name mid">Pull request</text>
+  <text x="170" y="495" class="small mid">you comment and approve</text>
+  <path d="M136,412 V444" class="line"/>
+  <path d="M136,510 V536" class="line"/>
+  <path d="M330,412 V536" class="line"/>
+  <path d="M524,412 V536" class="line"/>
+  <text x="427" y="482" class="small mid">or straight into main</text>
+  <path d="M30,548 H850" stroke="#e2e8f0" stroke-width="8" stroke-linecap="round"/>
+  <g fill="#2b3547" stroke="#e2e8f0" stroke-width="3"><circle cx="136" cy="548" r="8"/><circle cx="330" cy="548" r="8"/><circle cx="524" cy="548" r="8"/></g>
+  <text x="850" y="530" text-anchor="end" class="name">main: your project</text>
+  <text x="30" y="584">A task lands on main once its tests pass and any review is done.</text>
+  <text x="30" y="607" class="small">You choose whether it goes through a pull request or straight in.</text>
 </svg>

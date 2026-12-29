@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="560" viewBox="0 0 880 560" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
-    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
-    <g id="monitor" fill="none" stroke="#2563eb" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b6c8"/></marker>
+    <g id="person" fill="#f0a53a"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <g id="monitor" fill="none" stroke="#60a5fa" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
     <style>
-      text { fill: #1e293b; font-size: 15px; }
+      text { fill: #e2e8f0; font-size: 15px; }
       .title { font-size: 21px; font-weight: 700; }
       .name { font-size: 16px; font-weight: 700; }
-      .small { font-size: 14px; fill: #475569; }
+      .small { font-size: 14px; fill: #b4c0d0; }
       .mid { text-anchor: middle; }
-      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
-      .machine { fill: #eff6ff; stroke: #2563eb; stroke-width: 2; }
-      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
-      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .you { fill: #4a3714; stroke: #f0a53a; stroke-width: 2; }
+      .machine { fill: #1b3358; stroke: #60a5fa; stroke-width: 2; }
+      .paper { fill: #2b3547; stroke: #8593a8; stroke-width: 1.5; }
+      .line { stroke: #a9b6c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
       .both { marker-start: url(#arrow); }
       .dash { stroke-dasharray: 7 5; }
     </style>
   </defs>
-  <rect x="1" y="1" width="878" height="558" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
+  <rect x="1" y="1" width="878" height="558" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
   <text x="30" y="40" class="title">lymnet: your machines work together</text>
 
   <rect x="30" y="64" width="220" height="180" rx="10" class="machine"/>
@@ -27,6 +27,7 @@
   <use href="#person" x="60" y="172"/>
   <text x="82" y="170" class="small">you let it in with</text>
   <text x="82" y="189" class="small">lym peer join</text>
+  <text x="82" y="208" class="small">and choose its role</text>
 
   <rect x="630" y="64" width="220" height="180" rx="10" class="machine"/>
   <use href="#monitor" x="662" y="92"/>
@@ -35,11 +36,12 @@
   <use href="#person" x="660" y="172"/>
   <text x="682" y="170" class="small">you let it in with</text>
   <text x="682" y="189" class="small">lym peer join</text>
+  <text x="682" y="208" class="small">and choose its role</text>
 
   <path d="M257,104 H623" class="line both"/>
   <text x="440" y="95" class="mid">test runs and their results</text>
   <path d="M257,146 H623" class="line both"/>
-  <text x="440" y="137" class="mid">mail between the orchs, the agents you talk to</text>
+  <text x="440" y="137" class="mid">mail between the orchs, your main agents</text>
   <path d="M257,188 H623" class="line both"/>
   <text x="440" y="179" class="mid">signed new versions of lym, the program itself</text>
 
@@ -64,6 +66,6 @@
 
   <rect x="30" y="474" width="820" height="62" rx="8" class="you"/>
   <use href="#person" x="56" y="503"/>
-  <text x="84" y="500" class="name">A project's code stays on its machine until you say otherwise.</text>
-  <text x="84" y="522" class="small">It leaves only when you set that hub, the project's folder on that machine, to send it.</text>
+  <text x="84" y="500" class="name">Test runs stay on their own machine until you say otherwise.</text>
+  <text x="84" y="522" class="small">They take a project's code to your other machines only when you turn that on for the project.</text>
 </svg>

@@ -1,7 +1,7 @@
 # Getting started
 
 How to build `lym`, make a hub for a project and start working in it.
-The [README](../../README.md) explains the concepts this page uses.
+[How a task runs](how-a-task-runs.md) explains the main words this page uses.
 
 ## What you need
 
@@ -26,6 +26,14 @@ lym fabric clone --shortname <short> <records-url> <project-url>
 
 `update-plugins.sh` only refreshes a plugin that is already installed;
 it skips any other and prints its install command.
+
+Install [Scribe](https://github.com/Knatte18/scribe) too, once per machine.
+It holds the rules the agents follow for text, code and tests, and without it they work without those rules:
+
+```bash
+claude plugin marketplace add Knatte18/scribe
+claude plugin install scribe@scribe
+```
 
 Once `lym` is built, run `lym machine setup` in a terminal.
 Run it again after each `lym fabric clone`, since a hub's languages add programs.
@@ -104,7 +112,10 @@ cd <hub>/<project>
 lym s                                # adopt the prime if another machine owns it, bring up dobby and orch, then attach
 ```
 
-Tell the orch what you want, or file a task yourself and release it:
+First ask the orch to set up your project's [language and tests](../languages/README.md).
+Until that is done, `lym` runs no tests before a task lands.
+
+Then tell the orch what you want, or file a task yourself and release it, here with an invented task:
 
 ```bash
 lym board upsert '{"slug":"fix-login","title":"Fix the login redirect","brief":"Redirect loops after logout","kind":"task","labels":["bug"]}'

@@ -1,22 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="520" viewBox="0 0 880 520" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
-    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b6c8"/></marker>
+    <g id="person" fill="#f0a53a"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
     <style>
-      text { fill: #1e293b; font-size: 15px; }
+      text { fill: #e2e8f0; font-size: 15px; }
       .title { font-size: 21px; font-weight: 700; }
       .name { font-size: 16px; font-weight: 700; }
-      .small { font-size: 14px; fill: #475569; }
+      .small { font-size: 14px; fill: #b4c0d0; }
       .mid { text-anchor: middle; }
-      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
-      .agent { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
-      .lym { fill: #ccfbf1; stroke: #0f766e; stroke-width: 2; }
-      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
-      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .you { fill: #4a3714; stroke: #f0a53a; stroke-width: 2; }
+      .agent { fill: #3a2c63; stroke: #a78bfa; stroke-width: 2; }
+      .lym { fill: #134540; stroke: #2dd4bf; stroke-width: 2; }
+      .paper { fill: #2b3547; stroke: #8593a8; stroke-width: 1.5; }
+      .line { stroke: #a9b6c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
     </style>
   </defs>
-  <rect x="1" y="1" width="878" height="518" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
-  <text x="30" y="40" class="title">A project with a goal works by itself until the goal is reached</text>
+  <rect x="1" y="1" width="878" height="518" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
+  <text x="30" y="40" class="title">A project works by itself until its goal is reached</text>
+  <rect x="640" y="20" width="210" height="28" rx="2" class="paper" stroke-dasharray="6 4"/>
+  <text x="745" y="39" class="small mid">Example: an invented game</text>
 
   <rect x="30" y="74" width="240" height="76" rx="8" class="you"/>
   <use href="#person" x="54" y="108"/>
@@ -32,7 +34,7 @@
 
   <rect x="30" y="220" width="240" height="80" rx="24" class="agent"/>
   <text x="150" y="255" class="name mid">The project's orch</text>
-  <text x="150" y="278" class="small mid">an agent that makes the tasks</text>
+  <text x="150" y="278" class="small mid">an agent that leads the work</text>
 
   <rect x="330" y="220" width="220" height="80" rx="24" class="agent"/>
   <text x="440" y="255" class="name mid">Other agents</text>
@@ -57,5 +59,5 @@
   <text x="30" y="408" class="name">It also stops for you</text>
   <text x="30" y="434">when a limit of the budget is reached: you get a report;</text>
   <text x="30" y="458">when a step needs you, such as a login: it goes on once</text>
-  <text x="30" y="482">you have taken it.</text>
+  <text x="30" y="482">you have taken it and closed its note on the board.</text>
 </svg>

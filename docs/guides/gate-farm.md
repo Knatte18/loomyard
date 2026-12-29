@@ -7,7 +7,7 @@ The farm machine's own peer service starts it, keeps it running and updates it,
 and no other machine logs in there for that.
 
 ![On the machine you work on, lym picks the machine expected to finish the tests first, this one or a farm machine.
-It sends the farm machine the code, without its git history, and the tools it lacks.
+It sends the farm machine the code, without its git history, and the language tools it lacks.
 The tests run there, and the result comes back: passed, or what failed.
 When the farm is down, the tests run on your own machine.
 The farm is off until you turn it on for the project.](../architecture/figures/gate-farm.svg)

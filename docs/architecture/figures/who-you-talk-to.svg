@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="500" viewBox="0 0 880 500" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b6c8"/></marker>
+    <g id="person" fill="#f0a53a"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <style>
+      text { fill: #e2e8f0; font-size: 15px; }
+      .title { font-size: 21px; font-weight: 700; }
+      .name { font-size: 16px; font-weight: 700; }
+      .small { font-size: 14px; fill: #b4c0d0; }
+      .mid { text-anchor: middle; }
+      .you { fill: #4a3714; stroke: #f0a53a; stroke-width: 2; }
+      .agent { fill: #3a2c63; stroke: #a78bfa; stroke-width: 2; }
+      .line { stroke: #a9b6c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .both { marker-start: url(#arrow); }
+      .dash { stroke-dasharray: 7 5; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="498" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
+  <text x="30" y="40" class="title">Mostly you talk to the orch, and sometimes to an agent of one run</text>
+
+  <rect x="30" y="72" width="130" height="76" rx="8" class="you"/>
+  <use href="#person" x="95" y="100"/>
+  <text x="95" y="138" class="name mid">You</text>
+
+  <path d="M167,110 H253" class="line both"/>
+  <rect x="260" y="72" width="220" height="76" rx="24" class="agent"/>
+  <text x="370" y="106" class="name mid">The orch</text>
+  <text x="370" y="128" class="small mid">there across all runs</text>
+  <text x="500" y="104">Takes your tasks and questions,</text>
+  <text x="500" y="126">and brings you what needs you.</text>
+
+  <rect x="200" y="176" width="650" height="306" rx="4" fill="#222b3a" stroke="#8593a8" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="216" y="200" class="small">Agents of a single run</text>
+  <path d="M95,155 V432 H253" class="line both dash"/>
+  <path d="M95,250 H253" class="line dash"/>
+  <path d="M95,341 H253" class="line dash"/>
+
+  <rect x="260" y="214" width="220" height="72" rx="24" class="agent"/>
+  <text x="370" y="246" class="name mid">Interview agent</text>
+  <text x="370" y="268" class="small mid">before any code</text>
+  <text x="500" y="244">Asks you what the task should be.</text>
+  <text x="500" y="266" class="small">Ask the orch for a task that interviews you.</text>
+
+  <rect x="260" y="305" width="220" height="72" rx="24" class="agent"/>
+  <text x="370" y="337" class="name mid">Sampler agent</text>
+  <text x="370" y="359" class="small mid">while the change is made</text>
+  <text x="500" y="335">Makes the change together with you.</text>
+  <text x="500" y="357" class="small">Ask the orch for a sampler task.</text>
+
+  <rect x="260" y="396" width="220" height="72" rx="24" class="agent"/>
+  <text x="370" y="428" class="name mid">Pull request agent</text>
+  <text x="370" y="450" class="small mid">before it lands</text>
+  <text x="500" y="426">Answers your comments, mends the work.</text>
+  <text x="500" y="448" class="small">Comes when a task's pull request waits for you.</text>
+</svg>

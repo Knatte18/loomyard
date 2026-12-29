@@ -1,51 +1,54 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="630" viewBox="0 0 880 630" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
-    <g id="person" fill="#b45309"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
-    <g id="monitor" fill="none" stroke="#2563eb" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b6c8"/></marker>
+    <g id="person" fill="#f0a53a"><circle cx="0" cy="-8" r="7"/><path d="M-12,14 C-12,-2 12,-2 12,14 z"/></g>
+    <g id="monitor" fill="none" stroke="#60a5fa" stroke-width="2.5"><rect x="-15" y="-11" width="30" height="19" rx="2"/><path d="M0,8 V14 M-8,14 H8"/></g>
     <style>
-      text { fill: #1e293b; font-size: 15px; }
+      text { fill: #e2e8f0; font-size: 15px; }
       .title { font-size: 21px; font-weight: 700; }
       .name { font-size: 16px; font-weight: 700; }
-      .small { font-size: 14px; fill: #475569; }
+      .small { font-size: 14px; fill: #b4c0d0; }
       .mid { text-anchor: middle; }
-      .you { fill: #fef3c7; stroke: #b45309; stroke-width: 2; }
-      .agent { fill: #ede9fe; stroke: #7c3aed; stroke-width: 2; }
-      .machine { fill: #eff6ff; stroke: #2563eb; stroke-width: 2; }
-      .paper { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
-      .line { stroke: #334155; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .you { fill: #4a3714; stroke: #f0a53a; stroke-width: 2; }
+      .agent { fill: #3a2c63; stroke: #a78bfa; stroke-width: 2; }
+      .machine { fill: #1b3358; stroke: #60a5fa; stroke-width: 2; }
+      .paper { fill: #2b3547; stroke: #8593a8; stroke-width: 1.5; }
+      .line { stroke: #a9b6c8; stroke-width: 2; fill: none; marker-end: url(#arrow); }
       .both { marker-start: url(#arrow); }
       .dash { stroke-dasharray: 7 5; }
     </style>
   </defs>
-  <rect x="1" y="1" width="878" height="628" rx="12" fill="#fbfaf7" stroke="#cbd5e1"/>
+  <rect x="1" y="1" width="878" height="628" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
   <text x="30" y="40" class="title">Slack, when you are away from the desk</text>
+  <rect x="640" y="20" width="210" height="28" rx="2" class="paper" stroke-dasharray="6 4"/>
+  <text x="745" y="39" class="small mid">Example: an invented task</text>
 
-  <rect x="40" y="62" width="250" height="224" rx="24" fill="#ffffff" stroke="#b45309" stroke-width="3"/>
+  <rect x="40" y="62" width="250" height="224" rx="24" fill="#2b3547" stroke="#f0a53a" stroke-width="3"/>
   <use href="#person" x="70" y="92"/>
   <text x="92" y="98" class="name">You, on your phone</text>
-  <rect x="56" y="122" width="190" height="66" rx="16" class="agent"/>
-  <text x="70" y="150">Shall old reports get</text>
-  <text x="70" y="171">the Export button too?</text>
-  <rect x="124" y="206" width="150" height="44" rx="8" class="you"/>
-  <text x="199" y="233" class="mid">Yes, all of them.</text>
+  <rect x="84" y="122" width="190" height="66" rx="8" class="you"/>
+  <text x="98" y="150">Let old reports get</text>
+  <text x="98" y="171">the Export button too.</text>
+  <rect x="56" y="206" width="190" height="44" rx="16" class="agent"/>
+  <text x="70" y="233">I made a task of it.</text>
 
-  <rect x="430" y="110" width="170" height="80" rx="24" class="agent"/>
-  <text x="515" y="145" class="name mid">Orch</text>
-  <text x="515" y="167" class="small mid">the agent you talk to</text>
-  <path d="M430,135 H296" class="line"/>
-  <text x="363" y="126" class="mid">asks</text>
-  <path d="M290,170 H424" class="line"/>
-  <text x="363" y="191" class="mid">you answer</text>
-  <path d="M600,150 H664" class="line"/>
-  <rect x="670" y="110" width="180" height="80" rx="24" class="agent"/>
-  <text x="760" y="145" class="name mid">The work</text>
-  <text x="760" y="167" class="name mid">goes on</text>
-  <text x="430" y="238">Each orch gets a Slack channel of its own once</text>
-  <text x="430" y="262">you turn on its slack button. What you write there</text>
-  <text x="430" y="286">reaches it as if you sat at the machine.</text>
+  <rect x="430" y="110" width="220" height="80" rx="24" class="agent"/>
+  <text x="540" y="145" class="name mid">Orch</text>
+  <text x="540" y="167" class="small mid">the agent you mostly talk to</text>
+  <path d="M290,135 H424" class="line"/>
+  <text x="357" y="126" class="mid">you write</text>
+  <path d="M430,170 H296" class="line"/>
+  <text x="363" y="191" class="mid">it answers</text>
+  <path d="M650,150 H694" class="line"/>
+  <rect x="700" y="110" width="150" height="80" rx="24" class="agent"/>
+  <text x="775" y="145" class="name mid">The work</text>
+  <text x="775" y="167" class="name mid">goes on</text>
+  <text x="430" y="226">Once Slack is set up, each orch gets a channel of</text>
+  <text x="430" y="250">its own when you turn on its slack button.</text>
+  <text x="430" y="274">What you write there counts as if typed at the</text>
+  <text x="430" y="298">machine, and tells the orch that you are away.</text>
 
-  <path d="M30,336 H850" stroke="#cbd5e1" stroke-width="2"/>
+  <path d="M30,336 H850" stroke="#3d4a5f" stroke-width="2"/>
   <text x="30" y="372" class="title">Slack, between two of your machines</text>
 
   <rect x="40" y="392" width="190" height="160" rx="10" class="machine"/>
@@ -70,5 +73,6 @@
   <text x="440" y="555" class="small mid">not delivered the mail in two minutes</text>
 
   <use href="#person" x="54" y="592"/>
-  <text x="78" y="597">Slack carries it only once you have paired the two: there you approve each machine for the other.</text>
+  <text x="78" y="589">Slack carries it only once you have paired the two, approving each machine for the other,</text>
+  <text x="78" y="611">and while both orchs have their slack button on.</text>
 </svg>

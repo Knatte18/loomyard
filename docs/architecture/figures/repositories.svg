@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="430" viewBox="0 0 880 430" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a9b6c8"/></marker>
+    <style>
+      text { fill: #e2e8f0; font-size: 15px; }
+      .title { font-size: 21px; font-weight: 700; }
+      .name { font-size: 16px; font-weight: 700; }
+      .small { font-size: 14px; fill: #b4c0d0; }
+      .mid { text-anchor: middle; }
+      .paper { fill: #2b3547; stroke: #8593a8; stroke-width: 1.5; }
+      .group { fill: #222b3a; stroke: #8593a8; stroke-width: 1.5; }
+      .line { stroke: #a9b6c8; stroke-width: 2; fill: none; marker-start: url(#arrow); marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="878" height="428" rx="12" fill="#1b2230" stroke="#3d4a5f"/>
+  <text x="30" y="40" class="title">The records repository rides piggyback on your project</text>
+
+  <rect x="30" y="64" width="350" height="262" rx="4" class="group"/>
+  <text x="205" y="94" class="name mid">Your project's repository</text>
+  <text x="205" y="116" class="small mid">the code or the text</text>
+  <rect x="60" y="134" width="290" height="46" rx="2" class="paper"/>
+  <text x="205" y="162" class="mid">main</text>
+  <rect x="60" y="194" width="290" height="46" rx="2" class="paper"/>
+  <text x="205" y="222" class="mid">task-1</text>
+  <rect x="60" y="254" width="290" height="46" rx="2" class="paper"/>
+  <text x="205" y="282" class="mid">task-2</text>
+
+  <rect x="500" y="64" width="350" height="262" rx="4" class="group"/>
+  <text x="675" y="94" class="name mid">The records repository</text>
+  <text x="675" y="116" class="small mid">decisions, plans, reviews and each run's state</text>
+  <rect x="530" y="134" width="290" height="46" rx="2" class="paper"/>
+  <text x="675" y="162" class="mid">the twin of main</text>
+  <rect x="530" y="194" width="290" height="46" rx="2" class="paper"/>
+  <text x="675" y="222" class="mid">the twin of task-1</text>
+  <rect x="530" y="254" width="290" height="46" rx="2" class="paper"/>
+  <text x="675" y="282" class="mid">the twin of task-2</text>
+
+  <path d="M357,157 H523" class="line"/>
+  <path d="M357,217 H523" class="line"/>
+  <path d="M357,277 H523" class="line"/>
+
+  <text x="30" y="362">Each branch LoomYard works on has a twin there, and the two are checked out side by side.</text>
+  <text x="30" y="388" class="small">The records can also lie inside your project's repository, out of sight of its branches and tags.</text>
+</svg>
