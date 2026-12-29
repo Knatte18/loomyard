@@ -1,4 +1,4 @@
-// Package fabriccli is the `lym fabric` command, driving `internal/fabricengine` (see docs/architecture/overview.md).
+// Package fabriccli is the `lym fabric` command, driving `internal/fabricengine`.
 // It is the one git-coordination module over a hub's code side (warp) and records side (weft).
 // Every weft branch is its warp branch's name plus the uniform suffix (`fabriclayout.RecordsBranchName`).
 // The clone-time primary is included.

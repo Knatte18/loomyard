@@ -164,7 +164,8 @@ The different kinds of run are called [recipes](docs/guides/how-a-task-runs.md#r
 ## How much it does without you
 
 - **When a run stops,** `lym` and the orch sort out what they can. You get the rest.
-- **You decide how much it does on its own.** [Autonomy](docs/architecture/overview.md#autonomy) is off to begin with.
+- **You decide how much it does on its own.** Autonomy is off to begin with.
+  `lym board policy levels` explains the levels.
   When you turn it on, bugs and improvements noted on the board become tasks and start without you.
   New features still need your yes.
 - **You can set a goal.** You approve the goal, the checks that show when it is reached, and a budget.
@@ -242,7 +243,8 @@ You need Claude Code, Go, a C toolchain, git and tmux.
 ## Read more
 
 - [How a task runs](docs/guides/how-a-task-runs.md): the steps, the recipes and what needs you.
-- [The architecture in figures](docs/architecture/README.md), and [in full](docs/architecture/overview.md).
+- [The architecture in figures](docs/architecture/README.md), and [on one page](docs/architecture/overview.md):
+  the parts, the principles and where things are stored.
 - [The hub view](docs/guides/hub-view.md): your runs and tasks in the browser.
 - [Languages](docs/languages/README.md): what LoomYard does for Go, .NET, Python, TypeScript and Rust, and for any other project.
 - [Research](docs/research/README.md) and [benchmarks](docs/benchmarks/): what has been measured.

@@ -11,7 +11,8 @@ The colors mean the same in all of them:
 
 Figures marked “Example” show an invented task or project.
 
-The details are in [overview.md](overview.md), and the weaving words behind the names in [glossary.md](glossary.md).
+[overview.md](overview.md) names the parts on one page, with the principles and where things are stored.
+The weaving words behind the names are in [glossary.md](glossary.md).
 
 ## The whole
 
@@ -103,8 +104,8 @@ and when a step needs you, such as a login: it goes on once you have taken it an
 
 - Here, a project is a group of tasks on the board that belong together.
 - Once you approve its goal, the project works on its own branch.
-  Your approval also lets it work by itself, even if [autonomy](overview.md#autonomy) is off elsewhere.
-  You can choose a lower level of autonomy for it.
+  Your approval also lets it work by itself, even if autonomy is off elsewhere.
+  You can choose a lower level of autonomy for it; `lym board policy levels` explains the levels.
 - Run `lym board policy goal` to see how to write a goal, its checks and its budget.
 
 ## Quarry, the code reader
