@@ -274,6 +274,21 @@ and leaves the rest of the report as it was.
 - [creel-audit-2026-10-17](creel/audit/creel-audit-2026-10-17/report.md) — the second re-test.
   Outcome: the three new defects (#699 to #701) were fixed (`9ab148898`), and creel commands stopped printing the stencil warning (`6993a6c98`).
 
+## deepen-modules — where the hardest code asks too much of its reader
+
+- [sessions](deepen-modules-2026-12/sessions.md) — what makes the session engine, the mail journal and the status bar hard to change, in three proposals.
+  Outcome: resuming a session goes by one plan (`one-plan-to-resume-a-session`) and the mail copy keeps every field (`mail-copy-keeps-every-field`); the rest was dropped.
+- [board](deepen-modules-2026-12/board.md) — what makes the board's engine hard to change, in five proposals.
+  Outcome: one read of the board (`one-read-of-the-board`) and one way to open it (`one-way-to-open-the-board`) were built; the rest were dropped.
+- [gate](deepen-modules-2026-12/gate.md) — what makes `lym gate test` hard to change, in five proposals.
+  Outcome: why a run judged no code is named once (`one-cause-for-unjudged-gates`); the rest were dropped.
+- [dobby](deepen-modules-2026-12/dobby.md) — where the dobby and batten ask a reader to know too much, in five proposals.
+  Outcome: one rule for run slots (`one-rule-for-run-slots`) and one life cycle for the helper agents (`one-helper-agent-life-cycle`) were built; the rest were dropped.
+- [fabric](deepen-modules-2026-12/fabric.md) — what makes fabric's engine hard to use and change, in four proposals.
+  Outcome: one way to publish (`one-way-to-publish`), removals that keep work (`unasked-removal-keeps-work`) and one way to commit records (`one-way-to-commit-records`) were built; the rest was dropped.
+- [loom](deepen-modules-2026-12/loom.md) — what makes a task's run and landing hard to change, in four proposals.
+  Outcome: one closing sequence for landings (`landing-closing-sequence`) and one answer from a gate result (`one-cause-for-unjudged-gates`) were built; the rest were dropped.
+
 ## docs — the repository's own documentation
 
 - [readme-refresh-module-layers](readme-refresh-module-layers.md) — which statements in the top-level `README.md` had fallen behind the code, and what replaced them.
