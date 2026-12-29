@@ -33,11 +33,6 @@ func PathspecNames(dirs configengine.Dirs) ([]string, error) {
 	return pathspecNames(cfg), nil
 }
 
-// BoardWriteLockPath returns the absolute path to the Bolt write lock file of hub, creating its directory.
-func BoardWriteLockPath(hub string) (string, error) {
-	return BoltLockPath(fabriclayout.BoltDir(hub), fabriclayout.BoardWriteLockFile)
-}
-
 // BoltLockPath returns the path of the lock file named name in the Bolt checkout at boltDir.
 // The file sits in the checkout's never-tracked lock directory, which BoltLockPath creates,
 // so a stage-all board commit never sweeps a lock in.

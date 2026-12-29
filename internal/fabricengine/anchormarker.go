@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -37,38 +36,40 @@ func refuseEmptyOwnMarker(weft *gitrepo.Repo, weftPath string) error {
 // A marker path replaced by a link cannot redirect the write out of the worktree.
 // It writes nothing while files of an unfinished branch move are uncommitted.
 func commitAnchorMarker(rec *Mutations, weft *gitrepo.Repo, weftPath, anchor, subject string) (string, error) {
-	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
-	if err != nil {
-		return "", err
-	}
-	writeLock, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
-	if err != nil {
-		return "", fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = writeLock.Release() }()
+	sha, _, err := commitRecords(rec, weft, weftPath, recordsCommit{
+		anchorRel: ".",
+		message:   subject,
+		write: func() ([]string, error) {
+			if err := writeAnchorMarker(weftPath, anchor); err != nil {
+				return nil, err
+			}
+			rec.Append(fabriclayout.KindFileWritten, filepath.Join(weftPath, lymcwd.AnchorFileName), "")
+			return []string{lymcwd.AnchorFileName}, nil
+		},
+		commit: func(message string, paths []string) (string, bool, error) {
+			sha, committed, err := weft.StageAndCommit(message, paths)
+			if err != nil {
+				return "", false, fmt.Errorf("fabricengine: commit %s in %s: %w", lymcwd.AnchorFileName, weftPath, err)
+			}
+			return sha, committed, nil
+		},
+	})
+	return sha, err
+}
 
-	if err := refuseHalfMoved(weft, weftPath, nil); err != nil {
-		return "", err
-	}
+// writeAnchorMarker writes anchor into the marker file at the root of the weft worktree at weftPath.
+// A marker path replaced by a link cannot redirect the write out of the worktree.
+func writeAnchorMarker(weftPath, anchor string) error {
 	root, err := os.OpenRoot(weftPath)
 	if err != nil {
-		return "", fmt.Errorf("fabricengine: open weft root %s: %w", weftPath, err)
+		return fmt.Errorf("fabricengine: open weft root %s: %w", weftPath, err)
 	}
 	defer func() { _ = root.Close() }()
 
 	if err := root.WriteFile(lymcwd.AnchorFileName, []byte(anchor+"\n"), 0o644); err != nil {
-		return "", fmt.Errorf("fabricengine: write %s in %s: %w", lymcwd.AnchorFileName, weftPath, err)
+		return fmt.Errorf("fabricengine: write %s in %s: %w", lymcwd.AnchorFileName, weftPath, err)
 	}
-	rec.Append(fabriclayout.KindFileWritten, filepath.Join(weftPath, lymcwd.AnchorFileName), "")
-
-	sha, committed, err := weft.StageAndCommit(subject, []string{lymcwd.AnchorFileName})
-	if err != nil {
-		return "", fmt.Errorf("fabricengine: commit %s in %s: %w", lymcwd.AnchorFileName, weftPath, err)
-	}
-	if committed {
-		rec.Append(fabriclayout.KindCommitCreated, weftPath, sha)
-	}
-	return sha, nil
+	return nil
 }
 
 // committedMarker reads the marker file at the root of rev's tree through git objects only.

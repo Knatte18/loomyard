@@ -375,6 +375,8 @@ func TestCloneHub_BuildsAHubFromItsOriginAndReplacesAStandingOne(t *testing.T) {
 		fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeCreated, Target: name},
 		fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeCreated, Target: name + "-weft"},
 		fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeCreated, Target: fabriclayout.BoltDirName},
+		fabriclayout.Mutation{Kind: fabriclayout.KindFileWritten, Target: name + "-weft/" + lymcwd.AnchorFileName},
+		fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: name + "-weft"},
 	)
 
 	originRecordsBranch := headBranch(t, origin.PrimeRecords())

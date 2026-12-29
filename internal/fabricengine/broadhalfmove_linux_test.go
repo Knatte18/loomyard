@@ -92,6 +92,10 @@ func TestReplay_AFailedMoveNeverLandsItsHalfWrittenFiles(t *testing.T) {
 				_, err := syncPush(t, p)
 				return err
 			},
+			others: func(_ *testing.T, p syncPair, _ string) []verbError {
+				_, _, err := fabricengine.CommitEmptyWithTrailers(fabricengine.NewMutations(p.hub.Path), p.location, "_lym/local.md", "record the round", nil, fabricengine.SyncOptions{})
+				return []verbError{{"trailer commit", err}}
+			},
 		},
 		{
 			name: "Board", operation: pullBoardOperation,
@@ -110,7 +114,11 @@ func TestReplay_AFailedMoveNeverLandsItsHalfWrittenFiles(t *testing.T) {
 				_, stencilErr := fabricengine.CommitSeededStencils(p.hub.Path, "_lym/stencils", filepath.Join(checkout, "_lym", "stencils"),
 					[]string{"a.md"}, "seed stencils", fabricengine.NewMutations(p.hub.Path))
 				_, _, shortnameErr := fabricengine.CommitShortname(p.hub.Path, "nv", "record the shortname", fabricengine.NewMutations(p.hub.Path))
-				return []verbError{{"stencil commit", stencilErr}, {"shortname commit", shortnameErr}}
+				_, _, writtenErr := fabricengine.NewBolt(checkout).CommitWritten("write a file", func() ([]string, error) {
+					t.Error("the write of a refused board commit ran; want it never run")
+					return nil, nil
+				}, fabricengine.SyncOptions{})
+				return []verbError{{"stencil commit", stencilErr}, {"shortname commit", shortnameErr}, {"written commit", writtenErr}}
 			},
 		},
 	}

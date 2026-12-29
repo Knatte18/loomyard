@@ -35,6 +35,43 @@ func commitRecordsPaths(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel 
 		return "", false, nil
 	}
 
+	return commitRecords(rec, weft, weftPath, writtenRecordsCommit(weft, anchorRel, relPaths, msg))
+}
+
+// commitRecordsPathsHeld stages and commits relPaths for a caller that already holds the weft write lock of weftPath.
+// It expects non-empty relPaths and a caller that has already honoured opts.SkipGit; opts is not read here.
+// It refuses while the worktree holds files of a replay's unfinished branch move.
+func commitRecordsPathsHeld(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
+	return commitRecordsHeld(rec, weft, weftPath, writtenRecordsCommit(weft, anchorRel, relPaths, msg))
+}
+
+// recordsCommit is one commit of a few named files to a weft worktree.
+type recordsCommit struct {
+	// anchorRel is the directory the written paths are relative to, itself relative to the worktree's root.
+	anchorRel string
+	message   string
+	// write writes the files and returns their paths, which are all the commit takes.
+	write func() ([]string, error)
+	// commit commits paths, relative to the worktree's root, under message.
+	commit func(message string, paths []string) (sha string, committed bool, err error)
+}
+
+// writtenRecordsCommit returns the commit under msg of relPaths, files already written and relative to anchorRel.
+func writtenRecordsCommit(weft *gitrepo.Repo, anchorRel string, relPaths []string, msg string) recordsCommit {
+	return recordsCommit{
+		anchorRel: anchorRel,
+		message:   msg,
+		write:     func() ([]string, error) { return relPaths, nil },
+		commit:    weft.StageAndCommit,
+	}
+}
+
+// commitRecords runs the write of commit and commits the paths it returns, both under one hold of the weft write lock.
+// weft is the repository of the weft worktree at weftPath.
+// It refuses, with the write never run, while the worktree holds files of a replay's unfinished branch move.
+// A landed commit is appended to rec.
+// It never pushes.
+func commitRecords(rec *Mutations, weft *gitrepo.Repo, weftPath string, commit recordsCommit) (sha string, committed bool, err error) {
 	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
 		return "", false, err
@@ -45,17 +82,22 @@ func commitRecordsPaths(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel 
 	}
 	defer func() { _ = l.Release() }()
 
-	return commitRecordsPathsHeld(rec, weft, weftPath, anchorRel, relPaths, msg, opts)
+	return commitRecordsHeld(rec, weft, weftPath, commit)
 }
 
-// commitRecordsPathsHeld stages and commits relPaths for a caller that already holds the weft write lock of weftPath.
-// It expects non-empty relPaths and a caller that has already honoured opts.SkipGit; opts is not read here.
-// It refuses while the worktree holds files of a replay's unfinished branch move.
-func commitRecordsPathsHeld(rec *Mutations, weft *gitrepo.Repo, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
+// commitRecordsHeld runs the write of commit and commits the paths it returns.
+// The caller already holds the weft write lock of weftPath.
+// It refuses, with the write never run, while the worktree holds files of a replay's unfinished branch move.
+// A landed commit is appended to rec.
+func commitRecordsHeld(rec *Mutations, weft *gitrepo.Repo, weftPath string, commit recordsCommit) (sha string, committed bool, err error) {
 	if err := refuseHalfMoved(weft, weftPath, nil); err != nil {
 		return "", false, err
 	}
-	sha, committed, err = weft.StageAndCommit(msg, fabriclayout.ScopedPathspec(anchorRel, relPaths))
+	paths, err := commit.write()
+	if err != nil {
+		return "", false, err
+	}
+	sha, committed, err = commit.commit(commit.message, fabriclayout.ScopedPathspec(commit.anchorRel, paths))
 	if err != nil {
 		return "", false, err
 	}

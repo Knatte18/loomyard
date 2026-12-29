@@ -62,6 +62,34 @@ func (b *Bolt) RefuseHalfMove() error {
 // It refuses, with write never run, while the files of an interrupted replay's unfinished move may still be uncommitted.
 // It never pushes.
 func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opts SyncOptions) (sha string, committed bool, err error) {
+	return b.commitBoard(nil, opts, boardCommit{message: message, write: func() ([]string, error) {
+		paths, err := write()
+		if err != nil || opts.SkipGit {
+			return nil, err
+		}
+		verdict, err := judgeWrittenPaths(newSnapshotReader().repo(b.path), b.path, paths)
+		return verdict.Stage, err
+	}})
+}
+
+// boardCommit is one commit of a few named files to the board.
+type boardCommit struct {
+	message string
+	// write writes the files and returns their paths relative to the board, which are all the commit takes.
+	write func() ([]string, error)
+	// own are the files the caller wrote before the commit, relative to the board, with forward slashes.
+	own []string
+	// failurePrefix opens the error of a commit git refuses, and may be empty.
+	failurePrefix string
+}
+
+// commitBoard runs the write of commit and commits the paths it returns, both under one hold of the board write lock.
+// It refuses while a file outside commit.own may still be uncommitted from an interrupted replay's unfinished move.
+// The write never runs then.
+// With opts.SkipGit, the write still runs under the lock but nothing is refused or committed.
+// A landed commit is appended to rec.
+// It never pushes.
+func (b *Bolt) commitBoard(rec *Mutations, opts SyncOptions, commit boardCommit) (sha string, committed bool, err error) {
 	l, err := b.acquireWriteLock()
 	if err != nil {
 		return "", false, err
@@ -71,22 +99,22 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	repo := newSnapshotReader().repo(b.path)
 	// The write would read and rewrite the half-moved files, so the check runs before it.
 	if !opts.SkipGit {
-		if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
+		if err := refuseHalfMovedBoard(repo, b.path, commit.own); err != nil {
 			return "", false, err
 		}
 	}
-	writtenPaths, err := write()
-	if err != nil {
+	paths, err := commit.write()
+	if err != nil || opts.SkipGit {
 		return "", false, err
 	}
-	if opts.SkipGit {
-		return "", false, nil
-	}
-	verdict, err := judgeWrittenPaths(repo, b.path, writtenPaths)
+	sha, committed, err = commitBoardPaths(repo, commit.message, paths)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("%s%w", commit.failurePrefix, err)
 	}
-	return commitBoardPaths(repo, message, verdict.Stage)
+	if committed {
+		rec.Append(fabriclayout.KindCommitCreated, b.path, sha)
+	}
+	return sha, committed, nil
 }
 
 // commitBoardPaths commits exactly the repo-relative paths in repo under message, stages included.

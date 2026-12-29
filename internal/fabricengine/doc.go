@@ -59,6 +59,12 @@
 // A commit or a replay refuses while the branch stands where such a move started and a file of the move is uncommitted.
 // The error names the tag, the files and the way forward.
 //
+// Some commits of a few named files wait for the write lock and need it for themselves alone.
+// Each such commit goes through one function per checkout:
+// `commitRecords` in the records and `Bolt.commitBoard` in the board.
+// Each takes the lock and refuses over half-moved files before the caller's write runs.
+// `commitRecordsHeld` is the part of `commitRecords` under the lock, and a caller that already holds the lock calls it.
+//
 // `ResetPairCode` drops commits from a task branch on purpose, and keeps the old tip under a tag `set-aside/<slug>/`.
 // No verb deletes that tag.
 //

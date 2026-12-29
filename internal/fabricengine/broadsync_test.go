@@ -1021,6 +1021,108 @@ func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
 		t.Fatalf("CommitAnchoredPathsWithTrailers(status) = %+v, %v; want a commit", got, err)
 	}
 	requireNoRecordsChange(t, f, later)
+
+	syncWrite(t, filepath.Join(recordsLym, "staged.md"), "staged\n")
+	syncGit(t, p.records, "add", "--", "_lym/staged.md")
+	syncWrite(t, filepath.Join(recordsLym, "tracked.md"), "v3\n")
+	for _, want := range [][]string{{"_lym/tracked.md"}, nil} {
+		rec := fabricengine.NewMutations(p.location.HubPath)
+		got, err := traced(t, "CommitEmptyWithTrailers", func() (anchored, error) {
+			sha, committed, err := fabricengine.CommitEmptyWithTrailers(rec, p.location, "_lym/tracked.md", "record the round", nil, fabricengine.SyncOptions{})
+			return anchored{sha, committed}, err
+		})
+		if err != nil || !got.committed || got.sha != refAt(t, p.records, "HEAD") {
+			t.Fatalf("CommitEmptyWithTrailers(tracked) = %+v, %v; want a commit at the records head", got, err)
+		}
+		if changed := changedBy(p.records); !slices.Equal(changed, want) {
+			t.Errorf("trailer commit changed %v; want %v", changed, want)
+		}
+		wantEntries := []fabriclayout.Mutation{{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft", Detail: got.sha}}
+		if entries := rec.Entries(); !slices.Equal(entries, wantEntries) {
+			t.Errorf("trailer commit mutations = %v; want %v", entries, wantEntries)
+		}
+		requireDirty(p.records, "A  _lym/staged.md")
+	}
 	requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, originBefore[0])
 	requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, originBefore[1])
+
+	requireBoardCommits(t, p)
+}
+
+// requireBoardCommits fails the test unless each narrow board commit takes its own paths alone and records what it did.
+func requireBoardCommits(t *testing.T, p syncPair) {
+	t.Helper()
+	board, name := p.hub.BoardDir(), filepath.Base(p.hub.BoardDir())
+	syncWrite(t, filepath.Join(board, "staged.txt"), "staged\n")
+	syncGit(t, board, "add", "--", "staged.txt")
+	written := func(rel string, opts fabricengine.SyncOptions) func(*fabricengine.Mutations) (string, bool, error) {
+		return func(*fabricengine.Mutations) (string, bool, error) {
+			return fabricengine.NewBolt(board).CommitWritten("write "+rel, func() ([]string, error) {
+				syncWrite(t, filepath.Join(board, rel), rel+"\n")
+				return []string{rel, "never-written.txt"}, nil
+			}, opts)
+		}
+	}
+	shortname := func(rec *fabricengine.Mutations) (string, bool, error) {
+		return fabricengine.CommitShortname(p.hub.Path, "nv", "record the shortname", rec)
+	}
+	stencils := func(rel string) func(*fabricengine.Mutations) (string, bool, error) {
+		return func(rec *fabricengine.Mutations) (string, bool, error) {
+			res, err := fabricengine.CommitSeededStencils(p.hub.Path, "_lym/seeded", filepath.Join(board, "_lym", "seeded"), []string{rel}, "seed stencils", rec)
+			return res.SHA, res.Committed, err
+		}
+	}
+	syncWrite(t, filepath.Join(board, "_lym", "seeded", "a.md"), "a\n")
+
+	tests := []struct {
+		name string
+		call func(rec *fabricengine.Mutations) (string, bool, error)
+		// commits is the one path the call commits, empty when it commits nothing.
+		commits string
+		// files are the board paths the call records as written, in order.
+		files   []string
+		wantErr string
+	}{
+		{name: "Written", call: written("board.txt", fabricengine.SyncOptions{}), commits: "board.txt"},
+		{name: "WrittenWithoutGit", call: written("skipped.txt", fabricengine.SyncOptions{SkipGit: true})},
+		{name: "Shortname", call: shortname, commits: ".lym-shortname", files: []string{".lym-shortname"}},
+		{name: "ShortnameUnchanged", call: shortname, files: []string{".lym-shortname"}},
+		{name: "Stencils", call: stencils("a.md"), commits: "_lym/seeded/a.md", files: []string{"_lym/seeded/a.md"}},
+		{name: "StencilNeverWritten", call: stencils("absent.md"), wantErr: "commit seeded stencils"},
+	}
+	for _, tt := range tests {
+		before := refAt(t, board, "HEAD")
+		rec := fabricengine.NewMutations(p.hub.Path)
+		sha, committed, err := tt.call(rec)
+		if (err != nil) != (tt.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+			t.Errorf("%s error = %v; want one holding %q", tt.name, err, tt.wantErr)
+		}
+		var want []fabriclayout.Mutation
+		for _, file := range tt.files {
+			want = append(want, fabriclayout.Mutation{Kind: fabriclayout.KindFileWritten, Target: name + "/" + file})
+		}
+		head := refAt(t, board, "HEAD")
+		if tt.commits == "" {
+			if committed || sha != "" || head != before {
+				t.Errorf("%s = %q, %t with the head moved from %s to %s; want nothing committed", tt.name, sha, committed, before, head)
+			}
+		} else {
+			if !committed || sha != head || head == before {
+				t.Errorf("%s = %q, %t; want a commit at the new head %s", tt.name, sha, committed, head)
+			}
+			if changed := syncGit(t, board, "show", "--name-only", "--format=", "HEAD"); changed != tt.commits {
+				t.Errorf("%s committed %q; want only %s", tt.name, changed, tt.commits)
+			}
+			if tt.files != nil {
+				want = append(want, fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: name, Detail: head})
+			}
+		}
+		if entries := rec.Entries(); !slices.Equal(entries, want) {
+			t.Errorf("%s mutations = %v; want %v", tt.name, entries, want)
+		}
+	}
+	requireStands(t, filepath.Join(board, "skipped.txt"), true)
+	if lines := syncStatusLines(t, board); !slices.Contains(lines, "A  staged.txt") {
+		t.Errorf("board status = %q; want staged.txt still staged", lines)
+	}
 }

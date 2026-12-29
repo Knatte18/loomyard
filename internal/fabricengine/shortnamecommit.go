@@ -4,7 +4,6 @@
 package fabricengine
 
 import (
-	"fmt"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -15,32 +14,16 @@ import (
 // rec accumulates the file write and, when a commit was made, the commit.
 // It writes nothing while files of an unfinished branch move may be uncommitted.
 func CommitShortname(hub, shortname, message string, rec *Mutations) (sha string, committed bool, err error) {
-	lockPath, err := BoardWriteLockPath(hub)
-	if err != nil {
-		return "", false, err
-	}
-	l, err := AcquireBoardWriteLock(lockPath)
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
-	}
-	defer func() { _ = l.Release() }()
-
 	boardDir := fabriclayout.BoltDir(hub)
-	repo := newSnapshotReader().repo(boardDir)
-	if err := refuseHalfMovedBoard(repo, boardDir, nil); err != nil {
-		return "", false, err
-	}
-	if err := WriteShortname(boardDir, shortname); err != nil {
-		return "", false, err
-	}
-	rec.Append(fabriclayout.KindFileWritten, filepath.Join(boardDir, fabriclayout.ShortnameFileName), "")
-
-	sha, committed, err = repo.StageAndCommit(message, fabriclayout.ScopedPathspec("", []string{fabriclayout.ShortnameFileName}))
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: commit %s: %w", fabriclayout.ShortnameFileName, err)
-	}
-	if committed {
-		rec.Append(fabriclayout.KindCommitCreated, boardDir, sha)
-	}
-	return sha, committed, nil
+	return NewBolt(boardDir).commitBoard(rec, SyncOptions{}, boardCommit{
+		message:       message,
+		failurePrefix: "fabricengine: commit " + fabriclayout.ShortnameFileName + ": ",
+		write: func() ([]string, error) {
+			if err := WriteShortname(boardDir, shortname); err != nil {
+				return nil, err
+			}
+			rec.Append(fabriclayout.KindFileWritten, filepath.Join(boardDir, fabriclayout.ShortnameFileName), "")
+			return []string{fabriclayout.ShortnameFileName}, nil
+		},
+	})
 }

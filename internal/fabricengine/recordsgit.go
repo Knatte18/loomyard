@@ -142,26 +142,15 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 
 	weftPath := RecordsWorktree(l)
 	weft := newSnapshotReader().repo(weftPath)
-	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
-	if err != nil {
-		return "", false, err
-	}
-	writeLock, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = writeLock.Release() }()
-
-	if err := refuseHalfMoved(weft, weftPath, nil); err != nil {
-		return "", false, err
-	}
-	scoped := fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})
-	sha, err = weft.CommitPathAllowEmpty(message, scoped[0])
-	if err != nil {
-		return "", false, err
-	}
-	rec.Append(fabriclayout.KindCommitCreated, weftPath, sha)
-	return sha, true, nil
+	return commitRecords(rec, weft, weftPath, recordsCommit{
+		anchorRel: l.AnchorRel,
+		message:   message,
+		write:     func() ([]string, error) { return []string{relPath}, nil },
+		commit: func(message string, paths []string) (string, bool, error) {
+			sha, err := weft.CommitPathAllowEmpty(message, paths[0])
+			return sha, err == nil, err
+		},
+	})
 }
 
 // commitWeftLocked stages and commits pathspec-scoped changes in the weft worktree under message.

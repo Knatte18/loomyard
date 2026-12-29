@@ -35,39 +35,30 @@ func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []
 		return StencilSeedResult{}, nil
 	}
 
-	lockPath, err := BoardWriteLockPath(hub)
-	if err != nil {
-		return StencilSeedResult{}, err
-	}
-	l, err := AcquireBoardWriteLock(lockPath)
-	if err != nil {
-		return StencilSeedResult{}, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
-	}
-	defer func() { _ = l.Release() }()
-
 	defer func() { res.Mutations = rec.Snapshot() }()
 
 	pathspec := fabriclayout.ScopedPathspec(subtreeRel, writtenRelPaths)
-
-	boardDir := fabriclayout.BoltDir(hub)
-	repo := newSnapshotReader().repo(boardDir)
 	own := make([]string, len(pathspec))
 	for i, file := range pathspec {
 		own[i] = filepath.ToSlash(file)
 	}
-	if err := refuseHalfMovedBoard(repo, boardDir, own); err != nil {
-		return StencilSeedResult{}, err
-	}
-	sha, committed, err := repo.StageAndCommit(message, pathspec)
+	boardDir := fabriclayout.BoltDir(hub)
+	// The record lists the files before their commit, and none when the commit fails, so both are recorded after it.
+	sha, committed, err := NewBolt(boardDir).commitBoard(nil, SyncOptions{}, boardCommit{
+		message:       message,
+		own:           own,
+		failurePrefix: "fabricengine: commit seeded stencils: ",
+		write:         func() ([]string, error) { return pathspec, nil },
+	})
 	if err != nil {
-		return StencilSeedResult{}, fmt.Errorf("fabricengine: commit seeded stencils: %w", err)
+		return StencilSeedResult{}, err
 	}
 
 	for _, relPath := range writtenRelPaths {
 		rec.Append(fabriclayout.KindFileWritten, filepath.Join(subtreeDir, relPath), "")
 	}
 	if committed {
-		rec.Append(fabriclayout.KindCommitCreated, fabriclayout.BoltDir(hub), sha)
+		rec.Append(fabriclayout.KindCommitCreated, boardDir, sha)
 	}
 
 	return StencilSeedResult{SHA: sha, Committed: committed}, nil
