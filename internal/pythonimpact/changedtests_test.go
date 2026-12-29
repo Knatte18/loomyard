@@ -77,6 +77,31 @@ func TestChangedTests(t *testing.T) {
 			},
 		},
 		{
+			name:    "AFixtureNamedLikeATestIsNone",
+			changed: []string{file},
+			head: map[string]string{file: "import pytest\nfrom pytest import fixture\n\n\n@pytest.fixture\ndef test_client():\n    return object()\n\n\n" +
+				"@fixture(scope=\"module\")\n@traced\ndef test_server():\n    return object()\n\n\ndef test_uses(test_client, test_server):\n    assert test_client\n"},
+			want: []ChangedTest{{File: file, Name: "test_uses"}},
+		},
+		{
+			name:    "AUnittestCaseOfAnyNameIsATestClass",
+			changed: []string{file},
+			head: map[string]string{file: "import unittest\nfrom unittest import TestCase\n\n\nclass CalcTest(unittest.TestCase):\n    def __init__(self, name):\n        super().__init__(name)\n\n" +
+				"    def test_adds(self):\n        pass\n\n    class TestNested:\n        def test_hidden(self):\n            pass\n\n\n" +
+				"class CalcTestCase(Mixin, TestCase):\n    def test_scales(self):\n        pass\n\n\nclass Calc(Mixin):\n    def test_hidden(self):\n        pass\n"},
+			want: []ChangedTest{
+				{File: file, Classes: []string{"CalcTest"}, Name: "test_adds"},
+				{File: file, Classes: []string{"CalcTestCase"}, Name: "test_scales"},
+			},
+		},
+		{
+			name:    "AClassPytestSkipsHoldsNoTest",
+			changed: []string{file},
+			head: map[string]string{file: "class TestServer:\n    def test_hidden(self):\n        pass\n\n    def __init__(self):\n        self.port = 1\n\n\n" +
+				"class TestBase:\n    __test__ = False\n\n    def test_hidden(self):\n        pass\n\n\nclass TestCalc:\n    def test_adds(self):\n        pass\n"},
+			want: []ChangedTest{{File: file, Classes: []string{"TestCalc"}, Name: "test_adds"}},
+		},
+		{
 			name:    "AChangedClassDecoratorChangesEveryTestOfTheClass",
 			changed: []string{file},
 			base: map[string]string{file: "import pytest\n\n\n@pytest.mark.parametrize(\"x\", [1, 2])\nclass TestCalc:\n    def test_adds(self, x):\n        pass\n\n" +

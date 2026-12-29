@@ -22,6 +22,18 @@ const (
 	testClassPrefix    = "Test"
 )
 
+// unittestCaseSuffix ends the name of `unittest.TestCase` and, by custom, of the base classes built on it.
+const unittestCaseSuffix = "TestCase"
+
+// fixtureDecorator is the last name of a decorator that makes a function a pytest fixture, such as `pytest.fixture`.
+const fixtureDecorator = "fixture"
+
+// collectionFlag is the attribute that keeps pytest from collecting a module or class when it is False.
+const collectionFlag = "__test__"
+
+// constructorNames are the methods that keep pytest from collecting a class that is no unittest case.
+var constructorNames = []string{"__init__", "__new__"}
+
 // nodeSeparator joins the parts of a pytest node id.
 const nodeSeparator = "::"
 
@@ -44,8 +56,14 @@ func (t ChangedTest) Node() string {
 // changed are the worktree-relative slash paths that differ between the two trees.
 // base and head return a path's text in their tree and whether the tree holds it.
 // A changed path that names no test file, or that head no longer holds, is passed over.
-// A test is a function whose name opens with `test`, at module level or in a class whose name opens with `Test`.
-// Nested test classes count too, and a function defined inside another function is none.
+// A test is a function whose name opens with `test`, at module level or in a test class, and that is no fixture.
+// A test class is one whose name opens with `Test`, or one with a base whose name ends in `TestCase`.
+// Nested test classes count too, but not inside a class with such a base.
+// A function defined inside another function is no test.
+// A class or module whose body last assigns False, rather than True, to `__test__` holds none.
+// A class with a constructor of its own and no such base holds none either.
+// Only a `__test__` line or constructor standing directly in the body is seen, never a conditional one.
+// A conditional fixture likewise leaves an earlier test of its name in place.
 // A test changed when the base lacks it, or when the tokens of its definition differ from the base's.
 // The definition holds its decorators, and the definition lines of its classes with their decorators.
 // So a change to a comment, a blank line or indentation alone changes no test.
@@ -101,8 +119,12 @@ func (d testDefinition) sameTest(other testDefinition) bool {
 type openBlock struct {
 	// indent is the column the definition's line opens at.
 	indent int
+	// body is the column of the body's first logical line, zero until that line is read.
+	body int
 	// class is the name of a class definition, empty for a function's.
 	class string
+	// unittest means the block is a class with a base whose name ends in `TestCase`.
+	unittest bool
 	// test is the index of a test function's entry among the definitions, -1 for every other block.
 	test int
 	// start is the index of the definition's first token, its decorators included.
@@ -111,68 +133,197 @@ type openBlock struct {
 	header []token
 }
 
+// definitionScan is the state of one pass over a file's logical lines.
+type definitionScan struct {
+	tokens []token
+	// definitions are the test functions found so far, in the order of their first definition.
+	definitions []testDefinition
+	// stack are the blocks still open, outermost first.
+	stack []openBlock
+	// switchedOff are the class paths, outermost class first, that `__test__` keeps pytest from collecting.
+	// An empty path is the whole module.
+	switchedOff [][]string
+	// constructed are the class paths that a constructor keeps pytest from collecting.
+	constructed [][]string
+}
+
 // testDefinitions returns the test functions of source in the order of their first definition.
 func testDefinitions(source []byte) []testDefinition {
 	src := bytes.TrimPrefix(source, []byte(byteOrderMark))
-	tokens := tokenize(src)
-	var definitions []testDefinition
-	var stack []openBlock
-	closeBlocks := func(indent, end int) {
-		for len(stack) > 0 && stack[len(stack)-1].indent >= indent {
-			block := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if block.test >= 0 {
-				var classHeaders []token
-				for _, enclosing := range stack {
-					classHeaders = append(classHeaders, enclosing.header...)
-				}
-				definitions[block.test].tokens = slices.Concat(classHeaders, tokens[block.start:end])
-			}
-		}
-	}
+	scan := definitionScan{tokens: tokenize(src)}
 	decorators := -1
-	for start := 0; start < len(tokens); {
+	for start := 0; start < len(scan.tokens); {
 		end := start
-		for end < len(tokens) && tokens[end].kind != tokenNewline {
+		for end < len(scan.tokens) && scan.tokens[end].kind != tokenNewline {
 			end++
 		}
-		line := tokens[start:end]
+		line := scan.tokens[start:end]
 		indent := lineColumn(src, line[0].offset)
-		closeBlocks(indent, start)
-		switch name, isFunction := functionName(line); {
-		case line[0].isOp("@"):
+		scan.closeBlocks(indent, start)
+		if top := len(scan.stack) - 1; top >= 0 && scan.stack[top].body == 0 {
+			scan.stack[top].body = indent
+		}
+		if line[0].isOp("@") {
 			if decorators < 0 {
 				decorators = start
 			}
-		case isFunction:
-			block := openBlock{indent: indent, test: -1, start: start}
+		} else {
+			first := start
 			if decorators >= 0 {
-				block.start = decorators
+				first = decorators
 			}
-			if classes, collected := testClasses(stack); collected && strings.HasPrefix(name, testFunctionPrefix) {
-				definition := testDefinition{classes: classes, name: name}
-				block.test = slices.IndexFunc(definitions, definition.sameTest)
-				if block.test < 0 {
-					block.test = len(definitions)
-					definitions = append(definitions, definition)
-				}
-			}
-			stack = append(stack, block)
-			decorators = -1
-		case line[0].kind == tokenName && line[0].text == "class" && len(line) > 1:
-			headerStart := start
-			if decorators >= 0 {
-				headerStart = decorators
-			}
-			stack = append(stack, openBlock{indent: indent, class: line[1].text, test: -1, header: tokens[headerStart:end]})
-			decorators = -1
-		default:
+			scan.readLine(indent, first, start, end)
 			decorators = -1
 		}
-		start = min(end+1, len(tokens))
+		start = min(end+1, len(scan.tokens))
 	}
-	closeBlocks(0, len(tokens))
-	return definitions
+	scan.closeBlocks(0, len(scan.tokens))
+	return slices.DeleteFunc(scan.definitions, scan.isUncollected)
+}
+
+// closeBlocks closes the open blocks whose definition lines open at column indent or right of it.
+// end is the index after their last token.
+func (s *definitionScan) closeBlocks(indent, end int) {
+	for len(s.stack) > 0 && s.stack[len(s.stack)-1].indent >= indent {
+		block := s.stack[len(s.stack)-1]
+		s.stack = s.stack[:len(s.stack)-1]
+		if block.test >= 0 {
+			var classHeaders []token
+			for _, enclosing := range s.stack {
+				classHeaders = append(classHeaders, enclosing.header...)
+			}
+			s.definitions[block.test].tokens = slices.Concat(classHeaders, s.tokens[block.start:end])
+		}
+	}
+}
+
+// readLine reads the logical line from tokens start to end, which opens at column indent and is no decorator.
+// first is the index of the first token of the line's decorators, or start when it has none.
+func (s *definitionScan) readLine(indent, first, start, end int) {
+	line := s.tokens[start:end]
+	name, isFunction := functionName(line)
+	switch {
+	case isFunction:
+		s.openFunction(name, indent, first, start)
+	case line[0].kind == tokenName && line[0].text == "class" && len(line) > 1:
+		s.stack = append(s.stack, openBlock{
+			indent: indent, class: line[1].text, unittest: hasUnittestBase(line), test: -1, header: s.tokens[first:end],
+		})
+	default:
+		if collects, assigns := readCollectionFlag(line); assigns {
+			s.setCollection(indent, collects)
+		}
+	}
+}
+
+// openFunction opens the block of the function name, defined at token start with its decorators from token first.
+// It adds a test to the definitions.
+// A fixture named as a test, standing directly in its body, removes the earlier test it redefines.
+// A constructor that makes pytest skip its class marks that class uncollected.
+func (s *definitionScan) openFunction(name string, indent, first, start int) {
+	block := openBlock{indent: indent, test: -1, start: first}
+	classes, collected := testClasses(s.stack)
+	switch {
+	case collected && strings.HasPrefix(name, testFunctionPrefix):
+		definition := testDefinition{classes: classes, name: name}
+		// Every open block is a class here, so removing an entry shifts no index an open block holds.
+		if hasFixtureDecorator(s.tokens[first:start]) {
+			if _, direct := s.directClasses(indent); direct {
+				s.definitions = slices.DeleteFunc(s.definitions, definition.sameTest)
+			}
+			break
+		}
+		block.test = slices.IndexFunc(s.definitions, definition.sameTest)
+		if block.test < 0 {
+			block.test = len(s.definitions)
+			s.definitions = append(s.definitions, definition)
+		}
+	case len(s.stack) > 0 && !s.stack[len(s.stack)-1].unittest && slices.Contains(constructorNames, name):
+		if classes, direct := s.directClasses(indent); direct {
+			s.constructed = append(s.constructed, classes)
+		}
+	}
+	s.stack = append(s.stack, block)
+}
+
+// directClasses returns the class path of the body that a line at column indent stands directly in.
+// The path is empty for the module's body.
+// The bool is false for a line nested deeper in that body, and where pytest collects no test anyway.
+func (s *definitionScan) directClasses(indent int) ([]string, bool) {
+	body := 0
+	if len(s.stack) > 0 {
+		body = s.stack[len(s.stack)-1].body
+	}
+	if indent != body {
+		return nil, false
+	}
+	return testClasses(s.stack)
+}
+
+// setCollection records what a `__test__` line at column indent says about the body it stands directly in.
+// The last such line of a body decides.
+func (s *definitionScan) setCollection(indent int, collects bool) {
+	classes, direct := s.directClasses(indent)
+	switch {
+	case !direct:
+	case collects:
+		s.switchedOff = slices.DeleteFunc(s.switchedOff, func(off []string) bool { return slices.Equal(off, classes) })
+	default:
+		s.switchedOff = append(s.switchedOff, classes)
+	}
+}
+
+// isUncollected reports whether definition stands in a class or module the scan marked uncollected.
+func (s *definitionScan) isUncollected(definition testDefinition) bool {
+	return slices.ContainsFunc(slices.Concat(s.switchedOff, s.constructed), func(classes []string) bool {
+		return len(classes) <= len(definition.classes) && slices.Equal(classes, definition.classes[:len(classes)])
+	})
+}
+
+// hasFixtureDecorator reports whether one of decorators, the logical lines above a function, makes it a pytest fixture.
+func hasFixtureDecorator(decorators []token) bool {
+	for i, tok := range decorators {
+		if !tok.isOp("@") || (i > 0 && decorators[i-1].kind != tokenNewline) {
+			continue
+		}
+		if name, _ := readDotted(decorators, i+1); len(name) > 0 && name[len(name)-1] == fixtureDecorator {
+			return true
+		}
+	}
+	return false
+}
+
+// hasUnittestBase reports whether the `class` line names a base whose last name ends in `TestCase`.
+func hasUnittestBase(line []token) bool {
+	depth := 0
+	for i, tok := range line {
+		switch {
+		case tok.isOp("(") || tok.isOp("[") || tok.isOp("{"):
+			depth++
+		case tok.isOp(")") || tok.isOp("]") || tok.isOp("}"):
+			depth--
+		case depth == 0 && tok.isOp(":"):
+			return false
+		}
+		if depth != 1 || !(tok.isOp("(") || tok.isOp(",")) {
+			continue
+		}
+		if base, _ := readDotted(line, i+1); len(base) > 0 && strings.HasSuffix(base[len(base)-1], unittestCaseSuffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// readCollectionFlag reads a line that assigns True or False to `__test__`, with or without a type annotation.
+// collects is the assigned value, and assigns is false for every other line.
+func readCollectionFlag(line []token) (collects, assigns bool) {
+	last := len(line) - 1
+	if last < 2 || line[0].kind != tokenName || line[0].text != collectionFlag ||
+		!line[last-1].isOp("=") || line[last].kind != tokenName {
+		return false, false
+	}
+	return line[last].text == "True", line[last].text == "True" || line[last].text == "False"
 }
 
 // functionName returns the name a `def` or `async def` line defines, and whether the line defines a function.
@@ -188,10 +339,14 @@ func functionName(line []token) (string, bool) {
 
 // testClasses returns the classes of the open blocks, outermost first.
 // collected reports whether pytest collects a test function defined there:
-// every open block is a class whose name opens with `Test`, and none is a function.
+// every open block is a class whose name opens with `Test` or that has a unittest base, and none is a function.
+// A class with a unittest base is the innermost one, since unittest collects no class nested in a case.
 func testClasses(stack []openBlock) (classes []string, collected bool) {
-	for _, block := range stack {
-		if block.class == "" || !strings.HasPrefix(block.class, testClassPrefix) {
+	for i, block := range stack {
+		if block.class == "" || (!block.unittest && !strings.HasPrefix(block.class, testClassPrefix)) {
+			return nil, false
+		}
+		if block.unittest && i < len(stack)-1 {
 			return nil, false
 		}
 		classes = append(classes, block.class)

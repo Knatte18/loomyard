@@ -7,12 +7,16 @@
 // An import statement in a comment or a string literal is not read.
 // One continued over several lines by a backslash or an open bracket is read whole.
 // It reads every `import a.b` and `from a.b import c` statement anywhere in a file, nested blocks included.
-// It also reads the string items of a `pytest_plugins` assignment, each split at commas.
+// The `lazy` form of either statement counts the same.
+// It also reads the string items a statement assigns to `pytest_plugins` or hands to a method such as `append`.
+// Each of those is split at commas.
+// The string items of `__all__` in an `__init__.py` count as imports of the package's submodules.
+// A star import of the package loads them, and every other import of the package reaches them too.
 // A relative import resolves against the importing file's directory.
 //
 // An imported module `a.b.c` names every file whose worktree-relative path ends in `a/b/c.py` or `a/b/c/__init__.py`.
 // Its parents `a.b` and `a` name their files too, since importing a submodule runs its packages' `__init__.py`.
-// A relative import also names the `__init__.py` of the tier's `dir`.
+// A relative import and an `__all__` item also name the `__init__.py` of the tier's `dir`.
 // `from a.b import c` also names `a.b.c`, in case c is a submodule.
 // A path suffix that several files spell names them all.
 // So the rule needs no source root, and it holds for src and flat layouts.
@@ -33,10 +37,18 @@
 // It returns the Whole scope, with the reason, when a seed's module names no scanned file.
 //
 // ChangedTests reads the changed test files of two trees through readers the caller gives, and reads no git.
-// A test is a function named `test*` at module level or in a class named `Test*`, as pytest collects by default.
+// A test is a function named `test*` at module level or in a test class, as pytest collects by default.
+// A test class is one named `Test*`, or one with a base whose name ends in `TestCase`, as unittest's does.
+// A fixture is no test, whatever its name.
+// Nor is a function where pytest collects none.
+// That is a class or module whose body last assigns False to `__test__`.
+// It is also a class with a constructor and no unittest base.
+// A conditional `__test__` line or constructor is not seen.
+// A conditional fixture leaves an earlier test of its name in place.
 // A test changed when the base lacks it or the tokens of its definition, decorators included, differ.
 // Bound: the defaults name the tests even where pytest's configuration collects other names.
-// A test class with `__init__`, which pytest skips, still counts.
+// A class is judged by its own lines alone, so what it inherits, such as a constructor, is not seen.
+// A unittest case whose base has another name than `*TestCase` counts only when its own name opens with `Test`.
 //
 // Bound: the closure misses a module named only in a computed string, such as one `importlib.import_module` takes.
 // It also misses a plugin entry point, a file a test reads by path, and a test file outside pytest's default names.
