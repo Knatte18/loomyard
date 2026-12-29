@@ -90,6 +90,8 @@ and what a removal settles afterwards.
   then archives and removes it with the driver checks skipped and no prime lock held,
   before it hands on the push of the run's own pair.
   So a failed archive or removal leaves the processes ended.
+- The forced removal of a bench, orphan or handed-over pair leaves the pair standing
+  while a submodule of it holds work found nowhere else, since no archive covers that work.
 - A review pair stands while origin holds its branch or its pull request is open, and a failed read of either keeps it.
 - Worktree-Teardown pushes nothing itself: with the prime lock released it hands the pair's push to the pusher.
   It removes the pair only if the pair then reads level, and otherwise leaves it for the dobby,

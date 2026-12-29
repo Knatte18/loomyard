@@ -986,7 +986,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				return finishRemoval(res, err, slug)
 			},
 			// Push and Level read the task worktree when they run, and a task pair already gone pushes nothing and reads level.
-			// Push first removes the bench pairs the run's darn writer made, so none outlives the run.
+			// Push first removes the bench pairs the run's darn writer made, bar one with submodule work found nowhere else.
 			// It runs with no prime lock held, so their archive pushes and teardowns never hold that lock.
 			// A failed bench removal keeps the task pair, and the resumed row retries it.
 			Push: func(ctx context.Context) error {

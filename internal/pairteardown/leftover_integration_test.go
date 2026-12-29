@@ -70,6 +70,20 @@ func addLocalWork(t *testing.T, h *hubforge.Hub, slug string) {
 	}
 }
 
+// addSubmoduleWork commits a submodule to the pair slug of h, with a commit that only the submodule holds.
+// It returns the submodule's checkout.
+func addSubmoduleWork(t *testing.T, h *hubforge.Hub, slug string) string {
+	t.Helper()
+
+	code := h.PairCodeWorktree(slug)
+	gitkit.Git(t, code, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", h.CodeBare, "sub")
+	gitkit.Git(t, code, "commit", "--quiet", "-m", "add a submodule")
+	submodule := filepath.Join(code, "sub")
+	gitkit.CommitFile(t, submodule, "work.txt", "work\n", "work only the submodule holds")
+	gitkit.Git(t, code, "commit", "--quiet", "-m", "take the submodule's commit", "--", "sub")
+	return submodule
+}
+
 // orphanHub copies the primed hub and gives its template pair a local commit origin lacks and an uncommitted file.
 func orphanHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
@@ -163,6 +177,9 @@ func TestRemoveOrphanPair(t *testing.T) {
 	t.Run("AnOrphanPairIsArchivedAndRemoved", func(t *testing.T) {
 		t.Parallel()
 		h := orphanHub(t)
+		submodule := addSubmoduleWork(t, h, slug)
+		requireRefused(t, h, "submodule sub holds 1 commit(s)")
+		gitkit.Git(t, submodule, "push", "--quiet", "origin", "HEAD:refs/heads/submodule-work")
 
 		if _, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug); err != nil {
 			t.Fatalf("RemoveOrphanPair() error = %v; want nil", err)
@@ -310,11 +327,13 @@ func TestRemoveBenchPairs(t *testing.T) {
 	t.Parallel()
 
 	// The pair sharedPrefix only shares the task's prefix, so every call leaves it standing.
+	// A submodule of the pair submoduleWork holds a commit found nowhere else, so every call leaves that pair too.
 	const (
-		task         = "ta"
-		ended        = "ta-b1"
-		kept         = "ta-b2"
-		sharedPrefix = "ta-notes"
+		task          = "ta"
+		ended         = "ta-b1"
+		kept          = "ta-b2"
+		submoduleWork = "ta-b5"
+		sharedPrefix  = "ta-notes"
 	)
 	h := hubforge.CopyHub(t, plainPairShape)
 	// requireRemoved fails the test unless removed holds exactly the slugs of want, in any order.
@@ -328,9 +347,10 @@ func TestRemoveBenchPairs(t *testing.T) {
 
 	// Not parallel: the steps share one hub and task.
 	t.Run("LiveAndBoardNamedPairsAreEndedOrKeptAndTheRestArchivedAndRemoved", func(t *testing.T) {
-		for _, slug := range []string{ended, kept, sharedPrefix} {
+		for _, slug := range []string{ended, kept, submoduleWork, sharedPrefix} {
 			hubforge.AddPair(t, h, slug)
 		}
+		addSubmoduleWork(t, h, submoduleWork)
 		code := h.PairCodeWorktree(ended)
 		gitkit.CommitFile(t, code, "local.txt", "local\n", "a commit origin lacks")
 		if err := os.WriteFile(filepath.Join(code, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
@@ -351,6 +371,7 @@ func TestRemoveBenchPairs(t *testing.T) {
 		requireRemoved(t, removed, []string{ended})
 		requirePairGone(t, h, ended)
 		requirePairStanding(t, h, kept)
+		requirePairStanding(t, h, submoduleWork)
 		requirePairStanding(t, h, sharedPrefix)
 		tags := ownerArchiveTags(t, h.CodeBare, ended)
 		if len(tags) != 1 {

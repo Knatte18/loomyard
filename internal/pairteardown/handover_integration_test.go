@@ -213,6 +213,7 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 		f := newHandOverFixture(t, false)
 		h := f.h
 		f.writeLocalBattenRecord(t)
+		submodule := addSubmoduleWork(t, h, f.slug)
 		// Only an uncommitted file leaves a tip origin lacks once the owed commits are pushed, so each side holds one to archive.
 		for _, dir := range []string{h.PairCodeWorktree(f.slug), h.PairRecordsSibling(f.slug)} {
 			if err := os.WriteFile(filepath.Join(dir, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
@@ -243,8 +244,19 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 		if len(*lines) != 1 || !strings.Contains((*lines)[0], f.entry.Machine) || !strings.Contains((*lines)[0], "pause intent") {
 			t.Errorf("notices = %q; want one naming %q and the pause intent", *lines, f.entry.Machine)
 		}
-		requirePairGone(t, h, f.slug)
 		f.requireMark(t)
+
+		// The pair outlives the hand-over and a later removal until its submodule's commit is pushed.
+		requirePairStanding(t, h, f.slug)
+		if _, err := pairteardown.RemoveHandedOverPair(h.Location, f.slug); err == nil || !strings.Contains(err.Error(), "submodule sub holds 1 commit(s)") {
+			t.Errorf("RemoveHandedOverPair() error = %v; want one naming the submodule's commit", err)
+		}
+		requirePairStanding(t, h, f.slug)
+		gitkit.Git(t, submodule, "push", "--quiet", "origin", "HEAD:refs/heads/submodule-work")
+		if _, err := pairteardown.RemoveHandedOverPair(h.Location, f.slug); err != nil {
+			t.Fatalf("RemoveHandedOverPair() error = %v; want nil once the submodule's commit is pushed", err)
+		}
+		requirePairGone(t, h, f.slug)
 	})
 
 	t.Run("ACodeTipWithASecretFileStaysOnThisMachineAndTheHandOverFinishes", func(t *testing.T) {

@@ -10,8 +10,8 @@ outcome: >-
   and `shell-guard-after-heredoc`, and `verify-pass-over-edited-tree`, `circling-accept-any-session`,
   `weaver-reset-drops-commit`, `remove-misses-hidden-untracked`, `run-agent-status-write`,
   `autonomy-set-by-task-session`, `merge-verbs-in-any-worktree`, `farm-run-sends-secret-file`,
-  `selfreport-name-spellings` and `secret-file-names-missed` are fixed;
-  `pull-request-text-secret` and `bench-pair-submodule-work` are not yet acted on.
+  `selfreport-name-spellings`, `secret-file-names-missed` and `bench-pair-submodule-work` are fixed;
+  `pull-request-text-secret` is not yet acted on.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.

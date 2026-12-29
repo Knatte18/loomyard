@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -230,6 +231,7 @@ func RefreshOwners(ctx context.Context, prime *lymcwd.Location, slug string) err
 // Unless push.InsidePair, it then removes the local pair, whose uncommitted files the archive holds by then;
 // inside the pair the removal is left to the parent's dobby.
 // While the run's landing is still owed the pair also stays, until that landing is dropped.
+// It also stays, with a warning, while its submodules hold work found nowhere else.
 // It returns an error wrapping fabricengine.ErrHandedOver naming the new owner, so its caller stops.
 // After a failed step, the next rejected push hands over again.
 func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEntry, push RunPush) error {
@@ -289,6 +291,14 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 	}
 	if stands {
 		return fmt.Errorf("%w: machine %q holds the run %q now; its pair stays until its landing is dropped", fabricengine.ErrHandedOver, entry.Machine, slug)
+	}
+	work, err := submoduleWork(prime, slug)
+	if err != nil {
+		return err
+	}
+	if work != "" {
+		logger.Warn("pairteardown: a handed-over pair is left standing, since removing it would lose work only its submodules hold", "slug", slug, "work", work)
+		return fmt.Errorf("%w: machine %q holds the run %q now; its pair stays, since its removal would lose work: %s", fabricengine.ErrHandedOver, entry.Machine, slug, work)
 	}
 	if _, err := td.RemovePair(Request{Slug: slug, Local: true, Force: true, Verdict: fabriclayout.EntryOwnedElsewhere}); err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: remove its local pair: %w", slug, err)

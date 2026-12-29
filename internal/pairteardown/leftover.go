@@ -23,12 +23,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
+// ErrSubmoduleWork is wrapped by the refusal to remove a pair whose submodules hold work found nowhere else.
+var ErrSubmoduleWork = errors.New("its removal would lose work")
+
 // RemoveHandedOverPair removes the local pair of slug, a run this machine handed over to the machine that owns it now.
 // It ends this machine's processes for the run and the pair's session,
 // which stays live when the hand-over ran inside the pair.
 // The removal is local: it takes no origin step and writes no board or batten record, so a hold does not stop it.
 // It removes a dirty pair too, since the hand-over archived the pair's tips.
+// A pair whose submodules hold work found nowhere else is left standing, with an error naming the submodule.
+// When the work is there at the start, the pair's processes and session are left untouched.
 func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
+	if err := refuseOverSubmoduleWork(prime, slug); err != nil {
+		return Result{}, err
+	}
 	if err := EndSubjectProcesses(prime, slug, false); err != nil {
 		return Result{}, fmt.Errorf("pairteardown: remove the handed-over pair %q: end its processes: %w", slug, err)
 	}
@@ -41,6 +49,9 @@ func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 	if err != nil {
 		return Result{Session: session}, err
 	}
+	if err := refuseOverSubmoduleWork(prime, slug); err != nil {
+		return Result{Session: session}, err
+	}
 	removal, err := td.RemovePair(request)
 	return Result{Session: session, Removal: removal}, err
 }
@@ -51,10 +62,14 @@ func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 // It commits the pair's uncommitted files onto the archived tip.
 // It then ends the pair's session and removes the pair, leaving its branches on origin and settling no board claim.
 // A failed archive removes nothing.
+// A pair whose submodules hold work found nowhere else is left standing, with an error naming the submodule.
 // A review pair is archived nowhere on origin:
 // its uncommitted paths are kept under a local snapshot tag and its records under a local set-aside tag.
 func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) (Result, error) {
 	if err := requireStillOrphan(prime, slug); err != nil {
+		return Result{}, err
+	}
+	if err := refuseOverSubmoduleWork(prime, slug); err != nil {
 		return Result{}, err
 	}
 	td, err := New(prime)
@@ -82,7 +97,7 @@ func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) 
 }
 
 // RemoveBenchPairs tears down every bench pair of the task taskSlug in the hub and returns their slugs.
-// A darn writer makes such pairs for its own bench, forked from its task worktree, and none may outlive its run.
+// A darn writer makes such pairs for its own bench, forked from its task worktree.
 // Each pair's live processes are ended first.
 // Its tips that origin lacks are then archived under owner archive tags pushed to origin.
 // Its uncommitted files are committed onto the archived tip.
@@ -90,6 +105,7 @@ func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) 
 // Its branches stay on origin and no board claim is settled.
 // A pair whose slug a board entry or a batten run directory names is another run's and is left standing.
 // A half-removed pair, one git lists as prunable or whose worktree does not resolve, is left with a warning.
+// So is a pair whose submodules hold work found nowhere else, with its processes ended.
 // The first failure returns with the slugs removed before it; a re-run removes the rest.
 // ctx is the context of the teardowns, and the archive's calls to origin go through the network gate network carries.
 func RemoveBenchPairs(ctx, network context.Context, prime *lymcwd.Location, taskSlug string) ([]string, error) {
@@ -132,6 +148,14 @@ func RemoveBenchPairs(ctx, network context.Context, prime *lymcwd.Location, task
 		if _, err := td.endOwned(slug); err != nil {
 			return removed, fmt.Errorf("pairteardown: end the processes of the bench pair %q: %w", slug, err)
 		}
+		work, err := submoduleWork(prime, slug)
+		if err != nil {
+			return removed, err
+		}
+		if work != "" {
+			logger.Warn("pairteardown: a bench pair is left standing, since removing it would lose work only its submodules hold", "slug", slug, "task", taskSlug, "work", work)
+			continue
+		}
 		archive := []fabricengine.OwnerArchivePair{{Slug: slug, Pair: pair, CommitUncommitted: true}}
 		if _, err := fabricengine.ArchiveOwnerTips(network, prime.HubPath, archive); err != nil {
 			return removed, fmt.Errorf("pairteardown: archive the tips of the bench pair %q: %w", slug, err)
@@ -150,6 +174,28 @@ func warnHalfRemovedBenchPair(taskSlug, name, reason string) {
 		return
 	}
 	logger.Warn("pairteardown: a half-removed bench pair is left; run `lym fabric prune --apply` to clear it", "slug", name, "task", taskSlug, "reason", reason)
+}
+
+// submoduleWork returns the work that only the submodules of the pair of slug hold, and how to save it.
+// It returns "" when there is none.
+func submoduleWork(prime *lymcwd.Location, slug string) (string, error) {
+	work, err := fabricengine.PairSubmoduleWork(prime, slug)
+	if err != nil {
+		return "", fmt.Errorf("pairteardown: look for work in the submodules of the pair %q: %w", slug, err)
+	}
+	return work, nil
+}
+
+// refuseOverSubmoduleWork returns an error naming the work that only the submodules of the pair of slug hold, if any.
+func refuseOverSubmoduleWork(prime *lymcwd.Location, slug string) error {
+	work, err := submoduleWork(prime, slug)
+	if err != nil {
+		return err
+	}
+	if work != "" {
+		return fmt.Errorf("pairteardown: the pair %q stays, since %w: %s", slug, ErrSubmoduleWork, work)
+	}
+	return nil
 }
 
 // runNamingReason returns why slug is a run's own pair: a board entry or a batten run directory names it.

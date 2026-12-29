@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
 // pathLoss returns why the act req asks for would lose work, and an empty text when it would lose none.
@@ -55,6 +56,14 @@ func unsavedWork(repo *gitrepo.Repo, dir string) (string, error) {
 		}
 	}
 
+	return worktreeSubmoduleWork(repo, dir)
+}
+
+// worktreeSubmoduleWork returns the first loss that removing the worktree at dir would bring to its submodules.
+// A submodule repository that no checkout uses counts too.
+// The text is empty when there is no loss.
+// repo is the handle on dir.
+func worktreeSubmoduleWork(repo *gitrepo.Repo, dir string) (string, error) {
 	var judged []string
 	work, err := submoduleWork(repo, dir, "", &judged)
 	if err != nil || work != "" {
@@ -65,6 +74,54 @@ func unsavedWork(repo *gitrepo.Repo, dir string) (string, error) {
 		return "", err
 	}
 	return unjudgedSubmoduleStore(filepath.Join(gitDir, "modules"), judged)
+}
+
+// PairSubmoduleWork returns the work that only the submodules of the pair of slug hold, in either of its worktrees.
+// An archive of the pair's tips and uncommitted files does not cover such work, and a removal of the pair deletes it.
+// The text names the submodule and how to save the work, and is empty when there is none.
+// A worktree whose directory is gone is judged by the submodule repositories its registration still holds.
+func PairSubmoduleWork(l *lymcwd.Location, slug string) (string, error) {
+	recordsRoot, err := RecordsRepoRoot(l)
+	if err != nil {
+		return "", err
+	}
+	for _, side := range []struct{ name, root, target string }{
+		{"warp", l.WorktreePath(), WorktreePath(l, slug)},
+		{"weft", recordsRoot, RecordsWorktreePath(l, slug)},
+	} {
+		work, err := registeredSubmoduleWork(side.root, filepath.Clean(side.target))
+		if err != nil {
+			return "", fmt.Errorf("check the submodules of the %s worktree: %w", side.name, err)
+		}
+		if work != "" {
+			return "in the " + side.name + " worktree, " + work, nil
+		}
+	}
+	return "", nil
+}
+
+// registeredSubmoduleWork returns the work only the submodules of the worktree at target hold.
+// The text is empty when there is none.
+// A target that the repository at repoDir does not register as a linked worktree has none.
+func registeredSubmoduleWork(repoDir, target string) (string, error) {
+	if pathPresent(target) {
+		entries, err := List(repoDir)
+		if err != nil {
+			return "", err
+		}
+		if fabriccore.WorktreeListsLinked(entries, target) {
+			return worktreeSubmoduleWork(gitrepo.New(target), target)
+		}
+	}
+	commonDir, err := gitrepo.New(repoDir).CommonDir()
+	if err != nil {
+		return "", err
+	}
+	adminDir, err := worktreeAdminDir(commonDir, target)
+	if err != nil || adminDir == "" {
+		return "", err
+	}
+	return unjudgedSubmoduleStore(filepath.Join(adminDir, "modules"), nil)
 }
 
 // detachedHeadWork returns the loss of the commits only a detached HEAD at head holds, and an empty text for none.

@@ -213,6 +213,10 @@
 // It archives the code and records tips under owner archive tags before it tears the pair down.
 // Neither settles a board claim or touches a batten record, and a failed archive removes nothing.
 //
+// No archive covers work that only a submodule of the pair holds, such as a commit it never pushed.
+// Both therefore refuse while a submodule holds such work, and the error names the submodule.
+// HandOver and RemoveBenchPairs leave such a pair standing with a warning.
+//
 // # Review pairs
 //
 // A review pair stands over another author's branch.
