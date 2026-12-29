@@ -1,6 +1,7 @@
 // smoke_prebootstrap_integration_test.go drives loom's verbs over one real hub pair whose reed config is bad,
 // so none reaches a tmux server. It covers the states before a run bootstraps, the first start's stored-record check,
 // the Record-Seed Stuck recoveries, reed Up refusals, and a bootstrap's untracked origin record and first stencil pins.
+// It also covers which untracked files set-aside moves around a run's start.
 
 package loomcli
 
@@ -47,6 +48,78 @@ func executeLoom(t *testing.T, worktree string, args ...string) (string, int) {
 func lastLine(out string) string {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	return lines[len(lines)-1]
+}
+
+// requireSetAsideMovesOnlyLaterFiles runs the set-aside verb in worktree around two starts of its run.
+// The run has no record of a start yet, and start runs a start verb that gets past the bootstrap.
+// The verb moves the files that came after the first start, whatever their names, and leaves the earlier ones.
+func requireSetAsideMovesOnlyLaterFiles(t *testing.T, worktree string, start func(*testing.T)) {
+	t.Helper()
+	write := func(rel string) {
+		t.Helper()
+		file := filepath.Join(worktree, rel)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(rel), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setAside := func(ids ...string) envelope.Envelope {
+		t.Helper()
+		out, code := executeLoom(t, worktree, append([]string{"set-aside"}, ids...)...)
+		if code != 0 {
+			t.Fatalf("lym loom set-aside %q exit = %d; want 0; output: %s", ids, code, out)
+		}
+		return envelope.Decode(t, lastLine(out))
+	}
+	listed := func(env envelope.Envelope) (ids, paths []string) {
+		entries, _ := env.Raw["untracked"].([]any)
+		for _, entry := range entries {
+			fields := entry.(map[string]any)
+			ids = append(ids, fields["id"].(string))
+			paths = append(paths, fields["path"].(string))
+		}
+		return ids, paths
+	}
+
+	write("before")
+	write("mixed/before")
+	env := setAside()
+	if _, paths := listed(env); len(paths) != 0 || env.Raw["note"] == nil {
+		t.Errorf("set-aside with no recorded start listed %q, note %v; want none offered and a note", paths, env.Raw["note"])
+	}
+	start(t)
+	write(" ")
+	write("mixed/after")
+	if err := os.Mkdir(filepath.Join(worktree, "odd\x01"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A later start keeps the record of the first.
+	start(t)
+
+	ids, paths := listed(setAside())
+	if want := []string{" ", "mixed/after", "odd\x01/"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("set-aside listed %q; want %q", paths, want)
+	}
+	moved, _ := setAside(ids...).Raw["moved"].([]any)
+	if len(moved) != len(ids) {
+		t.Fatalf("set-aside of every id moved %v; want each moved", moved)
+	}
+	blank := filepath.Join(moved[0].(map[string]any)["moved_to"].(string), " ")
+	if content, err := os.ReadFile(blank); err != nil || string(content) != " " {
+		t.Errorf("moved file %q = %q, %v; want its content kept", blank, content, err)
+	}
+	for rel, want := range map[string]bool{"before": true, "mixed/before": true, " ": false, "mixed/after": false, "odd\x01": false} {
+		if _, err := os.Lstat(filepath.Join(worktree, rel)); (err == nil) != want {
+			t.Errorf("%q present = %v; want %v", rel, err == nil, want)
+		}
+	}
+	for _, rel := range []string{"before", "mixed"} {
+		if err := os.RemoveAll(filepath.Join(worktree, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestLoomVerbsOverABadReedPair(t *testing.T) {
@@ -298,9 +371,8 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 	// The undiscussed tapestry entry's pass is a row of the stored-record gate's table in internal/loomcore.
 	t.Run("a stored record, then an existing status file, pass the check and refuse at reed Up", func(t *testing.T) {
 		upsertBoardEntry(t, loc, slug, loomshed.BoardRecord("The approved goal."))
-		requireStartRefusedAtReedUp(t)
 
-		requireStartRefusedAtReedUp(t)
+		requireSetAsideMovesOnlyLaterFiles(t, worktree, requireStartRefusedAtReedUp)
 	})
 
 	t.Run("a run Stuck at Record-Seed moves onto Discussion-Write with goto", func(t *testing.T) {

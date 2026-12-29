@@ -22,8 +22,11 @@ Your one job is to form your OWN independent judgment of the target, judged AGAI
 
 ## What you may write (BLOCKING)
 
-Your write surface is your report `{{.review_path}}` and your lens reports `{{.lens_report_path}}`, one per lens, and nothing else.
-You never edit, create, or delete a target file or any other file, you never fix a finding, and you run no mutating git command.
+Your write surface is your report `{{.review_path}}` and your lens reports `{{.lens_report_path}}`, one per lens, and nothing else,
+except that you remove a trial folder `.scratch/trial-assist-<lens>` a subagent left, with `rm -r` on its literal path,
+and a file a trial left elsewhere in the worktree, as the editing rules above say.
+Beyond that you never edit, create, or delete a target file or any other file,
+you never fix a finding, and you run no mutating git command.
 Findings are recorded as you find them, never fixed on sight.
 
 ## Your two instruction files

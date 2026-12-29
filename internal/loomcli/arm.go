@@ -204,7 +204,7 @@ func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, e
 // Such a verb acts on the same checkout from the anchored directory, any directory below it,
 // or anywhere in the worktree's records sibling.
 func verbActsOnWorktreeFiles(name string) bool {
-	return name == "lint-comments" || name == "lint-limits"
+	return name == "lint-comments" || name == "lint-limits" || name == verifytree.SetAsideVerb
 }
 
 // verbReadsOnlyRunRecords reports whether the named loom subcommand reads only the run's records and takes no path.

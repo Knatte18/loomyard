@@ -16,7 +16,7 @@ var repeatedLineList = map[string]int{
 	"bouncer-template-judge + bouncer-template-seed":                            1,
 	"burler-fix-self-check + twill-directive":                                   3,
 	"burler-template-assist-reviewer + burler-template-assist-reviewer-fanned + burler-template-reviewer + burler-template-reviewer-assisted": 2,
-	"burler-template-assist-reviewer + burler-template-assist-reviewer-fanned":                                                                2,
+	"burler-template-assist-reviewer + burler-template-assist-reviewer-fanned":                                                                1,
 	"burler-template-reviewer + burler-template-reviewer-assisted":                                                                            4,
 	"darn-fragment-make-change + darn-fragment-make-change-gated":                                                                             1,
 	"darn-template-write + drift-template-expect + loom-template-ahead-check":                                                                 1,

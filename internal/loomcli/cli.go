@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/spf13/cobra"
 )
@@ -223,10 +224,11 @@ func newLoomCLI() *loomCLI {
 // The checklist pane verb is not armed, since arming needs a seed and a pane must outlive a missing one.
 // Nor is pusher, which works on the worktree its flag names and arms no run.
 // Nor is output-paths, which resolves its worktree from any directory inside it and needs no loom run.
+// Nor is set-aside, whose arguments are no run-id.
 // Nor are description-rules and call-rules, which read only the hub's specs directory.
 //
 // It reconciles the hub's config after a binary change, ahead of any config load,
-// also for the verbs of those groups, output-paths, description-rules and call-rules.
+// also for the verbs of those groups, output-paths, set-aside, description-rules and call-rules.
 // The bare group, checklist and pusher load no loom or arras config and reconcile nothing.
 // A cwd that is no git repository reconciles nothing either.
 func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
@@ -244,7 +246,11 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 			hubgeom.ReconcileBeforeLoad(location)
 		}
 	}
-	if inReviewGroup(cmd) || cmd.Name() == shuttleengine.OutputPathsVerb || cmd.Name() == descriptionRulesVerb || cmd.Name() == callRulesVerb {
+	if inReviewGroup(cmd) {
+		return nil
+	}
+	switch cmd.Name() {
+	case shuttleengine.OutputPathsVerb, verifytree.SetAsideVerb, descriptionRulesVerb, callRulesVerb:
 		return nil
 	}
 	if err != nil {
@@ -498,7 +504,7 @@ Example:
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 
-	parent.AddCommand(c.startCmd(), c.resumeCmd(), stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prCommentsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
+	parent.AddCommand(c.startCmd(), c.resumeCmd(), stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.setAsideCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prCommentsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
 
 	return parent
 }

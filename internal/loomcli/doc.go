@@ -230,6 +230,17 @@
 // It runs from any directory of the worktree or its records sibling, above a subdirectory anchor too.
 // It arms no run and needs no loom seed.
 //
+// # Files a run left behind
+//
+// `lym loom set-aside` clears untracked files that a run's agents left in its worktree.
+// It also clears one whose name an agent's `rm` is refused for.
+// A run's start records the untracked and ignored paths already there in the worktree's never-tracked directory,
+// and a resume records them for a worktree that has no record.
+// The verb never moves one of those, nor a file ignored now, and without a record it offers none.
+// Without an id it lists the paths that came later, each with an id that is safe in a shell command.
+// With ids it moves those paths under `.scratch/set-aside/`, so nothing is lost by a wrong pick.
+// The record cannot tell an agent's file from one the operator added while the run went on, so the caller picks.
+//
 // # Description rules
 //
 // `lym loom description-rules` prints the hub's copy of the final-summary spec.

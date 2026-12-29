@@ -435,7 +435,26 @@ func pruneLogs(p Paths) error {
 // UncommittedFindings returns the gate finding for a producing session whose turn ended with uncommitted or untracked paths.
 // It names every path and asks the session to commit each one that belongs to its change, and to delete the rest.
 func UncommittedFindings(paths []string) string {
-	return fmt.Sprintf("Your turn ended with uncommitted or untracked paths in the worktree: %s.\nCommit each one that belongs to the change, delete the rest, such as a scratch file or a shell redirect's output, and end your turn again.", strings.Join(paths, ", "))
+	return fmt.Sprintf("Your turn ended with uncommitted or untracked paths in the worktree: %s.\nCommit each one that belongs to the change, delete the rest, such as a scratch file or a shell redirect's output, and end your turn again.\n%s", NamePaths(paths), SetAsideHint)
+}
+
+// SetAsideVerb is the name of the `lym loom` verb that moves untracked files a run left out of its worktree.
+const SetAsideVerb = "set-aside"
+
+// SetAsideHint tells a session how to clear a file it may not delete.
+const SetAsideHint = "When rm is refused for a file's name, `lym loom " + SetAsideVerb + "` lists the file with an id and moves it away by that id."
+
+// NamePaths returns paths as one comma-separated text.
+// A path holding a blank, a quote or a character that does not print stands in Go quotes, so the reader can see it.
+func NamePaths(paths []string) string {
+	named := make([]string, len(paths))
+	for i, path := range paths {
+		named[i] = path
+		if quoted := strconv.Quote(path); strings.Contains(path, " ") || quoted != `"`+path+`"` {
+			named[i] = quoted
+		}
+	}
+	return strings.Join(named, ", ")
 }
 
 // DirtyPaths returns the paths with uncommitted changes in worktree, untracked ones included and ignored ones not.

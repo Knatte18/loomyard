@@ -260,7 +260,7 @@
 //
 // Fork discipline is read-only evidence gathering:
 // no write or edit tool call, and no change to the target;
-// state changes only in a throwaway repository under `.scratch`, and no push to a remote;
+// state changes only in a throwaway repository or a trial folder under `.scratch`, and no push to a remote;
 // no touching the round's ReviewPath or FixerReportPath, and no nested Agent calls.
 // An audit enforces it once the run reaches shuttleengine.OutcomeDone, rather than trusting the prompt.
 // It fails loud: a fork transcript count other than the trimmed fan's lens count is ErrClusterForksMissing;

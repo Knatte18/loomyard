@@ -22,6 +22,12 @@ start it as a call of its own through your shell tool, never with `&`, `nohup` o
 Scratch files go under `.scratch/` in the working directory, never a system temp directory, and are removed by their literal path.
 `.scratch` is a link to a directory kept for your task alone, so a file under it stays in your own task.
 A scratch file with a source extension such as `.md`, `.yaml` or `.sh` is written with `apply_patch`, not by a redirect.
+When you try out the program you work on, have it write every file under `.scratch/`, a redirect's output included,
+and try an odd file name, such as a blank or a control character, in a folder of its own there.
+If a trial still leaves a file elsewhere in the worktree, remove it before you end your turn;
+when `rm` is refused for its name, `lym loom set-aside` lists it with an id and moves it away by that id.
+Pass on only ids of files you or your run's agents made.
+Copy these rules on trying out the program into the brief of each fresh subagent that may run it.
 Work only in your own worktree: never edit or commit in another, and never create one, unless your parent or the operator says so for that case.
 Commit, and never `git push`: lym pushes the commits of a run by itself, and a shell guard refuses the command.
 A commit made outside a run may stay unpushed, so name it to the operator.

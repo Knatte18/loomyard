@@ -39,11 +39,12 @@ func TestCleanGate(t *testing.T) {
 			wantPassed: true,
 		},
 		{
-			name: "an untracked file fails naming it",
+			name: "untracked files fail naming each, one named by a blank included",
 			dirty: func(t *testing.T, worktree string) {
 				filekit.Write(t, filepath.Join(worktree, "200k"), "cautious base est\n")
+				filekit.Write(t, filepath.Join(worktree, " "), "trial\n")
 			},
-			wantFindings: []string{"200k", "Commit each one that belongs to the change, delete the rest"},
+			wantFindings: []string{"200k", `" "`, "Commit each one that belongs to the change, delete the rest", "lym loom set-aside"},
 		},
 		{
 			name:         "a modified tracked file fails naming it",

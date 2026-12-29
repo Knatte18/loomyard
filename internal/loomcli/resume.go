@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
@@ -154,6 +155,11 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 		}
 	}
 	c.vouchForSpawnedResume()
+	// A worktree with no record of its run's start gets one while no agent of the run is at work.
+	// A run taken over from another machine has none.
+	if !fabricengine.EnvSyncOptions().SkipGit {
+		recordUntrackedAtStart(c.location, false)
+	}
 	pid, err := c.spawnGoDriver()
 	if err != nil {
 		refuse(resumeRefusal{message: err.Error()})

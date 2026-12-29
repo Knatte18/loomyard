@@ -5,7 +5,6 @@ package loomshed
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -45,7 +44,7 @@ func NewUndoCleanGate(worktreeRoot string) shuttleengine.Gate {
 		if err != nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("loomshed: undo clean gate: %w", err)
 		}
-		result.Findings = fmt.Sprintf("Your turn ended with uncommitted or untracked paths in the worktree: %s.\nNever commit: put each changed file back as the task branch holds it, delete each file you created, and end your turn again.", strings.Join(dirty, ", "))
+		result.Findings = fmt.Sprintf("Your turn ended with uncommitted or untracked paths in the worktree: %s.\nNever commit: put each changed file back as the task branch holds it, delete each file you created, and end your turn again.\n%s", verifytree.NamePaths(dirty), verifytree.SetAsideHint)
 		return result, nil
 	}
 }

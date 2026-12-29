@@ -220,6 +220,12 @@ func LoomBootstrapLock(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, loomDirName, "bootstrap.lock")
 }
 
+// LoomUntrackedAtStart returns the path to the machine-local record of what was untracked when the run started.
+// It is AnchorPath-anchored, under the never-tracked dot-lym directory.
+func LoomUntrackedAtStart(l *lymcwd.Location) string {
+	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, loomDirName, "untracked-at-start.json")
+}
+
 // LoomHandoffVoucher returns the path to the machine-local handoff voucher.
 // `lym loom step` records it after every completed step.
 // `lym loom start` records it right before it spawns a driver.

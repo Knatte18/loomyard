@@ -59,6 +59,7 @@ const (
 // It seeds the status file when absent and verifies that its seed belongs to this task.
 // It then commits the seed, the status file, the origin record, and the friction directory into the fabric.
 // The friction directory is committed only when it holds tracked or untracked content.
+// It also records which untracked files the worktree already holds.
 //
 // On success it returns the resolved parent branch, bootstrapStageNone and a nil error.
 // On failure it returns an empty string, the stage that failed, and the error unwrapped.
@@ -130,6 +131,10 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, boots
 	// and the driver would otherwise silently resume the inherited task's run under the wrong slug.
 	if err := loomengine.VerifySeedOwnership(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, slug); err != nil {
 		return "", bootstrapStageOwnership, err
+	}
+	// The record comes ahead of the steps that can fail, since a later start keeps an earlier run's record.
+	if !fabricengine.EnvSyncOptions().SkipGit {
+		recordUntrackedAtStart(c.location, seedErr == nil)
 	}
 
 	// Step 2b runs after the ownership check, because a first seed deletes the once-per-task friction directory,

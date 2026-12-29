@@ -340,7 +340,7 @@ func namedFailures(res verifytree.Result) ([]gateslot.FailedTest, bool) {
 
 // dirtyResult is the failing verdict of an arrival that found the worktree dirty and ran nothing.
 func dirtyResult(res verifytree.Result, siteLabel string, attempt int) shuttleengine.GateResult {
-	findings := fmt.Sprintf("The worktree has uncommitted changes, so the gate ran no lint and no verify command: %s. Commit or discard them.", strings.Join(res.Dirty, ", "))
+	findings := fmt.Sprintf("The worktree has uncommitted changes, so the gate ran no lint and no verify command: %s. Commit or discard them.\n%s", verifytree.NamePaths(res.Dirty), verifytree.SetAsideHint)
 	logger.Warn("loomshed: verify gate found a dirty tree", "gate", siteLabel, "attempt", attempt, "paths", strings.Join(res.Dirty, ", "))
 	return shuttleengine.GateResult{Passed: false, Findings: findings}
 }

@@ -2119,7 +2119,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli`, `internal/loomengine`, `internal/loomshed`, `internal/loomrecipe`
   and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|step|status|pause|goto|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|strip-notebooks|pr-comments|pr-continue|autorun-approve|sampler-done|arbiter|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
+  The verbs are `lym loom start|resume|step|status|pause|goto|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|set-aside|lint-comments|lint-pattern|lint-tiers|lint-limits|strip-notebooks|pr-comments|pr-continue|autorun-approve|sampler-done|arbiter|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed, given by the run's parent.
   The raddle agent asks for it with a creel post that expects a reply,
@@ -2417,6 +2417,7 @@ User-facing modules each get one `lym <module>` namespace:
   so no handoff or note of an agent carries an output path.
   A caller that is no agent of the worktree gets the runs of the row in progress,
   unless it is a strand and a record there does not read.
+  `set-aside` moves untracked files that came after the run's start under `.scratch/`, by the ids it lists them with.
   `lym loom description-rules` prints the hub's copy of the final-summary spec,
   the format and content rules of a change description, from any worktree of the hub, and arms no run.
   `lym loom call-rules` prints the hub's copy of the run-calls spec the same way:
