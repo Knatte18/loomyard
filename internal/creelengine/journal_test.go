@@ -537,6 +537,48 @@ func TestJournal_Fold(t *testing.T) {
 			},
 		},
 		{
+			name: "an original line and a carried line of each kind fold to exactly these fields",
+			files: map[string]string{"2026-10-01.jsonl": strings.Join([]string{
+				line(record{Event: eventPosted, ID: 1, From: "ly:EXTERNAL", Envelope: "a shell", To: beta, Body: "ask\nmore", ExpectReply: true, Topic: "tidy", Run: "pay", Fallback: delta, TurnReply: true}),
+				line(record{Event: eventPosted, ID: 2, From: "ly:CREEL", To: beta, Kind: kindMail, Body: "chase", Chase: 2, Chased: 1, ConsumedSeconds: 900}),
+				line(record{Event: eventInbound, ID: 3, From: remoteOrch, To: beta, Body: "in", SendingHub: remoteHub, SendingRepository: "Owner/xx-repo", SendingID: 31, Trusted: true, RemotePosted: journalEpoch.Add(-time.Hour)}),
+				line(record{Event: eventMachineInbound, ID: 4, From: remoteMachineOrch, To: orch, Kind: kindReply, Body: "over", ReplyTo: 90, SendingMachine: remoteMachine, SendingID: 41}),
+				line(record{Event: eventCarried, Of: eventInbound, ID: 5, From: remoteOrch, To: beta, Body: "in", SendingHub: remoteHub, OrigAt: journalEpoch.Add(-time.Hour), Chase: 3, ConsumedSeconds: 60, MarkSeconds: 60}),
+				line(record{Event: eventCarried, Of: eventPosted, ID: 6, From: alpha, To: beta, Kind: kindMail, Body: "read", ExpectReply: true, OrigAt: journalEpoch.Add(-time.Hour), ReadAt: journalEpoch, Chase: 3, ConsumedSeconds: 120, MarkSeconds: 60}),
+				line(record{Event: eventOutbound, ID: 7, From: alpha, To: remoteOrch, ReceivingHub: remoteHub, Kind: kindReply, Body: "out", ReplyTo: 91, Answers: 92, DeliveredTo: beta}),
+				line(record{Event: eventCarried, Of: eventMachineOutbound, ID: 8, From: orch, To: remoteMachineOrch, ReceivingMachine: remoteMachine, Body: "held", OrigAt: journalEpoch.Add(-time.Hour), Reason: "no-token"}),
+				line(record{Event: eventPosted, Kind: kindInject, ID: 9, From: alpha, To: beta, Body: "/clear", TTLSeconds: 600, Head: true}),
+				line(record{Event: eventCarried, Of: eventPosted, Kind: kindInject, ID: 10, From: alpha, To: beta, Body: "/compact", TTLSeconds: 600, ConsumedSeconds: 30, OrigAt: journalEpoch.Add(-time.Hour)}),
+			}, "\n") + "\n"},
+			check: func(t *testing.T, p *pool) {
+				const day = "2026-10-01"
+				earlier := journalEpoch.Add(-time.Hour)
+				checkEntries(t, "messages", p.messages, map[int64]*Message{
+					1: {ID: 1, From: "ly:EXTERNAL", Envelope: "a shell", Holder: beta, Kind: kindMail, Subject: "ask", Body: "ask\nmore", Posted: journalEpoch, Status: StatusUnread, ExpectReply: true,
+						Topic: "tidy", Run: "pay", Fallback: delta, TurnReply: true, Chases: 2, ChaseMark: 15 * time.Minute, ChaseConsumed: 15 * time.Minute, origin: day},
+					2: {ID: 2, From: "ly:CREEL", Holder: beta, Kind: kindMail, Subject: "chase", Body: "chase", Posted: journalEpoch, Status: StatusUnread, ChaseOf: 1, origin: day},
+					3: {ID: 3, From: remoteOrch, Holder: beta, Kind: kindMail, Subject: "in", Body: "in", Posted: journalEpoch, Status: StatusUnread,
+						SendingHub: remoteHub, SendingRepository: "Owner/xx-repo", SendingID: 31, Trusted: true, RemotePosted: earlier, DeliveredTo: beta, origin: day},
+					4: {ID: 4, From: remoteMachineOrch, Holder: orch, Kind: kindReply, Subject: "over", Body: "over", ReplyTo: 90, Posted: journalEpoch, Status: StatusUnread,
+						SendingMachine: remoteMachine, SendingID: 41, DeliveredTo: orch, origin: day},
+					5: {ID: 5, From: remoteOrch, Holder: beta, Kind: kindMail, Subject: "in", Body: "in", Posted: earlier, Status: StatusUnread, SendingHub: remoteHub, origin: day},
+					6: {ID: 6, From: alpha, Holder: beta, Kind: kindMail, Subject: "read", Body: "read", Posted: earlier, Status: StatusRead, ReadAt: journalEpoch, ExpectReply: true,
+						Chases: 3, ChaseConsumed: 2 * time.Minute, ChaseMark: time.Minute, origin: day},
+				})
+				checkEntries(t, "outbound", p.outbound, map[int64]*outboundEntry{
+					7: {ID: 7, From: alpha, To: remoteOrch, ReceivingHub: remoteHub, Kind: kindReply, Body: "out", ReplyTo: 91, Answers: 92, Posted: journalEpoch, State: outboundPending, DeliveredTo: beta, origin: day},
+					8: {ID: 8, From: orch, To: remoteMachineOrch, ReceivingMachine: remoteMachine, Kind: kindMail, Body: "held", Posted: earlier, State: outboundPending, HoldReason: "no-token", origin: day},
+				})
+				checkEntries(t, "injects", p.injects, map[int64]*injectEntry{
+					9:  {ID: 9, From: alpha, Receiver: beta, Text: "/clear", TTL: 10 * time.Minute, Head: true, Posted: journalEpoch, origin: day},
+					10: {ID: 10, From: alpha, Receiver: beta, Text: "/compact", TTL: 10 * time.Minute, Consumed: 30 * time.Second, Posted: earlier, origin: day},
+				})
+				if want := map[int64]int{6: 3}; !reflect.DeepEqual(p.chased, want) {
+					t.Errorf("highest chased = %v, want %v", p.chased, want)
+				}
+			},
+		},
+		{
 			name: "ids continue past a high-water record whose file held the largest id",
 			files: map[string]string{
 				"2026-10-01.jsonl": posted(5, alpha, beta, "kept") + "\n",
@@ -1049,6 +1091,132 @@ func TestJournal_Retention(t *testing.T) {
 		}
 		check("after a crash between carry and delete", crashed, 3, 3)
 	})
+}
+
+//lym:seam internal/creelengine#Message
+//lym:seam internal/creelengine#outboundEntry
+//lym:seam internal/creelengine#injectEntry
+//lym:seam internal/creelengine#Command
+func TestRetention_KeepsEveryFieldOfACarriedEntry(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const oldDay, carryDay = "2026-10-01", "2026-10-11"
+	number := int64(100)
+
+	var unread, read Message
+	for _, msg := range []*Message{&unread, &read} {
+		fillFields(t, reflect.ValueOf(msg).Elem(), &number)
+		// The subject is no field of the journal: it is read off the body.
+		msg.Subject = msg.Body
+	}
+	// Only a read message has a read time and a chase clock, and the message read below keeps them.
+	unread.Status = StatusUnread
+	unread.ReadAt, unread.ChaseConsumed, unread.ChaseMark, unread.Chases = time.Time{}, 0, 0, 0
+	// A read message is carried only while it is neither answered nor settled; the unread one keeps both marks.
+	read.Status, read.Holder = StatusRead, beta
+	read.Replied, read.Unanswered = false, ""
+
+	var sent outboundEntry
+	fillFields(t, reflect.ValueOf(&sent).Elem(), &number)
+	// Only a settled message has these three, and only a pending one is carried.
+	sent.State = outboundPending
+	sent.RemoteID, sent.Reason, sent.SlackTS = 0, "", ""
+
+	var inject injectEntry
+	fillFields(t, reflect.ValueOf(&inject).Elem(), &number)
+	// An inject with an outcome is finished and is not carried.
+	inject.Outcome = injectQueued
+
+	entriesFrom := func(day string) (map[int64]*Message, map[int64]*outboundEntry, map[int64]*injectEntry) {
+		unread, read, sent, inject := unread, read, sent, inject
+		unread.origin, read.origin, sent.origin, inject.origin = day, day, day, day
+		return map[int64]*Message{unread.ID: &unread, read.ID: &read}, map[int64]*outboundEntry{sent.ID: &sent}, map[int64]*injectEntry{inject.ID: &inject}
+	}
+	state := newPool()
+	state.messages, state.outbound, state.injects = entriesFrom(oldDay)
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, oldDay+journalSuffix), []byte(recordLine(t, record{Event: eventHighWater, ID: number})+"\n"), 0o644); err != nil {
+		t.Fatalf("write day one: %v", err)
+	}
+	writer, err := openJournal(dir, &testClock{now: journalEpoch.AddDate(0, 0, 10)}, state)
+	if err != nil {
+		t.Fatalf("openJournal: %v", err)
+	}
+	t.Cleanup(func() { _ = writer.close() })
+	if err := writer.append(record{Event: eventInterrupted, By: alpha, To: beta}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	refolded, err := foldJournal(dir)
+	if err != nil {
+		t.Fatalf("foldJournal after retention: %v", err)
+	}
+
+	wantMessages, wantOutbound, wantInjects := entriesFrom(carryDay)
+	for label, p := range map[string]*pool{"the writer's pool": state, "the refolded journal": refolded} {
+		checkEntries(t, label+": messages", p.messages, wantMessages)
+		checkEntries(t, label+": outbound", p.outbound, wantOutbound)
+		checkEntries(t, label+": injects", p.injects, wantInjects)
+	}
+}
+
+// fillFields sets every field of the struct value to a value that is not zero,
+// and that no other field has unless it is a bool.
+// Each number set comes from counting number up.
+// The one field it leaves alone is an entry's origin, the day of the file the entry stands in.
+func fillFields(t *testing.T, value reflect.Value, number *int64) {
+	t.Helper()
+	for i := range value.NumField() {
+		name, field := value.Type().Field(i).Name, value.Field(i)
+		if name == "origin" {
+			continue
+		}
+		if !field.CanSet() {
+			t.Fatalf("%s.%s is unexported, so the test cannot fill it", value.Type(), name)
+		}
+		*number++
+		switch target := field.Addr().Interface().(type) {
+		case *time.Time:
+			*target = journalEpoch.Add(time.Duration(*number) * time.Hour)
+			continue
+		case *time.Duration:
+			*target = time.Duration(*number) * time.Minute
+			continue
+		case *[]string:
+			*target = []string{fmt.Sprintf("%s %d", name, *number)}
+			continue
+		}
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString(fmt.Sprintf("%s %d", name, *number))
+		case reflect.Int, reflect.Int64:
+			field.SetInt(*number)
+		case reflect.Bool:
+			field.SetBool(true)
+		case reflect.Struct:
+			fillFields(t, field, number)
+		default:
+			t.Fatalf("%s.%s has type %s, which the test cannot fill", value.Type(), name, field.Type())
+		}
+	}
+}
+
+// checkEntries reports each entry of got that differs from the one want has under its id.
+// It also reports each id only one of them has.
+func checkEntries[E any](t *testing.T, label string, got, want map[int64]*E) {
+	t.Helper()
+	for id, entry := range want {
+		if got[id] == nil {
+			t.Errorf("%s: no entry %d, want %+v", label, id, *entry)
+		} else if !reflect.DeepEqual(got[id], entry) {
+			t.Errorf("%s: entry %d =\n%+v, want\n%+v", label, id, *got[id], *entry)
+		}
+	}
+	for id, entry := range got {
+		if want[id] == nil {
+			t.Errorf("%s: entry %d = %+v, want none", label, id, *entry)
+		}
+	}
 }
 
 // carriedEntries returns the carried entries of the log for id, oldest first;

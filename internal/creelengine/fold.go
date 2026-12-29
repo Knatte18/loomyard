@@ -352,7 +352,7 @@ func (p *pool) apply(rec record, day string) {
 		p.applyPosted(rec, day)
 	case eventOutbound:
 		p.knowProgramMailbox(rec.From)
-		p.applyOutbound(rec, rec.At, day)
+		p.addOutbound(outboundFromRecord(rec, rec.At, day))
 	case eventRemoteDelivered:
 		if entry := p.outbound[rec.ID]; entry != nil {
 			entry.State, entry.RemoteID = outboundDelivered, rec.RemoteID
@@ -361,10 +361,10 @@ func (p *pool) apply(rec record, day string) {
 		if entry := p.outbound[rec.ID]; entry != nil {
 			entry.State, entry.Reason = outboundReturned, rec.Reason
 		}
-	case eventInbound:
+	case eventInbound, eventMachineInbound:
 		p.applyInbound(rec, day)
 	case eventMachineOutbound:
-		p.applyOutbound(rec, rec.At, day)
+		p.addOutbound(outboundFromRecord(rec, rec.At, day))
 	case eventMachineHeld:
 		if entry := p.outbound[rec.ID]; entry != nil {
 			entry.HoldReason = rec.Reason
@@ -377,8 +377,6 @@ func (p *pool) apply(rec record, day string) {
 		if entry := p.outbound[rec.ID]; entry != nil && entry.State == outboundPending {
 			entry.State, entry.Reason = outboundReturned, rec.Reason
 		}
-	case eventMachineInbound:
-		p.applyMachineInbound(rec, day)
 	case eventDropped:
 	case eventReminded:
 		p.reminders[rec.To] = reminderEntry{At: rec.At, Step: rec.Step, Unread: rec.Unread}
@@ -464,12 +462,7 @@ func (p *pool) apply(rec record, day string) {
 func (p *pool) applyPosted(rec record, day string) {
 	if rec.Kind == kindInject {
 		if p.injects[rec.ID] == nil {
-			p.injects[rec.ID] = &injectEntry{
-				ID: rec.ID, From: rec.From, Receiver: rec.To, Text: rec.Body,
-				Command: Command{Name: rec.Command, Argument: rec.Argument},
-				TTL:     time.Duration(rec.TTLSeconds) * time.Second, Head: rec.Head,
-				Outcome: injectQueued, Posted: rec.At, origin: day,
-			}
+			p.injects[rec.ID] = injectFromRecord(rec, rec.At, day)
 		}
 		return
 	}
@@ -477,81 +470,154 @@ func (p *pool) applyPosted(rec record, day string) {
 	if p.messages[rec.ID] != nil {
 		return
 	}
-	kind := rec.Kind
-	if kind == "" {
-		kind = kindMail
-	}
-	p.messages[rec.ID] = &Message{
-		ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Kind: kind,
-		Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
-		Posted: rec.At, Status: StatusUnread, ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, TurnReply: rec.TurnReply, origin: day,
-	}
+	msg := messageFromRecord(rec, rec.At, day)
+	p.messages[rec.ID] = msg
 	if chased := p.messages[rec.Chased]; chased != nil {
 		chased.Chases = max(chased.Chases, rec.Chase)
 		chased.ChaseMark = max(chased.ChaseMark, time.Duration(rec.ConsumedSeconds)*time.Second)
 		chased.ChaseConsumed = max(chased.ChaseConsumed, chased.ChaseMark)
 	}
 	// A reply comes only from the message's current holder, so the expectation follows the holder through a forward.
-	if kind == kindReply {
+	if msg.Kind == kindReply {
 		if original := p.messages[rec.ReplyTo]; original != nil && original.ExpectReply {
 			original.Replied = true
 		}
 	}
 }
 
-// applyOutbound folds a message to another hub or another machine, posted at the given time, into the outbound map.
-// rec is the message's own record or a retention snapshot of it, whose reason is the message's last hold reason.
+// messageFromRecord returns the unread message rec describes, posted at the given time.
+// It takes only the fields that mean the same on an original record and on a carried one.
+func messageFromRecord(rec record, posted time.Time, day string) *Message {
+	return &Message{
+		ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Kind: cmp.Or(rec.Kind, kindMail),
+		Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo, Posted: posted, Status: StatusUnread,
+		ExpectReply: rec.ExpectReply, ChaseOf: rec.Chased, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, TurnReply: rec.TurnReply,
+		SendingHub: rec.SendingHub, SendingRepository: rec.SendingRepository, SendingMachine: rec.SendingMachine, SendingID: rec.SendingID,
+		Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: rec.DeliveredTo, origin: day,
+	}
+}
+
+// carryMessage returns the carried record of msg.
+func carryMessage(msg *Message, now time.Time) record {
+	// An inbound message is carried under its own name:
+	// an older binary would fold a carried posted line into unstamped mail.
+	of := eventPosted
+	switch {
+	case msg.SendingHub != "":
+		of = eventInbound
+	case msg.SendingMachine != "":
+		of = eventMachineInbound
+	}
+	return record{
+		Event: eventCarried, At: now, Of: of, ID: msg.ID, From: msg.From, Envelope: msg.Envelope, To: msg.Holder, Path: msg.Path, Kind: msg.Kind,
+		Body: msg.Body, ReplyTo: msg.ReplyTo, OrigAt: msg.Posted, ReadAt: msg.ReadAt,
+		ExpectReply: msg.ExpectReply, Replied: msg.Replied, Unanswered: msg.Unanswered, Chased: msg.ChaseOf,
+		Chase: msg.Chases, ConsumedSeconds: int64(msg.ChaseConsumed / time.Second), MarkSeconds: int64(msg.ChaseMark / time.Second),
+		Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt,
+		Topic: msg.Topic, Run: msg.Run, Fallback: msg.Fallback, TurnReply: msg.TurnReply, MarkedAt: msg.Marked,
+		SendingHub: msg.SendingHub, SendingRepository: msg.SendingRepository, SendingMachine: msg.SendingMachine, SendingID: msg.SendingID,
+		Trusted: msg.Trusted, RemotePosted: msg.RemotePosted, DeliveredTo: msg.DeliveredTo,
+	}
+}
+
+// restoreMessage returns the message a carried record snapshots.
+// Only a read message has a chase clock and a chase count.
+func restoreMessage(rec record, day string) *Message {
+	msg := messageFromRecord(rec, rec.OrigAt, day)
+	msg.Path, msg.Replied, msg.Unanswered, msg.Marked = rec.Path, rec.Replied, rec.Unanswered, rec.MarkedAt
+	msg.EndedUnreadBy, msg.EndedUnreadAt = rec.Receiver, rec.ReceiverAt
+	if !rec.ReadAt.IsZero() {
+		msg.Status, msg.ReadAt = StatusRead, rec.ReadAt
+		msg.ChaseConsumed = time.Duration(rec.ConsumedSeconds) * time.Second
+		msg.ChaseMark = time.Duration(rec.MarkSeconds) * time.Second
+		msg.Chases = rec.Chase
+	}
+	return msg
+}
+
+// outboundFromRecord returns the pending outbound message rec describes, posted at the given time.
+// It takes only the fields that mean the same on an original record and on a carried one.
+func outboundFromRecord(rec record, posted time.Time, day string) *outboundEntry {
+	return &outboundEntry{
+		ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, ReceivingMachine: rec.ReceivingMachine,
+		Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body, ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply,
+		Posted: posted, State: outboundPending, DeliveredTo: rec.DeliveredTo, origin: day,
+	}
+}
+
+// carryOutbound returns the carried record of the pending outbound message entry.
+func carryOutbound(entry *outboundEntry, now time.Time) record {
+	of := eventOutbound
+	if entry.ReceivingMachine != "" {
+		of = eventMachineOutbound
+	}
+	return record{
+		Event: eventCarried, At: now, Of: of, ID: entry.ID, From: entry.From, To: entry.To,
+		ReceivingHub: entry.ReceivingHub, ReceivingMachine: entry.ReceivingMachine,
+		Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
+		DeliveredTo: entry.DeliveredTo, Reason: entry.HoldReason, Replied: entry.Replied,
+	}
+}
+
+// restoreOutbound returns the pending outbound message a carried record snapshots.
+func restoreOutbound(rec record, day string) *outboundEntry {
+	entry := outboundFromRecord(rec, rec.OrigAt, day)
+	entry.HoldReason, entry.Replied = rec.Reason, rec.Replied
+	return entry
+}
+
+// injectFromRecord returns the queued inject rec describes, posted at the given time.
+// It takes only the fields that mean the same on an original record and on a carried one.
+func injectFromRecord(rec record, posted time.Time, day string) *injectEntry {
+	return &injectEntry{
+		ID: rec.ID, From: rec.From, Receiver: rec.To, Text: rec.Body,
+		Command: Command{Name: rec.Command, Argument: rec.Argument},
+		TTL:     time.Duration(rec.TTLSeconds) * time.Second, Head: rec.Head,
+		Outcome: injectQueued, Posted: posted, origin: day,
+	}
+}
+
+// carryInject returns the carried record of the queued inject entry.
+func carryInject(entry *injectEntry, now time.Time) record {
+	return record{
+		Event: eventCarried, At: now, Of: eventPosted, Kind: kindInject, ID: entry.ID, From: entry.From, To: entry.Receiver,
+		Body: entry.Text, Command: entry.Command.Name, Argument: entry.Command.Argument, Head: entry.Head, OrigAt: entry.Posted,
+		TTLSeconds: int64(entry.TTL / time.Second), ConsumedSeconds: int64(entry.Consumed / time.Second),
+	}
+}
+
+// restoreInject returns the queued inject a carried record snapshots.
+func restoreInject(rec record, day string) *injectEntry {
+	entry := injectFromRecord(rec, rec.OrigAt, day)
+	entry.Consumed = time.Duration(rec.ConsumedSeconds) * time.Second
+	return entry
+}
+
+// addOutbound puts sent in the outbound map, unless the map already holds a message with its id.
 // An outbound reply sets Replied on the local message it answers when that message expects a reply,
 // so that message's chase stops.
-func (p *pool) applyOutbound(rec record, posted time.Time, day string) {
-	entry := p.outbound[rec.ID]
-	if entry == nil {
-		entry = &outboundEntry{
-			ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, ReceivingMachine: rec.ReceivingMachine,
-			Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body, ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply,
-			Posted: posted, State: outboundPending, DeliveredTo: rec.DeliveredTo, HoldReason: rec.Reason, origin: day,
-		}
-		p.outbound[rec.ID] = entry
+func (p *pool) addOutbound(sent *outboundEntry) {
+	if held := p.outbound[sent.ID]; held != nil {
+		sent = held
+	} else {
+		p.outbound[sent.ID] = sent
 	}
-	if original := p.messages[entry.Answers]; original != nil && original.ExpectReply {
+	if original := p.messages[sent.Answers]; original != nil && original.ExpectReply {
 		original.Replied = true
 	}
 }
 
-// applyInbound folds an inbound record as unread mail stamped with its sending hub.
-// The sender is another hub's strand, so its name makes no mailbox known here.
-// An inbound reply sets Replied on the outbound message it answers.
+// applyInbound folds an inbound or machine-inbound record as unread mail stamped with its sending hub or machine.
+// The sender is no strand of this hub, so its name makes no mailbox known here.
+// A reply sets Replied on the outbound message it answers.
 func (p *pool) applyInbound(rec record, day string) {
 	if p.messages[rec.ID] != nil {
 		return
 	}
-	kind := cmp.Or(rec.Kind, kindMail)
-	p.messages[rec.ID] = &Message{
-		ID: rec.ID, From: rec.From, Holder: rec.To, Kind: kind, Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
-		Posted: rec.At, Status: StatusUnread, ExpectReply: rec.ExpectReply, SendingHub: rec.SendingHub, SendingRepository: rec.SendingRepository, SendingID: rec.SendingID,
-		Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: cmp.Or(rec.DeliveredTo, rec.To), origin: day,
-	}
-	if kind == kindReply {
-		if sent := p.outbound[rec.ReplyTo]; sent != nil {
-			sent.Replied = true
-		}
-	}
-}
-
-// applyMachineInbound folds a machine-inbound record as unread mail stamped with its sending machine.
-// The sender is an orch of another machine, so its name makes no mailbox known here.
-// A machine-inbound reply sets Replied on the machine-outbound message it answers.
-func (p *pool) applyMachineInbound(rec record, day string) {
-	if p.messages[rec.ID] != nil {
-		return
-	}
-	kind := cmp.Or(rec.Kind, kindMail)
-	p.messages[rec.ID] = &Message{
-		ID: rec.ID, From: rec.From, Holder: rec.To, Kind: kind, Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
-		Posted: rec.At, Status: StatusUnread, ExpectReply: rec.ExpectReply, SendingMachine: rec.SendingMachine, SendingID: rec.SendingID,
-		Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: cmp.Or(rec.DeliveredTo, rec.To), origin: day,
-	}
-	if kind == kindReply {
+	msg := messageFromRecord(rec, rec.At, day)
+	msg.DeliveredTo = cmp.Or(rec.DeliveredTo, rec.To)
+	p.messages[rec.ID] = msg
+	if msg.Kind == kindReply {
 		if sent := p.outbound[rec.ReplyTo]; sent != nil {
 			sent.Replied = true
 		}
@@ -601,44 +667,23 @@ func (p *pool) applyCarried(rec record, day string) bool {
 		p.holds[rec.To] = &holdEntry{Owner: rec.By, Expires: rec.ExpiresAt, origin: day}
 	case rec.Of == eventPosted && rec.Kind == kindInject:
 		if p.injects[rec.ID] == nil {
-			p.injects[rec.ID] = &injectEntry{
-				ID: rec.ID, From: rec.From, Receiver: rec.To, Text: rec.Body,
-				Command:  Command{Name: rec.Command, Argument: rec.Argument},
-				TTL:      time.Duration(rec.TTLSeconds) * time.Second,
-				Consumed: time.Duration(rec.ConsumedSeconds) * time.Second,
-				Head:     rec.Head, Outcome: injectQueued, Posted: rec.OrigAt, origin: day,
-			}
+			p.injects[rec.ID] = restoreInject(rec, day)
 		}
 	case rec.Of == eventOutbound:
 		p.knowProgramMailbox(rec.From)
-		p.applyOutbound(rec, rec.OrigAt, day)
+		p.addOutbound(restoreOutbound(rec, day))
 	case rec.Of == eventMachineOutbound:
-		p.applyOutbound(rec, rec.OrigAt, day)
+		p.addOutbound(restoreOutbound(rec, day))
 	case rec.Of == eventPosted || rec.Of == eventInbound || rec.Of == eventMachineInbound:
 		if rec.Of == eventPosted {
 			p.knowProgramMailbox(rec.From)
 		}
 		if p.messages[rec.ID] == nil {
-			kind := rec.Kind
-			if kind == "" {
-				kind = kindMail
-			}
-			msg := &Message{
-				ID: rec.ID, From: rec.From, Envelope: rec.Envelope, Holder: rec.To, Path: rec.Path, Kind: kind,
-				Subject: firstLine(rec.Body), Body: rec.Body, ReplyTo: rec.ReplyTo,
-				Posted: rec.OrigAt, Status: StatusUnread, ExpectReply: rec.ExpectReply, Replied: rec.Replied, Unanswered: rec.Unanswered, ChaseOf: rec.Chased,
-				EndedUnreadBy: rec.Receiver, EndedUnreadAt: rec.ReceiverAt, Topic: rec.Topic, Run: rec.Run, Fallback: rec.Fallback, TurnReply: rec.TurnReply, Marked: rec.MarkedAt, origin: day,
-				SendingHub: rec.SendingHub, SendingRepository: rec.SendingRepository, SendingID: rec.SendingID, Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: rec.DeliveredTo,
-				SendingMachine: rec.SendingMachine,
-			}
-			if !rec.ReadAt.IsZero() {
-				msg.Status, msg.ReadAt = StatusRead, rec.ReadAt
-				msg.ChaseConsumed = time.Duration(rec.ConsumedSeconds) * time.Second
-				msg.ChaseMark = time.Duration(rec.MarkSeconds) * time.Second
-				msg.Chases = rec.Chase
-				p.chased[rec.ID] = max(p.chased[rec.ID], rec.Chase)
-			}
+			msg := restoreMessage(rec, day)
 			p.messages[rec.ID] = msg
+			if msg.Status == StatusRead {
+				p.chased[rec.ID] = max(p.chased[rec.ID], msg.Chases)
+			}
 		}
 	default:
 		logger.Debug("creel journal: ignoring a carried record of an entry this binary does not know", "of", rec.Of, "id", rec.ID)
@@ -718,10 +763,30 @@ func (p *pool) logEntryFor(rec record, day string) LogEntry {
 	return entry
 }
 
-// carriedMessage reports whether retention carries msg forward:
-// an unread message, or a message the chase clock still runs on.
-func carriedMessage(msg *Message) bool {
-	return msg.Status == StatusUnread || isChaseable(msg)
+// carriesMessage reports whether retention carries msg forward:
+// one from before cutoffDay that is unread or that the chase clock still runs on.
+func carriesMessage(msg *Message, cutoffDay string) bool {
+	return msg.origin < cutoffDay && (msg.Status == StatusUnread || isChaseable(msg))
+}
+
+// carriesOutbound reports whether retention carries entry forward: a pending one from before cutoffDay.
+func carriesOutbound(entry *outboundEntry, cutoffDay string) bool {
+	return entry.origin < cutoffDay && entry.State == outboundPending
+}
+
+// carriesInject reports whether retention carries entry forward: a queued one from before cutoffDay.
+func carriesInject(entry *injectEntry, cutoffDay string) bool {
+	return entry.origin < cutoffDay && entry.Outcome == injectQueued
+}
+
+// carriesHold reports whether retention carries hold forward: one from before cutoffDay that is live at now.
+func carriesHold(hold *holdEntry, cutoffDay string, now time.Time) bool {
+	return hold.origin < cutoffDay && hold.Expires.After(now)
+}
+
+// carriesReader reports whether retention carries a program's read mark of readDay forward: one from before cutoffDay.
+func carriesReader(readDay, cutoffDay string) bool {
+	return readDay < cutoffDay
 }
 
 // carryRecords returns a carried record for every unread or chaseable message, pending outbound message,
@@ -730,53 +795,24 @@ func carriedMessage(msg *Message) bool {
 func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 	var carried []record
 	for _, msg := range p.messages {
-		if msg.origin < cutoffDay && carriedMessage(msg) {
-			// An inbound message is carried under its own name:
-			// an older binary would fold a carried posted line into unstamped mail.
-			of := eventPosted
-			switch {
-			case msg.SendingHub != "":
-				of = eventInbound
-			case msg.SendingMachine != "":
-				of = eventMachineInbound
-			}
-			carried = append(carried, record{
-				Event: eventCarried, At: now, Of: of, ID: msg.ID, From: msg.From, Envelope: msg.Envelope, To: msg.Holder,
-				Kind: msg.Kind, Body: msg.Body, ReplyTo: msg.ReplyTo, Path: msg.Path, ExpectReply: msg.ExpectReply, Replied: msg.Replied, Unanswered: msg.Unanswered, Chased: msg.ChaseOf,
-				ReadAt: msg.ReadAt, ConsumedSeconds: int64(msg.ChaseConsumed / time.Second), Chase: msg.Chases, MarkSeconds: int64(msg.ChaseMark / time.Second),
-				Receiver: msg.EndedUnreadBy, ReceiverAt: msg.EndedUnreadAt, OrigAt: msg.Posted, Topic: msg.Topic, Run: msg.Run, Fallback: msg.Fallback, TurnReply: msg.TurnReply, MarkedAt: msg.Marked,
-				SendingHub: msg.SendingHub, SendingRepository: msg.SendingRepository, SendingID: msg.SendingID, Trusted: msg.Trusted, RemotePosted: msg.RemotePosted, DeliveredTo: msg.DeliveredTo,
-				SendingMachine: msg.SendingMachine,
-			})
+		if carriesMessage(msg, cutoffDay) {
+			carried = append(carried, carryMessage(msg, now))
 		}
 	}
 	for _, entry := range p.outbound {
-		if entry.origin < cutoffDay && entry.State == outboundPending {
-			of := eventOutbound
-			if entry.ReceivingMachine != "" {
-				of = eventMachineOutbound
-			}
-			carried = append(carried, record{
-				Event: eventCarried, At: now, Of: of, ID: entry.ID, From: entry.From, To: entry.To,
-				ReceivingHub: entry.ReceivingHub, ReceivingMachine: entry.ReceivingMachine,
-				Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
-				DeliveredTo: entry.DeliveredTo, Reason: entry.HoldReason,
-			})
+		if carriesOutbound(entry, cutoffDay) {
+			carried = append(carried, carryOutbound(entry, now))
 		}
 	}
 	for _, entry := range p.injects {
-		if entry.origin < cutoffDay && entry.Outcome == injectQueued {
-			carried = append(carried, record{
-				Event: eventCarried, At: now, Of: eventPosted, Kind: kindInject, ID: entry.ID, From: entry.From, To: entry.Receiver,
-				Body: entry.Text, Command: entry.Command.Name, Argument: entry.Command.Argument, TTLSeconds: int64(entry.TTL / time.Second), ConsumedSeconds: int64(entry.Consumed / time.Second),
-				Head: entry.Head, OrigAt: entry.Posted,
-			})
+		if carriesInject(entry, cutoffDay) {
+			carried = append(carried, carryInject(entry, now))
 		}
 	}
 	sort.Slice(carried, func(i, j int) bool { return carried[i].ID < carried[j].ID })
 	var receivers []string
 	for receiver, hold := range p.holds {
-		if hold.origin < cutoffDay && hold.Expires.After(now) {
+		if carriesHold(hold, cutoffDay, now) {
 			receivers = append(receivers, receiver)
 		}
 	}
@@ -787,7 +823,7 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 	}
 	var readers []string
 	for reader, readDay := range p.readers {
-		if readDay < cutoffDay {
+		if carriesReader(readDay, cutoffDay) {
 			readers = append(readers, reader)
 		}
 	}
@@ -802,27 +838,27 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 // so the next retention does not carry it again.
 func (p *pool) moveOrigins(cutoffDay, day string, now time.Time) {
 	for _, msg := range p.messages {
-		if msg.origin < cutoffDay && carriedMessage(msg) {
+		if carriesMessage(msg, cutoffDay) {
 			msg.origin = day
 		}
 	}
 	for _, entry := range p.injects {
-		if entry.origin < cutoffDay && entry.Outcome == injectQueued {
+		if carriesInject(entry, cutoffDay) {
 			entry.origin = day
 		}
 	}
 	for _, entry := range p.outbound {
-		if entry.origin < cutoffDay && entry.State == outboundPending {
+		if carriesOutbound(entry, cutoffDay) {
 			entry.origin = day
 		}
 	}
 	for _, hold := range p.holds {
-		if hold.origin < cutoffDay && hold.Expires.After(now) {
+		if carriesHold(hold, cutoffDay, now) {
 			hold.origin = day
 		}
 	}
 	for reader, readDay := range p.readers {
-		if readDay < cutoffDay {
+		if carriesReader(readDay, cutoffDay) {
 			p.readers[reader] = day
 		}
 	}
