@@ -33,6 +33,13 @@ func npmLockNaming(name string) string {
 		`"resolved":"https://registry.example/` + name + `-1.0.0.tgz","integrity":"sha512-` + base64.StdEncoding.EncodeToString(make([]byte, 64)) + `"}}}`
 }
 
+// nuspecOn returns the text of a NuGet package's manifest whose dependencies element holds the elements dependencies.
+func nuspecOn(dependencies string) string {
+	return "\ufeff" + `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><dependencies>` +
+		dependencies + `</dependencies></metadata></package>`
+}
+
 func TestWorktreeDependencies(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
@@ -188,15 +195,43 @@ func TestWorktreeDependencies(t *testing.T) {
 			"cache/.tools/dotnet-tool/2.3.0/netcoreapp2.2/project.assets.json": `{
 				"libraries":{"Dotnet-Tool/2.3.0":{"type":"package"},"Tool.Dep/1.1.0":{"type":"package"}},
 				"targets":{"net":{"Dotnet-Tool/2.3.0":{"type":"package","dependencies":{"Tool.Dep":"1.0.0"}}}}}`,
+			"cache/tool.dep/1.0.0/tool.dep.nuspec":  nuspecOn(`<dependency id="Tool.Deep" version="1.0.0" />`),
+			"cache/tool.deep/1.0.0/.nupkg.metadata": "{}",
 		}, []farmwire.Dependency{
 			{Name: "App.Pkg", Version: "1.0.0"},
 			{Name: "Dotnet-Tool", Version: "2.3.0"},
+			{Name: "Tool.Deep", Version: "1.0.0"},
 			{Name: "Tool.Dep", Version: "1.0.0"},
 			{Name: "Tool.Dep", Version: "1.1.0"},
 		}, "", "", ""},
+		// Shared 1.0.0 lost to 2.0.0, and the packages folder lacks Top, Lost.Other and Absent.
+		{"DotnetALosingVersionBringsWhatItDependsOnAsFarAsThePackagesFolderHoldsIt", farmwire.Language("dotnet"), map[string]string{
+			"App.csproj": "<Project />",
+			"obj/project.assets.json": `{
+				"libraries":{"Top/1.0.0":{"type":"package"},"Shared/2.0.0":{"type":"package"}},
+				"targets":{"net8.0":{"Top/1.0.0":{"type":"package","dependencies":{"Shared":"1.0.0","Lost.Other":"1.0.0"}}}},
+				"project":{"restore":{"packagesPath":"{root}/cache/"}}}`,
+			"cache/shared/1.0.0/shared.nuspec": nuspecOn(`<group targetFramework="net8.0"><dependency id="Deep" version="[2.1, 3.0)" /></group>` +
+				`<group targetFramework="net472"><dependency id="Absent" version="1.0.0" /></group>`),
+			"cache/deep/2.1.0/.nupkg.metadata":    "{}",
+			"cache/deep/2.1.0/deep.nuspec":        nuspecOn(`<dependency id="Deeper" version="1.0.0" /><dependency id="Shared" version="1.0.0" />`),
+			"cache/deeper/1.0.0/.nupkg.metadata":  "{}",
+			"cache/deeper/1.0.0/deeper.nuspec":    "not a manifest <",
+			"cache/unasked/1.0.0/.nupkg.metadata": "{}",
+		}, []farmwire.Dependency{
+			{Name: "Deep", Version: "2.1.0"},
+			{Name: "Deeper", Version: "1.0.0"},
+			{Name: "Lost.Other", Version: "1.0.0"},
+			{Name: "Shared", Version: "1.0.0"},
+			{Name: "Shared", Version: "2.0.0"},
+			{Name: "Top", Version: "1.0.0"},
+		}, "", "", ""},
 		{"DotnetAProjectWithALockFileBesideItIsNamedByIt", farmwire.Language("dotnet"), map[string]string{
 			"App.csproj": "<Project />", "packages.lock.json": otherLock,
-			"obj/project.assets.json": `{"targets":{"net8.0":{"Serilog/2.0.0":{"dependencies":{"Unlocked.Bound":"1.0.0"}}}}}`,
+			"obj/project.assets.json": `{"targets":{"net8.0":{"Serilog/2.0.0":{"dependencies":{"Unlocked.Bound":"1.0.0"}}}},
+				"project":{"restore":{"packagesPath":"{root}/cache/"}}}`,
+			"cache/serilog/2.0.0/serilog.nuspec":         nuspecOn(`<dependency id="Unlocked.Bound" version="1.0.0" />`),
+			"cache/unlocked.bound/1.0.0/.nupkg.metadata": "{}",
 		}, []farmwire.Dependency{
 			{Name: "newtonsoft.json", Version: "13.0.3"},
 			{Name: "Serilog", Version: "2.0.0"},

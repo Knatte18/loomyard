@@ -135,7 +135,7 @@ const (
 	// DependenciesGoSum names the module versions of the go.sum of each module of the worktree, kept in a Go module cache.
 	DependenciesGoSum
 	// DependenciesNuGetLock names the NuGet packages of the lock and assets files of the projects a run reaches,
-	// and those of their command-line tool references.
+	// and those of their command-line tool references, with what the packages of a restore without a lock file depend on.
 	// A farm keeps them in a global packages folder.
 	DependenciesNuGetLock
 	// DependenciesUVLock names the registry packages of the uv.lock of a run's folder that an install on a farm reaches.

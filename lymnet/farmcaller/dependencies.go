@@ -88,6 +88,8 @@ type RunCommand struct {
 // Its assets file is the project.assets.json in its obj directory.
 // An assets file of a project with no lock file beside it also names the lowest version each package dependency admits.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
+// It reads what that version depends on too, so the lowest version of each dependency of each such package is named.
+// One of those that only a package's own manifest names is left out when the global packages folder lacks it.
 // The packages of a project's command-line tool references are named too.
 // A reference counts only when it writes out its version.
 // One whose package this machine's global packages folder lacks after a restore newer than the reference does not.
@@ -213,10 +215,15 @@ func (s packageSet) add(name, version string) {
 	if name == "" || version == "" {
 		return
 	}
-	key := [2]string{strings.ToLower(name), strings.ToLower(version)}
+	key := packageKey(name, version)
 	if _, seen := s[key]; !seen {
 		s[key] = farmwire.Dependency{Name: name, Version: version}
 	}
+}
+
+// packageKey returns the key of a packageSet for the package name at version.
+func packageKey(name, version string) [2]string {
+	return [2]string{strings.ToLower(name), strings.ToLower(version)}
 }
 
 // addLock adds the packages that the lock file at file names.
@@ -235,13 +242,8 @@ func (s packageSet) addLock(file string) error {
 	return nil
 }
 
-// addAssets adds the package libraries and the download dependencies that the assets file at file names.
-// With lowerBounds it also adds the lowest version each package range of its targets admits.
-func (s packageSet) addAssets(file string, lowerBounds bool) error {
-	var assets projectAssets
-	if err := readJSON(file, &assets); err != nil {
-		return err
-	}
+// addResolved adds the package libraries and the download dependencies that assets names.
+func (s packageSet) addResolved(assets projectAssets) {
 	for key, library := range assets.Libraries {
 		if name, version, ok := strings.Cut(key, "/"); ok && library.Type == "package" {
 			s.add(name, version)
@@ -254,9 +256,10 @@ func (s packageSet) addAssets(file string, lowerBounds bool) error {
 			}
 		}
 	}
-	if !lowerBounds {
-		return nil
-	}
+}
+
+// addLowerBounds adds the lowest version each package range of the targets of assets admits.
+func (s packageSet) addLowerBounds(assets projectAssets) {
 	for _, target := range assets.Targets {
 		// A dependency on a referenced project is written as a bare version, like one on a package.
 		// One id may be a project in one target and a package in another.
@@ -278,7 +281,6 @@ func (s packageSet) addAssets(file string, lowerBounds bool) error {
 			}
 		}
 	}
-	return nil
 }
 
 // worktreePackages returns the NuGet packages that the projects commands reach in the worktree at root name.
@@ -291,7 +293,7 @@ func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency
 	for project := range reached {
 		reachedDirs[filepath.Dir(project)] = true
 	}
-	found := packageSet{}
+	found, unlocked := packageSet{}, unlockedPackages{}
 	var projects []string
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -315,8 +317,16 @@ func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency
 			}
 		case entry.Name() == assetsFileName && filepath.Base(dir) == objDirName:
 			if projectDir := filepath.Dir(dir); !known || reachedDirs[projectDir] {
+				var assets projectAssets
+				if err := readJSON(file, &assets); err != nil {
+					return err
+				}
 				// A restore from a lock file takes the locked versions, so the cache may never have held a lower bound.
-				return found.addAssets(file, !isRegularFile(filepath.Join(projectDir, packagesLockName)))
+				if isRegularFile(filepath.Join(projectDir, packagesLockName)) {
+					found.addResolved(assets)
+				} else {
+					unlocked.addAssets(assets, assets.Project.Restore.PackagesPath)
+				}
 			}
 		}
 		return nil
@@ -328,10 +338,11 @@ func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency
 		return nil, &UnrestoredError{Projects: unrestored}
 	}
 	for _, project := range projects {
-		if err := found.addTools(project); err != nil {
+		if err := unlocked.addTools(project); err != nil {
 			return nil, fmt.Errorf("farmlisten: read the NuGet packages of the tools of %s: %w", project, err)
 		}
 	}
+	unlocked.addClosedTo(found)
 	packages := slices.SortedFunc(maps.Values(found), func(a, b farmwire.Dependency) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
 			cmp.Compare(strings.ToLower(a.Version), strings.ToLower(b.Version)))

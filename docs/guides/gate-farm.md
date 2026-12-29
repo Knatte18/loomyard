@@ -1031,6 +1031,9 @@ and for a project reference that holds a wildcard or an MSBuild property other t
 The packages of a project's `DotNetCliToolReference` items are sent too,
 with those the tool's own restore resolved on the hub's machine, for a reference that writes out its version.
 A tool whose package the hub's folder lacks after a restore newer than the file naming it is left out.
+A restore with no lock file, a tool's included, also reads package versions that lose to a higher one, and what those depend on.
+So the run sends the lowest version each dependency of a package of such a restore admits, and what that version depends on in turn.
+One that only a package's `.nuspec` names is left out when the hub's folder lacks it.
 
 A run's `uv.lock`, `package-lock.json` or `Cargo.lock` is the one of the folder its tier or build runs in,
 or else the nearest above that folder in the worktree.

@@ -76,6 +76,18 @@ public static class Greeter
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Library\Library.csproj" />
+    <ProjectReference Include="..\Unlocked\Unlocked.csproj" />
+  </ItemGroup>
+</Project>
+`,
+		// With no lock file, each restore of this project resolves its packages anew.
+		"Unlocked/Unlocked.csproj": `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Fixture.Plain.Older" Version="1.0.0" />
+    <PackageReference Include="Fixture.Plain.Newer" Version="1.0.0" />
   </ItemGroup>
 </Project>
 `,
@@ -101,11 +113,24 @@ public class GreeterTests
 	}
 }
 
-// farmDotnetPackages are the packages a restore of the fixture resolves, each lower-case `<id>@<version>`, sorted.
-// A restore may fetch more into its global packages folder, such as a lower version it read while resolving.
+// farmDotnetPackages are the packages a restore of the fixture reads, each lower-case `<id>@<version>`, sorted.
+// Version 1.0.0 of a family's shared package loses to 2.0.0, and only that losing version depends on the deep one.
+// A restore may fetch more into its global packages folder, such as a lower version a project with a lock file admits.
 var farmDotnetPackages = []string{
+	"fixture.gear.bridge@1.0.0",
+	"fixture.gear.deep@1.0.0",
+	"fixture.gear.newer@1.0.0",
+	"fixture.gear.older@1.0.0",
+	"fixture.gear.shared@1.0.0",
+	"fixture.gear.shared@2.0.0",
 	"fixture.greeting@1.0.0",
 	"fixture.numbers@1.0.0",
+	"fixture.plain.bridge@1.0.0",
+	"fixture.plain.deep@1.0.0",
+	"fixture.plain.newer@1.0.0",
+	"fixture.plain.older@1.0.0",
+	"fixture.plain.shared@1.0.0",
+	"fixture.plain.shared@2.0.0",
 	"fixture.tool@1.0.0",
 	"fixture.toolkit@1.0.0",
 	"fixture.words@1.0.0",
@@ -124,22 +149,43 @@ var farmDotnetPackages = []string{
 	"nunit@4.3.2",
 }
 
-// writeToolFeed writes a NuGet folder feed and returns its directory.
+// writeResolvingFeed writes a NuGet folder feed and returns its directory.
 // It holds Fixture.Tool 1.0.0, a command-line tool, and Fixture.Toolkit 1.0.0, which that tool alone depends on.
-func writeToolFeed(t *testing.T) string {
+// It also holds two families of packages, Fixture.Plain and Fixture.Gear, of which the tool depends on the second.
+// In a family, Older asks for Shared 1.0.0, which depends on Deep, and Newer asks through Bridge for Shared 2.0.0.
+// So a restore of Older and Newer reads Deep while it resolves, and then leaves it out of its result.
+func writeResolvingFeed(t *testing.T) string {
 	t.Helper()
 	feed := t.TempDir()
-	for id, extra := range map[string]string{
-		"Fixture.Tool": `<packageTypes><packageType name="DotnetCliTool" /></packageTypes>` +
-			`<dependencies><dependency id="Fixture.Toolkit" version="1.0.0" /></dependencies>`,
-		"Fixture.Toolkit": "",
-	} {
+	dependsOn := func(packages ...string) string {
+		var elements strings.Builder
+		for _, pkg := range packages {
+			id, version, _ := strings.Cut(pkg, "@")
+			elements.WriteString(`<dependency id="` + id + `" version="` + version + `" />`)
+		}
+		return "<dependencies>" + elements.String() + "</dependencies>"
+	}
+	packages := map[string]string{
+		"Fixture.Tool@1.0.0": `<packageTypes><packageType name="DotnetCliTool" /></packageTypes>` +
+			dependsOn("Fixture.Toolkit@1.0.0", "Fixture.Gear.Older@1.0.0", "Fixture.Gear.Newer@1.0.0"),
+		"Fixture.Toolkit@1.0.0": "",
+	}
+	for _, family := range []string{"Fixture.Plain", "Fixture.Gear"} {
+		packages[family+".Older@1.0.0"] = dependsOn(family + ".Shared@1.0.0")
+		packages[family+".Newer@1.0.0"] = dependsOn(family + ".Bridge@1.0.0")
+		packages[family+".Bridge@1.0.0"] = dependsOn(family + ".Shared@2.0.0")
+		packages[family+".Shared@1.0.0"] = dependsOn(family + ".Deep@1.0.0")
+		packages[family+".Shared@2.0.0"] = ""
+		packages[family+".Deep@1.0.0"] = ""
+	}
+	for pkg, extra := range packages {
+		id, version, _ := strings.Cut(pkg, "@")
 		var content bytes.Buffer
 		archive := zip.NewWriter(&content)
 		for name, text := range map[string]string{
 			id + ".nuspec": `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata>` +
-				`<id>` + id + `</id><version>1.0.0</version><authors>fixture</authors><description>A test fixture package.</description>` + extra +
+				`<id>` + id + `</id><version>` + version + `</version><authors>fixture</authors><description>A test fixture package.</description>` + extra +
 				`</metadata></package>`,
 			"[Content_Types].xml": `<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="nuspec" ContentType="application/octet" /></Types>`,
@@ -155,7 +201,7 @@ func writeToolFeed(t *testing.T) string {
 		if err := archive.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(feed, id+".1.0.0.nupkg"), content.Bytes(), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(feed, id+"."+version+".nupkg"), content.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

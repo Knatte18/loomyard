@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/lymnet/farmlang"
@@ -436,7 +437,8 @@ func worktreePath(dir, name string) string {
 // They are each tool's own and those its restore result in the global packages folder names.
 // A tool whose version is not written out is left out.
 // So is one whose package that folder lacks after a restore that is newer than the file naming the tool.
-func (s packageSet) addTools(project string) error {
+// No lock file holds for a tool's restore, whatever lies beside the project.
+func (u unlockedPackages) addTools(project string) error {
 	items, err := projectItems(project)
 	if err != nil {
 		netlog.Debug("farmlisten: the tool references of a project are not read", "project", project, "err", err)
@@ -460,7 +462,7 @@ func (s packageSet) addTools(project string) error {
 			netlog.Debug("farmlisten: a tool's package is not in the packages folder", "project", project, "tool", tool.Name, "version", tool.Version)
 			continue
 		}
-		s.add(tool.Name, tool.Version)
+		u.in(folder).add(tool.Name, tool.Version)
 		restores := filepath.Join(folder, toolRestoresDirName, filepath.FromSlash(dir))
 		frameworks, err := os.ReadDir(restores)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -471,9 +473,11 @@ func (s packageSet) addTools(project string) error {
 			if !isRegularFile(result) {
 				continue
 			}
-			if err := s.addAssets(result, true); err != nil {
+			var assets projectAssets
+			if err := readJSON(result, &assets); err != nil {
 				return err
 			}
+			u.addAssets(assets, folder)
 		}
 	}
 	return nil
@@ -508,7 +512,7 @@ func packagesFolder(project string) string {
 }
 
 // normalizedVersion returns version as NuGet names a package's directory:
-// with at least three numbers, and with a fourth only when it is not zero.
+// with at least three numbers, none with leading zeros, and with a fourth only when it is not zero.
 func normalizedVersion(version string) string {
 	numbers, label := version, ""
 	if at := strings.IndexAny(version, "-+"); at >= 0 {
@@ -520,6 +524,11 @@ func normalizedVersion(version string) string {
 	parts := strings.Split(numbers, ".")
 	for len(parts) < 3 {
 		parts = append(parts, "0")
+	}
+	for i, part := range parts {
+		if number, err := strconv.ParseUint(part, 10, 64); err == nil {
+			parts[i] = strconv.FormatUint(number, 10)
+		}
 	}
 	if len(parts) == 4 && parts[3] == "0" {
 		parts = parts[:3]

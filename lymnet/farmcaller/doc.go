@@ -56,6 +56,11 @@
 // A targeting pack an assets file names for download is among them.
 // So is the lowest version each package dependency of an assets file admits, if no lock file is beside its project.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
+// It reads that version's dependencies too.
+// So each package of such a restore brings the lowest version of each of its dependencies.
+// Its .nuspec in the global packages folder names them, and one that folder lacks is left out:
+// the restore on this machine did without it.
+// The same holds for the restore of a tool reference, for which no lock file holds.
 // UnrestoredError names the projects with no lock file and no current restore result.
 // DependencySource's RestoreProjects restores them.
 // Its ErrRestoreElsewhere marks a restore whose result is not beside its project.
