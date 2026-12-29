@@ -457,6 +457,8 @@ and leaves the rest of the report as it was.
 
 ## platform — where lym runs
 
+- [lym-in-tent-trial](lym-in-tent-trial.md) — a trial of lym inside a tent of tenter v1.1.0 on the sandbox hub `sand`: mail, commands, hooks, git, processes, links and start time.
+  Outcome: open; nothing has yet acted on the study.
 - [linux-portability-survey.md](platform/linux-portability-survey.md) — what broke when the Go test suite first ran on Linux.
   Outcome: the Claude engine's path bug, the Windows-only tests and the slow board test were fixed (`1aa916654`); every finding was recorded as passing on 2026-07-15 (`5f8fe53af`).
 - [sandboxing-options-2026-10-30.md](platform/sandboxing-options-2026-10-30.md) — sandboxing options for a closed area for lym.
