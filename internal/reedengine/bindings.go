@@ -227,6 +227,9 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) bool {
 // When that call is a binding, it also tries to unset the stamp, so a later re-pin binds the rest.
 // Assumes the op lock is already held.
 func (e *Engine) pinBindingsLocked() bool {
+	// Tests in other packages replay recorded tmux calls, and a replay refuses these calls in another order.
+	// A search for `internal/testkit/tmuxrec` finds those tests.
+	// After a change to the calls or their order, write the recordings again with the command in `tmuxrec.RecordCommand`.
 	lines, answered := e.bindingLinesLocked()
 	if !answered {
 		return false
