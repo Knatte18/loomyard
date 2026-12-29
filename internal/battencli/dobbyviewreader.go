@@ -138,7 +138,7 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 // runs returns the RunView of every run the dobby drives.
 // alive reports whether the dobby is live, and record is the dobby's state record, which names its process.
 // A live dobby's runs are those its listing record holds when the process record names wrote that record.
-// Their DriverLockHeld is current, and everything else about them is as the record holds it.
+// Their DriverLockHeld and DriverLockUnread are current, and everything else about them is as the record holds it.
 // Every other dobby's runs are read from their files without acting on any.
 // That covers a dobby that is not live and a listing record that is absent, undecodable or written by another process.
 // It also covers every read of a reader told to ignore the record.
@@ -160,7 +160,7 @@ func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyeng
 			if err != nil {
 				return nil, nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
 			}
-			listed[i].DriverLockHeld = held
+			listed[i].DriverLockHeld, listed[i].DriverLockUnread = held, false
 		}
 		return listed, &listing, nil
 	}

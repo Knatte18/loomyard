@@ -281,6 +281,7 @@ type runActs struct {
 // A run stays in the call, with a Warn, when one of these does not read:
 // its status, locks, status time, cancel, child recipe, worktree path or hand-over mark.
 // Its view then carries in Unread the error, which names the file, beside what was read before it.
+// It also carries what its driver locks read as, and which of them does not read, whichever read failed.
 // Nothing is done to its pair.
 // It carries whether a driver of the run waits out a network failure, or died while it did;
 // a wait that does not read leaves the run not waiting, with one Warn per episode.
@@ -391,13 +392,11 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 // readRunMarks records on view the locks, the status time and the marks of its run, whose pair is pair.
 // The dobby must know each of them before it acts on the run.
 // The first that does not read is returned as an error naming its file.
+// The driver locks are recorded whichever read fails.
 // readOnly leaves a stale hand-over mark in place.
 func readRunMarks(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readOnly bool) error {
 	slug := view.Slug
-	reads := []struct {
-		path string
-		read func(path string) error
-	}{
+	err := readInOrder([]markRead{
 		// The loop lock is read before the status time, so a free lock means that time holds the loop's last write.
 		{shedrun.LoopLock(prime, slug), func(path string) (err error) { view.LoopLockHeld, err = lock.Held(path); return }},
 		{shedrun.StatusFile(prime, slug), func(path string) (err error) { view.StatusModified, err = modTimeOf(path); return }},
@@ -406,13 +405,12 @@ func readRunMarks(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readO
 			view.CancelMarker = reading.Present
 			return err
 		}},
-		{shedrun.DriverLock(prime, slug), func(path string) (err error) { view.DriverLockHeld, err = lock.Held(path); return }},
-		{shedrun.DriverLock(pair, shedrun.SelfRunID), func(path string) (err error) {
-			if view.Run == runfsm.Parked {
-				view.ChildDriverLockHeld, err = lock.Held(path)
-			}
-			return
-		}},
+	})
+	// A parked run's slot rests on the driver locks, so they are read after a failed read too.
+	if err := cmp.Or(err, readDriverLocks(view, prime, pair)); err != nil {
+		return err
+	}
+	return readInOrder([]markRead{
 		{shedrun.ChildRecipeFile(prime, slug), func(string) error {
 			recipe, err := shedrun.ReadChildRecipe(prime, slug)
 			view.Motif = recipe == shedrun.RecipeMotif
@@ -420,13 +418,41 @@ func readRunMarks(view *dobbyengine.RunView, prime, pair *lymcwd.Location, readO
 		}},
 		{pair.WorktreePath(), func(path string) (err error) { view.PairPresent, err = markerExists(path); return }},
 		{fabriclayout.HandOverMarkPath(prime.HubPath, slug), func(string) error { return readHandOverMark(view, prime, pair, readOnly) }},
-	}
+	})
+}
+
+// markRead is one read of a run's file or lock at path.
+type markRead struct {
+	path string
+	read func(path string) error
+}
+
+// readInOrder makes each of reads up to the first that fails, whose error it returns naming the path.
+func readInOrder(reads []markRead) error {
 	for _, r := range reads {
 		if err := r.read(r.path); err != nil {
 			return fmt.Errorf("read %s: %w", r.path, err)
 		}
 	}
 	return nil
+}
+
+// readDriverLocks records on view whether the driver lock of its run is held, and that of the child in pair when parked.
+// A lock that does not read is recorded as unread, and the first such error is returned, naming the lock.
+func readDriverLocks(view *dobbyengine.RunView, prime, pair *lymcwd.Location) error {
+	held := func(path string) (bool, bool, error) {
+		held, err := lock.Held(path)
+		if err != nil {
+			return false, true, fmt.Errorf("read %s: %w", path, err)
+		}
+		return held, false, nil
+	}
+	var err, childErr error
+	view.DriverLockHeld, view.DriverLockUnread, err = held(shedrun.DriverLock(prime, view.Slug))
+	if view.Run == runfsm.Parked {
+		view.ChildDriverLockHeld, view.ChildDriverLockUnread, childErr = held(shedrun.DriverLock(pair, shedrun.SelfRunID))
+	}
+	return cmp.Or(err, childErr)
 }
 
 // readHandOverMark records on view whether this machine's hand-over mark of its run, whose pair is pair, still holds.

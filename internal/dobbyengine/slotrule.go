@@ -139,7 +139,7 @@ func resumedByLock(facts SlotFacts) (resumed bool, next SlotRead) {
 func slotsTaken(runs []RunView, record State, inFlight func(slug string) bool) int {
 	count := 0
 	for _, run := range runs {
-		// Every fact of a listed run is read, so the rule asks for none.
+		// No fact of a listed run is pending, so the rule asks for none.
 		if takes, _ := TakesSlot(slotFactsOf(run, record.Runs[run.Slug].OwnedElsewhere, inFlight(run.Slug))); takes {
 			count++
 		}
@@ -158,7 +158,15 @@ func slotFactsOf(run RunView, ownedElsewhere, inFlight bool) SlotFacts {
 		OwnedElsewhere:      SlotFactOf(ownedElsewhere),
 		Parked:              SlotFactOf(parked(run)),
 		DependencyPending:   run.DependencyPending,
-		DriverLockHeld:      SlotFactOf(run.DriverLockHeld),
-		ChildDriverLockHeld: SlotFactOf(run.ChildDriverLockHeld),
+		DriverLockHeld:      lockFact(run.DriverLockHeld, run.DriverLockUnread),
+		ChildDriverLockHeld: lockFact(run.ChildDriverLockHeld, run.ChildDriverLockUnread),
 	}
+}
+
+// lockFact returns the fact of a lock that read as held, or that did not read when unread is set.
+func lockFact(held, unread bool) SlotFact {
+	if unread {
+		return SlotFactUnread
+	}
+	return SlotFactOf(held)
 }

@@ -187,8 +187,8 @@
 //     nor a review, which also starts ahead of all others past both caps.
 //   - A run whose entry ended takes none either, whatever batten's state says.
 //   - A parked run takes none while a dependency is pending, and then one only while a resume of it is in flight
-//     or its batten or child driver lock is held.
-//   - A run of another dobby is read from outside it, where only a held batten or child driver lock shows a resume.
+//     or its batten or child driver lock is held or does not read.
+//   - Another dobby's run is read from outside, where only a batten or child driver lock held or unread counts as a resume.
 //
 // The parked runs:
 //

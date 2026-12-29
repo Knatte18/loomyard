@@ -616,7 +616,7 @@ func (d *daemon) hubCapHolds(hub HubSlots, running int, now time.Time) bool {
 }
 
 // runsInFlight counts the runs this dobby drives that take a slot, including first passes that left no run yet.
-// A run that does not read takes the slot it would take if it did.
+// A run that does not read is judged for a slot by what did read of it.
 func (d *daemon) runsInFlight(current State) int {
 	known := d.knownRuns()
 	listed := make(map[string]bool, len(known))

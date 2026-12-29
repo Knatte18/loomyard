@@ -41,7 +41,7 @@ const (
 type RunView struct {
 	Slug string
 	// Unread is why a record of the run does not read, naming its file, and empty for a run that reads.
-	// The other fields of an unread run hold only what was read before that record.
+	// The other fields of an unread run hold only what was read before that record, and what its driver locks read as.
 	Unread string `json:",omitempty"`
 	// SetAside is why no pass may act on the run this tick though it is at work, and empty for any other run.
 	// The run could not be judged, and Run and Verdict are then empty, or its code tip did not settle.
@@ -69,12 +69,16 @@ type RunView struct {
 	Verdict runfsm.Verdict
 	// DriverLockHeld reports whether the run's driver lock is held, which a pass in flight does.
 	DriverLockHeld bool
+	// DriverLockUnread reports whether that lock did not read; DriverLockHeld is then false.
+	DriverLockUnread bool `json:",omitempty"`
 	// LoopLockHeld reports whether the liveness lock of the run's detached shed loop is held.
 	// Such a loop outlives the pass that started it and writes batten's status file at each step.
 	LoopLockHeld bool
 	// ChildDriverLockHeld reports whether the driver lock of the run's child in its task worktree is held.
 	// It is read for a parked run only.
 	ChildDriverLockHeld bool
+	// ChildDriverLockUnread reports whether that lock did not read; ChildDriverLockHeld is then false.
+	ChildDriverLockUnread bool `json:",omitempty"`
 	// ChildDriving reports whether the child of a running run is driving:
 	// its status reads running, and its Go driver lock or its run lock is held or its loop waiter's beat is live.
 	// No parent lock record names its run, and the run's batten-watched marker is as a pass would leave it.
