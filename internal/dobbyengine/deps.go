@@ -88,6 +88,12 @@ type Deps struct {
 	ProbeInterval time.Duration
 	// TickStarts runs first in each tick, so a seam can drop what it read for the last tick; nil does nothing.
 	TickStarts func()
+	// CreelAnswers reports whether the hub's creel daemon answers.
+	// It is set on every dobby, and StartCreel with it.
+	// A nil CreelAnswers looks after no daemon.
+	CreelAnswers func() (bool, error)
+	// StartCreel starts the hub's creel daemon without waiting for it.
+	StartCreel func() error
 	// Tick is an extra per-tick hook that runs after the scheduling steps.
 	// It reports whether anything it drives is in flight for the loop's backoff; a nil Tick does nothing.
 	Tick func(ctx context.Context, in TickInput) (inFlight bool, err error)

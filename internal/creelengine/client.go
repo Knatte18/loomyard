@@ -18,6 +18,9 @@ import (
 const (
 	// ConnectAttempts caps the connects a client makes after it started the daemon.
 	ConnectAttempts = 6
+	// WithheldConnectAttempts caps the connects a client makes when it may not start the daemon.
+	// Their waits add up to more than a minute, so a daemon that is looked after once a minute is back within them.
+	WithheldConnectAttempts = 12
 	// MaxReconnects caps how often a waiting call reconnects after its connection dropped.
 	MaxReconnects = 4
 
@@ -55,10 +58,15 @@ type Client struct {
 // claim states who the caller says it is.
 // spawn starts the daemon when none answers.
 // It returns the pid it started, with the signal of that daemon's exit; a nil spawn starts nothing.
+// A spawn that returns ErrStartWithheld starts nothing either,
+// and the client then waits a bounded time for a daemon another process starts.
 // A connect that gives up after a spawn reports the daemon log's lines for that daemon.
 func NewClient(geom Geometry, claim Claim, spawn func() (Spawn, error), clock Clock) *Client {
 	return &Client{geom: geom, claim: claim, spawn: spawn, clock: clock}
 }
+
+// ErrStartWithheld is what a spawn returns in a process that may not start a daemon, such as one inside a tent.
+var ErrStartWithheld = errors.New("creel: this process runs inside a tent, so it starts no daemon")
 
 // ErrAckUnsent marks a failed write of the acknowledgement line: the daemon never got it and journaled nothing.
 // A failure after that write, such as a refused or lost confirmation, never matches it.
@@ -99,7 +107,8 @@ func IsDaemonRefusal(err error) bool { return errors.Is(err, ErrDaemonRefusal) }
 // if the client has a spawn function.
 // If that daemon exits before answering, the wait ends after one last connect,
 // unless the exit was a lost start race, since the daemon that won may not answer yet.
-func (c *Client) connect() (net.Conn, error) {
+// A client whose spawn is withheld connects up to `WithheldConnectAttempts` times instead, or until timer fires.
+func (c *Client) connect(timer <-chan time.Time) (net.Conn, error) {
 	conn, err := DialSocket(c.geom.SocketPath)
 	if err == nil {
 		return conn, nil
@@ -107,8 +116,11 @@ func (c *Client) connect() (net.Conn, error) {
 	if c.spawn == nil {
 		return nil, &connLostError{fmt.Errorf("creel: no daemon answers on %s: %w", c.geom.SocketPath, err)}
 	}
-	logger.Info("creel: no daemon answers, starting one", "socket", c.geom.SocketPath)
+	logger.Info("creel: no daemon answers", "socket", c.geom.SocketPath)
 	spawned, spawnErr := c.spawn()
+	if errors.Is(spawnErr, ErrStartWithheld) {
+		return c.awaitDaemon(timer)
+	}
 	if spawnErr != nil {
 		return nil, fmt.Errorf("creel: start the daemon for %s: %w", c.geom.SocketPath, spawnErr)
 	}
@@ -142,6 +154,38 @@ func (c *Client) connect() (net.Conn, error) {
 	return nil, c.gaveUp(spawned.PID, connects, err)
 }
 
+// awaitDaemon returns a connection to a daemon that another process starts.
+// It connects up to `WithheldConnectAttempts` times, with a growing wait before each, and ends early when timer fires.
+// Its error matches ErrStartWithheld and names the way forward.
+func (c *Client) awaitDaemon(timer <-chan time.Time) (net.Conn, error) {
+	started := c.clock.Now()
+	wait := connectWaitBase
+	for range WithheldConnectAttempts {
+		select {
+		case <-timer:
+			return nil, c.withheld(started)
+		case <-c.clock.After(wait):
+		}
+		if conn, err := DialSocket(c.geom.SocketPath); err == nil {
+			return conn, nil
+		}
+		wait = min(wait*2, connectWaitCeiling)
+	}
+	return nil, &connLostError{c.withheld(started)}
+}
+
+// withheld builds the error for a client that may not start the daemon and has waited for one since started.
+func (c *Client) withheld(started time.Time) error {
+	return fmt.Errorf("%w, and none answered on %s within %s; way forward: a dobby outside the tent starts it, so run the command again in a minute; when it still fails, ask the operator to run `lym creel inbox` in a worktree of the hub outside the tent and to read the daemon log %s",
+		ErrStartWithheld, c.geom.SocketPath, c.clock.Now().Sub(started).Round(time.Second), c.geom.DaemonLogPath)
+}
+
+// storedUnanswered builds the error for a client that may not start the daemon and lost the one that stored request id.
+func (c *Client) storedUnanswered(id int64) error {
+	return fmt.Errorf("%w, and none came back on %s; request #%d is stored, so do not send it again; way forward: once a dobby outside the tent has started the daemon, run `lym creel log --id %d` to see its outcome; when none starts, ask the operator to run `lym creel inbox` in a worktree of the hub outside the tent and to read the daemon log %s",
+		ErrStartWithheld, c.geom.SocketPath, id, id, c.geom.DaemonLogPath)
+}
+
 // gaveUp builds the error for a client whose spawned daemon never answered, after the given number of connects.
 func (c *Client) gaveUp(pid, connects int, err error) error {
 	return &connLostError{fmt.Errorf("creel: no daemon answers on %s after starting one and %d connects: %w; daemon log %s: %s",
@@ -161,6 +205,9 @@ type waitState struct {
 // One that carries a code also matches that code's sentinel under errors.Is.
 // The timeout is measured on the client's clock over the whole request, waiting or not;
 // zero means none, and its expiry returns ErrWaitTimeout.
+// Before the client has reached a daemon it may not start, an expiry returns an error that matches ErrStartWithheld.
+// A waiting call also fails with such an error when it loses its daemon, may not start one and sees none come back.
+// The error then names the request the daemon stored.
 // A waiting call resumes the same wait after a dropped connection, up to `MaxReconnects` reconnects.
 // A hook-wait resumes only until a ring reaches handle;
 // a connection lost after that ends the call, since the mail the ring carried may already be journaled.
@@ -182,7 +229,7 @@ func (c *Client) CallWatching(req Request, timeout time.Duration, handle func(Re
 	current := req
 	established := false
 	for reconnects := 0; ; reconnects++ {
-		conn, err := c.connect()
+		conn, err := c.connect(timer)
 		if err == nil {
 			established = true
 			var resp Response
@@ -191,6 +238,16 @@ func (c *Client) CallWatching(req Request, timeout time.Duration, handle func(Re
 			}
 		}
 		var lost *connLostError
+		// One connect has waited its whole bound for a daemon, so no further reconnect follows.
+		if established && errors.Is(err, ErrStartWithheld) {
+			if !errors.As(err, &lost) {
+				return Response{}, ErrWaitTimeout
+			}
+			if state.id != 0 {
+				return Response{}, c.storedUnanswered(state.id)
+			}
+			return Response{}, err
+		}
 		if !errors.As(err, &lost) || !established || !req.Wait {
 			return Response{}, err
 		}

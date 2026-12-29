@@ -77,6 +77,10 @@ const (
 	ParentEnv = "LYM_PARENT"
 	// LymBinEnv is the env key that holds the absolute path of the lym binary, not its directory.
 	LymBinEnv = "LYM_BIN"
+	// TentEnv is the env key that, with any value but an empty one, says the process runs inside a tent.
+	// Whoever starts the process there sets it.
+	// The process can set or clear it itself, so it may only take a right away and never give one.
+	TentEnv = "LYM_TENT"
 
 	sep = ":"
 )

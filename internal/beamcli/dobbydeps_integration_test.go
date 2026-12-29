@@ -91,6 +91,14 @@ func TestHubDobbyDeps_BeamAndPrimeSeams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hubDobbyDeps(prime) = %v; want nil", err)
 	}
+	for name, deps := range map[string]dobbyengine.Deps{"beam": beamDeps, "prime": primeDeps} {
+		if answers, err := deps.CreelAnswers(); answers || err != nil {
+			t.Errorf("%s CreelAnswers() with no daemon = %v, %v; want false, nil", name, answers, err)
+		}
+		if err := deps.StartCreel(); !errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {
+			t.Errorf("%s StartCreel() = %v; want ErrDaemonNotSpawnedUnderTest, which shows it reached the spawn", name, err)
+		}
+	}
 	if primeDeps.EndGoneSession != nil {
 		t.Errorf("prime EndGoneSession is set; want nil, since the prime's session is never ended this way")
 	}

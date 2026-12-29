@@ -5,6 +5,9 @@
 //
 // Operator verbs need a hub, so they work only from inside one.
 // The first verb of a hub starts its daemon detached; `daemon` is what that spawn runs.
+// A process that `agentname.TentEnv` marks as inside a tent starts no daemon, of its own hub or of another:
+// it waits a bounded time for one and then refuses with a way forward.
+// `HubDaemonAnswers` and `StartHubDaemon` serve a process outside that keeps the daemon there.
 // Every creel verb's stderr carries only creel's own lines.
 //
 // `PeerMail` carries the machine mail of the peer service to this machine's live hubs.

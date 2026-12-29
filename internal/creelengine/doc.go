@@ -22,7 +22,9 @@
 // # Daemon
 //
 // One daemon serves a hub,
-// and any verb that finds none down starts it detached with `lym creel daemon --hub-path <hub>`.
+// and any verb that finds none starts it detached with `lym creel daemon --hub-path <hub>`.
+// A client whose spawn returns ErrStartWithheld, as one inside a tent, starts none:
+// it connects again up to WithheldConnectAttempts times and then fails with a way forward.
 // Run returns ErrDaemonRunning when another daemon holds the single-instance lock on Geometry.LockPath.
 // The socket is creel.sock alone in the hub's directory <shortname>-<h> under the creel root of the host's lymtemp root;
 // <h> is the first eight hex digits of the hub path's hash, so two hubs sharing a shortname never meet.
@@ -45,9 +47,12 @@
 // Every response carries the hub path, and the client refuses a socket that answers for another hub.
 // A waiting verb gets a pending response with its id at once and its outcome as a later response.
 // A waiting call whose connection drops reconnects up to MaxReconnects times and resumes with wait-reply or wait-inject.
+// A client that may not start a daemon reconnects no further once one connect has waited its bound for a daemon;
+// its error matches ErrStartWithheld and names the stored request.
 // A read's response is acknowledged on the same connection,
 // and the daemon answers the acknowledgement with one confirming line once it is journaled.
-// A replaced binary ends the daemon after its sends in flight settle, and the next verb starts the new binary.
+// A replaced binary ends the daemon after its sends in flight settle.
+// The next verb outside a tent starts the new binary, unless a dobby did so first.
 // The config is the hub-wide creel.yaml.
 // creel.trusted_hubs lists repository names, owner/repo, never shortnames.
 //
@@ -288,6 +293,8 @@
 //
 // The Go client's timeout bounds every request, waiting or not; zero means no timeout.
 // Expiry returns `ErrWaitTimeout`.
+// The exception is a client that may not start a daemon and has reached none yet:
+// its error matches `ErrStartWithheld`.
 //
 // # Holds
 //

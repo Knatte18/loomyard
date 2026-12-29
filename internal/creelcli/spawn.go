@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
@@ -52,6 +54,36 @@ func openAppendCapped(path string) (*os.File, error) {
 		return nil, fmt.Errorf("open the daemon log: %w", err)
 	}
 	return file, nil
+}
+
+// startDaemon starts the daemon of the hub at hubPath, with its stderr appended to the log at logPath.
+// In a process that agentname.TentEnv marks as inside a tent it starts nothing and returns creelengine.ErrStartWithheld.
+func startDaemon(hubPath, logPath string) (creelengine.Spawn, error) {
+	if os.Getenv(agentname.TentEnv) != "" {
+		return creelengine.Spawn{}, creelengine.ErrStartWithheld
+	}
+	return seam.spawn(hubPath, logPath)
+}
+
+// HubDaemonAnswers reports whether the daemon of the location's hub answers on its socket.
+// location must lie inside a hub.
+func HubDaemonAnswers(location *lymcwd.Location) (bool, error) {
+	geometry, _, err := hubGeometry(location.HubPath)
+	if err != nil {
+		return false, err
+	}
+	return daemonAnswers(geometry.SocketPath), nil
+}
+
+// StartHubDaemon starts the daemon of the location's hub without waiting for it to answer.
+// location must lie inside a hub.
+func StartHubDaemon(location *lymcwd.Location) error {
+	geometry, _, err := hubGeometry(location.HubPath)
+	if err != nil {
+		return err
+	}
+	_, err = startDaemon(location.HubPath, geometry.DaemonLogPath)
+	return err
 }
 
 // spawnDaemon starts `<this binary> creel daemon --hub-path <hub>` detached from the hub directory.
