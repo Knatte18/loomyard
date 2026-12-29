@@ -324,6 +324,14 @@ func TestPRReview_Wait(t *testing.T) {
 			wantRecord: seed("h1"),
 		},
 		{
+			name: "AGateShellASignalEndedOnAPullRequestClosedWithNoFlagSaysSo", record: seed("h1"), scripts: statusScript(closed), head: "h2", noEntryPush: true,
+			setup: func(w *waitWorld) {
+				w.withGateCommand()
+				w.tree.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: -1, Log: "/logs/gate.log"}
+			},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"refused task head h2", "the pr-review gate's shell was ended by a signal; output: "},
+		},
+		{
 			name: "AGateFailureInAnEndedReviewHaltsAndMailsNothing", record: seed("h1", withReviewEnded), scripts: statusScript(open),
 			setup: func(w *waitWorld) {
 				failingGate(w)

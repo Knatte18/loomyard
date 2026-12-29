@@ -52,7 +52,7 @@ const (
 	StatusPassed Status = "passed"
 	// StatusSkipped means the record already held a pass that stands for this call, so nothing ran.
 	StatusSkipped Status = "skipped"
-	// StatusFailed means the command exited non-zero or its shell could not start.
+	// StatusFailed means the command exited non-zero, a signal ended its shell, or its shell could not start.
 	StatusFailed Status = "failed"
 	// StatusDirty means the worktree had uncommitted changes, so nothing ran.
 	StatusDirty Status = "dirty"
@@ -116,7 +116,7 @@ type Result struct {
 	Status Status
 	// Dirty lists the dirty paths of a StatusDirty result.
 	Dirty []string
-	// ExitCode is the command's exit code, -1 when its shell could not start.
+	// ExitCode is the command's exit code, -1 when its shell could not start or a signal ended it.
 	ExitCode int
 	// Tree is HEAD's tree SHA, empty for a dirty result.
 	Tree string
@@ -439,8 +439,8 @@ func DirtyPaths(worktree string) ([]string, error) {
 // So does a pass whose log says it is not carried, such as one that skipped tests for a missing program.
 // Recording it replaces command's entry and drops every other entry naming a different tree, except site.BaseCommand's.
 //
-// A non-zero exit, or a shell that could not start, returns StatusFailed.
-// After a non-zero exit, TimedOut or else Cause is set when the log holds such a line, a timeout ahead of any cause.
+// A non-zero exit, a shell a signal ended, or a shell that could not start returns StatusFailed.
+// After a non-zero exit or a signal, a timeout line in the log sets TimedOut, or else a cause line sets Cause.
 // Detail then names the tier and its timeout, or the cause and what the line names.
 // The budget fields carry what the log's budget line states, whatever else marks the result.
 //
