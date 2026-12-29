@@ -210,7 +210,6 @@ Millhouse was inspired by:
 
 LoomYard has since picked up more ideas:
 
-- **Checking bug fixes**, from Matt Pocock's skills: the new test must fail without the fix.
 - **Spotting parameters that are easy to mix up**, in C# reviews,
   from [energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer) (Dag Brattli).
 - **The hub view**, from GitHub Actions, GitLab, LangSmith and Temporal
