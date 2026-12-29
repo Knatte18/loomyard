@@ -557,7 +557,6 @@ type vocabScanAllowlistEntry struct {
 
 // vocabScanAllowlist is the closed list of paths the extended bare weft/warp scan skips.
 var vocabScanAllowlist = []vocabScanAllowlistEntry{
-	{"docs/benchmarks/", "measurement reports record one run and are not rewritten"},
 	{"docs/research/", "measurement reports record one run and are not rewritten"},
 	{"docs/architecture/glossary.md", "a weaving glossary names the weaving terms themselves"},
 	{"docs/reference/weaving-glossary.md", "a weaving glossary names the weaving terms themselves"},
