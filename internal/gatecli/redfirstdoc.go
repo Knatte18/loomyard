@@ -29,6 +29,16 @@
 // The envelope of a red call lists the languages it did not judge under `unjudged`, each with its reason.
 // A hub of one language always runs that language.
 //
+// Under the dotnet, python and typescript scopers the tests run in a checkout of the base.
+// It holds the commit's files alone, so a file git ignores, such as a local settings file, is not there.
+// The tests that fail there therefore run once more, in a checkout of the base with every change of the working tree.
+// A test is red only when it passes in that second run.
+// Under the python and typescript scopers, each tier that found it failing must also run it there.
+// The dotnet scoper passes none of a project's tests when its run names a failure and is then cut short.
+// A timeout and a crash cut a run short.
+// One that does not pass there is unjudged, and the reason names files and directories git ignores in the worktree.
+// When another test is red, the envelope lists that reason under `unjudged`.
+//
 // Under the dotnet scoper the changed tests are the test methods the diff adds or changes.
 // Each belongs to the `.csproj` nearest above its file.
 // A changed method of an abstract class cannot be selected by name and is not run;
@@ -74,7 +84,8 @@
 // Bound: a test file vitest records neither as a test case nor as a failing suite reads unjudged.
 //
 // The exit code is the contract:
-//   - 0 when a changed test failed on the base.
+//   - 0 when a changed test failed on the base
+//     and, under the dotnet, python and typescript scopers, passed there with every change in place.
 //     The envelope lists the red tests as `<package>.<Name>` under the go scoper.
 //     Under the dotnet scoper it lists them as `<Class>.<Method>`, under the python scoper by node id,
 //     and under the typescript scoper by file.
@@ -84,7 +95,8 @@
 //     or, when the bug has no seam a test can reach, to record a decision whose title opens `gateslot.NoTestSeamTitle`.
 //   - `gateslot.RedFirstUnjudgedExit` when the tests are of a language that is unjudged,
 //     or when a C# change's tests cannot be selected or run.
-//     So it is when a Python or TypeScript change's tests cannot be run or one ran in no tier.
+//     So it is when a Python or TypeScript change's tests cannot be run or one ran in no tier,
+//     or when no test that failed in a checkout of the base passes there with every change in place.
 //     A red-first gate passes that exit.
 //   - 1 for a refusal, a failed build the checkout needs, or a run judging none of its tests, such as a timeout or a crash.
 //   - 128 plus the signal number after a terminating signal.

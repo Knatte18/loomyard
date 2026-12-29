@@ -117,7 +117,10 @@ or when the hub declares no build step, in which case it names the build to decl
 Bound:
 
 - The base runs with the head's dependencies.
-- A test file that fails to import on the base counts red, and stops the other files' named tests from running.
+- A named test's file that fails to import on the base counts red, and stops the other files' named tests from running.
+- The checkout lacks every file git ignores, such as a local settings file.
+  A test that fails on the base runs once more there with every change in place,
+  and reads unjudged, not red, when it does not pass.
 - A change only to a fixture or helper names no test, so red-first finds none.
 - A unittest case whose base has another name than `*TestCase` is seen only when its own name opens with `Test`.
 - A `Test*` class that inherits its constructor is still named to pytest, which skips the class,
@@ -175,13 +178,16 @@ lym fetches them from the URLs the lock names; the farm never reaches PyPI.
 These keep a Python tier run on this machine, naming the reason on stderr:
 
 - no readable `uv.lock` in the tier's folder or above it, or one of another `version` than 1;
-- a package from a git source or a URL, or one with no wheel that fits the farm, such as an sdist-only package;
+- a package the install reaches from a git source or a URL,
+  from a local folder of wheels, such as one `find-links` names, or from a path outside the worktree;
+- a package the install reaches with no wheel that fits the farm, such as an sdist-only package;
 - a tier or build command with `uv sync` or `uv run`, when the lock reaches a registry package.
   Use the [build step above](#the-virtual-environment-and-the-build-step)
   with `.venv/bin/python -m pytest` or `uv run --no-sync pytest`;
   `uv run --no-project` may go to the farm too;
 - no readable toolchain, as in a worktree or anchor with no `.venv` or with a CPython uv does not manage;
-- a `.venv` of another CPython patch or uv version than the anchor's:
+  the line names the build command that makes the `.venv`;
+- a `.venv` of another CPython patch or uv version than the anchor's, when the farm does not hold that one:
   remake the worktree's `.venv` as the anchor's, or rebuild the anchor's to move the hub.
 
 Bound: a `uv sync` or `uv run` inside a script the command calls is not seen, so that run fails on the farm.

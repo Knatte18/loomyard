@@ -74,7 +74,7 @@ func readFarmData(location *lymcwd.Location, tier string, entries []string) (far
 		return farmcaller.DataDirs{}, fmt.Errorf("find the home directory %s counts from: %w", key, err)
 	}
 	staysHome := func(name string) bool {
-		_, secret := secrets.Match(name)
+		_, secret := secrets.MatchUncommitted(name)
 		return secret
 	}
 	data, err := farmcaller.ReadDataDirs(home, gateslot.FarmDataBelowHome(entries), staysHome)

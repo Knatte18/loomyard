@@ -30,7 +30,16 @@ func (c checkoutRedFirstCall) runPython(ctx context.Context) redFirstReport {
 	if len(tests) == 0 {
 		return redFirstNoTest(c.base)
 	}
-	return c.run(ctx, pythonLabels(tests), checkoutLanguage{
+	return c.run(ctx, pythonLabels(tests), func(labels []string) checkoutLanguage {
+		return pythonCheckoutLanguage(slices.DeleteFunc(slices.Clone(tests), func(test pythonimpact.ChangedTest) bool {
+			return !slices.Contains(labels, test.Node())
+		}))
+	})
+}
+
+// pythonCheckoutLanguage returns the parts of a checkout run that runs tests by node id.
+func pythonCheckoutLanguage(tests []pythonimpact.ChangedTest) checkoutLanguage {
+	return checkoutLanguage{
 		testSide:      pythonimpact.Reader{}.TestSide,
 		packagesDir:   pythonimpact.VenvDirName,
 		packagesAbout: "virtual environment",
@@ -52,13 +61,13 @@ func (c checkoutRedFirstCall) runPython(ctx context.Context) redFirstReport {
 		judge: func(_ gateslot.Tier, exitCode int, results junitResults) checkoutVerdict {
 			return judgePythonRedFirst(exitCode, results, tests)
 		},
-	})
+	}
 }
 
 // judgePythonRedFirst judges the changed tests on the base from one run's exit code and results.
 // A test is red when a failed or errored test case names it, or when a collection error names its file.
 // With none red, a run that exited 0 is green, and any other judged none of the tests.
-// A green verdict lists the changed tests a test case of the run names that was not skipped.
+// A red or green verdict lists the changed tests a test case of the run names that was not skipped.
 func judgePythonRedFirst(exitCode int, results junitResults, tests []pythonimpact.ChangedTest) checkoutVerdict {
 	var red []pythonimpact.ChangedTest
 	for _, test := range tests {
@@ -66,13 +75,13 @@ func judgePythonRedFirst(exitCode int, results junitResults, tests []pythonimpac
 			red = append(red, test)
 		}
 	}
+	ran := slices.DeleteFunc(slices.Clone(tests), func(test pythonimpact.ChangedTest) bool {
+		return !slices.ContainsFunc(results.nodes, func(node string) bool { return junitNamesTest(node, test) })
+	})
 	switch {
 	case len(red) > 0:
-		return checkoutVerdict{outcome: redFirstRed, red: pythonLabels(red)}
+		return checkoutVerdict{outcome: redFirstRed, red: pythonLabels(red), ran: pythonLabels(ran)}
 	case exitCode == 0:
-		ran := slices.DeleteFunc(slices.Clone(tests), func(test pythonimpact.ChangedTest) bool {
-			return !slices.ContainsFunc(results.nodes, func(node string) bool { return junitNamesTest(node, test) })
-		})
 		return checkoutVerdict{outcome: redFirstGreen, ran: pythonLabels(ran)}
 	}
 	return checkoutVerdict{outcome: redFirstUnjudged}

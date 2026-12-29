@@ -40,17 +40,21 @@ type typescriptTierRuns struct {
 	fixture typescriptCallFixture
 	// recording is the file under testdata/junit every run writes unchanged; empty writes none.
 	recording string
-	// exit is the exit code of every run.
+	// changeRecording takes the place of recording in the checkout that holds every change, where the run exits 0.
+	changeRecording string
+	// exit is the exit code of every run on the base.
 	exit int
+	// failsWithTheChange ends a run in the checkout that holds every change as one on the base ends.
+	failsWithTheChange bool
 	// wantTargets are the targets every run takes.
 	wantTargets []string
-	// tiers are the tiers run so far, in order.
-	tiers []int
+	// tiers are the tiers run on the base so far, in order, and changeTiers those run with every change.
+	tiers, changeTiers []int
 	// packagesUnder is the directory that holds the installed packages; empty for the worktree root.
 	packagesUnder string
 }
 
-// run records the tier the request asks for and returns the exit code every run has.
+// run records the tier the request asks for and returns the run's exit code.
 // It writes the recording to the request's JUnit file when there is one, and a line to out.
 func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testRequest) int {
 	r.t.Helper()
@@ -59,14 +63,26 @@ func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testR
 		r.t.Errorf("tier run request = tiers %v, noCarry %v; want one tier and no carry", request.tiers, request.noCarry)
 		return 1
 	}
-	r.tiers = append(r.tiers, request.tiers[0])
+	wantFiles := r.fixture.checkoutFiles()
+	module, err := os.ReadFile(filepath.Join(checkout, "web", "src", "halve.ts"))
+	if err != nil {
+		r.t.Error(err)
+	}
+	withTheChange := string(module) == "head halve\n"
+	if withTheChange {
+		wantFiles["web/src/halve.ts"] = "head halve\n"
+		r.changeTiers = append(r.changeTiers, request.tiers[0])
+	} else {
+		r.tiers = append(r.tiers, request.tiers[0])
+	}
+	passes := withTheChange && !r.failsWithTheChange
 	if !slices.Equal(request.targets, r.wantTargets) {
 		r.t.Errorf("tier run targets = %v; want %v", request.targets, r.wantTargets)
 	}
 	if inside, err := filepath.Rel(checkout, request.junitFile); err == nil && !strings.HasPrefix(inside, "..") {
 		r.t.Errorf("tier run JUnit file %s lies inside the checkout %s; want it outside", request.junitFile, checkout)
 	}
-	for rel, want := range r.fixture.checkoutFiles() {
+	for rel, want := range wantFiles {
 		if rel == typescriptInstallMarker {
 			rel = path.Join(r.packagesUnder, rel)
 		}
@@ -74,8 +90,12 @@ func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testR
 			r.t.Errorf("checkout %s = %q, %v; want %q", rel, got, err, want)
 		}
 	}
-	if r.recording != "" {
-		data, err := os.ReadFile(filepath.Join("testdata", "junit", r.recording))
+	recording := r.recording
+	if passes {
+		recording = r.changeRecording
+	}
+	if recording != "" {
+		data, err := os.ReadFile(filepath.Join("testdata", "junit", recording))
 		if err != nil {
 			r.t.Fatal(err)
 		}
@@ -84,6 +104,9 @@ func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testR
 		}
 	}
 	_, _ = io.WriteString(out, "vitest ran\n")
+	if passes {
+		return 0
+	}
 	return r.exit
 }
 
@@ -115,21 +138,32 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 		secondBuild   string
 		// recording is the file every tier run writes; empty writes none.
 		recording string
-		tierExit  int
+		// changeRecording is the file every tier run with every change writes.
+		changeRecording string
+		tierExit        int
+		// failsWithTheChange makes the runs in the checkout that holds every change fail as those on the base.
+		failsWithTheChange bool
 		// wantTargets are the targets the tier run takes; nil takes the test file relative to web.
 		wantTargets []string
-		// wantRuns are the tiers the call runs, in order; none means the call runs no tier.
+		// wantRuns are the tiers the call runs on the base, in order; none means the call runs no tier.
+		// The same tiers run again with every change when the test file is red on the base.
 		wantRuns     []int
 		wantExit     int
 		wantContains []string
 	}{
 		{
 			name: "ATestFileThatFailsOnTheBaseExitsZeroNamingIt", fixture: failing, recording: "vitest-failed.xml", tierExit: 1,
-			wantRuns: []int{0}, wantExit: 0, wantContains: []string{`"ok":true`, `"red_tests":["web/src/failing.test.ts"]`},
+			changeRecording: "vitest-failed-fixed.xml",
+			wantRuns:        []int{0}, wantExit: 0, wantContains: []string{`"ok":true`, `"red_tests":["web/src/failing.test.ts"]`},
+		},
+		{
+			name: "ATestFileThatFailsWithTheChangeTooCannotBeJudged", fixture: failing, recording: "vitest-failed.xml", tierExit: 1, failsWithTheChange: true,
+			wantRuns: []int{0}, wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"web/src/failing.test.ts failed on the base"},
 		},
 		{
 			name: "ATestFileThatFailsToLoadOnTheBaseExitsZero", fixture: broken, recording: "vitest-load-error.xml", tierExit: 1,
-			wantRuns: []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/broken.test.ts"]`},
+			changeRecording: "vitest-load-error-fixed.xml",
+			wantRuns:        []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/broken.test.ts"]`},
 		},
 		{
 			name: "ATestFileThatPassesOnTheBaseExitsWithTheGreenCode", fixture: passing, recording: "vitest-passed.xml",
@@ -152,7 +186,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 		},
 		{
 			name: "AWorktreeWithNoNodeModulesBuildsThemThereAndLinksThem", fixture: failing, uninstalled: true, build: makesPackages,
-			recording: "vitest-failed.xml", tierExit: 1,
+			recording: "vitest-failed.xml", changeRecording: "vitest-failed-fixed.xml", tierExit: 1,
 			wantRuns: []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/failing.test.ts"]`},
 		},
 		{
@@ -169,7 +203,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 		},
 		{
 			name: "ATierWithNoChangedTestFileRunsNoBuildOfItsOwn", fixture: failing, uninstalled: true, packagesUnder: "web", secondBuild: "exit 5",
-			recording: "vitest-failed.xml", tierExit: 1,
+			recording: "vitest-failed.xml", changeRecording: "vitest-failed-fixed.xml", tierExit: 1,
 			wantRuns: []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/failing.test.ts"]`},
 		},
 		{
@@ -235,7 +269,10 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 				plankit.WriteTree(t, prime, map[string]string{path.Join(tt.packagesUnder, typescriptInstallMarker): typescriptInstalled})
 			}
 
-			runs := &typescriptTierRuns{t: t, fixture: tt.fixture, recording: tt.recording, exit: tt.tierExit, wantTargets: wantTargets, packagesUnder: tt.packagesUnder}
+			runs := &typescriptTierRuns{
+				t: t, fixture: tt.fixture, recording: tt.recording, changeRecording: tt.changeRecording, exit: tt.tierExit,
+				failsWithTheChange: tt.failsWithTheChange, wantTargets: wantTargets, packagesUnder: tt.packagesUnder,
+			}
 			call := checkoutRedFirstCall{
 				redFirstDiff: redFirstDiff{
 					request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
@@ -252,6 +289,13 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			}
 			if diff := cmp.Diff(tt.wantRuns, runs.tiers); diff != "" {
 				t.Errorf("runTypeScript() tier runs mismatch (-want +got):\n%s", diff)
+			}
+			var wantChangeRuns []int
+			if tt.wantExit == 0 || tt.failsWithTheChange {
+				wantChangeRuns = tt.wantRuns
+			}
+			if diff := cmp.Diff(wantChangeRuns, runs.changeTiers); diff != "" {
+				t.Errorf("runTypeScript() tier runs with every change mismatch (-want +got):\n%s", diff)
 			}
 			for _, want := range tt.wantContains {
 				if !strings.Contains(out.String(), want) {

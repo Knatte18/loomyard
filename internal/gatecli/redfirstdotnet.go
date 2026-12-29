@@ -1,6 +1,7 @@
 // redfirstdotnet.go serves `lym gate red-first` for C# diffs.
 // It runs the C# test methods the diff adds or changes, by fully qualified name, in a checkout of the diff's base.
 // In that checkout the changed files of the tests' projects keep their working-tree text.
+// The tests that fail there run once more with every change in place.
 
 package gatecli
 
@@ -30,6 +31,9 @@ import (
 // The line reads `<file>.cs(<line>,<column>): error CS<number>: <text>`, often followed by ` [<project>]`.
 var csharpCompileError = regexp.MustCompile(`^\s*(.+?\.cs)\(\d+,\d+\): error (CS\d+: .*?)(?:\s+\[[^\]]*\])?\s*$`)
 
+// vstestAbortedRun is the text VSTest reports when a test host ends before its run does.
+const vstestAbortedRun = "The active test run was aborted"
+
 // projectTests are the changed tests of one test project.
 type projectTests struct {
 	// project is the worktree-relative slash path of the project's `.csproj`.
@@ -45,6 +49,7 @@ type projectTests struct {
 // It exits so too when a project's tier run discovered no test, as its filter selected none or a restore or build failed.
 // A run that started tests and judged none of them exits 1.
 // So does a refused one, whatever failed before the refusal.
+// It exits gateslot.RedFirstUnjudgedExit too when no test that failed on the base passes with every change in place.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
 func (c checkoutRedFirstCall) runDotnet(ctx context.Context) redFirstReport {
 	tests, err := c.changedDotnetTests()
@@ -66,7 +71,29 @@ func (c checkoutRedFirstCall) runDotnet(ctx context.Context) redFirstReport {
 	if reason != "" {
 		return redFirstCannotJudge(reason)
 	}
+	onBase := c.runDotnetProjects(ctx, tiers, groups)
+	return c.confirmRed(onBase, func(changed checkoutRedFirstCall, red []string) redFirstReport {
+		return changed.runDotnetProjects(ctx, tiers, projectTestsNamed(groups, red))
+	})
+}
 
+// projectTestsNamed returns groups with only the tests that labels name, and without a project that has none of them.
+func projectTestsNamed(groups []projectTests, labels []string) []projectTests {
+	var named []projectTests
+	for _, group := range groups {
+		tests := slices.DeleteFunc(slices.Clone(group.tests), func(test dotnetimpact.ChangedTest) bool {
+			return !slices.Contains(labels, test.Label())
+		})
+		if len(tests) > 0 {
+			named = append(named, projectTests{project: group.project, tests: tests})
+		}
+	}
+	return named
+}
+
+// runDotnetProjects runs the tests of groups through tiers, once per test project, in one checkout of the base.
+// groups holds at least one test.
+func (c checkoutRedFirstCall) runDotnetProjects(ctx context.Context, tiers []int, groups []projectTests) redFirstReport {
 	base, refusal := c.checkOutBase(func(rel string) bool {
 		project, reason := dotnetimpact.NearestProject(c.root, rel)
 		return reason == "" && slices.ContainsFunc(groups, func(group projectTests) bool { return group.project == project })
@@ -78,49 +105,84 @@ func (c checkoutRedFirstCall) runDotnet(ctx context.Context) redFirstReport {
 	checkout := base.checkout
 
 	stderr := c.stderr()
-	labels := dotnetLabels(selectable)
-	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; %d changed files of the test projects keep their working-tree text",
+	var labels []string
+	for _, group := range groups {
+		labels = append(labels, dotnetLabels(group.tests)...)
+	}
+	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; %d changed files keep their working-tree text",
 		redFirstVerb, strings.Join(labels, ", "), c.base, base.kept))
 
 	runCtx, caught, stop := catchTerminatingSignals(ctx)
 	defer stop()
-	var red, buildErrors, noTestRan []string
+	var red, ran, buildErrors, noTestRan []string
 	unjudgedCode := 0
 	for _, group := range groups {
-		var captured bytes.Buffer
-		sink := &lockedWriter{w: io.MultiWriter(&captured, stderr)}
-		run := c.request.run
-		run.tiers = tiers
-		run.targets = []string{filepath.Join(checkout, filepath.FromSlash(group.project))}
-		run.terms = filterTerms(group.tests)
-		run.checkoutRoot = checkout
-		run.noCarry = true
-		run.stderr = sink
-		code := c.runTiers(runCtx, sink, run)
+		code, captured := c.runTestProject(runCtx, tiers, group, checkout)
 		if caught.Load() != 0 {
 			return redFirstCancelled(exitAfterSignal(caught, 1))
 		}
-		verdict := judgeDotnetRedFirst(code, captured.String(), group.tests, filepath.Join(checkout, filepath.FromSlash(path.Dir(group.project))))
+		verdict := judgeDotnetRedFirst(code, captured, group.tests, filepath.Join(checkout, filepath.FromSlash(path.Dir(group.project))))
 		red = append(red, dotnetLabels(verdict.red)...)
 		if verdict.buildError != "" {
 			buildErrors = append(buildErrors, fmt.Sprintf("%s: %s", group.project, verdict.buildError))
-			printLine(sink, fmt.Sprintf("%s: the tests of %s do not build on the base, so they count as red: %s", redFirstVerb, group.project, verdict.buildError))
+			printLine(&lockedWriter{w: stderr}, c.buildErrorLine(group.project, verdict.buildError))
 		}
 		switch {
 		case verdict.noTestRan:
-			noTestRan = append(noTestRan, noTestRanReason(group.project, run.terms, code))
-		case verdict.outcome == redFirstUnjudged && unjudgedCode == 0:
+			noTestRan = append(noTestRan, noTestRanReason(group.project, filterTerms(group.tests), code))
+		case verdict.outcome == redFirstRed && dotnetRunCutShort(code, captured):
+			// A run cut short names the tests that failed, but not those that never ran.
+		case verdict.outcome != redFirstUnjudged:
+			ran = append(ran, dotnetLabels(group.tests)...)
+		case unjudgedCode == 0:
 			unjudgedCode = code
 		}
 	}
 	if len(red) == 0 && unjudgedCode == 0 && len(noTestRan) > 0 {
-		return redFirstCannotJudge(strings.Join(noTestRan, "; "))
+		report := redFirstCannotJudge(strings.Join(noTestRan, "; "))
+		report.passed = ran
+		return report
 	}
 	var extra map[string]any
 	if len(buildErrors) > 0 {
 		extra = map[string]any{"build_errors": buildErrors}
 	}
-	return redFirstJudged(c.base, labels, red, unjudgedCode, extra)
+	report := redFirstJudged(c.base, labels, red, unjudgedCode, extra)
+	report.passed = labelsWithout(ran, red)
+	return report
+}
+
+// runTestProject runs the tests of group through tiers in checkout.
+// It returns the run's exit code and output, which also goes to the verb's stderr.
+func (c checkoutRedFirstCall) runTestProject(ctx context.Context, tiers []int, group projectTests, checkout string) (int, string) {
+	var captured bytes.Buffer
+	sink := &lockedWriter{w: io.MultiWriter(&captured, c.stderr())}
+	run := c.request.run
+	run.tiers = tiers
+	run.targets = []string{filepath.Join(checkout, filepath.FromSlash(group.project))}
+	run.terms = filterTerms(group.tests)
+	run.checkoutRoot = checkout
+	run.noCarry = true
+	run.stderr = sink
+	code := c.runTiers(ctx, sink, run)
+	return code, captured.String()
+}
+
+// dotnetRunCutShort reports whether a tier run may have ended before all its tests ran.
+// exitCode is the run's exit code, and captured its output.
+func dotnetRunCutShort(exitCode int, captured string) bool {
+	_, timedOut := gateslot.FindTierTimeout(captured)
+	_, unjudged := gateslot.FindUnjudged(captured)
+	return timedOut || unjudged || crashSignalOf(exitCode) != "" || strings.Contains(captured, vstestAbortedRun)
+}
+
+// buildErrorLine returns the line that says what the compile error buildError of the tests of project means.
+func (c checkoutRedFirstCall) buildErrorLine(project, buildError string) string {
+	meaning := "do not build on the base, so they count as red"
+	if c.everyChange {
+		meaning = "do not build in a checkout with every change of the working tree either, so their failure on the base does not count"
+	}
+	return fmt.Sprintf("%s: the tests of %s %s: %s", redFirstVerb, project, meaning, buildError)
 }
 
 // noTestRanReason says why the tier run of project, which exited with exitCode, discovered no test.

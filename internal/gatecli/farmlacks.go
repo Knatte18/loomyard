@@ -3,6 +3,7 @@
 package gatecli
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -18,6 +19,18 @@ const farmLacksShown = 3
 // The farm's module cache is such a proxy.
 var unreadModule = regexp.MustCompile(`(\S+@\S+): reading file://\S+: no such file or directory`)
 
+// uncachedTarball matches the error of an offline npm whose cache lacks the package tarball at the URL it names.
+var uncachedTarball = regexp.MustCompile(`request to (\S+) failed: cache mode is 'only-if-cached'`)
+
+// missingCrate matches the errors of a cargo that finds no crate, or no version of it that fits.
+var missingCrate = regexp.MustCompile("(?:no matching package named|failed to select a version for the requirement|failed to load source for dependency) `([^`]+)`")
+
+// uncachedPackage matches the errors of an offline uv that finds no wheel of a package, or none of a pinned version.
+// The first group holds the package's name and the second the requirement, and a match sets one of them.
+// uv wraps its errors at the terminal's width, so the words may stand on two lines.
+var uncachedPackage = regexp.MustCompile(`(?:Because|and)[\s│]+(\S+)[\s│]+was[\s│]+not[\s│]+found[\s│]+in[\s│]+the[\s│]+cache` +
+	`|there[\s│]+is[\s│]+no[\s│]+version[\s│]+of[\s│]+(\S*[^\s,.])`)
+
 // restoreErrorProject matches the project file that closes an error line of a restore.
 var restoreErrorProject = regexp.MustCompile(`\s*\[[^\[\]]*\]$`)
 
@@ -25,6 +38,7 @@ var restoreErrorProject = regexp.MustCompile(`\s*\[[^\[\]]*\]$`)
 // The attempt must have failed with no failing test and no build failure of the code itself.
 // A build failure is the code's own when its lines name no lacked dependency.
 // A Go module version reads as `<path>@<version>`, and a NuGet package as the restore error that states it.
+// An npm package reads as its tarball's URL, and a crate or a Python package as its name or requirement.
 // It returns none for any other result.
 // Such an error of a run with a failing test, a timeout or a stop does not explain that run's failure.
 func farmLacks(result tierResult) []string {
@@ -44,7 +58,8 @@ func failedBesideLack(failure runFailure) bool {
 	return failure.build && len(failure.lines) > 0 && len(lackedDependencies(strings.Join(failure.lines, "\n"))) == 0
 }
 
-// lackedDependencies returns the dependencies that output names as lacked, each once, in the order first named.
+// lackedDependencies returns the dependencies that output names as lacked, each once.
+// Those of one tool are in the order first named.
 func lackedDependencies(output string) []string {
 	var lacks []string
 	note := func(lacked string) {
@@ -52,9 +67,14 @@ func lackedDependencies(output string) []string {
 			lacks = append(lacks, lacked)
 		}
 	}
+	for _, match := range uncachedPackage.FindAllStringSubmatch(output, -1) {
+		note(cmp.Or(match[1], match[2]))
+	}
 	for line := range strings.Lines(output) {
-		if match := unreadModule.FindStringSubmatch(line); match != nil {
-			note(match[1])
+		for _, lacking := range []*regexp.Regexp{unreadModule, uncachedTarball, missingCrate} {
+			if match := lacking.FindStringSubmatch(line); match != nil {
+				note(match[1])
+			}
 		}
 		for _, code := range nugetRestoreErrors {
 			if at := strings.Index(line, code); at >= 0 {
@@ -78,15 +98,16 @@ func describeFarmLacks(lacks []string) string {
 // markFarmLacks records in result, a farm attempt of the run labelled label, what the farm lacked for it.
 // Such a result judged no code, and a line among its causes says so.
 // It leaves any other result as it is.
+// So it does an attempt that already judged no code, unless its command failed unstopped and sent no whole results file.
 func markFarmLacks(result *tierResult, label string) {
+	if result.noVerdict != "" && !result.resultsMissing {
+		return
+	}
 	lacks := farmLacks(*result)
 	if len(lacks) == 0 {
 		return
 	}
 	result.record.FarmLacks = lacks
-	if result.noVerdict != "" {
-		return
-	}
 	result.record.Outcome = gateslot.OutcomeNoVerdict
 	result.causes = append(result.causes, fmt.Sprintf("gate test: %s failed on the farm, which lacks dependencies of the run: %s", label, describeFarmLacks(lacks)))
 }

@@ -1,9 +1,10 @@
-// modules.go finds the modules of a Go worktree, whose go.sum files name dependencies of their own,
-// and the nested modules a go.mod builds with.
+// modules.go finds the modules of a Go worktree, each with a go.sum of its own, and the nested ones a go.mod builds with.
+// It also finds a module that a run takes from outside the worktree.
 
 package farmcaller
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,8 +16,12 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
-// goModName is the base name of the file that declares a Go module.
-const goModName = "go.mod"
+const (
+	// goModName is the base name of the file that declares a Go module.
+	goModName = "go.mod"
+	// goWorkName is the base name of the file that joins Go modules into a workspace.
+	goWorkName = "go.work"
+)
 
 // skippedModuleDirNames are the directories a search for a worktree's modules does not enter.
 // They hold fixtures and copies of other code, whose go.sum files no build of the worktree reads.
@@ -57,6 +62,73 @@ func worktreeModuleDirs(root string) ([]string, error) {
 	}
 	slices.Sort(nested)
 	return append([]string{"."}, slices.Compact(nested)...), nil
+}
+
+// moduleDirectory is a directory that a go.mod or go.work takes a module from.
+type moduleDirectory struct {
+	// module is the path of the module the directory replaces, empty for a directory a go.work uses.
+	module string
+	dir    string
+}
+
+// checkModuleDirectories returns an error naming a module that commands build from outside the worktree at root.
+// The go.mod and the go.work that hold for a command, and the go.mod of each module that go.work uses, name them.
+// A module replaced with such a directory is named also when a vendor directory holds it.
+func checkModuleDirectories(root string, commands []RunCommand) error {
+	files := slices.Concat(runLockFiles(root, commands, goModName), runLockFiles(root, commands, goWorkName))
+	for len(files) > 0 {
+		file := files[0]
+		files = files[1:]
+		name := lockPathInWorktree(root, file)
+		data, err := os.ReadFile(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("the worktree holds no readable %s (%v), so where its modules come from is unknown", name, err)
+		}
+		directories, err := moduleDirectories(file, data)
+		if err != nil {
+			return fmt.Errorf("the worktree's %s does not parse: %v", name, err)
+		}
+		for _, taken := range directories {
+			if leavesWorktree(name, taken.dir) {
+				return outsideWorktreeError(name, cmp.Or(taken.module, "a module"), taken.dir)
+			}
+			if taken.module == "" {
+				files = append(files, filepath.Join(filepath.Dir(file), filepath.FromSlash(taken.dir), goModName))
+			}
+		}
+	}
+	return nil
+}
+
+// moduleDirectories returns the directories that data, the content of the go.mod or go.work at the path file, names.
+func moduleDirectories(file string, data []byte) ([]moduleDirectory, error) {
+	var directories []moduleDirectory
+	var replaces []*modfile.Replace
+	if filepath.Base(file) == goWorkName {
+		work, err := modfile.ParseWork(file, data, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, use := range work.Use {
+			directories = append(directories, moduleDirectory{dir: use.Path})
+		}
+		replaces = work.Replace
+	} else {
+		mod, err := modfile.Parse(file, data, nil)
+		if err != nil {
+			return nil, err
+		}
+		replaces = mod.Replace
+	}
+	for _, replace := range replaces {
+		if modfile.IsDirectoryPath(replace.New.Path) {
+			directories = append(directories, moduleDirectory{module: replace.Old.Path, dir: replace.New.Path})
+		}
+	}
+	return directories, nil
 }
 
 // NestedModules returns the directories inside moduleDir that its go.mod replaces a module with and that hold a go.mod.

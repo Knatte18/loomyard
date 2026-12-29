@@ -640,6 +640,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	var farm tierResult
 	if noVerdict != "" {
 		farm = noVerdictResult(run, request, counter, commands, granted, noVerdict, &logBuffer)
+		farm.resultsMissing = resultsMissing && result.ExitCode != 0 && crashSignalOf(result.ExitCode) == "" &&
+			!result.TimedOut && result.ProcessCap == "" && result.MemoryCap == "" && len(result.GuardKills) == 0
 		farm.failedWithoutResults = resultsMissing && failedOfItsOwn(result, farm.log)
 		if finished {
 			farm.record.GuardKills = killedBinaries(farmGuardKills(result))
@@ -845,9 +847,10 @@ func markToolchainCrash(farm *tierResult, stderr io.Writer, tier, machine string
 }
 
 // failedOfItsOwn reports whether result holds a failed command that the farm's own state does not explain:
-// no crash signal ended it, log holds no resource-shortage marker, and no guard or cap stopped it.
+// no crash signal ended it, no guard or cap stopped it, and log holds no resource-shortage marker.
+// Nor does log name a dependency the farm lacked.
 func failedOfItsOwn(result farmwire.RunResult, log []byte) bool {
-	return result.ExitCode != 0 && crashSignalOf(result.ExitCode) == "" && resourceShortage(log) == "" &&
+	return result.ExitCode != 0 && crashSignalOf(result.ExitCode) == "" && resourceShortage(log) == "" && len(lackedDependencies(string(log))) == 0 &&
 		len(result.GuardKills) == 0 && result.ProcessCap == "" && result.MemoryCap == ""
 }
 

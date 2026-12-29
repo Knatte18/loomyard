@@ -57,6 +57,10 @@ var pytestRecordings = []struct {
 	// app holds its own `pytest.ini`, so it is the rootdir,
 	// and its two modules hold a `Test` class of one name.
 	{"class-parametrized.xml", []string{"app/tests"}},
+	// fixed is a rootdir of its own that holds passing tests under the names of the failing ones.
+	{"failed-fixed.xml", []string{"fixed/test_failing.py"}},
+	{"collection-error-fixed.xml", []string{"fixed/test_broken.py"}},
+	{"class-parametrized-fixed.xml", []string{"fixed/tests"}},
 }
 
 // vitestRecordings are the JUnit recordings:
@@ -70,6 +74,9 @@ var vitestRecordings = []struct {
 	{"vitest-load-error.xml", []string{"src/broken.test.ts"}},
 	// `src/halve.ts` matches no include glob, so the run finds no test.
 	{"vitest-no-tests.xml", []string{"src/halve.ts", "--passWithNoTests"}},
+	// The root fixed holds passing tests under the names of the failing ones.
+	{"vitest-failed-fixed.xml", []string{"--root", "fixed", "src/failing.test.ts"}},
+	{"vitest-load-error-fixed.xml", []string{"--root", "fixed", "src/broken.test.ts"}},
 }
 
 func TestPytestJUnitContract(t *testing.T) {
@@ -248,6 +255,9 @@ func TestNodeRunnersJUnitContract(t *testing.T) {
 		if err := os.Remove(testFile); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.RemoveAll(filepath.Join(suite, "fixed")); err != nil {
+		t.Fatal(err)
 	}
 	if judged, counter := judge("src"); judged != 0 {
 		t.Errorf("a run of a project with no test file is judged %d, messages %q; want 0", judged, counter.RunMessages("tier0"))

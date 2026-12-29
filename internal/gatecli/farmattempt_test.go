@@ -227,6 +227,24 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			},
 		},
 		{
+			name: "a command that sent no results file since the farm lacks a package did not fail of its own",
+			lease: endedLease{
+				output: "npm error request to https://registry.example/absent/-/absent-1.0.0.tgz failed: cache mode is 'only-if-cached' but no cached response is available.",
+				result: farmwire.RunResult{Started: true, ExitCode: 1},
+			},
+			junit: true,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "the farm sent back no JUnit XML file")
+				if got.failedWithoutResults {
+					t.Errorf("failedWithoutResults = true; want false")
+				}
+				markFarmLacks(&got, "tier6")
+				if len(got.record.FarmLacks) != 1 || !strings.Contains(got.causes[len(got.causes)-1], "absent-1.0.0.tgz") {
+					t.Errorf("FarmLacks = %q, causes %q; want both to name the package", got.record.FarmLacks, got.causes)
+				}
+			},
+		},
+		{
 			name:  "a crashed command that sent no results file is the farm's",
 			lease: endedLease{result: farmwire.RunResult{Started: true, ExitCode: 134}},
 			junit: true,

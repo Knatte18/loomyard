@@ -150,6 +150,7 @@ A tier stays on this machine, naming why, when:
 
 - there is no readable `Cargo.lock` in its folder or above it;
 - a lock package comes from git or another registry than crates.io, or has no checksum;
+- a `Cargo.toml` takes a used crate from a path outside the worktree, by a path dependency or a `[patch]`;
 - a `nextest` tier has more than one invocation.
 
 Bound: a worktree's own `.cargo/config.toml` that replaces crates.io outranks the farm's cargo home.

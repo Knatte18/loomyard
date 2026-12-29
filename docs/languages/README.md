@@ -271,6 +271,9 @@ A plan may change code of several rows; `contracts/specs/loom-plan-spec.md` says
   and C# files their `.editorconfig` marks with `generated_code = true`.
   prettier and Biome run from the worktree root, so only the `.prettierignore` and the Biome 1 config there count.
   Biome 2 also applies a nested config, and ruff applies the config nearest each file.
+  ruff runs from the `.venv` beside the nearest `pyproject.toml` above the file that has ruff in it,
+  else from the worktree root's `.venv`,
+  and from PATH only for a project with no `.venv` beside any `pyproject.toml` above the file.
   `lym config gate --set format=false` turns formatting off.
   lym ships no verb that formats a file on demand, so use the language's own tool, such as `gofmt`.
 - `import_remover`: removes unused imports while `gate.unused_imports.remove` is true; off by default.

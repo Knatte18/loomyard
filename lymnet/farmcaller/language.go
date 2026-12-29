@@ -422,8 +422,12 @@ func (goSumDependencies) worktreeDependencies(root string, _ []RunCommand, _ Too
 	return worktreeModules(root)
 }
 
-// localCause implements hubDependencies: `go mod download` fetches any module, so none keeps a run here.
-func (goSumDependencies) localCause(string, []RunCommand, ToolchainReader) string {
+// localCause implements hubDependencies: a module directory outside the worktree keeps a run here.
+// `go mod download` fetches any other module.
+func (goSumDependencies) localCause(root string, commands []RunCommand, _ ToolchainReader) string {
+	if err := checkModuleDirectories(root, commands); err != nil {
+		return err.Error()
+	}
 	return ""
 }
 
@@ -440,8 +444,12 @@ func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCom
 	return worktreePackages(root, commands)
 }
 
-// localCause implements hubDependencies: a package this machine lacks refuses the run once the farm asks for it.
-func (nugetLockDependencies) localCause(string, []RunCommand, ToolchainReader) string {
+// localCause implements hubDependencies: a project outside the worktree keeps a run here.
+// A package this machine lacks refuses the run once the farm asks for it.
+func (nugetLockDependencies) localCause(root string, commands []RunCommand, _ ToolchainReader) string {
+	if err := checkProjectDirectories(root, commands); err != nil {
+		return err.Error()
+	}
 	return ""
 }
 

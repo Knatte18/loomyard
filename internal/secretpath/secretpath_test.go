@@ -20,6 +20,8 @@ func TestMatcher_Match(t *testing.T) {
 		path        string
 		wantPattern string
 	}{
+		{"NetrcFile", nil, ".netrc", ".netrc"},
+		{"PypircFile", nil, "home/.pypirc", ".pypirc"},
 		{"EnvAtRoot", nil, ".env", ".env"},
 		{"EnvInSubdirectory", nil, "config/.env", ".env"},
 		{"PemKey", nil, "certs/server.pem", "*.pem"},
@@ -59,7 +61,23 @@ func TestMatcher_Match(t *testing.T) {
 			if pattern != tt.wantPattern || matched != (tt.wantPattern != "") {
 				t.Errorf("Match(%q) = (%q, %v); want (%q, %v)", tt.path, pattern, matched, tt.wantPattern, tt.wantPattern != "")
 			}
+			if uncommitted, _ := m.MatchUncommitted(tt.path); uncommitted != tt.wantPattern {
+				t.Errorf("MatchUncommitted(%q) = %q; want %q, as for a committed file", tt.path, uncommitted, tt.wantPattern)
+			}
 		})
+	}
+
+	// A project commits these with its settings, so only an uncommitted one is taken to hold a token.
+	var shipped secretpath.Matcher
+	for file, want := range map[string]string{
+		".npmrc": ".npmrc", "web/.npmrc": ".npmrc", ".yarnrc.yml": ".yarnrc.yml", "src/NuGet.Config": "nuget.config",
+	} {
+		if pattern, matched := shipped.Match(file); matched {
+			t.Errorf("Match(%q) = %q; want none, since a project commits it", file, pattern)
+		}
+		if pattern, _ := shipped.MatchUncommitted(file); pattern != want {
+			t.Errorf("MatchUncommitted(%q) = %q; want %q", file, pattern, want)
+		}
 	}
 }
 

@@ -30,6 +30,9 @@ import (
 // cargoLockName is the lock file cargo writes at a workspace's root.
 const cargoLockName = "Cargo.lock"
 
+// cargoManifestName is the manifest of a crate or a cargo workspace.
+const cargoManifestName = "Cargo.toml"
+
 // cratesIOSources are the sources by which a Cargo.lock names crates.io: its git index and its sparse index.
 var cratesIOSources = []string{"registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/"}
 
@@ -121,7 +124,7 @@ type cargoLock struct {
 type cargoLockPackage struct {
 	Name    string `toml:"name"`
 	Version string `toml:"version"`
-	// Source is empty for a workspace member or a path dependency, whose files the worktree holds.
+	// Source is empty for a workspace member or a path dependency, whose directory the lock does not name.
 	Source string `toml:"source"`
 	// Checksum is the SHA-256 of a registry crate's archive, in lower-case hex.
 	Checksum string `toml:"checksum"`
@@ -154,6 +157,7 @@ func readLockedCrates(root string, commands []RunCommand) ([]lockedCrate, error)
 // readCargoLock returns the crates.io crates of the Cargo.lock at the path file in the worktree at root.
 // They are ordered by name and version, each once.
 // A package with no source, a workspace member or a path dependency, names none.
+// One whose directory leaves the worktree is an error.
 func readCargoLock(root, file string) ([]lockedCrate, error) {
 	path := lockPathInWorktree(root, file)
 	data, err := os.ReadFile(file)
@@ -164,10 +168,11 @@ func readCargoLock(root, file string) ([]lockedCrate, error) {
 	if _, err := toml.Decode(string(data), &lock); err != nil {
 		return nil, fmt.Errorf("the worktree's %s does not parse: %v", path, err)
 	}
-	seen := map[farmwire.Dependency]bool{}
+	seen, fromPath := map[farmwire.Dependency]bool{}, map[string]bool{}
 	var crates []lockedCrate
 	for _, pkg := range lock.Packages {
 		if pkg.Source == "" {
+			fromPath[pkg.Name] = true
 			continue
 		}
 		if !slices.Contains(cratesIOSources, pkg.Source) {
@@ -187,6 +192,9 @@ func readCargoLock(root, file string) ([]lockedCrate, error) {
 			seen[dep] = true
 			crates = append(crates, crate)
 		}
+	}
+	if err := checkCratePaths(root, path, fromPath); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(crates, func(a, b lockedCrate) int {
 		return cmp.Or(cmp.Compare(a.name, b.name), cmp.Compare(a.version, b.version))

@@ -116,8 +116,11 @@ func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, 
 // language is a farm language of languages, and toolchain returns the worktree's toolchain.
 // commands are those of the run that needs the dependencies.
 // Their directories name the lock files that hold for it, and their words tell how it installs from them.
+// No run's can be sent when it builds with a package, module, crate or project from a path outside the worktree.
+// A source that .cargo/config.toml names, and a go.work above the worktree, are not read.
 // A Python run's cannot be sent when a uv.lock of it cannot be read or is of another version than 1.
-// Nor can they when an install on the farm reaches a package from git or a URL, or one with no wheel that fits the farm.
+// Nor can they when an install on the farm reaches a package from git, a URL or a local folder of wheels.
+// Nor can they when it reaches one with no wheel that fits the farm.
 // Nor can they when a uv command of the run installs the lock's packages from the addresses the lock names.
 // A TypeScript run's cannot be sent when a package-lock.json of it cannot be read or is of another version than 2 or 3.
 // Nor can they when an install on the farm takes an entry with no https source or no SHA-512 integrity.

@@ -1,9 +1,11 @@
 // lockfiles.go finds the lock files that hold for a run by the directories its commands run in.
-// It also reads what those files name together.
+// It also reads what those files name together, and tells a path in one that leaves the worktree.
 
 package farmcaller
 
 import (
+	"fmt"
+	"path"
 	"path/filepath"
 	"slices"
 
@@ -60,6 +62,20 @@ func lockPathInWorktree(root, file string) string {
 		return file
 	}
 	return filepath.ToSlash(relative)
+}
+
+// leavesWorktree reports whether source leads out of the worktree or is an absolute path.
+// The farm holds a worktree at another path, so an absolute path leads nowhere there.
+// source is a path as the file at the slash path file of the worktree writes it, relative to that file's directory.
+func leavesWorktree(file, source string) bool {
+	source = filepath.ToSlash(source)
+	return path.IsAbs(source) || filepath.IsAbs(source) || !filepath.IsLocal(path.Join(path.Dir(file), source))
+}
+
+// outsideWorktreeError returns the error of a run that needs name from source, a path that leaves the worktree.
+// file is the slash path in the worktree of the file that says so.
+func outsideWorktreeError(file, name, source string) error {
+	return fmt.Errorf("the worktree's %s takes %s from %q, which is no path inside the worktree, and a farm is sent the worktree alone", file, name, source)
 }
 
 // readEachLock returns what read returns of each of files, in their order.

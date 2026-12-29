@@ -1,6 +1,7 @@
 // redfirstcheckout.go makes the checkout of a diff's base that a red-first run tests in.
 // It also runs a diff's changed tests there, for each red-first kind whose tier runs write JUnit files:
 // the changed test-side files keep their working-tree text, and the worktree's installed packages are linked in.
+// A test counts as red only when it passes in such a checkout that holds every change.
 
 package gatecli
 
@@ -17,14 +18,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
+
+// maxIgnoredNamed is how many ignored paths a message lists before it only counts the rest.
+const maxIgnoredNamed = 20
 
 // checkoutRedFirstCall is one run of a diff's changed tests in a checkout of its base.
 type checkoutRedFirstCall struct {
@@ -33,6 +39,8 @@ type checkoutRedFirstCall struct {
 	exportBase func(dest string) error
 	// runTiers runs changed tests through the tiers of a request and returns the exit code.
 	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
+	// everyChange gives every changed file its working-tree text in the checkout, not the test-side ones alone.
+	everyChange bool
 }
 
 // checkoutCallOf returns the checkout run of diff's changed tests, which runs them on the real tiers.
@@ -56,7 +64,9 @@ type baseCheckout struct {
 
 // checkOutBase makes a checkout of the base in a temporary directory of its own.
 // Each changed file that keepsText admits, by worktree-relative slash path, has its working-tree text there.
+// In a call with everyChange set every changed file has.
 // Such a file is gone from the checkout when the working tree no longer holds it.
+// A changed path that is a directory in the working tree, or a link to one, is not copied itself.
 // Every other file has the base's text.
 // refusal is why no checkout was made, or "" when one was; a refused call leaves no directory.
 func (c checkoutRedFirstCall) checkOutBase(keepsText func(rel string) bool) (base baseCheckout, refusal string) {
@@ -73,16 +83,92 @@ func (c checkoutRedFirstCall) checkOutBase(keepsText func(rel string) bool) (bas
 	if err := c.exportBase(base.checkout); err != nil {
 		return baseCheckout{}, fmt.Sprintf("cannot check out the base %s: %v; way forward: re-run the same command", c.base, err)
 	}
-	for _, rel := range c.changed {
-		if !keepsText(rel) {
-			continue
+	kept := slices.DeleteFunc(slices.Clone(c.changed), func(rel string) bool { return !c.everyChange && !keepsText(rel) })
+	// Every old file goes before the first copy, so none stands where a copy needs a directory.
+	for _, rel := range kept {
+		if err := removeCheckoutFile(base.checkout, rel); err != nil {
+			return baseCheckout{}, fmt.Sprintf("%v; way forward: re-run the same command", err)
 		}
+	}
+	for _, rel := range kept {
 		if err := keepWorkingTreeText(c.root, base.checkout, rel); err != nil {
 			return baseCheckout{}, fmt.Sprintf("%v; way forward: re-run the same command", err)
 		}
-		base.kept++
 	}
+	base.kept = len(kept)
 	return base, ""
+}
+
+// confirmRed returns the report of the call whose run on the base ended with onBase.
+// rerun runs the changed tests that red names through the call it is given, and returns that run's report.
+// That call tests in a checkout of the base that holds every change of the working tree.
+// A red test that does not pass there shows nothing about the bug, and is not red in the returned report.
+// Such a test passes only when each tier that found it failing also ran it there.
+// A report with no red test is returned as it is.
+func (c checkoutRedFirstCall) confirmRed(onBase redFirstReport, rerun func(changed checkoutRedFirstCall, red []string) redFirstReport) redFirstReport {
+	if onBase.exit != 0 {
+		return onBase
+	}
+	changed := c
+	changed.everyChange = true
+	changed.base = c.base + " with every change of the working tree"
+	report := rerun(changed, onBase.red)
+	// An exit code above 128 is a terminating signal's, which ends the whole call.
+	if report.exit > 128 {
+		return report
+	}
+	var proven, unproven []string
+	for _, label := range onBase.red {
+		unranWhereRed := slices.ContainsFunc(onBase.redIn[label], func(number int) bool { return !slices.Contains(report.ranIn[label], number) })
+		if slices.Contains(report.passed, label) && !unranWhereRed {
+			proven = append(proven, label)
+		} else {
+			unproven = append(unproven, label)
+		}
+	}
+	switch {
+	case len(unproven) == 0:
+		return onBase
+	case len(proven) == 0 && report.exit == 1:
+		return report
+	case len(proven) == 0:
+		return redFirstCannotJudge(c.unprovenReason(unproven))
+	}
+	onBase.red = proven
+	onBase.reason = c.unprovenReason(unproven)
+	return onBase
+}
+
+// unprovenReason says why the failure on the base of the tests labels name shows nothing about the bug.
+// It names the files git ignores in the worktree, when it holds any.
+func (c checkoutRedFirstCall) unprovenReason(labels []string) string {
+	reason := fmt.Sprintf("%s failed on the base %s but did not pass in a checkout of it with every change of the working tree either, "+
+		"so the failure does not show the bug", strings.Join(labels, ", "), c.base)
+	ignored, err := gitrepo.New(c.root).Files(gitrepo.FileQuery{Untracked: true, Ignored: true, CollapseDirs: true})
+	if err != nil {
+		logger.Warn("gate red-first: could not list the ignored files of the worktree", "worktree", c.root, "cause", err)
+		return reason
+	}
+	if len(ignored) == 0 {
+		return reason
+	}
+	// Build output fills whole directories, so a single file is the likelier cause and comes first.
+	isDir := func(rel string) bool { return strings.HasSuffix(rel, "/") }
+	slices.SortStableFunc(ignored, func(a, b string) int {
+		switch {
+		case isDir(a) == isDir(b):
+			return 0
+		case isDir(a):
+			return 1
+		}
+		return -1
+	})
+	more := ""
+	if rest := len(ignored) - maxIgnoredNamed; rest > 0 {
+		ignored = ignored[:maxIgnoredNamed]
+		more = fmt.Sprintf(" and %d more", rest)
+	}
+	return reason + "; a checkout lacks the files git ignores, and the worktree holds " + strings.Join(ignored, ", ") + more
 }
 
 // checkoutLanguage holds the parts of a checkout run that differ between red-first kinds.
@@ -121,15 +207,24 @@ type checkoutVerdict struct {
 	cause     string
 	// noTestCase is set when the run's JUnit file holds no test case at all.
 	noTestCase bool
-	// ran are the changed tests the run ran; set for redFirstGreen.
+	// ran are the changed tests the run ran; set for redFirstGreen and redFirstRed.
 	ran []string
 }
 
-// run runs the changed tests that labels name once for each of the call's tiers that language fits,
-// in a checkout of the base.
+// run judges the changed tests that labels name in a checkout of the base.
+// languageOf returns the parts of a checkout run that runs the tests its labels name alone.
 // The output of the build and of the tier runs goes to the verb's stderr as it comes,
 // or is discarded when there is none.
-func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language checkoutLanguage) redFirstReport {
+func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, languageOf func(labels []string) checkoutLanguage) redFirstReport {
+	onBase := c.runInCheckout(ctx, labels, languageOf(labels))
+	return c.confirmRed(onBase, func(changed checkoutRedFirstCall, red []string) redFirstReport {
+		return changed.runInCheckout(ctx, red, languageOf(red))
+	})
+}
+
+// runInCheckout runs the changed tests that labels name once for each of the call's tiers that language fits,
+// in one checkout of the base.
+func (c checkoutRedFirstCall) runInCheckout(ctx context.Context, labels []string, language checkoutLanguage) redFirstReport {
 	var tiers []int
 	for _, number := range c.tiers {
 		if tier, err := c.cfg.Tier(number); err == nil && language.fits(tier) {
@@ -159,12 +254,13 @@ func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language
 	}
 
 	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; "+
-		"%d changed test-side files keep their working-tree text, and %d worktree directories link their %s in",
+		"%d changed files keep their working-tree text, and %d worktree directories link their %s in",
 		redFirstVerb, strings.Join(labels, ", "), c.base, base.kept, len(links), language.packagesDir))
 
 	runCtx, caught, stop := catchTerminatingSignals(ctx)
 	defer stop()
 	var red, noTestRan, ranLabels []string
+	redIn, ranIn := map[string][]int{}, map[string][]int{}
 	ran := false
 	unjudgedCode := 0
 	for _, number := range tiers {
@@ -189,6 +285,7 @@ func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language
 		}
 		verdict := judgeCheckoutRun(tier, code, junitPath, language)
 		for _, label := range verdict.red {
+			redIn[label] = append(redIn[label], number)
 			if !slices.Contains(red, label) {
 				red = append(red, label)
 			}
@@ -214,18 +311,30 @@ func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language
 		default:
 			ran = true
 			ranLabels = append(ranLabels, verdict.ran...)
+			for _, label := range verdict.ran {
+				ranIn[label] = append(ranIn[label], number)
+			}
 		}
 	}
 	if len(red) == 0 && unjudgedCode == 0 {
 		if !ran {
 			return redFirstCannotJudge(strings.Join(noTestRan, "; "))
 		}
-		unran := slices.DeleteFunc(slices.Clone(labels), func(label string) bool { return slices.Contains(ranLabels, label) })
-		if len(unran) > 0 {
-			return redFirstCannotJudge("no tier's run ran " + strings.Join(unran, ", ") + language.unranNote)
+		if unran := labelsWithout(labels, ranLabels); len(unran) > 0 {
+			report := redFirstCannotJudge("no tier's run ran " + strings.Join(unran, ", ") + language.unranNote)
+			report.passed, report.ranIn = ranLabels, ranIn
+			return report
 		}
 	}
-	return redFirstJudged(c.base, labels, red, unjudgedCode, nil)
+	report := redFirstJudged(c.base, labels, red, unjudgedCode, nil)
+	report.passed = labelsWithout(ranLabels, red)
+	report.redIn, report.ranIn = redIn, ranIn
+	return report
+}
+
+// labelsWithout returns those of labels that dropped does not hold.
+func labelsWithout(labels, dropped []string) []string {
+	return slices.DeleteFunc(slices.Clone(labels), func(label string) bool { return slices.Contains(dropped, label) })
 }
 
 // judgeCheckoutRun judges one run of tier from its exitCode and the JUnit file at junitPath.
@@ -401,26 +510,50 @@ func exitCodeOf(runErr error) int {
 	return 1
 }
 
-// keepWorkingTreeText puts the working-tree text of rel, a worktree-relative slash path under root, into checkout.
-// The copy lies at the same path there.
-// It removes rel from checkout when the working tree no longer holds it.
-func keepWorkingTreeText(root, checkout, rel string) error {
+// removeCheckoutFile removes rel, a worktree-relative slash path, from checkout unless it is a directory there.
+// A path that checkout lacks is no error.
+func removeCheckoutFile(checkout, rel string) error {
 	target := filepath.Join(checkout, filepath.FromSlash(rel))
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove %s from the base's checkout: %w", rel, err)
-		}
-	case err != nil:
-		return fmt.Errorf("read %s: %w", rel, err)
-	default:
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
-		}
-		if err := os.WriteFile(target, data, 0o644); err != nil {
-			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
-		}
+	info, err := os.Lstat(target)
+	if err == nil && !info.IsDir() {
+		err = os.Remove(target)
+	}
+	if err != nil && !isMissing(err) {
+		return fmt.Errorf("remove %s from the base's checkout: %w", rel, err)
 	}
 	return nil
+}
+
+// keepWorkingTreeText puts the working-tree text of rel, a worktree-relative slash path under root, into checkout.
+// The copy lies at the same path there, with the file's permissions.
+// It does nothing when the working tree holds no file there.
+func keepWorkingTreeText(root, checkout, rel string) error {
+	source, target := filepath.Join(root, filepath.FromSlash(rel)), filepath.Join(checkout, filepath.FromSlash(rel))
+	info, err := os.Stat(source)
+	if isMissing(err) || err == nil && info.IsDir() {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", rel, err)
+	}
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", rel, err)
+	}
+	// The base may hold a directory where the working tree holds the file.
+	if err := os.RemoveAll(target); err != nil {
+		return fmt.Errorf("replace %s in the base's checkout: %w", rel, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
+	}
+	if err := os.WriteFile(target, data, info.Mode().Perm()); err != nil {
+		return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
+	}
+	return nil
+}
+
+// isMissing reports whether err says that a path does not exist, also since a file stands where its directory would.
+func isMissing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }

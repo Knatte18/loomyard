@@ -276,14 +276,31 @@ so a machine with little more than that makes a poor farm for a hub on `ram`.
 ## What a run sends
 
 - The files of the worktree's commit and your uncommitted changes, without git history.
+  After a hub's first run, only what changed is sent.
 - Never an ignored file, or an uncommitted file with a secret's name, such as `.env`.
-  The names are those a push refuses, including `fabric.secret_paths`.
+  The names are those a push refuses, including `fabric.secret_paths`,
+  and those of settings files that may hold a registry's token: `.npmrc`, `.yarnrc.yml` and `nuget.config`.
   A stderr line names each one left behind; run a tier that needs one with `--host local`.
+  A file the run writes under the name of one left behind is not copied back, so yours stays as it is.
 - The toolchain of the tier's language, and of the hub's other languages, when the farm lacks it.
   `node` must be an official tarball layout or one from nvm or fnm, `rustc` must come from rustup,
   and Python must be a uv-managed CPython.
+  The farm also gets yours when it holds another distribution of the same version.
+  Of a .NET root such as `~/.dotnet` only the install itself is sent, never your own files there.
+  A toolchain no run has used for a week leaves the farm, and is sent again when your hub needs it.
 - The dependencies the farm lacks, from your machine's caches or lock files.
   The farm itself reads no package feed, so private feeds need no credentials there.
+
+A run that takes a dependency from a path outside the worktree stays on your machine, and a line names the path.
+Such a path is one of these:
+
+- Go: a `replace` in `go.mod` or `go.work`, also with a `vendor` directory, or a `use` in `go.work`;
+- .NET: a project that a `ProjectReference` or a solution names;
+- Python: a path source in `uv.lock`;
+- TypeScript: a link in `package-lock.json`;
+- Rust: a path dependency, a `[patch]`, a `[replace]` or a workspace member in `Cargo.toml`.
+
+Bound: a source that `.cargo/config.toml` names, and a `go.work` above the worktree, are not read.
 
 Settings in the hub's gate config:
 
@@ -309,6 +326,7 @@ Settings in the hub's gate config:
 Upkeep and finalize gate calls prefer the farm.
 Tests that skip on the farm for a program or host capability it lacks are run again on your machine,
 except in an upkeep call, which names them.
+A skip for a toolchain program that the farm run had on its `PATH` fails the run instead.
 vitest gives no reason for a skip, so a test it skips there is not run again.
 
 Files that tests write in the tree come back to your worktree, apart from hidden, source, build and config files.
@@ -317,6 +335,9 @@ Other files a tool may run, such as shell scripts and makefiles, are copied back
 
 [rust-hub.md](../languages/rust-hub.md), [typescript-hub.md](../languages/typescript-hub.md)
 and [python-hub.md](../languages/python-hub.md) describe each language's farm.
+
+A run that fails, with no failing test, because the farm lacks a dependency of it judges no code.
+The output names what is missing, and the run is repeated, on your machine unless the call keeps off it.
 
 A closing `lym gate test: farm fault:` line means that no run judged the code.
 Wait until `lym gate status` shows that the farm takes runs, then run the same command again;
