@@ -46,7 +46,8 @@ The package-naming rule is in the `internal/clihelp` package documentation.
    as the [Execution stack](#execution-stack-orchestration-layers) layers them.
 2. **Self-contained modules, deep internal tests.**
    All of a module's domain logic and its test suite live in its own package.
-   What modules share is a thin layer of infrastructure plumbing — see [shared-libs/README.md](shared-libs/README.md).
+   What modules share is a thin layer of infrastructure packages;
+   the [package map](#status) has a line for many of them.
 3. **One-shot commands, state on disk.**
    A command does its work, writes its result and exits.
    A background process exists for work that outlives a command, such as watching, waiting or delivering.
@@ -83,8 +84,7 @@ The package-naming rule is in the `internal/clihelp` package documentation.
 - `Resolve(cwd)` → `*Location` — resolves the current cwd into a legal worktree's coordinates,
   applying the strict cwd gate.
 - `ResolveWorktree(root)` — the ungated variant.
-  It serves callers that hold a worktree root rather than an acting cwd;
-  see `docs/architecture/shared-libs/lymcwd.md`.
+  It serves callers that hold a worktree root rather than an acting cwd.
 - `ResolveWithin(cwd)` — accepts a cwd anywhere under the anchored directory or in the records sibling.
   It serves a verb that only reads, or rewrites only files its caller names,
   which a session runs from wherever its harness moved the cwd.
@@ -146,7 +146,7 @@ See [PATTERN.md](../../PATTERN.md) for details.
   Examples are what `Discussion-Write` and `Plan-Write` must write.
 
 This `overview.md` is durable too, and holds
-principles, naming, the module and shared-lib map, the records contract, and this lifecycle convention.
+principles, naming, the modules, the package map, the records contract, and this lifecycle convention.
 
 The root of `docs/` holds only the threat model, `security.md`.
 Every other document goes in a folder:
@@ -156,7 +156,7 @@ Every other document goes in a folder:
 `benchmarks/` for measurements, and `research/` for studies.
 
 `docs/architecture/` holds what describes the whole or a part that several modules share:
-its entrance `README.md`, this overview, the weaving glossary, `shared-libs/` for the shared infrastructure packages,
+its entrance `README.md`, this overview, `glossary.md` for the weaving names lym uses,
 and `figures/` for every figure the documents show, bar an interface sketch, which lies with its spec in `design/`.
 A change that makes a figure wrong corrects the figure and its alt text in the same commit.
 
@@ -457,6 +457,14 @@ github.com/Knatte18/loomyard/
 ├── internal/runproc/             the owner record of a run's detached and long-lived processes, one file per process under the run's slug or the hub scope, and the one sequence that ends them, a leaf over the standard library, `internal/proc`, `internal/state` and `internal/logger`
 ├── internal/fswatch/             the names lym's packages use for the file watcher of `lymnet/filewatch`, a leaf
 ├── internal/configengine/        shared config resolution
+├── internal/yamlengine/          the edits, merges and checks of a YAML config document against its template, and the expansion of its environment markers, with no file I/O
+├── internal/envsource/           the environment config values expand from: a directory's `.env` file with the OS environment laid over it, a stdlib-only leaf
+├── internal/stencil/             the fill of a markdown template's markers, which fails on a marker left unfilled
+├── internal/logger/              the log lines on stderr and in the durable trace files, with the trace ID a process shares with its children
+├── internal/loggerconfig/        the `logger.yaml` config: how long and how many trace files are kept
+├── internal/fsx/                 atomic file writes and the guard on relative paths
+├── internal/state/               locked reads and writes of typed JSON records, which keep the keys a type does not declare
+├── internal/proc/                process starts with no window or detached from their parent, and memory caps, on Linux and Windows, and the reads and signals of processes, most of them on Linux only
 ├── internal/gitexec/             shared git operations
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
 ├── internal/gocmdenv/            the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module, a stdlib-only leaf
@@ -3127,7 +3135,8 @@ Proc is the base of the stack;
 shed is not a stack layer of its own.
 See the [Execution stack](#execution-stack-orchestration-layers) section below for how proc / reed / shuttle fit together.
 
-The user-facing modules sit on a thin layer of shared infrastructure, defined in [shared-libs/README.md](shared-libs/README.md).
+The user-facing modules sit on a thin layer of shared infrastructure packages,
+many of which have a line in the [package map](#status).
 `internal/pattern` is the leaf that inlines the `PATTERN.md` overview
 into the prompts of the agents that design, plan, edit or judge.
 It reads the overview at the worktree's anchor,
@@ -3764,8 +3773,7 @@ It also reads a frame for a test that plays one end of a connection, and fails t
 - `internal/hardenshed` package documentation — the Hardener campaign's engine and its method:
   behaviour-based hardening of a live-substrate module by running it, driven by the `hardener` recipe.
 - [benchmarks/](../benchmarks/board-performance.md) — board performance, tracked across revisions.
-- [shared-libs/](shared-libs/README.md) — the shared infrastructure plumbing.
 - [research/](../research/README.md) — measurement studies of LoomYard's own runs and tools, grouped by topic, with an index.
-- [weaving-glossary.md](weaving-glossary.md) — weaving and textile terms that can serve as names in lym.
+- [glossary.md](glossary.md) — the weaving words that name something in lym, with both meanings.
 - [reference/tmux_scripting.md](../reference/tmux_scripting.md) — tmux command reference (vendored).
 - The board — tasks and notes, and the single home for unscheduled ideas.
