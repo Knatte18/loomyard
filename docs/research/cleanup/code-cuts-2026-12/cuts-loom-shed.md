@@ -6,16 +6,9 @@ commit: 30636220d
 by: cuts-loom-shed, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; cut 1, the tackler and the arbiter as one attempt, is made (`cuts-one-attempt`),
-  after the differences in its table were fixed (`tackler-arbiter-fix-each-lacks`, `arbiter-lacks-tackler-fixes`);
-  cuts 2 to 6 are made (`cuts-loom-dead-paths`), the drift rows of cut 3 among them (`cuts-drift-wiring`);
-  of cut 7, "not initialized" is no longer found by its text (`cuts-config-loading`),
-  and the other copies are made one (`cuts-run-wiring`), while the unused field named under them stands;
-  of the operator's choices, C, D and F are made, but for the `Stub` row, which stays (`cuts-run-verbs-and-rows`);
-  the language-model driver of A and the verbs of B are gone too (`cuts-llm-driver`),
-  while the detached step loop of A stays, since every `lym batten run` goes through it;
-  the missing event of a goto through `lym shed`, met on the way, is fixed (`shed-goto-records-no-event`),
-  and the other cuts stand as written.
+  open; two points are left: the unused field `verifySource.publishCommand` in `internal/loomcli/landingdeps.go`,
+  and `runLymChild` in `internal/loomcli/raddlewiring.go`, which sets no limit on the wait for its child's output.
+  The rest is made or turned down.
 ```
 
 What can go from the packages that carry a task's run, with the same behaviour left.
@@ -309,7 +302,7 @@ which costs at most one more plan review, by a reader's account.
   and `--parent` on `lym loom start` and `step`, which repairs a pair with no origin record.
   Each is under 35 lines and was not traced to its last user.
 - **Weaver's state** holds a start time under two names and fallbacks for records without cards, about 50 lines by a reader's account.
-  [The plan and language study](cuts-plan-languages.md), cut 3, changes the same records: do them together.
+  The plan and language study, cut 3, changes the same records: do them together.
 - **Two readers of the end of a log**, in `loomshed` and `runplan`, and four `copyFile` functions:
   each saves under 40 lines and they differ in what they keep.
 - **The sleep that a file change cuts short** stands a third time in `pawlengine/beamawait.go`.

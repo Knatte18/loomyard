@@ -6,7 +6,10 @@ commit: fb6988314
 by: weak-interrupted-midway, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; `decision-record-torn-write` and `stop-all-leaves-hub-paused` are fixed.
+  open; the fifteen filed weaknesses are fixed, and the three shown but not filed stand:
+  a kill between recording a new account and the relaunch leaves the orch on the old one;
+  after a clone stopped early, the refusal advises `--reset`, which the clone then refuses;
+  and a stopped trim on the farm can leave a crate's checksum file without its sources.
 ```
 
 A stop between two steps can still lose work, let unchecked work go on, or leave a run or a hub standing.

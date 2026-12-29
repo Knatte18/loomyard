@@ -8,7 +8,7 @@ status: declined
 outcome: >-
   declined; nothing proposed to build: it proves that `83c515604`, already landed, works,
   and found no further package to send.
-  [csharp-farm-trial](csharp-farm-trial.md) (`fce7dd22f`) later restored packages that runs added, offline on the farm.
+  A later trial on the farm (`fce7dd22f`) restored packages that runs added, offline on the farm.
 ```
 
 The proof that a .NET hub's test projects restore offline on the farm,

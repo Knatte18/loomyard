@@ -136,7 +136,6 @@ The harness is `codex-v2-p2-bench`'s with the root changed to this worktree, plu
 - The forked-fan build changes "one hop beyond it" to "beyond it along the input's path" in the fork boilerplate (Proposal 2) and fails when the old words remain or the new ones are absent.
   Block v2's own "one hop beyond the cards" bullet is unchanged.
 - The block is block v2 with Proposal 1's reading bullet added after the bullet on the functions a card changes and their callers.
-  The [`P1` bench report](../codex-v2-p1-bench-2026-10-27/report.md) quotes block v2.
 - Usage is counted per rollout, which is new.
 
 The only differences against `codex-v2-p2-bench`'s prompts are the added bullet, the two lens texts and the boilerplate wording.

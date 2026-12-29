@@ -6,7 +6,15 @@ commit: 76d2af5ab
 by: bug-hunt-gate, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; card-line-kill-reused-pgid, gate-slot-inherit-any-holder, gate-run-record-name-collision, gate-slot-hold-bound-doc and card-verify-plan-edit-doc are fixed; the other filed faults are open.
+  open; the eleven filed faults are fixed, and about twenty unfiled ones stand.
+  In `internal/gatecli`: the run id of `current.json` joined into a path unchecked, a malformed green record removed outside its lock,
+  a wait for a draining listener with no deadline, an unreadable fixer record read as no fixer, and an output buffer with no bound.
+  In `internal/gateslot`, `gatefixer`, `cardverify`, `gaterun` and `driftengine`: a crashed waiter's record that is never removed,
+  a fixer's check and save without one lock, a caller's deadline told as `timed out after 0s`, a busy loop on a zero sample period,
+  and records committed with no lock.
+  In `lymnet`: an unreadable update record overwritten, a stalled update that holds every grant,
+  a binary swapped by two renames, no size cap on a received tree, a build directory a run planted,
+  cached files sent without a new digest check, and a socket with default permissions before its chmod.
 ```
 
 A read-only hunt for faults no test caught in the packages that run gate tiers, hold gate slots, drive cold fixers, send tier runs to a farm and run drift.

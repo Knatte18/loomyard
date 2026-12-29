@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// Pane captures as the spike recorded them (docs/research/codex/codex-spike-2026-10-24/report.md).
+// Pane captures recorded from live Codex sessions on 2026-10-24.
 const (
 	readyCapture = `  >_ OpenAI Codex (v0.164.0)
      /w

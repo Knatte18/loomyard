@@ -6,11 +6,12 @@ commit: b23ba7951
 by: bug-hunt-sessions, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; `creel-cross-hub-reply-sender`, `creel-journal-torn-mid-file`, `creel-machine-dedup-loses-mail`,
-  `dobby-tidy-notice-stalls-tick`, `dobby-land-notice-ends-episode`, `dobby-watch-drop-hides-stop`,
-  `beam-ready-skips-owner-check`, `beam-merge-parent-after-ready`, `orch-usage-limit-lost-on-save`
-  and `shuttle-run-record-stale-save` are fixed, and the other filed faults are not yet acted on;
-  of the unfiled faults, the autonomy module's forward files are now pruned.
+  open; the twelve filed faults are fixed, and these unfiled ones stand, among others:
+  `internal/reedengine` leaves launch scripts behind and kills a replaced pane without its process tree;
+  `internal/creelengine` journals a reply as delivered before it is written, and every unconfirmed delivery without bound;
+  `internal/orchengine` removes the cycle request before the write that uses it, and sends an expired inject again without bound;
+  `internal/dobbyengine` starts the tidy agent again after every timeout and runs a teardown with no deadline;
+  and two `lym beam` merge calls can pick the same task slug.
 ```
 
 A read-only hunt for faults no test caught in the packages that run agent sessions, carry mail between them and drive runs from the dobby.

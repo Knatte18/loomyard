@@ -7,13 +7,12 @@ by: review-catch-count, darn writer on claude-sonnet-5-5
 status: declined
 outcome: >-
   declined; it proposed nothing to build.
-  It was made in answer to point 1 of [outside-review-2026-12-03](outside-review-2026-12-03.md).
+  It was made in answer to a point of an outside review of 2026-12-03.
   Of the comment-line findings behind most `verify` re-prompts,
   those of a review fixer now show in its own gate call, which lints comments (`345b070cf`).
 ```
 
-An outside review asked what LoomYard's review rounds and gates buy over a one-shot agent
-([outside-review-2026-12-03](outside-review-2026-12-03.md), point 1).
+An outside review asked what LoomYard's review rounds and gates buy over a one-shot agent.
 This study counts, for 40 landed runs, what was fixed before landing and which bugs were fixed later in the lines they landed.
 No run was re-run and no agent was spawned; every figure is read from records and git history.
 
@@ -191,7 +190,7 @@ Counting all three would add 4 pairs, for 21 escapes, 0.53 per run.
 - The sample is 40 runs landed within one day of one hub, nearly all `darn`.
 - Not counted: reviews inside the implementer row, the fix reviews, the description review's findings
   and what a writer corrected in its own session before any record.
-- Halts are left out; [stop-classes-remeasure](stop-classes-remeasure.md) counts them.
+- Halts are left out.
 
 ## Sources
 

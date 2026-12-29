@@ -6,17 +6,10 @@ commit: 30636220d
 by: cuts-board-messages, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; finding 2 is made, by `cuts-json-keep-watch`,
-  and so is finding 11, by `cuts-old-dobby-records`, with the hint of the new key kept;
-  findings 1, 3 and 7 are made, by `cuts-mail-and-slack`;
-  finding 4, one function that turns a model spec into a model choice, is made, by `cuts-launch-wiring`;
-  finding 8 is made, by `cuts-dobby-orch`;
-  the step of finding 9 on the board `lym retro` opens is made, by `retro-board-lacks-checks`;
-  the rest of finding 9 and findings 10 and 12 are made, by `cuts-board-and-reports`,
-  with `upsertForRaddle`, `entryForRaddle` and `sha256Hex` left as they are;
-  no other finding is recorded here yet;
-  of the operator's choices, `lym creel hold`, `release` and `forward` are removed, by `cuts-creel-verbs`,
-  and the `delivered_to` field stays, since older versions still send it.
+  open; one removal is left: `lym report`'s readers of parent-review and alignment records from runs before 2026-10-25,
+  in `internal/reportengine/archivedrecords.go`,
+  can go once those runs leave the default 12-week window in mid-January 2027.
+  The rest is made or turned down.
 ```
 
 What can go from the code of the board, the mail between agents, Slack, the hub view and the reports, with the same behaviour left.

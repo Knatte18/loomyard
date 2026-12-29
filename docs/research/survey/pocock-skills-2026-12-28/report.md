@@ -6,13 +6,15 @@ commit: cf7c60032
 by: pocock-skills-resurvey, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; candidate 3 is built (`pattern-entry-earns-place`): one text states the bar a new PATTERN entry passes,
-  and the discussion and code reviews hold entries to it; candidates 1 and 2, for the scribe plugin, are still open.
+  open; candidates 1 and 2, two rules for the scribe plugin, are left:
+  a fake behaves only as the real thing is known to behave,
+  and a handoff says when it was written and has its reader check the branches and issues it names.
+  Candidate 3 is built (`pattern-entry-earns-place`).
 ```
 
 The range holds much repair and little that is new.
 Three small candidates are worth a decision: two rule changes for the scribe plugin and one review line for LoomYard.
-None of the four "Adapt" candidates of [the last survey](../pocock-skills-2026-11-19/report.md) is built;
+None of the four "Adapt" candidates of the last survey, of 2026-11-19, is built;
 one of them, the test for what deserves a recorded decision, has grown stronger and is among the three.
 None of the ideas flagged unproven then has graduated.
 

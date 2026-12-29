@@ -1,8 +1,8 @@
 // researchpreamble_test.go guards that every report the research index lists opens with the preamble the index defines,
 // and that each index entry's outcome agrees with its report's status.
-// A reader so sees what became of a study, and no long-fixed problem passes for an open one.
+// A reader so sees what a study still asks for, and no long-fixed problem passes for an open one.
 // A report the index does not list is not checked, and a stated commit is checked for shape, not for being on `main`.
-// Whether a status is still true, and is updated by a change that acts on the study, is left to review.
+// Whether a status is still true, and whether a finished study is deleted, is left to review.
 
 package main
 
@@ -27,24 +27,24 @@ import (
 
 // The statuses a report's preamble may hold.
 const (
-	researchStatusOpen       = "open"
-	researchStatusActedOn    = "acted-on"
-	researchStatusDeclined   = "declined"
-	researchStatusSuperseded = "superseded"
+	researchStatusOpen     = "open"
+	researchStatusActedOn  = "acted-on"
+	researchStatusDeclined = "declined"
 )
 
 // researchStatuses lists every status a report's preamble may hold.
-var researchStatuses = []string{researchStatusOpen, researchStatusActedOn, researchStatusDeclined, researchStatusSuperseded}
+var researchStatuses = []string{researchStatusOpen, researchStatusActedOn, researchStatusDeclined}
 
 // researchStatusWords are the statuses an index entry's outcome opens with;
 // an acted-on study's outcome opens with none.
-var researchStatusWords = []string{researchStatusOpen, researchStatusDeclined, researchStatusSuperseded}
+var researchStatusWords = []string{researchStatusOpen, researchStatusDeclined}
 
 // researchUnknown is what a preamble field holds when the sources do not give it.
 const researchUnknown = "unknown"
 
 // researchMinReports is the vacuous-scan floor for the reports the index lists.
-const researchMinReports = 100
+// It stays far below their number, since a finished study is deleted.
+const researchMinReports = 10
 
 // The lines that frame an index entry's outcome and a report's preamble.
 const (
@@ -58,8 +58,6 @@ var (
 	researchEntryPattern = regexp.MustCompile(`^- \[[^\]]*\]\(([^)\s]+)\)`)
 	// researchListLinkPattern matches a list item that opens with a link, whatever its indent, bullet or link target.
 	researchListLinkPattern = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+\[.*\]\(`)
-	// researchLinkPattern captures the target of each markdown link in an outcome.
-	researchLinkPattern   = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	researchDatePattern   = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 	researchCommitPattern = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 	// researchLeadWordPattern captures the word an outcome opens with.
@@ -136,8 +134,8 @@ func parseResearchPreamble(report []byte) (researchPreamble, error) {
 	return preamble, nil
 }
 
-// researchPreambleProblems returns what is wrong with preamble, the preamble of the report at reportPath in fsys.
-func researchPreambleProblems(fsys fs.FS, reportPath string, preamble researchPreamble) []string {
+// researchPreambleProblems returns what is wrong with preamble.
+func researchPreambleProblems(preamble researchPreamble) []string {
 	var problems []string
 	fields := []struct {
 		name, value  string
@@ -171,38 +169,19 @@ func researchPreambleProblems(fsys fs.FS, reportPath string, preamble researchPr
 	if preamble.Status != "" && !slices.Contains(researchStatuses, preamble.Status) {
 		problems = append(problems, fmt.Sprintf("preamble status %q is not one of %s", preamble.Status, strings.Join(researchStatuses, ", ")))
 	}
-	switch preamble.Status {
-	case researchStatusDeclined:
+	if preamble.Status == researchStatusDeclined {
 		reason := strings.TrimLeft(strings.TrimPrefix(strings.TrimSpace(preamble.Outcome), researchStatusDeclined), " ;,.:-")
 		if reason == "" {
 			problems = append(problems, "a declined study's outcome does not say why it was declined")
-		}
-	case researchStatusSuperseded:
-		if !linksAnotherFile(fsys, reportPath, preamble.Outcome) {
-			problems = append(problems, "a superseded study's outcome does not link the report of the study that replaced it")
 		}
 	}
 	return problems
 }
 
-// linksAnotherFile reports whether text holds a markdown link to a file in fsys that is not the report at reportPath.
-// A link's target is read against the report's directory.
-func linksAnotherFile(fsys fs.FS, reportPath, text string) bool {
-	for _, match := range researchLinkPattern.FindAllStringSubmatch(text, -1) {
-		target, _, _ := strings.Cut(match[1], "#")
-		linked := path.Join(path.Dir(reportPath), target)
-		info, err := fs.Stat(fsys, linked)
-		if err == nil && !info.IsDir() && linked != reportPath {
-			return true
-		}
-	}
-	return false
-}
-
 // researchOutcomeDisagreement returns why an index entry's outcome disagrees with status, its report's status.
 // It returns "" when they agree.
-// The outcome of an open, declined or superseded study opens with that status.
-// An acted-on study's outcome opens with none of them.
+// The outcome of an open or declined study opens with that status.
+// An acted-on study's outcome opens with neither.
 func researchOutcomeDisagreement(outcome, status string) string {
 	word := researchLeadWordPattern.FindString(outcome)
 	switch {
@@ -241,7 +220,7 @@ func researchPreambleFailures(fsys fs.FS, indexPath string) ([]string, int, erro
 			failures = append(failures, fmt.Sprintf("%s: %v", reportPath, err))
 			continue
 		}
-		for _, problem := range researchPreambleProblems(fsys, reportPath, preamble) {
+		for _, problem := range researchPreambleProblems(preamble) {
 			failures = append(failures, fmt.Sprintf("%s: %s", reportPath, problem))
 		}
 		if entry.outcome == "" || !slices.Contains(researchStatuses, preamble.Status) {
@@ -289,8 +268,6 @@ func TestResearchPreamble_FailuresNameTheBreak(t *testing.T) {
 		{"OpenStudy", "open; nothing has acted on it.", report(open), nil},
 		{"UnknownDateAndCommit", "declined; no change was needed.",
 			report("date: unknown\ncommit: unknown\nby: unknown\nstatus: declined\noutcome: >-\n  declined; no change was needed.\n"), nil},
-		{"SupersededLinkingItsSuccessor", "superseded; the later study replaced it.",
-			report("date: 2026-12-03\ncommit: b7b1c294e\nby: unknown\nstatus: superseded\noutcome: superseded by [later](later.md).\n"), nil},
 		{"OutcomeLineInPlaceOfThePreamble", "open; nothing.", "# A study\n\nOutcome: open; nothing.\n",
 			[]string{"docs/study.md: has no fenced yaml preamble right under its title"}},
 		{"PreambleAboveTheTitle", "open; nothing.", fence + "yaml\n" + open + fence + "\n\n# A study\n",
@@ -306,19 +283,10 @@ func TestResearchPreamble_FailuresNameTheBreak(t *testing.T) {
 				`docs/study.md: preamble commit "HEAD" is neither a hex commit nor unknown`,
 				`docs/study.md: preamble date "3 Dec" is neither YYYY-MM-DD nor unknown`,
 			}},
-		{"StatusOutsideTheFour", "done; it landed.", report(strings.Replace(open, "status: open", "status: done", 1)),
-			[]string{`docs/study.md: preamble status "done" is not one of open, acted-on, declined, superseded`}},
+		{"StatusOutsideTheThree", "superseded; replaced.", report(strings.Replace(open, "status: open", "status: superseded", 1)),
+			[]string{`docs/study.md: preamble status "superseded" is not one of open, acted-on, declined`}},
 		{"DeclinedWithoutAReason", "declined.", report(strings.Replace(strings.Replace(open, "status: open", "status: declined", 1), "outcome: open; nothing has acted on it.", "outcome: declined.", 1)),
 			[]string{"docs/study.md: a declined study's outcome does not say why it was declined"}},
-		{"SupersededLinkingNoFile", "superseded; replaced.",
-			report("date: 2026-12-03\ncommit: b7b1c294e\nby: unknown\nstatus: superseded\noutcome: superseded by [later](gone.md).\n"),
-			[]string{"docs/study.md: a superseded study's outcome does not link the report of the study that replaced it"}},
-		{"SupersededLinkingItself", "superseded; replaced.",
-			report("date: 2026-12-03\ncommit: b7b1c294e\nby: unknown\nstatus: superseded\noutcome: superseded by [this](study.md#body).\n"),
-			[]string{"docs/study.md: a superseded study's outcome does not link the report of the study that replaced it"}},
-		{"SupersededLinkingADirectory", "superseded; replaced.",
-			report("date: 2026-12-03\ncommit: b7b1c294e\nby: unknown\nstatus: superseded\noutcome: superseded by [the folder](.).\n"),
-			[]string{"docs/study.md: a superseded study's outcome does not link the report of the study that replaced it"}},
 		{"IndexEntryInAnotherShape", "open; nothing has acted on it.\n* [star](later.md)\n- [titled](later.md \"later\")\n+ [plus](later.md)\n1. [numbered](later.md)\n  -  [spaced](later.md)\n- [nested [name]](later.md)", report(open),
 			[]string{
 				"docs/README.md: the index entry on line 10 is not in the `- [name](path)` shape",
@@ -345,7 +313,6 @@ func TestResearchPreamble_FailuresNameTheBreak(t *testing.T) {
 			fsys := fstest.MapFS{
 				"docs/README.md": {Data: []byte(index)},
 				"docs/study.md":  {Data: []byte(tt.report)},
-				"docs/later.md":  {Data: []byte("# A later study\n")},
 			}
 			got, listed, err := researchPreambleFailures(fsys, "docs/README.md")
 			if err != nil || listed != 1 {

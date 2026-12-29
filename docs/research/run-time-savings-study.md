@@ -6,16 +6,11 @@ commit: 8d54ca18f
 by: run-time-savings-study, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; rank 2 is declined, since a break the import graph cannot see must stop the landing rather than reach the main branch,
-  so Finalize runs every tier over the whole tree at each landing.
-  Rank 3 is declined, since the Bouncer already verifies the BLOCKING findings a fixer reports fixed
-  before it escalates a round.
-  Of the week's 67 round-1 continues of every kind, 64 answered a decision-class escalation, which needs a fixer, not a verify pass,
-  and 3 were budget continues over open BLOCKING entries.
-  Of the 31 runs whose round 2 raised a BLOCKING finding, 14 held a round-1 finding still open,
-  mostly one the parent held; 8 held a defect the round-1 fix introduced, 8 one round 1 missed,
-  and 1 a MEDIUM finding fixed in part.
-  Ranks 1, 4 and 5 are still open.
+  open; rank 4 is left: Describe still runs alone before Finalize, about a minute a run,
+  and running it beside Finalize needs a design of its own.
+  Ranks 1 and 5 are done.
+  Rank 2 is declined, since a break the import graph cannot see must stop the landing rather than reach the main branch,
+  and rank 3, since the Bouncer already verifies the BLOCKING findings a fixer reports fixed before it escalates a round.
 ```
 
 A landed darn run now takes a median of 34 minutes of active time.
@@ -113,7 +108,7 @@ and by having those keys' guard steps reach the two packages under scope `own`.
 Saving: a guard-only failure costs a fixer session, a fix review and a second call, about 9.5 minutes.
 In 79 of 334 runs that is 2.2 minutes a run.
 The guards cost about 9 s per call: `cmd/lym`'s package time fell to 8 to 9 s when its guards began sharing one parse,
-as measured in [test-speed-deep-analysis-2026-12-10](speed/test-speed-deep-analysis-2026-12-10/report.md).
+as measured in the study `test-speed-deep-analysis-2026-12-10`.
 At 2.75 writer-key calls a run that adds about 25 s, for a net 1.8 minutes a run.
 
 Size: small, mostly marker lines and the guard step's package choice.
@@ -247,7 +242,7 @@ The prime lock is shared with every other run's start, so the gain is not worth 
 
 90 of the 334 runs woke the Darn-Write gate fixer, 92 episodes in all.
 76 passed and 16 handed back to the writer, for 12,541 s, about 0.6 minutes a run before the gate's re-runs.
-[darn-red-gate-rate-2026-12-02](loom/darn-red-gate-rate-2026-12-02/report.md) already lists the open fixes,
+The study `darn-red-gate-rate-2026-12-02` already lists the open fixes,
 the writer's missing comment lint among them, so this study files no note for it.
 
 ## Places that hold little time
@@ -260,7 +255,7 @@ the writer's missing comment lint among them, so this study files no note for it
 - **Agent start-up.**
   The records hold a session's start and end, not its first useful output, so the time to first output is not measured.
   From row commit to session start took 1 to 3 s for every row's main session.
-  The setup context was cut in [setup-context-2026-12-09](tokens/setup-context-2026-12-09/report.md).
+  The setup context was cut in the study `setup-context-2026-12-09`.
 - **The lock queue and batch wait.**
   The landing batch wait averaged 8 s a run, and the lock queue summed under a minute a day.
   The parent lock wait averaged 133 s a run, with a median of 0 s and p90 420 s, waited by 119 of 334 runs.
@@ -296,7 +291,7 @@ Its runs took 119 to 375 minutes of active time.
   so the plan rounds are not a place to cut.
 - **Card and batch overhead.**
   Weaver batch sessions started a median of 27 minutes after their row began, since the batches of one row run in turn.
-  [implementer-time-breakdown](implementer-time-breakdown.md) holds that phase's open cuts,
+  The study `implementer-time-breakdown` holds that phase's cuts,
   and [weaver-parallel-study](weaver-parallel-study.md) declined parallel batches.
 - **Code-Burler-Fix.**
   Its row took a median of 1001 s, four times darn's, over an implementer's larger diff.

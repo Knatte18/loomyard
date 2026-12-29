@@ -87,7 +87,7 @@ Its batch 5 held card 5, a code move, and card 11, which measures the finished b
 Card 11 targets only a research document, so the graph gives it no dependency,
 and the card floor runs it beside the code it measures, at half the batch's 49.4 min.
 
-The [measurement it wrote](speed/fabric-core-remeasure-2026-12-01.md) shows six whole `tier1` runs
+The measurement it wrote shows six whole `tier1` runs
 spanning about 32 of those minutes, and records a tree that was not the final one.
 With card 11 placed after every other card, at either its equal share or those 32 min,
 the run's card floor is about 83.4 and its gain about 3.6 (4%), the same as its batch floor.
@@ -129,7 +129,7 @@ This is pessimistic for chains inside one batch, which then pay the tests once p
 | **Total** | **208.9** | **51.6 (19.8%)** |
 
 In `keep-landed-run-records` the width packing then adds nothing to what the `dag` batches give.
-[Weaver on one card per batch](weaver-bench-revised.md) saw the same cost from the other side:
+A bench of Weaver on one card per batch saw the same cost from the other side:
 one card per batch gave each card its own batch-level tests.
 
 ## What the floors leave out
@@ -140,7 +140,7 @@ Each of these lowers the real gain.
   In `keep-landed-run-records` and `motif-jacquard-config`,
   none of the 9 batch pairs the graph leaves independent changed a common file.
   The code commits of the other two runs are no longer in the repository, so their overlap is unmeasured.
-  An [earlier study](webster/parallel-batches-2026-10-17/report.md) found a common file in 14% to 18% of such pairs.
+  An earlier study found a common file in 14% to 18% of such pairs.
   Even a clean merge gives a tree no batch gate has run on,
   and a sibling batch cannot read the journal of one still running.
 - **Dependencies the refs do not show.**

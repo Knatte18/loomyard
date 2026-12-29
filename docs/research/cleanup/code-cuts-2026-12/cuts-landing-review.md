@@ -6,16 +6,10 @@ commit: 30636220d
 by: cuts-landing-review, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; finding 1, one function that turns a model spec into a model choice, is made (`cuts-launch-wiring`),
-  the conflict-marker scan that failed on a line over 1 MiB is fixed,
-  the landed commit handed on after a merge on GitHub is now the one the landing record settles on,
-  finding 2, the shared atomic file write, is made (`cuts-one-atomic-write`),
-  as is finding 4, the session code of the PR review and the sampler (`cuts-one-paced-wait`),
-  and finding 5, the Bouncer's second check and its report name (`cuts-loom-dead-paths`),
-  findings 3 and 6, Drift's second wiring and the seats of two removed agents, are made (`cuts-drift-wiring`),
-  of the operator's choices, B, D and E are made (`cuts-run-verbs-and-rows`),
-  as is C, the two finished config changes in Drift (`cuts-old-config-rewrites`),
-  and the other findings stand as written.
+  open; two points are left: the package doc of `internal/burlerengine` names `AnswerParentAskOrUnreached`, which is gone,
+  and it was never tested whether `lym burler validate-review` and the gate, which resolve paths from different roots,
+  answer alike in a hub anchored below its root.
+  The rest is made or turned down.
 ```
 
 What can go from the landing and review packages with the same behaviour left.

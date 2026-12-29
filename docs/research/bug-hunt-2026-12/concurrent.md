@@ -6,7 +6,11 @@ commit: fb6988314
 by: weak-two-at-once, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; `intake-concludes-newer-agent` is not yet acted on; the other fourteen filed faults are fixed.
+  open; the fifteen filed faults are fixed, and these unfiled ones stand:
+  a new sandbox hub is listed only after it is built, so a concurrent clear can delete it;
+  a run's seed and its decision record are checked and then written without a lock;
+  a fixer's record is saved only after the fixer starts;
+  and stencils and the verify record are rewritten in place while others may read them.
 ```
 
 A hunt through lym's code for one kind of fault: two processes, runs or machines that read and write the same thing.

@@ -247,7 +247,7 @@ You need Claude Code, Go, a C toolchain, git and tmux.
   the parts, the principles and where things are stored.
 - [The hub view](docs/guides/hub-view.md): your runs and tasks in the browser.
 - [Languages](docs/languages/README.md): what LoomYard does for Go, .NET, Python, TypeScript and Rust, and for any other project.
-- [Research](docs/research/README.md) and [benchmarks](docs/benchmarks/): what has been measured.
+- [Research](docs/research/README.md): studies with something left to do, and what was decided against.
 - [PATTERN.md](PATTERN.md) and [contracts/](contracts/): the rules of the code, the formats and the prompts.
 
 ## Lineage
@@ -264,7 +264,5 @@ LoomYard has since picked up more ideas:
 
 - **A C# review rule**, from [energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer) (Dag Brattli):
   look for arguments that are easy to swap by mistake.
-- **The hub view**, from GitHub Actions, GitLab, LangSmith and Temporal
-  ([study](docs/research/gui-contents-research.md#what-comparable-tools-show)).
-- **Working towards a goal**, after reading about experiments at Anthropic, Cursor and others
-  ([study](docs/research/goal-driven-research.md)).
+- **The hub view**, from GitHub Actions, GitLab, LangSmith and Temporal.
+- **Working towards a goal**, after reading about experiments at Anthropic, Cursor and others.

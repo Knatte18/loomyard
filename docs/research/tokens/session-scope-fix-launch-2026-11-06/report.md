@@ -73,7 +73,7 @@ Two, in the sandbox hub `lyt`, each by `lym shuttle open`; no headless launch an
 
 The hub's `session_scope` was as shipped; no local override was set.
 Measured on each transcript, from line 1, requests 1 and 2,
-with the script of the [startup-context study](../startup-context-2026-11-05/report.md),
+with the script of the startup-context study,
 which commit `81f3798b9` last held under `docs/research/tokens/startup-context-2026-11-05/`.
 Both windows are left open in `lyt`.
 

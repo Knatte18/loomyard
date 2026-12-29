@@ -16,7 +16,6 @@ The restriction is the area's Landlock ruleset and its seccomp filter, applied t
 so every process it times starts restricted.
 The unrestricted figures come from the same probe without the flag.
 OSL-1046 pays about 3 ms per process start that Neve does not, by that machine's `machinecost probe` figure;
-[gate-test-xdr.md](../../benchmarks/gate-test-xdr.md) holds that machine's gate test timings;
 its kernel cannot run Landlock ABI 9 yet, so this report holds Neve's half only.
 
 ## Machine

@@ -6,7 +6,8 @@ commit: b98aee88a
 by: costkit-kernel-counts, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; the kernel counts are recorded and reported, and no call is judged against them yet.
+  open; no call is judged against the kernel counts yet:
+  the same ten runs of a git-heavy package, and on Septim, are to be made first.
 ```
 
 The cost line now carries counts the kernel keeps, with no root:

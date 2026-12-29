@@ -106,7 +106,7 @@ B holds every commit between the two trees, not only the cuts, and its test coun
 The difference between the sides is therefore the effect of all those commits on these packages.
 
 The five packages are those the cuts changed.
-The [package report at `ea00087ec`](../test-time-measure-2026-11-27/report.md) ran under other load,
+The package report at `ea00087ec` ran under other load,
 so none of its times is compared with these.
 
 ## Method

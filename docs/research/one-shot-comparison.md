@@ -7,10 +7,9 @@ by: one-shot-comparison, darn writer on claude-sonnet-5-5
 status: declined
 outcome: >-
   declined; it proposed nothing to build.
-  It takes up point 1 of [outside-review-2026-12-03](outside-review-2026-12-03.md)
+  It takes up a point of an outside review of 2026-12-03
   with three tasks of this repository against an agent with no review,
-  where the review proposed 20 to 30 in another against one review,
-  and [cherny-workflow-study](cherny-workflow-study.md) (`d9d6573c3`) cites its result.
+  where the review proposed 20 to 30 in another against one review.
 ```
 
 Measured 2026-12-03.

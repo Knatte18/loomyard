@@ -6,15 +6,10 @@ commit: 30636220d
 by: cuts-sessions, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; finding 1 is made (`cuts-one-send-path`), but for the later step it names,
-  findings 2, 4, 7 and 9 are made (`cuts-engine-shared-rules`),
-  findings 5, 8, 11b and 11c are made (`cuts-session-leftovers`),
-  finding 11a is made (`cuts-test-repeats`),
-  finding 10, the rewrites of the renamed `board-policy` skill, is made (`cuts-old-config-rewrites`),
-  findings 3 and 6 are made (`cuts-old-account-records`), but for the `default` account of older builds, which stays,
-  the wait loop's check on itself, a choice of the operator, is gone (`cuts-launch-wiring`),
-  the choice to drop `lym shuttle manifest` is declined, since every bench that compares engines runs it,
-  and the operator's other choices stand as written.
+  open; the later step of finding 1 is left:
+  the branches in `internal/shuttleengine` for an engine that lacks `SessionSignalParser` or `InterruptGuard`
+  stand, though neither engine can take them.
+  The rest is made or turned down.
 ```
 
 What can go from the code that starts, drives and reads agent sessions and keeps their accounts, with the same behaviour left.

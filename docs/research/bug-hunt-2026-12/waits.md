@@ -6,9 +6,11 @@ commit: fb6988314
 by: weak-waits-forever, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; of the thirteen filed weaknesses, `draft-stops-run-deadline`, `reed-op-lock-hung-tmux`, `farm-hold-silent-listener`,
-  `slack-post-blocks-all-orchs`, `slack-dial-no-deadline`, `board-lock-behind-git-signer`,
-  `hibernate-unread-trigger-untold` and `gh-token-bound-outlived` are fixed; the other five are not yet acted on.
+  open; the thirteen filed weaknesses are fixed, and these unfiled ones stand:
+  after one failed accept a farm listener serves no more calls though its socket stays open;
+  a landing counts the orch as told of an outage even when the notice fails;
+  `cargo metadata` and `go list` run with no bound on their wait;
+  and so do children started in `internal/loomcli`, `internal/machinecli` and `internal/pairteardown`.
 ```
 
 lym has thirteen places where a wait or a retry has no end, or one so late that a run or a hub stands still.

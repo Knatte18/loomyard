@@ -10,12 +10,12 @@ outcome: >-
 ```
 
 2026-10-14, prime `/home/knatte/Code/loomyard-LYXHUB/loomyard`, board note `twill-fork-timing`.
-Three Plan-Write runs of arm r, one per reference, graded against the arm f runs of the [fork0 bench](twill-fork0-bench.md).
+Three Plan-Write runs of arm r, one per reference, graded against the arm f runs of the fork0 bench.
 The raw evidence stayed in the prime's git-ignored `.scratch/twill-rationale-bench/`, which is not committed: `finding-grades.md`, `setup/`, `runs/{ir,wr,pr}/`, `tokencount-all.md`.
 
 ## The arm
 
-- **Arm r:** arm f of the [fork0 bench](twill-fork0-bench.md) (fork0 + critical fixer) unchanged, plus one thing: fork0 also writes `PAIRDIR/.scratch/fork0-rationale.md`, giving for each card its non-obvious choices, why it made them, and the alternatives it rejected.
+- **Arm r:** arm f of the fork0 bench (fork0 + critical fixer) unchanged, plus one thing: fork0 also writes `PAIRDIR/.scratch/fork0-rationale.md`, giving for each card its non-obvious choices, why it made them, and the alternatives it rejected.
 - **Order:** the master spawns the lens forks first, and the lens forks are told not to read the file.
   The master reads it only after every lens fork has returned, then judges and fixes as arm f's critical fixer.
 - **Limits on the rationale** (judge fragment, `setup/rationale-judge.md`):
@@ -88,7 +88,7 @@ No lens finding in any of the six runs was wrong.
 
 ## Per arm
 
-Arms a and f are the [fork0 bench](twill-fork0-bench.md)'s.
+Arms a and f are the fork0 bench's.
 
 | Arm | Cost/plan | Real findings | Real M+ | Distinct real | Wrong + noise | Wrong dispositions | Key R / P |
 |---|---|---|---|---|---|---|---|
@@ -145,9 +145,9 @@ Two things the rationale exposed that nobody acted on; neither is a fault of the
 
 ## Outcome (operator, 2026-10-14)
 
-The Twill design to build is fork0, arm f of the [fork0 bench](twill-fork0-bench.md).
+The Twill design to build is fork0, arm f of the fork0 bench.
 The master explores, and fork0 writes the plan files.
 The master then reads the plan without fork0's reasoning, spawns the lens forks, and judges and fixes as a strict critical fixer.
-The operator holds the Burler-style fixer prompt, as benched in the [fixer bench](twill-fixer-bench.md), to be essential to that step.
+The operator holds the Burler-style fixer prompt, as benched in the fixer bench, to be essential to that step.
 There is no rationale file.
 One extra lens is added for the blind spot every lens shared across the three benches: branches with no test row that reaches them (KI2, KI4, KW4 and the like).

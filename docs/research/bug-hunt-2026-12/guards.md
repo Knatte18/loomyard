@@ -6,12 +6,7 @@ commit: fb6988314
 by: weak-guards-passed, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; `shell-guard-command-prefix` fixed the weaknesses `shell-guard-command-prefix`, `shell-guard-apostrophe`
-  and `shell-guard-after-heredoc`, and `verify-pass-over-edited-tree`, `circling-accept-any-session`,
-  `weaver-reset-drops-commit`, `remove-misses-hidden-untracked`, `run-agent-status-write`,
-  `autonomy-set-by-task-session`, `merge-verbs-in-any-worktree`, `farm-run-sends-secret-file`,
-  `selfreport-name-spellings`, `secret-file-names-missed` and `bench-pair-submodule-work` are fixed;
-  `pull-request-text-secret` is not yet acted on.
+  open; the fifteen filed weaknesses are fixed, and the six shown but not filed stand, as the report lists them.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.

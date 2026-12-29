@@ -461,8 +461,7 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 		if strings.TrimSpace(text) == "" {
 			t.Errorf("lens %q has empty text", name)
 		}
-		// Every lens is emphasis-only: one that says "ignore everything else" suppresses cross-category coverage
-		// (docs/research/burler/session-fork-spike.md, Q2).
+		// Every lens is emphasis-only: one that says "ignore everything else" suppresses cross-category coverage.
 		if strings.Contains(text, "ignore ") {
 			t.Errorf("lens %q text contains hard-exclusion phrasing (\"ignore \"): %q", name, text)
 		}

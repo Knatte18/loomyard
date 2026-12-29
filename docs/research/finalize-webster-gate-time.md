@@ -6,11 +6,9 @@ commit: bb0b3edff
 by: finalize-webster-gate-time, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; section 5's third step is acted on, as every test binary's entry point now links no `lymdirs`;
-  of its open points, the coverage gap is closed (`farm-skipped-tests-run-local`):
-  a passing farm call already ran most of the skipped tests on the local machine,
-  and the memory-cap, Python toolchain and name-resolution skips now go there too.
-  Placement, the split call and Neve's parallelism are not acted on.
+  open; two points are left: splitting one gate call's packages across Neve and Septim,
+  and whether Neve runs more than 4 packages at once, which a bench of 2026 at 8 packages left undecided too.
+  The coverage gap and section 5's third step are done.
 ```
 
 A measurement report: it records one reading of the gate's run records on 2026-12-17 and is not kept current.
@@ -30,8 +28,7 @@ No gate, tier or trial was run for it.
 - `git log` of the main branch since 2026-12-01: 698 landing commits and the files each changed.
 - The landing descriptions of `fea0f1f83`, `5199821a0` and `0e2c54489`,
   and the studies [run-time-savings-study](run-time-savings-study.md),
-  [farm-tier2-after-throttle](farm-tier2-after-throttle.md)
-  and [gate-test-parallel-2026-11-30](speed/gate-test-parallel-2026-11-30.md).
+  `farm-tier2-after-throttle` and `gate-test-parallel-2026-11-30`.
 
 ## Result
 

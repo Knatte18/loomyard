@@ -6,10 +6,9 @@ commit: e94c65940
 by: quarry-glyph-evaluation, darn writer, Claude Opus 5.6
 status: open
 outcome: >-
-  open; fault 3 is acted on: the plan check names the files quarry could not read whole
-  when a member is not found, and tells of a `Create` it cannot verify;
-  fault 6 is acted on: `lym quarry` takes an absolute path inside the worktree;
-  fault 8 is acted on: the plan check lists the neighbours of a misspelled Python or C# name; the other faults stand.
+  open; faults 1, 2, 4, 5 and 7 are left: quarry's main branch fixes them in `cfa30fc`,
+  but no release holds the fix, and this repository still pins v0.8.1.
+  Faults 3, 6 and 8 are fixed.
 ```
 
 The study reads quarry v0.8.1, the version this repository pins.
@@ -263,7 +262,7 @@ What the records show:
   15.42 USD of it for the plan writer.
   Some sessions have no price, so both are low.
   How much of the plan writer's share glyphs cause cannot be separated.
-- **Earlier measurements.** The four [glyph audits](../glyph/glyph-audit-2026-10-17/report.md) found no gain
+- **Earlier measurements.** The four glyph audits of October 2026 found no gain
   from handing implementers resolved glyphs up front, and that was removed.
   They did not test glyphs in the plan itself.
 

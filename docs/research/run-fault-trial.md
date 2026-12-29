@@ -6,13 +6,10 @@ commit: e7ac7029c
 by: run-fault-trial, darn writer on claude-sonnet-5-6
 status: open
 outcome: >-
-  open; items 1 and 2 of the faults that need a fix, both from fault 7, are acted on.
-  For item 1, the farm is sent the modules of every go.sum in the worktree,
-  and a run that fails there for a dependency the farm lacks is run again on the hub's machine.
-  For item 2 (`conflict-merge-changes-task`),
-  the conflict session reads the decision record and hands back a conflict whose sides ask for different results,
-  which halts the landing.
-  Nothing has yet acted on item 3.
+  open; item 3 of the faults that need a fix is left:
+  a writer that ended its turn to wait for its parent's answer still reads as `idle-stalled` with cause `no-output`,
+  since `judgeTurnEnd` in `internal/shuttleengine/sessionstate.go` knows of no open question.
+  Items 1 and 2 are fixed.
 ```
 
 The question: which faults does a run at `full` recover from by itself,
