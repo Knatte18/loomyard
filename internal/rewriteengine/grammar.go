@@ -30,6 +30,9 @@ type grammar struct {
 	attributes []string
 	// docstrings is true when a docstring is the first string statement of a body, and no comment.
 	docstrings bool
+	// docTests returns the tests a comment or docstring holds, which are code.
+	// It is nil for a language whose documentation holds none.
+	docTests func(w *grammarWalk, node *treesitter.Node) string
 	// trailingCommas is true when a comma between the last element and the closing bracket is layout.
 	// The language's formatter adds and drops it as it breaks and joins lines.
 	trailingCommas bool
@@ -53,6 +56,7 @@ var (
 		comments:     []string{"comment"},
 		declarations: []string{"class_definition", "function_definition"},
 		docstrings:   true,
+		docTests:     (*grammarWalk).pythonDocTests,
 	}
 	typescriptGrammar = grammar{
 		languages: []func() unsafe.Pointer{typescript.LanguageTypescript, typescript.LanguageTSX},
@@ -75,6 +79,7 @@ var (
 			"function_item", "function_signature_item", "macro_definition",
 		},
 		attributes:     []string{"attribute_item"},
+		docTests:       (*grammarWalk).rustDocTests,
 		trailingCommas: true,
 		macroKinds:     []string{"token_tree", "token_tree_pattern", "token_repetition", "token_repetition_pattern"},
 		loneCommaKinds: []string{"tuple_expression", "tuple_type", "tuple_pattern"},
@@ -116,6 +121,8 @@ func (w *grammarWalk) visit(node *treesitter.Node) {
 	isComment := w.isComment(node)
 	if text := node.Utf8Text(w.source); isComment && directivePattern.MatchString(text) {
 		w.code.WriteString(text + "\n")
+		// A doc comment's later lines leave its tests to the line that opens it, a directive or not.
+		w.writeDocTests(node)
 		return
 	}
 	if isComment || w.isDocstring(node) {
@@ -126,6 +133,7 @@ func (w *grammarWalk) visit(node *treesitter.Node) {
 			last--
 		}
 		w.found.addComment(first, last)
+		w.writeDocTests(node)
 		return
 	}
 	if slices.Contains(w.grammar.declarations, node.Kind()) && !w.isDocumented(node) {
@@ -156,6 +164,16 @@ func (w *grammarWalk) visit(node *treesitter.Node) {
 		writeBetween(at, node.EndByte())
 	}
 	w.code.WriteString(")\n")
+}
+
+// writeDocTests writes the tests that the comment or docstring node holds into the code.
+func (w *grammarWalk) writeDocTests(node *treesitter.Node) {
+	if w.grammar.docTests == nil {
+		return
+	}
+	if tests := w.grammar.docTests(w, node); tests != "" {
+		w.code.WriteString("(doc tests\n" + tests + ")\n")
+	}
 }
 
 // isLayoutComma reports whether the child of node at index is a trailing comma that changes nothing of the code.

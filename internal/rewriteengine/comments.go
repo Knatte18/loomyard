@@ -26,7 +26,8 @@ var commentReaders = map[langtable.CommentKind]func(source []byte) reading{
 // directivePattern matches a comment that a compiler, test runner, linter or formatter acts on.
 var directivePattern = regexp.MustCompile(`^//([a-z0-9]+:[a-z0-9]|line |export |extern |nolint| \+build | (Unordered )?[Oo]utput:)` +
 	`|^#!|#\s*(noqa|type:\s*ignore|(pyright|pylint|mypy|ruff|isort|pragma):|fmt:\s*(on|off|skip)|-\*-)` +
-	`|^(///?|/\*)\s*(eslint-|@ts-|prettier-ignore|biome-ignore|@vitest|(v8|c8|istanbul) ignore|webpack[A-Z]|[#@]__|ReSharper )|^/\*\s*eslint\s|^///\s*<(reference|amd-)`)
+	`|^(///?|/\*)\s*(eslint-|@ts-|prettier-ignore|biome-ignore|@vitest|(v8|c8|istanbul) ignore|webpack[A-Z]|[#@]__|ReSharper )|^/\*\s*eslint\s|^///\s*<(reference|amd-)` +
+	`|^/\*[\s\S]*@jsx(Frag|Runtime|ImportSource)?\s`)
 
 // expectedOutputPattern matches the comment that opens the expected output of a Go example.
 var expectedOutputPattern = regexp.MustCompile(`^// (Unordered )?[Oo]utput:`)
@@ -62,6 +63,7 @@ func readerOf(file string) (func(source []byte) reading, bool) {
 }
 
 // CommentsOnly reports whether two texts of the source file at path differ in comments and docstrings alone.
+// A directive comment and a test inside documentation are code.
 // It is false for a file of a language with no comment reader.
 func CommentsOnly(path string, before, after []byte) bool {
 	read, ok := readerOf(path)

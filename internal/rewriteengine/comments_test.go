@@ -43,9 +43,12 @@ func TestCommentsOnlyTellsCommentsFromCode(t *testing.T) {
 		},
 		{
 			name: "Python", kind: langtable.CommentsPython, path: "a.py",
-			before:   "\"\"\"Old.\"\"\"\nimport os  # noqa: F401\n\ndef f(x):\n    # old\n    if x:\n        x = \"# a\"\n        g()\n",
-			comments: "\"\"\"New\n\ntext.\"\"\"\nimport os  # noqa: F401\n\ndef f(x):\n    \"\"\"Returns.\"\"\"\n    if x:\n        x = \"# a\"  # new\n        g()\n",
-			code:     [][2]string{{"  # noqa: F401", ""}, {"# a", "# b"}, {"        g()", "    g()"}},
+			before:   "\"\"\"Old.\"\"\"\nimport os  # noqa: F401\n\ndef f(x):\n    # old\n    if x:\n        x = \"# a\"\n        g()\n\ndef d(x):\n    \"\"\"Old.\n\n    >>> d(2)\n    4\n    \"\"\"\n    return x * 2\n",
+			comments: "\"\"\"New\n\ntext.\"\"\"\nimport os  # noqa: F401\n\ndef f(x):\n    \"\"\"Returns.\"\"\"\n    if x:\n        x = \"# a\"  # new\n        g()\n\ndef d(x):\n    \"\"\"\n    New.\n\n      >>> d(2)\n      4\n\n    More.\n    \"\"\"\n    return x * 2\n",
+			code: [][2]string{
+				{"  # noqa: F401", ""}, {"# a", "# b"}, {"        g()", "    g()"},
+				{"\n\n    >>> d(2)\n    4\n    ", ""}, {"    4\n", "    5\n"},
+			},
 		},
 		{
 			name: "TypeScript", kind: langtable.CommentsTypeScript, path: "a.ts",
@@ -55,15 +58,22 @@ func TestCommentsOnlyTellsCommentsFromCode(t *testing.T) {
 		},
 		{
 			name: "TypeScriptWithJSX", kind: langtable.CommentsTypeScript, path: "a.tsx",
-			before:   "// Old.\nexport const A = () => <p>// text</p>;\nexport const f = <T,>(x: T) => x;\n",
-			comments: "// New.\nexport const A = () => <p>// text</p>;\nexport const f = <T,>(x: T) => x;\n",
-			code:     [][2]string{{"// text", "// other"}, {"<T,>", "<T>"}},
+			before:   "/** @jsxImportSource @emotion/react */\n/*\n * @jsx h\n */\n// Old.\nexport const A = () => <p>// text</p>;\nexport const f = <T,>(x: T) => x;\n",
+			comments: "/** @jsxImportSource @emotion/react */\n/*\n * @jsx h\n */\n// New.\nexport const A = () => <p>// text</p>;\nexport const f = <T,>(x: T) => x;\n",
+			code: [][2]string{
+				{"// text", "// other"}, {"<T,>", "<T>"},
+				{"/** @jsxImportSource @emotion/react */\n", ""}, {"/*\n * @jsx h\n */\n", ""},
+			},
 		},
 		{
 			name: "Rust", kind: langtable.CommentsRust, path: "a.rs",
-			before:   "/// Old.\n#[inline]\nfn f() -> &'static str { \"// x\" }\n// Calls.\nfn g(t: (u8,)) {\n    call(\n        first, // old\n        second,\n    );\n    m!(a, b,);\n}\n",
-			comments: "//! Crate.\n\n/// New\n/// text.\n#[inline]\nfn f() -> &'static str {\n    /* new */\n    \"// x\"\n}\n// Calls.\nfn g(t: (u8,)) {\n    call(first, second);\n    m!(a, b,);\n}\n",
-			code:     [][2]string{{"#[inline]\n", ""}, {"// x", "// y"}, {"b,)", "b)"}, {"(u8,)", "(u8)"}},
+			before:   "/// Old.\n#[inline]\nfn f() -> &'static str { \"// x\" }\n// Calls.\nfn g(t: (u8,)) {\n    call(\n        first, // old\n        second,\n    );\n    m!(a, b,);\n}\n\n/// Old.\n///\n/// ```\n/// assert_eq!(d(2), 4);\n/// ```\n///\n///     d(3);\nfn d(x: i32) -> i32 { x * 2 }\n\n/// Old.\n///\n/// # Examples\n///     e(5);\n///\n/// > ```\n/// > e(6);\n/// > ```\nfn e() {}\n\n/// [^a]: Old.\n///     ```\n///     h(9);\n///     ```\nfn h() {}\n",
+			comments: "//! Crate.\n\n/// New\n/// text.\n#[inline]\nfn f() -> &'static str {\n    /* new */\n    \"// x\"\n}\n// Calls.\nfn g(t: (u8,)) {\n    call(first, second);\n    m!(a, b,);\n}\n\n/**\n * New\n * text.\n *\n * ```\n * assert_eq!(d(2), 4);\n * ```\n *\n * More.\n *\n *     d(3);\n */\nfn d(x: i32) -> i32 { x * 2 }\n\n/// New.\n///\n/// # Usage\n///     e(5);\n///\n/// > New.\n/// > ```\n/// > e(6);\n/// > ```\nfn e() {}\n\n/// [^a]: New.\n///     ```\n///     h(9);\n///     ```\nfn h() {}\n",
+			code: [][2]string{
+				{"#[inline]\n", ""}, {"// x", "// y"}, {"b,)", "b)"}, {"(u8,)", "(u8)"},
+				{"/// ```\n/// assert_eq!(d(2), 4);\n/// ```\n", ""}, {"/// ```\n", "/// ```text\n"}, {"d(3)", "d(4)"},
+				{"e(5)", "e(7)"}, {"e(6)", "e(8)"}, {"h(9)", "h(1)"},
+			},
 		},
 	}
 	covered := map[langtable.CommentKind]bool{langtable.CommentsNone: true}
