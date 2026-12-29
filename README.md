@@ -206,7 +206,7 @@ Millhouse was inspired by:
 
 - [claude-code-plugins](https://github.com/motlin/claude-code-plugins) (Craig Motlin)
 - Autoboard (Willie Tran), the largest inspiration; its repository has since been removed
-- [skills](https://github.com/mattpocock/skills) (Matt Pocock)
+- [Skills For Real Engineers](https://github.com/mattpocock/skills) (Matt Pocock)
 
 LoomYard has since picked up more ideas:
 
