@@ -155,7 +155,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 }
 
 // expectedPathsReader returns the reader of the paths a task is expected to change over the hub of prime.
-// A task with a run status gives the paths its branch and plan name.
+// A task with a run status gives the paths its branch and plan name, and its touches too while it has no plan.
 // Any other task, or a run whose paths do not read, gives its recorded touches.
 // Each started run is read once.
 func expectedPathsReader(prime *lymcwd.Location) func(boardengine.Task) []string {

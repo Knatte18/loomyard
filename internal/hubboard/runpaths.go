@@ -1,4 +1,5 @@
-// runpaths.go reads the paths a started run is expected to change, from its branch and its plan.
+// runpaths.go reads the paths a started run is expected to change, from its branch and its plan,
+// or its task's touches while no plan names a target.
 
 package hubboard
 
@@ -17,9 +18,9 @@ import (
 
 // RunPathsReader returns the reader of the paths a started run of the hub at location is expected to change.
 // They are the paths its branch changed since its merge base with its parent branch,
-// and the paths its plan's cards target once the run holds a plan.
-// A run whose worktree is not on this machine, or whose branch or plan does not read, gives the paths that did read,
-// so the caller falls back to the task's touches where none did.
+// and the paths its plan's cards target.
+// While no plan that reads names a target, the task's touches stand in for the targets.
+// A run whose worktree is not on this machine gives none, so the caller falls back to the task's touches.
 // A read that fails for any reason but a missing worktree or a missing origin record is logged with the task's slug.
 // It returns nil when location is nil, where no hub resolves.
 func RunPathsReader(location *lymcwd.Location) func(boardengine.Task) []string {
@@ -39,13 +40,18 @@ func RunPathsReader(location *lymcwd.Location) func(boardengine.Task) []string {
 			warnRunPathsUnread(task.Slug, "the run's worktree location", err)
 			return nil
 		}
-		return append(branchChangedPaths(location, peer, task.Slug), planTargetPaths(peer, task.Slug)...)
+		expected := planTargetPaths(peer, task.Slug)
+		if len(expected) == 0 {
+			expected = task.Touches
+		}
+		return append(branchChangedPaths(location, peer, task.Slug), expected...)
 	}
 }
 
-// warnRunPathsUnread logs that the read of what for the run of slug failed, so its paths fall back to its touches.
+// warnRunPathsUnread logs that the read of what for the run of slug failed,
+// so the run is judged without the paths it would give.
 func warnRunPathsUnread(slug, what string, err error) {
-	logger.Warn("hubboard: a started run's paths do not read, so its touches stand in for them", "task", slug, "read", what, "error", err)
+	logger.Warn("hubboard: a read of a started run's paths failed, so the run is judged without the paths it would give", "task", slug, "read", what, "error", err)
 }
 
 // branchChangedPaths returns the paths the branch of the pair slug at peer changed since its merge base with its parent.

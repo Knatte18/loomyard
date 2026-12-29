@@ -95,7 +95,8 @@ type Config struct {
 	// words are the call's words after `test`; nil refuses no call.
 	GateCallRefused func(words []string) bool `yaml:"-"`
 	// RunPaths returns the paths a started run of a task is expected to change:
-	// those its branch changed against its parent and those its plan's cards target;
+	// those its branch changed against its parent and those its plan's cards target.
+	// While it has no plan, the task's touches stand in for the targets;
 	// nil returns none.
 	RunPaths func(task Task) []string `yaml:"-"`
 	// ActionScripts returns the scripts the hub's config names for actions;
