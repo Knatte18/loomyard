@@ -279,7 +279,8 @@ A run's dependencies are the registry packages of its `uv.lock` that an install 
 That is the `uv.lock` of the folder the tier or its build runs in, or else the nearest above it in the worktree.
 The install starts from the project and follows each dependency edge whose marker holds on Linux,
 on this machine's architecture, for the toolchain's CPython.
-The edges of every extra and development group of the project are included.
+The edges of every extra and development group of the project are included,
+and so are the development groups of a workspace root that is no project itself.
 A dependency's extras are followed as the lock's edges ask.
 A package locked only for Windows, or a second version locked for another CPython, is no dependency.
 lym fetches each package's wheels from the URLs `uv.lock` names and checks each against the lock's SHA-256.
@@ -301,6 +302,7 @@ These keep a Python tier run on this machine, naming the reason on stderr:
 
 - no readable `uv.lock` in the tier's folder or above it, or one of another `version` than 1;
 - a reached package from a git source or a URL, or one with no wheel that fits the farm, such as an sdist-only package;
+- a reached package from a local folder of wheels, such as one `find-links` names, or from a path outside the worktree;
 - a tier or build command with `uv sync` or `uv run`, when the lock reaches a registry package;
   `uv run` with `--no-sync` or `--no-project` installs nothing from the lock and may go to the farm;
   the way forward is the [build step above](#the-virtual-environment-and-the-build-step)

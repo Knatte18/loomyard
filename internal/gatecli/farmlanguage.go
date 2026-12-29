@@ -123,7 +123,7 @@ func (e *execution) farmCommands(run tierRun) []farmcaller.RunCommand {
 // For the language of run's own tier they are the commands a farm run of run starts.
 // For another they name the directories the hub's tiers of that language and their builds run in, and no words.
 // Run's own commands do not tell what its tests need of another language.
-// A tier of another language whose dependencies cannot be sent is left out with a warning,
+// A tier of another language whose dependencies cannot be read is left out with a warning,
 // so it takes none from the other tiers;
 // when that holds for every tier of the language, all of them are named.
 // It returns none for a language no tier is of.
@@ -145,8 +145,15 @@ func (e *execution) dependencyCommands(run tierRun, language farmwire.Language) 
 		}
 		all = append(all, byTier[i]...)
 	}
+	// A cause that keeps a run of the language here is none, since it may leave the dependencies to read and send.
+	// Nor is a missing restore.
 	cause := func(commands []farmcaller.RunCommand) string {
-		return farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(own, language))
+		_, err := farmcaller.WorktreeDependencies(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(own, language))
+		var unrestored *farmcaller.UnrestoredError
+		if err == nil || errors.As(err, &unrestored) {
+			return ""
+		}
+		return err.Error()
 	}
 	// A tier with no lock file has a cause on its own and none beside a tier that has one, so ask for all first.
 	if cause(all) == "" {

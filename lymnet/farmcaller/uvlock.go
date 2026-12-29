@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -112,6 +113,22 @@ type uvLock struct {
 	path     string
 	Version  int         `toml:"version"`
 	Packages []uvPackage `toml:"package"`
+	Manifest struct {
+		// DependencyGroups are the development groups of a workspace root that is no project itself.
+		DependencyGroups map[string][]uvRequirement `toml:"dependency-groups"`
+	} `toml:"manifest"`
+}
+
+// uvRequirement is one dependency a project file states, as a lock's manifest repeats it.
+type uvRequirement struct {
+	Name   string   `toml:"name"`
+	Marker string   `toml:"marker"`
+	Extras []string `toml:"extras"`
+}
+
+// edge returns the edge an install follows for the requirement.
+func (r uvRequirement) edge() uvEdge {
+	return uvEdge{Name: r.Name, Marker: r.Marker, Extra: r.Extras}
 }
 
 // uvPackage is one locked package version.
@@ -119,6 +136,9 @@ type uvPackage struct {
 	Name    string   `toml:"name"`
 	Version string   `toml:"version"`
 	Source  uvSource `toml:"source"`
+	// ResolutionMarkers tell the environments the version is for when the lock holds several of the name.
+	// One of them holds there, and a package with none is for every environment.
+	ResolutionMarkers []string `toml:"resolution-markers"`
 	// Dependencies, OptionalDependencies and DevDependencies are the package's edges.
 	// They are its own, those of each extra and those of each development group.
 	Dependencies         []uvEdge            `toml:"dependencies"`
@@ -138,9 +158,18 @@ type uvSource struct {
 	URL       string `toml:"url"`
 }
 
-// local reports whether the source is part of the worktree, which an install takes from the tree itself.
-func (s uvSource) local() bool {
-	return s.Editable != "" || s.Virtual != "" || s.Path != "" || s.Directory != ""
+// local returns the path of a source an install takes from the file system itself, and "" for any other.
+// The path is relative to the lock's directory.
+func (s uvSource) local() string {
+	return cmp.Or(s.Editable, s.Virtual, s.Path, s.Directory)
+}
+
+// wheelFolder returns the folder of wheels that is the source's registry, and "" for a registry at any other URL.
+func (s uvSource) wheelFolder() string {
+	if scheme, _, isURL := strings.Cut(s.Registry, "://"); isURL && scheme != "file" {
+		return ""
+	}
+	return s.Registry
 }
 
 // project reports whether the source is a project of the lock's own, which an install starts from.
@@ -277,103 +306,161 @@ func hubMachine() string {
 	return runtime.GOARCH
 }
 
-// reachedPackages returns the registry packages of lock that an install for target reaches from the lock's projects.
+// uvVisit is a package's own edges, or the edges of one of its extras.
+// pkg is the package's index in its lock.
+type uvVisit struct {
+	pkg   int
+	extra string
+}
+
+// uvWalk is an install's way through the packages of a lock, for one target.
+type uvWalk struct {
+	lock   uvLock
+	target farmTarget
+	// byName holds the indexes of the lock's packages under their normalized names.
+	byName map[string][]int
+	// visited holds each visit made or waiting in queue.
+	visited map[uvVisit]bool
+	queue   []uvVisit
+}
+
+// visit adds next to the walk's queue, once.
+func (w *uvWalk) visit(next uvVisit) {
+	if !w.visited[next] {
+		w.visited[next] = true
+		w.queue = append(w.queue, next)
+	}
+}
+
+// holds reports whether marker, one that name carries, holds for the walk's target.
+func (w *uvWalk) holds(marker, name string) (bool, error) {
+	holds, err := evalMarker(marker, w.target)
+	if err != nil {
+		return false, fmt.Errorf("the worktree's %s holds the marker %q of %s, which lym cannot read: %v", w.lock.path, marker, name, err)
+	}
+	return holds, nil
+}
+
+// follow visits the packages edges lead to, with the extras they ask for.
+// An edge whose marker is false for the target leads nowhere.
+func (w *uvWalk) follow(edges []uvEdge) error {
+	for _, edge := range edges {
+		if edge.Marker != "" {
+			holds, err := w.holds(edge.Marker, edge.Name)
+			if err != nil {
+				return err
+			}
+			if !holds {
+				continue
+			}
+		}
+		packages, err := w.packagesOf(edge)
+		if err != nil {
+			return err
+		}
+		for _, i := range packages {
+			w.visit(uvVisit{pkg: i})
+			for _, extra := range edge.Extra {
+				w.visit(uvVisit{pkg: i, extra: extra})
+			}
+		}
+	}
+	return nil
+}
+
+// packagesOf returns the indexes of the packages edge names.
+// An edge with no version takes, of several versions, those whose environments hold the target.
+func (w *uvWalk) packagesOf(edge uvEdge) ([]int, error) {
+	named := w.byName[farmlang.NormalizePythonName(edge.Name)]
+	if edge.Version == "" && len(named) < 2 {
+		return named, nil
+	}
+	var packages []int
+	for _, i := range named {
+		pkg := w.lock.Packages[i]
+		if edge.Version != "" {
+			if pkg.Version == edge.Version {
+				packages = append(packages, i)
+			}
+			continue
+		}
+		fits := len(pkg.ResolutionMarkers) == 0
+		for _, marker := range pkg.ResolutionMarkers {
+			holds, err := w.holds(marker, pkg.Name)
+			if err != nil {
+				return nil, err
+			}
+			fits = fits || holds
+		}
+		if fits {
+			packages = append(packages, i)
+		}
+	}
+	return packages, nil
+}
+
+// edgesOf returns the edges that visit follows.
+// A lock's own project has those of every extra and development group too.
+func (w *uvWalk) edgesOf(visit uvVisit) []uvEdge {
+	pkg := w.lock.Packages[visit.pkg]
+	if visit.extra != "" {
+		return pkg.OptionalDependencies[visit.extra]
+	}
+	if !pkg.Source.project() {
+		return pkg.Dependencies
+	}
+	groups := slices.Concat(mapValues(pkg.OptionalDependencies), mapValues(pkg.DevDependencies))
+	return slices.Concat(pkg.Dependencies, slices.Concat(groups...))
+}
+
+// reachedPackages returns the registry packages of lock that an install for target reaches.
 // They are ordered by name and version.
+// The install starts from the lock's projects and from the development groups of a workspace root that is no project.
 // An edge whose marker is false for target is not followed.
 // A lock's own project is followed through every extra and development group.
 // Any other package is followed through its own edges and those of the extras that a followed edge asks for.
 // A local package is followed and is no dependency.
+// One that leaves the worktree is an error.
 func reachedPackages(lock uvLock, target farmTarget) ([]lockedPackage, error) {
-	// A visit is a package's own edges, or the edges of one of its extras.
-	type visit struct {
-		pkg   int
-		extra string
-	}
-	byName := map[string][]int{}
-	var queue []visit
+	walk := &uvWalk{lock: lock, target: target, byName: map[string][]int{}, visited: map[uvVisit]bool{}}
 	for i, pkg := range lock.Packages {
 		name := farmlang.NormalizePythonName(pkg.Name)
-		byName[name] = append(byName[name], i)
+		walk.byName[name] = append(walk.byName[name], i)
 		if pkg.Source.project() {
-			queue = append(queue, visit{pkg: i})
+			walk.visit(uvVisit{pkg: i})
 		}
 	}
-	if len(queue) == 0 {
+	if len(walk.queue) == 0 && len(lock.Manifest.DependencyGroups) == 0 {
 		return nil, fmt.Errorf("the worktree's %s names no project of its own, so no install starts from it", lock.path)
 	}
-	reached := map[int]bool{}
-	visited := map[visit]bool{}
-	for _, start := range queue {
-		reached[start.pkg] = true
-		visited[start] = true
-	}
-	enqueue := func(next visit) {
-		if !visited[next] {
-			visited[next] = true
-			queue = append(queue, next)
+	for _, requirements := range mapValues(lock.Manifest.DependencyGroups) {
+		for _, requirement := range requirements {
+			if err := walk.follow([]uvEdge{requirement.edge()}); err != nil {
+				return nil, err
+			}
 		}
 	}
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		pkg := lock.Packages[current.pkg]
-		var edges []uvEdge
-		switch {
-		case current.extra != "":
-			edges = pkg.OptionalDependencies[current.extra]
-		case pkg.Source.project():
-			edges = slices.Clone(pkg.Dependencies)
-			for _, group := range slices.Concat(mapValues(pkg.OptionalDependencies), mapValues(pkg.DevDependencies)) {
-				edges = append(edges, group...)
-			}
-		default:
-			edges = pkg.Dependencies
-		}
-		for _, edge := range edges {
-			if edge.Marker != "" {
-				holds, err := evalMarker(edge.Marker, target)
-				if err != nil {
-					return nil, fmt.Errorf("the worktree's %s holds the marker %q of %s, which lym cannot read: %v", lock.path, edge.Marker, edge.Name, err)
-				}
-				if !holds {
-					continue
-				}
-			}
-			for _, i := range byName[farmlang.NormalizePythonName(edge.Name)] {
-				if edge.Version != "" && lock.Packages[i].Version != edge.Version {
-					continue
-				}
-				reached[i] = true
-				enqueue(visit{pkg: i})
-				for _, extra := range edge.Extra {
-					enqueue(visit{pkg: i, extra: extra})
-				}
-			}
+	for len(walk.queue) > 0 {
+		current := walk.queue[0]
+		walk.queue = walk.queue[1:]
+		if err := walk.follow(walk.edgesOf(current)); err != nil {
+			return nil, err
 		}
 	}
 	var packages []lockedPackage
-	for i := range lock.Packages {
-		if !reached[i] {
+	for i, pkg := range lock.Packages {
+		if !walk.visited[uvVisit{pkg: i}] {
 			continue
 		}
-		pkg := lock.Packages[i]
-		switch {
-		case pkg.Source.local():
-			continue
-		case pkg.Source.remote() != "":
-			return nil, fmt.Errorf("the worktree's %s takes %s %s from %s, which an offline install on the farm cannot reach",
-				lock.path, pkg.Name, pkg.Version, pkg.Source.remote())
-		}
-		locked := lockedPackage{name: pkg.Name, version: pkg.Version, pythonTag: target.pythonTag()}
-		for _, wheel := range pkg.Wheels {
-			name, fits := fittingWheel(wheel, target)
-			if fits {
-				locked.wheels = append(locked.wheels, lockedWheel{name: name, url: wheel.URL, sha256: strings.TrimPrefix(wheel.Hash, sha256Prefix)})
+		if local := pkg.Source.local(); local != "" {
+			if leavesWorktree(lock.path, local) {
+				return nil, outsideWorktreeError(lock.path, pkg.Name, local)
 			}
+			continue
 		}
-		if len(locked.wheels) == 0 {
-			return nil, fmt.Errorf("the worktree's %s locks %s %s with no wheel for CPython %s on Linux %s, which the farm cannot build offline",
-				lock.path, pkg.Name, pkg.Version, target.python, target.machine)
+		locked, err := lockedPackageOf(lock, pkg, target)
+		if err != nil {
+			return nil, err
 		}
 		packages = append(packages, locked)
 	}
@@ -383,18 +470,35 @@ func reachedPackages(lock uvLock, target farmTarget) ([]lockedPackage, error) {
 	return packages, nil
 }
 
-// mapValues returns the values of groups, ordered by key.
-func mapValues(groups map[string][]uvEdge) [][]uvEdge {
-	keys := slices.Sorted(func(yield func(string) bool) {
-		for key := range groups {
-			if !yield(key) {
-				return
-			}
+// lockedPackageOf returns pkg, a package of lock that is not local, with its wheels that fit target.
+// Its error names why a farm cannot be sent the package.
+func lockedPackageOf(lock uvLock, pkg uvPackage, target farmTarget) (lockedPackage, error) {
+	if remote := pkg.Source.remote(); remote != "" {
+		return lockedPackage{}, fmt.Errorf("the worktree's %s takes %s %s from %s, which an offline install on the farm cannot reach",
+			lock.path, pkg.Name, pkg.Version, remote)
+	}
+	if folder := pkg.Source.wheelFolder(); folder != "" {
+		return lockedPackage{}, fmt.Errorf("the worktree's %s takes %s %s from the local folder %s, and lym sends a farm only packages it fetches from a registry",
+			lock.path, pkg.Name, pkg.Version, folder)
+	}
+	locked := lockedPackage{name: pkg.Name, version: pkg.Version, pythonTag: target.pythonTag()}
+	for _, wheel := range pkg.Wheels {
+		if name, fits := fittingWheel(wheel, target); fits {
+			locked.wheels = append(locked.wheels, lockedWheel{name: name, url: wheel.URL, sha256: strings.TrimPrefix(wheel.Hash, sha256Prefix)})
 		}
-	})
-	values := make([][]uvEdge, len(keys))
-	for i, key := range keys {
-		values[i] = groups[key]
+	}
+	if len(locked.wheels) == 0 {
+		return lockedPackage{}, fmt.Errorf("the worktree's %s locks %s %s with no wheel for CPython %s on Linux %s, which the farm cannot build offline",
+			lock.path, pkg.Name, pkg.Version, target.python, target.machine)
+	}
+	return locked, nil
+}
+
+// mapValues returns the values of groups, ordered by key.
+func mapValues[T any](groups map[string][]T) [][]T {
+	values := make([][]T, 0, len(groups))
+	for _, key := range slices.Sorted(maps.Keys(groups)) {
+		values = append(values, groups[key])
 	}
 	return values
 }

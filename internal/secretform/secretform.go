@@ -1,4 +1,5 @@
-// Package secretform finds known forms of secrets in text: private keys, and tokens of GitHub, Slack and Anthropic.
+// Package secretform finds known forms of secrets in text:
+// private keys, tokens of GitHub, Slack and Anthropic, and tokens in the settings of an npm registry.
 // It reports only forms that are certain, so that a placeholder or a mention of a form is no match.
 // A match carries a fingerprint in place of the secret, so it can be printed and stored.
 // It imports the standard library only.
@@ -26,19 +27,30 @@ type Match struct {
 	Fingerprint string
 }
 
-// tokenForm is a kind of secret one pattern matches whole.
+// tokenForm is a kind of secret one pattern finds.
 type tokenForm struct {
-	name    string
+	name string
+	// pattern matches the secret whole, or holds it in its one group.
 	pattern *regexp.Regexp
+	// minDistinct is how many different bytes the secret holds at least.
+	minDistinct int
+	// needsDigit rules out a secret with no digit, which reads as words that stand in its place.
+	needsDigit bool
 }
 
 // tokenForms are the token kinds that are certain by their shape.
 var tokenForms = []tokenForm{
 	// An installation token may hold a JWT, with its dots; one ends on no dot, so a sentence's period is left out.
-	{"GitHub token", regexp.MustCompile(`gh[pour]_[A-Za-z0-9]{36,}|ghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-]|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}`)},
+	{"GitHub token", regexp.MustCompile(`gh[pour]_[A-Za-z0-9]{36,}|ghs_[A-Za-z0-9._-]{35,}[A-Za-z0-9_-]|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}`),
+		minDistinctBytes, false},
 	{"Slack token", regexp.MustCompile(`xox[abeoprs]-[0-9]{9,}-[A-Za-z0-9-]{20,}|xapp-[0-9]-[A-Z0-9]{9,}-[0-9]{9,}-[a-f0-9]{64}` +
-		`|xoxe-[0-9]-[A-Za-z0-9-]{20,}|xoxe\.xox[bp]-[0-9]-[A-Za-z0-9-]{20,}`)},
-	{"Anthropic token", regexp.MustCompile(`sk-ant-[a-z]{3,8}[0-9]{2}-[A-Za-z0-9_-]{80,}`)},
+		`|xoxe-[0-9]-[A-Za-z0-9-]{20,}|xoxe\.xox[bp]-[0-9]-[A-Za-z0-9-]{20,}`), minDistinctBytes, false},
+	{"Anthropic token", regexp.MustCompile(`sk-ant-[a-z]{3,8}[0-9]{2}-[A-Za-z0-9_-]{80,}`), minDistinctBytes, false},
+	// npm's key, after the colon that closes its registry or opening its line with no registry, and Yarn's.
+	// The line may be one a diff adds.
+	// A reference to a variable opens with a character no token holds, and a value never stands on a line after its key.
+	{"npm registry token", regexp.MustCompile(`(?m)(?::_authToken[ \t]*=|^\+?_authToken=|\bnpmAuthToken["']?[ \t]*:)[ \t]*["']?([A-Za-z0-9._~+/=-]{20,})`),
+		minDistinctRegistryBytes, true},
 }
 
 // PrivateKeyForm is the Form of a private key block.
@@ -47,6 +59,8 @@ const PrivateKeyForm = "private key"
 const (
 	// minDistinctBytes is how many different bytes a secret holds at least; a placeholder such as a run of x holds fewer.
 	minDistinctBytes = 16
+	// minDistinctRegistryBytes is how many different bytes a registry's token holds at least; one may be a UUID.
+	minDistinctRegistryBytes = 9
 	// minKeyLength is how many base64 characters the body of a private key holds at least.
 	minKeyLength = 40
 	// fingerprintLength is how many hex digits a fingerprint has.
@@ -76,12 +90,18 @@ func Find(text string) []Match {
 	}
 	var secrets []found
 	for _, form := range tokenForms {
-		for _, span := range form.pattern.FindAllStringIndex(text, -1) {
-			secrets = append(secrets, found{span[0], form.name, text[span[0]:span[1]], 0})
+		for _, span := range form.pattern.FindAllStringSubmatchIndex(text, -1) {
+			start, end := span[len(span)-2], span[len(span)-1]
+			secret := text[start:end]
+			// A registry's token may itself be of a form above, which then names it.
+			named := slices.ContainsFunc(secrets, func(other found) bool { return other.at == start })
+			if !named && distinctBytes(secret) >= form.minDistinct && (!form.needsDigit || strings.ContainsAny(secret, "0123456789")) {
+				secrets = append(secrets, found{start, form.name, secret, 0})
+			}
 		}
 	}
 	for _, span := range keyHeaderPattern.FindAllStringIndex(text, -1) {
-		if body, lines := keyBody(text[span[1]:]); len(body) >= minKeyLength {
+		if body, lines := keyBody(text[span[1]:]); len(body) >= minKeyLength && distinctBytes(body) >= minDistinctBytes {
 			secrets = append(secrets, found{span[0], PrivateKeyForm, body, lines})
 		}
 	}
@@ -89,9 +109,6 @@ func Find(text string) []Match {
 
 	var matches []Match
 	for _, secret := range secrets {
-		if distinctBytes(secret.secret) < minDistinctBytes {
-			continue
-		}
 		line := strings.Count(text[:secret.at], "\n")
 		matches = append(matches, Match{
 			Form:        secret.form,

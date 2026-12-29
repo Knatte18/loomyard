@@ -242,6 +242,7 @@ and `CARGO_NET_OFFLINE` is true,
 so the build step and the tiers read no registry there.
 A tier stays on this machine, naming why, when there is no readable `Cargo.lock` in its folder or above it,
 for a lock package from git or another registry than crates.io, and for a crates.io package with no checksum.
+So does one whose `Cargo.toml` takes a used crate from a path outside the worktree, by a path dependency or a `[patch]`.
 Bound: a worktree's own `.cargo/config.toml` outranks the farm's cargo home,
 so one that replaces crates.io itself wins there.
 

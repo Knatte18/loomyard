@@ -101,6 +101,7 @@ type RunRecord struct {
 	// FarmLacks lists the dependencies a farm attempt failed for since the farm lacks them.
 	// Such an attempt had no failing test and no build failure of the code itself.
 	// A Go module version reads as `<path>@<version>`, and a NuGet package as the restore error that states it.
+	// An npm package reads as its tarball's URL, and a crate or a Python package as its name or requirement.
 	// Such a run judged no code; the list is empty for any other run.
 	FarmLacks []string `json:"farm_lacks,omitempty"`
 	// Carried marks a tier the green record held green over an unchanged tree: one that took no slot and ran no command.

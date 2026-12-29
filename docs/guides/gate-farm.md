@@ -907,7 +907,8 @@ A kept build counts toward the same bound, and a trim removes it whole.
 A worktree is sent whole as a tar stream when its pack cannot be made or is over the farm's bound,
 or when the paths it removed make the run request too large.
 Either way, a file with a secret's name, such as `.env`, stays on the hub's machine while it is not committed.
-The names are those a push refuses: the shipped patterns and those of `fabric.secret_paths`.
+The names are those a push refuses, the shipped patterns and those of `fabric.secret_paths`,
+and those of the settings files that may hold a registry's token: `.npmrc`, `.yarnrc.yml` and `nuget.config`.
 A stderr line, also in a failed run's report, names each file left behind;
 a tier whose tests need one runs with `--host local`.
 A file the farm run writes under one of those names is not copied back, so the hub's own stays as it is,
@@ -1046,6 +1047,18 @@ A run sends the dependencies the farm lacks from the hub machine's own cache:
 Go modules from its module cache, and NuGet packages from its global packages folder,
 those the projects' `packages.lock.json` or `obj/project.assets.json` files name.
 
+The farm gets the worktree alone, so a run that takes a dependency from a path outside it stays on the hub's machine.
+The line names the entry and its path, which is one of these:
+
+- for Go, a `replace` in `go.mod` or `go.work`, or a `use` in `go.work`;
+- for .NET, a project that a `ProjectReference` or a solution names;
+- for Python, a package of `uv.lock` with a path source;
+- for TypeScript, a link in `package-lock.json`;
+- for Rust, a path dependency, a `[patch]`, a `[replace]` or a workspace member in `Cargo.toml`.
+
+A Go `replace` to a path outside the worktree keeps the run on the hub's machine also when a `vendor` directory holds the module.
+Bound: a source that `.cargo/config.toml` names, and a `go.work` above the worktree, are not read.
+
 A Go run sends the module versions of the `go.sum` of every Go module in the worktree,
 with or without a `go.mod` at its root.
 A module under a `testdata`, `vendor`, `node_modules` or dot directory is left out,
@@ -1080,14 +1093,15 @@ since the run's `RestorePackagesPath` otherwise wins and the restore uses the fa
 A run's `uv.lock`, `package-lock.json` or `Cargo.lock` is the one of the folder its tier or build runs in,
 or else the nearest above that folder in the worktree.
 
-A Python run sends the wheels of the registry packages an install from its `uv.lock` reaches on the farm.
+A Python run sends the wheels of the registry packages an install from its `uv.lock` reaches on the farm,
+those of the development groups of a workspace root that is no project itself included.
 This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-256.
 It keeps them in `.lym/farm/fetched/uv-lock`, the `uv-lock` dependency kind's directory of the hub's fetch root.
 The farm keeps them in `deps/uv-lock` among the peer's caches, the kind's directory of its dependency root.
 The farm holds a package's wheels per CPython, so a farm whose CPython changes is sent them again.
 A Python tier with no readable `uv.lock` stays on the hub's machine, naming why.
 So does one whose `uv.lock` is of another version than 1.
-So does a worktree whose install reaches a package from git or a URL.
+So does a worktree whose install reaches a package from git, a URL or a local folder of wheels.
 So does one whose install reaches a package with no wheel for the farm's CPython and architecture.
 So does a run whose command installs from the addresses the lock names, with `uv sync` or `uv run`;
 [python-hub.md](../languages/python-hub.md#the-farm) names the commands that install from the sent wheels.
@@ -1095,7 +1109,8 @@ The farm machine's glibc must be at least as new as the `manylinux` level of eve
 
 A TypeScript run sends the registry tarballs of its `package-lock.json`, of `lockfileVersion` 2 or 3,
 that an install on the farm takes.
-Those are the entries installed below a `node_modules` directory at any depth, bar links, bundled packages,
+Those are the entries installed below a `node_modules` directory at any depth, bar links,
+packages that another package's tarball bundles,
 and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
 This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-512.
 It keeps them in `.lym/farm/fetched/npm-lock`, the `npm-lock` dependency kind's directory of the hub's fetch root.
@@ -1122,7 +1137,7 @@ The farm keeps the unpacked crates in `deps/cargo-lock`,
 each with a `.cargo-checksum.json` that names the lock's checksum.
 A Rust tier with no readable `Cargo.lock` stays on the hub's machine, naming why.
 So does a lock package from git or any registry other than crates.io, and a crates.io package with no checksum.
-A workspace member or path dependency travels with the tree.
+A workspace member or path dependency inside the worktree travels with the tree.
 
 [rust-hub.md](../languages/rust-hub.md) describes a Rust hub's farm in full.
 [typescript-hub.md](../languages/typescript-hub.md) describes a TypeScript hub's farm in full.
@@ -1248,7 +1263,8 @@ and the call keeps off the hub's machine or is a `--gate finalize` call that pre
 A crash repeated on that same machine is a farm fault, after which such a finalize call runs on the hub's machine.
 A crash that a second farm machine repeats counts as a failed run.
 
-A run that fails on the farm, with no failing test, because the farm lacks a Go module or a NuGet package judges no code either.
+A run that fails on the farm, with no failing test, because the farm lacks a dependency of it judges no code either.
+lym reads that from the error of `go`, `dotnet restore`, `npm`, `cargo` or `uv` in the run's output.
 A run in which a build also fails of the code itself counts as a failed run.
 The output names what the farm lacks, and the run's record lists it in `farm_lacks`.
 The run is repeated as one with no verdict is, on the hub's machine unless the call keeps off it.
@@ -1258,6 +1274,7 @@ A call that keeps off the hub's machine cannot tell a NuGet package the hub's ma
 from one only the farm lacks, so both end as a farm fault.
 For a NuGet package, `farm_lacks` holds the restore error,
 which names the package, or for `NU1301` the package source.
+For an npm package it holds the tarball's URL, and for a crate or a Python package its name or requirement.
 
 A run the farm gave no verdict, in its attempt and its one rerun, is a farm fault and no test failure,
 unless the call then runs it on the hub's machine.

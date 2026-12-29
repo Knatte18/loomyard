@@ -109,7 +109,7 @@ func keptHomeLine(tier, machine string, files []string) string {
 	for i, file := range files {
 		quoted[i] = fmt.Sprintf("%q", file)
 	}
-	return fmt.Sprintf("gate test: %s runs on the farm machine %s without %s: each has a secret's name and would travel only as a committed file of the worktree, so not sent"+
+	return fmt.Sprintf("gate test: %s runs on the farm machine %s without %s: each has the name of a secret file or of a settings file that may hold a token, and would travel only as a committed file of the worktree, so not sent"+
 		"; way forward: when a test needs such a file, run the tier here with --%s %s",
 		tier, machine, strings.Join(quoted, ", "), hostFlag, beamsetting.GateHostLocal)
 }
@@ -149,8 +149,11 @@ func (t worktreeTree) files() (sent, keptHome []string, err error) {
 
 // splitSecrets splits paths, slash paths of the worktree, into those that may travel and those kept home.
 func (t worktreeTree) splitSecrets(paths []string) (sent, keptHome []string, err error) {
-	hits := t.secrets.Hits(paths)
-	if len(hits) == 0 {
+	named := slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
+		_, secret := t.secrets.MatchUncommitted(path)
+		return !secret
+	})
+	if len(named) == 0 {
 		return paths, nil, nil
 	}
 	files, err := gitrepo.New(t.root).TreeFiles("HEAD")
@@ -161,9 +164,9 @@ func (t worktreeTree) splitSecrets(paths []string) (sent, keptHome []string, err
 	for _, file := range files {
 		committed[file.Path] = true
 	}
-	for _, hit := range hits {
-		if !committed[hit.Path] {
-			keptHome = append(keptHome, hit.Path)
+	for _, path := range named {
+		if !committed[path] {
+			keptHome = append(keptHome, path)
 		}
 	}
 	sent = slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return slices.Contains(keptHome, path) })

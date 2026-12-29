@@ -61,6 +61,7 @@
 // A farm run is sent the worktree's files that git does not ignore.
 // A file that is not committed and whose name `fabric.secret_paths` or a shipped pattern matches stays here,
 // and a line names it.
+// So does an uncommitted `.npmrc`, `.yarnrc.yml` or `nuget.config`, which may hold a registry's token.
 // A hub whose fabric config cannot be read sends no run.
 // The directories below the user's home that `gate.tiers.<tier>.farm_data` lists travel too, by the same rule for names,
 // and the run finds them at the same place below its own home.
@@ -82,6 +83,7 @@
 // That is the row `gate.tiers.<tier>.scoper` names, or else the one language `gate.languages` lists.
 // It gets the dependencies its worktree names in that language that the farm lacks; this machine fetches and sends them.
 // A tier whose toolchain or dependencies this machine cannot read stays here, and the tiers of other languages still go.
+// So does one that takes a dependency from a path outside the worktree.
 // The other languages `gate.languages` lists, and those in `gate.farm.toolchains`, are sent beside the run's own.
 // Such a language that this machine cannot read or send goes without, with a warning.
 // While the farm machine is throttled, the tier runs with the throttle's parallel.
@@ -157,7 +159,7 @@
 // Its record carries `toolchain_crash`, and a line names the machine and its toolchain.
 // A crash that the rerun repeats on another machine is a failure of the code.
 // A build step that read a damaged file of the farm's build cache judges no code.
-// Nor does a run that failed, with no failing test, since the farm lacks a Go module or a NuGet package.
+// Nor does a run that failed, with no failing test, since the farm lacks a dependency of it.
 // A run in which a build also failed of the code itself is no such run.
 // It is rerun as one with no verdict is, its record lists what the farm lacked under `farm_lacks`, and a line names it.
 // The rerun on this machine stands, so a dependency this machine lacks too is a failed run.

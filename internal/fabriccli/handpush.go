@@ -27,8 +27,8 @@ It takes the refspecs and flags git push takes, a deletion included, but no sour
 other than a commit or a tag of one, no flag that negates the dry run and no push
 of submodules.
 The push is refused when a commit origin lacks adds a file with a secret's name,
-or a line holding a private key or a GitHub, Slack or Anthropic token. The error
-names the commit, the file, the line and the form, never the secret.
+or a line holding a private key or a GitHub, Slack, Anthropic or npm registry
+token. The error names the commit, the file, the line and the form, never the secret.
 The check reads the commits origin lacks, whatever remote the push names.
 In a hub, a text that only looks like a secret passes once fabric.secret_fixtures
 lists the fingerprint the error names. Outside a hub nothing configures the check,

@@ -80,6 +80,7 @@
 // The toolchain a uv.lock is read for is the one that resolves at the worktree's root, wherever the lock lies.
 // A Python run names the registry packages of its uv.lock files, of version 1, that an install on the farm reaches.
 // The install starts from the lock's projects and follows each dependency edge whose marker holds on the farm.
+// It starts from the development groups of a workspace root that is no project too.
 // It follows every extra's and development group's edges of a lock's own project.
 // Of any other package it follows the edges of the extras a followed edge asks for.
 // A package's wheels travel under a marker per CPython.
@@ -89,12 +90,16 @@
 // LocalCause refuses a run with either.
 // A TypeScript run names the registry tarballs of its package-lock.json files, of lockfileVersion 2 or 3.
 // Those are the entries of its packages map installed below a node_modules directory, at any depth.
-// The root, the workspace packages, the links and the bundled packages are no such tarball.
+// The root, the workspace packages, the links and what another package's tarball bundles are no such tarball.
+// A package that the root or a workspace package bundles is one.
 // Nor is an entry whose os, cpu or libc excludes the farm: Linux with glibc, on this machine's architecture.
 // An npm dependency's version carries its tarball's SHA-512, by which the farm's npm cache keeps it.
 // A Rust run names the crates.io crates of its Cargo.lock files, whose source is crates.io's git or sparse index.
 // A package with no source, a workspace member or a path dependency, is none.
 // LocalCause names why a worktree's dependencies cannot be sent to a farm, and the call keeps the run on its own machine.
+// A dependency a run takes from a path outside the worktree is such a cause in every language.
+// So is a Python package that comes from a local folder of wheels.
+// A source that .cargo/config.toml names, and a go.work above the worktree, are not read.
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
 // They form the stream that opens the run's data, one stream per language.
 // For Go it runs `go mod download` first for those the module cache lacks.

@@ -126,9 +126,9 @@ type npmLockEntry struct {
 	Version   string `json:"version"`
 	Resolved  string `json:"resolved"`
 	Integrity string `json:"integrity"`
-	// Link marks a link to a package of the project's own, such as a workspace package.
+	// Link marks a link to the directory Resolved names, such as a workspace package's.
 	Link bool `json:"link"`
-	// InBundle marks a package that ships inside the tarball of the package that bundles it.
+	// InBundle marks a package that another package, the root project or a workspace package bundles.
 	InBundle bool `json:"inBundle"`
 	// OS, CPU and Libc are the platforms the package installs on, as its package.json names them.
 	OS   npmPlatformList `json:"os"`
@@ -227,15 +227,19 @@ func readNPMLock(root, file string) (npmLock, error) {
 // lockedTarballs returns the registry tarballs of lock that an install on a farm of the architecture arch takes.
 // They are ordered by name and version, each tarball once.
 // An install takes each entry installed below a node_modules directory, at any depth.
-// It skips the root, the workspace packages, the links and the bundled packages.
+// It skips the root, the workspace packages, the links and the packages another package's tarball carries.
 // It also skips the entries whose platforms exclude the farm.
+// A link that leaves the worktree is an error.
 func lockedTarballs(lock npmLock, arch string) ([]lockedTarball, error) {
 	seen := map[farmwire.Dependency]bool{}
 	var tarballs []lockedTarball
 	for _, key := range slices.Sorted(maps.Keys(lock.Packages)) {
 		entry := lock.Packages[key]
+		if entry.Link && leavesWorktree(lock.path, entry.Resolved) {
+			return nil, outsideWorktreeError(lock.path, key, entry.Resolved)
+		}
 		name, installed := installedPackageName(key)
-		if !installed || entry.Link || entry.InBundle ||
+		if !installed || entry.Link || lock.inPackageTarball(key) ||
 			!entry.OS.allows(farmNodeOS) || !entry.CPU.allows(arch) || !entry.Libc.allows(farmNodeLibc) {
 			continue
 		}
@@ -259,6 +263,27 @@ func lockedTarballs(lock npmLock, arch string) ([]lockedTarball, error) {
 		return cmp.Or(cmp.Compare(a.name, b.name), cmp.Compare(a.version, b.version), cmp.Compare(a.sha512, b.sha512))
 	})
 	return tarballs, nil
+}
+
+// inPackageTarball reports whether the tarball of another package carries the installed package at key.
+// The root project and a workspace package have no tarball, so what they bundle is in none.
+// A bundled package for which the lock names no source is in one, also when the root bundles its holder.
+func (l npmLock) inPackageTarball(key string) bool {
+	for l.Packages[key].InBundle {
+		if l.Packages[key].Resolved == "" {
+			return true
+		}
+		rooted := "/" + key
+		holder := strings.TrimPrefix(rooted[:strings.LastIndex(rooted, "/"+nodeModulesSegment)], "/")
+		if _, installed := installedPackageName(holder); !installed {
+			return false
+		}
+		if !l.Packages[holder].InBundle {
+			return true
+		}
+		key = holder
+	}
+	return false
 }
 
 // installedPackageName returns the package name a lock key installs, the path after its last node_modules segment.

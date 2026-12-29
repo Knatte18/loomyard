@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -110,6 +112,55 @@ func reachedProjects(commands []RunCommand) (map[string]bool, bool) {
 		pending = append(pending, referenced...)
 	}
 	return reached, true
+}
+
+// checkProjectDirectories returns an error naming a project that commands build from outside the worktree at root.
+// When the files do not tell what commands build, every project of the worktree counts, with those it references.
+func checkProjectDirectories(root string, commands []RunCommand) error {
+	reached, known := reachedProjects(commands)
+	if !known {
+		var err error
+		if reached, err = projectsWithReferences(root); err != nil {
+			return fmt.Errorf("the .NET projects of the worktree cannot be read: %w", err)
+		}
+	}
+	for _, project := range slices.Sorted(maps.Keys(reached)) {
+		if relative, err := filepath.Rel(root, project); err != nil || !filepath.IsLocal(relative) {
+			return fmt.Errorf("the run builds the project %s, which lies outside the worktree, and a farm is sent the worktree alone",
+				lockPathInWorktree(root, project))
+		}
+	}
+	return nil
+}
+
+// projectsWithReferences returns the paths of the project files in the worktree at root.
+// Every project those reference is among them.
+// Of a project's references, those only MSBuild can tell are not among them.
+func projectsWithReferences(root string) (map[string]bool, error) {
+	projects := map[string]bool{}
+	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return skipUnreadableDir(root, file, entry, err)
+		}
+		if entry.IsDir() {
+			if file != root && slices.Contains(skippedDirNames, entry.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !isProjectFile(entry.Name()) {
+			return nil
+		}
+		projects[file] = true
+		referenced, _ := referencedProjects(file)
+		for _, project := range referenced {
+			if isRegularFile(project) {
+				projects[project] = true
+			}
+		}
+		return nil
+	})
+	return projects, err
 }
 
 // namedProjects returns the project files command names, itself or through a solution file.
@@ -264,7 +315,8 @@ func projectPaths(dir string, names []string) []string {
 }
 
 // referencedProjects returns the project files the project file at project references.
-// It reports false when a file it is read from cannot be parsed, or a reference is one MSBuild must evaluate.
+// It reports false, with none, when a file it is read from cannot be parsed.
+// It also reports false when a reference is one MSBuild must evaluate, and then returns the others.
 func referencedProjects(project string) ([]string, bool) {
 	items, err := projectItems(project)
 	if err != nil {
@@ -273,6 +325,7 @@ func referencedProjects(project string) ([]string, bool) {
 	}
 	projectDir := filepath.Dir(project)
 	var referenced []string
+	known := true
 	for _, item := range items {
 		if item.element != projectReferenceElement {
 			continue
@@ -283,12 +336,13 @@ func referencedProjects(project string) ([]string, bool) {
 				continue
 			}
 			if strings.ContainsAny(include, "$@%*?") {
-				return nil, false
+				known = false
+				continue
 			}
 			referenced = append(referenced, worktreePath(projectDir, include))
 		}
 	}
-	return referenced, true
+	return referenced, known
 }
 
 // expandDirectoryProperties returns value with the properties that name a directory written out:

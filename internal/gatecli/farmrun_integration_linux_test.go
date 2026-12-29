@@ -412,6 +412,9 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	for name, content := range farmDotnetFixture(framework, filepath.Join(t.TempDir(), "absent")) {
 		rig.write(t, farmDotnetDir+"/"+name, content)
 	}
+	// A nuget.config reaches the farm only as a committed file.
+	gitkit.Git(t, rig.prime, "add", farmDotnetDir+"/nuget.config")
+	gitkit.Git(t, rig.prime, "commit", "-m", "fixture package source")
 	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{dotnet: {}}")
 	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
 		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
@@ -1466,7 +1469,7 @@ func main() {
 }
 
 // seeTheWorktree checks that a farm run sees the prime's edited, removed, untracked and linked files.
-// It checks that a file with a secret's name travels only when it is committed, and that the call names the one left.
+// It checks that a file with a secret's name travels only when it is committed, and that the call names those left.
 // It checks that the run sees the prime's ignore rules.
 // It also checks that the run's new file comes back to the caller's worktree, as a run there leaves it.
 // The run's ignored files do not come back, and the run removes its run directory.
@@ -1477,10 +1480,15 @@ func (r *farmRig) seeTheWorktree(t *testing.T) {
 	r.write(t, "credentials.txt", "committed\n")
 	gitkit.Git(t, r.prime, "add", "data.txt", "gone.txt", "credentials.txt")
 	gitkit.Git(t, r.prime, "commit", "-m", "fixture data")
-	r.write(t, ".env", "DB_PASSWORD=made-up\n")
+	secrets := []string{".env", ".netrc", ".npmrc", ".pypirc", ".yarnrc.yml", "nuget.config"}
+	for _, name := range secrets {
+		r.write(t, name, "PASSWORD=made-up\n")
+	}
 	t.Cleanup(func() {
-		if err := os.Remove(filepath.Join(r.prime, ".env")); err != nil {
-			t.Error(err)
+		for _, name := range secrets {
+			if err := os.Remove(filepath.Join(r.prime, name)); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 	r.write(t, "data.txt", "edited\n")
@@ -1537,8 +1545,10 @@ func TestSeesTheWorktree(t *testing.T) {
 		if _, err := os.Stat("../gone.txt"); err == nil {
 			t.Errorf("gone.txt exists; want the committed file the worktree lacks removed")
 		}
-		if _, err := os.Stat("../.env"); err == nil {
-			t.Errorf(".env exists; want the uncommitted secret file left on the caller's machine")
+		for _, name := range %#v {
+			if _, err := os.Stat("../" + name); err == nil {
+				t.Errorf("%%s exists; want the uncommitted secret file left on the caller's machine", name)
+			}
 		}
 		os.WriteFile(%q, []byte(dir), 0o644)
 		os.WriteFile("left.txt", nil, 0o644)
@@ -1546,7 +1556,7 @@ func TestSeesTheWorktree(t *testing.T) {
 		os.WriteFile("left.by-global", nil, 0o644)
 	}
 }
-`, r.testRoot, marker))
+`, r.testRoot, secrets, marker))
 	r.awaitIdleFarm(t)
 
 	out := r.mustGate(t, 1, "--tier", "7")
@@ -1555,16 +1565,18 @@ func TestSeesTheWorktree(t *testing.T) {
 	if !strings.Contains(out, want) {
 		t.Errorf("gate test = %s; want %q, naming that file alone", out, want)
 	}
-	if !strings.Contains(out, `without ".env":`) {
-		t.Errorf("gate test = %s; want it to name .env as the one file not sent", out)
+	if want := `without "` + strings.Join(secrets, `", "`) + `":`; !strings.Contains(out, want) {
+		t.Errorf("gate test = %s; want %q, naming the files not sent", out, want)
 	}
 	// A worktree whose pack cannot travel is sent whole, by a stream of its own.
 	var whole bytes.Buffer
 	if err := (worktreeTree{root: r.prime}).Write(&whole, treeDelta{}); err != nil {
 		t.Fatalf("Write() of the whole worktree = %v", err)
 	}
-	if names := tarNames(t, whole.Bytes()); slices.Contains(names, ".env") || !slices.Contains(names, "credentials.txt") || !slices.Contains(names, "extra.txt") {
-		t.Errorf("the whole worktree's stream holds %q; want credentials.txt and extra.txt, and no .env", names)
+	names := tarNames(t, whole.Bytes())
+	leaked := slices.ContainsFunc(secrets, func(name string) bool { return slices.Contains(names, name) })
+	if leaked || !slices.Contains(names, "credentials.txt") || !slices.Contains(names, "extra.txt") {
+		t.Errorf("the whole worktree's stream holds %q; want credentials.txt and extra.txt, and none of %q", names, secrets)
 	}
 	if _, err := os.Stat(filepath.Join(r.prime, "wt", "left.txt")); err != nil {
 		t.Errorf("stat of the stray file in the caller's worktree = %v; want it copied back, as a run there leaves it", err)

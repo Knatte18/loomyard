@@ -361,7 +361,7 @@ that an install on the farm takes.
 That is the `package-lock.json` of the folder the tier or its build runs in,
 or else the nearest above it in the worktree.
 These are the entries installed below a `node_modules` directory at any depth,
-bar links, bundled packages,
+bar links, packages that another package's tarball bundles,
 and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
 lym fetches each tarball from the URL the lock names, checks it against the lock's SHA-512,
 keeps it in `.lym/farm/fetched/npm-lock` in the hub, and sends a farm those it lacks.
@@ -381,6 +381,7 @@ These keep a TypeScript tier run on this machine, naming the reason on stderr:
 
 - no readable `package-lock.json` in the tier's folder or above it, or one of `lockfileVersion` 1;
 - a lock entry from git, a file or any source other than an `https` registry URL, or one with no SHA-512 integrity;
+- a link in the lock to a folder outside the worktree, such as a `file:../shared` dependency;
 - a registry that refuses a tarball's fetch as unauthorized or forbidden,
   since the gate call fetches with no credentials;
   the line names the lock entry and the registry's host;

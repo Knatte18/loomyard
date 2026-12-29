@@ -192,8 +192,8 @@ The push never rebases or forces, and waits for a push already running.
 A side the remote rejects is reported as an error naming that side, after the
 other side has been pushed.
 A push of either branch is refused when a commit origin lacks adds a line with a
-private key or a GitHub, Slack or Anthropic token, also when a later commit
-deletes it. So is one of the warp branch over a file matching a pattern lym ships
+private key or a GitHub, Slack, Anthropic or npm registry token, also when a later
+commit deletes it. So is one of the warp branch over a file matching a pattern lym ships
 or one fabric.secret_paths adds. The error names each commit, file and line, never
 the secret; fabric.secret_fixtures lists texts that only look like one.
 In the hub's prime only the records side is pushed, because the prime's code
