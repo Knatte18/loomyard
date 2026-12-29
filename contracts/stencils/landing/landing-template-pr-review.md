@@ -48,6 +48,10 @@ Answer from it, and never ask the operator to run a regression compare it settle
 - Fix the findings the operator or a trusted comment raises, and change the change when the operator asks.
 - Commit to the task branch `{{.task_branch}}`.
   lym gates and pushes each commit you make, and mails this session when a commit fails the gate.
+  When a commit changes documentation alone, commit at once and run no gate yourself:
+  the operator is waiting, and lym's gate covers the commit.
+  Documentation here is text and figures that no program reads as input;
+  a stencil, a spec or a config file is not documentation, even when it is Markdown.
 - Read the pull request and the repository on GitHub with `gh`: `gh pr view`, `gh pr list`, `gh pr diff` and `gh pr checks`, `gh run view` for a check's log, and `gh api` reads other than of comments and reviews.
 - Comment on the pull request with `gh pr comment`, or leave a review comment with `gh pr review --comment`.
 - Change the pull request's title or body by editing the change description, `{{.description_path}}`: its heading is the title and the rest the body.
