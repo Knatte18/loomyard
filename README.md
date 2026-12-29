@@ -41,6 +41,25 @@ Agents do only the work that needs judgment, such as writing a plan or reviewing
 - **Mail between your machines.** The orchs, your main agents, write to each other over a direct link or Slack.
 - **State in git.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
+## Two repositories, or one
+
+LoomYard writes a lot down: the board, the decisions, the plans, the reviews and where each run stands.
+All of it is kept in git, and you choose where.
+
+![Two ways to keep LoomYard's records.
+With two repositories, your project has one, and the records, which are the board, decisions, plans and reviews,
+have another beside it.
+With one repository, called piggyback, the records ride along in your project's own repository, under refs/lym/,
+outside its branches and tags. GitHub's branch and tag lists do not show them.](docs/architecture/figures/repositories.svg)
+
+- **Two repositories.** The records get a repository of their own, and your project's repository is left to your project.
+- **One repository, piggyback.** You need no second repository.
+  The records ride along in the project's own, under `refs/lym/`, where neither its branches nor its tags are touched.
+  An ordinary `git clone` does not fetch them.
+
+[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) tells how to set up each,
+and [what to watch out for](docs/guides/getting-started.md#hazards-of-one-repository) with one.
+
 ## Whom you talk to
 
 ![Mostly you talk to the orch, which is always there: it takes your tasks and questions, and brings you what needs you.
