@@ -104,6 +104,8 @@ In `lymnet/`, `//lym:guard` and `//lym:only` mark nothing.
 - `//lym:seam <unit>#<Type>`: one per struct a reflective test walks, nested included;
   outside the module the unit is the import path.
   `TestSeamMarkers_ReflectiveTestsAreMarked` in `internal/testkit/envkit` enforces it.
+  A guard step runs a `tier0`/`tier1` one on a Go edit in `<unit>`, bar a `--gate card` call without `--guards`;
+  a misplaced or malformed one refuses the gate.
   Bound: it misses reflection through a non-test helper other than `envkit.NilSeams`.
 
 ## Running tests
@@ -144,7 +146,6 @@ Here also:
   a value Go fills, reads or names, a fragment Go chooses, or a rule across a stencil family.
 - `go run ./cmd/testtiming -redundancy` reports candidates to prune.
   A candidate is evidence, not a verdict, since coverage sees no assertions: keep or fold one whose assertions differ.
-  Its "Contained module-wide" column covers the whole module.
   A finding names the covering test, and only the removable set is deleted together.
   A kept one carries `//testtiming:keep <reason>` naming what it alone pins.
 - Its "no coverage" list is unjudged, not exempt: a test skipped, failed or covering nothing of its package;

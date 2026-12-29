@@ -27,9 +27,10 @@ type Targets struct {
 	// Modules are the impacted packages per module; empty with Whole, and empty when only Markdown files changed.
 	Modules []ModuleTargets
 	// Guards maps the directory of each root-module package outside the set to its `//lym:guard` tests, sorted by name.
+	// The `//lym:seam` tests over a struct of a package whose Go files the diff edits are among them.
 	// Each test carries its file's tier.
 	Guards map[string][]GuardTest
-	// InsideGuards maps the directory of each package inside the set to its `//lym:guard` tests, sorted by name.
+	// InsideGuards maps the directory of each package inside the set to its tests of the same two kinds, sorted by name.
 	// Each test carries its file's tier, and a watched test the diff leaves alone is left out.
 	// A run whose tiers skip a test's tier does not cover that test;
 	// the map is nil when there is none.
@@ -134,6 +135,9 @@ func deriveTargetSet(ctx context.Context, worktree, base string, rules PathRules
 	}
 	guards, err := FindGuardTests(worktree, rootDirs)
 	if err != nil {
+		return Targets{}, err
+	}
+	if guards, err = WithSeamGuards(worktree, guards, changedPaths); err != nil {
 		return Targets{}, err
 	}
 	watched, err := FindWatchedTests(worktree, dirs)

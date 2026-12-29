@@ -1,6 +1,7 @@
 // guardscan.go finds the `//lym:guard` tests of a module that a run leaves out.
-// It drops the watched ones a change leaves alone, and finds the tests that replay a recording,
-// which run as guards too.
+// It drops the watched ones a change leaves alone.
+// It also finds the tests that replay a recording and joins the `//lym:seam` tests a change concerns;
+// both run as guards too.
 
 package gatecli
 
@@ -28,10 +29,6 @@ import (
 // Only a replay shows it.
 var recordingKits = []string{"internal/testkit/tmuxrec", "internal/testkit/ghrec"}
 
-// guardTierCap is the highest tier whose tests count as guards.
-// A test of a higher tier drives a real program.
-const guardTierCap = 1
-
 // recordingTests returns, per module-relative package directory, the tests of packages that replay a recording.
 // packages are module-relative package arguments of the module at moduleDir.
 // A test replays a recording when it is in a guard tier and either its file imports a recording kit,
@@ -53,7 +50,7 @@ func recordingTests(moduleDir string, packages []string) map[string][]gatecore.G
 				}
 			}
 			for tier, names := range parsedTestTiers(parsed) {
-				if tier > guardTierCap {
+				if tier > impactset.GuardTierCap {
 					continue
 				}
 				for _, name := range names {
@@ -188,6 +185,8 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 // since neither holds a package of that module.
 // A guard test of a tier outside sc.guardTiers is dropped, when the scope names those tiers.
 // The tests of sc.recordings join them.
+// So do the `//lym:seam` tests over a struct of a package with a Go file in sc.changed or sc.seamChanged.
+// A scope that names its guard tiers takes no seam test.
 // A watched guard test is one that a `//lym:watch` marker covers.
 // When a narrower scope read its changes, it drops each watched guard test those changes leave alone.
 // A whole scope keeps them all.
@@ -196,6 +195,14 @@ func scanGuards(sc scope, root string) (scope, error) {
 	all, err := impactset.ModuleGuardTests(moduleDir)
 	if err != nil {
 		return scope{}, errors.New(guardScanRefusal(moduleDir, err))
+	}
+	changed := moduleRelative(root, sc.guardDir, sc.changed)
+	// A plan may leave the seam test of a card's struct to a later card, so a single card's gate does not run it.
+	if sc.guardTiers == nil {
+		touched := slices.Concat(sc.changed, sc.seamChanged)
+		if all, err = impactset.WithSeamGuards(moduleDir, all, touched); err != nil {
+			return scope{}, errors.New(guardScanRefusal(moduleDir, err))
+		}
 	}
 	leftOut := gatecore.GuardsLeftOut(sc.guardTiers, sc.listedPackages, coreGuards(all))
 	for dir, tests := range sc.recordings {
@@ -209,7 +216,7 @@ func scanGuards(sc scope, root string) (scope, error) {
 	if err != nil {
 		return scope{}, errors.New(guardScanRefusal(moduleDir, err))
 	}
-	dropUnconcernedWatched(leftOut, watched, moduleRelative(root, sc.guardDir, sc.changed), sc.changesRead && !sc.whole)
+	dropUnconcernedWatched(leftOut, watched, changed, sc.changesRead && !sc.whole)
 	sc.guards = gatecore.GuardsByTier(leftOut)
 	return sc, nil
 }

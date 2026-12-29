@@ -61,7 +61,8 @@ func allSkippedSince(ctx context.Context, root, base string, skips func(rel stri
 // With no such ancestor, the base is the merge base with the parent branch.
 // A dirty worktree holds no green record, so every tier takes the merge base.
 // A call of Finalize's gate key takes no green-ancestor base, which is a pass of another tree.
-func diffBaseGroups(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun, numbers []int) (groups []gatecore.BaseGroup, wholeTiers []int) {
+// The third result holds every base a tier takes, also one whose tiers all run whole.
+func diffBaseGroups(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun, numbers []int) (groups []gatecore.BaseGroup, wholeTiers []int, bases []string) {
 	facts := gatecore.BaseFacts{Tiers: make([]gatecore.TierBase, len(numbers))}
 	for i, number := range numbers {
 		facts.Tiers[i].Number = number
@@ -73,6 +74,7 @@ func diffBaseGroups(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 	}
 	based, wholeTiers := gatecore.GroupTiersByBase(facts)
 	for _, group := range based {
+		bases = append(bases, group.Base)
 		touched := inputTiers(ctx, cfg, root, group.Base, group.Tiers, request.stderr)
 		if len(touched) == 0 {
 			groups = append(groups, group)
@@ -84,7 +86,25 @@ func diffBaseGroups(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 			groups = append(groups, group)
 		}
 	}
-	return groups, wholeTiers
+	return groups, wholeTiers, bases
+}
+
+// changedPathsSince returns the worktree-relative paths that differ between each of bases and the working tree.
+// Untracked files are included.
+// A base that is no ancestor of HEAD adds none.
+func changedPathsSince(ctx context.Context, root string, bases []string) ([]string, error) {
+	var changed []string
+	for _, base := range bases {
+		if _, ancestor := impactset.AncestorBase(root, base); !ancestor {
+			continue
+		}
+		paths, err := impactset.ChangedPaths(ctx, root, base)
+		if err != nil {
+			return nil, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", base, err)
+		}
+		changed = append(changed, paths...)
+	}
+	return changed, nil
 }
 
 // readTierBases fills facts with the bases of a computed call: each tier's green ancestor and the parent merge base.
@@ -152,7 +172,7 @@ func noneScope(ctx context.Context, call scopeCall, numbers []int, skips func(re
 	if !passesOverFiles(call.cfg) {
 		return scope{form: call.form, whole: true}
 	}
-	groups, wholeTiers := diffBaseGroups(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, numbers)
+	groups, wholeTiers, _ := diffBaseGroups(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, numbers)
 	verdicts := make([]gatecore.BaseVerdict, len(groups))
 	for i, group := range groups {
 		verdicts[i] = gatecore.BaseVerdict{Base: group.Base, Tiers: group.Tiers, InertOnly: nothingCountsSince(ctx, call.cfg, call.root, group.Base, skips)}

@@ -397,7 +397,8 @@ so a plan names no gate, tier list or target list.
 - **Per batch.** The implementer runs `lym gate test --gate card` again after its last card.
   The call carries one `--card <card id>` per card of the batch, so it runs every card's packages together.
 - **Per plan.** The gate `weaver.verify_gate` names, `weave` by default, runs after the last batch.
-  It runs the packages that depend on the cards' packages and every `//lym:guard` test.
+  It runs the packages that depend on the cards' packages, every `//lym:guard` test,
+  and the `//lym:seam` tests over the structs of the packages the change edits.
   Weaver sends a failure that survives a rerun to a cold verify fixer and runs the gate again,
   unless no source edit can fix it or only budget findings stand.
 - Tier 3 tests drive a real LLM or a real desktop session, and no gate runs them,

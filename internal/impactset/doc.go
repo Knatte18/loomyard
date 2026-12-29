@@ -61,7 +61,7 @@
 // The markers are found in the `_test.go` files under every tag.
 // Another `//lym:` line or a `//testtiming:keep` line between the marker and the func line does not displace the marker.
 // A test carrying several markers stacks them as contiguous directive lines.
-// DeriveTargets returns a guard or watch scan failure as the *GuardScanError.
+// DeriveTargets returns a guard, seam or watch scan failure as the *GuardScanError.
 //
 // A top-level test marked `//lym:watch <pattern>...` guards only the files its patterns name, such as a cross-compile.
 // A narrowed set runs it only when a changed path matches one of its `path.Match` patterns or its own file changed.
@@ -76,6 +76,10 @@
 // FindSeamTests finds the tests marked `//lym:seam <unit>#<Type>`.
 // That marker belongs to a test that reflects over a struct's fields.
 // Whether a glyph names a struct is for the caller to judge.
+// WithSeamGuards adds to the guard tests those of tier0 or tier1 that mark a struct of a package the change edits.
+// Only an edited Go file counts.
+// Such a test can fail on a field added to the struct although no file of its own package changed.
+// Guards and InsideGuards hold those tests too.
 //
 // ModulePath reads the module path a directory's go.mod declares.
 // HubModulePath reads it only for a hub whose language row narrows its gate to Go packages.

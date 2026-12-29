@@ -82,7 +82,7 @@ func TestDerive_OverARepository(t *testing.T) {
 	writeRepoFile(t, dir, "b/b_test.go", "package b\n\nimport \"testing\"\n\nfunc TestShared(t *testing.T) {}\n")
 	writeRepoFile(t, dir, "c/c.go", "package c\n")
 	writeRepoFile(t, dir, "g/g.go", "package g\n")
-	writeRepoFile(t, dir, "g/g_test.go", "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n")
+	writeRepoFile(t, dir, "g/g_test.go", "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n\n//lym:seam a#Deps\nfunc TestSeam(t *testing.T) {}\n")
 	base := commitAll(t, dir, "base")
 
 	t.Run("an empty base falls back", func(t *testing.T) {
@@ -104,10 +104,11 @@ func TestDerive_OverARepository(t *testing.T) {
 
 	writeRepoFile(t, dir, "a/a.go", "package a\n\nfunc F() {}\n")
 	commitAll(t, dir, "change a")
-	t.Run("a one-package change derives that package's set and the outside guard", func(t *testing.T) {
+	t.Run("a one-package change derives that package's set, the outside guard and the outside seam test over its struct", func(t *testing.T) {
 		got := deriveTargets(t, dir, base)
-		if got.Whole || got.Base != base || packagesOf(got) != "./a ./b" || !reflect.DeepEqual(got.Guards, map[string][]GuardTest{"g": {{Name: "TestGuard", Tier: 0}}}) {
-			t.Errorf("DeriveTargets() = %+v; want packages ./a ./b on base %s and the guard of g", got, base)
+		wantGuards := map[string][]GuardTest{"g": {{Name: "TestGuard", Tier: 0}, {Name: "TestSeam", Tier: 0}}}
+		if got.Whole || got.Base != base || packagesOf(got) != "./a ./b" || !reflect.DeepEqual(got.Guards, wantGuards) {
+			t.Errorf("DeriveTargets() = %+v; want packages ./a ./b on base %s and the guards %v", got, base, wantGuards)
 		}
 		if !reflect.DeepEqual(got.Unwatched, map[string][]string{"a": {"TestAlone"}}) {
 			t.Errorf("DeriveTargets().Unwatched = %v; want TestAlone of a, without the name a test of b shares", got.Unwatched)

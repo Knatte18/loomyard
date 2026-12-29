@@ -58,6 +58,7 @@
 // Not covered: a replay reached through a method or through another package.
 // Only plain calls of functions in the package's own test files are followed.
 // A worktree with no parent branch, or a change the derivation cannot narrow, adds neither.
+// The seam tests of the guard step below need the parent branch alone.
 //
 // # Edited tiers
 //
@@ -110,6 +111,14 @@
 // under `--card` for the cards' scope, and under a computed or `--base` scope for each base's impacted set and tiers.
 // Under `--card`, the step also takes a dependent package's guard test when the listed run of the test's tier
 // holds the cards' packages alone.
+//
+// The step also takes each `//lym:seam <unit>#<Type>` test of tier0 or tier1 that the change concerns.
+// The change concerns it when it edits a Go file in the directory `<unit>` names.
+// So a new struct field that code in another package leaves unfilled fails the change's own gate.
+// A `--gate card` call without `--guards` takes none:
+// a plan may leave the test to a later card, and the `--gate batch` call runs it.
+// An `--all` call takes none either, and neither does a `--gate` key of scope `all` without `--diff`.
+//
 // A guard test's tier is the lowest that its file's functions name in an opening `tiergate.Require` call.
 // The network module's form of that call is `tiercheck.Require`.
 // A file with no such call has the tier its `tierN` build tag names, and `tier0` when it names none.

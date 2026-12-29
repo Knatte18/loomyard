@@ -1,6 +1,6 @@
 // carddependents_integration_test.go covers what a narrowed call reads of the packages its change reaches:
 // a card scope's module whose dependent packages cannot be listed, the importers of the change's packages,
-// and the recording tests the guard step runs beside the guard tests.
+// and the recording and seam tests the guard step runs beside the guard tests.
 // It spawns `go list` in a temp directory, so it is Tier 1.
 
 package gatecli
@@ -90,6 +90,18 @@ func TestCardPackageReach(t *testing.T) {
 			},
 			call: guardsOf(scope{form: scopeTargets, guardDir: ".", recordings: map[string][]gatecore.GuardTest{"b": {{Name: "TestReplay", Tier: 0}}}}),
 			want: map[int]map[string][]string{0: {"a": {"TestGuard"}, "b": {"TestReplay"}}},
+		},
+		{
+			name: "scanGuards runs the seam tests over a struct of an edited package, once each and up to tier1",
+			module: map[string]string{
+				"go.mod":           "module example.com/m\n\ngo 1.22\n",
+				"edited/e.go":      "package edited\n\ntype Deps struct{}\n",
+				"other/o.go":       "package other\n\ntype Deps struct{}\n",
+				"kit/kit_test.go":  "package kit\n\nimport \"testing\"\n\n//lym:guard\n//lym:seam edited#Deps\nfunc TestBoth(t *testing.T) {}\n\n//lym:seam other#Deps\n//lym:seam edited#Deps\nfunc TestFills(t *testing.T) {}\n\n//lym:seam other#Deps\nfunc TestOther(t *testing.T) {}\n",
+				"kit/high_test.go": "//go:build tier2\n\npackage kit\n\nimport \"testing\"\n\n//lym:seam edited#Deps\nfunc TestHigh(t *testing.T) {}\n",
+			},
+			call: guardsOf(scope{form: scopeComputed, guardDir: ".", changed: []string{"edited/e.go", "other/notes.md"}, changesRead: true}),
+			want: map[int]map[string][]string{0: {"kit": {"TestBoth", "TestFills"}}},
 		},
 	}
 	for _, tt := range tests {

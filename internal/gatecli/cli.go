@@ -108,7 +108,7 @@ Arguments after "--" fill each tier's {args}.
 A --filter among them replaces the tier's filter where the command holds {filter}.
 A tier that takes no targets selects tests by a filter there.
 vstest shows a passing test's output only with --logger "console;verbosity=detailed" there.
---guards, and a narrower scope of a Go tier, also run the //lym:guard tests outside the scope;
+--guards, and a narrower Go tier scope, also run the //lym:guard tests outside the scope and, bar --all, the //lym:seam tests over edited packages;
 a --gate card call without --guards runs only those of the tiers it lists or they cover.
 
 Examples:
@@ -147,7 +147,7 @@ Examples:
 	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card, add every package main of tier0's module to the scope of the go tiers")
 	testCmd.Flags().StringVar(&base, "base", "", "revision whose diff to the working tree is the scope")
 	testCmd.Flags().BoolVar(&all, "all", false, "run every tier over its all_targets")
-	testCmd.Flags().BoolVar(&guards, "guards", false, "after the listed tiers, run every //lym:guard test of the module under the tier its file belongs to")
+	testCmd.Flags().BoolVar(&guards, "guards", false, "after the listed tiers, run every //lym:guard test of the module, and without --all the //lym:seam tests over edited packages, under the tier its file belongs to")
 	testCmd.Flags().BoolVar(&stopOnFail, gateslot.StopOnFailFlag, false, "end the call at its first failed run, so no later tier, vet or guard run starts")
 	testCmd.Flags().BoolVar(&noCarry, gateslot.NoCarryFlag, false, "run every tier of the call even where its last green run covers the unchanged tree")
 	testCmd.Flags().BoolVar(&diff, gateslot.DiffFlag, false, "with --gate naming a key of scope all, run its tiers over the diff from the merge base with the parent branch instead of the whole tree")
@@ -424,7 +424,7 @@ func guardScanRefusal(moduleDir string, err error) string {
 	if errors.As(err, &scanErr) {
 		facts.File, facts.Line = scanErr.File, scanErr.Line
 		switch scanErr.Kind {
-		case impactset.GuardMisplaced, impactset.WatchMalformed:
+		case impactset.GuardMisplaced, impactset.SeamMalformed, impactset.WatchMalformed:
 			facts.Kind = gatecore.ScanMarker
 		case impactset.GuardWrongTier:
 			facts.Kind = gatecore.ScanWrongTier

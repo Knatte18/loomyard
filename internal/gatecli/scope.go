@@ -114,6 +114,10 @@ type scope struct {
 	// The guard scan drops the watched guard tests they leave alone.
 	changed     []string
 	changesRead bool
+	// seamChanged holds the worktree-relative paths of the change behind one of these:
+	// a computed or --base scope, or a --guards call over explicit targets.
+	// The guard scan reads them for the seam tests they concern, and for nothing else.
+	seamChanged []string
 	// nested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
 	// A whole run of the tier and an explicit target reach those modules.
 	nested map[string][]string
@@ -434,7 +438,12 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 		return sc, nil
 	}
 
-	groups, wholeTiers := diffBaseGroups(ctx, cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
+	groups, wholeTiers, bases := diffBaseGroups(ctx, cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
+	// A group may be whole or inert, so the seam tests are selected from every base's diff, not from a derivation.
+	seamChanged, err := changedPathsSince(ctx, root, bases)
+	if err != nil {
+		return scope{}, err
+	}
 	derive := impactset.DeriveTargets
 	ownScope := isOwnCall(cfg, request) && !highRiskChange(ctx, cfg, location, root, request)
 	changedOnly := ownScope || lowRiskChange(ctx, cfg, location, root, request)
@@ -474,6 +483,7 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 			sc.importers = importersOf(ctx, root, changed, request.stderr)
 		}
 	}
+	sc.seamChanged = seamChanged
 	// A key of scope own reads the change from the parent merge base whatever the derivation narrowed to,
 	// so a changed test of a tier the key does not list runs through the edited tier or is named as unrun.
 	// Every listed tier runs its own share, so the modules reach only the edited tier.

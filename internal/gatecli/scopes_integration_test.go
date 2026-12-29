@@ -88,6 +88,13 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 		f.requireFree(t)
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "pr-review", "--diff"), `--gate "pr-review" has scope diff`, "way forward")
+
+		// The named target leaves out the package whose test checks a struct of the changed one.
+		plankit.WriteTree(t, f.pair, map[string]string{
+			"user/seam_test.go": "package user\n\nimport \"testing\"\n\n//lym:seam lib#Deps\nfunc TestFilled(t *testing.T) {}\n",
+		})
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--guards", "./lib"), []string{"./lib"},
+			[]string{"vet", "-tags", "tier0", "./other", "./user"}, []string{"./guardpkg", "./user", "-run", "^(TestFilled|TestGuard)$"})
 	})
 
 	f.step(t, "a gate key's scope decides which scope flags a call keeps, and an unknown key or a card key with no card is refused", func(t *testing.T) {

@@ -95,7 +95,7 @@ func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 	derive func(ctx context.Context, dir, base string) (derivedShare, error),
 ) (scope, error) {
 	shares := map[int]tierScope{}
-	groups, wholeTiers := diffBaseGroups(ctx, cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
+	groups, wholeTiers, _ := diffBaseGroups(ctx, cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
 	for _, baseGroup := range groups {
 		for _, group := range groupByDir(cfg, baseGroup.Tiers) {
 			derived, err := derive(ctx, group.dir, baseGroup.Base)

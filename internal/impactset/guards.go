@@ -32,6 +32,10 @@ const RequireImportPath = "github.com/Knatte18/loomyard/internal/testkit/tiergat
 // The kit's Require call opens every test function of that module with its tier.
 const ModuleRequireImportPath = "github.com/Knatte18/lymnet/testkit/tiercheck"
 
+// GuardTierCap is the highest tier whose tests count as guards.
+// A test of a higher tier drives a real program.
+const GuardTierCap = 1
+
 // GuardScanKind classifies a GuardScanError by the failure it reports.
 type GuardScanKind string
 
@@ -44,7 +48,8 @@ const (
 	GuardParse GuardScanKind = "parse"
 )
 
-// GuardTest is a test marked `//lym:guard`: its name and the tier of the file declaring it.
+// GuardTest is a test a guard step runs by name, such as one marked `//lym:guard`:
+// its name and the tier of the file declaring it.
 type GuardTest struct {
 	// Name is the top-level test function's name.
 	Name string
@@ -85,6 +90,7 @@ const moduleDirsFormat = `{{.Dir}}{{"\t"}}{{with .Error}}{{.Err}}{{end}}{{"\x00"
 // ModuleGuardTests returns, per package directory of the module at moduleDir, the tests marked `//lym:guard`.
 // The map is keyed by the module-relative, slash-separated directory, and each test carries the tier of its file.
 // The packages are those under the tier tags `tier0` through `tier3`.
+// Each package with a test file has an entry, also when no test of it is marked.
 // A marker the scan rejects is a *GuardScanError.
 func ModuleGuardTests(moduleDir string) (map[string][]GuardTest, error) {
 	absolute, dirs, err := modulePackageDirs(context.Background(), moduleDir)
@@ -143,6 +149,7 @@ func modulePackageDirs(ctx context.Context, moduleDir string) (string, []string,
 
 // FindGuardTests returns, per package directory, the tests marked `//lym:guard` in its `_test.go` files.
 // Each directory's tests are sorted by name, and each test carries the tier of its file.
+// Each directory with a test file has an entry, also when no test of it is marked.
 // The caller passes the package directories, worktree-relative and slash-separated.
 func FindGuardTests(worktree string, dirs []string) (map[string][]GuardTest, error) {
 	return findMarkedTests(worktree, dirs, func(test GuardTest) string { return test.Name }, func(file testFile) ([]GuardTest, error) {
@@ -161,7 +168,7 @@ func FindGuardTests(worktree string, dirs []string) (map[string][]GuardTest, err
 		if err != nil {
 			return nil, err
 		}
-		if len(guards) > 0 && tier > 1 {
+		if len(guards) > 0 && tier > GuardTierCap {
 			return nil, file.scanError(GuardWrongTier, firstLine,
 				fmt.Sprintf("%s marks a guard test in a tier%d file; a guard test lives in a tier0 or tier1 file", guardLine.text, tier))
 		}

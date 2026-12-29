@@ -106,6 +106,7 @@ func changedModules(modules []impactset.ModuleTargets) []moduleTargets {
 // compiled with their tests.
 // Tests that replay a recording in the packages of that module that the change reaches are added too,
 // since only a replay shows them stale.
+// The scope also carries the change's paths, for the seam tests they concern, even when the change cannot be narrowed.
 // cfg is the view of the language that takes Go's extras, and a configuration without them widens nothing.
 // The packages added, and those whose recording tests are added, are also written to stderr.
 func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) (scope, error) {
@@ -123,16 +124,21 @@ func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		printLine(request.stderr, notWidened+": the worktree has no parent branch to diff from")
 		return sc, nil
 	}
+	if sc.seamChanged, err = impactset.ChangedPaths(ctx, root, base); err != nil {
+		printLine(request.stderr, fmt.Sprintf("%s: cannot read the files changed since %s: %v", notWidened, base, err))
+		return scope{form: scopeTargets}, nil
+	}
+	const seamTestsAlone = "gate test: --guards over explicit targets runs, beside the guard tests, only the //lym:seam tests over structs of the packages the change edits"
 	impacted, err := impactset.DeriveTargets(ctx, root, base, pathRules(cfg))
 	if err != nil {
 		if impactset.IsGuardScanError(err) {
 			return scope{}, errors.New(guardScanRefusal(root, err))
 		}
-		printLine(request.stderr, fmt.Sprintf("%s: cannot derive them from the diff from %s: %v", notWidened, base, err))
+		printLine(request.stderr, fmt.Sprintf("%s: cannot derive the packages the change reaches from the diff from %s: %v", seamTestsAlone, base, err))
 		return sc, nil
 	}
 	if impacted.Whole {
-		printLine(request.stderr, fmt.Sprintf("%s: the diff from %s does not narrow: %s", notWidened, base, impacted.Fallback))
+		printLine(request.stderr, fmt.Sprintf("%s: the diff from %s does not narrow: %s", seamTestsAlone, base, impacted.Fallback))
 		return sc, nil
 	}
 	guardDir, err := guardScanDir(cfg, request, sc)

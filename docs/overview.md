@@ -495,7 +495,7 @@ github.com/Knatte18/loomyard/
 ├── internal/patternlint/        the PATTERN headroom lint: growth of the overview past its headroom line, over a told worktree and base
 ├── internal/notebooklint/       the Jupyter notebook lint and strip: a notebook a change touches that holds outputs, and the clearing of its outputs and execution counts, over a told worktree and base
 ├── internal/tierlint/           the test tier lint: a test file whose functions do not each name one tier through `tiergate.Require` (`tiercheck.Require` in the network module), over one file's source or the test files a told worktree changes against a told base
-├── internal/impactset/          the impacted-set command a gate key's `diff` scope runs: the packages a diff reaches over the import graph, plus the `//lym:guard` tests, or a fallback reason to run the full verify
+├── internal/impactset/          the impacted-set command a gate key's `diff` scope runs: the packages a diff reaches over the import graph, plus the `//lym:guard` tests and the `//lym:seam` tests over edited packages, or a fallback reason to run the full verify
 ├── internal/testcost/           the cost line a test binary prints once its tests have run, and its sole parser: counts of the costly operations its tests made and its CPU time
 ├── internal/testcover/          the per-test coverage engine of `cmd/testtiming -redundancy`: runs each test of a package alone under a coverage binary and judges contained and removable tests
 ├── internal/testreach/          the tests a diff adds or changes, and each package's count of tests and subtests, found from the file contents of both sides; runs no git
@@ -1853,6 +1853,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate test [-C <dir>] [--gate <key>] [--tier N]... [--all] [--guards] [--wait] [<targets>...] [-- <args>]`).
   `--gate <key>` runs the tiers and scope `gate.yaml`'s gate key names,
   and with `--guards` the verb also runs every `//lym:guard` test of the module
+  and, unless the call is `--all`, the `//lym:seam` tests over the structs of the packages the change edits,
   under the command of the tier its file belongs to;
   beside explicit targets, `--guards` also compiles the packages the branch's change reaches
   and runs their recording replays.
