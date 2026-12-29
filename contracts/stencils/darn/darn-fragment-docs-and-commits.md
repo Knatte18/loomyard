@@ -4,7 +4,7 @@
      It declares no marker. -->
 
 4. Update, in the same commits as the code, the docs the change makes stale: the package doc of each package whose behavior changes, `doc.go` for a Go package;
-   the repository's overview doc only where the change makes it wrong, or adds or removes a module it lists,
+   the repository's overview doc only where the change makes it wrong, or, where it lists the modules, when the change adds or removes one,
    since what a module does goes in its package doc and never in the overview;
    and, when the repository has a `PATTERN.md`, its entry for a cross-cutting invariant the change changes,
    or adds when the new entry passes the bar the constraints in this prompt name.
