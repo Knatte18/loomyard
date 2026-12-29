@@ -115,10 +115,12 @@ type RunRecord struct {
 	// FarmCPUs are the CPUs the farm named for a farm attempt, by which its CPU time is judged.
 	// It is absent from any other record and from one of a farm that names none.
 	FarmCPUs farmwire.CPUs `json:"farm_cpus,omitzero"`
-	// TransferSec is the seconds a farm attempt spent sending the tree and the dependencies the farm's cache lacked.
+	// TransferSec is the seconds a farm attempt spent sending the tree and the dependencies and data files the farm lacked.
 	TransferSec float64 `json:"transfer_seconds,omitempty"`
 	// SentDependencies lists, as `<name>@<version>`, the dependencies a farm attempt sent since the farm's cache lacked them.
 	SentDependencies []string `json:"sent_dependencies,omitempty"`
+	// SentData lists the `~/` paths of the tier's data files a farm attempt sent since the farm lacked their content.
+	SentData []string `json:"sent_data,omitempty"`
 	// FarmLacks lists the dependencies a farm attempt failed for since the farm lacks them.
 	// Such an attempt had no failing test and no build failure of the code itself.
 	// A Go module version reads as `<path>@<version>`, and a NuGet package as the restore error that states it.

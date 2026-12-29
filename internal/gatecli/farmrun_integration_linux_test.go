@@ -1279,10 +1279,12 @@ func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
 	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
 	rig.declareTier(t, "tier7", `command: "go test -json {targets}", all_targets: ./wt`)
+	rig.declareFarmDataTier(t)
 	rig.startFarm(t)
 
 	t.Run("MatchesLocalAndSeesTheWorktree", func(t *testing.T) { matchLocalAndSeeTheWorktree(t, rig) })
 	t.Run("GetsTheModulesItLacks", func(t *testing.T) { getTheModulesItLacks(t, rig) })
+	t.Run("GetsTheDataDirectoryItLists", func(t *testing.T) { getTheDataDirectoryItLists(t, rig) })
 }
 
 // writeBlockingFixture writes the package cut, whose one test blocks for an hour when it runs on the farm.

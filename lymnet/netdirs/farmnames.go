@@ -125,7 +125,7 @@ const FarmRunBuildIncomingName = "build-incoming"
 const FarmDiskRootDirName = "disk"
 
 // FarmPeersDirName is the directory under each of the farm's roots that holds one directory per peer.
-// Each holds that peer's run directories, tree stores and kept builds, and its caches outside own-user mode.
+// Each holds that peer's run directories, tree stores, kept builds and data files, and its caches outside own-user mode.
 const FarmPeersDirName = "peers"
 
 // FarmDiskHubsDirName is the directory under a peer's directory in the disk root that names the peer's hubs there.
@@ -164,6 +164,11 @@ const FarmTreeStoreDirName = "trees"
 // FarmBuildStoreDirName is the directory under a peer's directory, in either farm root, for its hubs' kept builds.
 // Each hub's kept builds lie under the hub's short name, a directory per build key.
 const FarmBuildStoreDirName = "builds"
+
+// FarmDataStoreDirName is the directory under a peer's directory, in either farm root, for its hubs' data files.
+// They are the files of the directories outside the worktree that a hub's runs need.
+// Each hub's lie under the hub's short name, each named by the SHA-256 of its content.
+const FarmDataStoreDirName = "datafiles"
 
 // FarmTreeListName is the file in a hub's tree store that lists the trees the store holds whole, newest first.
 const FarmTreeListName = "held"

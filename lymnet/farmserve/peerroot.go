@@ -27,7 +27,7 @@ const (
 
 // peerRoot is the directory of one peer, which no other peer's runner reaches.
 type peerRoot struct {
-	// dir holds the peer's run directories and its hubs' tree stores and kept builds.
+	// dir holds the peer's run directories and its hubs' tree stores, kept builds and data files.
 	dir string
 	// stores holds the caches the peer's runs share and write: every language's and the prebuilt binaries.
 	stores string

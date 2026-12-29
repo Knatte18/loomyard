@@ -871,6 +871,7 @@
 // Its `skipped_rerun_start` is when the first local run of the tests the farm skips started, absent without one.
 // A farm run's `transfer_seconds` is how long sending the worktree and the dependencies the farm lacked took,
 // and its `sent_dependencies` names those dependencies as `<name>@<version>`, absent when it sent none.
+// Its `sent_data` names the files of `gate.tiers.<tier>.farm_data` it sent, whose sending `transfer_seconds` counts too.
 // `transfer_seconds` leaves out the send of a budget re-run.
 // `slowest_tests` lists per tier the slowest top-level tests of the newest whole-tree run that measured each package.
 // Each test names that run's host and start.

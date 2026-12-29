@@ -145,7 +145,7 @@
 // The root step is the peer setup script that `lym peer start` writes and prints there.
 // A farm that lacks one serves without it.
 // `gate.farm.storage` is a guard key, `disk` or `ram`, and `disk` in the template.
-// It is where every farm keeps the hub's caches, tree stores, kept builds and run files.
+// It is where every farm keeps the hub's caches, tree stores, kept builds, data files and run files.
 // Each lease request carries it.
 // Under `ram` nothing of the hub reaches a farm's disk.
 // Under `disk` a farm keeps a run's temporary files in its RAM while it has room there.
@@ -239,6 +239,9 @@
 // A Tier's `memory_mb` caps the memory its command holds with every process it starts.
 // A Tier's `gate.tiers.<tier>.farm: false` keeps its runs off the farm unless a call's own host names the farm,
 // or the call runs UpkeepGateKey with no host of its own.
+// A Tier's `gate.tiers.<tier>.farm_data` lists the directories below the user's home that its farm runs need.
+// Like every key of a tier it is hub-file only, so no worktree, task or machine layer adds a directory.
+// The home itself, a path outside it and two entries that overlap are refused at load.
 // A tier's command may hold TestTimeoutPlaceholder, rendered from `gate.tiers.<tier>.test_timeout_min`.
 // It may also hold TestTargetsPlaceholder, which HoldsTargets counts as taking targets.
 // `gate.inert_paths` lists glob patterns of files no test reads; a pattern `path.Match` rejects matches nothing.

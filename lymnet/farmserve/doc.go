@@ -174,7 +174,7 @@
 // So does one that wants disk while the machine allows none.
 // A request that wants the RAM root never gets the disk root.
 // Both are laid out alike, each with directories of its own per peer.
-// A run's directory, its peer's caches and its hub's tree store and kept builds all lie in the root of its grant.
+// A run's directory, its peer's caches and its hub's tree store, kept builds and data files all lie in its grant's root.
 // The temporary files of a run on disk are the one exception, see Temporary files of a run on disk below.
 // Toolchains, which hold no hub's code, are the machine's and lie outside both.
 // A runner sees its files at the RAM root's path whichever root holds them, so the socket paths in a run stay short.
@@ -192,8 +192,8 @@
 // A size the root cannot take, such as one below what its files hold, is logged, and the root keeps its size.
 // The holds and refusals that name the root's free space name its size beside it,
 // and every queue report carries both, which `lym gate status` shows.
-// It holds a directory per peer, with that peer's runs, its hubs' tree stores and kept builds, and its caches:
-// every language's and the prebuilt binaries.
+// It holds a directory per peer, with that peer's runs and its hubs' tree stores, kept builds and data files.
+// The peer's caches lie there too: every language's and the prebuilt binaries.
 // So no two peers share a cache, and a trim's bound covers the caches of all of them.
 // A tmpfs takes memory only for the files in it.
 // So on a machine that allows disk the server removes every cache there an hour after the last run in the RAM root.
@@ -372,7 +372,8 @@
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
 // A farm with no RAM root refuses instead of granting.
 // The caches of the RAM root share one bound, which is DefaultCacheBoundMB by default.
-// They are every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log.
+// They are every language's caches, the prebuilt binaries and the log.
+// They are also the hubs' tree stores, kept builds and data files.
 // The disk root is weighed and trimmed by the same rules, with the differences named here and its own bound.
 // A grant that finds them past 80 % of it starts a live trim beside the runs.
 // At most one starts per change of the runs that hold slots.
@@ -403,11 +404,14 @@
 // A hub's tree store is one item too, removed whole, and its last use is the hub's latest grant in that root.
 // So is a kept build, whose last use is when it was kept or last laid out.
 // A kept build removed while a run lays it out makes that run build again.
+// A hub's data file is an item of its own, whose last use is when it was kept or the latest grant that listed it.
 // No item goes while a grant looks up and marks what it holds, so what a grant reports held is there.
 // After the trim a root whose free space is still under its floor answers busy; any other is granted.
 // A grant names the dependencies of the request that the dependency cache of each one's language lacks:
 // the request's language, or the language a dependency names of its own.
 // It also names the trees the hub's tree store holds whole, the newest of them first.
+// For a request that lists data directories it names the digests of the files the hub's data files lack.
+// A request whose data directory or file lies outside its parent, or has no valid digest, is refused.
 // It also names how many CPUs the server's processes may use then, and how many the machine runs on.
 // The server's runs share its cgroup, so a limit set on that holds them alike.
 // A limit that the Windows host of a WSL distribution sets shows in neither count.
@@ -550,6 +554,11 @@
 // so a run that reads the cache meanwhile never takes a part of a package for the whole.
 // A file its owner may execute is kept executable by every user.
 // A dependency stream that holds anything but the language's dependency files, or ends short, refuses the tree.
+// The contents of the data files the request names as sent come next, each kept in the hub's store under its digest.
+// A content that does not match its digest, or that belongs to no file the lease lists, refuses the tree.
+// Each data directory of the lease is then laid out below the run's home, for a follow-up run and a kept build alike.
+// Its files are copies, and no run sees the store, so a run that writes one changes nothing the next run reads.
+// A file the store lost meanwhile refuses the tree, so no command runs without its files.
 // A request that names no base tree sends the tar stream of the whole tree next.
 // One that names a base tree sends a pack of tree objects next, which the hub's tree store keeps.
 // The base tree is then checked out of the store, which lists it as held from then on.

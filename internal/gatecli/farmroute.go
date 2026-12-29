@@ -356,6 +356,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		commands:   func(read farmwire.Language) []farmcaller.RunCommand { return e.dependencyCommands(run, read) },
 		listener:   farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),
 		build: languageBuildLine(e.cfg, e.cfg.LanguageOf(run.tier).Name, e.location.AnchorRel, "."),
+		data:  func() (farmcaller.DataDirs, error) { return e.farmData(run) },
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease,
 		announcedTree{farmTree: tree, sent: beside.start})

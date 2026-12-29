@@ -59,6 +59,8 @@ type worktreeTree struct {
 	// build is the build command of the run's language.
 	// A toolchain cause names it when the build makes the toolchain's source.
 	build string
+	// data returns what the run sends of the directories outside the worktree its tier lists; nil sends none.
+	data func() (farmcaller.DataDirs, error)
 }
 
 // toolchainStaysLocal is why the farm can run no attempt with the worktree's toolchain, with the way forward.
@@ -107,8 +109,8 @@ func keptHomeLine(tier, machine string, files []string) string {
 	for i, file := range files {
 		quoted[i] = fmt.Sprintf("%q", file)
 	}
-	return fmt.Sprintf("gate test: %s runs on the farm machine %s without %s: not committed and with a secret's name, so not sent; "+
-		"way forward: when a test needs such a file, run the tier here with --%s %s",
+	return fmt.Sprintf("gate test: %s runs on the farm machine %s without %s: each has a secret's name and would travel only as a committed file of the worktree, so not sent"+
+		"; way forward: when a test needs such a file, run the tier here with --%s %s",
 		tier, machine, strings.Join(quoted, ", "), hostFlag, beamsetting.GateHostLocal)
 }
 
@@ -208,6 +210,14 @@ func (t worktreeTree) Write(w io.Writer, delta treeDelta) error {
 		return err
 	}
 	return repo.WriteFilesTar(w, delta.changed)
+}
+
+// Data implements farmTree.
+func (t worktreeTree) Data() (farmcaller.DataDirs, error) {
+	if t.data == nil {
+		return farmcaller.DataDirs{}, nil
+	}
+	return t.data()
 }
 
 // dependencyHeaderTimeout bounds the wait for a server's response headers to a fetch of a dependency file the farm lacks.

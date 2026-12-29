@@ -78,13 +78,18 @@
 // and the RunRequest names its length.
 // Its paths lie below the language's dependency file root.
 // The protocol does not fix how the files of each kind lie below that root.
+// A LeaseRequest may also list data directories below the caller's home, with the path, size and digest of each file.
+// A grant then says that the farm keeps such files, and names the digests of those it lacks.
+// The RunRequest names the digests it sends, whose contents follow the dependency streams as they are, in that order.
+// The farm lays each directory out below the home of every run of the lease.
+// A farm of an earlier build drops the list unread, and its grant does not say it keeps the files.
 // A grant also names the trees the farm's store of the caller's hub holds.
 // A RunRequest that names a base tree, the tree of the caller's commit, sends a pack next, of the length it names.
 // The pack holds the objects of that tree the store's trees do not reach,
 // and the store keeps them.
 // A tar stream of the files that differ from the base tree follows.
 // The farm checks the base tree out, removes the paths the request names and unpacks those files over it.
-// A RunRequest that names no base tree sends the tar stream of the whole tree after the dependency stream instead.
+// A RunRequest that names no base tree sends the tar stream of the whole tree there instead.
 // A RunRequest that names a build key runs the caller's build as its first command.
 // The farm keeps the tree as that build left it.
 // A later run of the same key starts from that tree and skips the build,

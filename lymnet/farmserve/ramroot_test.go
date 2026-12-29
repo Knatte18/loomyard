@@ -29,7 +29,8 @@ func TestSweepKeepsEachPeersStoresAlone(t *testing.T) {
 	earlierCache := filepath.Join(root.dir, netdirs.FarmGoCacheDirName)
 	leftoverRun := filepath.Join(peer, "ab12")
 	store, cache := filepath.Join(peer, netdirs.FarmTreeStoreDirName, "hub"), filepath.Join(peer, netdirs.FarmGoCacheDirName)
-	for _, dir := range []string{earlierStore, earlierCache, leftoverRun, store, cache} {
+	dataFiles := filepath.Join(peer, netdirs.FarmDataStoreDirName, "hub")
+	for _, dir := range []string{earlierStore, earlierCache, leftoverRun, store, cache, dataFiles} {
 		mustDo(t, os.MkdirAll(dir, 0o700))
 	}
 
@@ -40,7 +41,7 @@ func TestSweepKeepsEachPeersStoresAlone(t *testing.T) {
 			t.Errorf("stat of %s after the sweep = %v; want it removed", gone, err)
 		}
 	}
-	for _, kept := range []string{store, cache} {
+	for _, kept := range []string{store, cache, dataFiles} {
 		if _, err := os.Stat(kept); err != nil {
 			t.Errorf("stat of %s after the sweep = %v; want it kept", kept, err)
 		}

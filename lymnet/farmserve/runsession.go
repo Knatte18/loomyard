@@ -171,6 +171,10 @@ type runSession struct {
 	trees *treeStore
 	// builds is the kept builds of the caller's hub, which a request's build key is kept under and reused from.
 	builds *buildStore
+	// dataFiles is the data files of the caller's hub.
+	dataFiles *dataStore
+	// data are the data directories the run's lease lists, which are laid out from dataFiles below the run's home.
+	data []farmwire.DataDir
 	// release gives up what the run holds once its directory is emptied, or once emptying it failed, as emptied says.
 	release func(emptied bool)
 	// sendResults sends the chunks of the run's results file to the caller; nil sends none.
@@ -281,7 +285,9 @@ func (s *runSession) keepBuild(key string) {
 // and reports whether it laid it out from a build the hub's store keeps under the request's build key.
 // tree opens with the dependency streams the request names, if any:
 // that of the run's own language first, then each of the request's extra dependency streams in order.
-// The dependencies of each are kept in the dependency cache of the stream's language, and the rest of tree holds the tree.
+// The dependencies of each are kept in the dependency cache of the stream's language.
+// The data files the request sends come next and are kept in the hub's store, and the rest of tree holds the tree.
+// The data directories of the run's lease are laid out below the run's home, whatever the tree is laid out from.
 // With a kept build, the rest of tree is read to its end and dropped.
 // Without one, a request that names a base tree is laid out from the hub's tree store, and any other as a whole tree.
 // The laid-out directory becomes a repository with the request's exclude patterns,
@@ -308,6 +314,12 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 		if err != nil {
 			return false, fmt.Errorf("keep the %s dependencies: %w", stream.Language, err)
 		}
+	}
+	if err := s.dataFiles.receive(tree, request.SentData, s.data); err != nil {
+		return false, fmt.Errorf("keep the data files: %w", err)
+	}
+	if err := s.dataFiles.layOut(s.data, filepath.Join(s.dir.path, netdirs.FarmRunHomeName)); err != nil {
+		return false, fmt.Errorf("lay out the data directories: %w", err)
 	}
 	dir := filepath.Join(s.dir.path, netdirs.FarmRunTreeName)
 	reused := false

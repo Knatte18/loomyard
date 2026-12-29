@@ -906,6 +906,32 @@ A stderr line, also in a failed run's report, names each file left behind;
 a tier whose tests need one runs with `--host local`.
 A file the farm run writes under one of those names is not copied back, so the hub's own stays as it is,
 and a cause of a failed run names it.
+
+A tier whose tests read files outside the worktree lists their directories in `gate.tiers.<tier>.farm_data`,
+such as `["~/.local/share/recordings"]`, and by default none is sent:
+
+- Each entry is a directory below the user's home, written `~/<path>`.
+  The home itself, a path outside it, an entry inside another and a directory reached through a link are refused.
+- A farm run of the tier finds each directory, with its files, at the same place below its own home.
+  The files are copies: what a run writes to them reaches neither the next run nor the hub's machine.
+- The farm keeps each file by its content, under `disk` and `ram` alike.
+  A later run sends only the contents the farm lacks, and the run's record lists those files in `sent_data`.
+  The kept files count toward the farm's cache bound, and a trim removes the longest unused ones.
+- A link in a directory must lead to something inside it, by a relative path.
+  An empty subdirectory does not travel.
+- A file with a secret's name stays on the hub's machine, also here, and the same stderr line names it.
+  A pattern of `fabric.secret_paths` that holds a slash is held against the file's path below the home,
+  such as `.local/share/recordings/key.bin`.
+- The list must be in the hub's committed gate config.
+  A list that differs from the last commit fails the farm run, and so does a directory that is missing or unreadable.
+  The refusal names the way forward, and no command of the tier runs.
+  A tier whose config now lists no directory is sent none, whatever the last commit lists.
+- The request that names every file has a size cap, which allows a few hundred files.
+  A tier over it runs on the hub's machine and says so.
+- A farm of an earlier build that knows no such directories gets no run of the tier.
+
+A run on the hub's machine reads the directories where they are, and the key changes nothing there.
+
 The farm runs nothing from a worktree whose commit or changes git cannot read, such as one with no commit yet:
 its tier runs on this machine instead, at times after a try on another peer.
 A tier placed by `--host farm` or `beam.gate_host: farm`, or of a language row this machine keeps off,
@@ -1374,7 +1400,7 @@ No hub's config names a count.
 
 `gate.farm.storage` in a hub's gate config says where a farm keeps that hub's files, `disk` or `ram`.
 `disk` is the default.
-The files are the caches, the tree stores, the kept builds and the run directories.
+The files are the caches, the tree stores, the kept builds, the data files and the run directories.
 
 A farm machine has a root for each:
 

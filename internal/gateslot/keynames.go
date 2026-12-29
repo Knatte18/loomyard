@@ -46,6 +46,9 @@ const TierWatchPathsLeaf = "watch_paths"
 // TierInputPathsLeaf is the key of one tier's mapping that lists the files its tests read with no import that shows it.
 const TierInputPathsLeaf = "input_paths"
 
+// TierFarmDataLeaf is the key of one tier's mapping that lists the directories its farm runs need from the user's home.
+const TierFarmDataLeaf = "farm_data"
+
 // tierBilledLeaf is the key of the mapping of the tier numbered BilledTier that says whether it is billed.
 const tierBilledLeaf = "billed"
 

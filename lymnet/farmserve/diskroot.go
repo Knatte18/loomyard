@@ -407,7 +407,7 @@ func leftBehind(p *peerRoot, item cacheItem, left map[diskHub]bool) bool {
 	peer := filepath.Base(p.dir)
 	own, err := filepath.Rel(p.dir, item.path)
 	parts := strings.Split(filepath.ToSlash(own), "/")
-	perHub := []string{netdirs.FarmTreeStoreDirName, netdirs.FarmBuildStoreDirName, netdirs.FarmDiskHubsDirName}
+	perHub := []string{netdirs.FarmTreeStoreDirName, netdirs.FarmBuildStoreDirName, netdirs.FarmDataStoreDirName, netdirs.FarmDiskHubsDirName}
 	if err == nil && len(parts) > 1 && slices.Contains(perHub, parts[0]) {
 		return left[diskHub{peer, parts[1]}]
 	}

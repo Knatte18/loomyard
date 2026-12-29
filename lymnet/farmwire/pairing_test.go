@@ -187,11 +187,11 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.WrittenChunk{}, []string{"path", "mode", "offset", "data", "last"}},
 			{farmwire.LeaseRequest{}, []string{
 				"run_id", "slots", "priority", "expected_seconds", "worktree", "tier", "language", "dependencies", "peer,omitempty",
-				"storage,omitempty", "row,omitempty",
+				"storage,omitempty", "row,omitempty", "data,omitempty",
 			}},
 			{farmwire.LeaseAnswer{}, []string{
 				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_dependencies", "trees", "cpus,omitzero",
-				"storage,omitempty",
+				"storage,omitempty", "keeps_data,omitempty", "missing_data,omitempty",
 			}},
 			{farmwire.CPUs{}, []string{"allowed", "online", "in_wsl,omitempty"}},
 			{farmwire.TierCommand{}, []string{"line", "dir", "env,omitempty"}},
@@ -199,7 +199,7 @@ func TestDecodePairing(t *testing.T) {
 				"tier", "commands", "env", "busy_quit_seconds", "memory_quit_bytes", "sample_period_ns", "watching",
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
 				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "toolchain", "extra_toolchains",
-				"dependency_bytes", "extra_dependencies", "base_tree", "pack_bytes", "removed", "build_key,omitempty",
+				"dependency_bytes", "extra_dependencies", "sent_data,omitempty", "base_tree", "pack_bytes", "removed", "build_key,omitempty",
 				"results_format,omitempty", "results_config,omitempty", "measures_load,omitempty", "keep_going,omitempty",
 			}},
 			{farmwire.GuardKill{}, []string{"line", "slice_pressure", "binary", "pid", "dir", "filter", "held_mb"}},

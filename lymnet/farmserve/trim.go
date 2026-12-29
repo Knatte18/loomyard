@@ -16,7 +16,8 @@ import (
 )
 
 // DefaultCacheBoundMB is the bound, in MB, on the combined size of these items of the RAM root.
-// They are every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log.
+// They are every language's caches, the prebuilt binaries and the log.
+// They are also the hubs' tree stores, kept builds and data files.
 const DefaultCacheBoundMB = 8192
 
 // trimTargetQuarters is how many quarters of the bound a trim brings the caches down to.
@@ -61,6 +62,7 @@ type cacheItem struct {
 	// lastUse is the item's modification time.
 	// The build cache and the prebuilt binaries mark a use by setting it.
 	// A dependency is marked when it is extracted and by each grant that names it, and a tree store by each grant.
+	// A data file is marked when it is kept and by each grant whose request lists it.
 	lastUse time.Time
 	// file names the item when it is one file, the zero id otherwise.
 	file fileID
@@ -295,7 +297,7 @@ func (r *storageRoot) peerItems(running map[fileID]bool) ([]cacheItem, error) {
 
 // cacheItems returns what the peer's directory holds that a trim may remove.
 // Its items are each file of the prebuilt binaries but their hold files, and the items of every language's caches.
-// They are also each hub's tree store and each kept build.
+// They are also each hub's tree store, each kept build and each data file.
 func (p *peerRoot) cacheItems() ([]cacheItem, error) {
 	var items []cacheItem
 	err := p.as.act(func() error {
@@ -317,7 +319,11 @@ func (p *peerRoot) cacheItems() ([]cacheItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat(items, trees, builds), nil
+	dataFiles, err := fileItems(filepath.Join(p.dir, netdirs.FarmDataStoreDirName))
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(items, trees, builds, dataFiles), nil
 }
 
 // storeItems returns the items of the caches the peer's runs write.

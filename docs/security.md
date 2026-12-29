@@ -19,6 +19,10 @@ Its agents are trusted to mean well and expected to make mistakes.
   `internal/pullrequest/text.go`.
 - An uncommitted file with a secret's name is not sent along with a test run on another machine:
   `internal/gatecli/farmtree.go`.
+- Beyond the worktree, its toolchain and its dependencies, a test run on another machine is sent from the user's home
+  only the directories that `gate.tiers.<tier>.farm_data` lists in the hub's last config commit,
+  without a file with a secret's name and with no link that leads out of them:
+  `internal/gatecli/farmdata.go`, `lymnet/farmcaller/datadirs.go`.
 - A program named in a worktree's tracked config does not start:
   lym refuses such keys there (`ValidateWorktree` in `internal/configengine`)
   and overrides most of git's own (Repository config in `internal/gitexec/doc.go`, with its bounds).

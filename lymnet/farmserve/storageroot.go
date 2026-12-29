@@ -31,7 +31,7 @@ type storageRoot struct {
 	// So no item goes between a grant's look and its mark.
 	uses sync.Mutex
 	// boundMB bounds what the root's cache items hold together, in MB.
-	// They are every peer's caches, prebuilt binaries, tree stores and kept builds, and the log.
+	// They are every peer's caches, prebuilt binaries, tree stores, kept builds and data files, and the log.
 	boundMB int64
 	// sharedCaches, when not empty, holds every language's caches, which each peer's directory then links to.
 	sharedCaches string
@@ -309,7 +309,7 @@ func dirNames(dir string) ([]string, error) {
 }
 
 // sweep removes what an earlier server's runs left in the root.
-// Of each peer the caches, the hubs' tree stores and the kept builds stay.
+// Of each peer the caches, the hubs' tree stores, the kept builds and the data files stay.
 // Whatever else lies in the root goes, such as a directory no language names any more.
 func (r *storageRoot) sweep() error {
 	failures := []error{removeAllBut(r.dir, netdirs.FarmPeersDirName, netdirs.OwnFarmStoresDirName)}
@@ -323,7 +323,8 @@ func (r *storageRoot) sweep() error {
 
 // keptDirNames returns the directories of a peer's directory that are no run's: those that outlast every run.
 func keptDirNames() []string {
-	return append(sharedDirNames(), netdirs.FarmTreeStoreDirName, netdirs.FarmBuildStoreDirName, netdirs.FarmDiskHubsDirName)
+	return append(sharedDirNames(),
+		netdirs.FarmTreeStoreDirName, netdirs.FarmBuildStoreDirName, netdirs.FarmDataStoreDirName, netdirs.FarmDiskHubsDirName)
 }
 
 // removeAllBut removes every entry of dir but those named kept.

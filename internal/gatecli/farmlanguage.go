@@ -21,11 +21,13 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// farmReads holds what a call has read of its worktree for the farm, by farm language.
+// farmReads holds what a call has read for the farm: of its worktree by farm language, and of data directories by tier.
 // The zero value has read nothing and is ready for use, also by several goroutines at once.
 type farmReads struct {
+	// mu guards the maps, and not what their values hold.
 	mu         sync.Mutex
 	byLanguage map[farmwire.Language]*languageReads
+	dataByTier map[int]*dataReads
 }
 
 // languageReads holds what a call has read of its worktree for one farm language.
@@ -81,11 +83,14 @@ func farmLanguageBuildLine(cfg gateslot.Config, language farmwire.Language, anch
 }
 
 // leaseRequest returns the request for the slots of run on a farm, which names dependencies.
+// It lists the data directories of run's tier, or none when they cannot be read.
 func (e *execution) leaseRequest(run tierRun, dependencies []farmwire.Dependency) farmwire.LeaseRequest {
+	// The run may still go to this machine, where it reads the directories itself, so their error is the attempt's to give.
+	data, _ := e.farmData(run)
 	return farmwire.LeaseRequest{
 		Slots: run.tier.Slots, Worktree: e.request.root, Tier: tierName(run.number),
 		Language: farmLanguage(e.cfg, run.tier), Row: e.cfg.LanguageOf(run.tier).Name,
-		Dependencies: dependencies, Storage: e.cfg.Farm.Storage,
+		Dependencies: dependencies, Storage: e.cfg.Farm.Storage, Data: data.Dirs,
 	}
 }
 
@@ -176,7 +181,7 @@ func commandWords(command string) []string {
 // An error says why the run cannot go to the farm.
 // It holds a *farmcaller.UnrestoredError when the worktree still lacks a restore.
 // It wraps farmcaller.ErrRestoreElsewhere when a restore wrote its result away from its project.
-// It wraps errOverFrameCap when the request naming the dependencies is over the frame cap.
+// It wraps errOverFrameCap when the request naming the dependencies and the tier's data files is over the frame cap.
 // Another language's that cannot be read are left out with a warning.
 // So are those of a language gate.farm.toolchains does not name, when they take the request over the frame cap.
 func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error) {
@@ -230,8 +235,12 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 	}
 	// The listener relays the request to the farm as one frame.
 	if size := e.leaseRequestBytes(run, dependencies); size > farmwire.MaxFrameBytes {
-		return nil, fmt.Errorf("the lease request naming the %d dependencies of the worktree takes %d bytes, %w of %d bytes",
-			len(dependencies), size, errOverFrameCap, farmwire.MaxFrameBytes)
+		files := ""
+		if len(run.tier.FarmData) > 0 {
+			files = " and the files of " + tierKeyName(tierName(run.number), tierFarmDataLeaf)
+		}
+		return nil, fmt.Errorf("the lease request naming the %d dependencies of the worktree%s takes %d bytes, %w of %d bytes",
+			len(dependencies), files, size, errOverFrameCap, farmwire.MaxFrameBytes)
 	}
 	return dependencies, nil
 }

@@ -48,7 +48,7 @@ A row holds the tier runs, carried and partly carried tiers, slot wait, wall tim
 Runs with no verdict, cancelled calls and build steps count apart from those totals.
 calls gives each gate call's test counts, oldest first.
 tier_runs gives each tier run's host, start, wall_seconds and cpu_seconds, and in skipped_rerun_start when the tests the farm skips started on this machine.
-A farm run's row adds transfer_seconds, the time spent sending the worktree and packages, and sent_dependencies, the packages sent because the farm lacked them.
+A farm run's row adds transfer_seconds, the time spent sending the worktree, packages and data files, and sent_dependencies and sent_data, the packages and data files sent because the farm lacked them.
 A recorded farm attempt with no verdict that sent something has a row marked no_verdict.
 A run recorded after its call was cancelled has no row.
 transfer_seconds leaves out the send of a budget re-run.
@@ -297,7 +297,7 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 			if record.ToolchainCrash {
 				group.toolchainCrashes++
 			}
-			if record.TransferSec > 0 || len(record.SentDependencies) > 0 {
+			if record.TransferSec > 0 || len(record.SentDependencies) > 0 || len(record.SentData) > 0 {
 				figures := tierRunFiguresOf(record, label, host)
 				figures.NoVerdict = true
 				tierRuns = append(tierRuns, figures)
@@ -446,10 +446,12 @@ type tierRunFigures struct {
 	CPUSeconds *float64 `json:"cpu_seconds,omitempty"`
 	// SkippedRerunStart is when the first local run of the tests a farm skips started; it is empty for a run with none.
 	SkippedRerunStart string `json:"skipped_rerun_start,omitempty"`
-	// TransferSeconds is how long a farm run spent sending the worktree and the dependencies the farm lacked.
+	// TransferSeconds is how long a farm run spent sending the worktree and the dependencies and data files the farm lacked.
 	TransferSeconds float64 `json:"transfer_seconds,omitempty"`
 	// SentDependencies names each dependency a farm run sent, as `<name>@<version>`.
 	SentDependencies []string `json:"sent_dependencies,omitempty"`
+	// SentData names each of the tier's data files a farm run sent, by its `~/` path.
+	SentData []string `json:"sent_data,omitempty"`
 }
 
 // tierRunFiguresOf returns the figures of the tier run of record, which groups under label and ran on host.
@@ -458,7 +460,7 @@ func tierRunFiguresOf(record gateslot.RunRecord, label, host string) tierRunFigu
 		Slug: record.Slug, GateKey: label, CallID: record.CallID, Tier: record.Tier, ScopeForm: record.ScopeForm,
 		GuardStep: record.GuardStep, PartlyCarried: len(record.ReusedFrom) > 0, Host: host,
 		Start: record.Start.Format(time.RFC3339), WallSeconds: record.WallSec,
-		TransferSeconds: record.TransferSec, SentDependencies: record.SentDependencies,
+		TransferSeconds: record.TransferSec, SentDependencies: record.SentDependencies, SentData: record.SentData,
 	}
 	if len(record.PackageCosts) > 0 {
 		var cpu float64

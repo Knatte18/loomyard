@@ -5,7 +5,7 @@
 Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`,
 carried by the two peer services inside Tailscale or SSH;
 each machine enforces its own role;
-only the caller's tree, excludes, builds, toolchain, deps, settings travel;
+only the caller's tree, excludes, builds, toolchain, deps, settings, listed `farm_data` travel;
 files on disk or in RAM as the hub sets, a `disk` hub's temporary files in either, a `ram` hub's never on disk;
 loopback only, no `/run`, no vsock, no root;
 forced-command logins; home masked; own-user: subuids. (test)
@@ -76,6 +76,12 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
   and no uncommitted file whose name `internal/secretpath` matches, `fabric.secret_paths` included:
   `TestFarmWorktreeFlowsOnOneLiveFarm` in `internal/gatecli` holds the second, for the shipped names.
   Which other files of the caller travel is held by review alone.
+- Of the caller's home, only the directories that `gate.tiers.<tier>.farm_data` lists in the hub's last config commit,
+  without the files whose name `internal/secretpath` matches, and nothing a link in them leads to outside.
+  `TestReadFarmDataTakesTheListOfTheCommittedConfigAlone` in `internal/gatecli` holds the commit,
+  `TestFarmWorktreeFlowsOnOneLiveFarm` there the names,
+  and `TestDataDirsSendTheListedFilesAloneAndRefuseWhatLeadsOut` in `lymnet/farmcaller` the links.
+  The farm keeps those files where no run sees them, and each run gets copies.
 - What travels back is the run's output, result, JUnit file and the files its commands wrote in the tree.
   The caller copies those files into its worktree through an `os.Root` of it, so no write leaves the worktree.
   It refuses a name that could run code there: a hidden path, a name that is no clean local path,

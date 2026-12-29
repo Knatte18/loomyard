@@ -1,7 +1,17 @@
 // doc.go carries the package-level doc comment for farmcaller.
 
 // Package farmcaller is what the calling machine provides a farm with:
-// its toolchain distributions and the dependency files its worktrees name.
+// its toolchain distributions, the dependency files its worktrees name and the data directories its runs list.
+//
+// # Data directories
+//
+// ReadDataDirs reads listed directories below the user's home into a DataDirs: each file's path, size and SHA-256.
+// A lease request carries that list, and the grant answers with the digests of the contents the farm lacks.
+// DataDirs writes those contents alone, and refuses a file that no longer has the content it was read with.
+// A file the caller says stays home is left out and named.
+// A link travels as a link, and only one that leads to something inside its directory does; any other refuses the read.
+// Every read goes through the opened directory, so none follows a link out of it.
+// An empty subdirectory does not travel.
 //
 // # Toolchains
 //

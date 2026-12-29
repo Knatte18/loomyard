@@ -102,6 +102,29 @@ type LeaseRequest struct {
 	// Row is the language row of the run's tier, which a farm that keeps rows off holds against its own list.
 	// Empty, as from a caller of an earlier build, stands for the row of the hub's pairing.
 	Row string `json:"row,omitempty"`
+	// Data lists the directories below the caller's home that the run needs, which the farm lays out below the run's home.
+	// The caller judges by LeaseAnswer.KeepsData whether the farm knows such directories.
+	Data []DataDir `json:"data,omitempty"`
+}
+
+// DataDir is one directory below the caller's home, with every entry of it that travels.
+type DataDir struct {
+	// Path is the directory's slash path below the home.
+	Path  string     `json:"path"`
+	Files []DataFile `json:"files"`
+}
+
+// DataFile is one file or symbolic link of a DataDir.
+type DataFile struct {
+	// Path is the entry's slash path below its directory.
+	Path string `json:"path"`
+	// Size is the file's length in bytes, and Digest the SHA-256 of its content in lowercase hex; a link has neither.
+	Size   int64  `json:"size,omitempty"`
+	Digest string `json:"digest,omitempty"`
+	// Executable says the file's owner may execute it.
+	Executable bool `json:"executable,omitempty"`
+	// Link is the text of a symbolic link, empty for a file.
+	Link string `json:"link,omitempty"`
 }
 
 // LeaseAnswer is the farm's grant or refusal of a lease request.
@@ -128,6 +151,11 @@ type LeaseAnswer struct {
 	// The temporary files of a run on disk may lie in RAM all the same.
 	// It is empty in a refusal, and from a farm of an earlier build, which knows RAM alone.
 	Storage Storage `json:"storage,omitempty"`
+	// KeepsData says the farm lays the request's data directories out below the home of each run of the lease.
+	// It is false for a request that lists none, and from a farm of an earlier build, which drops the list unread.
+	KeepsData bool `json:"keeps_data,omitempty"`
+	// MissingData holds the digest of each file of the data directories that the farm's store of the hub lacks, each once.
+	MissingData []string `json:"missing_data,omitempty"`
 }
 
 // CPUs says how many of a farm machine's CPUs its runs may use.
@@ -201,10 +229,13 @@ type RunRequest struct {
 	DependencyBytes int64 `json:"dependency_bytes"`
 	// ExtraDependencies are the dependency streams of other languages, which follow that stream in this order.
 	ExtraDependencies []DependencyStream `json:"extra_dependencies"`
+	// SentData holds the digests of the data files whose contents follow the dependency streams, one after another.
+	// Each is one of the lease request's Data, which gives its length.
+	SentData []string `json:"sent_data,omitempty"`
 	// BaseTree is the tree of the caller's commit, which the farm checks out of its store of the hub's trees;
 	// empty when the run's data carries every file of the tree as a tar stream.
 	BaseTree string `json:"base_tree"`
-	// PackBytes is the length of the pack of objects of BaseTree that the store lacks, which follows the dependency stream;
+	// PackBytes is the length of the pack of objects of BaseTree that the store lacks, which follows the data files;
 	// 0 when no pack travels.
 	PackBytes int64 `json:"pack_bytes"`
 	// Removed holds the slash paths of BaseTree's files that the caller's worktree lacks, which the farm removes.

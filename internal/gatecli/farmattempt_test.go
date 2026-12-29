@@ -34,7 +34,12 @@ type sourcedTree struct {
 	sources map[farmwire.Language]farmcaller.DependencySource
 	// keptHome are the files the tree says never travel.
 	keptHome []string
+	// data is what the tree sends of data directories, unless dataErr says why it cannot.
+	data    farmcaller.DataDirs
+	dataErr error
 }
+
+func (s sourcedTree) Data() (farmcaller.DataDirs, error) { return s.data, s.dataErr }
 
 func (sourcedTree) Identity() (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
 
@@ -353,6 +358,22 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				if len(got.notes) != 1 || !strings.Contains(got.notes[0], `without "credentials.json"`) {
 					t.Errorf("notes = %q; want the kept-home line", got.notes)
 				}
+			},
+		},
+		{
+			name: "a data directory that cannot be sent refuses the run with no record",
+			tree: sourcedTree{dataErr: errors.New(`the directory "~/recordings" cannot be sent`)},
+			check: func(t *testing.T, got tierResult, _ string) {
+				if !strings.Contains(got.refusal, "tier6") || !strings.Contains(got.refusal, "~/recordings") || got.record.Outcome != "" {
+					t.Errorf("refusal = %q, record %+v; want a refusal naming the tier and the directory, and no record", got.refusal, got.record)
+				}
+			},
+		},
+		{
+			name: "a farm of an earlier build, whose grant does not say it keeps data, gets no run that needs data",
+			tree: sourcedTree{data: farmcaller.DataDirs{Dirs: []farmwire.DataDir{{Path: "recordings"}}}},
+			check: func(t *testing.T, got tierResult, _ string) {
+				checkFallback(t, got, "earlier build that knows no gate.tiers.tier6.farm_data")
 			},
 		},
 		{

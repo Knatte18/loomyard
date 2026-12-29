@@ -106,6 +106,8 @@ type callerRun struct {
 	over bool
 	// dependencies are the dependencies the lease request names.
 	dependencies []farmwire.Dependency
+	// data are the data directories the lease request lists.
+	data []farmwire.DataDir
 }
 
 // serveRuns answers the caller's leases and runs its runs until the connection ends, and returns why it did.
@@ -515,7 +517,7 @@ func (c *connection) requestLease(body []byte) {
 		netlog.Warn("farmserve: ignored a lease request that does not decode", "hub", c.served.hub, "err", err)
 		return
 	}
-	run := &callerRun{dependencies: request.Dependencies}
+	run := &callerRun{dependencies: request.Dependencies, data: request.Data}
 	refusal := c.admitLease(request)
 	c.mu.Lock()
 	if cause := cmp.Or(c.mismatch, refusal); cause != "" {
@@ -591,6 +593,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 // A grant on disk that the machine no longer allows is released too, and the request queues again, for the RAM root.
 // A grant comes with a new run directory, the dependencies of the request that the peer's cache of its language lacks,
 // and the trees the farm holds for the hub.
+// For a request that lists data directories it says that the farm keeps their files, and which it lacks.
 // It also names the CPUs the farm's runs may use now, and where the run's files lie.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.served.opts.Machine
@@ -612,6 +615,9 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 		created, err := c.newRun(stores)
 		if err == nil {
 			answer.MissingDependencies, err = stores.root.useDependencies(created.peer, request.Language, request.Dependencies)
+			if err == nil {
+				answer.MissingData, err = stores.useData(request.Data)
+			}
 			if err != nil {
 				err = errors.Join(err, created.remove())
 				created = runDir{}
@@ -624,6 +630,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 		} else {
 			answer.Trees = stores.joinLease()
 			answer.CPUs, answer.Storage = c.served.opts.CPUs(), request.Storage
+			answer.KeepsData = len(request.Data) > 0
 		}
 		dir = created
 	}
@@ -723,6 +730,8 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		busyShare:    c.served.opts.BusyShare,
 		trees:        run.stores.trees,
 		builds:       run.stores.builds,
+		dataFiles:    run.stores.data,
+		data:         run.data,
 		release:      func(emptied bool) { c.endRun(runID, run, emptied) },
 		sendResults: func(chunks []farmwire.ResultsChunk) {
 			for _, chunk := range chunks {

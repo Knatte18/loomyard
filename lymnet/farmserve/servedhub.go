@@ -96,12 +96,24 @@ type hubStores struct {
 	// trees is the hub's store of tree objects, and builds its kept builds.
 	trees  *treeStore
 	builds *buildStore
+	// data is the hub's data files.
+	data *dataStore
 }
 
 // newHubStores returns what root keeps of pairing's hub.
 func newHubStores(root *storageRoot, pairing farmwire.Pairing) *hubStores {
 	peer := root.peerAt(pairing.Peer)
-	return &hubStores{root: root, trees: newTreeStore(peer.dir, pairing.Hub), builds: newBuildStore(peer.dir, pairing.Hub)}
+	return &hubStores{
+		root: root, trees: newTreeStore(peer.dir, pairing.Hub), builds: newBuildStore(peer.dir, pairing.Hub), data: newDataStore(peer.dir, pairing.Hub),
+	}
+}
+
+// useData returns the digests of the files of dirs that the hub's data files lack, and marks the others used.
+// No item of the root is removed meanwhile, so a file reported held stays for the lease it is reported to.
+func (s *hubStores) useData(dirs []farmwire.DataDir) ([]string, error) {
+	s.root.uses.Lock()
+	defer s.root.uses.Unlock()
+	return s.data.use(dirs)
 }
 
 // joinLease counts a newly granted lease among the tree store's users and marks the store used.

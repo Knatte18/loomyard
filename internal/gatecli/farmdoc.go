@@ -62,6 +62,12 @@
 // A file that is not committed and whose name `fabric.secret_paths` or a shipped pattern matches stays here,
 // and a line names it.
 // A hub whose fabric config cannot be read sends no run.
+// The directories below the user's home that `gate.tiers.<tier>.farm_data` lists travel too, by the same rule for names,
+// and the run finds them at the same place below its own home.
+// The farm keeps their files by content, so a run sends only those the farm lacks.
+// Its record's `sent_data` lists the files it sent.
+// A list that is not in the hub's committed config, or a directory that cannot be read, refuses the farm run.
+// A farm of an earlier build that knows no such directories gets no run of the tier.
 // Files that a farm run writes in its tree, new or changed and not git-ignored, come back to the worktree.
 // One written under the name of a file that stayed here is not copied back, and a line names it.
 // Writes to git-ignored paths, tracked files an ignore pattern matches included, neither come back nor get named.

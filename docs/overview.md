@@ -1929,6 +1929,8 @@ User-facing modules each get one `lym <module>` namespace:
   A Python hub's farm gets the uv-managed CPython of the anchor worktree's `.venv` with this machine's `uv`.
   A Python run gets the wheels the run's `uv.lock` reaches, which this machine fetches from the lock's URLs.
   `docs/languages/python-hub.md` sets such a hub up.
+  A run also gets the directories below the user's home that `gate.tiers.<tier>.farm_data` lists,
+  whose files the farm keeps by content.
   An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
   The listener drains once the anchor worktree's toolchain changes.
   `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes,

@@ -76,6 +76,9 @@ type farmTree interface {
 	// an empty language is the run's own.
 	// This machine's dependency cache of that language holds them, or for Go `go mod download` fetches them into it.
 	Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error)
+	// Data returns what the run sends of the directories outside the worktree its tier lists.
+	// An error says why they cannot be sent, with the way forward.
+	Data() (farmcaller.DataDirs, error)
 	// Toolchain returns this machine's toolchain as it resolves for the worktree, which the farm's run must use.
 	Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 }
@@ -390,6 +393,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A missing one that cannot be sent within it is left out with a warning, and the run goes ahead without it.
 // A result with refusal set carries no record either, and the tier runs on neither machine.
 // A NuGet package that the farm needs and this machine lacks gives such a result.
+// So does a data directory of the tier that cannot be sent, before anything is sent.
+// A farm that does not keep the data directories the run sends gives a result with fallback set.
 // A result with noVerdict set judged no code.
 // Its run gave no result in time, ran short of free space or could not run on the farm.
 // Or a build step read a damaged file of the farm's build cache, or a Go toolchain program crashed.
@@ -404,6 +409,18 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	granted := time.Now()
 	answer := lease.Answer()
 
+	data, err := tree.Data()
+	if err != nil {
+		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v", tierName(run.number), err)}
+	}
+	if len(data.Dirs) > 0 && !answer.KeepsData {
+		return tierResult{fallback: fmt.Sprintf("the farm machine %s is of an earlier build that knows no %s, so the run would lack those files there; "+
+			"way forward: let that machine take this machine's lym", answer.Machine, tierKeyName(tierName(run.number), tierFarmDataLeaf))}
+	}
+	sentData, err := data.Names(answer.MissingData)
+	if err != nil {
+		return tierResult{fallback: err.Error()}
+	}
 	identity, err := tree.Identity()
 	if err != nil {
 		return tierResult{fallback: err.Error()}
@@ -421,6 +438,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return tierResult{fallback: localReason, localOnly: true}
 	}
 	farmRequest.InfoExclude, farmRequest.ExcludesFile = info, global
+	farmRequest.SentData = answer.MissingData
 	farmRequest.Toolchain, err = tree.Toolchain(ctx)
 	var staysLocal toolchainStaysLocal
 	switch {
@@ -528,7 +546,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if trimpathNote != "" {
 		logBuffer.WriteString(trimpathNote + "\n")
 	}
-	keptHomeNote := keptHomeLine(tierName(run.number), answer.Machine, keptHome)
+	keptHomeNote := keptHomeLine(tierName(run.number), answer.Machine, slices.Concat(keptHome, data.KeptHome))
 	if keptHomeNote != "" {
 		printLine(request.stderr, keptHomeNote)
 		logBuffer.WriteString(keptHomeNote + "\n")
@@ -539,7 +557,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var transfer time.Duration
-	dependenciesSent := false
+	dependenciesSent, dataSent := false, false
 	sendTree := func(w io.Writer) error {
 		sending := time.Now()
 		for _, archive := range slices.Concat([]*farmcaller.DependencyArchive{dependencies}, extraArchives) {
@@ -548,6 +566,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			}
 		}
 		dependenciesSent = true
+		if err := data.Write(w, farmRequest.SentData); err != nil {
+			return fmt.Errorf("send the tier's data files to the farm: %w", err)
+		}
+		dataSent = true
 		if err := tree.Write(w, delta); err != nil {
 			return fmt.Errorf("send the worktree to the farm: %w", err)
 		}
@@ -677,6 +699,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			farm.record.SentDependencies = append(farm.record.SentDependencies, dep.Name+"@"+dep.Version)
 		}
 	}
+	if dataSent {
+		farm.record.SentData = sentData
+	}
 	// A run from a kept build dropped the tree it was sent, so its store took none of the pack.
 	if finished && !reused {
 		farm.sentBase = delta.base
@@ -703,7 +728,7 @@ func lastOutputLine(output []byte) string {
 }
 
 // followUpLease is a farmLease whose answer says what its earlier run left on the farm.
-// The farm kept the dependencies that run sent, and it lists the tree of that run as held.
+// The farm kept the dependencies and data files that run sent, and it lists the tree of that run as held.
 type followUpLease struct {
 	farmLease
 	// sentBase is the base tree the earlier run sent; empty when it sent the whole tree.
@@ -711,10 +736,10 @@ type followUpLease struct {
 }
 
 // Answer implements farmLease with the lease's first answer, changed in two ways.
-// It names no missing dependency, and it lists sentBase as held.
+// It names no missing dependency or data file, and it lists sentBase as held.
 func (l followUpLease) Answer() farmwire.LeaseAnswer {
 	answer := l.farmLease.Answer()
-	answer.MissingDependencies = nil
+	answer.MissingDependencies, answer.MissingData = nil, nil
 	if l.sentBase != "" {
 		trees := slices.DeleteFunc(slices.Clone(answer.Trees), func(tree string) bool { return tree == l.sentBase })
 		answer.Trees = slices.Insert(trees, 0, l.sentBase)

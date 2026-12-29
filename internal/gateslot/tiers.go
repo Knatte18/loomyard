@@ -84,6 +84,10 @@ type Tier struct {
 	// the zero value lets them go to the farm.
 	// It fits a tier too small to gain from the farm, or one whose tests read state only the calling machine holds.
 	NoFarm bool
+	// FarmData lists the directories outside the worktree that the tier's farm runs need, each `~/` and a clean slash path.
+	// A farm run finds each one, with its files, at the same place below its own home.
+	// None of them is the home itself, and none lies inside another.
+	FarmData []string
 	// DiffOnly makes a gate key of scope all run the tier over the tests its change reaches, never the whole tree.
 	// It fits a tier whose tests cost too much to run on every landing, such as one that reaches a network service.
 	DiffOnly bool
@@ -187,6 +191,7 @@ type tierFile struct {
 	TestCache      bool              `yaml:"test_cache"`
 	MemoryMB       *int              `yaml:"memory_mb"`
 	Farm           *bool             `yaml:"farm"`
+	FarmData       []string          `yaml:"farm_data"`
 	DiffOnly       bool              `yaml:"diff_only"`
 	WatchPaths     []string          `yaml:"watch_paths"`
 	InputPaths     []string          `yaml:"input_paths"`
@@ -371,6 +376,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		NoCarry:     file.Carry != nil && !*file.Carry,
 		TestCache:   file.TestCache,
 		NoFarm:      file.Farm != nil && !*file.Farm,
+		FarmData:    file.FarmData,
 		DiffOnly:    file.DiffOnly,
 		WatchPaths:  file.WatchPaths,
 		InputPaths:  file.InputPaths,
@@ -431,6 +437,9 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 			return Tier{}, refuse("memory_mb", fmt.Sprintf("%d; want at least 1, or no memory_mb for a tier with no cap of its own", *file.MemoryMB))
 		}
 		tier.MemoryMB = *file.MemoryMB
+	}
+	if err := checkFarmData(tier.FarmData, refuse); err != nil {
+		return Tier{}, err
 	}
 	if err := checkTierCounter(tier, refuse); err != nil {
 		return Tier{}, err

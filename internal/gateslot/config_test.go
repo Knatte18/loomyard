@@ -521,6 +521,18 @@ func TestLoadConfig_TierCounterRulesComeFromTheDeclarations(t *testing.T) {
 	}
 }
 
+// farmDataTier returns the tiers of a gate.yaml whose tier0 lists entries as its farm_data.
+// entries are the items of a YAML flow sequence.
+func farmDataTier(entries string) string {
+	return `tiers: {tier0: {command: x, farm_data: [` + entries + `], timeout_min: 5, counter: vstest}}`
+}
+
+// farmDataRefusal returns the refusal of tier0's farm_data entry that names no directory below the home.
+func farmDataRefusal(entry string) string {
+	return `config key "gate.tiers.tier0.farm_data": "` + entry + `"; want a directory below your home, ` +
+		`written ~/<path> with no "..", no trailing slash and never the home itself`
+}
+
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -738,6 +750,20 @@ inert_paths: ["*.md", "docs/*"]
 				c.Tiers["tier0"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, InputPaths: []string{"api/*.json", "*.sql"}}
 				c.Tiers["tier5"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, Manual: true, WatchPaths: []string{"lymnet/farm*/*", "*.sum"}}
 			}), "",
+		},
+		{
+			"farm_data loads in order", baseKeys + `tiers: {tier0: {command: x, farm_data: [~/.local/share/recordings, ~/models], timeout_min: 5, counter: vstest}}`,
+			hubWith(func(c *Config) {
+				c.Tiers["tier0"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, FarmData: []string{"~/.local/share/recordings", "~/models"}}
+			}), "",
+		},
+		{"farm_data naming the home itself", baseKeys + farmDataTier(`"~/"`), Config{}, farmDataRefusal("~/") + fixIt},
+		{"farm_data naming the home by a dot", baseKeys + farmDataTier(`"~/."`), Config{}, farmDataRefusal("~/.") + fixIt},
+		{"farm_data leaving the home", baseKeys + farmDataTier(`"~/a/../../b"`), Config{}, farmDataRefusal("~/a/../../b") + fixIt},
+		{"farm_data outside the home", baseKeys + farmDataTier("/srv/data"), Config{}, farmDataRefusal("/srv/data") + fixIt},
+		{
+			"farm_data naming a directory inside another", baseKeys + farmDataTier("~/data, ~/data/part"), Config{},
+			`config key "gate.tiers.tier0.farm_data": "~/data/part" overlaps "~/data"; want each directory once, and none inside another` + fixIt,
 		},
 		{
 			"billed false loads on tier3", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest}, tier3: {command: "x {args}", billed: false, timeout_min: 5, counter: vstest}}`,

@@ -54,6 +54,8 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	if err := os.Chtimes(keptBuild, at(3), at(3)); err != nil {
 		t.Fatal(err)
 	}
+	dataFile := filepath.Join(dir, netdirs.FarmDataStoreDirName, "ab", "digest")
+	writeAged(t, dataFile, 100<<10, at(3))
 	writeAged(t, logFile, 800<<10, at(4))
 	// A prebuilt binary a run holds is the oldest item, and it stays with its hold file.
 	heldBinary := filepath.Join(prebuiltStoreDir(dir), "held")
@@ -72,7 +74,7 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 		}
 	}
 
-	for _, gone := range []string{moduleDir, cacheFile, wheelMarker, wheelFile, prebuiltFile, keptBuild} {
+	for _, gone := range []string{moduleDir, cacheFile, wheelMarker, wheelFile, prebuiltFile, keptBuild, dataFile} {
 		if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("stat of %s after the trim = %v; want it removed", gone, err)
 		}

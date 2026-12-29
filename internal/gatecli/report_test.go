@@ -78,7 +78,7 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 2,
 			Placement: &gateslot.PlacementRecord{Machine: "local", Choice: &gateslot.ChoiceRecord{Machine: "local"}}},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 3, Host: "septim",
-			TransferSec: 1.5, SentDependencies: []string{"example.com/x@v1.0.0", "example.com/y@v2.0.0"},
+			TransferSec: 1.5, SentDependencies: []string{"example.com/x@v1.0.0", "example.com/y@v2.0.0"}, SentData: []string{"~/recordings/a"},
 			Placement:    &gateslot.PlacementRecord{Machine: "farm", Choice: &gateslot.ChoiceRecord{Machine: "farm", FarmFirst: true}},
 			SlowestTests: []gateslot.PackageTests{{Package: "m/d", Tests: []gateslot.TestTime{{Test: "TestD", Seconds: 4}}}}},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict, TransferSec: 2.5,
@@ -211,6 +211,7 @@ func TestGateReport(t *testing.T) {
 		SkippedRerunStart string   `json:"skipped_rerun_start"`
 		TransferSeconds   float64  `json:"transfer_seconds"`
 		SentDependencies  []string `json:"sent_dependencies"`
+		SentData          []string `json:"sent_data"`
 	}
 	const atText, atNewerText = "2026-10-20T12:00:00Z", "2026-10-20T12:00:02Z"
 	fixRun := tierRunRow{Slug: "s1", GateKey: "code-burler-fix", CallID: "c1", ScopeForm: "computed", Host: "neve", Start: atNewerText, WallSeconds: 10}
@@ -220,7 +221,7 @@ func TestGateReport(t *testing.T) {
 	olderFinalizeRun := tierRunRow{Slug: "s2", GateKey: "finalize", CallID: "c0", ScopeForm: "all", Host: "neve", Start: "2026-10-17T12:00:00Z", WallSeconds: 7, CPUSeconds: ptr(6)}
 	localCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 2}
 	farmCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "septim", Start: atText, WallSeconds: 3,
-		TransferSeconds: 1.5, SentDependencies: []string{"example.com/x@v1.0.0", "example.com/y@v2.0.0"}}
+		TransferSeconds: 1.5, SentDependencies: []string{"example.com/x@v1.0.0", "example.com/y@v2.0.0"}, SentData: []string{"~/recordings/a"}}
 	unjudgedCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c5", ScopeForm: "all", NoVerdict: true, Host: "septim", Start: atText, WallSeconds: 9, TransferSeconds: 2.5}
 	crashedCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: "2026-10-20T11:59:00Z"}
 	rerunCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: atText, SkippedRerunStart: atNewerText}

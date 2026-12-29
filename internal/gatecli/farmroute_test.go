@@ -294,13 +294,19 @@ func TestFollowUpLeaseAnswersWhatTheEarlierRunLeftOnTheFarm(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			first := farmwire.LeaseAnswer{Machine: "farm", Trees: tt.trees, MissingDependencies: []farmwire.Dependency{{Name: "m"}}}
+			first := farmwire.LeaseAnswer{
+				Machine: "farm", Trees: tt.trees, MissingDependencies: []farmwire.Dependency{{Name: "m"}},
+				KeepsData: true, MissingData: []string{"digest"},
+			}
 
 			got := followUpLease{farmLease: answeringLease{answer: first}, sentBase: tt.sentBase}.Answer()
 
 			if !slices.Equal(got.Trees, tt.want) || got.MissingDependencies != nil || got.Machine != "farm" {
 				t.Errorf("Answer() = trees %q, missing dependencies %v, machine %q; want trees %q, no missing dependencies, machine farm",
 					got.Trees, got.MissingDependencies, got.Machine, tt.want)
+			}
+			if !got.KeepsData || got.MissingData != nil {
+				t.Errorf("Answer() = keeps data %t, missing data %q; want the farm to keep data and lack none", got.KeepsData, got.MissingData)
 			}
 		})
 	}
