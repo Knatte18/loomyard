@@ -65,7 +65,7 @@ func pushHaltReason(worktreeRoot string, err error) string {
 // secretTextReason returns the Stuck reason of a pull request text that holds a secret, as err names it.
 // descriptionPath is the change description the text is made from.
 func secretTextReason(descriptionPath string, err error) string {
-	return fmt.Sprintf("%v; way forward: take the secret out of the change description %s, or out of the regression check or the ruling the landing adds to it, then run lym loom resume", err, descriptionPath)
+	return fmt.Sprintf("%v; way forward: take the secret out of the change description %s, or out of the regression check, the ruling or the kept fixer report the landing adds to it, then run lym loom resume", err, descriptionPath)
 }
 
 // tokenFailure reports whether err is a GitHub token that could not be resolved or that GitHub rejected.

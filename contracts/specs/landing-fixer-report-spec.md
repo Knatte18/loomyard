@@ -14,11 +14,16 @@ The first line is the verdict, exactly `verdict: fixed` or `verdict: escalate`.
 Sections follow, each opened by its own `## ` heading, in this order:
 
 - `## Parent changes` — stays empty, since the `finalize`-mode fixer judges no parent change.
-- `## Fixes` — one bullet per commit the fixer made, naming the commit and what it fixed.
+- `## Fixes` — one bullet per commit the fixer made, naming the files it changed, what changed in them and why.
+  The landing copies each bullet into the landing commit's message and the pull request's body,
+  so write it for a reader who knows the repository but nothing of the tooling or of this session.
+  Leave out the commit's hash, which a squashed landing drops.
+  A later turn's report repeats an earlier turn's bullet word for word or leaves it out.
+  A bullet for a commit that undoes or replaces an earlier fix says so and names the files of that fix.
 - `## Conflict` — written for `escalate` only:
   the decision the fix needs and the decision record does not make, in prose.
 
-A bullet is a line opening with `- `.
+A bullet is a line opening with `- `, with any indented lines under it.
 An empty section is its heading with no bullet under it.
 
 ## Verdicts

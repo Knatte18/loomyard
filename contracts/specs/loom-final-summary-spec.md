@@ -125,8 +125,10 @@ so it reaches the pull request and the landing commit whichever producer wrote t
 After the regression check both consumers append the run's rulings, when it received any:
 a `## Rulings` section listing each ruling block of the decision record's `## Rulings` section, which `internal/loomcli` renders.
 The landing so keeps every ruling the run received.
-`Finalize` also appends, after those sections, a `## Flaky test failures` section to its landing commit and its GitHub merge.
-It lists each failure of its landing gate that passed when run once more on the same head, and it is absent when there was none.
+`Finalize` also appends, after those sections, two of its own to its landing commit and its GitHub merge.
+`## Fixes made while landing` lists what its merge fixer changed and why, from the fixer's reports,
+since the fixer runs after the artifact is written; it is absent when the reports name no fix.
+`## Flaky test failures` lists each failure of its landing gate that passed when run once more on the same head, and it is absent when there was none.
 
 A title or body that holds a secret of a known form is never sent to GitHub,
 so `PR-Review` and `Finalize` halt on it, and a waiting `PR-Review` holds the text back until it is gone.

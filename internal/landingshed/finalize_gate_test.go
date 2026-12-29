@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -361,12 +362,22 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		fx := newFinalizeGateFixture(t)
 		fx.lineChange = fabriclayout.LineChange{Lines: 60, Paths: []string{"a/a.go"}}
 		fx.scriptGate(failing, failing, passing)
-		fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1"), fx.turn(t, fixedReport, "f2")}
+		secondReport := fixedReport + "- b/b.go: waits for the reader,\n  since the test failed now and then\n"
+		fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1"), fx.turn(t, secondReport, "f2")}
 		fx.seats.reviewTurns = []func(){fx.review(t, approvedReview)}
+		var message string
+		fx.fz.deps.BuildChain = func(base string, links []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+			message = links[0].Message
+			return fx.deps.BuildChain(base, links)
+		}
 
 		outcome, ptr := fx.call(t)
 
 		fx.requireLanded(t, outcome, ptr)
+		wantFixes := "\n\n- c1 fixed the failing test\n- b/b.go: waits for the reader, since the test failed now and then\n\nCreated using"
+		if !strings.Contains(message, wantFixes) {
+			t.Errorf("landing message = %q; want it to list each turn's fixes once, as %q", message, wantFixes)
+		}
 		if got := strings.Join(fx.lineChangeCalls, ","); got != "t2..f2" {
 			t.Errorf("LineChange calls = %q; want one over t2..f2, the entry's baseline to HEAD", got)
 		}

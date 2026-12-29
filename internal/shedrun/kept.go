@@ -5,11 +5,13 @@
 package shedrun
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -40,6 +42,45 @@ func KeptDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), KeptDirRel())
 }
 
+// landingReportNameFormat is the file name of a kept landing report: its row, entry, kind and sequence number.
+const landingReportNameFormat = "%s-e%d-%s-%d.md"
+
+// LandingReportPaths returns the paths of the landing reports of row and kind kept in keptDir, oldest first.
+// It returns none when keptDir holds no landing report.
+func LandingReportPaths(keptDir, row, kind string) ([]string, error) {
+	dir := filepath.Join(keptDir, lymdirs.KeptLandingFixerDirName)
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("shedrun: list the kept landing reports: %w", err)
+	}
+	type report struct {
+		entry, seq int
+		path       string
+	}
+	var reports []report
+	for _, file := range files {
+		r := report{path: filepath.Join(dir, file.Name())}
+		if _, err := fmt.Sscanf(file.Name(), row+"-e%d-"+kind+"-%d.md", &r.entry, &r.seq); err != nil {
+			continue
+		}
+		// Sscanf accepts a name with more after the pattern, such as a lock file's.
+		if file.Name() == fmt.Sprintf(landingReportNameFormat, row, r.entry, kind, r.seq) {
+			reports = append(reports, r)
+		}
+	}
+	slices.SortFunc(reports, func(a, b report) int {
+		return cmp.Or(cmp.Compare(a.entry, b.entry), cmp.Compare(a.seq, b.seq))
+	})
+	paths := make([]string, len(reports))
+	for i, r := range reports {
+		paths[i] = r.path
+	}
+	return paths, nil
+}
+
 // KeepLandingReport writes content as <row>-e<entry>-<kind>-<seq>.md in the landing fixer subdirectory of keptDir.
 // It returns the written path.
 // seq is the lowest number from 1 whose name the subdirectory does not hold for that row, entry and kind,
@@ -47,7 +88,7 @@ func KeptDir(l *lymcwd.Location) string {
 func KeepLandingReport(keptDir, row string, entry int, kind string, content []byte) (string, error) {
 	dir := filepath.Join(keptDir, lymdirs.KeptLandingFixerDirName)
 	for seq := 1; ; seq++ {
-		path := filepath.Join(dir, fmt.Sprintf("%s-e%d-%s-%d.md", row, entry, kind, seq))
+		path := filepath.Join(dir, fmt.Sprintf(landingReportNameFormat, row, entry, kind, seq))
 		if _, err := os.Stat(path); err == nil {
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {

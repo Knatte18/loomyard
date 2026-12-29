@@ -88,7 +88,10 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 	if err != nil {
 		return failed("read the records head", err)
 	}
-	_, _, message := fz.landingTexts(summary, credit)
+	text, err := fz.landingTexts(summary, credit)
+	if err != nil {
+		return fail(ctx, finalizeName, err)
+	}
 	err = fz.deps.Queue.Join(landingqueue.Entry{
 		Slug:        fz.deps.Slug,
 		Pair:        fz.deps.WorktreeRoot,
@@ -97,7 +100,7 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 		StartTime:   owner.StartTime,
 		TaskHead:    taskHead,
 		RecordsHead: recordsHead,
-		Message:     message,
+		Message:     text.message,
 		TrueMerge:   trueMerge,
 		MergeTask:   mergeIn,
 		JoinedAt:    time.Now().UTC(),

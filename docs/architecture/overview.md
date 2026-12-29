@@ -2591,6 +2591,7 @@ User-facing modules each get one `lym <module>` namespace:
   An approval lands the change.
   The last review that does not approve halts for the operator.
   The operator's `lym loom circling accept` lands the change with the open findings in the change description.
+  The landing commit's message and the GitHub merge list what the fixer changed and why, from its reports.
   A halt at `Finalize` is handed back to the orch through every driver.
   Its causes include a spent or failed fixer, fix reviews out of rounds, a failure the parent has too
   and a conflict handed back for a decision.

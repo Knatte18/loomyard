@@ -16,7 +16,7 @@ After `landing.finalize_fix_review_rounds` reviews without an approval, Finalize
 The first line is the verdict, exactly `verdict: approved` or `verdict: rejected`.
 One section follows, opened by the heading `## Findings`:
 one bullet per finding, each naming the commit or file and what is wrong with it.
-A bullet is a line opening with `- `.
+A finding starts at a `- ` line and takes in the indented lines below it.
 
 ## Verdicts
 

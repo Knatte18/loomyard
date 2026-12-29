@@ -168,10 +168,8 @@ func assembleFinalize(deps Deps, resolver resolver, gate verifyGate) *Finalize {
 // A Done removes the run's queue entry.
 //
 // Every local landing leaves one commit on the parent that carries the run's landing trailer.
-// The landing commit carries the change description and, after a blank line, the credit block,
-// when the config yields one.
-// Both the landing commit and the GitHub merge's body list as flaky each failure of the run's own gate
-// that passed when run once more on the same head.
+// The landing commit carries the change description and, after a blank line, the credit block when there is one.
+// Both it and the GitHub merge's body list the merge fixer's fixes and the flaky failures of the run's own gate.
 //
 // GitHub's rules for the parent branch decide whether the run lands locally
 // or merges its recorded pull request on GitHub.
@@ -545,8 +543,10 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 			}
 			continue
 		}
-		var text landingText
-		text.title, text.body, text.message = fz.landingTexts(summary, credit)
+		text, err := fz.landingTexts(summary, credit)
+		if err != nil {
+			return fail(ctx, finalizeName, err)
+		}
 
 		// Step 2b: commit the parent pair's own run records,
 		// so a sibling run's uncommitted status record does not trip the parent-side merge guard.

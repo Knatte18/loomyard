@@ -92,12 +92,21 @@ func parseVerdictReport(path, kind, spec string, verdicts ...string) (verdictRep
 	return report, nil
 }
 
-// bullets returns the `- ` items of lines, each with its marker removed.
+// bullets returns the `- ` items of lines, each on one line with its marker removed.
+// An indented line under an item belongs to that item.
 func bullets(lines []string) []string {
 	var items []string
+	itemIndent := 0
 	for _, line := range lines {
-		if item, ok := strings.CutPrefix(strings.TrimSpace(line), "- "); ok {
+		text := strings.TrimSpace(line)
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		item, marked := strings.CutPrefix(text, "- ")
+		switch {
+		case marked && (len(items) == 0 || indent <= itemIndent):
 			items = append(items, item)
+			itemIndent = indent
+		case indent > 0 && text != "" && len(items) > 0:
+			items[len(items)-1] += " " + item
 		}
 	}
 	return items
