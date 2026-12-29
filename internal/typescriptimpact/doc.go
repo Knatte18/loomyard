@@ -3,6 +3,9 @@
 // Reader is TypeScript's import reader for deriving a diff's or a plan's test files.
 //
 // It needs no TypeScript compiler.
+// It reads imports from the row's source files, and from its JavaScript and component files, such as `.js` and `.vue`.
+// A component file is read as one source, its markup and styles included.
+// Each of its script blocks is also read on its own, which keeps markup from hiding its imports.
 // No import is read from a comment, or from the text of a string, template or regular expression literal.
 // A file imports the string specifiers of `import ... from`, `export ... from` and a side-effect `import '...'`.
 // It also imports the first argument of `import(...)`, `require(...)`, `vi.importActual(...)` and `vi.importMock(...)`
@@ -11,7 +14,7 @@
 // A pattern through an alias and a call that sets `base` import every file of the tree.
 // So does a pattern that leaves the tree, or that holds `..` after its first wildcard.
 // A relative specifier resolves as TypeScript's `bundler` module resolution does:
-// the path as written, the path with each of the row's source extensions, and its `index` file.
+// the path as written, the path with each of the row's source and runner extensions, and its `index` file.
 // The last two are also tried as declaration files, such as `.d.ts`.
 // A `.js` ending also tries `.ts` and `.tsx`, `.jsx` tries `.tsx`, `.mjs` tries `.mts` and `.cjs` tries `.cts`.
 // The order of the tries is unsettled, so every file a try finds is imported.
@@ -51,5 +54,7 @@
 // It misses a file a test reads by path, and a test file outside the row's suffixes.
 // It also misses an alias declared only in Vite's `resolve.alias`, which reads as a package,
 // and an import Vite resolves to a file TypeScript's resolution does not reach.
-// A stray backtick or `/*` that pairs with a later one still hides the imports between them.
+// It misses the file the `src` attribute of a component file's `<script>` names.
+// It misses a file reached only through a file of another extension, such as `.astro` or `.mdx`.
+// A stray backtick or `/*` that pairs with a later one in the same script or markup still hides the imports between them.
 package typescriptimpact

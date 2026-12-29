@@ -27,10 +27,12 @@ as [the languages page](README.md#setting-up-a-hub-of-several-languages) says.
 
 A computed, `--base` or `--card` scope of a tier of the `typescript` row is the vitest test files a change can reach.
 A tier is of that row when `gate.languages` lists `typescript` alone or the tier's `scoper` names it.
-`internal/typescriptimpact` reads TypeScript's imports, and `internal/importimpact` derives the test files from them,
-from TypeScript source alone.
+`internal/typescriptimpact` reads the imports, and `internal/importimpact` derives the test files from them.
 It runs no compiler and no vitest, and reads no vitest configuration.
 The row's source files are `.ts`, `.tsx`, `.mts` and `.cts`, and a `.d.ts` file is a `.ts` file.
+Imports are also read from `.js`, `.jsx`, `.mjs`, `.cjs`, `.vue` and `.svelte` files,
+so a changed source file selects a test that reaches it through one of them.
+A change to such a file itself runs the tier whole.
 A test file is one whose name ends in `.test` or `.spec` and a source extension, vitest's default.
 The derivation reads the string specifiers of `import ... from`, `export ... from`, a side-effect `import '...'`,
 and the literal first argument of `import(...)`, `require(...)`, `vi.importActual(...)` and `vi.importMock(...)`.
@@ -63,6 +65,8 @@ The scope `own` runs as scope `diff`.
 
 Bound: the closure misses a file reached only through a computed specifier or a vitest `setupFiles` entry,
 a file that only a file below a `__mocks__` directory imports, a file a test reads by path, a test file outside the row's names,
+a file named by the `src` attribute of a component's `<script>`,
+a file reached only through a file of another extension, such as `.astro` or `.mdx`,
 and an alias declared only in Vite's `resolve.alias`.
 The landing gates run the whole suite, which catches what the closure misses.
 

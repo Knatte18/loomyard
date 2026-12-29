@@ -262,6 +262,10 @@ The `files` group:
   A repository that holds no file of either list has no code to test,
   so a gate tier of the row that takes targets runs nothing there.
   In a hub of several languages, a changed file of either list is skipped by the tiers of the other rows.
+- `component_extensions`, which a row may leave out, are the extensions of the files that hold a script of the language
+  beside markup, such as `.vue` for TypeScript.
+  A row that narrows by import reads the imports of the files of all three lists,
+  and a change to a file of the last two still runs its tiers whole.
 - `fixture_dirs` are the directories whose files tests read by path.
 - `tool_paths` are the directories the language's tools write to, such as a venv or a cache.
   For a row that narrows by import, a file git tracks in such a directory is source.

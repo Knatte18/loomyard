@@ -6,9 +6,9 @@ commit: 8a7145341
 by: hunt-typescript, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; `ts-scope-misses-package-names`, `ts-scope-misses-vitest-loaders`, `ts-scope-byte-order-mark`
-  and `red-first-base-snapshot` are fixed;
-  the other fourteen filed faults and the three in quarry are not yet acted on.
+  open; `ts-scope-misses-package-names`, `ts-scope-misses-vitest-loaders`, `ts-scope-byte-order-mark`,
+  `red-first-base-snapshot` and `ts-scope-stops-at-js-and-vue` are fixed;
+  the other thirteen filed faults and the three in quarry are not yet acted on.
 ```
 
 This is a hunt for faults in lym's support for TypeScript, from setup to landing.

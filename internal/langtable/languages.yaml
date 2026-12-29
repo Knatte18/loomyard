@@ -265,6 +265,8 @@ languages:
       source_extensions: [.ts, .tsx, .mts, .cts]
       # vitest runs a JavaScript test file too.
       runner_extensions: [.js, .jsx, .mjs, .cjs]
+      # A Vue or Svelte component imports from the script it holds, and a test imports the component.
+      component_extensions: [.vue, .svelte]
       fixture_dirs: []
       # vitest's reporters write under .vitest by default, and its cache lies under node_modules/.vite.
       tool_paths: [node_modules, coverage, .vitest]

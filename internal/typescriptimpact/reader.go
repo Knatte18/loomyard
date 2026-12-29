@@ -1,15 +1,20 @@
-// reader.go declares Reader, TypeScript's import reader, and the Import it reads from a source file.
+// reader.go declares Reader, TypeScript's import reader, and the Import it reads from a scanned file.
 
 package typescriptimpact
 
 import (
+	"bytes"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
+
+// scriptOpeningTag matches the opening tag of a script block of a component file, a `>` in a quoted attribute included.
+var scriptOpeningTag = regexp.MustCompile(`^<script(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?>`)
 
 // runnerConfigNames are the base names, before their extensions, of the runner configurations that force a whole run.
 var runnerConfigNames = []string{"vitest.config", "vite.config", "vitest.workspace"}
@@ -23,7 +28,7 @@ var testDirNames = []string{"test", "tests", "__tests__", importimpact.SnapshotD
 // NodeModulesDirName is the directory npm installs a project's packages in, beside its package.json.
 const NodeModulesDirName = "node_modules"
 
-// Import is one module specifier or glob pattern a TypeScript file names, with the file that names it.
+// Import is one module specifier or glob pattern a scanned file names, with the file that names it.
 type Import struct {
 	// From is the importing file's slash path from the root of the scanned tree.
 	From string
@@ -37,17 +42,52 @@ type Import struct {
 // Its specifiers are the modules a file's import and export statements name, and those its loading calls name.
 // Such calls are `import(...)`, `require(...)`, `vi.importActual(...)`, `vi.importMock(...)` and `import.meta.glob(...)`.
 // The zero Reader resolves only relative specifiers, tried as written and through extension substitution.
+// It takes no file for a component file.
 type Reader struct {
-	// extensions are the row's source extensions a specifier's path is tried with.
+	// extensions are the row's source and runner extensions a specifier's path is tried with.
 	extensions []string
+	// componentExtensions are the row's extensions of the files that hold script blocks beside markup.
+	componentExtensions []string
 	// mapping is what a bare specifier resolves through; nil for a tree whose tsconfig sets neither paths nor baseUrl.
 	mapping *pathMapping
 }
 
 var _ importimpact.Reader[Import] = Reader{}
 
-// Imports returns the module specifiers of the TypeScript source of file, in source order, and then its glob patterns.
-func (Reader) Imports(file string, source []byte) []Import {
+// Imports returns the module specifiers and the glob patterns that source, the text of file, names.
+// file is a TypeScript or JavaScript file, or a component file that holds such a script.
+// A component file's import may be returned more than once.
+func (r Reader) Imports(file string, source []byte) []Import {
+	imports := importsOf(file, source)
+	if slices.Contains(r.componentExtensions, path.Ext(file)) {
+		for _, block := range scriptBlocks(source) {
+			imports = append(imports, importsOf(file, block)...)
+		}
+	}
+	return imports
+}
+
+// scriptBlocks returns the text of each script block of source, the text of a component file.
+func scriptBlocks(source []byte) [][]byte {
+	const tagName = "<script"
+	var blocks [][]byte
+	// Each occurrence is tried on its own: a match that starts in markup can run over a later real tag.
+	for {
+		start := bytes.Index(source, []byte(tagName))
+		if start < 0 {
+			return blocks
+		}
+		source = source[start:]
+		if tag := scriptOpeningTag.Find(source); tag != nil {
+			block, _, _ := bytes.Cut(source[len(tag):], []byte("</script"))
+			blocks = append(blocks, block)
+		}
+		source = source[len(tagName):]
+	}
+}
+
+// importsOf returns the specifiers and then the glob patterns of source, read as one script of file.
+func importsOf(file string, source []byte) []Import {
 	tokens := tokenList(lex(source))
 	var imports []Import
 	for _, specifier := range tokens.specifiers() {

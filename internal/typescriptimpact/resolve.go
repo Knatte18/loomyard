@@ -35,7 +35,7 @@ const globWildcards = "*?[{(\\"
 type resolver struct {
 	// files holds the tree's files by slash path from its root.
 	files map[string]bool
-	// extensions are the source extensions a specifier's path is tried with.
+	// extensions are the extensions a specifier's path is tried with.
 	extensions []string
 	// mapping is what a bare specifier resolves through; nil for a tree whose tsconfig sets neither paths nor baseUrl.
 	mapping *pathMapping
@@ -106,7 +106,7 @@ func isRelative(specifier string) bool {
 }
 
 // candidates returns every file of the tree that target, a slash path from the tree's root, names.
-// Those are the path as written, its extension substitutions, the path with each source extension and its index file.
+// Those are the path as written, its extension substitutions, the path with each tried extension and its index file.
 // The last three also cover their declaration files.
 // A target outside the tree names no file.
 func (r resolver) candidates(target string) []string {

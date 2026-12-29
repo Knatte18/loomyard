@@ -20,7 +20,7 @@ type Scope struct {
 }
 
 // Reader is a language's import reader: what the derivation needs of a language beyond its row's facts.
-// S is the reader's specifier, one import as the reader reads it from a source file.
+// S is the reader's specifier, one import as the reader reads it from a scanned file.
 type Reader[S any] interface {
 	// Imports returns the specifiers the source of file imports.
 	// file is the file's slash path from the root of the scanned tree.

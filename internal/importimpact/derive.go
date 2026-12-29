@@ -175,15 +175,17 @@ func wholeScope(reason string) Scope {
 	return Scope{Whole: true, Fallback: reason}
 }
 
-// scanTree reads every source file of the row under dir, keyed by its slash-separated path relative to dir.
+// scanTree reads every file of the row under dir that may import, keyed by its slash-separated path relative to dir.
+// Such a file has one of the row's source, runner or component extensions.
 // dir is relative to worktree.
-// Below a directory the row's tool paths name, only a file of tracked is such a source file.
+// Below a directory the row's tool paths name, only a file of tracked is read.
 // None is below a directory every scan skips, such as `.git`, or one the reader drops.
 func scanTree[S any](worktree, dir string, tracked TrackedFiles, row langtable.Row, reader Reader[S]) (map[string][]byte, error) {
 	root := filepath.Join(worktree, filepath.FromSlash(dir))
+	extensions := slices.Concat(row.Files.SourceExtensions, row.Files.RunnerExtensions, row.Files.ComponentExtensions)
 	sources := map[string][]byte{}
 	err := WalkFiles(worktree, dir, row, tracked, reader.DropsDir, func(file string) error {
-		if !slices.Contains(row.Files.SourceExtensions, filepath.Ext(file)) {
+		if !slices.Contains(extensions, filepath.Ext(file)) {
 			return nil
 		}
 		rel, err := filepath.Rel(root, file)
