@@ -1305,6 +1305,9 @@ A skip counts so when its reason names Landlock or the user bus, or says one of 
 - the host's git is below a version a test needs or cannot create a reftable repository;
 - npm's local cache lacks what a test installs, or cargo-nextest is not installed.
 
+The reason is the test's own line in a Go run, and the skip reason in the results file of a tier that reads one.
+vitest writes no reason into its file, so a skip of its tests never counts so.
+
 The call's output names every test it moved, and the tier fails when one of them fails, cannot run there
 or never runs there.
 The tier's run record counts the moved tests in its test counts,

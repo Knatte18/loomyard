@@ -112,7 +112,9 @@ The gate owns `--profile`, `-P` and `--tool-config-file`,
 so it refuses a call whose words after `--` hold one of them,
 and a tier command that names a profile of its own makes cargo-nextest refuse the second one.
 The gate reads the run's counts and failed tests from the JUnit file.
-cargo-nextest's exit code 4, no test selected, reads as a pass with zero tests when the file holds none.
+cargo-nextest's exit code 4, no test selected, reads as a pass
+when the file holds no test but skipped ones and records no failure.
+The tier fails when its command exits 0 over a file that records a failure; a test that passes on a retry records none.
 A tier chooses its tests with a filterset in its command, such as `-E 'not test(slow)'`.
 The gate refuses a call whose own filterset would join such a tier's,
 since cargo-nextest runs the union of the two,

@@ -1,12 +1,14 @@
 // junit_integration_test.go pins the recordings the JUnit reader is tested on to real pytest and vitest output.
 // It runs each real runner over a copy of its fixture suite.
-// It also runs a real `cargo nextest` with the gate's words and reads the JUnit file it writes.
+// It also judges real runs whose exit code alone misleads from the JUnit files they write.
+// Those are runs of pytest, vitest, `cargo nextest` and Node's own test runner.
 
 package gatecli
 
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -33,6 +38,8 @@ const (
 	junitSourcesFile   = "sources.txt"
 	pytestSuiteDir     = "testdata/pytestsuite"
 	vitestSuiteDir     = "testdata/vitestsuite"
+	// pythonWheelsDir holds the wheels of pytest and its dependencies.
+	pythonWheelsDir = "testdata/pythonwheels"
 	// junitSourceSeparator splits the fields of one line of `sources.txt`.
 	junitSourceSeparator = " | "
 )
@@ -69,15 +76,7 @@ func TestPytestJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not on PATH")
-	}
-	version, err := runPytest(t, python, t.TempDir(), "--version")
-	if err != nil {
-		t.Skip("pytest is not installed for python3: " + version)
-	}
-	version = strings.TrimSpace(version)
+	python, version := requirePytest(t)
 
 	suite := t.TempDir()
 	copySuite(t, pytestSuiteDir, suite)
@@ -102,9 +101,65 @@ func TestPytestJUnitContract(t *testing.T) {
 	if *recordJUnit {
 		rewriteJUnitSources(t, sources)
 	}
+
+	plankit.WriteTree(t, suite, map[string]string{
+		"test_lacking.py": "import pytest\n\npytest.skip(\"farmtool is not on PATH\", allow_module_level=True)\n",
+	})
+	file := filepath.Join(fresh, junitFileName)
+	output, runErr := runPytest(t, python, suite, "-p", "no:cacheprovider", pytestJUnitArg+file, "test_lacking.py")
+	if exit := exitCodeOf(runErr); exit != pytestRunner.noTestsExit {
+		t.Errorf("pytest over a module that skips itself exit = %d; want %d; output: %s", exit, pytestRunner.noTestsExit, output)
+	}
+	counter := newJUnitCounter(pytestRunner, io.Discard)
+	judged := counter.readInvocation(file, exitCodeOf(runErr), holdsATestFile)
+	if want := (tierCounts{discovered: 1, skipped: 1}); judged != 0 || counter.Counts() != want {
+		t.Errorf("a module that skips itself is judged %d with counts %+v; want 0 and %+v", judged, counter.Counts(), want)
+	}
+	if skips := counter.result().toolSkips; len(skips) != 1 || skips[0].test != "test_lacking" {
+		t.Errorf("tool skips = %+v; want test_lacking, whose reason names a missing program", skips)
+	}
 }
 
-func TestVitestJUnitContract(t *testing.T) {
+// holdsATestFile is the answer for a run whose directory holds test files.
+func holdsATestFile() bool { return true }
+
+// requirePytest returns a Python interpreter that runs pytest, and the version line pytest prints.
+// It is `python3` when that has pytest, and else that of a fresh venv uv installs the wheels of pythonWheelsDir into.
+func requirePytest(t *testing.T) (python, version string) {
+	t.Helper()
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not on PATH")
+	}
+	if version, err := runPytest(t, python, t.TempDir(), "--version"); err == nil {
+		return python, strings.TrimSpace(version)
+	}
+	uv, err := exec.LookPath("uv")
+	if err != nil {
+		t.Skip("python3 has no pytest, and uv is not on PATH")
+	}
+	wheels, err := filepath.Abs(pythonWheelsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	venv := filepath.Join(t.TempDir(), "venv")
+	for _, args := range [][]string{
+		{"venv", "--offline", "--no-config", "--python", python, venv},
+		{"pip", "install", "--offline", "--no-config", "--no-index", "--find-links", wheels, "--python", venv, "pytest"},
+	} {
+		if output, err := runInDir(t, t.TempDir(), uv, args...); err != nil {
+			t.Fatalf("uv %q: %v: %s", args, err, output)
+		}
+	}
+	python = filepath.Join(venv, "bin", "python")
+	version, err = runPytest(t, python, t.TempDir(), "--version")
+	if err != nil {
+		t.Fatalf("pytest --version in a fresh venv: %v: %s", err, version)
+	}
+	return python, strings.TrimSpace(version)
+}
+
+func TestNodeRunnersJUnitContract(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -113,6 +168,18 @@ func TestVitestJUnitContract(t *testing.T) {
 			t.Skip(tool + " is not on PATH")
 		}
 	}
+	todo, todoFile := t.TempDir(), filepath.Join(t.TempDir(), junitFileName)
+	plankit.WriteTree(t, todo, map[string]string{
+		"todo.test.mjs": "import { describe, test } from 'node:test';\n\n" +
+			"describe('suite', () => {\n  test('later', { todo: true }, () => { throw new Error('not yet'); });\n});\ntest('holds', () => {});\n",
+	})
+	output, todoErr := runInDir(t, todo, "node", "--test", "--test-reporter=junit", "--test-reporter-destination="+todoFile, "todo.test.mjs")
+	todoCounter := newJUnitCounter(anyCommandRunner, io.Discard)
+	judgedTodo := todoCounter.readInvocation(todoFile, exitCodeOf(todoErr), holdsATestFile)
+	if want := (tierCounts{discovered: 2, passed: 1, skipped: 1}); judgedTodo != 0 || todoCounter.Counts() != want {
+		t.Errorf("a failing todo test under node --test is judged %d with counts %+v; want 0 and %+v; output: %s", judgedTodo, todoCounter.Counts(), want, output)
+	}
+
 	suite := t.TempDir()
 	copySuite(t, vitestSuiteDir, suite)
 	if output, err := runInDir(t, suite, "npm", "install", "--offline", "--no-audit", "--no-fund"); err != nil {
@@ -152,6 +219,39 @@ func TestVitestJUnitContract(t *testing.T) {
 	if *recordJUnit {
 		rewriteJUnitSources(t, sources)
 	}
+
+	judge := func(target string) (int, *junitCounter) {
+		t.Helper()
+		file := filepath.Join(t.TempDir(), junitFileName)
+		_, runErr := runInDir(t, suite, "npx", slices.Concat([]string{"--no-install", "vitest", "run", target}, vitestResultsWords(file))...)
+		counter := newJUnitCounter(vitestRunner, io.Discard)
+		return counter.readInvocation(file, exitCodeOf(runErr), func() bool {
+			return holdsTestFile(gateslot.Tier{Counter: counterVitest}, suite, suite)
+		}), counter
+	}
+	// The walk for test files asks git which files of node_modules it tracks.
+	gitkit.Git(t, suite, "init", "-q")
+	plankit.WriteTree(t, suite, map[string]string{
+		"src/focused.test.ts": "import { expect, it } from \"vitest\";\n\nit(\"breaks\", () => expect(1).toBe(2));\nit.only(\"focused\", () => {});\n",
+	})
+	if judged, counter := judge("src/focused.test.ts"); judged == 0 {
+		t.Errorf("a leftover it.only over a failing test is judged 0 with counts %+v; want a failing code", counter.Counts())
+	}
+	if judged, _ := judge("lib"); judged == 0 {
+		t.Error("a run whose target matches none of the project's test files is judged 0; want a failing code")
+	}
+	testFiles, err := filepath.Glob(filepath.Join(suite, "src", "*.test.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, testFile := range testFiles {
+		if err := os.Remove(testFile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if judged, counter := judge("src"); judged != 0 {
+		t.Errorf("a run of a project with no test file is judged %d, messages %q; want 0", judged, counter.RunMessages("tier0"))
+	}
 }
 
 func TestNextestJUnitContract(t *testing.T) {
@@ -166,19 +266,10 @@ func TestNextestJUnitContract(t *testing.T) {
 		t.Log(output)
 		t.Skip("cargo-nextest is not installed")
 	}
-	sources := map[string]string{
+	plankit.WriteTree(t, crate, map[string]string{
 		"Cargo.toml": "[package]\nname = \"suite\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
 		"src/lib.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn passes() {}\n\n    #[test]\n    fn fails() {\n        assert_eq!(1, 2);\n    }\n}\n",
-	}
-	for name, content := range sources {
-		path := filepath.Join(crate, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	file := filepath.Join(t.TempDir(), junitFileName)
 	if err := writeNextestToolConfig(file); err != nil {
 		t.Fatalf("writeNextestToolConfig(%s) = %v; want nil", file, err)
@@ -198,6 +289,34 @@ func TestNextestJUnitContract(t *testing.T) {
 	}
 	if names := failedTestNames(got); len(names) != 1 || !strings.HasSuffix(names[0], ".tests::fails") {
 		t.Errorf("failed tests = %q; want the one test tests::fails, after its binary's name", names)
+	}
+
+	// The flaky test fails until its first run has left the marker file.
+	plankit.WriteTree(t, crate, map[string]string{
+		".config/nextest.toml": "[profile.default]\nretries = 2\n\n[profile.default.junit]\nreport-skipped = \"ignored\"\n",
+		"src/lib.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn flaky() {\n        let ran = std::path::Path::new(\"ran\");\n" +
+			"        if !ran.exists() {\n            std::fs::write(ran, \"\").unwrap();\n            panic!(\"first run\");\n        }\n    }\n\n" +
+			"    #[test]\n    #[ignore]\n    fn ignored() {}\n}\n",
+	})
+	for _, run := range []struct {
+		filterset string
+		wantExit  int
+		want      tierCounts
+	}{
+		{"test(flaky)", 0, tierCounts{discovered: 2, passed: 1, skipped: 1}},
+		{"test(ignored)", nextestRunner.noTestsExit, tierCounts{discovered: 1, skipped: 1}},
+	} {
+		output, runErr := runInDir(t, crate, "cargo", slices.Concat([]string{"nextest", "run", "-E", run.filterset}, nextestResultsWords(file))...)
+		exit := exitCodeOf(runErr)
+		counter := newJUnitCounter(nextestRunner, io.Discard)
+		judged := counter.readInvocation(file, exit, holdsATestFile)
+		if exit != run.wantExit || judged != 0 || counter.Counts() != run.want {
+			t.Errorf("cargo nextest run -E %q = exit %d, judged %d with counts %+v; want exit %d, judged 0 with %+v; output: %s",
+				run.filterset, exit, judged, counter.Counts(), run.wantExit, run.want, output)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(crate, "ran")); err != nil {
+		t.Errorf("the flaky test left no marker, so it never failed first: %v", err)
 	}
 }
 

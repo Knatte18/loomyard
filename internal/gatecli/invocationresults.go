@@ -88,16 +88,17 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 // It flushes counter first: a last console line without a newline would otherwise count on top of the file's results.
 // A TRX file replaces the counts and failures that the console output gave the invocation.
 // A JUnit file gives the counts and failures of its invocation.
+// holdsTestFile reports whether the invocation's directory holds a test file its test runner could run.
 // The results directory is removed after the counter kind reads it.
 // A JUnit file the caller named stays.
-func (r invocationResults) finish(counter counter, exit int) int {
+func (r invocationResults) finish(counter counter, exit int, holdsTestFile func() bool) int {
 	if r.format == langtable.ResultsNone || r.kind.readInvocation == nil {
 		return exit
 	}
 	if err := counter.Flush(); err != nil {
 		logger.Warn("gate test: could not flush the tier's output", "tier", r.tier, "cause", err)
 	}
-	exit = r.kind.readInvocation(counter, r.path, exit)
+	exit = r.kind.readInvocation(counter, r.path, exit, holdsTestFile)
 	r.discard()
 	return exit
 }

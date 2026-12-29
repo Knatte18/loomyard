@@ -33,8 +33,6 @@ import (
 const (
 	// farmPythonRequirement is the CPython version the fixture's lock is made for, written as a uv version request.
 	farmPythonRequirement = ">=3.11"
-	// farmPythonWheelsDir holds the wheels of pytest and its dependencies that the local index serves.
-	farmPythonWheelsDir = "testdata/pythonwheels"
 	// pythonHubDoc is the path to the guide whose fenced build block gives the build command the fixture's hub runs.
 	pythonHubDoc = "../../docs/languages/python-hub.md"
 	// farmHalfWheel is the file name of the small wheel the test builds, which the fixture's project depends on.
@@ -146,11 +144,11 @@ func normalizedProject(name string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '-' || r == '_' || r == '.' }), "-")
 }
 
-// farmPythonWheels returns the wheels the local index serves: those under farmPythonWheelsDir and farmHalfWheel.
+// farmPythonWheels returns the wheels the local index serves: those under pythonWheelsDir and farmHalfWheel.
 func farmPythonWheels(t *testing.T) map[string][]byte {
 	t.Helper()
 	wheels := map[string][]byte{farmHalfWheel: buildFarmHalfWheel(t)}
-	names, err := filepath.Glob(filepath.Join(farmPythonWheelsDir, "*.whl"))
+	names, err := filepath.Glob(filepath.Join(pythonWheelsDir, "*.whl"))
 	if err != nil {
 		t.Fatal(err)
 	}

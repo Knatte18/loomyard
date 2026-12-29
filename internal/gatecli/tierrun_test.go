@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -806,16 +807,50 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 		counter string
 		// recording is the file of testdata/junit the command copies, "" for a command that writes none.
 		recording string
-		exit      int
+		// content is the text of the file the command copies instead of a recording.
+		content string
+		// treeFile is a file the run's directory holds, empty for none.
+		treeFile string
+		exit     int
 		// namedFile makes the run write to a file the test names, which must stay after counting.
 		namedFile    bool
 		wantExit     int
 		wantCounts   [4]int
 		wantFailures []string
 		// wantCauses may name the file as {file}.
-		wantCauses []string
+		wantCauses    []string
+		wantToolSkips []toolSkip
 	}{
 		{name: "APassingFileCountsItsTests", recording: "passed.xml", wantCounts: [4]int{3, 2, 0, 1}},
+		{
+			name: "APytestCommandThatExitsZeroOverAFailedTestFails", recording: "failed.xml", wantExit: 1,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"test_failing.test_breaks"},
+			wantCauses: []string{"gate test: pytest of tier0 exited with code 0, but its JUnit XML file records a failed test"},
+		},
+		{
+			// pytest writes one skipped test for a module that skips itself whole, and ends with its code for no test.
+			name: "AModuleThatSkipsItselfWholePassesAndNamesTheProgramItLacks", exit: 5,
+			content: `<testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="1" tests="1">` +
+				`<testcase classname="" name="test_lacking" time="0.000"><skipped type="pytest.skip" message="collection skipped">` +
+				`('/w/test_lacking.py', 3, 'Skipped: farmtool is not on PATH')</skipped></testcase></testsuite></testsuites>`,
+			wantCounts:    [4]int{1, 0, 0, 1},
+			wantToolSkips: []toolSkip{{test: "test_lacking", reason: "('/w/test_lacking.py', 3, 'Skipped: farmtool is not on PATH')"}},
+		},
+		{
+			// Node's reporter writes both elements for a failing todo test and counts it among the suite's failures.
+			name: "AFailingTodoTestCountsAsSkipped", counter: counterJUnit,
+			content: `<testsuites><testsuite name="s" errors="0" tests="1" failures="1" skipped="1">` +
+				`<testcase name="later" classname="test" failure="not yet"><skipped type="todo" message="true"/>` +
+				`<failure type="testCodeFailure" message="not yet">not yet</failure></testcase></testsuite></testsuites>`,
+			wantCounts: [4]int{1, 0, 0, 1},
+		},
+		{
+			name: "AFailureASuiteCountsBesideItsFailingTodoTestFails", counter: counterJUnit, wantExit: 1,
+			content: `<testsuites><testsuite name="s" errors="0" tests="1" failures="2" skipped="1">` +
+				`<testcase name="later" classname="test"><skipped type="todo" message="true"/><failure message="not yet"/></testcase></testsuite></testsuites>`,
+			wantCounts: [4]int{1, 0, 0, 1},
+			wantCauses: []string{"gate test: the command of tier0 exited with code 0, but its JUnit XML file records a failure of the suite s"},
+		},
 		{
 			name: "AFailedTestIsNamedWithTheExitCode", recording: "failed.xml", exit: 1, wantExit: 1,
 			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"test_failing.test_breaks"},
@@ -843,7 +878,28 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			wantCounts: [4]int{1, 0, 1, 0}, wantFailures: []string{"src/broken.test.ts.src/broken.test.ts"},
 			wantCauses: []string{"gate test: vitest of tier0 exited with code 1"},
 		},
+		{
+			name: "AVitestCommandThatExitsZeroOverAFailedTestFails", counter: counterVitest, recording: "vitest-failed.xml", wantExit: 1,
+			wantCounts: [4]int{2, 1, 1, 0}, wantFailures: []string{"src/failing.test.ts.halves > breaks"},
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 0, but its JUnit XML file records a failed test"},
+		},
 		{name: "AVitestRunThatFoundNoTestPasses", counter: counterVitest, recording: "vitest-no-tests.xml"},
+		{
+			name: "AVitestRunOfATreeWithNoTestFilePasses", counter: counterVitest, recording: "vitest-no-tests.xml", exit: 1,
+			treeFile: "src/a.ts",
+		},
+		{
+			name: "AVitestRunThatFoundNoTestFailsInATreeWithATestFile", counter: counterVitest, recording: "vitest-no-tests.xml", exit: 1, wantExit: 1,
+			treeFile: "lib/a.test.ts",
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 1, and its JUnit XML file holds no test, as when its targets match no test file; " +
+				"way forward: name targets that hold test files, in the call or in gate.tiers.tier0.all_targets"},
+		},
+		{
+			name: "AVitestRunThatFoundNoTestFailsInATreeWithAJavaScriptTestFile", counter: counterVitest, recording: "vitest-no-tests.xml", exit: 1, wantExit: 1,
+			treeFile: "lib/a.test.js",
+			wantCauses: []string{"gate test: vitest of tier0 exited with code 1, and its JUnit XML file holds no test, as when its targets match no test file; " +
+				"way forward: name targets that hold test files, in the call or in gate.tiers.tier0.all_targets"},
+		},
 		{
 			name: "AVitestRunThatWritesNoFileFailsNamingIt", counter: counterVitest, namedFile: true, wantExit: 1,
 			wantCauses: []string{"gate test: tier0 wrote no readable JUnit XML file at {file}: open {file}: no such file or directory"},
@@ -868,7 +924,17 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
+			if tt.treeFile != "" {
+				plankit.WriteTree(t, dir, map[string]string{tt.treeFile: ""})
+			}
 			copyRecording := ":"
+			if tt.content != "" {
+				source := filepath.Join(t.TempDir(), "content.xml")
+				if err := os.WriteFile(source, []byte(tt.content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				copyRecording = "cp '" + source + "' \"${a#*=}\""
+			}
 			if tt.recording != "" {
 				recording, err := filepath.Abs(filepath.Join("testdata", "junit", tt.recording))
 				if err != nil {
@@ -924,6 +990,9 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			}
 			if !slices.Equal(result.causes, wantCauses) {
 				t.Errorf("runTier() causes = %q; want %q", result.causes, wantCauses)
+			}
+			if !slices.Equal(result.toolSkips, tt.wantToolSkips) {
+				t.Errorf("runTier() tool skips = %+v; want %+v", result.toolSkips, tt.wantToolSkips)
 			}
 			_, statErr := os.Stat(file)
 			if kept := statErr == nil; kept != (tt.namedFile && tt.recording != "") {

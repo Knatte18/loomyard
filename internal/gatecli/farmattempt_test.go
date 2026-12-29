@@ -569,7 +569,7 @@ func TestFarmRunRequest(t *testing.T) {
 	vitestRun.invocations = []invocation{{dir: vitestRun.invocations[0].dir, share: true}}
 	got, _, reason = farmRunRequest(context.Background(), vitestRun, env, request, farmBuildStep{}, treeDir, identity)
 	wantVitestCommands := []farmwire.TierCommand{
-		{Line: `npx vitest run --reporter=default --reporter=junit --outputFile.junit="$LYM_JUNIT_FILE" --passWithNoTests '-k' 'a b'`, Dir: "/farm/tree/sub"},
+		{Line: `npx vitest run --reporter=default --reporter=junit --outputFile.junit="$LYM_JUNIT_FILE" --allowOnly=false --passWithNoTests '-k' 'a b'`, Dir: "/farm/tree/sub"},
 	}
 	if reason != "" || !reflect.DeepEqual(got.Commands, wantVitestCommands) || got.ResultsFormat != resultsJUnit {
 		t.Errorf("farmRunRequest(vitest share) = commands %+v, results format %q, reason %q; want %+v, results format junit and no reason",

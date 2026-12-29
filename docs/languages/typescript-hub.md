@@ -205,6 +205,21 @@ The gate then reads the run's counts and failed tests from that file.
 A call whose own words hold `--outputFile` is refused, since the gate owns the option.
 A narrowed scope's invocation also gets `--passWithNoTests`,
 so a share the tier's include globs do not match passes with zero tests.
+A whole run that finds no test passes only while the tier's `dir` holds no file named as a test,
+as in a new project; otherwise it fails, since its targets then match none of the test files.
+
+The gate also puts `--allowOnly=false` there, so a leftover `it.only` fails the run.
+vitest by itself refuses the mark only where `CI` is set.
+A call that focuses a test names it with `-t` after `--` instead.
+
+The tier fails when its command exits 0 over a JUnit file that records a failure,
+as a command that runs a report step after vitest can.
+Bound: from vitest 5 on, that file records unhandled errors too,
+so `dangerouslyIgnoreUnhandledErrors` does not keep them from failing the tier.
+
+Bound: vitest writes no reason for a skipped test into the file,
+so a test that skips on the farm for a program the farm lacks is not run again on this machine.
+
 A tier with more than one invocation stays on this machine.
 
 ## Red-first

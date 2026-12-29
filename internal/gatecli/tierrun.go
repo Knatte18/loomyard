@@ -777,7 +777,7 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 	runErr := outcome.WaitErr
 	exit = gaterun.TierExitCode(runErr)
 	logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", outcome.CapKilled, "session_cap_kill", outcome.CarriedCapKilled)
-	exit = results.finish(counter, exit)
+	exit = results.finish(counter, exit, func() bool { return holdsTestFile(run.tier, request.root, dir) })
 	if errors.Is(runErr, proc.ErrMemoryCap) && ctx.Err() == nil {
 		if run.tier.MemoryMB == 0 {
 			return command, 0, gaterun.Stops{}, gaterun.ScopeStartRefusal("the command of "+tierName(run.number), dir, runErr)

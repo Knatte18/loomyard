@@ -177,6 +177,22 @@ type toolSkip struct {
 	onFarm bool
 }
 
+// name returns the test's name after its package, or the name alone for a test with no package.
+func (s toolSkip) name() string {
+	return strings.TrimSpace(s.pkg + " " + s.test)
+}
+
+// toolSkipOf returns the tool skip of test in pkg, a test that skipped for the reason reasons give.
+// It reports false when no line of them names a missing program or host capability.
+func toolSkipOf(pkg, test string, reasons ...string) (toolSkip, bool) {
+	for _, line := range nonEmptyLines(reasons...) {
+		if missingToolSkip.MatchString(line) || missingCapabilitySkip.MatchString(line) {
+			return toolSkip{pkg: pkg, test: test, reason: line}, true
+		}
+	}
+	return toolSkip{}, false
+}
+
 // runFailure is one failure the failure report lists: a failed test, a failed package no failed test of it explains, or one lint finding.
 type runFailure struct {
 	// pkg is the import path of the package the failed test or failed package belongs to, empty for a lint finding.
@@ -647,8 +663,10 @@ func (c *goJSONCounter) observeTest(test *testState, event goTestEvent) {
 		if event.Action == "fail" {
 			c.failures = append(c.failures, runFailure{pkg: event.Package, test: event.Test, lines: test.lines.lines, dropped: test.lines.dropped})
 		}
-		if event.Action == "skip" && (missingToolSkip.MatchString(test.latest) || missingCapabilitySkip.MatchString(test.latest)) {
-			c.toolSkips = append(c.toolSkips, toolSkip{pkg: event.Package, test: event.Test, reason: test.latest})
+		if event.Action == "skip" {
+			if skip, lacks := toolSkipOf(event.Package, event.Test, test.latest); lacks {
+				c.toolSkips = append(c.toolSkips, skip)
+			}
 		}
 		*test = testState{counts: test.counts}
 	}
@@ -728,8 +746,9 @@ type vstestCounter struct {
 	invocationFailures int
 	// invocationErrors are the distinct lines of the invocation in progress that state an error, at most unparsedLines.
 	invocationErrors []string
-	// runMessages holds the run-level messages of every results file read, in order.
+	// runMessages holds the run-level messages of every results file read, in order, and toolSkips their tool skips.
 	runMessages []string
+	toolSkips   []toolSkip
 }
 
 // startInvocation marks the counts and failures so far as those before the invocation about to run.
@@ -742,7 +761,7 @@ func (c *vstestCounter) startInvocation() {
 }
 
 // replaceInvocation replaces what the invocation since startInvocation counted from its console output with results,
-// and adds the run messages of results to those kept.
+// and adds the run messages and tool skips of results to those kept.
 func (c *vstestCounter) replaceInvocation(results trxResults) {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
@@ -755,6 +774,7 @@ func (c *vstestCounter) replaceInvocation(results trxResults) {
 	}
 	c.failures = append(c.failures[:c.invocationFailures:c.invocationFailures], results.failures...)
 	c.runMessages = append(c.runMessages, results.runMessages...)
+	c.toolSkips = append(c.toolSkips, results.toolSkips...)
 	c.inFailure, c.inTotals = false, false
 }
 
@@ -776,12 +796,13 @@ func (c *vstestCounter) Counts() tierCounts {
 	return c.counts
 }
 
-// result returns the failed tests and, when the invocation in progress counted no test, its error lines.
+// result returns the failed tests and the tool skips of the results files.
+// When the invocation in progress counted no test, it returns that invocation's error lines too.
 // An invocation that fails before its tests run, as on a compile error, so shows why after others ran theirs.
 func (c *vstestCounter) result() counterResult {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	result := counterResult{failures: slices.Clone(c.failures)}
+	result := counterResult{failures: slices.Clone(c.failures), toolSkips: slices.Clone(c.toolSkips)}
 	if c.counts.discovered <= c.invocationCounts.discovered {
 		result.unparsed = slices.Clone(c.invocationErrors)
 	}

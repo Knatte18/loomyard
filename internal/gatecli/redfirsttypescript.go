@@ -101,7 +101,7 @@ func judgeTypeScriptRedFirst(tier gateslot.Tier, results junitResults, files []s
 				continue
 			}
 			matched = true
-			failed = failed || testCase.Failure != nil || testCase.Error != nil
+			failed = failed || testCase.problem() != nil
 			if testCase.Skipped == nil && !slices.Contains(ran, file) {
 				ran = append(ran, file)
 			}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ const dotnetPackageReferences = `    <PackageReference Include="Microsoft.NET.Te
 // TestGateTest_DotnetFixture runs `lym gate test --base` over a committed two-project .NET solution.
 // It edits one production type first.
 // It then asserts that the call builds the solution once, runs only the test class naming that type, and exits 0.
+// It also reads the reason of an ignored test from the TRX file a real run writes.
 // A call that waited on an MSBuild node or compiler server holding the build's output pipe would time out instead.
 // It skips when `dotnet` is not on PATH, which keeps a machine without .NET green.
 // A `dotnet` that runs and errors fails it.
@@ -52,6 +54,15 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 	if err := os.WriteFile(circle, []byte("namespace Circles;\n\npublic class Circle\n{\n    public double Radius = 2;\n\n    public double Area() => 3.14 * Radius * Radius;\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	circleTests := filepath.Join(repo, "Fixture.Tests", "CircleTests.cs")
+	written, err := os.ReadFile(circleTests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignoring := strings.TrimSuffix(string(written), "}\n") + "\n    [Test]\n    public void NeedsATool() { Assert.Ignore(\"farmtool is not on PATH\"); }\n}\n"
+	if err := os.WriteFile(circleTests, []byte(ignoring), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	g := startGate(t, gateRun{cwd: repo, args: []string{"test", "--wait", "--base", base}, env: dotnetEnv()})
 	if code := g.wait(t); code != 0 {
@@ -63,8 +74,8 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 		t.Errorf("build run record = %+v; want a passed build", build)
 	}
 	run, _ := runRecordOf(t, g.stdout.String(), 0)
-	if run.ScopeForm != "base" || run.ExitCode != 0 || run.Discovered != 2 || run.Passed != 2 || run.Failed != 0 {
-		t.Errorf("tier0 run record = %+v; want the base scope and CircleTests' two passing tests alone", run)
+	if run.ScopeForm != "base" || run.ExitCode != 0 || run.Discovered != 3 || run.Passed != 2 || run.Failed != 0 || run.Skipped != 1 {
+		t.Errorf("tier0 run record = %+v; want the base scope and CircleTests' two passing tests and one ignored test alone", run)
 	}
 	for _, want := range []string{"Fixture.Tests/Fixture.Tests.csproj", "--filter", "CircleTests"} {
 		if !strings.Contains(run.Command, want) {
@@ -73,6 +84,16 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 	}
 	if strings.Contains(run.Command, "SquareTests") {
 		t.Errorf("tier0 command = %q; want SquareTests left out of the filter", run.Command)
+	}
+
+	resultsDir := t.TempDir()
+	words := slices.Concat([]string{"test", "Fixture.Tests/Fixture.Tests.csproj", "--no-build"}, vstestResultsArgs(resultsDir))
+	if out, err := runDotnetProbe(dotnet, repo, words...); err != nil {
+		t.Fatalf("dotnet %q: %v\n%s", words, err, out)
+	}
+	results, _ := readTRXResults(resultsDir)
+	if len(results.toolSkips) != 1 || results.toolSkips[0].test != "NeedsATool" || results.toolSkips[0].reason != "farmtool is not on PATH" {
+		t.Errorf("tool skips of the TRX file = %+v; want NeedsATool with its reason alone", results.toolSkips)
 	}
 }
 

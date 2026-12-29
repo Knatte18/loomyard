@@ -42,7 +42,8 @@ type counterKind struct {
 	// readInvocation reads into c the results at path of an invocation that ended with exit.
 	// It returns the exit code the invocation is judged by.
 	// path is empty when no place for the results could be made.
-	readInvocation func(c counter, path string, exit int) int
+	// holdsTestFile reports whether the invocation's directory holds a test file the kind's test runner could run.
+	readInvocation func(c counter, path string, exit int, holdsTestFile func() bool) int
 	// runMessages returns the lines that name tier and tell why its run failed, as its results files give them.
 	runMessages func(c counter, tier string) []string
 	// selectTests returns the words that, added to a run's own {args}, limit the test run to the tests in names.
@@ -81,7 +82,7 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 		resultsWords:     vstestResultsArgs,
 		ownedResultsWord: vstestOwnedResultsWord,
 		startInvocation:  func(c counter) { c.(*vstestCounter).startInvocation() },
-		readInvocation: func(c counter, dir string, exit int) int {
+		readInvocation: func(c counter, dir string, exit int, _ func() bool) int {
 			if dir == "" {
 				return exit
 			}
@@ -150,8 +151,10 @@ func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ow
 		resultsWords:     resultsWords,
 		shareWords:       shareWords,
 		ownedResultsWord: ownedResultsWord,
-		readInvocation:   func(c counter, file string, exit int) int { return c.(*junitCounter).readInvocation(file, exit) },
-		runMessages:      func(c counter, tier string) []string { return c.(*junitCounter).RunMessages(tier) },
+		readInvocation: func(c counter, file string, exit int, holdsTestFile func() bool) int {
+			return c.(*junitCounter).readInvocation(file, exit, holdsTestFile)
+		},
+		runMessages: func(c counter, tier string) []string { return c.(*junitCounter).RunMessages(tier) },
 	}
 }
 
@@ -186,10 +189,14 @@ const pytestJUnitArg = "--junit-xml="
 // A narrowed share whose files the tier's include globs do not match finds none.
 const vitestPassWithNoTests = "--passWithNoTests"
 
+// vitestRefuseOnly makes the test run fail on a test marked `.only`, which leaves every other test of its file unrun.
+// Without it vitest refuses the mark only where CI is set.
+const vitestRefuseOnly = "--allowOnly=false"
+
 // vitestResultsWords returns the words that ask the test run for the JUnit XML file at file.
-// The console reporter is kept beside it.
+// The console reporter is kept beside it, and a leftover `.only` fails the run.
 func vitestResultsWords(file string) []string {
-	return []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file}
+	return []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, vitestRefuseOnly}
 }
 
 // pytestOwnedResultsWord returns the first word of args that names the JUnit XML file, alone or with `=<value>`.

@@ -23,6 +23,7 @@ const (
 	scoperKey          = gateslot.ScoperKey
 	tierDirLeaf        = "dir"
 	tierCommandLeaf    = "command"
+	tierAllTargetsLeaf = "all_targets"
 	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf
 	tierTimeoutMinLeaf = "timeout_min"
 	tierFilterLeaf     = "filter"

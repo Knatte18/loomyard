@@ -135,7 +135,9 @@ tiers:
 `gate.tiers.<tier>.results` junit makes the gate put `--junit-xml=<file>` at the front of the `{args}` words.
 The gate then reads the run's counts and failed tests from that file.
 A call whose own words hold `--junit-xml` or `--junitxml` is refused, since the gate owns the option.
-pytest's exit code 5, no tests collected, reads as a pass with zero tests.
+pytest's exit code 5, no tests collected, reads as a pass, also when a module skipped itself whole.
+The tier fails when its command exits 0 over a file that records a failure,
+as `coverage run -m pytest {targets} {args}; coverage report` can.
 A tier chooses its tests with pytest markers in its command, such as `-m "not slow"` above.
 A tier whose markers select none of a narrowed scope's tests passes with zero tests.
 A unittest or doctest suite runs through pytest's own collection.

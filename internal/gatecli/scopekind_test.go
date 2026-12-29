@@ -270,11 +270,11 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 	}{
 		{
 			"AWholeVitestInvocationAsksForItsJUnitFileBesideTheConsole", gateslot.Tier{Counter: counterVitest, Results: resultsJUnit}, false,
-			[]string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "-run", "X"},
+			[]string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "--allowOnly=false", "-run", "X"},
 		},
 		{
 			"AVitestShareAlsoPassesWithNoTest", gateslot.Tier{Counter: counterVitest, Results: resultsJUnit}, true,
-			[]string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "--passWithNoTests", "-run", "X"},
+			[]string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "--allowOnly=false", "--passWithNoTests", "-run", "X"},
 		},
 	}
 	for _, tt := range tests {

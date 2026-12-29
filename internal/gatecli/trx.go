@@ -30,6 +30,8 @@ func vstestResultsArgs(dir string) []string {
 type trxResults struct {
 	counts   tierCounts
 	failures []runFailure
+	// toolSkips are the skipped tests whose reason names a missing program or host capability, with no package.
+	toolSkips []toolSkip
 	// runMessages are the texts of the run-level messages of outcome Error, such as a test host crash and its running test.
 	runMessages []string
 }
@@ -47,11 +49,13 @@ type trxRunInfo struct {
 }
 
 // trxTestResult is one test's result in a TRX results file.
+// A skipped test's reason is in its error message or its standard output, by the test framework's adapter.
 type trxTestResult struct {
 	TestName   string `xml:"testName,attr"`
 	Outcome    string `xml:"outcome,attr"`
 	Message    string `xml:"Output>ErrorInfo>Message"`
 	StackTrace string `xml:"Output>ErrorInfo>StackTrace"`
+	StdOut     string `xml:"Output>StdOut"`
 }
 
 // readTRXResults sums the `.trx` files directly under dir and reports whether any of them could be read.
@@ -111,6 +115,9 @@ func (r *trxResults) add(file trxFile) {
 			r.failures = append(r.failures, runFailure{test: result.TestName, lines: lines[:kept], dropped: len(lines) - kept})
 		default:
 			r.counts.skipped++
+			if skip, lacks := toolSkipOf("", result.TestName, result.Message, result.StdOut); lacks {
+				r.toolSkips = append(r.toolSkips, skip)
+			}
 		}
 	}
 	for _, info := range file.RunInfos {
