@@ -69,37 +69,46 @@ func TestWatchdogLine(t *testing.T) {
 		}
 	}
 
-	crashLine := RunnerCrashLine("tier1 (exit 134, SIGABRT)")
-	pressureLine := MemoryPressureLine("tier1 (exit 1), guard tier1 (exit 1)")
+	crash := Unjudged{CauseRunnerCrash, "tier1 (exit 134, SIGABRT)"}
+	pressure := Unjudged{CauseMemoryPressure, "tier1 (exit 1), guard tier1 (exit 1)"}
+	fault := Unjudged{CauseFarmFault, "tier1 (exit 1), tier2 (not run)"}
+	lacking := Unjudged{CauseMissingToolchain, "build (exit 127, cargo not found)"}
+	lost := Unjudged{CausePrebuiltLost, "tier2 (exit 1)"}
 	closingTests := []struct {
-		name     string
-		find     func(log string) (string, bool)
-		log      string
-		wantRuns string
-		wantOK   bool
+		name   string
+		log    string
+		except []UnjudgedCause
+		// want is the zero value for a log that gives no reason.
+		want Unjudged
 	}{
-		{"RunnerCrash_the crash line after the closing line of failed runs", FindRunnerCrash, "Aborted (core dumped)\n" + FailedRunsPrefix + "tier1 (exit 134)\r\n" + crashLine + "\r\n", "tier1 (exit 134, SIGABRT)", true},
-		{"RunnerCrash_a log with no crash line", FindRunnerCrash, "Fatal error. Internal CLR error. (0x80131506)\n" + FailedRunsPrefix + "tier1 (exit 134)\n", "", false},
-		{"RunnerCrash_a memory pressure line is no crash", FindRunnerCrash, pressureLine + "\n", "", false},
-		{"MemoryPressure_the pressure line after the closing line of failed runs", FindMemoryPressureStop, "signal: killed\n" + FailedRunsPrefix + "tier1 (exit 1)\r\n" + pressureLine + "\r\n", "tier1 (exit 1), guard tier1 (exit 1)", true},
-		{"FarmFault_the farm fault line after the closing line of failed runs", FindFarmFault, FailedRunsPrefix + "tier1 (exit 1)\r\n" + FarmFaultLine("tier1 (exit 1), tier2 (not run)") + "\r\n", "tier1 (exit 1), tier2 (not run)", true},
-		{"FarmFault_a memory pressure line is no farm fault", FindFarmFault, pressureLine + "\n", "", false},
-		{"MissingToolchain_the line after the closing line of failed runs", FindMissingToolchain, FailedRunsPrefix + "build (exit 127)\r\n" + MissingToolchainLine("build (exit 127, cargo not found)") + "\r\n", "build (exit 127, cargo not found)", true},
-		{"MemoryPressure_a crash line is no memory pressure stop", FindMemoryPressureStop, crashLine + "\n", "", false},
+		{name: "RunnerCrash_the crash line after the closing line of failed runs", log: "Aborted (core dumped)\n" + FailedRunsPrefix + "tier1 (exit 134)\r\n" + crash.Line() + "\r\n", want: crash},
+		{name: "RunnerCrash_a log with no crash line", log: "Fatal error. Internal CLR error. (0x80131506)\n" + FailedRunsPrefix + "tier1 (exit 134)\n"},
+		{name: "MemoryPressure_the pressure line after the closing line of failed runs", log: "signal: killed\n" + FailedRunsPrefix + "tier1 (exit 1)\r\n" + pressure.Line() + "\r\n", want: pressure},
+		{name: "FarmFault_the farm fault line after the closing line of failed runs", log: FailedRunsPrefix + "tier1 (exit 1)\r\n" + fault.Line() + "\r\n", want: fault},
+		{name: "MissingToolchain_the line after the closing line of failed runs", log: FailedRunsPrefix + "build (exit 127)\r\n" + lacking.Line() + "\r\n", want: lacking},
 		{
-			"ConfigRefusal_the refusal line names its cause on one line", FindConfigRefusal,
-			"{\"error\":\"gate test: cannot read the hub's gate config\"}\r\n" + ConfigRefusalLine("config key \"gate.gates.x\": scope \"newer\";\n  fix it") + "\r\n",
-			"config key \"gate.gates.x\": scope \"newer\"; fix it", true,
+			name: "ConfigRefusal_the refusal line names its cause on one line",
+			log: "{\"error\":\"gate test: cannot read the hub's gate config\"}\r\n" +
+				Unjudged{CauseConfigRefused, "config key \"gate.gates.x\": scope \"newer\";\n  fix it"}.Line() + "\r\n",
+			want: Unjudged{CauseConfigRefused, "config key \"gate.gates.x\": scope \"newer\"; fix it"},
 		},
-		{"ConfigRefusal_a crash line is no config refusal", FindConfigRefusal, crashLine + "\n", "", false},
+		// The log may come from another build of the gate, so each opening is written out.
+		{name: "RunnerCrash_the written-out line", log: "lym gate test: runner crash: tier1 (exit 134, SIGABRT); rest\n", want: crash},
+		{name: "MemoryPressure_the written-out line", log: "lym gate test: memory pressure stop: tier1 (exit 1), guard tier1 (exit 1); rest\n", want: pressure},
+		{name: "ConfigRefusal_the written-out line", log: "lym gate test: config refusal: scope \"newer\"; fix it\n", want: Unjudged{CauseConfigRefused, "scope \"newer\"; fix it"}},
+		{name: "PrebuiltLost_the written-out line", log: "lym gate test: prebuilt lym lost: tier2 (exit 1); rest\n", want: lost},
+		{name: "MissingToolchain_the written-out line", log: "lym gate test: missing toolchain: build (exit 127, cargo not found); rest\n", want: lacking},
+		{name: "FarmFault_the written-out line", log: "lym gate test: farm fault: tier1 (exit 1), tier2 (not run); rest\n", want: fault},
+		{name: "Except_a left-out cause gives way to the next one", log: crash.Line() + "\n" + fault.Line() + "\n", except: []UnjudgedCause{CauseRunnerCrash}, want: fault},
+		{name: "Except_a log naming only left-out causes gives none", log: crash.Line() + "\n" + lost.Line() + "\n", except: []UnjudgedCause{CauseRunnerCrash, CausePrebuiltLost}},
 	}
 	for _, tt := range closingTests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			runs, ok := tt.find(tt.log)
-			if runs != tt.wantRuns || ok != tt.wantOK {
-				t.Errorf("finder(%q) = %q, %v; want %q, %v", tt.log, runs, ok, tt.wantRuns, tt.wantOK)
+			found, ok := FindUnjudged(tt.log, tt.except...)
+			if found != tt.want || ok != (tt.want != Unjudged{}) {
+				t.Errorf("FindUnjudged(%q, %q) = %+v, %v; want %+v", tt.log, tt.except, found, ok, tt.want)
 			}
 		})
 	}
@@ -120,7 +129,7 @@ func TestWatchdogLine(t *testing.T) {
 			BudgetLineFacts{Packages: pkgA, OthersStand: true}, true,
 		},
 		{"a line naming neither word reads as standing", "budget findings: example.com/m/a; way forward: cut the tests\n", BudgetLineFacts{Packages: pkgA, OthersStand: true}, true},
-		{"a log with no budget line", crashLine + "\n", BudgetLineFacts{}, false},
+		{"a log with no budget line", crash.Line() + "\n", BudgetLineFacts{}, false},
 		{
 			"the rendered line names each package once, sorted, and states that the change edits no test file of them",
 			BudgetLine([]string{pkgB, pkgA, pkgB}, nil, nil, false) + "\n", BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", TestsStated: true}, true,

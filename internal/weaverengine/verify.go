@@ -170,11 +170,8 @@ type verifyOutcome struct {
 	// Report is the failure's record, and the zero value when the verify passed or halted.
 	Report runplan.VerifyGateReport
 	// Halts reports that no fixer can mend the verify, so the row stops on Findings.
-	// The verify judged no code, by a runner crash, a memory pressure stop, a farm fault or a gate config refusal.
-	// A missing toolchain leaves the code unjudged too.
-	// It also halts when the verify lost its prebuilt binary,
-	// or when its only failures are test packages over their time budget, cost or test count.
-	// So it does when its rerun too was refused before any run failed, or failed on a resource shortage alone.
+	// The verify judged no code, or its only failures are test packages over their time budget, cost or test count.
+	// It also halts when its rerun too was refused before any run failed, or failed on a resource shortage alone.
 	// A parent merge that moves HEAD's tree is verified before such a budget halt.
 	Halts bool
 }
@@ -270,7 +267,7 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 	}
 
 	var flaky []string
-	if res.Status == verifytree.StatusFailed && !res.TimedOut && !res.Unjudged() && !res.BudgetOnly() {
+	if verdict := res.Verdict(); verdict == verifytree.VerdictFailed || verdict == verifytree.VerdictNoExit {
 		first := res
 		firstOutput, err := readVerifyLog(res.Log)
 		if err != nil {
@@ -294,10 +291,10 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 		}
 	}
 
-	if res.Unjudged() {
+	switch res.Verdict() {
+	case verifytree.VerdictUnjudged:
 		return verifyOutcome{Halts: true, Findings: unjudgedFindings(res)}, nil
-	}
-	if res.BudgetOnly() {
+	case verifytree.VerdictBudgetOnly:
 		return haltOnBudget(deps, st, evaluation, spans, res, mayMerge, flaky)
 	}
 	report := runplan.VerifyGateReport{Attempt: evaluation, Cap: len(deps.Ladder), Command: call, Fixer: "verify fixer"}

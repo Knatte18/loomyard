@@ -278,8 +278,9 @@
 // So it does when a failed tier run's prebuilt lym binary vanished while the run used it.
 // A call whose build or tier needs a program its shell did not find closes with a line naming the program.
 // A call in which such runs failed and no failed run judged the code closes with a second line, apart from the runs' own.
-// Each such line has one renderer.
-// It also has one finder.
+// The reasons a call judges no code, and the words each is reported in, stand in one list of UnjudgedCause values.
+// Unjudged.Line renders the closing line of any of them, and FindUnjudged finds which one a log holds.
+// Every other line has one renderer and one finder of its own.
 // So a runtime's crash, or a memory limit other load filled, is told from a failing test.
 // UncarriedPassLine renders the line of a passing run whose pass stands for no later run.
 // NamesUncarriedPass finds it.

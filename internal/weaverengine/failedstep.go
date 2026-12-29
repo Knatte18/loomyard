@@ -64,10 +64,11 @@ func unfixableCause(res verifytree.Result, output string) string {
 // Such a run is an unjudged one, one whose shell could not start,
 // or a gate call that ended on its own error with no refused scope.
 func noCodeJudgedFindings(res verifytree.Result) (string, error) {
-	if res.Unjudged() {
+	verdict := res.Verdict()
+	if verdict == verifytree.VerdictUnjudged {
 		return unjudgedFindings(res), nil
 	}
-	if !res.TimedOut && res.ExitCode < 0 && res.Detail != "" {
+	if verdict == verifytree.VerdictNoExit && res.Detail != "" {
 		return fmt.Sprintf("The batch gate failed because its shell could not start: %s. No change to the code mends it; output: %s.", res.Detail, res.Log), nil
 	}
 	output, err := readVerifyLog(res.Log)

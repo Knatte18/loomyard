@@ -90,13 +90,13 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 		{
 			name: "a check whose runner crashed fails terminally, though it exits with the unjudged code",
 			steps: []redFirstStep{
-				{name: "arrival", checkLog: gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)"), exitCode: "5", wantTerminal: true, wantRuns: 1},
+				{name: "arrival", checkLog: gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: "tier1 (exit 134, SIGABRT)"}.Line(), exitCode: "5", wantTerminal: true, wantRuns: 1},
 			},
 		},
 		{
 			name: "a check the farm gives no verdict runs again and fails terminally once the farm wait is spent",
 			steps: []redFirstStep{
-				{name: "arrival", checkLog: gateslot.FarmFaultLine("tier1 (not run)"), exitCode: "1", wantTerminal: true, wantFindings: "tier1 (not run)", wantRuns: 2},
+				{name: "arrival", checkLog: gateslot.Unjudged{Cause: gateslot.CauseFarmFault, Named: "tier1 (not run)"}.Line(), exitCode: "1", wantTerminal: true, wantFindings: "tier1 (not run)", wantRuns: 2},
 			},
 		},
 	}

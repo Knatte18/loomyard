@@ -437,23 +437,29 @@ func TestRunWithFixer(t *testing.T) {
 		name    string
 		code    int
 		closing string
+		// wantFixers is how many fixers the red run gets, each followed by a re-run of the gate.
+		wantFixers int
 	}{
-		{name: "RunnerCrashLineSpawnsNone", code: 134, closing: gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)")},
-		{name: "MemoryPressureLineSpawnsNone", code: 1, closing: gateslot.MemoryPressureLine("tier1 (exit 1)")},
+		{name: "RunnerCrashLineSpawnsNone", code: 134, closing: lineOf(gateslot.CauseRunnerCrash, "tier1 (exit 134, SIGABRT)")},
+		{name: "MemoryPressureLineSpawnsNone", code: 1, closing: lineOf(gateslot.CauseMemoryPressure, "tier1 (exit 1)")},
+		{name: "PrebuiltLostLineSpawnsNone", code: 1, closing: lineOf(gateslot.CausePrebuiltLost, "tier1 (exit 1)")},
+		{name: "FarmFaultLineSpawnsNone", code: 1, closing: lineOf(gateslot.CauseFarmFault, "tier1 (not run)")},
+		{name: "MissingToolchainLineSpawnsNone", code: 127, closing: lineOf(gateslot.CauseMissingToolchain, "build (exit 127, cargo not found)")},
+		{name: "ConfigRefusalLineSpawnsOne", code: 1, closing: lineOf(gateslot.CauseConfigRefused, `scope "newer"`), wantFixers: 1},
 		{name: "BudgetOnlyLineSpawnsNone", code: 1, closing: "budget findings: example.com/m/slow; other failures: none; way forward: cut the tests"},
 	} {
 		t.Run(unjudged.name, func(t *testing.T) {
 			t.Parallel()
-			rig := newFixerRig(t, unjudged.code)
+			rig := newFixerRig(t, unjudged.code, unjudged.code)
 			rig.closing = unjudged.closing + "\n"
 			if exit := rig.runRequest(request); exit != (detachExit{Code: unjudged.code}) {
-				t.Errorf("exit = %+v; want the first exit %d", exit, unjudged.code)
+				t.Errorf("exit = %+v; want the exit %d", exit, unjudged.code)
 			}
-			if len(rig.fixer.specs) != 0 || rig.calls.Load() != 1 {
-				t.Errorf("spawned %d fixers over %d gate calls; want none over one", len(rig.fixer.specs), rig.calls.Load())
+			if len(rig.fixer.specs) != unjudged.wantFixers || int(rig.calls.Load()) != 1+unjudged.wantFixers {
+				t.Errorf("spawned %d fixers over %d gate calls; want %d over %d", len(rig.fixer.specs), rig.calls.Load(), unjudged.wantFixers, 1+unjudged.wantFixers)
 			}
-			if stderr := rig.stderr(); strings.Contains(stderr, "Cold fixer reply") {
-				t.Errorf("stderr = %q; want no fixer reply for a run that judged no code", stderr)
+			if stderr := rig.stderr(); strings.Contains(stderr, "Cold fixer reply") != (unjudged.wantFixers > 0) {
+				t.Errorf("stderr = %q; want a fixer reply only from a spawned fixer, %d here", stderr, unjudged.wantFixers)
 			}
 		})
 	}

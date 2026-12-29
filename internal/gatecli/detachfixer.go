@@ -126,8 +126,7 @@ func (d detachRun) watchPhase(ctx context.Context, leaseRead time.Duration) (con
 // When the fixer's changes conflict with the card's uncommitted work, the first run's exit ends the call with no re-run.
 // The first run's result ends the call when it passes, is abandoned,
 // or exits non-zero with nothing on stderr, as a refusal does.
-// It also ends the call for a red verdict no failed run judged: a crashed test runner,
-// a memory-guard stop, a missing toolchain, a lost prebuilt binary or a test farm fault.
+// It also ends the call for a red verdict no failed run judged.
 // It also ends the call when the only failures are over-budget test packages: time, cost or test count.
 // It also ends the call for a request that is not `test`, and for a request the seam turns down or errors on.
 // With the card fixer on, stderr names the files changed since an earlier run's fixer, unless the call is abandoned.
@@ -162,21 +161,15 @@ func (d detachRun) holdsFailureReport() bool {
 }
 
 // Reports whether the run's stderr file holds a line a call closes with when no failed run judged the code.
-// Every failed run crashed its test runner, or the memory guard stopped it for a memory limit other load filled.
-// Or it lost the prebuilt lym binary its tests used, or a fault of the test farm kept it from a verdict.
-// Or its shell found no such program as its command starts.
-// No change to the code mends any of them.
+// No change to the code mends such a run.
+// The one exception is a config refusal, which does not count here: it closes a call that ran no test at all.
 func (d detachRun) endedUnjudged() bool {
 	report, err := os.ReadFile(d.path(stderrFile))
 	if err != nil {
 		return false
 	}
-	_, crashed := gateslot.FindRunnerCrash(string(report))
-	_, pressured := gateslot.FindMemoryPressureStop(string(report))
-	_, lost := gateslot.FindPrebuiltLost(string(report))
-	_, faulted := gateslot.FindFarmFault(string(report))
-	_, lacking := gateslot.FindMissingToolchain(string(report))
-	return crashed || pressured || lost || faulted || lacking
+	_, unjudged := gateslot.FindUnjudged(string(report), gateslot.CauseConfigRefused)
+	return unjudged
 }
 
 // Reports whether the run's stderr file holds a budget line stating no other failure stands beside it.

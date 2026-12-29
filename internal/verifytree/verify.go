@@ -123,29 +123,9 @@ type Result struct {
 	// TimedOut is set when the failed command's log holds a gate tier timeout line;
 	// the status is then StatusFailed with the command's own exit code.
 	TimedOut bool
-	// RunnerCrash is set when the failed command's log holds the gate's runner crash line; the status stays StatusFailed.
-	// It means every failed run, its one rerun included, crashed its test runner on a signal, so no test judged the code.
-	RunnerCrash bool
-	// MemoryPressure is set when the failed command's log holds the gate's memory pressure line;
-	// the status stays StatusFailed.
-	// It means the memory guard stopped runs, their one rerun included, for a memory limit other load filled,
-	// and no failed run judged the code.
-	MemoryPressure bool
-	// ConfigRefused is set when the failed command's log holds the gate's config refusal line;
-	// the status stays StatusFailed.
-	// It means a gate call ran no test because its gate config did not load.
-	ConfigRefused bool
-	// PrebuiltLost is set when the failed command's log holds the gate's prebuilt-lost line; the status stays StatusFailed.
-	// It means a failed run's prebuilt lym binary vanished while its tests used it, so they failed whatever the code.
-	PrebuiltLost bool
-	// FarmFault is set when the failed command's log holds the gate's farm fault line; the status stays StatusFailed.
-	// It means the farm's own state kept a run and its rerun from a verdict, or no farm took the run,
-	// and no failed run judged the code.
-	FarmFault bool
-	// MissingToolchain is set when the failed command's log holds the gate's missing toolchain line;
-	// the status stays StatusFailed.
-	// It means a build or a tier needed a program its shell did not find, and no failed run judged the code.
-	MissingToolchain bool
+	// Cause is the reason the failed command's log gives for judging no code, so no change to the code mends it.
+	// It is empty for any other result, a timed-out one included; the status stays StatusFailed.
+	Cause gateslot.UnjudgedCause
 	// Uncarried is set when the passed command's log says that a run's pass is not carried, or cannot be read.
 	// The pass counts for this call alone, and no later call may stand on it.
 	Uncarried bool
@@ -171,45 +151,14 @@ type Result struct {
 	Log string
 }
 
-// Unjudged reports whether the failed command judged no code, so no change to the code mends it.
-func (r Result) Unjudged() bool {
-	return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused || r.PrebuiltLost || r.FarmFault || r.MissingToolchain
-}
-
-// UnjudgedStop says what stopped an unjudged result, as words that follow a possessive such as "the verify command's".
+// UnjudgedStop says what stopped a result with a Cause, as words that follow a possessive such as "the verify command's".
+// For a farm fault they add how long the call waited for the farm, if it did.
 func (r Result) UnjudgedStop() string {
-	switch {
-	case r.MemoryPressure:
-		return "run was stopped for a memory limit other load filled, as was its one rerun"
-	case r.ConfigRefused:
-		return "gate call ran no test, as its gate config did not load"
-	case r.PrebuiltLost:
-		return "run lost its prebuilt lym binary, which vanished while its tests used it"
-	case r.FarmFault && r.FarmWaited > 0:
-		return fmt.Sprintf("run got no verdict from the farm, for the farm's own state, and none came in the %s the gate waited and ran again", r.FarmWaited)
-	case r.FarmFault:
-		return "run got no verdict from the farm, for the farm's own state"
-	case r.MissingToolchain:
-		return "build or test command needs a program that was not found on its PATH"
+	stop := r.Cause.Stop()
+	if r.Cause == gateslot.CauseFarmFault && r.FarmWaited > 0 {
+		stop += fmt.Sprintf(", and none came in the %s the gate waited and ran again", r.FarmWaited)
 	}
-	return "test runner crashed in its run and its one rerun"
-}
-
-// UnjudgedAdvice returns the clause that closes the way forward of running an unjudged result's command again.
-func (r Result) UnjudgedAdvice() string {
-	switch {
-	case r.MemoryPressure:
-		return "the other load has to end before that run"
-	case r.ConfigRefused:
-		return "when the config refuses again, take the step its refusal in the output names, the current lym binary for a build skew"
-	case r.PrebuiltLost:
-		return "when the binary vanishes again, find what removed it from the gate's store of prebuilt lym binaries"
-	case r.FarmFault:
-		return "the farm has to take runs before that run, which `lym gate status` shows"
-	case r.MissingToolchain:
-		return "the program has to be on the PATH of the lym process that starts that run, which can lack what a shell's profile adds, so resume from a shell that finds the program"
-	}
-	return "when the runner crashes again, find the runtime's own fault in the output"
+	return stop
 }
 
 // BudgetOnly reports whether the failed command's only failures are test packages over a budget:
@@ -491,9 +440,8 @@ func DirtyPaths(worktree string) ([]string, error) {
 // Recording it replaces command's entry and drops every other entry naming a different tree, except site.BaseCommand's.
 //
 // A non-zero exit, or a shell that could not start, returns StatusFailed.
-// After a non-zero exit, at most one mark is set: the first whose line the log holds.
-// Their order is TimedOut, RunnerCrash, MemoryPressure, ConfigRefused, PrebuiltLost, MissingToolchain and FarmFault.
-// Detail then names the tier and its timeout, the cause of a ConfigRefused result, or the run or runs behind any other mark.
+// After a non-zero exit, TimedOut or else Cause is set when the log holds such a line, a timeout ahead of any cause.
+// Detail then names the tier and its timeout, or the cause and what the line names.
 // The budget fields carry what the log's budget line states, whatever else marks the result.
 //
 // With a site.Hold, a covering pause holds Verify before its command,
@@ -501,7 +449,7 @@ func DirtyPaths(worktree string) ([]string, error) {
 // After the resume, the dirty and already-verified checks apply anew.
 // No return then leaves the marker behind, the dirty and skipped returns included.
 //
-// With a site.FarmWait, a FarmFault result is not returned until the wait's limit is spent.
+// With a site.FarmWait, a result of a farm fault is not returned until the wait's limit is spent.
 // The command runs again after each pause, from the dirty check on.
 // Any other result returns at once.
 func Verify(ctx context.Context, p Paths, site Site, command string) (verified Result, err error) {
@@ -543,7 +491,7 @@ func Verify(ctx context.Context, p Paths, site Site, command string) (verified R
 
 		result, stopped, err := runAndRecord(ctx, p, site, entry{Command: command, Tree: tree, Commit: commit, GateFingerprint: fingerprint})
 		if !stopped {
-			if err != nil || !result.FarmFault {
+			if err != nil || result.Cause != gateslot.CauseFarmFault {
 				return result, err
 			}
 			pause := outage.nextPause()
@@ -719,32 +667,13 @@ func runUnderHold(ctx context.Context, hold *PauseHold, command, dir string, env
 	return code, stopped.Load(), runErr
 }
 
-// logCauses are the causes a gate's log can name for a failed command, the one that stands first when it names several.
-var logCauses = []struct {
-	// find returns what the log names for the cause, and false when it does not name the cause.
-	find func(log string) (named string, ok bool)
-	// lead opens the result's detail, ahead of what find returned.
-	lead string
-	mark func(*Result)
-}{
-	{findTimeoutDetail, "", func(r *Result) { r.TimedOut = true }},
-	{gateslot.FindRunnerCrash, "gate test runner crashed with no failing test: ", func(r *Result) { r.RunnerCrash = true }},
-	{gateslot.FindMemoryPressureStop, "gate test stopped for a memory limit other load filled: ", func(r *Result) { r.MemoryPressure = true }},
-	{gateslot.FindConfigRefusal, "gate test ran no test, as its gate config did not load: ", func(r *Result) { r.ConfigRefused = true }},
-	{gateslot.FindPrebuiltLost, "gate test ran without its prebuilt lym binary, which vanished: ", func(r *Result) { r.PrebuiltLost = true }},
-	{gateslot.FindMissingToolchain, "gate test found no such program: ", func(r *Result) { r.MissingToolchain = true }},
-	{gateslot.FindFarmFault, "gate test got no verdict from the farm: ", func(r *Result) { r.FarmFault = true }},
-}
-
 // markFromLog sets on r, a failed command's result, what the command's log states:
-// the first cause it names, in their fixed order, with its detail, and the fields of its budget line.
+// a timeout or else the reason it judged no code, with the detail of either, and the fields of its budget line.
 func (r *Result) markFromLog(log string) {
-	for _, cause := range logCauses {
-		if named, ok := cause.find(log); ok {
-			cause.mark(r)
-			r.Detail = cause.lead + named
-			break
-		}
+	if detail, timedOut := findTimeoutDetail(log); timedOut {
+		r.TimedOut, r.Detail = true, detail
+	} else if unjudged, found := gateslot.FindUnjudged(log); found {
+		r.Cause, r.Detail = unjudged.Cause, unjudged.Detail()
 	}
 	budget, _ := gateslot.FindBudgetFindings(log)
 	r.BudgetFindings, r.OtherFailuresStand = budget.Packages, budget.OthersStand

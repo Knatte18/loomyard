@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -31,12 +32,13 @@ const (
 // judgeBatchGate returns the verdict on a batch gate's result, given the reason the gate failed, empty for a pass.
 // The result is none of a call that failed with no failed run.
 func judgeBatchGate(result verifytree.Result, reason string) batchGateVerdict {
-	switch {
-	case reason == "":
+	if reason == "" {
 		return batchGatePassed
-	case result.Unjudged():
+	}
+	switch result.Verdict() {
+	case verifytree.VerdictUnjudged:
 		return batchGateUnjudged
-	case result.BudgetOnly():
+	case verifytree.VerdictBudgetOnly:
 		return batchGateBudgetOnly
 	}
 	return batchGateBlames
@@ -51,10 +53,11 @@ func judgeBatchGate(result verifytree.Result, reason string) batchGateVerdict {
 // So does a log cut off before the envelope, as a killed gate process leaves, since the code under test may be the cause.
 // So does a call that refused to derive its scope or scan its guard tests, which the tree's own code can cause.
 func failedWithNoFailingRun(result verifytree.Result) bool {
-	if result.FarmFault {
+	if result.Cause == gateslot.CauseFarmFault {
 		return true
 	}
-	if result.Status != verifytree.StatusFailed || result.TimedOut || result.Unjudged() || result.BudgetOnly() || result.Log == "" {
+	verdict := result.Verdict()
+	if result.Status != verifytree.StatusFailed || verdict != verifytree.VerdictFailed && verdict != verifytree.VerdictNoExit || result.Log == "" {
 		return false
 	}
 	content, err := os.ReadFile(result.Log)

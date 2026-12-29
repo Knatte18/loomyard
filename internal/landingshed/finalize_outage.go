@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -136,7 +137,7 @@ func (fz *Finalize) tellOutage(result verifytree.Result) {
 		return
 	}
 	cause := "failed with no failed run, as when a farm takes no run of this hub"
-	if result.FarmFault {
+	if result.Cause == gateslot.CauseFarmFault {
 		cause = "got no verdict from the farm: " + result.Detail
 	}
 	notice := fmt.Sprintf("loom: the landing gate of %s %s; no run is to blame, so the run keeps the lock on parent branch %q and gates again until a call judges the code; "+

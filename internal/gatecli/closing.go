@@ -72,8 +72,8 @@ func (c *callFailures) addRun(run tierRun, end runEnd) {
 		if c.code == 0 {
 			c.code, c.firstFailed = end.code, runLabel(run)
 		}
-	} else if end.farmFault {
-		c.unjudged.faulted = append(c.unjudged.faulted, runLabel(run)+" (not run)")
+	} else if _, faulted := end.unjudgedBy(gateslot.CauseFarmFault); faulted {
+		c.unjudged.runs = append(c.unjudged.runs, gateslot.Unjudged{Cause: gateslot.CauseFarmFault, Named: runLabel(run) + " (not run)"})
 	}
 }
 
@@ -89,56 +89,59 @@ func (c *callFailures) addLint(label, outcome string) {
 
 // unjudgedRuns collects a call's failures by whether each judged the code.
 type unjudgedRuns struct {
-	// crashed names the failed runs that crashed their test runner twice.
-	crashed []string
-	// pressured names the failed runs the memory guard stopped twice for a memory limit other load filled.
-	pressured []string
-	// lost names the failed runs whose prebuilt lym binary vanished while their tests used it.
-	lost []string
-	// faulted names the runs the farm's own state kept from a verdict, those that never ran included.
-	faulted []string
-	// lacking names the failed builds and runs whose shell found no such program, each with the program.
-	lacking []string
+	// runs holds each run and build that judged no code, labelled with its exit code, under one cause.
+	// A run the farm's own state kept from starting is among them.
+	runs []gateslot.Unjudged
 	// judged is set once any other failure happened.
 	judged bool
 }
 
+// closingOrder is the order in which the causes of a call's unjudged runs decide its closing line.
+// A missing program comes first, since no wait and no rerun ends that.
+// A cause it leaves out comes after those it lists.
+var closingOrder = []gateslot.UnjudgedCause{
+	gateslot.CauseMissingToolchain, gateslot.CauseFarmFault, gateslot.CauseMemoryPressure, gateslot.CausePrebuiltLost, gateslot.CauseRunnerCrash,
+}
+
 // add records the run or build labelled label, which ran and failed as end.
 func (u *unjudgedRuns) add(label string, end runEnd) {
-	switch {
-	case end.missingToolchain != "":
-		u.lacking = append(u.lacking, fmt.Sprintf("%s (exit %d, %s)", label, end.code, end.missingToolchain))
-	case end.crash != "":
-		u.crashed = append(u.crashed, fmt.Sprintf("%s (exit %d, %s)", label, end.code, end.crash))
-	case end.pressureStop:
-		u.pressured = append(u.pressured, fmt.Sprintf("%s (exit %d)", label, end.code))
-	case end.prebuiltLost:
-		u.lost = append(u.lost, fmt.Sprintf("%s (exit %d)", label, end.code))
-	case end.farmFault:
-		u.faulted = append(u.faulted, fmt.Sprintf("%s (exit %d)", label, end.code))
-	default:
+	if len(end.unjudged) == 0 {
 		u.judged = true
+		return
 	}
+	reason := end.unjudged[0]
+	outcome := fmt.Sprintf("exit %d", end.code)
+	if reason.Named != "" {
+		outcome += ", " + reason.Named
+	}
+	u.runs = append(u.runs, gateslot.Unjudged{Cause: reason.Cause, Named: fmt.Sprintf("%s (%s)", label, outcome)})
+}
+
+// labelsOf returns the labels of the runs recorded under cause.
+func (u unjudgedRuns) labelsOf(cause gateslot.UnjudgedCause) []string {
+	var labels []string
+	for _, run := range u.runs {
+		if run.Cause == cause {
+			labels = append(labels, run.Named)
+		}
+	}
+	return labels
 }
 
 // closingLine returns the line saying no failure of the call judged the code, or "" when one did or nothing failed.
-// Otherwise it is the missing toolchain line when a run lacked a program, since no wait and no rerun ends that.
-// Failing that, it is the first applicable of the farm fault, memory pressure, prebuilt-lost and runner crash lines,
-// in that order.
+// The line gives one cause, the first by closingOrder, and names its runs alone.
 func (u unjudgedRuns) closingLine() string {
-	switch {
-	case u.judged:
+	if u.judged {
 		return ""
-	case len(u.lacking) > 0:
-		return gateslot.MissingToolchainLine(strings.Join(u.lacking, ", "))
-	case len(u.faulted) > 0:
-		return gateslot.FarmFaultLine(strings.Join(u.faulted, ", "))
-	case len(u.pressured) > 0:
-		return gateslot.MemoryPressureLine(strings.Join(u.pressured, ", "))
-	case len(u.lost) > 0:
-		return gateslot.PrebuiltLostLine(strings.Join(u.lost, ", "))
-	case len(u.crashed) > 0:
-		return gateslot.RunnerCrashLine(strings.Join(u.crashed, ", "))
+	}
+	for _, cause := range closingOrder {
+		if labels := u.labelsOf(cause); len(labels) > 0 {
+			return gateslot.Unjudged{Cause: cause, Named: strings.Join(labels, ", ")}.Line()
+		}
+	}
+	if len(u.runs) > 0 {
+		cause := u.runs[0].Cause
+		return gateslot.Unjudged{Cause: cause, Named: strings.Join(u.labelsOf(cause), ", ")}.Line()
 	}
 	return ""
 }
@@ -225,16 +228,9 @@ func (t farmSkipTally) line() string {
 }
 
 // stopsCall reports whether a run that ended so stops a --stop-on-fail call.
-// A failed or blocked run does.
-// A run that crashed its test runner in its run and its rerun judged no code, so it does not.
-// Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
-// Nor does one whose prebuilt lym binary vanished while its tests used it, or one the farm gave no verdict.
-// Nor does one whose own shell, or whose build's, found no such program.
+// A failed or blocked run does, unless it judged no code.
 func stopsCall(end runEnd) bool {
-	if end.missingToolchain != "" {
-		return false
-	}
-	return end.blockedBy != "" || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost && !end.farmFault)
+	return len(end.unjudged) == 0 && (end.blockedBy != "" || end.ran && end.code != 0)
 }
 
 // stopOnFailLine returns the stderr line for a --stop-on-fail stop, naming the failed run and every skipped run.
@@ -265,16 +261,21 @@ func printNotRunTiers(stderr io.Writer, numbers []int) {
 // A restore error would fail the same way on a rerun with the same packages.
 // A cause that needs a second attempt to fail too is named only if that attempt failed.
 func failedRunLabel(run tierRun, end runEnd) string {
-	switch {
-	case end.shortage != "":
+	if end.shortage != "" {
 		return fmt.Sprintf("%s (exit %d, a resource shortage, %q, in its run and its rerun: %s; way forward: re-run the same command once the machine's process load drops)", runLabel(run), end.code, end.shortage, gateslot.ShortageNote)
-	case end.crash != "":
-		return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, end.crash)
-	case end.pressureStop:
-		return fmt.Sprintf("%s (exit %d, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)", runLabel(run), end.code)
-	case end.farmFault:
-		return fmt.Sprintf("%s (exit %d, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)", runLabel(run), end.code)
-	case end.restoreError != "":
+	}
+	// A run that lacked a program on a faulty farm is labelled by the farm fault, so the loop passes over the other causes.
+	for _, reason := range end.unjudged {
+		switch reason.Cause {
+		case gateslot.CauseRunnerCrash:
+			return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, reason.Named)
+		case gateslot.CauseMemoryPressure:
+			return fmt.Sprintf("%s (exit %d, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)", runLabel(run), end.code)
+		case gateslot.CauseFarmFault:
+			return fmt.Sprintf("%s (exit %d, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)", runLabel(run), end.code)
+		}
+	}
+	if end.restoreError != "" {
 		return fmt.Sprintf("%s (exit %d, a NuGet restore failure, %s: a package source the restore could not reach or a package it lacks, not a resource shortage; "+
 			"way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command)", runLabel(run), end.code, end.restoreError)
 	}
@@ -284,8 +285,8 @@ func failedRunLabel(run tierRun, end runEnd) string {
 // failureLabel returns the label of a failed run or build named name, with its exit code.
 // It names the program the shell did not find, when that is why it failed.
 func failureLabel(name string, end runEnd) string {
-	if end.missingToolchain != "" {
-		return fmt.Sprintf("%s (exit %d, %s: an infrastructure stop, not a test failure)", name, end.code, end.missingToolchain)
+	if missing, lacked := end.unjudgedBy(gateslot.CauseMissingToolchain); lacked {
+		return fmt.Sprintf("%s (exit %d, %s: an infrastructure stop, not a test failure)", name, end.code, missing.Named)
 	}
 	return fmt.Sprintf("%s (exit %d)", name, end.code)
 }
@@ -303,18 +304,9 @@ type runEnd struct {
 	blockedBy string
 	// shortage is the resource-shortage marker when the run and its rerun both failed on one; empty otherwise.
 	shortage string
-	// crash is the signal name of a test runner that crashed in the run and its rerun with no failing test; empty otherwise.
-	crash string
-	// pressureStop is set when the memory guard stopped the run and its rerun for a memory limit other load filled.
-	pressureStop bool
-	// prebuiltLost is set when the run failed and the attempt that failed it lost its prebuilt lym binary.
-	prebuiltLost bool
-	// farmFault is set when the farm's own state failed the run's rerun with no code judged,
-	// or no peer took the run.
-	farmFault bool
-	// missingToolchain says which program the run's command, or the build that blocked it, needed and did not find.
-	// It is empty for any other end.
-	missingToolchain string
+	// unjudged are the reasons the run, or the build that blocked it, judged no code, none for any other end.
+	// The first is the one the call's closing line counts the run under.
+	unjudged []gateslot.Unjudged
 	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
 	restoreError string
 	// log is the log path of the run's record, empty for a run that wrote none.
@@ -340,4 +332,47 @@ type runEnd struct {
 	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, or confirmed a CPU time only on a loaded host.
 	// Its pass is then not carried.
 	budgetUnconfirmed bool
+}
+
+// unjudgedBy returns the reason of cause among those the run judged no code for, and false when it is none of them.
+func (end runEnd) unjudgedBy(cause gateslot.UnjudgedCause) (reason gateslot.Unjudged, ok bool) {
+	for _, reason := range end.unjudged {
+		if reason.Cause == cause {
+			return reason, true
+		}
+	}
+	return gateslot.Unjudged{}, false
+}
+
+// unjudgedReasons returns the reasons result, how run ended, judged no code, the one its closing line counts first.
+// A run can have two, such as a program missing on a farm that also lacks a dependency of the run.
+func (e *execution) unjudgedReasons(run tierRun, result tierResult) []gateslot.Unjudged {
+	reasons := lackedProgram(e.missingToolchainOf(run, result.record, result.log))
+	if result.crash != "" {
+		reasons = append(reasons, gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: result.crash})
+	}
+	if result.pressureStop {
+		reasons = append(reasons, gateslot.Unjudged{Cause: gateslot.CauseMemoryPressure})
+	}
+	if result.prebuiltLost && result.record.ExitCode != 0 {
+		reasons = append(reasons, gateslot.Unjudged{Cause: gateslot.CausePrebuiltLost})
+	}
+	return append(reasons, faultOfFarm(faultedOnFarm(result) && e.ctx.Err() == nil)...)
+}
+
+// lackedProgram returns the reason of a run or build that did not find a program.
+// missing says which, such as "cc not found"; an empty one gives no reason.
+func lackedProgram(missing string) []gateslot.Unjudged {
+	if missing == "" {
+		return nil
+	}
+	return []gateslot.Unjudged{{Cause: gateslot.CauseMissingToolchain, Named: missing}}
+}
+
+// faultOfFarm returns the reason of a run the farm's own state kept from a verdict, and none when faulted is false.
+func faultOfFarm(faulted bool) []gateslot.Unjudged {
+	if !faulted {
+		return nil
+	}
+	return []gateslot.Unjudged{{Cause: gateslot.CauseFarmFault}}
 }

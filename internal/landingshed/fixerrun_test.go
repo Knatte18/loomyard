@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -225,7 +226,7 @@ func TestFixerRun_Outcomes(t *testing.T) {
 		{
 			name: "a gate whose runner crashed after a turn",
 			setup: func(fx *fixerRunFixture, fixed func()) {
-				fx.gate.fake.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}
+				fx.gate.fake.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, Cause: gateslot.CauseRunnerCrash}
 				fx.seats.turns = []func(){fixed, fixed}
 			},
 			wantEnd: fixerEndGateHalt, wantSpent: 1, wantTurns: 1,

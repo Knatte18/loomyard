@@ -623,8 +623,8 @@ func TestBudgetJudgment(t *testing.T) {
 			if runs.othersStand != tt.wantOthersStand {
 				t.Errorf("budgetRuns.othersStand after report = %v; want %v", runs.othersStand, tt.wantOthersStand)
 			}
-			if end.prebuiltLost != tt.wantLost {
-				t.Errorf("report() prebuiltLost = %v; want %v", end.prebuiltLost, tt.wantLost)
+			if _, lost := end.unjudgedBy(gateslot.CausePrebuiltLost); lost != tt.wantLost {
+				t.Errorf("report() lost its prebuilt binary = %v; want %v", lost, tt.wantLost)
 			}
 			if end.budgetUnconfirmed != tt.wantUnconfirmed {
 				t.Errorf("report() budgetUnconfirmed = %v; want %v", end.budgetUnconfirmed, tt.wantUnconfirmed)

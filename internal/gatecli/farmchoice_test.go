@@ -781,7 +781,8 @@ func TestPlacement(t *testing.T) {
 					run.invocations = []invocation{{dir: ".", targets: []string{"./a"}}}
 				}
 				named, end, halted := e.awaitPeersAhead([]tierRun{{number: 0}, run})
-				if halted != tt.wantHalt || (tt.wantHalt && (named.number != tt.tier || !end.halt || !end.farmFault || end.code == 0)) {
+				_, faulted := end.unjudgedBy(gateslot.CauseFarmFault)
+				if halted != tt.wantHalt || (tt.wantHalt && (named.number != tt.tier || !end.halt || !faulted || end.code == 0)) {
 					t.Errorf("awaitPeersAhead() = tier%d, %+v, halted %v; want tier%d halted %v as a farm fault", named.number, end, halted, tt.tier, tt.wantHalt)
 				}
 			case callPlaced:

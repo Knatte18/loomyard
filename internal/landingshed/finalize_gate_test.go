@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -325,7 +326,7 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 						fx.gate.fake.result = failing
 					}
 					if checkedOut != "" && tt.parentUnjudged {
-						fx.gate.fake.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, FarmFault: true}
+						fx.gate.fake.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, Cause: gateslot.CauseFarmFault}
 					}
 				}
 				fx.gate.fake.writeLog = func(path string) {

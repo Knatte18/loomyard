@@ -66,7 +66,7 @@ func (e *execution) awaitPeersAhead(plan []tierRun) (run tierRun, end runEnd, ha
 			return run, runEnd{code: 1, halt: true}, true
 		case decision.Route == farmcore.RouteFail:
 			placed := e.failPlacement(run, farms, failed, decision)
-			return run, runEnd{code: placed.code, halt: true, farmFault: placed.farmFault}, true
+			return run, runEnd{code: placed.code, halt: true, unjudged: faultOfFarm(placed.farmFault)}, true
 		}
 	}
 	return tierRun{}, runEnd{}, false

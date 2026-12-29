@@ -262,7 +262,7 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 				failedBefore, _ = namedFailures(res)
 			}
 			findings := verifyFailureFindings(res, res.Log)
-			logger.Warn("loomshed: verify gate failed", "gate", siteLabel, "attempt", attempt, "exitCode", res.ExitCode, "runnerCrash", res.RunnerCrash, "memoryPressure", res.MemoryPressure, "log", res.Log)
+			logger.Warn("loomshed: verify gate failed", "gate", siteLabel, "attempt", attempt, "exitCode", res.ExitCode, "runnerCrash", res.Cause == gateslot.CauseRunnerCrash, "memoryPressure", res.Cause == gateslot.CauseMemoryPressure, "log", res.Log)
 			if mayMerge && mergeParent != nil && res.BudgetOnly() && res.BudgetBaselinesBehind != "" {
 				moved, note, err := verifytree.MergeForBaselines(worktreeRoot, siteLabel, attempt, mergeParent)
 				if err != nil {
@@ -280,8 +280,15 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 			}
 			log, _ := os.ReadFile(res.Log)
 			_, ended := endedCallError(res, log)
-			noShell := !res.TimedOut && res.ExitCode < 0 && res.Detail != ""
-			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged() || res.BudgetOnly() || ended || noShell}, nil
+			terminal := ended
+			switch res.Verdict() {
+			case verifytree.VerdictUnjudged, verifytree.VerdictBudgetOnly:
+				terminal = true
+			case verifytree.VerdictNoExit:
+				// A shell that a signal ended has no detail, and it may pass when it runs again.
+				terminal = ended || res.Detail != ""
+			}
+			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: terminal}, nil
 		}
 	}
 	return func() (shuttleengine.GateResult, error) {
@@ -328,7 +335,7 @@ func runFailedTestsAlone(paths verifytree.Paths, site verifytree.Site, failed []
 // namedFailures returns the failed tests res's log names, when its failure report names failed tests alone.
 // A timed-out run and an unjudged run name none.
 func namedFailures(res verifytree.Result) ([]gateslot.FailedTest, bool) {
-	if res.TimedOut || res.Unjudged() || res.Log == "" {
+	if res.TimedOut || res.Verdict() == verifytree.VerdictUnjudged || res.Log == "" {
 		return nil, false
 	}
 	log, err := os.ReadFile(res.Log)
@@ -407,12 +414,13 @@ func verifyFailureFindings(res verifytree.Result, logPath string) string {
 	log, _ := os.ReadFile(logPath)
 	endedOn, ended := endedCallError(res, log)
 	var b strings.Builder
+	verdict := res.Verdict()
 	switch {
 	case res.TimedOut:
 		fmt.Fprintf(&b, "The verify command timed out: %s.", res.Detail)
-	case res.Unjudged():
-		fmt.Fprintf(&b, "The verify command's %s, so no test judged the code: %s. No change to the code mends it, so the run stops here; resuming it runs the gate again, and %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice())
-	case res.BudgetOnly():
+	case verdict == verifytree.VerdictUnjudged:
+		fmt.Fprintf(&b, "The verify command's %s, so no test judged the code: %s. No change to the code mends it, so the run stops here; resuming it runs the gate again, and %s.", res.UnjudgedStop(), res.Detail, res.Cause.Advice())
+	case verdict == verifytree.VerdictBudgetOnly:
 		fmt.Fprintf(&b, "The verify command's %s", res.BudgetStop())
 		if counts := gateslot.BudgetFindingLines(string(log)); len(counts) > 0 {
 			fmt.Fprintf(&b, "; %s", strings.Join(counts, "; "))

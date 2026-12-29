@@ -137,7 +137,7 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 		record := gateslot.PlacementRecord{Machine: local, Cause: placed.cause, Choice: placed.choice}
 		switch {
 		case placed.code != 0:
-			return runEnd{code: placed.code, halt: true, farmFault: placed.farmFault}, true, nil
+			return runEnd{code: placed.code, halt: true, unjudged: faultOfFarm(placed.farmFault)}, true, nil
 		case placed.farm != nil:
 			// The granting peer's throttle as it stands at the grant decides the run, since one may start or end during the wait.
 			throttle := e.farmThrottle(placed.farmPeer)
@@ -503,7 +503,7 @@ func (e *execution) rerunOnPeer(run tierRun, wait slotWait, rerun farmRerun) run
 				runLabel(run), placed.cause))}
 		}
 		if placed.farm == nil {
-			return runEnd{code: placed.code, halt: true, farmFault: placed.farmFault, farmSkips: unrunFarmSkips(len(rerun.farmSkips))}
+			return runEnd{code: placed.code, halt: true, unjudged: faultOfFarm(placed.farmFault), farmSkips: unrunFarmSkips(len(rerun.farmSkips))}
 		}
 		e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineFarm.String(), Cause: rerun.line, Choice: placed.choice})
 		throttle := e.farmThrottle(placed.farmPeer)
@@ -517,7 +517,7 @@ func (e *execution) rerunOnPeer(run tierRun, wait slotWait, rerun farmRerun) run
 		}
 		if end.localOnly || e.ctx.Err() != nil || !e.handOver(run, placed.farmPeer, end.fallback, granted, failed, handedOver) {
 			return runEnd{code: output.Err(e.out, fmt.Sprintf("gate test: %s's rerun on the peer %s ran nothing: %s; way forward: re-run the same command",
-				runLabel(run), placed.farmPeer, end.fallback)), halt: true, farmFault: e.ctx.Err() == nil, farmSkips: unrunFarmSkips(len(rerun.farmSkips))}
+				runLabel(run), placed.farmPeer, end.fallback)), halt: true, unjudged: faultOfFarm(e.ctx.Err() == nil), farmSkips: unrunFarmSkips(len(rerun.farmSkips))}
 		}
 	}
 }

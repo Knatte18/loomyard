@@ -150,9 +150,8 @@
 // When a pull request is wanted, Finalize merges it on GitHub under the lock instead of landing by a local push.
 //
 // Each row gates the merged tree under its own told gate key.
-// A gate judged no code when its result is a crash, a pressure stop, a farm fault, a config refusal or a lost binary.
-// Nor did one whose build or tier needs a program that was not found.
-// On either, the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
+// A gate judged no code when verifytree gives its result the verdict VerdictUnjudged.
+// On such a result, the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
 // A farm fault halts it only in the gate after a fixer's turn and in the run of failed tests on the parent commit.
 // Finalize's own gate runs again instead.
 // A gate call that ran no test because its gate config did not load runs once more first, on the current lym binary.

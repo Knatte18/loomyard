@@ -40,7 +40,7 @@ func TestVerifyGate_PassesOnlyATreeTheVerifyPassed(t *testing.T) {
 	unnamedRest := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "  "+gateslot.ReportUnrunLine(nil))
 	failed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
 	passed := verifytree.Result{Status: verifytree.StatusPassed}
-	configRefused := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, ConfigRefused: true}
+	configRefused := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, Cause: gateslot.CauseConfigRefused}
 	broken := errors.New("injected failure")
 	tests := []struct {
 		name string
@@ -71,8 +71,18 @@ func TestVerifyGate_PassesOnlyATreeTheVerifyPassed(t *testing.T) {
 		{name: "TimedOut", log: goFailure, results: []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: 1, TimedOut: true}, passed}, wantCalls: []string{gateLandingCall}, wantReason: "timed out"},
 		{name: "ShellThatDidNotStart", results: []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: -1}}, wantCalls: []string{gateLandingCall}, wantReason: "could not start"},
 		{
-			name: "RunnerCrash", log: goFailure, results: []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}, passed},
+			name: "RunnerCrash", log: goFailure, results: []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: 134, Cause: gateslot.CauseRunnerCrash}, passed},
 			wantCalls: []string{gateLandingCall}, wantHalting: true, wantReason: LandingStopPrefix,
+		},
+		{
+			name: "TimedOutBesideALoneBudgetFinding", log: goFailure,
+			results:   []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: 1, TimedOut: true, BudgetFindings: "example.com/m/slow"}, passed},
+			wantCalls: []string{gateLandingCall}, wantHalting: true, wantReason: "timed out",
+		},
+		{
+			name: "ShellASignalEndedAfterARunnerCrash", log: goFailure,
+			results:   []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: -1, Cause: gateslot.CauseRunnerCrash}, passed},
+			wantCalls: []string{gateLandingCall}, wantHalting: true, wantReason: "could not start",
 		},
 		{name: "GateConfigRefusedTwice", results: []verifytree.Result{configRefused, configRefused}, wantCalls: []string{gateLandingCall, gateLandingCall}, wantHalting: true, wantReason: LandingStopPrefix},
 		{

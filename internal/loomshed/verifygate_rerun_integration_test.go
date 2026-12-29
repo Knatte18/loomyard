@@ -145,7 +145,7 @@ func TestVerifyGate_DarnFormRunsTheFailedTestsAloneFirst(t *testing.T) {
 
 	for _, tt := range []struct{ name, aloneReport string }{
 		{"times out", gateslot.TierTimeoutLine("tier1", time.Minute) + "\n" + namesTestA},
-		{"crashes its test runner", gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)") + "\n" + namesTestA},
+		{"crashes its test runner", gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: "tier1 (exit 134, SIGABRT)"}.Line() + "\n" + namesTestA},
 		{"fails naming no failed test", outsideAnyTest},
 	} {
 		if !t.Run("a rerun of the failed tests alone that "+tt.name+" hands the arrival to the full command and keeps nothing", func(t *testing.T) {

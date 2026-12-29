@@ -20,19 +20,20 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 	t.Parallel()
 
 	p := newScratch(t)
-	crashLine := gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)")
+	lineOf := func(cause gateslot.UnjudgedCause, named string) string {
+		return gateslot.Unjudged{Cause: cause, Named: named}.Line()
+	}
+	crashLine := lineOf(gateslot.CauseRunnerCrash, "tier1 (exit 134, SIGABRT)")
+	pressureLine := lineOf(gateslot.CauseMemoryPressure, "tier1 (exit 1)")
+	lostLine := lineOf(gateslot.CausePrebuiltLost, "tier2 (exit 1)")
 	timeoutLine := gateslot.TierTimeoutLine("tier2", 30*time.Minute)
 	tests := []struct {
 		name            string
 		logLines        []string
 		exit            string
-		wantCrash       bool
+		wantVerdict     Verdict
+		wantCause       gateslot.UnjudgedCause
 		wantTimedOut    bool
-		wantPressure    bool
-		wantRefused     bool
-		wantLost        bool
-		wantFarmFault   bool
-		wantMissing     bool
 		wantDetail      string
 		wantBudget      string
 		wantOthersStand bool
@@ -41,20 +42,57 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		wantTestsChanged string
 		wantTestsStated  bool
 	}{
-		{name: "a crash line", logLines: []string{crashLine}, exit: "134", wantCrash: true, wantDetail: "tier1 (exit 134, SIGABRT)"},
-		{name: "a memory pressure line", logLines: []string{gateslot.MemoryPressureLine("tier1 (exit 1)")}, exit: "1", wantPressure: true, wantDetail: "tier1 (exit 1)"},
-		{name: "a config refusal line", logLines: []string{gateslot.ConfigRefusalLine(`config key "gate.gates.x": scope "newer"`)}, exit: "1", wantRefused: true, wantDetail: `scope "newer"`},
-		{name: "a prebuilt-lost line", logLines: []string{"--- FAIL: TestA (0.00s)", gateslot.PrebuiltLostLine("tier2 (exit 1)")}, exit: "1", wantLost: true, wantDetail: "tier2"},
-		{name: "a farm fault line", logLines: []string{gateslot.FarmFaultLine("tier2 (exit 1), tier3 (not run)")}, exit: "1", wantFarmFault: true, wantDetail: "tier2 (exit 1), tier3 (not run)"},
-		{name: "a missing toolchain line", logLines: []string{gateslot.MissingToolchainLine("build of rust (exit 127, cargo not found)")}, exit: "127", wantMissing: true, wantDetail: "cargo not found"},
-		{name: "a timeout line beside a crash line is a timeout", logLines: []string{timeoutLine, crashLine}, exit: "1", wantTimedOut: true, wantDetail: "tier2"},
-		{name: "neither line", logLines: []string{"FAIL"}, exit: "3"},
+		{name: "a crash line", logLines: []string{crashLine}, exit: "134", wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseRunnerCrash, wantDetail: "tier1 (exit 134, SIGABRT)"},
+		{name: "a memory pressure line", logLines: []string{pressureLine}, exit: "1", wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseMemoryPressure, wantDetail: "tier1 (exit 1)"},
+		{name: "a config refusal line", logLines: []string{lineOf(gateslot.CauseConfigRefused, `config key "gate.gates.x": scope "newer"`)}, exit: "1", wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseConfigRefused, wantDetail: `scope "newer"`},
+		{name: "a prebuilt-lost line", logLines: []string{"--- FAIL: TestA (0.00s)", lostLine}, exit: "1", wantVerdict: VerdictUnjudged, wantCause: gateslot.CausePrebuiltLost, wantDetail: "tier2"},
+		{name: "a farm fault line", logLines: []string{lineOf(gateslot.CauseFarmFault, "tier2 (exit 1), tier3 (not run)")}, exit: "1", wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseFarmFault, wantDetail: "tier2 (exit 1), tier3 (not run)"},
+		{name: "a missing toolchain line", logLines: []string{lineOf(gateslot.CauseMissingToolchain, "build of rust (exit 127, cargo not found)")}, exit: "127", wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseMissingToolchain, wantDetail: "cargo not found"},
+		{name: "a timeout line beside a crash line is a timeout", logLines: []string{timeoutLine, crashLine}, exit: "1", wantVerdict: VerdictTimedOut, wantTimedOut: true, wantDetail: "tier2"},
+		// A command of several gate calls can log two causes, and the order of the causes, not of the lines, decides.
+		{
+			name:     "a crash line after a memory pressure line is a crash",
+			logLines: []string{pressureLine, crashLine}, exit: "1",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseRunnerCrash, wantDetail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)",
+		},
+		{
+			name:     "a memory pressure line after a config refusal line is a pressure stop",
+			logLines: []string{lineOf(gateslot.CauseConfigRefused, "no scope"), pressureLine}, exit: "1",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseMemoryPressure, wantDetail: "gate test stopped for a memory limit other load filled: tier1 (exit 1)",
+		},
+		{
+			name:     "a config refusal line after a prebuilt-lost line is a refusal",
+			logLines: []string{lostLine, lineOf(gateslot.CauseConfigRefused, "no scope")}, exit: "1",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseConfigRefused, wantDetail: "gate test ran no test, as its gate config did not load: no scope",
+		},
+		{
+			name:     "a prebuilt-lost line after a missing toolchain line is a lost binary",
+			logLines: []string{lineOf(gateslot.CauseMissingToolchain, "build (exit 127, cargo not found)"), lostLine}, exit: "1",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CausePrebuiltLost, wantDetail: "gate test ran without its prebuilt lym binary, which vanished: tier2 (exit 1)",
+		},
+		{
+			name:     "a missing toolchain line after a farm fault line is a missing toolchain",
+			logLines: []string{lineOf(gateslot.CauseFarmFault, "tier2 (not run)"), lineOf(gateslot.CauseMissingToolchain, "build (exit 127, cargo not found)")}, exit: "1",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseMissingToolchain, wantDetail: "gate test found no such program: build (exit 127, cargo not found)",
+		},
+		{
+			name:     "a timeout line beside a lone budget line keeps both",
+			logLines: []string{timeoutLine, "budget findings: example.com/m/slow; other failures: none; way forward: cut the tests"}, exit: "1",
+			wantVerdict: VerdictBudgetOnly, wantTimedOut: true, wantDetail: "tier2", wantBudget: "example.com/m/slow", wantBudgetOnly: true,
+		},
+		{
+			name:     "a crash line beside a lone budget line keeps both",
+			logLines: []string{crashLine, "budget findings: example.com/m/slow; other failures: none; way forward: cut the tests"}, exit: "1",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseRunnerCrash, wantDetail: "tier1 (exit 134, SIGABRT)", wantBudget: "example.com/m/slow", wantBudgetOnly: true,
+		},
+		{name: "a shell a signal ended", logLines: []string{"FAIL"}, exit: "$(kill -KILL $$)", wantVerdict: VerdictNoExit},
+		{name: "neither line", logLines: []string{"FAIL"}, exit: "3", wantVerdict: VerdictFailed},
 		{
 			name:     "a budget line with no other failure naming the package whose tests the change edits",
 			logLines: []string{"budget findings: example.com/m/slow; other failures: none; tests changed: example.com/m/slow; way forward: cut the tests"}, exit: "1",
-			wantBudget: "example.com/m/slow", wantBudgetOnly: true, wantTestsChanged: "example.com/m/slow", wantTestsStated: true,
+			wantVerdict: VerdictBudgetOnly, wantBudget: "example.com/m/slow", wantBudgetOnly: true, wantTestsChanged: "example.com/m/slow", wantTestsStated: true,
 		},
-		{name: "a budget line beside a failed test", logLines: []string{"--- FAIL: TestA (0.00s)", "budget findings: example.com/m/slow, example.com/m/slower; other failures: stand; way forward: cut the tests"}, exit: "1", wantBudget: "example.com/m/slow, example.com/m/slower", wantOthersStand: true},
+		{name: "a budget line beside a failed test", logLines: []string{"--- FAIL: TestA (0.00s)", "budget findings: example.com/m/slow, example.com/m/slower; other failures: stand; way forward: cut the tests"}, exit: "1", wantVerdict: VerdictFailed, wantBudget: "example.com/m/slow, example.com/m/slower", wantOthersStand: true},
 	}
 	// Every row's failing command runs over one scratch repo.
 	// A failed command writes no record and leaves the tree clean, so each row starts from the same state;
@@ -71,15 +109,11 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 				t.Fatalf("Verify() error = %v", err)
 			}
 
-			if res.Status != StatusFailed || res.RunnerCrash != tt.wantCrash || res.TimedOut != tt.wantTimedOut {
-				t.Errorf("Verify() = status %q, runner crash %v, timed out %v; want %q, %v, %v", res.Status, res.RunnerCrash, res.TimedOut, StatusFailed, tt.wantCrash, tt.wantTimedOut)
+			if res.Status != StatusFailed || res.Cause != tt.wantCause || res.TimedOut != tt.wantTimedOut {
+				t.Errorf("Verify() = status %q, cause %q, timed out %v; want %q, %q, %v", res.Status, res.Cause, res.TimedOut, StatusFailed, tt.wantCause, tt.wantTimedOut)
 			}
-			if res.FarmFault != tt.wantFarmFault || res.MissingToolchain != tt.wantMissing {
-				t.Errorf("Verify() = farm fault %v, missing toolchain %v; want %v, %v", res.FarmFault, res.MissingToolchain, tt.wantFarmFault, tt.wantMissing)
-			}
-			wantUnjudged := tt.wantCrash || tt.wantPressure || tt.wantRefused || tt.wantLost || tt.wantFarmFault || tt.wantMissing
-			if res.MemoryPressure != tt.wantPressure || res.ConfigRefused != tt.wantRefused || res.PrebuiltLost != tt.wantLost || res.Unjudged() != wantUnjudged {
-				t.Errorf("Verify() = memory pressure %v, config refused %v, prebuilt lost %v, unjudged %v; want %v, %v, %v, %v", res.MemoryPressure, res.ConfigRefused, res.PrebuiltLost, res.Unjudged(), tt.wantPressure, tt.wantRefused, tt.wantLost, wantUnjudged)
+			if got := res.Verdict(); got != tt.wantVerdict {
+				t.Errorf("Verdict() = %d; want %d", got, tt.wantVerdict)
 			}
 			if !strings.Contains(res.Detail, tt.wantDetail) || (tt.wantDetail == "" && res.Detail != "") {
 				t.Errorf("Verify() detail = %q; want it to name %q", res.Detail, tt.wantDetail)

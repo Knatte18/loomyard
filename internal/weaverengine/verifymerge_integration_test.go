@@ -130,7 +130,7 @@ func TestRunVerify_OverARealHub(t *testing.T) {
 		requireBatchGateEnd(tt.gate, logPath, tt.halts, tt.want)
 	}
 	crashLog := filepath.Join(t.TempDir(), "crash.log")
-	if err := os.WriteFile(crashLog, []byte(gateslot.RunnerCrashLine("tier0 (exit 134, SIGABRT)")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(crashLog, []byte(gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: "tier0 (exit 134, SIGABRT)"}.Line()+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	requireBatchGateEnd("a runner crash", crashLog, true, []string{"no test judged the code", "tier0 (exit 134, SIGABRT)"})

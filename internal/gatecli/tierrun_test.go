@@ -955,18 +955,32 @@ func TestRunTierEndsAVSTestSummaryWithItsInvocation(t *testing.T) {
 	}
 }
 
+// The reasons a run judges no code, as the end of a run holds them.
+var (
+	crashReason    = gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: "SIGABRT"}
+	pressureReason = gateslot.Unjudged{Cause: gateslot.CauseMemoryPressure}
+	lostReason     = gateslot.Unjudged{Cause: gateslot.CausePrebuiltLost}
+	faultReason    = gateslot.Unjudged{Cause: gateslot.CauseFarmFault}
+	lackingReason  = gateslot.Unjudged{Cause: gateslot.CauseMissingToolchain, Named: "cargo not found"}
+)
+
+// lineOf returns the line a call closes with for cause, naming named.
+func lineOf(cause gateslot.UnjudgedCause, named string) string {
+	return gateslot.Unjudged{Cause: cause, Named: named}.Line()
+}
+
 func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	pressure := runEnd{code: 1, ran: true, pressureStop: true}
-	crash := runEnd{code: 134, ran: true, crash: "SIGABRT"}
+	pressure := runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{pressureReason}}
+	crash := runEnd{code: 134, ran: true, unjudged: []gateslot.Unjudged{crashReason}}
 	failure := runEnd{code: 2, ran: true}
-	lost := runEnd{code: 1, ran: true, prebuiltLost: true}
-	faulted := runEnd{code: 1, ran: true, farmFault: true}
-	lacking := runEnd{code: 127, ran: true, missingToolchain: "cargo not found"}
-	lackingLine := gateslot.MissingToolchainLine("tier0 (exit 127, cargo not found)")
-	pressureLine := gateslot.MemoryPressureLine("tier1 (exit 1)")
+	lost := runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{lostReason}}
+	faulted := runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{faultReason}}
+	lacking := runEnd{code: 127, ran: true, unjudged: []gateslot.Unjudged{lackingReason}}
+	lackingLine := lineOf(gateslot.CauseMissingToolchain, "tier0 (exit 127, cargo not found)")
+	pressureLine := lineOf(gateslot.CauseMemoryPressure, "tier1 (exit 1)")
 	tests := []struct {
 		name string
 		ends []runEnd
@@ -978,16 +992,26 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	}{
 		{name: "NothingFailed"},
 		{name: "APressureStop", ends: []runEnd{pressure}, want: pressureLine, wantStops: []bool{false}},
-		{name: "ACrash", ends: []runEnd{crash}, want: gateslot.RunnerCrashLine("tier0 (exit 134, SIGABRT)"), wantStops: []bool{false}},
-		{name: "ACrashAndAPressureStopCloseWithThePressureLine", ends: []runEnd{crash, pressure}, want: gateslot.MemoryPressureLine("tier1 (exit 1)"), wantStops: []bool{false, false}},
+		{name: "ACrash", ends: []runEnd{crash}, want: lineOf(gateslot.CauseRunnerCrash, "tier0 (exit 134, SIGABRT)"), wantStops: []bool{false}},
+		{name: "ACrashAndAPressureStopCloseWithThePressureLine", ends: []runEnd{crash, pressure}, want: pressureLine, wantStops: []bool{false, false}},
 		{name: "APressureStopBesideAFailure", ends: []runEnd{pressure, failure}, wantStops: []bool{false, true}},
 		{name: "APressureStopBesideALintFinding", ends: []runEnd{pressure}, lintFailed: true, wantStops: []bool{false}},
-		{name: "ALostBinary", ends: []runEnd{lost}, want: gateslot.PrebuiltLostLine("tier0 (exit 1)"), wantStops: []bool{false}},
+		{name: "ALostBinary", ends: []runEnd{lost}, want: lineOf(gateslot.CausePrebuiltLost, "tier0 (exit 1)"), wantStops: []bool{false}},
 		{name: "ALostBinaryBesideAFailure", ends: []runEnd{lost, failure}, wantStops: []bool{false, true}},
-		{name: "AFarmFaultBesideAPressureStop", ends: []runEnd{faulted, pressure}, want: gateslot.FarmFaultLine("tier0 (exit 1)"), wantStops: []bool{false, false}},
+		{name: "AFarmFaultBesideAPressureStop", ends: []runEnd{faulted, pressure}, want: lineOf(gateslot.CauseFarmFault, "tier0 (exit 1)"), wantStops: []bool{false, false}},
 		{name: "AFarmFaultBesideAFailure", ends: []runEnd{faulted, failure}, wantStops: []bool{false, true}},
 		{name: "AMissingToolchainBesideAFarmFault", ends: []runEnd{faulted, lacking}, want: lackingLine, wantStops: []bool{false, false}},
 		{name: "AMissingToolchainBesideAFailure", ends: []runEnd{lacking, failure}, wantStops: []bool{false, true}},
+		{name: "APressureStopBesideALostBinary", ends: []runEnd{lost, pressure}, want: pressureLine, wantStops: []bool{false, false}},
+		{name: "ALostBinaryBesideACrash", ends: []runEnd{crash, lost}, want: lineOf(gateslot.CausePrebuiltLost, "tier0 (exit 1)"), wantStops: []bool{false, false}},
+		{
+			name: "ARunThatLacksAProgramOnAFaultyFarm", ends: []runEnd{{code: 127, ran: true, unjudged: []gateslot.Unjudged{lackingReason, faultReason}}},
+			want: lackingLine, wantStops: []bool{false},
+		},
+		{
+			name: "ARunThatLostItsBinaryOnAFaultyFarm", ends: []runEnd{{code: 1, ran: true, unjudged: []gateslot.Unjudged{lostReason, faultReason}}},
+			want: lineOf(gateslot.CausePrebuiltLost, "tier0 (exit 1)"), wantStops: []bool{false},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -995,7 +1019,7 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 			var runs unjudgedRuns
 			for i, end := range tt.ends {
 				label := "tier0"
-				if end.pressureStop {
+				if _, pressured := end.unjudgedBy(gateslot.CauseMemoryPressure); pressured {
 					label = "tier1"
 				}
 				runs.add(label, end)
@@ -1008,6 +1032,15 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 				t.Errorf("closingLine() = %q; want %q", got, tt.want)
 			}
 		})
+	}
+
+	result := tierResult{
+		record: gateslot.RunRecord{ExitCode: 127, Command: "cargo test"}, log: []byte("bash: line 1: cargo: command not found\n"),
+		crash: "SIGABRT", pressureStop: true, prebuiltLost: true, noVerdict: "the farm went away",
+	}
+	want := []gateslot.Unjudged{lackingReason, crashReason, pressureReason, lostReason, faultReason}
+	if got := (&execution{ctx: context.Background()}).unjudgedReasons(tierRun{}, result); !slices.Equal(got, want) {
+		t.Errorf("unjudgedReasons() = %+v; want %+v, the one that decides the closing line first", got, want)
 	}
 }
 
@@ -1028,18 +1061,33 @@ func TestFailedRunLabel(t *testing.T) {
 		},
 		{
 			name: "CrashTwice",
-			end:  runEnd{code: 134, ran: true, crash: "SIGABRT"},
+			end:  runEnd{code: 134, ran: true, unjudged: []gateslot.Unjudged{crashReason}},
 			want: "tier1 (exit 134, a runner crash, SIGABRT, in its run and its rerun with no failing test: the code under test was not judged)",
 		},
 		{
 			name: "PressureStopTwice",
-			end:  runEnd{code: 1, ran: true, pressureStop: true},
+			end:  runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{pressureReason}},
 			want: "tier1 (exit 1, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)",
 		},
 		{
 			name: "NoFarmVerdictTwice",
-			end:  runEnd{code: 1, ran: true, farmFault: true},
+			end:  runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{faultReason}},
 			want: "tier1 (exit 1, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)",
+		},
+		{
+			name: "ALackedProgramOnAFaultyFarm",
+			end:  runEnd{code: 127, ran: true, unjudged: []gateslot.Unjudged{lackingReason, faultReason}},
+			want: "tier1 (exit 127, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)",
+		},
+		{
+			name: "ALackedProgram",
+			end:  runEnd{code: 127, ran: true, unjudged: []gateslot.Unjudged{lackingReason}},
+			want: "tier1 (exit 127, cargo not found: an infrastructure stop, not a test failure)",
+		},
+		{
+			name: "ALostBinary",
+			end:  runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{lostReason}},
+			want: "tier1 (exit 1)",
 		},
 		{
 			name: "NuGetRestoreError",

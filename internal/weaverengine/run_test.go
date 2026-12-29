@@ -1019,6 +1019,7 @@ func TestRun(t *testing.T) {
 		wantCalls int
 	}{
 		{name: "BudgetOnlyVerifyStopsTheRowWithNoRerunOrFixer", script: verifyScript{budget: "example.test/slow"}, wantCalls: 1},
+		{name: "BudgetOnlyVerifyThatAlsoTimedOutStopsTheRowWithNoRerunOrFixer", script: verifyScript{timedOut: true, budget: "example.test/slow"}, wantCalls: 1},
 		{name: "BudgetFindingsBesideAFailureWhoseRerunPassesStopTheRowAndDropTheEntry", script: verifyScript{failing: "TestFlaky", budget: "example.test/slow", othersStand: true}, wantCalls: 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -343,18 +343,18 @@ func TestPRReview_Wait(t *testing.T) {
 			name: "ARunnerCrashHaltsTheRowNamingTheCrashAndMailsNothing", record: seed("h1"), scripts: statusScript(open), head: "h2", noEntryPush: true,
 			setup: func(w *waitWorld) {
 				w.withGateCommand()
-				w.tree.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)", Log: "/logs/gate.log"}
+				w.tree.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, Cause: gateslot.CauseRunnerCrash, Detail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)", Log: "/logs/gate.log"}
 			},
 			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{LandingStopPrefix, "tier1 (exit 134, SIGABRT)"},
 		},
 		{
 			name: "AGateConfigThatDidNotLoadIsGatedOnceMoreAndItsPassPushed", record: seed("h1"), scripts: statusScript(open), head: "h2", noEntryPush: true,
-			setup:   passesOnlyInItsRerun(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, ConfigRefused: true}),
+			setup:   passesOnlyInItsRerun(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, Cause: gateslot.CauseConfigRefused}),
 			wantErr: context.Canceled, gatePushes: 1, wantRecord: recorded("h2"),
 		},
 		{
 			name: "ALostPrebuiltBinaryIsGatedOnceMoreAndItsPassPushed", record: seed("h1"), scripts: statusScript(open), head: "h2", noEntryPush: true,
-			setup:   passesOnlyInItsRerun(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, PrebuiltLost: true}),
+			setup:   passesOnlyInItsRerun(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, Cause: gateslot.CausePrebuiltLost}),
 			wantErr: context.Canceled, gatePushes: 1, wantRecord: recorded("h2"),
 		},
 		{

@@ -147,12 +147,14 @@ func TestJudgeBatchGate_VerdictPerResult(t *testing.T) {
 		want   batchGateVerdict
 	}{
 		{"Passed", verifytree.Result{}, "", batchGatePassed},
-		{"RunnerCrash", verifytree.Result{RunnerCrash: true}, "crashed", batchGateUnjudged},
-		{"MemoryPressure", verifytree.Result{MemoryPressure: true}, "memory", batchGateUnjudged},
-		{"ConfigRefused", verifytree.Result{ConfigRefused: true}, "refused", batchGateUnjudged},
-		{"MemoryPressureBesideOtherFailures", verifytree.Result{MemoryPressure: true, OtherFailuresStand: true}, "memory", batchGateUnjudged},
-		{"UnjudgedBesideBudget", verifytree.Result{RunnerCrash: true, BudgetFindings: "pkg over budget"}, "crashed", batchGateUnjudged},
+		{"RunnerCrash", verifytree.Result{Cause: gateslot.CauseRunnerCrash}, "crashed", batchGateUnjudged},
+		{"MemoryPressure", verifytree.Result{Cause: gateslot.CauseMemoryPressure}, "memory", batchGateUnjudged},
+		{"ConfigRefused", verifytree.Result{Cause: gateslot.CauseConfigRefused}, "refused", batchGateUnjudged},
+		{"MemoryPressureBesideOtherFailures", verifytree.Result{Cause: gateslot.CauseMemoryPressure, OtherFailuresStand: true}, "memory", batchGateUnjudged},
+		{"UnjudgedBesideBudget", verifytree.Result{Cause: gateslot.CauseRunnerCrash, BudgetFindings: "pkg over budget"}, "crashed", batchGateUnjudged},
 		{"BudgetOnly", verifytree.Result{BudgetFindings: "pkg over budget"}, "over budget", batchGateBudgetOnly},
+		{"BudgetOnlyBesideATimeout", verifytree.Result{TimedOut: true, BudgetFindings: "pkg over budget"}, "timed out", batchGateBudgetOnly},
+		{"TimedOut", verifytree.Result{TimedOut: true}, "timed out", batchGateBlames},
 		{"BudgetBesideOtherFailures", verifytree.Result{BudgetFindings: "pkg over budget", OtherFailuresStand: true}, "failed", batchGateBlames},
 		{"TestFailure", verifytree.Result{}, "failed", batchGateBlames},
 	}
@@ -196,7 +198,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 	otherTest := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestOther:", "    a_test.go:9: got 1; want 2")
 	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
 	passing := verifytree.Result{Status: verifytree.StatusPassed}
-	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true}
+	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, Cause: gateslot.CauseRunnerCrash}
 	// refused is the log of a gate call the farm stopped before any run, which prints no summary line and no failure report.
 	refused := `{"ok":false,"error":"the farm on septim takes no run of this hub: the farm runs lym build X and this hub's is build Y"}` + "\n"
 	tests := []struct {
