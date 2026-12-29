@@ -77,7 +77,7 @@ languages:
   typescript:
     build:
       about: install the lock into node_modules when it changed, then type check
-      command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
+      command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    \"references\": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi"
       timeout_min: 10
 ```
 
@@ -92,7 +92,27 @@ fails `npm ci` on this machine as it does on the farm.
 `--ignore-scripts` keeps every package's install script from running.
 
 The type check sits in the build because vitest strips types, so a type error fails no test.
-`npx tsc --noEmit` reads the project's `tsconfig.json`, so keep `typescript` and `vitest` in the project's dependencies.
+It reads the `tsconfig.json` of the build's folder, so keep `typescript` and `vitest` in the project's dependencies.
+When that config has `references`, as in Vite's template, the check is `npx tsc -b --force`,
+which checks the referenced projects too.
+Without `--force`, TypeScript 5 skips a project whose own files did not change,
+also when an installed dependency's types did.
+Otherwise it is `npx tsc --noEmit`, which follows no reference.
+
+`tsc -b` writes a `.tsbuildinfo` file for each project it checks, also one with `noEmit`,
+and JavaScript and declaration files for a project without `noEmit`.
+Set `noEmit` in the root config and in each project that only a root with `"files": []` references,
+as in Vite's template.
+A project referenced by a config that has files of its own must be `composite` and may not set `noEmit`,
+so give it an `outDir`:
+without one, the JavaScript lands beside its source, where vitest can load it in the source's place.
+Ignore these files in git, as below, since a new `.d.ts` file git does not ignore counts as a changed source file.
+
+vitest 5 skips only `node_modules` and `.git` by default,
+so a test file in a project with an `outDir` can also run as its compiled copy,
+and the copy of a deleted test stays.
+Add the `outDir`, such as `**/dist/**`, to `test.exclude` in the vitest configuration,
+beside vitest's own defaults (`configDefaults.exclude`).
 
 Every agent session of the hub exports `npm_config_yes=false` and `npm_config_cache=~/.npm/agent-sessions`,
 the `typescript` row's session settings, so that npx runs no registry package the project does not hold,
@@ -100,7 +120,7 @@ within the bounds below.
 With `yes` off npx fetches no package unasked, but it runs one an earlier npx left under `_npx` in its cache,
 so sessions use a cache of their own, which starts with no such install.
 A fresh task worktree holds no `node_modules` until its first gate call runs the build:
-there `npx tsc --noEmit` fails with `canceled`, rather than running the unrelated `tsc` package.
+there `npx tsc` fails with `canceled`, rather than running the unrelated `tsc` package.
 A session type checks its work by running a gate call, whose build installs the lock and type checks.
 
 Bound: the sessions' cache starts empty, so the first install on a machine downloads every package again.
@@ -122,6 +142,10 @@ The install removes the `node_modules` the running call reads, so its vitest tie
 A red-first check running then can read a test file that fails to load as red, so the check can pass falsely.
 Run the gate again once the install ends.
 
+Bound: `tsc -b --force` writes the output of a project without `noEmit` again in every build,
+also in one of a concurrent call of the worktree.
+A vitest run that reads that output meanwhile can find a file half written, and fail.
+
 Bound: a vitest tier without `gate.tiers.<tier>.shared_build` set to true gets no `node_modules` on the farm,
 and fails there.
 
@@ -138,9 +162,12 @@ Keep the tool output out of git:
 node_modules/
 coverage/
 .vitest/
+*.tsbuildinfo
+dist/
 ```
 
-The typescript row's `tool_paths` name the same three directories, at any depth.
+`dist/` stands for the `outDir` of the projects `tsc -b` writes output for.
+The typescript row's `tool_paths` name the first three directories, at any depth.
 A file in one that git does not track is no change of the scope.
 A farm's stray-file check counts a new file there unless git ignores it.
 A file git tracks there is source, such as one in a folder `src/coverage`:

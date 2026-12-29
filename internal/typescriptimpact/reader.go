@@ -90,12 +90,13 @@ func (Reader) TestSide(row langtable.Row, rel string) bool {
 	return slices.ContainsFunc(strings.Split(path.Dir(rel), "/"), func(dir string) bool { return slices.Contains(testDirNames, dir) })
 }
 
-// DropsFile reports whether a file is one TypeScript's tools write: outside the row's tool paths they write none.
+// DropsFile reports false for every file: the row's tool paths and ignore rules keep tool output from counting as source.
 func (Reader) DropsFile(string) bool {
 	return false
 }
 
-// DropsDir reports whether a directory is one TypeScript's tools write: outside the row's tool paths they write none.
+// DropsDir reports false for every directory:
+// the row's tool paths and ignore rules keep tool output from counting as source.
 func (Reader) DropsDir(string) bool {
 	return false
 }
