@@ -548,7 +548,7 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 			"a replaced lym binary holds every pass until the re-exec, for 4m0s at most",
 			"the hold for the re-exec ended after 3m10s: the lym binary did not read replaced on this tick",
 			"a replaced lym binary holds every pass until the re-exec, for 4m0s at most",
-			"passes start again: the hold for the re-exec stood 4m20s; the re-exec waits for a moment with no pass in flight",
+			"the hold for the re-exec ended after 4m20s; the re-exec waits for a moment with no pass in flight",
 		}
 		if !slices.Equal(*logged, want) {
 			t.Errorf("log lines of the hold = %q; want %q", *logged, want)
@@ -715,6 +715,11 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		h.fake.maxRuns, h.fake.tasks = 5, []TaskView{readyTask("first")}
 		h.fake.hold = true
 		h.tick(true)
+		logged := h.recordOwnLog()
+		// The binary's hold starts first, so it reaches its bound while the panicked pass still holds the passes.
+		h.d.deps.BinaryReplaced = func() bool { return true }
+		h.tick(true)
+		h.advance(time.Minute)
 		h.fake.open["panicked"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
 		h.fake.open["first"] <- PassExit{Code: PassExitPanicked, Error: "boom"}
 		h.fake.open["ready"] <- PassExit{}
@@ -736,6 +741,10 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		h.tick(true)
 		if got := len(h.fake.spawnsOf("first")); got != 1 {
 			t.Errorf("passes of the task whose first pass panicked, past the bound = %d; want 1", got)
+		}
+		lifts := slices.DeleteFunc(slices.Clone(*logged), func(line string) bool { return !strings.Contains(line, "the hold for the re-exec") })
+		if want := []string{"the hold for the re-exec ended after 4m0s; the re-exec waits for a moment with no pass in flight"}; !slices.Equal(lifts, want) {
+			t.Errorf("log lines of the replaced binary's hold past its bound = %q; want %q", lifts, want)
 		}
 
 		h.fake.open["slow"] <- PassExit{}

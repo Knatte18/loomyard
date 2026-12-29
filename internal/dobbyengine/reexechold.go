@@ -26,29 +26,35 @@ const reexecHoldBound = 4 * time.Minute
 // and the next replaced reading starts a fresh bound.
 // Past the bound the re-exec waits for the next moment with no pass in flight.
 // A failed re-exec holds nothing.
-// The hold's start, its lift at the bound and its end on a tick that does not read the binary replaced each log one line,
-// and each of the two ending lines names how long the hold stood.
+// The hold's start logs one line.
+// Its lift at the bound logs one line,
+// and so does an end that comes before that lift, on a tick that does not read the binary replaced.
+// Each of these two ending lines names how long the hold stood.
 func (d *daemon) holdsPassesForReexec(now time.Time) bool {
 	if d.deps.BinaryReplaced == nil || d.reexecFailed {
-		d.reexecHeldSince = time.Time{}
+		d.reexecHeldSince, d.reexecHoldLifted = time.Time{}, false
 		return false
 	}
 	if !d.deps.BinaryReplaced() {
-		if d.passesHeld && !d.reexecHeldSince.IsZero() {
+		if !d.reexecHeldSince.IsZero() && !d.reexecHoldLifted {
 			d.logOwn(now, fmt.Sprintf("the hold for the re-exec ended after %s: the lym binary did not read replaced on this tick", now.Sub(d.reexecHeldSince).Round(time.Second)))
 		}
-		d.reexecHeldSince = time.Time{}
+		d.reexecHeldSince, d.reexecHoldLifted = time.Time{}, false
 		return false
 	}
 	if d.reexecHeldSince.IsZero() {
 		d.reexecHeldSince = now
 		d.logOwn(now, fmt.Sprintf("a replaced lym binary holds every pass until the re-exec, for %s at most", reexecHoldBound))
 	}
-	held := now.Sub(d.reexecHeldSince) < reexecHoldBound
-	if !held && d.passesHeld {
-		d.logOwn(now, fmt.Sprintf("passes start again: the hold for the re-exec stood %s; the re-exec waits for a moment with no pass in flight", now.Sub(d.reexecHeldSince).Round(time.Second)))
+	stood := now.Sub(d.reexecHeldSince)
+	if stood < reexecHoldBound {
+		return true
 	}
-	return held
+	if !d.reexecHoldLifted {
+		d.reexecHoldLifted = true
+		d.logOwn(now, fmt.Sprintf("the hold for the re-exec ended after %s; the re-exec waits for a moment with no pass in flight", stood.Round(time.Second)))
+	}
+	return false
 }
 
 // postRefusedReexec posts the notice for a re-exec that could not take its lock.

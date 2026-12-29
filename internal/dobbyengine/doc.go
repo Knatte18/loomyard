@@ -46,7 +46,7 @@
 //     Such a call is refused, and a later probe or catch-up tries again.
 //     A pass in flight runs in the same process, so its calls are refused too meanwhile.
 //   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight, holding new passes.
-//     A hold lasts a fixed bound at most, then passes start again; a further deploy or failed stat restarts the bound.
+//     A hold lasts a fixed bound at most; a further deploy or failed stat restarts the bound.
 //   - A pass that exits PassExitPanicked owes a re-exec once no pass is in flight, holding new passes to the same bound.
 //     The panicked run stays halted past it, and a task whose first pass panicked is not started again before the re-exec.
 //   - A pass still in flight after a fixed limit is given up with PassExitOverdue and then handled as a panicked one.

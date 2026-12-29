@@ -423,9 +423,11 @@ type daemon struct {
 	// reexecFailed reports that the binary check's re-exec failed.
 	// A replaced binary then holds no pass in this process.
 	// reexecHeldSince is when a replaced binary's hold on the passes started, zero while the binary reads unchanged.
-	passesHeld      bool
-	reexecFailed    bool
-	reexecHeldSince time.Time
+	// reexecHoldLifted reports that this hold reached its bound and its line was logged.
+	passesHeld       bool
+	reexecFailed     bool
+	reexecHeldSince  time.Time
+	reexecHoldLifted bool
 	// panicRecovery is what the dobby keeps of the passes that panicked or were given up.
 	panicRecovery
 	cutOffStartMemory
