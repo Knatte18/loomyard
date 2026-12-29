@@ -254,7 +254,7 @@ func (r *Runner) RenewAccount(guid string, always bool) (RunAccountRenewal, erro
 	if err != nil {
 		return renewal, err
 	}
-	renewal.SessionID = resumableSessionID(engine, state)
+	renewal.SessionID = readRunSessions(engine, state).resumable
 	keeper, ok := engine.(AccountKeeper)
 	if !ok {
 		return renewal, nil
@@ -460,7 +460,7 @@ func (r *Runner) TurnOnRemoteControl(guid, name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	sessionID := currentSessionID(engine, state)
+	sessionID := readRunSessions(engine, state).current()
 	checkpoint, err := r.remoteControlCheckpoint(engine, sessionID)
 	if err != nil {
 		return false, err

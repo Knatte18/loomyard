@@ -34,7 +34,9 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 		// plainEngine starts on an engine without the SessionResumer capability.
 		plainEngine bool
 		checkErr    error
-		wantResumed bool
+		// checkWarning is the resume check's warning.
+		checkWarning string
+		wantResumed  bool
 		// carried seeds the earlier run's carried operator instructions.
 		carried []string
 		// events follow the earlier run's load turn, on an engine that reads session signals; empty for none.
@@ -47,6 +49,7 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 		heldSession string
 	}{
 		{name: "a run that died is resumed", predecessor: died, wantResumed: true},
+		{name: "a check that cannot rule out a holder still resumes", predecessor: died, checkWarning: "registry unreadable", wantResumed: true},
 		{name: "a resumed run names the skills its session loaded", predecessor: died, wantResumed: true, loaded: []string{"own:rules"}},
 		{name: "a session the provider gave a new id is resumed under it", predecessor: died, wantResumed: true, events: newIDTurn, wantSession: "66666666-7777-8888-9999-000000000000"},
 		{name: "an id only a session start names is not resumed", predecessor: died, wantResumed: true, events: "SESSION@2026-11-23T08:10:00Z|66666666-7777-8888-9999-000000000000\n"},
@@ -75,7 +78,7 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1", Name: "hub:task:darn"}}
 			fake := &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-new"}}
 			readyStart(reed, fake)
-			resumer := &resumeFakeEngine{fakeEngine: fake, Err: tt.checkErr}
+			resumer := &resumeFakeEngine{fakeEngine: fake, Err: tt.checkErr, Warning: tt.checkWarning}
 			var engine Engine = resumer
 			if tt.plainEngine {
 				engine = fake
@@ -160,6 +163,9 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 			}
 			if !tt.wantResumed {
 				return
+			}
+			if got := run.ResumeWarning(); got != tt.checkWarning {
+				t.Errorf("ResumeWarning() = %q; want %q", got, tt.checkWarning)
 			}
 			if got := fake.PrepareCalls[0].Spec.Skills; !slices.Equal(got, tt.loaded) {
 				t.Errorf("prepared Skills = %q; want %q", got, tt.loaded)

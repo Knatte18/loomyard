@@ -26,7 +26,7 @@ import (
 // and when a stop had already made the record terminal:
 // that record is left as it is, and the new strand and a removable old one are removed.
 func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, err error) {
-	sessionID := run.currentSessionID()
+	sessionID := run.sessions().current()
 	if sessionID == "" {
 		return Result{}, false, errors.New("the run records no session to resume")
 	}
@@ -43,43 +43,34 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	}
 
 	runner := run.runner
-	spec := run.launchSpec()
-	spec.ResumeSessionID = run.resumableSessionID()
-	spec.ResumeRunDir = run.runDir
-	spec.Prompt = text
+	base := run.launchSpec()
+	base.Prompt = text
 	// The resumed session keeps the skills it loaded, so its first turn is the re-prompt itself.
 	// The skills still shape the settings and passages the resumed session runs under.
-	spec.SkipSkillLoadTurn = true
-	warning, transcriptCopied, err := runner.checkResume(spec, run.engine)
+	base.SkipSkillLoadTurn = true
+	plan, err := runner.planResume(run.engine, run.state, run.runDir, base)
 	if err != nil {
 		return Result{}, false, err
 	}
-	if warning != "" {
-		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", spec.ResumeSessionID, warning)
+	if plan.warning != "" {
+		return Result{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", plan.spec.ResumeSessionID, plan.warning)
 	}
 	startupEventsOffset := eventsSize(run.state.EventsPath)
-	launch, err := run.engine.Prepare(run.runDir, spec, runner.cfg)
+	launch, err := run.engine.Prepare(run.runDir, plan.spec, runner.cfg)
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
 	}
 	// A gated run's outputs existing does not mean the gate passed, so the strand carries no done-when list.
-	strand, err := runner.reed.AddStrand(strandAddSpec(spec, run.engineName, launch, nil))
+	strand, err := runner.reed.AddStrand(strandAddSpec(plan.spec, run.engineName, launch, nil))
 	if err != nil {
 		return Result{}, false, fmt.Errorf("add the resumed session's strand: %w", err)
 	}
 	goneStrandGUID := run.state.StrandGUID
 	logger.Warn("shuttle: gate: the re-prompt's strand was gone; resumed the session in a fresh strand", "runDir", run.runDir, "oldStrandGUID", goneStrandGUID, "strandGUID", strand.GUID, "sessionID", launch.SessionID)
 
-	// Read before the record moves past the events that name these ids.
-	earlier := run.sessionIDsWithout(launch.SessionID)
-	stopped, saveErr := run.updateRelaunchRecord(func(rs *RunState) {
-		rs.StrandGUID, rs.StrandName = strand.GUID, strand.Name
-		rs.SessionID, rs.EarlierSessionIDs = launch.SessionID, earlier
-		rs.Started = false
-		rs.PromptLine = ""
-		rs.RecordsSessionStarts = launch.RecordsSessionStarts
-		rs.TranscriptCopied = transcriptCopied
-		rs.LaunchOffset = startupEventsOffset
+	stopped, saveErr := run.recordLaunchedSession(launchedSession{
+		launch: launch, resumed: true, transcriptCopied: plan.copied,
+		eventsOffset: startupEventsOffset, promptOffset: keepPromptOffset, newStrand: &strand,
 	})
 	if saveErr != nil {
 		// No record names the new strand, so nothing could find or stop it later.

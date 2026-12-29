@@ -15,42 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// checkResume prepares and checks a spec that resumes an existing session, against the runner's pane cwd.
-// An engine that carries transcripts first brings the session's transcript into its account.
-// It returns the check's warning, empty for a spec with no ResumeSessionID.
-// It also returns whether the transcript was copied.
-// Spec.TranscriptCopied reports a copy an earlier check made.
-// A *SessionHeldError refusal carries the copy fact.
-func (r *Runner) checkResume(spec Spec, engine Engine) (string, bool, error) {
-	if spec.ResumeSessionID == "" {
-		return "", false, nil
-	}
-	resumer, ok := engine.(SessionResumer)
-	if !ok {
-		return "", false, fmt.Errorf("shuttle: resume check: the engine does not implement the SessionResumer capability (CheckResume), so it cannot resume a session")
-	}
-	copied := spec.TranscriptCopied
-	if carrier, ok := engine.(TranscriptCarrier); ok {
-		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
-		if err != nil {
-			return "", false, fmt.Errorf("shuttle: resume check: %w", err)
-		}
-		copied = copied || carriedNow
-	}
-	warning, err := resumer.CheckResume(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
-	if err != nil {
-		var held *SessionHeldError
-		if errors.As(err, &held) {
-			held.TranscriptCopied = copied
-		}
-		return "", false, fmt.Errorf("shuttle: resume check: %w", err)
-	}
-	if warning != "" {
-		logger.Warn("shuttle: resume check could not confirm the session", "sessionID", spec.ResumeSessionID, "warning", warning)
-	}
-	return warning, copied, nil
-}
-
 // interruptedResumePreamble opens the prompt of a start that resumes an interrupted session,
 // one that already holds its first prompt and its own progress.
 const interruptedResumePreamble = "lym resumed this session after it ended before its task was done, by a crash, a reboot or a killed pane.\n" +
@@ -76,16 +40,6 @@ func resumableAfterInterruption(rs RunState, now time.Time, bound time.Duration)
 	return false
 }
 
-// interruptedResume is a start's spec turned into a resume of an interrupted session.
-// It carries what the resume check reported.
-type interruptedResume struct {
-	spec Spec
-	// warning is the resume check's warning, empty when the check confirmed the session.
-	warning string
-	// copied is whether the check copied the session's transcript into the account the resume runs under.
-	copied bool
-}
-
 // resumeInterrupted returns spec as a resume of pred's session, and whether the start resumes it.
 // pred is the newest run of spec's role, and found is false when there is none.
 // It resumes a spec that names its output files and no session of its own, on an engine that can resume a session.
@@ -96,36 +50,29 @@ type interruptedResume struct {
 // It names the skills pred's run was launched with, when its directory records any, in place of spec's.
 // A resume check can refuse, as for a session with no transcript on this machine or one a live process holds.
 // The refusal is logged, and the start runs a fresh session.
-func (r *Runner) resumeInterrupted(spec Spec, engine Engine, pred predecessor, found bool) (interruptedResume, bool) {
+func (r *Runner) resumeInterrupted(spec Spec, engine Engine, pred predecessor, found bool) (resumePlan, bool) {
 	if !found || spec.Unawaited || spec.ResumeSessionID != "" || !outputFilesSetEqual(pred.state.OutputFiles, spec.OutputFiles) {
-		return interruptedResume{}, false
+		return resumePlan{}, false
 	}
 	if !resumableAfterInterruption(pred.state, r.clock.Now(), relaunchBound(r.cfg)) {
-		return interruptedResume{}, false
+		return resumePlan{}, false
 	}
 	if _, ok := engine.(SessionResumer); !ok {
-		return interruptedResume{}, false
+		return resumePlan{}, false
 	}
 	resumed := spec
-	resumed.ResumeSessionID = resumableSessionID(engine, pred.state)
-	resumed.ResumeRunDir = pred.runDir
 	resumed.SkipSkillLoadTurn = true
 	if loaded := recordedSkills(pred.runDir); len(loaded) > 0 {
 		resumed.Skills = loaded
 	}
 	resumed.Prompt = interruptedResumePreamble + spec.Prompt
-	var warning string
-	var copied bool
-	err := checkNewerSessionUnheld(engine, pred.state, resumed.ResumeSessionID)
-	if err == nil {
-		warning, copied, err = r.checkResume(resumed, engine)
-	}
+	plan, err := r.planResume(engine, pred.state, pred.runDir, resumed)
 	if err != nil {
-		logger.Warn("shuttle: the interrupted session cannot be resumed, so the start runs a fresh one", "runDir", pred.runDir, "sessionID", resumed.ResumeSessionID, "role", pred.state.RoleKey, "error", err)
-		return interruptedResume{}, false
+		logger.Warn("shuttle: the interrupted session cannot be resumed, so the start runs a fresh one", "runDir", pred.runDir, "sessionID", plan.spec.ResumeSessionID, "role", pred.state.RoleKey, "error", err)
+		return resumePlan{}, false
 	}
-	logger.Info("shuttle: resuming an interrupted session", "runDir", pred.runDir, "sessionID", resumed.ResumeSessionID, "role", pred.state.RoleKey)
-	return interruptedResume{spec: resumed, warning: warning, copied: copied}, true
+	logger.Info("shuttle: resuming an interrupted session", "runDir", pred.runDir, "sessionID", plan.spec.ResumeSessionID, "role", pred.state.RoleKey)
+	return plan, true
 }
 
 // checkStartResume prepares and checks the resume a start's spec names.
@@ -133,35 +80,30 @@ func (r *Runner) resumeInterrupted(spec Spec, engine Engine, pred predecessor, f
 // A spec that names the session its run's record holds resumes the one a resume of that run continues.
 // It refuses a resume while a newer session of the run is held or may be held.
 func (r *Runner) checkStartResume(spec Spec, engine Engine) (Spec, string, bool, error) {
-	spec, err := resolveResumedSession(engine, spec)
-	if err != nil {
-		return Spec{}, "", false, err
+	if rs, holds := recordOfResumedSession(spec); holds {
+		plan, err := r.planResume(engine, rs, spec.ResumeRunDir, spec)
+		if err != nil && !plan.checked {
+			err = fmt.Errorf("shuttle: resume check: %w", err)
+		}
+		return plan.spec, plan.warning, plan.copied, err
 	}
 	warning, copied, err := r.checkResume(spec, engine)
 	return spec, warning, copied, err
 }
 
-// resolveResumedSession returns spec with the session it resumes replaced by the one a resume of its run continues.
-// It replaces only the session that the record in spec.ResumeRunDir holds.
-// Any other spec is returned as it is, and so is one whose record is absent or cannot be read; a failed read is logged.
-// It refuses a resume while a newer session of the run is held or may be held.
-func resolveResumedSession(engine Engine, spec Spec) (Spec, error) {
+// recordOfResumedSession returns the record in spec.ResumeRunDir, and whether it holds the session spec resumes.
+// It holds none for a spec that resumes no session or names no run directory.
+// So it does when the record is absent or cannot be read; a failed read is logged.
+func recordOfResumedSession(spec Spec) (RunState, bool) {
 	if spec.ResumeSessionID == "" || spec.ResumeRunDir == "" {
-		return spec, nil
+		return RunState{}, false
 	}
 	rs, found, err := loadRunState(spec.ResumeRunDir)
 	if err != nil {
 		logger.Warn("shuttle: could not read which session the resumed run has now; resuming the named one", "runDir", spec.ResumeRunDir, "sessionID", spec.ResumeSessionID, "error", err)
-		return spec, nil
+		return RunState{}, false
 	}
-	if !found || rs.SessionID != spec.ResumeSessionID {
-		return spec, nil
-	}
-	spec.ResumeSessionID = resumableSessionID(engine, rs)
-	if err := checkNewerSessionUnheld(engine, rs, spec.ResumeSessionID); err != nil {
-		return Spec{}, fmt.Errorf("shuttle: resume check: %w", err)
-	}
-	return spec, nil
+	return rs, found && rs.SessionID == spec.ResumeSessionID
 }
 
 // resumedSessionStart returns the RFC 3339 time the session spec resumes on engine first started.
@@ -178,7 +120,8 @@ func resumedSessionStart(engine Engine, spec Spec) string {
 		logger.Warn("shuttle: could not read when the resumed session started, so its span starts at the resume", "runDir", spec.ResumeRunDir, "sessionID", spec.ResumeSessionID, "error", err)
 		return ""
 	}
-	if !slices.Contains([]string{rs.SessionID, currentSessionID(engine, rs), resumableSessionID(engine, rs)}, spec.ResumeSessionID) {
+	sessions := readRunSessions(engine, rs)
+	if !slices.Contains([]string{rs.SessionID, sessions.current(), sessions.resumable}, spec.ResumeSessionID) {
 		return ""
 	}
 	return cmp.Or(rs.SessionStartedAt, rs.CreatedAt)

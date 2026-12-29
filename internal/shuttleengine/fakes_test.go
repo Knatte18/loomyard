@@ -1712,6 +1712,10 @@ type switchFakeEngine struct {
 	checkErr error
 	// checkErrAfter is how many CheckResume calls succeed before checkErr applies; zero applies it to every call.
 	checkErrAfter int
+	// checkWarning is the warning a CheckResume call that succeeds returns.
+	checkWarning string
+	// held is the session a live process holds, empty for none.
+	held string
 	// switchErr is what SwitchAccount fails with once its call is recorded.
 	switchErr error
 	// carried is what CarryTranscript reports: whether it copied the transcript.
@@ -1773,14 +1777,19 @@ func (e *switchFakeEngine) CheckResume(string, string, string) (string, error) {
 	e.checks++
 	call := e.checks
 	e.mu.Unlock()
-	if call <= e.checkErrAfter {
-		return "", nil
+	if call <= e.checkErrAfter || e.checkErr == nil {
+		return e.checkWarning, nil
 	}
 	return "", e.checkErr
 }
 
-// SessionHolder finds no process holding the session.
-func (e *switchFakeEngine) SessionHolder(string) (int, bool, error) { return 0, false, nil }
+// SessionHolder finds process 4242 holding the held session, and none holding another.
+func (e *switchFakeEngine) SessionHolder(sessionID string) (int, bool, error) {
+	if e.held == "" || sessionID != e.held {
+		return 0, false, nil
+	}
+	return 4242, true, nil
+}
 
 // limited reports whether turnEnd reads as the usage limit.
 func (e *switchFakeEngine) limited(turnEnd Event) bool {

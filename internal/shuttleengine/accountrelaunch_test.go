@@ -298,9 +298,15 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 		{
 			name: "AResumingRelaunchOfASessionThatGotANewIDKeepsTheEarlierOne", finishes: true,
 			// The launch named session-0, and every event names session-1.
-			setup: func(h *waitRelaunchHarness) { h.run.state.SessionID = "session-0" },
+			setup: func(h *waitRelaunchHarness) {
+				h.run.state.SessionID = "session-0"
+				h.run.spec.TranscriptCopied = true
+			},
 			check: func(t *testing.T, h *waitRelaunchHarness) {
 				h.checkRelaunched(t)
+				if h.record.TranscriptCopied {
+					t.Error("record TranscriptCopied = true; want the relaunch's own check alone to set it")
+				}
 				want := []string{"session-0"}
 				if h.record.SessionID != "session-1" || !slices.Equal(h.record.EarlierSessionIDs, want) {
 					t.Errorf("record = session %q, earlier %v; want session-1 and %v", h.record.SessionID, h.record.EarlierSessionIDs, want)
@@ -340,6 +346,31 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 			check: func(t *testing.T, h *waitRelaunchHarness) {
 				if h.err != nil || h.result.Outcome != OutcomeDied || h.reed.stranded() || len(h.reed.RelaunchStrandCalls) != 0 {
 					t.Errorf("Wait() = outcome %q, error %v, strand left up %v; want died and removed with nothing relaunched", h.result.Outcome, h.err, h.reed.stranded())
+				}
+			},
+		},
+		{
+			name: "ACheckThatCannotRuleOutAHolderEndsTheRunDiedAndRemovesTheStrand", setup: func(h *waitRelaunchHarness) { h.engine.checkWarning = "registry unreadable" },
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeDied || h.reed.stranded() || len(h.reed.RelaunchStrandCalls) != 0 {
+					t.Errorf("Wait() = outcome %q, error %v, strand left up %v; want died and removed with nothing relaunched", h.result.Outcome, h.err, h.reed.stranded())
+				}
+			},
+		},
+		{
+			name: "AHeldNewerIDThanTheResumableOneEndsTheRunDiedAndRemovesTheStrand",
+			// Since the latest launch, only a session start names session-1, so session-0 is the one to resume.
+			events: defaultLimitedEvents + "SESSIONSTART:startup\n", launchOffset: int64(len(defaultLimitedEvents)),
+			setup: func(h *waitRelaunchHarness) {
+				h.run.state.SessionID = "session-0"
+				h.engine.held = "session-1"
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeDied || h.reed.stranded() || len(h.reed.RelaunchStrandCalls) != 0 {
+					t.Errorf("Wait() = outcome %q, error %v, strand left up %v; want died and removed with nothing relaunched", h.result.Outcome, h.err, h.reed.stranded())
+				}
+				if h.engine.checks != 0 {
+					t.Errorf("resume checks = %d; want the held newer session to refuse the resume first", h.engine.checks)
 				}
 			},
 		},

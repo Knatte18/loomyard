@@ -166,6 +166,6 @@ func (r *Runner) sessionMayBeHeld(rs RunState) bool {
 	if !ok || rs.SessionID == "" {
 		return true
 	}
-	_, held, err := finder.SessionHolder(currentSessionID(engine, rs))
+	_, held, err := finder.SessionHolder(readRunSessions(engine, rs).current())
 	return err != nil || held
 }

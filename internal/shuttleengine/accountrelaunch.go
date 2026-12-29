@@ -254,7 +254,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	}
 	spec, copied, err := run.relaunchSpec(launch)
 	if errors.Is(err, ErrNoTranscript) && launch != relaunchFresh {
-		logger.Warn("shuttle: the session's transcript is in no known directory; relaunching it fresh", "strandGUID", run.state.StrandGUID, "sessionID", run.resumableSessionID(), "error", err)
+		logger.Warn("shuttle: the session's transcript is in no known directory; relaunching it fresh", "strandGUID", run.state.StrandGUID, "sessionID", run.sessions().resumable, "error", err)
 		spec, copied, err = run.relaunchSpec(relaunchFresh)
 	}
 	if err != nil {
@@ -266,21 +266,9 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 	}
 
 	eventsOffset := eventsSize(run.state.EventsPath)
-	// Read before the record moves past the events that name these ids.
-	var earlier []string
-	if spec.ResumeSessionID != "" {
-		earlier = run.sessionIDsWithout(launched.SessionID)
-	}
-	stopped, err = run.updateRelaunchRecord(func(rs *RunState) {
-		rs.SessionID, rs.EarlierSessionIDs = launched.SessionID, earlier
-		if spec.ResumeSessionID == "" {
-			rs.SessionStartedAt = ""
-		}
-		rs.PromptLine = launched.PromptLine
-		rs.Started = false
-		rs.RecordsSessionStarts = launched.RecordsSessionStarts
-		rs.TranscriptCopied = copied
-		rs.PromptOffset, rs.LaunchOffset = eventsOffset, eventsOffset
+	stopped, err = run.recordLaunchedSession(launchedSession{
+		launch: launched, resumed: spec.ResumeSessionID != "", transcriptCopied: copied,
+		eventsOffset: eventsOffset, promptOffset: movePromptOffset,
 	})
 	if err != nil {
 		return run.endFailedRelaunch(fmt.Errorf("record the relaunched session in %s: %w", run.runDir, err), startPath)
@@ -336,34 +324,29 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 // A spec with no session to resume runs no check.
 // A continuing relaunch resumes the session under the account the run's own record names.
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
-	spec := run.launchSpec()
+	plan := resumePlan{spec: run.launchSpec()}
+	var err error
 	switch launch {
 	case relaunchContinue:
-		if run.state.SessionID == "" {
-			return Spec{}, false, errors.New("the run records no session to resume")
-		}
-		spec.ResumeSessionID = run.resumableSessionID()
-		spec.ResumeRunDir = run.runDir
-		spec.Prompt = accountSwitchContinueLine
-		spec.SkipSkillLoadTurn = true
-		spec.TranscriptCopied = false
-		if err := checkNewerSessionUnheld(run.engine, run.state, spec.ResumeSessionID); err != nil {
-			return Spec{}, false, err
-		}
+		plan.spec.Prompt = accountSwitchContinueLine
+		plan.spec.SkipSkillLoadTurn = true
+		plan.spec.TranscriptCopied = false
+		plan, err = run.runner.planResume(run.engine, run.state, run.runDir, plan.spec)
 	case relaunchFresh:
-		spec.ResumeSessionID = ""
-		spec.ResumeRunDir = ""
-		spec.SkipSkillLoadTurn = false
-		spec.TranscriptCopied = false
+		plan.spec.ResumeSessionID = ""
+		plan.spec.ResumeRunDir = ""
+		plan.spec.SkipSkillLoadTurn = false
+		plan.spec.TranscriptCopied = false
+	case relaunchRepeat:
+		plan.warning, plan.copied, err = run.runner.checkResume(plan.spec, run.engine)
 	}
-	warning, copied, err := run.runner.checkResume(spec, run.engine)
 	if err != nil {
 		return Spec{}, false, err
 	}
-	if warning != "" {
-		return Spec{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", spec.ResumeSessionID, warning)
+	if plan.warning != "" {
+		return Spec{}, false, fmt.Errorf("a live process holding session %q could not be ruled out: %s", plan.spec.ResumeSessionID, plan.warning)
 	}
-	return spec, copied, nil
+	return plan.spec, plan.copied, nil
 }
 
 // endFailedRelaunch ends a relaunch whose steps failed with cause, as a strand that died.

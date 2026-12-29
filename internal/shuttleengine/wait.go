@@ -1546,7 +1546,7 @@ func (run *Run) finishedDespiteMechanismFailure() (Result, error, bool) {
 // the caller keeps the handles it needs to diagnose, resume, or tear down the run.
 func (run *Run) identity() Result {
 	return Result{
-		SessionID:  run.currentSessionID(),
+		SessionID:  run.sessions().current(),
 		StrandGUID: run.state.StrandGUID,
 		RunDir:     run.runDir,
 		Engine:     run.engineName,
@@ -1733,7 +1733,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	run.logSessionState(true)
 	result := Result{
 		Outcome:       outcome,
-		SessionID:     run.currentSessionID(),
+		SessionID:     run.sessions().current(),
 		StrandGUID:    run.state.StrandGUID,
 		RunDir:        run.runDir,
 		Engine:        run.engineName,
@@ -1780,10 +1780,10 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		logger.Warn("shuttle: stamp the run end failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
 	}
 
-	ids := run.sessionIDs()
-	result.SessionID = lastSessionID(ids)
+	sessions := run.sessions()
+	result.SessionID = sessions.current()
 	if reader, ok := run.engine.(UsageReader); ok {
-		result.Usage = reader.SessionUsage(ids, run.runner.paneCwd)
+		result.Usage = reader.SessionUsage(sessions.ids, run.runner.paneCwd)
 	}
 	// An attached run's spec is rebuilt without its role and model, which its record still holds.
 	role, model := run.spec.Role, run.spec.Model
@@ -1794,7 +1794,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		model = run.state.Model
 	}
 	run.runner.reportSessionEnd(SessionEnd{
-		SessionID: result.SessionID, EarlierSessionIDs: earlierSessionIDs(ids),
+		SessionID: result.SessionID, EarlierSessionIDs: sessions.earlier(),
 		Engine:    result.Engine,
 		Role:      role,
 		Model:     model,

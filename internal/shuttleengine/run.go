@@ -1034,7 +1034,7 @@ func (run *Run) SessionHolder() (pid int, found bool, err error) {
 	if !ok || run.state.SessionID == "" {
 		return 0, false, nil
 	}
-	return finder.SessionHolder(run.currentSessionID())
+	return finder.SessionHolder(run.sessions().current())
 }
 
 // CarriedInstructions returns the operator instructions the run carried over from an unfinished predecessor.

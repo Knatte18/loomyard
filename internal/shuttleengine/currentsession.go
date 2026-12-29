@@ -13,65 +13,94 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
-// currentSessionID returns the id of the session the run of rs has now.
-// It is the newest id the run's events name since its latest launch, else the id the record holds.
-// A run whose launch named no session has none, whatever its events name.
-func currentSessionID(engine Engine, rs RunState) string {
-	return newestSessionID(rs, signalsSinceLaunch(engine, rs))
+// runSessions is the provider sessions of one run, as its record and its events named them when they were read.
+// The events count since the run's latest launch alone.
+// A run whose launch named no session has none, whatever its events name, and the zero value stands for it.
+type runSessions struct {
+	// ids is every id the run has had, each once, and the last one is the session the run has now.
+	// The ids a resuming relaunch kept come first, then the one the record holds, then those the events name.
+	// An id named again takes its latest place.
+	ids []string
+	// turned is ids without the newest ones that show no turn.
+	// The ids the record holds always stay.
+	turned []string
+	// resumable is the session a resume continues:
+	// the newest id a turn end or a file edit names, else the one the record holds.
+	resumable string
 }
 
-// sessionIDs returns the ids of the sessions the run of rs has had, each once.
-// The ids a resuming relaunch kept come first, and the id the record holds follows them.
-// Those the run's events name since its latest launch come after it, in their order.
-// An id named again takes its latest place, so the last id is the session the run has now.
-// A run whose launch named no session has none, whatever its events name.
-func sessionIDs(engine Engine, rs RunState) []string {
+// readRunSessions returns the sessions of the run of rs, whose events engine reads.
+func readRunSessions(engine Engine, rs RunState) runSessions {
 	if rs.SessionID == "" {
-		return nil
+		return runSessions{}
 	}
+	signals := signalsSinceLaunch(engine, rs)
+	recorded := append(slices.Clone(rs.EarlierSessionIDs), rs.SessionID)
 	var ids []string
-	for _, id := range append(slices.Clone(rs.EarlierSessionIDs), rs.SessionID) {
+	for _, id := range recorded {
 		ids = moveToEnd(ids, id)
 	}
-	for _, signal := range signalsSinceLaunch(engine, rs) {
+	for _, signal := range signals {
 		if signal.SessionID != "" {
 			ids = moveToEnd(ids, signal.SessionID)
 		}
 	}
-	return ids
+	// The provider keeps no transcript for a session that never took a turn.
+	// An earlier id of the record may have taken its turns before the signals read here.
+	turned := ids
+	for newest := len(turned) - 1; !slices.Contains(recorded, turned[newest]) && !namedByATurn(signals, turned[newest]); newest-- {
+		turned = turned[:newest]
+	}
+	// An id that a session start alone names cannot be resumed, for the same lack of a transcript.
+	turnProofs := slices.DeleteFunc(signals, func(signal SessionSignal) bool {
+		return signal.Kind != SessionSignalTurnEnd && signal.Kind != SessionSignalAPIErrorTurnEnd && signal.Kind != SessionSignalFileEdit
+	})
+	return runSessions{ids: ids, turned: turned, resumable: newestSessionID(rs, turnProofs)}
+}
+
+// current returns the id of the session the run has now, and "" for a run with none.
+func (s runSessions) current() string {
+	if len(s.ids) == 0 {
+		return ""
+	}
+	return s.ids[len(s.ids)-1]
+}
+
+// earlier returns the ids the run had before the one it has now, oldest first, and nil when there are none.
+func (s runSessions) earlier() []string {
+	if len(s.ids) < 2 {
+		return nil
+	}
+	return s.ids[:len(s.ids)-1]
+}
+
+// without returns every id the run has had but id, oldest first.
+func (s runSessions) without(id string) []string {
+	return slices.DeleteFunc(slices.Clone(s.ids), func(other string) bool { return other == id })
+}
+
+// checkNewerUnheld refuses a resume while a newer session than the resumable one is held or may be held.
+// The refusal of a held one is a *SessionHeldError.
+// It accepts every resume on an engine that names no holder.
+func (s runSessions) checkNewerUnheld(engine Engine) error {
+	finder, finds := engine.(SessionHolderFinder)
+	newest := s.current()
+	if !finds || newest == s.resumable {
+		return nil
+	}
+	pid, held, err := finder.SessionHolder(newest)
+	if err != nil {
+		return fmt.Errorf("look for a process holding session %q: %w", newest, err)
+	}
+	if held {
+		return &SessionHeldError{SessionID: newest, PID: pid, Err: fmt.Errorf("process %d holds session %q, the run's newest; exit that session first, then resume", pid, newest)}
+	}
+	return nil
 }
 
 // moveToEnd returns ids with id as its last element and nowhere else.
 func moveToEnd(ids []string, id string) []string {
 	return append(slices.DeleteFunc(ids, func(other string) bool { return other == id }), id)
-}
-
-// lastSessionID returns the last id of ids, the session a run has now, and "" when ids is empty.
-func lastSessionID(ids []string) string {
-	if len(ids) == 0 {
-		return ""
-	}
-	return ids[len(ids)-1]
-}
-
-// earlierSessionIDs returns ids without its last one, the session a run has now, and nil when that leaves none.
-func earlierSessionIDs(ids []string) []string {
-	if len(ids) < 2 {
-		return nil
-	}
-	return ids[:len(ids)-1]
-}
-
-// resumableSessionID returns the id of the session a resume of the run of rs continues.
-// It is the newest id a turn end or a file edit names since the run's latest launch, else the id the record holds.
-// A run whose launch named no session has none, whatever its events name.
-func resumableSessionID(engine Engine, rs RunState) string {
-	// The provider keeps no transcript for a session that never took a turn.
-	// An id that a session start alone names therefore cannot be resumed.
-	turnProofs := slices.DeleteFunc(signalsSinceLaunch(engine, rs), func(signal SessionSignal) bool {
-		return signal.Kind != SessionSignalTurnEnd && signal.Kind != SessionSignalAPIErrorTurnEnd && signal.Kind != SessionSignalFileEdit
-	})
-	return newestSessionID(rs, turnProofs)
 }
 
 // signalsSinceLaunch returns the session signals of the run of rs since its latest launch.
@@ -92,53 +121,9 @@ func signalsSinceLaunch(engine Engine, rs RunState) []SessionSignal {
 	return signals
 }
 
-// checkNewerSessionUnheld refuses a resume of resumed when a newer session of the run of rs is held or may be held.
-// The refusal of a held one is a *SessionHeldError.
-// It accepts every resume on an engine that names no holder.
-func checkNewerSessionUnheld(engine Engine, rs RunState, resumed string) error {
-	finder, finds := engine.(SessionHolderFinder)
-	newest := currentSessionID(engine, rs)
-	if !finds || newest == resumed {
-		return nil
-	}
-	pid, held, err := finder.SessionHolder(newest)
-	if err != nil {
-		return fmt.Errorf("look for a process holding session %q: %w", newest, err)
-	}
-	if held {
-		return &SessionHeldError{SessionID: newest, PID: pid, Err: fmt.Errorf("process %d holds session %q, the run's newest; exit that session first, then resume", pid, newest)}
-	}
-	return nil
-}
-
-// currentSessionID returns the id of the session the run has now, empty for a run whose launch named none.
-func (run *Run) currentSessionID() string {
-	return currentSessionID(run.engine, run.state)
-}
-
-// sessionIDs returns the ids of the sessions the run has had, the one it has now last.
-// A run whose launch named no session has none.
-func (run *Run) sessionIDs() []string {
-	return sessionIDs(run.engine, run.state)
-}
-
-// sessionIDsWithout returns the ids of the sessions the run has had, leaving out id.
-func (run *Run) sessionIDsWithout(id string) []string {
-	return slices.DeleteFunc(run.sessionIDs(), func(other string) bool { return other == id })
-}
-
-// turnedSessionIDs returns the ids of the sessions the run has had, without the newest ones that show no turn.
-// The ids the record holds always stay, and so does the only id left.
-func (run *Run) turnedSessionIDs() []string {
-	ids := run.sessionIDs()
-	signals := signalsSinceLaunch(run.engine, run.state)
-	// The provider keeps no transcript for a session that never took a turn.
-	// An earlier id of the record may have taken its turns before the signals read here.
-	recorded := append(slices.Clone(run.state.EarlierSessionIDs), run.state.SessionID)
-	for len(ids) > 1 && !slices.Contains(recorded, lastSessionID(ids)) && !namedByATurn(signals, lastSessionID(ids)) {
-		ids = ids[:len(ids)-1]
-	}
-	return ids
+// sessions returns the sessions the run has had, read anew at each call.
+func (run *Run) sessions() runSessions {
+	return readRunSessions(run.engine, run.state)
 }
 
 // namedByATurn reports whether signals name id in anything but a session start, a session end or an idle notice.
@@ -147,12 +132,6 @@ func namedByATurn(signals []SessionSignal, id string) bool {
 		return signal.SessionID == id && signal.Kind != SessionSignalSessionStart &&
 			signal.Kind != SessionSignalSessionEnd && signal.Kind != SessionSignalIdleNotice
 	})
-}
-
-// resumableSessionID returns the id of the session a resume of the run continues.
-// A run whose launch named no session has none.
-func (run *Run) resumableSessionID() string {
-	return resumableSessionID(run.engine, run.state)
 }
 
 // CurrentSessionRevival returns a rewrite of a strand's stored line that names the session a resume of its run continues.
@@ -196,7 +175,7 @@ func strandSessionID(load func() (Config, EngineSet, error), anchorPath string, 
 	if err != nil {
 		return "", err
 	}
-	current := resumableSessionID(engine, rs)
+	current := readRunSessions(engine, rs).resumable
 	if current == "" {
 		return strand.SessionID, nil
 	}

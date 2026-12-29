@@ -84,7 +84,7 @@ func (r *Runner) AwaitForks(ctx context.Context, guid string, cap time.Duration)
 	if !ok {
 		return nil, false, fmt.Errorf("shuttle: engine %q does not implement the OutstandingForkReader capability, so a session cannot wait on its forks", name)
 	}
-	sessionID := currentSessionID(engine, state)
+	sessionID := readRunSessions(engine, state).current()
 	outstanding, ready, err := awaitForks(ctx, r.clock, func() ([]BackgroundTask, error) {
 		return reader.OutstandingForks(sessionID, r.paneCwd)
 	}, cap)

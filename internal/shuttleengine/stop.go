@@ -281,10 +281,10 @@ func (r *Runner) reportRecordedSession(rs RunState, outcome Outcome) {
 	if err != nil {
 		engineName = rs.Engine
 	} else {
-		ids := sessionIDs(engine, rs)
-		sessionID, earlier = lastSessionID(ids), earlierSessionIDs(ids)
+		sessions := readRunSessions(engine, rs)
+		sessionID, earlier = sessions.current(), sessions.earlier()
 		if reader, ok := engine.(UsageReader); ok {
-			usage = reader.SessionUsage(ids, r.paneCwd)
+			usage = reader.SessionUsage(sessions.ids, r.paneCwd)
 		}
 	}
 	r.reportSessionEnd(SessionEnd{

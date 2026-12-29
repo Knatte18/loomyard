@@ -6,11 +6,13 @@ package shuttleengine
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -396,6 +398,16 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 		saveFails    bool
 		neverReady   bool
 		stopped      bool
+		// events is the run's events file, on an engine that reads session signals; empty for one plain turn end.
+		events string
+		// heldSessions names the process holding each held session.
+		heldSessions map[string]int
+		// specCopied is the TranscriptCopied of the spec the run was started with.
+		specCopied bool
+		// wantSession is the session that is resumed, session-1 when empty.
+		wantSession string
+		// wantEarlier is the earlier ids the record keeps.
+		wantEarlier []string
 		// oldStrand is the strand reed reports for the run's strand; the zero value is an untracked strand.
 		oldStrand reedengine.StrandStatus
 		// wantEndedEarly is a text the gate's EndedEarly holds; empty when the session resumes.
@@ -410,7 +422,16 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			wantRemoved: []string{"strand-1"},
 		},
 		{name: "a cleared pane binding resumes", resumable: true, oldStrand: reedengine.StrandStatus{GUID: "strand-1"}},
+		{
+			name: "the newest id with a turn is resumed and the record keeps the others", resumable: true, specCopied: true,
+			events: "STOP:turn1|session-2\nSESSION_START|session-3\n", wantSession: "session-2", wantEarlier: []string{"session-1", "session-3"},
+		},
 		{name: "a live holder keeps the session", resumable: true, holder: 4242, wantEndedEarly: "process 4242 still holds session"},
+		{
+			name: "a live holder of a newer id than the resumable one keeps the session", resumable: true,
+			events: "STOP:turn1\nSESSION_START|session-3\n", heldSessions: map[string]int{"session-3": 4242},
+			wantEndedEarly: `process 4242 still holds session "session-3"`,
+		},
 		{name: "an engine that cannot name a holder", wantEndedEarly: "cannot name the process holding a session"},
 		{name: "a failing holder lookup", resumable: true, holderErr: errors.New("registry unreadable"), wantEndedEarly: "registry unreadable"},
 		{name: "a refused resume check", resumable: true, checkErr: errors.New("transcript missing"), wantEndedEarly: "transcript missing"},
@@ -439,7 +460,8 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			eventsPath := filepath.Join(runDir, eventsFileName)
 			outputFile := filepath.Join(runDir, "out.md")
 			touchOutputFile(t, outputFile)
-			events := "STOP:turn1\n"
+			wantSession := cmp.Or(tt.wantSession, "session-1")
+			events := cmp.Or(tt.events, "STOP:turn1\n")
 			if tt.neverReady {
 				// The first session's session start and turn start, which the resumed strand's startup must not read as its own.
 				events = "SESSION_START\nTURN_START\nSTOP:turn1\n"
@@ -464,7 +486,7 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 				AddStrandErr:    tt.addStrandErr,
 			}
 			fake := readyAgentEngine()
-			fake.PrepareLaunch = Launch{SessionID: "session-1", RecordsSessionStarts: tt.neverReady}
+			fake.PrepareLaunch = Launch{SessionID: wantSession, RecordsSessionStarts: tt.neverReady}
 			fake.PrepareErr = tt.prepareErr
 			if tt.neverReady {
 				fake.StartupScript = []StartupState{StartupPending}
@@ -502,9 +524,9 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			}
 			var engine Engine = fake
 			if tt.resumable {
-				resumable := &resumableFakeEngine{fakeEngine: fake, holder: tt.holder, holderErr: tt.holderErr, checkWarning: tt.checkWarning, checkErr: tt.checkErr}
+				resumable := &resumableFakeEngine{fakeEngine: fake, holder: tt.holder, heldSessions: tt.heldSessions, holderErr: tt.holderErr, checkWarning: tt.checkWarning, checkErr: tt.checkErr}
 				engine = resumable
-				if tt.neverReady {
+				if tt.neverReady || tt.events != "" {
 					engine = &signalingFakeEngine{resumable}
 				}
 			}
@@ -516,7 +538,7 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 				func() { appendEventsLine(t, eventsPath, "STOP:turn2") },
 			}}
 			skills := []string{"scribe:prose", "scribe:testing"}
-			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour, KeepPane: true, Skills: skills},
+			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour, KeepPane: true, Skills: skills, TranscriptCopied: tt.specCopied},
 				withRunDir(runDir),
 				withRunState(RunState{RunID: "run-1", StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
 				withRunClock(mc, mc.Now().Add(time.Hour)),
@@ -607,17 +629,17 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			if !result.Gate.Passed || result.Gate.Attempts != 1 {
 				t.Errorf("Gate = %+v, want a passed verdict after one attempt", result.Gate)
 			}
-			if len(reed.AddStrandCalls) != 1 || reed.AddStrandCalls[0].DoneWhen != nil || reed.AddStrandCalls[0].SessionID != "session-1" {
-				t.Errorf("AddStrand calls = %+v, want one for session-1 with no done-when list", reed.AddStrandCalls)
+			if len(reed.AddStrandCalls) != 1 || reed.AddStrandCalls[0].DoneWhen != nil || reed.AddStrandCalls[0].SessionID != wantSession {
+				t.Errorf("AddStrand calls = %+v, want one for %s with no done-when list", reed.AddStrandCalls, wantSession)
 			}
 			if len(fake.PrepareCalls) != 1 {
 				t.Fatalf("Prepare calls = %d, want 1", len(fake.PrepareCalls))
 			}
 			prepared := fake.PrepareCalls[0]
-			if prepared.RunDir != runDir || prepared.Spec.ResumeSessionID != "session-1" || prepared.Spec.Prompt != gateRepromptText(findingsPath) ||
-				!reflect.DeepEqual(prepared.Spec.Skills, skills) || !prepared.Spec.SkipSkillLoadTurn {
-				t.Errorf("Prepare(%q, spec) resumes %q with prompt %q, skills %v, skip skill-load turn %t; want %q, session-1, the re-prompt, %v and the skip",
-					prepared.RunDir, prepared.Spec.ResumeSessionID, prepared.Spec.Prompt, prepared.Spec.Skills, prepared.Spec.SkipSkillLoadTurn, runDir, skills)
+			if prepared.RunDir != runDir || prepared.Spec.ResumeSessionID != wantSession || prepared.Spec.ResumeRunDir != runDir ||
+				prepared.Spec.Prompt != gateRepromptText(findingsPath) || !reflect.DeepEqual(prepared.Spec.Skills, skills) || !prepared.Spec.SkipSkillLoadTurn {
+				t.Errorf("Prepare(%q, spec) resumes %q from %q with prompt %q, skills %v, skip skill-load turn %t; want %s resumed from %q with the re-prompt, %v and the skip",
+					prepared.RunDir, prepared.Spec.ResumeSessionID, prepared.Spec.ResumeRunDir, prepared.Spec.Prompt, prepared.Spec.Skills, prepared.Spec.SkipSkillLoadTurn, wantSession, runDir, skills)
 			}
 			record, _, err := loadRunState(runDir)
 			if err != nil {
@@ -625,6 +647,13 @@ func TestGate_RepromptToGoneStrand(t *testing.T) {
 			}
 			if record.StrandGUID != "strand-2" || record.StrandName != "writer-2" || !record.Started {
 				t.Errorf("record names strand %q (%q), started %t; want strand-2 (writer-2), started", record.StrandGUID, record.StrandName, record.Started)
+			}
+			if record.SessionID != wantSession || !slices.Equal(record.EarlierSessionIDs, tt.wantEarlier) || record.TranscriptCopied != tt.specCopied {
+				t.Errorf("record = session %q, earlier %v, copied %t; want %s, %v, %t",
+					record.SessionID, record.EarlierSessionIDs, record.TranscriptCopied, wantSession, tt.wantEarlier, tt.specCopied)
+			}
+			if record.PromptOffset != 0 || record.LaunchOffset != int64(len(events)) {
+				t.Errorf("record offsets = prompt %d, launch %d; want the prompt's unchanged at 0 and the launch's at %d", record.PromptOffset, record.LaunchOffset, len(events))
 			}
 		})
 	}

@@ -139,24 +139,49 @@ func TestRunnerStart_Resume_CarriesTheTranscriptFirst(t *testing.T) {
 
 func TestRunnerStart_Resume_RefusalLeavesNoRunDirOrStrand(t *testing.T) {
 	tiergate.Require(t, 0)
-	reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
-	engine := newResumeTestEngine()
-	engine.Err = errors.New("session is gone")
-	fx := newFixture(t, reed, engine, withConfig(fastConfig))
-	runner, anchorPath := fx.Runner, fx.Anchor
+	t.Parallel()
+	const newer = "66666666-7777-8888-9999-000000000000"
+	tests := []struct {
+		name     string
+		checkErr error
+		// heldNewer has the resumed run's record name the spec's session, and a live process hold a newer one of that run.
+		heldNewer bool
+		wantErr   string
+	}{
+		{name: "TheCheckRefuses", checkErr: errors.New("session is gone"), wantErr: "shuttle: resume check: session is gone"},
+		{name: "AProcessHoldsANewerSessionOfTheRun", heldNewer: true, wantErr: `shuttle: resume check: process 4242 holds session "` + newer + `"`},
+	}
+	for _, tt := range tests {
+		reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
+		resumer := newResumeTestEngine()
+		resumer.Err = tt.checkErr
+		fx := newFixture(t, reed, &heldSessionEngine{resumeSignalsEngine: &resumeSignalsEngine{resumer}, held: newer}, withConfig(fastConfig))
+		spec := resumeSpec()
+		var wantRunDirs []string
+		if tt.heldNewer {
+			seedPredecessor(t, fx, RunState{RunID: "run-old", SessionID: spec.ResumeSessionID}, "SESSION@2026-11-23T08:10:00Z|"+newer+"\n")
+			spec.ResumeRunDir = filepath.Join(fx.RunRoot, "run-old")
+			wantRunDirs = []string{spec.ResumeRunDir}
+		}
 
-	_, err := runner.Start(resumeSpec())
-	if err == nil || !strings.Contains(err.Error(), "shuttle: resume check: session is gone") {
-		t.Fatalf("Start() error = %v, want it wrapped as \"shuttle: resume check: session is gone\"", err)
-	}
-	if len(reed.AddStrandCalls) != 0 {
-		t.Errorf("AddStrand calls = %d, want 0", len(reed.AddStrandCalls))
-	}
-	if len(engine.PrepareCalls) != 0 {
-		t.Errorf("Prepare calls = %d, want 0", len(engine.PrepareCalls))
-	}
-	if _, statErr := os.Stat(runDirRoot(runner.cfg, anchorPath)); !os.IsNotExist(statErr) {
-		t.Errorf("run directory root stat error = %v, want it absent", statErr)
+		_, err := fx.Runner.Start(spec)
+		if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+			t.Errorf("%s: Start() error = %v; want one containing %q", tt.name, err, tt.wantErr)
+		}
+		var held *SessionHeldError
+		if errors.As(err, &held) != tt.heldNewer {
+			t.Errorf("%s: Start() error is a *SessionHeldError = %v; want %v", tt.name, !tt.heldNewer, tt.heldNewer)
+		}
+		if len(reed.AddStrandCalls) != 0 || len(resumer.PrepareCalls) != 0 {
+			t.Errorf("%s: AddStrand calls = %d, Prepare calls = %d; want none", tt.name, len(reed.AddStrandCalls), len(resumer.PrepareCalls))
+		}
+		root := runDirRoot(fx.Runner.cfg, fx.Anchor)
+		if got := runDirsUnder(t, root); !slices.Equal(got, wantRunDirs) {
+			t.Errorf("%s: run directories = %q; want %q", tt.name, got, wantRunDirs)
+		}
+		if _, statErr := os.Stat(root); !tt.heldNewer && !os.IsNotExist(statErr) {
+			t.Errorf("%s: run directory root stat error = %v; want it absent", tt.name, statErr)
+		}
 	}
 }
 
