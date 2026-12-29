@@ -1537,6 +1537,8 @@ type tidyShuttleFake struct {
 	usageWaitErr error
 	// reading is what every agent's line reads as: the zero value is a held session with its line never started.
 	reading AgentLineReading
+	// onStart and onStop, when set, run after each start and each stop has been recorded.
+	onStart, onStop func()
 }
 
 // LineUndelivered returns reading for every strand.
@@ -1563,12 +1565,18 @@ func (f *tidyShuttleFake) EngineName(choice shuttleengine.ModelChoice) (string, 
 // Start records spec and returns a strand guid numbered by the start.
 func (f *tidyShuttleFake) Start(spec shuttleengine.Spec) (string, error) {
 	f.started = append(f.started, spec)
+	if f.onStart != nil {
+		f.onStart()
+	}
 	return "strand-" + string(rune('0'+len(f.started))), nil
 }
 
 // StopStrand records guid and returns stopErr.
 func (f *tidyShuttleFake) StopStrand(guid string) error {
 	f.stopped = append(f.stopped, guid)
+	if f.onStop != nil {
+		f.onStop()
+	}
 	return f.stopErr
 }
 
@@ -2118,19 +2126,6 @@ func fakeBeamDescribeDeps(shuttle AgentShuttle) BeamDescribeDeps {
 		Findings: func(string) ([]string, error) { return nil, nil },
 		Record:   func(context.Context, string) (bool, error) { return true, nil },
 	}
-}
-
-// startHookShuttle is a shuttle fake that runs after after each start has been recorded.
-type startHookShuttle struct {
-	*tidyShuttleFake
-	after func()
-}
-
-// Start starts the agent of spec and then runs after.
-func (s *startHookShuttle) Start(spec shuttleengine.Spec) (string, error) {
-	guid, err := s.tidyShuttleFake.Start(spec)
-	s.after()
-	return guid, err
 }
 
 // newDescribeHarness returns a harness for the dobby of beam b at 2026-11-22 12:00 UTC,

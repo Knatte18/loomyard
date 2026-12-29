@@ -166,7 +166,7 @@ func (d *daemon) settleReflection(now time.Time, record FrictionReflection) erro
 	}
 	deadline := record.Deadline
 	if record.StrandGUID != "" {
-		deadline = d.agentDeadline(d.deps.FrictionReflect.Shuttle, record.StrandGUID, deadline, now)
+		deadline = d.reflectionLife(record.StrandGUID).deadline(deadline, now)
 	}
 	if now.Before(deadline) {
 		d.busy = true
@@ -181,15 +181,15 @@ func (d *daemon) settleReflection(now time.Time, record FrictionReflection) erro
 // restartUndeliveredReflection ends the agent guid when its line never reached its session.
 // It clears the record, keeps every note and counts no failed attempt, so another agent is due at once.
 func (d *daemon) restartUndeliveredReflection(now time.Time, guid string) error {
-	agent := lineAgent{shuttle: d.deps.FrictionReflect.Shuttle, guid: guid, name: "friction reflection agent " + guid}
-	if !d.lineLost(now, &d.reflectionLine, agent) {
+	agent := d.reflectionLife(guid)
+	if !agent.lineLost(now, &d.reflectionLine) {
 		return nil
 	}
 	if err := d.clearReflection(); err != nil {
 		return err
 	}
-	d.stopReflectionStrand(guid)
-	d.noteLineRestart(now, &d.reflectionLine, agent.name)
+	agent.stop()
+	agent.noteLineRestart(now, &d.reflectionLine)
 	return nil
 }
 
@@ -353,21 +353,28 @@ func (d *daemon) prepareReflection(now time.Time) (*pendingReflection, error) {
 
 // startReflectionAgent starts the agent of pending and adds its strand to the record.
 func (d *daemon) startReflectionAgent(now time.Time, pending pendingReflection) error {
-	guid, err := d.deps.FrictionReflect.Shuttle.Start(pending.spec)
-	if err != nil {
-		return fmt.Errorf("start the friction reflection agent: %w", err)
-	}
-	err = state.UpdateJSON(d.geom.FrictionReflectRecord, lockPath(d.geom.FrictionReflectRecord), func(current FrictionReflection, _ bool) (FrictionReflection, error) {
-		if current.AttemptDir != pending.record.AttemptDir {
-			return current, errReflectionReplaced
+	launch := func() (string, error) {
+		guid, err := d.deps.FrictionReflect.Shuttle.Start(pending.spec)
+		if err != nil {
+			return "", fmt.Errorf("start the friction reflection agent: %w", err)
 		}
-		current.StrandGUID = guid
-		return current, nil
-	})
-	if err != nil {
-		// Stopped so that no unrecorded agent keeps running.
-		d.stopReflectionStrand(guid)
-		return fmt.Errorf("record the friction reflection agent's strand: %w", err)
+		return guid, nil
+	}
+	record := func(guid string) error {
+		err := state.UpdateJSON(d.geom.FrictionReflectRecord, lockPath(d.geom.FrictionReflectRecord), func(current FrictionReflection, _ bool) (FrictionReflection, error) {
+			if current.AttemptDir != pending.record.AttemptDir {
+				return current, errReflectionReplaced
+			}
+			current.StrandGUID = guid
+			return current, nil
+		})
+		if err != nil {
+			return fmt.Errorf("record the friction reflection agent's strand: %w", err)
+		}
+		return nil
+	}
+	if err := d.reflectionLife("").start(launch, record); err != nil {
+		return err
 	}
 	d.busy = true
 	logger.Info("dobbyengine: the friction reflection agent started", "worktree", d.geom.WorktreeName, "notes", len(pending.record.Notes), "report", pending.record.ReportPath)
@@ -391,14 +398,18 @@ func (d *daemon) clearReflection() error {
 	return state.WriteJSON(d.geom.FrictionReflectRecord, lockPath(d.geom.FrictionReflectRecord), FrictionReflection{})
 }
 
-// stopReflectionStrand ends the reflection agent's strand when one is recorded;
-// a failure is logged, since the agent ends on its own at its timeout.
-func (d *daemon) stopReflectionStrand(guid string) {
-	if guid == "" {
-		return
+// reflectionLife returns the life of the reflection agent of strand guid, which is empty before its start.
+func (d *daemon) reflectionLife(guid string) agentLife {
+	return agentLife{
+		d: d, shuttle: d.deps.FrictionReflect.Shuttle, guid: guid,
+		title: "the friction reflection agent", name: "friction reflection agent " + guid,
 	}
-	if err := d.deps.FrictionReflect.Shuttle.StopStrand(guid); err != nil {
-		logger.Warn("dobbyengine: the friction reflection agent's strand did not stop", "worktree", d.geom.WorktreeName, "strand", guid, "error", err)
+}
+
+// stopReflectionStrand ends the reflection agent's strand when one is recorded.
+func (d *daemon) stopReflectionStrand(guid string) {
+	if guid != "" {
+		d.reflectionLife(guid).stop()
 	}
 }
 

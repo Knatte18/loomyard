@@ -332,23 +332,28 @@ func (d *daemon) startPiecer(now time.Time, stop piecerStop) error {
 	if err != nil {
 		return err
 	}
-	guid, strand, err := seams.Shuttle.StartNamed(PiecerSpec(prompt, verdictPath, engine, choice, timeout))
-	if err != nil {
-		return fmt.Errorf("start the piecer: %w", err)
-	}
 	piecer := PiecerState{
 		Slug: stop.slug, Key: stop.key, Class: stop.class, Line: stop.line, Place: placeOf(stop.child), Verbs: names,
-		StrandGUID: guid, Strand: strand, Dir: dir, Deadline: now.Add(timeout),
+		Dir: dir, Deadline: now.Add(timeout),
 	}
-	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Piecers = append(slices.DeleteFunc(s.Piecers, piecer.sameStop), piecer)
-		return nil
-	})
-	if err != nil {
-		d.stopPiecerStrand(guid)
+	launch := func() (string, error) {
+		var err error
+		piecer.StrandGUID, piecer.Strand, err = seams.Shuttle.StartNamed(PiecerSpec(prompt, verdictPath, engine, choice, timeout))
+		if err != nil {
+			return "", fmt.Errorf("start the piecer: %w", err)
+		}
+		return piecer.StrandGUID, nil
+	}
+	record := func(string) error {
+		return UpdateState(d.geom.StatePath, func(s *State) error {
+			s.Piecers = append(slices.DeleteFunc(s.Piecers, piecer.sameStop), piecer)
+			return nil
+		})
+	}
+	if err := d.piecerLife(piecer).start(launch, record); err != nil {
 		return err
 	}
-	logger.Info("dobbyengine: a piecer started", "worktree", d.geom.WorktreeName, "slug", stop.slug, "key", stop.key, "strand", guid)
+	logger.Info("dobbyengine: a piecer started", "worktree", d.geom.WorktreeName, "slug", stop.slug, "key", stop.key, "strand", piecer.StrandGUID)
 	d.logLine(now, fmt.Sprintf("piecer started for %s %s %s", stop.slug, stop.class, stop.key))
 	return nil
 }
@@ -410,27 +415,28 @@ func (d *daemon) settlePiecer(ctx context.Context, now time.Time, piecer PiecerS
 		}
 		return
 	}
+	agent := d.piecerLife(piecer)
 	verdict, written, err := readPiecerVerdict(filepath.Join(piecer.Dir, piecerVerdictFile), piecer.Verbs)
 	switch {
 	case written && err == nil && verdict.Verdict == piecerSettled:
-		d.stopPiecerStrand(piecer.StrandGUID)
+		agent.stop()
 		if d.dropPiecer(piecer) != nil {
 			return
 		}
 		d.recordPiecerSettle(ctx, piecer, verdict)
 		d.logLine(now, fmt.Sprintf("piecer settled %s %s with %s: %s", piecer.Slug, piecer.Key, verdict.Verb, oneLine(verdict.Why)))
 	case written && err == nil:
-		d.stopPiecerStrand(piecer.StrandGUID)
+		agent.stop()
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer escalated: "+verdict.Question)
-	case now.Before(d.agentDeadline(d.deps.Piecer.Shuttle, piecer.StrandGUID, piecer.Deadline, now)):
+	case now.Before(agent.deadline(piecer.Deadline, now)):
 		if !written {
 			d.restartUndeliveredPiecer(ctx, now, piecer)
 		}
 	case written:
-		d.stopPiecerStrand(piecer.StrandGUID)
+		agent.stop()
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer's verdict does not read: "+err.Error())
 	default:
-		d.stopPiecerStrand(piecer.StrandGUID)
+		agent.stop()
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer wrote no verdict by its deadline")
 	}
 }
@@ -439,16 +445,16 @@ func (d *daemon) settlePiecer(ctx context.Context, now time.Time, piecer PiecerS
 // A stop whose run has moved on is dropped instead, and one whose new piecer does not start goes on to the orch.
 // While the run's child does not read, the piecer stands.
 func (d *daemon) restartUndeliveredPiecer(ctx context.Context, now time.Time, piecer PiecerState) {
-	agent := lineAgent{shuttle: d.deps.Piecer.Shuttle, guid: piecer.StrandGUID, name: "piecer " + piecer.Strand}
+	agent := d.piecerLife(piecer)
 	watch := watchOf(&d.piecerLines, piecer.lineKey())
-	if !d.lineLost(now, watch, agent) {
+	if !agent.lineLost(now, watch) {
 		return
 	}
 	child, found, err := d.deps.RunNotices.ReadChild(piecer.Slug)
 	if err != nil {
 		return
 	}
-	d.stopPiecerStrand(piecer.StrandGUID)
+	agent.stop()
 	if !found || placeOf(child) != piecer.Place {
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer never took its line")
 		return
@@ -458,7 +464,7 @@ func (d *daemon) restartUndeliveredPiecer(ctx context.Context, now time.Time, pi
 		d.handOnPiecerStop(ctx, now, piecer, "the piecer never took its line and no other started: "+err.Error())
 		return
 	}
-	d.noteLineRestart(now, watch, agent.name)
+	agent.noteLineRestart(now, watch)
 }
 
 // readPiecerVerdict reads the verdict at path and reports whether it is written.
@@ -699,9 +705,7 @@ func (d *daemon) dropPiecer(piecer PiecerState) error {
 	return nil
 }
 
-// stopPiecerStrand ends a piecer's strand; a failure is logged, since the piecer ends on its own at its timeout.
-func (d *daemon) stopPiecerStrand(guid string) {
-	if err := d.deps.Piecer.Shuttle.StopStrand(guid); err != nil {
-		logger.Warn("dobbyengine: a piecer's strand did not stop", "worktree", d.geom.WorktreeName, "strand", guid, "error", err)
-	}
+// piecerLife returns the life of piecer's agent, whose strand is empty before its start.
+func (d *daemon) piecerLife(piecer PiecerState) agentLife {
+	return agentLife{d: d, shuttle: d.deps.Piecer.Shuttle, guid: piecer.StrandGUID, title: "a piecer", name: "piecer " + piecer.Strand}
 }

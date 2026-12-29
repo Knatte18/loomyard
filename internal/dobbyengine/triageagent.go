@@ -149,7 +149,7 @@ func (d *daemon) concludeTriageAgent(ctx context.Context, now time.Time) {
 	unreadable := err != nil
 	var deadline time.Time
 	if !written || unreadable {
-		deadline = d.agentDeadline(d.deps.Triage.Agent.Shuttle, agent.StrandGUID, agent.Deadline, now)
+		deadline = d.triageLife(agent).deadline(agent.Deadline, now)
 	}
 	switch judgeTriageAgent(report, written, unreadable, now, deadline) {
 	case triageVerdictSettle:
@@ -183,15 +183,17 @@ func (d *daemon) restartUndeliveredTriageAgent(now time.Time, agent triageagent.
 		d.finishUndeliveredRestart(now, agent)
 		return
 	}
-	watched := lineAgent{shuttle: d.deps.Triage.Agent.Shuttle, guid: agent.StrandGUID, name: triageAgentName(agent)}
-	if d.lineLost(now, &d.triageLine, watched) && d.endTriageAgent(agent) {
+	if d.triageLife(agent).lineLost(now, &d.triageLine) && d.endTriageAgent(agent) {
 		d.finishUndeliveredRestart(now, agent)
 	}
 }
 
-// triageAgentName returns what the log calls agent.
-func triageAgentName(agent triageagent.Record) string {
-	return "triage agent " + agent.Strand
+// triageLife returns the life of the triage agent of record.
+func (d *daemon) triageLife(record triageagent.Record) agentLife {
+	return agentLife{
+		d: d, shuttle: d.deps.Triage.Agent.Shuttle, guid: record.StrandGUID,
+		title: "a triage agent", name: "triage agent " + record.Strand,
+	}
 }
 
 // finishUndeliveredRestart removes the record of agent, whose strand is stopped, and owes the line of a triage agent.
@@ -209,7 +211,7 @@ func (d *daemon) finishUndeliveredRestart(now time.Time, agent triageagent.Recor
 		return
 	}
 	stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "", nil)
-	d.noteLineRestart(now, &d.triageLine, triageAgentName(agent))
+	d.triageLife(agent).noteLineRestart(now, &d.triageLine)
 }
 
 // readTriageAgentReport reads the report at path and reports whether it is written.
@@ -550,16 +552,13 @@ func markSwept(memory *TriageState, slugs []string, at time.Time) {
 // endTriageAgent marks the triage record of agent ended, so the board refuses any later write of the strand.
 // It then stops the strand.
 // It reports whether the record was marked; a failure is logged once per episode and the next tick tries again.
-// A strand that does not stop is logged, since it ends on its own at its timeout.
 func (d *daemon) endTriageAgent(agent triageagent.Record) bool {
 	err := triageagent.Update(d.geom.TriageRecord, agent.StrandGUID, func(record *triageagent.Record) { record.Ended = true })
 	if err != nil {
 		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "mark the triage agent ended", err)
 		return false
 	}
-	if err := d.deps.Triage.Agent.Shuttle.StopStrand(agent.StrandGUID); err != nil {
-		logger.Warn("dobbyengine: a triage agent's strand did not stop", "worktree", d.geom.WorktreeName, "strand", agent.StrandGUID, "error", err)
-	}
+	d.triageLife(agent).stop()
 	return true
 }
 

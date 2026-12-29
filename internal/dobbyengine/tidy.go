@@ -38,40 +38,6 @@ const (
 	tidyNoUpkeepStencilName = "beam-fragment-board-tidy-no-upkeep"
 )
 
-// AgentShuttle starts and stops dobby's agents and names their engine.
-// It also reports their waits at usage limits and whether they took their start line.
-type AgentShuttle interface {
-	// EngineName names the engine a launch with choice resolves to, which the prompt is rendered for.
-	EngineName(choice shuttleengine.ModelChoice) (string, error)
-	// Start launches spec in a fresh window and returns the new strand's GUID once the agent is running.
-	Start(spec shuttleengine.Spec) (strandGUID string, err error)
-	// StopStrand ends the strand guid names.
-	StopStrand(guid string) error
-	// UsageLimitWaitWithin reports how long the run of strand guid waited at usage limits inside the window from to.
-	UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error)
-	// LineUndelivered reads whether the start line of strand guid has started a turn, and else whether its session is idle.
-	LineUndelivered(guid string) (AgentLineReading, error)
-}
-
-// NamedAgentShuttle starts and stops the agents whose records carry their strand's full agent name.
-// That name is the one to compare with the name of a session acting under such a record.
-type NamedAgentShuttle interface {
-	AgentShuttle
-	// StartNamed launches spec in a fresh window and returns the new strand's GUID and full agent name once the agent runs.
-	StartNamed(spec shuttleengine.Spec) (guid, name string, err error)
-}
-
-// agentDeadline returns deadline moved later by every wait at a usage limit the agent of strand guid recorded up to now.
-// A wait that cannot be read counts as none, and the read is logged.
-func (d *daemon) agentDeadline(shuttle AgentShuttle, guid string, deadline, now time.Time) time.Time {
-	waited, err := shuttle.UsageLimitWaitWithin(guid, time.Time{}, now)
-	if err != nil {
-		logger.Info("dobbyengine: an agent's usage-limit wait is unreadable; its deadline stands", "worktree", d.geom.WorktreeName, "strand", guid, "error", err)
-		return deadline
-	}
-	return deadline.Add(waited)
-}
-
 // TidyPromptInput carries what the board-tidy stencil's markers are filled from.
 type TidyPromptInput struct {
 	// Landed holds the slugs landed since the last tidy.
@@ -336,19 +302,23 @@ func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string, list tidy
 		return err
 	}
 	timeout := time.Duration(cfg.BoardTidyTimeoutMin) * time.Minute
-	guid, err := d.deps.TidyShuttle.Start(TidySpec(prompt, reportPath, engine, d.deps.TidyModel, timeout))
-	if err != nil {
-		return fmt.Errorf("start the board-tidy agent: %w", err)
-	}
-	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Tidy = &TidyState{StrandGUID: guid, ReportPath: reportPath, Deadline: now.Add(timeout), Waits: len(list.waits)}
-		if list.memory != nil {
-			s.TidyWaits = list.memory
+	launch := func() (string, error) {
+		guid, err := d.deps.TidyShuttle.Start(TidySpec(prompt, reportPath, engine, d.deps.TidyModel, timeout))
+		if err != nil {
+			return "", fmt.Errorf("start the board-tidy agent: %w", err)
 		}
-		return nil
-	})
-	if err != nil {
-		d.stopTidyStrand(guid)
+		return guid, nil
+	}
+	record := func(guid string) error {
+		return UpdateState(d.geom.StatePath, func(s *State) error {
+			s.Tidy = &TidyState{StrandGUID: guid, ReportPath: reportPath, Deadline: now.Add(timeout), Waits: len(list.waits)}
+			if list.memory != nil {
+				s.TidyWaits = list.memory
+			}
+			return nil
+		})
+	}
+	if err := d.tidyLife("").start(launch, record); err != nil {
 		return err
 	}
 	logger.Info("dobbyengine: the board-tidy agent started", "worktree", d.geom.WorktreeName, "landings", len(landed), "waits", len(list.waits), "report", reportPath)
@@ -381,6 +351,7 @@ func (d *daemon) upkeepCall() string {
 // The line goes out before the state record is cleared, so a line not sent is handed or posted again on the next tick.
 func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (waiting bool, err error) {
 	tidy := current.Tidy
+	agent := d.tidyLife(tidy.StrandGUID)
 	opening := fmt.Sprintf("board tidy after %d landings", len(current.LandedSinceTidy))
 	lost := strings.Join(current.LandedSinceTidy, ", ")
 	carried := "its slugs carry to the next tidy: " + lost
@@ -401,7 +372,7 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 			logged += "; not sent, since nothing in it is for the orch or the operator"
 		}
 		d.logLine(now, logged)
-		d.stopTidyStrand(tidy.StrandGUID)
+		agent.stop()
 		return false, UpdateState(d.geom.StatePath, func(s *State) error {
 			s.Tidy, s.LandedSinceTidy = nil, nil
 			if tidy.Waits > 0 {
@@ -413,10 +384,10 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 			return nil
 		})
 	}
-	if now.Before(d.agentDeadline(d.deps.TidyShuttle, tidy.StrandGUID, tidy.Deadline, now)) {
+	if now.Before(agent.deadline(tidy.Deadline, now)) {
 		return true, d.restartUndeliveredTidy(now, *tidy)
 	}
-	d.stopTidyStrand(tidy.StrandGUID)
+	agent.stop()
 	line := opening + " gave no report; " + carried
 	if _, err := d.postTidyLine(ctx, line, autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: line}); err != nil {
 		return false, fmt.Errorf("post the board-tidy timeout: %w", err)
@@ -431,8 +402,8 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 // restartUndeliveredTidy ends the agent of tidy when its line never reached its session.
 // Its landings stay counted and its waits read as given to no agent, so another agent is due for them at once.
 func (d *daemon) restartUndeliveredTidy(now time.Time, tidy TidyState) error {
-	agent := lineAgent{shuttle: d.deps.TidyShuttle, guid: tidy.StrandGUID, name: "board-tidy agent " + tidy.StrandGUID}
-	if !d.lineLost(now, &d.tidyLine, agent) {
+	agent := d.tidyLife(tidy.StrandGUID)
+	if !agent.lineLost(now, &d.tidyLine) {
 		return nil
 	}
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
@@ -446,8 +417,8 @@ func (d *daemon) restartUndeliveredTidy(now time.Time, tidy TidyState) error {
 		return err
 	}
 	d.tidyWaitsCheckedAt = time.Time{}
-	d.stopTidyStrand(tidy.StrandGUID)
-	d.noteLineRestart(now, &d.tidyLine, agent.name)
+	agent.stop()
+	agent.noteLineRestart(now, &d.tidyLine)
 	return nil
 }
 
@@ -473,10 +444,7 @@ func (d *daemon) postTidyLine(ctx context.Context, text string, handed autonomye
 	return true, unmailed(handed, outcome)
 }
 
-// stopTidyStrand ends the board-tidy agent's strand;
-// a failure is logged, since the agent ends on its own at its timeout.
-func (d *daemon) stopTidyStrand(guid string) {
-	if err := d.deps.TidyShuttle.StopStrand(guid); err != nil {
-		logger.Warn("dobbyengine: the board-tidy agent's strand did not stop", "worktree", d.geom.WorktreeName, "strand", guid, "error", err)
-	}
+// tidyLife returns the life of the board-tidy agent of strand guid, which is empty before its start.
+func (d *daemon) tidyLife(guid string) agentLife {
+	return agentLife{d: d, shuttle: d.deps.TidyShuttle, guid: guid, title: "the board-tidy agent", name: "board-tidy agent " + guid}
 }

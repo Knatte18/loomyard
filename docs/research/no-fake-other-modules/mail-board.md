@@ -118,7 +118,7 @@ The `creelfake` rows above are this package's stand-ins.
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| `tidyShuttleFake`, `startHookShuttle` | `tidy_test.go`, `describe_test.go`, loop tests | `AgentShuttle` (`shuttleengine`) | `real` | Real shuttle over the LLM session stand-in. |
+| `tidyShuttleFake` | `tidy_test.go`, `describe_test.go`, `agentrun_test.go`, loop tests | `AgentShuttle` (`shuttleengine`) | `real` | Real shuttle over the LLM session stand-in. |
 | `passFake`, `RunView`, `TaskView`, `PassExit` builders such as `runningRun` | `passes_test.go`, `handover_test.go`, `loop_catchup_test.go` | Runs, board, owners, pauses, pass processes (`beamcli` over `boardengine`, `fabricengine`, shed state) | `goes` | Move to `beamcli` integration tests over a real hub; tier1. |
 | `catchUpFake`, `fakeStart`, `teardownFake`, `landHarness` closures, `BeamDescribeDeps` closures, `ClearDoneRun`, `Orphans`, `SyncBoltHold` | `catchup_test.go`, `start_test.go`, `leftover_test.go`, `land_test.go`, `describe_test.go`, `donerun_test.go` | Git, Bolt, landing and beam operations (`beamcli`, `fabricengine`) | `goes` | Same move; these seams are git all the way down, tier1. |
 | `noticeFake`, `reminderFake` | `runnotice_test.go`, `waitreminder_test.go` | Child status, agent runs, pause coverage, creel posts (`battencli`, `shuttleengine`, `pauserecord`, `creelengine`) | `real` | Real readers over state their writers wrote; posts into a creel `Store`. |

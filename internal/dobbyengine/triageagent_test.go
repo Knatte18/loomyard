@@ -586,19 +586,6 @@ func TestTriageAgent(t *testing.T) {
 		}
 	})
 
-	t.Run("AnAgentWhoseLineWasTakenIsNeverRestarted", func(t *testing.T) {
-		t.Parallel()
-		h, f := newTriageAgentHarness(t)
-		f.shuttle.reading = AgentLineReading{Taken: true, Idle: true}
-		h.notes = []NoteView{immediateNote("alpha")}
-		for minute := 1; minute <= 10; minute++ {
-			triageTick(h, triageMinute(minute))
-		}
-		if len(f.payloads) != 1 || len(f.shuttle.stopped) != 0 {
-			t.Errorf("an idle agent that took its line: starts %d, strands stopped %q; want 1 and none", len(f.payloads), f.shuttle.stopped)
-		}
-	})
-
 	t.Run("AnOlderBuildsRecords", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {

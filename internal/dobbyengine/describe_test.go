@@ -155,14 +155,14 @@ func TestDescribeStep(t *testing.T) {
 		h := newDescribeHarness(t)
 		h.step()
 		h.landed = []string{"m1"}
-		h.d.deps.BeamDescribe.Shuttle = &startHookShuttle{tidyShuttleFake: h.shuttle, after: func() {
+		h.shuttle.onStart = func() {
 			if err := os.Remove(h.d.geom.StatePath); err != nil {
 				t.Errorf("Remove(%s) = %v; want nil", h.d.geom.StatePath, err)
 			}
 			if err := os.Mkdir(h.d.geom.StatePath, 0o755); err != nil {
 				t.Errorf("Mkdir(%s) = %v; want nil", h.d.geom.StatePath, err)
 			}
-		}}
+		}
 		if err := h.d.countLandings(h.now); err != nil {
 			t.Fatalf("countLandings() = %v; want nil", err)
 		}

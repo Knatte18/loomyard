@@ -372,22 +372,27 @@ func (d *daemon) spawnDescribe(now time.Time, t describeTarget, landed []string)
 	if err != nil {
 		return err
 	}
-	guid, err := describe.Shuttle.Start(BeamDescribeSpec(prompt, draftPath, engine, describe.Model, describe.Timeout))
-	if err != nil {
-		return fmt.Errorf("start the describer agent: %w", err)
+	launch := func() (string, error) {
+		guid, err := describe.Shuttle.Start(BeamDescribeSpec(prompt, draftPath, engine, describe.Model, describe.Timeout))
+		if err != nil {
+			return "", fmt.Errorf("start the describer agent: %w", err)
+		}
+		return guid, nil
 	}
-	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		t.update(s, func(_ *[]string, inFlight **DescribeState) {
-			*inFlight = &DescribeState{StrandGUID: guid, DraftPath: draftPath, Deadline: now.Add(describe.Timeout), Landings: slices.Clone(landed)}
+	record := func(guid string) error {
+		err := UpdateState(d.geom.StatePath, func(s *State) error {
+			t.update(s, func(_ *[]string, inFlight **DescribeState) {
+				*inFlight = &DescribeState{StrandGUID: guid, DraftPath: draftPath, Deadline: now.Add(describe.Timeout), Landings: slices.Clone(landed)}
+			})
+			return nil
 		})
-		return nil
-	})
-	if err != nil {
-		d.stopDescribeStrand(t, guid)
+		if err == nil && !t.own {
+			d.rememberDrivenDescriber(t.slug, guid, t.seams.Shuttle)
+		}
 		return err
 	}
-	if !t.own {
-		d.rememberDrivenDescriber(t.slug, guid, t.seams.Shuttle)
+	if err := d.describerLife(t, "").start(launch, record); err != nil {
+		return err
 	}
 	logger.Info("dobbyengine: the describer agent started", "worktree", d.geom.WorktreeName, "beam", t.slug, "landings", len(landed), "draft", draftPath)
 	d.logLine(now, fmt.Sprintf("description rewrite started after %s: %s", strings.Join(landed, ", "), draftPath))
@@ -426,7 +431,7 @@ func (d *daemon) settleDescribe(ctx context.Context, now time.Time, t describeTa
 		}
 		return d.concludeDescribe(ctx, t, describe, line)
 	}
-	if now.Before(d.agentDeadline(t.seams.Shuttle, describe.StrandGUID, describe.Deadline, now)) {
+	if now.Before(d.describerLife(t, describe.StrandGUID).deadline(describe.Deadline, now)) {
 		if readErr != nil {
 			return true, fmt.Errorf("check the describer agent's draft: %w", readErr)
 		}
@@ -450,9 +455,9 @@ func (d *daemon) settleDescribe(ctx context.Context, now time.Time, t describeTa
 // restartUndeliveredDescribe ends the agent guid of the beam t when its line never reached its session.
 // Its landings stay to be described, so another agent is due for them at once.
 func (d *daemon) restartUndeliveredDescribe(now time.Time, t describeTarget, guid string) error {
-	agent := lineAgent{shuttle: t.seams.Shuttle, guid: guid, name: "describer agent " + guid + " of " + t.slug}
+	agent := d.describerLife(t, guid)
 	watch := watchOf(&d.describeLines, t.slug)
-	if !d.lineLost(now, watch, agent) {
+	if !agent.lineLost(now, watch) {
 		return nil
 	}
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
@@ -463,7 +468,7 @@ func (d *daemon) restartUndeliveredDescribe(now time.Time, t describeTarget, gui
 		return err
 	}
 	d.stopDescribeStrand(t, guid)
-	d.noteLineRestart(now, watch, agent.name)
+	agent.noteLineRestart(now, watch)
 	return nil
 }
 
@@ -524,12 +529,18 @@ func (d *daemon) rememberDrivenDescriber(slug, guid string, shuttle AgentShuttle
 	d.drivenDescribers[guid] = drivenDescriber{slug: slug, shuttle: shuttle}
 }
 
-// stopDescribeStrand ends the strand of the describer agent of the beam t;
-// a failure is logged, since the agent ends on its own at its timeout.
-func (d *daemon) stopDescribeStrand(t describeTarget, guid string) {
-	if err := t.seams.Shuttle.StopStrand(guid); err != nil {
-		logger.Warn("dobbyengine: the describer agent's strand did not stop", "worktree", d.geom.WorktreeName, "beam", t.slug, "strand", guid, "error", err)
-		return
+// describerLife returns the life of the describer agent of the beam t on strand guid, which is empty before its start.
+func (d *daemon) describerLife(t describeTarget, guid string) agentLife {
+	return agentLife{
+		d: d, shuttle: t.seams.Shuttle, guid: guid,
+		title: "the describer agent", name: "describer agent " + guid + " of " + t.slug, about: []any{"beam", t.slug},
 	}
-	delete(d.drivenDescribers, guid)
+}
+
+// stopDescribeStrand ends the strand of the describer agent of the beam t.
+// The dobby forgets a driven beam's describer once it has stopped.
+func (d *daemon) stopDescribeStrand(t describeTarget, guid string) {
+	if d.describerLife(t, guid).stop() {
+		delete(d.drivenDescribers, guid)
+	}
 }
