@@ -135,17 +135,22 @@ The rust row names the red-first kind `none`, so `lym gate red-first` leaves a R
 
 The row's formatter kind is `rustfmt`.
 Once the gates of a run's row that writes code have passed,
-lym runs `rustfmt` from PATH over the `.rs` files the task branch changed and commits the rewrite.
-Run on files alone, rustfmt parses them as the 2015 edition,
-so lym passes `--edition` per crate.
-It runs `rustfmt` on each file's text, from the file's directory,
-and checks by name a file that run would change.
-A file's edition is the one the nearest `Cargo.toml` above it names in its `[package]` table;
-a package that sets `edition.workspace = true` takes the one in the root manifest's `[workspace.package]` table.
-A manifest that names none leaves the edition to rustfmt and the repository's `rustfmt.toml`.
-The modules a changed file declares are left alone.
-A file in rustfmt's `ignore` list is left alone where rustfmt applies the list, which only a nightly does.
-A machine with no `rustfmt` on PATH formats no Rust file, and the step names the skip.
+lym rewrites those `.rs` files the task branch changed that `cargo fmt` would rewrite, and commits the rewrite.
+It reads the crates and their editions from `cargo metadata`, run at the nearest `Cargo.toml` above each changed file,
+so a workspace may lie in any folder.
+It then asks `rustfmt --check -l` which files it would change from each crate's root file, such as `src/lib.rs`.
+A file takes the edition of its crate and the `rustfmt.toml` that rustfmt finds from the crate's root file.
+These files are left alone, as `cargo fmt` leaves them:
+
+- a module skipped by `#[rustfmt::skip]`, also where the attribute stands on its declaration
+- a file that is no crate's root file and that no crate declares as a module,
+  such as a fragment only an `include!` reads or a file in no crate at all
+- a file in rustfmt's `ignore` list, which only a nightly applies
+
+The unchanged modules of a crate are left alone too.
+A crate that does not parse is left as it is, also its files that do parse.
+The step then names the crate's root file, when a changed file is that file or lies in the crate's package directory.
+A machine with no `rustfmt` or no `cargo` on PATH formats no Rust file, and the step names the skip.
 
 ## Inert paths and gate keys
 
