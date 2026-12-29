@@ -1,4 +1,5 @@
 // unreadrun.go keeps a run whose records do not read out of the tick's work, and tells the orch of it once.
+// It keeps a run the listing set aside out of that work too, without a notice.
 
 package dobbyengine
 
@@ -11,12 +12,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// setAsideUnread keeps the runs of listed that carry an Unread text as the tick's unread runs, and returns the others.
+// leftAlone reports whether run is listed only to keep its place: a record of it does not read, or it is set aside.
+func leftAlone(run RunView) bool {
+	return run.Unread != "" || run.SetAside != ""
+}
+
+// setAsideUnread keeps the runs of listed that are left alone as the tick's unread runs, and returns the others.
 // While there is one, the next tick lists every run again.
 func (d *daemon) setAsideUnread(listed []RunView) []RunView {
 	d.unreadRuns = nil
 	for _, run := range listed {
-		if run.Unread != "" {
+		if leftAlone(run) {
 			d.unreadRuns = append(d.unreadRuns, run)
 		}
 	}
@@ -24,7 +30,7 @@ func (d *daemon) setAsideUnread(listed []RunView) []RunView {
 		return listed
 	}
 	d.listingKept = false
-	return slices.DeleteFunc(slices.Clone(listed), func(run RunView) bool { return run.Unread != "" })
+	return slices.DeleteFunc(slices.Clone(listed), leftAlone)
 }
 
 // knownRuns returns the runs the tick drives and the unread ones.
@@ -40,14 +46,15 @@ func (d *daemon) knownRuns() []RunView {
 	return known
 }
 
-// noticeUnreadRuns posts one notice for each unread run whose current episode has none yet, naming the file.
+// noticeUnreadRuns posts one notice for each run that carries an Unread text and whose current episode has none yet.
+// The notice names the file.
 // The episode ends once the run is among runs, those that read this tick.
 // current is the state record as read this tick.
 // A notice that does not go out is tried again on the next tick.
 func (d *daemon) noticeUnreadRuns(ctx context.Context, now time.Time, runs []RunView, current State) {
 	noticed := map[string]bool{}
 	for _, run := range d.unreadRuns {
-		if current.Runs[run.Slug].UnreadNoticed {
+		if run.Unread == "" || current.Runs[run.Slug].UnreadNoticed {
 			continue
 		}
 		line := fmt.Sprintf("%s: the run does not read: %s; the dobby leaves this run alone and goes on with the others; "+

@@ -23,6 +23,8 @@ var codeTipSettling logger.EpisodeSet
 
 // codeTipDeps holds the reads and actions of a code-tip settle, each of which a test can replace with a fake.
 type codeTipDeps struct {
+	// LandingDetached reports whether a landing has the run's code worktree on a detached HEAD.
+	LandingDetached func(slug string) (bool, error)
 	// Read reads the code tip the run's last transition on origin names, from the refs the last fetch left.
 	Read func(slug string) (fabriclayout.CodeTipReading, error)
 	// Fetch fetches the run's code and records branches from origin.
@@ -45,6 +47,14 @@ func hubCodeTipDeps(prime *lymcwd.Location) codeTipDeps {
 	}
 	push := pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, TeardownWait: fabriclayout.StatusPushLockWait}
 	return codeTipDeps{
+		LandingDetached: func(slug string) (bool, error) {
+			pair, err := pairOf(slug)
+			if err != nil {
+				return false, err
+			}
+			detached, marker, err := fabricengine.ReadHeadDetached(pair)
+			return detached && marker, err
+		},
 		Read: func(slug string) (fabriclayout.CodeTipReading, error) {
 			return fabricengine.OriginCodeTip(fabricengine.NewRepoHandles(), prime, slug)
 		},
@@ -107,7 +117,17 @@ func hubCodeTipDeps(prime *lymcwd.Location) codeTipDeps {
 // Past the grace the run returns to its previous transition.
 // A run with one transition logs the machine that owes the tip.
 // A failed push or give-up is only logged and leaves the run for the next tick.
+// While a landing has the run's code worktree on a detached HEAD, nothing is fetched, judged or changed.
 func settleCodeTip(deps codeTipDeps, slug string, verdict runfsm.Verdict, now time.Time) error {
+	// The branch is judged through the worktree's HEAD, which a landing has on another commit with no upstream.
+	detached, err := deps.LandingDetached(slug)
+	if err != nil {
+		return fmt.Errorf("read whether a landing has the worktree of %s detached: %w", slug, err)
+	}
+	if detached {
+		return nil
+	}
+
 	reading, err := deps.Read(slug)
 	if err != nil {
 		return fmt.Errorf("read the code tip of %s: %w", slug, err)

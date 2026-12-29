@@ -43,6 +43,9 @@ type RunView struct {
 	// Unread is why a record of the run does not read, naming its file, and empty for a run that reads.
 	// The other fields of an unread run hold only what was read before that record.
 	Unread string `json:",omitempty"`
+	// SetAside is why no pass may act on the run this tick though it is at work, and empty for any other run.
+	// The run could not be judged, and Run and Verdict are then empty, or its code tip did not settle.
+	SetAside string `json:",omitempty"`
 	// State is batten's status state and Producer its current producer.
 	State    string
 	Producer string
@@ -275,6 +278,7 @@ type passEnd struct {
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
 // It records the listing it read in the listing record.
 // A run that does not read is planned no pass, keeps its state entry and is noticed once per episode.
+// A run the listing sets aside is treated the same way, with no notice.
 // A run a panicked or given-up pass halts is planned no pass, and leaves d.busy alone.
 // A run batten does not read running gets the full pass its lifted pause episode owes.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
@@ -346,6 +350,10 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 			d.busy = true
 		}
 	}
+	// An unread run is planned nothing this tick, so its exit is kept for the tick that reads it again.
+	for _, run := range d.unreadRuns {
+		d.holdExit(run.Slug)
+	}
 	// Cleared only once planned, so a tick that fails before this keeps the exits for the next one.
 	d.exitsRead = nil
 	listed := make(map[string]bool, len(runs))
@@ -368,7 +376,7 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 // listRuns lists the runs the tick plans for.
 // A probe tick lists every run.
 // So does a tick that owes every run a full pass.
-// So does one whose last tick left no listing to build on, or listed a run that does not read.
+// So does one whose last tick left no listing to build on, or listed a run that does not read or is set aside.
 // So does one after a watch change that may touch every run.
 // Any other tick reads again only the runs a watch change or a pass exit named.
 // It keeps the last listing's view of every other run, so a change of one run does not judge every run again.
@@ -448,7 +456,7 @@ func runLabel(run RunView) string {
 }
 
 // logRunChanges logs each listed run whose label differs from the one last logged.
-// It forgets the runs that are not listed.
+// It forgets the runs that are not listed, and passes over one listed without a judged state.
 // A run first seen logs its label alone.
 // The memory is in process only, so a re-exec logs no change it did not see.
 // The call after a start heartbeat that could not read the runs records the labels without logging.
@@ -464,6 +472,9 @@ func (d *daemon) logRunChanges(now time.Time, runs []RunView) {
 	listed := make(map[string]bool, len(runs))
 	for _, run := range runs {
 		listed[run.Slug] = true
+		if leftAlone(run) && run.Run == "" {
+			continue
+		}
 		label := runLabel(run)
 		old, known := d.loggedRuns[run.Slug]
 		switch {
@@ -481,10 +492,13 @@ func (d *daemon) logRunChanges(now time.Time, runs []RunView) {
 	}
 }
 
-// primeLoggedRuns records every listed run's label as logged, without logging a line.
+// primeLoggedRuns records the label of every listed run with a judged state as logged, without logging a line.
 func (d *daemon) primeLoggedRuns(runs []RunView) {
 	d.loggedRuns = make(map[string]string, len(runs))
 	for _, run := range runs {
+		if leftAlone(run) && run.Run == "" {
+			continue
+		}
 		d.loggedRuns[run.Slug] = runLabel(run)
 	}
 }
@@ -514,7 +528,11 @@ func (d *daemon) heartbeat(now time.Time, runs []RunView) {
 		if _, inFlight := d.flights[run.Slug]; drivenNoFurther(run) && !inFlight {
 			continue
 		}
-		items = append(items, run.Slug+" "+string(run.Run)+" "+run.Producer)
+		state := string(run.Run)
+		if leftAlone(run) && state == "" {
+			state = heartbeatUnjudged
+		}
+		items = append(items, run.Slug+" "+state+" "+run.Producer)
 	}
 	if len(items) == 0 {
 		d.logLine(now, logOpenHeartbeat+heartbeatNoRuns)
@@ -589,12 +607,7 @@ func (d *daemon) triggerFor(run RunView) passTrigger {
 // and the run keeps the lift and the pass exit it may owe.
 func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
 	if d.passesHeld {
-		if end, exited := d.exitsRead[run.Slug]; exited {
-			if d.heldExits == nil {
-				d.heldExits = map[string]passEnd{}
-			}
-			d.heldExits[run.Slug] = end
-		}
+		d.holdExit(run.Slug)
 		return
 	}
 	delete(d.heldExits, run.Slug)
@@ -606,6 +619,18 @@ func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
 		return
 	}
 	d.flights[run.Slug] = flight{exit: exit, full: full, historyLen: run.HistoryLen, producer: run.Producer}
+}
+
+// holdExit keeps the pass exit read for the run slug, if any, for a later tick to plan from.
+func (d *daemon) holdExit(slug string) {
+	end, exited := d.exitsRead[slug]
+	if !exited {
+		return
+	}
+	if d.heldExits == nil {
+		d.heldExits = map[string]passEnd{}
+	}
+	d.heldExits[slug] = end
 }
 
 // logLine writes one line to the dobby's log, stamped with at.

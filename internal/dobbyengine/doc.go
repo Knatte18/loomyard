@@ -64,12 +64,14 @@
 //     It never reads the board for this, so a run whose task Land pruned is still driven through its teardown.
 //   - A probe tick reads every run, and so does a tick that owes every run a full pass,
 //     one after a tick that held its scheduling, failed to list, left out a run it had listed
-//     or listed one that does not read,
+//     or listed one that does not read or is set aside,
 //     and one after a change of `board.json`, the pause records, the hibernate request or the runs directory.
 //     Any other tick reads again only the runs whose status files, batten's or the child's, changed or whose pass exited.
 //     A change the watch does not see, such as a ref a fetch moved, reaches an unchanged run at the next probe tick.
 //   - A listed run with RunView.Unread set is left alone: it gets no pass, and one notice per episode names its file.
 //     It keeps its state entry and its slot, and the tick goes on with the other runs.
+//     A run with RunView.SetAside set, which could not be judged or whose code tip did not settle,
+//     is left alone in the same way with no notice.
 //   - Each listing is written to the Listing record at Geometry.ListingPath when it differs from the one last written,
 //     stamped with the tick's time.
 //     The record stands for a live dobby's runs only while its PID and start ticks name the process

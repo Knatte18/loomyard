@@ -95,6 +95,7 @@ type Deps struct {
 	// A run's parent is named by its pair's origin record, the prime for none;
 	// a run whose task Land pruned stays listed.
 	// A run with a record that does not read may be listed with RunView.Unread set.
+	// One that no pass may act on this tick is listed with RunView.SetAside set, so it still takes its slot.
 	Runs func() ([]RunView, error)
 	// RunsOf lists the runs among slugs as Runs lists them, leaving out a slug that names no run of this dobby's worktree.
 	// A nil RunsOf has every tick list every run.

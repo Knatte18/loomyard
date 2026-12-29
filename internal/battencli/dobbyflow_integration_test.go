@@ -399,7 +399,9 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 		primeLayer string
 		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
 		parked, childDriverHeld bool
-		want                    dobbyengine.HubSlots
+		// statusUnreadable makes the run's own status a directory.
+		statusUnreadable bool
+		want             dobbyengine.HubSlots
 	}{
 		{name: "AParkedRunWithADependencyPendingIsLeftOut", parked: true, childDriverHeld: true,
 			entries: `{"id":0,"slug":"dep","title":"D","kind":"task","status":"draft"},` +
@@ -411,6 +413,8 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 		{name: "AnotherDobbysRunCounts", entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
+		{name: "AnotherDobbysRunWhoseStatusDoesNotReadCounts", statusUnreadable: true, entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
 		{name: "TheBoltFileSetsTheCap", primeLayer: "hub_max_runs: 5\n", entries: draft,
 			want: dobbyengine.HubSlots{MaxRuns: 5, OtherRuns: 1}},
 	}
@@ -418,6 +422,9 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 		t.Run(tt.name, func(t *testing.T) {
 			dobbyFlowForgetRunAtCleanup(t, h, "alpha")
 			dobbyFlowWriteRun(t, h, "alpha", dobbyFlowRunningStatus)
+			if tt.statusUnreadable {
+				dobbyFlowMakeStatusUnreadable(t, h, "alpha")
+			}
 			if tt.primeLayer != "" {
 				layerPath := configengine.ConfigFile(h.BoardDir(), "beam")
 				seeded, err := os.ReadFile(layerPath)
@@ -455,10 +462,13 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 // It reads the child driver lock of a parked run only.
 // It reads a running run's child as driving under its held driver lock, or under the run lock a step holds.
 // That holds only while no parent lock record names its run and its batten-watched marker is in step.
+// It reads a run on a detached HEAD as listed, and as set aside when no landing's marker stands.
+// It reads no code tip wait for a landing's run whose marked branch holds a tip that origin lacks.
+// It reads a run whose child status does not read as set aside, and one whose own status does not read as unread.
 func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 	// reading is the part of a run's view a round compares.
 	type reading struct {
-		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving, unread bool
+		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving, unread, setAside, codeTipWait bool
 	}
 	// role is the state a round sets one run up in, and the reading it wants of that run.
 	type role struct {
@@ -472,7 +482,16 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 		staleMarker bool
 		// recipeUnreadable makes the run's child-recipe record a directory, so the run does not read.
 		recipeUnreadable bool
-		want             reading
+		// childStatusUnreadable makes the child's status a directory, so the run cannot be judged.
+		childStatusUnreadable bool
+		// statusUnreadable makes the run's own status a directory.
+		statusUnreadable bool
+		// detached puts the pair on a detached HEAD that lacks the code tip the run's last transition names.
+		// marked leaves the marker a landing writes beside it.
+		detached, marked bool
+		// unpushedTip commits on the pair's code branch before the detach, so origin lacks the tip the transition names.
+		unpushedTip bool
+		want        reading
 	}
 	rounds := []struct {
 		name  string
@@ -515,6 +534,28 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 					want: reading{parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true, unread: true}},
 			},
 		},
+		{
+			name: "RunsOnADetachedHeadStayListed",
+			board: `{"version":1,"entries":[` +
+				`{"id":0,"slug":"alpha","title":"L","kind":"task","labels":["bug"],"status":"landing · Finalize"},` +
+				`{"id":1,"slug":"beta","title":"U","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
+				`{"id":2,"slug":"gamma","title":"O","kind":"task","labels":["bug"],"status":"landing · Finalize"}]}`,
+			roles: map[string]role{
+				"alpha": {childDriverHeld: true, detached: true, marked: true, want: reading{childDriving: true}},
+				"beta":  {childDriverHeld: true, detached: true, want: reading{childDriving: true, setAside: true}},
+				"gamma": {childDriverHeld: true, detached: true, marked: true, unpushedTip: true, want: reading{childDriving: true}},
+			},
+		},
+		{
+			name: "RunsWithAStatusThatDoesNotReadStayListed",
+			board: `{"version":1,"entries":[` +
+				`{"id":0,"slug":"alpha","title":"C","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
+				`{"id":1,"slug":"beta","title":"S","kind":"task","labels":["bug"],"status":"running · Weaver"}]}`,
+			roles: map[string]role{
+				"alpha": {childStatusUnreadable: true, want: reading{setAside: true}},
+				"beta":  {statusUnreadable: true, want: reading{unread: true}},
+			},
+		},
 	}
 	noPusher := func(runpusher.Target) (bool, error) { return false, nil }
 	for _, round := range rounds {
@@ -531,7 +572,25 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				dobbyFlowForgetRunAtCleanup(t, h, slug)
 				pair := dobbyFlowPair(t, h, slug)
 				dobbyFlowWriteRun(t, h, slug, dobbyFlowRunningStatus)
-				filekit.Write(t, shedrun.StatusFile(pair, shedrun.SelfRunID), `{"state":"running","current_producer":"Ahead-Await"}`)
+				if run.statusUnreadable {
+					dobbyFlowMakeStatusUnreadable(t, h, slug)
+				}
+				if childStatus := shedrun.StatusFile(pair, shedrun.SelfRunID); run.childStatusUnreadable {
+					if err := os.MkdirAll(childStatus, 0o755); err != nil {
+						t.Fatalf("MkdirAll(the child status) = %v; want nil", err)
+					}
+				} else {
+					filekit.Write(t, childStatus, `{"state":"running","current_producer":"Ahead-Await"}`)
+				}
+				if run.unpushedTip {
+					code := pair.WorktreePath()
+					pushed := gitkit.RevParse(t, code, "HEAD")
+					gitkit.Git(t, code, "commit", "--allow-empty", "-m", "a tip not pushed yet")
+					t.Cleanup(func() { gitkit.Git(t, code, "reset", "--hard", pushed) })
+				}
+				if run.detached {
+					dobbyFlowDetach(t, h, slug, run.marked)
+				}
 				if run.childDriverHeld {
 					holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
 				}
@@ -565,7 +624,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 			}
 			got := map[string]reading{}
 			for _, view := range views {
-				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld, view.ChildDriving, view.Unread != ""}
+				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld, view.ChildDriving, view.Unread != "", view.SetAside != "", view.Verdict.Reason == runfsm.ReasonCodeTip}
 			}
 			want := map[string]reading{}
 			for slug, run := range round.roles {

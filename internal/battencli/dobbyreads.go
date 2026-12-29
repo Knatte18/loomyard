@@ -43,9 +43,12 @@ import (
 type dobbyRun struct {
 	slug   string
 	status shedengine.Status
+	// unreadable is why the status does not read, naming its file, and status is then empty.
+	unreadable error
 }
 
 // dobbyParentRuns lists the batten runs of the prime that geom's worktree drives, whatever each run's state.
+// A run whose status does not read is left out.
 // The root-driven beams are read from the local board at geom.BoardDir.
 func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]dobbyRun, error) {
 	slugs, err := shedrun.List(prime)
@@ -56,7 +59,8 @@ func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents 
 	if err != nil {
 		return nil, fmt.Errorf("read the board: %w", err)
 	}
-	return battenRunsWhere(prime, parents, &unreadableRunParent, boardengine.RootDrivenBeams(tasks), slugs, func(driver string) bool { return driver == geom.Slug })
+	runs, err := battenRunsWhere(prime, parents, &unreadableRunParent, boardengine.RootDrivenBeams(tasks), slugs, func(driver string) bool { return driver == geom.Slug })
+	return slices.DeleteFunc(runs, func(run dobbyRun) bool { return run.unreadable != nil }), err
 }
 
 // battenRunsWhere lists the batten runs of the prime among slugs whose driving worktree's slug keep accepts,
@@ -64,7 +68,8 @@ func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents 
 // A run is driven by its parent worktree, or by the one driving its parent when rootDriven marks the parent,
 // and the prime's slug is "".
 // A slug with no batten run in the prime is left out.
-// A run whose seed, parent or status cannot be read is left out with a Warn, so one broken run never stops the rest.
+// A run whose seed or parent cannot be read is left out with a Warn, so one broken run never stops the rest.
+// A run whose status cannot be read is listed with the error and an empty status, with a Warn.
 // An invalid anchor marker in a run's pair makes its parent unreadable.
 // An unreadable parent warns once per episode of episodes.
 // Calls that pass different rootDriven maps must not share it, since they can climb to different parents.
@@ -90,7 +95,8 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, episodes *lo
 		}
 		status, found, err := readDobbyRunStatus(shedrun.StatusFile(prime, slug))
 		if err != nil {
-			logger.Warn("battencli: a run's status is unreadable and the run is left out", "slug", slug, "error", err)
+			logger.Warn("battencli: a run's status is unreadable", "slug", slug, "error", err)
+			runs = append(runs, dobbyRun{slug: slug, unreadable: fmt.Errorf("read the run's status: %w", err)})
 			continue
 		}
 		if found {
@@ -130,7 +136,7 @@ var unreadableRunParent logger.EpisodeSet
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableLandingParent logger.EpisodeSet
 
-// unreadableRunRecords keeps one failure episode per run a listing leaves out because it cannot judge the run:
+// unreadableRunRecords keeps one failure episode per run a listing sets aside because it cannot judge the run:
 // its pair, records, act inputs or child status do not read, or the child status keeps being written.
 // It serves a run listed as unread too.
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
@@ -238,15 +244,18 @@ type runActs struct {
 // The pause coverage is read from the record at pauseRecord.
 // Each run also carries its FSM state and the verdict on what to do with it, judged with nothing set aside.
 // Every run is judged against the same state of the board, its owners and this machine's name.
-// A run whose pair, records, act inputs or child status do not read is left out of the call, with one Warn per episode.
+// A run whose pair, records, act inputs or child status do not read cannot be judged.
 // A run whose pair holds an invalid anchor marker is one of them.
 // So is a run whose child status keeps being written while the run is judged.
+// Such a run stays in the call, with one Warn per episode.
+// Its view carries the reason in SetAside beside its status and board readings.
 // startPusher is first given the pair of each run this machine owns with its pair here, except a review pair,
 // and decides whether the pair needs a pusher.
 // A failed start is only logged, and the run stays in the call.
 // The code tip of each run this machine owns with its pair here is then settled:
 // a tip missing from origin is pushed or, past its grace, given up, and a code branch origin moved past is brought level.
-// A run whose code tip does not settle is left out of the call, with one Warn per episode.
+// A run whose code tip does not settle stays in the call with the reason in SetAside, with one Warn per episode.
+// The tip of a run whose landing has its worktree on a detached HEAD is left alone, and the run is listed as any other.
 // A run whose verdict waited on its code tip is judged again once the tip settled, and its view carries that judgment.
 // Each run carries where it stands against its Land row,
 // and a landed run carries the landing commit its landing recorded, empty when none is readable.
@@ -269,8 +278,8 @@ type runActs struct {
 // It carries whether this machine's hand-over mark names it and still holds.
 // A mark from before this machine took the run back is removed.
 // A mark that cannot be compared or removed holds, with one Warn per episode.
-// A run stays in the call, with one Warn per episode, when one of these does not read:
-// its locks, status time, cancel, child recipe, worktree path or hand-over mark.
+// A run stays in the call, with a Warn, when one of these does not read:
+// its status, locks, status time, cancel, child recipe, worktree path or hand-over mark.
 // Its view then carries in Unread the error, which names the file, beside what was read before it.
 // Nothing is done to its pair.
 // It carries whether a driver of the run waits out a network failure, or died while it did;
@@ -311,6 +320,11 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		entry, onBoard := entryOf[slug]
 		view := statusRunView(slug, run.status, record.CoverageOf(slug, now), receiver)
 		view.NoSlot, view.EntryEnded, view.Review = runTakesNoSlot(entries, entry), entryEnded(entry, onBoard), entry.OriginBranch != ""
+		if run.unreadable != nil {
+			view.Unread = run.unreadable.Error()
+			views = append(views, view)
+			continue
+		}
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
 		var judged judgedRun
@@ -319,7 +333,9 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			judged, err = judgeRun(listing, slug, shedrun.StatusFile(pair, shedrun.SelfRunID))
 		}
 		if err != nil {
-			unreadableRunRecords.Fail(slug, "battencli: a run does not read and is left out of this tick", "slug", slug, "error", err)
+			unreadableRunRecords.Fail(slug, "battencli: a run cannot be judged and is set aside for this tick", "slug", slug, "error", err)
+			view.SetAside = fmt.Sprintf("the run cannot be judged: %v", err)
+			views = append(views, view)
 			continue
 		}
 		records, inputs, reading, verdict := judged.records, judged.inputs, judged.reading, judged.verdict
@@ -355,7 +371,9 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 				restartPusher(pair, slug, acts.startPusher)
 			}
 			if err := settleCodeTip(acts.codeTip, slug, verdict, now); err != nil {
-				unsettledCodeTip.Fail(slug, "battencli: a run's code tip does not settle and the run is left out of this tick", "slug", slug, "error", err)
+				unsettledCodeTip.Fail(slug, "battencli: a run's code tip does not settle and the run is set aside for this tick", "slug", slug, "error", err)
+				view.SetAside = fmt.Sprintf("the code tip does not settle: %v", err)
+				views = append(views, view)
 				continue
 			}
 			unsettledCodeTip.Recover(slug, "battencli: a run's code tip settles again", "slug", slug)

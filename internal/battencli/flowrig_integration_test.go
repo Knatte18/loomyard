@@ -385,6 +385,19 @@ func dobbyFlowWriteRun(t *testing.T, h *hubforge.Hub, slug, status string) {
 	filekit.Write(t, shedrun.StatusFile(h.Location, slug), status)
 }
 
+// dobbyFlowMakeStatusUnreadable replaces the status file of slug's run in the prime with a directory,
+// so the status does not read.
+func dobbyFlowMakeStatusUnreadable(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	path := shedrun.StatusFile(h.Location, slug)
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("Remove(%q) = %v; want nil", path, err)
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", path, err)
+	}
+}
+
 // dobbyFlowPair resolves the pair of slug in h.
 func dobbyFlowPair(t *testing.T, h *hubforge.Hub, slug string) *lymcwd.Location {
 	t.Helper()
@@ -458,6 +471,43 @@ func dobbyFlowForgetRunAtCleanup(t *testing.T, h *hubforge.Hub, slug string) {
 		if err := fabricengine.DropHandOverMark(h.Path, slug); err != nil {
 			t.Errorf("DropHandOverMark(%q) = %v; want nil", slug, err)
 		}
+	})
+}
+
+// dobbyFlowDetach puts the pair of slug on a detached HEAD that lacks the code tip slug's last transition names.
+// The transition is a commit of the child status the pair holds, which names the tip of the pair's code branch.
+// It is pushed to origin's records branch.
+// marked leaves the detach marker a landing writes.
+// Its cleanup puts the pair back on its branch and moves both records branches back.
+func dobbyFlowDetach(t *testing.T, h *hubforge.Hub, slug string, marked bool) {
+	t.Helper()
+	pair := dobbyFlowPair(t, h, slug)
+	code, records := pair.WorktreePath(), h.PairRecordsSibling(slug)
+	branch := gitkit.CurrentBranch(t, code)
+	recordsBranch := gitkit.CurrentBranch(t, records)
+	ref := "refs/heads/" + recordsBranch
+	before, localBefore := gitkit.RevParse(t, h.RecordsBare, ref), gitkit.RevParse(t, records, "HEAD")
+	trailers := []fabriclayout.Trailer{{Key: fabriclayout.TransitionTrailerKey, Value: slug}}
+	rels := []string{shedrun.StatusRel(pair, shedrun.SelfRunID)}
+	if _, committed, err := fabricengine.CommitAnchoredPathsWithTrailers(fabricengine.NewMutations(""), pair, rels, "test: transition of "+slug, trailers, fabricengine.EnvSyncOptions()); err != nil || !committed {
+		t.Fatalf("commit the transition of %q: committed=%v err=%v", slug, committed, err)
+	}
+	gitkit.Git(t, records, "push", "origin", recordsBranch)
+	if marked {
+		if err := fabricengine.WriteDetachMarker(pair, branch); err != nil {
+			t.Fatalf("WriteDetachMarker(%q) = %v; want nil", slug, err)
+		}
+	}
+	other := strings.TrimSpace(gitkit.Git(t, code, "commit-tree", "HEAD^{tree}", "-m", "a commit under gate"))
+	gitkit.Git(t, code, "checkout", "--detach", other)
+	t.Cleanup(func() {
+		gitkit.Git(t, code, "checkout", branch)
+		if err := fabricengine.RemoveDetachMarker(pair); err != nil {
+			t.Errorf("RemoveDetachMarker(%q) = %v; want nil", slug, err)
+		}
+		gitkit.Git(t, records, "reset", "--hard", localBefore)
+		gitkit.Git(t, h.RecordsBare, "update-ref", ref, before)
+		gitkit.Git(t, records, "fetch", "origin")
 	})
 }
 

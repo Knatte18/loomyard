@@ -137,7 +137,8 @@ func (d *daemon) standsStill(project TaskView, tasks []TaskView, current State, 
 	}
 	listed := map[string]bool{}
 	for _, run := range d.knownRuns() {
-		listed[run.Slug] = true
+		// A run whose status does not read has no state, so its board status judges it below.
+		listed[run.Slug] = run.State != ""
 		if !waiting[run.Slug] && standsUnder(projectOf, run.Slug, project.Slug) && atWork(run, current) {
 			return false, nil
 		}

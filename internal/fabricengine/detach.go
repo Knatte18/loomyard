@@ -85,6 +85,21 @@ func markedBranchTip(reader *snapshotReader, l *lymcwd.Location, branch string) 
 	return tip, nil
 }
 
+// MarkedBranchContains reports whether the branch the standing detach marker of l names holds the commit sha.
+// It reports false when no marker stands.
+func MarkedBranchContains(l *lymcwd.Location, sha string) (bool, error) {
+	branch, marked, err := ReadDetachMarker(l)
+	if err != nil || !marked {
+		return false, err
+	}
+	reader := newSnapshotReader()
+	tip, err := markedBranchTip(reader, l, branch)
+	if err != nil {
+		return false, err
+	}
+	return reader.repo(l.WorktreePath()).CommitContains(tip, sha)
+}
+
 // CheckoutDetached checks commit out in the pair's code worktree with a detached HEAD.
 func (f *Fabric) CheckoutDetached(commit string) error {
 	return checkoutClean(f.code, f.warpPath, "--detach", commit)

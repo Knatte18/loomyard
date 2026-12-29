@@ -269,6 +269,7 @@ func (d *daemon) oweHandOverCatchUp(runs []RunView) {
 // A covered run the tick did not list still has its entry dropped once the hold clears.
 // The hold holds every listed run whose verdict reason is held, one that does not read included:
 // a run whose push is owed reads another reason and gets no entry, so its push passes the gate.
+// A run with no verdict is left out of the sync, so it keeps its entry until it reads again.
 // A failed sync is logged once per episode and the tick goes on.
 // A bolt-hold entry that carries a hold reason is not lifted once the hold clears but becomes the dobby's own hold entry,
 // so the run stays held and its lift is never answered by a resume.
@@ -278,6 +279,9 @@ func (d *daemon) syncBoltHold(ctx context.Context) {
 	}
 	scope, err := d.boltHoldScope()
 	if err == nil {
+		scope = slices.DeleteFunc(slices.Clone(scope), func(slug string) bool {
+			return slices.ContainsFunc(d.unreadRuns, func(run RunView) bool { return run.Slug == slug && run.Verdict.Answer == "" })
+		})
 		var held []string
 		for _, run := range slices.Concat(d.listedRuns, d.unreadRuns) {
 			if run.Verdict.Reason == runfsm.ReasonHeld {

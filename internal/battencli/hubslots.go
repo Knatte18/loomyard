@@ -26,8 +26,10 @@ import (
 // A run in state done takes a slot only while its driver lock is held, and one in state cancelled takes none.
 // A parked run takes none while a dependency of its entry is pending.
 // It takes none either once none is pending, while neither its batten nor its child driver lock is held.
-// A run whose seed, parent, status, owner or driver lock does not read is left out, with one Warn.
+// A run whose seed or parent does not read is left out, with one Warn, and so is a done run whose driver lock does not.
+// A run whose owner does not read is counted, with one Warn.
 // An unreadable parent or owner warns once per episode.
+// A run whose status does not read is counted as one that has not ended, with one Warn.
 // A run whose records or locks do not read for the parked judgment is counted, with one Warn.
 func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) (dobbyengine.HubSlots, error) {
 	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(prime))
@@ -63,7 +65,8 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	others := 0
 	for _, run := range runs {
 		entry, onBoard := entryOf[run.slug]
-		// Each early exit leaves a run countsInHubSlots rejects on the facts read so far, so no later read is made.
+		// Each early exit that does not count a run leaves one countsInHubSlots rejects on the facts read so far,
+		// so no later read is made.
 		facts := hubSlotFacts{precheck: slotPrecheckOf(entries, entry, onBoard, run.status.State)}
 		if facts.precheck == slotPrecheckLeavesOut {
 			continue
@@ -81,7 +84,9 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 		}
 		ownership, err := owners.OwnershipOf(run.slug, here, parents.Of)
 		if err != nil {
-			unreadableSlotOwner.Fail(run.slug, "battencli: a run's owner is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
+			// The run passed the precheck and the driver lock, so it counts as one owned here does.
+			unreadableSlotOwner.Fail(run.slug, "battencli: a run's owner is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
+			others++
 			continue
 		}
 		unreadableSlotOwner.Recover(run.slug, "battencli: a run's owner reads again", "slug", run.slug)
@@ -89,9 +94,12 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 			continue
 		}
 		facts.ownedHere = true
-		facts.parkedFree, err = parkedHoldsNoSlot(prime, listing, run.slug, len(dependencies.Pending(entry)) > 0)
-		if err != nil {
-			logger.Warn("battencli: whether a run is parked is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
+		// A run whose status does not read was warned of already and cannot be judged parked, so it counts.
+		if run.unreadable == nil {
+			facts.parkedFree, err = parkedHoldsNoSlot(prime, listing, run.slug, len(dependencies.Pending(entry)) > 0)
+			if err != nil {
+				logger.Warn("battencli: whether a run is parked is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
+			}
 		}
 		if countsInHubSlots(facts) {
 			others++
@@ -125,7 +133,7 @@ func parkedHoldsNoSlot(prime *lymcwd.Location, listing *pairteardown.RunListing,
 	return dobbyengine.ParkedHoldsNoSlot(view), nil
 }
 
-// unreadableSlotOwner keeps one failure episode per run the hub count leaves out because the run's owner does not read.
+// unreadableSlotOwner keeps one failure episode per run whose owner does not read, which the hub count counts.
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableSlotOwner logger.EpisodeSet
 

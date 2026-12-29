@@ -65,6 +65,7 @@ the owner gives it up after `runfsm.CodeTipGrace`.
 A run whose pair stands here and holds the tip is not held, since its pusher owes it.
 The owner's dobby pushes a tip its code branch holds and,
 past the grace, returns the run to its previous transition.
+It does neither while a landing has the run's code worktree on a detached HEAD with a detach marker.
 
 Held by `TestReturnToPreviousTransition` in `internal/shedengine`
 and `TestSettleCodeTip` in `internal/battencli`.

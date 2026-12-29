@@ -59,6 +59,7 @@ type runReader struct {
 	codeTip func(slug string) (fabriclayout.CodeTipReading, error)
 	// localHoldsTip reports whether the local code branch of the slug's pair holds the code tip,
 	// for a pair standing here only.
+	// For a worktree a landing has detached, the branch its detach marker names counts as that branch too.
 	localHoldsTip func(slug, tip string) (bool, error)
 	// skipPush is true when the environment skips every push, so origin never holds the parent merge.
 	skipPush bool
@@ -221,7 +222,15 @@ func hubRunReader(prime *lymcwd.Location, handles *fabricengine.RepoHandles) run
 			return fabricengine.OriginCodeTip(handles, prime, slug)
 		},
 		localHoldsTip: func(slug, tip string) (bool, error) {
-			return fabricengine.HeadContains(fabricengine.WorktreePath(prime, slug), tip)
+			// HEAD is asked first, since a transition made while detached names the detached commit.
+			if held, err := fabricengine.HeadContains(fabricengine.WorktreePath(prime, slug), tip); err != nil || held {
+				return held, err
+			}
+			task, err := taskLocation(slug)
+			if err != nil {
+				return false, err
+			}
+			return fabricengine.MarkedBranchContains(task, tip)
 		},
 		skipPush: fabricengine.EnvSyncOptions().SkipPush,
 		originParentHolds: func(slug string) (bool, error) {

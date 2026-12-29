@@ -117,11 +117,12 @@ func TestSettleCodeTip(t *testing.T) {
 					}
 					return tt.read, nil
 				},
-				Fetch:       func(string) error { calls.fetch++; return nil },
-				HoldsTip:    func(string, string) (bool, error) { return tt.held, nil },
-				PushTip:     func(string) error { calls.push++; return tt.pushErr },
-				GiveUp:      func(string) (bool, error) { calls.giveUp++; return tt.giveUpReturned, tt.giveUpErr },
-				FastForward: func(string) error { calls.fastForward++; return nil },
+				LandingDetached: func(string) (bool, error) { return false, nil },
+				Fetch:           func(string) error { calls.fetch++; return nil },
+				HoldsTip:        func(string, string) (bool, error) { return tt.held, nil },
+				PushTip:         func(string) error { calls.push++; return tt.pushErr },
+				GiveUp:          func(string) (bool, error) { calls.giveUp++; return tt.giveUpReturned, tt.giveUpErr },
+				FastForward:     func(string) error { calls.fastForward++; return nil },
 			}
 
 			err := settleCodeTip(deps, tt.name, runfsm.Verdict{Reason: tt.reason}, now)

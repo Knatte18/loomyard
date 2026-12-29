@@ -31,6 +31,9 @@ const (
 	heartbeatUnreadableOpen = "runs unreadable: "
 )
 
+// heartbeatUnjudged stands as the state of a run whose state could not be judged.
+const heartbeatUnjudged = "unjudged"
+
 // heartbeatSeparator stands between two runs of a heartbeat.
 const heartbeatSeparator = "; "
 

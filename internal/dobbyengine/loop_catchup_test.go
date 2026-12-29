@@ -450,6 +450,14 @@ func TestRun_SyncsBoltHoldEntries(t *testing.T) {
 		if len(*calls) != 2 || !slices.Equal((*calls)[1].held, want.held) {
 			t.Errorf("sync calls once the held run does not read = %+v; want it still held", *calls)
 		}
+
+		h.fake.runs[0].Verdict = runfsm.Verdict{}
+		h.tick(false)
+
+		wantScope := []string{"r-owed", "r-act", "stray"}
+		if len(*calls) != 3 || !slices.Equal((*calls)[2].scope, wantScope) {
+			t.Errorf("sync calls once the run has no verdict = %+v; want the last scope %q", *calls, wantScope)
+		}
 	})
 
 	t.Run("the held list is empty once no run reads held", func(t *testing.T) {

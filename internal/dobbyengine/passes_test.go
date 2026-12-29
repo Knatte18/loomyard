@@ -666,10 +666,11 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 
 	t.Run("a run that does not read is told of once and keeps its slot while the others get their passes", func(t *testing.T) {
 		t.Parallel()
-		h := newPassHarness(t, runningRun("broken"), runningRun("task"))
-		h.fake.maxRuns, h.fake.tasks = 2, []TaskView{readyTask("next")}
+		h := newPassHarness(t, runningRun("broken"), runningRun("task"), runningRun("aside"))
+		h.fake.maxRuns, h.fake.tasks = 3, []TaskView{readyTask("next")}
 		h.tick(true)
 		h.fake.runs[0].Unread = "read /records/broken.json: unexpected end of JSON input"
+		h.fake.runs[2].SetAside = "the code tip does not settle"
 		h.tick(true)
 		h.tick(false)
 		h.restartDobby()
@@ -677,6 +678,9 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 
 		if broken, task, next := len(h.fake.spawnsOf("broken")), len(h.fake.spawnsOf("task")), len(h.fake.spawnsOf("next")); broken != 1 || task != 3 || next != 0 {
 			t.Errorf("passes of the run that does not read, of the other run, of the ready task = %d, %d, %d; want 1, 3, 0", broken, task, next)
+		}
+		if aside := len(h.fake.spawnsOf("aside")); aside != 1 {
+			t.Errorf("passes of the run set aside = %d; want 1, the one before it was", aside)
 		}
 		if len(h.fake.notices) != 1 || !strings.HasPrefix(h.fake.notices[0], "broken: ") || !strings.Contains(h.fake.notices[0], "/records/broken.json") {
 			t.Errorf("notices over a re-exec = %q; want one naming the run and the file", h.fake.notices)

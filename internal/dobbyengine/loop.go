@@ -292,7 +292,7 @@ type daemon struct {
 	gateHoldPosts logger.EpisodeSet
 	// listedRuns is the run listing of the tick's pass step, done runs included.
 	listedRuns []RunView
-	// unreadRuns holds the runs the pass step listed that do not read, which listedRuns and runs lack.
+	// unreadRuns holds the runs the pass step listed that do not read or are set aside, which listedRuns and runs lack.
 	unreadRuns []RunView
 	// listingKept reports whether listedRuns holds the listing of the last tick, which then scheduled,
 	// so the next tick may read again only the runs that changed.
@@ -430,6 +430,7 @@ type daemon struct {
 	panicRecovery
 	cutOffStartMemory
 	// heldExits holds, by slug, the exit of a pass whose run's next pass a hold refused, until that run is given a pass.
+	// It holds too the exit read on a tick whose run does not read or is set aside, until a tick plans that run.
 	heldExits map[string]passEnd
 }
 
