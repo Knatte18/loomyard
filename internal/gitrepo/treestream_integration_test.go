@@ -108,6 +108,15 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	if changed, err := repo.HasUncommittedChanges(); err != nil || changed {
 		t.Errorf("HasUncommittedChanges() with ignored files alone = (%v, %v); want false", changed, err)
 	}
+	gitkit.Git(t, dir, "config", "status.showUntrackedFiles", "no")
+	filekit.WriteIn(t, dir, "untracked.txt", "x\n")
+	if changed, err := repo.HasUncommittedChanges(); err != nil || !changed {
+		t.Errorf("HasUncommittedChanges() with an untracked file git status is set to hide = (%v, %v); want true", changed, err)
+	}
+	gitkit.Git(t, dir, "config", "--unset", "status.showUntrackedFiles")
+	if err := os.Remove(filepath.Join(dir, "untracked.txt")); err != nil {
+		t.Fatalf("Remove(untracked.txt): %v", err)
+	}
 
 	head := carryTreesToAStore(t, dir, repo)
 

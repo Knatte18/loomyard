@@ -39,7 +39,7 @@ func (scope dirtyScope) untrackedMode() gitrepo.UntrackedMode {
 	if scope == scopeTracked {
 		return gitrepo.UntrackedNone
 	}
-	return gitrepo.UntrackedDefault
+	return gitrepo.UntrackedNormal
 }
 
 // statusListing returns entries as text, one per line, with no surrounding space.

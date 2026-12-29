@@ -172,6 +172,18 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			},
 		},
 		{
+			name:       "RemoveOverAnUntrackedFileGitStatusIsSetToHideIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				code := h.PairCodeWorktree(hubforge.TemplatePairSlug)
+				mustGit(code, "config", "status.showUntrackedFiles", "no")
+				writeUntracked(t, code, "stray.txt", "stray\n")
+				return removeKeepingTheTip(t, h, code, refAt(t, code, "HEAD"))
+			},
+		},
+		{
 			name:       "RemoveOverAnUntrackedFileIsRefusedWithoutForce",
 			wantErr:    true,
 			wantStands: true,

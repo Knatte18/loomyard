@@ -3,6 +3,7 @@
 package gitrepo
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 )
@@ -12,8 +13,6 @@ type UntrackedMode string
 
 // The untracked modes of a status read, named after git's --untracked-files values.
 const (
-	// UntrackedDefault lets the checkout's status.showUntrackedFiles setting decide.
-	UntrackedDefault UntrackedMode = ""
 	// UntrackedNone lists no untracked file.
 	UntrackedNone UntrackedMode = "no"
 	// UntrackedNormal lists untracked files, a wholly untracked directory as one entry.
@@ -24,6 +23,7 @@ const (
 
 // StatusQuery shapes a status read.
 type StatusQuery struct {
+	// Untracked is read as UntrackedNormal when empty.
 	Untracked UntrackedMode
 
 	// Pathspec, when non-empty, limits the read to the paths it matches, pathspec magic included.
@@ -60,11 +60,9 @@ func (e StatusEntry) String() string {
 
 // Status lists the checkout's uncommitted changes, as `git status --porcelain` judges them, in git's order.
 // An empty result means the checkout matches HEAD within the query's scope.
+// The query alone decides which untracked files are listed, whatever `status.showUntrackedFiles` says.
 func (r *Repo) Status(q StatusQuery) ([]StatusEntry, error) {
-	args := []string{"status", "--porcelain", "-z"}
-	if q.Untracked != UntrackedDefault {
-		args = append(args, "--untracked-files="+string(q.Untracked))
-	}
+	args := []string{"status", "--porcelain", "-z", "--untracked-files=" + string(cmp.Or(q.Untracked, UntrackedNormal))}
 	if len(q.Pathspec) > 0 {
 		args = append(append(args, "--"), q.Pathspec...)
 	}

@@ -134,8 +134,10 @@ func TestGitReads(t *testing.T) {
 		}
 		gitkit.Git(t, dir, "add", "-N", "moved.txt")
 		filekit.WriteIn(t, dir, "u.txt", "untracked\n")
+		// A query that names no untracked mode lists the untracked file all the same.
+		gitkit.Git(t, dir, "config", "status.showUntrackedFiles", "no")
 
-		entries, err := own.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
+		entries, err := own.Status(gitrepo.StatusQuery{})
 		var got []string
 		for _, entry := range entries {
 			got = append(got, entry.String())

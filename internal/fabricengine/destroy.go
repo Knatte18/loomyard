@@ -975,8 +975,8 @@ func removeGitWorktree(rec *Mutations, req pathRequest, repoDir string) error {
 	if checkErr := checkPathRequest(req); checkErr != nil {
 		return checkErr
 	}
-
-	args := []string{"worktree", "remove"}
+	// Without the override, git's own check for untracked files follows the user's display setting.
+	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
 	// git refuses any worktree with a submodule unless forced, and the gate just found no work in them.
 	if req.force || removesSubmodules(req) {
 		args = append(args, "--force")

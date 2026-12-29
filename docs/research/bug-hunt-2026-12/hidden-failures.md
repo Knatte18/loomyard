@@ -6,7 +6,12 @@ commit: fb6988314
 by: weak-hidden-failures, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; fifteen weaknesses are filed as bug notes and none is fixed yet
+  open; of the fifteen filed weaknesses,
+  `accept-drops-findings` fixed `accept-drops-findings`, `prose-only-finding-dropped` and `lens-without-report-unseen`,
+  `farm-run-sends-secret-file` fixed `csharp-red-first-refusal-ok` and `junit-reader-takes-any-xml`,
+  and `csharp-test-attributes-unseen` and `plan-parser-drops-card-text` are fixed;
+  the other eight are not yet acted on;
+  of the unfiled ones, the `DirtyPaths` case is fixed by `remove-misses-hidden-untracked`.
 ```
 
 This is a hunt for one kind of weakness: something went wrong or was never done,

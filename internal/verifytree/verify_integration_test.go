@@ -418,6 +418,8 @@ func TestVerify_Scenario(t *testing.T) {
 	}
 
 	t.Run("DirtyPaths names special and renamed paths verbatim", func(t *testing.T) {
+		// An untracked file counts whatever the user has git status show.
+		gitkit.Git(t, p.Worktree, "config", "status.showUntrackedFiles", "no")
 		gitkit.Git(t, p.Worktree, "mv", "a.txt", "renamed.txt")
 		special := "café -> x.txt"
 		if err := os.WriteFile(filepath.Join(p.Worktree, special), []byte("x"), 0o644); err != nil {

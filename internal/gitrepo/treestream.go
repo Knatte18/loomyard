@@ -89,10 +89,10 @@ func behindSymlink(root, name string) (bool, error) {
 	return false, nil
 }
 
-// HasUncommittedChanges reports whether git status lists a change or an untracked file in the checkout.
-// Every ignore file git reads applies, `core.excludesFile` included.
+// HasUncommittedChanges reports whether the checkout holds an uncommitted change or an untracked file.
+// Every ignore file git reads applies, `core.excludesFile` included, but `status.showUntrackedFiles` does not.
 func (r *Repo) HasUncommittedChanges() (bool, error) {
-	out, err := r.runChecked("status", "--porcelain")
+	out, err := r.runChecked("status", "--porcelain", "--untracked-files="+string(UntrackedNormal))
 	if err != nil {
 		return false, fmt.Errorf("gitrepo: git status: %w", err)
 	}

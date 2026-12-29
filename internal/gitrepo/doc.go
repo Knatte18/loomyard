@@ -153,7 +153,8 @@
 // A copy of a checkout is made elsewhere without its history.
 // WriteFilesTar writes the worktree's files at the paths it is given as one tar stream.
 // ExcludePatterns returns the ignore patterns that live outside those files.
-// HasUncommittedChanges reports whether the checkout differs from its commit, as git itself judges it.
+// HasUncommittedChanges reports whether the checkout differs from its commit, untracked files included.
+// Neither it nor Status lets the user's `status.showUntrackedFiles` setting hide an untracked file.
 //
 // The copy can also start from the tree of the checkout's commit, kept in a store of tree objects that holds no commit.
 // HeadTree names that tree.
