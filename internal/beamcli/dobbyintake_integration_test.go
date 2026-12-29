@@ -45,10 +45,14 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		t.Fatalf("set the run profiles' %s: %v", runprofile.DefaultsEntry, err)
 	}
 
-	// A board write can neither make a beam nor set the outsider mark,
-	// so the beam project and the marked note are in the board file before the writers run.
+	// An upsert can neither make a beam, set the outsider mark nor approve a goal,
+	// and this board lists no other hub an upsert could name in a wait.
+	// So the entries that need one of these are in the board file before the writers run.
 	seeded := `{"version":1,"entries":[{"id":0,"slug":"` + beam + `","title":"Beam","kind":"project","labels":["bug"],"beam":true},` +
-		`{"id":1,"slug":"outsider-bug","title":"Outsider report","kind":"note","labels":["bug"],"issues":[7],"outsider_text":true,"created":"2026-12-02T12:00:00Z"}]}`
+		`{"id":1,"slug":"outsider-bug","title":"Outsider report","kind":"note","labels":["bug"],"issues":[7],"outsider_text":true,"created":"2026-12-02T12:00:00Z"},` +
+		`{"id":2,"slug":"game","title":"Game","kind":"project","labels":["bug"],"budget":{"hours":1000000,"runs":9,"evaluations":9},"goal_approved":"2026-12-02T12:00:00Z"},` +
+		`{"id":3,"slug":"setup-step","title":"Setup step","kind":"note","labels":["bug"],"project":"game","goal_need":"needed",` +
+		`"body":"## Setup step\n\nSet the config.\n","depends_on":["ten:landed"],"created":"2026-12-02T12:00:00Z"}]}`
 	writeBoardFile(t, h, seeded)
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 	if err != nil {
@@ -137,6 +141,12 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	if err := board.SetStatus("landed-task", &done); err != nil {
 		t.Fatalf("SetStatus(landed-task, done) = %v; want nil", err)
 	}
+	otherHub := func(string) ([]boardengine.Task, error) {
+		return []boardengine.Task{{Slug: "landed", Handle: "T3", Title: "Landed", Kind: boardengine.KindTask, Status: &done}}, nil
+	}
+	if _, err := board.RefreshForeignWaits(otherHub, boardengine.ForeignRefs); err != nil {
+		t.Fatalf("RefreshForeignWaits() = %v; want nil", err)
+	}
 
 	deps, err := hubIntakeDeps(prime, h.BoardDir())
 	if err != nil {
@@ -153,7 +163,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		"bad-level", "beam-note", "bug-task", "idea-note", "inherits-on", "on-bug", "outsider-bug", "run-followup", beam,
 		"remote-followup", "remote-task",
 		"fixes", "ideas", "polish-task", "waits-on-note", "waits-on-project", "plain-followup", "plain-task",
-		"beam-filed", "landed-followup", "landed-task",
+		"beam-filed", "landed-followup", "landed-task", "game", "setup-step",
 	}
 	slices.Sort(wantSlugs)
 	if got := slices.Sorted(maps.Keys(created)); !slices.Equal(got, wantSlugs) {
@@ -194,6 +204,11 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		{
 			Slug: "run-followup", Title: "Run follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template,
 			FiledByRun: true, FilerInFlight: true,
+		},
+		// Its one wait is on another hub's entry, which the board has recorded done.
+		{
+			Slug: "setup-step", Title: "Setup step", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template,
+			GoalApproved: true, SetupStep: true, SetupDue: true,
 		},
 	}
 	// The creation time is the board's own, checked against EntriesCreated below;

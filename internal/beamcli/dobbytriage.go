@@ -57,17 +57,13 @@ func readTriageNotes(prime, worktree *lymcwd.Location, boardDir string, reads *l
 	return triageNotes(prime, boardDir, cfg.Vocabulary(), cfg.BundledFixesProject, isDriverRun, reads)
 }
 
-// triageNotes reads every open note on the board at boardDir, whatever its labels.
+// triageNotes reads every open note on the board at boardDir with its triage reading, whatever its labels.
 // It leaves out a recurring note, whose work is the tasks it files.
-// Each note carries the beam it belongs to and its labels, its module labels being those vocabulary reports as no type.
-// It carries its touches and the open tasks that overlap it.
-// Those tasks run or stand released and do not wait on it or its project.
-// A released enhancement that is to wait on the note, a bug, stands apart from those the note's task waits on.
-// A started run is judged by its own paths.
-// It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
-// It carries the autonomy reading of the project bundledFixes names, the empty slug naming none.
-// It carries its issues, whether a driver run's agent filed it, and whether that run is still in flight too.
-// A filer counts as a driver run's agent when isDriverRun reports its task and that task's run reads or holds no status.
+// A note's module labels are those vocabulary reports as no type.
+// The tasks that overlap a note run or stand released, and do not wait on it or its project.
+// A setup step's wait on another hub's entry is over once the board has recorded that entry done.
+// bundledFixes is the slug of the project bundled fixes go to, the empty slug naming none.
+// isDriverRun reports whether a task's run is a driver run.
 // A chain that does not read is logged once per episode in reads and marks the note ChainUnread.
 // A filing run or its profile that does not read is logged there the same way.
 func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine.Vocabulary, bundledFixes string, isDriverRun func(boardengine.Task) (bool, error), reads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
@@ -79,7 +75,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 	inFlight := filingRunsInFlight(prime, tasks, isDriverRun, reads)
 	bundledReading := bundledFixesReading(prime, tasks, bundledFixes, reads)
 	goals := boardengine.NewGoals(tasks)
-	dependencies := boardengine.NewDependencies(tasks)
+	dependencies := boardengine.DependenciesAt(boardDir, tasks)
 	waitsOn := dependencies.WaitEdges()
 	expectedPaths := expectedPathsReader(prime)
 	var notes []dobbyengine.NoteView
