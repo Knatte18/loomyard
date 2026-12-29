@@ -48,7 +48,8 @@ destination names, in another file or the same one.
 source is path:start-end, a repository-relative file and a 1-based inclusive line
 span, or a glyph naming one declaration, from its doc comment to its end as
 lym quarry resolve reports. A glyph for a grouped member, a name of a multi-name
-declaration or a declaration sharing a line is refused: use path:start-end. So is
+declaration, a parameter in a type's header or a declaration whose lines hold
+other code is refused: use path:start-end. So is
 a Python declaration that does not fit the destination at its indentation, or
 that is all its block holds.
 
@@ -339,7 +340,7 @@ func moveSourceOf(repoRoot, source string) (string, linemove.Span, *quarry.Symbo
 // A grouped member lacks its group's keyword,
 // and lines shared with another declaration would take that one along.
 func checkStandalone(repoRoot, source string, symbol quarry.Symbol, content []byte) error {
-	refusal := fmt.Errorf("%s does not stand alone: it is part of a grouped or multi-name declaration, or shares a line with another; move it by path:start-end", source)
+	refusal := fmt.Errorf("%s does not stand alone: it is part of a grouped or multi-name declaration or of a type's header, or shares a line with another; move whole lines by path:start-end", source)
 
 	lines := strings.Split(string(content), "\n")[symbol.Start-1 : symbol.End]
 	signature, _, _ := strings.Cut(symbol.Signature, "\n")
@@ -365,7 +366,8 @@ func checkStandalone(repoRoot, source string, symbol quarry.Symbol, content []by
 	return nil
 }
 
-// sharesLines reports whether other holds a line of moved and is neither a member of moved nor a declaration around it.
+// sharesLines reports whether other holds a line of moved.
+// A member of moved does not count, and nor does an owner that holds moved in its body.
 func sharesLines(moved, other quarry.Symbol) bool {
 	if other.End < moved.Start || other.Start > moved.End {
 		return false
@@ -376,7 +378,8 @@ func sharesLines(moved, other quarry.Symbol) bool {
 	inside := other.Start >= moved.Start && other.End <= moved.End
 	member := inside && len(otherChain) >= len(movedChain) && slices.Equal(otherChain[:len(movedChain)], movedChain)
 	around := other.Start <= moved.Start && other.End >= moved.End && (other.Start < moved.Start || other.End > moved.End)
-	owner := around && len(movedChain) > len(otherChain) && slices.Equal(movedChain[:len(otherChain)], otherChain)
+	inBody := moved.DeclStart >= other.BodyStart
+	owner := around && inBody && len(movedChain) > len(otherChain) && slices.Equal(movedChain[:len(otherChain)], otherChain)
 	return !member && !owner
 }
 

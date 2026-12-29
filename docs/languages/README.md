@@ -530,7 +530,7 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
 3. A language whose plans carry glyphs names the alphabet quarry supplies for it, and its test-file patterns.
    A new alphabet also needs its entry in `alphabetCodes` in `internal/planglyph/alphabet.go`:
    how a head's owner reaches quarry, how a rename and a re-sign head are derived and judged,
-   how a rejected handle is worded,
+   how a rejected handle is worded, how comments are told from code,
    and what keeps a declaration's lines from moving on their own.
    A test fails while an alphabet the table names has none.
 4. A counter kind, in `internal/langtable/counters.go` and `counterKinds` in `internal/gatecli/counterkinds.go`,

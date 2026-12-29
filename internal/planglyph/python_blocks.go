@@ -101,6 +101,17 @@ func pythonStatementEnd(code string) int {
 	return len(code)
 }
 
+// skipPythonSpaceAndComments returns the offset of the first byte of code at or after at.
+func skipPythonSpaceAndComments(source string, at int) int {
+	for {
+		at = len(source) - len(strings.TrimLeftFunc(source[at:], unicode.IsSpace))
+		if !strings.HasPrefix(source[at:], "#") {
+			return at
+		}
+		at = skipPast(source, at, "\n")
+	}
+}
+
 // skipPythonEscape returns the offset past the backslash at at and the character or line break after it.
 func skipPythonEscape(code string, at int) int {
 	if strings.HasPrefix(code[at+1:], "\r\n") {

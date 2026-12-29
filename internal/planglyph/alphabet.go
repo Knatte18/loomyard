@@ -1,6 +1,6 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
 // naming owners, renaming, re-signing, rejected Create handle bodies and interface methods.
-// It holds unit containment, unread declarations, owner matching and the check of a moved declaration too,
+// It holds unit containment, unread declarations, owner matching, comments and the check of a moved declaration too,
 // and the rules for ambiguous candidates, multipart answers and the owners of members.
 
 package planglyph
@@ -64,6 +64,8 @@ type alphabetCode struct {
 	memberOwners *memberOwnerRule
 	// checkMove returns an error, naming the way forward, when move would break the code it leaves or the code it joins.
 	checkMove func(move DeclarationMove) error
+	// skipComments returns the offset of the first byte at or after at that is neither white space nor in a comment.
+	skipComments func(source string, at int) int
 }
 
 // alphabetCodes maps each glyph alphabet the language table names to its code.
@@ -83,6 +85,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		sameOwner:           slices.Equal[[]string],
 		classifyCandidates:  goBuildCandidates,
 		checkMove:           noMoveCheck,
+		skipComments:        skipSpaceAndComments,
 	},
 	glyph.CSharp: {
 		displayName:        "C#",
@@ -99,6 +102,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		classifyCandidates: csharpBranches.classify,
 		renamesParts:       true,
 		checkMove:          noMoveCheck,
+		skipComments:       skipSpaceAndComments,
 	},
 	glyph.Python: {
 		displayName:        "Python",
@@ -115,6 +119,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		classifyCandidates: pythonBranches.classify,
 		renamesParts:       true,
 		checkMove:          pythonCheckMove,
+		skipComments:       skipPythonSpaceAndComments,
 	},
 	glyph.TypeScript: {
 		displayName:        "TypeScript",
@@ -132,6 +137,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		renamesParts:       true,
 		memberOwners:       typeScriptMemberOwners,
 		checkMove:          typeScriptCheckMove,
+		skipComments:       skipSpaceAndComments,
 	},
 	glyph.Rust: {
 		displayName:        "Rust",
@@ -147,6 +153,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		sameOwner:          slices.Equal[[]string],
 		classifyCandidates: rustCfgCandidates,
 		checkMove:          noMoveCheck,
+		skipComments:       skipRustSpaceAndComments,
 	},
 }
 

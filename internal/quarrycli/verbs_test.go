@@ -353,6 +353,9 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 	const commentedConstPair = "export const /* first */ a = 1,\n  b = 2;\n"
 	const letPairCommaFirst = "export let count // how many\n  , total: number;\n"
 	const csharpPair = "class C\n{\n    int a = 1,\n        b = 2;\n}\n"
+	const primaryConstructor = "class Service(ILog log)\n{\n    void Run() => log.Write();\n}\n"
+	const positionalRecord = "record Person(\n    string First,\n    string Last);\n"
+	const membersOnBraceLines = "class C\n{ void First() { }\n    void Last() { } }\n"
 	// The records sibling of the worktree w, as a path from the fixture's root.
 	sibling := fabricengine.RecordsWorktreePath(&lymcwd.Location{}, "w")
 
@@ -566,6 +569,63 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			files:      map[string]string{"C.cs": csharpPair},
 			args:       []string{"move", "global#C.a", "dest.cs"},
 			wantFiles:  map[string]string{"C.cs": csharpPair},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "CSharpPrimaryConstructorRefused",
+			files:      map[string]string{"C.cs": primaryConstructor},
+			args:       []string{"move", "global#Service.Service(ILog)", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": primaryConstructor},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "CSharpPositionalParameterOnItsOwnLineRefused",
+			files:      map[string]string{"C.cs": positionalRecord},
+			args:       []string{"move", "global#Person.First", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": positionalRecord},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "CSharpPositionalParameterBeforeClosingParenthesisRefused",
+			files:      map[string]string{"C.cs": positionalRecord},
+			args:       []string{"move", "global#Person.Last", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": positionalRecord},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "MemberAfterOpeningBraceRefused",
+			files:      map[string]string{"C.cs": membersOnBraceLines},
+			args:       []string{"move", "global#C.First()", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": membersOnBraceLines},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:       "MemberBeforeClosingBraceRefused",
+			files:      map[string]string{"C.cs": membersOnBraceLines},
+			args:       []string{"move", "global#C.Last()", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": membersOnBraceLines},
+			wantExit:   1,
+			wantAbsent: "dest.cs",
+		},
+		{
+			name:  "MemberWithTrailingComment",
+			files: map[string]string{"C.cs": "class C\n{\n    int a;\n\n    void F() { } // last\n}\n"},
+			args:  []string{"move", "global#C.F()", "dest.cs"},
+			wantFiles: map[string]string{
+				"C.cs":    "class C\n{\n    int a;\n\n}\n",
+				"dest.cs": "    void F() { } // last\n",
+			},
+		},
+		{
+			name:       "MemberBeforeCommentThatRunsOnRefused",
+			files:      map[string]string{"C.cs": "class C\n{\n    void F() { } /* note\n    more */\n}\n"},
+			args:       []string{"move", "global#C.F()", "dest.cs"},
+			wantFiles:  map[string]string{"C.cs": "class C\n{\n    void F() { } /* note\n    more */\n}\n"},
 			wantExit:   1,
 			wantAbsent: "dest.cs",
 		},
