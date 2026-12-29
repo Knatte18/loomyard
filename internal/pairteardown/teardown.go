@@ -67,6 +67,9 @@ type Request struct {
 	Local bool
 	// Snapshot keeps the uncommitted paths of the task and records under a local tag before the removal, in both modes.
 	Snapshot bool
+	// KeepSubmoduleWork refuses the teardown with ErrSubmoduleWork while a submodule holds work found nowhere else.
+	// Set it for a forced removal no operator asked for, since Force skips that check and a snapshot does not cover the work.
+	KeepSubmoduleWork bool
 	// LeaveClaim, in origin mode, leaves the pair's board claim to the caller; the removal reads no landed answer.
 	LeaveClaim bool
 	// DiscardTaskBranch, with Remote outside local mode, discards the slug's task branch.
@@ -139,6 +142,8 @@ type Teardown struct {
 	gone    func(slug string) (bool, error)
 	quiet   func(slug string) (quietState, error)
 	refusal func(slug string, force, remote bool) error
+	// submoduleRefusal returns an error wrapping ErrSubmoduleWork while the pair's submodules hold work found nowhere else.
+	submoduleRefusal func(slug string) error
 	// endOwned ends the pair's processes.
 	// It spares the caller, its ancestors, roles named in spare, teardown children and the orch.
 	endOwned func(slug string, spare ...string) ([]runproc.Ended, error)
@@ -252,6 +257,7 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 		}
 		return top.RemoveRefusal(prime, slug, force, remote)
 	}
+	t.submoduleRefusal = func(slug string) error { return refuseOverSubmoduleWork(prime, slug) }
 	t.endSession = t.endReedSession
 	t.archive = t.archivePairLogs
 	t.clearSandbox = t.clearWorktreeSandbox
@@ -351,6 +357,11 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 	if err := t.refusal(removal.Slug, removal.Force, removal.Remote); err != nil {
 		return res, err
 	}
+	if removal.KeepSubmoduleWork {
+		if err := t.submoduleRefusal(removal.Slug); err != nil {
+			return res, err
+		}
+	}
 
 	if err := t.endOwnedBeforeSession(&res, req, gone); err != nil {
 		return res, err
@@ -443,6 +454,10 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 // and a refused snapshot never runs req.AfterSnapshot.
 // The returned result carries the snapshot's tag, paths and mutation record on every return after the snapshot step.
 //
+// With req.KeepSubmoduleWork it refuses with ErrSubmoduleWork while a submodule holds work found nowhere else.
+// The refusal comes before the snapshot.
+// A review pair with req.Landed and no req.Force is removed as if req.KeepSubmoduleWork were set.
+//
 // With req.LeaveClaim and no req.Local, the landed answer is not read and the board claim is not settled.
 // The caller does that itself.
 //
@@ -465,6 +480,11 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	removal, err := t.removalOf(req)
 	if err != nil {
 		return fabriclayout.RemoveResult{}, err
+	}
+	if removal.KeepSubmoduleWork {
+		if err := t.submoduleRefusal(removal.Slug); err != nil {
+			return fabriclayout.RemoveResult{}, err
+		}
 	}
 
 	var snap snapshotOutcome

@@ -93,12 +93,14 @@ type leftoverFacts struct {
 // leftoverRequest returns the teardown request of a landed, cancelled or halted review run's leftover pair.
 // The pair's task branch on origin goes with it.
 func leftoverRequest(f leftoverFacts) pairteardown.Request {
+	cancelled := f.kind == dobbyengine.LeftoverCancelled
 	request := pairteardown.Request{
-		Slug:    f.slug,
-		Remote:  true,
-		Force:   f.kind == dobbyengine.LeftoverCancelled,
-		Landed:  f.kind == dobbyengine.LeftoverLanded || f.kind == dobbyengine.LeftoverHaltedReview,
-		Verdict: fabriclayout.EntryEnded,
+		Slug:              f.slug,
+		Remote:            true,
+		Force:             cancelled,
+		KeepSubmoduleWork: cancelled,
+		Landed:            f.kind == dobbyengine.LeftoverLanded || f.kind == dobbyengine.LeftoverHaltedReview,
+		Verdict:           fabriclayout.EntryEnded,
 	}
 	if f.kind == dobbyengine.LeftoverHaltedReview {
 		// The operator can resume a halted review after the view was read.

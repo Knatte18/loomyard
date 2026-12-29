@@ -173,7 +173,8 @@
 // A driver lock or run lock still held after the end comes back as the report's busy flag, never an error;
 // nothing is removed.
 // The force case is a live wake-written pair pause entry or an earlier snapshot tag.
-// It passes Force and Snapshot and no RefuseWhenBusy, so a busy driver is ended.
+// It passes Force, Snapshot and KeepSubmoduleWork and no RefuseWhenBusy, so a busy driver is ended,
+// and a pair whose submodules hold work found nowhere else stays with a warning and an error naming the submodule.
 // `OwnerOf` reports whether another machine owns a slug.
 // It returns every identity or decode error, so no owner is compared with an empty name.
 // A nil `SeamOptions.Machine` builds no `OwnerOf`, so every entry stays owned here.
@@ -226,6 +227,7 @@
 // it is removed locally, with its records kept under a local set-aside tag.
 // The board claim is settled as for any other pair.
 // A landed or forced removal of one goes over its uncommitted paths, which a local snapshot tag keeps.
+// A landed removal without Force refuses with ErrSubmoduleWork while a submodule holds work found nowhere else.
 //
 // RemoveBenchPairs removes the bench pairs a run's darn writer made, slugs `<slug>-b<N>`.
 // It archives and removes each the orphan way, but it ends a live process instead of refusing it.

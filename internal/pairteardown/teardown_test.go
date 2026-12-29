@@ -120,7 +120,8 @@ func (f *fakeSubstrates) teardown() *Teardown {
 			}
 			return st, nil
 		},
-		refusal: func(string, bool, bool) error { call("refusal"); return nil },
+		refusal:          func(string, bool, bool) error { call("refusal"); return nil },
+		submoduleRefusal: func(string) error { return nil },
 		endSession: func(string, bool) (bool, string, error) {
 			call("end")
 			return f.endErr == nil, "", f.endErr

@@ -79,7 +79,8 @@ func addSubmoduleWork(t *testing.T, h *hubforge.Hub, slug string) string {
 	gitkit.Git(t, code, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", h.CodeBare, "sub")
 	gitkit.Git(t, code, "commit", "--quiet", "-m", "add a submodule")
 	submodule := filepath.Join(code, "sub")
-	gitkit.CommitFile(t, submodule, "work.txt", "work\n", "work only the submodule holds")
+	// The slug keeps the commit apart from one that another pair pushed to the same origin within the same second.
+	gitkit.CommitFile(t, submodule, "work.txt", "work of "+slug+"\n", "work only the submodule holds")
 	gitkit.Git(t, code, "commit", "--quiet", "-m", "take the submodule's commit", "--", "sub")
 	return submodule
 }
@@ -246,19 +247,29 @@ func TestRemovalsOfAReviewPair(t *testing.T) {
 		return err
 	}
 	// The requests ask for origin steps, and no removal of a review pair takes one.
+	// A removal no operator asked for keeps the pair while a submodule of it holds a commit found nowhere else.
 	tests := []struct {
-		name   string
-		slug   string
-		remove func(slug string) error
+		name               string
+		slug               string
+		keepsSubmoduleWork bool
+		remove             func(slug string) error
 	}{
-		{"ALandedRunsTeardown", "landed", func(slug string) error {
+		{"ALandedRunsTeardown", "landed", true, func(slug string) error {
 			return run(pairteardown.Request{Slug: slug, Remote: true, Landed: true, Verdict: fabriclayout.EntryEnded})
 		}},
-		{"ACancelsTeardown", "cancelled", func(slug string) error {
+		{"ACancelsTeardown", "cancelled", false, func(slug string) error {
 			return run(pairteardown.Request{Slug: slug, Remote: true, Force: true, Snapshot: true, LeaveClaim: true, Verdict: fabriclayout.EntryEnded})
 		}},
-		{"AnOrphansRemoval", "orphaned", func(slug string) error {
+		{"AnOrphansRemoval", "orphaned", true, func(slug string) error {
 			_, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug)
+			return err
+		}},
+		{"AnEndedRunsForcedTeardown", "ended", true, func(slug string) error {
+			teardown, err := pairteardown.New(h.Location)
+			if err != nil {
+				return err
+			}
+			_, err = teardown.OriginSeams(pairteardown.SeamOptions{}).Teardown(fabriclayout.EndedTeardown{Slug: slug, EarlierSnapshot: true})
 			return err
 		}},
 	}
@@ -274,6 +285,14 @@ func TestRemovalsOfAReviewPair(t *testing.T) {
 			gitkit.CommitFile(t, code, "local.txt", "local\n", "a commit origin lacks")
 			if err := os.WriteFile(filepath.Join(code, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
 				t.Fatalf("write the uncommitted file: %v", err)
+			}
+			submodule := addSubmoduleWork(t, h, tt.slug)
+			if tt.keepsSubmoduleWork {
+				if err := tt.remove(tt.slug); err == nil || !strings.Contains(err.Error(), "submodule sub holds 1 commit(s)") {
+					t.Fatalf("removal error = %v; want one naming the submodule's commit", err)
+				}
+				requirePairStanding(t, h, tt.slug)
+				gitkit.Git(t, submodule, "push", "--quiet", "origin", "HEAD:refs/heads/submodule-work-"+tt.slug)
 			}
 			codeBefore := gitkit.Git(t, h.CodeBare, "for-each-ref")
 			recordsBefore := gitkit.Git(t, h.RecordsBare, "for-each-ref")

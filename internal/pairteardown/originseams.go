@@ -114,6 +114,8 @@ func OwnerReader(identity func() (machinename.Identity, error), parentOf func(hu
 // A busy driver or a busy lock sets the report's busy flag.
 // A pair with a wake-written pause entry or an earlier snapshot tag is forced instead.
 // Forcing ends the driver, snapshots the pair's uncommitted paths, and, once they are kept, lifts the wake hold.
+// While a submodule of a forced pair holds work found nowhere else, the pair and its wake hold stay.
+// The error then wraps ErrSubmoduleWork.
 func (t *Teardown) OriginSeams(opts SeamOptions) fabricengine.OriginSeams {
 	var ownerOf fabricengine.OwnerReader
 	if opts.Machine != nil {
@@ -164,6 +166,7 @@ func (t *Teardown) teardownEnded(opts SeamOptions, ended fabriclayout.EndedTeard
 		request.RefuseWhenBusy = false
 		request.Force = true
 		request.Snapshot = true
+		request.KeepSubmoduleWork = true
 	}
 	if wakeHeld && opts.LiftWakeHold != nil {
 		request.AfterSnapshot = func() error { return opts.LiftWakeHold(ended.Slug) }
@@ -194,6 +197,8 @@ func (t *Teardown) teardownEnded(opts SeamOptions, ended fabriclayout.EndedTeard
 	case errors.Is(err, fabricengine.ErrPairBusy):
 		report.Busy, report.BusyOn = true, fabriclayout.BusyOnLock
 		return report, nil
+	case errors.Is(err, ErrSubmoduleWork):
+		logger.Warn("pairteardown: an ended run's pair is left standing, since removing it would lose work only its submodules hold", "slug", ended.Slug, "cause", err)
 	}
 	return report, err
 }

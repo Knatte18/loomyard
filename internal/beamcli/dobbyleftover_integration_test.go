@@ -4,7 +4,9 @@
 package beamcli
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -147,6 +149,23 @@ func TestTeardownFlow(t *testing.T) {
 	requireKept(reviewPair, "its reviewed branch on origin", "origin still holds the branch the halted review reviews, or its pull request is open, "+
 		"so the pair stays until neither holds, or until the run is resumed or cancelled")
 	gitkit.Git(t, h.CodeBare, "update-ref", "-d", "refs/heads/"+reviewed)
+
+	// A cancelled run's pair stays while a submodule of it holds a commit origin lacks.
+	code := h.PairCodeWorktree(cancelled)
+	gitkit.Git(t, code, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", h.CodeBare, "sub")
+	gitkit.Git(t, code, "commit", "--quiet", "-m", "add a submodule")
+	submodule := filepath.Join(code, "sub")
+	gitkit.CommitFile(t, submodule, "work.txt", "work\n", "work only the submodule holds")
+	gitkit.Git(t, code, "commit", "--quiet", "-m", "take the submodule's commit", "--", "sub")
+	refused := <-tearDownLeftovers(prime, []dobbyengine.LeftoverPair{{Slug: cancelled, Kind: dobbyengine.LeftoverCancelled}}, fabricengine.ReconcileOptions{})
+	var keptPair *dobbyengine.PairKeptError
+	if !errors.As(refused[cancelled], &keptPair) || !strings.Contains(keptPair.Reason, "submodule sub holds 1 commit(s)") {
+		t.Errorf("tearDownLeftovers() with work only its submodule holds = %v; want the pair kept over that work", refused)
+	}
+	if _, err := os.Stat(code); err != nil {
+		t.Fatalf("stat the pair with work only its submodule holds = %v; want it left standing", err)
+	}
+	gitkit.Git(t, submodule, "push", "--quiet", "origin", "HEAD:refs/heads/submodule-work")
 
 	got := <-tearDownLeftovers(prime, []dobbyengine.LeftoverPair{
 		landedPair,

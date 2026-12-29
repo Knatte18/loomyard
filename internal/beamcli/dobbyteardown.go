@@ -51,7 +51,8 @@ func tearDownLeftovers(prime *lymcwd.Location, pairs []dobbyengine.LeftoverPair,
 // The cancel chose the removal, so the cancelled run's teardown answers dirtiness with force.
 // A landed run's pair is left standing while origin lacks it, its landing is still owed or what it reviews stands,
 // and a halted review run's while what it reviews stands, reported by a dobbyengine.PairKeptError naming why.
-// A handed-over or orphan pair whose submodules hold work found nowhere else is left standing and reported the same way.
+// Submodule work found nowhere else keeps a handed-over, orphan or cancelled run's pair and a landed or halted review's.
+// Such a pair is reported the same way.
 func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) error {
 	reason, err := leftoverPairStays(prime, pair)
 	if err != nil {
@@ -74,7 +75,7 @@ func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) err
 	}
 	result, err := teardown.Run(context.Background(), leftoverRequest(leftoverFacts{kind: pair.Kind, slug: pair.Slug}))
 	if err != nil {
-		return err
+		return keptOverSubmoduleWork(err)
 	}
 	if result.Warning != "" {
 		logger.Warn("beamcli: a leftover pair is removed but its batten run record is not settled", "slug", pair.Slug, "warning", result.Warning)
