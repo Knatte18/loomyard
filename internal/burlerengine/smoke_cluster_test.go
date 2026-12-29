@@ -162,10 +162,14 @@ func TestSmokeBurlerClusterCleanFan(t *testing.T) {
 	if result.ForkAudit == nil {
 		t.Fatalf("result.ForkAudit is nil; want a populated audit for a done cluster round")
 	}
-	if got := len(result.ForkAudit.Forks); got != 2 {
-		t.Fatalf("len(result.ForkAudit.Forks) = %d; want exactly 2 (the clean fan's length)", got)
+	if got := burlerengine.CountForks(result.ForkAudit); got != 2 {
+		t.Fatalf("CountForks(result.ForkAudit) = %d; want exactly 2 (the clean fan's length)", got)
 	}
 	for _, fork := range result.ForkAudit.Forks {
+		// Only the session's own forks are held here; a nested spawn shows in its parent's AgentCalls.
+		if fork.FreshSubagent || fork.SpawnerTranscriptPath != "" {
+			continue
+		}
 		if fork.AgentCalls != 0 {
 			t.Errorf("fork %q AgentCalls = %d; want 0 (a clean fan's forks never call Agent)", fork.TranscriptPath, fork.AgentCalls)
 		}
@@ -236,8 +240,8 @@ func TestSmokeBurlerClusterRogueFork(t *testing.T) {
 	if result.ForkAudit == nil {
 		t.Fatalf("result.ForkAudit is nil; want a populated audit even on a hard-error return (review.go copies it onto the result before checking policy)")
 	}
-	if got := len(result.ForkAudit.Forks); got != 2 {
-		t.Fatalf("len(result.ForkAudit.Forks) = %d; want exactly 2 (the rogue fan's length) — a shortfall would have failed on ErrClusterForksMissing above instead", got)
+	if got := burlerengine.CountForks(result.ForkAudit); got != 2 {
+		t.Fatalf("CountForks(result.ForkAudit) = %d; want exactly 2 (the rogue fan's length) — a shortfall would have failed on ErrClusterForksMissing above instead", got)
 	}
 
 	rogueForks := 0

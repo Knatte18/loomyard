@@ -198,6 +198,8 @@ type RunState struct {
 	RecordsSessionStarts bool `json:"recordsSessionStarts,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
+	// ForkTargetDir is the spawning Spec's ForkTargetDir.
+	ForkTargetDir string `json:"forkTargetDir,omitempty"`
 	// Engine is the name of the engine the run was started with.
 	// An empty value reads as the engine set's default engine.
 	Engine string `json:"engine,omitempty"`

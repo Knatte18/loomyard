@@ -257,10 +257,9 @@ func writePath(block transcriptBlock) string {
 
 // parentTranscriptFacts is what the audit reads from the parent session's own transcript.
 type parentTranscriptFacts struct {
-	// spawnCalls counts Agent tool_use blocks, and namedSpawns those with a non-empty name.
-	spawnCalls  int
-	namedSpawns int
-	// namedForkSpawns counts the named spawns whose subagent_type is the fork type.
+	// spawnCalls counts Agent tool_use blocks.
+	spawnCalls int
+	// namedForkSpawns counts the spawns with a non-empty name whose subagent_type is the fork type.
 	namedForkSpawns int
 	// writeCalls counts Write/Edit/NotebookEdit blocks; writes holds the paths of those with one.
 	writeCalls int
@@ -274,7 +273,6 @@ type parentTranscriptFacts struct {
 // addTo adds the facts to those audit already holds.
 func (f parentTranscriptFacts) addTo(audit *shuttleengine.ForkAudit) {
 	audit.SpawnCalls += f.spawnCalls
-	audit.NamedSpawns += f.namedSpawns
 	audit.NamedForkSpawns += f.namedForkSpawns
 	audit.ParentWriteCalls += f.writeCalls
 	audit.ParentWrites = append(audit.ParentWrites, f.writes...)
@@ -297,11 +295,10 @@ func auditParentTranscript(path string, counted map[string]bool) (parentTranscri
 			switch block.Name {
 			case "Agent":
 				facts.spawnCalls++
-				if name, _ := block.Input["name"].(string); name != "" {
-					facts.namedSpawns++
-					if subagentType, _ := block.Input["subagent_type"].(string); subagentType == forkSubagentType {
-						facts.namedForkSpawns++
-					}
+				name, _ := block.Input["name"].(string)
+				subagentType, _ := block.Input["subagent_type"].(string)
+				if name != "" && subagentType == forkSubagentType {
+					facts.namedForkSpawns++
 				}
 			case "Write", "Edit", "NotebookEdit":
 				facts.writeCalls++

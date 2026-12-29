@@ -1,5 +1,5 @@
 // cluster_test.go tests the cluster-round and fix-round fork audits, violations and warnings alike,
-// including a twill fixer's fresh subagent, which the fix-round audit neither checks nor counts,
+// including a fresh subagent, which neither audit counts and only the cluster-round audit checks,
 // and the pushes read from a fork's Bash commands.
 
 package burlerengine
@@ -32,7 +32,7 @@ func forkRunning(path string, commands ...string) shuttleengine.ForkReport {
 
 const (
 	// revertWayForward is a fork-audit halt's way forward when a fork may have changed the target.
-	revertWayForward = "way forward: inspect the target's working tree, HEAD, branches, tags and remotes for what the fork changed, undo it, and resume the run"
+	revertWayForward = "way forward: inspect the target's working tree, HEAD, branches, tags and remotes for what was changed there, undo it, and resume the run"
 	// untouchedWayForward is a fork-audit halt's way forward when the target did not change.
 	untouchedWayForward = "no target change was found; way forward: resume the run"
 	// untouchedPushWayForward is the way forward after a push that left the target unchanged.
@@ -64,7 +64,6 @@ func TestAuditClusterRound(t *testing.T) {
 		target *shuttleengine.ForkTarget
 		// noAudit runs the case on a nil audit, and unrecorded on an audit with no comparison of the target.
 		noAudit, unrecorded bool
-		namedSpawns         int
 		namedForkSpawns     int
 		wantN               int
 		// wantErr is text the error must hold, empty for a round that stands.
@@ -112,7 +111,7 @@ func TestAuditClusterRound(t *testing.T) {
 			forks:   []shuttleengine.ForkReport{cleanFork("a")},
 			target:  &shuttleengine.ForkTarget{Changes: []gitmark.Change{headMoved}},
 			wantN:   1,
-			wantErr: "twill fixer fork(s) changed the target: " + headMoved.What,
+			wantErr: "twill fixer fork(s) or subagent(s) changed the target: " + headMoved.What,
 			fix:     true, wantWayForward: revertWayForward,
 		},
 		{
@@ -146,28 +145,60 @@ func TestAuditClusterRound(t *testing.T) {
 				{TranscriptPath: "fresh", BashCommands: []string{"git push origin main"}, FreshSubagent: true, SpawnerTranscriptPath: "a"},
 			},
 			wantN:   1,
-			wantErr: `twill fixer fork "fresh" attempted a git push`,
+			wantErr: `twill fixer subagent "fresh" attempted a git push`,
 			fix:     true, wantWayForward: untouchedPushWayForward,
 		},
 		{
-			name:        "fix: a named fresh delegate is no named-fork violation",
-			forks:       []shuttleengine.ForkReport{cleanFork("a"), {TranscriptPath: "fresh", FreshSubagent: true}},
-			namedSpawns: 1,
-			wantN:       1, fix: true, wantForks: 1,
-		},
-		{
-			name:        "fix: a named fork spawn is the twill fixer violation",
-			forks:       []shuttleengine.ForkReport{cleanFork("a")},
-			namedSpawns: 1, namedForkSpawns: 1,
-			wantN:   1,
-			wantErr: "twill fixer 1 fork(s) were spawned with a name",
-			fix:     true, wantWayForward: untouchedWayForward,
+			name:            "fix: a named fork spawn is the twill fixer violation",
+			forks:           []shuttleengine.ForkReport{cleanFork("a")},
+			namedForkSpawns: 1,
+			wantN:           1,
+			wantErr:         "twill fixer 1 fork(s) were spawned with a name",
+			fix:             true, wantWayForward: untouchedWayForward,
 		},
 		{name: "exact N passes clean", forks: []shuttleengine.ForkReport{cleanFork("a"), cleanFork("b")}, wantN: 2},
 		{name: "nil audit", noAudit: true, wantN: 3, wantErr: "requested 3, spawned 0", wantErrIs: ErrClusterForksMissing},
 		{name: "zero forks against a positive want", wantN: 2, wantErr: "requested 2, spawned 0", wantErrIs: ErrClusterForksMissing},
 		{name: "shortfall", forks: []shuttleengine.ForkReport{cleanFork("a")}, wantN: 3, wantErr: "requested 3, spawned 1", wantErrIs: ErrClusterForksMissing},
 		{name: "overshoot", forks: []shuttleengine.ForkReport{cleanFork("a"), cleanFork("b")}, wantN: 1, wantErr: "requested 1, spawned 2", wantErrIs: ErrClusterForksMissing},
+		{
+			name: "a fresh subagent and what it spawned are no fork reviewers and break no fork's rule",
+			forks: []shuttleengine.ForkReport{
+				cleanFork("a"),
+				{TranscriptPath: "fresh", FreshSubagent: true, AgentCalls: 1, WriteCalls: 1, WritePaths: []string{"/tmp/notes.md"}},
+				{TranscriptPath: "nested", SpawnerTranscriptPath: "fresh"},
+				cleanFork("b"),
+			},
+			wantN: 2,
+		},
+		{
+			name:      "a fresh subagent does not stand in for a missing fork",
+			forks:     []shuttleengine.ForkReport{cleanFork("a"), {TranscriptPath: "fresh", ReportReturned: true, FreshSubagent: true}},
+			wantN:     2,
+			wantErr:   "requested 2, spawned 1",
+			wantErrIs: ErrClusterForksMissing,
+		},
+		{
+			name: "a fresh subagent's edit of the target is a hard error, also when the comparison found no change",
+			forks: []shuttleengine.ForkReport{
+				cleanFork("a"),
+				{TranscriptPath: "fresh", FreshSubagent: true, WriteCalls: 1, TargetWritePaths: []string{"internal/notes.md"}},
+			},
+			wantN:          1,
+			wantErr:        `subagent "fresh" attempted to edit the target: internal/notes.md`,
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a fresh subagent's shell write into the target is a hard error",
+			forks: []shuttleengine.ForkReport{
+				cleanFork("a"),
+				{TranscriptPath: "fresh", FreshSubagent: true, BashCommands: []string{"echo x > internal/notes.md"}},
+			},
+			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{notesWritten}},
+			wantN:          1,
+			wantErr:        notesWritten.What + ` (subagent "fresh" ran "echo x > internal/notes.md")`,
+			wantWayForward: revertWayForward,
+		},
 		{
 			name:      "a wrong count still warns of an unplaced push and a report not returned",
 			forks:     []shuttleengine.ForkReport{forkRunning("a", "git -C $d push origin main"), {TranscriptPath: "b"}},
@@ -208,7 +239,7 @@ func TestAuditClusterRound(t *testing.T) {
 			forks:          []shuttleengine.ForkReport{forkRunning("a", "git status")},
 			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{headMoved, {What: "the index changed"}}},
 			wantN:          1,
-			wantErr:        "fork(s) changed the target: " + headMoved.What + "; the index changed",
+			wantErr:        "fork(s) or subagent(s) changed the target: " + headMoved.What + "; the index changed",
 			wantWayForward: revertWayForward,
 		},
 		{
@@ -239,8 +270,8 @@ func TestAuditClusterRound(t *testing.T) {
 				{What: "the working tree changed: internal/notes.md, internal/made.go", Paths: []string{"internal/notes.md", "internal/made.go"}},
 			}},
 			wantN: 2,
-			wantErr: `(fork "a" ran "cd internal && echo x > notes.md"; no fork command is seen to account for this: ` +
-				`the change of internal/made.go; read the transcripts of the forks: "a", "b") — `,
+			wantErr: `(fork "a" ran "cd internal && echo x > notes.md"; no command is seen to account for this: ` +
+				`the change of internal/made.go; read the transcripts of: fork "a", fork "b") — `,
 			wantWayForward: revertWayForward,
 		},
 		{
@@ -257,16 +288,17 @@ func TestAuditClusterRound(t *testing.T) {
 			wantWayForward: revertWayForward,
 		},
 		{
-			name: "a changed file no command accounts for names every fork's transcript",
+			name: "a changed file no command accounts for names every transcript by its kind",
 			forks: []shuttleengine.ForkReport{
 				forkRunning("a", "make", "go test ./x 2>&1", "sed -i s/a/b/ f", "chmod 644 g", "cp y internal/", "sed -i.safe s/a/b/ h"),
+				{TranscriptPath: "fresh", FreshSubagent: true},
 				cleanFork("b"),
 			},
 			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{
 				{What: "the working tree changed: 1, b, 644, internal/other.go", Paths: []string{"1", "b", "644", "internal/other.go"}},
 			}},
 			wantN:          2,
-			wantErr:        `account for this: the change of 1, b, 644, internal/other.go; read the transcripts of the forks: "a", "b") — `,
+			wantErr:        `account for this: the change of 1, b, 644, internal/other.go; read the transcripts of: fork "a", subagent "fresh", fork "b") — `,
 			wantWayForward: revertWayForward,
 		},
 		{
@@ -409,7 +441,7 @@ func TestAuditClusterRound(t *testing.T) {
 			wantN:        1,
 			wantWarnings: []string{`fork "a" attempted a git push ("git -C $d push origin main"), and the audit cannot tell which repository it ran in`},
 		},
-		{name: "named spawns", forks: []shuttleengine.ForkReport{cleanFork("a")}, namedSpawns: 1, wantN: 1, wantErr: "spawned with a name"},
+		{name: "named spawns", forks: []shuttleengine.ForkReport{cleanFork("a")}, namedForkSpawns: 1, wantN: 1, wantErr: "spawned with a name"},
 		{
 			name:         "report not returned is a warning, not a failure",
 			forks:        []shuttleengine.ForkReport{cleanFork("a"), {TranscriptPath: "b"}},
@@ -422,7 +454,7 @@ func TestAuditClusterRound(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var audit *shuttleengine.ForkAudit
 			if !tt.noAudit {
-				audit = &shuttleengine.ForkAudit{Forks: tt.forks, NamedSpawns: tt.namedSpawns, NamedForkSpawns: tt.namedForkSpawns, Target: tt.target}
+				audit = &shuttleengine.ForkAudit{Forks: tt.forks, NamedForkSpawns: tt.namedForkSpawns, Target: tt.target}
 				if tt.target == nil && !tt.unrecorded {
 					audit.Target = &shuttleengine.ForkTarget{}
 				}

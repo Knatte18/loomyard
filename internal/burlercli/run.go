@@ -226,17 +226,15 @@ the config default.`,
 // fix is the zero FixResult when the review did not finish.
 // The outcome is the fix half's when the fix ran, and the review's otherwise.
 // The verdict, fork count and cluster warnings come from the review; fixSkipped reports a fix that spawned no fixer.
-// forkCount is zero when review.ForkAudit is nil, which holds for a non-cluster review or one that never reached done.
+// forkCount leaves out a fresh subagent and whatever it spawned.
+// It is zero when review.ForkAudit is nil, which holds for a non-cluster review or one that never reached done.
 //
 // mode, stateDir and stencilsDir describe how the stack was wired.
 // They are emitted in both modes, so that the mode field can tell the two modes apart.
 // stencilsDir is worth reporting in a hub run pointed at an experimental stencil set.
 // stateDir is empty in hub mode, where no derived state directory exists.
 func resultEnvelope(review burlerengine.ReviewResult, fix burlerengine.FixResult, mode, stateDir, stencilsDir string) map[string]any {
-	forkCount := 0
-	if review.ForkAudit != nil {
-		forkCount = len(review.ForkAudit.Forks)
-	}
+	forkCount := burlerengine.CountForks(review.ForkAudit)
 	outcome := review.Outcome
 	if fix.Outcome != "" {
 		outcome = fix.Outcome

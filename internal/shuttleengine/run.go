@@ -731,13 +731,13 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		RecordsSessionStarts: launch.RecordsSessionStarts,
 		PromptLine:           launch.PromptLine,
 		Step:                 r.step,
-		ForkSubagents:        spec.ForkSubagents,
 		Engine:               engineName,
 		RoleKey:              roleKey(spec),
 		Role:                 spec.Role,
 		Model:                spec.Model,
 		CarriedInstructions:  carried,
 		TranscriptCopied:     transcriptCopied,
+		ForkSubagents:        spec.ForkSubagents, ForkTargetDir: spec.ForkTargetDir,
 	}
 	state.recordWaiter()
 	if err := saveRunState(runDir, state); err != nil {

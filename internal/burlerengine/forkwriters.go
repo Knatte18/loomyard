@@ -248,9 +248,9 @@ func (w checkoutWrite) canMake(change gitmark.Change) bool {
 	return w.subcommand != "clean" && w.subcommand != "checkout-index"
 }
 
-// describeWriters words which fork ran which command behind changes.
+// describeWriters words which fork or subagent ran which command behind changes.
 // read holds what was read from the commands of each of forks, in the same order.
-// For changes and changed paths no command accounts for, it names the transcripts of all the forks.
+// For changes and changed paths no command accounts for, it names every report of forks by its kind and transcript.
 func describeWriters(changes []gitmark.Change, forks []shuttleengine.ForkReport, read []forkCommands) string {
 	var writers, unexplained []string
 	// name adds the writers of change and reports whether there is one.
@@ -258,7 +258,7 @@ func describeWriters(changes []gitmark.Change, forks []shuttleengine.ForkReport,
 		for i, fork := range forks {
 			for _, command := range read[i].writers(change) {
 				explained = true
-				if writer := fmt.Sprintf("fork %q ran %q", fork.TranscriptPath, command); !slices.Contains(writers, writer) {
+				if writer := fmt.Sprintf("%s ran %q", reportName(fork), command); !slices.Contains(writers, writer) {
 					writers = append(writers, writer)
 				}
 			}
@@ -285,12 +285,12 @@ func describeWriters(changes []gitmark.Change, forks []shuttleengine.ForkReport,
 		}
 	}
 	if len(unexplained) > 0 {
-		transcripts := make([]string, len(forks))
+		reports := make([]string, len(forks))
 		for i, fork := range forks {
-			transcripts[i] = fmt.Sprintf("%q", fork.TranscriptPath)
+			reports[i] = reportName(fork)
 		}
-		writers = append(writers, fmt.Sprintf("no fork command is seen to account for this: %s; read the transcripts of the forks: %s",
-			strings.Join(unexplained, "; "), strings.Join(transcripts, ", ")))
+		writers = append(writers, fmt.Sprintf("no command is seen to account for this: %s; read the transcripts of: %s",
+			strings.Join(unexplained, "; "), strings.Join(reports, ", ")))
 	}
 	return strings.Join(writers, "; ")
 }

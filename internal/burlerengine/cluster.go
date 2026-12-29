@@ -24,6 +24,7 @@ var ErrClusterForksMissing = errors.New("the cluster round did not produce exact
 // Checks run in a fixed order; the first violation is returned as a hard error.
 // The error is wrapped with its way forward, which says when the target did not change.
 // The warnings come back beside a violation too, a wrong fork count included.
+// A fresh subagent is no fork reviewer, so it is not counted, but it must leave the target unchanged too.
 func auditClusterRound(audit *shuttleengine.ForkAudit, wantN int) ([]string, error) {
 	if audit == nil {
 		return nil, fmt.Errorf("burler: %w (requested %d, spawned 0)", ErrClusterForksMissing, wantN)
@@ -31,8 +32,9 @@ func auditClusterRound(audit *shuttleengine.ForkAudit, wantN int) ([]string, err
 
 	// The reviewer changes nothing in the target either, so what changed by the end of its run counts too.
 	warnings, violation := judgeForks(audit, true)
-	warnings = append(warnings, unreturnedForkWarnings(audit)...)
-	if gotN := len(audit.Forks); gotN != wantN {
+	forks, _ := splitForks(audit.Forks)
+	warnings = append(warnings, unreturnedForkWarnings(forks)...)
+	if gotN := len(forks); gotN != wantN {
 		return warnings, fmt.Errorf("burler: %w (requested %d, spawned %d)", ErrClusterForksMissing, wantN, gotN)
 	}
 	if violation != nil {
@@ -41,11 +43,54 @@ func auditClusterRound(audit *shuttleengine.ForkAudit, wantN int) ([]string, err
 	return warnings, nil
 }
 
+// splitForks separates the forks among reports from the delegates, each in the order of reports.
+// A subagent belongs to whichever subagent the session itself spawned at the head of its spawner chain.
+// Under a fresh subagent it is a delegate, a fork included.
+// Under a fork it is held to the fork's rules, a fresh subagent included.
+func splitForks(reports []shuttleengine.ForkReport) (forks, delegates []shuttleengine.ForkReport) {
+	byPath := map[string]shuttleengine.ForkReport{}
+	for _, report := range reports {
+		byPath[report.TranscriptPath] = report
+	}
+	for _, report := range reports {
+		head := report
+		for head.SpawnerTranscriptPath != "" {
+			head = byPath[head.SpawnerTranscriptPath]
+		}
+		if head.FreshSubagent {
+			delegates = append(delegates, report)
+		} else {
+			forks = append(forks, report)
+		}
+	}
+	return forks, delegates
+}
+
+// CountForks returns the number of audit's subagents that are held to a fork's rules, 0 for a nil audit.
+// A fresh subagent the session spawned, and whatever it spawned, is not counted.
+func CountForks(audit *shuttleengine.ForkAudit) int {
+	if audit == nil {
+		return 0
+	}
+	forks, _ := splitForks(audit.Forks)
+	return len(forks)
+}
+
+// reportName words report by its kind and its transcript.
+func reportName(report shuttleengine.ForkReport) string {
+	if report.FreshSubagent {
+		return fmt.Sprintf("subagent %q", report.TranscriptPath)
+	}
+	return fmt.Sprintf("fork %q", report.TranscriptPath)
+}
+
 // targetVerdict is what the audit concludes about the target the forks had to leave unchanged.
 type targetVerdict struct {
+	// edited words the edit tool calls by which each delegate wrote into the target, whenever it did so.
+	edited []string
 	// changed words each change held against the forks.
 	changed []string
-	// writers words which fork ran which command behind the changes held against the forks.
+	// writers words which fork or subagent ran which command behind the changes held against the forks.
 	writers string
 	// warnings words each change held against no fork, and each point that was not compared.
 	warnings []string
@@ -101,10 +146,11 @@ func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRu
 
 // wayForward words what the target holds after a violation and the way forward from it.
 // It says when the target did not change, so the operator is never sent to undo a change nobody made.
-// pushed reports whether a fork attempted a push outside a throwaway repository, which the comparison does not cover.
+// pushed reports whether a fork or subagent attempted a push outside a throwaway repository.
+// The comparison does not cover such a push.
 func (v targetVerdict) wayForward(pushed bool) string {
-	if !v.compared || len(v.changed) > 0 {
-		return "way forward: inspect the target's working tree, HEAD, branches, tags and remotes for what the fork changed, undo it, and resume the run"
+	if !v.compared || len(v.changed) > 0 || len(v.edited) > 0 {
+		return "way forward: inspect the target's working tree, HEAD, branches, tags and remotes for what was changed there, undo it, and resume the run"
 	}
 	found := "no target change was found"
 	if len(v.unattributed) > 0 {
@@ -117,8 +163,10 @@ func (v targetVerdict) wayForward(pushed bool) string {
 }
 
 // judgeForks returns the audit's warnings, and the first violation of audit with its way forward when it holds one.
-// Of several violations, the first in this order is returned: a nested spawn call, a write or edit call,
-// a changed target, a push from a repository that is no throwaway one, and a named spawn.
+// Of several violations, the first in this order is returned:
+// a fork's nested spawn call, a fork's write or edit call, a delegate's edit of the target;
+// then a changed target, a push from a repository that is no throwaway one, and a named fork spawn.
+// A delegate, a fresh subagent of the session or one under it, may spawn, take a name and write outside the target.
 // The error carries no burler prefix.
 func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings []string, violation error) {
 	read := make([]forkCommands, len(audit.Forks))
@@ -126,16 +174,23 @@ func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings [
 		read[i] = readForkCommands(fork.BashCommands, fork.RefusedBashCalls)
 	}
 	target := judgeTarget(audit, read, countsToRunEnd)
+	forks, delegates := splitForks(audit.Forks)
+	for _, delegate := range delegates {
+		if len(delegate.TargetWritePaths) > 0 {
+			target.edited = append(target.edited, fmt.Sprintf("subagent %q attempted to edit the target: %s", delegate.TranscriptPath, strings.Join(delegate.TargetWritePaths, ", ")))
+		}
+	}
 	warnings = target.warnings
-	// outsidePush is the first fork that pushed outside a throwaway repository, and outsideCommand the command it ran.
+	// outsidePush names the first report that pushed outside a throwaway repository.
+	// outsideCommand is the command it ran.
 	outsidePush, outsideCommand := "", ""
 	for i, fork := range audit.Forks {
 		for _, push := range read[i].pushes {
 			switch {
 			case push.unplaced != "":
-				warnings = append(warnings, fmt.Sprintf("fork %q attempted a git push (%q), and %s", fork.TranscriptPath, push.command, push.unplaced))
+				warnings = append(warnings, fmt.Sprintf("%s attempted a git push (%q), and %s", reportName(fork), push.command, push.unplaced))
 			case outsideCommand == "":
-				outsidePush, outsideCommand = fork.TranscriptPath, push.command
+				outsidePush, outsideCommand = reportName(fork), push.command
 			}
 		}
 	}
@@ -143,24 +198,27 @@ func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings [
 		return fmt.Errorf(format+"; %s", append(args, target.wayForward(outsideCommand != ""))...)
 	}
 
-	for _, fork := range audit.Forks {
+	for _, fork := range forks {
 		if fork.AgentCalls > 0 {
-			return warnings, broken("fork %q attempted %d nested spawn call(s) — forks cannot nest and must never spawn a fork or subagent, even when the attempt was denied", fork.TranscriptPath, fork.AgentCalls)
+			return warnings, broken("%s attempted %d nested spawn call(s) — forks cannot nest and must never spawn a fork or subagent, even when the attempt was denied", reportName(fork), fork.AgentCalls)
 		}
 	}
-	for _, fork := range audit.Forks {
+	for _, fork := range forks {
 		if fork.WriteCalls > 0 {
-			return warnings, broken("fork %q attempted %d write/edit tool call(s) — a fork must never mutate a file", fork.TranscriptPath, fork.WriteCalls)
+			return warnings, broken("%s attempted %d write/edit tool call(s) — a fork must never mutate a file", reportName(fork), fork.WriteCalls)
 		}
+	}
+	if len(target.edited) > 0 {
+		return warnings, broken("%s — a subagent of a review must never change the target", strings.Join(target.edited, "; "))
 	}
 	if len(target.changed) > 0 {
-		return warnings, broken("fork(s) changed the target: %s (%s) — a fork must never change the target", strings.Join(target.changed, "; "), target.writers)
+		return warnings, broken("fork(s) or subagent(s) changed the target: %s (%s) — neither may change the target", strings.Join(target.changed, "; "), target.writers)
 	}
 	if outsideCommand != "" {
-		return warnings, broken("fork %q attempted a git push outside a throwaway repository (%q) — a fork must never push to a remote", outsidePush, outsideCommand)
+		return warnings, broken("%s attempted a git push outside a throwaway repository (%q) — neither a fork nor a subagent may push to a remote", outsidePush, outsideCommand)
 	}
-	if audit.NamedSpawns > 0 {
-		return warnings, broken("%d fork(s) were spawned with a name — named forks silently lose inherited context, which is a silent quality-degradation defect, not an advisory", audit.NamedSpawns)
+	if audit.NamedForkSpawns > 0 {
+		return warnings, broken("%d fork(s) were spawned with a name — named forks silently lose inherited context, which is a silent quality-degradation defect, not an advisory", audit.NamedForkSpawns)
 	}
 	return warnings, nil
 }
@@ -173,13 +231,13 @@ func IsUnreturnedForkWarning(warning string) bool {
 	return strings.HasSuffix(warning, unreturnedForkText)
 }
 
-// unreturnedForkWarnings returns one warning per fork of audit that never returned a final report.
+// unreturnedForkWarnings returns one warning per fork of forks that never returned a final report.
 // Such a fork is sloppiness, not a failure.
-func unreturnedForkWarnings(audit *shuttleengine.ForkAudit) []string {
+func unreturnedForkWarnings(forks []shuttleengine.ForkReport) []string {
 	var warnings []string
-	for _, fork := range audit.Forks {
+	for _, fork := range forks {
 		if !fork.ReportReturned {
-			warnings = append(warnings, fmt.Sprintf("fork %q %s", fork.TranscriptPath, unreturnedForkText))
+			warnings = append(warnings, fmt.Sprintf("%s %s", reportName(fork), unreturnedForkText))
 		}
 	}
 	return warnings
@@ -193,30 +251,14 @@ func unreturnedForkWarnings(audit *shuttleengine.ForkAudit) []string {
 // It also returns the audited fork count, which is 0 for a nil audit.
 // A fresh subagent the fixer started to make its fixes writes on the fixer's behalf:
 // it is no self-check fork, so this audit neither checks nor counts it.
+// The same holds for whatever that subagent spawned.
 // A name given to it is no named-fork violation.
-// A subagent belongs to whichever subagent the session itself spawned at the head of its spawner chain.
-// Under a fresh subagent it is part of that subagent's work, so it is neither checked nor counted.
-// Under a fork it is checked like that fork.
 func auditFixRound(audit *shuttleengine.ForkAudit, wantN int) (warnings []string, forks int, err error) {
 	if audit == nil {
 		return []string{fmt.Sprintf("twill fixer spawned 0 fork(s) for %d lens(es)", wantN)}, 0, nil
 	}
 	selfCheck := *audit
-	selfCheck.Forks = nil
-	selfCheck.NamedSpawns = audit.NamedForkSpawns
-	reports := map[string]shuttleengine.ForkReport{}
-	for _, fork := range audit.Forks {
-		reports[fork.TranscriptPath] = fork
-	}
-	for _, fork := range audit.Forks {
-		head := fork
-		for head.SpawnerTranscriptPath != "" {
-			head = reports[head.SpawnerTranscriptPath]
-		}
-		if !head.FreshSubagent {
-			selfCheck.Forks = append(selfCheck.Forks, fork)
-		}
-	}
+	selfCheck.Forks, _ = splitForks(audit.Forks)
 	forks = len(selfCheck.Forks)
 	// The fixer commits its judged findings after its forks, so a change by the end of its run is not theirs.
 	judged, violation := judgeForks(&selfCheck, false)
@@ -224,7 +266,7 @@ func auditFixRound(audit *shuttleengine.ForkAudit, wantN int) (warnings []string
 		warnings = append(warnings, fmt.Sprintf("twill fixer spawned %d fork(s) for %d lens(es)", forks, wantN))
 	}
 	warnings = append(warnings, judged...)
-	warnings = append(warnings, unreturnedForkWarnings(&selfCheck)...)
+	warnings = append(warnings, unreturnedForkWarnings(selfCheck.Forks)...)
 	if violation != nil {
 		return warnings, forks, fmt.Errorf("burler: twill fixer %w", violation)
 	}

@@ -54,9 +54,8 @@ func TestAuditForks_FullLayout(t *testing.T) {
 	if audit.SpawnCalls != 2 {
 		t.Errorf("SpawnCalls = %d; want 2 (two Agent tool_use entries in parent-spawns.jsonl)", audit.SpawnCalls)
 	}
-	if audit.NamedSpawns != 1 || audit.NamedForkSpawns != 1 {
-		t.Errorf("NamedSpawns/NamedForkSpawns = %d/%d; want 1/1 (only the second spawn carries a name, and it is a fork)",
-			audit.NamedSpawns, audit.NamedForkSpawns)
+	if audit.NamedForkSpawns != 1 {
+		t.Errorf("NamedForkSpawns = %d; want 1 (only the second spawn carries a name, and it is a fork)", audit.NamedForkSpawns)
 	}
 	if len(audit.Forks) != 3 {
 		t.Fatalf("len(Forks) = %d; want 3", len(audit.Forks))
