@@ -1,17 +1,17 @@
 # The architecture of LoomYard
 
-These figures show how LoomYard works, from the whole down to its parts.
-The same thing looks the same in all of them:
+These figures show how LoomYard works, first as a whole and then part by part.
+The colors mean the same in all of them:
 
-- you are yellow with a small person;
-- an agent is purple and rounded;
-- `lym`, the program, is green with sharp corners;
-- a machine is blue with a small screen;
-- everything else, such as the board, is grey.
+- **Yellow, with a small person:** you
+- **Purple and rounded:** an agent
+- **Green with sharp corners:** `lym`, the program
+- **Blue, with a small screen:** a machine
+- **Grey:** everything else, such as the board
 
-A figure marked “Example” shows an invented task or project, not something LoomYard has.
+Figures marked “Example” show an invented task or project.
 
-[overview.md](overview.md) holds the details, and [glossary.md](glossary.md) the weaving words behind the names.
+You find the details in [overview.md](overview.md), and the weaving words behind the names in [glossary.md](glossary.md).
 
 ## The whole
 
@@ -25,8 +25,8 @@ The runs can send their tests to the gate farm, other machines of yours.
 A task lands on main, your project, once its tests pass and any review is done.
 You choose whether it goes through a pull request, which you comment on and approve, or straight in.](figures/the-whole.svg)
 
-`lym` starts the runs, keeps them apart and lands their work.
-The agents do what needs judgment.
+`lym` starts the runs, keeps them apart and lands the results.
+The agents do the work that needs judgment.
 
 ## Two repositories that move as one
 
@@ -38,7 +38,7 @@ Each branch LoomYard works on has a twin there, and the two are checked out side
 The records can also lie inside your project's repository,
 out of sight of its branches and tags.](figures/repositories.svg)
 
-[Getting started](../guides/getting-started.md#build-and-make-a-hub) tells how to set up either.
+[Getting started](../guides/getting-started.md#build-and-make-a-hub) shows how to set up either one.
 
 ## Whom you talk to
 
@@ -50,7 +50,7 @@ The sampler agent makes the change together with you; ask the orch for a sampler
 The pull request agent answers your comments and mends the work before it lands;
 it comes when a task's pull request waits for you.](figures/who-you-talk-to.svg)
 
-[How a task runs](../guides/how-a-task-runs.md#whom-you-talk-to) tells how each is turned on.
+[How a task runs](../guides/how-a-task-runs.md#whom-you-talk-to) shows how to turn each of them on.
 
 ## One task from start to landing
 
@@ -65,11 +65,10 @@ lym lands the change on main once the tests pass with main, with a text that say
 It lands through a pull request you approve, or straight into main.
 Between the steps lym checks what came out.](figures/one-task.svg)
 
-- Each step leaves something written that the next step reads.
-- This is the longest way a task can go, the `tapestry` recipe.
-- By default a task takes a [shorter recipe](../guides/how-a-task-runs.md#recipes),
-  where one agent makes the change without a plan.
-- The orch does not choose `tapestry` itself: it takes a big task in several runs instead.
+- Each step writes something down for the next step to read.
+- The figure shows `tapestry`, the longest [recipe](../guides/how-a-task-runs.md#recipes).
+- The default recipe is shorter: one agent makes the change, without a plan.
+- The orch never picks `tapestry` itself. For a big task, it uses several runs.
 
 ## lymnet, your machines together
 
@@ -84,8 +83,8 @@ or through another of your machines once you allow it there.
 Test runs stay on their own machine until you say otherwise:
 they take a project's code to your other machines only when you turn that on for the project.](figures/lymnet.svg)
 
-- lymnet is the part of LoomYard that links your machines.
-- [Peers](../guides/gate-farm.md#peers) tells how to link them.
+lymnet is the part of LoomYard that links your machines.
+[Peers](../guides/gate-farm.md#peers) shows how to set it up.
 
 ## One test run on the farm
 
@@ -95,9 +94,9 @@ The tests run there, and the result comes back: passed, or what failed.
 When the farm is down, the tests run on your own machine.
 The farm is off until you turn it on for the project.](figures/gate-farm.svg)
 
-The figure shows the default setting, `beam.gate_host` at `auto`.
-The tests of a landing go to the farm first, whenever it has room.
-[Setting up a gate farm](../guides/gate-farm.md) has the setup and the exceptions.
+The figure shows what happens by default, when `beam.gate_host` is `auto`.
+Tests for a landing are different: they go to the farm whenever it has room.
+[Setting up a gate farm](../guides/gate-farm.md) covers the setup and the exceptions.
 
 ## Slack
 
@@ -112,7 +111,7 @@ Slack carries it when there is no link, or when the link has not delivered it in
 and only once you have approved each machine for the other in Slack and both orchs have their slack button on.](figures/slack.svg)
 
 Slack is optional.
-[The Slack app](../guides/slack-app.md) tells how to set it up and how to pair two machines.
+[The Slack app](../guides/slack-app.md) shows how to set it up and how to pair two machines.
 
 ## The review rounds
 
@@ -124,11 +123,11 @@ You set how many rounds there may be.
 When they are spent, the task goes on, gets one more round,
 or stops and asks the orch, the agent you mostly talk to.](figures/review-rounds.svg)
 
-- The judge reads the review and the earlier rounds, never the work itself.
-- A review that finds nothing needs no fixer.
-- The fixes of the last round get no new review; by default the fixer checks them itself.
-- A review can stop and ask the orch before its rounds are spent, when it goes in circles or needs a decision.
-- By default the three are Claude sessions like the writer, so a review can share the writer's blind spots.
+- The judge reads the reviews, never the work itself.
+- If the reviewer finds nothing, there is no fixer.
+- Nobody reviews the fixes from the last round again. By default, the fixer checks them itself.
+- The review can stop early and ask the orch, if it goes in circles or needs a decision.
+- By default, all three are Claude sessions, just like the writer. They can miss the same things the writer missed.
 
 ## A project with a goal
 
@@ -142,6 +141,7 @@ Once it is reached, you decide when it lands on main.
 The project also stops for you when a limit of the budget is reached, with a report,
 and when a step needs you, such as a login: it goes on once you have taken it and closed its note on the board.](figures/project-goal.svg)
 
-- A project here is several tasks on the board that belong together.
-- With a goal you have approved, it works on a branch of its own, and by itself unless you choose a lower level.
-- `lym board policy goal` prints how a goal, its checks and its budget are written.
+- Here, a project is a group of tasks on the board that belong together.
+- Once you approve its goal, the project works on its own branch.
+  It works by itself, unless you choose a lower level of autonomy.
+- Run `lym board policy goal` to see how to write a goal, its checks and its budget.
