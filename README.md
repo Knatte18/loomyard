@@ -213,7 +213,6 @@ LoomYard has since taken ideas from others too:
   `lym` checks that a bug fix comes with a test that fails without the fix.
 - **[energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer)** (Dag Brattli):
   C# reviews look for parameters a caller could swap by mistake.
-- **Boris Cherny**, who created Claude Code: regular jobs on LoomYard's own board fix flaky tests and check old docs.
 - **[Published experiments](docs/research/goal-driven-research.md)** with agents that work alone for hours,
   among them Anthropic's and Cursor's: they were studied before projects could work towards a goal.
 - **[Tools with a similar view](docs/research/gui-contents-research.md#what-comparable-tools-show)**,
