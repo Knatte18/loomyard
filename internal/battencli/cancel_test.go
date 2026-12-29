@@ -289,8 +289,8 @@ func TestCancelRun(t *testing.T) {
 			noCalls:   []string{"FinishCancel"},
 			marker:    "removed",
 			check: func(t *testing.T, r cancelReport, f *cancelFake) {
-				want := pairteardown.Request{Slug: cancelSlug, Force: true, Snapshot: true, Remote: true, DiscardTaskBranch: true, LeaveClaim: true, ClearStray: true, Rerun: "lym batten cancel " + cancelSlug + " --remove"}
-				if f.removeRequest.Slug != want.Slug || !f.removeRequest.Force || !f.removeRequest.Snapshot || !f.removeRequest.Remote || !f.removeRequest.DiscardTaskBranch ||
+				want := pairteardown.Request{Slug: cancelSlug, Force: true, DiscardSubmoduleWork: true, Snapshot: true, Remote: true, DiscardTaskBranch: true, LeaveClaim: true, ClearStray: true, Rerun: "lym batten cancel " + cancelSlug + " --remove"}
+				if f.removeRequest.Slug != want.Slug || !f.removeRequest.Force || !f.removeRequest.DiscardSubmoduleWork || !f.removeRequest.Snapshot || !f.removeRequest.Remote || !f.removeRequest.DiscardTaskBranch ||
 					!f.removeRequest.LeaveClaim || !f.removeRequest.ClearStray || f.removeRequest.Rerun != want.Rerun {
 					t.Errorf("RemovePair request = %+v; want %+v", f.removeRequest, want)
 				}

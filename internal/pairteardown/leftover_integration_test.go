@@ -258,7 +258,7 @@ func TestRemovalsOfAReviewPair(t *testing.T) {
 			return run(pairteardown.Request{Slug: slug, Remote: true, Landed: true, Verdict: fabriclayout.EntryEnded})
 		}},
 		{"ACancelsTeardown", "cancelled", false, func(slug string) error {
-			return run(pairteardown.Request{Slug: slug, Remote: true, Force: true, Snapshot: true, LeaveClaim: true, Verdict: fabriclayout.EntryEnded})
+			return run(pairteardown.Request{Slug: slug, Remote: true, Force: true, DiscardSubmoduleWork: true, Snapshot: true, LeaveClaim: true, Verdict: fabriclayout.EntryEnded})
 		}},
 		{"AnOrphansRemoval", "orphaned", true, func(slug string) error {
 			_, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug)

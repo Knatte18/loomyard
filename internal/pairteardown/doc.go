@@ -52,6 +52,14 @@
 // a teardown re-entered after a completed removal reports done;
 // one re-entered after an interruption finishes a half-removed pair.
 //
+// # Submodule work
+//
+// No archive or snapshot covers work that only a submodule of the pair holds, such as a commit it never pushed.
+// Both phases therefore refuse a removal with Request.Force while a submodule holds such work.
+// The error wraps ErrSubmoduleWork and names the submodule.
+// Request.DiscardSubmoduleWork, for a removal the operator asks for, lifts that refusal.
+// Without Force the removal's own refusal covers the work.
+//
 // # Standing landings
 //
 // Every removal refuses with ErrLandingStands while LandingStands reads true for the pair:
@@ -173,7 +181,7 @@
 // A driver lock or run lock still held after the end comes back as the report's busy flag, never an error;
 // nothing is removed.
 // The force case is a live wake-written pair pause entry or an earlier snapshot tag.
-// It passes Force, Snapshot and KeepSubmoduleWork and no RefuseWhenBusy, so a busy driver is ended,
+// It passes Force and Snapshot and no RefuseWhenBusy, so a busy driver is ended,
 // and a pair whose submodules hold work found nowhere else stays with a warning and an error naming the submodule.
 // `OwnerOf` reports whether another machine owns a slug.
 // It returns every identity or decode error, so no owner is compared with an empty name.
@@ -214,8 +222,7 @@
 // It archives the code and records tips under owner archive tags before it tears the pair down.
 // Neither settles a board claim or touches a batten record, and a failed archive removes nothing.
 //
-// No archive covers work that only a submodule of the pair holds, such as a commit it never pushed.
-// Both therefore refuse while a submodule holds such work, and the error names the submodule.
+// Both also look for submodule work before they start, so a pair that stays keeps its processes and gets no archive tag.
 // HandOver and RemoveBenchPairs leave such a pair standing with a warning.
 //
 // # Review pairs
@@ -227,7 +234,7 @@
 // it is removed locally, with its records kept under a local set-aside tag.
 // The board claim is settled as for any other pair.
 // A landed or forced removal of one goes over its uncommitted paths, which a local snapshot tag keeps.
-// A landed removal without Force refuses with ErrSubmoduleWork while a submodule holds work found nowhere else.
+// A landed removal counts as forced, so it too keeps a pair whose submodules hold work found nowhere else.
 //
 // RemoveBenchPairs removes the bench pairs a run's darn writer made, slugs `<slug>-b<N>`.
 // It archives and removes each the orphan way, but it ends a live process instead of refusing it.

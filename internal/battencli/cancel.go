@@ -869,7 +869,7 @@ func nothingLeft(slug string) error {
 // Left behind, it would block the slug's next run.
 func removePairAndBranch(slug, rerun string, report *cancelReport, deps cancelDeps) error {
 	result, err := deps.RemovePair(pairteardown.Request{
-		Slug: slug, Force: true, Snapshot: true, Remote: true, DiscardTaskBranch: true, LeaveClaim: true, ClearStray: true, Rerun: cancelCommand(slug, true),
+		Slug: slug, Force: true, DiscardSubmoduleWork: true, Snapshot: true, Remote: true, DiscardTaskBranch: true, LeaveClaim: true, ClearStray: true, Rerun: cancelCommand(slug, true),
 	})
 	report.SnapshotTag = result.SnapshotTag
 	report.StrayDirectoryDeleted = result.StrayPathDeleted

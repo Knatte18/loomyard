@@ -52,7 +52,6 @@ func IsReview(prime *lymcwd.Location, slug string) (bool, error) {
 // removalOf returns the removal req asks for, kept off origin for a review pair.
 // A review pair marked Landed, which no operator is there to answer for, is removed over its uncommitted paths,
 // and those are first kept under a local snapshot tag.
-// That snapshot covers no submodule, so the pair stays while a submodule of it holds work found nowhere else.
 // A forced removal of a review pair keeps its uncommitted paths the same way, since no archive on origin holds them.
 func (t *Teardown) removalOf(req Request) (Request, error) {
 	if t.reviewing == nil {
@@ -63,11 +62,17 @@ func (t *Teardown) removalOf(req Request) (Request, error) {
 		return req, err
 	}
 	req.Local, req.Remote = true, false
-	if req.Landed && !req.Force {
-		req.KeepSubmoduleWork = true
-	}
 	if req.Landed || req.Force {
 		req.Force, req.Snapshot = true, true
 	}
 	return req, nil
+}
+
+// refuseLosingSubmoduleWork returns an error wrapping ErrSubmoduleWork when a submodule holds work found nowhere else.
+// It judges only a removal with force that does not ask to discard such work, and returns nil for any other.
+func (t *Teardown) refuseLosingSubmoduleWork(removal Request) error {
+	if !removal.Force || removal.DiscardSubmoduleWork {
+		return nil
+	}
+	return t.submoduleRefusal(removal.Slug)
 }

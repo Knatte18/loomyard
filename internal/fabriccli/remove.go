@@ -94,20 +94,22 @@ func (r remover) run(ctx context.Context, slug string, force, remote bool) (pair
 	var res pairteardown.Result
 	if verdict != fabriclayout.EntryEnded && verdict != fabriclayout.EntryOwnedElsewhere {
 		res, err = r.teardown(ctx, pairteardown.Request{
-			Slug:            slug,
-			Force:           force,
-			Remote:          remote,
-			QuietWait:       pairteardown.RemoveQuietWait,
-			RefuseWhenBusy:  true,
-			QuietAtQuestion: true,
+			Slug:                 slug,
+			Force:                force,
+			DiscardSubmoduleWork: force,
+			Remote:               remote,
+			QuietWait:            pairteardown.RemoveQuietWait,
+			RefuseWhenBusy:       true,
+			QuietAtQuestion:      true,
 		})
 	} else {
 		res, err = r.teardown(ctx, pairteardown.Request{
-			Slug:           slug,
-			Force:          force,
-			Local:          true,
-			Verdict:        verdict,
-			RefuseWhenBusy: true,
+			Slug:                 slug,
+			Force:                force,
+			DiscardSubmoduleWork: force,
+			Local:                true,
+			Verdict:              verdict,
+			RefuseWhenBusy:       true,
 		})
 		if remote {
 			res.Removal.RemoteSkippedReason = fmt.Sprintf("the origin reconcile read the entry %s, so the removal was local and --remote was dropped", verdict)

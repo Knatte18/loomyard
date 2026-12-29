@@ -22,8 +22,8 @@ func TestRemover(t *testing.T) {
 	entry := func(state fabriclayout.EntryState, branches ...fabriclayout.BranchOutcome) fabriclayout.OriginReport {
 		return fabriclayout.OriginReport{Entries: []fabriclayout.EntryOutcome{{Slug: "s", State: state}}, Branches: branches}
 	}
-	ownedElsewhere := &pairteardown.Request{Slug: "s", Force: true, Local: true, Verdict: fabriclayout.EntryOwnedElsewhere, RefuseWhenBusy: true}
-	ended := &pairteardown.Request{Slug: "s", Force: true, Local: true, Verdict: fabriclayout.EntryEnded, RefuseWhenBusy: true}
+	ownedElsewhere := &pairteardown.Request{Slug: "s", Force: true, DiscardSubmoduleWork: true, Local: true, Verdict: fabriclayout.EntryOwnedElsewhere, RefuseWhenBusy: true}
+	ended := &pairteardown.Request{Slug: "s", Force: true, DiscardSubmoduleWork: true, Local: true, Verdict: fabriclayout.EntryEnded, RefuseWhenBusy: true}
 
 	tests := []struct {
 		name         string
@@ -39,7 +39,7 @@ func TestRemover(t *testing.T) {
 			name:   "AnActivePairIsRemovedRemoteTooUnlessItIsBusy",
 			report: entry(fabriclayout.EntryActive),
 			wantRequest: &pairteardown.Request{
-				Slug: "s", Force: true, Remote: true, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true, QuietAtQuestion: true,
+				Slug: "s", Force: true, DiscardSubmoduleWork: true, Remote: true, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true, QuietAtQuestion: true,
 			},
 		},
 		{

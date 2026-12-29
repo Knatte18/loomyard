@@ -67,9 +67,10 @@ type Request struct {
 	Local bool
 	// Snapshot keeps the uncommitted paths of the task and records under a local tag before the removal, in both modes.
 	Snapshot bool
-	// KeepSubmoduleWork refuses the teardown with ErrSubmoduleWork while a submodule holds work found nowhere else.
-	// Set it for a forced removal no operator asked for, since Force skips that check and a snapshot does not cover the work.
-	KeepSubmoduleWork bool
+	// DiscardSubmoduleWork, with Force, removes the pair also while a submodule holds work found nowhere else.
+	// Without it such a pair is refused with ErrSubmoduleWork, since no archive or snapshot covers the work.
+	// Set it only for a removal the operator asks for.
+	DiscardSubmoduleWork bool
 	// LeaveClaim, in origin mode, leaves the pair's board claim to the caller; the removal reads no landed answer.
 	LeaveClaim bool
 	// DiscardTaskBranch, with Remote outside local mode, discards the slug's task branch.
@@ -357,10 +358,8 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 	if err := t.refusal(removal.Slug, removal.Force, removal.Remote); err != nil {
 		return res, err
 	}
-	if removal.KeepSubmoduleWork {
-		if err := t.submoduleRefusal(removal.Slug); err != nil {
-			return res, err
-		}
+	if err := t.refuseLosingSubmoduleWork(removal); err != nil {
+		return res, err
 	}
 
 	if err := t.endOwnedBeforeSession(&res, req, gone); err != nil {
@@ -454,9 +453,10 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 // and a refused snapshot never runs req.AfterSnapshot.
 // The returned result carries the snapshot's tag, paths and mutation record on every return after the snapshot step.
 //
-// With req.KeepSubmoduleWork it refuses with ErrSubmoduleWork while a submodule holds work found nowhere else.
+// A removal with force refuses with ErrSubmoduleWork while a submodule holds work found nowhere else.
+// With req.DiscardSubmoduleWork it removes the pair and that work.
 // The refusal comes before the snapshot.
-// A review pair with req.Landed and no req.Force is removed as if req.KeepSubmoduleWork were set.
+// A review pair with req.Landed is removed with force, whatever req.Force says.
 //
 // With req.LeaveClaim and no req.Local, the landed answer is not read and the board claim is not settled.
 // The caller does that itself.
@@ -481,10 +481,8 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	if err != nil {
 		return fabriclayout.RemoveResult{}, err
 	}
-	if removal.KeepSubmoduleWork {
-		if err := t.submoduleRefusal(removal.Slug); err != nil {
-			return fabriclayout.RemoveResult{}, err
-		}
+	if err := t.refuseLosingSubmoduleWork(removal); err != nil {
+		return fabriclayout.RemoveResult{}, err
 	}
 
 	var snap snapshotOutcome

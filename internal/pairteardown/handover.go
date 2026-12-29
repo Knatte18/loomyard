@@ -292,15 +292,13 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 	if stands {
 		return fmt.Errorf("%w: machine %q holds the run %q now; its pair stays until its landing is dropped", fabricengine.ErrHandedOver, entry.Machine, slug)
 	}
-	work, err := submoduleWork(prime, slug)
+	_, err = td.RemovePair(Request{Slug: slug, Local: true, Force: true, Verdict: fabriclayout.EntryOwnedElsewhere})
+	var kept *submoduleWorkError
+	if errors.As(err, &kept) {
+		logger.Warn("pairteardown: a handed-over pair is left standing, since removing it would lose work only its submodules hold", "slug", slug, "work", kept.work)
+		return fmt.Errorf("%w: machine %q holds the run %q now; its pair stays, since %v: %s", fabricengine.ErrHandedOver, entry.Machine, slug, ErrSubmoduleWork, kept.work)
+	}
 	if err != nil {
-		return err
-	}
-	if work != "" {
-		logger.Warn("pairteardown: a handed-over pair is left standing, since removing it would lose work only its submodules hold", "slug", slug, "work", work)
-		return fmt.Errorf("%w: machine %q holds the run %q now; its pair stays, since its removal would lose work: %s", fabricengine.ErrHandedOver, entry.Machine, slug, work)
-	}
-	if _, err := td.RemovePair(Request{Slug: slug, Local: true, Force: true, Verdict: fabriclayout.EntryOwnedElsewhere}); err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: remove its local pair: %w", slug, err)
 	}
 	return fmt.Errorf("%w: machine %q holds the run %q now", fabricengine.ErrHandedOver, entry.Machine, slug)

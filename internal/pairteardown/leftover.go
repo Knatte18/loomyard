@@ -26,6 +26,20 @@ import (
 // ErrSubmoduleWork is wrapped by the refusal to remove a pair whose submodules hold work found nowhere else.
 var ErrSubmoduleWork = errors.New("its removal would lose work")
 
+// submoduleWorkError says that the pair of slug stays, and names the work only its submodules hold and how to save it.
+type submoduleWorkError struct {
+	slug string
+	work string
+}
+
+// Error implements error.
+func (e *submoduleWorkError) Error() string {
+	return fmt.Sprintf("pairteardown: the pair %q stays, since %v: %s", e.slug, ErrSubmoduleWork, e.work)
+}
+
+// Unwrap returns ErrSubmoduleWork.
+func (e *submoduleWorkError) Unwrap() error { return ErrSubmoduleWork }
+
 // RemoveHandedOverPair removes the local pair of slug, a run this machine handed over to the machine that owns it now.
 // It ends this machine's processes for the run and the pair's session,
 // which stays live when the hand-over ran inside the pair.
@@ -47,9 +61,6 @@ func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 	request := Request{Slug: slug, Local: true, Force: true, Verdict: fabriclayout.EntryOwnedElsewhere}
 	session, err := td.EndSession(context.Background(), request)
 	if err != nil {
-		return Result{Session: session}, err
-	}
-	if err := refuseOverSubmoduleWork(prime, slug); err != nil {
 		return Result{Session: session}, err
 	}
 	removal, err := td.RemovePair(request)
@@ -187,13 +198,14 @@ func submoduleWork(prime *lymcwd.Location, slug string) (string, error) {
 }
 
 // refuseOverSubmoduleWork returns an error naming the work that only the submodules of the pair of slug hold, if any.
+// That error is a submoduleWorkError.
 func refuseOverSubmoduleWork(prime *lymcwd.Location, slug string) error {
 	work, err := submoduleWork(prime, slug)
 	if err != nil {
 		return err
 	}
 	if work != "" {
-		return fmt.Errorf("pairteardown: the pair %q stays, since %w: %s", slug, ErrSubmoduleWork, work)
+		return &submoduleWorkError{slug: slug, work: work}
 	}
 	return nil
 }

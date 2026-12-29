@@ -66,7 +66,7 @@ func TestDobbyRules(t *testing.T) {
 	check("leftover/landed", leftoverRequest(leftoverFacts{kind: dobbyengine.LeftoverLanded, slug: "x"}),
 		pairteardown.Request{Slug: "x", Remote: true, Landed: true, Verdict: fabriclayout.EntryEnded})
 	check("leftover/cancelled", leftoverRequest(leftoverFacts{kind: dobbyengine.LeftoverCancelled, slug: "x"}),
-		pairteardown.Request{Slug: "x", Remote: true, Force: true, KeepSubmoduleWork: true, Verdict: fabriclayout.EntryEnded})
+		pairteardown.Request{Slug: "x", Remote: true, Force: true, Verdict: fabriclayout.EntryEnded})
 	check("leftover/halted review", leftoverRequest(leftoverFacts{kind: dobbyengine.LeftoverHaltedReview, slug: "x"}),
 		pairteardown.Request{Slug: "x", Remote: true, Landed: true, RefuseWhenBusy: true, DropRunRecord: true})
 

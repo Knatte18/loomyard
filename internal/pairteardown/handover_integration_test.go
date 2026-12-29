@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricvocab"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -248,6 +249,12 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 
 		// The pair outlives the hand-over and a later removal until its submodule's commit is pushed.
 		requirePairStanding(t, h, f.slug)
+		again := pairteardown.HandOver(h.Location, f.slug, fabriclayout.TakeoverEntry{Machine: f.entry.Machine}, pairteardown.RunPush{BackoffSleep: skipBackoff, Notifier: notify})
+		f.requireHandedOver(t, again)
+		codeSide := fabricvocab.SideTokens()[1]
+		if want := "its pair stays, since its removal would lose work: in the " + codeSide + " worktree, submodule sub holds 1 commit(s)"; !strings.Contains(again.Error(), want) {
+			t.Errorf("HandOver() error = %v; want one containing %q", again, want)
+		}
 		if _, err := pairteardown.RemoveHandedOverPair(h.Location, f.slug); err == nil || !strings.Contains(err.Error(), "submodule sub holds 1 commit(s)") {
 			t.Errorf("RemoveHandedOverPair() error = %v; want one naming the submodule's commit", err)
 		}

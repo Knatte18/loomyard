@@ -166,7 +166,6 @@ func (t *Teardown) teardownEnded(opts SeamOptions, ended fabriclayout.EndedTeard
 		request.RefuseWhenBusy = false
 		request.Force = true
 		request.Snapshot = true
-		request.KeepSubmoduleWork = true
 	}
 	if wakeHeld && opts.LiftWakeHold != nil {
 		request.AfterSnapshot = func() error { return opts.LiftWakeHold(ended.Slug) }

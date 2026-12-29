@@ -1,4 +1,5 @@
-// removelanding_integration_test.go covers `lym fabric remove` over owed and dropped landings.
+// removelanding_integration_test.go covers `lym fabric remove` over owed and dropped landings
+// and over work only a submodule holds.
 // It shares the single TestMain in testmain_test.go.
 
 package fabriccli_test
@@ -151,6 +152,31 @@ func TestCommand_RemoveScenario(t *testing.T) {
 		}
 		if entry, found, err := pushledger.Read(h.Path, pairKey); err != nil || found {
 			t.Errorf("pair ledger entry = %+v, found %v, %v; want none", entry, found, err)
+		}
+	})
+
+	t.Run("OnlyForceRemovesAPairWhoseSubmoduleHoldsUnpushedWork", func(t *testing.T) {
+		const slug = "submodule-work"
+		hubforge.AddPair(t, h, slug)
+		code := h.PairCodeWorktree(slug)
+		gitkit.Git(t, code, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", h.CodeBare, "sub")
+		gitkit.Git(t, code, "commit", "--quiet", "-m", "add a submodule")
+		gitkit.CommitFile(t, filepath.Join(code, "sub"), "work.txt", "work\n", "work only the submodule holds")
+		gitkit.Git(t, code, "commit", "--quiet", "-m", "take the submodule's commit", "--", "sub")
+
+		exit, out := runFabric(t, h.PrimeWorktree(), "remove", slug)
+		if exit == 0 {
+			t.Fatalf("remove exit = 0; want a refusal: %s", out)
+		}
+		envelope.RequireErr(t, out, "submodule sub holds 1 commit(s)")
+
+		if exit, out := runFabric(t, h.PrimeWorktree(), "remove", "--force", slug); exit != 0 {
+			t.Fatalf("remove --force exit = %d; want 0: %s", exit, out)
+		}
+		for _, path := range []string{code, h.PairRecordsSibling(slug)} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("stat %s error = %v; want the pair gone", path, err)
+			}
 		}
 	})
 }
