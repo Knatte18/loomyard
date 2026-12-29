@@ -70,6 +70,18 @@ Between the steps lym checks what came out.](figures/one-task.svg)
 - The default recipe is shorter: one agent makes the change, without a plan.
 - The orch never picks `tapestry` itself. For a big task, it uses several runs.
 
+## Quarry and Scribe
+
+Two sister projects are at work in most of these steps:
+
+- **[Quarry](https://github.com/Knatte18/quarry)** is built into `lym` and knows what is in the code.
+  The planning agent looks up names in it.
+  `lym` uses it to check the decisions and the plan, and to see what each batch of cards changed.
+- **[Scribe](https://github.com/Knatte18/scribe)** is a Claude Code plugin with rules for text, code and tests.
+  Nearly every agent loads the rules that fit its job, so writers and reviewers follow the same ones.
+
+The README tells [more about both](../../README.md#built-on-quarry-and-scribe).
+
 ## lymnet, your machines together
 
 ![A laptop and a desktop, each let in by you with lym peer join, where you also choose its role.

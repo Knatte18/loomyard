@@ -27,6 +27,14 @@ lym fabric clone --shortname <short> <records-url> <project-url>
 `update-plugins.sh` only refreshes a plugin that is already installed;
 it skips any other and prints its install command.
 
+Install [Scribe](https://github.com/Knatte18/scribe) too, once per machine.
+It holds the rules the agents follow for text, code and tests, and without it they work without those rules:
+
+```bash
+claude plugin marketplace add Knatte18/scribe
+claude plugin install scribe@scribe
+```
+
 Once `lym` is built, run `lym machine setup` in a terminal.
 Run it again after each `lym fabric clone`, since a hub's languages add programs.
 It reports what this machine lacks for `lym` and its hubs.

@@ -12,6 +12,10 @@ Some of them can run on OpenAI Codex instead, but not the orch.
 They can work in any programming language, and on plain text.
 Go, .NET, Python, TypeScript and Rust [get extra checks](docs/languages/README.md#another-language-or-no-code).
 
+LoomYard is built on two sister projects.
+[Quarry](https://github.com/Knatte18/quarry) tells it what is in your code,
+and [Scribe](https://github.com/Knatte18/scribe) teaches the agents to write good code and clear text.
+
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
 Three runs, Task 1, Task 2 and Task 3, go side by side, each in a checkout, a copy of the code, of its own.
@@ -32,8 +36,10 @@ The agents do the work that needs judgment, such as writing a plan or reviewing 
 Each of them gets one narrow job.
 
 - **Written plans.** A big task gets a plan, split into small cards.
-  `lym` checks that the functions a card mentions exist, or that the plan creates them.
-  This works in the five languages above, once your project is set up for one.
+  With [Quarry](#quarry-knows-the-code), `lym` checks that the functions a card mentions exist,
+  or that the plan creates them.
+- **Shared rules for writing.** The agents that write and the agents that review follow
+  the same rules, from [Scribe](#scribe-knows-how-to-write).
 - **Fresh reviewers.** Each review round is done by new sessions, never by the one that did the work.
 - **Separate checkouts.** Each task works in its own copy of the code.
   If two tasks touch the same code, the orch can make one wait for the other.
@@ -41,6 +47,36 @@ Each of them gets one narrow job.
 - **Tests on several machines.** The [gate farm](#your-machines-together) can run tests on your other machines.
 - **Mail between machines.** The orch on one machine can write to the orch on another.
 - **State in git.** The state of each run is kept in git, and the board shows where every task stands.
+
+## Built on Quarry and Scribe
+
+### Quarry knows the code
+
+An agent that plans from memory can easily get a function name wrong.
+[Quarry](https://github.com/Knatte18/quarry) reads the source code itself
+and gives every function, type and method one exact name, such as `internal/shop#Cart.Add`.
+It is built into `lym`, which uses it all the way through a run with a plan:
+
+- **Decisions.** `lym` checks that the files and functions the decisions mention exist.
+- **Planning.** The agent looks up names in Quarry and copies them into the plan.
+- **Checking the plan.** `lym` rejects a card with a name that Quarry cannot find and the plan does not create.
+- **Writing.** After each batch of cards, Quarry shows what was added, removed and renamed.
+  If something was renamed, `lym` can update the cards that are left.
+- **Landing.** If the tests fail in a Go project, `lym` tries to trace the failure back to the cards behind it.
+
+Quarry reads Go, C#, Python, TypeScript and Rust. The checks work once your project is set up for one of them.
+
+### Scribe knows how to write
+
+[Scribe](https://github.com/Knatte18/scribe) is a set of skills for Claude Code: rules the agents load before they start.
+Nearly every agent in LoomYard uses it, from the orch to the one that describes the finished change:
+
+- **Text.** Plans, reviews, change descriptions and replies to you should be short and clear.
+- **Code.** There are rules for names, functions, errors and comments.
+- **Tests.** Test what matters, with a few broad tests instead of many narrow ones.
+- **Your language.** Go, C#, Python, TypeScript and Rust have their own rules for code and tests.
+
+You can also use Quarry and Scribe on their own, without LoomYard.
 
 ## Two repositories that move as one
 
@@ -210,8 +246,8 @@ Millhouse was inspired by:
 
 LoomYard has since picked up more ideas:
 
-- **Spotting parameters that are easy to mix up**, in C# reviews,
-  from [energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer) (Dag Brattli).
+- **A C# review rule**, from [energy-state-analyzer](https://github.com/cardamomcode/energy-state-analyzer) (Dag Brattli):
+  look for arguments that are easy to swap by mistake.
 - **The hub view**, from GitHub Actions, GitLab, LangSmith and Temporal
   ([study](docs/research/gui-contents-research.md#what-comparable-tools-show)).
 - **Working towards a goal**, after reading about experiments at Anthropic, Cursor and others

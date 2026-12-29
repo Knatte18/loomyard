@@ -29,6 +29,7 @@ The longest recipe, `tapestry`, has all the steps:
 1. **Start.** The run gets its own checkout of the project, and one next to it for its records.
 2. **Discussion.** An agent writes a decision record: what to do, what was decided and what is left out.
 3. **Plan.** An agent splits the work into small cards.
+   It looks up the names of functions and types in [Quarry](https://github.com/Knatte18/quarry), the code reader in `lym`.
    `lym` rejects a card that mentions code that does not exist and that the plan does not create.
    This works when the project is set up for [a language `lym` can index](../languages/README.md).
 4. **Writing.** Fresh agents do the cards in batches, and `lym` runs the tests for each batch.
@@ -38,6 +39,10 @@ The longest recipe, `tapestry`, has all the steps:
 
 By default, the decision record, the plan and the change are each reviewed in
 [review rounds](../architecture/README.md#the-review-rounds).
+
+The agents that write and the agents that review follow the same rules for text, code and tests.
+The rules come from [Scribe](https://github.com/Knatte18/scribe).
+`agents.yaml` says which of them each agent loads, and `language.yaml` adds those for your language.
 
 ## Recipes
 
