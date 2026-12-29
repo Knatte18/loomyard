@@ -88,7 +88,9 @@
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
 // They form the stream that opens the run's data, one stream per language.
 // For Go it runs `go mod download` first for those the module cache lacks.
-// For .NET it reads the global packages folder `dotnet nuget locals global-packages --list` names.
+// For .NET it reads each package from the global packages folder of the restore that names it.
+// The restore result's packagesPath tells that folder, and projects of one solution may have different ones.
+// A package no such folder holds comes from the folder `dotnet nuget locals global-packages --list` names.
 // For Python it fetches each fitting wheel this machine's wheel root lacks from the URL the lock names.
 // The wheel root is the uv-lock kind's directory of the fetch root the source names.
 // It checks each against the lock's SHA-256, and it writes the package's marker after its wheels.

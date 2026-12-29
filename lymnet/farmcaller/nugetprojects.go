@@ -438,7 +438,7 @@ func worktreePath(dir, name string) string {
 // A tool whose version is not written out is left out.
 // So is one whose package that folder lacks after a restore that is newer than the file naming the tool.
 // No lock file holds for a tool's restore, whatever lies beside the project.
-func (u unlockedPackages) addTools(project string) error {
+func (r restoredPackages) addTools(project string) error {
 	items, err := projectItems(project)
 	if err != nil {
 		netlog.Debug("farmlisten: the tool references of a project are not read", "project", project, "err", err)
@@ -462,7 +462,7 @@ func (u unlockedPackages) addTools(project string) error {
 			netlog.Debug("farmlisten: a tool's package is not in the packages folder", "project", project, "tool", tool.Name, "version", tool.Version)
 			continue
 		}
-		u.in(folder).add(tool.Name, tool.Version)
+		r.in(folder).add(tool.Name, tool.Version)
 		restores := filepath.Join(folder, toolRestoresDirName, filepath.FromSlash(dir))
 		frameworks, err := os.ReadDir(restores)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -477,7 +477,7 @@ func (u unlockedPackages) addTools(project string) error {
 			if err := readJSON(result, &assets); err != nil {
 				return err
 			}
-			u.addAssets(assets, folder)
+			r.addAssets(assets, folder)
 		}
 	}
 	return nil
@@ -493,12 +493,20 @@ func restoredSince(project, file string) bool {
 	return err == nil && !restored.ModTime().Before(written.ModTime())
 }
 
+// restoredFolder returns the global packages folder that the restore result of the project in projectDir names.
+// It is empty when no readable result names one.
+func restoredFolder(projectDir string) string {
+	var assets projectAssets
+	if err := readJSON(filepath.Join(projectDir, objDirName, assetsFileName), &assets); err != nil {
+		return ""
+	}
+	return assets.Project.Restore.PackagesPath
+}
+
 // packagesFolder returns the global packages folder a restore of the project file at project uses.
 // It is the one its restore result names, or else NuGet's default for this process.
 func packagesFolder(project string) string {
-	var assets projectAssets
-	err := readJSON(filepath.Join(filepath.Dir(project), objDirName, assetsFileName), &assets)
-	if folder := assets.Project.Restore.PackagesPath; err == nil && folder != "" {
+	if folder := restoredFolder(filepath.Dir(project)); folder != "" {
 		return folder
 	}
 	if folder := os.Getenv("NUGET_PACKAGES"); folder != "" {

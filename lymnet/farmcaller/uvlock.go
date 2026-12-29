@@ -85,7 +85,7 @@ func (uvLockDependencies) archive(ctx context.Context, source DependencySource, 
 	for _, pkg := range packages {
 		byDependency[pkg.key()] = pkg
 	}
-	archive := &DependencyArchive{base: wheelRoot}
+	archive := &DependencyArchive{}
 	var markers []string
 	for _, dep := range missing {
 		pkg, ok := byDependency[farmwire.Dependency{Name: farmlang.NormalizePythonName(dep.Name), Version: dep.Version}]
@@ -98,11 +98,11 @@ func (uvLockDependencies) archive(ctx context.Context, source DependencySource, 
 		}
 		for _, wheel := range pkg.wheels {
 			name, _ := farmlang.WheelFile(wheel.name)
-			archive.files = append(archive.files, name)
+			archive.add(wheelRoot, name)
 		}
 		markers = append(markers, marker)
 	}
-	archive.files = append(archive.files, markers...)
+	archive.add(wheelRoot, markers...)
 	return archive.measured()
 }
 

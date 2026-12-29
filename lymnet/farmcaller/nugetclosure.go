@@ -1,5 +1,5 @@
-// nugetclosure.go gathers the packages of the restores that no NuGet lock file held.
-// Such a restore also reads package versions that lose to higher ones, and what those versions depend on.
+// nugetclosure.go gathers the packages of a worktree's NuGet restores, per global packages folder a restore used.
+// A restore no lock file held also reads package versions that lose to higher ones, and what those versions depend on.
 
 package farmcaller
 
@@ -24,35 +24,57 @@ const nuspecSuffix = ".nuspec"
 // dependencyElement is the element of a package's manifest that names one dependency.
 const dependencyElement = "dependency"
 
-// unlockedPackages holds the packages of restores with no lock file, per global packages folder a restore used.
+// restoredPackages holds the packages of restores, per global packages folder a restore used.
 // The folder is empty for a restore whose result names none.
-type unlockedPackages map[string]packageSet
+type restoredPackages map[string]packageSet
 
 // in returns the packages of the restores that used folder, to which the caller may add.
-func (u unlockedPackages) in(folder string) packageSet {
-	if u[folder] == nil {
-		u[folder] = packageSet{}
+func (r restoredPackages) in(folder string) packageSet {
+	if r[folder] == nil {
+		r[folder] = packageSet{}
 	}
-	return u[folder]
+	return r[folder]
+}
+
+// folders returns the folders the restores used, ordered by path.
+func (r restoredPackages) folders() []string {
+	return slices.Sorted(maps.Keys(r))
+}
+
+// folderHolding returns a folder that holds pkg and that a restore naming pkg used.
+// It is the first by path of several, and the result is false when there is none.
+func (r restoredPackages) folderHolding(pkg farmwire.Dependency) (string, bool) {
+	layout := farmlang.LayoutOf(farmlang.DependenciesNuGetLock)
+	for _, folder := range r.folders() {
+		if folder == "" {
+			continue
+		}
+		_, named := r[folder][packageKey(pkg.Name, pkg.Version)]
+		if named && len(lackingDependencies(layout, folder, []farmwire.Dependency{pkg})) == 0 {
+			return folder, true
+		}
+	}
+	return "", false
 }
 
 // addAssets adds the packages that assets, the result of a restore that used folder, names.
 // The lowest version each package range of its targets admits is among them.
-func (u unlockedPackages) addAssets(assets projectAssets, folder string) {
-	packages := u.in(folder)
+func (r restoredPackages) addAssets(assets projectAssets, folder string) {
+	packages := r.in(folder)
 	packages.addResolved(assets)
 	packages.addLowerBounds(assets)
 }
 
 // addClosedTo adds every package to found, with the packages these depend on, directly or through another.
 // Of a dependency it takes the lowest version, and only when the global packages folder holds it.
-func (u unlockedPackages) addClosedTo(found packageSet) {
-	for folder, packages := range u {
+// Each package keeps the folder of its restore.
+func (r restoredPackages) addClosedTo(found restoredPackages) {
+	for folder, packages := range r {
 		if folder != "" {
 			packages.addHeldDependencies(folder)
 		}
 		for _, pkg := range packages {
-			found.add(pkg.Name, pkg.Version)
+			found.in(folder).add(pkg.Name, pkg.Version)
 		}
 	}
 }

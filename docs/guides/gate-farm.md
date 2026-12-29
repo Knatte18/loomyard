@@ -1034,6 +1034,9 @@ A tool whose package the hub's folder lacks after a restore newer than the file 
 A restore with no lock file, a tool's included, also reads package versions that lose to a higher one, and what those depend on.
 So the run sends the lowest version each dependency of a package of such a restore admits, and what that version depends on in turn.
 One that only a package's `.nuspec` names is left out when the hub's folder lacks it.
+The hub's folder is the one the restore used, as `packagesPath` in the project's `obj/project.assets.json` names it,
+so projects of one solution may have different ones.
+A package no such folder holds is read from the folder `dotnet nuget locals global-packages --list` prints.
 
 A run's `uv.lock`, `package-lock.json` or `Cargo.lock` is the one of the folder its tier or build runs in,
 or else the nearest above that folder in the worktree.

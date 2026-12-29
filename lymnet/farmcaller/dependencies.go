@@ -49,7 +49,7 @@ const (
 	objDirName = "obj"
 )
 
-// ErrPackagesLacking marks the failure to send NuGet packages that this machine's global packages folder lacks.
+// ErrPackagesLacking marks the failure to send NuGet packages that this machine's global packages folders lack.
 // A caller matches it with errors.Is to tell that failure, which a restore in the worktree clears, from any other.
 var ErrPackagesLacking = errors.New("farmlisten: packages are missing on this machine")
 
@@ -284,16 +284,38 @@ func (s packageSet) addLowerBounds(assets projectAssets) {
 }
 
 // worktreePackages returns the NuGet packages that the projects commands reach in the worktree at root name.
-// Those are every project of the worktree when commands do not tell.
-// A directory it may not read is left out.
+// Each is named once, ordered by id and version.
 // Projects whose packages no lock file and no assets file names give an *UnrestoredError.
 func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency, error) {
+	restored, err := readRestoredPackages(root, commands)
+	if err != nil {
+		return nil, err
+	}
+	found := packageSet{}
+	for _, folder := range restored.folders() {
+		for _, pkg := range restored[folder] {
+			found.add(pkg.Name, pkg.Version)
+		}
+	}
+	packages := slices.SortedFunc(maps.Values(found), func(a, b farmwire.Dependency) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			cmp.Compare(strings.ToLower(a.Version), strings.ToLower(b.Version)))
+	})
+	return packages, nil
+}
+
+// readRestoredPackages returns the NuGet packages that the projects commands reach in the worktree at root name.
+// Those are every project of the worktree when commands do not tell.
+// Each package is under the global packages folder of the restore that names it.
+// A directory it may not read is left out.
+// Projects whose packages no lock file and no assets file names give an *UnrestoredError.
+func readRestoredPackages(root string, commands []RunCommand) (restoredPackages, error) {
 	reached, known := reachedProjects(commands)
 	reachedDirs := map[string]bool{}
 	for project := range reached {
 		reachedDirs[filepath.Dir(project)] = true
 	}
-	found, unlocked := packageSet{}, unlockedPackages{}
+	found, unlocked := restoredPackages{}, restoredPackages{}
 	var projects []string
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -313,7 +335,7 @@ func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency
 			}
 		case entry.Name() == packagesLockName:
 			if !known || reachedDirs[dir] {
-				return found.addLock(file)
+				return found.in(restoredFolder(dir)).addLock(file)
 			}
 		case entry.Name() == assetsFileName && filepath.Base(dir) == objDirName:
 			if projectDir := filepath.Dir(dir); !known || reachedDirs[projectDir] {
@@ -321,11 +343,12 @@ func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency
 				if err := readJSON(file, &assets); err != nil {
 					return err
 				}
+				folder := assets.Project.Restore.PackagesPath
 				// A restore from a lock file takes the locked versions, so the cache may never have held a lower bound.
 				if isRegularFile(filepath.Join(projectDir, packagesLockName)) {
-					found.addResolved(assets)
+					found.in(folder).addResolved(assets)
 				} else {
-					unlocked.addAssets(assets, assets.Project.Restore.PackagesPath)
+					unlocked.addAssets(assets, folder)
 				}
 			}
 		}
@@ -343,11 +366,7 @@ func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency
 		}
 	}
 	unlocked.addClosedTo(found)
-	packages := slices.SortedFunc(maps.Values(found), func(a, b farmwire.Dependency) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
-			cmp.Compare(strings.ToLower(a.Version), strings.ToLower(b.Version)))
-	})
-	return packages, nil
+	return found, nil
 }
 
 // skipUnreadableDir returns what a walk of root answers to err, which it met at file.
@@ -455,8 +474,11 @@ type DependencySource struct {
 	Program string
 	// Dir is the worktree the program runs in.
 	Dir string
-	// Commands are those of the run the dependencies are for, whose directories name the lock files that hold for it;
-	// nil means the lock file at Dir.
+	// Commands are those of the run the dependencies are for.
+	// For a language whose lock files a command's directory picks, the directories name the lock files that hold for the run.
+	// Nil then means the lock file at Dir.
+	// For .NET, the words and directories tell which projects' restores name the packages.
+	// Nil then means every project of the worktree below Dir.
 	Commands []RunCommand
 	// Env is the program's environment;
 	// nil means this process's.
@@ -474,16 +496,29 @@ type DependencySource struct {
 
 // DependencyArchive is the tar stream of the dependency files a farm lacks, whose length is known before it is written.
 type DependencyArchive struct {
-	// base is this machine's dependency file root the files are read from.
-	base string
-	// files are the slash paths of the files under base.
-	files []string
+	files []archivedFile
 	size  int64
+}
+
+// archivedFile is one file of a DependencyArchive.
+type archivedFile struct {
+	// base is this machine's dependency file root the file is read from.
+	base string
+	// name is the file's slash path under base, and its name in the stream.
+	name string
+}
+
+// add adds the files at the slash paths names under base, a dependency file root of this machine.
+func (a *DependencyArchive) add(base string, names ...string) {
+	for _, name := range names {
+		a.files = append(a.files, archivedFile{base: base, name: name})
+	}
 }
 
 // Archive returns the stream of the files of missing that travel and that this machine's dependency cache holds.
 // A Go module whose needed files the module cache lacks is first downloaded with `go mod download`.
-// A NuGet package travels with every file of its directory in the global packages folder.
+// A NuGet package travels with every file of its directory in the global packages folder of the restore that names it.
+// When no such folder holds the package, it comes from the folder the source's program names as its own.
 // A Python package travels as its wheels that fit the farm.
 // A wheel the wheel root lacks is fetched into it from the URL the uv.lock names, and checked against the lock's SHA-256.
 // An npm package travels as its tarball, at the path an npm cache's content directory keeps it under.
@@ -527,12 +562,12 @@ func (s DependencySource) moduleArchive(ctx context.Context, missing []farmwire.
 				downloads, dependencyNames(lacking))
 		}
 	}
-	archive := &DependencyArchive{base: downloads}
+	archive := &DependencyArchive{}
 	for _, module := range missing {
 		for _, suffix := range farmlang.ModuleFileSuffixes() {
 			name, _ := farmlang.ModuleCacheFile(module, suffix)
 			if isRegularFile(filepath.Join(downloads, filepath.FromSlash(name))) {
-				archive.files = append(archive.files, name)
+				archive.add(downloads, name)
 			}
 		}
 	}
@@ -541,46 +576,96 @@ func (s DependencySource) moduleArchive(ctx context.Context, missing []farmwire.
 
 // packageArchive returns the stream of the global packages folder files of missing.
 func (s DependencySource) packageArchive(ctx context.Context, missing []farmwire.Dependency) (*DependencyArchive, error) {
-	listed, err := s.run(ctx, "nuget", "locals", "global-packages", "--list")
+	folders, err := s.packageFolders(ctx, missing)
 	if err != nil {
 		return nil, err
 	}
-	folder, ok := strings.CutPrefix(strings.TrimSpace(listed), globalPackagesPrefix)
-	if !ok {
-		return nil, fmt.Errorf("farmlisten: `dotnet nuget locals global-packages --list` printed %q, which names no folder", listed)
-	}
-	folder = strings.TrimSpace(folder)
-	layout := farmlang.LayoutOf(farmlang.DependenciesNuGetLock)
-	if lacking := lackingDependencies(layout, folder, missing); len(lacking) > 0 {
-		return nil, fmt.Errorf("%w: its NuGet global packages folder %s lacks %s; "+
-			"way forward: run `dotnet restore` in the worktree, which fetches them", ErrPackagesLacking, folder, dependencyNames(lacking))
-	}
-	archive := &DependencyArchive{base: folder}
-	for _, pkg := range missing {
-		dir, _ := farmlang.NuGetPackageDir(pkg)
-		var markers []string
-		err := filepath.WalkDir(filepath.Join(folder, filepath.FromSlash(dir)), func(file string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.Type().IsRegular() {
-				return err
-			}
-			relative, err := filepath.Rel(folder, file)
-			if err != nil {
-				return err
-			}
-			name := filepath.ToSlash(relative)
-			if layout.IsHeldMarker(name) {
-				markers = append(markers, name)
-				return nil
-			}
-			archive.files = append(archive.files, name)
-			return nil
-		})
-		if err != nil {
+	archive := &DependencyArchive{}
+	for i, pkg := range missing {
+		if err := archive.addPackage(folders[i], pkg); err != nil {
 			return nil, fmt.Errorf("farmlisten: read the package %s: %w", path.Join(pkg.Name, pkg.Version), err)
 		}
-		archive.files = append(archive.files, markers...)
 	}
 	return archive.measured()
+}
+
+// packageFolders returns, for each package of missing in order, the global packages folder it is read from.
+// It is the folder of a restore of the worktree that names the package, where that folder holds it.
+// It is otherwise the folder the toolchain program prints.
+// A package none of these holds gives an error that matches ErrPackagesLacking.
+func (s DependencySource) packageFolders(ctx context.Context, missing []farmwire.Dependency) ([]string, error) {
+	restored, err := readRestoredPackages(s.Dir, s.Commands)
+	if err != nil {
+		return nil, err
+	}
+	folders := make([]string, len(missing))
+	var elsewhere []farmwire.Dependency
+	for i, pkg := range missing {
+		folder, ok := restored.folderHolding(pkg)
+		if !ok {
+			elsewhere = append(elsewhere, pkg)
+		}
+		folders[i] = folder
+	}
+	if len(elsewhere) == 0 {
+		return folders, nil
+	}
+	printed, err := s.printedPackagesFolder(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if lacking := lackingDependencies(farmlang.LayoutOf(farmlang.DependenciesNuGetLock), printed, elsewhere); len(lacking) > 0 {
+		return nil, fmt.Errorf("%w: no packages folder of a restore that names them holds them, and the folder %s that dotnet prints lacks %s; "+
+			"way forward: run `dotnet restore` in the worktree, which fetches them", ErrPackagesLacking, printed, dependencyNames(lacking))
+	}
+	for i, folder := range folders {
+		if folder == "" {
+			folders[i] = printed
+		}
+	}
+	return folders, nil
+}
+
+// printedPackagesFolder returns the global packages folder that the toolchain program prints as its own.
+func (s DependencySource) printedPackagesFolder(ctx context.Context) (string, error) {
+	listed, err := s.run(ctx, "nuget", "locals", "global-packages", "--list")
+	if err != nil {
+		return "", err
+	}
+	folder, ok := strings.CutPrefix(strings.TrimSpace(listed), globalPackagesPrefix)
+	if !ok {
+		return "", fmt.Errorf("farmlisten: `dotnet nuget locals global-packages --list` printed %q, which names no folder", listed)
+	}
+	return strings.TrimSpace(folder), nil
+}
+
+// addPackage adds every file of the NuGet package pkg, which folder, a global packages folder, holds.
+// The files that mark the package installed come last.
+func (a *DependencyArchive) addPackage(folder string, pkg farmwire.Dependency) error {
+	layout := farmlang.LayoutOf(farmlang.DependenciesNuGetLock)
+	dir, _ := farmlang.NuGetPackageDir(pkg)
+	var markers []string
+	err := filepath.WalkDir(filepath.Join(folder, filepath.FromSlash(dir)), func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		relative, err := filepath.Rel(folder, file)
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(relative)
+		if layout.IsHeldMarker(name) {
+			markers = append(markers, name)
+			return nil
+		}
+		a.add(folder, name)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	a.add(folder, markers...)
+	return nil
 }
 
 // toolchainWaitDelay bounds how long a toolchain program's output is still read once the program exits or is killed.
@@ -645,8 +730,8 @@ func (a *DependencyArchive) Write(w io.Writer) error {
 // The stream's length depends on the files alone.
 func (a *DependencyArchive) write(w io.Writer) error {
 	archive := tar.NewWriter(w)
-	for _, name := range a.files {
-		if err := writeDependencyFile(archive, filepath.Join(a.base, filepath.FromSlash(name)), name); err != nil {
+	for _, file := range a.files {
+		if err := writeDependencyFile(archive, filepath.Join(file.base, filepath.FromSlash(file.name)), file.name); err != nil {
 			return err
 		}
 	}

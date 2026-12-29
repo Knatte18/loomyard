@@ -128,7 +128,7 @@
 // It first restores each of these projects that has no lock file and no current restore result.
 // It does so on this machine and in no slot.
 // When the restore fails, a call that waits on peers alone is refused, and any other run goes here and prints the cause.
-// A .NET run whose global packages folder lacks a package the farm needs is refused.
+// A .NET run is refused when this machine's global packages folders lack a package the farm needs.
 // Any other failure to send a run prints its cause, and the run goes here unless the call waits on peers alone.
 // A run the weighing keeps here prints the figures it compared;
 // a farm-first run records that no peer had free slots.

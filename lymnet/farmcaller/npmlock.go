@@ -88,7 +88,7 @@ func (npmLockDependencies) archive(ctx context.Context, source DependencySource,
 		byDependency[tarball.dependency()] = tarball
 	}
 	dir := filepath.Join(source.FetchRoot, string(farmlang.DependenciesNPMLock))
-	archive := &DependencyArchive{base: dir}
+	archive := &DependencyArchive{}
 	for _, dep := range missing {
 		tarball, ok := byDependency[farmwire.Dependency{Name: dep.Name, Version: dep.Version}]
 		if !ok {
@@ -104,7 +104,7 @@ func (npmLockDependencies) archive(ctx context.Context, source DependencySource,
 				return nil, err
 			}
 		}
-		archive.files = append(archive.files, name)
+		archive.add(dir, name)
 	}
 	return archive.measured()
 }

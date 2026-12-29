@@ -70,11 +70,29 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 		packageMarker = "fixture.words/1.0.0/.nupkg.metadata"
 	)
 	modules, packages, programs := t.TempDir(), t.TempDir(), t.TempDir()
-	for _, path := range []string{filepath.Join(modules, "cache", "download", moduleFile), filepath.Join(packages, packageMarker)} {
+	// The restores of the two projects used a packages folder each, and dotnet prints a third.
+	// The printed folder holds another copy of a package that the first project's restore read from its own.
+	solution, unlockedPackages, lockedPackages := t.TempDir(), t.TempDir(), t.TempDir()
+	for path, content := range map[string]string{
+		filepath.Join(modules, "cache", "download", moduleFile):              "{}",
+		filepath.Join(packages, packageMarker):                               "{}",
+		filepath.Join(packages, "fixture.top/1.0.0/.nupkg.metadata"):         "{}",
+		filepath.Join(packages, "fixture.top/1.0.0/printed.txt"):             "",
+		filepath.Join(unlockedPackages, "fixture.top/1.0.0/.nupkg.metadata"): "{}",
+		filepath.Join(unlockedPackages, "fixture.top/1.0.0/fixture.top.nuspec"): `<package><metadata><dependencies>` +
+			`<dependency id="Fixture.Deep" version="1.0.0" /></dependencies></metadata></package>`,
+		filepath.Join(unlockedPackages, "fixture.deep/1.0.0/.nupkg.metadata"): "{}",
+		filepath.Join(lockedPackages, "fixture.locked/1.0.0/.nupkg.metadata"): "{}",
+		filepath.Join(solution, "Unlocked/obj/project.assets.json"): `{"libraries":{"Fixture.Top/1.0.0":{"type":"package"}},` +
+			`"project":{"restore":{"packagesPath":"` + unlockedPackages + `"}}}`,
+		filepath.Join(solution, "Locked/packages.lock.json"): `{"version":1,"dependencies":{"net8.0":{` +
+			`"Fixture.Locked":{"type":"Direct","resolved":"1.0.0"}}}}`,
+		filepath.Join(solution, "Locked/obj/project.assets.json"): `{"project":{"restore":{"packagesPath":"` + lockedPackages + `"}}}`,
+	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,11 +105,14 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 	lymbin.CopyExecutable(t, script, dotnet)
 	tree := sourcedTree{sources: map[farmwire.Language]farmcaller.DependencySource{
 		"":       {Language: farmwire.LanguageGo, Languages: gateslot.FarmFacts(langtable.Shipped()), Dir: programs, Env: append(os.Environ(), "GOMODCACHE="+modules)},
-		"dotnet": {Language: "dotnet", Languages: gateslot.FarmFacts(langtable.Shipped()), Program: dotnet, Dir: programs},
+		"dotnet": {Language: "dotnet", Languages: gateslot.FarmFacts(langtable.Shipped()), Program: dotnet, Dir: solution},
 	}}
 	// The extra language's dependency is named first, so only the attempt's own ordering puts the run's stream ahead.
 	lease := &keepingLease{answer: farmwire.LeaseAnswer{Tree: "/farm/tree", MissingDependencies: []farmwire.Dependency{
 		{Name: "fixture.words", Version: "1.0.0", Language: farmwire.Language("dotnet")},
+		{Name: "Fixture.Top", Version: "1.0.0", Language: farmwire.Language("dotnet")},
+		{Name: "Fixture.Deep", Version: "1.0.0", Language: farmwire.Language("dotnet")},
+		{Name: "Fixture.Locked", Version: "1.0.0", Language: farmwire.Language("dotnet")},
 		{Name: "example.com/m", Version: "v1.0.0", MetadataOnly: true},
 	}}}
 	var out, stderr bytes.Buffer
@@ -117,8 +138,14 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 	if names := tarNames(t, sent[:own]); !slices.Equal(names, []string{moduleFile}) {
 		t.Errorf("the first stream holds %q; want %q", names, moduleFile)
 	}
-	if names := tarNames(t, sent[own:own+extras[0].Bytes]); !slices.Equal(names, []string{packageMarker}) {
-		t.Errorf("the second stream holds %q; want %q", names, packageMarker)
+	wantPackages := []string{
+		packageMarker,
+		"fixture.top/1.0.0/fixture.top.nuspec", "fixture.top/1.0.0/.nupkg.metadata",
+		"fixture.deep/1.0.0/.nupkg.metadata",
+		"fixture.locked/1.0.0/.nupkg.metadata",
+	}
+	if names := tarNames(t, sent[own:own+extras[0].Bytes]); !slices.Equal(names, wantPackages) {
+		t.Errorf("the second stream holds %q; want %q", names, wantPackages)
 	}
 	if rest := string(sent[own+extras[0].Bytes:]); rest != "tree" {
 		t.Errorf("the data after the streams = %q; want the tree", rest)

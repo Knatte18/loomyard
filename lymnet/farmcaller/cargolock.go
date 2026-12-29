@@ -85,7 +85,7 @@ func (cargoLockDependencies) archive(ctx context.Context, source DependencySourc
 	}
 	dir := filepath.Join(source.FetchRoot, string(farmlang.DependenciesCargoLock))
 	unpacked := filepath.Join(dir, unpackedCratesDirName)
-	archive := &DependencyArchive{base: unpacked}
+	archive := &DependencyArchive{}
 	var markers []string
 	for _, dep := range missing {
 		crate, ok := byDependency[farmwire.Dependency{Name: dep.Name, Version: dep.Version}]
@@ -105,10 +105,10 @@ func (cargoLockDependencies) archive(ctx context.Context, source DependencySourc
 		if err != nil {
 			return nil, err
 		}
-		archive.files = append(archive.files, files...)
+		archive.add(unpacked, files...)
 		markers = append(markers, crateDir+"/"+farmlang.CrateChecksumName)
 	}
-	archive.files = append(archive.files, markers...)
+	archive.add(unpacked, markers...)
 	return archive.measured()
 }
 
