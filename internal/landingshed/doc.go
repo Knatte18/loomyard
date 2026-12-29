@@ -247,7 +247,6 @@
 // The change description is written before any merge fixer runs.
 // The landing commit therefore also lists the fixer's changes, with their reasons, from its kept reports.
 // Bound: a fixer commit that its report leaves out is not listed.
-// Bound: a run whose pair was forked from a records branch holding kept fixer reports lists those fixes too.
 // PR-Review sets the pull request's body to the change description, regression check, rulings and credit block.
 // The commit and its pull request so carry one credit.
 // Finalize adds the fixes when it merges on GitHub.

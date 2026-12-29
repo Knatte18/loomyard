@@ -3098,9 +3098,10 @@ User-facing modules each get one `lym <module>` namespace:
   Should the resumed teardown refuse again, the leftover is not a run record.
   The reason then names committing or removing it by hand.
   Uncommitted content in the task worktree itself keeps fabric's refusal, and neither case is ever forced with `--force`.
-  A fresh pair's records branch starts without its parent's `_lym/shed/` run records.
+  A fresh pair's records branch starts without its parent's `_lym/shed/` run records and `_lym/kept/` kept records.
   Fabric's `add` drops them in the pair's first records commit,
-  so a child never sees prime's batten records or any other run's.
+  so a child never sees prime's batten records or any other run's,
+  and its landing never reports its parent's fixer changes as its own.
   `Worktree-Create` and `Worktree-Teardown` wait for a prime lock another run holds, polling every 2 s for up to 10 min.
   They halt `blocked` only once that wait runs out.
   `Worktree-Create` holds it only while fabric's `add` reads the fork point and writes the hub's worktree registry.

@@ -401,8 +401,8 @@ type Produced struct {
 	RestoredLockDir string
 	// Anchor is the anchor an ActionAnchorRecord left the adopted records branch recording.
 	Anchor string
-	// Tracked reports that the start point of an ActionRecordsFork tracks run records.
-	Tracked bool
+	// TrackedRunRecords holds those Paths of an ActionRecordsFork that its start point tracks.
+	TrackedRunRecords []string
 	// RepointedDetail names the junctions an ActionJunctionWire of a pair re-pointed.
 	// ScratchDetail is the note an ActionScratchLink left.
 	RepointedDetail string

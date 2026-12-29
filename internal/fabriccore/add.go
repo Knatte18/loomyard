@@ -48,15 +48,15 @@ const (
 	// Path is the worktree that has the branch checked out, empty when none does.
 	ActionRecordsFastForward ActionKind = "records_fast_forward"
 	// ActionRecordsFork forks the records worktree of the new pair Slug without the parent's run records:
-	// Path, Ref, Refspec (the start point), Slug, Fork, Anchor and Paths, the run-records root.
-	// It produces Tracked.
+	// Path, Ref, Refspec (the start point), Slug, Fork, Anchor and Paths, the directories of run records.
+	// It produces TrackedRunRecords.
 	ActionRecordsFork ActionKind = "records_fork"
 	// ActionAnchorRecord gives the adopted records branch Ref an anchor marker when it has none: Path, Ref and Slug.
 	// The branch is checked out at Path for the pair Slug.
 	// It produces Anchor.
 	ActionAnchorRecord ActionKind = "anchor_record"
 	// ActionAnchorMove moves the forked records content of the new pair Slug to another anchor:
-	// Path, Slug, Fork and Paths, the anchor and then the run-records root when the fork point tracks run records.
+	// Path, Slug, Fork and Paths, the anchor and then each directory of run records that the fork point tracks.
 	ActionAnchorMove ActionKind = "anchor_move"
 	// ActionOriginRecordWrite writes the origin record OriginRecord of the pair Slug, whose records worktree is at Path:
 	// Path, Slug and OriginRecord.
@@ -115,8 +115,8 @@ type AddFacts struct {
 	SkipPush bool
 	// FromOrigin is set when the code branch is a named branch the add takes from origin as origin holds it.
 	FromOrigin bool
-	// RunsRootRel is the directory run records sit under, relative to an anchor.
-	RunsRootRel string
+	// RunRecordRels are the directories of run records that a fork leaves out, relative to an anchor.
+	RunRecordRels []string
 	// ActingWorktree is the name of the worktree the add runs from.
 	ActingWorktree string
 	// CodePath and RecordsPath are where the pair's two worktrees go.
@@ -319,7 +319,7 @@ func AddRule(snapshot Snapshot) Answer {
 // It also returns how many of them run up to the junction wiring.
 func addActions(snapshot Snapshot) (actions []Action, wired int) {
 	facts := snapshot.Add
-	adopted, tracked := addAdopted(snapshot), addRunRecordsTracked(snapshot)
+	adopted, trackedRunRecords := addAdopted(snapshot), addTrackedRunRecords(snapshot)
 	fork, anchor := addPairAt(snapshot)
 	add := func(action Action) { actions = append(actions, action) }
 	// atPair sets where a step that builds the new pair runs.
@@ -375,14 +375,13 @@ func addActions(snapshot Snapshot) (actions []Action, wired int) {
 		_, startPoint, _ := addParentRecord(facts)
 		add(atPair(Action{
 			Kind: ActionRecordsFork, Path: facts.RecordsPath, Ref: facts.RecordsBranch, Refspec: startPoint, Slug: facts.Slug,
-			Paths: []string{facts.RunsRootRel},
+			Paths: facts.RunRecordRels,
 		}))
 		if facts.AnchorTo != "" {
-			move := atPair(Action{Kind: ActionAnchorMove, Path: facts.RecordsPath, Slug: facts.Slug, Paths: []string{facts.AnchorTo}})
-			if tracked {
-				move.Paths = append(move.Paths, facts.RunsRootRel)
-			}
-			add(move)
+			add(atPair(Action{
+				Kind: ActionAnchorMove, Path: facts.RecordsPath, Slug: facts.Slug,
+				Paths: append([]string{facts.AnchorTo}, trackedRunRecords...),
+			}))
 		}
 	}
 	add(atPair(Action{Kind: ActionJunctionWire, Path: facts.CodePath, Slug: facts.Slug}))
@@ -393,8 +392,8 @@ func addActions(snapshot Snapshot) (actions []Action, wired int) {
 		if !facts.SkipGit {
 			paths := []string{fabriclayout.OriginRecordRel()}
 			// An anchor move's own commit already carries the deletion of the run records.
-			if tracked && facts.AnchorTo == "" {
-				paths = append(paths, facts.RunsRootRel)
+			if facts.AnchorTo == "" {
+				paths = append(paths, trackedRunRecords...)
 			}
 			add(atPair(Action{
 				Kind: ActionCommit, Store: StoreRecords, Path: facts.RecordsPath, Paths: paths, Message: fabriclayout.OriginRecordSubject(facts.Slug),
@@ -422,11 +421,15 @@ func addAdopted(snapshot Snapshot) bool {
 	})
 }
 
-// addRunRecordsTracked reports whether the fork of the records branch started from a point that tracks run records.
-func addRunRecordsTracked(snapshot Snapshot) bool {
-	return slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
-		return outcome.Action.Kind == ActionRecordsFork && outcome.Produced.Tracked
-	})
+// addTrackedRunRecords returns the directories of run records that the start point of the records branch's fork tracks.
+// It returns none before the fork ran.
+func addTrackedRunRecords(snapshot Snapshot) []string {
+	for _, outcome := range snapshot.Outcomes {
+		if outcome.Action.Kind == ActionRecordsFork {
+			return outcome.Produced.TrackedRunRecords
+		}
+	}
+	return nil
 }
 
 // addPairAt returns the worktree and the anchor that the steps building or undoing the new pair run at.

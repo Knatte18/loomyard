@@ -150,7 +150,7 @@ func sourceDirtyPaths(reader *snapshotReader, l *lymcwd.Location) ([]string, err
 // It rolls back all changes on any failure and pushes neither branch.
 // Add takes the slug's teardown lock exclusively until it returns, rollback included.
 // When the topology's teardown wait runs out, it returns an error wrapping ErrPairPushRunning before any mutation.
-// A newly forked weft branch does not inherit the parent's shed run records.
+// A newly forked weft branch does not inherit the parent's run records, its kept ones included.
 // A live pair is adopted rather than forked.
 // Add drops the remote-tracking ref and upstream setting of each branch of the pair it reads as absent on origin;
 // a rollback does not restore them.
@@ -197,7 +197,7 @@ func (t *Topology) runAdd(rec *Mutations, l *lymcwd.Location, slug string, opts 
 		SkipGit:        opts.SkipGit,
 		SkipPush:       opts.SkipPush,
 		FromOrigin:     opts.OriginBranch != "",
-		RunsRootRel:    installedRunRecordPaths.Load().RunsRootRel(),
+		RunRecordRels:  installedRunRecordPaths.Load().ForkDroppedRels(),
 		ActingWorktree: l.WorktreeName,
 		CodePath:       WorktreePath(l, slug),
 		RecordsPath:    RecordsWorktreePath(l, slug),
@@ -604,30 +604,27 @@ func runAnchorRecord(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 }
 
 // runRecordsFork forks the records branch Ref of the new pair Slug from the start point Refspec, at the pair's layout.
-// The run-records root Paths[0] is never checked out.
-// It produces whether the start point tracks run records.
+// The directories of run records in Paths are never checked out.
+// It produces those of them that the start point tracks.
 func runRecordsFork(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	at, err := env.pairAt(action)
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	tracked, err := createWeftWorktreeDroppingRuns(env.rec, env.reader, at, action.Slug, action.Ref, action.Refspec, action.Paths[0])
-	return fabriccore.Produced{Tracked: tracked}, err
+	tracked, err := createWeftWorktreeDroppingRuns(env.rec, env.reader, at, action.Slug, action.Ref, action.Refspec, action.Paths)
+	return fabriccore.Produced{TrackedRunRecords: tracked}, err
 }
 
 // runAnchorMove moves the forked records content of the new pair Slug from the anchor of Fork to the anchor Paths[0].
-// A second path is the run-records root, which the fork point tracks,
+// Every further path is a directory of run records, which the fork point tracks,
 // and whose deletion the move commits.
 func runAnchorMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	fork, err := env.pairAt(action)
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	to, runsRoot, tracked := action.Paths[0], "", len(action.Paths) > 1
-	if tracked {
-		runsRoot = action.Paths[1]
-	}
-	if err := moveForkedWeftToAnchor(env.rec, env.reader, fork, action.Slug, to, runsRoot, tracked); err != nil {
+	to, trackedRunRecords := action.Paths[0], action.Paths[1:]
+	if err := moveForkedWeftToAnchor(env.rec, env.reader, fork, action.Slug, to, trackedRunRecords); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("move the weft of %q to the anchor %s: %w", action.Slug, to, err)
 	}
 	return fabriccore.Produced{}, nil
