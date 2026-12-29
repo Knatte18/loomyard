@@ -58,8 +58,8 @@ var (
 	researchEntryPattern = regexp.MustCompile(`^- \[[^\]]*\]\(([^)\s]+)\)`)
 	// researchListLinkPattern matches a list item that opens with a link, whatever its indent, bullet or link target.
 	researchListLinkPattern = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+\[.*\]\(`)
-	researchDatePattern   = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	researchCommitPattern = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	researchDatePattern     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	researchCommitPattern   = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 	// researchLeadWordPattern captures the word an outcome opens with.
 	researchLeadWordPattern = regexp.MustCompile(`^[a-z-]+`)
 )
