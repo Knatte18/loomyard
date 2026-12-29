@@ -1,6 +1,6 @@
 # LoomYard
 
-LoomYard is a multi-agent orchestration system for projects kept in git, software or text.
+LoomYard is a multi-agent orchestration system for software and writing projects kept in git.
 You say what you want done, and it takes the task from there to a finished change merged into your project.
 
 You mostly talk to one agent, the orch, which oversees many others.
@@ -9,13 +9,14 @@ and many tasks are worked on at once.
 
 The agents are [Claude Code](https://claude.ai/code) sessions.
 Some of them can run on OpenAI Codex instead, but not the orch.
-They can work in any programming language, and on plain text.
+The agents can work in any programming language, and on plain text.
 Go, .NET, Python, TypeScript and Rust [get extra checks](docs/languages/README.md#another-language-or-no-code).
 
-To know what is in your code, LoomYard uses [Quarry](https://github.com/Knatte18/quarry),
-which finds and names every function and type in it.
+In those five languages, LoomYard uses the code reader [Quarry](https://github.com/Knatte18/quarry)
+to look up which functions and types your code has.
 
-The agents learn to write good code and clear text from [Scribe](https://github.com/Knatte18/scribe), a set of skills.
+When the agents write code or text, they follow the rules in [Scribe](https://github.com/Knatte18/scribe),
+a plugin for Claude Code.
 
 ![You say what to do to the orch, the agent you mostly talk to.
 The orch puts it on the board, the list of tasks, and lym, the program, starts a run per task.
@@ -36,27 +37,26 @@ It decides what happens next, keeps track of every run, checks what the agents h
 The agents do the work that needs judgment, such as writing a plan or reviewing a change.
 Each of them gets one narrow job.
 
-- **Written plans.** A big task gets a plan, split into small cards.
-  With [Quarry](#quarry-knows-the-code), `lym` checks that the functions a card mentions exist,
-  or that the plan creates them.
+- **Written plans.** A big task gets a plan, split into **cards**: small pieces of work for the agents to do.
+  `lym` [checks the plan against your code](#code-lookup-with-quarry) before anyone starts writing.
 - **Shared rules for writing.** The agents that write and the agents that review follow
-  the same rules, from [Scribe](#scribe-knows-how-to-write).
+  [the same rules](#writing-rules-from-scribe).
 - **Fresh reviewers.** Each review round is done by new sessions, never by the one that did the work.
 - **Separate checkouts.** Each task works in its own copy of the code.
   If two tasks touch the same code, the orch can make one wait for the other.
-- **Runs that survive a crash.** Every step is recorded, so a stopped run continues where it was.
+- **Runs that survive a crash.** Every step is recorded in git, so a stopped run continues where it was.
 - **Tests on several machines.** The [gate farm](#your-machines-together) can run tests on your other machines.
 - **Mail between machines.** The orch on one machine can write to the orch on another.
-- **State in git.** The state of each run is kept in git, and the board shows where every task stands.
 
-## Quarry knows the code
+## Code lookup with Quarry
 
 An agent that plans from memory can easily get a function name wrong.
 [Quarry](https://github.com/Knatte18/quarry) reads the source code itself
 and gives every function, type and method one exact name, such as `internal/shop#Cart.Add`.
-It is built into `lym`, which uses it all the way through a run with a plan:
+It is built into `lym`, which uses it from the first decisions to the landing:
 
-- **Decisions.** `lym` checks that the files and functions the decisions mention exist.
+- **Decisions.** Before the planning, an agent writes down what was decided.
+  `lym` checks that the files it mentions exist and, in most of the languages, the functions too.
 - **Planning.** The agent looks up names in Quarry and copies them into the plan.
 - **Checking the plan.** `lym` rejects a card with a name that Quarry cannot find and the plan does not create.
 - **Writing.** After each batch of cards, Quarry shows what was added, removed and renamed.
@@ -66,7 +66,7 @@ It is built into `lym`, which uses it all the way through a run with a plan:
 Quarry reads Go, C#, Python, TypeScript and Rust. The checks work once your project is set up for one of them.
 It is also a command-line tool and a Go library that you can use without LoomYard.
 
-## Scribe knows how to write
+## Writing rules from Scribe
 
 [Scribe](https://github.com/Knatte18/scribe) is a set of skills for Claude Code: rules the agents load before they start.
 Nearly every agent in LoomYard uses it, from the orch to the one that describes the finished change:
@@ -75,6 +75,7 @@ Nearly every agent in LoomYard uses it, from the orch to the one that describes 
 - **Code.** There are rules for names, functions, errors and comments.
 - **Tests.** Test what matters, with a few broad tests instead of many narrow ones.
 - **Your language.** Go, C#, Python, TypeScript and Rust have their own rules for code and tests.
+  The agents use them once your project is set up for the language.
 
 Scribe is a plugin of its own, so you can use the same rules in any Claude Code session.
 
@@ -97,9 +98,11 @@ out of sight of its branches and tags.](docs/architecture/figures/repositories.s
 - **Prefer a single repository?** The records can live inside your project's own repository, under `refs/lym/`.
   They do not show up in GitHub's lists of branches and tags.
 
-[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) shows how to set up either one.
+[Getting started](docs/guides/getting-started.md#build-and-make-a-hub) shows how to set up each of these.
 
-## Whom you talk to
+## Who you talk to
+
+You mostly talk to the orch, but some runs have an agent that talks to you directly.
 
 ![Mostly you talk to the orch, which is there across all runs:
 it takes your tasks and questions, and brings you what needs you.
@@ -109,7 +112,7 @@ The sampler agent makes the change together with you; ask the orch for a sampler
 The pull request agent answers your comments and mends the work before it lands;
 it comes when a task's pull request waits for you.](docs/architecture/figures/who-you-talk-to.svg)
 
-[How a task runs](docs/guides/how-a-task-runs.md#whom-you-talk-to) shows how to turn each of them on.
+[How a task runs](docs/guides/how-a-task-runs.md#who-you-talk-to) shows how to get each of these agents.
 
 Your project's main branch has one orch.
 A **beam**, a long-lived branch where several tasks land, can have its own.
@@ -119,6 +122,9 @@ A **beam**, a long-lived branch where several tasks land, can have its own.
 You describe a task to the orch, and the orch puts it on the **board**, the project's task list.
 When you say go, `lym` starts a **run**, which takes the task through fixed steps.
 The run works on its own until it lands, stops or needs you.
+
+By default, a single agent makes the change, without a plan.
+The example below shows the longest kind of run, with every step:
 
 ![An example with an invented task, “Add export to CSV”, step by step.
 You ask the orch, and an entry on the board says: let people save the report table as a CSV file.
@@ -131,12 +137,13 @@ lym lands the change on main once the tests pass with main, with a text that say
 It lands through a pull request you approve, or straight into main.
 Between the steps lym checks what came out.](docs/architecture/figures/one-task.svg)
 
-The figure only shows the code being reviewed.
+In the figure, only the code is reviewed.
 By default, the decisions and the plan are reviewed too, all in **review rounds**:
 
 - A fresh reviewer looks for faults, and a fresh fixer corrects them.
 - A **judge** says whether another round is needed. It reads the reviews, never the work itself.
-- You set the maximum number of rounds. In a run like this one, the code gets one round by default.
+- You set how many rounds there can be. In the run above, the code gets one unless you change it.
+  If serious faults are left after the last round, `lym` can add a round or ask the orch.
 
 [This figure](docs/architecture/README.md#the-review-rounds) shows how the rounds work.
 
@@ -147,8 +154,6 @@ When the tests pass and any review is done, the task lands, usually in one of tw
 - **Straight into main**, or into the branch the task started from.
   You can choose this unless GitHub's rules require a pull request.
 
-The CSV example shows all the steps in one run.
-The default is simpler: a single agent makes the change, without a plan.
 For a big task, the orch uses several runs.
 One settles the design, one splits the work into smaller tasks, and each of those gets its own run.
 These different ways of running a task are called [recipes](docs/guides/how-a-task-runs.md#recipes).
@@ -160,7 +165,8 @@ These different ways of running a task are called [recipes](docs/guides/how-a-ta
   When you turn it on, bugs and improvements noted on the board become tasks and start without you.
   New features still need your yes.
 - **You can set a goal.** You approve the goal, the checks that show when it is reached, and a budget.
-  A group of tasks then works towards it. On the board, such a group is called a project.
+  A group of tasks then works towards it.
+  The board calls such a group a **project**, which is not the same as your project in git.
 
 ![An example with an invented game.
 You approve a goal and a budget: a player can finish the first level;
@@ -174,6 +180,8 @@ and when a step needs you, such as a login: it goes on once you have taken it an
 
 ## Your machines together
 
+If you have more than one machine, you can link them and let them share the work.
+
 ![A laptop and a desktop, each let in by you with lym peer join, where you also choose its role.
 The laptop sends its test runs out, and the desktop runs tests for the others.
 The link between them carries test runs and their results, mail between the orchs, your main agents,
@@ -185,7 +193,8 @@ or through another of your machines once you allow it there.
 Test runs stay on their own machine until you say otherwise:
 they take a project's code to your other machines only when you turn that on for the project.](docs/architecture/figures/lymnet.svg)
 
-- **The gate farm** runs your tests on the machines you choose, usually the one that should finish first.
+- **The gate farm** can run your tests on other machines you choose.
+  `lym` usually picks the machine it expects to finish first.
   It is off until you [set it up](docs/guides/gate-farm.md).
 - **Mail between machines** goes over [the link between them](docs/guides/gate-farm.md#peers).
   If there is no link, or it is slow, the mail can go over [Slack](docs/guides/slack-app.md#pairing-two-machines).
@@ -209,14 +218,16 @@ and only once you have approved each machine for the other in Slack and both orc
 - **Only the tests you need.** In Go, .NET, Python, TypeScript and Rust,
   most test runs can skip the tests that a change does not affect.
   `lym` also limits how many test runs go at once, so the machine stays usable.
-- **Regression checks.** `lym` can compare how your program behaves before and after a change,
-  and check that only what should change has changed.
+- **Regression checks.** Give `lym` a command that records what your program does, and turn the check on.
+  It then compares before and after a change, and checks that only what should change has changed.
 - **Beams.** Related tasks can land in a beam first, and then land together, usually on main.
 - **Moving between machines.** Another of your machines can take over the work, including runs in progress.
 - **Open sessions.** Every agent runs in a normal terminal session, so you can look in and write to it.
 - **An orch that keeps going.** `lym` clears or shortens the orch's context before it fills up.
 
 ## Start
+
+You need Claude Code, Go, a C toolchain, git and tmux.
 
 1. Follow [Getting started](docs/guides/getting-started.md) to build `lym` and set it up for your project.
    You then have a new folder, the hub, with a checkout of your project in it.

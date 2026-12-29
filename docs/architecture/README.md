@@ -11,7 +11,7 @@ The colors mean the same in all of them:
 
 Figures marked “Example” show an invented task or project.
 
-You find the details in [overview.md](overview.md), and the weaving words behind the names in [glossary.md](glossary.md).
+The details are in [overview.md](overview.md), and the weaving words behind the names in [glossary.md](glossary.md).
 
 ## The whole
 
@@ -38,9 +38,10 @@ Each branch LoomYard works on has a twin there, and the two are checked out side
 The records can also lie inside your project's repository,
 out of sight of its branches and tags.](figures/repositories.svg)
 
-[Getting started](../guides/getting-started.md#build-and-make-a-hub) shows how to set up either one.
+The records can live in a repository of their own or inside your project's.
+[Getting started](../guides/getting-started.md#build-and-make-a-hub) shows how to set up both.
 
-## Whom you talk to
+## Who you talk to
 
 ![Mostly you talk to the orch, which is there across all runs:
 it takes your tasks and questions, and brings you what needs you.
@@ -50,7 +51,7 @@ The sampler agent makes the change together with you; ask the orch for a sampler
 The pull request agent answers your comments and mends the work before it lands;
 it comes when a task's pull request waits for you.](figures/who-you-talk-to.svg)
 
-[How a task runs](../guides/how-a-task-runs.md#whom-you-talk-to) shows how to turn each of them on.
+[How a task runs](../guides/how-a-task-runs.md#who-you-talk-to) shows how to get each of these agents.
 
 ## One task from start to landing
 
@@ -70,18 +71,52 @@ Between the steps lym checks what came out.](figures/one-task.svg)
 - The default recipe is shorter: one agent makes the change, without a plan.
 - The orch never picks `tapestry` itself. For a big task, it uses several runs.
 
+## The review rounds
+
+![A loop of three agents, none of whom wrote the work.
+The decisions, the plan and the code each go through it.
+A fresh reviewer looks for faults, a fresh fixer mends what was found, and a judge decides whether another round is needed.
+If yes, a new round starts with a new reviewer and fixer; if no, the task goes to its next step.
+You set how many rounds there may be.
+When they are spent, the task goes on, gets one more round,
+or stops and asks the orch, the agent you mostly talk to.](figures/review-rounds.svg)
+
+- The judge reads the reviews, never the work itself.
+- If the reviewer finds nothing and `lym`'s own checks pass, there is no fixer.
+- The fixes from the last round get no new review. By default, the fixer checks them itself.
+  If they fixed serious faults, another agent checks those fixes too.
+- The review can stop early and ask the orch if it goes in circles or needs a decision.
+- By default, all three are Claude sessions, just like the writer. They can miss the same things the writer missed.
+
+## A project with a goal
+
+![An example with an invented game.
+You approve a goal and a budget: a player can finish the first level;
+walk to the exit, and “Level complete” shows; 24 hours, 30 runs, and the result tried 5 times.
+The project's orch leads the work, other agents do the tasks,
+and lym has the result tried against each check of the goal.
+While the goal is not reached, new tasks are made for what is missing.
+Once it is reached, you decide when it lands on main.
+The project also stops for you when a limit of the budget is reached, with a report,
+and when a step needs you, such as a login: it goes on once you have taken it and closed its note on the board.](figures/project-goal.svg)
+
+- Here, a project is a group of tasks on the board that belong together.
+- Once you approve its goal, the project works on its own branch.
+  Your approval also lets it work by itself, even if autonomy is off elsewhere, unless you choose a lower level.
+- Run `lym board policy goal` to see how to write a goal, its checks and its budget.
+
 ## Quarry, the code reader
 
 [Quarry](https://github.com/Knatte18/quarry) is built into `lym` and knows what is in the code.
 The planning agent looks up names in it.
 `lym` uses it to check the decisions and the plan, and to see what each batch of cards changed.
-The README [shows each step](../../README.md#quarry-knows-the-code).
+The README [shows each step](../../README.md#code-lookup-with-quarry).
 
 ## Scribe, the writing rules
 
 [Scribe](https://github.com/Knatte18/scribe) is a Claude Code plugin with rules for text, code and tests.
 Nearly every agent loads the rules that fit its job, so writers and reviewers follow the same ones.
-The README [says what the rules cover](../../README.md#scribe-knows-how-to-write).
+The README [says what the rules cover](../../README.md#writing-rules-from-scribe).
 
 ## lymnet, your machines together
 
@@ -125,36 +160,3 @@ and only once you have approved each machine for the other in Slack and both orc
 
 Slack is optional.
 [The Slack app](../guides/slack-app.md) shows how to set it up and how to pair two machines.
-
-## The review rounds
-
-![A loop of three agents, none of whom wrote the work.
-The decisions, the plan and the code each go through it.
-A fresh reviewer looks for faults, a fresh fixer mends what was found, and a judge decides whether another round is needed.
-If yes, a new round starts with a new reviewer and fixer; if no, the task goes to its next step.
-You set how many rounds there may be.
-When they are spent, the task goes on, gets one more round,
-or stops and asks the orch, the agent you mostly talk to.](figures/review-rounds.svg)
-
-- The judge reads the reviews, never the work itself.
-- If the reviewer finds nothing, there is no fixer.
-- Nobody reviews the fixes from the last round again. By default, the fixer checks them itself.
-- The review can stop early and ask the orch, if it goes in circles or needs a decision.
-- By default, all three are Claude sessions, just like the writer. They can miss the same things the writer missed.
-
-## A project with a goal
-
-![An example with an invented game.
-You approve a goal and a budget: a player can finish the first level;
-walk to the exit, and “Level complete” shows; 24 hours, 30 runs, and the result tried 5 times.
-The project's orch leads the work, other agents do the tasks,
-and lym has the result tried against each check of the goal.
-While the goal is not reached, new tasks are made for what is missing.
-Once it is reached, you decide when it lands on main.
-The project also stops for you when a limit of the budget is reached, with a report,
-and when a step needs you, such as a login: it goes on once you have taken it and closed its note on the board.](figures/project-goal.svg)
-
-- Here, a project is a group of tasks on the board that belong together.
-- Once you approve its goal, the project works on its own branch.
-  It works by itself, unless you choose a lower level of autonomy.
-- Run `lym board policy goal` to see how to write a goal, its checks and its budget.
