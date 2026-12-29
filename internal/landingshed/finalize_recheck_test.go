@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 func TestFinalize_LockRecheckAndLanding(t *testing.T) {
@@ -151,18 +152,31 @@ func TestFinalize_LockRecheckAndLanding(t *testing.T) {
 				ShowStatus: func(string) error { return nil },
 			}
 		}, "held by action A3"},
+		{"a pause asked for while a gate that judges no code is called again halts, is spent and lands nothing", func(t *testing.T, fx *finalizeGateFixture) {
+			writeVerifyLog(t, fx.gate, `{"error":"gate config: gate.yaml does not parse","ok":false}`+"\n")
+			fx.scriptGate(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1})
+			var waited time.Duration
+			fx.fz.deps.Gather.Sleep = func(_ context.Context, d time.Duration) error {
+				if waited += d; waited > 10*time.Minute {
+					return errors.New("the wait missed the pause")
+				}
+				return nil
+			}
+			// The request comes in the middle of the second wait.
+			fx.deps.Lock.PauseRequested = func() (bool, error) { return waited >= 3*time.Minute, nil }
+		}, "the landing gate judged no code"},
 	}
 	for _, tt := range paused {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := newFixture(t, 0, nil)
-			tt.block(t, fx)
 			missed := func(context.Context, time.Duration) error { return errors.New("the wait missed the pause") }
 			// The pause then meets the first lock wait.
 			fx.fz.deps.PushSkipped = true
 			fx.fz.deps.Gather.Sleep = missed
 			fx.deps.Lock.PauseRequested = func() (bool, error) { return true, nil }
 			fx.deps.Lock.Sleep = missed
+			tt.block(t, fx)
 			fx.fz.guard = newParentGuard(fx.deps)
 
 			outcome, ptr := fx.call(t)

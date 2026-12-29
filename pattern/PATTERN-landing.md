@@ -61,7 +61,8 @@ A failed gate or a batch must keep these:
 - What a batch gate changes in tracked files is discarded, and the worktree is restored on every way out.
 - A chain gate, a bisection prefix or the gate of a run gating alone, each with no fixer,
   that failed with no failed run judged no code:
-  no bisection, outcome or fixer, and the run keeps the lock and gates the same tree again until a call judges code.
+  no bisection, outcome or fixer, and the run keeps the lock and gates the same tree again until a call judges code
+  or a pause that covers the run halts it.
 - A landing that merges or drops a pull request, or a run with a fixer change no gate pass judged,
   lands alone and only after the runs then queued, waiting with no lock held.
   It waits so once per process and once more after each fixer session,
@@ -69,7 +70,8 @@ A failed gate or a batch must keep these:
 - A run with the outcome `failed` or `conflict` that does not lead lands alone.
 - A landing queue that cannot be read ends the call in an error; no run lands alone for want of that read.
 - The leader writes each member's ledger landing under the lock, right after the move;
-  the next lock taker writes those a dead leader still owes.
+  the next lock taker writes those a dead leader, or a dead run that landed alone, still owes.
+  Both mark their move in the queue before they make it.
 
 ## Pull request mode
 

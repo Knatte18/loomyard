@@ -792,7 +792,7 @@ func (fz *Finalize) recheckLock(ctx context.Context) *ending {
 // A gate whose result is a runner crash, a lost prebuilt binary or another stop that judged no code
 // halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
 // So does a gate failing only on test package budgets or counts.
-// A gate that failed with no failed run runs again under the lock until a call judges code.
+// A gate that failed with no failed run runs again under the lock until a call judges code or a Finalize pause halts it.
 // A lock-free one returns nil, with no halt and no fixer.
 // A pass after the lock was taken again spends from the same attempts,
 // so a second failed verify never grants a fresh cap.

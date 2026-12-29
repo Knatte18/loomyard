@@ -8,6 +8,7 @@ package loomcli
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,7 +62,7 @@ func plainRuns(slugs ...string) []queueRun {
 // A phase that leaves a run unlanded hands it to a later phase:
 // fourth ends in the phase of the failed entry removal and waiting in the pull request phase.
 var queueRuns = slices.Concat(
-	plainRuns("alone"),
+	plainRuns("killed", "alone"),
 	plainRuns("one", "two", "three"),
 	plainRuns("first", "second"),
 	[]queueRun{{slug: "third", extra: "fail.txt", extraContent: "fail\n"}},
@@ -503,7 +504,7 @@ func TestFinalizeQueue_RunsLandOverOneHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	q := newQueueHub(t, "one", "two", "three", "alone", "first", "second", "third", "fourth", "culprit", "waiting")
+	q := newQueueHub(t, "one", "two", "three", "killed", "alone", "first", "second", "third", "fourth", "culprit", "waiting")
 
 	// The phases share one hub and run one after another, so the test's subtests are not parallel.
 	// The batch phase runs first, since its leader keeps its task head only while the parent holds nothing its pair lacks.
@@ -517,12 +518,22 @@ func TestFinalizeQueue_RunsLandOverOneHub(t *testing.T) {
 
 // aRunLandsAlone lands the run alone under the parent lock with its gate record and index row.
 // It first removes the entries earlier phases left.
+// The run killed ends right before alone lands, with the parent moved and no landing in the ledger.
 func (q *queueHub) aRunLandsAlone(t *testing.T) {
 	q.phase(t, "ARunLandsAloneUnderTheLockWithItsGateRecordAndIndexRow", func(q *queueHub) {
 		t := q.t
 		q.clearQueue()
-		parent := q.commitOnParent("parent.txt", "parent\n")
+		q.commitOnParent("parent.txt", "parent\n")
 		q.pushParent()
+		killed := q.deps("killed", true, "true")
+		killed.LandLocally = func(string) error { return errors.New("the process ended before it recorded the landing") }
+		if outcome, pointer, err := q.call(killed); err == nil {
+			t.Fatalf("Call() of the killed run = %q, %+v; want the error of its landing", outcome, pointer)
+		}
+		if !q.parentHolds("killed.txt") {
+			t.Fatal("the parent lacks the killed run's work; want it moved")
+		}
+		parent := q.primeHead()
 		gate, record := q.recordingGate()
 		deps := q.deps("alone", true, gate)
 		head := q.taskHead("alone")
@@ -544,6 +555,10 @@ func (q *queueHub) aRunLandsAlone(t *testing.T) {
 		}
 		if got := q.rev("HEAD^1"); got != parent {
 			t.Errorf("landing's first parent = %s; want %s", got, parent)
+		}
+		landings := q.landingsByRun()
+		if landings["killed"].Tip != parent || landings["alone"].Tip != q.primeHead() {
+			t.Errorf("ledger landings = %+v; want killed at %s and alone at %s", landings, parent, q.primeHead())
 		}
 		if _, found := q.queued("alone"); found {
 			t.Error("an entry stands after Done; want none")

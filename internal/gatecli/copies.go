@@ -134,6 +134,7 @@ func mergeCopies(results []tierResult) tierResult {
 		merged.memoryStopped = merged.memoryStopped || result.memoryStopped
 		merged.failures = append(merged.failures, result.failures...)
 		merged.causes = append(merged.causes, result.causes...)
+		merged.unrun = append(merged.unrun, result.unrun...)
 		merged.notes = append(merged.notes, result.notes...)
 		merged.unparsed = append(merged.unparsed, result.unparsed...)
 		merged.toolSkips = append(merged.toolSkips, result.toolSkips...)

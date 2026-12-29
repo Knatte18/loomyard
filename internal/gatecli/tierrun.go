@@ -62,6 +62,8 @@ type tierResult struct {
 	failures []runFailure
 	causes   []string
 	unparsed []string
+	// unrun are the failure report's lines naming the tests the failure kept from running.
+	unrun []string
 	// notes are lines the failure report prints that state no cause of the failure.
 	notes []string
 	// strayLine is the stray-file line the run failed on, empty when it left no new untracked file.
@@ -295,17 +297,15 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 	lastQuiet := ""
 	quiet := quietWatch(request, tierName(run.number), counter, counterKindOf(run.tier).repeatsRunning, localCommandsClause,
 		func(line string) { lastQuiet = line })
-	exit, commands, stops, refusal := runInvocations(tierCtx, run, counter, env, request, quiet, notice)
+	end, refusal := runInvocations(tierCtx, run, counter, env, request, quiet, notice)
 	if refusal != "" {
 		return tierResult{refusal: refusal}
 	}
-	timedOut := gatecore.TimedOut(gatecore.TimeoutFacts{
-		CallCancelled: ctx.Err() != nil, CauseIsTimeout: errors.Is(context.Cause(tierCtx), errTimeoutMinPassed), Exit: exit,
+	end.started, end.timeout, end.trimpathNote, end.lastQuiet = started, timeout, trimpathNote, lastQuiet
+	end.timedOut = gatecore.TimedOut(gatecore.TimeoutFacts{
+		CallCancelled: ctx.Err() != nil, CauseIsTimeout: errors.Is(context.Cause(tierCtx), errTimeoutMinPassed), Exit: end.exit,
 	})
-	return finishTierRun(run, request, counter, tierEnd{
-		started: started, exit: exit, commands: commands, stops: stops,
-		timedOut: timedOut, timeout: timeout, trimpathNote: trimpathNote, lastQuiet: lastQuiet,
-	}, &logBuffer)
+	return finishTierRun(run, request, counter, end, &logBuffer)
 }
 
 // tierCommandEnv returns the environment the tier's own command of run gets, on this machine or the farm:
@@ -469,6 +469,8 @@ type tierEnd struct {
 	commands []string
 	// stops is what the guards stopped.
 	stops gaterun.Stops
+	// left are the invocations with a command that may not have run, since one before it ended the run.
+	left []invocation
 	// timedOut is set when the tier's timeout ended the commands.
 	timedOut bool
 	// timeout is the tier's timeout.
@@ -485,6 +487,7 @@ type tierEnd struct {
 // After a timeout or a memory kill it logs the tests that never reported a result and counts them among the causes.
 // After a timeout with no such test known, the last line on what a quiet command still ran takes their place.
 // It fails a passing run in which a package that holds a test of the tier ran none.
+// The result of a failed run names the Go tests the failure kept from running.
 // The record keeps the slowest tests of each package the run ran whole.
 func finishTierRun(run tierRun, request testRequest, counter counter, end tierEnd, logBuffer *bytes.Buffer) tierResult {
 	exit, stops := end.exit, end.stops
@@ -548,6 +551,10 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		}
 	}
 
+	var unrun []string
+	if exit != 0 {
+		unrun = unrunTestLines(run, request, counted.cutShort, end.left)
+	}
 	counts := counter.Counts()
 	ended := time.Now()
 	record.Command = strings.Join(end.commands, "; ")
@@ -580,7 +587,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(counted.failures),
 		failures:      counted.failures, causes: causes, unparsed: counted.unparsed, packageTimes: counted.packageTimes,
-		toolSkips: counted.toolSkips, outcomes: counted.outcomes,
+		unrun: unrun, toolSkips: counted.toolSkips, outcomes: counted.outcomes,
 	}
 }
 
@@ -795,28 +802,29 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // After each passing `vstest` invocation that reported no test, it hands notice the line naming it.
 // A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.
 // quiet hears of a command that prints nothing for a while.
-// It returns that exit code, the commands it rendered, what the guards stopped,
+// It returns that exit code, the commands it rendered, what the guards stopped and the invocations left,
 // and a refusal when a command could not be run at all.
-func runInvocations(ctx context.Context, run tierRun, counter counter, env []string, request testRequest, quiet gaterun.QuietWatch, notice func(string)) (exit int, commands []string, stops gaterun.Stops, refusal string) {
+// An invocation counts as left when any of its commands did not run.
+func runInvocations(ctx context.Context, run tierRun, counter counter, env []string, request testRequest, quiet gaterun.QuietWatch, notice func(string)) (end tierEnd, refusal string) {
 	if len(run.invocations) == 0 {
-		return 0, nil, gaterun.Stops{}, ""
+		return tierEnd{}, ""
 	}
 	if refusal := resultsArgsRefusal(run.number, run.tier, run.args); refusal != "" {
-		return 0, nil, gaterun.Stops{}, refusal
+		return tierEnd{}, refusal
 	}
 	if needsPrebuiltLym(run, request) {
 		bin, cleanup, err := gaterun.PrebuildLym(ctx, lymBuild(run, request))
 		if err != nil {
 			if ctx.Err() != nil {
-				return 1, nil, gaterun.Stops{}, ""
+				return tierEnd{exit: 1}, ""
 			}
-			return 0, nil, gaterun.Stops{}, fmt.Sprintf("gate test: cannot build lym for the tier: %v; way forward: fix the build, then re-run the same command", err)
+			return tierEnd{}, fmt.Sprintf("gate test: cannot build lym for the tier: %v; way forward: fix the build, then re-run the same command", err)
 		}
 		defer cleanup()
 		if bin != "" {
 			env = append(slices.Clone(env), gateslot.PrebuiltLymEnv+"="+bin)
 			defer func() {
-				if line := gaterun.LostPrebuiltLine(tierName(run.number), bin); exit != 0 && line != "" {
+				if line := gaterun.LostPrebuiltLine(tierName(run.number), bin); end.exit != 0 && line != "" {
 					notice(line)
 				}
 			}()
@@ -831,22 +839,27 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		MemoryQuit: request.memoryQuit, MemoryGuarding: request.memoryGuarding,
 		Stderr: request.stderr, ProcessCap: request.processCapFor, MemoryGuard: request.memoryGuardFor, Quiet: quiet,
 	}
-	for _, invocation := range run.invocations {
+	for i, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
-		for _, step := range invocationSteps(ctx, run, invocation, dir, cached, env, commandEnv, request) {
+		steps := invocationSteps(ctx, run, invocation, dir, cached, env, commandEnv, request)
+		for j, step := range steps {
 			command, stepExit, stepStops, stepRefusal := runCommandStep(ctx, run, step, invocation, dir, counter, guards, request, notice)
 			if command != "" {
-				commands = append(commands, command)
+				end.commands = append(end.commands, command)
 			}
 			if stepRefusal != "" {
-				return 0, commands, gaterun.Stops{}, stepRefusal
+				return end, stepRefusal
 			}
 			if stepExit != 0 || ctx.Err() != nil || stepStops.Stopped() {
-				return stepExit, commands, stepStops, ""
+				end.exit, end.stops, end.left = stepExit, stepStops, run.invocations[i:]
+				if j == len(steps)-1 {
+					end.left = run.invocations[i+1:]
+				}
+				return end, ""
 			}
 		}
 	}
-	return 0, commands, gaterun.Stops{}, ""
+	return end, ""
 }
 
 // runCommandStep renders the command of step for invocation inv of run and runs it in dir under ctx, into counter.
@@ -891,49 +904,6 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 		notice(line)
 	}
 	return command, 0, gaterun.Stops{}, ""
-}
-
-// noTestNotice returns the line of a passing invocation of a kind that names one with no test, or "" for any other.
-// discovered and dir are the invocation's reported test count and its run directory.
-// A test project that sets IsTestProject false unless an MSBuild property is passed builds and exits 0 this way,
-// so the line names the project, the class filter the scope gave it, and how to run its tests by hand.
-// The line reads only the invocation's total, so it names no MSBuild property.
-// It sees no skip inside an invocation that ran some test.
-// The hand run is offered only while the hub's `gate.refuse_raw` does not list `dotnet test`.
-// A run whose args carry a test filter gets a line about the filter instead.
-func noTestNotice(run tierRun, inv invocation, dir string, discovered int) string {
-	if !run.tier.NamesEmptyInvocation() || discovered > 0 {
-		return ""
-	}
-	project := dir
-	if len(inv.targets) > 0 {
-		project = strings.Join(inv.targets, " ")
-	}
-	classes := ""
-	if len(inv.terms) > 0 {
-		classes = " under the class filter " + strings.Join(inv.terms, "|")
-	}
-	if holdsCallerFilter(run.args) {
-		return filteredNoTestNotice(run, project, classes)
-	}
-	return fmt.Sprintf("gate test: %s ran no test of %s%s: dotnet test exited 0 and reported no test, as a test project does that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it names no property and sees no skip inside an invocation that ran some test; way forward: when those tests must run and the hub's %s does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property its project file's IsTestProject condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent", tierName(run.number), project, classes, keyName(refuseRawKey))
-}
-
-// filteredNoTestNotice returns the line of a passing `vstest` invocation of project that reported no test.
-// It covers the case where the call's own words carried a test filter.
-// classes is the clause naming the scope's class filter, empty when it set none.
-// The filter most likely names a test of a tier the call does not run,
-// so the line names the declared tiers of run.otherTiers and the call that runs the test through its own tier.
-func filteredNoTestNotice(run tierRun, project, classes string) string {
-	tier := tierName(run.number)
-	others := "the hub declares no tier besides those this call runs"
-	wayForward := "check that the filter selects a test of the project, then re-run the same command"
-	if len(run.otherTiers) > 0 {
-		others = fmt.Sprintf("the hub also declares %s, which this call does not run, and the test may belong to one of them", tierNames(run.otherTiers))
-		wayForward = "run the test through the tier that holds it, with lym gate test --tier <N> <its package or test project> -- <args> and the same words after \"--\""
-	}
-	return fmt.Sprintf("gate test: %s ran no test of %s%s: dotnet test exited 0 and no test of %s matched the filter among the words after \"--\"; %s; way forward: %s",
-		tier, project, classes, project, others, wayForward)
 }
 
 // tierTestTargets returns the packages of targets in the module at moduleDir that hold a test run's tier executes.

@@ -1,0 +1,51 @@
+// notestnotice.go words the line on a passing invocation that reported no test, so its pass is not read as cover.
+
+package gatecli
+
+import (
+	"fmt"
+	"strings"
+)
+
+// noTestNotice returns the line of a passing invocation of a kind that names one with no test, or "" for any other.
+// discovered and dir are the invocation's reported test count and its run directory.
+// A test project that sets IsTestProject false unless an MSBuild property is passed builds and exits 0 this way,
+// so the line names the project, the class filter the scope gave it, and how to run its tests by hand.
+// The line reads only the invocation's total, so it names no MSBuild property.
+// It sees no skip inside an invocation that ran some test.
+// The hand run is offered only while the hub's `gate.refuse_raw` does not list `dotnet test`.
+// A run whose args carry a test filter gets a line about the filter instead.
+func noTestNotice(run tierRun, inv invocation, dir string, discovered int) string {
+	if !run.tier.NamesEmptyInvocation() || discovered > 0 {
+		return ""
+	}
+	project := dir
+	if len(inv.targets) > 0 {
+		project = strings.Join(inv.targets, " ")
+	}
+	classes := ""
+	if len(inv.terms) > 0 {
+		classes = " under the class filter " + strings.Join(inv.terms, "|")
+	}
+	if holdsCallerFilter(run.args) {
+		return filteredNoTestNotice(run, project, classes)
+	}
+	return fmt.Sprintf("gate test: %s ran no test of %s%s: dotnet test exited 0 and reported no test, as a test project does that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it names no property and sees no skip inside an invocation that ran some test; way forward: when those tests must run and the hub's %s does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property its project file's IsTestProject condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent", tierName(run.number), project, classes, keyName(refuseRawKey))
+}
+
+// filteredNoTestNotice returns the line of a passing `vstest` invocation of project that reported no test.
+// It covers the case where the call's own words carried a test filter.
+// classes is the clause naming the scope's class filter, empty when it set none.
+// The filter most likely names a test of a tier the call does not run,
+// so the line names the declared tiers of run.otherTiers and the call that runs the test through its own tier.
+func filteredNoTestNotice(run tierRun, project, classes string) string {
+	tier := tierName(run.number)
+	others := "the hub declares no tier besides those this call runs"
+	wayForward := "check that the filter selects a test of the project, then re-run the same command"
+	if len(run.otherTiers) > 0 {
+		others = fmt.Sprintf("the hub also declares %s, which this call does not run, and the test may belong to one of them", tierNames(run.otherTiers))
+		wayForward = "run the test through the tier that holds it, with lym gate test --tier <N> <its package or test project> -- <args> and the same words after \"--\""
+	}
+	return fmt.Sprintf("gate test: %s ran no test of %s%s: dotnet test exited 0 and no test of %s matched the filter among the words after \"--\"; %s; way forward: %s",
+		tier, project, classes, project, others, wayForward)
+}

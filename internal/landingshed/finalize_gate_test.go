@@ -209,10 +209,10 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 			name         string
 			log          string
 			gates        []verifytree.Result
-			wantWaits    int
+			wantWaited   time.Duration
 			wantSessions int
 		}{
-			{"the farm refused the call", `{"error":"the farm on septim takes no run of this hub","ok":false}` + "\n", []verifytree.Result{failing, failing, passing}, 2, 0},
+			{"the farm refused the call", `{"error":"the farm on septim takes no run of this hub","ok":false}` + "\n", []verifytree.Result{failing, failing, passing}, 6 * time.Minute, 0},
 			{"the gate process was killed mid-tier", "=== RUN   TestEatsAllMemory\n", []verifytree.Result{failing, passing}, 0, 1},
 		}
 		for _, tt := range tests {
@@ -223,9 +223,9 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 				fx.lineChange = small
 				fx.scriptGate(tt.gates...)
 				fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
-				waits := 0
-				fx.fz.deps.Gather.Sleep = func(context.Context, time.Duration) error {
-					waits++
+				var waited time.Duration
+				fx.fz.deps.Gather.Sleep = func(_ context.Context, d time.Duration) error {
+					waited += d
 					if _, found, err := fx.deps.Lock.Store.Read("main"); err != nil || !found {
 						t.Errorf("parent lock held during the wait = %v, %v; want it held", found, err)
 					}
@@ -235,8 +235,8 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 				outcome, ptr := fx.call(t)
 
 				fx.requireLanded(t, outcome, ptr)
-				if waits != tt.wantWaits || len(fx.seats.tables) != tt.wantSessions {
-					t.Errorf("waits = %d, fixer sessions = %d; want %d and %d", waits, len(fx.seats.tables), tt.wantWaits, tt.wantSessions)
+				if waited != tt.wantWaited || len(fx.seats.tables) != tt.wantSessions {
+					t.Errorf("waited = %s, fixer sessions = %d; want %s and %d", waited, len(fx.seats.tables), tt.wantWaited, tt.wantSessions)
 				}
 			})
 		}

@@ -214,8 +214,15 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 		invocations [][]string
 		// tierTestsUnread runs under a scope kind that reads no Go test files.
 		tierTestsUnread bool
-		wantOutput      string
-		wantStderr      string
+		// command replaces the tier's echo command when set.
+		command string
+		// laterDir is the directory of every invocation after the first, below the module; empty is the module's own.
+		laterDir   string
+		wantOutput string
+		wantStderr string
+		wantExit   int
+		// wantUnrun is the failure report's lines on what the run left unrun.
+		wantUnrun []string
 	}{
 		{
 			name:        "the command gets the kept packages in {test_targets} and every target in {targets}",
@@ -239,6 +246,28 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			tierTestsUnread: true,
 			wantOutput:      "narrowed ./a ./b\nwhole ./a ./b\n",
 		},
+		{
+			name:        "a failing invocation leaves the later ones, a target of the tier's own directory as typed",
+			invocations: [][]string{{"./a"}, {"./b", "example.com/m/c"}},
+			command:     "exit 3",
+			wantExit:    3,
+			wantUnrun:   []string{gateslot.ReportUnrunLine([]string{"./b", "example.com/m/c"})},
+		},
+		{
+			name:        "a target left in a nested module is named from the worktree root",
+			invocations: [][]string{{"./a"}, {"./..."}},
+			command:     "exit 3",
+			laterDir:    "nested",
+			wantExit:    3,
+			wantUnrun:   []string{gateslot.ReportUnrunLine([]string{"./nested/..."})},
+		},
+		{
+			name:        "an option among the targets left gives the line that names none",
+			invocations: [][]string{{"./a"}, {"-short", "./b"}},
+			command:     "exit 3",
+			wantExit:    3,
+			wantUnrun:   []string{gateslot.ReportUnrunLine(nil)},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -248,18 +277,28 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			run := tierRun{number: 1, tier: gateslot.Tier{Command: "echo narrowed {test_targets} && echo whole {targets}"}}
-			for _, targets := range tt.invocations {
-				run.invocations = append(run.invocations, invocation{dir: moduleDir, targets: targets})
+			run := tierRun{number: 1, tier: gateslot.Tier{Command: "echo narrowed {test_targets} && echo whole {targets}", Counter: counterGoJSON}}
+			if tt.command != "" {
+				run.tier.Command = tt.command
+			}
+			for i, targets := range tt.invocations {
+				dir := moduleDir
+				if i > 0 {
+					dir = filepath.Join(moduleDir, tt.laterDir)
+				}
+				run.invocations = append(run.invocations, invocation{dir: dir, targets: targets})
 			}
 			request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, tierTestsUnread: tt.tierTestsUnread}
 
-			exit, _, _, refusal := runInvocations(context.Background(), run, counter, nil, request, gaterun.QuietWatch{}, func(string) {})
+			end, refusal := runInvocations(context.Background(), run, counter, nil, request, gaterun.QuietWatch{}, func(string) {})
 			if err := counter.Flush(); err != nil {
 				t.Fatal(err)
 			}
-			if exit != 0 || refusal != "" {
-				t.Errorf("runInvocations() = exit %d, refusal %q; want exit 0 and no refusal", exit, refusal)
+			if end.exit != tt.wantExit || refusal != "" {
+				t.Errorf("runInvocations() = exit %d, refusal %q; want exit %d and no refusal", end.exit, refusal, tt.wantExit)
+			}
+			if got := unrunTestLines(run, request, nil, end.left); !slices.Equal(got, tt.wantUnrun) {
+				t.Errorf("unrunTestLines() = %q; want %q", got, tt.wantUnrun)
 			}
 			if output.String() != tt.wantOutput {
 				t.Errorf("command output = %q; want %q", output.String(), tt.wantOutput)

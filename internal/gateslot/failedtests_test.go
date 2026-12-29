@@ -21,6 +21,9 @@ type reportReadings struct {
 	runFailures       []string
 	runFailuresOK     bool
 	names, outside    []string
+	unrun             []FailedTest
+	// unrunUnnamed is set for a report that does not name everything its runs left unrun.
+	unrunUnnamed bool
 }
 
 func TestFailureReportReadersDifferOverOneReport(t *testing.T) {
@@ -117,6 +120,34 @@ func TestFailureReportReadersDifferOverOneReport(t *testing.T) {
 			},
 		},
 		{
+			name: "a package cut short and targets the run did not get to",
+			more: []string{
+				"tier1 (exit 1), log /runs/b.log:", "  example.com/m/b TestB:",
+				"  example.com/m/b" + ReportCutShortSuffix, "  " + ReportUnrunLine([]string{"./c", "./nested/..."}),
+			},
+			want: reportReadings{
+				failed: slices.Concat(testA, []FailedTest{{Tier: 1, Package: pkgB, Test: "TestB"}}), failedOK: true,
+				rerun: slices.Concat(testA, []FailedTest{{Tier: 1, Package: pkgB, Test: "TestB"}}), rerunOK: true,
+				named:    slices.Concat(testA, []FailedTest{{Tier: 1, Package: pkgB, Test: "TestB"}}),
+				reported: slices.Concat(reported, []ReportedFailure{{Package: pkgB, Test: "TestB"}}), complete: true,
+				runFailures: slices.Concat(runFailures, []string{"tier1 example.com/m/b TestB"}), runFailuresOK: true,
+				names: slices.Concat(names, []string{"example.com/m/b TestB"}),
+				unrun: []FailedTest{{Tier: 1, Package: pkgB}, {Tier: 1, Package: "./c"}, {Tier: 1, Package: "./nested/..."}},
+			},
+		},
+		{
+			name: "a run that ended early and does not name what it left",
+			more: []string{"tier1 (exit 1), log /runs/b.log:", "  example.com/m/b TestB:", "  " + ReportUnrunLine(nil)},
+			want: reportReadings{
+				failed: slices.Concat(testA, []FailedTest{{Tier: 1, Package: pkgB, Test: "TestB"}}), failedOK: true,
+				rerun: slices.Concat(testA, []FailedTest{{Tier: 1, Package: pkgB, Test: "TestB"}}), rerunOK: true,
+				named:    slices.Concat(testA, []FailedTest{{Tier: 1, Package: pkgB, Test: "TestB"}}),
+				reported: slices.Concat(reported, []ReportedFailure{{Package: pkgB, Test: "TestB"}}), complete: true,
+				runFailures: slices.Concat(runFailures, []string{"tier1 example.com/m/b TestB"}), runFailuresOK: true,
+				names: slices.Concat(names, []string{"example.com/m/b TestB"}), unrunUnnamed: true,
+			},
+		},
+		{
 			name: "a package that does not compile",
 			more: []string{"tier1 (exit 1), log /runs/b.log:", "  example.com/m/b, failed outside any test:", "    b_test.go:3: undefined: x"},
 			want: reportReadings{
@@ -137,6 +168,8 @@ func TestFailureReportReadersDifferOverOneReport(t *testing.T) {
 			got.reported, got.complete = ReportedFailures(log)
 			got.runFailures, got.runFailuresOK = TierRunFailures(log)
 			got.names, got.outside = TierFailureNames(log), PackagesFailedOutsideTests(log)
+			unrun, allNamed := UnrunTargets(log)
+			got.unrun, got.unrunUnnamed = unrun, !allNamed
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("readings = %+v; want %+v", got, tt.want)
 			}

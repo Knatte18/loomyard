@@ -268,6 +268,7 @@ func withLocalRun(result tierResult, label string, again tierResult) tierResult 
 		result.record.Failures = append(result.record.Failures, again.record.Failures...)
 		result.causes = append(result.causes, fmt.Sprintf("gate test: the tests of %s that ran on this machine for the farm failed with exit %d", label, again.record.ExitCode))
 		result.causes = append(result.causes, again.causes...)
+		result.unrun = append(result.unrun, again.unrun...)
 		result.record.ExitCode, result.record.Outcome = again.record.ExitCode, "failed"
 		result.failedHere = true
 		result.prebuiltLost = again.prebuiltLost

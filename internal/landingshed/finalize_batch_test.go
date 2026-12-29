@@ -181,7 +181,17 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wholePackage, err := gateslot.FailedTestsCall(runtime.GOOS, []gateslot.FailedTest{{Tier: 0, Package: inTier0.Package}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	tier0Lines := []string{"tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"}
+	cutShort := failureReport(append(slices.Clone(tier0Lines), "  example.com/m/a"+gateslot.ReportCutShortSuffix)...)
+	unrunRest := failureReport(append(slices.Clone(tier0Lines), "  "+gateslot.ReportUnrunLine([]string{"./nested/..."}))...)
+	rerunWithRest, err := gateslot.FailedTestsCall(runtime.GOOS, []gateslot.FailedTest{inTier0, {Tier: 0, Package: "./nested/..."}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	bothTiers := failureReport(append(slices.Clone(tier0Lines), "tier2 (exit 1), log /runs/c.log:", "  example.com/m/b TestB:", "    b_test.go:4: got 1; want 2")...)
 	otherTest := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestOther:", "    a_test.go:9: got 1; want 2")
 	failing := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
@@ -268,6 +278,26 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			wantHalt:      "parent-fails",
 			wantCheckouts: []string{"second", "first", "base"},
 		},
+		{
+			// The failed test ends its package's test binary on every run, so the chain's rerun runs the package whole.
+			name:          "APanicTheParentHasBlamesNoRun",
+			results:       []verifytree.Result{failing, failing, failing, failing},
+			logs:          []string{cutShort, cutShort, cutShort, cutShort},
+			wantCalls:     []string{whole, wholePackage, probe, probe},
+			wantMarked:    []bool{false, false, false, false},
+			wantHalt:      "parent-fails",
+			wantCheckouts: []string{"second", "first", "base"},
+		},
+		{
+			// The chain's gate leaves a target unrun, and the failed test stops the rerun before that target again.
+			name:          "AFailureTheParentHasBlamesNoRunWhenATargetStayedUnrun",
+			results:       []verifytree.Result{failing, failing, failing, failing},
+			logs:          []string{unrunRest, failureReport(tier0Lines...), failureReport(tier0Lines...), failureReport(tier0Lines...)},
+			wantCalls:     []string{whole, rerunWithRest, probe, probe},
+			wantMarked:    []bool{false, false, false, false},
+			wantHalt:      "parent-fails",
+			wantCheckouts: []string{"second", "first", "base"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -281,7 +311,15 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			}
 			var calls, checkouts []string
 			var marked []bool
+			// waits holds one total per pause between two verify calls; waited counts the time slept since the last one.
 			var waits []time.Duration
+			var waited time.Duration
+			endWait := func() {
+				if waited > 0 {
+					waits = append(waits, waited)
+					waited = 0
+				}
+			}
 			notices, wakeReads := 0, 0
 			// Each verify rewrites a tracked file, as a package restore does with its lock file.
 			rewritten := false
@@ -290,6 +328,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					t.Errorf("verify call %d ran over the file an earlier call rewrote; want it put back", len(calls))
 				}
 				rewritten = true
+				endWait()
 				call := min(len(calls), len(tt.results)-1)
 				calls = append(calls, command)
 				mark, found, err := queue.ReadGateMark()
@@ -316,7 +355,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					Notify:       func(string) error { notices++; return nil },
 					WokeRecently: func() bool { wakeReads++; return wakeReads <= tt.wokeReads },
 					Gather: GatherDeps{Sleep: func(_ context.Context, wait time.Duration) error {
-						waits = append(waits, wait)
+						waited += wait
 						return nil
 					}},
 					Lock:          ParentLockDeps{Owner: func() (parentlock.Owner, error) { return parentlock.Owner{Slug: "me"}, nil }},
@@ -339,6 +378,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			members := []batchMember{{entry: landingqueue.Entry{Slug: "me"}}, {entry: landingqueue.Entry{Slug: "other"}}}
 
 			settled, end := fz.leadBatch(context.Background(), &recordingParentMerger{headSHA: "base"}, members, "")
+			endWait()
 
 			if !settled || end == nil || end.out.HaltKind != string(tt.wantHalt) {
 				t.Errorf("leadBatch() = %v, %+v; want a settled pass halting with kind %q", settled, end, tt.wantHalt)

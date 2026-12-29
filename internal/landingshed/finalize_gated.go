@@ -10,6 +10,8 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -102,10 +104,46 @@ func (fz *Finalize) landGated(ctx context.Context, parent parentMerger, landing 
 	}
 	fz.recordLanding(commit, base, landedBatch{tip: landed.head})
 	end = fz.pushParent(ctx, landed.head, notice)
-	if end.err == nil && end.outcome == shedengine.Done && landing.dropBeamRecord {
+	if end.err != nil || end.outcome != shedengine.Done {
+		return "", end
+	}
+	fz.removeMoveMark()
+	if landing.dropBeamRecord {
 		fz.dropBeamRecord()
 	}
 	return "", end
+}
+
+// markMove marks the move of the parent from base onto commit, the run's own landing commit.
+// The next holder of the parent lock then records the landing when this process ends before it does.
+// A run with no landing queue, or one that records no landing in the push ledger, marks nothing.
+func (fz *Finalize) markMove(base, commit string) error {
+	if fz.deps.Queue == nil || !decideHandOff(fz.deps.PushSkipped, fz.deps.LandLocally != nil).ledger {
+		return nil
+	}
+	records, err := fz.deps.RecordsHead()
+	if err == nil {
+		records, err = fz.deps.RecordsToHold(records)
+	}
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: read the records commit the landing holds: %w", finalizeName, err)
+	}
+	member := landingqueue.MarkMember{Slug: fz.deps.Slug, Commit: commit, TaskHead: fz.gated.taskHead, Records: records}
+	if err := fz.deps.Queue.WriteMark(landingqueue.MoveMark{Base: base, Members: []landingqueue.MarkMember{member}}); err != nil {
+		return fmt.Errorf("landingshed: %s: mark the move: %w", finalizeName, err)
+	}
+	return nil
+}
+
+// removeMoveMark removes the mark of a move of the parent, when the run has a landing queue and one stands.
+// A failure is logged.
+func (fz *Finalize) removeMoveMark() {
+	if fz.deps.Queue == nil {
+		return
+	}
+	if err := fz.deps.Queue.RemoveMark(); err != nil {
+		logger.Warn("landingshed: remove the move mark failed; the next holder of the lock finishes it", "producer", finalizeName, "cause", err)
+	}
 }
 
 // moveParentToGated writes the landing commit of link on the parent head and moves the parent branch onto it.
@@ -143,6 +181,10 @@ func (fz *Finalize) moveParentToGated(ctx context.Context, parent parentMerger, 
 		return parentLanding{}, moved, end
 	}
 	commit := chain.Commits[0].Commit
+	// The mark stays on a move that is refused or fails, since one of a commit the parent lacks counts for nothing.
+	if err := fz.markMove(base, commit); err != nil {
+		return failed(err)
+	}
 	moved, err := parent.MoveCodeTo(base, commit)
 	var guardErr *fabricengine.MergeGuardError
 	switch {

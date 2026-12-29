@@ -30,6 +30,14 @@ func TestVerifyGate_PassesOnlyATreeTheVerifyPassed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The failed test ended its package's test binary, and the run stopped before a nested module.
+	cutShort := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    panic: a race",
+		"  example.com/m/a"+gateslot.ReportCutShortSuffix, "  "+gateslot.ReportUnrunLine([]string{"./nested/..."}))
+	cutShortRerun, err := gateslot.FailedTestsCall(runtime.GOOS, []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a"}, {Tier: 0, Package: "./nested/..."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unnamedRest := failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "  "+gateslot.ReportUnrunLine(nil))
 	failed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}
 	passed := verifytree.Result{Status: verifytree.StatusPassed}
 	configRefused := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, ConfigRefused: true}
@@ -57,6 +65,8 @@ func TestVerifyGate_PassesOnlyATreeTheVerifyPassed(t *testing.T) {
 		{name: "TestFailureThatPassesAlone", log: goFailure, results: []verifytree.Result{failed, passed}, wantCalls: []string{gateLandingCall, rerun}},
 		{name: "TestFailureThatRepeats", log: goFailure, results: []verifytree.Result{failed, failed}, wantCalls: []string{gateLandingCall, rerun}, wantReason: "verify-2.log", wantRecord: true},
 		{name: "TestFailureWhoseRerunCannotRun", log: goFailure, results: []verifytree.Result{failed}, errAt: 2, wantCalls: []string{gateLandingCall, rerun}, wantErr: true},
+		{name: "TestFailureThatLeftTestsUnrun", log: cutShort, results: []verifytree.Result{failed, passed}, wantCalls: []string{gateLandingCall, cutShortRerun}},
+		{name: "TestFailureThatLeftUnnamedTestsUnrun", log: unnamedRest, results: []verifytree.Result{failed, passed}, wantCalls: []string{gateLandingCall}, wantReason: "verify-1.log", wantRecord: true},
 		{name: "FailureOutsideAnyTest", log: outsideAnyTest, results: []verifytree.Result{failed, passed}, wantCalls: []string{gateLandingCall}, wantReason: "verify-1.log", wantRecord: true},
 		{name: "TimedOut", log: goFailure, results: []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: 1, TimedOut: true}, passed}, wantCalls: []string{gateLandingCall}, wantReason: "timed out"},
 		{name: "ShellThatDidNotStart", results: []verifytree.Result{{Status: verifytree.StatusFailed, ExitCode: -1}}, wantCalls: []string{gateLandingCall}, wantReason: "could not start"},
@@ -165,6 +175,11 @@ func TestFailedTestsProbe_RunsOnlyNamedGoTests(t *testing.T) {
 			name: "GateWasOverBudgetToo", log: testFailure,
 			firstRun: gateFailures{tests: []gateslot.FailedTest{testA}, overBudget: true},
 			want:     testsProbe{call: call, tests: []gateslot.FailedTest{testA}},
+		},
+		{
+			name: "GateLeftTestsUnrun",
+			log:  failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "  example.com/m/a"+gateslot.ReportCutShortSuffix),
+			want: testsProbe{call: call, tests: []gateslot.FailedTest{testA}},
 		},
 		{
 			name: "LeakedProcessPackage",

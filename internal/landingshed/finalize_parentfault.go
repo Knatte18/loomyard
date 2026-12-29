@@ -34,7 +34,7 @@ func (fz *Finalize) parentFailure(ctx context.Context, parentCommit string, fail
 	if last.call == "" {
 		return nil
 	}
-	unreached := unreachedTests(last.tests, firstRun.tests)
+	unreached := unreachedTests(last.tests, firstRun.tests, firstRun.unrun)
 	probes := parentProbes(append(slices.Clone(last.tests), unreached...))
 	if len(probes) == 0 {
 		return nil
@@ -100,15 +100,34 @@ func (fz *Finalize) parentFailure(ctx context.Context, parentCommit string, fail
 
 // unreachedTests returns the tests of first that a later run naming rerun as failed says nothing about.
 // Such a run stops at the first tier that fails, so every other test of the tiers up to that one passed it.
-// A package run whole follows its tier's named tests, so one of that tier was not reached either.
-func unreachedTests(rerun, first []gateslot.FailedTest) []gateslot.FailedTest {
+// A package or target run whole follows its tier's named tests, and unrun holds those the first run left.
+// So a test of the failing tier in such a package was not reached, unless a package run whole there failed again.
+// A package of that tier with no Test in first was not reached either, unless rerun names a failed test of it.
+// The entries of unrun name no failure, and none of them is returned.
+func unreachedTests(rerun, first, unrun []gateslot.FailedTest) []gateslot.FailedTest {
 	stoppedAt := 0
 	for _, test := range rerun {
 		stoppedAt = max(stoppedAt, test.Tier)
 	}
+	leftUnrun := func(test gateslot.FailedTest) bool {
+		return slices.Contains(unrun, gateslot.FailedTest{Tier: test.Tier, Package: test.Package})
+	}
+	// A target left unrun may be a pattern, so a failure of a run whole is one outside the packages of the named tests.
+	wholeRan := slices.ContainsFunc(rerun, func(failed gateslot.FailedTest) bool {
+		return failed.Tier == stoppedAt && !slices.ContainsFunc(first, func(named gateslot.FailedTest) bool {
+			return named.Tier == failed.Tier && named.Package == failed.Package && named.Test != "" && !leftUnrun(named)
+		})
+	})
 	var unreached []gateslot.FailedTest
 	for _, test := range first {
-		if test.Tier > stoppedAt || test.Tier == stoppedAt && test.Test == "" {
+		if slices.Contains(unrun, test) {
+			continue
+		}
+		failedAgain := slices.ContainsFunc(rerun, func(failed gateslot.FailedTest) bool {
+			return failed.Tier == test.Tier && failed.Package == test.Package
+		})
+		missed := test.Test == "" && !failedAgain || leftUnrun(test) && !wholeRan
+		if test.Tier > stoppedAt || test.Tier == stoppedAt && missed {
 			unreached = append(unreached, test)
 		}
 	}

@@ -94,6 +94,8 @@ type failedRun struct {
 	// unparsed are the lines of the run's output its counter kept outside any test, listed when no failure was read.
 	// A silent run that read no test lists its log's error lines instead.
 	unparsed []string
+	// unrun are the lines naming the tests the failure kept from running.
+	unrun []string
 	// notes are lines listed with the run that state no cause of its failure.
 	notes []string
 }
@@ -107,7 +109,7 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string, languag
 	if result.record.TimedOut {
 		outcome = "timed out"
 	}
-	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed, notes: result.notes}
+	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed, unrun: result.unrun, notes: result.notes}
 	if result.failedHere {
 		failed.host = ""
 	}
@@ -326,7 +328,9 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 // A failure names its package and test, its test alone when it has no package, or its package alone outside any test.
 // A Go file path that opens a failure's line is made relative to the worktree root where its directory can be told.
 // A run lists its cause lines, such as a timeout.
+// A run lists the packages and targets whose tests its failure kept from running.
 // A long line is cut, but never a budget finding's, whose figures a halt reason quotes.
+// Nor is one that names unrun targets, which a rerun reads.
 // With no failure read, a run lists the output lines kept outside any test.
 // A silent run that read no test lists its log's error lines instead.
 // With no such lines and no cause, it says that its log holds the cause.
@@ -355,7 +359,7 @@ func renderFailureReport(runs []failedRun, touched []string) []string {
 		block := blocks[i]
 		kept := min(len(block), budget)
 		for _, line := range block[:kept] {
-			if !gateslot.IsBudgetFindingLine(line) {
+			if !gateslot.IsBudgetFindingLine(line) && !gateslot.IsUnrunLine(line) {
 				line = capLine(line)
 			}
 			lines = append(lines, line)
@@ -388,7 +392,7 @@ type cutRun struct {
 }
 
 // reportLines returns the report's lines for the run: its header, its failures, then its causes.
-// The output lines kept outside any test follow them.
+// The output lines kept outside any test follow them, and then the lines on unrun tests and the notes.
 // shortened caps each failure at failureShownLines lines.
 // A failure with lines not shown, or with dropped lines, gets a line counting them.
 func (run failedRun) reportLines(shortened bool) []string {
@@ -438,8 +442,8 @@ func (run failedRun) reportLines(shortened bool) []string {
 	case len(run.causes) == 0:
 		body = append(body, "  no failing test or error line was read from its output; its log holds the cause")
 	}
-	for _, note := range run.notes {
-		body = append(body, "  "+note)
+	for _, line := range slices.Concat(run.unrun, run.notes) {
+		body = append(body, "  "+line)
 	}
 	return body
 }

@@ -28,6 +28,33 @@ const ReportOutputLine = "its output:"
 // ReportOutsideAnyTestSuffix ends the package a failure report names as failed outside any test, before its colon.
 const ReportOutsideAnyTestSuffix = ", failed outside any test"
 
+// ReportCutShortSuffix follows a package's import path in the line that says its tests did not all run.
+// The line stands indented under a run.
+// The package's test binary ended before its last test, as on a panic.
+const ReportCutShortSuffix = ", cut short: its test binary ended before all its tests ran"
+
+// The line, indented under a run, that says a failure ended the run before its last command.
+// reportUnrunOpen is followed by the targets left, separated by spaces;
+// reportUnrunUnnamed stands for targets that no call can name.
+const (
+	reportUnrunOpen    = "not run, since the failure ended the run first: "
+	reportUnrunUnnamed = "the rest of the run did not run, since the failure ended it first"
+)
+
+// ReportUnrunLine returns the failure report's line on the targets a failed run did not get to, without its indent.
+// No target gives the line that says only that the run ended early.
+func ReportUnrunLine(targets []string) string {
+	if len(targets) == 0 {
+		return reportUnrunUnnamed
+	}
+	return reportUnrunOpen + strings.Join(targets, " ")
+}
+
+// IsUnrunLine reports whether line, indented or not, names the targets a failed run did not get to.
+func IsUnrunLine(line string) bool {
+	return strings.HasPrefix(strings.TrimLeft(line, " "), reportUnrunOpen)
+}
+
 // leakedProcessOpen opens the line a Go package's test main prints for a process its tests left running.
 // leakedProcessMid follows that process's id in it.
 // Such a line fails a package whose tests all passed, so a rerun of the package need not repeat the failure.
@@ -183,17 +210,54 @@ type FailedTest struct {
 // So a build, vet or lint step, a run that names no failed test and a failure outside any test give false.
 // So do a cause line such as a timeout, output lines kept outside any test, a cut report and a log with no report.
 // A budget finding line names no failure and is passed over, so a run that also failed a test still gives that test.
+// So is a line on tests the run left unrun.
 func FailedTests(log string) (failed []FailedTest, ok bool) {
 	return failedTargets(log, false)
 }
 
-// RerunTargets returns what a rerun of the first failure report in log runs, each once, in report order.
+// RerunTargets returns the failures a rerun of the first failure report in log repeats, each once, in report order.
 // Those are the report's failed tests, and each package whose only failure outside any test is a process left running.
 // Such a package comes as a FailedTest with no Test, to be run whole.
 // ok is false unless every failure of the report is one of those under a tier or guard run.
-// A cut report and a log with no report give false, and a budget finding line is passed over.
+// A cut report and a log with no report give false.
+// A budget finding line and a line on tests the run left unrun are passed over.
 func RerunTargets(log string) (targets []FailedTest, ok bool) {
 	return failedTargets(log, true)
+}
+
+// UnrunTargets returns what the tier and guard runs of the first failure report in log left unrun, each once.
+// Those are each package whose test binary ended before its last test, and each target a run did not get to.
+// Each comes as a FailedTest with no Test, whose Package is the import path or the target as typed at the worktree root.
+// named is false when a run ended early and its report does not name what it left.
+// A log with no report gives none.
+func UnrunTargets(log string) (targets []FailedTest, named bool) {
+	report, _ := parseFailureReport(log)
+	named = true
+	for _, run := range report.runs {
+		if run.tier < 0 {
+			continue
+		}
+		for _, entry := range run.entries {
+			if entry.text == reportUnrunUnnamed {
+				named = false
+			}
+			for _, target := range entry.unrunTargets() {
+				targets = appendNew(targets, FailedTest{Tier: run.tier, Package: target})
+			}
+		}
+	}
+	return targets, named
+}
+
+// unrunTargets returns the package or the targets that e says a run left unrun, none for any other line.
+func (e reportEntry) unrunTargets() []string {
+	if pkg, cutShort := strings.CutSuffix(e.text, ReportCutShortSuffix); cutShort {
+		return []string{pkg}
+	}
+	if targets, unrun := strings.CutPrefix(e.text, reportUnrunOpen); unrun {
+		return strings.Fields(targets)
+	}
+	return nil
 }
 
 // failedTargets returns the failed tests the first failure report in log names, each once, in report order.
@@ -210,8 +274,8 @@ func failedTargets(log string, leakedPackages bool) (failed []FailedTest, ok boo
 			return nil, false
 		}
 		for _, entry := range run.entries {
-			// A budget finding is no failed test, and it leaves the run's failed tests as they are.
-			if strings.HasPrefix(entry.text, budgetFindingPrefix) {
+			// A budget finding and unrun tests are no failed test, and they leave the run's failed tests as they are.
+			if strings.HasPrefix(entry.text, budgetFindingPrefix) || entry.text == reportUnrunUnnamed || len(entry.unrunTargets()) > 0 {
 				continue
 			}
 			test, isTest := entry.failedTest()

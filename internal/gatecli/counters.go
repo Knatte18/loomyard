@@ -110,6 +110,9 @@ type counterResult struct {
 	// The tests that are not paused come first and the paused ones after them, each group in name order.
 	// A test binary killed in the middle of a test leaves such tests.
 	unfinished map[string][]string
+	// cutShort holds, in the order they failed, the packages with a failed test whose test binary ended before its last test.
+	// A panic in a test ends the binary so.
+	cutShort []string
 	// toolSkips holds, in the order they skipped, the tests that skipped for a missing program or host capability.
 	toolSkips []toolSkip
 	// outcomes holds the counts of each test that ran, subtests included, every run of it counted.
@@ -318,6 +321,8 @@ type goJSONCounter struct {
 	unparsed []string
 	// toolSkips holds the tests whose skip reason names a missing program or host capability.
 	toolSkips []toolSkip
+	// cutShort holds the packages with a failed test whose test binary ended before its last test.
+	cutShort []string
 }
 
 // newGoJSONCounter returns a counter that writes the tier's text output to out.
@@ -375,6 +380,8 @@ type packageRun struct {
 	cached, noTestFiles bool
 	// buildFailed is set when the package's closing fail event names a failed build, so no test binary ran.
 	buildFailed bool
+	// ranToEnd is set once the test binary printed its closing `PASS` or `FAIL`, which comes after the last test it started.
+	ranToEnd bool
 	// tests holds the times of the top-level tests that passed, and cost the cost line the output carried, nil for none.
 	// Both are held until the package's closing event.
 	tests map[string]float64
@@ -413,6 +420,7 @@ func (c *goJSONCounter) result() counterResult {
 	defer c.lines.mu.Unlock()
 	result := counterResult{
 		failures: c.leafFailures(), unparsed: slices.Clone(c.unparsed), unfinished: c.unfinishedTests(), toolSkips: slices.Clone(c.toolSkips),
+		cutShort: slices.Clone(c.cutShort),
 	}
 	if len(c.packages) > 0 {
 		result.testsRun = make(map[string]int, len(c.packages))
@@ -452,6 +460,7 @@ func (c *goJSONCounter) result() counterResult {
 // observePackage folds event, which names pkg, into pkg.
 // A start event begins a new run of the package, and drops what the run before it left unfinished.
 // On a package's fail event that no failed test explains, it adds a failure for the package.
+// On one that a failed test explains, it adds the package to those cut short unless its test binary ran to its end.
 func (c *goJSONCounter) observePackage(pkg *packageState, event goTestEvent) {
 	at, timeErr := time.Parse(time.RFC3339Nano, event.Time)
 	if event.Action == "start" && event.Test == "" {
@@ -478,8 +487,12 @@ func (c *goJSONCounter) observePackage(pkg *packageState, event goTestEvent) {
 	case "pass", "fail":
 		run.elapsedSeconds, run.closed = event.Elapsed, true
 		run.buildFailed = event.FailedBuild != ""
-		if event.Action == "fail" && !pkg.testFailed {
+		switch {
+		case event.Action != "fail":
+		case !pkg.testFailed:
 			c.failures = append(c.failures, pkg.failure(c.buildLines[event.FailedBuild], event.FailedBuild != ""))
+		case !run.buildFailed && !run.ranToEnd && !slices.Contains(c.cutShort, pkg.name):
+			c.cutShort = append(c.cutShort, pkg.name)
 		}
 		pkg.close(event)
 	}
@@ -503,7 +516,11 @@ func (p *packageState) observeTest(event goTestEvent) {
 
 // observeOutput folds a line p printed outside its tests into p.
 func (p *packageState) observeOutput(output string) {
-	p.lines.addCause(strings.TrimSpace(output))
+	line := strings.TrimSpace(output)
+	p.lines.addCause(line)
+	if line == "PASS" || line == "FAIL" {
+		p.run.ranToEnd = true
+	}
 	if strings.Contains(output, "[no test files]") {
 		p.run.noTestFiles = true
 	}

@@ -133,6 +133,8 @@ func TestCounters(t *testing.T) {
 		wantUnparsed []string
 		// wantUnfinished is the per-package tests that started and never ended.
 		wantUnfinished map[string][]string
+		// wantCutShort is the packages with a failed test whose test binary ended early.
+		wantCutShort []string
 		// wantToolSkips is the tests that skipped for a missing program or host capability.
 		wantToolSkips []toolSkip
 	}{
@@ -345,6 +347,20 @@ func TestCounters(t *testing.T) {
 			wantStartedBinaries: 1,
 			wantTestsRun:        map[string]int{"example.com/p": 0},
 			wantFailures:        []runFailure{{pkg: "example.com/p", lines: []string{"panic: init failed", "goroutine 1 [running]:"}}},
+		},
+		{
+			name: "a package whose test panics is cut short, since its test binary prints no closing FAIL",
+			kind: "go-json",
+			writes: []string{strings.Join([]string{
+				goEvent("start", "", ""), goEvent("run", "TestA", ""), goEvent("output", "TestA", "panic: boom\n"), goEvent("fail", "TestA", ""),
+				goEvent("output", "", "FAIL\texample.com/p\t0.01s\n"), goEvent("fail", "", ""),
+			}, "\n") + "\n"},
+			wantOut:          "panic: boom\nFAIL\texample.com/p\t0.01s\n",
+			wantCounts:       tierCounts{discovered: 1, failed: 1},
+			wantStartedTests: 1, wantStartedBinaries: 1,
+			wantTestsRun: map[string]int{"example.com/p": 1},
+			wantFailures: []runFailure{{pkg: "example.com/p", test: "TestA", lines: []string{"panic: boom"}}},
+			wantCutShort: []string{"example.com/p"},
 		},
 		{
 			name: "a package whose test binary go test reports ended by SIGKILL is a failure marked killed",
@@ -570,6 +586,9 @@ func TestCounters(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantUnfinished, result.unfinished); diff != "" {
 				t.Errorf("unfinished mismatch (-want +got):\n%s", diff)
+			}
+			if !slices.Equal(result.cutShort, tt.wantCutShort) {
+				t.Errorf("cutShort = %q; want %q", result.cutShort, tt.wantCutShort)
 			}
 			if diff := cmp.Diff(tt.wantToolSkips, result.toolSkips, cmp.AllowUnexported(toolSkip{})); diff != "" {
 				t.Errorf("toolSkips mismatch (-want +got):\n%s", diff)

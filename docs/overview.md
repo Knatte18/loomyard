@@ -2542,7 +2542,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the holder gates again with the run in its batch.
   That holds for the holder's first gate after each take of its batch, within `landing.batch_restart_min` of its start.
   It holds too for each rerun of a batch gate that failed with no failed run.
-  A gate that failed so under the lock, as in a farm outage, runs again with the lock held until a call judges the code.
+  A gate that failed so under the lock, as in a farm outage, runs again with the lock held until a call judges the code or a pause that names Finalize halts the row.
   Under the lock, a run whose task head and parent head are those that gate passed leads a batch
   only while another run waits, and otherwise runs no gate and lands alone.
   A landing that takes or drops a pull request, or holds a fixer change no gate has passed, cannot share a batch.

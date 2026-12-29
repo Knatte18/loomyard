@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -158,6 +161,65 @@ func runs(t *testing.T, counter string) int {
 		t.Fatal(err)
 	}
 	return strings.Count(string(data), "run")
+}
+
+// panicOnceTests is a test file whose first test panics on its first run only, and whose second test always fails.
+// It reads the path of the file that marks the first run from the constant MARKER, which it leaves undeclared.
+const panicOnceTests = `package calc
+
+import (
+	"os"
+	"testing"
+)
+
+func TestA(t *testing.T) {
+	if _, err := os.Stat(MARKER); err != nil {
+		_ = os.WriteFile(MARKER, nil, 0o644)
+		panic("a race hit once")
+	}
+}
+
+func TestB(t *testing.T) { t.Fatal("the change is broken") }
+`
+
+// It is not parallel: the gate's command needs the built `lym` first on `PATH`,
+// and `t.Setenv` sets that process-global state.
+func TestVerifyGate_APassedRerunCoversTheTestsThePanicStopped(t *testing.T) {
+	tiergate.Require(t, 1)
+	lymbin.PutFirstOnPath(t)
+
+	deps, _ := newGateScratch(t)
+	marker := filepath.Join(t.TempDir(), "panicked")
+	filekit.WriteTree(t, deps.WorktreeRoot, map[string]string{
+		"go.mod":            "module example.com/m\n\ngo 1.21\n",
+		".gitignore":        ".lym/\n",
+		"calc/calc.go":      "package calc\n",
+		"calc/calc_test.go": panicOnceTests + "\nconst MARKER = `" + marker + "`\n",
+	})
+	filekit.Write(t, configengine.ConfigFile(deps.WorktreeRoot, "gate"),
+		"slots: 1\nlanguages: {go: {}}\ntiers:\n  tier0: {about: tests, command: 'go test -json {targets} {args}', all_targets: ./..., counter: go-json, timeout_min: 5}\ngates:\n  finalize: {tiers: [0], scope: all}\n")
+	gitkit.Git(t, deps.WorktreeRoot, "add", "-A")
+	gitkit.Git(t, deps.WorktreeRoot, "commit", "-q", "-m", "a module whose TestB fails")
+	deps.VerifyCommand = func(string) (string, error) { return "lym gate test --wait --gate finalize", nil }
+	gate := newVerifyGate(deps)
+	gate.onFlakyPass = func(pass flakyPass) {
+		t.Errorf("flaky pass of %q; want none, since TestB fails on every run", pass.failures)
+	}
+
+	reason, _, result, err := gate.checkResult(context.Background(), "Finalize", "main")
+	if err != nil {
+		t.Fatalf("checkResult() error = %v; want nil", err)
+	}
+	if reason == "" {
+		t.Fatalf("checkResult() passed with status %q; want a refusal, since TestB fails on every run", result.Status)
+	}
+	log, err := os.ReadFile(result.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/calc", Test: "TestB"}}; !slices.Equal(gateslot.NamedFailedTests(string(log)), want) {
+		t.Errorf("failed tests of the judged run = %+v; want %+v", gateslot.NamedFailedTests(string(log)), want)
+	}
 }
 
 func TestVerifyGate_RealVerifytreeScenario(t *testing.T) {

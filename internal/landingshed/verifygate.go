@@ -62,8 +62,11 @@ type verifyGate struct {
 // gateFailures is what a gate's first run failed, for a gate that then ran its failed tests once more.
 // The zero value names no failure.
 type gateFailures struct {
-	// tests are the failed tests of the first run's report, a package to run whole included.
+	// tests are the failed tests of the first run's report.
+	// A package that failed only for a process its tests left running stands among them with no Test.
 	tests []gateslot.FailedTest
+	// unrun are the packages and targets that report left unrun, each with no Test.
+	unrun []gateslot.FailedTest
 	// overBudget reports whether that run also found test packages over their time budget, cost baseline or test count.
 	overBudget bool
 	// log is the first run's verify log.
@@ -363,7 +366,9 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 // So do a build, vet or lint failure and a log with no report.
 // So does a package that failed outside any test, unless its only failure there is a process its tests left running.
 // The rerun runs the report's failed tests alone, and each such package whole.
-// A report whose failures cannot be run that way, such as one naming a test that is not Go, comes back as it is:
+// It also runs what the failure kept from running, so a pass of it covers every test of first.
+// A report that does not name what was left unrun comes back as it is.
+// So does one whose failures cannot be run that way, such as one naming a test that is not Go:
 // a test failure never runs the whole verify again on the same head.
 // A rerun that passes hands first's failures to onFlakyPass and returns the pass.
 // When first also carries budget findings, it returns first's budget findings alone on first's log instead, which halts.
@@ -381,13 +386,13 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 	if !testRuns {
 		return first, nil
 	}
-	rerun, tests, named := failedTestsRun(producer, string(content))
+	rerun, tests, unrun, named := failureRerun(producer, string(content))
 	if !named {
-		logger.Info("landingshed: the verify's failed tests cannot run alone, so it is judged without a rerun", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log)
+		logger.Info("landingshed: the verify's failed and unrun tests cannot run alone, so it is judged without a rerun", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log)
 		return first, nil
 	}
 	if g.onRerun != nil {
-		g.onRerun(gateFailures{tests: tests, overBudget: first.BudgetFindings != "", log: first.Log})
+		g.onRerun(gateFailures{tests: tests, unrun: unrun, overBudget: first.BudgetFindings != "", log: first.Log})
 	}
 	logger.Warn("landingshed: the verify failed in its test runs; its failed tests run once more on the same head before any fixer", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log, "rerun", rerun)
 	second, err := g.verify(ctx, g.paths, site, rerun)
@@ -406,6 +411,30 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 	return second, nil
 }
 
+// failureRerun returns the call whose pass covers every test the failure report in log names as failed or left unrun.
+// A package whose test binary ended early runs whole in place of its failed tests, and so does each target left unrun.
+// It also returns the report's failed tests, and apart from them each package and target the report left unrun.
+// It reports false when the report names another failure or does not name what was left unrun.
+// It also reports false when the call cannot be rendered, and logs that for producer.
+func failureRerun(producer, log string) (call string, failed, unrun []gateslot.FailedTest, ok bool) {
+	failed, named := gateslot.RerunTargets(log)
+	unrun, unrunNamed := gateslot.UnrunTargets(log)
+	if !named || !unrunNamed {
+		return "", nil, nil, false
+	}
+	var targets []gateslot.FailedTest
+	for _, test := range failed {
+		if !slices.Contains(unrun, gateslot.FailedTest{Tier: test.Tier, Package: test.Package}) {
+			targets = append(targets, test)
+		}
+	}
+	call, _, ok = renderTestsRun(producer, append(targets, unrun...))
+	if !ok {
+		return "", nil, nil, false
+	}
+	return call, failed, unrun, true
+}
+
 // failedTestsRun returns the call that runs the failed tests the failure report in log names alone,
 // and each package whose only failure is a process its tests left running whole.
 // It also returns those failed tests, and reports false when the report names any other failure.
@@ -415,6 +444,12 @@ func failedTestsRun(producer, log string) (call string, tests []gateslot.FailedT
 	if !named {
 		return "", nil, false
 	}
+	return renderTestsRun(producer, tests)
+}
+
+// renderTestsRun returns the call that runs tests alone, and tests.
+// It reports false when the call cannot be rendered, and logs that for producer.
+func renderTestsRun(producer string, tests []gateslot.FailedTest) (string, []gateslot.FailedTest, bool) {
 	call, err := gateslot.FailedTestsCall(runtime.GOOS, tests)
 	if err != nil {
 		logger.Warn("landingshed: cannot render the run of the failed tests alone", "producer", producer, "cause", err)
@@ -439,7 +474,7 @@ type testsProbe struct {
 
 // failedTestsProbe returns the probe that runs the named failed tests of failed, a failed verify, alone.
 // A pass of the probe stands for a pass of the gate only when it checks every failure firstRun names,
-// budget findings included.
+// budget findings included, and neither firstRun nor failed left a test unrun.
 // firstRun is what the gate's first run failed when failed is a later run's result, and is zero otherwise.
 // It returns no probe when failed has no readable log, or its failures cannot run alone as named tests.
 // A package failed outside any test is not probed, since a run of it whole is no run of a named test.
@@ -457,7 +492,10 @@ func failedTestsProbe(producer string, failed verifytree.Result, firstRun gateFa
 		return testsProbe{}
 	}
 	missed := slices.ContainsFunc(firstRun.tests, func(test gateslot.FailedTest) bool { return !slices.Contains(tests, test) })
-	return testsProbe{call: call, tests: tests, coversGate: !missed && !firstRun.overBudget}
+	unrun, unrunNamed := gateslot.UnrunTargets(string(content))
+	ranToEnd := unrunNamed && len(unrun) == 0
+	coversGate := !missed && len(firstRun.unrun) == 0 && !firstRun.overBudget && ranToEnd
+	return testsProbe{call: call, tests: tests, coversGate: coversGate}
 }
 
 // repeatsFailure runs probe for producer at the site of the row's gate key.

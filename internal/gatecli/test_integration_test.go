@@ -2158,12 +2158,12 @@ BEGIN {
 				}
 				request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, runsLive: tt.runsLive}
 
-				exit, _, _, refusal := runInvocations(context.Background(), run, counter, env, request, gaterun.QuietWatch{}, func(string) {})
+				end, refusal := runInvocations(context.Background(), run, counter, env, request, gaterun.QuietWatch{}, func(string) {})
 				if err := counter.Flush(); err != nil {
 					t.Fatal(err)
 				}
-				if exit != 0 || refusal != "" {
-					t.Errorf("runInvocations() = exit %d, refusal %q; want exit 0 and no refusal", exit, refusal)
+				if end.exit != 0 || refusal != "" {
+					t.Errorf("runInvocations() = exit %d, refusal %q; want exit 0 and no refusal", end.exit, refusal)
 				}
 				if output.String() != tt.wantOutput {
 					t.Errorf("command output = %q; want %q", output.String(), tt.wantOutput)

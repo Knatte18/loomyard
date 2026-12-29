@@ -406,10 +406,11 @@ A bare pause refuses for a run; the refusal names two ways forward:
 "lym tender pause <slug>" stops the run's agents now, and "--after <current_producer>" halts the run at
 its next producer boundary.
 
---after naming a row that waits for the parent lock, or for an action that
-holds the run's landing, also ends that wait mid-row, halting the run at the
-row. Ending the wait clears the condition, so "lym loom resume" re-runs the
-row, which waits again.
+--after naming a row that waits for the parent lock, for an action that
+holds the run's landing, or to call again a landing gate that judged no
+code, also ends that wait mid-row, halting the run at the row. Ending the
+wait clears the condition, so "lym loom resume" re-runs the row, which
+waits again, or after such a gate merges and gates again.
 
 An optional run-id positional addresses a run other than this worktree's
 own default ("self"); pause refuses when no seed already exists at that

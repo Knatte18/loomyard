@@ -379,6 +379,7 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 		result.record.Failed += again.record.Failed
 		result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run of %s failed with exit %d", runLabel(run), renderTargetList(packages, ", ", "packages"), again.record.ExitCode))
 		result.causes = append(result.causes, again.causes...)
+		result.unrun = append(result.unrun, again.unrun...)
 		if result.record.ExitCode == 0 {
 			result.record.ExitCode, result.record.Outcome = again.record.ExitCode, "failed"
 			result.prebuiltLost = again.prebuiltLost

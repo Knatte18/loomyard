@@ -599,6 +599,11 @@
 // A run that read no test and printed no line the report reads lists its log's distinct error lines instead.
 // So does a `vstest` run whose last invocation read none, with that invocation's error lines.
 // Only the last few are listed when there are many.
+// After its failures a run of a `go-json` tier names what they kept from running:
+// each package with a failed test whose test binary ended early, as on a panic,
+// and the targets of each invocation that did not run to its end.
+// A run whose command or args hold `-failfast` names neither, and says only that the rest of it did not run.
+// A farm run does not tell which invocation failed, so it names those of every invocation but the first.
 // Each failure shows all of them while every failure shown whole fits the report's bound, else only its first few;
 // a line then counts the lines it does not show and points at the log.
 // The report holds a bounded number of lines and names the lines each run lost.

@@ -639,6 +639,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		farm = finishTierRun(run, request, counter, tierEnd{
 			started: granted, exit: exit, commands: commands, stops: stops,
 			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote, lastQuiet: lastQuiet,
+			// The farm does not say which command failed, so only the first is known to have run.
+			// Each invocation has at most one command there.
+			left: run.invocations[min(1, len(run.invocations)):],
 		}, &logBuffer)
 		if line := result.StrayFiles; line != "" {
 			farm.failOnStrayFiles(request.stderr, line)

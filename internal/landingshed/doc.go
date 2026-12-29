@@ -94,6 +94,7 @@
 // The run's landing wait record holds its batch wait, parent lock waits and waits behind queued runs.
 // It sits in the run's tracked records directory, so it outlives the worktree.
 // Finalize writes, under the lock, the ledger landings that a move still owes because its mover ended early.
+// Such a mover led a batch or landed alone, and marked its move in the landing queue before it made it.
 //
 // A gate under the lock that judged no code, such as on a farm that takes no run of the hub,
 // keeps the lock and gates the same tree again until a call judges code.
@@ -101,6 +102,7 @@
 // The orchestrator gets one notice after the first pause of the outage, since nothing halts.
 // After a wake of the machine that notice waits out a grace, since the farm may only be reconnecting.
 // A record of the lock that no longer names the run after such a wait halts the row.
+// So does a `lym loom pause --after` naming Finalize, which is read all through the wait.
 // A run whose process ended frees the lock, so the runs behind it can then land first.
 //
 // When the key has scope all, tier0 in the gate of a run landing alone
@@ -166,6 +168,8 @@
 // A failure of test runs takes one flaky rerun of its failed tests alone on the same head before any fixer.
 // A package failed outside any test takes it only when its one failure there is a process its tests left running;
 // the rerun then runs that package whole.
+// The rerun also runs what the failure kept from running, so its pass covers every test of the gate:
+// a package whose test binary ended early runs whole, and so do the targets a tier run did not get to.
 // A failure whose tests cannot run alone, such as one of a test that is not Go, takes no rerun:
 // a test failure never runs the whole verify twice on one head.
 // A failure beside budget findings takes the flaky rerun, and a rerun that passes halts on the findings alone.

@@ -225,7 +225,7 @@ type Deps struct {
 
 	// Queue is the parent branch's landing queue.
 	// With a nil Queue the run joins none and lands alone.
-	// QueueRunID, RecordsHead, NewestLanding, MergesClean and Backstop are then not read.
+	// QueueRunID, RecordsHead, RecordsToHold, NewestLanding, MergesClean and Backstop are then not read.
 	Queue *landingqueue.Store
 	// QueueRunID returns the run id the run's queue entry holds.
 	// It stays the same over the run's processes, and no other run of the same slug has it.
@@ -246,7 +246,7 @@ type Deps struct {
 
 	// MemberDeps builds the seams of another queued run from the pair path its queue entry names.
 	// A nil MemberDeps takes no batch: the run lands alone.
-	// WriteLedgerLanding, RecordsToHold, FirstParent and Detach are then not read.
+	// WriteLedgerLanding, FirstParent and Detach are then not read.
 	MemberDeps func(pairPath string) (Deps, error)
 	// WriteLedgerLanding records the landing of the run slug on the parent branch at tip.
 	// The landing holds the records commit records back from origin.

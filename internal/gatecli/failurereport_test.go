@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,6 +146,20 @@ func TestRenderFailureReport(t *testing.T) {
 				failureReportHeader,
 				"tier1 (exit 1), log /logs/tier1.log:",
 				"  gate test: budget finding: tier1 example.com/m/p rose: " + strings.Repeat("git calls 40, ", 30) + "end",
+			},
+		},
+		{
+			name: "a line on unrun targets longer than the line cap is listed whole, after the failures",
+			runs: []failedRun{{
+				label: "tier1", outcome: "exit 1", log: "/logs/tier1.log",
+				failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}},
+				unrun:    []string{gateslot.ReportUnrunLine(slices.Repeat([]string{"./nested/..."}, 40))},
+			}},
+			want: []string{
+				failureReportHeader,
+				"tier1 (exit 1), log /logs/tier1.log:",
+				"  example.com/m/p TestA:",
+				"  " + gateslot.ReportUnrunLine(slices.Repeat([]string{"./nested/..."}, 40)),
 			},
 		},
 		{
@@ -343,10 +358,12 @@ func TestTierFailedRun(t *testing.T) {
 				failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}},
 				causes:   []string{"cause"},
 				unparsed: []string{"output"},
+				unrun:    []string{"left"},
 			},
 			want: failedRun{
 				outcome: "exit 1", host: "septim", modulePath: "example.com/m", moduleDir: "sub",
 				failures: []runFailure{{pkg: "example.com/m/p", test: "TestA"}}, causes: []string{"cause"}, unparsed: []string{"output"},
+				unrun: []string{"left"},
 			}},
 		{name: "ADotnetRunReadsNoGoMod", module: true, dotnet: true,
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 1}},

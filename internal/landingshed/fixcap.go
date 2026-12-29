@@ -26,8 +26,11 @@ type FixCap struct {
 // buildConfigNames are the base names of the gate and build configuration files of every hub, whatever its language.
 var buildConfigNames = []string{"Makefile", "gate.yaml"}
 
-// testSkipMarkers are the fragments that make an added line skip a test.
-var testSkipMarkers = []string{"t.Skip", "[Ignore", "Skip ="}
+// testSkipMarkers are the fragments that make an added line skip a test, as they read with the line's spaces removed.
+// A C# attribute may follow another in one pair of brackets, so its name counts after a comma too.
+var testSkipMarkers = []string{
+	"t.Skip", "Skip=", "[Ignore", ",Ignore(", ",Ignore]", ",Ignore,", ",IgnoreAttribute", ".Ignore(", "Assert.Inconclusive(",
+}
 
 // buildConstraintPrefixes are the openings of an added line that adds a build constraint.
 var buildConstraintPrefixes = []string{"//go:build", "// +build", "#if"}
@@ -54,8 +57,9 @@ func (c FixCap) Exceeded(change fabriclayout.LineChange) string {
 	}
 	for _, line := range change.AddedLines {
 		trimmed := strings.TrimSpace(line)
+		unspaced := strings.Join(strings.Fields(line), "")
 		for _, marker := range testSkipMarkers {
-			if strings.Contains(trimmed, marker) {
+			if strings.Contains(unspaced, marker) {
 				return fmt.Sprintf("the change adds a line that skips a test: %s", trimmed)
 			}
 		}

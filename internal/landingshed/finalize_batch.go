@@ -406,7 +406,7 @@ func (fz *Finalize) freeLeaderLock(ctx context.Context) *ending {
 // A run left out later, or a parent that moved, rebuilds and gates again, at most landing.batch_max times.
 // A run whose work fails the gate gets the failed outcome, and the runs before it are landed.
 // A chain gate whose call failed with no failed run sets no outcome:
-// the same chain is gated again, with the lock held, until a call judges code.
+// the same chain is gated again, with the lock held, until a call judges code or a Finalize pause halts the row.
 // A gate of the chain or of a prefix of it that fails only on test packages over their time budget, cost baseline
 // or test count gives up the batch, and each run then lands alone.
 // A run that joins while the chain's gate is young stops it; the pass's join state says so, with a false answer.
@@ -511,7 +511,8 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // The runs from the failing one on are marked left out.
 // A prefix failing only on test packages over time budget, cost baseline or test count gives up the batch, landing none.
 // givenUp reports that.
-// A prefix whose call failed with no failed run is gated again, with the lock held, until a call judges code.
+// A prefix whose call failed with no failed run is gated again under the lock.
+// That goes on until a call judges code or a pause that names Finalize halts the row.
 // A leader that holds a fixer change is the first suspect.
 func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, chainFailures gateFailures, notice string) (end *ending, givenUp bool) {
 	suspect, err := fz.holdsFixerChange()
@@ -929,23 +930,18 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	if err := fz.deps.Queue.WriteMark(mark); err != nil {
 		return failed("mark the move", err)
 	}
-	removeMark := func() {
-		if err := fz.deps.Queue.RemoveMark(); err != nil {
-			logger.Warn("landingshed: remove the move mark failed; the next holder of the lock finishes it", "producer", finalizeName, "cause", err)
-		}
-	}
 	fz.removeDetachMarker()
 	moved, err := parent.MoveCodeTo(base, prefix[len(prefix)-1].Commit)
 	var guardErr *fabricengine.MergeGuardError
 	switch {
 	case errors.As(err, &guardErr):
-		removeMark()
+		fz.removeMoveMark()
 		return true, stuck(ctx, finalizeName, fz.dirtyParentReason(guardErr))
 	case err != nil:
-		removeMark()
+		fz.removeMoveMark()
 		return failed("move the parent onto the chain", err)
 	case !moved:
-		removeMark()
+		fz.removeMoveMark()
 		return false, nil
 	}
 
@@ -961,7 +957,7 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 			return failed("set the landed outcome of "+member.Slug, err)
 		}
 	}
-	removeMark()
+	fz.removeMoveMark()
 
 	own := prefix[0].Commit
 	if _, _, err := fz.settleLanding(own); err != nil {

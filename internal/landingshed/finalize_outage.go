@@ -10,14 +10,17 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // The pause before a gate call that follows one with no failed run starts at outagePauseBase.
 // It doubles to outagePauseCeiling while no call judges code.
+// Such a pause goes at most outagePauseStep between two reads of the operator's pause request.
 const (
 	outagePauseBase    = 2 * time.Minute
 	outagePauseCeiling = 15 * time.Minute
+	outagePauseStep    = 30 * time.Second
 )
 
 // gateUntilJudged calls gate until a call judges code, and returns that call's ending.
@@ -30,6 +33,7 @@ const (
 // Each later call is marked in the queue as the gate of the runs watch names, and watched for a run that joins them.
 // A nil watch marks and watches none.
 // A joining run that stops a call ends the calls with a nil ending.
+// An operator's pause asking for the run's wait to end halts it between two calls and is spent.
 func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate func() (verifytree.Result, string, *ending)) *ending {
 	placed, told := false, false
 	for pause := outagePauseBase; ; pause = min(2*pause, outagePauseCeiling) {
@@ -43,7 +47,7 @@ func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate fu
 			fz.holdPlace()
 			placed = true
 		}
-		if end := fz.pauseBeforeGate(ctx, pause); end != nil {
+		if end := fz.pauseBeforeGate(ctx, pause, result.Log); end != nil {
 			return end
 		}
 		// Hours can pass in an outage, and another run may hold the lock by now if something released it.
@@ -60,7 +64,7 @@ func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate fu
 }
 
 // gateAlone runs the landing gate of a run gating alone and returns its verdict.
-// Under the parent lock it calls the gate until a call judges code.
+// Under the parent lock it calls the gate until a call judges code or a pause that names Finalize halts the row.
 // A lock-free pre-verify makes one call.
 // What the first run of the judged call failed is kept when that call ran its failed tests once more.
 // A non-nil ending ends the landing.
@@ -82,16 +86,31 @@ func (fz *Finalize) gateAlone(ctx context.Context, gate verifyGate) (reason stri
 }
 
 // pauseBeforeGate waits d before the next gate call.
+// log is the output of the gate call that judged no code.
 // It returns nil when the wait passed, and the landing's ending otherwise.
-func (fz *Finalize) pauseBeforeGate(ctx context.Context, d time.Duration) *ending {
-	err := fz.deps.Gather.Sleep(ctx, d)
-	if err == nil {
-		return nil
+// A pause asking for the run's wait to end halts the landing, also when it stands as the wait begins or ends.
+func (fz *Finalize) pauseBeforeGate(ctx context.Context, d time.Duration, log string) *ending {
+	var pauseFailures logger.Episode
+	for left := d; ; left -= outagePauseStep {
+		if fz.guard.pauseRequested(&pauseFailures) {
+			return lockEnding(ctx, finalizeName, outagePausedReason(log), parentlock.ErrPaused)
+		}
+		if left <= 0 {
+			return nil
+		}
+		if err := fz.deps.Gather.Sleep(ctx, min(left, outagePauseStep)); err != nil {
+			if cerr := cancelErr(ctx, finalizeName); cerr != nil {
+				return &ending{err: cerr}
+			}
+			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: wait to gate again: %w", finalizeName, err))
+		}
 	}
-	if cerr := cancelErr(ctx, finalizeName); cerr != nil {
-		return &ending{err: cerr}
-	}
-	return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: wait to gate again: %w", finalizeName, err))
+}
+
+// outagePausedReason returns the halt reason of a landing paused while its gate judged no code.
+// log is the output of the last gate call.
+func outagePausedReason(log string) string {
+	return fmt.Sprintf("halted while the landing gate judged no code, as \"lym loom pause --after %s\" asked, and that pause is now cleared; nothing was landed; output: %s; way forward: run \"lym loom resume\", which merges the parent and gates again", finalizeName, log)
 }
 
 // holdPlace holds the run's queue entry, when one stands, so the run keeps its place if its process ends in the outage.
