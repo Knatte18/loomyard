@@ -334,6 +334,9 @@ The `plan` group, each key absent for a language whose plans have none:
   The landing's fixer cap reads the patterns of the row a file is a source file of, or the plan's row's for another file.
   On a run with no plan it reads every row's.
   A row without patterns reads every path as a test file, and adds nothing to every row's.
+  Whatever the patterns, the cap also counts as a test file a code file of any row
+  under a directory with the word test, tests, spec or specs in its name, such as `MyApp.Test` or `__tests__`,
+  and a snapshot file: `*.verified.*`, `*.approved.*`, `*.received.*`, `*.snap` and everything under `__snapshots__`.
 - `kind` is the plan kind: the code a plan's refs of the language turn on,
   its checks beside the checks every glyph alphabet shares and the card-target seeds a test scoper starts from.
 - `formatter` is the formatter kind: the code that rewrites a source file of the language to its canonical formatting.
