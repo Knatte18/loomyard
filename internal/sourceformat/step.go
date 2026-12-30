@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -28,6 +29,8 @@ type Step struct {
 	GateDir string
 	// Languages is the table whose rows pick each file's formatter.
 	Languages langtable.Table
+	// Tent is where a formatting program runs; nil runs it outside a tent.
+	Tent *tentrun.Tent
 }
 
 // Report is what one run of the step did.
@@ -64,7 +67,7 @@ func (s Step) Run(ctx context.Context, base string) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("sourceformat: list the files changed since %s: %w", base, err)
 	}
-	outcome := Format(ctx, Request{Root: s.Root, Files: files, Languages: s.Languages})
+	outcome := Format(ctx, Request{Root: s.Root, Files: files, Languages: s.Languages, Tent: s.Tent})
 	for _, note := range outcome.Notes {
 		logger.Warn("sourceformat: the format step skipped a language", "note", note)
 	}

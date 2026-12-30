@@ -94,6 +94,11 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate test: cannot read the env config: %v; way forward: take the step it names, then re-run the same command", err))
 	}
+	request.tents, err = loadGateTents(location, inHub, plainRoot)
+	if err != nil {
+		printLine(request.stderr, gateslot.Unjudged{Cause: gateslot.CauseConfigRefused, Named: err.Error()}.Line())
+		return output.Err(out, fmt.Sprintf("gate test: cannot read whether the gate runs in a tent: %v; way forward: take the step it names, then re-run the same command", err))
+	}
 	if refusal := preTierExpiry(preCtx, runCtx, request, "loading the gate config"); refusal != "" {
 		return output.Err(out, refusal)
 	}
@@ -308,6 +313,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.request.earlierPeaks = exe.earlierPeaks
 	// A nested `lym gate test` reads the variable to learn this run's watchdog already sees its test binaries.
 	exe.env = append(slices.DeleteFunc(env, func(entry string) bool { return strings.HasPrefix(entry, enclosingGateEnv+"=") }), runMarkerEntry(os.Getpid()))
+	exe.tentEnv = request.tents.environ(hubEnv)
 
 	// Without --stop-on-fail a failed run does not stop the call, so every later tier and guard run stays checked.
 	// That holds even when the change under test did not cause the failure.
@@ -316,8 +322,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	closeHalted := func(end runEnd) int {
 		exe.printReport(inHub)
 		failed.printClosing(request.stderr, true)
-		farmStopped := len(failed.unjudged.labelsOf(gateslot.CauseFarmFault))+len(failed.unjudged.labelsOf(gateslot.CauseFarmLack)) > 0
-		if line := failed.unjudged.closingLine(); line != "" && farmStopped && exe.ctx.Err() == nil {
+		stoppedByCause := slices.ContainsFunc([]gateslot.UnjudgedCause{gateslot.CauseFarmFault, gateslot.CauseFarmLack, gateslot.CauseTentRefused},
+			func(cause gateslot.UnjudgedCause) bool { return len(failed.unjudged.labelsOf(cause)) > 0 })
+		if line := failed.unjudged.closingLine(); line != "" && stoppedByCause && exe.ctx.Err() == nil {
 			printLine(request.stderr, line)
 		}
 		budget.printLine(request.stderr)
@@ -450,7 +457,10 @@ type execution struct {
 	// placeOn is where the call's tier runs go: auto, local, farm or farm-first.
 	// It is empty, read as auto, unless the call runs in the hub's own worktree with the farm on.
 	placeOn string
-	env     []string
+	// env is the environment the call's commands start from outside a tent.
+	env []string
+	// tentEnv is the environment they start from in one, nil for a call without a tent.
+	tentEnv []string
 	// accounts keeps the provider accounts of the worktree's sessions; nil outside a hub's own worktree.
 	accounts  shuttleengine.AccountKeeper
 	runLogDir string
@@ -670,10 +680,10 @@ func (e *execution) runWithSlots(run tierRun, empty bool, held *heldSlots, body 
 	e.startReported = false
 	if held != nil {
 		defer releaseSlot(held.lease, e.request.root)
-		return e.runInSlots(run, held.lease.InheritEnv(e.env), held.wait, 0, startReported, body)
+		return e.runInSlots(run, held.lease.InheritEnv(e.envOf(run)), held.wait, 0, startReported, body)
 	}
 	wait := slotWait{start: e.slotNow()}
-	env := e.env
+	env := e.envOf(run)
 	copying := e.request.copies > 0 && !empty && !run.vetStep && !run.guardStep
 	if copying && e.inherited {
 		return runEnd{code: output.Err(e.out, "gate test: --copies needs a lease of its own, and this call runs inside a slot an enclosing gate run holds; way forward: run the call outside a held gate slot, then re-run the same command"), halt: true}
@@ -731,11 +741,12 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 // A pass whose budget re-run confirmed nothing gets a line there too.
 // It returns the tier's exit code.
 // A refusal is answered instead, so its stdout stays one JSON envelope, and it halts the call.
+// One for want of a tent judged no code, which the returned end says.
 // A run that a terminating signal cancelled halts the call as well.
 // A record that cannot be written is logged and decides nothing.
 func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd {
 	if result.refusal != "" {
-		return runEnd{code: output.Err(e.out, result.refusal), halt: true}
+		return runEnd{code: output.Err(e.out, result.refusal), halt: true, unjudged: refusedTent(result.tentRefused)}
 	}
 	if result.buildFailed {
 		built, _ := e.buildOutcome(run)

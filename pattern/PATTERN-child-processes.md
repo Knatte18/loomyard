@@ -21,6 +21,9 @@ The level is `Info` for a lifecycle spawn and `Debug` for a spawn inside a polli
   A shell command from a plan or the hub's config may name a bare `lym`,
   so its environment goes through `selfexec.EnvWithLymFirst`, as `verifyrun` does,
   and the command runs the same binary as the process that starts it.
+  A command that runs in a gate's tent is the exception: it finds no `lym`,
+  while a line that `verifyrun.HoldsOnlyGateCalls` accepts runs outside the tent,
+  through `selfexec.EnvWithLymFirst`.
   A tier's own command is exempt: it inherits its environment from the gate call that runs it.
   `os.Executable` is called directly only by a read of the binary itself, such as a build identity or a commit label,
   and by three kinds of site:

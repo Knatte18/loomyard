@@ -31,6 +31,8 @@ const (
 	CauseFarmFault UnjudgedCause = "farm fault"
 	// CauseFarmLack means the farm lacked the same dependency of a run in its attempt and its rerun.
 	CauseFarmLack UnjudgedCause = "farm lack"
+	// CauseTentRefused means no tent started for a run or a build, so its command never ran.
+	CauseTentRefused UnjudgedCause = "tent refused"
 )
 
 // Unjudged is one reason a gate call, or a run of it, judged no code.
@@ -95,6 +97,15 @@ var unjudgedRows = []unjudgedRow{
 		detail: "gate test ran no test, as its gate config did not load: ",
 		stop:   "gate call ran no test, as its gate config did not load",
 		advice: "when the config refuses again, take the step its refusal in the output names, the current lym binary for a build skew",
+	},
+	{
+		cause:  CauseTentRefused,
+		prefix: "lym gate test: tent refusal: ",
+		closing: "; no tent started for it, which is a fault of the machine and not of the code, so its command never ran; " +
+			"way forward: the operator takes the step the refusal in the output names, and `lym tent status` shows what the hub's tents wait for, then re-run the same command",
+		detail: "gate test got no tent to run in: ",
+		stop:   "run got no tent to run in, which is a fault of the machine and not of the code",
+		advice: "the hub's tents have to start before that run, and `lym tent status` shows what they wait for",
 	},
 	{
 		cause:  CausePrebuiltLost,

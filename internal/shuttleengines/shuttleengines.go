@@ -64,6 +64,9 @@ type entry struct {
 	sessionPathDir func(dir string) bool
 	// accountEnv names the environment variables that decide the engine's account; nil when it keeps no accounts.
 	accountEnv []string
+	// tenterPack is the name of the tenter pack that serves the engine's sessions.
+	// tenter ships no pack for codex, so its name is the one an operator's own pack takes.
+	tenterPack string
 }
 
 // claudeScrub returns the claude engine's declared scrub.
@@ -82,6 +85,7 @@ func codexScrub() reedengine.EnvScrub {
 var registry = map[string]entry{
 	"claude": {
 		scrub:          claudeScrub(),
+		tenterPack:     "claude",
 		sessionPathDir: claudeengine.IsSessionPathDir,
 		accountEnv:     claudeengine.AccountEnvNames(),
 		constructor: func(cfg shuttleengine.Config, dirs configengine.Dirs, _ LaunchSeams, worktree shuttleengine.Worktree) shuttleengine.Engine {
@@ -103,7 +107,8 @@ var registry = map[string]entry{
 		},
 	},
 	"codex": {
-		scrub: codexScrub(),
+		scrub:      codexScrub(),
+		tenterPack: "codex",
 		constructor: func(cfg shuttleengine.Config, dirs configengine.Dirs, seams LaunchSeams, _ shuttleengine.Worktree) shuttleengine.Engine {
 			runHook := seams.RunHook
 			if runHook == nil {
@@ -301,6 +306,15 @@ func isSessionPathDir(dir string) bool {
 		}
 	}
 	return false
+}
+
+// TenterPacks returns the names of the tenter packs that serve the sessions of the registered engines, sorted.
+func TenterPacks() []string {
+	names := map[string]bool{}
+	for _, registered := range registry {
+		names[registered.tenterPack] = true
+	}
+	return sortedKeys(names)
 }
 
 // sortedKeys returns the keys of set in ascending order.

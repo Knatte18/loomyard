@@ -116,7 +116,7 @@ func (c *loomCLI) newJoinPartsDeps() (joinPartsDeps, error) {
 				return nil, err
 			}
 			// The join loads types once per part, so this call's loads share one wait.
-			index := planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(c.location), gateslot.WaitDir(c.location.AnchorPath()), c.sharedPlanSlotWait, nil)
+			index := planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(c.location), gateslot.WaitDir(c.location.AnchorPath()), c.sharedPlanSlotWait, gateTentOf(c.location), nil)
 			return loomshed.JoinParts(c.env.AnchorPath, c.env.WorktreeRoot, index, pc)
 		},
 	}, nil

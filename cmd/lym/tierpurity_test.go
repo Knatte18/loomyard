@@ -41,6 +41,7 @@ var allowedSpawners = []scankit.Entry{
 	{Key: "cmd/lym/spawnobservability_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Live-Substrate Spawn Observability guard)"},
 	{Key: "cmd/lym/interactivespawn_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as fixture source for the headless-spawn scan, which only parses it (`PATTERN-reed-panes` guard)"},
 	{Key: "cmd/lym/networkowner_test.go", Why: "contains the banned `exec.Command` token strings as fixture source for the network module's owner scan, which only parses it"},
+	{Key: "cmd/lym/tentstart_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as scan data and fixture source for the tent-start guard, which only parses it"},
 }
 
 // allowedTmuxkitOutsideTmuxTier lists tier1 test files that reference a tmux spawn.

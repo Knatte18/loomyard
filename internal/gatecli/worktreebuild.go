@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // worktreeBuild is one run of a hub's build step in a worktree, outside every tier run.
@@ -32,6 +33,8 @@ type worktreeBuild struct {
 	step gateslot.BuildStep
 	// hubEnv holds the hub's environment variables, which the build gets.
 	hubEnv envconfig.Config
+	// tent is where the build runs; nil runs it outside a tent.
+	tent *tentrun.Tent
 	// site labels the build in the log, in its gate slot and in its wait record.
 	site string
 	// gate is the gate key whose priority the slot is taken with, empty for none.
@@ -51,6 +54,7 @@ type worktreeBuildEnd struct {
 	// slotErr is why no gate slot was held, in which case the build did not run.
 	slotErr error
 	// runErr is the error of the build's shell, and started whether that shell ran.
+	// It is a tentrun.Refusal when no tent started, and the build then never ran.
 	runErr  error
 	started bool
 	// exit is the shell's exit code, and timedOut whether the build ran past its bound.
@@ -77,14 +81,19 @@ func (b worktreeBuild) run(ctx context.Context, out io.Writer) worktreeBuildEnd 
 
 	buildCtx, cancel := withTimeoutMin(ctx, end.timeout, elapsedSinceNow(), time.After)
 	defer cancel()
-	buildEnv := gateslot.HolderEnv(slices.Concat(gateEnv(os.Environ(), b.hubEnv), renderBuildEnv(step)), lease, tier0Parallel)
+	buildEnv := gateslot.HolderEnv(slices.Concat(gateEnv(b.tent.Environ(), b.hubEnv), renderBuildEnv(step)), lease, tier0Parallel)
 	cmd := gaterun.NewShellChild(buildCtx, step.Command)
 	cmd.Dir = end.dir
 	cmd.Env = buildEnv
 	cmd.Stdout = out
 	cmd.Stderr = out
 	logger.Info("gate: spawning the build in the worktree", "site", b.site, "dir", end.dir, "command", step.Command)
-	_, _, end.runErr = gaterun.RunTiedChild(cmd, b.pipeWaitDelay, b.niceness, 0, nil)
+	stay, err := b.tent.Enter(buildCtx, cmd)
+	if err == nil {
+		_, _, err = gaterun.RunTiedChild(cmd, b.pipeWaitDelay, b.niceness, 0, nil)
+		err = stay.End(err)
+	}
+	end.runErr = err
 	end.started = cmd.Process != nil
 	end.exit = exitCodeOf(end.runErr)
 	logger.Info("gate: the build in the worktree ended", "site", b.site, "exit", end.exit, "error", end.runErr)
@@ -137,8 +146,12 @@ func BuildWorktree(ctx context.Context, location *lymcwd.Location, cfg gateslot.
 	if err != nil {
 		return fmt.Errorf("read the env config: %w", err)
 	}
+	tent, err := hubgeom.GateTent(location)
+	if err != nil {
+		return fmt.Errorf("read whether the build runs in a tent: %w", err)
+	}
 	end := worktreeBuild{
-		location: location, root: root, cfg: cfg, step: step, hubEnv: hubEnv,
+		location: location, root: root, cfg: cfg, step: step, hubEnv: hubEnv, tent: tent,
 		site: site, timeoutUnit: time.Minute, pipeWaitDelay: defaultPipeWaitDelay,
 	}.run(ctx, out)
 	buildKeyName := step.KeyName()
@@ -147,6 +160,8 @@ func BuildWorktree(ctx context.Context, location *lymcwd.Location, cfg gateslot.
 		return fmt.Errorf("%s was cancelled: %w", buildKeyName, ctx.Err())
 	case end.slotErr != nil:
 		return fmt.Errorf("hold a gate slot for %s: %w", buildKeyName, end.slotErr)
+	case tentrun.IsRefusal(end.runErr):
+		return fmt.Errorf("%s did not run: %w", buildKeyName, end.runErr)
 	case !end.started:
 		return fmt.Errorf("start %s in %s: %w", buildKeyName, end.dir, end.runErr)
 	case end.timedOut:

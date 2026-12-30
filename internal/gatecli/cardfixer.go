@@ -205,8 +205,12 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 	model := shuttleengine.NewModelChoice(resolved)
 	var format func(ctx context.Context, before, after treeRecord) bool
 	if cfg.Format {
+		tent, err := hubgeom.GateTent(location)
+		if err != nil {
+			return cardFixerKit{}, false, err
+		}
 		format = func(ctx context.Context, before, after treeRecord) bool {
-			return formatFixerEdits(ctx, location.WorktreePath(), gateslot.WaitDir(location.AnchorPath()), before, after)
+			return formatFixerEdits(ctx, tent, location.WorktreePath(), gateslot.WaitDir(location.AnchorPath()), before, after)
 		}
 	}
 	return cardFixerKit{

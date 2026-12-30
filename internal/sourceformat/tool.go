@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -36,7 +36,9 @@ type Tool struct {
 	Words []string
 	// Files are the files the program rewrites, at least one, each passed on as one literal argument.
 	Files []string
-	// Env are NAME=value entries added to this process's environment for the program.
+	// Tent is where the program runs; nil runs it outside a tent.
+	Tent *tentrun.Tent
+	// Env are NAME=value entries added for the program to this process's environment, or in a tent to the tent's.
 	Env []string
 	// Timeout bounds each run of the program, so a hung program cannot hold its caller.
 	Timeout time.Duration
@@ -112,13 +114,13 @@ func quoteAll(words []string) ([]string, error) {
 // runCommand runs command, one shell command of the program, and returns its exit code.
 // The output of a command that exits non-zero goes to the log alone.
 func (t Tool) runCommand(ctx context.Context, command string) (int, error) {
-	env := slices.Concat(os.Environ(), t.Env)
+	env := slices.Concat(t.Tent.Environ(), t.Env)
 	ctx, cancel := context.WithTimeout(ctx, t.Timeout)
 	defer cancel()
 	program := t.Words[0]
 	var out bytes.Buffer
 	logger.Info("sourceformat: running a program over source files", "program", program, "commandBytes", len(command))
-	code, err := verifyrun.Run(ctx, command, t.Root, env, &out)
+	code, err := verifyrun.RunIn(ctx, t.Tent, command, t.Root, env, &out)
 	logger.Info("sourceformat: the program ended", "program", program, "exitCode", code)
 	if err == nil && code != 0 {
 		logger.Warn("sourceformat: a program over source files failed", "program", program, "output", outputTail(out.Bytes()))

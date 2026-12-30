@@ -617,7 +617,7 @@ func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 	if e.request.phase != nil {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
-	env := lease.InheritEnv(e.env)
+	env := lease.InheritEnv(e.envOf(run))
 	if _, done := e.buildOutcome(run); buildsFirst(run) && !done {
 		if built, ok := e.runBuild(run, env); !ok {
 			if built.refusal != "" {
@@ -709,7 +709,7 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, rerun farmRerun, 
 	if e.request.phase != nil {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
-	env := held.lease.InheritEnv(e.env)
+	env := held.lease.InheritEnv(e.envOf(run))
 	if _, done := e.buildOutcome(run); buildsFirst(run) && !done {
 		if result, ok := e.runBuild(run, env); !ok {
 			if result.buildFailed {

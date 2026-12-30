@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/languageconfig"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -34,7 +35,8 @@ func TestRunRenameCheck(t *testing.T) {
 
 			run := languageconfig.RunRenameCheck
 			if tt.vars != nil {
-				run = languageconfig.RenameCheckRunnerWithEnv(func() ([]string, error) { return tt.vars, nil })
+				outside := func() (*tentrun.Tent, error) { return nil, nil }
+				run = languageconfig.RenameCheckRunnerWithEnv(outside, func() ([]string, error) { return tt.vars, nil })
 			}
 
 			code, output, err := run(tt.command, dir)

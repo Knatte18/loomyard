@@ -252,7 +252,7 @@ running: A</Text></RunInfo>
 					t.Fatal(err)
 				}
 				run := tierRun{tier: gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}, trxDir: dir, trxForSkips: true}
-				results, _ := startInvocationResults(run, counter, false, dir)
+				results, _ := startInvocationResults(run, counter, false, dir, nil)
 				writeTRX(t, results.path, "skips.trx", tt.files["skips.trx"])
 				if _, err := io.WriteString(counter, "Passed!  - Failed:     0, Passed:     4, Skipped:     1, Total:     5, Duration: 1 s - a.dll (net8.0)\n"); err != nil {
 					t.Fatal(err)

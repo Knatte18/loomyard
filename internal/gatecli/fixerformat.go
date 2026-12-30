@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // settledTree returns two identities of the worktree.
@@ -33,8 +34,9 @@ func (k cardFixerKit) settledTree(ctx context.Context, treeIdentity func(dir str
 // when HEAD takes none of that commit, those files are put back.
 // A rewritten file with uncommitted changes stays uncommitted.
 // A source file a program changed without being asked is written back to HEAD, unless it was already uncommitted.
+// The formatting programs run in tent, or outside for a nil one.
 // Every failure is logged.
-func formatFixerEdits(ctx context.Context, root, gateDir string, before, after treeRecord) bool {
+func formatFixerEdits(ctx context.Context, tent *tentrun.Tent, root, gateDir string, before, after treeRecord) bool {
 	if before.Tree == "" || after.Tree == "" {
 		return false
 	}
@@ -57,7 +59,7 @@ func formatFixerEdits(ctx context.Context, root, gateDir string, before, after t
 	slices.Sort(files)
 
 	languages := langtable.Shipped()
-	outcome := sourceformat.Format(ctx, sourceformat.Request{Root: root, Files: slices.Compact(files), Languages: languages})
+	outcome := sourceformat.Format(ctx, sourceformat.Request{Root: root, Files: slices.Compact(files), Languages: languages, Tent: tent})
 	for _, note := range outcome.Notes {
 		logger.Warn("gate run-detached: a file the cold fixer left was not formatted", "note", note)
 	}

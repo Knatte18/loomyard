@@ -190,7 +190,7 @@ func TestValidatePart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil)
 	newThing, newFile, registered := "plan:internal/x#NewThing", "internal/x/newfile.go", "plan:internal/reg#Registered"
 
 	tests := []struct {
@@ -327,7 +327,7 @@ func TestJoinParts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil)
 	newThing, newFile := "plan:internal/x#NewThing", "internal/x/newfile.go"
 
 	seed := func(t *testing.T, wiring plankit.Card) (anchorPath, worktreeRoot string) {

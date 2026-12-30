@@ -220,7 +220,7 @@ and leaves the refs of the other languages alone.
   and no admissible card covers the reference.
   A reference is covered by one of these, on the re-signing card, or on the deleting card or an earlier one:
   the file's self glyph, the package self glyph of its directory, or a member glyph whose body holds the line.
-  References resolve by type where a `go/packages` load answers.
+  References resolve by type where the Go type load answers.
   Elsewhere they resolve by an import-path token scan.
   Comments, strings and the directories the go tool ignores never match.
   A method matched by name alone, its receiver unresolved, is one informational finding.
@@ -231,7 +231,8 @@ and leaves the refs of the other languages alone.
   It does not see a caller in a file an earlier card creates.
   It does not see an interface break at an assignment site when a re-signed method stops satisfying it.
 - `reference-scan-only` *(planglyph)* — informational:
-  the `go/packages` load failed or returned no type information, or no gate slot freed within its wait,
+  the Go type load failed, as when its gate tent does not start, or returned no type information,
+  or no gate slot freed within its wait,
   so the import-path scan alone judged `caller-uncovered` and `delete-before-reference`.
   A plan that passes with it passed the weaker check.
   Way forward: run `lym loom validate-plan` again; `lym gate status` shows whether a slot is free.

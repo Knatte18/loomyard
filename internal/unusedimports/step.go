@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -40,6 +41,8 @@ type Step struct {
 	GateDir string
 	// Languages is the table whose rows pick each file's import remover.
 	Languages langtable.Table
+	// Tent is where an import remover runs; nil runs it outside a tent.
+	Tent *tentrun.Tent
 	// Leave reports whether the step leaves a file, by worktree-relative slash path, as it is; nil leaves none.
 	Leave func(file string) bool
 	// Builds returns the distinct build steps that together check a change to files of language, a row's name.
@@ -195,7 +198,7 @@ func (s Step) remove(ctx context.Context, group *languageFiles) []string {
 		notes = append(notes, fmt.Sprintf("%s: %s, so unused imports were left", group.row.Name, skip))
 	}
 	for _, run := range runs {
-		code, err := sourceformat.Tool{Root: s.Root, Words: run.words, Files: run.files, Env: run.env, Timeout: removalTimeout}.Run(ctx)
+		code, err := sourceformat.Tool{Root: s.Root, Words: run.words, Files: run.files, Tent: s.Tent, Env: run.env, Timeout: removalTimeout}.Run(ctx)
 		switch {
 		case err != nil:
 			notes = append(notes, fmt.Sprintf("%s: %s did not run to an end: %v", group.row.Name, run.about, err))

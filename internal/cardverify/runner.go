@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -55,6 +56,9 @@ type Runner struct {
 	// Tied, when set, makes a line run tied to the calling process.
 	// It is called with the line's process tree once the line runs, so a caller can record the tree.
 	Tied func(proc.TreeRecord)
+	// Tent is where a line runs that does more than call `lym gate`; nil runs every line outside a tent.
+	// Such a line finds no `lym` in it.
+	Tent *tentrun.Tent
 }
 
 // RunLine runs one `**Verify:**` line in the worktree, writing its output to out.
@@ -70,9 +74,14 @@ type Runner struct {
 // No line sees the strand-name variable,
 // so a gate call inside a line runs in-process and never takes the capped form of a strand.
 // No line's PATH holds an entry an agent session put there for itself.
+// A line of nothing but `lym gate` calls that make their own tents runs outside the runner's tent.
+// Any other line runs in it.
 func (r Runner) RunLine(ctx context.Context, line string, out io.Writer) string {
 	line = strings.TrimSpace(line)
-	inherited := shuttleengines.WithoutSessionPath(os.Environ())
+	if verifyrun.HoldsOnlyGateCalls(line) {
+		r.Tent = nil
+	}
+	inherited := shuttleengines.WithoutSessionPath(r.Tent.Environ())
 	env := slices.DeleteFunc(gateslot.StripPrebuilt(inherited), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
 	if IsGateCall(line) {
 		r.phase(false)
@@ -156,11 +165,13 @@ func (r Runner) execute(ctx context.Context, line string, env []string, out io.W
 	var code int
 	var err error
 	if r.Tied != nil {
-		code, err = verifyrun.RunTied(runCtx, line, r.Worktree, env, out, r.Tied)
+		code, err = verifyrun.RunTiedIn(runCtx, r.Tent, line, r.Worktree, env, out, r.Tied)
 	} else {
-		code, err = verifyrun.Run(runCtx, line, r.Worktree, env, out)
+		code, err = verifyrun.RunIn(runCtx, r.Tent, line, r.Worktree, env, out)
 	}
 	switch {
+	case tentrun.IsRefusal(err):
+		return fmt.Sprintf("did not run, which is a fault of the machine and not of the code: %v", err)
 	case errors.Is(err, context.DeadlineExceeded) && errors.Is(context.Cause(runCtx), errBoundPassed):
 		return fmt.Sprintf("timed out after %s", bound)
 	case errors.Is(err, context.DeadlineExceeded):

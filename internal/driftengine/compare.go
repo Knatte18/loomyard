@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // CompareRequest is the input of a compare run.
@@ -26,6 +27,8 @@ type CompareRequest struct {
 	AnchorDir string
 	// Step is the declared compare command.
 	Step CommandStep
+	// Tent is where the command runs; nil runs it outside a tent.
+	Tent *tentrun.Tent
 	// Pool is the gate-slot pool the compare takes one slot of.
 	Pool *gateslot.Pool
 	// WaitDir is where the compare's wait record is written while it waits for a slot.
@@ -79,6 +82,7 @@ func RunCompare(ctx context.Context, req CompareRequest) (CompareResult, error) 
 		AnchorDir:   req.AnchorDir,
 		Name:        stepCompare,
 		Step:        req.Step,
+		Tent:        req.Tent,
 		Pool:        req.Pool,
 		WaitDir:     req.WaitDir,
 		Site:        siteCompare,

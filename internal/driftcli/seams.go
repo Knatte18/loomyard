@@ -70,7 +70,10 @@ func WorktreeDeps(location *lymcwd.Location) driftengine.Deps {
 		if err != nil {
 			return driftengine.CurrentCapture{}, err
 		}
-		request := captureRequest(location, step)
+		request, err := captureRequest(location, step)
+		if err != nil {
+			return driftengine.CurrentCapture{}, err
+		}
 		request.InheritedSlot = os.Getenv(gateslot.InheritEnv)
 		return driftengine.CaptureCurrent(ctx, request)
 	}
@@ -79,7 +82,11 @@ func WorktreeDeps(location *lymcwd.Location) driftengine.Deps {
 		if err != nil {
 			return driftengine.CompareResult{}, err
 		}
-		return driftengine.RunCompare(ctx, compareRequest(location, step))
+		request, err := compareRequest(location, step)
+		if err != nil {
+			return driftengine.CompareResult{}, err
+		}
+		return driftengine.RunCompare(ctx, request)
 	}
 	return deps
 }
@@ -92,7 +99,10 @@ func MainCaptureRequest(location *lymcwd.Location, deps driftengine.Deps) (drift
 	if err != nil {
 		return driftengine.CaptureRequest{}, err
 	}
-	request := captureRequest(location, step)
+	request, err := captureRequest(location, step)
+	if err != nil {
+		return driftengine.CaptureRequest{}, err
+	}
 	request.Check = func() (string, error) { return admittedHead(driftengine.CheckStartedCaptureFacts(deps)) }
 	request.LockRetry = captureLockRetry
 	return request, nil
@@ -135,11 +145,13 @@ func loadStep(location *lymcwd.Location, name string) (driftengine.CommandStep, 
 	return cfg.StepWithHubEnv(name, dirs)
 }
 
-// captureRequest describes a capture of step over location's worktree.
+// captureRequest describes a capture of step over location's worktree, in the worktree's gate tent when it has one.
 // It sets no precondition, lock bound or inherited slot.
 // A relative step dir is joined onto the worktree root, and a step with no dir runs in the anchored directory.
-func captureRequest(location *lymcwd.Location, step driftengine.CommandStep) driftengine.CaptureRequest {
+func captureRequest(location *lymcwd.Location, step driftengine.CommandStep) (driftengine.CaptureRequest, error) {
+	tent, err := hubgeom.GateTent(location)
 	return driftengine.CaptureRequest{
+		Tent:        tent,
 		Paths:       driftengine.NewPaths(location.AnchorPath()),
 		WorktreeDir: location.WorktreePath(),
 		AnchorDir:   location.AnchorPath(),
@@ -148,13 +160,15 @@ func captureRequest(location *lymcwd.Location, step driftengine.CommandStep) dri
 		WaitDir:     gateslot.WaitDir(location.AnchorPath()),
 		Timeout:     stepTimeout(step),
 		Now:         time.Now,
-	}
+	}, err
 }
 
-// compareRequest describes a compare of step over location's worktree.
+// compareRequest describes a compare of step over location's worktree, in the worktree's gate tent when it has one.
 // A relative step dir is joined onto the worktree root, and a step with no dir runs in the anchored directory.
-func compareRequest(location *lymcwd.Location, step driftengine.CommandStep) driftengine.CompareRequest {
+func compareRequest(location *lymcwd.Location, step driftengine.CommandStep) (driftengine.CompareRequest, error) {
+	tent, err := hubgeom.GateTent(location)
 	return driftengine.CompareRequest{
+		Tent:        tent,
 		Paths:       driftengine.NewPaths(location.AnchorPath()),
 		WorktreeDir: location.WorktreePath(),
 		AnchorDir:   location.AnchorPath(),
@@ -164,7 +178,7 @@ func compareRequest(location *lymcwd.Location, step driftengine.CommandStep) dri
 		Timeout:     stepTimeout(step),
 		Now:         time.Now,
 		LockRetry:   compareLockRetry,
-	}
+	}, err
 }
 
 // stepTimeout returns how long a declared step may run.

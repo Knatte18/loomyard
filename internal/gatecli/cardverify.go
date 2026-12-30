@@ -43,6 +43,7 @@ func cardVerifyCmd(seams detachSeams) *cobra.Command {
 A line that is one "lym gate test --wait" call runs as written, taking its own slots.
 Any other line takes one gate slot of the hub's pool, waiting for it without a cap, and runs under the runner's timeout with the slot's environment.
 Outside every hub the line runs unslotted.
+While tent.gates is on, a line that does more than call "lym gate" runs in a tent, which holds no lym.
 An agent strand's call runs the line in a detached runner it starts or joins and answers done false with exit 75, no failure, once its keep-warm cap passes:
 run the same command again in a turn that does nothing else; it prints the line's result once the line ended.
 That call joins a run still going even after an edit to the tree, and says the result is for the tree the run started over;
@@ -128,14 +129,21 @@ func (t cardTarget) line() string {
 	return strings.TrimSpace(t.card.Verify)
 }
 
-// runner returns the card-verify runner over the card's worktree, holding the hub's pool and wait directory inside a hub.
-func (t cardTarget) runner() cardverify.Runner {
-	runner := cardverify.Runner{Worktree: t.location.WorktreePath()}
+// runner returns the card-verify runner over the card's worktree.
+// Inside a hub it holds the hub's pool, wait directory and gate tent.
+// It returns the refusal's text in its place when the hub's config does not say whether there is a tent.
+func (t cardTarget) runner() (runner cardverify.Runner, refusal string) {
+	runner.Worktree = t.location.WorktreePath()
 	if t.inHub {
+		tent, err := hubgeom.GateTent(t.location)
+		if err != nil {
+			return cardverify.Runner{}, fmt.Sprintf("gate card-verify: cannot read whether the line runs in a tent: %v; way forward: take the step it names, then re-run the same command", err)
+		}
+		runner.Tent = tent
 		runner.Slots = hubgeom.GateSlots(t.location)
 		runner.WaitDir = gateslot.WaitDir(t.location.AnchorPath())
 	}
-	return runner
+	return runner, ""
 }
 
 // runNoLine writes the message that the card has no line to run, and returns the verb's exit code.
@@ -161,7 +169,11 @@ func runCardVerify(ctx context.Context, out, stderr io.Writer, id string, restar
 		call.verb, call.words, call.cwd, call.restart = verbCardVerify, []string{target.card.ID()}, target.cwd, restart
 		return runFront(ctx, out, stderr, call, seams)
 	}
-	return runCardLine(out, target.card, target.runner().RunLine(ctx, line, out))
+	runner, refusal := target.runner()
+	if refusal != "" {
+		return output.Err(out, refusal)
+	}
+	return runCardLine(out, target.card, runner.RunLine(ctx, line, out))
 }
 
 // runCardLine closes a card-verify run whose line ended as how says, empty for a pass.
@@ -204,7 +216,11 @@ func (d detachRun) runCard(ctx context.Context, request detachRequest, stdout, s
 		}()
 	}
 
-	runner := target.runner()
+	runner, refusal := target.runner()
+	if refusal != "" {
+		printLine(stderr, refusal)
+		return 1
+	}
 	runner.Phase = func(slotWait bool) {
 		phase := gatecore.CardLinePhase(slotWait, line)
 		d.writePhase(runPhase{State: phase.State, Line: phase.Line})

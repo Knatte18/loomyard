@@ -77,6 +77,11 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 	}{
 		{name: "PassingRunsNameNothing", steps: []step{{tierRun{number: 0}, runEnd{ran: true}}}},
 		{
+			name:        "ARunThatGotNoTentIsNoFailedRun",
+			steps:       []step{{tierRun{number: 0}, runEnd{ran: true}}, {tierRun{number: 1}, runEnd{code: 1, halt: true, unjudged: refusedTent(true)}}},
+			wantClosing: lineOf(gateslot.CauseTentRefused, "tier1 (not run)"),
+		},
+		{
 			name: "APassingRunThatStayedOffTheFarmIsNamedWithItsCause",
 			steps: []step{
 				{tierRun{number: 0}, runEnd{ran: true}},

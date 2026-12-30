@@ -88,7 +88,8 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 				now := time.Now()
 				return tierResult{record: gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Start: now, End: now, ExitCode: 1, Outcome: "failed", Uncounted: run.tier.CountsNoTests()}}
 			}
-			return tierResult{refusal: fmt.Sprintf("gate test: cannot build lym for the tier: %v; way forward: fix the build, then re-run the same command", err)}
+			refusal, tentRefused := lymBuildRefusal(run, err)
+			return tierResult{refusal: refusal, tentRefused: tentRefused}
 		}
 		defer cleanup()
 		bin = built
@@ -151,7 +152,7 @@ func mergeCopies(results []tierResult) tierResult {
 		fmt.Fprintf(&log, "copy %d:\n", i+1)
 		log.Write(result.log)
 		if merged.refusal == "" {
-			merged.refusal = result.refusal
+			merged.refusal, merged.tentRefused = result.refusal, result.tentRefused
 		}
 		if merged.trimpathNote == "" {
 			merged.trimpathNote = result.trimpathNote

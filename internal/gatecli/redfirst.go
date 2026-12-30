@@ -23,12 +23,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pythonimpact"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/testreach"
 	"github.com/Knatte18/loomyard/internal/typescriptimpact"
 )
@@ -173,6 +174,10 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: cannot read the env config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
 	}
+	tent, err := hubgeom.GateTent(location)
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("%s: cannot read whether the tests run in a tent: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
+	}
 	root := location.WorktreePath()
 	fabric, err := fabricengine.Open(location)
 	if err != nil {
@@ -188,7 +193,7 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	}
 	return runLanguagesRedFirst(ctx, redFirstLanguages(cfg, request.gate, tiers), redFirstDiff{
 		request: request, cfg: cfg, tiers: tiers, root: root, base: base, changed: changed,
-		baseTree: commitTree{fabric: fabric, rev: base}, fabric: fabric, location: location, hubEnv: hubEnv,
+		baseTree: commitTree{fabric: fabric, rev: base}, fabric: fabric, location: location, hubEnv: hubEnv, tent: tent,
 	}).print(out)
 }
 
@@ -211,6 +216,8 @@ type redFirstDiff struct {
 	// location is the worktree's place in its hub, and hubEnv the hub env module's variables.
 	location *lymcwd.Location
 	hubEnv   envconfig.Config
+	// tent is where the tests and builds run, whose files the overlay and the checkout are; nil is outside a tent.
+	tent *tentrun.Tent
 }
 
 // stderr returns the verb's stderr, or a writer that discards when it has none.
@@ -293,7 +300,7 @@ type redFirstCall struct {
 // A test of one package never runs by another's name.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
 func (c redFirstCall) run(ctx context.Context) redFirstReport {
-	dir, err := lymtemp.MkdirTemp("red-first-")
+	dir, err := c.tent.MkdirTemp("red-first-")
 	if err != nil {
 		return redFirstRefusal("cannot make the overlay directory: %v; way forward: re-run the same command", err)
 	}

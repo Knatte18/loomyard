@@ -40,6 +40,8 @@ const (
 	HaltMissingToolchain HaltKind = "missing-toolchain"
 	// HaltFarmLack is a landing gate run that the farm failed twice for want of the same dependency.
 	HaltFarmLack HaltKind = "farm-lack"
+	// HaltTentRefused is a landing gate with a run or build that no tent started for.
+	HaltTentRefused HaltKind = "tent-refused"
 	// HaltBudgetOnly is a landing gate whose only failures are test packages over time budget, cost baseline or test count.
 	HaltBudgetOnly HaltKind = "budget-only"
 	// HaltNoFailingRun is a gate after a fixer's turn that the farm gave no verdict,

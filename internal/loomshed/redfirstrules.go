@@ -69,7 +69,8 @@ type redFirstRunFacts struct {
 	timedOut bool
 	// unjudged is true when the run names a cause for judging no code and shows nothing beside it to mend:
 	// no test package over a budget, no signal and no refusal of another step.
-	// A refusal beside a refused config or a farm fault is not told apart from that cause's own, so it does not count.
+	// A refusal beside a refused config, a refused tent or a farm fault is not told apart from that cause's own,
+	// so it does not count.
 	unjudged bool
 	// budgetOnly is true when the run's only failures are test packages over a budget.
 	budgetOnly bool
@@ -79,8 +80,8 @@ type redFirstRunFacts struct {
 
 // redFirstRunFactsOf returns the facts that decide a red-first run's verdict, from res and the run's log.
 func redFirstRunFactsOf(res verifytree.Result, log []byte) redFirstRunFacts {
-	// A refused config and a farm fault print a refusal of their own beside their cause line.
-	ownRefusal := res.Cause == gateslot.CauseConfigRefused || res.Cause == gateslot.CauseFarmFault
+	// A refused config, a refused tent and a farm fault print a refusal of their own beside their cause line.
+	ownRefusal := res.Cause == gateslot.CauseConfigRefused || res.Cause == gateslot.CauseTentRefused || res.Cause == gateslot.CauseFarmFault
 	refusalBeside := res.ExitCode == 1 && !ownRefusal && earlierRefusal(log) != ""
 	return redFirstRunFacts{
 		status: res.Status, exitCode: res.ExitCode, timedOut: res.TimedOut,

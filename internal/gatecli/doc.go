@@ -705,6 +705,20 @@
 // An invocation whose packages would all go to covered tiers runs unsplit under the tier's own command.
 // Anything else that command runs, such as a `go vet` step, then still runs over those packages.
 //
+// # Tents
+//
+// While `tent.gates` is on, every run of a hub's call on this machine starts its commands in a tent, its build included.
+// A tier that `tent.outside_tiers` names runs outside, and so does its build.
+// A scope reader that runs a program over a project's build config, such as cargo or dotnet, runs in the call's tent too.
+// The `go list` runs stay outside, since they build and run nothing of the project.
+// A run in a tent gets the hub's `env` module, the tier's `env` and the gate's own variables.
+// It gets nothing else of the call's environment, and no provider account.
+// A run's record says in `tent` whether it ran in one, and a run on the farm says false.
+// A run or build whose tent did not start judged no code: it has no verdict, and the call ends with a refusal.
+// The call's stderr then holds the line of `gateslot.CauseTentRefused`.
+// Bound: a program a tent does not hold fails the run as a missing program does, since the tent itself started.
+// Bound: the watch over temporary files does not see a tent's own `/tmp`.
+//
 // # Child lifetime
 //
 // A tier's shell ends when the verb dies, a hard kill included.
@@ -849,49 +863,6 @@
 // Bound: the plan lives under `_lym`, which neither the join nor the dirty check reads.
 // So after a plan edit a `--card` call with the same words joins the run of the old plan while its lease holds.
 //
-// # Card fixer
-//
-// A red `lym gate test --gate <key>` agent call hands its failure to a cold fixer when the key's `fixer` is set.
-// The call answers with the re-run's result, unless the fixer's edits would get into the card's commit or undo its work.
-// `fixer` is allowed on the `card` key alone, so only the card gate hands off;
-// only a capped call reaches a runner;
-// an operator's call, a `--wait` call and a call inside an enclosing slot never do.
-// A call outside a hub, with no slug, or for a key or role that does not hand off ends as it does without a fixer.
-// A fixer that cannot be set up ends the same way, after the runner logs why.
-//
-// Before the gate runs, a live fixer an earlier run left is waited on, and its files are formatted as described below.
-// A fixer record that cannot be read ends the call with exit 1 and the way forward, and the gate does not run:
-// the fixer it names may still be editing the tree.
-// With the card fixer on, stderr names the files changed since that fixer started, also when a failed wait stopped it.
-//
-// On a red verdict, once the slots are released, the runner writes the phase `fixing`.
-// It writes the stderr report to `fixer-report.md` and spawns one fixer with the shared cold frame and the card body.
-// The body lists the commits the task branch holds beyond its parent branch, the plan's earlier cards among them,
-// so a fixer sees a move that left a guard's allowlist entry stale.
-// While `gate.format` is true it then formats the files the fixer's commits changed and those left uncommitted.
-// The formatting of committed files gets a commit of its own, and that of uncommitted ones stays uncommitted.
-// It then runs the gate again.
-// It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
-// A line above the reply says it is older than the re-run and describes the earlier, failed run.
-// A line below it names every file the fixer changed, committed or not, as the worktree shows them and not the reply.
-// `fixer-start.json` holds the worktree's content from before the fixer, which that line compares with.
-// The fixer commits its edits outside the caller's uncommitted card work, so the card's commit holds only the card.
-// Such a commit's subject is `fix: <summary>`, which the verb's help states.
-// An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, ends the call:
-// the gate does not run again, a line names the paths and the way forward, and the exit is the first run's.
-// The fixer's reply then follows the first run's report, with no line calling it older.
-// The same holds for a path of the card's uncommitted work that the fixer committed or reverted.
-// A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
-// So does a failed spawn.
-// So does a red verdict holding the line of a failure that judged no code, which `gateslot.FindUnjudged` finds.
-// So does a red verdict whose budget line states no other failure, since cutting tests to a time is the writer's call;
-// the report a fixer gets for other failures leaves the budget line out.
-// A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.
-// A caller's repeated call joins a run in the phase `fixing` with no `tree_changed`, whatever the fixer changes.
-// Bound: one fixer per red call, which Go bounds;
-// the number of red calls per card is left to the implementer.
-// Bound: a fixer's own gate call never hands off, and its strand name keys it apart from the call waiting on it.
-//
 // # Report
 //
 // `lym gate report [--slug <slug>] [--since <YYYY-MM-DD>]` prints one row per slug, gate key and host.
@@ -965,6 +936,10 @@
 // The line's output passes through and the verb exits with the line's own code.
 // A line that timed out or did not start exits 1.
 // Inside a hub a line that is not a `--wait` gate call takes one slot of the hub's pool.
+// While `tent.gates` is on, a line of nothing but some `lym gate` calls runs outside a tent.
+// They are `test`, `red-first` and `card-verify`, and each makes its own tents.
+// The calls are joined by `&&`, name no other directory, and hold no comment and nothing the shell expands.
+// Any other line runs in one tent, where it finds no `lym`.
 //
 // The verb has no `--wait`, so a call from an agent strand is capped as a `lym gate test` call is,
 // and the line runs in a detached runner the call starts or joins.

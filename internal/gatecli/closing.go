@@ -89,8 +89,12 @@ func (c *callFailures) addRun(run tierRun, end runEnd) {
 		if c.code == 0 {
 			c.code, c.firstFailed = end.code, runLabel(run)
 		}
-	} else if _, faulted := end.unjudgedBy(gateslot.CauseFarmFault); faulted {
-		c.unjudged.runs = append(c.unjudged.runs, gateslot.Unjudged{Cause: gateslot.CauseFarmFault, Named: runLabel(run) + " (not run)"})
+	} else {
+		for _, cause := range []gateslot.UnjudgedCause{gateslot.CauseFarmFault, gateslot.CauseTentRefused} {
+			if _, kept := end.unjudgedBy(cause); kept {
+				c.unjudged.runs = append(c.unjudged.runs, gateslot.Unjudged{Cause: cause, Named: runLabel(run) + " (not run)"})
+			}
+		}
 	}
 }
 
@@ -161,17 +165,18 @@ func selectionOf(result tierResult, request testRequest, kind counterKind) testS
 // unjudgedRuns collects a call's failures by whether each judged the code.
 type unjudgedRuns struct {
 	// runs holds each run and build that judged no code, labelled with its exit code, under one cause.
-	// A run the farm's own state kept from starting is among them.
+	// A run that the farm's own state, or a tent that did not start, kept from starting is among them.
 	runs []gateslot.Unjudged
 	// judged is set once any other failure happened.
 	judged bool
 }
 
 // closingOrder is the order in which the causes of a call's unjudged runs decide its closing line.
-// A missing program comes first and a dependency the farm lacks next, since no wait and no rerun ends either.
+// A tent that did not start comes first, then a missing program and a dependency the farm lacks.
+// No wait and no rerun ends any of these.
 // A cause it leaves out comes after those it lists.
 var closingOrder = []gateslot.UnjudgedCause{
-	gateslot.CauseMissingToolchain, gateslot.CauseFarmLack, gateslot.CauseFarmFault,
+	gateslot.CauseTentRefused, gateslot.CauseMissingToolchain, gateslot.CauseFarmLack, gateslot.CauseFarmFault,
 	gateslot.CauseMemoryPressure, gateslot.CausePrebuiltLost, gateslot.CauseRunnerCrash,
 }
 

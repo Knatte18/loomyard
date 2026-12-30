@@ -13,7 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // junitFileName is the name of the JUnit XML file the gate asks for in a temp directory of its own.
@@ -39,6 +39,7 @@ type invocationResults struct {
 // It also returns the args the command renders with.
 // It marks the invocation's start in counter, which also ends a summary or failure block the last invocation left open.
 // For a tier with a results format, the args begin with the counter kind's words that write the results, if it has any.
+// Both sides of tent can write the temp directory of the results; tent is nil for a run outside a tent.
 // A TRX format writes them into a fresh directory, under `run.trxDir` when the caller set one and else a temp one.
 // A JUnit format writes them to `run.junitFile` when the caller set one.
 // Otherwise it writes them to `gate.xml` in a fresh temp directory.
@@ -50,7 +51,7 @@ type invocationResults struct {
 // Where it makes `dotnet test` run on the testing platform, a TRX format takes that runner's own words.
 // Such a run writes no TRX files when only the call asked for them:
 // the runner refuses the words in a project without its report extension.
-func startInvocationResults(run tierRun, counter counter, share bool, dir string) (invocationResults, []string) {
+func startInvocationResults(run tierRun, counter counter, share bool, dir string, tent *tentrun.Tent) (invocationResults, []string) {
 	results := invocationResults{tier: tierName(run.number), kind: counterKindOf(run.tier), format: run.tier.ResultsFormat(), skipsOnly: run.trxForSkips}
 	if results.kind.startInvocation != nil {
 		results.kind.startInvocation(counter)
@@ -72,7 +73,7 @@ func startInvocationResults(run tierRun, counter counter, share bool, dir string
 		if run.trxDir != "" {
 			results.path, err = makeNumberedDir(run.trxDir, results.tier)
 		} else {
-			results.dir, err = lymtemp.MkdirTemp("gate-vstest-")
+			results.dir, err = tent.MkdirTemp("gate-vstest-")
 			results.path = results.dir
 		}
 		if err != nil {
@@ -83,7 +84,7 @@ func startInvocationResults(run tierRun, counter counter, share bool, dir string
 	case langtable.ResultsJUnit:
 		results.path = run.junitFile
 		if results.path == "" {
-			made, err := lymtemp.MkdirTemp("gate-junit-")
+			made, err := tent.MkdirTemp("gate-junit-")
 			if err != nil {
 				logger.Warn("gate test: could not make the JUnit results directory; the run has no results file", "tier", results.tier, "cause", err)
 				return results, args

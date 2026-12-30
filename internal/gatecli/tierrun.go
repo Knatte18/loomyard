@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
@@ -38,6 +39,8 @@ type tierResult struct {
 	log []byte
 	// refusal is set instead of an outcome when the tier cannot run at all: prebuild, render or shell start failed.
 	refusal string
+	// tentRefused is set with refusal when no tent started for the tier or its build, so nothing ran.
+	tentRefused bool
 	// trimpathNote is the line saying the tier built with `-trimpath`, empty when it did not or ran no command.
 	trimpathNote string
 	// buildFailed is set when the build step before the tier failed or timed out, so the tier ran no command.
@@ -311,13 +314,15 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 		func(line string) { lastQuiet = line })
 	end, refusal := runInvocations(tierCtx, run, counter, env, request, quiet, notice)
 	if refusal != "" {
-		return tierResult{refusal: refusal}
+		return tierResult{refusal: refusal, tentRefused: end.tentRefused}
 	}
 	end.started, end.timeout, end.trimpathNote, end.lastQuiet = started, timeout, trimpathNote, lastQuiet
 	end.timedOut = gatecore.TimedOut(gatecore.TimeoutFacts{
 		CallCancelled: ctx.Err() != nil, CauseIsTimeout: errors.Is(context.Cause(tierCtx), errTimeoutMinPassed), Exit: end.exit,
 	})
-	return finishTierRun(run, request, counter, end, &logBuffer)
+	result := finishTierRun(run, request, counter, end, &logBuffer)
+	result.record.Tent = request.tents.of(run.number) != nil && len(end.commands) > 0
+	return result
 }
 
 // tierCommandEnv returns the environment the tier's own command of run gets, on this machine or the farm:
@@ -373,6 +378,8 @@ type tierEnd struct {
 	trimpathNote string
 	// lastQuiet names what the last command still ran in a silence that lasted to its end, empty for none.
 	lastQuiet string
+	// tentRefused is set when the refusal that comes with the end is for want of a tent.
+	tentRefused bool
 }
 
 // finishTierRun turns how the commands of run ended into the run's result.
@@ -745,7 +752,8 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 			if ctx.Err() != nil {
 				return tierEnd{exit: 1}, ""
 			}
-			return tierEnd{}, fmt.Sprintf("gate test: cannot build lym for the tier: %v; way forward: fix the build, then re-run the same command", err)
+			refusal, tentRefused := lymBuildRefusal(run, err)
+			return tierEnd{tentRefused: tentRefused}, refusal
 		}
 		defer cleanup()
 		if bin != "" {
@@ -804,6 +812,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 			}
 			if stepRefusal != "" {
 				if end.exit == 0 {
+					end.tentRefused = ended.tentRefused
 					return end, stepRefusal
 				}
 				// A refusal would drop the earlier failure from the result.
@@ -837,12 +846,15 @@ type stepEnd struct {
 	peaks gaterun.MemoryPeaks
 	// refusal is why the command could not be run at all, empty for one that ran.
 	refusal string
+	// tentRefused is set with refusal when no tent started for the command.
+	tentRefused bool
 }
 
 // runCommandStep renders the command of step for invocation inv of run and runs it in dir under ctx, into counter.
 // dir is an absolute directory of the request's worktree.
 func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir string, request testRequest, counter counter, guards gaterun.Guards) stepEnd {
-	results, args := startInvocationResults(run, counter, inv.share, dir)
+	tent := request.tents.of(run.number)
+	results, args := startInvocationResults(run, counter, inv.share, dir, tent)
 	command := ""
 	resultsFile, err := quoteAll([]string{results.path})
 	if err == nil {
@@ -856,9 +868,13 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 	outcome := gaterun.RunCommand(ctx, gaterun.Command{
 		Tier: tierName(run.number), Line: command, Dir: dir, Env: step.env, Output: counter,
 		MemoryLimit: run.tier.MemoryLimit(), MemoryMB: run.tier.MemoryMB,
-		SessionCapKey: configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey),
+		SessionCapKey: configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey), Tent: tent,
 	}, guards)
 	runErr := outcome.WaitErr
+	if tentrun.IsRefusal(runErr) {
+		results.discard()
+		return stepEnd{command: command, refusal: tentRefusal("the command of "+tierName(run.number), runErr), tentRefused: true}
+	}
 	exit := gaterun.TierExitCode(runErr)
 	logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", outcome.CapKilled, "session_cap_kill", outcome.CarriedCapKilled)
 	exit = results.finish(counter, exit, func() bool { return holdsTestFile(run.tier, request.root, dir) })

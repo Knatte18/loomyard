@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // toolTimeout bounds one formatting program's run, so a hung formatter cannot hold a row.
@@ -33,9 +34,9 @@ type formatter struct {
 	// Each skip names why some of the files are in no run;
 	// with neither a run nor a skip, nothing is formatted or noted.
 	runs func(root string, files []string) (runs []toolRun, skips []toolSkip)
-	// rewrite formats files of language, slash paths under root, in place.
+	// rewrite formats files of language, some of request's, in place.
 	// It returns a note per skip or failure.
-	rewrite func(ctx context.Context, root, language string, files []string) []string
+	rewrite func(ctx context.Context, request Request, language string, files []string) []string
 	// literals returns the source texts of the string literals in one UTF-8 file.
 	// It is set beside the formatter for a language whose strings keep the line breaks of the source,
 	// so that a change of line breaks can change what the code does.
@@ -97,6 +98,8 @@ type Request struct {
 	Files []string
 	// Languages is the table whose rows' source extensions pick each file's formatter.
 	Languages langtable.Table
+	// Tent is where a formatting program runs; nil runs it outside a tent.
+	Tent *tentrun.Tent
 }
 
 // Outcome is what one Format call did.
@@ -156,7 +159,7 @@ func Format(ctx context.Context, request Request) Outcome {
 		case code.source != nil:
 			notes = formatInProcess(request.Root, group.files, before, code.source)
 		case code.rewrite != nil:
-			notes = code.rewrite(ctx, request.Root, group.row.Name, group.files)
+			notes = code.rewrite(ctx, request, group.row.Name, group.files)
 		default:
 			notes = runTool(ctx, request, group, code)
 		}
@@ -243,7 +246,7 @@ func skipNote(language string, skip toolSkip, total int) string {
 // It returns the note that names a failure, empty when the program ran clean.
 func runProgram(ctx context.Context, request Request, language string, run toolRun) string {
 	words := slices.Concat([]string{run.program}, run.args)
-	code, err := Tool{Root: request.Root, Words: words, Files: run.files, Timeout: toolTimeout}.Run(ctx)
+	code, err := Tool{Root: request.Root, Words: words, Files: run.files, Tent: request.Tent, Timeout: toolTimeout}.Run(ctx)
 	switch {
 	case err != nil:
 		return fmt.Sprintf("%s: %s did not run to an end: %v", language, run.program, err)

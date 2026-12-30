@@ -862,7 +862,7 @@ func narrowTiersByDir(ctx context.Context, cfg gateslot.Config, root string, req
 	}
 	narrowed := false
 	for _, group := range groupByDir(cfg, numbers) {
-		derived, err := kind.diffShare(ctx, cfg, root, group.dir, base, scopeAllPathRules(cfg, root))
+		derived, err := kind.diffShare(ctx, cfg, request.tents.tent, root, group.dir, base, scopeAllPathRules(cfg, root))
 		if err != nil {
 			return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", base, err)
 		}

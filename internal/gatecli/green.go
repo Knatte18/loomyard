@@ -785,6 +785,7 @@ var buildTagsPattern = regexp.MustCompile(`-tags[= ]+"?([A-Za-z0-9_,!.-]+)"?`)
 // A target with no `...` is only cleaned;
 // a pattern is listed with goBinary's `go list`, at a low CPU priority, under the build tags the tier's command names.
 // The listing runs under `GOTOOLCHAIN=local` with `-mod=readonly` appended to its GOFLAGS.
+// It builds and runs nothing, so it runs outside a tent, and env then lies over this process's environment.
 func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gateslot.Tier, targets []string, env []string) ([]string, error) {
 	if !slices.ContainsFunc(targets, func(target string) bool { return strings.Contains(target, "...") }) {
 		packages := make([]string, len(targets))
@@ -802,7 +803,7 @@ func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gatesl
 	args = append(args, targets...)
 	cmd := exec.CommandContext(ctx, goBinary, args...)
 	cmd.Dir = moduleDir
-	cmd.Env = gocmdenv.LocalReadOnly(slices.Concat(env, renderTierEnv(tier)))
+	cmd.Env = gocmdenv.LocalReadOnly(slices.Concat(os.Environ(), env, renderTierEnv(tier)))
 	proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
 		logger.Info("gate test: killed the process group of go list", "pid", pid, "error", groupErr)
 	})

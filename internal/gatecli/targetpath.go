@@ -48,7 +48,7 @@ func withOwnerTargets(ctx context.Context, cfg gateslot.Config, plan []tierRun, 
 		}
 		for i, inv := range run.invocations {
 			runDir := resolveRunDir(request.root, inv.dir)
-			targets, err := ownerTargets(ctx, request.root, runDir, inv.targets)
+			targets, err := ownerTargets(ctx, request.tents.of(run.number), request.root, runDir, inv.targets)
 			if err != nil {
 				if slices.ContainsFunc(plan, func(other tierRun) bool { return other.number != run.number }) {
 					err = fmt.Errorf("gate test: %s, which runs in %s, refuses the call: %w; when another tier's workspace holds the targets, "+

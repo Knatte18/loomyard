@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -46,6 +47,8 @@ type stepRun struct {
 	// Name is the step's drift.yaml key, capture or compare, which a refusal of its dir names.
 	Name string
 	Step CommandStep
+	// Tent is where a command runs that does more than call `lym gate`; nil runs every command outside a tent.
+	Tent *tentrun.Tent
 	Pool *gateslot.Pool
 	// WaitDir is where the run's wait record is written while it waits for a slot.
 	WaitDir string
@@ -96,6 +99,7 @@ type heldSlot struct {
 // runStep runs the command in the gate slot already taken for the run,
 // and returns its outcome once its whole tree is gone.
 // A step whose dir is no existing directory is refused before its command starts.
+// The error wraps a tentrun.Refusal when no tent started, and the command then never ran.
 // The slot must be released after runStep returns.
 func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	command, err := renderCommand(run)
@@ -120,7 +124,10 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	}
 	defer logFile.Close()
 
-	environ := slices.Concat(os.Environ(), renderEnv(run.Step.Env))
+	if verifyrun.HoldsOnlyGateCalls(command) {
+		run.Tent = nil
+	}
+	environ := slices.Concat(run.Tent.Environ(), renderEnv(run.Step.Env))
 	if run.Slot.inherited != "" {
 		environ = append(environ, gateslot.InheritEnv+"="+run.Slot.inherited)
 	}
@@ -132,9 +139,13 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 
 	logger.Info("drift: spawning a command", "site", run.Site, "dir", cmd.Dir, "command", command, "log", run.LogPath)
+	stay, err := run.Tent.Enter(ctx, cmd)
+	if err != nil {
+		return stepOutcome{}, fmt.Errorf("drift: the %s command did not run: %w", run.Site, err)
+	}
 	tied, err := proc.StartTied(cmd)
 	if err != nil {
-		return stepOutcome{}, fmt.Errorf("drift: start the %s command in %s: %w", run.Site, cmd.Dir, err)
+		return stepOutcome{}, fmt.Errorf("drift: start the %s command in %s: %w", run.Site, cmd.Dir, stay.End(err))
 	}
 	run.OnStart(cmd.Process.Pid, run.Now())
 
@@ -155,7 +166,11 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 		killTree(tied, run.Site)
 		waitErr = <-done
 	}
+	waitErr = stay.End(waitErr)
 	logger.Info("drift: a command ended", "site", run.Site, "timed_out", timedOut, "error", errorText(waitErr))
+	if tentrun.IsRefusal(waitErr) {
+		return stepOutcome{}, fmt.Errorf("drift: the %s command did not run: %w", run.Site, waitErr)
+	}
 
 	exit, err := exitCodeOf(waitErr)
 	if err != nil {

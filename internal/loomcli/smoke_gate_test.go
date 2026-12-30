@@ -130,7 +130,7 @@ func runGateReprompt(t *testing.T, _ string, loc *lymcwd.Location, worktree stri
 		SupportLogPath: supportLogPath,
 		RelevantPath:   filepath.Join(filepath.Dir(supportLogPath), "relevant.md"),
 		WorktreeRoot:   filepath.Dir(supportLogPath),
-		Index:          planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
+		Index:          planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil),
 		History:        func() ([][]byte, error) { return nil, nil },
 		Citations:      true,
 	})

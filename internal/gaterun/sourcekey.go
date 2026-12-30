@@ -69,6 +69,10 @@ func lymSourceKey(ctx context.Context, build LymBuild) (string, error) {
 		sum.Write([]byte{0})
 	}
 	field(build.Stamp)
+	if build.Tent != nil {
+		// A tent can lack git, and the binary then carries no VCS identity.
+		field("in a tent")
+	}
 	for _, flag := range build.Flags {
 		field(flag)
 	}
@@ -140,12 +144,18 @@ func hashFile(sum hash.Hash, path string) error {
 }
 
 // goOutput runs build's go command with args in build's root and environment, at low CPU priority.
+// It runs outside a tent, so args must neither build nor run anything.
 // It returns the command's stdout.
 // The log lines name the subcommand alone, never a path.
 func goOutput(ctx context.Context, build LymBuild, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, build.GoBinary, args...)
 	cmd.Dir = build.Root
-	cmd.Env = gocmdenv.LocalReadOnly(build.Env)
+	env := build.environ()
+	if build.Tent != nil {
+		// A tent's environment names neither a home folder nor a PATH.
+		env = slices.Concat(os.Environ(), env)
+	}
+	cmd.Env = gocmdenv.LocalReadOnly(env)
 	cmd.WaitDelay = build.PipeWait
 	proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
 		logger.Info("gate test: killed the process group of a go run keying lym's source", "pid", pid, "error", groupErr)

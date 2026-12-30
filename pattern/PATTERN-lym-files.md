@@ -106,12 +106,16 @@ Review holds this section.
 ## Temp root
 
 A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`,
-never directly in the system temp directory.
+never directly in the system temp directory, bar the files of a gate's tent below.
 `internal/lymtemp`'s package doc has the root, the directory names and what the sweep removes.
 
 - No code hands a child a `TMPDIR` that is not a run directory or a session directory.
-- A gate call on Linux hands its tiers and builds the session directory of its hub, which `lymtemp.SessionDir` makes.
+- A gate call on Linux hands its tiers and builds that run outside a tent the session directory of its hub,
+  which `lymtemp.SessionDir` makes.
   A call that runs alone clears what ended processes left there (`internal/gatecli`'s doc, "Temporary files").
+- The files that lym and a program in a gate's tent hand each other lie in the directory of `tentrun.Tent`,
+  made with its `MkdirTemp`: a tent has a `/tmp` of its own, and both sides must reach them.
+  A tent writes that directory and never the folder that holds it.
 - `testmain.Main` removes the run directory after a test binary's run, and `lym`'s `main` removes it on normal exit.
   A killed process skips this; its directory waits for a later sweep.
 - Creel's socket directories sit under `lymdirs.CreelSocketRootName` in the temp root, outside every run directory,

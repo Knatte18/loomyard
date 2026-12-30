@@ -71,8 +71,6 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/shuttleengine/claudeengine.New", Why: "builds the engine, unexported state included, for the tests of the packages that drive it"},
 	{Key: "internal/slackengine.WriteSetup", Why: "writes the credentials file slackengine alone writes, for internal/slackcli's and internal/beamcli's tests"},
 	{Key: "internal/orchengine.SaveState", Why: "writes the state file orchengine alone writes, for the tests of the packages that read an orch's state, such as internal/orchcli, internal/beamcli and internal/loomcli"},
-	{Key: "internal/tentengine.Command", Why: "the one start of a program in a tent, which internal/tentengine's test over the installed tenter runs while no gate and no agent starts in a tent"},
-	{Key: "internal/tentengine.runArguments", Why: "the arguments of internal/tentengine.Command, for the same test"},
 	{Key: "internal/proc.MemoryCapCoversTree", Why: "reads the package's memory scope probe for the scope-only tests of internal/proc, internal/gatecli and internal/reedengine"},
 	{Key: "internal/proc.memoryCapCoversTreePlatform", Why: "the per-platform half of internal/proc.MemoryCapCoversTree, for the same tests"},
 	{Key: "internal/gitrepo.SetRemoteRefsWaitHook", Why: "installs gitrepo's own remote-refs lock wait hook for internal/fabricengine's lock interleaving tests"},

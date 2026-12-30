@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // Command is one rendered shell command of a tier, with where it runs and what bounds it.
@@ -33,6 +34,8 @@ type Command struct {
 	SessionCapKey string
 	// TierOnlyLog makes the spawn line name the tier alone, with no directory or command line.
 	TierOnlyLog bool
+	// Tent is where the shell runs; nil runs it outside a tent.
+	Tent *tentrun.Tent
 }
 
 // Guards are the bounds a command runs under.
@@ -69,6 +72,7 @@ type Outcome struct {
 	// Started reports whether the shell process started.
 	Started bool
 	// WaitErr is the error of the wait for the shell, or of a start that failed.
+	// It is a tentrun.Refusal when no tent started, and the line then never ran.
 	WaitErr error
 	// CapKilled reports a kernel kill of a process of the command at its own memory limit.
 	CapKilled bool
@@ -117,6 +121,11 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 		missing = peaksUnread
 	}
 	outcome := Outcome{Peaks: MemoryPeaks{Missing: missing}}
+	stay, err := command.Tent.Enter(ctx, cmd)
+	if err != nil {
+		outcome.WaitErr = err
+		return outcome
+	}
 	watchCtx, stopWatching := context.WithCancel(ctx)
 	defer stopWatching()
 	var watchdogDone sync.WaitGroup
@@ -154,6 +163,7 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 	})
 	stopWatching()
 	watchdogDone.Wait()
+	outcome.WaitErr = stay.End(outcome.WaitErr)
 	outcome.Started = cmd.Process != nil
 	if outcome.CapKilled {
 		outcome.Stops.MemoryCap = TierMemoryCapLine(command.Tier, command.MemoryMB)

@@ -4,6 +4,7 @@
 package rustimpact
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // cargoProgram is the program whose metadata subcommand lists a workspace's members.
@@ -78,13 +80,13 @@ type cargoTarget struct {
 
 // ReadWorkspace returns the workspace cargo reads in the tier's dir under worktree.
 // dir is relative to worktree.
-// A cancelled ctx kills a stalled cargo.
-func ReadWorkspace(ctx context.Context, worktree, dir string) (Workspace, error) {
-	metadata, resolved, err := readWorkspaceMetadata(ctx, worktree, dir)
+// cargo runs in tent, or outside for a nil one, and a cancelled ctx kills it when it stalls.
+func ReadWorkspace(ctx context.Context, tent *tentrun.Tent, worktree, dir string) (Workspace, error) {
+	metadata, resolved, err := readWorkspaceMetadata(ctx, tent, worktree, dir)
 	if err != nil {
 		return Workspace{}, err
 	}
-	outside, err := readOutsideCrates(ctx, metadata, resolved)
+	outside, err := readOutsideCrates(ctx, tent, metadata, resolved)
 	if err != nil {
 		return Workspace{}, err
 	}
@@ -94,9 +96,9 @@ func ReadWorkspace(ctx context.Context, worktree, dir string) (Workspace, error)
 // ReadMembers returns the workspace cargo reads in the tier's dir under worktree, reading no crate outside it.
 // So no member has OutsideCrates, and its Dependencies lack the members reached through such a crate.
 // dir is relative to worktree.
-// A cancelled ctx kills a stalled cargo.
-func ReadMembers(ctx context.Context, worktree, dir string) (Workspace, error) {
-	metadata, resolved, err := readWorkspaceMetadata(ctx, worktree, dir)
+// cargo runs in tent, or outside for a nil one, and a cancelled ctx kills it when it stalls.
+func ReadMembers(ctx context.Context, tent *tentrun.Tent, worktree, dir string) (Workspace, error) {
+	metadata, resolved, err := readWorkspaceMetadata(ctx, tent, worktree, dir)
 	if err != nil {
 		return Workspace{}, err
 	}
@@ -105,32 +107,37 @@ func ReadMembers(ctx context.Context, worktree, dir string) (Workspace, error) {
 
 // readWorkspaceMetadata returns the metadata cargo prints in dir under worktree,
 // and the worktree with symbolic links resolved.
-func readWorkspaceMetadata(ctx context.Context, worktree, dir string) (cargoMetadata, string, error) {
+func readWorkspaceMetadata(ctx context.Context, tent *tentrun.Tent, worktree, dir string) (cargoMetadata, string, error) {
 	// cargo prints the paths of the directory it runs in with symbolic links resolved,
 	// so they are made relative to the resolved worktree.
 	resolved, err := filepath.EvalSymlinks(worktree)
 	if err != nil {
 		return cargoMetadata{}, "", err
 	}
-	metadata, err := readMetadata(ctx, filepath.Join(resolved, filepath.FromSlash(dir)))
+	metadata, err := readMetadata(ctx, tent, filepath.Join(resolved, filepath.FromSlash(dir)))
 	return metadata, resolved, err
 }
 
 // readMetadata returns what `cargo metadata --no-deps --offline` prints in the absolute directory runDir.
-func readMetadata(ctx context.Context, runDir string) (cargoMetadata, error) {
+// It runs in tent, since the toolchain file and the cargo config there choose the programs it starts.
+func readMetadata(ctx context.Context, tent *tentrun.Tent, runDir string) (cargoMetadata, error) {
+	var output, complaints bytes.Buffer
 	cmd := exec.CommandContext(ctx, cargoProgram, "metadata", "--format-version", "1", "--no-deps", "--offline")
-	cmd.Dir = runDir
+	cmd.Dir, cmd.Stdout, cmd.Stderr = runDir, &output, &complaints
 	logger.Info("rustimpact: spawning cargo metadata", "dir", runDir)
-	output, err := cmd.Output()
+	stay, err := tent.Enter(ctx, cmd)
+	if err == nil {
+		err = stay.End(cmd.Run())
+	}
 	logger.Info("rustimpact: cargo metadata exited", "dir", runDir, "err", err)
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			return cargoMetadata{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+			return cargoMetadata{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(complaints.String()))
 		}
 		return cargoMetadata{}, err
 	}
-	return parseMetadata(output)
+	return parseMetadata(output.Bytes())
 }
 
 // parseMetadata returns the metadata that output, printed by `cargo metadata --no-deps`, holds.
@@ -151,7 +158,7 @@ func (p cargoPackage) dir() string {
 // A crate that only another such crate depends on is among them.
 // The keys are the absolute directories the dependencies name.
 // A directory that leads to a package of metadata through a symbolic link holds that package.
-func readOutsideCrates(ctx context.Context, metadata cargoMetadata, worktree string) (map[string]cargoPackage, error) {
+func readOutsideCrates(ctx context.Context, tent *tentrun.Tent, metadata cargoMetadata, worktree string) (map[string]cargoPackage, error) {
 	members := map[string]cargoPackage{}
 	for _, pkg := range metadata.Packages {
 		members[pkg.dir()] = pkg
@@ -174,7 +181,7 @@ func readOutsideCrates(ctx context.Context, metadata cargoMetadata, worktree str
 			if _, err := relativeTo(worktree, dir); err != nil {
 				continue
 			}
-			crate, member, err := readCrate(ctx, dir, members)
+			crate, member, err := readCrate(ctx, tent, dir, members)
 			if err != nil {
 				return nil, fmt.Errorf("read the crate at %s: %w", dir, err)
 			}
@@ -189,7 +196,7 @@ func readOutsideCrates(ctx context.Context, metadata cargoMetadata, worktree str
 
 // readCrate returns the package whose manifest lies in the directory that dir leads to, without its dev dependencies.
 // member reports whether it is one of members, keyed by their directories, which is returned as it is.
-func readCrate(ctx context.Context, dir string, members map[string]cargoPackage) (crate cargoPackage, member bool, err error) {
+func readCrate(ctx context.Context, tent *tentrun.Tent, dir string, members map[string]cargoPackage) (crate cargoPackage, member bool, err error) {
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return cargoPackage{}, false, err
@@ -197,7 +204,7 @@ func readCrate(ctx context.Context, dir string, members map[string]cargoPackage)
 	if crate, member = members[resolved]; member {
 		return crate, true, nil
 	}
-	read, err := readMetadata(ctx, resolved)
+	read, err := readMetadata(ctx, tent, resolved)
 	if err != nil {
 		return cargoPackage{}, false, err
 	}

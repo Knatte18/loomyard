@@ -209,7 +209,7 @@ func newDriverReceiver(t *testing.T) (*loomCLI, string) {
 func newCardVerbReceiver(t *testing.T, anchor, worktreeRoot string) *loomCLI {
 	t.Helper()
 	c := &loomCLI{location: hubLocationAt(t, anchor, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil),
 		AnchorPath:   anchor,
 		WorktreeRoot: worktreeRoot,
 	}}

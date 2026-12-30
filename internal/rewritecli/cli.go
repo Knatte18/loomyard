@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubboard"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -427,6 +428,10 @@ func formatterOf(ctx context.Context, dirs configengine.Dirs, location *lymcwd.L
 	if !absent && !config.Format {
 		return func([]string) []string { return nil }, nil
 	}
+	tent, err := hubgeom.GateTent(location)
+	if err != nil {
+		return nil, err
+	}
 	return func(files []string) []string {
 		turn, err := waitForFormatTurn(ctx, dirs, location.HubPath)
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -440,7 +445,7 @@ func formatterOf(ctx context.Context, dirs configengine.Dirs, location *lymcwd.L
 				logger.Warn("rewrite check: could not release the lock of the block formatting", "cause", err)
 			}
 		}()
-		request := sourceformat.Request{Root: location.WorktreePath(), Files: files, Languages: langtable.Shipped()}
+		request := sourceformat.Request{Root: location.WorktreePath(), Files: files, Languages: langtable.Shipped(), Tent: tent}
 		notes := sourceformat.Format(ctx, request).Notes
 		for _, file := range files {
 			if sourceformat.UnderTestdata(file) {

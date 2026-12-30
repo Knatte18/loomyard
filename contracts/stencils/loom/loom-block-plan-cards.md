@@ -74,6 +74,7 @@ The hub's tiers and gate lists follow:
 When they hold a plan tier0 budget line, each card that creates or widens a `tier0` test states in its Intent the seconds the test adds to one `tier0` run,
 and the plan's estimates together stay within that budget; a test that cannot fit moves to a higher tier or shares an existing test.
 A card's `**Verify:**` is the optional escape hatch for what no gate expresses, written only for what the gates cannot catch on their own.
+With `tent.gates` on, only a line of `lym gate test`, `red-first` and `card-verify` calls alone, joined by `&&`, with no `-C`, `--dir`, comment or shell expansion, runs outside a tent; any other line runs in one, which holds no `lym` and only the programs the hub's policy opens.
 A `**Verify:**` line that tests is one `lym gate test --wait` call with a tier list and a scope form, never a raw test command or a target list.
 See `{{.specs_dir}}/loom/loom-plan-spec.md`'s verify model section for the gates and scope forms themselves — this file does not restate them.
 

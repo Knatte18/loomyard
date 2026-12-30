@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -128,7 +131,7 @@ func TestRun(t *testing.T) {
 				code, err = Run(context.Background(), tt.command, dir, tt.env, sink)
 			} else {
 				lymBinary := func() (string, error) { return tt.runningLym, nil }
-				code, err = runTied(context.Background(), tt.command, dir, tt.env, sink, waitDelay, lymBinary, nil)
+				code, err = runTied(context.Background(), nil, tt.command, dir, tt.env, sink, waitDelay, lymBinary, nil)
 			}
 
 			if err != nil || code != tt.wantCode {
@@ -148,6 +151,24 @@ func TestRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRunIn_ARefusalThatWrapsAnExitIsNoExitOfTheCommand(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	exitErr := &exec.ExitError{}
+	tent := &tentrun.Tent{
+		Command: func(context.Context, []string) ([]string, error) {
+			return nil, fmt.Errorf("`tenter camps` failed: %w", exitErr)
+		},
+		Dir: t.TempDir(),
+	}
+
+	code, err := RunIn(context.Background(), tent, "true", t.TempDir(), nil, &bytes.Buffer{})
+	if code != -1 || !tentrun.IsRefusal(err) {
+		t.Errorf("RunIn = (%d, %v); want (-1, a refusal)", code, err)
 	}
 }
 

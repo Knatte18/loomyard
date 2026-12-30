@@ -11,6 +11,11 @@
 // A caller never runs the program outside a tent instead,
 // and a new place that starts a program in a tent calls Command, never tenter.
 //
+// PacksNoGateGets names the packs that the tent of a gate leaves out: those that serve an agent's session,
+// and each that lets a tent have a command run outside it.
+// Leaving a pack out opens less, and it closes less too: what only that pack excluded is no longer excluded.
+// A folder that must stay shut in every tent therefore stands under `exclude` in the policy itself.
+//
 // # The camp
 //
 // A hub has one camp, the one of the policy in the `_tenter` folder of the hub's own folder.

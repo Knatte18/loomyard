@@ -310,7 +310,7 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 			root, trxDir := t.TempDir(), t.TempDir()
 			plankit.WriteTree(t, root, tt.files)
 			run := tierRun{tier: tt.tier, args: []string{"-run", "X"}, junitFile: file, trxDir: trxDir, trxForced: tt.trxForced}
-			results, got := startInvocationResults(run, counter, tt.share, filepath.Join(root, "tests"))
+			results, got := startInvocationResults(run, counter, tt.share, filepath.Join(root, "tests"), nil)
 			results.discard()
 			want := slices.Clone(tt.want)
 			for i, word := range want {
@@ -332,7 +332,7 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 		dir := t.TempDir()
 		junit := filepath.Join(dir, "gate.xml")
 		run := tierRun{tier: tier, args: []string{"-E", "test(x)"}, junitFile: junit}
-		results, got := startInvocationResults(run, counter, false, dir)
+		results, got := startInvocationResults(run, counter, false, dir, nil)
 		results.discard()
 		config := filepath.Join(dir, "nextest-tool.toml")
 		if want := []string{"--tool-config-file=lym:" + config, "--profile=lym-gate", "-E", "test(x)"}; !reflect.DeepEqual(got, want) {

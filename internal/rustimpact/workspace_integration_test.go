@@ -149,7 +149,7 @@ func TestDeriveDiff_ReadsTheWorkspaceFromCargo(t *testing.T) {
 			base := gitkit.Git(t, worktree, "rev-parse", "HEAD")
 			plankit.WriteTree(t, worktree, tt.edit)
 
-			got, err := rustimpact.DeriveDiff(t.Context(), worktree, ".", base, rustRow, testRules)
+			got, err := rustimpact.DeriveDiff(t.Context(), nil, worktree, ".", base, rustRow, testRules)
 			if err != nil {
 				t.Fatalf("DeriveDiff() error = %v; want nil", err)
 			}

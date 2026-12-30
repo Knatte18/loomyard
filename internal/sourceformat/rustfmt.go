@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 const (
@@ -49,10 +50,11 @@ type crateRoot struct {
 	PackageDir string `json:"-"`
 }
 
-// formatCrateFiles rewrites those of files, slash paths under root, that `cargo fmt` would rewrite.
+// formatCrateFiles rewrites those of files, some of request's, that `cargo fmt` would rewrite.
 // It returns a note per missing program and per failure that leaves one of files as it was.
 // A file in no crate is left without a note.
-func formatCrateFiles(ctx context.Context, root, language string, files []string) []string {
+func formatCrateFiles(ctx context.Context, request Request, language string, files []string) []string {
+	root, tent := request.Root, request.Tent
 	manifests := nearestManifests(root, files)
 	if len(manifests) == 0 {
 		return nil
@@ -69,7 +71,7 @@ func formatCrateFiles(ctx context.Context, root, language string, files []string
 		logger.Warn("sourceformat: the worktree root could not be resolved", "root", root, "cause", err)
 		return []string{fmt.Sprintf("%s: the worktree root could not be resolved, so no %s file was formatted", language, language)}
 	}
-	crates, notes := crateRoots(ctx, resolved, language, manifests)
+	crates, notes := crateRoots(ctx, tent, resolved, language, manifests)
 	pending := map[string]string{}
 	for _, file := range files {
 		pending[filepath.Join(resolved, filepath.FromSlash(file))] = file
@@ -77,7 +79,7 @@ func formatCrateFiles(ctx context.Context, root, language string, files []string
 	// A file that crates of two editions share is rewritten by each in turn, and `cargo fmt` ends on the later edition.
 	slices.SortStableFunc(crates, func(a, b crateRoot) int { return strings.Compare(a.Edition, b.Edition) })
 	for _, crate := range crates {
-		misformatted, err := misformattedFiles(ctx, crate)
+		misformatted, err := misformattedFiles(ctx, tent, crate)
 		if err != nil {
 			name := slashRelative(resolved, crate.SrcPath)
 			logger.Warn("sourceformat: rustfmt could not check a crate", "crateRoot", name, "cause", err)
@@ -92,7 +94,7 @@ func formatCrateFiles(ctx context.Context, root, language string, files []string
 			if !ok {
 				continue
 			}
-			if err := formatInCrate(ctx, crate, full); err != nil {
+			if err := formatInCrate(ctx, tent, crate, full); err != nil {
 				delete(pending, full)
 				logger.Warn("sourceformat: rustfmt over a source file's text failed", "file", file, "cause", err)
 				notes = append(notes, fmt.Sprintf("%s: %s failed on %s, so it was left as it is", language, rustfmtProgram, file))
@@ -144,14 +146,14 @@ func nearestManifests(root string, files []string) []string {
 
 // crateRoots returns the root of every crate in the workspaces of manifests, slash paths under root.
 // It returns a note per manifest whose workspace cargo could not read.
-func crateRoots(ctx context.Context, root, language string, manifests []string) (crates []crateRoot, notes []string) {
+func crateRoots(ctx context.Context, tent *tentrun.Tent, root, language string, manifests []string) (crates []crateRoot, notes []string) {
 	read := map[string]bool{}
 	for _, manifest := range manifests {
 		full := filepath.Join(root, filepath.FromSlash(manifest))
 		if read[full] {
 			continue
 		}
-		metadata, err := readCargoMetadata(ctx, filepath.Dir(full))
+		metadata, err := readCargoMetadata(ctx, tent, filepath.Dir(full))
 		if err != nil {
 			logger.Warn("sourceformat: cargo could not read a manifest", "manifest", manifest, "cause", err)
 			notes = append(notes, fmt.Sprintf("%s: %s could not read %s, so the files of its crates were left as they are", language, cargoProgram, manifest))
@@ -172,9 +174,9 @@ func crateRoots(ctx context.Context, root, language string, manifests []string) 
 }
 
 // readCargoMetadata returns the metadata of the workspace that the manifest in the directory dir belongs to.
-func readCargoMetadata(ctx context.Context, dir string) (cargoMetadata, error) {
+func readCargoMetadata(ctx context.Context, tent *tentrun.Tent, dir string) (cargoMetadata, error) {
 	var metadata cargoMetadata
-	output, err := runForOutput(ctx, dir, nil, cargoProgram, "metadata", "--format-version", "1", "--no-deps", "--offline")
+	output, err := runForOutput(ctx, tent, dir, nil, cargoProgram, "metadata", "--format-version", "1", "--no-deps", "--offline")
 	if err != nil {
 		return metadata, err
 	}
@@ -185,8 +187,8 @@ func readCargoMetadata(ctx context.Context, dir string) (cargoMetadata, error) {
 }
 
 // misformattedFiles returns the absolute paths of the files rustfmt would change when it formats crate.
-func misformattedFiles(ctx context.Context, crate crateRoot) ([]string, error) {
-	output, err := runForOutput(ctx, filepath.Dir(crate.SrcPath), nil, rustfmtProgram, "--edition", crate.Edition, "--check", "-l", crate.SrcPath)
+func misformattedFiles(ctx context.Context, tent *tentrun.Tent, crate crateRoot) ([]string, error) {
+	output, err := runForOutput(ctx, tent, filepath.Dir(crate.SrcPath), nil, rustfmtProgram, "--edition", crate.Edition, "--check", "-l", crate.SrcPath)
 	listed := strings.TrimSpace(string(output))
 	if listed == "" {
 		return nil, err
@@ -202,7 +204,7 @@ func misformattedFiles(ctx context.Context, crate crateRoot) ([]string, error) {
 
 // formatInCrate rewrites the file at the absolute path full to its formatting as a module of crate.
 // The file is left as it was when rustfmt gives no formatting of it.
-func formatInCrate(ctx context.Context, crate crateRoot, full string) error {
+func formatInCrate(ctx context.Context, tent *tentrun.Tent, crate crateRoot, full string) error {
 	info, err := os.Stat(full)
 	if err != nil {
 		return err
@@ -213,7 +215,7 @@ func formatInCrate(ctx context.Context, crate crateRoot, full string) error {
 	}
 	// rustfmt rewrites the modules of a file named to it too, so it gets the text alone.
 	// It then looks for its config from its working directory, and a crate's config is the one its root file finds.
-	formatted, err := runForOutput(ctx, filepath.Dir(crate.SrcPath), source, rustfmtProgram, "--edition", crate.Edition)
+	formatted, err := runForOutput(ctx, tent, filepath.Dir(crate.SrcPath), source, rustfmtProgram, "--edition", crate.Edition)
 	if err != nil {
 		// rustfmt exits 1 with a complete formatting when it could not remove some whitespace.
 		var exit *exec.ExitError
@@ -225,10 +227,10 @@ func formatInCrate(ctx context.Context, crate crateRoot, full string) error {
 	return os.WriteFile(full, formatted, info.Mode().Perm())
 }
 
-// runForOutput runs program with args in dir over input and returns its standard output.
+// runForOutput runs program with args in dir over input, in tent when it is not nil, and returns its standard output.
 // A program that fails by itself still gives its output; a run the timeout or ctx stops gives none.
 // The error of a run that exits non-zero holds the end of its standard error.
-func runForOutput(ctx context.Context, dir string, input []byte, program string, args ...string) ([]byte, error) {
+func runForOutput(ctx context.Context, tent *tentrun.Tent, dir string, input []byte, program string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
 	defer cancel()
 	var output, complaints bytes.Buffer
@@ -238,7 +240,10 @@ func runForOutput(ctx context.Context, dir string, input []byte, program string,
 	// A program on PATH can be a proxy whose child holds the pipes open after the timeout has killed the proxy.
 	cmd.WaitDelay = time.Second
 	logger.Info("sourceformat: running a program", "program", program, "dir", dir)
-	err := cmd.Run()
+	stay, err := tent.Enter(ctx, cmd)
+	if err == nil {
+		err = stay.End(cmd.Run())
+	}
 	logger.Info("sourceformat: the program ended", "program", program, "exitCode", cmd.ProcessState.ExitCode())
 	if err != nil {
 		// Windows ends a killed program with exit code 1, so only the context tells a cut-off output from a whole one.

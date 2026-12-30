@@ -60,7 +60,7 @@ func validateAheadPlan(t *testing.T, anchorPath, worktreeRoot string, pc PlanCon
 	if err != nil {
 		t.Fatalf("ParsePlan() = _, %v; want nil error", err)
 	}
-	return ValidatePlan(plan, anchorPath, worktreeRoot, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)
+	return ValidatePlan(plan, anchorPath, worktreeRoot, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil), pc)
 }
 
 func TestValidatePart_AheadSnapshots(t *testing.T) {
@@ -84,7 +84,7 @@ func TestValidatePart_AheadSnapshots(t *testing.T) {
 			plankit.Write(t, loomengine.AheadSnapshotPlanDir(snapshotDir), oneGroupPlan("Create", aheadCreated))
 			writeSplit(t, anchorPath, splitPartsFile())
 			writeSplitPart(t, anchorPath, "wiring", splitCard(1, "wire", "Edit", aheadCreated))
-			index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+			index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil)
 
 			findings, err := ValidatePart(anchorPath, splitWorktree(t), "wiring", index, PlanContext{SkipAheadSnapshots: tt.skip})
 			if err != nil {

@@ -123,7 +123,7 @@ func (e *execution) besideFarm(run tierRun, machine string) *besideRun {
 	request.phase, request.stderr = nil, &lockedWriter{w: &beside.stderr}
 	request.siteNote = "(tests the farm skips)"
 	local := &execution{
-		ctx: ctx, out: &beside.out, env: e.env, request: request, cfg: e.cfg, location: e.location,
+		ctx: ctx, out: &beside.out, env: e.env, tentEnv: e.tentEnv, request: request, cfg: e.cfg, location: e.location,
 		pool: e.pool, priority: e.priority, builds: maps.Clone(e.builds), executor: e.executor, listUntracked: e.listUntracked,
 	}
 	beside.body = func() (tierResult, bool) {

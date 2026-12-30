@@ -11,6 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // importDerivations are the derivations of a scope kind that narrows by import closure.
@@ -27,11 +28,11 @@ type importDerivations struct {
 func importShares(derivations importDerivations, tests testPlaces) dirShares {
 	return dirShares{
 		noun: "test files",
-		cards: func(ctx context.Context, cfg gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
+		cards: func(ctx context.Context, cfg gateslot.Config, _ *tentrun.Tent, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
 			derived, err := derivations.cards(ctx, root, dir, seeds, cfg.Language(), rules.Skips)
 			return importShare(dir, derived, tests), err
 		},
-		diff: func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+		diff: func(ctx context.Context, cfg gateslot.Config, _ *tentrun.Tent, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
 			derived, err := derivations.diff(ctx, root, dir, base, cfg.Language(), rules.Skips)
 			return importShare(dir, derived, tests), err
 		},

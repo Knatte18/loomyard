@@ -106,9 +106,10 @@ func accountLetter(accounts shuttleengine.AccountKeeper, env []string) string {
 }
 
 // recordedAccountLetter returns the hub letter of the account the commands of record's run had on this machine.
-// It is empty for a run that started no command here, and a letter the record already holds stands.
+// It is empty for a run that started no command here or ran in a tent, which gets no account.
+// A letter the record already holds stands.
 func (e *execution) recordedAccountLetter(record gateslot.RunRecord) string {
-	if record.Carried || record.BlockedBy != "" {
+	if record.Carried || record.BlockedBy != "" || record.Tent {
 		return ""
 	}
 	if record.AccountLetter != "" {

@@ -7,12 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -36,35 +36,40 @@ type RenameCheckRunner func(command, dir string) (exitCode int, output string, e
 // RunRenameCheck runs command through the platform shell from dir, with the parent's environment.
 // It stops the command's process group once the command outruns its timeout.
 func RunRenameCheck(command, dir string) (int, string, error) {
-	return runRenameCheckIn(nil, command, dir)
+	return runRenameCheckIn(nil, nil, command, dir)
 }
 
-// RenameCheckRunnerWithEnv returns a runner whose commands get the parent's environment and the entries of vars.
+// RenameCheckRunnerWithEnv returns a runner whose commands run in the tent that tentOf returns, or outside for a nil one.
+// They get the environment a command there starts from, which outside is the parent's, and the entries of vars.
 // Each entry is NAME=value and replaces an inherited one of its name.
 // The .NET build-server switches override both, so a check that builds leaves no build server behind.
-// vars is called before each command.
+// tentOf and vars are called before each command.
 // The command is bounded by the same timeout as one run with the parent's environment alone.
-func RenameCheckRunnerWithEnv(vars func() ([]string, error)) RenameCheckRunner {
+func RenameCheckRunnerWithEnv(tentOf func() (*tentrun.Tent, error), vars func() ([]string, error)) RenameCheckRunner {
 	return func(command, dir string) (int, string, error) {
+		tent, err := tentOf()
+		if err != nil {
+			return -1, "", fmt.Errorf("read whether the check runs in a tent: %w", err)
+		}
 		entries, err := vars()
 		if err != nil {
 			return -1, "", fmt.Errorf("load the check's environment: %w", err)
 		}
-		env := slices.Concat(os.Environ(), entries)
+		env := slices.Concat(tent.Environ(), entries)
 		for _, v := range proc.BuildServerOffEnv {
 			env = append(env, v.Name+"="+v.Value)
 		}
-		return runRenameCheckIn(env, command, dir)
+		return runRenameCheckIn(tent, env, command, dir)
 	}
 }
 
-// runRenameCheckIn runs command from dir under the timeout.
-// A nil env gives the command the parent's environment, and any other env is its whole environment.
-func runRenameCheckIn(env []string, command, dir string) (int, string, error) {
+// runRenameCheckIn runs command from dir under the timeout, in tent or outside for a nil one.
+// Outside, a nil env gives the command the parent's environment, and any other env is its whole environment.
+func runRenameCheckIn(tent *tentrun.Tent, env []string, command, dir string) (int, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), renameCheckTimeout)
 	defer cancel()
 	var out bytes.Buffer
-	code, err := verifyrun.Run(ctx, command, dir, env, &out)
+	code, err := verifyrun.RunIn(ctx, tent, command, dir, env, &out)
 	return code, out.String(), err
 }
 

@@ -14,17 +14,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/rustimpact"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // rustShares derives the shares of the rust scoper: the crates of a Rust workspace that a change reaches.
 var rustShares = dirShares{
 	noun: "crates",
-	cards: func(ctx context.Context, cfg gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
-		derived, err := rustimpact.DeriveCards(ctx, root, dir, seeds, cfg.Language(), rules)
+	cards: func(ctx context.Context, cfg gateslot.Config, tent *tentrun.Tent, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
+		derived, err := rustimpact.DeriveCards(ctx, tent, root, dir, seeds, cfg.Language(), rules)
 		return rustShare(dir, derived), err
 	},
-	diff: func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
-		derived, err := rustimpact.DeriveDiff(ctx, root, dir, base, cfg.Language(), rules)
+	diff: func(ctx context.Context, cfg gateslot.Config, tent *tentrun.Tent, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+		derived, err := rustimpact.DeriveDiff(ctx, tent, root, dir, base, cfg.Language(), rules)
 		return rustShare(dir, derived), err
 	},
 }
@@ -47,7 +48,8 @@ func rustShare(dir string, derived rustimpact.Scope) derivedShare {
 // A path names the crates that own it and those below it, in the workspace cargo reads in runDir.
 // A path that names no crate gives an error that refuses the call:
 // cargo-nextest would read the path as a part of a test's name, and match none.
-func crateTargets(ctx context.Context, root, runDir string, targets []string) ([]string, error) {
+// cargo runs in tent, or outside for a nil one.
+func crateTargets(ctx context.Context, tent *tentrun.Tent, root, runDir string, targets []string) ([]string, error) {
 	var words, paths []string
 	for _, target := range targets {
 		if strings.HasPrefix(target, "-") {
@@ -63,7 +65,7 @@ func crateTargets(ctx context.Context, root, runDir string, targets []string) ([
 	if err != nil {
 		return nil, err
 	}
-	workspace, err := rustimpact.ReadMembers(ctx, root, filepath.ToSlash(dir))
+	workspace, err := rustimpact.ReadMembers(ctx, tent, root, filepath.ToSlash(dir))
 	if err != nil {
 		return nil, fmt.Errorf("gate test: cannot read which crates own the targets %s: %w; way forward: make `cargo metadata` pass in %s, then re-run the same command",
 			renderTargetList(paths, " ", "targets"), err, runDir)

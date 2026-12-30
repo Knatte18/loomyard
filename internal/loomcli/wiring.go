@@ -368,7 +368,7 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 	}
 	c.env.RecordEngine = recordEngine
 	c.progress = newStageReporter()
-	c.env.PlanIndex = planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath()), c.sharedPlanSlotWait, c.progress.report)
+	c.env.PlanIndex = planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath()), c.sharedPlanSlotWait, gateTentOf(location), c.progress.report)
 	return nil
 }
 
@@ -558,7 +558,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	excludeGateWaits(runner, location)
 	runner.SetSkillFilter(hubgeom.TaskSkills(location, gateCfg.Languages))
 	weaverGeom := hubgeom.WeaverGeometry(location)
-	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, nil)
+	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, gateTentOf(location), nil)
 	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
 
 	// frictionDir is non-empty only when loom.friction.model is set: Tier 2 off is an empty path string, never a boolean.
@@ -680,7 +680,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// Deliver sends a Weaver strand the decision entries recorded since it began.
 		Deliver:        weaverDeliver(location),
 		LanguageSkills: language.Skills,
-		Rename:         weaverengine.RenameTooling{Tools: language.RenameTools, Checks: language.RenameChecks, Run: languageconfig.RenameCheckRunnerWithEnv(hubgeom.EnvEntries(location))},
+		Rename:         renameTooling(location, language),
 		FrictionDir:    frictionDir,
 	}
 	// runState reads the run's state file; every closure reads on demand.
@@ -782,7 +782,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			_, err := orchcli.NotifyParent(location, loomProgram, loomcore.ParentNoticeLine(seedSlug(location.WorktreeName), line))
 			return err
 		},
-		PlanIndex: planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, c.planSlotWait, nil),
+		PlanIndex: planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, c.planSlotWait, gateTentOf(location), nil),
 		// WeaverRun is filled explicitly, since a nil WeaverRun is not defaulted.
 		WeaverRun:  weaverengine.Run,
 		WeaverDeps: weaverDeps,

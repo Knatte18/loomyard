@@ -31,7 +31,7 @@ The hub declares its tiers in `gate.yaml`, and `lym gate test --tier <n>` runs o
   A task's gate runs it only when the change touches a path the tier's `watch_paths` names, or under `--no-carry`.
   Finalize never runs it.
 - **`tier6`, tents**: the installed `tenter` over the camps of hubs the test builds.
-  It needs Linux with `tenter` installed.
+  It needs Linux with `tenter` installed, and it cannot run in a tent itself.
   Finalize runs it over what a landing's change reaches, and it is otherwise run by hand.
 
 The tiers do not nest: `LYM_TEST_TIER=1` runs neither `tier0`'s tests nor a higher tier's, and a run that wants several names a range, such as `1-2`.
@@ -54,7 +54,7 @@ lym gate test --tier 4 ./internal/reviewtask
 lym gate test --tier 5
 
 # tier6: the tent tests.
-lym gate test --tier 6 ./internal/tentengine ./internal/hubmove
+lym gate test --tier 6 ./internal/tentengine ./internal/hubmove ./internal/gatecli
 
 # One package of a tier, verbose, with per-test seconds.
 lym gate test --tier 0 ./internal/fabricengine -- -v

@@ -87,6 +87,9 @@ type RunRecord struct {
 	HandPicked bool `json:"hand_picked,omitempty"`
 	// Host is the machine name the tier ran on, empty for a record that names none.
 	Host string `json:"host,omitempty"`
+	// Tent is whether the run's commands, or the build, ran in a tent on this machine.
+	// It is false for a run that started none here, and on a record written before the field existed.
+	Tent bool `json:"tent"`
 	// AccountLetter is the hub letter of the provider account the run's commands had on this machine.
 	// It is empty for a run that started none here, and for one on no registered account that a letter maps to.
 	AccountLetter string `json:"account_letter,omitempty"`

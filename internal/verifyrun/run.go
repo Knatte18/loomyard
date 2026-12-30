@@ -7,7 +7,12 @@
 // and this one logs through internal/logger.
 // RunTied runs a command like Run for a caller that records the shell's process group.
 // That caller wants the shell to die with the calling process.
-// Under both, a bare `lym` in the command is the calling process's own binary, whichever lym the PATH names.
+// Outside a tent, a bare `lym` in the command of either is the calling process's own binary.
+// That holds whichever lym the PATH names.
+//
+// Run and RunTied start the shell outside every tent.
+// A command that runs code or build config an agent can write goes through RunIn or RunTiedIn.
+// Both take the tent it runs in.
 package verifyrun
 
 import (
@@ -25,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // waitDelay bounds Wait's read after the shell exits or its context is cancelled,
@@ -53,7 +59,20 @@ func Run(ctx context.Context, command, dir string, env []string, out io.Writer) 
 // started is called with the shell's pid, process-group id and start time once the shell runs and before the wait;
 // so the caller can record the group.
 func RunTied(ctx context.Context, command, dir string, env []string, out io.Writer, started func(proc.TreeRecord)) (int, error) {
-	return runTied(ctx, command, dir, env, out, waitDelay, selfexec.LymBinary, started)
+	return runTied(ctx, nil, command, dir, env, out, waitDelay, selfexec.LymBinary, started)
+}
+
+// RunIn runs a command like Run in tent, and outside when tent is nil.
+// In a tent a nil env stands for the tent's own entries, and no `lym` is put on the shell's PATH.
+// The error wraps a tentrun.Refusal when no tent started, and the command then never ran.
+func RunIn(ctx context.Context, tent *tentrun.Tent, command, dir string, env []string, out io.Writer) (int, error) {
+	return runTied(ctx, tent, command, dir, env, out, waitDelay, selfexec.LymBinary, nil)
+}
+
+// RunTiedIn runs a command like RunTied, in tent as RunIn does.
+// The record started gets is that of the process that holds the tent, and the tent ends with it.
+func RunTiedIn(ctx context.Context, tent *tentrun.Tent, command, dir string, env []string, out io.Writer, started func(proc.TreeRecord)) (int, error) {
+	return runTied(ctx, tent, command, dir, env, out, waitDelay, selfexec.LymBinary, started)
 }
 
 // ErrPercentUnderCmd is returned by QuoteArg for a Windows value holding a percent sign:
@@ -85,7 +104,7 @@ func QuoteArg(goos, value string) (string, error) {
 
 // run runs command through the platform shell with delay as the wait delay.
 func run(ctx context.Context, command, dir string, env []string, out io.Writer, delay time.Duration) (int, error) {
-	return runTied(ctx, command, dir, env, out, delay, selfexec.LymBinary, nil)
+	return runTied(ctx, nil, command, dir, env, out, delay, selfexec.LymBinary, nil)
 }
 
 // startAndWaitTied starts cmd and waits for it.
@@ -109,17 +128,19 @@ func startAndWaitTied(cmd *exec.Cmd, started func(proc.TreeRecord)) error {
 	return <-result
 }
 
-// runTied runs command through the platform shell with delay as the wait delay.
-// A bare `lym` in command runs the binary lymBinary resolves.
+// runTied runs command through the platform shell in tent, or outside for a nil one, with delay as the wait delay.
+// Outside, a bare `lym` in command runs the binary lymBinary resolves.
 // A non-nil started ties the shell to the calling process and is called with its record before the wait.
 // A nil started leaves the shell untied.
-func runTied(ctx context.Context, command, dir string, env []string, out io.Writer, delay time.Duration, lymBinary func() (string, error), started func(proc.TreeRecord)) (int, error) {
+func runTied(ctx context.Context, tent *tentrun.Tent, command, dir string, env []string, out io.Writer, delay time.Duration, lymBinary func() (string, error), started func(proc.TreeRecord)) (int, error) {
 	shellName, flag := ShellFor(runtime.GOOS)
 
 	cmd := exec.CommandContext(ctx, shellName, flag, command)
 	cmd.Dir = dir
 	cmd.Env = env
-	cmd.Env = selfexec.EnvWithLymFirst(cmd.Environ(), lymBinary)
+	if tent == nil {
+		cmd.Env = selfexec.EnvWithLymFirst(cmd.Environ(), lymBinary)
+	}
 	cmd.WaitDelay = delay
 	awaitGone := proc.ConfigureGroupTerminate(cmd, delay, func(pid int, sig os.Signal, groupErr error) {
 		switch {
@@ -139,14 +160,17 @@ func runTied(ctx context.Context, command, dir string, env []string, out io.Writ
 	}
 
 	logger.Info("verifyrun: spawning verify command", "shell", shellName, "command", command, "dir", dir)
-	var err error
-	if started == nil {
-		err = cmd.Run()
-	} else {
-		tieToParent(cmd)
-		err = startAndWaitTied(cmd, started)
+	stay, err := tent.Enter(ctx, cmd)
+	if err == nil {
+		if started == nil {
+			err = cmd.Run()
+		} else {
+			tieToParent(cmd)
+			err = startAndWaitTied(cmd, started)
+		}
+		awaitGone()
+		err = stay.End(err)
 	}
-	awaitGone()
 	if err == nil {
 		logger.Info("verifyrun: verify command exited", "command", command, "dir", dir, "exitCode", 0)
 		return 0, nil
@@ -155,6 +179,12 @@ func runTied(ctx context.Context, command, dir string, env []string, out io.Writ
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		logger.Info("verifyrun: verify command cancelled", "command", command, "dir", dir, "cause", ctxErr)
 		return -1, fmt.Errorf("verifyrun: run verify command %q: %w", command, ctxErr)
+	}
+
+	// A refusal can wrap the exit of the command that refused, which is not the verify command's.
+	if tentrun.IsRefusal(err) {
+		logger.Warn("verifyrun: no tent started for the verify command", "command", command, "dir", dir, "cause", err)
+		return -1, fmt.Errorf("verifyrun: run verify command %q: %w", command, err)
 	}
 
 	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil {

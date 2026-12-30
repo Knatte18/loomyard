@@ -23,8 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gocmdenv"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // prebuiltRetention is how long a stored entry stays after its last use before a later prebuild prunes it.
@@ -56,7 +56,10 @@ type LymBuild struct {
 	StoreDir string
 	// PipeWait bounds how long the build's output is still read once the build ended or was killed.
 	PipeWait time.Duration
-	// Env is the build's whole environment; nil leaves it the process's.
+	// Tent is where the build runs; nil runs it outside a tent.
+	// The go runs that only read the source, and build and run nothing, are always outside.
+	Tent *tentrun.Tent
+	// Env is the build's whole environment; nil leaves it the process's, or in a tent the tent's.
 	// Every go run of the build sets `GOTOOLCHAIN=local` over it and appends `-mod=readonly` to its GOFLAGS.
 	Env []string
 	// Flags are further flags of `go build`, put after `-trimpath`.
@@ -66,7 +69,16 @@ type LymBuild struct {
 	Stamp string
 }
 
-// PrebuildLym builds `<root>/cmd/lym` as build describes, into a fresh directory in the process run directory.
+// environ returns the environment the build itself runs with, before the pins of a go run.
+func (build LymBuild) environ() []string {
+	if build.Env != nil {
+		return build.Env
+	}
+	return build.Tent.Environ()
+}
+
+// PrebuildLym builds `<root>/cmd/lym` as build describes, into a fresh directory of its own.
+// The error is a tentrun.Refusal when no tent started for the build.
 // The build runs at a low CPU priority, under the run's `-p` cap and with `-trimpath`,
 // and it returns the binary path and a cleanup that removes what the run does not keep.
 // With a store directory, the binary is published into it under a name derived from its content,
@@ -102,7 +114,7 @@ func prebuildLym(ctx context.Context, build LymBuild, spawnTier string) (bin str
 			}
 		}
 	}
-	dir, err := lymtemp.MkdirTemp("lym-prebuilt-")
+	dir, err := build.Tent.MkdirTemp("lym-prebuilt-")
 	if err != nil {
 		return "", nil, fmt.Errorf("create the prebuilt lym directory: %w", err)
 	}
@@ -115,7 +127,7 @@ func prebuildLym(ctx context.Context, build LymBuild, spawnTier string) (bin str
 		logger.Info("gate test: killed the process group of the go build of lym", "pid", pid, "error", groupErr)
 	})
 	cmd.WaitDelay = build.PipeWait
-	cmd.Env = gocmdenv.LocalReadOnly(build.Env)
+	cmd.Env = gocmdenv.LocalReadOnly(build.environ())
 	if spawnTier != "" {
 		logger.Info("gate test: spawning go build of lym", "tier", spawnTier)
 	} else {
@@ -123,11 +135,24 @@ func prebuildLym(ctx context.Context, build LymBuild, spawnTier string) (bin str
 	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	buildErr := RunAtLowPriority(cmd)
+	stay, err := build.Tent.Enter(ctx, cmd)
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	buildErr := stay.End(RunAtLowPriority(cmd))
 	if errors.Is(buildErr, exec.ErrWaitDelay) {
 		buildErr = nil
 	}
 	logger.Info("gate test: go build of lym ended", "error", buildErr)
+	if buildErr == nil && build.Tent != nil {
+		// What the build ran can put a link there, and the copy into the store would then read a file outside the tent.
+		if info, err := os.Lstat(bin); err != nil {
+			buildErr = err
+		} else if !info.Mode().IsRegular() {
+			buildErr = fmt.Errorf("%s is no regular file", bin)
+		}
+	}
 	if buildErr != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("%s build -C %s ./cmd/lym: %w\n%s", build.GoBinary, build.Root, buildErr, out.Bytes())

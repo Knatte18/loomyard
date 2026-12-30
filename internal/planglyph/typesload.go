@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -39,12 +40,19 @@ const typesSlotWait = time.Minute
 // typesLoadSite names the load in its slot holder record and its wait record.
 const typesLoadSite = "plan gate caller-uncovered"
 
+// typesLoadTags is the go command flag that brings the files of the tagged test tiers into a load.
+const typesLoadTags = "-tags=tier0,tier1,tier2,tier3"
+
 // goListLoader is the typesLoader that runs go list, offline and bounded by timeout.
 // With a slot pool it waits up to what slotWait returns for a slot before the load and notes the wait in waitDir.
 // Without a pool it loads at once.
+// go list runs in the tent that tent returns, and outside when tent is nil or returns nil.
 // It names each stage, the slot wait and the go list subprocess included, to progress.
 type goListLoader struct {
 	timeout time.Duration
+	// tent is read once per load, and its error fails the load.
+	// The default stays nil so that reflect.DeepEqual finds two equally built loaders equal.
+	tent    func() (*tentrun.Tent, error)
 	slots   *gateslot.Pool
 	waitDir string
 	// slotWait is read once per load, and only by a loader with a pool; nil means typesSlotWait.
@@ -113,32 +121,8 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 			}
 		}()
 	}
-	env, err := l.loadEnv(lease)
-	if err != nil {
-		logger.Warn("planglyph: gate limits for caller-uncovered not read", "worktree_root", root, "error", err)
-		l.progress.Report(scanStage(err))
-		return nil, err
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
-	defer cancel()
-	config := &packages.Config{
-		Context:    ctx,
-		Dir:        root,
-		Env:        env,
-		Tests:      true,
-		BuildFlags: []string{"-tags=tier0,tier1,tier2,tier3"},
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
-			packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo,
-	}
-
-	logger.Info("planglyph: spawning go list for caller-uncovered", "worktree_root", root, "dirs", len(dirs), "timeout", l.timeout)
-	l.progress.Report(fmt.Sprintf("caller-uncovered type load: go list subprocess over %d package directories, bounded at %s", len(dirs), l.timeout))
 	started := time.Now()
-	loaded, err := packages.Load(config, patterns...)
-	if err == nil {
-		err = ctx.Err()
-	}
+	loaded, err := l.loadHolding(root, patterns, lease)
 	if err != nil {
 		logger.Warn("planglyph: go list for caller-uncovered failed", "worktree_root", root, "elapsed", time.Since(started), "error", err)
 		l.progress.Report(scanStage(err))
@@ -149,12 +133,50 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 	return loaded, nil
 }
 
-// loadEnv returns the environment of one go list load: the process environment with the proxy off and `-mod=readonly` in GOFLAGS.
+// loadHolding returns the packages patterns match under root, under lease, which is nil without a slot pool.
+func (l goListLoader) loadHolding(root string, patterns []string, lease *gateslot.Lease) ([]*packages.Package, error) {
+	var tent *tentrun.Tent
+	if l.tent != nil {
+		var err error
+		if tent, err = l.tent(); err != nil {
+			return nil, fmt.Errorf("read the gate tent: %w", err)
+		}
+	}
+	env, err := l.loadEnv(tent.Environ(), lease)
+	if err != nil {
+		return nil, fmt.Errorf("read the gate limits: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
+	defer cancel()
+	logger.Info("planglyph: starting go list for caller-uncovered", "worktree_root", root, "dirs", len(patterns), "timeout", l.timeout)
+	l.progress.Report(fmt.Sprintf("caller-uncovered type load: go list subprocess over %d package directories, bounded at %s", len(patterns), l.timeout))
+	var loaded []*packages.Package
+	if tent == nil {
+		loaded, err = packages.Load(&packages.Config{
+			Context:    ctx,
+			Dir:        root,
+			Env:        env,
+			Tests:      true,
+			BuildFlags: []string{typesLoadTags},
+			Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
+				packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo,
+		}, patterns...)
+	} else {
+		loaded, err = loadInTent(ctx, tent, root, env, typesLoadTags, patterns)
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	return loaded, err
+}
+
+// loadEnv returns the environment of one go list load: base with the proxy off and `-mod=readonly` in GOFLAGS.
 // With a slot pool it applies the flags of a non-tier slot holder:
 // `-count=1` ahead of `-mod=readonly`, then `-p` from the pool's tier0 parallel and `-trimpath` after it.
 // It also names lease as the slot the load inherits.
-func (l goListLoader) loadEnv(lease *gateslot.Lease) ([]string, error) {
-	env := append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=readonly")
+func (l goListLoader) loadEnv(base []string, lease *gateslot.Lease) ([]string, error) {
+	env := append(base, "GOPROXY=off", "GOFLAGS=-mod=readonly")
 	if l.slots == nil {
 		return env, nil
 	}

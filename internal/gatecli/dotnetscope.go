@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // dirGroup holds the tiers of a call that run in one directory, and that directory.
@@ -33,11 +34,11 @@ type dirGroup struct {
 // dotnetShares derives the shares of the dotnet scoper.
 var dotnetShares = dirShares{
 	noun: "test projects",
-	cards: func(ctx context.Context, _ gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
+	cards: func(ctx context.Context, _ gateslot.Config, _ *tentrun.Tent, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
 		derived, err := dotnetimpact.DeriveCards(ctx, root, dir, seeds, rules.Skips)
 		return dotnetShare(dir, derived), err
 	},
-	diff: func(ctx context.Context, _ gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+	diff: func(ctx context.Context, _ gateslot.Config, _ *tentrun.Tent, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
 		derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, rules.Skips)
 		return dotnetShare(dir, derived), err
 	},

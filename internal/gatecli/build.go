@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // scopeBuild labels the run record of the build step.
@@ -36,6 +37,8 @@ const scopeBuild = "build"
 type buildAttempt struct {
 	record gateslot.RunRecord
 	log    []byte
+	// tentRefused is set when no tent started for the build, so its command never ran.
+	tentRefused bool
 }
 
 // buildOutcome is how a build step of the call ended.
@@ -70,7 +73,7 @@ func (e *execution) buildOutcome(run tierRun) (buildOutcome, bool) {
 func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok bool) {
 	attempt, refusal := e.attemptBuild(run, env, nil)
 	if refusal != "" {
-		return tierResult{refusal: refusal}, false
+		return tierResult{refusal: refusal, tentRefused: attempt.tentRefused}, false
 	}
 	attempt.record.RunnerCrash = e.buildCrash(attempt.record)
 	logPath := e.recordBuild(attempt)
@@ -138,6 +141,7 @@ func (e *execution) recordBuild(attempt buildAttempt) string {
 }
 
 // attemptBuild runs the build command of run's tier once before run, with preface opening its log.
+// The build runs where run does, in a tent or outside, and env is the environment of a command there.
 // It returns how the build ended, or a refusal in place of the outcome.
 func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (buildAttempt, string) {
 	step := e.cfg.BuildOf(run.tier)
@@ -158,16 +162,25 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 	cmd := gaterun.NewShellChild(buildCtx, step.Command)
 	cmd.Dir = dir
 	cmd.Env = buildEnv
-	cmd.Stdout = io.MultiWriter(e.out, &logBuffer)
-	cmd.Stderr = io.MultiWriter(e.out, &logBuffer)
+	output := io.MultiWriter(e.out, &logBuffer)
+	cmd.Stdout, cmd.Stderr = output, output
 	logger.Info("gate test: spawning the build", "before", tierName(run.number), "dir", dir, "command", step.Command)
-	_, carriedCapKilled, runErr := gaterun.RunTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
+	tent := e.request.tents.of(run.number)
+	stay, runErr := tent.Enter(buildCtx, cmd)
+	carriedCapKilled := false
+	if runErr == nil {
+		_, carriedCapKilled, runErr = gaterun.RunTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
+		runErr = stay.End(runErr)
+	}
 	exit := gaterun.TierExitCode(runErr)
 	logger.Info("gate test: the build ended", "before", tierName(run.number), "exit", exit, "error", runErr)
+	if tentrun.IsRefusal(runErr) {
+		return buildAttempt{tentRefused: true}, tentRefusal("the "+step.Name()+" for "+tierName(run.number), runErr)
+	}
 	if errors.Is(runErr, proc.ErrMemoryCap) && e.ctx.Err() == nil {
 		return buildAttempt{}, gaterun.ScopeStartRefusal("the "+step.Name(), dir, runErr)
 	}
-	if cmd.Process == nil && e.ctx.Err() == nil {
+	if cmd.Process == nil && buildCtx.Err() == nil {
 		return buildAttempt{}, fmt.Sprintf("gate test: could not start the shell for the %s in %s: %v; way forward: make %s.dir an existing directory and put the platform shell on PATH, then re-run the same command", step.Name(), dir, runErr, step.KeyName())
 	}
 
@@ -192,6 +205,7 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 	record := gateslot.RunRecord{
 		Tier: run.number, Command: step.Command, RunDir: dir, ScopeForm: scopeBuild, Slots: run.tier.Slots,
 		Start: started, End: end, WallSec: end.Sub(started).Seconds(), ExitCode: exit, TimedOut: timedOut, Outcome: gatecore.RunOutcome(exit), Build: true,
+		Tent: tent != nil,
 	}
 	return buildAttempt{record: record, log: logBuffer.Bytes()}, ""
 }

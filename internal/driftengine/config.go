@@ -69,7 +69,7 @@ type CommandStep struct {
 	// Dir is the run directory, absolute or relative to the worktree root.
 	// Empty means the worktree's anchored directory.
 	Dir string `yaml:"dir"`
-	// Env is the environment the command runs with, over the process environment.
+	// Env is laid over the environment the command starts from.
 	Env map[string]string `yaml:"env"`
 	// TimeoutMin is the minutes the command may run.
 	TimeoutMin int `yaml:"timeout_min"`

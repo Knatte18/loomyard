@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -79,6 +80,7 @@ func TestRunner(t *testing.T) {
 		tests := []struct {
 			name     string
 			worktree string
+			tent     *tentrun.Tent
 			timeout  time.Duration
 			line     string
 			want     func(got string) bool
@@ -110,6 +112,15 @@ func TestRunner(t *testing.T) {
 				want:     func(got string) bool { return got != "" },
 				wantDesc: "a failure",
 			},
+			{
+				name: "a line that gets no tent never runs",
+				tent: &tentrun.Tent{Dir: t.TempDir(), Command: func(context.Context, []string) ([]string, error) { return nil, errors.New("the camp is down") }},
+				line: "true",
+				want: func(got string) bool {
+					return strings.HasPrefix(got, "did not run") && strings.Contains(got, "the camp is down")
+				},
+				wantDesc: "a line that did not run, with the cause",
+			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -118,7 +129,7 @@ func TestRunner(t *testing.T) {
 				if worktree == "" {
 					worktree = t.TempDir()
 				}
-				runner := Runner{Worktree: worktree, Timeout: tt.timeout}
+				runner := Runner{Worktree: worktree, Tent: tt.tent, Timeout: tt.timeout}
 				if got := runner.RunLine(context.Background(), tt.line, io.Discard); !tt.want(got) {
 					t.Errorf("RunLine() = %q; want %s", got, tt.wantDesc)
 				}

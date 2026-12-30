@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/quarry/quarry"
@@ -124,6 +125,64 @@ func TestGlyphChain_OverOneRealRepository(t *testing.T) {
 		checkEncloseAt(t, repo.startLeg(t, base))
 	})
 	t.Run("typed caller coverage", checkTypedCallerCoverage)
+	checkTentedTypeLoad(t)
+}
+
+// checkTentedTypeLoad pins that a load listed through a tent answers as the load outside,
+// and that a tent that does not start leaves the scan to judge, never a load outside.
+func checkTentedTypeLoad(t *testing.T) {
+	t.Helper()
+	root := copyGlyphChainFixture(t)
+	_, plan := writeLanguagePlan(t, "go", []string{deleteCard("callees#Target")})
+	// startIn stands in for a tent: it runs the program here, or fails with refuse.
+	startIn := func(refuse error) func() (*tentrun.Tent, error) {
+		tent := &tentrun.Tent{
+			Env: os.Environ(),
+			Dir: t.TempDir(),
+			Command: func(_ context.Context, program []string) ([]string, error) {
+				if refuse != nil {
+					return nil, refuse
+				}
+				shell, err := exec.LookPath(program[0])
+				return append([]string{shell}, program[1:]...), err
+			},
+		}
+		return func() (*tentrun.Tent, error) { return tent, nil }
+	}
+	judge := func(tent func() (*tentrun.Tent, error)) []Finding {
+		findings, err := validate(plan, root, goListLoader{timeout: time.Minute, tent: tent})
+		if err != nil {
+			t.Fatalf("validate(...) returned error: %v", err)
+		}
+		return findings
+	}
+
+	want := judge(nil)
+	if got := judge(startIn(nil)); !reflect.DeepEqual(got, want) {
+		t.Errorf("findings through a tent = %+v; want those outside, %+v", got, want)
+	}
+	// A package that does not compile leaves its importers their types, as outside.
+	broken := copyGlyphChainFixture(t)
+	applyEdits(t, broken, wholeFiles(map[string]string{"callees/broken.go": "package callees\n\nvar broken int = \"text\"\n"}))
+	subjects := []coverageSubject{{name: "Target", dir: "callees", importPath: "example.com/glyphchain/callees"}}
+	load := func(tent func() (*tentrun.Tent, error)) []any {
+		loader := goListLoader{timeout: time.Minute, tent: tent}
+		checked, typed, unresolved, err := loadTypedReferences(plan, broken, subjects, []string{"callers/callers.go"}, loader)
+		if err != nil {
+			t.Fatalf("loadTypedReferences(...) returned error: %v", err)
+		}
+		return []any{checked, typed, unresolved}
+	}
+	if got, outside := load(startIn(nil)), load(nil); !reflect.DeepEqual(got, outside) {
+		t.Errorf("references through a tent over a broken package = %v; want those outside, %v", got, outside)
+	}
+
+	refused := judge(startIn(errors.New("the camp is down")))
+	if !slices.ContainsFunc(refused, func(f Finding) bool {
+		return f.Check == scanOnlyCheck && strings.Contains(f.Detail, "the camp is down")
+	}) {
+		t.Errorf("findings with no tent = %+v; want a %s finding naming why none started", refused, scanOnlyCheck)
+	}
 }
 
 // checkShapeRowLegs runs each shape row's Create, Rename and Delete legs.
@@ -748,7 +807,7 @@ func checkTypedCallerCoverage(t *testing.T) {
 				return index{matcher: fabricengine.NewReferenceRule(), loader: goListLoader{timeout: time.Minute}}.ValidateFormat(plan, root, nil)
 			},
 			slotted: func(plan *planparser.Plan, root string, pool *gateslot.Pool, waitDir string) ([]Finding, error) {
-				return NewSlottedIndex(fabricengine.NewReferenceRule(), pool, waitDir, nil).ValidateFormat(plan, root, nil)
+				return NewSlottedIndex(fabricengine.NewReferenceRule(), pool, waitDir, nil, nil).ValidateFormat(plan, root, nil)
 			},
 		},
 		{
@@ -757,7 +816,7 @@ func checkTypedCallerCoverage(t *testing.T) {
 				return validate(plan, root, goListLoader{timeout: time.Minute})
 			},
 			slotted: func(plan *planparser.Plan, root string, pool *gateslot.Pool, waitDir string) ([]Finding, error) {
-				return NewSlottedIndex(nil, pool, waitDir, nil).Validate(plan, root)
+				return NewSlottedIndex(nil, pool, waitDir, nil, nil).Validate(plan, root)
 			},
 		},
 	}
@@ -839,15 +898,15 @@ func checkTypedCallerCoverage(t *testing.T) {
 			Dir:    t.TempDir(),
 			Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1, Tier0Parallel: 3}, nil },
 		}
-		env, err := goListLoader{timeout: time.Minute, slots: pool}.loadEnv(nil)
+		env, err := goListLoader{timeout: time.Minute, slots: pool}.loadEnv(os.Environ(), nil)
 		if err != nil {
-			t.Fatalf("loadEnv(nil) returned error: %v", err)
+			t.Fatalf("loadEnv(...) returned error: %v", err)
 		}
 		if want := "GOFLAGS=-count=1 -mod=readonly -p=3 -trimpath"; !slices.Contains(env, want) {
-			t.Errorf("loadEnv(nil) holds no %q; want -mod=readonly between the cache-off flag and the appended flags", want)
+			t.Errorf("loadEnv(...) holds no %q; want -mod=readonly between the cache-off flag and the appended flags", want)
 		}
 		if !slices.Contains(env, "GOPROXY=off") {
-			t.Error("loadEnv(nil) holds no GOPROXY=off; want the load offline")
+			t.Error("loadEnv(...) holds no GOPROXY=off; want the load offline")
 		}
 	})
 }

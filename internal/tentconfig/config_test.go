@@ -28,10 +28,11 @@ func TestLoadConfig_ReadsTheSwitchesAndRefusesInvalidOnes(t *testing.T) {
 		// wantInvalid is the full name of the key a refusal names, empty for a file that loads.
 		wantInvalid string
 	}{
-		{name: "NoFileStartsNothingInATent", want: Config{Agents: []agentconfig.Role{}}},
-		{name: "Gates", hub: "gates: true\n", want: Config{Gates: true, Agents: []agentconfig.Role{}}},
-		{name: "KindsOfAgent", hub: "agents: [burler, pr-reviewer]\n", want: Config{Agents: []agentconfig.Role{agentconfig.RoleBurler, agentconfig.RolePRReviewer}}},
+		{name: "NoFileStartsNothingInATent", want: Config{Agents: []agentconfig.Role{}, OutsideTiers: []string{}}},
+		{name: "Gates", hub: "gates: true\noutside_tiers: [tier6, tier10]\n", want: Config{Gates: true, Agents: []agentconfig.Role{}, OutsideTiers: []string{"tier6", "tier10"}}},
+		{name: "KindsOfAgent", hub: "agents: [burler, pr-reviewer]\n", want: Config{Agents: []agentconfig.Role{agentconfig.RoleBurler, agentconfig.RolePRReviewer}, OutsideTiers: []string{}}},
 		{name: "AnUnknownKind", hub: "agents: [burler, reviewer]\n", wantInvalid: `"tent.agents"`},
+		{name: "ATierByItsNumber", hub: "outside_tiers: [6]\n", wantInvalid: `"tent.outside_tiers"`},
 		{name: "AgentsOnInPlaceOfAList", hub: "agents: true\n", wantInvalid: "tent config"},
 	}
 	for _, tt := range tests {

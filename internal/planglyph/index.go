@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
@@ -31,17 +32,19 @@ var (
 // A slot not held within the bound leaves caller-uncovered to the import-path scan, as a failed load does,
 // and the validation then holds an informational reference-scan-only finding.
 // A nil slots loads without a slot.
+// tent returns where the type load compiles, and is called once per load; its error fails the load.
+// A nil tent, or a nil Tent from it, compiles outside every tent.
 // progress receives the name of each stage of the plan gates as it starts; nil drops them.
-func NewSlottedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string, progress planindex.Progress) planindex.Index {
-	return NewQueuedIndex(matcher, slots, waitDir, nil, progress)
+func NewSlottedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string, tent func() (*tentrun.Tent, error), progress planindex.Progress) planindex.Index {
+	return NewQueuedIndex(matcher, slots, waitDir, nil, tent, progress)
 }
 
 // NewQueuedIndex returns the index NewSlottedIndex returns, with the slot wait bounded by what slotWait returns.
 // slotWait is called once per type load that waits for a slot, and never when slots is nil.
 // It returns a duration above zero.
 // A nil slotWait bounds the wait as NewSlottedIndex does.
-func NewQueuedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string, slotWait func() time.Duration, progress planindex.Progress) planindex.Index {
-	loader := goListLoader{timeout: typesLoadTimeout, slots: slots, waitDir: waitDir, slotWait: slotWait, progress: progress}
+func NewQueuedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string, slotWait func() time.Duration, tent func() (*tentrun.Tent, error), progress planindex.Progress) planindex.Index {
+	loader := goListLoader{timeout: typesLoadTimeout, tent: tent, slots: slots, waitDir: waitDir, slotWait: slotWait, progress: progress}
 	return index{matcher: matcher, loader: loader, progress: progress}
 }
 

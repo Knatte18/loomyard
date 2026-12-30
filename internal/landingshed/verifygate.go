@@ -708,6 +708,8 @@ func gateHaltKind(result verifytree.Result) HaltKind {
 		return HaltMissingToolchain
 	case gateslot.CauseFarmLack:
 		return HaltFarmLack
+	case gateslot.CauseTentRefused:
+		return HaltTentRefused
 	}
 	if result.Verdict() == verifytree.VerdictBudgetOnly {
 		return HaltBudgetOnly

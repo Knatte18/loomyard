@@ -54,7 +54,7 @@ func TestValidatePlanCmd_NamesItsStagesOnStderrPastTheQuietPeriod(t *testing.T) 
 			t.Parallel()
 			c := planFixture(t, t.TempDir(), t.TempDir(), true)
 			c.progress = &stageReporter{quiet: tt.quiet, repeat: time.Hour, now: func() time.Time { return frozen }}
-			c.env.PlanIndex = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", c.progress.report)
+			c.env.PlanIndex = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, c.progress.report)
 
 			cmd := c.validatePlanCmd()
 			var out, stderr bytes.Buffer

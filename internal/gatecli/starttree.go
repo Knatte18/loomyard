@@ -49,7 +49,7 @@ func (s startTree) lymStamp() string {
 func lymBuild(run tierRun, request testRequest) gaterun.LymBuild {
 	build := gaterun.LymBuild{
 		GoBinary: request.goBinary, Root: request.root, Parallel: run.tier.Parallel, StoreDir: request.prebuiltStore,
-		PipeWait: request.pipeWaitDelay, Flags: request.lymBuildFlags, Stamp: request.lymStamp,
+		PipeWait: request.pipeWaitDelay, Flags: request.lymBuildFlags, Stamp: request.lymStamp, Tent: request.tents.of(run.number),
 	}
 	if len(build.Flags) > 0 {
 		// A stamped build is reused by the files on disk, and an -overlay flag makes go build read others.

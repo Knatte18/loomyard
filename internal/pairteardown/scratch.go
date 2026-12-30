@@ -1,4 +1,5 @@
-// scratch.go removes the temporary directories that the ended agent sessions of a removed pair left.
+// scratch.go removes what a removed pair left outside its worktrees:
+// the temporary directories of its ended agent sessions and the folder its tents handed files through.
 
 package pairteardown
 
@@ -6,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -39,6 +41,15 @@ func (t *Teardown) endedScratchDirs(slug string) []string {
 	}
 	slices.Sort(found)
 	return slices.Compact(found)
+}
+
+// dropTentFiles removes the folder through which the tents of the removed pair slug handed files over.
+// A failure is only logged.
+func (t *Teardown) dropTentFiles(slug string) {
+	dir := fabriclayout.TentFilesDir(t.prime.HubPath, slug)
+	if err := lymtemp.RemoveTree(dir); err != nil {
+		logger.Warn("pairteardown: could not remove the folder of the pair's tents", "slug", slug, "dir", dir, "error", err)
+	}
 }
 
 // removeScratchDirs removes dirs, the temporary directories of the removed pair slug's ended sessions.

@@ -25,7 +25,8 @@ func Command() *cobra.Command {
 		Short: "how the tents of the hub stand",
 		Long: `tent shows how the tents of the hub stand. A tent is where tenter, a program of
 its own, runs another program so that it sees only what a policy opens.
-No gate and no agent starts in a tent yet. Linux only.`,
+With tent.gates on, the tests, builds and verify lines that lym runs start in one.
+No agent starts in a tent yet. Linux only.`,
 		RunE: clihelp.GroupRunE,
 	}
 	tent.AddCommand(statusCmd())
@@ -71,7 +72,7 @@ Example:
 			}
 			status := tentengine.ReadStatus(ctx, hubgeom.TentGeometry(location.HubPath))
 			clihelp.SetExit(ctx, output.Ok(out, map[string]any{
-				"switches": map[string]any{tentconfig.GatesKey: switches.Gates, tentconfig.AgentsKey: switches.Agents},
+				"switches": map[string]any{tentconfig.GatesKey: switches.Gates, tentconfig.AgentsKey: switches.Agents, tentconfig.OutsideTiersKey: switches.OutsideTiers},
 				"camp":     status.Camp,
 				"waiting":  status.Waiting,
 				"problems": status.Problems,

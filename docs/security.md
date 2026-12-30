@@ -77,8 +77,9 @@ Its agents are trusted to mean well and expected to make mistakes.
 ## What it does not defend against
 
 - **An agent that works against the user.**
-  Since the tent around sessions was removed (`60beb0e38`), an agent and whatever it builds or runs has the user's own rights:
+  Since the tent around sessions was removed (`60beb0e38`), an agent and whatever it runs itself has the user's own rights:
   files, logins and network.
+  What lym runs of an agent's code is confined only while `tent.gates` is on.
   The shell guards read the text of a command and are guardrails, not a barrier (`internal/shellguard/doc.go`).
   The checks that ask which session is calling stop a mistake, not a determined agent.
 - **Another process of the same user**, for the same reason.
@@ -89,11 +90,13 @@ Its agents are trusted to mean well and expected to make mistakes.
 
 The operator has accepted these.
 
-- **Agents and what they build run with the user's own rights, for now.**
+- **Agents run with the user's own rights, for now, and so does what they build while `tent.gates` is off.**
   Source: the board project `goal-driven-projects`, in the design the operator decided on 2026-12-25 and 2026-12-26.
-  It expects a separate confinement tool, tenter, to come in later.
-  lym can keep a tenter camp up for a hub and build a start in one (`internal/tentengine`),
-  but no gate and no agent starts in a tent yet, whatever the `tent` module holds.
+  No agent starts in a tent yet, whatever `tent.agents` holds.
+  With `tent.gates` on, the tests, builds, formatters and verify lines that lym starts on this machine run in tents
+  ([Running gates in tents](guides/gates-in-tents.md)).
+  The tiers that `tent.outside_tiers` names still run with the user's rights.
+  So does each start that `cmd/lym/tentstart_test.go` lists with its reason.
 
 The source of each of the following is the operator's decision of 2026-12-26 on the board note
 `accept-open-security-risks`.
@@ -129,7 +132,7 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
   The hub's orch can widen which hubs are trusted and change the commands lym runs,
   such as with `creel.trusted_hubs`, `landing.deploy` and the gate's commands.
 - **A hostile dependency.**
-  On the user's own machine a build or test runs it with the user's rights.
+  On the user's own machine a build or test runs it with the user's rights, unless it runs in a tent.
 - **Trusted providers.**
   GitHub, Slack, Tailscale and the model's provider are trusted.
 - **Script in a dev-mode hub view.**

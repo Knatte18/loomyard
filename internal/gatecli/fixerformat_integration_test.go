@@ -42,7 +42,7 @@ func TestFormatFixerEdits_KeepsTheCardsWorkUncommitted(t *testing.T) {
 	}
 	plankit.WriteTree(t, root, map[string]string{"new/card.go": unformatted})
 
-	if !formatFixerEdits(context.Background(), root, t.TempDir(), before, treeIdentityAt(root)) {
+	if !formatFixerEdits(context.Background(), nil, root, t.TempDir(), before, treeIdentityAt(root)) {
 		t.Error("formatFixerEdits() = false; want true for rewritten files")
 	}
 
@@ -59,7 +59,7 @@ func TestFormatFixerEdits_KeepsTheCardsWorkUncommitted(t *testing.T) {
 	if !slices.Equal(after.Dirty, before.Dirty) {
 		t.Errorf("dirty paths = %q; want the card's own work alone, %q", after.Dirty, before.Dirty)
 	}
-	if formatFixerEdits(context.Background(), root, t.TempDir(), before, after) {
+	if formatFixerEdits(context.Background(), nil, root, t.TempDir(), before, after) {
 		t.Error("formatFixerEdits() over formatted files = true; want false")
 	}
 }

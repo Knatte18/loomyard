@@ -898,7 +898,7 @@ func TestPlanGateFindings(t *testing.T) {
 			if tt.unreadable {
 				plankit.WriteTree(t, anchor, map[string]string{"_lym/plan/00-overview.md/inside": ""})
 			}
-			index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+			index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil)
 
 			findings, err := PlanGateFindings(anchor, worktree, index, PlanContext{SkipAheadSnapshots: true})
 

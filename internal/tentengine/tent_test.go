@@ -1,10 +1,13 @@
 // tent_test.go pins which camp is a hub's, the command line of a start and what a camp inherits.
+// It also pins which packs a gate's tent lacks.
 // It runs no tenter.
 
 package tentengine
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -77,5 +80,34 @@ func TestTheStartOfATentIsBuiltFromWhatTenterLists(t *testing.T) {
 	env := campEnv([]string{"HOME=/home/user", "LYM_STRAND_NAME=ly:orch", "TMUX=/tmp/s,1,0", "TMUX_PANE=%1", "CLAUDECODE=1", "TENTER_CONFIG_DIR=/x"})
 	if want := []string{"HOME=/home/user"}; !slices.Equal(env, want) {
 		t.Errorf("campEnv() = %q; want %q", env, want)
+	}
+
+	hub := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(hub, policyDirName, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(policyFileName, "path: ..\nwrite: [.]\npacks: [go, claude, dotnet, lym, deploy]\n")
+	write("packs/go.yaml", "commands: [go]\n")
+	write("packs/deploy.yaml", "outside:\n  deploy: /usr/bin/deploy\n")
+	without, err := PacksNoGateGets(Geometry{HubPath: hub}, []string{"claude"})
+	if want := []string{"claude", "lym", "deploy"}; err != nil || !slices.Equal(without, want) {
+		t.Errorf("PacksNoGateGets() = %q, %v; want %q, nil", without, err, want)
+	}
+	write(policyFileName, "path: ..\npacks: [go]\noutside:\n  deploy: /usr/bin/deploy\n")
+	if without, err := PacksNoGateGets(Geometry{HubPath: hub}, nil); err == nil {
+		t.Errorf("PacksNoGateGets() of a policy with a door = %q, nil; want an error", without)
+	}
+	// Every tent has the default pack, so a door in it counts though the policy does not list it.
+	write(policyFileName, "path: ..\npacks: [go]\n")
+	write("packs/default.yaml", "outside:\n  deploy: /usr/bin/deploy\n")
+	if without, err := PacksNoGateGets(Geometry{HubPath: hub}, nil); err == nil {
+		t.Errorf("PacksNoGateGets() of a default pack with a door = %q, nil; want an error", without)
 	}
 }

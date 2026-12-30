@@ -112,6 +112,13 @@ func AdoptScratchDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.AdoptDirName)
 }
 
+// TentFilesDir returns the folder of the files that pass into and out of the tents of one worktree.
+// worktree is that worktree's name.
+// It is `.lym/tent/gates/<worktree>` in the Bolt checkout.
+func TentFilesDir(hub, worktree string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.TentDirName, lymdirs.TentGatesDirName, worktree)
+}
+
 // ClaudeAccountsDir returns the directory that holds the Claude account file.
 // It is `.lym/claude` in the Bolt checkout, a cache a fresh machine starts without.
 func ClaudeAccountsDir(hub string) string {

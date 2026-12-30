@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/pythonimpact"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 	"github.com/Knatte18/loomyard/internal/typescriptimpact"
 )
 
@@ -42,10 +43,10 @@ type scopeKind struct {
 	// tier0 under --tier0-base, and each tier that sets diff_only.
 	narrowsAllForm bool
 	// diffShare returns the share of the tiers that run in dir, from the diff from base to the working tree;
-	// it passes over the files rules names;
+	// it passes over the files rules names, and a program it runs over the worktree's build config runs in tent;
 	// a --gate key of scope all narrows each gate.tiers.<tier>.diff_only tier through it;
 	// nil for a kind that derives no such share.
-	diffShare func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error)
+	diffShare func(ctx context.Context, cfg gateslot.Config, tent *tentrun.Tent, root, dir, base string, rules impactset.PathRules) (derivedShare, error)
 	// wholeAcrossProjects means a change that diffShare finds in several test projects counts as one to a shared type.
 	// That narrowing then keeps its tiers whole.
 	wholeAcrossProjects bool
@@ -54,9 +55,10 @@ type scopeKind struct {
 	oneTargetPerInvocation bool
 	// ownerTargets returns the words that select, for the language's test command, what owns the explicit targets of a call.
 	// The targets are typed from runDir, an absolute directory of the worktree at root.
+	// A program it runs over the worktree's build config runs in tent.
 	// It returns an error that refuses the call when nothing owns one of them.
 	// It is nil for a kind whose test command reads a path itself.
-	ownerTargets func(ctx context.Context, root, runDir string, targets []string) ([]string, error)
+	ownerTargets func(ctx context.Context, tent *tentrun.Tent, root, runDir string, targets []string) ([]string, error)
 	// guardsRefusalIsConfig means a refusal of --guards is one of the hub's config.
 	// It is set for a kind that derives no targets of its own.
 	guardsRefusalIsConfig bool
@@ -95,14 +97,14 @@ func importScopeKind(derivations importDerivations, tests testPlaces) scopeKind 
 }
 
 // dirShares are a scope kind's derivations of the share of the tiers that run in one directory.
-// Both pass over the files rules names.
+// Both pass over the files rules names, and run in tent a program that reads the worktree's build config.
 type dirShares struct {
 	// noun names in an error what the shares select, such as "crates".
 	noun string
 	// cards derives the share from the seeds of a plan's cards.
-	cards func(ctx context.Context, cfg gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error)
+	cards func(ctx context.Context, cfg gateslot.Config, tent *tentrun.Tent, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error)
 	// diff derives the share from the diff from base to the working tree.
-	diff func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error)
+	diff func(ctx context.Context, cfg gateslot.Config, tent *tentrun.Tent, root, dir, base string, rules impactset.PathRules) (derivedShare, error)
 }
 
 // derive returns the scope of a computed, --base or --card call.
@@ -124,12 +126,12 @@ func (s dirShares) derive(ctx context.Context, call scopeCall) (scope, error) {
 	}
 	if call.form != scopeCard {
 		return diffScopeByDir(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-			return s.diff(ctx, call.cfg, call.root, dir, base, rulesOf(dir))
+			return s.diff(ctx, call.cfg, call.request.tents.tent, call.root, dir, base, rulesOf(dir))
 		})
 	}
 	shares := map[int]tierScope{}
 	for _, group := range groupByDir(call.cfg, hubKeptTiers(call.cfg, call.request)) {
-		derived, err := s.cards(ctx, call.cfg, call.root, group.dir, seeds, rulesOf(group.dir))
+		derived, err := s.cards(ctx, call.cfg, call.request.tents.tent, call.root, group.dir, seeds, rulesOf(group.dir))
 		if err != nil {
 			return scope{}, fmt.Errorf("gate test: cannot derive the %s of the cards: %w; way forward: re-run the same command", s.noun, err)
 		}

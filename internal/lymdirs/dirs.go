@@ -50,6 +50,11 @@ const HibernateDirName = "hibernate"
 // TentDirName is the directory under the hub's board-level `.lym` that holds the lock and the log of a camp's start.
 const TentDirName = "tent"
 
+// TentGatesDirName is the directory under TentDirName with one folder per worktree.
+// Each holds the files that lym and the programs in that worktree's tents hand each other.
+// No tent can write the directory itself, so no program replaces such a folder.
+const TentGatesDirName = "gates"
+
 // CreelDirName is the directory under the hub's board-level `.lym` that holds creel's journal and the daemon lock.
 const CreelDirName = "creel"
 

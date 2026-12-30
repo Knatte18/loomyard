@@ -415,6 +415,9 @@ Both halt Stuck on a dirty tree.
 
 The per-card **`**Verify:**`** field is the rare escape hatch for a check no gate expresses.
 Examples are a CLI smoke test or a targeted higher-tier scenario.
+With `tent.gates` on, a line of `lym gate test`, `red-first` and `card-verify` calls alone, joined by `&&`,
+with no `-C`, `--dir`, comment or shell expansion, runs outside every tent,
+and any other line runs in one tent, which holds no `lym` and only the programs the hub's policy opens.
 A `**Verify:**` line that tests is one `lym gate test --wait` call with a gate key or a tier list and a scope form.
 An example is `lym gate test --wait --tier 1 --card <card id>`.
 It is never a raw test command or a target list.

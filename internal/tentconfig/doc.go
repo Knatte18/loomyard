@@ -2,9 +2,14 @@
 //
 // `tent.gates` is on or off, and `tent.agents` lists the kinds of agent, by their role in agents.yaml.
 // Both are off in the template, and nothing starts in a tent while they are.
-// No start reads either key yet: a gate and an agent start outside a tent whatever they hold.
+// No start reads `tent.agents` yet: an agent starts outside a tent whatever it holds.
 //
-// Both keys are classified guard, so only the hub's own file holds them, and the hub view shows them and never sets them.
+// `tent.gates` puts everything lym runs of what an agent can write in a tent:
+// the tiers and builds of a gate, a plan's verify lines, a drift capture, the formatters and a plan check's Go type load.
+// `tent.outside_tiers` names the tiers that cannot run there, such as one that needs the user bus or tenter itself.
+// Such a tier runs as it does with the switch off, and so does a build that runs for it.
+//
+// Every key is classified guard, so only the hub's own file holds them, and the hub view shows them and never sets them.
 // The config verbs refuse every agent session a write of the module.
 //
 // Windows has no tents, so a file with a switch on does not load there.

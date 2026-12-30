@@ -1387,7 +1387,7 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 			findings, err := ValidateFormat(plan, root)
 			if tc.unusableGate {
 				waitDir := t.TempDir()
-				findings, err = NewSlottedIndex(fabricengine.NewReferenceRule(), unusableGatePool(t), waitDir, nil).ValidateFormat(plan, root, nil)
+				findings, err = NewSlottedIndex(fabricengine.NewReferenceRule(), unusableGatePool(t), waitDir, nil, nil).ValidateFormat(plan, root, nil)
 				if waits, readErr := gateslot.ReadWaits(waitDir); readErr != nil || len(waits) != 0 {
 					t.Errorf("ReadWaits after the failed acquire = (%+v, %v); want no records", waits, readErr)
 				}

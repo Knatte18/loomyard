@@ -21,7 +21,7 @@ var planVerifySites = []string{
 	"internal/weaverengine/verify.go",
 }
 
-// verifyRunAllowed names the files outside internal/verifytree that may call verifyrun.Run, each with its reason.
+// verifyRunAllowed gives the reason of each file outside internal/verifytree that may call verifyrun.Run or RunIn.
 var verifyRunAllowed = map[string]string{
 	"internal/cardverify/runner.go":          "reruns a card's own **Verify:** command, which is not a plan-verify site",
 	"internal/battencli/land.go":             "runs the landing config's deploy command in the prime after a pull and the Command rows' commands, neither of which verifies a tree",
@@ -91,19 +91,19 @@ func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 	t.Parallel()
 	allowedSeen := map[string]bool{}
 	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
-		if strings.HasPrefix(f.Rel, "internal/verifytree/") || !callsAny(f.Data, "verifyrun.Run(") {
+		if strings.HasPrefix(f.Rel, "internal/verifytree/") || !callsAny(f.Data, "verifyrun.Run(") && !callsAny(f.Data, "verifyrun.RunIn(") {
 			return
 		}
 		if _, ok := verifyRunAllowed[f.Rel]; ok {
 			allowedSeen[f.Rel] = true
 			return
 		}
-		t.Errorf("`PATTERN-gate-slot` violated: %s calls verifyrun.Run; a plan verify goes through verifytree.Verify", f.Rel)
+		t.Errorf("`PATTERN-gate-slot` violated: %s calls verifyrun.Run or RunIn; a plan verify goes through verifytree.Verify", f.Rel)
 	})
 	scankit.RequireFloor(t, scanned, 20, "verified-tree verifyrun scan")
 	for rel := range verifyRunAllowed {
 		if !allowedSeen[rel] {
-			t.Errorf("verifyRunAllowed names %s, which no longer calls verifyrun.Run; drop the entry", rel)
+			t.Errorf("verifyRunAllowed names %s, which no longer calls verifyrun.Run or RunIn; drop the entry", rel)
 		}
 	}
 }

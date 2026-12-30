@@ -94,14 +94,14 @@ and Finalize's reruns and tier0 narrowing in `internal/landingshed`'s.
   and never for a key whose `gate.gates.<key>.reuse` is false.
 - The failed-tests rerun from `gateslot.FailedTestsCall` is the one call a site spells with tiers and targets.
 
-A direct `verifyrun.Run` caller is no verify site and tells no hold;
+A direct `verifyrun.Run` or `verifyrun.RunIn` caller is no verify site and tells no hold;
 `verifyRunAllowed` in `cmd/lym/verifiedtree_test.go` names each with its reason.
 
 #### Enforcement
 
 `cmd/lym/verifiedtree_test.go`, a tripwire rather than a completeness proof.
 Each file in `planVerifySites` names `verifytree.Verify` and a `Hold` and a `GateConfig` it passes;
-outside `internal/verifytree`, only the files `verifyRunAllowed` names call `verifyrun.Run`;
+outside `internal/verifytree`, only the files `verifyRunAllowed` names call `verifyrun.Run` or `verifyrun.RunIn`;
 and no production file names the retired `verify-pending` marker.
 
 ## Gate fixer

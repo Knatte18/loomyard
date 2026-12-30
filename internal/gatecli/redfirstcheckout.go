@@ -25,8 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // maxIgnoredNamed is how many ignored paths a message lists before it only counts the rest.
@@ -73,7 +73,7 @@ type baseCheckout struct {
 // Every other file has the base's text.
 // refusal is why no checkout was made, or "" when one was; a refused call leaves no directory.
 func (c checkoutRedFirstCall) checkOutBase(keepsText func(rel string) bool) (base baseCheckout, refusal string) {
-	dir, err := lymtemp.MkdirTemp("red-first-")
+	dir, err := c.tent.MkdirTemp("red-first-")
 	if err != nil {
 		return baseCheckout{}, fmt.Sprintf("cannot make the checkout directory: %v; way forward: re-run the same command", err)
 	}
@@ -459,7 +459,7 @@ func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Wri
 	buildKeyName := build.KeyName()
 	noPackages := fmt.Sprintf("so the base's checkout has no %s %s to link", language.packagesAbout, language.packagesDir)
 	end := worktreeBuild{
-		location: c.location, root: c.root, cfg: c.cfg, step: build, hubEnv: c.hubEnv,
+		location: c.location, root: c.root, cfg: c.cfg, step: build, hubEnv: c.hubEnv, tent: c.tent,
 		site: redFirstVerb + " build", gate: c.request.gate,
 		timeoutUnit: c.request.run.timeoutUnit, pipeWaitDelay: c.request.run.pipeWaitDelay, niceness: c.request.run.niceness,
 	}.run(ctx, stderr)
@@ -468,6 +468,9 @@ func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Wri
 		return fmt.Sprintf("cannot hold a gate slot for %s: %v, %s; way forward: re-run the same command", buildKeyName, end.slotErr, noPackages)
 	case ctx.Err() != nil:
 		return redFirstCancelled(1).reason
+	case tentrun.IsRefusal(end.runErr):
+		printLine(stderr, gateslot.Unjudged{Cause: gateslot.CauseTentRefused, Named: buildKeyName + " (not run)"}.Line())
+		return fmt.Sprintf("%s did not run in the worktree, %s: %v", buildKeyName, noPackages, end.runErr)
 	case errors.Is(end.runErr, proc.ErrMemoryCap):
 		return fmt.Sprintf("the build in %s did not start in a scope of its own: %v, %s; "+
 			"way forward: run from a session that reaches the systemd user manager, which must hand the memory controller to its scopes, then re-run the same command",

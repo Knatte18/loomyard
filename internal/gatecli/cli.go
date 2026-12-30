@@ -355,6 +355,8 @@ type testRequest struct {
 
 	// hubEnv is the hub's env.yaml variables.
 	hubEnv envconfig.Config
+	// tents says which tier runs of the call run in a tent.
+	tents gateTents
 	// sessionEnv is the environment of the session that started the call.
 	sessionEnv []string
 	// machineZone names this machine's time zone, which a farm run of a call without TZ gets; empty when it is not known.

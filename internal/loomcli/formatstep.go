@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
@@ -27,24 +28,34 @@ const importBuildSite = "unused imports build"
 // A gate's pass carries over to each tree the step makes without changing a string literal.
 // It removes unused imports only while the hub's `gate.unused_imports.remove` is true,
 // and it formats nothing while the hub's `gate.format` is false.
+// Its programs run in the worktree's gate tent while the hub's `tent.gates` is true.
 func formatStepOf(location *lymcwd.Location) func(ctx context.Context, base string) ([]string, error) {
 	gateDir := gateslot.WaitDir(location.AnchorPath())
-	formatting := sourceformat.Step{
-		Root:      location.WorktreePath(),
-		GateDir:   gateDir,
-		Languages: langtable.Shipped(),
-	}
 	format := func(ctx context.Context, base string) ([]string, error) {
-		report, err := formatting.Run(ctx, base)
+		tent, err := hubgeom.GateTent(location)
+		if err != nil {
+			return nil, err
+		}
+		report, err := sourceformat.Step{
+			Root:      location.WorktreePath(),
+			GateDir:   gateDir,
+			Languages: langtable.Shipped(),
+			Tent:      tent,
+		}.Run(ctx, base)
 		return report.Notes, err
 	}
 	removeImports := func(ctx context.Context, cfg gateslot.Config, base string) ([]string, error) {
+		tent, err := hubgeom.GateTent(location)
+		if err != nil {
+			return nil, err
+		}
 		// Two steps of one command are told apart by dir, so each takes its default dir before they are compared.
 		cfg = cfg.WithDefaultDir(location.AnchorRel)
 		return unusedimports.Step{
 			Root:      location.WorktreePath(),
 			GateDir:   gateDir,
 			Languages: langtable.Shipped(),
+			Tent:      tent,
 			Leave:     cfg.UnusedImports.Leaves,
 			Builds:    cfg.LanguageBuilds,
 			Build: func(ctx context.Context, step gateslot.BuildStep, out io.Writer) error {

@@ -5,6 +5,7 @@ package tentconfig
 import (
 	_ "embed"
 	"fmt"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -30,7 +31,12 @@ const (
 	GatesKey = "gates"
 	// AgentsKey is the list of the kinds of agent.
 	AgentsKey = "agents"
+	// OutsideTiersKey is the list of the tiers that run outside a tent.
+	OutsideTiersKey = "outside_tiers"
 )
+
+// tierNames is the grammar of a tier's name.
+var tierNames = regexp.MustCompile(`^tier(0|[1-9][0-9]*)$`)
 
 // Config is the resolved tent.yaml; its zero value starts nothing in a tent.
 type Config struct {
@@ -38,6 +44,8 @@ type Config struct {
 	Gates bool `yaml:"gates"`
 	// Agents are the kinds of agent that start in a tent.
 	Agents []agentconfig.Role `yaml:"agents"`
+	// OutsideTiers names the tiers that run outside a tent whatever Gates says, such as "tier7".
+	OutsideTiers []string `yaml:"outside_tiers"`
 }
 
 // On reports whether anything is to start in a tent.
@@ -53,15 +61,17 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		HubWide:  true,
 		Categories: map[string]configengine.Category{
-			GatesKey:  configengine.CategoryGuard,
-			AgentsKey: configengine.CategoryGuard,
+			GatesKey:        configengine.CategoryGuard,
+			AgentsKey:       configengine.CategoryGuard,
+			OutsideTiersKey: configengine.CategoryGuard,
 		},
 	}
 }
 
 // LoadConfig loads the tent module's hub-wide configuration under dirs.
 // A hub whose base file is absent resolves the template, which starts nothing in a tent.
-// A kind of agent that is no role lym starts gives an error marked configengine.ErrInvalid, as does a switch on Windows.
+// A kind of agent that is no role lym starts gives an error marked configengine.ErrInvalid.
+// So does a word that is no tier's name, and a switch on Windows.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -77,7 +87,8 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	return cfg, nil
 }
 
-// check refuses a kind of agent that is no role lym starts, and any switch that is on where goos is Windows.
+// check refuses a kind of agent that is no role lym starts and an outside tier that is no tier's name.
+// It also refuses any switch that is on where goos is Windows.
 func (c Config) check(goos string) error {
 	roles := agentconfig.Roles()
 	for _, kind := range c.Agents {
@@ -88,6 +99,12 @@ func (c Config) check(goos string) error {
 			}
 			return fmt.Errorf("config key %q names %q, which is no kind of agent lym starts; way forward: the operator uses one of %s, with `lym config %s` from the prime",
 				configengine.KeyName(ModuleName, AgentsKey), kind, strings.Join(names, ", "), ModuleName)
+		}
+	}
+	for _, tier := range c.OutsideTiers {
+		if !tierNames.MatchString(tier) {
+			return fmt.Errorf("config key %q names %q, which is no tier's name; way forward: the operator writes each tier as gate.tiers names it, such as tier7, with `lym config %s` from the prime",
+				configengine.KeyName(ModuleName, OutsideTiersKey), tier, ModuleName)
 		}
 	}
 	if goos == "windows" && c.On() {

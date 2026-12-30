@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/pacedwait"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // CaptureHaltPrefix opens every Drift-Baseline Stuck reason on a failed or refused capture.
@@ -32,6 +33,8 @@ type CaptureRequest struct {
 	AnchorDir string
 	// Step is the declared capture command.
 	Step CommandStep
+	// Tent is where the command runs; nil runs it outside a tent.
+	Tent *tentrun.Tent
 	// Pool is the gate-slot pool the capture takes one slot of.
 	Pool *gateslot.Pool
 	// WaitDir is where the capture's wait record is written while it waits for a slot.
@@ -85,6 +88,7 @@ func RunCapture(ctx context.Context, req CaptureRequest) (CaptureRecord, error) 
 		AnchorDir:     req.AnchorDir,
 		Name:          stepCapture,
 		Step:          req.Step,
+		Tent:          req.Tent,
 		Pool:          req.Pool,
 		WaitDir:       req.WaitDir,
 		InheritedSlot: req.InheritedSlot,
@@ -325,6 +329,7 @@ func CaptureCurrent(ctx context.Context, req CaptureRequest) (CurrentCapture, er
 		AnchorDir:     req.AnchorDir,
 		Name:          stepCapture,
 		Step:          req.Step,
+		Tent:          req.Tent,
 		Pool:          req.Pool,
 		WaitDir:       req.WaitDir,
 		InheritedSlot: req.InheritedSlot,

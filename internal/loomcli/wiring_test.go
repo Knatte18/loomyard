@@ -254,12 +254,17 @@ func TestWire_DefaultConfig(t *testing.T) {
 		}
 
 		// The same value must also sit verbatim in c.env.WeaverDeps.
-		// A func field cannot be compared, so the reader is checked for presence, then cleared from the copies compared.
+		// Funcs cannot be compared.
+		// The reader and the index, which holds one, are checked for presence and then cleared from the copies compared.
 		envGeom, runGeom := c.env.WeaverDeps.Geom, deps.Geom
 		if envGeom.GateConfig == nil || runGeom.GateConfig == nil {
 			t.Error("a weaver geometry carries no GateConfig reader; want hubgeom.WeaverGeometry's")
 		}
 		envGeom.GateConfig, runGeom.GateConfig = nil, nil
+		if envGeom.Index == nil || runGeom.Index == nil {
+			t.Error("a weaver geometry carries no code index; want the run's")
+		}
+		envGeom.Index, runGeom.Index = nil, nil
 		if !reflect.DeepEqual(envGeom, runGeom) {
 			t.Error("c.env.WeaverDeps is not the same value stored in c.runDeps")
 		}

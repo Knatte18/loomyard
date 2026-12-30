@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/tentrun"
 )
 
 // Scope is the crates a tier narrowed to a change runs.
@@ -44,8 +45,9 @@ func (s Scope) Targets() []string {
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
 // dir is the tier's directory, relative to worktree, and row the tier's language row.
 // rules tells which changed files do not count; a foreign file that a member owns still counts for that member.
+// cargo runs in tent, or outside for a nil one.
 // A fallback is the Whole Scope with its reason and is no error.
-func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.Row, rules impactset.PathRules) (Scope, error) {
+func DeriveDiff(ctx context.Context, tent *tentrun.Tent, worktree, dir, base string, row langtable.Row, rules impactset.PathRules) (Scope, error) {
 	diff, fallback, err := impactset.DiffFrom(ctx, worktree, base)
 	if err != nil {
 		return Scope{}, err
@@ -53,15 +55,16 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 	if fallback != "" {
 		return wholeScope(fallback), nil
 	}
-	return deriveFromWorkspace(ctx, worktree, dir, diff.Changed, row, rules)
+	return deriveFromWorkspace(ctx, tent, worktree, dir, diff.Changed, row, rules)
 }
 
 // DeriveCards derives the Scope of a plan's seeds, each a file a card names, taken as a diff's changed files.
 // dir is the tier's directory, relative to worktree, and row the tier's language row.
 // rules tells which files do not count; a foreign file that a member owns still counts for that member.
 // A seed that names no file runs whole.
+// cargo runs in tent, or outside for a nil one.
 // A fallback is the Whole Scope with its reason and is no error.
-func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, rules impactset.PathRules) (Scope, error) {
+func DeriveCards(ctx context.Context, tent *tentrun.Tent, worktree, dir string, seeds []planparser.Seed, row langtable.Row, rules impactset.PathRules) (Scope, error) {
 	if err := ctx.Err(); err != nil {
 		return Scope{}, err
 	}
@@ -72,13 +75,13 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 		}
 		files = append(files, seed.File)
 	}
-	return deriveFromWorkspace(ctx, worktree, dir, files, row, rules)
+	return deriveFromWorkspace(ctx, tent, worktree, dir, files, row, rules)
 }
 
 // deriveFromWorkspace derives the Scope of the changed worktree-relative paths over the workspace cargo reads in dir.
 // A change of only inert paths, tool paths and foreign files outside every Cargo package is the empty scope.
 // It needs no cargo.
-func deriveFromWorkspace(ctx context.Context, worktree, dir string, changed []string, row langtable.Row, rules impactset.PathRules) (Scope, error) {
+func deriveFromWorkspace(ctx context.Context, tent *tentrun.Tent, worktree, dir string, changed []string, row langtable.Row, rules impactset.PathRules) (Scope, error) {
 	changed = slices.DeleteFunc(slices.Clone(changed), func(rel string) bool {
 		return rules.IsForeign(rel) && !impactset.UnderManifest(worktree, rel, manifestFile)
 	})
@@ -86,7 +89,7 @@ func deriveFromWorkspace(ctx context.Context, worktree, dir string, changed []st
 	if len(keptPaths(changed, dir, row, rules)) == 0 {
 		return Scope{}, nil
 	}
-	workspace, err := ReadWorkspace(ctx, worktree, dir)
+	workspace, err := ReadWorkspace(ctx, tent, worktree, dir)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Scope{}, ctxErr

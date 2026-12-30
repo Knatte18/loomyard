@@ -18,7 +18,7 @@ type removal struct {
 	// words are the program and the arguments that come before the files.
 	words []string
 	files []string
-	// env are the NAME=value entries the program gets on top of the caller's environment.
+	// env are the NAME=value entries laid over the environment the program starts from.
 	env []string
 	// about names what the run covers, in a note.
 	about string

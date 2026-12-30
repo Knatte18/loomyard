@@ -256,7 +256,7 @@ func TestValidatePlanCmd_Overlay(t *testing.T) {
 				tc.setup(t, anchorPath)
 			}
 			c := &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-				PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
+				PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil, nil),
 				AnchorPath:   anchorPath,
 				WorktreeRoot: worktreeRoot,
 			}}
