@@ -133,7 +133,10 @@ and leaves the refs of the other languages alone.
   A member declared once per mutually exclusive build-constraint set or branch resolves as one member:
   Go files no build environment selects together, clauses of one Python `if` or `try` that exclude each other,
   branches of one C# `#if`, or Rust items that each carry a `cfg` attribute.
+  Way forward for any other member with several declarations: name the file by its path in place of the member.
 - `create-already-exists` *(planglyph)* — a `Create` target whose name a declaration already holds.
+  A C# namespace or Python module names no project, so the declaration may be another project's.
+  Way forward then: name the file the new one goes into by its path, under `Create` or `Edit`, in place of the handle.
   `create-new-unit` is its informational partner for a target in a unit that does not exist yet.
   `create-unverified`, informational too, is a target not found while quarry could not read a file that may declare it whole.
   Way forward: search the text of the named file for the name before creating it.
@@ -179,6 +182,10 @@ and leaves the refs of the other languages alone.
   takes its declaration head from that plan.
   One the snapshot plan creates with no declaration head, as a glyph `Create` target or a `Rename` `New` side, stays unresolved:
   a card renames it only after that dependency merges.
+- `rename-not-a-rename` *(planglyph)* — a symbol pair that changes something other than the name:
+  its `New` side stands for the `Old` symbol itself, as when only the unit differs,
+  or, in C#, has other type parameters, its owner's included, or writes another parameter list.
+  Way forward: change the name alone, or delete the old symbol and create the new one.
 - `rename-mechanic-missing` — a `Rename` group, but no `## Rename mechanic` section.
 - `rename-leaves-test` — for Go code, a pair renames `unit#Name` or the method `unit#T.M` and leaves its test:
   a card lists a test named after it under `Edit` in the same unit, and no pair renames that test.

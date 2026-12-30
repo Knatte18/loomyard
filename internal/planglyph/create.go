@@ -158,11 +158,25 @@ func unverifiedCreateFindings(plan *planparser.Plan, index map[string]quarry.Res
 	return findings, nil
 }
 
+// otherProjectWay returns the way forward for creating a symbol that existing already declares in another project.
+// It is empty when existing holds none, and when their unit is a path, which two projects cannot share.
+func otherProjectWay(existing []quarry.Symbol) string {
+	if len(existing) == 0 {
+		return ""
+	}
+	if _, isPath := existing[0].Glyph.UnitPath(); isPath {
+		return ""
+	}
+	return "; the glyph names no project, so when the new one belongs to another project, " +
+		"name the file it goes into by its path in place of the handle, under Create for a new file and under Edit for an existing one"
+}
+
 // createFindings returns the findings on the targets of every Create group, glyph-shaped and handle-shaped alike,
 // where a target that already exists is a fault.
 // index holds the resolve answers keyed by the ref as the card spells it; a ref with no answer there is skipped.
 //
-// A found or multipart result is the blocking create-already-exists, naming the target and the status.
+// A found or multipart result is the blocking create-already-exists.
+// It names the target, the status and the file of each existing declaration.
 // An ambiguous result is the same blocking finding, whether or not constraint or branch partitions the candidates,
 // since several existing declarations occupying the name contradict creating it exactly as one does;
 // it names every candidate's file and constraint or branch, or the matching alphabets when there are no candidates.
@@ -193,14 +207,19 @@ func createFindings(plan *planparser.Plan, worktreeRoot string, index map[string
 
 				switch r.Status {
 				case quarry.StatusFound, quarry.StatusMultipart:
+					detail := fmt.Sprintf("Create target %q already resolves %s", t, r.Status)
+					if len(r.Symbols) > 0 {
+						detail += ": " + declarationList(r.Symbols, r.Symbols[0].Glyph.Unit)
+					}
 					findings = append(findings, Finding{
 						Check:    "create-already-exists",
 						Card:     c.ID(),
-						Detail:   fmt.Sprintf("Create target %q already resolves %s", t, r.Status),
+						Detail:   detail + otherProjectWay(r.Symbols),
 						Severity: SeverityBlocking,
 					})
 				case quarry.StatusAmbiguous:
-					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(worktreeRoot, r.Candidates).Candidates))
+					detail := fmt.Sprintf("Create target %q already resolves ambiguous among existing declarations: %s", t, candidateList(classifyAmbiguity(worktreeRoot, r.Candidates).Candidates)) +
+						otherProjectWay(r.Candidates)
 					if crossDetail, crossAlphabet := crossAlphabetDetail(r); crossAlphabet {
 						detail = fmt.Sprintf("Create target %q already resolves ambiguous: %s", t, crossDetail)
 					}

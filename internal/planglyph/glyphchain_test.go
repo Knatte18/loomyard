@@ -156,6 +156,7 @@ func TestGlyphChain_CSharp(t *testing.T) {
 	// so that file in the fixture adds no finding to the Go rows of the other chain tests.
 	const namespace = "Glyphchain.Sharp"
 	mismatch := []findingKey{{"plan-language-mismatch", "", SeverityBlocking}}
+	notARenameKeys := []findingKey{{"rename-not-a-rename", "1-card1", SeverityBlocking}}
 	tests := []struct {
 		name string
 		// language is the plan's language, csharp when empty.
@@ -417,6 +418,66 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			dispatch:     []findingKey{{"rename-old-unresolved", "1-card1", SeverityBlocking}},
 			details:      []string{"plan:<namespace>#<owner.member>"},
 		},
+		{
+			name:         "a Rename that makes a method generic is refused",
+			cards:        []string{renameCard(namespace+"#Renderer.Fill(int)", "plan:"+namespace+"#Renderer.Fill<>(int)")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"type parameters", "delete the old symbol and create the new one"},
+		},
+		{
+			name:         "a Rename that makes the owner generic is refused",
+			cards:        []string{renameCard(namespace+"#Renderer.Fill(int)", "plan:"+namespace+"#Renderer<>.Paint(int)")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"owner", "delete the old symbol and create the new one"},
+		},
+		{
+			name:         "a Rename that drops a type's type parameters is refused",
+			cards:        []string{renameCard(namespace+"#Box<>", "plan:"+namespace+"#Crate")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"type parameters"},
+		},
+		{
+			name:         "a Rename that changes the parameter list is refused",
+			cards:        []string{renameCard(namespace+"#Renderer.Fill(int)", "plan:"+namespace+"#Renderer.Paint(string)")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"parameter list"},
+		},
+		{
+			name:         "a go Rename that changes the unit alone is refused",
+			language:     "go",
+			cards:        []string{renameCard("shapes#Func", "plan:dirname#Func")},
+			sections:     []plankit.Section{renameMechanic},
+			planFindings: notARenameKeys,
+			dispatch:     notARenameKeys,
+			details:      []string{"shapes#Func", "give the new side a new name"},
+		},
+		{
+			name:  "an Edit of a member that two projects declare names their files as the way forward",
+			cards: []string{editCard("Tools#Options.Depth")},
+			files: map[string]string{
+				"one/Options.cs": "namespace Tools;\n\npublic class Options\n{\n    public int Depth;\n}\n",
+				"two/Options.cs": "namespace Tools;\n\npublic class Options\n{\n    public int Depth;\n}\n",
+			},
+			planFindings: []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
+			dispatch:     []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
+			details:      []string{"one/Options.cs", "two/Options.cs", "name the file under Edit or Uses"},
+		},
+		{
+			name:         "a Create of a type another project declares names that file and the way forward",
+			cards:        []string{createCard(&createLeg{draft: "plan:Tools#Options", head: "public class Options"})},
+			files:        map[string]string{"one/Options.cs": "namespace Tools;\n\npublic class Options\n{\n}\n"},
+			planFindings: []findingKey{{"create-already-exists", "1-card1", SeverityBlocking}},
+			dispatch:     []findingKey{{"create-already-exists", "1-card1", SeverityBlocking}},
+			details:      []string{"one/Options.cs", "name the file it goes into by its path"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -636,6 +697,14 @@ func TestGlyphChain_ResignScenarios(t *testing.T) {
 			planGate: mismatch,
 			dispatch: mismatch,
 			detail:   []string{"Rename pair"},
+		},
+		{
+			name:     "a C# head that makes the method generic is a mismatch naming a Delete and a Create",
+			language: "csharp",
+			cards:    []string{resignCard(resignLeg{draw, "public void Draw<T>(int count)"})},
+			planGate: mismatch,
+			dispatch: mismatch,
+			detail:   []string{"type parameters", "delete the old symbol and create the new one"},
 		},
 		{
 			name:     "a C# head that fails to name is a mismatch asking to correct the head",

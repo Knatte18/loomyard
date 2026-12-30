@@ -18,6 +18,9 @@ In a plan of another language, the rules here hold for its C# refs.
 - A slash-free self glyph such as `Glyphchain.Sharp#` names a namespace, never a path.
   A repository-root file or directory named without a slash is therefore not checked on disk:
   spell it as a slashed path or a member.
+- A namespace names no project.
+  Cite a type that two projects declare under one namespace and name, and each member of it, by its file's path.
+  Create such a type for a second project by its file's path too.
 - A ref several alphabets match is answered ambiguous with the matching languages;
   name the file as a slashed path self glyph, or a member glyph.
 
@@ -38,6 +41,9 @@ A body the C# alphabet rejects is `handle-name-failed`.
 A `Rename` pair's `New` side is a handle.
 Its declaration is derived from the resolved `Old` symbol with the name replaced.
 A member no identifier names — an operator, an indexer, a finalizer or a constructor — cannot be renamed this way.
+The `New` side keeps the `Old` side's type parameters, its owner's included, as in `Shop#Cache<>` -> `plan:Shop#Store<>`,
+and its parameter list, which it may also leave out (`rename-not-a-rename`).
+To make a symbol generic, or no longer generic, delete the old one and create the new one, or `Edit` the file by its path.
 
 ## Re-signs
 
@@ -60,6 +66,7 @@ A later card naming the member by its old glyph therefore runs in a later batch.
   Use the canonical explicit-interface qualifier when that is what it refused.
   Keep the parameter list, or change the member's kind through a `Delete` and a `Create`.
   Use a `Rename` pair for a name change.
+  Change type parameters through a `Delete` and a `Create`, or an `Edit` of the file by its path.
 - `rename-namespace-pair` — a pair of two self glyphs whose old side has no slash and names nothing on disk.
   An example is `Glyphchain.Sharp# -> Glyphchain.Core#`.
   A file pair runs `git mv`, so a namespace cannot be renamed this way.

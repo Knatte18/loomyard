@@ -6,6 +6,7 @@ package planglyph
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -56,6 +57,7 @@ type driftRepair struct {
 // A renamed symbol that nothing in pending references is only logged.
 // Every other rename is rewritten throughout the plan and recorded as one amendment holding now, sha,
 // the first referencing card, the old and new glyph, and the tier "exact" or "reported".
+// The new-side handle of a pending Rename of a rewritten C# member follows its old side, with no amendment of its own.
 // In a glyph-language plan, a new glyph from a repair that does not resolve under worktreeRoot is a blocking finding,
 // and the amendment is still recorded.
 //
@@ -86,6 +88,11 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		}
 
 		subs[oldID] = newID
+		if from, err := planparser.ParseRef(pending, oldID); err == nil {
+			if to, err := planparser.ParseRefIn(from.Lang, newID); err == nil {
+				maps.Copy(subs, codeOf(from.Lang).carriedHandles(pending.Cards, glyphRewrite{from: from, to: to}))
+			}
+		}
 		repairs = append(repairs, driftRepair{oldID: oldID, newID: newID, tier: tier, cards: cards})
 	}
 

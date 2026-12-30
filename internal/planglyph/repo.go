@@ -142,7 +142,6 @@ func (l *treeListing) glyphs() (quarry.GlyphsAnswer, error) {
 // siblingMembers returns the members declared beside g's member, each spelled as a glyph's member half, sorted.
 // They are the members of g's owner, or the unit's members with no owner when g has none.
 // A C# owner stands for the types of its name at every arity.
-// In a unit that is a path, an owner that is no type lists none.
 // A Go external test unit's members may also sit in its package's directory, so that directory is listed too.
 // tree lists the worktree of repo.
 func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]string, error) {
@@ -154,17 +153,6 @@ func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]stri
 			return nil, err
 		}
 		symbols = answer.Symbols
-	} else if n := len(g.Owner); n > 0 {
-		owner := glyph.Glyph{Lang: g.Lang, Unit: g.Unit, Owner: g.Owner[:n-1], Name: g.Owner[n-1]}
-		answer, err := repo.Expand(owner.String())
-		var notType *quarry.NotATypeError
-		if errors.As(err, &notType) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%w: expand %s: %v", ErrQuarryUnavailable, owner, err)
-		}
-		symbols = answer.Members
 	} else {
 		for _, listed := range unitListingPaths(g.Lang, path) {
 			answer, err := repo.Glyphs(listed)

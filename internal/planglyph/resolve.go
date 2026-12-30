@@ -62,6 +62,7 @@ func sortedCards(cards []planparser.Card) []planparser.Card {
 // multipart marks one symbol the language lets be declared in several places, not a defect.
 // ambiguous is the blocking finding glyph-ambiguous.
 // Its detail lists every candidate by its ID, file and constraint or branch.
+// The way forward it names is the path of the file.
 // Candidates that constraint or branch partitions are no finding, and pass like multipart.
 // A self glyph two alphabets both match is ambiguous with no candidates,
 // and its detail names the matching languages and the way forward instead of an empty list.
@@ -104,7 +105,12 @@ func statusFindings(plan *planparser.Plan, worktreeRoot string, results []quarry
 		case verdict == planindex.GlyphFound:
 			// Found, multipart and a partitioned ambiguous answer pass with no finding.
 		case verdict == planindex.GlyphAmbiguous:
-			detail := fmt.Sprintf("target %q is ambiguous among candidates: %s", r.Target, candidateList(classified.Candidates))
+			files := make([]string, 0, len(classified.Candidates))
+			for _, candidate := range classified.Candidates {
+				files = append(files, candidate.File)
+			}
+			detail := fmt.Sprintf("target %q is ambiguous among candidates: %s; the glyph cannot tell them apart, so %s",
+				r.Target, candidateList(classified.Candidates), fileInPlaceWay(files))
 			if crossDetail, crossAlphabet := crossAlphabetDetail(r); crossAlphabet {
 				detail = fmt.Sprintf("target %q is ambiguous: %s", r.Target, crossDetail)
 			}
@@ -189,13 +195,18 @@ func unreadMemberDetail(target string, unitFound bool, files []string) string {
 	if unitFound {
 		missing, misspelled = "unit exists but the member was not found", "member"
 	}
-	way := "if it is, name the file under Edit or Uses in place of the member"
+	return fmt.Sprintf("target %q's %s, and quarry could not read %s whole, so the member may be declared there — if it is, %s; if not, check for a misspelled %s; no card of the plan creates it",
+		target, missing, incompleteFileList(files), fileInPlaceWay(files), misspelled)
+}
+
+// fileInPlaceWay returns the way forward for a member no glyph can cite, which one of files declares.
+func fileInPlaceWay(files []string) string {
+	way := "name the file under Edit or Uses in place of the member"
 	if slices.ContainsFunc(files, func(file string) bool { return strings.HasSuffix(file, "_test.go") }) {
 		way += " (a _test.go file the card changes goes under Custom on a card of its own, since edit-test-file refuses it under Edit;" +
 			" Uses still takes it when the card only reads it)"
 	}
-	return fmt.Sprintf("target %q's %s, and quarry could not read %s whole, so the member may be declared there — %s; if not, check for a misspelled %s; no card of the plan creates it",
-		target, missing, incompleteFileList(files), way, misspelled)
+	return way
 }
 
 // resolveVerdict returns the glyph-not-found status policy's verdict on r.

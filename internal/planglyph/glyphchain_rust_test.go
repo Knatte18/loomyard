@@ -59,6 +59,13 @@ func TestGlyphChain_Rust(t *testing.T) {
 				dispatch:     notFound,
 			},
 			{
+				name:         "a method no generic trait impl declares is glyph-not-found at both gates",
+				cards:        []string{editCard("src/money.rs#Money.From<u64>.missing", "src/money.rs#Money.From<u16>.from")},
+				files:        map[string]string{"src/money.rs": "pub struct Money(u64);\n\nimpl From<u64> for Money {\n    fn from(cents: u64) -> Self {\n        Money(cents)\n    }\n}\n"},
+				planFindings: []findingKey{notFound[0], notFound[0]},
+				dispatch:     []findingKey{notFound[0], notFound[0]},
+			},
+			{
 				name:      "a Create handle of a method canonicalizes to a method of its type and passes its done-check once built",
 				cards:     []string{createCard(&createLeg{draft: "plan:" + rustCartFile + "#Cart.draft", head: "pub fn remove(&mut self, item: &str)"})},
 				canonical: "plan:" + rustCartFile + "#Cart.remove",

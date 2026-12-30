@@ -51,9 +51,11 @@
 //     In Go its declarations sit in files no single build environment selects together.
 //     In Python they stand in clauses of one if or try that exclude each other, and in C# in branches of one #if.
 //     In Rust each carries a cfg attribute of its own.
+//     Any other ambiguous member is cited by its file's path, which the detail says.
 //     A self glyph that two alphabets both match is ambiguous, and its detail names the way forward.
 //   - create-already-exists (blocking), create-new-unit (informational): the Create inversion over Create targets.
 //     A found, multipart or ambiguous Create target means a declaration already occupies the name.
+//     A namespace or module names no project, so there the detail gives the way forward for a symbol of another project.
 //   - create-unverified (informational): a Create target not found,
 //     while a file that may declare it could not be read whole.
 //   - create-member-without-glyph (blocking): a TypeScript Create target whose owner gives its members no glyph,
@@ -86,6 +88,9 @@
 //     An Old side whose several declarations are one symbol, such as a property's accessors, derives from the first.
 //     A member declared once per constraint set or branch is refused as an Old side.
 //     An Old side the plan's ahead scope creates through a Create declaration derives from that declaration's head instead.
+//   - rename-not-a-rename (blocking): a Rename pair that no change of the name alone can finish.
+//     Its new side stands for the old symbol itself.
+//     In C#, one with other type parameters, its owner's included, or another parameter list is such a pair too.
 //   - bind-count-mismatch (blocking): BindHandles, a card that owns more handles
 //     than the delta read when its batch is recorded matched.
 //   - plan-references-deleted-symbol (blocking), rename-candidate (informational): DetectDrift,
@@ -94,6 +99,9 @@
 //   - scope-outside-plan (informational): ScopeGuard, a symbol a completed batch's delta touched outside its targets.
 //   - create-not-done, delete-not-done, rename-not-done (all blocking): DoneChecks,
 //     a Create, Delete or Rename target judged after the batch that was supposed to build, remove or rename it.
+//     A Delete target or Rename old side that is not found is not done either
+//     while a file quarry could not read whole may declare it and holds its name.
+//     A file that is not plain UTF-8 counts without holding the name when the name or an owner's is not ASCII.
 //     signature-mismatch (blocking) replaces the not_found finding when the unit declares the name with other signatures.
 //     A Create target under the root's git-ignored `.scratch/` is a transient draft and gets no done-check.
 package planglyph

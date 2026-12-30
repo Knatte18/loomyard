@@ -17,10 +17,17 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The parser loses After behind the null-conditional assignment.
+	const halfRead = "namespace N;\n\npublic class A\n{\n    public string T = \"\";\n    public void Set(A p) { p?.T = \"a\"; }\n    public void After() { }\n}\n"
+	const plain = "namespace N;\n\npublic class A\n{\n    public void After() { }\n}\n"
+	deleteAfter := planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"N#A.After()"}}
+
 	cases := []struct {
-		name  string
-		files map[string]string
-		group planparser.TargetGroup
+		name string
+		// language is the plan's language, go when empty.
+		language string
+		files    map[string]string
+		group    planparser.TargetGroup
 		// wantChecks is the check of each expected finding, all on card 1-one; empty means no finding.
 		wantChecks []string
 		// wantDetail holds substrings of the first finding's detail.
@@ -207,6 +214,81 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 				Pairs: []planparser.MovePair{{Old: "sub/a.go#", New: "sub/b.go#"}},
 			},
 		},
+		{
+			name:       "Delete C# member survives in a file read in part",
+			language:   "csharp",
+			files:      map[string]string{"src/A.cs": halfRead},
+			group:      deleteAfter,
+			wantChecks: []string{"delete-not-done"},
+			wantDetail: []string{"could not read src/A.cs whole"},
+		},
+		{
+			name:     "Delete C# member survives after an extension block",
+			language: "csharp",
+			files: map[string]string{"src/E.cs": "namespace N;\n\npublic static class E\n{\n    extension(string s)\n    {\n        public bool Blank => s.Length == 0;\n    }\n\n" +
+				"    public static int After(this string s) => s.Length;\n}\n"},
+			group:      planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"N#E.After(this string)"}},
+			wantChecks: []string{"delete-not-done"},
+		},
+		{
+			name:       "Delete C# member with a non-ASCII name survives in a Windows-1252 file",
+			language:   "csharp",
+			files:      map[string]string{"src/A.cs": "// caf\xe9\n" + strings.Replace(plain, "After", "Bel\xf8p", 1)},
+			group:      planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"N#A.Beløp()"}},
+			wantChecks: []string{"delete-not-done"},
+		},
+		{
+			name:       "Delete C# primary constructor of a generic class survives in a Windows-1252 file",
+			language:   "csharp",
+			files:      map[string]string{"src/C.cs": "// caf\xe9\nnamespace N;\n\npublic class Cache<T>(int size) { }\n"},
+			group:      planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"N#Cache<>.Cache(int)"}},
+			wantChecks: []string{"delete-not-done"},
+		},
+		{
+			name:       "Delete C# member survives in a UTF-16 file",
+			language:   "csharp",
+			files:      map[string]string{"src/A.cs": "\xff\xfe" + strings.Join(strings.Split(plain, ""), "\x00") + "\x00"},
+			group:      deleteAfter,
+			wantChecks: []string{"delete-not-done"},
+		},
+		{
+			name:       "Delete Python function survives in a Latin-1 file",
+			language:   "python",
+			files:      map[string]string{"shop.py": "# -*- coding: latin-1 -*-\n# caf\xe9\ndef after():\n    pass\n"},
+			group:      planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"shop#after"}},
+			wantChecks: []string{"delete-not-done"},
+		},
+		{
+			name:     "Rename C# old side survives in a file read in part",
+			language: "csharp",
+			files:    map[string]string{"src/A.cs": halfRead, "src/B.cs": "namespace N;\n\npublic partial class A\n{\n    public void Later() { }\n}\n"},
+			group: planparser.TargetGroup{
+				Type:  planparser.CardTypeRename,
+				Refs:  []string{"N#A.After()", "plan:N#A.Later()"},
+				Pairs: []planparser.MovePair{{Old: "N#A.After()", New: "plan:N#A.Later()"}},
+			},
+			wantChecks: []string{"rename-not-done"},
+		},
+		{
+			name:     "Delete C# member gone from a file read in part",
+			language: "csharp",
+			files:    map[string]string{"src/A.cs": strings.Replace(halfRead, "    public void After() { }\n", "", 1)},
+			group:    deleteAfter,
+		},
+		{
+			// The class itself still holds the constructor's name.
+			name:     "Delete C# constructor gone from a file read in part",
+			language: "csharp",
+			files:    map[string]string{"src/A.cs": halfRead},
+			group:    planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"N#A.A()"}},
+		},
+		{
+			// The word `static` and the instance constructor stand in the file, but no static constructor does.
+			name:     "Delete C# static constructor gone from a file read in part",
+			language: "csharp",
+			files:    map[string]string{"src/A.cs": strings.Replace(halfRead, "public void After() { }", "public A() { }\n    public static A Make() => new A();", 1)},
+			group:    planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"N#A.static A()"}},
+		},
 	}
 
 	for _, tc := range cases {
@@ -219,7 +301,7 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 				TargetGroups: []planparser.TargetGroup{tc.group},
 			}}
 
-			got, err := DoneChecks(&planparser.Plan{}, cards, root)
+			got, err := DoneChecks(&planparser.Plan{Language: tc.language}, cards, root)
 			if err != nil {
 				t.Fatalf("DoneChecks(...) returned error: %v", err)
 			}

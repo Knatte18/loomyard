@@ -54,6 +54,7 @@ func resolveKeyFor(ref string) string {
 // ambiguous, whose candidates are still-present declarations of that name — is check ID delete-not-done;
 // and a Rename pair whose old side is still anything but not_found,
 // or whose new side still does not resolve found or multipart, is check ID rename-not-done in either direction.
+// A not_found Delete target or Rename old side fails too when a file read only in part may declare it and holds its name.
 // A Create target under the worktree root's .scratch/ is a transient draft and is neither resolved nor judged.
 // A target still path-shaped, such as one whose directory holds a space, is a path no glyph spells:
 // its worktree-relative path is checked on disk,
@@ -134,16 +135,60 @@ func DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot str
 	}
 	index := resultByTarget(results)
 
+	finder := newIncompleteFinder(repo, worktreeRoot, plan)
 	var declarations []quarry.Symbol
 	if anyMemberMissing(entries, index) {
-		answer, err := repo.Glyphs(".")
+		answer, err := finder.tree.glyphs()
 		if err != nil {
-			return nil, fmt.Errorf("%w: list the worktree's declarations: %v", ErrQuarryUnavailable, err)
+			return nil, err
 		}
 		declarations = answer.Symbols
 	}
 
-	return doneCheckVerdicts(plan, worktreeRoot, entries, index, declarations)
+	findings, err := doneCheckVerdicts(plan, worktreeRoot, entries, index, declarations)
+	if err != nil {
+		return findings, err
+	}
+	unread, err := unreadDeletionFindings(entries, index, finder)
+	return append(findings, unread...), err
+}
+
+// unreadDeletionFindings returns the blocking findings on Delete targets and Rename old sides that may still stand.
+// Such a target is one of entries that index answers not_found, while a file read only in part may declare it.
+// Each finding names those files, which finder finds.
+func unreadDeletionFindings(entries []doneCheckEntry, index map[string]quarry.ResolveResult, finder *incompleteFinder) ([]Finding, error) {
+	var findings []Finding
+	for _, e := range entries {
+		var check, subject string
+		switch e.checkID {
+		case "delete-not-done":
+			check, subject = "delete-not-done", "Delete target"
+		case "rename-not-done-old":
+			check, subject = "rename-not-done", "Rename pair's old side"
+		default:
+			continue
+		}
+		if e.onDisk || index[e.key].Status != quarry.StatusNotFound {
+			continue
+		}
+		files, err := finder.filesNaming(e.key)
+		if err != nil {
+			return findings, err
+		}
+		if len(files) == 0 {
+			continue
+		}
+		findings = append(findings, Finding{
+			Check: check,
+			Card:  e.card.ID(),
+			Detail: fmt.Sprintf("%s %q was not found, but quarry could not read %s whole, and the text there still holds the name — "+
+				"remove the declaration if it still stands there; if it is gone, make the file readable: "+
+				"save it as UTF-8, or rewrite the code quarry cannot parse",
+				subject, e.display, incompleteFileList(files)),
+			Severity: SeverityBlocking,
+		})
+	}
+	return findings, nil
 }
 
 // anyMemberMissing reports whether a Create target or Rename new side among entries was answered not_found in index,

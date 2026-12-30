@@ -47,6 +47,13 @@ func TestRebindResigns(t *testing.T) {
 			rewritten: true,
 		},
 		{
+			name:      "a landed arrow carries the handle of a later Rename to the new parameter list",
+			edits:     landed,
+			cards:     []string{resignCard(drawArrow), renameCard(draw, "plan:"+namespace+"#Renderer.Paint(int)")},
+			card2:     "plan:" + namespace + "#Renderer.Paint(long)",
+			rewritten: true,
+		},
+		{
 			name: "a landed arrow of a member declared once per branch rewrites the later card",
 			edits: [][2]string{{
 				"        public void Draw(int count)\n        {\n        }\n",

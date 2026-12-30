@@ -1,5 +1,5 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
-// naming owners, renaming, re-signing, rejected Create handle bodies and interface methods.
+// naming owners, renaming, re-signing, carried Rename handles, rejected Create handle bodies and interface methods.
 // It holds unit containment, unread declarations, owner matching, comments and the check of a moved declaration too,
 // and the rules for ambiguous candidates, multipart answers and the owners of members.
 
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
@@ -27,6 +28,9 @@ type alphabetCode struct {
 	// renameDeclaration derives the declaration of a Rename pair's new side newHandle on card.
 	// sym is the declaration of the pair's old side oldRef.
 	renameDeclaration func(card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool)
+	// carriedHandles takes an old side rewritten as old says.
+	// It returns the substitutions that keep the new-side handles of its Rename pairs on cards in step with it.
+	carriedHandles func(cards []planparser.Card, old glyphRewrite) map[string]string
 	// interfaceMethod reports whether s is an interface method, whose own spec no head can re-sign.
 	interfaceMethod func(s quarry.Symbol) bool
 	// resignAccepted reports whether res, quarry's name for a re-sign head, names the member target re-signs.
@@ -75,6 +79,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:         "Go",
 		declarationOwner:    noDeclarationOwner,
 		renameDeclaration:   goRenameDeclaration,
+		carriedHandles:      noCarriedHandles,
 		interfaceMethod:     goInterfaceMethod,
 		resignAccepted:      resignNamesTarget,
 		resignWay:           goResignWay,
@@ -91,6 +96,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:        "C#",
 		declarationOwner:   csharpOwner,
 		renameDeclaration:  csharpRenameDeclaration,
+		carriedHandles:     carriedHandleSubs,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     csharpResignAccepted,
 		resignWay:          csharpResignWay,
@@ -108,6 +114,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:        "Python",
 		declarationOwner:   dottedOwner,
 		renameDeclaration:  headRenameDeclaration,
+		carriedHandles:     noCarriedHandles,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          pythonResignWay,
@@ -125,6 +132,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:        "TypeScript",
 		declarationOwner:   dottedOwner,
 		renameDeclaration:  typeScriptRenameDeclaration,
+		carriedHandles:     noCarriedHandles,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          typeScriptResignWay,
@@ -143,6 +151,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		displayName:        "Rust",
 		declarationOwner:   dottedOwner,
 		renameDeclaration:  rustRenameDeclaration,
+		carriedHandles:     noCarriedHandles,
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          rustResignWay,
@@ -184,6 +193,11 @@ func goInterfaceMethod(s quarry.Symbol) bool {
 	// The method's own name may open with "func",
 	// so the keyword is told apart by the receiver's parenthesis after it.
 	return s.Kind == quarry.KindMethod && !strings.HasPrefix(s.Signature, "func (") && !strings.HasPrefix(s.Signature, "func(")
+}
+
+// noCarriedHandles returns no substitution: the alphabet's rewritten old side leaves a Rename's new side as it is.
+func noCarriedHandles([]planparser.Card, glyphRewrite) map[string]string {
+	return nil
 }
 
 // noInterfaceMethod reports false: the alphabet's methods all carry a declaration a head can re-sign.

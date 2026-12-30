@@ -7,6 +7,7 @@ package planglyph
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -22,6 +23,8 @@ type declSource struct {
 	handle string
 	card   string
 	decl   quarry.Declaration
+	// renamed is the glyph of the symbol a Rename pair renames, and empty for a Create declaration.
+	renamed string
 }
 
 // isIdentifierRune reports whether r can be part of an identifier: a letter, a digit, `_` or `$`.
@@ -84,7 +87,7 @@ func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRo
 	if !ok {
 		return declSource{}, finding, false
 	}
-	return declSource{handle: newHandle, decl: decl}, Finding{}, true
+	return declSource{handle: newHandle, decl: decl, renamed: sym.Glyph.String()}, Finding{}, true
 }
 
 // goRenameDeclaration derives a Go Rename pair's to-side declaration from sym, the old side's declaration.
@@ -255,6 +258,9 @@ func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, r
 // renameCSharpHead derives the declaration head of a C# Rename pair's to-side from its resolved old symbol.
 // The new identifier is the name of the new handle's body parsed in sym's alphabet,
 // without its generic arity suffix, never a last-dot split, since a parameter type may hold dots.
+// A new handle with another arity than sym's is refused.
+// So is one that writes another parameter list, or sym's owner with other type parameters.
+// A new handle may leave the parameter list out.
 func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string, Finding, bool) {
 	body, _ := planparser.HandleBody(newHandle)
 	newGlyph, err := planparser.ParseRefIn(sym.Glyph.Lang, body)
@@ -266,7 +272,7 @@ func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string
 			Severity: SeverityBlocking,
 		}, false
 	}
-	identifier, _, _ := strings.Cut(newGlyph.Name, "<")
+	identifier, newArity, _ := strings.Cut(newGlyph.Name, "<")
 
 	head, ok := renameCSharpDecl(sym, identifier)
 	if !ok {
@@ -277,7 +283,77 @@ func renameCSharpHead(card, oldRef, newHandle string, sym quarry.Symbol) (string
 			Severity: SeverityBlocking,
 		}, false
 	}
+
+	if _, oldArity, _ := strings.Cut(sym.Glyph.Name, "<"); newArity != oldArity {
+		return "", notARename(card, fmt.Sprintf("Rename pair's new side %q has other type parameters than its old side %q, and a rename changes the name alone; "+
+			"write the old side's type parameters after the new name, as in `Name<>`, or, to change them, %s", newHandle, oldRef, csharpArityWay)), false
+	}
+	if newGlyph.Unit == sym.Glyph.Unit && csharpSameOwner(newGlyph.Owner, sym.Glyph.Owner) && !slices.Equal(newGlyph.Owner, sym.Glyph.Owner) {
+		return "", notARename(card, fmt.Sprintf("Rename pair's new side %q writes its owner with other type parameters than its old side %q, and a rename changes the name alone; "+
+			"write the owner as the old side does, or, to change them, %s", newHandle, oldRef, csharpArityWay)), false
+	}
+	if newGlyph.Params != nil && (sym.Glyph.Params == nil || !slices.Equal(newGlyph.Params, sym.Glyph.Params)) {
+		return "", notARename(card, fmt.Sprintf("Rename pair's new side %q has another parameter list than its old side %q, and a rename changes the name alone; "+
+			"write the old side's parameter list after the new name, or, to change it, delete the old member and create the new one", newHandle, oldRef)), false
+	}
 	return head, Finding{}, true
+}
+
+// glyphRewrite is one member's glyph before and after the plan is rewritten to follow the code.
+type glyphRewrite struct {
+	from, to glyph.Glyph
+}
+
+// carriedHandleSubs takes a C# old side rewritten as old says.
+// It returns the substitutions that keep the new-side handles of its Rename pairs on cards in step with it.
+// A handle takes over the new owner chain, type parameters and parameter list wherever it wrote the old ones.
+// A handle without a parameter list stays without one.
+func carriedHandleSubs(cards []planparser.Card, old glyphRewrite) map[string]string {
+	subs := make(map[string]string)
+	oldRef := old.from.String()
+	for _, c := range cards {
+		for _, p := range c.Pairs {
+			body, isHandle := planparser.HandleBody(p.New)
+			if p.Old != oldRef || !isHandle {
+				continue
+			}
+			g, err := planparser.ParseRefIn(old.from.Lang, body)
+			if err != nil {
+				continue // canonicalization reports a handle that is no glyph.
+			}
+			if slices.Equal(g.Owner, old.from.Owner) {
+				g.Owner = old.to.Owner
+			}
+			if arity := typeParameters(g.Name); arity == typeParameters(old.from.Name) {
+				g.Name = strings.TrimSuffix(g.Name, arity) + typeParameters(old.to.Name)
+			}
+			if g.Params != nil && old.from.Params != nil && slices.Equal(g.Params, old.from.Params) {
+				g.Params = old.to.Params
+			}
+			if carried := planparser.NewHandle(g.String()); carried != p.New {
+				subs[p.New] = carried
+			}
+		}
+	}
+	return subs
+}
+
+// typeParameters returns the generic arity suffix of a C# glyph name, such as "<>", or "" when it has none.
+// An operator's name has none, since its angle brackets are its token.
+func typeParameters(name string) string {
+	open := strings.IndexByte(name, '<')
+	if open == -1 || strings.Contains(name, "operator ") {
+		return ""
+	}
+	return name[open:]
+}
+
+// csharpArityWay is the way forward for a card that changes how many type parameters a C# symbol has.
+const csharpArityWay = "delete the old symbol and create the new one, or name the file by its path under Edit"
+
+// notARename returns the blocking rename-not-a-rename finding with detail for a Rename pair on card.
+func notARename(card, detail string) Finding {
+	return Finding{Check: "rename-not-a-rename", Card: card, Detail: detail, Severity: SeverityBlocking}
 }
 
 // partitionedRenameOldDetail returns the rename-old-unresolved detail
@@ -370,6 +446,12 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 				Detail:   detail,
 				Severity: SeverityBlocking,
 			})
+			continue
+		}
+		if res.ID == src.renamed {
+			findings = append(findings, notARename(src.card, fmt.Sprintf(
+				"Rename pair's new side %q stands for its old side %q itself, since a rename changes the name alone and keeps the symbol in its unit; "+
+					"give the new side a new name, or, to change anything else, delete the old symbol and create the new one", src.handle, src.renamed)))
 			continue
 		}
 		canonical := planparser.NewHandle(res.ID)

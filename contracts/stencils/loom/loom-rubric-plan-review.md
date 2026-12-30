@@ -92,8 +92,10 @@ Do not flag any of the following as a finding:
   an unconfirmed claim grounds no finding that cuts a test.
 - **Member glyphs on an `Edit` card.**
   An `Edit` card whose targets are only source file paths (`.go` or `.cs`) of non-test files while its `Intent` names specific symbols is a finding; the finding names the member glyphs to list instead.
+  A card whose member a glyph cannot cite is no such finding, as when several declarations share it or the C# plan spec sends the card to the file's path.
 - **The re-sign arrow.**
   An `Edit` member glyph without the re-sign arrow, while the card's `Intent` changes that member's parameters, results, type parameters or receiver, is a finding; the finding names the arrow to add.
+  A change to the type parameters of a C# member takes no arrow: it goes through a `Delete` and a `Create`, or an `Edit` of the file by its path.
   It never fires for an interface method or a struct field, which take no arrow.
 - **`ImpactSummary` carries a real conclusion.**
   A one-line blast-radius conclusion — "3 callers, all local to the billing package, no cross-module effects" — never a restatement of `Intent`.

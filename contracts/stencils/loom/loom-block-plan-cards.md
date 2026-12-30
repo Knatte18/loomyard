@@ -33,6 +33,7 @@ A card whose new tests reuse an existing test's setup, or call existing test hel
 Listing a file or a package beside a member of it on one card is refused: `redundant-package-target` and `redundant-file-target` in `{{.specs_dir}}/loom/loom-plan-checks-spec.md` say what counts and the way forward.
 
 A card that changes a member's parameters, results, type parameters or receiver writes that `**Edit:**` bullet with the re-sign arrow, `` `<glyph>` -> `<new declaration head>` ``, the head written like a `Create` head.
+The type parameters of a C# member are the exception: they change through a `Delete` and a `Create`, or an `Edit` of the file by its path.
 An interface method or a struct field takes no arrow, and the card's `**Intent:**` states its change.
 
 A card that deletes or re-signs a member lists every caller of it: the file, or the member glyph whose body holds the call, on the same card for a re-sign and on the same or an earlier card for a delete.

@@ -6,6 +6,7 @@ package planglyph
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -131,8 +132,15 @@ func csharpResignWay(target glyph.Glyph, head string, res quarry.NameResult) str
 		}
 		return way
 	}
-	if minted, err := planparser.ParseRefIn(target.Lang, res.ID); err == nil && sameMemberIgnoringParams(target, minted) {
-		return "keep the member's parameter list in the head, or change the member's kind through a Delete and a Create"
+	if minted, err := planparser.ParseRefIn(target.Lang, res.ID); err == nil {
+		if sameMemberIgnoringParams(target, minted) {
+			return "keep the member's parameter list in the head, or change the member's kind through a Delete and a Create"
+		}
+		target.Name = strings.TrimSuffix(target.Name, typeParameters(target.Name))
+		minted.Name = strings.TrimSuffix(minted.Name, typeParameters(minted.Name))
+		if sameMemberIgnoringParams(target, minted) {
+			return "keep the member's type parameters in the head, or, to change them, " + csharpArityWay
+		}
 	}
 	return "use a Rename pair for a name change, or write a head that declares the member"
 }
@@ -283,6 +291,7 @@ func cardRetires(c planparser.Card, names []resignName, id string) bool {
 // that is the blocking resign-not-done finding for that card, and nothing is rewritten.
 // When every such id lands, each old glyph is rewritten to its minted id plan-wide,
 // so a later card naming the member by its old glyph names the minted id.
+// The new-side handle of a later Rename of that member follows, so that it still changes the name alone.
 // An arrow whose minted id is its target does nothing.
 // An infrastructure error from quarry wraps ErrQuarryUnavailable.
 func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error) {
@@ -331,6 +340,11 @@ func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot 
 			continue
 		}
 		subs[n.target.String()] = n.id
+		minted, err := planparser.ParseRefIn(n.target.Lang, n.id)
+		if err != nil {
+			panic(fmt.Sprintf("planglyph: accepted re-sign id %q is no glyph: %v", n.id, err))
+		}
+		maps.Copy(subs, codeOf(n.target.Lang).carriedHandles(plan.Cards, glyphRewrite{from: n.target, to: minted}))
 	}
 	if len(findings) > 0 {
 		return findings, nil
