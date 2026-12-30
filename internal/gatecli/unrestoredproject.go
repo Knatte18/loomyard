@@ -115,6 +115,14 @@ func movesRestoreOutput(project, root string, words []string) bool {
 	if slices.ContainsFunc(words, func(word string) bool { return namesRestoreMovingSetting(strings.ReplaceAll(word, "-", "")) }) {
 		return true
 	}
+	texts, whole := buildFileTexts(project, root)
+	return !whole || slices.ContainsFunc(texts, namesRestoreMovingSetting)
+}
+
+// buildFileTexts returns the contents of the build files of the project:
+// the project file, each shared props file from its directory up to root and what they import.
+// whole is false when a file cannot be read or an import does not spell out its path, and the texts then lack that file.
+func buildFileTexts(project, root string) (texts []string, whole bool) {
 	files := []string{project}
 	for dir := filepath.Dir(project); ; dir = filepath.Dir(dir) {
 		files = append(files, filepath.Join(dir, sharedPropsFile))
@@ -122,26 +130,27 @@ func movesRestoreOutput(project, root string, words []string) bool {
 			break
 		}
 	}
+	whole = true
 	for i := 0; i < len(files); i++ {
 		data, err := os.ReadFile(files[i])
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			logger.Warn("gate test: could not read a build file, so an empty run of its project counts as a pass", "file", files[i], "cause", err)
-			return true
+			logger.Warn("gate test: could not read a build file, so what it sets for its project is unknown", "file", files[i], "cause", err)
+			whole = false
+			continue
 		}
+		texts = append(texts, string(data))
 		imported, computed := importedBuildFiles(files[i], string(data))
-		if computed || namesRestoreMovingSetting(string(data)) {
-			return true
-		}
+		whole = whole && !computed
 		for _, file := range imported {
 			if !slices.Contains(files, file) {
 				files = append(files, file)
 			}
 		}
 	}
-	return false
+	return texts, whole
 }
 
 // namesRestoreMovingSetting reports whether text names a setting that moves the restore output, in any case.

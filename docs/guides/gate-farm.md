@@ -283,6 +283,15 @@ so a machine with little more than that makes a poor farm for a hub on `ram`.
   .NET needs nothing more, but a program that reads the locale through the C library needs it installed on the farm:
   name a package that holds it, such as `locales-all`, in `gate.farm.packages`.
   Without it such a program runs in the `C` locale, which has no UTF-8, often without saying so.
+- Your time zone: the `TZ` variable of the shell you call from, or else the zone your machine is set to.
+  A `TZ` that names your machine's own `/etc/localtime` is sent as that zone's name.
+  A tier's `env` that sets `TZ` wins.
+  Most programs need the zone's file on the farm, and read UTC without it:
+  name the package that holds the zones, `tzdata`, in `gate.farm.packages`.
+- No file of a git submodule.
+  A worktree with a checked-out submodule therefore runs its tiers on your machine, under `--host farm` too,
+  and a stderr line names the submodule.
+  When no test needs it, run `git submodule deinit` on it to let the tiers go to the farm.
 - Never an ignored file, or an uncommitted file with a secret's name, such as `.env`.
   The names are those a push refuses, including `fabric.secret_paths`,
   and those of settings files that may hold a secret: `.npmrc`, `.yarnrc.yml`, `nuget.config` and `appsettings.*.json`.

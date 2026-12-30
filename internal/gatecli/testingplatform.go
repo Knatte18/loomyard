@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -31,6 +32,73 @@ var platformOrigin = regexp.MustCompile(`^from .+\.(?:dll|exe) \(\S+\)$`)
 
 // platformRunner matches the setting of a global.json that makes `dotnet test` run on the testing platform.
 var platformRunner = regexp.MustCompile(`"runner"\s*:\s*"Microsoft\.Testing\.Platform"`)
+
+// propertySummary matches the summary of one test assembly in a run through the project's property.
+// VSTest's summary of the same words holds one more space before the hyphen.
+var propertySummary = regexp.MustCompile(`^\s*(?:Passed|Failed|Skipped)! - Failed:`)
+
+// propertyEnd matches the line on the end of one test assembly in such a run.
+// Its first group is the result and its second the assembly's path.
+var propertyEnd = regexp.MustCompile(`\bTests (succeeded|failed): '([^']+)'`)
+
+// propertyRuns are the runs of test assemblies that one invocation made through the project's property.
+type propertyRuns struct {
+	// unclaimed is the number of summaries whose assembly has not ended.
+	unclaimed int
+	// endedEarly are the names of the assemblies that passed without a summary.
+	// While assemblies run side by side, one that ended beside such an assembly may stand in its place.
+	endedEarly []string
+}
+
+// observe folds a line of the invocation's output into the runs.
+func (p *propertyRuns) observe(line string) {
+	if propertySummary.MatchString(line) {
+		p.unclaimed++
+		return
+	}
+	match := propertyEnd.FindStringSubmatch(line)
+	switch {
+	case match == nil:
+	case p.unclaimed > 0:
+		p.unclaimed--
+	case match[1] == "succeeded":
+		p.endedEarly = append(p.endedEarly, filepath.Base(match[2]))
+	}
+}
+
+// endedEarlyLine returns the line on a run of the tier numbered number whose test assemblies passed without a summary.
+// It returns "" when assemblies is empty.
+func endedEarlyLine(number int, assemblies []string) string {
+	if len(assemblies) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("gate test: %s did not run every test of %s: its test process ended with exit code 0 before it printed a summary of its tests, "+
+		"as when a test or the code it runs calls Environment.Exit(0); way forward: find the call that ends the process and remove it, then re-run the same command",
+		tierName(number), strings.Join(assemblies, ", "))
+}
+
+// propertySupport matches the project property that makes `dotnet test` run a project on the testing platform.
+var propertySupport = regexp.MustCompile(`(?i)<TestingPlatformDotnetTestSupport[^>]*>\s*true\s*<`)
+
+// unfilteredFramework matches a reference to a test framework that takes no `--filter` on the testing platform.
+var unfilteredFramework = regexp.MustCompile(`(?i)<(?:Global)?PackageReference\s[^>]*\bInclude\s*=\s*["'](?:xunit\.v3(?:\.(?:core|mtp)[^"']*)?|TUnit(?:\.Engine)?)["']`)
+
+// termsTakenBy returns the class filter terms that a run of targets in dir can use: terms, or none.
+// None are when a target is a project on the testing platform whose framework refuses the option `--filter`.
+// dir is absolute, and root is the worktree.
+func termsTakenBy(targets []string, dir, root string, terms []string) []string {
+	if len(terms) == 0 {
+		return nil
+	}
+	byRunner := usesTestingPlatform(dir)
+	for _, target := range targets {
+		texts, _ := buildFileTexts(resolveRunDir(dir, filepath.FromSlash(target)), root)
+		if slices.ContainsFunc(texts, unfilteredFramework.MatchString) && (byRunner || slices.ContainsFunc(texts, propertySupport.MatchString)) {
+			return nil
+		}
+	}
+	return terms
+}
 
 // ignoresFilter reports whether line is the warning that a project of the run did not use the filter it was given.
 func ignoresFilter(line string) bool {

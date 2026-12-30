@@ -139,7 +139,7 @@ func TestFarmBar(t *testing.T) {
 			farmcore.PeerChoice{Bar: farmcore.PeerBlocksUs, Blocking: []string{"rig-a"}, Machine: "neve"},
 			"holds:(rig-a), so no tier run of the hub leaves it; way forward: the operator runs `lym peer block neve --remove` on such a peer", false},
 		{unbuiltRow, on, nil, "", false, gateslot.Tier{Command: "dotnet test {targets} --no-build", Counter: counterVSTest, SharedBuild: true}, 1, false, "", "", "", false, 0, nil, none,
-			"the run names a project its build step leaves out, which this machine fails before it starts", false},
+			"the run names a project its build step does not build for it, which this machine fails before it starts", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

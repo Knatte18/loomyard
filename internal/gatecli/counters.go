@@ -133,6 +133,8 @@ type counterResult struct {
 	noSummary bool
 	// ignoredFilter is set when the output said that the test filter of the run was not used.
 	ignoredFilter bool
+	// endedEarly names the test assemblies of the invocation in progress that passed without a summary of their tests.
+	endedEarly []string
 	// runtimeCrash names the fatal error of its own that a runtime of the run died of, empty when the output holds none.
 	runtimeCrash string
 	// unfinished holds, per package, the tests that sent a run event and no pass, fail or skip event.
@@ -782,6 +784,8 @@ type vstestCounter struct {
 	inTotals bool
 	// inPlatformTotals is set while the lines read belong to a summary of the testing platform.
 	inPlatformTotals bool
+	// property holds the runs that the invocation in progress made through the testing platform's MSBuild property.
+	property propertyRuns
 	// summarized is set once the invocation in progress reported a total, or said that it found no test.
 	summarized bool
 	// ignoredFilter is set once the output said that a test filter was not used.
@@ -806,7 +810,7 @@ type vstestCounter struct {
 func (c *vstestCounter) startInvocation() {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	c.invocationCounts, c.invocationFailures, c.invocationErrors = c.counts, len(c.failures), nil
+	c.invocationCounts, c.invocationFailures, c.invocationErrors, c.property = c.counts, len(c.failures), nil, propertyRuns{}
 	c.inFailure, c.inTotals, c.inPlatformTotals, c.summarized = false, false, false, false
 }
 
@@ -857,7 +861,7 @@ func (c *vstestCounter) result() counterResult {
 	defer c.lines.mu.Unlock()
 	result := counterResult{
 		failures: slices.Clone(c.failures), toolSkips: slices.Clone(c.toolSkips),
-		noSummary: !c.summarized, ignoredFilter: c.ignoredFilter, runtimeCrash: c.runtimeCrash,
+		noSummary: !c.summarized, ignoredFilter: c.ignoredFilter, runtimeCrash: c.runtimeCrash, endedEarly: slices.Clone(c.property.endedEarly),
 	}
 	errorLines := slices.Clone(c.buildErrors)
 	if len(c.failures) == 0 || c.counts.discovered <= c.invocationCounts.discovered {
@@ -883,6 +887,7 @@ func appendLatestLines(lines, more []string) []string {
 func (c *vstestCounter) handle(line []byte, terminated bool) error {
 	text := string(line)
 	c.observeFailure(text)
+	c.property.observe(text)
 	if !c.observePlatformSummary(text) {
 		c.observeSummary(line)
 	}

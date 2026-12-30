@@ -91,6 +91,7 @@
 // A tier whose toolchain or dependencies this machine cannot read stays here, and the tiers of other languages still go.
 // So does one that takes a dependency from a path outside the worktree.
 // So does one that reads a lock file git ignores, since the farm is not sent it, and the cause names the file.
+// So does every tier of a worktree with a checked-out git submodule, whose files are not sent; the cause names it.
 // The toolchain is the one that resolves in the directories the run's commands run in, where a folder may pin its own.
 // A run whose directories resolve two stays here.
 // So does one whose toolchain the farm neither holds nor is provisioned with, and the cause names the folder.
@@ -101,6 +102,8 @@
 // That count is the CPUs the farm's runs may use as the lease is granted.
 // The farm run gets the environment the call builds for its tier.
 // It gets the call's `LANG` and `LC_*` variables too, so code that reads the locale judges as it does here.
+// It gets the call's `TZ` the same way, or else the name of this machine's own time zone when it can be read.
+// A `TZ` that names this machine's own zone file is sent as that name too.
 // It gets no variable that names a provider account, unless the value is a directory of the worktree.
 // Its files and caches lie on the farm's disk or in its RAM, as `gate.farm.storage` says;
 // a run on disk may have its temporary files in RAM.

@@ -357,6 +357,8 @@ type testRequest struct {
 	hubEnv envconfig.Config
 	// sessionEnv is the environment of the session that started the call.
 	sessionEnv []string
+	// machineZone names this machine's time zone, which a farm run of a call without TZ gets; empty when it is not known.
+	machineZone string
 	// root is the worktree root the tiers' dirs and a prebuild are relative to.
 	root string
 	// prebuiltStore is the hub's store of prebuilt `lym` binaries.

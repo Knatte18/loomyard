@@ -27,6 +27,7 @@ type dotnetTestReading struct {
 	// errors are the distinct codes of the error lines the failure report would list, sorted.
 	errors                   []string
 	noSummary, ignoredFilter bool
+	endedEarly               []string
 }
 
 // dotnetTestRecordings are the recorded runs.
@@ -80,6 +81,10 @@ var dotnetTestRecordings = []struct {
 	},
 	{file: "property-no-match.txt", fixture: "property", args: []string{"test", "P.csproj", "--no-build", "--", "--filter", "FullyQualifiedName~Nope", "--ignore-exit-code", "8"}},
 	{
+		file: "property-exit-zero.txt", fixture: "property-exit", args: []string{"test", "P.csproj", "--no-build"},
+		want: dotnetTestReading{noSummary: true, endedEarly: []string{"P.dll"}},
+	},
+	{
 		file: "property-ignored-filter.txt", fixture: "mstest-property", args: []string{"test", "P.csproj", "--no-build", "--filter", "FullyQualifiedName~Ok"}, exit: 1,
 		want: dotnetTestReading{counts: tierCounts{discovered: 4, passed: 1, failed: 2, skipped: 1}, errors: []string{"run failed"}, ignoredFilter: true},
 	},
@@ -115,7 +120,7 @@ func readDotnetTest(t *testing.T, output []byte) dotnetTestReading {
 		t.Fatal(err)
 	}
 	result := c.result()
-	reading := dotnetTestReading{counts: c.Counts(), noSummary: result.noSummary, ignoredFilter: result.ignoredFilter}
+	reading := dotnetTestReading{counts: c.Counts(), noSummary: result.noSummary, ignoredFilter: result.ignoredFilter, endedEarly: result.endedEarly}
 	for _, failure := range result.failures {
 		reading.failed = append(reading.failed, failure.test)
 	}

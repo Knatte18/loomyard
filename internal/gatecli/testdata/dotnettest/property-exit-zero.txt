@@ -1,0 +1,2 @@
+  Run tests: '/tmp/lym-1000/r6no8/TestDotnetTestOutputContractfixturesproperty-exit3683871349/001/bin/Debug/net10.0/P.dll' [net10.0|x64]
+  Tests succeeded: '/tmp/lym-1000/r6no8/TestDotnetTestOutputContractfixturesproperty-exit3683871349/001/bin/Debug/net10.0/P.dll' [net10.0|x64]

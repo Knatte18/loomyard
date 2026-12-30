@@ -109,6 +109,14 @@ namespace Ns;
 			files:    map[string]string{"P.csproj": project(dotnetPackageReferences, byProperty), "Tests.cs": nunitTests},
 			restores: []string{"P.csproj"}, builds: []string{"P.csproj"},
 		},
+		// The one test of this project ends the test process with exit code 0.
+		"property-exit": {
+			files: map[string]string{
+				"P.csproj": project(dotnetPackageReferences, byProperty),
+				"Tests.cs": "using NUnit.Framework;\n\nnamespace Ns;\n\npublic class Leaves { [Test] public void Quits() { System.Environment.Exit(0); } }\n",
+			},
+			restores: []string{"P.csproj"}, builds: []string{"P.csproj"},
+		},
 		"mstest-property": {
 			files:    map[string]string{"P.csproj": project(mstestReferences, byProperty), "Tests.cs": mstestTests},
 			restores: []string{"P.csproj"}, builds: []string{"P.csproj"}, mstest: true,
@@ -120,6 +128,80 @@ namespace Ns;
 			},
 			restores: []string{"P.csproj"}, builds: []string{"P.csproj"}, mstest: true,
 		},
+	}
+}
+
+// checkDotnetCrashes runs the commands of the crash recordings over a fixture whose two tests end their test host.
+// One ends it by a stack overflow and one by exiting.
+// It holds the tests read as running from each real run and from its recording to the same names.
+func checkDotnetCrashes(t *testing.T, dotnet, framework, packages string) {
+	t.Helper()
+	dir := t.TempDir()
+	plankit.WriteTree(t, dir, map[string]string{
+		"P.csproj": `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>` + framework + `</TargetFramework></PropertyGroup><ItemGroup>
+` + dotnetPackageReferences + `</ItemGroup></Project>
+`,
+		"Tests.cs": `using NUnit.Framework;
+
+namespace Ns;
+
+public class Circle
+{
+    [Test] public void Overflows() => Grow(0);
+
+    static int Grow(int size) => Grow(size + 1) + 1;
+}
+
+public class Quits
+{
+    [Test] public void Leaves() { System.Threading.Thread.Sleep(500); System.Environment.Exit(3); }
+}
+`,
+	})
+	run := func(args ...string) ([]byte, int) {
+		cmd := execkit.Command(dotnet, args...)
+		cmd.Dir, cmd.Env = dir, withDotnetSwitches(append(slices.Concat(os.Environ(), dotnetEnv()), "LANG=de_DE.UTF-8", "LC_ALL=de_DE.UTF-8"))
+		output, err := cmd.CombinedOutput()
+		return output, exitCodeOf(err)
+	}
+	for _, args := range [][]string{{"restore", "P.csproj", "--source", packages}, {"build", "P.csproj", "--no-restore"}} {
+		if output, exit := run(args...); exit != 0 {
+			t.Fatalf("dotnet %q exited %d:\n%s", args, exit, output)
+		}
+	}
+	// A stack overflow may leave a sequence file or not, and only the trace gives a name its argument list.
+	bare := func(names []string) []string {
+		for i, name := range names {
+			names[i], _, _ = strings.Cut(name, "(")
+		}
+		return names
+	}
+	crashes := []struct {
+		filter, recording string
+		want              []string
+	}{
+		{"FullyQualifiedName~Overflows", "gate.trx", []string{"Ns.Circle.Overflows"}},
+		{"FullyQualifiedName~Leaves", "Sequence_1.xml", []string{"Ns.Quits.Leaves"}},
+	}
+	for _, crash := range crashes {
+		results := t.TempDir()
+		args := []string{"test", "P.csproj", "--no-build", "--filter", crash.filter, "--logger", "trx;LogFilePrefix=" + trxLogFilePrefix, "--blame", "--results-directory", results}
+		output, exit := run(args...)
+		if exit != 1 {
+			t.Errorf("dotnet %q exited %d; want 1; output:\n%s", args, exit, output)
+		}
+		if diff := cmp.Diff(crash.want, bare(testsRunningAtCrash(results))); diff != "" {
+			t.Errorf("testsRunningAtCrash of dotnet %q mismatch (-want +got):\n%s\noutput:\n%s", args, diff, output)
+		}
+		recorded, err := os.ReadFile(filepath.Join("testdata", "dotnetcrash", crash.recording))
+		if err != nil {
+			t.Fatal(err)
+		}
+		alone := t.TempDir()
+		plankit.WriteTree(t, alone, map[string]string{crash.recording: string(recorded)})
+		if diff := cmp.Diff(crash.want, bare(testsRunningAtCrash(alone))); diff != "" {
+			t.Errorf("testsRunningAtCrash of the recording %s mismatch (-want +got):\n%s", crash.recording, diff)
+		}
 	}
 }
 
@@ -136,6 +218,8 @@ func TestDotnetTestOutputContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dotnet --version: %v\n%s", err, version)
 	}
+
+	checkDotnetCrashes(t, dotnet, framework, packages)
 
 	sources := make([]string, len(dotnetTestRecordings))
 	t.Run("fixtures", func(t *testing.T) {

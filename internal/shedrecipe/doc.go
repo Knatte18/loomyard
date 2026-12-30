@@ -104,6 +104,7 @@
 // The check judges each test by the red-first kind of its own language's row.
 // Tests of a row that names the kind none pass it, since the check cannot judge them.
 // A diff that adds no test holds the run without spending an attempt.
+// One whose tests the check cannot tell is unjudged instead, and passes.
 // The hold lasts until a new commit or that record, so its entry is MayHold.
 // An entry without the label passes at once.
 //

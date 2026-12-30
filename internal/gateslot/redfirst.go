@@ -13,11 +13,14 @@ import (
 const RedFirstGreenExit = 3
 
 // RedFirstNoTestExit is the exit code of a `lym gate red-first` call whose diff adds or changes no test.
+// A diff whose tests cannot be told takes RedFirstUnjudgedExit instead.
 const RedFirstNoTestExit = 4
 
 // RedFirstUnjudgedExit is the exit code of a `lym gate red-first` call that cannot judge the diff's tests on the base.
 // The cause is a test of a language whose row names the red-first kind none or that no tier of the gate key is of,
 // or a C# change whose tests no filter selects by name or no tier of the gate key can run.
+// So is a C# change with no changed test method but with a changed file whose tests cannot be told.
+// Such a file is a test project's data file, or its F# or Visual Basic code.
 // It is also a C# change whose tier run or its build ran and discovered no test.
 // A refused run is no such run, nor is one that says nothing of why no test ran:
 // a passing one with no test summary, or a failing one with no restore or build error, crash or other known end.

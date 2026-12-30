@@ -154,6 +154,8 @@ command: dotnet test {targets} --no-build {args} -- {filter} --ignore-exit-code 
   Bound: an older platform, such as the 1.5.3 that `NUnit3TestAdapter` 5.0.0 brings, ignores the filter without a warning.
 - Leave `results` out, since `results: trx` puts its words before the `--`.
 - The output gives the counts but names no failed test, so the failure report names the project's log file instead.
+- The gate fails a run in which a test project passed with no summary of its tests:
+  a test, or the code it runs, then ended the test process with exit code 0.
 - `-p:TestingPlatformCommandLineArguments="--filter <expression> --ignore-exit-code 8"` works too,
   but `{filter}` quotes its expression for the shell, so do not put it inside that property.
 - [Red-first](#red-first) cannot name a test here that builds on the base and fails when it runs:
@@ -175,6 +177,16 @@ command: dotnet test --project {targets} --no-build {filter} --ignore-exit-code 
   so each test project needs the package `Microsoft.Testing.Extensions.TrxReport`, which `MSTest` brings.
 - That runner refuses `--logger` and `--blame`,
   so the gate's hint to add `--logger "console;verbosity=detailed"` holds for VSTest alone.
+
+Some frameworks take no `--filter` on the platform, whichever way a project reaches it: xUnit v3 and TUnit.
+
+- The gate runs a project that references one of them whole wherever a scope selects only some of its classes.
+  It finds the framework by a `PackageReference` in the project file, in a `Directory.Build.props` above it
+  or in a file that one of these imports.
+- Leave `filter` unset in the tier of such a project, and pass no `--filter` after `--`,
+  since the platform refuses the option and the run fails.
+  To leave out a category, write the framework's own option in the tier's command,
+  such as xUnit v3's `--filter-not-trait` or TUnit's `--treenode-filter`.
 
 ## The build step
 
@@ -200,8 +212,27 @@ languages:
   A target that is a solution or a solution filter is judged by the C# test projects it lists,
   so a second solution in `all_targets` needs a build step that builds its test projects too.
   A filter that is no plain JSON, such as one with comments, is not judged.
-  A project that a listed one references counts as built.
-  This needs a build command made of `dotnet` calls, such as `dotnet restore && dotnet build Models.sln`:
+  A project that a built one references counts as built,
+  except one that its solution, also behind a filter, lists and switches off.
+  A `.sln` with no line at all for the project switches nothing off:
+  a reference then builds it in the configuration of a command that names none.
+- A project that the solution lists but does not build is refused the same way:
+  one with no `Build.0` line in a `.sln` for the configuration and platform the step builds,
+  or with `<Build Project="false" />` in a `.slnx`.
+  The platform is the one `-p:Platform=` or a `Platform` in the step's `env` names,
+  else one that the hub's `env` module or the session's environment sets, else `Mixed Platforms` or `Any CPU`,
+  else the first platform the solution lists.
+  A project that a tested solution or solution filter itself leaves out of its build is not tested, and not refused.
+- The tier must test the configuration the step builds.
+  A step with `-c Release` and a tier without it would test old Debug binaries,
+  so the gate refuses the run and names both keys.
+  It reads `-c`, `--configuration`, `-p:Configuration=` and a `Configuration` in the `env` of the step or the tier.
+  A command that names none takes the `Configuration` that the hub's `env` module or the session's environment sets.
+  It does not judge a command that names its own output directory,
+  a tier's command that sets `Configuration` in front of `dotnet`,
+  or a project whose build files set `Configuration`, `OutputPath` or `OutDir`.
+- These checks need a build command made of `dotnet` calls, such as `dotnet restore && dotnet build Models.sln`,
+  joined by `&&` or `;` or each on a line of its own, which a backslash may continue:
   a script, a `dotnet run`, a shell variable or a quoted path with a space does not tell what is built.
 - After any other build, the gate fails a run without a test
   when the project's directory holds no `obj/project.assets.json` on the machine that ran it.
@@ -267,6 +298,16 @@ take the same two steps beside such a file.
 The run writes TRX files for each `vstest` tier with `{targets}`, whether or not it sets `results: trx`,
 unless the command names a results directory, a `trx` logger, `--report-trx` or `--report-trx-filename` of its own.
 A tier on [the testing platform of a `global.json`](#projects-on-microsofttestingplatform) writes them only with `results: trx`.
+
+A changed test that was running when the test host died on the base, as from a stack overflow, counts as red.
+It does not when the run also timed out, was refused or gives a reason for judging no code.
+When the host died in another test, the call exits 1 and names that test.
+
+A diff that changes no C# test method is unjudged, and passes a red-first gate, when it changes one of these,
+which the reason names:
+
+- a file of a test project that is not C# and may hold a test's data, such as a `cases.json`;
+- a `.fs` or `.vb` file of a test project, since that code is not read.
 
 A run that passes with no test summary the gate can read exits 1 as a fault, since nothing says whether the tests ran.
 So does a failing run that ran no test, unless it reports a restore or build error with its code, crashed,

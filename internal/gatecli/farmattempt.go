@@ -66,6 +66,7 @@ type farmTree interface {
 	// KeptHome returns the slash paths of the files that never travel:
 	// those with a secret's name that the worktree's commit lacks and git does not ignore.
 	// A worktreeStaysLocal error says why no farm can run without them.
+	// It says so too for the files of a checked-out submodule, which never travel either.
 	KeptHome() ([]string, error)
 	// Delta returns the worktree as the tree of its commit and the files that differ from it, bar those kept home.
 	// The result is for a farm whose store holds the trees held.
@@ -240,7 +241,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 	return farmwire.RunRequest{
 		Tier:             tierName(run.number),
 		Commands:         sent,
-		Env:              sentEnv,
+		Env:              withTimeZone(sentEnv, request.machineZone),
 		BusyQuitSeconds:  wholeSeconds(request.busyQuit),
 		MemoryQuitBytes:  request.memoryQuit,
 		SamplePeriod:     request.samplePeriod,
@@ -371,13 +372,13 @@ func callEnvEntries(env, names []string) []string {
 	return entries
 }
 
-// isLocaleEnv reports whether name is a variable that a program takes its locale from.
+// isLocaleEnv reports whether name is a variable that a program takes its locale or its time zone from.
 func isLocaleEnv(name string) bool {
-	return name == "LANG" || strings.HasPrefix(name, "LC_")
+	return name == "LANG" || name == timeZoneEnv || strings.HasPrefix(name, "LC_")
 }
 
 // farmEnv returns env as a farm command gets it.
-// It sends the last entry of each name in gateSet and of each locale variable, whatever session holds.
+// It sends the last entry of each name in gateSet and of each locale or time zone variable, whatever session holds.
 // Of the other entries it leaves out those session holds unchanged.
 // It leaves out every entry no farm command gets.
 // It rewrites every value that names a path under root to sit under treeDir.
@@ -421,7 +422,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // counted from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
 // A toolchain of the run that the farm neither holds nor is provisioned with gives such a result before anything is sent.
-// So does a source file of the tier's language that never travels.
+// So does a source file of the tier's language that never travels, and a checked-out git submodule.
 // So does gathering the run's own dependencies the farm lacks for longer than request.farmDependencies,
 // a bound that keeps a stalled fetch from holding the lease.
 // Each other language's dependencies are gathered within a bound of the same length of their own.
@@ -730,7 +731,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		var causes []string
 		if exit == 0 && !result.TimedOut && !stops.Stopped() && len(run.invocations) == 1 {
 			dir := resolveRunDir(request.root, run.invocations[0].dir)
-			line, fails := judgeEmptyPass(run, run.invocations[0], dir, request.root, counter.Counts().discovered, counter.result().noSummary,
+			line, fails := judgeEmptyPass(run, run.invocations[0], dir, request.root, counter.Counts().discovered, counter.result(),
 				func(string) bool { return result.AskedFileMissing })
 			if line != "" {
 				logBuffer.WriteString(line + "\n")

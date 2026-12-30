@@ -20,6 +20,7 @@ Tests of a row that names the red-first kind `none` cannot be judged, and the ga
 A fix whose diff from the merge base changes only prose, every changed path a `.md` file, needs no test:
 the gate passes it, so ask your parent nothing about a test.
 Otherwise, when the diff adds or changes no test, it holds your handoff without spending an attempt until a new commit or your parent's record lands.
+A change the check cannot judge is no such diff: the gate passes it.
 When the bug has no seam a test can reach, send your parent `lym creel post --parent --expect-reply "<text>"` naming why,
 and ask it to record that with `lym loom decision add` under a title opening `No test seam`; then end your turn to wait.
 When the entry fixes no bug, as one that only adds tests pinning existing behaviour, its tests pass on the merge base by design:

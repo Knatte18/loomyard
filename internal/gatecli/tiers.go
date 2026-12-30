@@ -466,6 +466,7 @@ func watchSkipArgs(names []string) []string {
 // A narrower scope runs the tier once per module in that module's directory, and the empty scope makes none.
 // A dotnet share's module is a selected project.
 // Its invocation carries the project's class filter terms and is then partial; a project selected whole has none.
+// Neither has one whose test framework refuses the option that would hold them.
 // A python share's module is the tier's directory with the selected test files as its targets.
 // Each invocation of a narrower scope's modules is marked as a share.
 // A scope that selected no test makes no invocation for a tier with shared_build, and runs any other tier whole.
@@ -508,7 +509,8 @@ func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testReque
 			perInvocation = 1
 		}
 		for targets := range slices.Chunk(own, perInvocation) {
-			invocations = append(invocations, invocation{dir: dir, targets: targets, terms: request.terms, partial: len(request.terms) > 0})
+			terms := termsTakenBy(targets, resolveRunDir(request.root, dir), request.root, request.terms)
+			invocations = append(invocations, invocation{dir: dir, targets: targets, terms: terms, partial: len(terms) > 0})
 		}
 		for _, module := range modules {
 			invocations = append(invocations, invocation{dir: module.dir, targets: module.targets})
@@ -528,7 +530,8 @@ func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testReque
 		return runsWhole, true
 	}
 	for _, module := range sc.modules {
-		invocations = append(invocations, invocation{dir: module.dir, targets: module.targets, terms: module.terms, partial: len(module.terms) > 0, share: true})
+		terms := termsTakenBy(module.targets, resolveRunDir(request.root, module.dir), request.root, module.terms)
+		invocations = append(invocations, invocation{dir: module.dir, targets: module.targets, terms: terms, partial: len(terms) > 0, share: true})
 	}
 	return invocations, false
 }

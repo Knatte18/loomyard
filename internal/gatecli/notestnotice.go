@@ -8,11 +8,17 @@ import (
 )
 
 // judgeEmptyPass returns the line of a passing invocation that reported no test, or "" when nothing is to be said.
-// fails means the pass does not stand, since a project the invocation tests was never built.
+// An invocation some of whose test assemblies reported none counts too.
+// fails means the pass does not stand:
+// a project the invocation tests was never built, or a test process ended before its tests did.
 // dir is the invocation's absolute run directory, root the worktree and discovered the invocation's reported test count.
-// noSummary says that the invocation printed no test summary its counter can read.
+// read is what the invocation's counter read of its output.
 // isAbsent reports whether the machine the invocation ran on lacks the file at a path of the worktree.
-func judgeEmptyPass(run tierRun, inv invocation, dir, root string, discovered int, noSummary bool, isAbsent func(path string) bool) (line string, fails bool) {
+func judgeEmptyPass(run tierRun, inv invocation, dir, root string, discovered int, read counterResult, isAbsent func(path string) bool) (line string, fails bool) {
+	if line := endedEarlyLine(run.number, read.endedEarly); line != "" {
+		return line, true
+	}
+	noSummary := discovered == 0 && read.noSummary
 	if line := unrestoredProjectLine(run, inv, dir, root, discovered, isAbsent); line != "" {
 		return line, true
 	}

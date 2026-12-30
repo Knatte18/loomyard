@@ -148,6 +148,7 @@ producers:
         # A diff from the merge base that changes only prose, every path a .md file, passes with no record.
         # Otherwise a diff that adds no test holds the run without spending an attempt until a new commit
         # or the parent's record lands. It has no fixer: only the writer can make a test show the bug.
+        # A change whose tests the check cannot tell is no such diff: the check passes it.
         - name: red-first
           attempts: 3
         # The drift gate runs the drift check over the committed code against the sealed expectation and

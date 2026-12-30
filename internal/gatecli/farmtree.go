@@ -131,10 +131,38 @@ func sourceFilesOf(row langtable.Row, paths []string) []string {
 	})
 }
 
+// checkedOutSubmodules returns the slash paths of the worktree's submodules whose directories hold files.
+func (t worktreeTree) checkedOutSubmodules() ([]string, error) {
+	submodules, err := gitrepo.New(t.root).Submodules()
+	if err != nil {
+		return nil, fmt.Errorf("list the submodules of %s: %w", t.root, err)
+	}
+	var checkedOut []string
+	for _, submodule := range submodules {
+		entries, err := os.ReadDir(filepath.Join(t.root, filepath.FromSlash(submodule)))
+		if err != nil && !os.IsNotExist(err) {
+			return nil, fmt.Errorf("read the submodule %s: %w", submodule, err)
+		}
+		if len(entries) > 0 {
+			checkedOut = append(checkedOut, submodule)
+		}
+	}
+	return checkedOut, nil
+}
+
 // KeptHome implements farmTree.
 // It returns a worktreeStaysLocal naming those that are source files of the tier's language, when there are any.
-// A run without them would judge other code than the worktree's.
+// It returns one naming the checked-out submodules too, whose files no stream carries.
+// A run without either would judge other code than the worktree's.
 func (t worktreeTree) KeptHome() ([]string, error) {
+	submodules, err := t.checkedOutSubmodules()
+	if err != nil {
+		return nil, err
+	}
+	if len(submodules) > 0 {
+		return nil, worktreeStaysLocal(fmt.Sprintf("the worktree has checked-out git submodules, whose files are not sent: %s; "+
+			"way forward: when no test needs one, run git submodule deinit on it, and the tier can go to the farm", quotedList(submodules)))
+	}
 	_, keptHome, err := t.files()
 	if err != nil {
 		return nil, err

@@ -69,8 +69,12 @@
 // A passing `vstest` invocation that reports no test prints a line to stderr and the log.
 // It fails the run when its project was never restored, since `dotnet test --no-build` then exits 0 without a test.
 // A solution or solution filter target is judged so by the test projects it lists.
+// A run through a project's testing platform property also fails when an assembly passed without a summary of its tests:
+// its process then ended with exit code 0 before its test session did.
 // A passing `vitest` or `pytest` invocation of a narrowed share that reports no test prints a line too.
-// A run on the farm of one invocation gets the same lines, and the same failure for a project file target alone.
+// A run on the farm of one invocation gets the same lines.
+// An early exit fails such a run of any target.
+// A project that was never restored fails it for a project file target alone.
 // A farm of an earlier build does not say whether the project was restored there, so such a run passes with a line.
 // A `vstest` run whose output warns that its test filter was not used prints a line saying so, on the farm too.
 // The line is among the causes of a failed run.

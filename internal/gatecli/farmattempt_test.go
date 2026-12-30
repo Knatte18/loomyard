@@ -661,6 +661,7 @@ func TestFarmRunRequest(t *testing.T) {
 		"LANG=nb_NO.UTF-8",
 		"LC_NUMERIC=de_DE.UTF-8",
 		"LC_TIME=nb_NO.UTF-8",
+		"TZ=Asia/Tokyo",
 	}
 	identity := buildvcs.Identity{Revision: "abc123", Modified: true}
 	run := tierRun{
@@ -677,8 +678,9 @@ func TestFarmRunRequest(t *testing.T) {
 		hubEnv: envconfig.Config{Vars: map[string]string{"HUB_SAME": "1", "SHADOW": "b"}},
 		sessionEnv: []string{
 			"SESSION_ONLY=1", "Y=/session", "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1", "LYM_TEST_TIER=0-1", "SHADOW=a",
-			"LANG=nb_NO.UTF-8", "LC_NUMERIC=de_DE.UTF-8", "LC_TIME=nb_NO.UTF-8",
+			"LANG=nb_NO.UTF-8", "LC_NUMERIC=de_DE.UTF-8", "LC_TIME=nb_NO.UTF-8", "TZ=Asia/Tokyo",
 		},
+		machineZone: "Europe/Oslo",
 	}
 
 	got, commands, reason := farmRunRequest(context.Background(), run, env, request, farmBuildStep{}, treeDir, identity)
@@ -693,10 +695,20 @@ func TestFarmRunRequest(t *testing.T) {
 	}
 	wantEnv := []string{
 		"X=/farm/tree/a", "Y=" + other, "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1", "LANG=nb_NO.UTF-8", "LC_NUMERIC=de_DE.UTF-8",
-		"CLAUDE_CONFIG_DIR=/farm/tree/login", "LC_TIME=C", "LYM_TEST_TIER=0-1", "SHADOW=a", "GOFLAGS=-count=1",
+		"TZ=Asia/Tokyo", "CLAUDE_CONFIG_DIR=/farm/tree/login", "LC_TIME=C", "LYM_TEST_TIER=0-1", "SHADOW=a", "GOFLAGS=-count=1",
 	}
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("sent env = %q; want %q", got.Env, wantEnv)
+	}
+	withoutZone := slices.DeleteFunc(slices.Clone(env), func(entry string) bool { return strings.HasPrefix(entry, "TZ=") })
+	zoned, _, _ := farmRunRequest(context.Background(), run, withoutZone, request, farmBuildStep{}, treeDir, identity)
+	if !slices.Contains(zoned.Env, "TZ=Europe/Oslo") {
+		t.Errorf("sent env of a call without TZ = %q; want it to hold this machine's zone, TZ=Europe/Oslo", zoned.Env)
+	}
+	ownZoneFile := append(slices.Clone(withoutZone), "TZ=:/etc/localtime")
+	named, _, _ := farmRunRequest(context.Background(), run, ownZoneFile, request, farmBuildStep{}, treeDir, identity)
+	if !slices.Contains(named.Env, "TZ=Europe/Oslo") || slices.Contains(named.Env, "TZ=:/etc/localtime") {
+		t.Errorf("sent env of a call whose TZ names its own zone file = %q; want TZ=Europe/Oslo in its place", named.Env)
 	}
 	if got.Watching || got.Revision != "abc123" || !got.Modified || got.TimeoutSeconds != 120 || got.GraceSeconds != 30 || got.Tier != "tier1" || !got.KeepGoing {
 		t.Errorf("request = %+v; want the watchdog off, the identity abc123 modified, timeout 120 s, grace 30 s, tier1 and one that keeps going", got)

@@ -1,0 +1,3 @@
+gate.trx | dotnet test P.csproj --no-build --filter FullyQualifiedName~Overflows --logger trx;LogFilePrefix=gate --blame | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0 | the test overflows the stack at once
+Sequence_1.xml | dotnet test P.csproj --no-build --filter FullyQualifiedName~Leaves --logger trx;LogFilePrefix=gate --blame | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0 | the test waits 500 ms, then calls Environment.Exit(3)
+The word host stands in the files for the name of the machine they were made on, and /r for the project's directory.

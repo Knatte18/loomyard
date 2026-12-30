@@ -116,7 +116,7 @@
 // Only a `junit` tier's command holds it.
 // `{filter}` renders as `--filter ` and the tier's filter expression, or as nothing when there is none.
 // A narrowed dotnet invocation combines the tier's filter with the class terms the scoper chose.
-// A project selected whole carries no terms.
+// A project selected whole carries none, nor does one on the testing platform whose framework takes no `--filter`.
 // A `--filter` among the words after `--` leaves `{args}`,
 // and it replaces the tier's filter in `{filter}`, still ANDed with the class terms.
 // It names the tests to run, so a test the tier's filter leaves out, such as an NUnit `[Explicit]` class, runs too.
@@ -506,18 +506,18 @@
 // Bound: a `shared_build` tier whose command lacks `--no-build` builds again inside its own run; lym does not read it.
 //
 // A `dotnet test --no-build` run of a project the build leaves out would test the binaries of some earlier build.
-// So the run of such a project fails without starting, and the line names the `dotnet sln add` call.
+// So would one in another build configuration than the build's.
+// The run of such a project fails without starting, and the line names the way forward, such as a `dotnet sln add` call.
 // A tier run that names such a project stays on this machine, so it fails the same way whatever the call's host.
 // A solution or solution filter among the targets is judged by the C# test projects it lists.
-// A build takes the projects that its command names or that a solution or solution filter named there lists.
+// A build takes the projects that its command names or that a solution or solution filter named there builds.
 // A command that names none builds the solution or project file of its `dir`.
 // A build also takes what such a project references, directly or through others.
 // Bound: a reference through a property such as `$(SolutionDir)` counts for every project whose path ends as it does.
 // One that is a property alone counts for every project, so no project is then told to be left out.
 // Bound: this is judged only for a build command made of `dotnet` calls that name what they build.
-// A script, a `dotnet run`, a `.proj` file, a shell variable or a pipe leaves every project unjudged.
-// So does a quoted word with a space in it.
-// Bound: a project that a built solution lists but its configuration leaves out counts as built.
+// A script, a `dotnet run`, a `.proj` file, a shell variable, a pipe or a quoted space leaves every project unjudged.
+// Bound: a project whose build files set a configuration or an output path is tested in whatever configuration.
 //
 // A `shared_build` tier run sent to the farm runs the build there as its first command.
 // The run names the call's id with a digest of the build's command and directory as the build's key.

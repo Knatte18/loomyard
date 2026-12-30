@@ -723,6 +723,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
 // A passing command that reported no test may hand notice a line naming its invocation.
 // It counts as failed when a project it tests was never built.
+// So does one in which the test process of an assembly ended before its test session did.
 // An invocation of a project that the run's build step leaves out runs no command and counts as failed.
 // notice then gets the line saying so.
 // A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.
@@ -767,7 +768,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 	}
 	for i, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
-		if line := unlistedProjectLine(run, invocation, dir, request.root); line != "" {
+		if line := unlistedProjectLine(run, invocation, dir, request); line != "" {
 			notice(line)
 			end.causes = append(end.causes, line)
 			if end.exit == 0 {
@@ -792,8 +793,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 			}
 			if stepRefusal == "" && stepExit == 0 && ctx.Err() == nil && !stepStops.Stopped() {
 				discovered := counter.Counts().discovered - discoveredBefore
-				noSummary := discovered == 0 && counter.result().noSummary
-				line, fails := judgeEmptyPass(run, invocation, dir, request.root, discovered, noSummary, isAbsentHere)
+				line, fails := judgeEmptyPass(run, invocation, dir, request.root, discovered, counter.result(), isAbsentHere)
 				if line != "" {
 					notice(line)
 				}

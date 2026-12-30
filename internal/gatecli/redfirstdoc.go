@@ -96,6 +96,9 @@
 // The words that ask for them follow `{targets}` when the command holds no `{args}`.
 // A tier on the testing platform of a `global.json` writes them only when it sets `results: trx`.
 // A failed test is red when a TRX file names its class and method, whatever name the test displays.
+// So is a changed test that was running when the test host died.
+// A run that also timed out, was refused or gives a reason for judging no code counts no running test so.
+// VSTest's blame file names such a test, or else the crash's stack trace in the TRX file does.
 // NUnit records a case that `TestName` renames by that name in the method's place.
 // So a failed result of the fixture also counts when it names no test method there.
 // That holds for a test that an attribute argument or a data source may rename.
@@ -174,15 +177,18 @@
 //     Under the dotnet scoper it lists them as `<Class>.<Method>`, under the python scoper by node id,
 //     and under the typescript scoper by file.
 //   - `gateslot.RedFirstGreenExit` when every changed test passed on the base, which does not show the bug.
-//   - `gateslot.RedFirstNoTestExit` when the diff adds or changes no test;
+//   - `gateslot.RedFirstNoTestExit` when the diff adds or changes no test and none of the unjudged cases below holds;
 //     its way forward is to add a test that fails on the merge base and passes with the fix,
 //     or, when the bug has no seam a test can reach, to record a decision whose title opens `gateslot.NoTestSeamTitle`.
 //   - `gateslot.RedFirstUnjudgedExit` when the tests are of a language that is unjudged,
 //     or when a C# change's tests cannot be selected or run, or build only with a changed file that may be the fix.
+//     So it is when a C# change holds no changed test but a changed file of a test project that may hold a test's data,
+//     such as a `.json` file, or an `.fs` or `.vb` file of one; the reason names each.
 //     So it is when a Python or TypeScript change's tests cannot be run or one ran in no tier,
 //     or when no test that failed in a checkout of the base passes there with every change in place.
 //     A red-first gate passes that exit.
 //   - 1 for a refusal, a failed build the checkout needs, or a run judging none of its tests, such as a timeout or a crash.
+//     When a C# test host died, the reason names the tests that it was running.
 //     So it is for a C# test run that passed with no test summary the gate can read,
 //     or failed with no test run and nothing to explain it:
 //     no restore or build error with its code, no crash, no lost prebuilt binary and no refused config.

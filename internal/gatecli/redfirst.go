@@ -85,7 +85,6 @@ func redFirstCmd(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rer
 		Long: `red-first proves that a bug fix's test was red before the fix.
 It takes the tests the worktree's diff adds or changes, from --base, else the merge base with the parent branch.
 It runs them through the tiers of the gate key --gate names, on the code of that base, never the key's lints or its scope.
-In a hub of several languages each language's tests run once, through the key's tiers of it.
 Under the go scoper a Go build overlay puts the base's production files and the non-Go files they embed back.
 Under the dotnet, python and typescript scopers it runs them in a checkout of the base,
 where the changed test-side files keep their working-tree text.
@@ -95,9 +94,10 @@ A test that does not build or import on the base counts as failing there,
 except a TypeScript test file vitest records as neither a test case nor a failing suite, which reads unjudged.
 It exits 0 when a changed test fails on the base and, in a checkout, also passes there with every change, naming it.
 It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base.
-It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test.
+It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test and nothing below holds.
 It exits ` + fmt.Sprint(gateslot.RedFirstUnjudgedExit) + ` when the run cannot judge the tests on the base:
 when it cannot run tests of their language there,
+or a C# test project's data, F# or VB file changed alone,
 or when the changed tests cannot be selected, no tier of the key can run them, or a changed test ran in no tier,
 or C# tests build only with a changed file that may be the fix,
 or no red test passed with every change in place.
@@ -132,8 +132,9 @@ Examples:
 // The code is 0 when a changed test failed on the base.
 // A test run in a checkout of the base must also pass there with every change in place.
 // It is gateslot.RedFirstGreenExit when all passed.
-// It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
+// It is gateslot.RedFirstNoTestExit when the diff holds no changed test and no change that may hide one.
 // It is gateslot.RedFirstUnjudgedExit when changed tests cannot be selected or run on the base, or ran in no tier.
+// So it is when a file of a test project changed whose tests cannot be told.
 // It is so too when no test that failed there passes with every change in place.
 // It is 1 for a refusal, a failed build the run needs, or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.

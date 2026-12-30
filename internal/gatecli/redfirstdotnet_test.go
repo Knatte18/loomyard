@@ -67,6 +67,8 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 		exitCode int
 		captured string
 		results  []methodResult
+		// running are the tests a test host was running when it died.
+		running []string
 		// tests are the changed tests; nil takes addsTwo and scales.
 		tests []dotnetimpact.ChangedTest
 		want  dotnetVerdict
@@ -95,6 +97,22 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 			name: "ARunOfOnlyOtherTestsOfTheFixtureRanNoneOfTheTests", exitCode: 0, captured: tierSummary(1, 0), tests: []dotnetimpact.ChangedTest{fixture},
 			results: []methodResult{ran("Calc.Tests.SizedTests(1).Grows", true)},
 			want:    dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
+		},
+		{
+			name: "AChangedTestThatRanWhenTheTestHostDiedIsRed", exitCode: 1, captured: tierSummary(0, 1) + unreadReport,
+			running: []string{"Calc.Tests.CalcTests.Scales(3)"},
+			want:    dotnetVerdict{outcome: redFirstRed, red: []dotnetimpact.ChangedTest{scales}},
+		},
+		{
+			name: "AChangedTestThatRanWhenTheGateCutTheRunShortIsNotRed", exitCode: 1,
+			captured: tierSummary(0, 1) + gateslot.TierTimeoutLine("tier0", 30*time.Minute) + "\n",
+			running:  []string{"Calc.Tests.CalcTests.Scales(3)"},
+			want:     dotnetVerdict{outcome: redFirstUnjudged},
+		},
+		{
+			name: "ATestHostThatDiedInAnotherTestJudgedNoneAndNamesIt", exitCode: 1, captured: tierSummary(0, 1) + unreadReport,
+			running: []string{"Calc.Tests.OtherTests.Overflows"},
+			want:    dotnetVerdict{outcome: redFirstUnjudged, crashed: true, running: []string{"Calc.Tests.OtherTests.Overflows"}},
 		},
 		{name: "ARunThatDiscoveredTestsAndPassedIsGreen", exitCode: 0, captured: tierSummary(2, 0) + "Passed!\n", want: dotnetVerdict{outcome: redFirstGreen}},
 		{name: "ARunThatPassedWithNoSummaryLineIsGreen", exitCode: 0, captured: "Passed!\n", want: dotnetVerdict{outcome: redFirstGreen}},
@@ -216,7 +234,7 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 			if tt.tests != nil {
 				changed = tt.tests
 			}
-			got := judgeDotnetRedFirst(tt.exitCode, tt.captured, tt.results, changed, []string{projectDir})
+			got := judgeDotnetRedFirst(tt.exitCode, tt.captured, tt.results, tt.running, changed, []string{projectDir})
 			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(dotnetVerdict{})); diff != "" {
 				t.Errorf("judgeDotnetRedFirst(%d, ...) mismatch (-want +got):\n%s", tt.exitCode, diff)
 			}
@@ -231,6 +249,8 @@ const (
 	dotnetHeadTests = "namespace Calc.Tests;\n\npublic class CalcTests\n{\n    [Test]\n    public void Kept() { }\n\n" +
 		"    [Test]\n    public void AddsTwo() { Assert.That(Calc.Add(1, 1), Is.EqualTo(2)); }\n}\n"
 	dotnetAbstractTests = "namespace Calc.Tests;\n\npublic abstract class CalcTests\n{\n    [Test]\n    public void AddsTwo() { }\n}\n"
+	// dotnetCrashTests adds the test that the recording of a stack overflow names.
+	dotnetCrashTests = "namespace Ns;\n\npublic class Circle\n{\n    [Test]\n    public void Overflows() { }\n}\n"
 	// dotnetMixedTests adds AddsTwo to a concrete class and Shared to an abstract one.
 	dotnetMixedTests = dotnetHeadTests + "\npublic abstract class SharedTests\n{\n    [Test]\n    public void Shared() { }\n}\n"
 	// dotnetOverloadTests adds Zeta and Alpha out of name order, and two overloads of Mid.
@@ -329,11 +349,15 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		removeTestProject bool
 		// noProductionChange leaves Calc.cs out of the changed paths.
 		noProductionChange bool
+		// noDataChange leaves the test project's data.json out of the changed paths.
+		noDataChange bool
 		// exportFails makes the export of the base's tree fail.
 		exportFails bool
 		// tierExit and tierOutput are what every tier run on the base ends with.
 		tierExit   int
 		tierOutput string
+		// crash is a recorded results file of a crashed test host that a run on the base leaves; empty for none.
+		crash string
 		// failsWithTheChange ends a tier run in the checkout that holds every change as one on the base ends.
 		// Otherwise that run passes.
 		failsWithTheChange bool
@@ -527,6 +551,19 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit:   0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`, `"build_errors"`, "CS0117"},
 		},
 		{
+			name: "AChangedTestThatTheResultsNameAsRunningAtACrashIsRed", tierExit: 1, headTests: dotnetCrashTests,
+			wantRuns:   []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{"FullyQualifiedName~Ns.Circle.Overflows"}}},
+			tierOutput: "The active test run was aborted. Reason: Test host process crashed\n" + tierSummary(0, 1),
+			crash:      "gate.trx",
+			wantExit:   0, wantContains: []string{`"red_tests":["Ns.Circle.Overflows"]`},
+		},
+		{
+			name: "ACrashInAnotherTestExitsOneNamingIt", tierExit: 1, wantRuns: addsTwoRun,
+			tierOutput: "The active test run was aborted. Reason: Test host process crashed\n" + tierSummary(0, 1),
+			crash:      "Sequence_1.xml",
+			wantExit:   1, wantContains: []string{"crashed on the base abc123 while it ran Ns.Quits.Leaves"},
+		},
+		{
 			name: "ARunThatRanTestsAndJudgedNoneExitsOne", tierExit: 1, tierOutput: tierSummary(3, 1), wantRuns: addsTwoRun,
 			wantExit: 1, wantContains: []string{"judged none of"},
 		},
@@ -602,8 +639,20 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit: 1, wantContains: []string{"no error line of its output shows", "way forward"},
 		},
 		{
-			name: "ADiffThatChangesNoTestMethodExitsWithTheNoTestCode", headTests: dotnetBaseTests,
+			name: "ADiffThatChangesNoTestMethodExitsWithTheNoTestCode", headTests: dotnetBaseTests, noDataChange: true,
+			extraFiles: map[string]string{"Calc/rates.json": "head rates\n", "Calc.Tests/README.md": "notes\n"},
+			extraBase:  map[string]string{"Calc/rates.json": "base rates\n"}, extraChanged: []string{"Calc/rates.json", "Calc.Tests/README.md"},
 			wantExit: gateslot.RedFirstNoTestExit, wantContains: []string{"adds or changes no test", gateslot.NoTestSeamTitle},
+		},
+		{
+			name: "ADiffOfNoTestMethodThatChangesATestProjectsDataOrOtherCodeCannotBeJudged", headTests: dotnetBaseTests,
+			extraFiles: map[string]string{
+				"Shapes.Tests/Shapes.Tests.fsproj": "<Project />\n", "Shapes.Tests/ShapeTests.fs": "module ShapeTests\n",
+				"Checks/Checks.vbproj": "<Project><ItemGroup><PackageReference Include=\"Microsoft.NET.Test.Sdk\" /></ItemGroup></Project>\n", "Checks/Sums.vb": "Module Sums\n",
+				"Shapes/Shapes.fsproj": "<Project />\n", "Shapes/Shape.fs": "module Shape\n",
+			},
+			extraChanged: []string{"Shapes.Tests/ShapeTests.fs", "Checks/Sums.vb", "Shapes/Shape.fs"},
+			wantExit:     gateslot.RedFirstUnjudgedExit, wantContains: []string{"cannot be told: Calc.Tests/data.json, Shapes.Tests/ShapeTests.fs, Checks/Sums.vb"},
 		},
 		{
 			name: "ATestOfAnAbstractClassCannotBeJudged", headTests: dotnetAbstractTests,
@@ -734,9 +783,9 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			}
 			var gotRuns, gotChangeRuns []tierRunWant
 			changed := append([]string{"Calc/Calc.cs", "Calc.Tests/CalcTests.cs", "Calc.Tests/data.json"}, tt.extraChanged...)
-			if tt.noProductionChange {
-				changed = changed[1:]
-			}
+			changed = slices.DeleteFunc(changed, func(rel string) bool {
+				return tt.noProductionChange && rel == "Calc/Calc.cs" || tt.noDataChange && rel == "Calc.Tests/data.json"
+			})
 			call := checkoutRedFirstCall{
 				redFirstDiff: redFirstDiff{
 					request: redFirstRequest{gate: "rf"},
@@ -792,6 +841,13 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 					} else {
 						number := len(gotRuns)
 						gotRuns = append(gotRuns, run)
+						if tt.crash != "" {
+							recorded, err := os.ReadFile(filepath.Join("testdata", "dotnetcrash", tt.crash))
+							if err != nil {
+								t.Error(err)
+							}
+							filekit.WriteIn(t, request.trxDir, "tier0-0/"+tt.crash, string(recorded))
+						}
 						if differing, ok := tt.ends[number]; ok {
 							end = differing
 						}

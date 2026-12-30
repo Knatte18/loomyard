@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<TestSequence>
+  <Test Name="Ns.Quits.Leaves" DisplayName="Leaves" Source="/r/bin/Debug/net10.0/P.dll" Completed="False" />
+</TestSequence>

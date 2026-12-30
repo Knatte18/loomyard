@@ -127,6 +127,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.hubEnv = hubEnv
 	// The tiers' environment is compared with this one, so both lack the session's own PATH entries.
 	request.sessionEnv = shuttleengines.WithoutSessionPath(os.Environ())
+	request.machineZone = timeZoneName(localZoneFile, "/etc/timezone")
 	request.tierTestsUnread = !scopeKindOf(cfg.ExtrasView()).readsTierTests
 
 	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.

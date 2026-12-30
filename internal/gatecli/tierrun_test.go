@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -776,6 +777,57 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		"ran.slnf":          `{"solution":{"path":"ran.slnx","projects":["tool\\tool.csproj"]}}`,
 		"commented.slnf":    `{"solution":{"path":"ran.slnx","projects":["all\\all.csproj"] /* ran */}}`,
 	}
+	// configured is a solution that builds the project ran in Release and the project off in Debug alone.
+	// Its Fast configuration builds the project ran in Release too.
+	configured := map[string]string{
+		"ran/ran.csproj": "<Project />", "off/ran.csproj": "<Project />", "ran/AllTests.cs": secondSolution["all/AllTests.cs"],
+		"All.sln": "Project(\"{F}\") = \"ran\", \"ran\\ran.csproj\", \"{A1}\"\nEndProject\n" +
+			"Project(\"{F}\") = \"off\", \"off\\ran.csproj\", \"{B2}\"\nEndProject\n" +
+			"\t\t{A1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU\n\t\t{A1}.Debug|Any CPU.Build.0 = Debug|Any CPU\n" +
+			"\t\t{A1}.Release|Any CPU.ActiveCfg = Release|Any CPU\n\t\t{A1}.Release|Any CPU.Build.0 = Release|Any CPU\n" +
+			"\t\t{A1}.Fast|Any CPU.ActiveCfg = Release|Any CPU\n\t\t{A1}.Fast|Any CPU.Build.0 = Release|Any CPU\n" +
+			"\t\t{B2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU\n\t\t{B2}.Debug|Any CPU.Build.0 = Debug|Any CPU\n" +
+			"\t\t{B2}.Release|Any CPU.ActiveCfg = Release|Any CPU\n" +
+			"\t\t{B2}.Release|x64.ActiveCfg = Release|x64\n\t\t{B2}.Release|x64.Build.0 = Release|x64\n",
+		"All.slnx": `<Solution><Folder Name="/ran/"><Project Path="ran/ran.csproj" /></Folder>` +
+			`<Project Path="off/ran.csproj"><Build Solution="Release|*" Project="false" /></Project></Solution>`,
+		"own/ran.csproj": "<Project><PropertyGroup><Configuration>Release</Configuration></PropertyGroup></Project>",
+	}
+	// noReleaseLine declares Release and gives the project off no line in it.
+	noReleaseLine := map[string]string{
+		"ran/ran.csproj": "<Project />", "off/ran.csproj": "<Project />",
+		"All.sln": "Project(\"{F}\") = \"ran\", \"ran\\ran.csproj\", \"{A1}\"\nEndProject\n" +
+			"Project(\"{F}\") = \"off\", \"off\\ran.csproj\", \"{B2}\"\nEndProject\n" +
+			"\tGlobalSection(SolutionConfigurationPlatforms) = preSolution\n\t\tRelease|Any CPU = Release|Any CPU\n\tEndGlobalSection\n" +
+			"\t\t{A1}.Release|Any CPU.ActiveCfg = Release|Any CPU\n\t\t{A1}.Release|Any CPU.Build.0 = Release|Any CPU\n" +
+			"\t\t{B2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU\n\t\t{B2}.Debug|Any CPU.Build.0 = Debug|Any CPU\n",
+	}
+	// referencedWithoutLine is noReleaseLine whose project ran references off.
+	referencedWithoutLine := maps.Clone(noReleaseLine)
+	referencedWithoutLine["ran/ran.csproj"] = `<Project><ItemGroup><ProjectReference Include="..\off\ran.csproj" /></ItemGroup></Project>`
+	// switchedOffBehindFilter switches the referenced project off in the solution, under a filter that lists only ran.
+	switchedOffBehindFilter := maps.Clone(referencedWithoutLine)
+	switchedOffBehindFilter["All.sln"] += "\t\t{B2}.Release|Any CPU.ActiveCfg = Release|Any CPU\n"
+	switchedOffBehindFilter["ran.slnf"] = `{"solution":{"path":"All.sln","projects":["ran\\ran.csproj"]}}`
+	// ownPlatforms is solutions whose platforms are x64 and x86, which build the project off for x86 alone.
+	ownPlatforms := map[string]string{
+		"off/ran.csproj": "<Project />",
+		"All.sln": "Project(\"{F}\") = \"off\", \"off\\ran.csproj\", \"{B2}\"\nEndProject\n" +
+			"\tGlobalSection(SolutionConfigurationPlatforms) = preSolution\n\t\tRelease|x64 = Release|x64\n\t\tRelease|x86 = Release|x86\n\tEndGlobalSection\n" +
+			"\t\t{B2}.Release|x64.ActiveCfg = Release|x64\n" +
+			"\t\t{B2}.Release|x86.ActiveCfg = Release|x86\n\t\t{B2}.Release|x86.Build.0 = Release|x86\n",
+		"All.slnx": `<Solution><Configurations><Platform Name="x64" /><Platform Name="x86" /></Configurations>` +
+			`<Project Path="off/ran.csproj"><Build Solution="*|x64" Project="false" /></Project></Solution>`,
+	}
+	// filteredOut is configured with a solution filter over All.sln, and a test in the project off.
+	filteredOut := maps.Clone(configured)
+	filteredOut["off/OffTests.cs"] = secondSolution["tool/ToolTests.cs"]
+	filteredOut["ran.slnf"] = `{"solution":{"path":"All.sln","projects":["ran\\ran.csproj","off\\ran.csproj"]}}`
+	switchedOff := func(solution string) string {
+		return "gate test: tier0 cannot test off/ran.csproj: the build step builds " + solution + ", which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: make the solution build off/ran.csproj in the configuration of the build step, with a Build.0 line in a .sln file or without <Build Project=\"false\" /> in a .slnx file, then re-run the same command"
+	}
+	otherConfiguration := "gate test: tier0 cannot test ran/ran.csproj: the build step builds the configuration Release, and the tier's command builds nothing and tests the configuration Debug, so it would test old binaries or none; way forward: name one configuration in both " +
+		gateslot.BuildStep{Command: "dotnet build"}.KeyName() + ".command and gate.tiers.tier0.command, such as -c Release, with \"lym config gate\" from the prime" + roleClause
 	const unlistedBySolution = "gate test: tier0 cannot test tool/tool.csproj: the build step builds All.slnx, which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: run dotnet sln add tool/tool.csproj, naming the solution file too when the directory holds several, then re-run the same command"
 	const unbuiltInSolution = "gate test: tier0 ran no test of all/all.csproj: dotnet test exited 0, but the project was never built, since no obj/project.assets.json stands in the directory of any project named here, as when the build step does not build All.slnx; way forward: have the build step build it, then re-run the same command"
 	const unlistedByFilter = "gate test: tier0 cannot test tool/tool.csproj: the build step builds Fast.slnf, which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: have the command of "
@@ -783,6 +835,7 @@ func TestRunTierNoTestNotice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	exitZeroRecording := filepath.Join(filepath.Dir(noMatchRecording), "property-exit-zero.txt")
 	// saysNoMatch makes the command also print what VSTest prints on a filter that matches nothing.
 	saysNoMatch := "; cat '" + noMatchRecording + "'"
 	filtered := func(others, wayForward string) string {
@@ -801,6 +854,8 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		commandTail string
 		// build is the command of the tier's build step, empty for a tier with none.
 		build string
+		// hubEnv holds the hub env module's variables.
+		hubEnv map[string]string
 		// wantExit is the tier's exit code.
 		wantExit int
 		want     []string
@@ -872,6 +927,74 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		{
 			name: "AProjectOutsideTheSolutionOfTheBuildDirectoryFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"old"}}},
 			files: builtOnce, commandTail: noBuild, build: "dotnet build -c Release", wantExit: 1, want: []string{unlisted},
+		},
+		{
+			name: "AProjectWhoseTestProcessEndedEarlyWithExitZeroFails", counter: counterVSTest,
+			invocations: []invocation{{targets: []string{"ran.csproj"}}}, commandTail: "; cat '" + exitZeroRecording + "'", wantExit: 1,
+			want: []string{endedEarlyLine(0, []string{"P.dll"})},
+		},
+		{
+			name: "AProjectOutsideTheSolutionOfABlockCommandFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: builtOnce, commandTail: noBuild, build: "# restore first\ndotnet restore\ndotnet build All.sln \\\n  -m\n", wantExit: 1, want: []string{unlisted},
+		},
+		{
+			name: "AProjectTheTestedSolutionFilterLeavesOutOfItsBuildRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran.slnf"}}},
+			files: filteredOut, commandTail: noBuild + " -c Release", build: "dotnet build All.sln -c Release",
+		},
+		{
+			name: "AProjectBuiltInAnotherConfigurationFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran/ran.csproj"}}},
+			files: configured, commandTail: noBuild, build: "dotnet build All.sln -c Release", wantExit: 1, want: []string{otherConfiguration},
+		},
+		{
+			name: "ASolutionBuiltInAnotherConfigurationFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"All.slnx"}}},
+			files: configured, commandTail: noBuild, build: "dotnet build All.slnx -p:Configuration=Release", wantExit: 1, want: []string{otherConfiguration},
+		},
+		{
+			name: "AProjectTheSolutionBuildsInTheTestedConfigurationRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran/ran.csproj"}}},
+			files: configured, commandTail: noBuild + " --configuration Release", build: "dotnet build All.sln --configuration=Fast",
+		},
+		{
+			name: "AProjectThatSetsItsConfigurationRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"own/ran.csproj"}}},
+			files: configured, commandTail: noBuild, build: "dotnet build own -c Release",
+		},
+		{
+			name: "AProjectTheSolutionListsButDoesNotBuildFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: configured, commandTail: noBuild + " -c Release", build: "dotnet build All.sln -c Release", wantExit: 1, want: []string{switchedOff("All.sln")},
+		},
+		{
+			name: "AProjectNotBuiltInTheHubEnvsConfigurationFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: configured, commandTail: noBuild, build: "dotnet build All.sln", hubEnv: map[string]string{"Configuration": "Release"},
+			wantExit: 1, want: []string{switchedOff("All.sln")},
+		},
+		{
+			name: "AProjectAnXMLSolutionListsButDoesNotBuildFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: configured, commandTail: noBuild + " -c Release", build: "dotnet build All.slnx -c Release", wantExit: 1, want: []string{switchedOff("All.slnx")},
+		},
+		{
+			name: "AProjectWithNoLineForTheBuiltPairFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: noReleaseLine, commandTail: noBuild + " -c Release", build: "dotnet build All.sln -c Release", wantExit: 1, want: []string{switchedOff("All.sln")},
+		},
+		{
+			name: "AProjectWithNoLineThatABuiltOneReferencesRunsInTheDefaultConfiguration", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: referencedWithoutLine, commandTail: noBuild, build: "dotnet build All.sln -c Release",
+		},
+		{
+			name: "AReferencedProjectThatAFiltersSolutionSwitchesOffFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: switchedOffBehindFilter, commandTail: noBuild + " -c Release", build: "dotnet build ran.slnf -c Release", wantExit: 1,
+			want: []string{"gate test: tier0 cannot test off/ran.csproj: the build step builds ran.slnf, which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: have the command of " +
+				gateslot.BuildStep{Command: "dotnet build ran.slnf"}.KeyName() + " build it, with \"lym config gate\" from the prime" + roleClause},
+		},
+		{
+			name: "AProjectNotBuiltForTheFirstPlatformOfASolutionFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: ownPlatforms, commandTail: noBuild + " -c Release", build: "dotnet build All.sln -c Release", wantExit: 1, want: []string{switchedOff("All.sln")},
+		},
+		{
+			name: "AProjectNotBuiltForTheFirstPlatformOfAnXMLSolutionFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: ownPlatforms, commandTail: noBuild + " -c Release", build: "dotnet build All.slnx -c Release", wantExit: 1, want: []string{switchedOff("All.slnx")},
+		},
+		{
+			name: "AProjectTheSolutionBuildsInThisConfigurationRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"off/ran.csproj"}}},
+			files: configured, commandTail: noBuild, build: "dotnet build All.sln && dotnet build All.slnx",
 		},
 		{
 			name: "AProjectABuiltOneReferencesRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
@@ -956,6 +1079,7 @@ func TestRunTierNoTestNotice(t *testing.T) {
 			}
 			var stderr bytes.Buffer
 			request := testRequest{root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
+			request.hubEnv.Vars = tt.hubEnv
 			run := tierRun{number: 0, tier: gateslot.Tier{Command: command + tt.commandTail, Counter: tt.counter, TimeoutMin: 1}, invocations: tt.invocations, args: tt.args, otherTiers: tt.otherTiers, build: gateslot.BuildStep{Command: tt.build}}
 
 			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)

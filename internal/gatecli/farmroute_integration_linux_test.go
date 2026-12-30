@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -559,6 +560,38 @@ func TestFallbacksOverAScriptedFarm(t *testing.T) {
 	}
 	checkSharedShortnameCause(t, h)
 	checkOwnSourcesStayLocal(t, rig)
+	checkCheckedOutSubmoduleStaysLocal(t, rig)
+}
+
+// checkCheckedOutSubmoduleStaysLocal checks that a submodule keeps a run local once it is checked out, and not before.
+func checkCheckedOutSubmoduleStaysLocal(t *testing.T, rig *farmRig) {
+	t.Helper()
+	const submodule = "vendored"
+	revision, err := gitrepo.New(rig.prime).CurrentSHA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitkit.Git(t, rig.prime, "update-index", "--add", "--cacheinfo", "160000,"+revision+","+submodule)
+	t.Cleanup(func() {
+		gitkit.Git(t, rig.prime, "update-index", "--force-remove", submodule)
+		if err := os.RemoveAll(filepath.Join(rig.prime, submodule)); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Mkdir(filepath.Join(rig.prime, submodule), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (worktreeTree{root: rig.prime}).KeptHome(); err != nil {
+		t.Errorf("KeptHome() with an empty submodule error = %v; want none", err)
+	}
+
+	rig.write(t, submodule+"/lib.go", "package vendored\n")
+
+	_, err = worktreeTree{root: rig.prime}.KeptHome()
+	var stays worktreeStaysLocal
+	if !errors.As(err, &stays) || !strings.Contains(string(stays), `"`+submodule+`"`) {
+		t.Errorf("KeptHome() with a checked-out submodule error = %v; want a worktreeStaysLocal naming %s", err, submodule)
+	}
 }
 
 // checkOwnSourcesStayLocal checks which uncommitted source files with a secret's name keep a run local:

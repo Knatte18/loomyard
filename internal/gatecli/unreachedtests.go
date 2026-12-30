@@ -204,18 +204,18 @@ func filesNamedBy(dir, word string) []string {
 // solutionFilterLists reports whether the solution filter lists the project; both are relative to dir.
 // It is true for a filter that cannot be read, whose run fails by itself.
 func solutionFilterLists(dir, filter, project string) bool {
-	listed, err := solutionFilterProjects(resolveRunDir(dir, filepath.FromSlash(filter)))
+	_, listed, err := solutionFilterProjects(resolveRunDir(dir, filepath.FromSlash(filter)))
 	return err != nil || slices.ContainsFunc(listed, func(file string) bool {
 		return strings.EqualFold(file, filepath.Join(dir, filepath.FromSlash(project)))
 	})
 }
 
-// solutionFilterProjects returns the absolute paths of the projects a solution filter lists.
+// solutionFilterProjects returns the absolute paths of a solution filter's solution and of the projects it lists.
 // file is the filter's absolute path.
-func solutionFilterProjects(file string) ([]string, error) {
+func solutionFilterProjects(file string) (solution string, projects []string, err error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	var content struct {
 		Solution struct {
@@ -224,16 +224,16 @@ func solutionFilterProjects(file string) ([]string, error) {
 		} `json:"solution"`
 	}
 	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\uFEFF")), &content); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", file, err)
+		return "", nil, fmt.Errorf("decode %s: %w", file, err)
 	}
 	native := func(listed string) string { return filepath.FromSlash(strings.ReplaceAll(listed, `\`, "/")) }
 	// The filter names its solution from its own directory, and the solution's projects from the solution's.
-	base := filepath.Dir(resolveRunDir(filepath.Dir(file), native(content.Solution.Path)))
-	projects := make([]string, len(content.Solution.Projects))
+	solution = resolveRunDir(filepath.Dir(file), native(content.Solution.Path))
+	projects = make([]string, len(content.Solution.Projects))
 	for i, listed := range content.Solution.Projects {
-		projects[i] = resolveRunDir(base, native(listed))
+		projects[i] = resolveRunDir(filepath.Dir(solution), native(listed))
 	}
-	return projects, nil
+	return solution, projects, nil
 }
 
 // solutionLists reports whether the solution file lists the project; both are relative to dir.

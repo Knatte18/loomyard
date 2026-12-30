@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
@@ -130,6 +131,11 @@ func TestPlanTierRuns(t *testing.T) {
 		{dir: ".", targets: []string{"A/A.csproj"}, terms: []string{"T1", "T2"}},
 		{dir: ".", targets: []string{"B/B.csproj"}, terms: []string{"T3"}},
 	}}
+	// In platformRoot the project A runs on the testing platform under a framework that takes no `--filter`.
+	platformRoot := t.TempDir()
+	filekit.WriteIn(t, platformRoot, "A/A.csproj", `<Project><PropertyGroup><TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport></PropertyGroup>`+
+		`<ItemGroup><PackageReference Include="xunit.v3" Version="3.0.0" /></ItemGroup></Project>`)
+	filekit.WriteIn(t, platformRoot, "B/B.csproj", `<Project><ItemGroup><PackageReference Include="xunit.v3" Version="3.0.0" /></ItemGroup></Project>`)
 	wholeTier0 := func(cfg *gateslot.Config) {
 		t0 := cfg.Tiers["tier0"]
 		t0.Command = "make test {args}"
@@ -452,6 +458,13 @@ func TestPlanTierRuns(t *testing.T) {
 			mutate: dotnet,
 			scope:  scope{form: scopeComputed, tiers: map[int]tierScope{0: projects}},
 			want:   []string{"tier0 computed dir=. A/A.csproj terms=T1,T2 partial share | dir=. B/B.csproj terms=T3 partial share"},
+		},
+		{
+			name:    "a project on the testing platform whose framework takes no --filter runs whole",
+			mutate:  dotnet,
+			request: testRequest{root: platformRoot},
+			scope:   scope{form: scopeComputed, tiers: map[int]tierScope{0: projects}},
+			want:    []string{"tier0 computed dir=. A/A.csproj share | dir=. B/B.csproj terms=T3 partial share"},
 		},
 		{
 			name: "a narrowed dotnet share for a command without {targets} runs once, whole, with no terms",

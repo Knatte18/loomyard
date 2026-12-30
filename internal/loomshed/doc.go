@@ -81,6 +81,7 @@
 // Tests of a row that names the kind none pass too, since no check can show them red.
 // So do tests their row's kind cannot select or run.
 // A diff that adds or changes no test holds the run without spending an attempt.
+// One whose tests the check cannot tell is unjudged instead, and passes.
 // The hold lasts until a new commit or the parent's record.
 // Failing exits name their way forward, and any other exit code, a timeout or an unjudged run fails terminally.
 //

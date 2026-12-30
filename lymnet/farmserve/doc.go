@@ -681,7 +681,8 @@
 // The toolchain program is that of the toolchain the request names, in its language's toolchain directory;
 // a request that names no version takes the language's program on the server's PATH.
 // It then takes the entries the caller sent.
-// Those hold every variable the gate set, and the caller's LANG and LC_* variables, so a run has the caller's locale.
+// Those hold every variable the gate set, and the caller's LANG, LC_* and TZ variables.
+// A run so has the caller's locale and time zone.
 // Any other entry is there only when the caller's session does not hold it unchanged.
 // A command's own sent entries, such as a build step's env, then replace those of the same names.
 // The attempt's final override set then sets these, so none of them points outside the run:

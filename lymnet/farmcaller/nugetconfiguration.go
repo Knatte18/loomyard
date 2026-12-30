@@ -105,6 +105,39 @@ func propertiesOfShellLine(line string, raw []string) [][]string {
 // propertyOption returns the `-p:` option that word, a word of a dotnet command after previous, stands for.
 // It returns "" for a word that sets no property, or only ones the shell expands.
 func propertyOption(previous, word string) string {
+	set := slices.DeleteFunc(propertiesSetBy(previous, word), func(property string) bool {
+		return !strings.Contains(property, "=") || strings.ContainsAny(property, "$`")
+	})
+	if len(set) == 0 {
+		return ""
+	}
+	return "-p:" + strings.Join(set, ";")
+}
+
+// DotnetProperty returns the value that words, those of one dotnet command, set the MSBuild property name to last.
+// The words hold no quotation marks, and those after a `--` are not read.
+// The build configuration is the property `Configuration`, which the configuration options set too.
+// It returns "" when they set none, and a value that a shell expands as it is spelled.
+func DotnetProperty(words []string, name string) string {
+	value, previous := "", ""
+	for _, word := range words {
+		if word == "--" {
+			break
+		}
+		for _, property := range propertiesSetBy(previous, word) {
+			set, to, _ := strings.Cut(property, "=")
+			if strings.EqualFold(strings.TrimSpace(set), name) {
+				value = strings.TrimSpace(to)
+			}
+		}
+		previous = word
+	}
+	return value
+}
+
+// propertiesSetBy returns the MSBuild properties, as `Name=value`, that word sets in a dotnet command after previous.
+// A part that word lists without a value is among them.
+func propertiesSetBy(previous, word string) []string {
 	properties := ""
 	if slices.Contains(configurationOptions, previous) {
 		properties = "Configuration=" + word
@@ -121,13 +154,7 @@ func propertyOption(previous, word string) string {
 	if match := propertyWord.FindStringSubmatch(word); match != nil {
 		properties = match[1]
 	}
-	set := slices.DeleteFunc(splitProperties(properties), func(property string) bool {
-		return !strings.Contains(property, "=") || strings.ContainsAny(property, "$`")
-	})
-	if len(set) == 0 {
-		return ""
-	}
-	return "-p:" + strings.Join(set, ";")
+	return splitProperties(properties)
 }
 
 // splitProperties returns the parts of list that its semicolons separate.

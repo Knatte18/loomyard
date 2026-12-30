@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -165,6 +166,105 @@ func readMethodResults(dir string) []methodResult {
 		logger.Warn("gate red-first: could not list the vstest results; the failure report stands", "dir", dir, "cause", err)
 	}
 	return results
+}
+
+// blameSequenceFile is the pattern of the names of the files in which VSTest lists the tests a dead test host started.
+const blameSequenceFile = "Sequence_*.xml"
+
+// stackFrame matches a line of a .NET stack trace, and its first group is the method with its parameter types.
+var stackFrame = regexp.MustCompile(`^\s*at (\S.*?)\s*$`)
+
+// reflectionFrame matches the method of a frame by which the runtime calls a method through reflection.
+var reflectionFrame = regexp.MustCompile(`^(?:System\.Reflection\.|System\.RuntimeMethodHandle\.|(?:DynamicClass\.)?InvokeStub_)`)
+
+// testsRunningAtCrash returns the names of the tests that a test host was running when it died, sorted.
+// The names are fully qualified, with the arguments or the parameter types of the test.
+// dir is the results directory of the run.
+// A crash that comes soon after the start may leave no list of the tests;
+// the names are then those of the methods that a test runner had called in the stack trace of the aborted run.
+// A file that cannot be read is left out.
+func testsRunningAtCrash(dir string) []string {
+	var listed, traced []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		isSequence, _ := filepath.Match(blameSequenceFile, entry.Name())
+		switch {
+		case isSequence:
+			var names []string
+			names, err = unfinishedTestsOf(path)
+			listed = append(listed, names...)
+		case filepath.Ext(path) == ".trx":
+			var file trxFile
+			file, err = parseTRXFile(path)
+			for _, info := range file.RunInfos {
+				// An adapter or a fixture reports its own errors the same way, with a trace and no crash.
+				if info.Outcome == "Error" && strings.Contains(info.Text, vstestAbortedRun) {
+					traced = append(traced, methodsCalledByReflection(info.Text)...)
+				}
+			}
+		}
+		if err != nil {
+			logger.Warn("gate red-first: could not read which test a crashed test host was running", "path", path, "cause", err)
+		}
+		return nil
+	})
+	if err != nil {
+		logger.Warn("gate red-first: could not list the vstest results of a crashed test host", "dir", dir, "cause", err)
+	}
+	running := listed
+	if len(running) == 0 {
+		running = traced
+	}
+	slices.Sort(running)
+	return slices.Compact(running)
+}
+
+// unfinishedTestsOf returns the full names of the tests that the blame file at path lists as started and not completed.
+func unfinishedTestsOf(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var sequence struct {
+		Tests []struct {
+			Name      string `xml:"Name,attr"`
+			Completed string `xml:"Completed,attr"`
+		} `xml:"Test"`
+	}
+	if err := xml.Unmarshal(data, &sequence); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", path, err)
+	}
+	var unfinished []string
+	for _, test := range sequence.Tests {
+		if strings.EqualFold(test.Completed, "false") {
+			unfinished = append(unfinished, test.Name)
+		}
+	}
+	return unfinished, nil
+}
+
+// methodsCalledByReflection returns the methods that a stack trace shows as called through reflection.
+// Each has its parameter types in parentheses, and trace is text that holds a .NET stack trace.
+func methodsCalledByReflection(trace string) []string {
+	var methods []string
+	called := ""
+	for line := range strings.Lines(trace) {
+		match := stackFrame.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		if !reflectionFrame.MatchString(match[1]) {
+			called = match[1]
+			continue
+		}
+		if called != "" {
+			methods = append(methods, called)
+		}
+		called = ""
+	}
+	return methods
 }
 
 // parseTRXFile reads and decodes the TRX results file at path.
