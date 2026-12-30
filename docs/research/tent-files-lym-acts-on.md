@@ -6,7 +6,8 @@ commit: 2d24b5fe8
 by: tent-files-lym-acts-on, darn writer on claude-sonnet-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the orphan sweep no longer removes folders no run made (run-dir-sweep-anywhere),
+  and the study's other proposed changes are left.
 ```
 
 A policy can close almost all of lym's own state, with two `read` lines on the `_lym` and `.lym` folders of the records worktree.

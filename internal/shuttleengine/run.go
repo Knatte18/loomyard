@@ -5,7 +5,6 @@ package shuttleengine
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -671,12 +670,12 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 
 	launch, err := r.prepareStart(engine, runDir, spec)
 	if err != nil {
-		_ = os.RemoveAll(runDir)
+		_ = removeRunDir(runDir)
 		return nil, Result{}, err
 	}
 
 	if err := recordEngineRun(root, engineName); err != nil {
-		_ = os.RemoveAll(runDir)
+		_ = removeRunDir(runDir)
 		return nil, Result{}, fmt.Errorf("shuttle: record engine run: %w", err)
 	}
 
@@ -694,7 +693,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 
 	starting, err := holdStart(runDir)
 	if err != nil {
-		_ = os.RemoveAll(runDir)
+		_ = removeRunDir(runDir)
 		return nil, Result{}, err
 	}
 	defer starting.Release()
@@ -704,7 +703,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		// Nothing to resume: the strand never registered, so the run
 		// directory this attempt created is cleaned up rather than left as
 		// an unclaimable orphan.
-		_ = os.RemoveAll(runDir)
+		_ = removeRunDir(runDir)
 		return nil, Result{}, fmt.Errorf("shuttle: add strand: %w", err)
 	}
 
@@ -749,7 +748,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		if _, rerr := r.reed.RemoveStrand(strand.GUID, false); rerr != nil {
 			logger.Warn("shuttle: start run: remove strand after save-state failure (non-fatal)", "strandGUID", strand.GUID, "error", rerr)
 		}
-		_ = os.RemoveAll(runDir)
+		_ = removeRunDir(runDir)
 		return nil, Result{}, fmt.Errorf("shuttle: save run state: %w", err)
 	}
 

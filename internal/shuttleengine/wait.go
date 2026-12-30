@@ -1828,7 +1828,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		} else {
 			strandRemoved = true
 		}
-		if err := os.RemoveAll(run.runDir); err != nil {
+		if err := removeRunDir(run.runDir); err != nil {
 			logger.Warn("shuttle: cleanup: remove run dir failed (non-fatal)", "runDir", run.runDir, "error", err)
 		}
 	}
