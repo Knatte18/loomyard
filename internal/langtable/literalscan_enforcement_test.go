@@ -58,8 +58,9 @@ var literalExemptions = []scankit.Entry{
 	{Key: "internal/hubview/server.go", Why: "its .js is the content type key of a static file"},
 }
 
-// rowLiterals returns every file-name fact of table's rows a literal may copy:
-// the source, runner, component and shell guard extensions, and the build configuration base names and extensions.
+// rowLiterals returns the source, runner, component and shell guard extensions of table's rows,
+// and their build configuration base names and extensions.
+// It leaves out the workspace and fix_cap files.
 func rowLiterals(table langtable.Table) []string {
 	var literals []string
 	for _, row := range table.Rows() {

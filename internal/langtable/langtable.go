@@ -399,6 +399,8 @@ type Files struct {
 	ScriptInterpreters []string `yaml:"script_interpreters"`
 	// BuildConfig are the build configuration files of the language.
 	BuildConfig BuildConfig `yaml:"build_config"`
+	// FixCap are the further files an unreviewed merge fix may not touch.
+	FixCap FixCapFiles `yaml:"fix_cap"`
 	// WorkspaceFiles are the base names of the files that may join the folders below them to one project.
 	// Code of one such folder can then use another's without naming a path to it.
 	WorkspaceFiles []string `yaml:"workspace_files"`
@@ -410,6 +412,17 @@ type BuildConfig struct {
 	BaseNames []string `yaml:"base_names"`
 	// Extensions are the extensions of the files, such as .csproj.
 	Extensions []string `yaml:"extensions"`
+}
+
+// FixCapFiles names further files of a language that a merge fix may not change unreviewed.
+// The zero value names none.
+type FixCapFiles struct {
+	// TestDirExtensions are the extensions of files that count as tests under a directory named for tests, such as .razor.
+	TestDirExtensions []string `yaml:"test_dir_extensions"`
+	// Config are the files that pick the toolchain, the packages or the tests, such as global.json.
+	Config BuildConfig `yaml:"config"`
+	// ConfigNameSuffixes are lowercase suffixes of the base names of further configuration files, such as .lock.json.
+	ConfigNameSuffixes []string `yaml:"config_name_suffixes"`
 }
 
 // Gate are the facts about one language's gate.
@@ -773,7 +786,8 @@ func parseRow(spelled rowFile) (Row, error) {
 		return fmt.Errorf("language table: row %q: "+format, append([]any{spelled.Name}, args...)...)
 	}
 	extensions := slices.Concat(spelled.Files.SourceExtensions, spelled.Files.RunnerExtensions, spelled.Files.ComponentExtensions,
-		spelled.Files.ShellGuardExtensions, spelled.Files.BuildConfig.Extensions)
+		spelled.Files.ShellGuardExtensions, spelled.Files.BuildConfig.Extensions,
+		spelled.Files.FixCap.TestDirExtensions, spelled.Files.FixCap.Config.Extensions)
 	if spelled.Gate.Narrowing != nil {
 		extensions = append(extensions, spelled.Gate.Narrowing.Extension)
 	}

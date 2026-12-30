@@ -250,6 +250,11 @@ The `files` group:
 - `build_config`: build configuration files, by `base_names` and `extensions`.
   A landing's merge fixer may not change them, nor `Makefile` or `gate.yaml`,
   and a farm run's write to one never comes back.
+- `fix_cap`, optional: further files a landing's merge fixer may not change, which no gate scope or red-first check reads.
+  `config` names configuration files by `base_names`, in any letter case, and `extensions`, such as `global.json`.
+  `config_name_suffixes` names further configuration files by lowercase suffixes of their base names,
+  in any letter case, such as `.lock.json`.
+  `test_dir_extensions` names files that count as tests under a directory named for tests, such as `.razor`.
 
 The shell guard and the fixer cap read these lists from every row, so a row adds refusals and never removes one.
 The shell guard also reads the rows of the hub's languages, for the interpreters its sessions may call
@@ -282,8 +287,9 @@ A plan may change code of several rows; `contracts/specs/loom-plan-spec.md` says
 - `glyph_alphabet`: quarry's name for the alphabet a plan's refs parse in; without one, glyph checks are off.
 - `test_files`: the test files, by `name_suffixes`, `name_prefixes` and `dir_suffixes`.
   The landing's fixer cap reads them; a row without patterns reads every path as a test file.
-  Whatever the patterns, the cap also counts as a test file a code file
+  Whatever the patterns, the cap also counts as a test file a code file, or a file `fix_cap.test_dir_extensions` names,
   under a directory with the word test, tests, spec or specs in its name, such as `MyApp.Test` or `__tests__`,
+  a `.feature` file in any directory,
   and a snapshot file: `*.verified.*`, `*.approved.*`, `*.received.*`, `*.snap` and everything under `__snapshots__`.
 - `kind`: the plan kind.
 - `formatter`: rewrites a source file to canonical formatting.

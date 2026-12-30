@@ -56,6 +56,16 @@ func (r Row) IsBuildConfig(p string) bool {
 	return slices.Contains(r.Files.BuildConfig.BaseNames, path.Base(p)) || slices.Contains(r.Files.BuildConfig.Extensions, path.Ext(p))
 }
 
+// IsFixCapConfig reports whether an unreviewed merge fix may not touch p as a configuration file of the row.
+// p is a slash-separated repository-relative path.
+// Such a file is a build configuration file, or one the row names for the fix cap alone, whose letter case is ignored.
+func (r Row) IsFixCapConfig(p string) bool {
+	config := r.Files.FixCap.Config
+	return r.IsBuildConfig(p) || slices.Contains(config.Extensions, strings.ToLower(path.Ext(p))) ||
+		slices.ContainsFunc(config.BaseNames, func(name string) bool { return strings.EqualFold(name, path.Base(p)) }) ||
+		hasSuffixIn(strings.ToLower(path.Base(p)), r.Files.FixCap.ConfigNameSuffixes)
+}
+
 // hasSuffixIn reports whether name ends in one of suffixes.
 func hasSuffixIn(name string, suffixes []string) bool {
 	return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })

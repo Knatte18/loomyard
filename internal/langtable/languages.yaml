@@ -106,6 +106,15 @@ languages:
       build_config:
         base_names: []
         extensions: [.csproj, .fsproj, .vbproj, .sln, .slnx, .props, .targets]
+      fix_cap:
+        # bUnit runs tests written as Razor components.
+        test_dir_extensions: [.razor]
+        # The SDK and test runner, the package sources and the locked packages; a .runsettings file can filter tests.
+        config:
+          base_names: [global.json, nuget.config]
+          extensions: [.runsettings]
+        # NuGet reads a lock named for its project, packages.<project>.lock.json, as it reads packages.lock.json.
+        config_name_suffixes: [.lock.json]
       # A project uses another through a path in its .csproj file, whatever lies above the two.
       # It may also get a reference from a Directory.Build.props or Directory.Build.targets above it, which is not read.
       workspace_files: []
@@ -189,9 +198,14 @@ languages:
       build_config:
         base_names: []
         extensions: []
+      fix_cap:
+        # Project, package and interpreter settings, and the files pytest reads its configuration from.
+        config:
+          base_names: [pyproject.toml, setup.py, setup.cfg, uv.lock, poetry.lock, .python-version, pytest.toml, .pytest.toml, pytest.ini, .pytest.ini, tox.ini, conftest.py]
+          extensions: []
       # Each may set an import path or a uv workspace, and pytest reads the configuration above its tests.
       # A package above two folders lets one import the other.
-      workspace_files: [pyproject.toml, setup.py, setup.cfg, pytest.ini, tox.ini, conftest.py, __init__.py]
+      workspace_files: [pyproject.toml, setup.py, setup.cfg, pytest.toml, .pytest.toml, pytest.ini, .pytest.ini, tox.ini, conftest.py, __init__.py]
     gate:
       scope: python-test-files
       own_as_diff: true

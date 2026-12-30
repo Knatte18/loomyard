@@ -20,8 +20,8 @@ type FixCap struct {
 	MaxLines int
 	// IsTestFile reports whether a slash-separated repository-relative path is a test file of the run's language.
 	IsTestFile func(path string) bool
-	// Languages is the language table whose every row's build configuration files the change may not touch.
-	// Nor may it touch a code file of any row under a directory named for tests.
+	// Languages is the language table whose every row's build and fix cap configuration files the change may not touch.
+	// Nor may it touch a code file of any row, or a file a row names for it, under a directory named for tests.
 	Languages langtable.Table
 }
 
@@ -41,6 +41,9 @@ var snapshotNameParts = []string{".verified.", ".approved.", ".received."}
 // snapshotExtension is the extension that marks a file as a snapshot in any directory.
 const snapshotExtension = ".snap"
 
+// scenarioExtension is the extension of a Gherkin file, whose scenarios are tests in any language and any directory.
+const scenarioExtension = ".feature"
+
 // buildConfigNames are the base names of the gate and build configuration files of every hub, whatever its language.
 var buildConfigNames = []string{"Makefile", "gate.yaml"}
 
@@ -56,7 +59,8 @@ var buildConstraintPrefixes = []string{"//go:build", "// +build", "#if"}
 // Exceeded returns the reason change is over the caps, or "" when it is within them.
 // A change is over when its lines exceed MaxLines.
 // Otherwise it is over when it touches a test file, a testdata path, or a gate or build configuration file.
-// A code file under a directory named for tests, and a snapshot test's output, count as test files in every language.
+// A code file or a test component under a directory named for tests counts as a test file in every language.
+// So do a Gherkin scenario file and a snapshot test's output in any directory.
 // It is also over when an added line skips a test or adds a build constraint.
 // The reason names the first offending path or line.
 func (c FixCap) Exceeded(change fabriclayout.LineChange) string {
@@ -64,7 +68,7 @@ func (c FixCap) Exceeded(change fabriclayout.LineChange) string {
 		return fmt.Sprintf("the change holds %d lines, over the cap of %d", change.Lines, c.MaxLines)
 	}
 	for _, p := range change.Paths {
-		if c.IsTestFile(p) || c.isCodeInTestDir(p) || isSnapshot(p) {
+		if c.IsTestFile(p) || c.isCodeInTestDir(p) || path.Ext(p) == scenarioExtension || isSnapshot(p) {
 			return fmt.Sprintf("the change touches the test file %s", p)
 		}
 		if hasPathSegment(p, "testdata") {
@@ -91,10 +95,12 @@ func (c FixCap) Exceeded(change fabriclayout.LineChange) string {
 	return ""
 }
 
-// isCodeInTestDir reports whether p is a code file of any language row under a directory named for tests.
+// isCodeInTestDir reports whether p lies under a directory named for tests and is a code file of any language row,
+// or a file such a row counts as a test there.
 func (c FixCap) isCodeInTestDir(p string) bool {
-	return testDirWord.MatchString(path.Dir(p)) &&
-		slices.ContainsFunc(c.Languages.Rows(), func(row langtable.Row) bool { return row.IsCodeFile(p) })
+	return testDirWord.MatchString(path.Dir(p)) && slices.ContainsFunc(c.Languages.Rows(), func(row langtable.Row) bool {
+		return row.IsCodeFile(p) || slices.Contains(row.Files.FixCap.TestDirExtensions, path.Ext(p))
+	})
 }
 
 // isSnapshot reports whether p is a file a snapshot test compares its output with or writes that output to.
@@ -124,10 +130,5 @@ func (c FixCap) isBuildConfigPath(p string) bool {
 	if slices.Contains(buildConfigNames, base) || strings.HasPrefix(base, "Directory.Build.") {
 		return true
 	}
-	for _, row := range c.Languages.Rows() {
-		if slices.Contains(row.Files.BuildConfig.BaseNames, base) || slices.Contains(row.Files.BuildConfig.Extensions, path.Ext(base)) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(c.Languages.Rows(), func(row langtable.Row) bool { return row.IsFixCapConfig(p) })
 }
