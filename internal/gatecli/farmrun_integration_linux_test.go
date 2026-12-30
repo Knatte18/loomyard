@@ -420,8 +420,8 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	for name, content := range farmDotnetFixture(framework) {
 		rig.write(t, farmDotnetDir+"/"+name, content)
 	}
-	// A nuget.config reaches the farm only as a committed file.
-	gitkit.Git(t, rig.prime, "add", farmDotnetDir+"/nuget.config")
+	// A nuget.config reaches the farm only as a committed file, and only a committed source could be converted there.
+	gitkit.Git(t, rig.prime, "add", farmDotnetDir+"/nuget.config", farmDotnetDir+"/.gitattributes", farmDotnetDir+"/Library.Tests/GreeterTests.cs")
 	gitkit.Git(t, rig.prime, "commit", "-m", "fixture package source")
 	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{dotnet: {}}")
 	rig.declareDotnetTier(t, "dotnet test {targets}")
@@ -431,6 +431,8 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	// This machine reads an empty folder in place of the fixture's source, so its audit has nothing to fail on.
 	// The variable stays here, so a farm run restores against the source itself.
 	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache, "RestorePackagesPath=", "RestoreSources="+t.TempDir(), "DOTNET_CLI_HOME="+t.TempDir())
+	// The fixture's tests expect the decimal comma of this culture, which .NET takes from these variables.
+	dotnetCallEnv = append(dotnetCallEnv, "LANG=nb_NO.UTF-8", "LC_ALL=nb_NO.UTF-8")
 	for _, off := range proc.BuildServerOffEnv {
 		dotnetCallEnv = append(dotnetCallEnv, off.Name+"="+off.Value)
 	}
@@ -1506,6 +1508,7 @@ func main() {
 }
 
 // seeTheWorktree checks that a farm run sees the prime's edited, removed, untracked and linked files.
+// It checks that a committed file keeps the line endings it has in the prime, whatever its attributes ask for.
 // It checks that a file with a secret's name travels only when it is committed, and that the call names those left.
 // It checks that the run sees the prime's ignore rules.
 // It also checks that the run's new file comes back to the caller's worktree, as a run there leaves it.
@@ -1515,7 +1518,9 @@ func (r *farmRig) seeTheWorktree(t *testing.T) {
 	r.write(t, "data.txt", "committed\n")
 	r.write(t, "gone.txt", "committed\n")
 	r.write(t, "credentials.txt", "committed\n")
-	gitkit.Git(t, r.prime, "add", "data.txt", "gone.txt", "credentials.txt")
+	r.write(t, "wt/converted.txt", "first\nsecond\n")
+	r.write(t, "wt/.gitattributes", "converted.txt text eol=crlf\n")
+	gitkit.Git(t, r.prime, "add", "data.txt", "gone.txt", "credentials.txt", "wt/converted.txt", "wt/.gitattributes")
 	gitkit.Git(t, r.prime, "commit", "-m", "fixture data")
 	secrets := []string{".env", ".netrc", ".npmrc", ".pypirc", ".yarnrc.yml", "appsettings.Development.json", "nuget.config", "secrets.json"}
 	for _, name := range secrets {
@@ -1563,7 +1568,9 @@ import (
 )
 
 func TestSeesTheWorktree(t *testing.T) {
-	for name, want := range map[string]string{"../data.txt": "edited\n", "../extra.txt": "untracked\n", "../credentials.txt": "committed\n"} {
+	for name, want := range map[string]string{
+		"../data.txt": "edited\n", "../extra.txt": "untracked\n", "../credentials.txt": "committed\n", "converted.txt": "first\nsecond\n",
+	} {
 		if got, err := os.ReadFile(name); err != nil || string(got) != want {
 			t.Errorf("%%s = %%q, %%v; want %%q", name, got, err, want)
 		}

@@ -353,8 +353,13 @@ func callEnvEntries(env, names []string) []string {
 	return entries
 }
 
+// isLocaleEnv reports whether name is a variable that a program takes its locale from.
+func isLocaleEnv(name string) bool {
+	return name == "LANG" || strings.HasPrefix(name, "LC_")
+}
+
 // farmEnv returns env as a farm command gets it.
-// It sends the last entry of each name in gateSet, whatever session holds.
+// It sends the last entry of each name in gateSet and of each locale variable, whatever session holds.
 // Of the other entries it leaves out those session holds unchanged.
 // It leaves out every entry no farm command gets.
 // It rewrites every value that names a path under root to sit under treeDir.
@@ -374,7 +379,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 		if staysOffFarm(entry, root) {
 			continue
 		}
-		if slices.Contains(gateSet, name) {
+		if slices.Contains(gateSet, name) || isLocaleEnv(name) {
 			if last[name] != i {
 				continue
 			}

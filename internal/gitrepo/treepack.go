@@ -84,7 +84,8 @@ type treeEntry struct {
 // WorktreeChanges returns in changed the slash paths whose worktree files differ from tree,
 // and in removed those tree holds that the worktree lacks as a file or symlink.
 // A file differs when its raw bytes, its kind (file or symlink) or its executable bit differ from the tree's entry.
-// The index flags and the repository's conversions do not matter.
+// The index flags play no part, and neither do git's conversions, such as the line endings `.gitattributes` asks for.
+// A file left out of both so equals its blob, and only a checkout that converts nothing gives the same file.
 // The executable bit counts only while core.fileMode is on.
 // changed also holds every file that tree lacks and that is in the index, or is untracked and not ignored.
 // A regular file whose path holds a line break or opens with a double quote is in changed even when it matches tree.

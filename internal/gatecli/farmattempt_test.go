@@ -551,13 +551,16 @@ func TestFarmRunRequest(t *testing.T) {
 		"HUB_SAME=1",
 		"SHADOW=b",
 		"MSBUILDDISABLENODEREUSE=1",
+		"LANG=nb_NO.UTF-8",
+		"LC_NUMERIC=de_DE.UTF-8",
+		"LC_TIME=nb_NO.UTF-8",
 	}
 	identity := buildvcs.Identity{Revision: "abc123", Modified: true}
 	run := tierRun{
 		number: 1,
 		tier: gateslot.Tier{
 			Command: "go test {targets}", TimeoutMin: 2,
-			Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(root, "login"), "LYM_TEST_TIER": "0-1", "SHADOW": "a"},
+			Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(root, "login"), "LYM_TEST_TIER": "0-1", "SHADOW": "a", "LC_TIME": "C"},
 		},
 		scopeForm:   scopeTargets,
 		invocations: []invocation{{dir: "sub", targets: []string{"./a"}}},
@@ -567,6 +570,7 @@ func TestFarmRunRequest(t *testing.T) {
 		hubEnv: envconfig.Config{Vars: map[string]string{"HUB_SAME": "1", "SHADOW": "b"}},
 		sessionEnv: []string{
 			"SESSION_ONLY=1", "Y=/session", "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1", "LYM_TEST_TIER=0-1", "SHADOW=a",
+			"LANG=nb_NO.UTF-8", "LC_NUMERIC=de_DE.UTF-8", "LC_TIME=nb_NO.UTF-8",
 		},
 	}
 
@@ -581,8 +585,8 @@ func TestFarmRunRequest(t *testing.T) {
 		t.Errorf("sent command = %q in %q; want %q in /farm/tree/sub", sent.Line, sent.Dir, commands[0])
 	}
 	wantEnv := []string{
-		"X=/farm/tree/a", "Y=" + other, "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1",
-		"CLAUDE_CONFIG_DIR=/farm/tree/login", "LYM_TEST_TIER=0-1", "SHADOW=a", "GOFLAGS=-count=1",
+		"X=/farm/tree/a", "Y=" + other, "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1", "LANG=nb_NO.UTF-8", "LC_NUMERIC=de_DE.UTF-8",
+		"CLAUDE_CONFIG_DIR=/farm/tree/login", "LC_TIME=C", "LYM_TEST_TIER=0-1", "SHADOW=a", "GOFLAGS=-count=1",
 	}
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("sent env = %q; want %q", got.Env, wantEnv)
@@ -621,7 +625,7 @@ func TestFarmRunRequest(t *testing.T) {
 	}
 	got, commands, reason = farmRunRequest(context.Background(), run, env, request, build, treeDir, identity)
 	wantCommands := []farmwire.TierCommand{
-		{Line: "dotnet build All.sln", Dir: "/farm/tree/sln", Env: []string{"SHADOW=b", "OUT=/farm/tree/out"}},
+		{Line: "dotnet build All.sln", Dir: "/farm/tree/sln", Env: []string{"LC_TIME=nb_NO.UTF-8", "SHADOW=b", "OUT=/farm/tree/out"}},
 		{Line: "go test './a'", Dir: "/farm/tree/sub"},
 	}
 	if reason != "" || !reflect.DeepEqual(got.Commands, wantCommands) || !slices.Equal(commands, []string{"dotnet build All.sln", "go test './a'"}) ||
@@ -654,7 +658,7 @@ func TestFarmRunRequest(t *testing.T) {
 	junitRun.args = []string{"-k", "a b"}
 	got, _, reason = farmRunRequest(context.Background(), junitRun, env, request, build, treeDir, identity)
 	wantJUnitCommands := []farmwire.TierCommand{
-		{Line: "dotnet build All.sln", Dir: "/farm/tree/sln", Env: []string{"SHADOW=b", "OUT=/farm/tree/out"}},
+		{Line: "dotnet build All.sln", Dir: "/farm/tree/sln", Env: []string{"LC_TIME=nb_NO.UTF-8", "SHADOW=b", "OUT=/farm/tree/out"}},
 		{Line: `pytest --junit-xml="$LYM_JUNIT_FILE" '-k' 'a b'`, Dir: "/farm/tree/sub"},
 	}
 	if reason != "" || !reflect.DeepEqual(got.Commands, wantJUnitCommands) || got.ResultsFormat != resultsJUnit {

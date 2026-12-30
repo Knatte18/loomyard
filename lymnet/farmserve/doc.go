@@ -562,6 +562,8 @@
 // A request that names no base tree sends the tar stream of the whole tree next.
 // One that names a base tree sends a pack of tree objects next, which the hub's tree store keeps.
 // The base tree is then checked out of the store, which lists it as held from then on.
+// The checkout converts no line ending or other content, whatever the tree's `.gitattributes` ask for.
+// The caller sends each file whose bytes differ from its blob, so the run's files have the bytes of the caller's.
 // The paths the request names as removed are removed,
 // and a tar stream of the files that differ is unpacked over the tree.
 // Each hub's tree store is a repository in its peer's directory, and it holds no commit.
@@ -674,7 +676,7 @@
 // The toolchain program is that of the toolchain the request names, in its language's toolchain directory;
 // a request that names no version takes the language's program on the server's PATH.
 // It then takes the entries the caller sent.
-// Those hold every variable the gate set.
+// Those hold every variable the gate set, and the caller's LANG and LC_* variables, so a run has the caller's locale.
 // Any other entry is there only when the caller's session does not hold it unchanged.
 // A command's own sent entries, such as a build step's env, then replace those of the same names.
 // The attempt's final override set then sets these, so none of them points outside the run:

@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -46,6 +47,8 @@ var farmPythonPackages = []string{"farmhalf", "iniconfig", "packaging", "pluggy"
 // A virtual project depends on farmhalf, and on pytest in its development group, for Linux alone.
 // It also depends on farmmember, a workspace member whose build backend no index of the test serves.
 // Its one test module holds a test that passes through farmhalf and farmmember, and a test that fails.
+// The passing test also expects the LANG nb_NO.UTF-8.
+// It expects tests/golden.txt to have LF line endings too, although .gitattributes asks for CRLF.
 func farmPythonFixture() map[string]string {
 	return map[string]string{
 		".gitignore": ".venv/\n__pycache__/\n.pytest_cache/\n",
@@ -81,9 +84,13 @@ build-backend = "hatchling.build"
 `,
 		"packages/farmmember/src/farmmember/__init__.py": "def each(function, values):\n    return [function(value) for value in values]\n",
 		"src/halving.py": "from farmhalf import half\nfrom farmmember import each\n\n\ndef halve_all(values):\n    return each(half, values)\n",
-		"tests/test_halving.py": "from halving import halve_all\n\n\n" +
-			"def test_halves_each_value():\n    assert halve_all([2, 4]) == [1, 2]\n\n\n" +
+		"tests/test_halving.py": "import os\nimport pathlib\n\nfrom halving import halve_all\n\n\n" +
+			"def test_halves_each_value():\n    assert halve_all([2, 4]) == [1, 2]\n" +
+			"    assert pathlib.Path(__file__).with_name(\"golden.txt\").read_bytes() == b\"first\\nsecond\\n\"\n" +
+			"    assert os.environ[\"LANG\"] == \"nb_NO.UTF-8\"\n\n\n" +
 			"def test_breaks():\n    assert halve_all([2]) == [2]\n",
+		"tests/golden.txt": "first\nsecond\n",
+		".gitattributes":   "tests/golden.txt text eol=crlf\n",
 	}
 }
 
@@ -284,6 +291,9 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	for name, content := range farmPythonFixture() {
 		rig.write(t, name, content)
 	}
+	// Only a committed file goes through the farm's checkout, which could convert it.
+	gitkit.Git(t, rig.prime, "add", "tests/golden.txt", ".gitattributes")
+	gitkit.Git(t, rig.prime, "commit", "-m", "fixture golden file")
 	uvEnv := []string{
 		"UV_PYTHON=" + python, "UV_PYTHON_DOWNLOADS=never", "UV_NO_CONFIG=1", "UV_DEFAULT_INDEX=" + index, "UV_CACHE_DIR=" + t.TempDir(),
 	}
@@ -309,7 +319,8 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 		`{command: ".venv/bin/python -m pytest {targets} {args}", all_targets: tests, counter: pytest, results: junit, shared_build: true, timeout_min: 5}`)
 	gate := func(t *testing.T, args ...string) (string, gateslot.RunRecord) {
 		t.Helper()
-		out, code, err := rig.gate(callEnv(uvEnv...), append([]string{"--tier", "0"}, args...)...)
+		env := append(slices.Clone(uvEnv), "LANG=nb_NO.UTF-8")
+		out, code, err := rig.gate(callEnv(env...), append([]string{"--tier", "0"}, args...)...)
 		// The fixture's one failing test fails the tier.
 		if err != nil || code != 1 {
 			t.Fatalf("gate test %q = exit %d, %v, %s; want exit 1; the run records are %+v", args, code, err, out, rig.records(t))

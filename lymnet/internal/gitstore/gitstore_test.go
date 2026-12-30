@@ -53,6 +53,9 @@ func TestGitActsOnTheStoreAlone(t *testing.T) {
 	}{
 		{"plain.txt", "plain\n", 0o600},
 		{"tool.sh", "#!/bin/sh\n", 0o700},
+		{"crlf.txt", "first\nsecond\n", 0o600},
+		{"ident.txt", "$Id$\n", 0o600},
+		{"encoded.txt", "text\n", 0o600},
 	}
 	for _, file := range files {
 		if err := os.WriteFile(filepath.Join(source, file.name), []byte(file.content), file.mode); err != nil {
@@ -60,6 +63,12 @@ func TestGitActsOnTheStoreAlone(t *testing.T) {
 		}
 	}
 	run(source, "", "add", "--all")
+	// Added after the files, so the blobs hold the files' bytes and only a checkout could convert them.
+	attributes := "crlf.txt text eol=crlf\nident.txt ident\nencoded.txt working-tree-encoding=UTF-16\n"
+	if err := os.WriteFile(filepath.Join(source, ".gitattributes"), []byte(attributes), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(source, "", "add", ".gitattributes")
 	tree := strings.TrimSpace(run(source, "", "write-tree"))
 	pack := run(source, tree+"\n", "pack-objects", "--stdout", "--revs")
 

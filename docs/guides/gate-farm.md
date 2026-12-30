@@ -277,6 +277,12 @@ so a machine with little more than that makes a poor farm for a hub on `ram`.
 
 - The files of the worktree's commit and your uncommitted changes, without git history.
   After a hub's first run, only what changed is sent.
+  Each file has the same bytes there as in your worktree, whatever line endings `.gitattributes` asks for.
+- Your locale: the `LANG` and `LC_*` variables of the shell you call from.
+  A tier's `env` that names one of them wins, and a run with no `LANG` from either gets `C.UTF-8`.
+  .NET needs nothing more, but a program that reads the locale through the C library needs it installed on the farm:
+  name a package that holds it, such as `locales-all`, in `gate.farm.packages`.
+  Without it such a program runs in the `C` locale, which has no UTF-8, often without saying so.
 - Never an ignored file, or an uncommitted file with a secret's name, such as `.env`.
   The names are those a push refuses, including `fabric.secret_paths`,
   and those of settings files that may hold a secret: `.npmrc`, `.yarnrc.yml`, `nuget.config` and `appsettings.*.json`.

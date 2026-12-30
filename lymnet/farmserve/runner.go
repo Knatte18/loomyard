@@ -36,7 +36,7 @@ const distroPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 // Tmux would then never name the command a pane runs.
 const runShell = "/bin/bash"
 
-// runLocale is the LANG of a run's commands.
+// runLocale is the LANG of a prebuild, and of a run's commands when the request sends none.
 // Without a UTF-8 locale tmux writes a tab in its -F output as `_`, which breaks tab-separated pane lists.
 const runLocale = "C.UTF-8"
 

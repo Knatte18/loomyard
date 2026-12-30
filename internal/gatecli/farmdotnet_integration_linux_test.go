@@ -119,8 +119,18 @@ public class GreeterTests
 
     [Test]
     public void DoublesANumber() { Assert.That(Greeter.Twice(21), Is.EqualTo(42)); }
+
+    [Test]
+    public void KeepsTheCallersLineEndingsAndCulture()
+    {
+        Assert.That(@"first
+second", Is.EqualTo("first\nsecond"));
+        Assert.That(1.5.ToString(), Is.EqualTo("1,5"));
+    }
 }
 `,
+		// The sources are written with LF, which git does not call a change.
+		".gitattributes": "*.cs text eol=crlf\n",
 	}
 }
 
@@ -389,7 +399,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		}
 	})
 
-	t.Run("TheFarmGetsWhatItLacksOnceAndPassesBothTests", func(t *testing.T) {
+	t.Run("TheFarmGetsWhatItLacksOnceAndPassesEveryTest", func(t *testing.T) {
 		// A restore's obj directory names the packages too; without it the lock file alone names what is sent.
 		// Library has no lock file and at most the result of a failed restore, so the first call restores it.
 		if err := os.RemoveAll(filepath.Join(rig.prime, farmDotnetDir, "Library.Tests", "obj")); err != nil {
@@ -407,8 +417,8 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 			}
 			if verdict.Outcome != "passed" || verdict.Command != "dotnet test '"+farmDotnetTestProject+"' -c Release" ||
 				verdict.RunDir != filepath.Join(rig.prime, farmDotnetDir) ||
-				verdict.Discovered != 2 || verdict.Passed != 2 || verdict.Failed != 0 || len(verdict.Failures) != 0 {
-				t.Errorf("run %d verdict record = %+v; want both tests passed; the gate call printed:\n%s", run+1, verdict, out)
+				verdict.Discovered != 3 || verdict.Passed != 3 || verdict.Failed != 0 || len(verdict.Failures) != 0 {
+				t.Errorf("run %d verdict record = %+v; want all three tests passed; the gate call printed:\n%s", run+1, verdict, out)
 			}
 		}
 		// The farm's restore names no source it can reach, so its global packages folder holds what it was sent alone.
