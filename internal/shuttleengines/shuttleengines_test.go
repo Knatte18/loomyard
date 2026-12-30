@@ -309,10 +309,10 @@ func TestRecordReaders(t *testing.T) {
 	if !ok {
 		t.Fatalf("RecordReaders has no claude entry")
 	}
-	if claude.Transcripts == nil || claude.Pricer == nil || claude.Instructions == nil {
-		t.Fatalf("RecordReaders[claude] = %+v; want all three capabilities set", claude)
+	if claude.Transcripts == nil || claude.Pricer == nil || claude.Instructions == nil || claude.Scratch == nil {
+		t.Fatalf("RecordReaders[claude] = %+v; want every capability set", claude)
 	}
-	for name, capability := range map[string]any{"Transcripts": claude.Transcripts, "Pricer": claude.Pricer, "Instructions": claude.Instructions} {
+	for name, capability := range map[string]any{"Transcripts": claude.Transcripts, "Pricer": claude.Pricer, "Instructions": claude.Instructions, "Scratch": claude.Scratch} {
 		if _, isEngine := capability.(shuttleengine.Engine); isEngine {
 			t.Errorf("RecordReaders[claude].%s = %T; want an adapter that is not an Engine", name, capability)
 		}
@@ -322,8 +322,8 @@ func TestRecordReaders(t *testing.T) {
 	}
 
 	bare := readsOf(map[string]shuttleengine.Engine{"bare": forksWithoutAuditEngine{}})["bare"]
-	if bare.Transcripts != nil || bare.Pricer != nil || bare.Instructions != nil {
-		t.Errorf("readsOf(non-reading engine) = %+v; want all three nil", bare)
+	if bare.Transcripts != nil || bare.Pricer != nil || bare.Instructions != nil || bare.Scratch != nil {
+		t.Errorf("readsOf(non-reading engine) = %+v; want every capability nil", bare)
 	}
 
 	reading := readsOf(map[string]shuttleengine.Engine{"reading": readingEngine{}})["reading"]

@@ -315,19 +315,25 @@ func checkResumable(sessionID, projectDir string, registryDirs []string, alive f
 // An error means no live holder was found and one could not be ruled out.
 func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) bool, startTime func(pid int) (string, bool)) (int, bool, error) {
 	var unreadable error
+	// An entry that vanished is one of an ended session, so it never replaces an error that leaves a holder possible.
+	note := func(err error) {
+		if unreadable == nil || !errors.Is(err, fs.ErrNotExist) {
+			unreadable = err
+		}
+	}
 	for _, registryDir := range registryDirs {
 		records, err := readRegistry(registryDir)
 		if err != nil {
-			unreadable = fmt.Errorf("claudeengine: read session registry %s: %w", registryDir, err)
+			note(fmt.Errorf("claudeengine: read session registry %s: %w", registryDir, err))
 			continue
 		}
 		for _, record := range records {
 			if record.ReadErr != nil {
-				unreadable = fmt.Errorf("claudeengine: read session registry entry %s: %w", record.Path, record.ReadErr)
+				note(fmt.Errorf("claudeengine: read session registry entry %s: %w", record.Path, record.ReadErr))
 				continue
 			}
 			if record.DecodeErr != nil {
-				unreadable = fmt.Errorf("claudeengine: decode session registry entry %s: %w", record.Path, record.DecodeErr)
+				note(fmt.Errorf("claudeengine: decode session registry entry %s: %w", record.Path, record.DecodeErr))
 				continue
 			}
 			if record.Entry.SessionID != sessionID {
@@ -335,7 +341,7 @@ func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) 
 			}
 			pid, held, _, err := liveHolder(record.Entry, alive, startTime)
 			if err != nil {
-				unreadable = fmt.Errorf("claudeengine: look up the process of session registry entry %s: %w", record.Path, err)
+				note(fmt.Errorf("claudeengine: look up the process of session registry entry %s: %w", record.Path, err))
 				continue
 			}
 			if held {

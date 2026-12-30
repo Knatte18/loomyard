@@ -184,6 +184,8 @@ type Teardown struct {
 	closePR func(slug string)
 	// dropRunMail drops the hub's unread creel mail tagged with the removed pair's run; it never fails.
 	dropRunMail func(slug string)
+	// scratchDirs returns the temporary directories of the pair's ended agent sessions; nil finds none.
+	scratchDirs func(slug string) []string
 	sleep       func(ctx context.Context, d time.Duration) error
 
 	// reviewing reports whether the pair stands over another author's branch; nil reads no such pair.
@@ -264,6 +266,7 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 	t.clearSandbox = t.clearWorktreeSandbox
 	t.closePR = t.closePairPullRequest
 	t.dropRunMail = t.dropPairRunMail
+	t.scratchDirs = t.endedScratchDirs
 	t.killCapture = t.killPairCapture
 	t.killLoop = t.killPairLoop
 	t.seizeLoop = t.holdPairLoopLock
@@ -473,6 +476,7 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 // While a landing the pair carries or holds is still owed, it refuses with ErrLandingStands before anything is touched.
 // A successful removal also removes the pair's push ledger entry and its Claude account row;
 // a failed drop of the row is only logged.
+// It removes the temporary directories of the pair's ended agent sessions too, and a failure of that is only logged.
 func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	if err := t.refuseWhileLandingStands(req.Slug, req.rerunCommand()); err != nil {
 		return fabriclayout.RemoveResult{}, err
@@ -525,6 +529,10 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 			"clear the sandbox root of pair %q: %w; way forward: run `lym harden sandbox clear` in %s, then run the removal again: `lym fabric remove %s`, or `lym loom resume` for a batten run's Worktree-Teardown",
 			req.Slug, err, dir, req.Slug)
 	}
+	var scratchDirs []string
+	if t.scratchDirs != nil {
+		scratchDirs = t.scratchDirs(req.Slug)
+	}
 	res, err := t.remove(removal)
 	res = snap.applyTo(res)
 	if req.ClearStray {
@@ -536,6 +544,7 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	t.dropRunMail(req.Slug)
 	t.dropPairLedgerEntry(req.Slug)
 	t.dropAccountRow(req.Slug)
+	removeScratchDirs(req.Slug, scratchDirs)
 	if landedKnown {
 		t.settleBoardClaim(req.Slug, landed)
 	}

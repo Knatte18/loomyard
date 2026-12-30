@@ -13,11 +13,12 @@
 // so a child works beside its parent and never inside it.
 //
 // A session directory is `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded.
-// The package makes none, and only handles those already under the root.
+// SessionDir makes it, for temporary files whose path has to stay the same from one process to the next.
 // The file `<directory>.owner` beside it names the owner path, whose life bounds the directory's.
 // A process whose system temp directory is a session directory takes the root above it as its own.
 //
 // Dir, MkdirTemp, CreateTemp and Remove are the process API.
+// RemoveTree removes any tree, read-only directories included.
 //
 // Root.Sweep removes the run directories of dead owners and the session directories whose owner path is gone.
 // A child of the root is a candidate only when its name carries the run or session prefix and it is a directory, no link.

@@ -48,6 +48,11 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		{name: "a prebuilt-lost line", logLines: []string{"--- FAIL: TestA (0.00s)", lostLine}, exit: "1", wantVerdict: VerdictUnjudged, wantCause: gateslot.CausePrebuiltLost, wantDetail: "tier2"},
 		{name: "a farm fault line", logLines: []string{lineOf(gateslot.CauseFarmFault, "tier2 (exit 1), tier3 (not run)")}, exit: "1", wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseFarmFault, wantDetail: "tier2 (exit 1), tier3 (not run)"},
 		{name: "a missing toolchain line", logLines: []string{lineOf(gateslot.CauseMissingToolchain, "build of rust (exit 127, cargo not found)")}, exit: "127", wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseMissingToolchain, wantDetail: "cargo not found"},
+		{
+			name:     "a temp space line beside a failed test names the space",
+			logLines: []string{"--- FAIL: TestA (0.00s)", lineOf(gateslot.CauseTempSpace, "tier2 (exit 1, 900 MB free of 16384 MB at /tmp)")}, exit: "1",
+			wantVerdict: VerdictUnjudged, wantCause: gateslot.CauseTempSpace, wantDetail: "900 MB free of 16384 MB at /tmp",
+		},
 		{name: "a timeout line beside a crash line is a timeout", logLines: []string{timeoutLine, crashLine}, exit: "1", wantVerdict: VerdictTimedOut, wantTimedOut: true, wantDetail: "tier2"},
 		// A command of several gate calls can log two causes, and the order of the causes, not of the lines, decides.
 		{

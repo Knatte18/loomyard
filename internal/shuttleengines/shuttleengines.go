@@ -354,6 +354,9 @@ func readsOf(engines map[string]shuttleengine.Engine) map[string]shuttleengine.R
 		if instructions, ok := engine.(shuttleengine.InstructionFileLister); ok {
 			entry.Instructions = instructionsAdapter{instructions: instructions}
 		}
+		if scratch, ok := engine.(shuttleengine.ScratchLocator); ok {
+			entry.Scratch = scratchAdapter{scratch: scratch}
+		}
 		reads[name] = entry
 	}
 	return reads
@@ -388,6 +391,15 @@ type instructionsAdapter struct {
 
 func (a instructionsAdapter) InstructionFiles() []string {
 	return a.instructions.InstructionFiles()
+}
+
+// scratchAdapter forwards the lookup of temporary directories to an engine and exposes nothing else of it.
+type scratchAdapter struct {
+	scratch shuttleengine.ScratchLocator
+}
+
+func (a scratchAdapter) EndedScratchDirs(worktree string) ([]string, error) {
+	return a.scratch.EndedScratchDirs(worktree)
 }
 
 // ToolBoundaryRenderer returns the creel hook-delivery capability of the registered engine named name.

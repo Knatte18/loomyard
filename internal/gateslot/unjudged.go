@@ -18,6 +18,8 @@ const (
 	CauseRunnerCrash UnjudgedCause = "runner crash"
 	// CauseMemoryPressure means the memory guard stopped runs, their one rerun included, for a limit other load filled.
 	CauseMemoryPressure UnjudgedCause = "memory pressure"
+	// CauseTempSpace means the filesystem of the temporary files was short of space while a failed run ran.
+	CauseTempSpace UnjudgedCause = "temp space"
 	// CauseConfigRefused means the call ran no test, as its gate config did not load.
 	CauseConfigRefused UnjudgedCause = "config refused"
 	// CausePrebuiltLost means a run's prebuilt lym binary vanished while its tests used it.
@@ -75,6 +77,16 @@ var unjudgedRows = []unjudgedRow{
 		detail: "gate test stopped for a memory limit other load filled: ",
 		stop:   "run was stopped for a memory limit other load filled, as was its one rerun",
 		advice: "the other load has to end before that run",
+	},
+	{
+		cause:  CauseTempSpace,
+		prefix: "lym gate test: temp space stop: ",
+		closing: "; the filesystem that holds the temporary files was short of space while each of them ran, " +
+			"which fails tests whatever the code does, so no failed run judged the code; " +
+			"way forward: free space on the filesystem the line names, then re-run the same command",
+		detail: "gate test ran short of temporary space: ",
+		stop:   "run was short of space for its temporary files, which is a fault of the machine and not of the code",
+		advice: "space has to be freed for temporary files on the machine before that run",
 	},
 	{
 		cause:  CauseConfigRefused,

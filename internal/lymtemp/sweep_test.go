@@ -176,8 +176,8 @@ func TestSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := os.RemoveAll(path)
-		if got := removeTreeMakingWritable(path); fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("removeTreeMakingWritable(%s) = %v, want the outcome of os.RemoveAll, %v", path, got, want)
+		if got := RemoveTree(path); fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("RemoveTree(%s) = %v, want the outcome of os.RemoveAll, %v", path, got, want)
 		}
 	})
 

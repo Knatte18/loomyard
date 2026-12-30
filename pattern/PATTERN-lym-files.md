@@ -108,6 +108,8 @@ never directly in the system temp directory.
 `internal/lymtemp`'s package doc has the root, the directory names and what the sweep removes.
 
 - No code hands a child a `TMPDIR` that is not a run directory or a session directory.
+- A gate call on Linux hands its tiers and builds the session directory of its hub, which `lymtemp.SessionDir` makes.
+  A call that runs alone clears what ended processes left there (`internal/gatecli`'s doc, "Temporary files").
 - `testmain.Main` removes the run directory after a test binary's run, and `lym`'s `main` removes it on normal exit.
   A killed process skips this; its directory waits for a later sweep.
 - Creel's socket directories sit under `lymdirs.CreelSocketRootName` in the temp root, outside every run directory,

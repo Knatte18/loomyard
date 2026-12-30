@@ -88,6 +88,15 @@
 // since importing creel would make an import cycle in its client tests.
 // With no dropper installed nothing is dropped, and a failed drop never fails the teardown.
 //
+// # Session temporary directories
+//
+// An agent session and its subagents keep temporary files outside the worktree, in directories the engine makes.
+// After a successful removal, RemovePair removes those of the ended sessions that ran in the pair's worktree.
+// The engine names the directories from its sessions' own records, so no other directory is touched.
+// One that a live session records or a live process uses stays, and a failure never fails the teardown.
+// Bound: on Windows the use of a directory cannot be read, so every directory stays there.
+// Bound: a pair removed with no RemovePair, or with its sessions' records gone, leaves its directories.
+//
 // # Log archive
 //
 // RemovePair copies the pair's trace logs and `verify-<n>.log` files into `fabriclayout.LogArchiveDir`.

@@ -77,16 +77,16 @@ func TestMkdirPrivate(t *testing.T) {
 	})
 }
 
-// makeSessionDirectory makes a session directory called name under root, with an owner file naming owner.
-// It returns the directory's path.
-func makeSessionDirectory(t *testing.T, root *Root, name, owner string) string {
+// makeSessionDirectory makes the session directory of owner under root and returns its path.
+// A second call for the same owner has to give the same directory.
+func makeSessionDirectory(t *testing.T, root *Root, owner string) string {
 	t.Helper()
-	dir := filepath.Join(root.Path(), name)
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
+	dir, err := root.sessionDir(owner)
+	if err != nil {
+		t.Fatalf("sessionDir(%q) error = %v; want nil", owner, err)
 	}
-	if err := os.WriteFile(dir+".owner", []byte(owner), 0o600); err != nil {
-		t.Fatal(err)
+	if again, err := root.sessionDir(owner); err != nil || again != dir {
+		t.Errorf("sessionDir(%q) again = %q, %v; want %q, nil", owner, again, err, dir)
 	}
 	return dir
 }
@@ -95,8 +95,8 @@ func TestSweep_SessionDirectories(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	root := newTestRoot(t)
-	gone := makeSessionDirectory(t, root, "s0a1b2c3d", filepath.Join(t.TempDir(), "gone"))
-	live := makeSessionDirectory(t, root, "s1a2b3c4d", t.TempDir())
+	gone := makeSessionDirectory(t, root, filepath.Join(t.TempDir(), "gone"))
+	live := makeSessionDirectory(t, root, t.TempDir())
 	// A session directory with no owner file names nothing that bounds its life.
 	unowned := filepath.Join(root.Path(), "s00000000")
 	if err := os.Mkdir(unowned, 0o700); err != nil {
@@ -151,7 +151,7 @@ func TestSweep_SessionDirectoryOwnedByADeadRunDirectory(t *testing.T) {
 	root := newTestRoot(t)
 	deadRun := filepath.Join(root.Path(), "rdead")
 	makeRunDirectory(t, deadRun, true, creationGrace+time.Minute)
-	session := makeSessionDirectory(t, root, "s0a1b2c3d", deadRun)
+	session := makeSessionDirectory(t, root, deadRun)
 
 	want := []string{deadRun, session}
 	slices.Sort(want)

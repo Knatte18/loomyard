@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -278,6 +279,17 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			env = withSessionAccount(env, os.Environ(), exe.accounts)
 		}
 	}
+	tempDir := os.TempDir()
+	// Windows takes its directory for temporary files from other variables.
+	if runtime.GOOS != "windows" {
+		tempDir = cmp.Or(hubEnv.Vars[tempDirEnv], tempDir)
+	}
+	if temp := openCallTemp(location, inHub, hubEnv); temp != nil {
+		defer temp.close()
+		env, tempDir = temp.into(env), temp.dir
+	}
+	exe.tempSpace = watchTempSpace(tempDir, tempSpaceInterval, readTempSpace)
+	defer exe.tempSpace.stop()
 	watching, reason := gaterun.WatchdogApplies(request.busyQuit, request.args, os.Getenv(enclosingGateEnv), proc.IsAncestor)
 	logger.Info("gate test: CPU watchdog decision", "applies", watching, "reason", reason)
 	exe.request.watching = watching
@@ -537,6 +549,8 @@ type execution struct {
 	// builds holds how each build step whose shell started ended, so only the first opted-in tier that starts one runs it.
 	// Later tiers that opt into a step that failed run no command.
 	builds map[gateslot.BuildID]buildOutcome
+	// shortBuilds holds the shortage of temporary space of each failed build step that a tier run reported.
+	shortBuilds map[gateslot.BuildID][]gateslot.Unjudged
 	// callID identifies this call; every record the call writes carries it.
 	callID string
 	// failed holds the call's failed runs in plan order, its lint steps last, for the failure report.
@@ -582,6 +596,8 @@ type execution struct {
 	placement *gateslot.PlacementRecord
 	// builtHere is whether the tier run under way ran its build step on this machine.
 	builtHere bool
+	// tempSpace watches the space of the call's temporary files; nil watches none.
+	tempSpace *tempSpaceWatch
 	// farmReads holds what the call has read of the worktree for the farm, by the farm language of a tier.
 	farmReads farmReads
 	// throttleWarning guards the one warning of a farm machine's throttle that cannot be read.
@@ -627,7 +643,7 @@ func (e *execution) printReport(inHub bool) {
 // and a tier that opts into a build that failed is reported blocked.
 func (e *execution) runListed(run tierRun) runEnd {
 	if e.buildPlan(run).Blocked {
-		return e.reportBlocked(run)
+		return e.reportShortBlocked(run)
 	}
 	if len(run.invocations) == 0 && !run.buildOnly {
 		// A tier with no code to test already has its own line.
@@ -777,6 +793,10 @@ func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesR
 	if e.request.observer.Started != nil && !startReported {
 		e.request.observer.Started(run.number)
 	}
+	// Space that was short only while the run waited for its slots says nothing of the run.
+	if e.tempSpace != nil {
+		e.tempSpace.takeLowest()
+	}
 	return e.report(run, body(env, wait), wait)
 }
 
@@ -794,7 +814,12 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		return runEnd{code: output.Err(e.out, result.refusal), halt: true}
 	}
 	if result.buildFailed {
-		return e.reportBlocked(run)
+		built, _ := e.buildOutcome(run)
+		if e.shortBuilds == nil {
+			e.shortBuilds = map[gateslot.BuildID][]gateslot.Unjudged{}
+		}
+		e.shortBuilds[e.cfg.BuildOf(run.tier).ID()] = e.tempShortage(tierResult{record: gateslot.RunRecord{ExitCode: built.exit}})
+		return e.reportShortBlocked(run)
 	}
 	record := result.record
 	record.WaitStart, record.SlotsHeld = wait.start, wait.held
@@ -839,9 +864,16 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		endLog = ""
 	}
 	budget, behind := findingPackages(record)
+	// A missing program stays ahead of a shortage of space, since no freed space ends it.
+	// A shortage stays ahead of the rest: a full filesystem can itself crash a runner.
+	reasons := e.unjudgedReasons(run, result)
+	lacking := 0
+	for lacking < len(reasons) && reasons[lacking].Cause == gateslot.CauseMissingToolchain {
+		lacking++
+	}
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, log: endLog,
-		unjudged:     e.unjudgedReasons(run, result),
+		unjudged:     slices.Insert(reasons, lacking, e.tempShortage(result)...),
 		restoreError: nugetRestoreError(result.log), stayedHere: e.stayedHereCause(record),
 		budget: budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: unconfirmed,

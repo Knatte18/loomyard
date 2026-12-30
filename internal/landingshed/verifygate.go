@@ -696,6 +696,8 @@ func gateHaltKind(result verifytree.Result) HaltKind {
 		return HaltNoFailingRun
 	case gateslot.CauseMemoryPressure:
 		return HaltMemoryPressure
+	case gateslot.CauseTempSpace:
+		return HaltTempSpace
 	case gateslot.CauseConfigRefused:
 		return HaltConfigRefused
 	case gateslot.CauseRunnerCrash:

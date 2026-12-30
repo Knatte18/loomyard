@@ -243,6 +243,13 @@ type MessagePricer interface {
 	PriceMessage(model string, usage MessageUsage) (usd float64, priced bool)
 }
 
+// ScratchLocator is an optional capability that finds the temporary directories the provider made for its sessions.
+type ScratchLocator interface {
+	// EndedScratchDirs returns the existing temporary directories of the ended sessions that ran in worktree.
+	// Each is one the provider's own records tie to such a session and to no live one.
+	EndedScratchDirs(worktree string) ([]string, error)
+}
+
 // RecordReads is one engine's offline read capabilities, each nil when the engine lacks it.
 type RecordReads struct {
 	// Transcripts locates and reads the engine's session transcripts.
@@ -251,4 +258,6 @@ type RecordReads struct {
 	Pricer MessagePricer
 	// Instructions lists the file names the provider loads as project instructions.
 	Instructions InstructionFileLister
+	// Scratch finds the temporary directories of the engine's ended sessions.
+	Scratch ScratchLocator
 }

@@ -28,6 +28,8 @@
 // ResidentInCgroup lists the processes of a cgroup and its descendants with the memory each holds resident.
 // They, the signal senders and the cgroup readers work on Linux only.
 // On Windows TreeSample, ResidentInCgroup, ListProcesses, ListStats and PIDsWithEnv return errors.ErrUnsupported.
+// PathsInUse tells which of some paths a live process uses, so a caller can leave them in place.
+// It returns errors.ErrUnsupported on Windows too.
 // HasRunnableThread tells a process that waits for a CPU from an idle one, also on Linux only.
 // ReadProcess and HasRunnableThread are false there.
 // IsAncestor and IsAncestorOf work there.

@@ -7,6 +7,7 @@ package claudeengine
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -445,6 +446,8 @@ func TestSessionHolder(t *testing.T) {
 		entry string
 		// laterEntry, when set, is a second registry file read after entry.
 		laterEntry string
+		// vanishedEntry adds a registry file, read after entry, that is gone by the time it is read.
+		vanishedEntry bool
 		// secondEntry, when set, is the one file of a second registry directory.
 		secondEntry string
 		// secondMissing adds a second registry directory that does not exist.
@@ -467,6 +470,7 @@ func TestSessionHolder(t *testing.T) {
 		{name: "MissingRegistryHoldsNothing", missingRegistry: true},
 		{name: "UnreadableRegistryIsAnError", unreadableRegistry: true, wantErr: true},
 		{name: "UndecodableEntryIsAnError", entry: "{not json", alive: true, startReadable: true, wantErr: true},
+		{name: "AVanishedEntryHidesNoUndecodableOne", entry: "{not json", vanishedEntry: true, alive: true, startReadable: true, wantErr: true},
 		{name: "LiveHolderBehindAnUndecodableEntryIsStillFound", entry: "{not json", laterEntry: `{"pid":4242,"sessionId":%q,"procStart":"100"}`, alive: true, startReadable: true, wantPID: 4242, wantFound: true},
 		{name: "LiveEntryInASecondRegistryHolds", secondEntry: `{"pid":4242,"sessionId":%q,"procStart":"100"}`, alive: true, startReadable: true, wantPID: 4242, wantFound: true},
 		{name: "LiveHolderBesideAMissingSecondRegistryIsFound", entry: `{"pid":4242,"sessionId":%q,"procStart":"100"}`, secondMissing: true, alive: true, startReadable: true, wantPID: 4242, wantFound: true},
@@ -481,6 +485,12 @@ func TestSessionHolder(t *testing.T) {
 			}
 			if tt.laterEntry != "" {
 				writeRegistryEntry(t, registryDir, "b.json", fmt.Sprintf(tt.laterEntry, resumeTestID))
+			}
+			if tt.vanishedEntry {
+				// A link to no file lists as an entry and reads as one that does not exist.
+				if err := os.Symlink(filepath.Join(registryDir, "gone"), filepath.Join(registryDir, "b.json")); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tt.missingRegistry {
 				registryDir = filepath.Join(registryDir, "missing")
@@ -503,8 +513,9 @@ func TestSessionHolder(t *testing.T) {
 
 			pid, found, err := sessionHolder(resumeTestID, registryDirs, alive, start)
 
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("sessionHolder() error = %v; want error %v", err, tt.wantErr)
+			// An error of a vanished file alone would read as a session that has ended.
+			if (err != nil) != tt.wantErr || errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("sessionHolder() error = %v; want error %v, and none that reads as a vanished entry", err, tt.wantErr)
 			}
 			if pid != tt.wantPID || found != tt.wantFound {
 				t.Errorf("sessionHolder() = %d, %v; want %d, %v", pid, found, tt.wantPID, tt.wantFound)

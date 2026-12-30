@@ -9,14 +9,18 @@ package pairteardown_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -27,7 +31,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // requirePairStanding fails the test unless the code worktree and the records sibling of slug are both on disk.
@@ -231,6 +237,86 @@ func TestRemoveOrphanPair(t *testing.T) {
 
 		requireRefused(t, h, "archive the tips")
 	})
+
+	t.Run("TheScratchpadsOfItsEndedSessionsGoWithIt", func(t *testing.T) {
+		t.Parallel()
+		h := orphanHub(t)
+		code := h.PairCodeWorktree(slug)
+		sessions := scratchSessions{configDir: t.TempDir(), tempRoot: filepath.Join(t.TempDir(), fmt.Sprintf("claude-%d", os.Getuid()))}
+		configDir := []yamlengine.KV{{Key: "vars.CLAUDE_CONFIG_DIR", Value: sessions.configDir}}
+		if err := configengine.Set(fabricengine.ConfigDirs(h.Location), envconfig.ConfigSpec(), configengine.LayerMachine, configDir); err != nil {
+			t.Fatalf("set the Claude config directory: %v", err)
+		}
+		ended := sessions.add(t, code, code, "111111111111")
+		inUse := sessions.add(t, code, code, "222222222222")
+		// A session forked from one of another worktree holds that session's record too.
+		foreign := sessions.add(t, code, h.PrimeWorktree(), "333333333333")
+		unnamed := filepath.Join(sessions.tempRoot, "s", "444444444444", "scratchpad")
+		if err := os.MkdirAll(unnamed, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		user := execkit.Command("sleep", "300")
+		user.Dir = inUse
+		if err := user.Start(); err != nil {
+			t.Fatalf("start the process that uses a scratchpad: %v", err)
+		}
+		t.Cleanup(func() {
+			_ = user.Process.Kill()
+			_ = user.Wait()
+		})
+
+		if _, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug); err != nil {
+			t.Fatalf("RemoveOrphanPair() error = %v; want nil", err)
+		}
+
+		requirePairGone(t, h, slug)
+		if _, err := os.Stat(ended); !os.IsNotExist(err) {
+			t.Errorf("stat %s error = %v; want the ended session's scratchpad gone", ended, err)
+		}
+		for _, kept := range []string{inUse, foreign, unnamed} {
+			if _, err := os.Stat(kept); err != nil {
+				t.Errorf("stat %s error = %v; want a scratchpad in use, or of no session of the pair, kept", kept, err)
+			}
+		}
+	})
+}
+
+// scratchSessions records Claude sessions with a scratchpad each.
+type scratchSessions struct {
+	// configDir is the Claude config directory that gets the transcripts.
+	configDir string
+	// tempRoot is Claude's own directory for temporary files, which holds the scratchpads.
+	tempRoot string
+}
+
+// add records a session of worktree whose transcript names workingDirectory as where it ran.
+// It returns the session's new scratchpad, named by number, which holds a file in a read-only directory.
+func (s scratchSessions) add(t *testing.T, worktree, workingDirectory, number string) string {
+	t.Helper()
+
+	scratchpad := filepath.Join(s.tempRoot, "s", number, "scratchpad")
+	cache := filepath.Join(scratchpad, "cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "build.bin"), []byte("left\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	permkit.Chmod(t, cache, 0o555)
+
+	recorded, err := os.ReadFile(filepath.Join("..", "shuttleengine", "claudeengine", "testdata", "environment.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.NewReplacer("/hub/task", workingDirectory, "/tmp/claude-1000/s/624318615689/scratchpad", scratchpad).Replace(string(recorded))
+	project := filepath.Join(s.configDir, "projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(worktree, "-"))
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "session-"+number+".jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return scratchpad
 }
 
 func TestRemovalsOfAReviewPair(t *testing.T) {

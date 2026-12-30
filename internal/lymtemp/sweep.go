@@ -143,11 +143,9 @@ func removeRunDirectory(r *Root, path string, deadline *time.Time) error {
 	}
 }
 
-// removeTreeMakingWritable removes the tree at path,
-// giving every directory in it owner read, write and search permission,
-// so that a read-only or unreadable directory does not bar the removal of its entries.
+// RemoveTree removes the tree at path, also one that holds directories the owner may not read or write.
 // A path already gone counts as removed.
-func removeTreeMakingWritable(path string) error {
+func RemoveTree(path string) error {
 	makeTreeOwnerWritable(path)
 	return os.RemoveAll(path)
 }

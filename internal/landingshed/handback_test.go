@@ -24,6 +24,7 @@ func TestGateHaltKind(t *testing.T) {
 	}{
 		{"MemoryPressure", verifytree.Result{Cause: gateslot.CauseMemoryPressure}, HaltMemoryPressure, true},
 		{"MemoryPressureBesideBudget", verifytree.Result{Cause: gateslot.CauseMemoryPressure, BudgetFindings: "pkg over budget"}, HaltMemoryPressure, true},
+		{"TempSpace", verifytree.Result{Cause: gateslot.CauseTempSpace}, HaltTempSpace, true},
 		{"ConfigRefused", verifytree.Result{Cause: gateslot.CauseConfigRefused}, HaltConfigRefused, false},
 		{"RunnerCrash", verifytree.Result{Cause: gateslot.CauseRunnerCrash}, HaltRunnerCrash, false},
 		{"RunnerCrashBesideBudget", verifytree.Result{Cause: gateslot.CauseRunnerCrash, BudgetFindings: "pkg over budget"}, HaltRunnerCrash, false},

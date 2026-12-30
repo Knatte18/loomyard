@@ -30,6 +30,8 @@ const (
 	HaltRunnerCrash HaltKind = "runner-crash"
 	// HaltMemoryPressure is a landing gate run stopped for a memory limit other load filled, as was its one rerun.
 	HaltMemoryPressure HaltKind = "memory-pressure"
+	// HaltTempSpace is a landing gate whose failed runs were short of space for their temporary files.
+	HaltTempSpace HaltKind = "temp-space"
 	// HaltConfigRefused is a landing gate call that ran no test, as its gate config did not load.
 	HaltConfigRefused HaltKind = "config-refused"
 	// HaltPrebuiltLost is a landing gate run whose prebuilt lym binary vanished while its tests used it, as in its one rerun.
@@ -84,12 +86,12 @@ const (
 // Transient reports whether a landing halt of kind k can pass when the landing gate runs again, with nothing changed.
 // It is true for a gate whose only failures are test packages over their time budget, cost baseline or test count.
 // A test count finding shares that kind, and a second run finds it again.
-// It is true for a memory pressure stop too:
-// load on the machine causes both, and neither judges the code.
+// It is true for a memory pressure stop and for a shortage of temporary space too:
+// load on the machine causes all three, and none judges the code.
 // It is true too for a lost prebuilt binary, which judges no code.
 // So is a gate the farm gave no verdict, which a farm back to taking the hub's runs passes.
 func (k HaltKind) Transient() bool {
-	return k == HaltBudgetOnly || k == HaltMemoryPressure || k == HaltPrebuiltLost || k == HaltNoFailingRun
+	return k == HaltBudgetOnly || k == HaltMemoryPressure || k == HaltTempSpace || k == HaltPrebuiltLost || k == HaltNoFailingRun
 }
 
 // TransientHalt reports whether kind, a halt kind as a run's status records it, is a transient landing-halt kind.

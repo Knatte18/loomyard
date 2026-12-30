@@ -46,6 +46,7 @@ var unboundedWaitFiles = []string{
 	"internal/gatecli/farmchoice.go",
 	"internal/gatecli/farmthrottle.go",
 	"internal/gatecli/farmlistenerstart.go",
+	"internal/gatecli/tempspace.go",
 	"internal/hibernateengine/watch.go",
 	"internal/driftengine/wait.go",
 	"internal/driftengine/spawn.go",

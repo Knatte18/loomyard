@@ -100,6 +100,7 @@ func TestWatchdogLine(t *testing.T) {
 		{name: "PrebuiltLost_the written-out line", log: "lym gate test: prebuilt lym lost: tier2 (exit 1); rest\n", want: lost},
 		{name: "MissingToolchain_the written-out line", log: "lym gate test: missing toolchain: build (exit 127, cargo not found); rest\n", want: lacking},
 		{name: "FarmFault_the written-out line", log: "lym gate test: farm fault: tier1 (exit 1), tier2 (not run); rest\n", want: fault},
+		{name: "TempSpace_the written-out line", log: "lym gate test: temp space stop: tier2 (exit 1, 900 MB free of 16384 MB at /tmp); rest\n", want: Unjudged{CauseTempSpace, "tier2 (exit 1, 900 MB free of 16384 MB at /tmp)"}},
 		{name: "FarmLack_the line before a farm fault line", log: fault.Line() + "\n" + farmLack.Line() + "\n", want: farmLack},
 		{name: "FarmLack_the written-out line", log: "lym gate test: farm lacks a dependency: tier1 (exit 1, absent@1.0.0); rest\n", want: farmLack},
 		{name: "Except_a left-out cause gives way to the next one", log: crash.Line() + "\n" + fault.Line() + "\n", except: []UnjudgedCause{CauseRunnerCrash}, want: fault},
