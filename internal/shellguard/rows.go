@@ -1,5 +1,5 @@
 // rows.go declares the shell guard rows, the patterns they match and the steer and notice text each carries,
-// and the init-time check on that text.
+// and the check on that text.
 
 package shellguard
 
@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -106,7 +107,7 @@ const pythonRefusal = "python and python3 are refused in every lym session, a ve
 const pythonRoutes = pythonRefusal + "; for work that does not need Python itself, parse JSON with jq and text with grep or awk; "
 
 // steerPythonDeny refuses a Bash python invocation and names the parse and edit routes in its place;
-// it must contain no single/double quote or backslash (checked at init).
+// it must contain no single/double quote or backslash (checked by a test).
 const steerPythonDeny = pythonRoutes + editToolsRule
 
 // codexSteerPythonDeny is steerPythonDeny with the Codex edit route.
@@ -121,7 +122,7 @@ const noticePythonDeny = pythonRefusal + "."
 const shellEditRefusal = "sed -i, perl -i, ruby -i, a heredoc, redirect or tee into a source file, and a python, perl, ruby, node or php script given inline or by heredoc that writes files are refused here; "
 
 // steerShellEditDeny refuses a Bash edit of a file;
-// it must contain no single/double quote or backslash (checked at init).
+// it must contain no single/double quote or backslash (checked by a test).
 const steerShellEditDeny = shellEditRefusal + editToolsRule
 
 // noticeShellEditDeny announces the shell-edit deny in the same wording as its steer.
@@ -130,12 +131,14 @@ const noticeShellEditDeny = steerShellEditDeny + "."
 // codexSteerShellEditDeny is steerShellEditDeny with the Codex edit route.
 const codexSteerShellEditDeny = shellEditRefusal + codexEditToolsRule
 
-// pythonCommandPattern is the grep -E pattern the python deny matches against the raw PreToolUse payload JSON.
+// pythonCommandPattern returns the grep -E pattern the python deny matches against the raw PreToolUse payload JSON.
 // It matches python, python3 or python3.<minor>, optionally path-prefixed, as a whole word in command position.
-var pythonCommandPattern = commandPositionPattern + `python(3(\.[0-9]+)?)?([^A-Za-z0-9_./-]|$)`
+var pythonCommandPattern = sync.OnceValue(func() string {
+	return commandPositionPattern() + `python(3(\.[0-9]+)?)?([^A-Za-z0-9_./-]|$)`
+})
 
 // steerComputedRmDeny refuses a Bash rm on a computed path;
-// it must contain no single/double quote or backslash (checked at init).
+// it must contain no single/double quote or backslash (checked by a test).
 // It names the literal relative path as the way forward and no scratch place.
 const steerComputedRmDeny = "rm on a computed path, one built from a variable or a command substitution, is refused here because it raises a permission prompt that stalls the run; remove a file or folder by its literal path, relative to the working directory, since the permission settings of the operator can deny rm -rf on every absolute path"
 
@@ -151,37 +154,39 @@ func inPlaceEditCommandIn(scope shellScope) string {
 	return `(sed([[:space:]]+` + argument + `)*[[:space:]]+(-[nsuzEr]*i|--in-place)` +
 		`|perl([[:space:]]+` + argument + `)*[[:space:]]+-[nlpaswcTtWX0-9]*i` +
 		`|ruby([[:space:]]+` + argument + `)*[[:space:]]+-[nlpaswcdvy0-9]*i` +
-		`|tee([[:space:]]+` + argument + `)*[[:space:]]+` + sourceFilePattern + `)`
+		`|tee([[:space:]]+` + argument + `)*[[:space:]]+` + sourceFilePattern() + `)`
 }
 
 // inPlaceEditCommandPattern matches an in-place edit command in command position.
-var inPlaceEditCommandPattern = commandRowPattern(inPlaceEditCommandIn)
+var inPlaceEditCommandPattern = lazyCommandRowPattern(inPlaceEditCommandIn)
 
 // redirectWritePattern matches a > or >> redirect, a >| clobbering one included, into a source file.
 // A redirect on a heredoc operator's line counts, as in cat <<EOF > f.go;
 // one inside a heredoc body or a quoted string does not.
 // A redirect inside the script of a shell -c in command position counts, one on a heredoc operator's line included.
 // A fd duplication such as 2>&1 and a quoted target that holds a space are no match.
-var redirectWritePattern = redirectIntoPattern(sourceFilePattern)
+var redirectWritePattern = sync.OnceValue(func() string { return redirectIntoPattern(sourceFilePattern()) })
 
-// shellEditPattern is the grep -E pattern the shell-edit deny matches against the raw PreToolUse payload JSON.
+// shellEditPattern returns the grep -E pattern the shell-edit deny matches against the raw PreToolUse payload JSON.
 // It matches an in-place edit command or a redirect into a source file.
 // It also matches an interpreter script given in the command that writes files.
-var shellEditPattern = `(` + inPlaceEditCommandPattern + `)|(` + redirectWritePattern + `)|(` + interpreterWritePattern + `)`
+var shellEditPattern = sync.OnceValue(func() string {
+	return `(` + inPlaceEditCommandPattern() + `)|(` + redirectWritePattern() + `)|(` + interpreterWritePattern() + `)`
+})
 
 // steerSleepDeny refuses a Bash systemctl machine sleep command;
-// it must contain no single/double quote or backslash (checked at init).
+// it must contain no single/double quote or backslash (checked by a test).
 const steerSleepDeny = "the machine sleep commands are refused here; a hibernate goes through lym hibernate request, which waits until every session is paused, and a pair agent asks its parent session to run it"
 
 // noticeSleepDeny announces the sleep deny in the same wording as its steer.
 const noticeSleepDeny = steerSleepDeny + "."
 
-// sleepCommandPattern is the grep -E pattern the sleep deny matches against the raw PreToolUse payload JSON.
+// sleepCommandPattern returns the grep -E pattern the sleep deny matches against the raw PreToolUse payload JSON.
 // It matches systemctl in command position, optionally path-prefixed, followed by any flag words
 // and then one of the verbs sleep, hibernate, suspend, hybrid-sleep or suspend-then-hibernate as a whole word,
 // so hibernate.target is no verb.
 // A word that is not a flag ends the match, so systemctl status and every other verb pass.
-var sleepCommandPattern = commandRowPattern(func(scope shellScope) string {
+var sleepCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return `systemctl([[:space:]]+-` + scope.word() + `)*[[:space:]]+(sleep|hibernate|suspend|hybrid-sleep|suspend-then-hibernate)([^A-Za-z0-9_.-]|$)`
 })
 
@@ -190,7 +195,7 @@ var sleepCommandPattern = commandRowPattern(func(scope shellScope) string {
 const headlessClaudeRefusal = "a headless claude launch, in print mode, is refused here because its work shows in no pane; "
 
 // steerHeadlessClaudeDeny refuses a Bash launch of a headless claude and names the subagent route in its place;
-// it must contain no single/double quote or backslash (checked at init).
+// it must contain no single/double quote or backslash (checked by a test).
 const steerHeadlessClaudeDeny = headlessClaudeRefusal + "hand the work to a subagent through the Agent tool instead, which runs inside this session and shows in its pane"
 
 // noticeHeadlessClaudeDeny announces the headless claude deny in the same wording as its steer.
@@ -199,17 +204,18 @@ const noticeHeadlessClaudeDeny = steerHeadlessClaudeDeny + "."
 // codexSteerHeadlessClaudeDeny names Codex's own subagents as the route, since Codex has no Agent tool.
 const codexSteerHeadlessClaudeDeny = headlessClaudeRefusal + "hand the work to a subagent of your own instead, which runs inside this session"
 
-// headlessClaudeCommandPattern is the grep -E pattern the headless claude deny matches against the raw PreToolUse payload JSON.
+// headlessClaudeCommandPattern returns the grep -E pattern the headless claude deny matches.
+// It is matched against the raw PreToolUse payload JSON.
 // It matches claude or claude.exe in command position, optionally path-prefixed, followed by any argument words
 // and then the long print flag, or a single-dash flag word holding p such as -p or -pc, as a whole word,
 // the long flag with an = value included.
 // A word that crosses a separator ends the match, so a print flag of a later command passes.
-var headlessClaudeCommandPattern = commandRowPattern(func(scope shellScope) string {
+var headlessClaudeCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return `claude(\.exe)?([[:space:]]+` + scope.argument() + `)*[[:space:]]+(-[a-z]*p[a-z]*|--print)([^A-Za-z0-9_./-]|$)`
 })
 
 // steerAdoptTakeHoldDeny refuses a Bash adopt that takes another machine hold over to this one.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 // It names the operator as the way forward and spells no flag.
 const steerAdoptTakeHoldDeny = "a lym adopt that takes the hold of another machine over to this one is refused here; that takeover is the operator to decide, so ask the operator"
 
@@ -221,14 +227,14 @@ func lymWithFlagsIn(scope shellScope) string {
 	return `lym([[:space:]]+-` + scope.word() + `)*[[:space:]]+`
 }
 
-// adoptTakeHoldCommandPattern is the grep -E pattern the adopt takeover deny matches in the payload JSON.
+// adoptTakeHoldCommandPattern returns the grep -E pattern the adopt takeover deny matches in the payload JSON.
 // It matches lym, any flag words and adopt in command position, optionally path-prefixed.
 // Any argument words on the same command may follow, then the --take-hold flag word.
 // The flag with an = value is included.
 // A word that crosses a separator ends the match, so a flag of a later command passes.
 // It sees static text only.
 // A written script and the flag spelled through a variable pass.
-var adoptTakeHoldCommandPattern = commandRowPattern(func(scope shellScope) string {
+var adoptTakeHoldCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return lymWithFlagsIn(scope) + `adopt([[:space:]]+` + scope.argument() + `)*[[:space:]]+--take-hold` + wordEndPattern
 })
 
@@ -236,7 +242,7 @@ var adoptTakeHoldCommandPattern = commandRowPattern(func(scope shellScope) strin
 // A grant is a join, which opts a machine in, an admit, which lets a machine in over its SSH login,
 // or a forget or a lifted block, since each lets a removed machine in again.
 // It names the operator as the way forward and spells no flag.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerPeerGrantDeny = "a lym peer verb that opts a machine in, admits a machine, lets a removed machine in again " +
 	"or changes which language rows are kept off is refused here; " +
 	"only the operator does so, from a shell outside any lym session, so ask the operator"
@@ -244,64 +250,67 @@ const steerPeerGrantDeny = "a lym peer verb that opts a machine in, admits a mac
 // noticePeerGrantDeny announces the peer grant deny in the same wording as its steer.
 const noticePeerGrantDeny = steerPeerGrantDeny + "."
 
-// peerGrantCommandPattern is the grep -E pattern the peer grant deny matches in the payload JSON.
+// peerGrantCommandPattern returns the grep -E pattern the peer grant deny matches in the payload JSON.
 // It matches lym, any flag words and peer in command position, optionally path-prefixed.
 // Any argument words on the same command may follow.
 // Then comes the word join, keep-off, forget or admit, or the flag --remove, which lifts a block or a kept-off row.
 // A word that crosses a separator ends the match, so a verb of a later command passes.
 // It sees static text only.
 // A written script and a verb spelled through a variable pass.
-var peerGrantCommandPattern = commandRowPattern(func(scope shellScope) string {
+var peerGrantCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return lymWithFlagsIn(scope) + `peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(join|keep-off|forget|admit|--remove)` + wordEndPattern
 })
 
 // steerTentYesDeny refuses a Bash tenter command that says yes on the operator's behalf.
 // Such a yes changes what a tent opens, or lets the tents use a login.
 // It names the operator as the way forward.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerTentYesDeny = "tenter approve, and a tenter up given its yes flag, are refused here: " +
 	"what the tents open and which logins they use is for the operator to agree to, so ask the operator"
 
 // noticeTentYesDeny announces the deny of a yes to tenter in the same wording as its steer.
 const noticeTentYesDeny = steerTentYesDeny + "."
 
-// tentYesCommandPattern is the grep -E pattern the deny of a yes to tenter matches in the payload JSON.
+// tentYesCommandPattern returns the grep -E pattern the deny of a yes to tenter matches in the payload JSON.
 // It matches tenter in command position, optionally path-prefixed, and any flag words.
 // Then comes the word approve, or the word up with the flag --yes among the argument words after it.
 // A word that crosses a separator ends the match, so a flag of a later command passes.
 // It sees static text only.
 // A written script and a word spelled through a variable pass.
-var tentYesCommandPattern = commandRowPattern(func(scope shellScope) string {
+var tentYesCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return `tenter([[:space:]]+-` + scope.word() + `)*[[:space:]]+(approve|up([[:space:]]+` + scope.argument() + `)*[[:space:]]+--yes)` + wordEndPattern
 })
 
 // steerTmuxScriptDeny refuses a raw tmux or script command and names a tmux-tier test under the gate as the way forward.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerTmuxScriptDeny = "a raw tmux or script command is refused in this session: a tmux server or a script it starts outlives the command and runs outside every memory cap lym sets. To learn how tmux behaves, write a tmux-tier test in the repository and run that one test through lym gate test with --tier naming the tier the hub runs tmux tests in, the package that holds the test, and after -- a filter that selects it"
 
 // noticeTmuxScriptDeny announces the tmux and script deny in the same wording as its steer.
 const noticeTmuxScriptDeny = steerTmuxScriptDeny + "."
 
-// tmuxScriptCommandPattern is the grep -E pattern the tmux and script deny matches.
+// tmuxScriptCommandPattern returns the grep -E pattern the tmux and script deny matches.
 // It is matched against the raw PreToolUse payload JSON.
 // It matches tmux or script, optionally path-prefixed, as a whole word in command position.
-var tmuxScriptCommandPattern = commandPositionPattern + `(tmux|script)` + wordEndPattern
+var tmuxScriptCommandPattern = sync.OnceValue(func() string {
+	return commandPositionPattern() + `(tmux|script)` + wordEndPattern
+})
 
 // steerSessionBusDeny refuses a Bash command that reaches the user session bus.
 // It names the operator or the parent as the way forward.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerSessionBusDeny = "systemd-run, busctl --user, gdbus and a dbus-send without --system are refused here: the user session bus they reach starts processes outside lym and every memory cap lym sets, and lym uses the bus itself where a run needs it. When the work needs the session bus, say so to the operator or your parent"
 
 // noticeSessionBusDeny announces the session bus deny in the same wording as its steer.
 const noticeSessionBusDeny = steerSessionBusDeny + "."
 
-// sessionBusCommandPattern is the grep -E pattern the session bus deny matches against the raw PreToolUse payload JSON.
+// sessionBusCommandPattern returns the grep -E pattern the session bus deny matches.
+// It is matched against the raw PreToolUse payload JSON.
 // In command position and optionally path-prefixed, it matches systemd-run or gdbus as a whole word.
 // It also matches busctl followed by any argument words on the same command and then --user as a whole word.
 // It also matches dbus-send unless a --system word is reached from it through unquoted words alone,
 // so a quote, backslash, tab, redirect or substitution before --system leaves it matched.
 // dbus-send with a --session, --bus or --peer flag word among its arguments is matched beside --system too.
-var sessionBusCommandPattern = commandRowPattern(func(scope shellScope) string {
+var sessionBusCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	arguments := `([[:space:]]+` + scope.argument() + `)*[[:space:]]+`
 	return `((systemd-run|gdbus)` + wordEndPattern +
 		`|busctl` + arguments + `--user` + wordEndPattern +
@@ -347,20 +356,20 @@ const hubTmuxServerPrefix = "lym-"
 
 // steerHubTmuxServerDeny refuses a Bash tmux command aimed at a lym hub's tmux server.
 // It names lym's verbs as the way forward.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerHubTmuxServerDeny = "a tmux command aimed at a lym hub server, through -L " + hubTmuxServerPrefix + " or an -S socket named " + hubTmuxServerPrefix + ", is refused here: a hub server runs the agents of that hub, so reach a hub only through lym and its verbs"
 
 // noticeHubTmuxServerDeny announces the hub tmux server deny in the same wording as its steer.
 const noticeHubTmuxServerDeny = steerHubTmuxServerDeny + "."
 
-// hubTmuxServerCommandPattern is the grep -E pattern the hub tmux server deny matches.
+// hubTmuxServerCommandPattern returns the grep -E pattern the hub tmux server deny matches.
 // It is matched against the raw PreToolUse payload JSON.
 // In command position and optionally path-prefixed, it matches tmux, any argument words on the same command and a flag.
 // The flag is -L with a server name opening with lym-, or -S with a socket path whose file name does.
 // Either letter may end a cluster of tmux's flags that take no value, as in -uL.
 // The name may follow the flag directly or after whitespace, and may open with a quote.
 // A directory along the socket path that opens with lym- is no match.
-var hubTmuxServerCommandPattern = commandRowPattern(func(scope shellScope) string {
+var hubTmuxServerCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	pathChars := `[^[:space:]"\\;&|()'<>` + "`" + `]`
 	fileNameChars := `[^/[:space:]"\\;&|()'<>` + "`" + `]`
 	cluster := `-[2CDlNuv]*`
@@ -416,7 +425,7 @@ func goCommandIn(scope shellScope) string {
 // lymEnvNamesPattern matches the name of the slot-inheritance, strand-name, prebuilt-binary or own-call variable.
 const lymEnvNamesPattern = `(` + gateslot.InheritEnv + `|` + agentname.StrandNameEnv + `|` + gateslot.PrebuiltLymEnv + `|` + gateslot.OwnCallEnv + `)`
 
-// rawGoCommandPattern is the grep -E pattern the raw go deny matches against the raw PreToolUse payload JSON.
+// rawGoCommandPattern returns the grep -E pattern the raw go deny matches against the raw PreToolUse payload JSON.
 // It matches a go test, build or vet whose arguments include a word holding ... or the word all,
 // a go test whose -tags value names tier2 or tier3,
 // and a command setting or reading the slot-inheritance, strand-name, prebuilt-binary or own-call variable.
@@ -431,13 +440,15 @@ const lymEnvNamesPattern = `(` + gateslot.InheritEnv + `|` + agentname.StrandNam
 // So do a command after a < before a quote and a module-wide run whose arguments stand on a continued line.
 // So do any raw package-scoped go test and a variable read by printenv with its name quoted.
 // It falsely denies a word holding ... or the word all inside a quoted argument of the go command itself, such as a -run filter.
-var rawGoCommandPattern = commandRowPattern(goCommandIn) + `|(` + commandStartPattern + `(` +
-	lymEnvNameReachPattern(shellUnitPattern, commentPattern) +
-	`|` + shellUnitPattern + `*` + doubleQuotedOpenPattern + `[$]\{?` +
-	`|` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) + topLevelPrefixPattern + shellDashCPattern +
-	`('` + singleQuotedScriptUnitPattern + `*` + singleQuotedScriptStringOpenPattern + `[$]\{?` +
-	`|'` + lymEnvNameReachPattern(singleQuotedScriptUnitPattern, singleQuotedScriptCommentPattern) +
-	`|\\"` + lymEnvNameReachPattern(doubleQuotedScriptUnitPattern, doubleQuotedScriptCommentPattern) + `))` + lymEnvNamesPattern + `)`
+var rawGoCommandPattern = sync.OnceValue(func() string {
+	return commandRowPattern(goCommandIn) + `|(` + commandStartPattern() + `(` +
+		lymEnvNameReachPattern(shellUnitPattern, commentPattern) +
+		`|` + shellUnitPattern + `*` + doubleQuotedOpenPattern + `[$]\{?` +
+		`|` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) + topLevelPrefixPattern() + shellDashCPattern +
+		`('` + singleQuotedScriptUnitPattern + `*` + singleQuotedScriptStringOpenPattern + `[$]\{?` +
+		`|'` + lymEnvNameReachPattern(singleQuotedScriptUnitPattern, singleQuotedScriptCommentPattern) +
+		`|\\"` + lymEnvNameReachPattern(doubleQuotedScriptUnitPattern, doubleQuotedScriptCommentPattern) + `))` + lymEnvNamesPattern + `)`
+})
 
 // lymEnvNameReachPattern returns a pattern matching a run of units up to where an unquoted name may open, or nothing.
 // A name opens after any character but a letter, a digit, an underscore, a quote, a < or a #.
@@ -493,7 +504,7 @@ func refuseRawPattern(prefixes []string, hub []langtable.Row) string {
 	// The last word may carry a suffix such as the @latest of vitest@latest.
 	wordTail := `([^A-Za-z0-9_./[:space:]` + unquotedWordBreakers + `-]` + rawRunWordCharacters + `)?`
 	otherWord := notWordFrom(`[:space:]`+unquotedWordBreakers, harmless, "")
-	return commandPositionPattern + launched + `(` + strings.Join(alternatives, "|") + `)` + wordTail +
+	return commandPositionPattern() + launched + `(` + strings.Join(alternatives, "|") + `)` + wordTail +
 		`([[:space:]]+` + otherWord + `)*[[:space:]]*` + unquotedWordRunEnd()
 }
 
@@ -528,7 +539,7 @@ func openSteersWithWholeCommandRefusal(rows []Row) []Row {
 	return rows
 }
 
-// forbiddenSteerChars are characters that would corrupt steer text in JSON or shell quoting layers (checked at init).
+// forbiddenSteerChars are characters that would corrupt steer text in JSON or shell quoting layers (checked by a test).
 const forbiddenSteerChars = `'"\`
 
 // forbiddenNoticeChars extends forbiddenSteerChars with line breaks,
@@ -632,7 +643,7 @@ func rowsBeforeRefuseRaw(rawGoSteer string) []Row {
 			// It lets through python launched by a launcher such as py or uv run.
 			// It falsely denies python after a separator inside a quote commandPositionPattern misreads.
 			Name:        "python",
-			Patterns:    []string{pythonCommandPattern},
+			Patterns:    []string{pythonCommandPattern()},
 			Steer:       steerPythonDeny,
 			Notice:      noticePythonDeny,
 			Switch:      SwitchDenyPython,
@@ -643,7 +654,7 @@ func rowsBeforeRefuseRaw(rawGoSteer string) []Row {
 			// Installed for every run, the orch included, so no session reaches the gate slots around lym gate test.
 			// A guardrail, not a barrier: rawGoCommandPattern states what it lets through and what it falsely denies.
 			Name:     "raw-go",
-			Patterns: []string{rawGoCommandPattern},
+			Patterns: []string{rawGoCommandPattern()},
 			Steer:    rawGoSteer,
 			Notice:   rawGoSteer + ".",
 			Switch:   SwitchNone,
@@ -678,7 +689,7 @@ func rowsAfterRawGo() []Row {
 			// A later body line or quoted text is then falsely denied, prose included, if an edit or source redirect opens it.
 			// So is one after a tab-indented line holding the listed word of a << operator, and after a << that shifts by a name.
 			Name:        "shell-edit",
-			Patterns:    []string{shellEditPattern},
+			Patterns:    []string{shellEditPattern()},
 			Steer:       steerShellEditDeny,
 			Notice:      noticeShellEditDeny,
 			Switch:      SwitchNone,
@@ -691,7 +702,7 @@ func rowsAfterRawGo() []Row {
 			// Installed for every run, the orch included, with no config key.
 			// A guardrail: find -delete, xargs rm with no $, a script file and the special parameters $$, $?, $# and $! pass.
 			Name:     "computed-rm",
-			Patterns: []string{computedRmPattern},
+			Patterns: []string{computedRmPattern()},
 			Steer:    steerComputedRmDeny,
 			Notice:   noticeComputedRmDeny,
 			Switch:   SwitchNone,
@@ -703,7 +714,7 @@ func rowsAfterRawGo() []Row {
 			// So do other sleep routes such as busctl or dbus-send on the system bus and rtcwake.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "machine-sleep",
-			Patterns: []string{sleepCommandPattern},
+			Patterns: []string{sleepCommandPattern()},
 			Steer:    steerSleepDeny,
 			Notice:   noticeSleepDeny,
 			Switch:   SwitchNone,
@@ -724,7 +735,7 @@ func rowsAfterRawGo() []Row {
 			// taking a single-dash flag word holding p of its own is falsely denied.
 			// So is a matching spelling after a separator inside a quote commandPositionPattern misreads.
 			Name:        "headless-claude",
-			Patterns:    []string{headlessClaudeCommandPattern},
+			Patterns:    []string{headlessClaudeCommandPattern()},
 			Steer:       steerHeadlessClaudeDeny,
 			Notice:      noticeHeadlessClaudeDeny,
 			Switch:      SwitchNone,
@@ -737,7 +748,7 @@ func rowsAfterRawGo() []Row {
 			// A written script and a variable-spelled flag pass.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "adopt-take-hold",
-			Patterns: []string{adoptTakeHoldCommandPattern},
+			Patterns: []string{adoptTakeHoldCommandPattern()},
 			Steer:    steerAdoptTakeHoldDeny,
 			Notice:   noticeAdoptTakeHoldDeny,
 			Switch:   SwitchNone,
@@ -750,7 +761,7 @@ func rowsAfterRawGo() []Row {
 			// A written script and a variable-spelled word pass.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "peer-grant",
-			Patterns: []string{peerGrantCommandPattern},
+			Patterns: []string{peerGrantCommandPattern()},
 			Steer:    steerPeerGrantDeny,
 			Notice:   noticePeerGrantDeny,
 			Switch:   SwitchNone,
@@ -767,7 +778,7 @@ func rowsAfterRawGo() []Row {
 			// So does a tenter approve that only lists what waits, which is refused with the rest: `lym tent status` lists it.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "tent-yes",
-			Patterns: []string{tentYesCommandPattern},
+			Patterns: []string{tentYesCommandPattern()},
 			Steer:    steerTentYesDeny,
 			Notice:   noticeTentYesDeny,
 			Switch:   SwitchNone,
@@ -784,7 +795,7 @@ func rowsAfterRawGo() []Row {
 			// A program named script or tmux under another directory, such as tools/script, is falsely denied.
 			// So is a matching spelling after a separator inside a quote commandPositionPattern misreads.
 			Name:     "tmux-script",
-			Patterns: []string{tmuxScriptCommandPattern},
+			Patterns: []string{tmuxScriptCommandPattern()},
 			Steer:    steerTmuxScriptDeny,
 			Notice:   noticeTmuxScriptDeny,
 			Switch:   SwitchDenyRawTmux,
@@ -798,7 +809,7 @@ func rowsAfterRawGo() []Row {
 			// The dbus-send form stands for the call without --system, which a token sequence cannot spell.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "session-bus",
-			Patterns: []string{sessionBusCommandPattern},
+			Patterns: []string{sessionBusCommandPattern()},
 			Steer:    steerSessionBusDeny,
 			Notice:   noticeSessionBusDeny,
 			Switch:   SwitchNone,
@@ -812,7 +823,7 @@ func rowsAfterRawGo() []Row {
 			// So does a quoted socket path with a space in a directory name.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "hub-tmux-server",
-			Patterns: []string{hubTmuxServerCommandPattern},
+			Patterns: []string{hubTmuxServerCommandPattern()},
 			Steer:    steerHubTmuxServerDeny,
 			Notice:   noticeHubTmuxServerDeny,
 			Switch:   SwitchNone,
@@ -825,7 +836,7 @@ func rowsAfterRawGo() []Row {
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			// So is --amend as the unquoted value of another flag, as in git commit -m --amend.
 			Name:     "amend",
-			Patterns: []string{amendCommandPattern},
+			Patterns: []string{amendCommandPattern()},
 			Steer:    steerAmendDeny,
 			Notice:   noticeAmendDeny,
 			Switch:   SwitchNone,
@@ -876,20 +887,4 @@ func checkTexts(rows []Row) error {
 		}
 	}
 	return nil
-}
-
-// init panics if any shipped row's text holds a forbidden character or its switch has no rule (checked at package load).
-// The foreign-script row is checked over every shipped language row.
-func init() {
-	shipped := langtable.Shipped()
-	rows := Rows("", []string{"go test"}, StrayLymDirs{}, shipped)
-	for _, language := range shipped.Rows() {
-		rows = append(rows, foreignScriptRows(shipped, []langtable.Row{language})...)
-	}
-	if err := checkTexts(rows); err != nil {
-		panic(err.Error())
-	}
-	for _, row := range rows {
-		row.Switch.Announced(SwitchInputs{})
-	}
 }

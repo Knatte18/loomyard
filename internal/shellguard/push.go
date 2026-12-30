@@ -4,7 +4,7 @@ package shellguard
 
 // steerPushDeny refuses a Bash git push and names a plain commit as the way forward.
 // It also names the checked verb, for a session that pushes by hand.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerPushDeny = "git push is refused in every session, since it checks no commit for secrets: " +
 	"lym pushes the commits of a run by itself, after that check, so commit and leave the push to lym; " +
 	"a commit made outside a run may stay unpushed, so name it to the operator; " +
@@ -14,7 +14,7 @@ const steerPushDeny = "git push is refused in every session, since it checks no 
 const noticePushDeny = steerPushDeny + "."
 
 // steerHandPushDeny refuses a Bash lym fabric git-push and names a plain commit as the way forward.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerHandPushDeny = "lym fabric git-push is refused in this session: commit and leave the push to lym; " +
 	"when a step needs a push by hand, ask the orch or the operator to run it"
 
@@ -31,7 +31,7 @@ func pushRow() Row {
 		// So does a push behind a wrapper the command-position prefix does not list.
 		// A matching spelling after a separator inside a misread quote is falsely denied.
 		Name:     "push",
-		Patterns: []string{pushCommandPattern},
+		Patterns: []string{pushCommandPattern()},
 		Steer:    steerPushDeny,
 		Notice:   noticePushDeny,
 		Switch:   SwitchNone,
@@ -45,7 +45,7 @@ func handPushRow() Row {
 		// Installed for every run whose launch spec does not set AllowPush, interactive sessions included.
 		// It lets through and falsely denies what the git push row does.
 		Name:     "hand-push",
-		Patterns: []string{handPushCommandPattern},
+		Patterns: []string{handPushCommandPattern()},
 		Steer:    steerHandPushDeny,
 		Notice:   noticeHandPushDeny,
 		Switch:   SwitchDenyPush,
@@ -53,18 +53,18 @@ func handPushRow() Row {
 	}
 }
 
-// pushCommandPattern is the grep -E pattern the push deny matches against the raw PreToolUse payload JSON.
+// pushCommandPattern returns the grep -E pattern the push deny matches against the raw PreToolUse payload JSON.
 // It matches git in command position, optionally path-prefixed, any flag words and then push as a whole word.
 // A subcommand before the word, as in git stash push, ends the match.
-var pushCommandPattern = commandRowPattern(func(scope shellScope) string {
+var pushCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return gitSubcommandIn(scope, "push") + wordEndPattern
 })
 
-// handPushCommandPattern is the grep -E pattern the hand push deny matches against the raw PreToolUse payload JSON.
+// handPushCommandPattern returns the grep -E pattern the hand push deny matches against the raw PreToolUse payload JSON.
 // It matches lym in command position, optionally path-prefixed, then fabric and git-push as whole words.
 // Flag words may stand before either.
 // A --dir flag takes its directory word, which may be quoted, after a space or an =.
-var handPushCommandPattern = commandRowPattern(func(scope shellScope) string {
+var handPushCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	flags := `([[:space:]]+(--dir[[:space:]=]+` + scope.argument() + `|-` + scope.word() + `))*[[:space:]]+`
 	return `lym` + flags + `fabric` + flags + `git-push` + wordEndPattern
 })

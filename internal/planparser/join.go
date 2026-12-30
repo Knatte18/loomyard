@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 )
 
 // ErrJoinRefused is wrapped by every error JoinParts returns for a defect in the parts,
@@ -56,7 +56,7 @@ const canonicalRenameMechanic = `1. For a file pair (both sides file self glyphs
 5. For a symbol pair, run the hub's structure-aware rename tool the implementer prompt names (` + "`language.rename_tools`" + `), never a text or regex replace, then grep for zero remaining old-name references and confirm the symbol's doc comment opening names the new name.`
 
 // topLevelCardFileRe matches the name of a card file directly under a plan directory.
-var topLevelCardFileRe = regexp.MustCompile(`^\d+-.+\.md$`)
+var topLevelCardFileRe = lazyregexp.New(`^\d+-.+\.md$`)
 
 // refuseJoin returns an error for a defect in the parts:
 // it wraps ErrJoinRefused and carries the message format and args give.
@@ -133,7 +133,7 @@ func JoinParts(planDefault langtable.PlanDefault, planDir, title string, parts [
 func renumberPartCard(text, file string, edit referenceEdit) (rewritten string, kept []ProseMention) {
 	heading, _, _ := strings.Cut(text, "\n")
 	trimmed := strings.TrimSpace(heading)
-	title := strings.Index(heading, trimmed) + cardHeadingRe.FindStringSubmatchIndex(trimmed)[4]
+	title := strings.Index(heading, trimmed) + cardHeadingRe().FindStringSubmatchIndex(trimmed)[4]
 	none := func(int, string) bool { return false }
 	unreported := func(string) bool { return false }
 	after, _, kept := renumberReferences(text[title:], file, edit, none, unreported)
@@ -168,7 +168,7 @@ func (e referenceEdit) mayLeavePart(text string, start, end int) bool {
 	if len(text) > end+1 && text[end] == '-' && isCardIDByte(text[end+1]) {
 		return true
 	}
-	return slices.ContainsFunc(bareNumberRe.FindAllString(text[start:end], -1), func(digits string) bool {
+	return slices.ContainsFunc(bareNumberRe().FindAllString(text[start:end], -1), func(digits string) bool {
 		number, err := strconv.Atoi(digits)
 		_, own := e.slugs[number]
 		return err != nil || !own
@@ -377,7 +377,7 @@ func writeJoinedPlan(planDir string, cards map[string][]byte, overview string) e
 		return err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || (entry.Name() != overviewFileName && !topLevelCardFileRe.MatchString(entry.Name())) {
+		if entry.IsDir() || (entry.Name() != overviewFileName && !topLevelCardFileRe().MatchString(entry.Name())) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(planDir, entry.Name())); err != nil {

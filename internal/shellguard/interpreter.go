@@ -3,6 +3,8 @@
 
 package shellguard
 
+import "sync"
+
 // scriptInterpreterPattern matches the command word of an interpreter that can run a script given in the command:
 // python, python3 or python3.<minor>, perl, ruby, node, nodejs or php.
 const scriptInterpreterPattern = `(python(3(\.[0-9]+)?)?|perl|ruby|nodejs|node|php)`
@@ -31,9 +33,12 @@ const fileWriteCallPattern = `(\.write(lines)?[[:space:]]*\(|write_(text|bytes)|
 // The rest of the command string must hold a file write call.
 // The script comes through an inline script flag or a heredoc or here-string on the interpreter's own command.
 // At the top level it may also come through a heredoc whose operator line pipes into the interpreter.
-var interpreterWritePattern = commandRowPattern(func(scope shellScope) string {
-	arguments := `([[:space:]]+` + scope.argument() + `)*`
-	return scriptInterpreterPattern + `(` + arguments + `[[:space:]]+` + inlineScriptFlagPattern + `|` + arguments + `[[:space:]]*<<)` +
-		commandStringRestPattern + fileWriteCallPattern
-}) + `|(` + commandStartPattern + shellUnitPattern + `*<<-?` + shellLineUnitPattern + `*\|` + topLevelPrefixPattern +
-	scriptInterpreterPattern + `[^A-Za-z0-9_./-]` + commandStringRestPattern + fileWriteCallPattern + `)`
+var interpreterWritePattern = sync.OnceValue(func() string {
+	ownScript := commandRowPattern(func(scope shellScope) string {
+		arguments := `([[:space:]]+` + scope.argument() + `)*`
+		return scriptInterpreterPattern + `(` + arguments + `[[:space:]]+` + inlineScriptFlagPattern + `|` + arguments + `[[:space:]]*<<)` +
+			commandStringRestPattern + fileWriteCallPattern
+	})
+	return ownScript + `|(` + commandStartPattern() + shellUnitPattern + `*<<-?` + shellLineUnitPattern + `*\|` + topLevelPrefixPattern() +
+		scriptInterpreterPattern + `[^A-Za-z0-9_./-]` + commandStringRestPattern + fileWriteCallPattern + `)`
+})

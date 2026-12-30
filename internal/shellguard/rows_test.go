@@ -45,6 +45,8 @@ func TestCheckTexts(t *testing.T) {
 			if err := checkTexts([]Row{row}); err != nil {
 				t.Errorf("checkTexts(%q row) = %v; want nil", row.Name, err)
 			}
+			// Announced panics for a switch that has no rule.
+			row.Switch.Announced(SwitchInputs{})
 			if strings.Contains(row.Notice, "Gate rule") {
 				gateRuleNotices++
 			}
@@ -80,6 +82,11 @@ func TestCheckTexts(t *testing.T) {
 		}
 		if !found {
 			t.Error("Rows() with a non-empty refuse list has no refuse-raw row")
+		}
+		for _, language := range langtable.Shipped().Rows() {
+			if err := checkTexts(foreignScriptRows(langtable.Shipped(), []langtable.Row{language})); err != nil {
+				t.Errorf("checkTexts(foreign-script row of a hub of %v) = %v; want nil", language.Files.SourceExtensions, err)
+			}
 		}
 		rust, _ := langtable.Shipped().Lookup("rust")
 		for want, hub := range map[string][]langtable.Row{
@@ -129,7 +136,7 @@ func TestShellEditPattern_PythonSources(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	// Go's regexp matches the POSIX pattern wherever grep -E does: which match is chosen differs, not whether one exists.
-	pattern := regexp.MustCompile(shellEditPattern)
+	pattern := regexp.MustCompile(shellEditPattern())
 	tests := []struct {
 		name    string
 		command string

@@ -60,7 +60,7 @@ func TestScratchRecord_Contract(t *testing.T) {
 	root := filepath.Dir(filepath.Dir(holder))
 	session := strings.TrimSuffix(filepath.Base(newest), ".jsonl")
 	named := holder == filepath.Join(projectDirUnder(root, record.WorkingDirectory), session)
-	numbered := filepath.Base(filepath.Dir(holder)) == "s" && sessionNumberPattern.MatchString(filepath.Base(holder))
+	numbered := filepath.Base(filepath.Dir(holder)) == "s" && sessionNumberPattern().MatchString(filepath.Base(holder))
 	if filepath.Base(record.ScratchpadDirectory) != "scratchpad" || filepath.Base(root) != "claude-"+strconv.Itoa(os.Getuid()) || (!named && !numbered) {
 		t.Errorf("the scratchpad of %s is %q; want claude-<uid>, then s/<number> or <project>/<session>, then scratchpad", newest, record.ScratchpadDirectory)
 	}

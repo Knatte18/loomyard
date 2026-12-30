@@ -5,7 +5,6 @@
 package claudeengine
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -30,7 +30,7 @@ var (
 // pastePlaceholderShape matches the whole input-box reading Claude Code shows for a collapsed paste:
 // `[Pasted text #<n>]`, or `[Pasted text #<n> +<m> lines]` when it shows a line count.
 // The first capture group is that count, or empty when there is none.
-var pastePlaceholderShape = regexp.MustCompile(`^\[Pasted text #\d+(?: \+(\d+) lines)?\]$`)
+var pastePlaceholderShape = lazyregexp.New(`^\[Pasted text #\d+(?: \+(\d+) lines)?\]$`)
 
 // runningTurnNeedle is the lowercase, whitespace-free form of Claude's running-turn hint.
 const runningTurnNeedle = "esctointerrupt"
@@ -300,7 +300,7 @@ func (c *Claude) OwnPastePlaceholder(boxText, text string) bool {
 	if utf8.RuneCountInString(text) < PasteCollapseMinChars {
 		return false
 	}
-	match := pastePlaceholderShape.FindStringSubmatch(strings.TrimSpace(boxText))
+	match := pastePlaceholderShape().FindStringSubmatch(strings.TrimSpace(boxText))
 	if match == nil {
 		return false
 	}

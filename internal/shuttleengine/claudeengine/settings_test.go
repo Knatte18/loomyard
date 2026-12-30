@@ -547,12 +547,22 @@ func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 	}
 }
 
+// noticeTextForbiddenChars are the characters a deny notice must not hold:
+// single and double quotes, a backslash, and line breaks.
+// A notice rides echo and JSON constants,
+// and it shares one line of the append-system-prompt file with the sentences that follow it.
+const noticeTextForbiddenChars = steerTextForbiddenChars + "\n\r"
+
 //testtiming:keep a guard that fires when a steer constant gains a forbidden character, which no covering test asserts
 func TestBuildSettings_NoForbiddenCharsInSteerText(t *testing.T) {
 	tiergate.Require(t, 0)
+	if strings.ContainsAny(shuttleengine.CreelTrustSentence, "\n\r") {
+		t.Errorf("the creel trust sentence %q holds a line break; want one line, as the appended system prompt carries it", shuttleengine.CreelTrustSentence)
+	}
 	// Each steer constant rides inside a JSON string literal, so a literal `"` or `\` would corrupt the payload.
 	// The JSON sits inside a single-quoted echo argument under git-bash, so a literal `'` would corrupt the hook command.
-	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), nil, testLymPath) {
+	// The first shipped row lists source extensions, so the foreign-script row is among the denies.
+	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Shipped().Rows()[:1], testLymPath) {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			t.Errorf("steer text contains a forbidden character (one of %q): %q", steerTextForbiddenChars, deny.steer)
 		}

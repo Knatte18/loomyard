@@ -4,6 +4,7 @@ package shellguard
 
 import (
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -12,7 +13,7 @@ const llmCreditRefused = "a git commit whose command holds a Co-Authored-By line
 
 // steerLLMCreditDeny refuses a Bash git commit that carries such a line.
 // It names the same commit without the line as the way forward.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerLLMCreditDeny = llmCreditRefused + ": the operator wants no such line in a commit; make the same commit again without that line"
 
 // noticeLLMCreditDeny tells the agent to leave such a line out, and announces the deny.
@@ -35,30 +36,32 @@ func llmCreditRow() Row {
 		// So is a message that mentions the line right after a quote or a --trailer flag, or at the start of a line.
 		// An example is git commit -m "Refuse 'Co-Authored-By: Claude' lines".
 		Name:     "llm-credit",
-		Patterns: []string{commitCommandPattern, llmCreditLinePattern},
+		Patterns: []string{commitCommandPattern(), llmCreditLinePattern()},
 		Steer:    steerLLMCreditDeny,
 		Notice:   noticeLLMCreditDeny,
 		Switch:   SwitchNone,
 	}
 }
 
-// commitCommandPattern is the grep -E pattern matching a git commit in command position of the payload JSON.
-var commitCommandPattern = commandRowPattern(func(scope shellScope) string {
+// commitCommandPattern returns the grep -E pattern matching a git commit in command position of the payload JSON.
+var commitCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return gitCommitCommandIn(scope) + wordEndPattern
 })
 
-// llmCreditLinePattern is the grep -E pattern matching an LLM credit line anywhere in the payload's command string.
+// llmCreditLinePattern returns the grep -E pattern matching an LLM credit line anywhere in the payload's command string.
 // The line opens after a newline, a quote or a --trailer flag,
 // so a message that names one mid-sentence, with no quote or --trailer flag directly before it, is no match.
 // A newline spelled \n, as in $'...' or a printf format, counts.
 // Its key and the names match in any letter case, and an = may stand for the colon, as git reads a trailer.
 // A Co-Authored-By line matches only when one of the names stands in it as a word before any quote.
-var llmCreditLinePattern = commandFieldPattern + commandStringRestPattern +
-	`(\\n|\\\\n|\\"|'|--trailer([[:space:]]+|=))([[:space:]]|\\t)*(` +
-	anyLetterCase("claude-session") + `[[:space:]]*[:=]` +
-	`|` + anyLetterCase("co-authored-by") + `[[:space:]]*[:=](([^"\\']|\\t)*([^A-Za-z"\\']|\\t))?(` +
-	anyLetterCase("claude") + `|` + anyLetterCase("anthropic") + `|` + anyLetterCase("codex") + `|` + anyLetterCase("openai") +
-	`)([^A-Za-z]|$))`
+var llmCreditLinePattern = sync.OnceValue(func() string {
+	return commandFieldPattern + commandStringRestPattern +
+		`(\\n|\\\\n|\\"|'|--trailer([[:space:]]+|=))([[:space:]]|\\t)*(` +
+		anyLetterCase("claude-session") + `[[:space:]]*[:=]` +
+		`|` + anyLetterCase("co-authored-by") + `[[:space:]]*[:=](([^"\\']|\\t)*([^A-Za-z"\\']|\\t))?(` +
+		anyLetterCase("claude") + `|` + anyLetterCase("anthropic") + `|` + anyLetterCase("codex") + `|` + anyLetterCase("openai") +
+		`)([^A-Za-z]|$))`
+})
 
 // anyLetterCase returns a grep -E pattern matching word in any letter case.
 // word must hold only lowercase letters and dashes.

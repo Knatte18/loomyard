@@ -4,7 +4,7 @@
 package shellguard
 
 // steerAmendDeny refuses a Bash git commit --amend and names a new commit as the way forward.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerAmendDeny = "git commit --amend is refused in every lym session: amending a commit that is already pushed makes the branch diverge from origin and stops the push of the run; make a new commit instead"
 
 // noticeAmendDeny announces the amend deny in the same wording as its steer.
@@ -29,13 +29,13 @@ func gitSubcommandIn(scope shellScope, subcommand string) string {
 	return `git([[:space:]]+` + flag + `)*[[:space:]]+` + subcommand
 }
 
-// amendCommandPattern is the grep -E pattern the amend deny matches against the raw PreToolUse payload JSON.
+// amendCommandPattern returns the grep -E pattern the amend deny matches against the raw PreToolUse payload JSON.
 // It matches a git commit in command position, optionally path-prefixed.
 // Then come any argument words on the same command and the --amend flag word, the flag with an = value included.
 // A word that crosses a separator ends the match, so a flag of a later command passes.
 // It sees static text only.
 // A written script, a git alias and the flag spelled through a variable pass.
 // It falsely denies --amend as the unquoted value of another flag, as in git commit -m --amend.
-var amendCommandPattern = commandRowPattern(func(scope shellScope) string {
+var amendCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	return gitCommitCommandIn(scope) + `([[:space:]]+` + scope.argument() + `)*[[:space:]]+--amend` + wordEndPattern
 })

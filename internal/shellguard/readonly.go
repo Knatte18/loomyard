@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // SwitchReadOnly marks the rows a launch spec turns on to keep a session read-only:
@@ -70,7 +71,7 @@ func lymReadOnlyModules() []string {
 
 // readOnlyLymRefusal returns what the read-only lym row refuses and lets through.
 // It names the lym calls the row lets through.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 func readOnlyLymRefusal() string {
 	modules := lymReadOnlyModules()
 	calls := make([]string, len(modules))
@@ -89,14 +90,14 @@ func readOnlyLymRefusal() string {
 
 // readOnlyGitRefusal returns what the read-only git row refuses and lets through.
 // It names the git subcommands the row lets through.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 func readOnlyGitRefusal() string {
 	return "git runs only its reads in this session: " + joinWords(gitReadOnlyAllowed, "and") +
 		"; git branch only lists branches, and every other git command is refused, commit, checkout and stash among them"
 }
 
 // readOnlyWriteRefusal is what the read-only write row refuses.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const readOnlyWriteRefusal = "a shell write to a file is refused in this session: an output redirect to anything but /dev/null, tee, rm, rmdir, mv, cp, mkdir, touch, ln, chmod, truncate, dd, install, and sed -i, perl -i or ruby -i"
 
 // readOnlyLymCommandPattern returns the grep -E pattern the read-only lym row matches against the raw payload JSON.
@@ -158,7 +159,7 @@ func readOnlyGitIn(scope shellScope) string {
 // It is reached through a run of shell units from the start of the command or from the line after a closed heredoc.
 // A redirect on a heredoc operator's line counts, and so does one inside the script of a shell -c in command position.
 func redirectIntoPattern(target string) string {
-	return commandStartPattern + `(` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) + topLevelPrefixPattern + shellDashCPattern +
+	return commandStartPattern() + `(` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) + topLevelPrefixPattern() + shellDashCPattern +
 		`('` + singleQuotedScriptUnitPattern + `*(<<-?` + singleQuotedScriptLineUnitPattern + `*)?` +
 		`|\\"` + doubleQuotedScriptUnitPattern + `*(<<-?` + doubleQuotedScriptLineUnitPattern + `*)?)|` +
 		shellUnitPattern + `*(<<-?` + shellLineUnitPattern + `*)?)>[>|]?[[:space:]]*` + target
@@ -168,16 +169,21 @@ func redirectIntoPattern(target string) string {
 // A digit or a dash after >& is a fd duplication, not a redirect target.
 const devNullRedirectTargetBreakers = `[:space:]"\\;&|()<>'` + "`"
 
-// readOnlyWritePattern is the grep -E pattern the read-only write row matches against the raw PreToolUse payload JSON.
+// readOnlyWritePattern returns the grep -E pattern the read-only write row matches.
+// It is matched against the raw PreToolUse payload JSON.
 // It matches a redirect to any target but /dev/null and a fd duplication,
 // and an in-place sed, perl or ruby edit or a command of shellWriteCommands in command position.
 // The target must end where its word ends, so a prefix of /dev/null never stands for a target of its own.
-var readOnlyWritePattern = `(` + commandRowPattern(func(scope shellScope) string {
-	return `(` + inPlaceEditCommandIn(scope) + `|(` + strings.Join(shellWriteCommands, "|") + `)` + wordEndPattern + `)`
-}) + `)|(` + redirectIntoPattern(`(`+notWordFrom(devNullRedirectTargetBreakers, []string{"/dev/null"}, "&")+
-	`([`+devNullRedirectTargetBreakers+`]|$)|\\"|'|&[[:space:]]*(`+
-	notWordFrom(devNullRedirectTargetBreakers, []string{"/dev/null"}, "0123456789-")+
-	`([`+devNullRedirectTargetBreakers+`]|$)|\\"|'))`) + `)`
+var readOnlyWritePattern = sync.OnceValue(func() string {
+	commands := commandRowPattern(func(scope shellScope) string {
+		return `(` + inPlaceEditCommandIn(scope) + `|(` + strings.Join(shellWriteCommands, "|") + `)` + wordEndPattern + `)`
+	})
+	redirects := redirectIntoPattern(`(` + notWordFrom(devNullRedirectTargetBreakers, []string{"/dev/null"}, "&") +
+		`([` + devNullRedirectTargetBreakers + `]|$)|\\"|'|&[[:space:]]*(` +
+		notWordFrom(devNullRedirectTargetBreakers, []string{"/dev/null"}, "0123456789-") +
+		`([` + devNullRedirectTargetBreakers + `]|$)|\\"|'))`)
+	return `(` + commands + `)|(` + redirects + `)`
+})
 
 // readOnlyRows returns the rows hanging on SwitchReadOnly, in table order.
 func readOnlyRows() []Row {
@@ -217,7 +223,7 @@ func readOnlyRows() []Row {
 			// An unquoted > or -> inside a word, as in a=>b, is falsely denied.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "read-only-write",
-			Patterns: []string{readOnlyWritePattern},
+			Patterns: []string{readOnlyWritePattern()},
 			Steer:    readOnlyWriteRefusal + ". " + readOnlyWayForward,
 			Notice:   readOnlyWriteRefusal + ".",
 			Switch:   SwitchReadOnly,

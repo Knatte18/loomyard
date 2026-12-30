@@ -3,7 +3,10 @@
 
 package shellguard
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // SwitchForkTarget marks the row a launch spec turns on by naming a worktree its forks must leave unchanged.
 // The row refuses only a call that a fork makes.
@@ -19,11 +22,11 @@ const ForkCallPattern = `"agent_type"[[:space:]]*:[[:space:]]*"fork"`
 const ScratchDirName = ".scratch"
 
 // forkTargetRefusal is what the fork target row refuses.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const forkTargetRefusal = "a fork of this session writes files only under " + ScratchDirName + "/: an output redirect, tee, touch, mkdir, cp, mv, ln, install, rsync, truncate, chmod or dd into any other path is refused in a fork, and so is a git command that changes the working tree, the index or the checkout"
 
 // steerForkTargetWrite refuses a fork's shell write and names where and how the fork may write instead.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 const steerForkTargetWrite = forkTargetRefusal + ". Spell the written path out literally, " + ScratchDirName + " included, as in " + ScratchDirName + "/trial-x/out.txt, or open the command with a cd into such a folder; run a git write as git -C on a throwaway repository there; and quote a > that is meant as text"
 
 // forkAnyWordWriters are the commands the row refuses when any of their words is a path outside a scratch directory.
@@ -56,18 +59,22 @@ func outsideScratchPath(firstExcluded string) string {
 }
 
 // forkCommandOpeningPattern matches the payload of a command that does not open with a cd into a scratch directory.
-var forkCommandOpeningPattern = commandFieldPattern + `[[:space:]]*([^c[:space:]]|c([^d]|d[^[:space:]])` +
-	`|cd[[:space:]]+(\\"|')?` + outsideScratchPath("") + `[` + pathBreakers + `])`
+var forkCommandOpeningPattern = sync.OnceValue(func() string {
+	return commandFieldPattern + `[[:space:]]*([^c[:space:]]|c([^d]|d[^[:space:]])` +
+		`|cd[[:space:]]+(\\"|')?` + outsideScratchPath("") + `[` + pathBreakers + `])`
+})
 
-// forkWritePattern is the grep -E pattern matching the shell writes the fork target row refuses.
+// forkWritePattern returns the grep -E pattern matching the shell writes the fork target row refuses.
 // It matches a redirect into a path outside a scratch directory, a file descriptor duplication aside.
 // It matches a command of forkAnyWordWriters in command position with such a path among its words.
 // It matches one of forkLastWordWriters whose last word is such a path.
 // It matches a dd with such a path as the value of of=.
 // It also matches a git subcommand of forkGitWriters and a git stash that writes.
 // Each is matched where the shell stands and with -C on such a path.
-var forkWritePattern = `(` + commandRowPattern(forkWriteCommandIn) + `)|(` + redirectIntoPattern(
-	`((\\"|')?`+outsideScratchPath("")+`|&[[:space:]]*`+outsideScratchPath("0123456789-")+`)([`+pathBreakers+`]|$)`) + `)`
+var forkWritePattern = sync.OnceValue(func() string {
+	return `(` + commandRowPattern(forkWriteCommandIn) + `)|(` + redirectIntoPattern(
+		`((\\"|')?`+outsideScratchPath("")+`|&[[:space:]]*`+outsideScratchPath("0123456789-")+`)([`+pathBreakers+`]|$)`) + `)`
+})
 
 // forkWriteCommandIn returns the fork target row's alternatives after a command word in the scope, grouped.
 func forkWriteCommandIn(scope shellScope) string {
@@ -100,7 +107,7 @@ func forkTargetRow() Row {
 		// So are a > in shell arithmetic, cp -t, a flag as the last word, a git write behind env -C and its dry run.
 		// So are a trailing comment, as in cp a .scratch/t/ # copy, and a value of an option, as in mkdir -m 755 .scratch/a.
 		Name:     "fork-target-write",
-		Patterns: []string{ForkCallPattern, forkCommandOpeningPattern, forkWritePattern},
+		Patterns: []string{ForkCallPattern, forkCommandOpeningPattern(), forkWritePattern()},
 		Steer:    steerForkTargetWrite,
 		Notice:   forkTargetRefusal + ".",
 		Switch:   SwitchForkTarget,

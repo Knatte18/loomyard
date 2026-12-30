@@ -3,7 +3,10 @@
 
 package shellguard
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // commandFieldPattern matches the opening of the "command" key's string value in the raw PreToolUse payload JSON.
 const commandFieldPattern = `"command"[[:space:]]*:[[:space:]]*"`
@@ -72,7 +75,9 @@ func reachPattern(unit, lineUnit, comment string) string {
 
 // commandStartPattern matches the payload from the start of the command through any closed heredocs, bodies included.
 // What follows it reads on from the command's start or from the line after a heredoc's closing line.
-var commandStartPattern = commandFieldPattern + `(` + shellUnitPattern + `*` + closedHeredocPattern() + `)*`
+var commandStartPattern = sync.OnceValue(func() string {
+	return commandFieldPattern + `(` + shellUnitPattern + `*` + closedHeredocPattern() + `)*`
+})
 
 // whitespaceRunPattern matches a run of whitespace that no JSON escape stands in.
 const whitespaceRunPattern = `[[:space:]]+`
@@ -226,8 +231,10 @@ const scriptValuePattern = "[^[:space:]\"\\\\;&|()'<>`]*"
 
 // The prefixes of a command word at the top level and in a shell -c script.
 var (
-	topLevelPrefixPattern = commandWordPrefix(`(` + topLevelScope.argument() + `|` + simpleSubstitutionPattern + `)*`)
-	scriptPrefixPattern   = commandWordPrefix(scriptValuePattern)
+	topLevelPrefixPattern = sync.OnceValue(func() string {
+		return commandWordPrefix(`(` + topLevelScope.argument() + `|` + simpleSubstitutionPattern + `)*`)
+	})
+	scriptPrefixPattern = sync.OnceValue(func() string { return commandWordPrefix(scriptValuePattern) })
 )
 
 // quotedSubstitutionReachPattern matches a run of units up to a command position in a substitution in a quoted string.
@@ -237,22 +244,29 @@ const quotedSubstitutionReachPattern = shellUnitPattern + `*` + quotedSubstituti
 
 // topLevelPositionPattern matches the payload up to a command word at the top level, a path prefix included.
 // A command word of a substitution in a double-quoted string counts.
-var topLevelPositionPattern = commandStartPattern + `(` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) +
-	`|` + quotedSubstitutionReachPattern + `)` + topLevelPrefixPattern
+var topLevelPositionPattern = sync.OnceValue(func() string {
+	return commandStartPattern() + `(` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) +
+		`|` + quotedSubstitutionReachPattern + `)` + topLevelPrefixPattern()
+})
 
 // The reaches from a shell -c script's opening quote, itself included, up to a command word in the script.
 var (
-	singleQuotedScriptReachPattern = `'` + reachPattern(singleQuotedScriptUnitPattern, singleQuotedScriptLineUnitPattern, singleQuotedScriptCommentPattern) + scriptPrefixPattern
-	doubleQuotedScriptReachPattern = `\\"` + reachPattern(doubleQuotedScriptUnitPattern, doubleQuotedScriptLineUnitPattern, doubleQuotedScriptCommentPattern) + scriptPrefixPattern
+	singleQuotedScriptReachPattern = sync.OnceValue(func() string {
+		return `'` + reachPattern(singleQuotedScriptUnitPattern, singleQuotedScriptLineUnitPattern, singleQuotedScriptCommentPattern) + scriptPrefixPattern()
+	})
+	doubleQuotedScriptReachPattern = sync.OnceValue(func() string {
+		return `\\"` + reachPattern(doubleQuotedScriptUnitPattern, doubleQuotedScriptLineUnitPattern, doubleQuotedScriptCommentPattern) + scriptPrefixPattern()
+	})
 )
 
 // SharedPatterns returns the long texts that most rows' patterns hold word for word, none of them inside another.
 // An engine whose launch bounds the size of its hooks can pass each one once.
 func SharedPatterns() []string {
-	return []string{topLevelPositionPattern, singleQuotedScriptReachPattern, doubleQuotedScriptReachPattern}
+	return []string{topLevelPositionPattern(), singleQuotedScriptReachPattern(), doubleQuotedScriptReachPattern()}
 }
 
-// commandPositionPattern is the grep -E prefix that puts the pattern after it in command position, path prefix optional.
+// commandPositionPattern returns the grep -E prefix that puts the pattern after it in command position.
+// A path prefix is optional.
 // It matches the raw PreToolUse payload JSON.
 // Command position is the start of the command, or right after a separator or a case arm's opening.
 // The start of the line after a closed heredoc is one too.
@@ -280,7 +294,9 @@ func SharedPatterns() []string {
 // In a script, one behind an assignment of a quoted value passes too.
 // A script behind a nested shell -c, eval or find -exec hides its commands,
 // and a lone single quote inside a double-quoted script hides the commands after it.
-var commandPositionPattern = topLevelPositionPattern + `(` + shellDashCPattern + `(` + singleQuotedScriptReachPattern + `|` + doubleQuotedScriptReachPattern + `))?`
+var commandPositionPattern = sync.OnceValue(func() string {
+	return topLevelPositionPattern() + `(` + shellDashCPattern + `(` + singleQuotedScriptReachPattern() + `|` + doubleQuotedScriptReachPattern() + `))?`
+})
 
 // commandRowPattern returns the grep -E pattern of a command word in command position in any scope.
 // What build returns for a scope follows the command position there.
@@ -290,8 +306,14 @@ func commandRowPattern(build func(scope shellScope) string) string {
 	row := func(scope shellScope) string {
 		return strings.ReplaceAll(build(scope), whitespaceRunPattern, wordGapPattern)
 	}
-	return topLevelPositionPattern + `(` + strings.Join([]string{
+	return topLevelPositionPattern() + `(` + strings.Join([]string{
 		row(topLevelScope),
-		shellDashCPattern + `(` + singleQuotedScriptReachPattern + row(singleQuotedScriptScope) + `|` + doubleQuotedScriptReachPattern + row(doubleQuotedScriptScope) + `)`,
+		shellDashCPattern + `(` + singleQuotedScriptReachPattern() + row(singleQuotedScriptScope) + `|` + doubleQuotedScriptReachPattern() + row(doubleQuotedScriptScope) + `)`,
 	}, "|") + `)`
+}
+
+// lazyCommandRowPattern returns a function that returns the command row pattern of build.
+// The pattern is built once, at the function's first call, and calls at the same time are safe.
+func lazyCommandRowPattern(build func(scope shellScope) string) func() string {
+	return sync.OnceValue(func() string { return commandRowPattern(build) })
 }

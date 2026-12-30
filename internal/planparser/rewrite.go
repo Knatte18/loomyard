@@ -7,15 +7,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 )
 
 // singleRefLineRe matches a bullet payload that is one backtick-wrapped ref and nothing else.
 // The payload is the bullet's text with its leading "- " marker trimmed.
-var singleRefLineRe = regexp.MustCompile("^`([^`]+)`$")
+var singleRefLineRe = lazyregexp.New("^`([^`]+)`$")
 
 // RewriteRefs substitutes every occurrence of subs' keys with their replacements across the card files under planDir.
 // The keys are canonical refs, and each card's own on-disk spellings of a ref are rewritten.
@@ -133,7 +133,7 @@ func rewriteBulletLine(line string, lexemeSubs map[string]string) (string, bool)
 	leading := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 	payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
 
-	if m := moveLineRe.FindStringSubmatch(payload); m != nil {
+	if m := moveLineRe().FindStringSubmatch(payload); m != nil {
 		oldRef, newRef := m[1], m[2]
 		newOld, oldChanged := lexemeSubs[oldRef]
 		newNew, newChanged := lexemeSubs[newRef]
@@ -152,7 +152,7 @@ func rewriteBulletLine(line string, lexemeSubs map[string]string) (string, bool)
 		return leading + "- `" + newOld + "` -> `" + newNew + "`", true
 	}
 
-	if m := singleRefLineRe.FindStringSubmatch(payload); m != nil {
+	if m := singleRefLineRe().FindStringSubmatch(payload); m != nil {
 		if replacement, ok := lexemeSubs[m[1]]; ok {
 			return leading + "- `" + replacement + "`", true
 		}

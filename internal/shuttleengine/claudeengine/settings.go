@@ -667,12 +667,6 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 // steerTextForbiddenChars are characters that would corrupt steer constants in JSON or shell quoting.
 const steerTextForbiddenChars = `'"\`
 
-// noticeTextForbiddenChars are the characters a deny notice must not hold:
-// single and double quotes, a backslash, and line breaks.
-// A notice rides echo and JSON constants,
-// and it shares one line of the append-system-prompt file with the sentences that follow it.
-const noticeTextForbiddenChars = steerTextForbiddenChars + "\n\r"
-
 // appendPromptFileName is the file in a run directory that holds the appended system prompt.
 const appendPromptFileName = "append-system-prompt.txt"
 
@@ -688,23 +682,4 @@ func appendPromptText(notice string, passages []string) string {
 		text += "\n\n" + passage
 	}
 	return text
-}
-
-// init panics if any steer constant contains a forbidden character.
-func init() {
-	if strings.ContainsAny(shuttleengine.CreelTrustSentence, "\n\r") {
-		panic(fmt.Sprintf("claudeengine: the creel trust sentence holds a line break, which the append-system-prompt file's single line cannot carry: %q", shuttleengine.CreelTrustSentence))
-	}
-	sampleRefuseRaw := []string{"go test"}
-	// The first shipped row lists source extensions and so adds the foreign-script row, whose texts are checked too.
-	shipped := langtable.Shipped()
-	sampleHub := shipped.Rows()[:1]
-	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, sampleHub, "") {
-		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
-			panic(fmt.Sprintf("claudeengine: steer text contains a forbidden character (one of %q), which would break the JSON payload or the echo hook command: %q", steerTextForbiddenChars, deny.steer))
-		}
-		if strings.ContainsAny(deny.notice, noticeTextForbiddenChars) {
-			panic(fmt.Sprintf("claudeengine: notice text contains a forbidden character (one of %q), which would break the one-line launch argument: %q", noticeTextForbiddenChars, deny.notice))
-		}
-	}
 }

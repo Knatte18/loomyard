@@ -80,5 +80,5 @@ func foreignScriptPattern(interpreters []string) string {
 	for i, interpreter := range interpreters {
 		quoted[i] = regexp.QuoteMeta(interpreter)
 	}
-	return commandPositionPattern + `(` + strings.Join(quoted, "|") + `)(\.[0-9]+)*` + wordEndPattern
+	return commandPositionPattern() + `(` + strings.Join(quoted, "|") + `)(\.[0-9]+)*` + wordEndPattern
 }

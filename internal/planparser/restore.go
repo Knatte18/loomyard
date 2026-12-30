@@ -7,9 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 )
 
 var (
@@ -23,7 +24,7 @@ var (
 )
 
 // journalCardFileRe matches a card file name, <number>-<slug>.md, for any slug the Card Index accepts.
-var journalCardFileRe = regexp.MustCompile(`^\d+-\S+\.md$`)
+var journalCardFileRe = lazyregexp.New(`^\d+-\S+\.md$`)
 
 // RestoreResult reports the files a restore removed and the files it wrote back.
 type RestoreResult struct {
@@ -67,7 +68,7 @@ func RestoreRenumber(ops RenumberIO, planDir, journalPath string) (*RestoreResul
 // IsTopLevelPlanFile reports whether name is the overview or a card file.
 // name is the base name of a file at a plan directory's top level.
 func IsTopLevelPlanFile(name string) bool {
-	return name == overviewFileName || journalCardFileRe.MatchString(name)
+	return name == overviewFileName || journalCardFileRe().MatchString(name)
 }
 
 // journalNameOK reports whether name is the overview or a card file name, a base name with no path separator.

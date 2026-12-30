@@ -12,6 +12,10 @@
 // Most patterns open with the same long text;
 // SharedPatterns returns it, so an engine whose launch bounds the size of its hooks can pass it once.
 //
+// Most processes that import the package render no row, so loading it builds no pattern and checks no text.
+// A pattern put together from others is a function that builds it once, at its first call.
+// Calls at the same time are safe.
+//
 // A command-shaped row reads the command from the start of the "command" value as the shell would, one unit at a time:
 // unquoted text, an escaped character, a single-quoted string, a double-quoted string, a comment and a closed heredoc.
 // It matches its command word only in command position reached that way.

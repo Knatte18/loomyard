@@ -19,13 +19,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/quarry/glyph"
 	"gopkg.in/yaml.v3"
@@ -114,7 +114,7 @@ type cardIndexEntry struct {
 }
 
 // cardIndexLineRe matches a plan-format Card Index entry's three fields, accepting either the em dash "—" or ASCII hyphens as separators.
-var cardIndexLineRe = regexp.MustCompile(`^(\d+)\s+(?:—|-{1,2})\s+(\S+)\s+(?:—|-{1,2})\s+(.+)$`)
+var cardIndexLineRe = lazyregexp.New(`^(\d+)\s+(?:—|-{1,2})\s+(\S+)\s+(?:—|-{1,2})\s+(.+)$`)
 
 // ParsePlan reads the plan directory and returns the parsed Plan.
 // planDefault says which language a plan that names none is of.
@@ -349,7 +349,7 @@ func parseCardIndex(lines []string) ([]cardIndexEntry, error) {
 		}
 		line = strings.TrimSpace(strings.TrimPrefix(line, "- "))
 
-		m := cardIndexLineRe.FindStringSubmatch(line)
+		m := cardIndexLineRe().FindStringSubmatch(line)
 		if m == nil {
 			return nil, fmt.Errorf("unparseable card index line %q", raw)
 		}
@@ -382,7 +382,7 @@ func cardFileName(number int, slug string) string {
 }
 
 // cardHeadingRe matches a card file's "# Card N — <name>" title heading, accepting em dash or ASCII hyphens.
-var cardHeadingRe = regexp.MustCompile(`^#\s+Card\s+(\d+)\s*(?:—|-{1,2})\s*(.*)$`)
+var cardHeadingRe = lazyregexp.New(`^#\s+Card\s+(\d+)\s*(?:—|-{1,2})\s*(.*)$`)
 
 // parseCardFile reads planDir's card file for entry and returns the parsed Card, carrying the entry's Card Index fields.
 func parseCardFile(planDir string, entry cardIndexEntry, read func(name string) ([]byte, error)) (Card, error) {
@@ -411,7 +411,7 @@ func parseCardFile(planDir string, entry cardIndexEntry, read func(name string) 
 	}
 
 	headingLine := strings.TrimSpace(lines[0])
-	m := cardHeadingRe.FindStringSubmatch(headingLine)
+	m := cardHeadingRe().FindStringSubmatch(headingLine)
 	if m == nil {
 		return Card{}, fmt.Errorf("planparser: card file %s: unrecognized card heading %q", filePath, headingLine)
 	}
@@ -510,16 +510,16 @@ func stripBackticks(s string) string {
 }
 
 // moveLineRe matches a "Rename:" sub-bullet's well-formed two-symbol pair grammar after the leading "- " bullet marker.
-var moveLineRe = regexp.MustCompile("^`([^`]+)` -> `([^`]+)`$")
+var moveLineRe = lazyregexp.New("^`([^`]+)` -> `([^`]+)`$")
 
 // listMarkerRe matches the list markers that open a line, nested ones included, with the spaces around them.
-var listMarkerRe = regexp.MustCompile(`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)+`)
+var listMarkerRe = lazyregexp.New(`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)+`)
 
 // refuseListItemFence returns an error when a line outside every fenced code block opens a fence after a list marker.
 // fenced marks the lines that belong to a fenced code block.
 func refuseListItemFence(lines []string, fenced []bool) error {
 	for i, line := range lines {
-		marker := listMarkerRe.FindString(line)
+		marker := listMarkerRe().FindString(line)
 		if fenced[i] || marker == "" {
 			continue
 		}
@@ -548,7 +548,7 @@ func refuseHiddenLabel(lines []string) error {
 			return fmt.Errorf("the card opens a code fence on line %d it never closes, so %q is read as text; way forward: close the fence on a line of its own, indented at most three spaces, or move its opening line off the list marker", cardFileLine(open), label)
 		}
 		if inner := innerFenceOpener(lines, block); inner >= 0 {
-			if listMarkerRe.MatchString(lines[inner]) {
+			if listMarkerRe().MatchString(lines[inner]) {
 				return hiddenByListItemFence(lines, block, inner, label)
 			}
 			return fmt.Errorf("the code fence opened on line %d is still open at %q on line %d, so %q is read as text; way forward: close the fence above that label on a line of its own, indented at most three spaces, or open a quoted example with a longer fence than those it holds", cardFileLine(block.Open), strings.TrimSpace(lines[inner]), cardFileLine(inner), label)
@@ -565,7 +565,7 @@ func refuseHiddenLabel(lines []string) error {
 			if inner < 0 {
 				continue
 			}
-			if listMarkerRe.MatchString(lines[inner]) {
+			if listMarkerRe().MatchString(lines[inner]) {
 				return hiddenByListItemFence(lines, block, inner, label)
 			}
 			return fmt.Errorf("the code fence opened on line %d holds %q, which is read as text, and a later fence is still open at %q on line %d; way forward: close each fence on a line of its own, indented at most three spaces, or open a quoted example with a longer fence than those it holds", cardFileLine(block.Open), label, strings.TrimSpace(lines[inner]), cardFileLine(inner))
@@ -584,7 +584,7 @@ func hiddenByListItemFence(lines []string, block codefence.Block, inner int, lab
 // A fence of another character than block's, or a shorter one, is a quoted example and does not count.
 func innerFenceOpener(lines []string, block codefence.Block) int {
 	for i := block.Open + 1; i < block.Close; i++ {
-		marker := listMarkerRe.FindString(lines[i])
+		marker := listMarkerRe().FindString(lines[i])
 		inner := codefence.Blocks([]string{lines[i][len(marker):]})
 		if len(inner) == 1 && strings.HasPrefix(inner[0].Fence, block.Fence) {
 			return i
@@ -900,7 +900,7 @@ func parseRenameField(labelLine string, lines []string, start int) (pairs []Move
 		return nil, nil, start, err
 	}
 	for _, bullet := range bullets {
-		if m := moveLineRe.FindStringSubmatch(bullet); m != nil {
+		if m := moveLineRe().FindStringSubmatch(bullet); m != nil {
 			pairs = append(pairs, MovePair{Old: m[1], New: m[2]})
 		} else {
 			raw = append(raw, bullet)
@@ -945,7 +945,7 @@ func parseEditField(labelLine, label string, lines []string, start int) (refs []
 	}
 	refs = []string{}
 	for _, bullet := range bullets {
-		if m := moveLineRe.FindStringSubmatch(bullet); m != nil {
+		if m := moveLineRe().FindStringSubmatch(bullet); m != nil {
 			resigns = append(resigns, CardResign{Target: m[1], Decl: m[2]})
 			refs = append(refs, m[1])
 		} else {

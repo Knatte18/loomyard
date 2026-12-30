@@ -1134,7 +1134,7 @@ func cardHeadingNumber(plan *Plan, c Card) (int, bool) {
 	}
 
 	firstLine := strings.SplitN(string(data), "\n", 2)[0]
-	m := cardHeadingRe.FindStringSubmatch(strings.TrimSpace(firstLine))
+	m := cardHeadingRe().FindStringSubmatch(strings.TrimSpace(firstLine))
 	if m == nil {
 		return 0, false
 	}

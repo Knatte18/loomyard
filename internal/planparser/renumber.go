@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
@@ -127,7 +127,7 @@ var (
 )
 
 // cardSlugRe is the slug shape a new card's file name admits, which keeps a path separator and `..` out of the name.
-var cardSlugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+var cardSlugRe = lazyregexp.New(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // renumberJournal records what a renumber is about to change so that the call can be undone.
 // Files holds the pre-call bytes of every file the call rewrites, renames or deletes, and Created every file name the call creates that did not exist before it; both are keyed by base name.
@@ -152,7 +152,7 @@ func InsertCard(ops RenumberIO, planDir, journalPath string, frozen []string, nu
 	if number < first || number > last+1 {
 		return nil, fmt.Errorf("%w: %d is outside the plan's cards %d to %d; choose a position from %d to %d", ErrRenumberPosition, number, first, last, first, last+1)
 	}
-	if !cardSlugRe.MatchString(slug) {
+	if !cardSlugRe().MatchString(slug) {
 		return nil, fmt.Errorf("%w: %q must be lowercase letters and digits joined by single hyphens", ErrRenumberSlug, slug)
 	}
 	intent = strings.TrimSpace(intent)
@@ -487,7 +487,7 @@ func movedSlugs(plan *Plan, moved []MovedCard) map[int]cardIDMove {
 }
 
 // cardIDNumberRe matches the number and hyphen a card-id token opens with.
-var cardIDNumberRe = regexp.MustCompile(`\d+-`)
+var cardIDNumberRe = lazyregexp.New(`\d+-`)
 
 // cardIDToken is one card-id token of a line: its byte span and the number it names.
 // width is the minimum width a rewritten number is zero-padded to, or zero for none.
@@ -503,7 +503,7 @@ type cardIDToken struct {
 // A number inside a longer word is no token, and neither is a slug that runs on into a longer one.
 func cardIDTokens(line string, slugOf func(number int) (string, bool)) []cardIDToken {
 	var tokens []cardIDToken
-	for _, m := range cardIDNumberRe.FindAllStringIndex(line, -1) {
+	for _, m := range cardIDNumberRe().FindAllStringIndex(line, -1) {
 		if m[0] > 0 && isCardIDByte(line[m[0]-1]) {
 			continue
 		}
@@ -625,7 +625,7 @@ func moveCardBytes(data []byte, from, to int) []byte {
 	lines := strings.Split(string(data), "\n")
 
 	trimmed := strings.TrimSpace(lines[0])
-	if m := cardHeadingRe.FindStringSubmatchIndex(trimmed); m != nil {
+	if m := cardHeadingRe().FindStringSubmatchIndex(trimmed); m != nil {
 		offset := strings.Index(lines[0], trimmed)
 		lines[0] = lines[0][:offset+m[2]] + strconv.Itoa(to) + lines[0][offset+m[3]:]
 	}
@@ -654,7 +654,7 @@ func moveCardBytes(data []byte, from, to int) []byte {
 }
 
 // indexNumberRe captures a Card Index line's leading bullet marker and its number.
-var indexNumberRe = regexp.MustCompile(`^(\s*(?:-\s+)?)(\d+)`)
+var indexNumberRe = lazyregexp.New(`^(\s*(?:-\s+)?)(\d+)`)
 
 // renumberCardIndex rewrites the overview's Card Index section for edit and keeps every other byte.
 // It replaces the number on each index line of a moved card, and drops the line of the removed card.
@@ -683,12 +683,12 @@ func renumberCardIndex(overview string, edit renumberEdit) (string, error) {
 	lastIndexLine := -1
 	for _, line := range lines[headingIdx+1 : end] {
 		entry := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
-		if !cardIndexLineRe.MatchString(entry) {
+		if !cardIndexLineRe().MatchString(entry) {
 			section = append(section, line)
 			continue
 		}
 
-		m := indexNumberRe.FindStringSubmatch(line)
+		m := indexNumberRe().FindStringSubmatch(line)
 		number, _ := strconv.Atoi(m[2])
 		if edit.removed != "" && number == edit.position {
 			continue
@@ -717,21 +717,21 @@ func renumberCardIndex(overview string, edit renumberEdit) (string, error) {
 const numberListPattern = `\d+(?:(?:\s*,\s*(?:(?:and/or|and|or|&)\s+)?|\s+(?:and/or|and|or|&|to|through|thru)\s+|\s*/\s*|[ \t]*[–—-]\s*)\d+)*`
 
 // cardMentionRe matches a `card` or `cards` reference followed by a number list.
-var cardMentionRe = regexp.MustCompile(`\b[Cc]ards?\s+` + numberListPattern)
+var cardMentionRe = lazyregexp.New(`\b[Cc]ards?\s+` + numberListPattern)
 
 // mentionNumberRe splits a card reference into its numbers and range marks, a dash or a word.
-var mentionNumberRe = regexp.MustCompile(`\d+|[–—-]|\b(?:to|through|thru)\b`)
+var mentionNumberRe = lazyregexp.New(`\d+|[–—-]|\b(?:to|through|thru)\b`)
 
 // unjoinedTailRe matches a joiner that no number list holds, with the number after it, at the start of a text.
 // A `+` must sit on the line of the number before it, since it also opens a list bullet.
-var unjoinedTailRe = regexp.MustCompile(`^(?:[ \t]*,)?(?:[ \t]*\+[ \t]*|\s*(?:\.\.+|…|(?:until|till|up\s+to|then|plus)\b)\s*)\d+`)
+var unjoinedTailRe = lazyregexp.New(`^(?:[ \t]*,)?(?:[ \t]*\+[ \t]*|\s*(?:\.\.+|…|(?:until|till|up\s+to|then|plus)\b)\s*)\d+`)
 
 // singularWordRangeRe captures the first range word of a reference that opens with the singular `card`.
-var singularWordRangeRe = regexp.MustCompile(`(?s)^[Cc]ard\s.*?\b(to|through|thru)\b`)
+var singularWordRangeRe = lazyregexp.New(`(?s)^[Cc]ard\s.*?\b(to|through|thru)\b`)
 
 // joinedEnd returns where the reference ending at end of text ends once an unjoined tail after it is counted.
 func joinedEnd(text string, end int) int {
-	if tail := unjoinedTailRe.FindStringIndex(text[end:]); tail != nil {
+	if tail := unjoinedTailRe().FindStringIndex(text[end:]); tail != nil {
 		return end + tail[1]
 	}
 	return end
@@ -741,7 +741,7 @@ func joinedEnd(text string, end int) int {
 // It returns -1 for any other ref.
 // What follows such a word may be a count, as in `card 5 to 3 files`.
 func singularWordRangeStart(ref string) int {
-	if m := singularWordRangeRe.FindStringSubmatchIndex(ref); m != nil {
+	if m := singularWordRangeRe().FindStringSubmatchIndex(ref); m != nil {
 		return m[2]
 	}
 	return -1
@@ -787,7 +787,7 @@ func renumberReferences(text, file string, edit referenceEdit, skip func(i int, 
 			masked[i] = "."
 			continue
 		}
-		masked[i] = blankPrefix(maskCardIDs(line, slugOf), blockquoteMarkerRe)
+		masked[i] = blankPrefix(maskCardIDs(line, slugOf), blockquoteMarkerRe())
 	}
 	masked, keptAt := edit.blankWrappedMentions(masked)
 
@@ -850,7 +850,7 @@ func (e referenceEdit) blankWrappedMentions(masked []string) (blanked []string, 
 
 // changesNumberIn reports whether text holds the number of a moved card or of the removed one.
 func (e referenceEdit) changesNumberIn(text string) bool {
-	return slices.ContainsFunc(bareNumberRe.FindAllString(text, -1), func(digits string) bool {
+	return slices.ContainsFunc(bareNumberRe().FindAllString(text, -1), func(digits string) bool {
 		number, err := strconv.Atoi(digits)
 		if err != nil {
 			return false
@@ -872,7 +872,7 @@ func (e referenceEdit) holdsChangedMention(masked string) bool {
 // masked is the text with its card ids blanked.
 // A match glued to a preceding hyphen is part of a word such as `insert-card 3`, not a reference.
 func cardMentionSpans(masked string) [][]int {
-	return slices.DeleteFunc(cardMentionRe.FindAllStringIndex(masked, -1), func(span []int) bool {
+	return slices.DeleteFunc(cardMentionRe().FindAllStringIndex(masked, -1), func(span []int) bool {
 		return span[0] > 0 && masked[span[0]-1] == '-'
 	})
 }
@@ -893,7 +893,7 @@ func rewriteCardMentions(line, masked string, cells []tableCell, edit referenceE
 	last := 0
 	for _, span := range spans {
 		ref := line[span[0]:span[1]]
-		tokens := mentionNumberRe.FindAllStringIndex(ref, -1)
+		tokens := mentionNumberRe().FindAllStringIndex(ref, -1)
 		// A rewrite of a reference read only in part, or past its end, could change one number and not its partner.
 		whole := masked[span[0]:joinedEnd(masked, span[1])]
 		uncertain := len(whole) > len(ref) || singularWordRangeStart(ref) >= 0
@@ -957,7 +957,7 @@ func (e referenceEdit) mapsFaithfully(ref string, tokens [][]int) bool {
 func cardIndexLines(overview string) func(i int, line string) bool {
 	heading, end := cardIndexSpan(overview)
 	return func(i int, line string) bool {
-		return i > heading && i < end && cardIndexLineRe.MatchString(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")))
+		return i > heading && i < end && cardIndexLineRe().MatchString(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")))
 	}
 }
 

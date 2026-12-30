@@ -5,6 +5,7 @@ package shellguard
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
@@ -18,7 +19,7 @@ var languageNeutralExtensions = []string{"md", "ya?ml", "toml", "sh", "ps1"}
 // It names the shell guard extensions of every language row and the language-neutral ones;
 // such a scratch file is written with Write.
 // A .json, .txt or .log target passes, so command output captured into a scratch file of such a type is not refused.
-var sourceFilePattern = sourceFilePatternOf(langtable.Shipped())
+var sourceFilePattern = sync.OnceValue(func() string { return sourceFilePatternOf(langtable.Shipped()) })
 
 // sourceFilePatternOf returns the source file pattern over the shell guard extensions of every row of languages.
 func sourceFilePatternOf(languages langtable.Table) string {

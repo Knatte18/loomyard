@@ -48,7 +48,7 @@ var (
 // The rm stands in command position of the raw PreToolUse payload JSON.
 // Its scan stops at an unquoted separator, at a newline no backslash continues, or at the scope's end.
 // The expansion may stand outside quotes or inside a string the shell expands in.
-var computedRmPattern = commandRowPattern(func(scope shellScope) string {
+var computedRmPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	// A redirect such as >& or &> holds a separator character that ends no command.
 	units := `[^;&|\\'"` + scope.closing + `]|[<>]&|>\||&>|\\[^n"\\]|\\\\([^"\\` + scope.closing + `]|\\[` + scope.rm.escapedJSON + `])|` + scope.rm.wholeStrings
 	return `rm[[:space:]](` + units + `)*(` + scope.rm.expandingOpen + `)?(\\\\)?(` + shellExpansionPattern + `)`

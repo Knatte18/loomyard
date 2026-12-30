@@ -14,11 +14,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -32,8 +32,8 @@ const (
 	numberedScratchDirName = "s"
 )
 
-// sessionNumberPattern is the name of a session's directory under numberedScratchDirName.
-var sessionNumberPattern = regexp.MustCompile(`^[0-9]+$`)
+// sessionNumberPattern matches the name of a session's directory under numberedScratchDirName.
+var sessionNumberPattern = lazyregexp.New(`^[0-9]+$`)
 
 // scratchRecord is what a transcript records of the environment its session, or a subagent of it, started in.
 type scratchRecord struct {
@@ -127,7 +127,7 @@ func sessionScratchDirs(record scratchRecord, sessionID string) []string {
 		return nil
 	}
 	named := filepath.Join(projectDirUnder(root, record.WorkingDirectory), sessionID)
-	numbered := filepath.Base(filepath.Dir(holder)) == numberedScratchDirName && sessionNumberPattern.MatchString(filepath.Base(holder))
+	numbered := filepath.Base(filepath.Dir(holder)) == numberedScratchDirName && sessionNumberPattern().MatchString(filepath.Base(holder))
 	if holder != named && !numbered {
 		return nil
 	}

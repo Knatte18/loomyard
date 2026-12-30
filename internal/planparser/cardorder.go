@@ -155,7 +155,7 @@ func mentionedCardSpans(text string, slugOf func(number int) (string, bool)) []c
 			ref = ref[:at]
 		}
 		previous, inRange := 0, false
-		for _, tok := range mentionNumberRe.FindAllString(ref, -1) {
+		for _, tok := range mentionNumberRe().FindAllString(ref, -1) {
 			number, err := strconv.Atoi(tok)
 			if err != nil {
 				inRange = true

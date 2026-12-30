@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -53,7 +53,7 @@ func unfinishedForks(data []byte) []shuttleengine.BackgroundTask {
 var resultIDKeys = []string{"agentId", "backgroundTaskId", "bash_id", "shellId", "taskId", "task_id"}
 
 // resultTextID extracts a task id from a tool result's text ("... with ID: bx12ab34", "task abc123").
-var resultTextID = regexp.MustCompile(`(?i)\b(?:id|task)[:\s]+([A-Za-z0-9_-]{6,})`)
+var resultTextID = lazyregexp.New(`(?i)\b(?:id|task)[:\s]+([A-Za-z0-9_-]{6,})`)
 
 // outstandingBackgroundTasks lists the background tasks the Stop payload fields describe as still
 // running at the turn end.
@@ -293,7 +293,7 @@ func resultTaskIDs(entry, result map[string]any) []string {
 	if len(ids) > 0 {
 		return ids
 	}
-	for _, m := range resultTextID.FindAllStringSubmatch(resultText(result["content"]), -1) {
+	for _, m := range resultTextID().FindAllStringSubmatch(resultText(result["content"]), -1) {
 		ids = append(ids, m[1])
 	}
 	return ids

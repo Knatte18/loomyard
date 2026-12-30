@@ -5,23 +5,25 @@ package planparser
 import (
 	"regexp"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 )
 
 var (
 	// tableDelimiterRe matches the row of dashes below a table's header row.
-	tableDelimiterRe = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$`)
+	tableDelimiterRe = lazyregexp.New(`^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$`)
 	// cardColumnRe matches the header of a column whose cells hold card numbers.
-	cardColumnRe = regexp.MustCompile("(?i)^[\\s*_`]*cards?[\\s*_`]*$")
+	cardColumnRe = lazyregexp.New("(?i)^[\\s*_`]*cards?[\\s*_`]*$")
 	// cardWordRe matches a header that speaks of cards at all, such as `Tests per card`.
-	cardWordRe = regexp.MustCompile(`(?i)\bcards?\b`)
+	cardWordRe = lazyregexp.New(`(?i)\bcards?\b`)
 	// cellNumberListRe matches a cell that holds one number list and nothing else but emphasis, and captures the list.
-	cellNumberListRe = regexp.MustCompile("^[\\s*_`]*(" + numberListPattern + ")[\\s*_`]*$")
+	cellNumberListRe = lazyregexp.New("^[\\s*_`]*(" + numberListPattern + ")[\\s*_`]*$")
 	// bareNumberRe matches a number that is no part of a longer word.
-	bareNumberRe = regexp.MustCompile(`\b\d+\b`)
+	bareNumberRe = lazyregexp.New(`\b\d+\b`)
 	// blockquoteMarkerRe matches the blockquote markers opening a line, with their spaces.
-	blockquoteMarkerRe = regexp.MustCompile(`^[ \t]*(?:>[ \t]*)+`)
+	blockquoteMarkerRe = lazyregexp.New(`^[ \t]*(?:>[ \t]*)+`)
 	// blockMarkerRe matches the blockquote markers and the list marker opening a line, with their spaces.
-	blockMarkerRe = regexp.MustCompile(`^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)?`)
+	blockMarkerRe = lazyregexp.New(`^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)?`)
 )
 
 // blankPrefix returns line with what prefix matches at its start replaced by as many spaces.
@@ -41,16 +43,16 @@ type tableCell struct {
 func tableCells(source []string) map[int][]tableCell {
 	lines := make([]string, len(source))
 	for i, line := range source {
-		lines[i] = blankPrefix(line, blockquoteMarkerRe)
+		lines[i] = blankPrefix(line, blockquoteMarkerRe())
 	}
 	cells := map[int][]tableCell{}
 	for i := 0; i+1 < len(lines); i++ {
 		delimiter := lines[i+1]
-		if !strings.Contains(lines[i], "|") || !strings.Contains(delimiter, "|") || !tableDelimiterRe.MatchString(delimiter) {
+		if !strings.Contains(lines[i], "|") || !strings.Contains(delimiter, "|") || !tableDelimiterRe().MatchString(delimiter) {
 			continue
 		}
 		// Only a header row opens with a list marker; a `-` opening a later row is a cell.
-		headerLine := blankPrefix(lines[i], blockMarkerRe)
+		headerLine := blankPrefix(lines[i], blockMarkerRe())
 		headers := cellSpans(headerLine)
 		for i += 2; i < len(lines) && strings.Contains(lines[i], "|"); i++ {
 			for column, span := range cellSpans(lines[i]) {
@@ -96,15 +98,15 @@ func cellSpans(row string) [][2]int {
 func cellReferences(masked string, cells []tableCell, edit referenceEdit) (spans [][]int, unclear bool) {
 	for _, cell := range cells {
 		text := masked[cell.start:cell.end]
-		list := cellNumberListRe.FindStringSubmatchIndex(text)
-		if list != nil && cardColumnRe.MatchString(cell.header) {
+		list := cellNumberListRe().FindStringSubmatchIndex(text)
+		if list != nil && cardColumnRe().MatchString(cell.header) {
 			spans = append(spans, []int{cell.start + list[2], cell.start + list[3]})
 			continue
 		}
-		if list != nil || cardWordRe.MatchString(cell.header) {
+		if list != nil || cardWordRe().MatchString(cell.header) {
 			// An underscore of emphasis would otherwise join its number into a word.
-			rest := strings.ReplaceAll(cardMentionRe.ReplaceAllString(text, ""), "_", " ")
-			unclear = unclear || edit.changesNumberIn(rest) || cardColumnRe.MatchString(cell.header) && edit.mayLeavePart(rest, 0, len(rest))
+			rest := strings.ReplaceAll(cardMentionRe().ReplaceAllString(text, ""), "_", " ")
+			unclear = unclear || edit.changesNumberIn(rest) || cardColumnRe().MatchString(cell.header) && edit.mayLeavePart(rest, 0, len(rest))
 		}
 	}
 	return spans, unclear

@@ -12,10 +12,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lazyregexp"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -281,7 +281,7 @@ func addUsage(reading *shuttleengine.SessionUsage, entries []shuttleengine.Trans
 }
 
 // launchLine matches the launch line typed into a session, capturing the prompt file's path.
-var launchLine = regexp.MustCompile(`(?m)^Read (.+) in full first; it is your complete, authoritative instructions\.\s*$`)
+var launchLine = lazyregexp.New(`(?m)^Read (.+) in full first; it is your complete, authoritative instructions\.\s*$`)
 
 // claudeUsage is the usage record of a Claude transcript message.
 type claudeUsage struct {
@@ -552,7 +552,7 @@ func newTranscriptEntry(record claudeRecord, transcriptKey string, lineNumber in
 	entry.ToolResults = recordToolResults(message.Content)
 	entry.FromEngine = len(entry.UserTexts) > 0 && strings.HasPrefix(strings.TrimSpace(entry.UserTexts[0]), taskNotificationPrefix)
 	for _, text := range entry.UserTexts {
-		if match := launchLine.FindStringSubmatch(text); match != nil {
+		if match := launchLine().FindStringSubmatch(text); match != nil {
 			entry.PromptPath = match[1]
 			break
 		}

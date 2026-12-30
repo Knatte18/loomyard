@@ -258,7 +258,7 @@ func placeholderOnly(interior [][]styledCell) bool {
 	if len(texts) == 0 {
 		return false
 	}
-	return !pastePlaceholderShape.MatchString(strings.Join(texts, " "))
+	return !pastePlaceholderShape().MatchString(strings.Join(texts, " "))
 }
 
 // blankedCells returns cells with every faint cell that is not a separator replaced by a space.

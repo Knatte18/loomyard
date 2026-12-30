@@ -21,7 +21,7 @@ var githubAllowed = map[string][]string{
 }
 
 // steerPublishDeny returns the publish row's steer, naming the gh calls the row lets through.
-// It must contain no single/double quote or backslash (checked at init).
+// It must contain no single/double quote or backslash (checked by a test).
 func steerPublishDeny() string {
 	commands := slices.Sorted(maps.Keys(githubAllowed))
 	calls := make([]string, len(commands))

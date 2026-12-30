@@ -14,7 +14,7 @@ const HandlePrefix = "plan:"
 // ok is false for a payload of any other shape,
 // such as a plain Rename-style pair, whose left-hand token does not carry HandlePrefix.
 func splitHandleDeclaration(payload string) (handle, decl string, ok bool) {
-	m := moveLineRe.FindStringSubmatch(payload)
+	m := moveLineRe().FindStringSubmatch(payload)
 	if m == nil {
 		return "", "", false
 	}
