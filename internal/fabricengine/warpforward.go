@@ -5,6 +5,7 @@ package fabricengine
 
 import (
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -54,6 +55,54 @@ func (f *Fabric) MergeBase(ref string) (string, error) {
 		return "", err
 	}
 	return f.code.MergeBase(head, refSHA)
+}
+
+// keptBranchPaths is the paths the commit head changed since its merge base with the commit parentTip.
+type keptBranchPaths struct {
+	head      string
+	parentTip string
+	paths     []string
+}
+
+// keptBranchChanges holds the newest changed paths read of each worktree's branch, by worktree path.
+// They are a function of the two commits, so they stay true while neither moves.
+var keptBranchChanges = struct {
+	sync.Mutex
+	changes map[string]keptBranchPaths
+}{changes: map[string]keptBranchPaths{}}
+
+// BranchChangedPaths returns the paths HEAD changed since its merge base with the local branch parentBranch.
+// They are sorted and relative to the warp checkout's root.
+// Asked again while neither HEAD nor parentBranch has moved, it costs no more than reading the two refs.
+func (f *Fabric) BranchChangedPaths(parentBranch string) ([]string, error) {
+	head, err := f.code.CurrentSHA()
+	if err != nil {
+		return nil, err
+	}
+	parentTip, err := revParseBranch(f.code, parentBranch)
+	if err != nil {
+		return nil, err
+	}
+
+	keptBranchChanges.Lock()
+	kept, found := keptBranchChanges.changes[f.warpPath]
+	keptBranchChanges.Unlock()
+	if found && fabriccore.HeadAnswerKept(kept.head, kept.parentTip, head, parentTip) {
+		return slices.Clone(kept.paths), nil
+	}
+
+	base, err := f.code.MergeBase(head, parentTip)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := f.ChangedPaths(base, head)
+	if err != nil {
+		return nil, err
+	}
+	keptBranchChanges.Lock()
+	keptBranchChanges.changes[f.warpPath] = keptBranchPaths{head: head, parentTip: parentTip, paths: slices.Clone(paths)}
+	keptBranchChanges.Unlock()
+	return paths, nil
 }
 
 // keptHeadContains is one answer to whether the commit head contains the commit sha:

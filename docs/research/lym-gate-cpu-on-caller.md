@@ -6,7 +6,13 @@ commit: 0a2441f06
 by: lym-gate-cpu-on-caller, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the three ranked changes to the gate stand.
+  Of the reads of a dobby tick that were timed, the triage's read of the open notes cost the most:
+  2.0 CPU-seconds with no branch moved, 95 % of it the changed paths of the runs in flight.
+  Those paths are now kept until a run's branch or its parent moves, which brought that read to 0.16.
+  The first read in a process still costs 2.6,
+  and a landing makes the next read recompute the paths of every run under that parent.
+  The dobby's passes, the bytes it reads, how often it ticks and the CPU of a whole dobby on the new code are not measured.
 ```
 
 Neve, the calling machine, has 12 CPUs, so an hour holds 43 200 CPU-seconds.

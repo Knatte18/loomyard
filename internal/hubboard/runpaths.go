@@ -71,17 +71,7 @@ func branchChangedPaths(location, peer *lymcwd.Location, slug string) []string {
 		warnRunPathsUnread(slug, "the pair", err)
 		return nil
 	}
-	base, err := pair.MergeBase(origin.ParentBranch)
-	if err != nil {
-		warnRunPathsUnread(slug, "the merge base with the parent branch", err)
-		return nil
-	}
-	head, err := pair.HeadSHA()
-	if err != nil {
-		warnRunPathsUnread(slug, "the branch head", err)
-		return nil
-	}
-	paths, err := pair.ChangedPaths(base, head)
+	paths, err := pair.BranchChangedPaths(origin.ParentBranch)
 	if err != nil {
 		warnRunPathsUnread(slug, "the branch's changed paths", err)
 		return nil
