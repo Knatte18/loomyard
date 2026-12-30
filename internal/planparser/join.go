@@ -46,7 +46,7 @@ type JoinResult struct {
 }
 
 // canonicalRenameMechanic is the `## Rename mechanic` section body every plan with a Rename card carries.
-const canonicalRenameMechanic = `1. For a file pair (both sides file self glyphs or paths), run ` + "`git mv <old> <new>`" + ` FIRST, before any other change to the moved file.
+const canonicalRenameMechanic = `1. For a file pair (both sides file self glyphs or paths), run ` + "`mv <old> <new>` and then `git add -- <old> <new>`" + ` FIRST, before any other change to the moved file.
 2. Then make ONLY surgical edits (package declaration, imports, identifier
    retargeting) — no unrelated rewrites.
 3. A genuinely new file with no predecessor belongs in a separate ` + "`Create`" + ` card, never folded

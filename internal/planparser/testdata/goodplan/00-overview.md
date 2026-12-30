@@ -33,7 +33,7 @@ of a later extraction.
 
 ## Rename mechanic
 
-1. Run `git mv <old> <new>` FIRST, before any other change to the moved file.
+1. Run `mv <old> <new>` and then `git add -- <old> <new>` FIRST, before any other change to the moved file.
 2. Then make ONLY surgical edits (package declaration, imports, identifier
    retargeting) — no unrelated rewrites.
 3. A genuinely new file with no predecessor belongs in a separate `Create` card, never folded

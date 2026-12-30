@@ -69,7 +69,7 @@ A later card naming the member by its old glyph therefore runs in a later batch.
   Change type parameters through a `Delete` and a `Create`, or an `Edit` of the file by its path.
 - `rename-namespace-pair` — a pair of two self glyphs whose old side has no slash and names nothing on disk.
   An example is `Glyphchain.Sharp# -> Glyphchain.Core#`.
-  A file pair runs `git mv`, so a namespace cannot be renamed this way.
+  A file pair is moved with `mv`, so a namespace cannot be renamed this way.
   A path an earlier card creates is no finding.
   Way forward: rename the namespace through `Edit` cards on the files that declare it and refer to it.
   Or correct the old side to a root file that exists.

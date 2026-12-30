@@ -39,7 +39,7 @@ func TestParsePlan_PlanLevelSections(t *testing.T) {
 			t.Errorf("plan.SharedDecisions = %q; want %q", plan.SharedDecisions, wantSharedDecisions)
 		}
 
-		wantRenameMechanic := "1. Run `git mv <old> <new>` FIRST, before any other change to the moved file.\n" +
+		wantRenameMechanic := "1. Run `mv <old> <new>` and then `git add -- <old> <new>` FIRST, before any other change to the moved file.\n" +
 			"2. Then make ONLY surgical edits (package declaration, imports, identifier\n" +
 			"   retargeting) — no unrelated rewrites.\n" +
 			"3. A genuinely new file with no predecessor belongs in a separate `Create` card, never folded\n" +

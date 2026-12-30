@@ -1317,7 +1317,7 @@ func checkPartSpotTarget(plan *Plan) []ValidationError {
 // checkRenameNamespacePair implements rename-namespace-pair.
 // It runs under a plan kind whose slash-free self glyph names a unit, such as a namespace, rather than a disk path.
 // There a Rename pair of two self glyphs is refused when its old side is slash-free and names nothing on disk.
-// Such a pair is a file pair that runs `git mv`,
+// Such a pair is a file pair, moved with `mv`,
 // so a namespace pair such as `Glyphchain.Sharp# -> Glyphchain.Core#` would move a path that does not exist.
 // The file extension must not decide whether the old side is a file, since a dotted namespace also has an extension.
 // A path that an earlier card creates or renames into is not reported.
@@ -1343,7 +1343,7 @@ func checkRenameNamespacePair(plan *Plan, worktreeRoot string) []ValidationError
 				Card:  cardID(c),
 				Ref:   pair.Old,
 				Detail: fmt.Sprintf(
-					"card %d Rename pair %q -> %q names no path on disk, and under `language: %s` a pair of two self glyphs is a file pair that runs `git mv`, so a namespace cannot be renamed this way; rename the namespace through Edit cards on the files that declare it and the files that refer to it; when the old side is meant as a root file, correct it to a file that exists; or, when a later card creates the old side, move the pair to a card after it",
+					"card %d Rename pair %q -> %q names no path on disk, and under `language: %s` a pair of two self glyphs is a file pair, moved with `mv`, so a namespace cannot be renamed this way; rename the namespace through Edit cards on the files that declare it and the files that refer to it; when the old side is meant as a root file, correct it to a file that exists; or, when a later card creates the old side, move the pair to a card after it",
 					c.Number, pair.Old, pair.New, plan.Language,
 				),
 			})

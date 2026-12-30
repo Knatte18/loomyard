@@ -90,5 +90,5 @@ func (fz *Finalize) strayLymStop(ctx context.Context) *ending {
 	if held {
 		return nil
 	}
-	return halt(ctx, finalizeName, fmt.Sprintf("the change adds %s at the worktree root %s, which is not the anchor %s, and lym keeps its %s and %s directories under the anchor alone; way forward: in the task worktree, remove them from the task branch with git rm and commit, moving any the run needs to the same path under the anchor, then `lym loom resume`", strings.Join(stray, ", "), deps.WorktreeRoot, deps.AnchorPath, lymdirs.LymDirName, lymdirs.DotLymDirName))
+	return halt(ctx, finalizeName, fmt.Sprintf("the change adds %s at the worktree root %s, which is not the anchor %s, and lym keeps its %s and %s directories under the anchor alone; way forward: in the task worktree, move any the run needs to the same path under the anchor, remove the rest with `rm`, stage the old paths with `git add -- <path>` and commit, then `lym loom resume`", strings.Join(stray, ", "), deps.WorktreeRoot, deps.AnchorPath, lymdirs.LymDirName, lymdirs.DotLymDirName))
 }

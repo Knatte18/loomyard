@@ -17,7 +17,7 @@
   That covers a test named after a symbol a `Rename` card renames: rename the test only when the plan declares its pair, since a later card may name it.
   When a planned name collides with an existing symbol or breaks a language or lint rule, pick the nearest name that does not, and list the rename under the report's `renames` with that reason.
 - **Renames.** Rename each symbol pair of a `Rename` card with the hub's rename tool from the list below, then update the doc-comment opening;
-  rename a file pair with `git mv` and surgical edits.
+  rename a file pair with `mv <old> <new>`, then `git add -- <old> <new>`, then surgical edits.
 
 {{.rename_tools}}
 

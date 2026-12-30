@@ -61,7 +61,7 @@ Put no design question to your parent before the proposal passes the spec's chec
   Where no seam holds, such a part is an `arras` part.
   Weigh each part's fixed run cost against its size, and say in each part's `cost_line` why its split stands.
 - Never split mechanical work by its steps.
-  Work a tool or script does, such as moves by `git mv`, a rename across files or a rewrite driven by a mapping table,
+  Work a tool or script does, such as moves by `mv`, a rename across files or a rewrite driven by a mapping table,
   is one part that writes the tool and runs it phase by phase, never one part per phase, step or batch of files.
   Its size is the tool's own lines and the edits by hand it leaves, never the lines it moves or writes.
 - File at most three parts, chained parts the size cut forces among them.

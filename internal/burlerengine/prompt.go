@@ -385,7 +385,7 @@ func fixScopeRules(p *Profile, guardsAccepted bool) string {
 			"Stage a new file with `git add -- <path>`, then commit with `git commit -m <message> -- <paths>`, " +
 			"naming every path the commit's findings changed, a removed one included; " +
 			"never run a bare `git commit`, `git commit -a` or `git add -A`. " +
-			"An entry staged for another finding, such as a removal by `git rm`, then stays out of the commit.\n\n" +
+			"An entry staged for another finding, such as a removal by `rm` and `git add -- <path>`, then stays out of the commit.\n\n" +
 			"Before you start fixing, form the groups from the files the findings' location and " +
 			"fix keys name. Findings whose changes touch a file in common form one group, and groups " +
 			"chain: a finding whose change touches a file any member of a group changes joins that " +

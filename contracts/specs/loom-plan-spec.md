@@ -172,7 +172,7 @@ An entry naming the card `remove-card` drops stays as written, and `after-card-u
 | Extends | existing symbol(s) or file(s) the card only adds to | `extends-overlap`, `extends-resign` | required |
 | Delete | existing symbol(s) or whole file(s) | assert-no-callers, mechanically `caller-uncovered` for a member | required |
 | Rename | existing symbol(s), `old -> new` pairs | the hub's structure-aware rename tool (`language.rename_tools`) + grep verify, never text or regex replace | not required |
-| Move | existing symbol or whole file relocated | `git mv` + import fixup; destination stated in `Intent`, not the target list | not required |
+| Move | existing symbol or whole file relocated | `mv <old> <new>` and `git add -- <old> <new>` for a whole file, + import fixup; destination stated in `Intent`, not the target list | not required |
 | Prosa | file(s), no symbol target | none | not required |
 | Custom | either | none — explicit escape hatch | as applicable |
 

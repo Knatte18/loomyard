@@ -38,7 +38,14 @@ func TestGitReads(t *testing.T) {
 	filekit.WriteIn(t, clone, "old.txt", "old\n")
 	commitAll(t, clone, "base")
 	base := gitkit.RevParse(t, clone, "HEAD")
-	gitkit.Git(t, clone, "mv", "old.txt", "new.txt")
+	// A plain move with both paths staged by name must read as a rename, committed and staged alike.
+	move := func(from, to string) {
+		if err := os.Rename(filepath.Join(clone, from), filepath.Join(clone, to)); err != nil {
+			t.Fatalf("Rename: %v", err)
+		}
+		gitkit.Git(t, clone, "add", "--", from, to)
+	}
+	move("old.txt", "new.txt")
 	filekit.WriteIn(t, clone, "dir/a.txt", "a\nb\n")
 	commitAll(t, clone, "second\n\nKey-One: one\nKey-Two: two\nKey-Two: three")
 	second := gitkit.RevParse(t, clone, "HEAD")
@@ -82,7 +89,7 @@ func TestGitReads(t *testing.T) {
 	}
 	filekit.WriteIn(t, clone, "cache/x.txt", "ignored\n")
 
-	gitkit.Git(t, clone, "mv", "new.txt", "renamed.txt")
+	move("new.txt", "renamed.txt")
 	filekit.WriteIn(t, clone, "staged.txt", "staged\n")
 	gitkit.Git(t, clone, "add", "staged.txt")
 	filekit.WriteIn(t, clone, "dir/a.txt", "a\nb\nc\n")

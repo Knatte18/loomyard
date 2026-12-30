@@ -193,7 +193,7 @@ func TestFinalize_LymDirsOutsideTheAnchor(t *testing.T) {
 				t.Errorf("parent-side merge calls = %d; want none", len(merger.calls))
 			}
 			reason := requireFinalizeReason(t, ptr)
-			for _, want := range []string{deps.AnchorPath, "git rm", "lym loom resume", tt.wantPath} {
+			for _, want := range []string{deps.AnchorPath, "git add -- <path>", "lym loom resume", tt.wantPath} {
 				if !strings.Contains(reason, want) {
 					t.Errorf("lym directory stop reason %q does not carry %q", reason, want)
 				}
