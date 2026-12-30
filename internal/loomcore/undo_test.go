@@ -28,7 +28,7 @@ func TestUndoPath_NamesOnlyFilesOfTheWorktree(t *testing.T) {
 		{"AnAbsolutePathInside", below, filepath.Join(worktree, "a.go"), "a.go", ""},
 		{"ANameThatOpensWithTwoDots", worktree, "..a.go", "..a.go", ""},
 		{"AnotherWorktree", worktree, "../other/a.go", "", "outside this worktree"},
-		{"AWorktreeWhoseNameOpensTheSame", worktree, filepath.Join(hub, "task-weft", "a.md"), "", "outside this worktree"},
+		{"AWorktreeWhoseNameOpensTheSame", worktree, filepath.Join(hub, "task-old", "a.md"), "", "outside this worktree"},
 		{"TheHubItself", worktree, "..", "", "outside this worktree"},
 		{"TheWorktreeItself", worktree, ".", "", "name each file"},
 	}
