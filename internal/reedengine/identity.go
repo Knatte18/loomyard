@@ -264,13 +264,18 @@ func (e *Engine) identityGUIDsLocked() []string {
 	}
 	var guids []string
 	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.Type().IsRegular() || strings.HasSuffix(name, identityLockSuffix) || strings.HasPrefix(name, ".") {
-			continue
+		if isIdentityRecord(entry) {
+			guids = append(guids, entry.Name())
 		}
-		guids = append(guids, name)
 	}
 	return guids
+}
+
+// isIdentityRecord reports whether entry, of an anchor's directory of identity records, is a record.
+// A lock file and the temporary file of a rewrite are none.
+func isIdentityRecord(entry os.DirEntry) bool {
+	name := entry.Name()
+	return entry.Type().IsRegular() && !strings.HasSuffix(name, identityLockSuffix) && !strings.HasPrefix(name, ".")
 }
 
 // ScanStrandIdentities lists the identity records under the per-user state directory whose Socket equals socketPath.
@@ -304,11 +309,10 @@ func ScanStrandIdentities(socketPath string) ([]StrandIdentity, error) {
 			return nil, fmt.Errorf("list the strand identity directory %s: %w", anchorDir, err)
 		}
 		for _, entry := range entries {
-			name := entry.Name()
-			if !entry.Type().IsRegular() || strings.HasSuffix(name, identityLockSuffix) || strings.HasPrefix(name, ".") {
+			if !isIdentityRecord(entry) {
 				continue
 			}
-			path := filepath.Join(anchorDir, name)
+			path := filepath.Join(anchorDir, entry.Name())
 			record, found, err := state.ReadJSON[StrandIdentity](path, path+identityLockSuffix)
 			if err != nil || !found || record.Socket != socketPath {
 				continue

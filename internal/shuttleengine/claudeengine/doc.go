@@ -160,6 +160,8 @@
 // and the transcript records one from Remote Control and one typed at the machine with the same fields.
 // The package locates finished sessions across every known config directory, carries a transcript to a resume's account,
 // and tells which process holds a session and whether it is alive.
+// It also takes the session folders of a moved hub along, since Claude Code finds a session by its working directory.
+// Claude Code's own settings files are only read there, so it asks for trust in the moved folder again.
 // UserSetupSource gives another provider's session what a Claude session loads from the user's Claude setup.
 // Each run directory also gets a launch manifest of the texts and hooks its launch delivered.
 //

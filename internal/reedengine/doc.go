@@ -99,9 +99,10 @@
 // Reconcile clearing a gone pane, a kill of the strand's pane, a hold and a server rebirth clear the binding.
 // The removal of the strand deletes the record once the removal is saved.
 // Down deletes the anchor's whole record directory.
+// When the hub is moved, MendMovedAnchor takes the records to the directory of the anchor's new path, with no binding.
 // StrandLossCause reads from the record whether a strand was most likely removed on request.
 // A lost or rebuilt reed.json leaves the record, and a strand whose record was never written reads as removed.
-// Reed touches only a record whose worktree is its own anchor and whose socket is its own server,
+// Apart from MendMovedAnchor, reed touches only a record of its own anchor and its own server,
 // so a GUID a session writes into reed.json reaches no record of another worktree.
 // The repair of a conflicting binding in reed.json leaves the record as it is.
 // A record is rewritten atomically under the op lock and its own lock beside it; a reader reads it with no lock.

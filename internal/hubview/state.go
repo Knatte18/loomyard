@@ -5,14 +5,17 @@ package hubview
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/movedpath"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -117,6 +120,37 @@ func writeState(paths StatePaths, st State) error {
 		return fmt.Errorf("write the hub view state: %w", err)
 	}
 	return hardenFile(paths.State)
+}
+
+// ErrServerRuns means that a running server keeps the state record from being mended.
+var ErrServerRuns = errors.New("the hub view server runs and holds its list of hubs in memory")
+
+// MendMovedHub makes the list of handed hubs name the present place of the hub that move moved.
+// It reports whether the state record changed; a record that does not list the hub's former place is no change.
+// It wraps ErrServerRuns, with nothing changed, when the list needs mending while a server runs.
+func MendMovedHub(paths StatePaths, move movedpath.Move) (bool, error) {
+	record, _, err := ReadState(paths)
+	if err != nil {
+		return false, fmt.Errorf("read the hub view state: %w", err)
+	}
+	listed := slices.ContainsFunc(record.Hubs, func(hub HandedHub) bool {
+		_, moved := move.Moved(hub.Path)
+		return moved
+	})
+	if !listed {
+		return false, nil
+	}
+	live, err := Live(paths)
+	if err != nil {
+		return false, fmt.Errorf("read whether the hub view server runs: %w", err)
+	}
+	if live {
+		return false, ErrServerRuns
+	}
+	if _, err := state.RewriteFile(paths.State, paths.StateLock, move.InJSON); err != nil {
+		return false, fmt.Errorf("mend the hub view state: %w", err)
+	}
+	return true, hardenFile(paths.State)
 }
 
 // Live reports whether a server holds the server lock, which is a serving or a starting server.

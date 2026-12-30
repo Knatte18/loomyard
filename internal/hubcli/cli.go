@@ -37,8 +37,10 @@ func moveCmd() *cobra.Command {
 
 It renames <hub-folder> into <new-parent-folder>, where the hub keeps its folder name.
 Then it mends what still names the old place: git's links between the worktrees, the
-links _lym, .lym and .scratch, and this machine's list of hubs. It deletes the launch
-scripts of the old place, which the next launch writes anew.
+links _lym, .lym and .scratch, the lists of hubs, Claude's session folders and the paths
+that lym stored for its sessions, runs, helper agents, pushes and approvals. It deletes
+the launch scripts of the old place, which the next launch writes anew. Claude's own
+settings files that hold the old path are named and never written.
 
 Run it from a folder outside the hub, in a shell outside any lym session.
 
@@ -46,6 +48,7 @@ It refuses, with nothing changed, when:
   - something of the hub runs: a daemon, a gate, a run or the tmux server
   - a run is unfinished, a halted or paused one included
   - the new place is taken, lies inside the hub or lies on another filesystem
+  - the new parent folder's path holds a single quote
 
 After a move that was cut off, or one made by hand, run it with the folder the hub
 stood in and the folder it stands in now: it moves nothing and mends the hub.

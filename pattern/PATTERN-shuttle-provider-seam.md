@@ -15,7 +15,8 @@ Provider specifics live only under `internal/shuttleengine/<engine>`.
     which shuttle sets to the engine name and reed stores and never interprets;
   - its record reading through `RecordReaders()`, as adapters that expose reading alone;
   - the PATH entries it adds for its own session, through `WithoutSessionPath()`, which takes them out of an environment;
-  - the environment variables that decide its account, through `AccountEnvNames()`.
+  - the environment variables that decide its account, through `AccountEnvNames()`;
+  - the move of its provider's sessions with a moved hub, through `HubMovers()`.
 - Claude's user setup reaches `codexengine` only through `shuttleengine.UserSetupSource`,
   wired in `internal/shuttleengines`.
   `shuttleengines.NewWithSeams` is the one entry point that builds the set with a caller's hook runner

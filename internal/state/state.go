@@ -60,6 +60,41 @@ func WriteFile(path, lockPath string, data []byte) error {
 	return fsx.AtomicWriteBytes(path, data)
 }
 
+// RewriteFile replaces the file at path by what rewrite makes of its bytes, and reports whether they changed.
+// It holds the write lock at lockPath across the read, the rewrite and the atomic write, and keeps the file's mode.
+// It keeps nothing that rewrite leaves out.
+// An absent file is no change and no error, and nothing is created for it.
+func RewriteFile(path, lockPath string, rewrite func(data []byte) ([]byte, error)) (bool, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: read state: %w", ErrRead, err)
+	}
+	l, err := lock.AcquireWriteLock(lockPath)
+	if err != nil {
+		return false, fmt.Errorf("acquire write lock: %w", err)
+	}
+	defer l.Release()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("%w: read state: %w", ErrRead, err)
+	}
+	rewritten, err := rewrite(data)
+	if err != nil {
+		return false, fmt.Errorf("rewrite %s: %w", path, err)
+	}
+	if bytes.Equal(rewritten, data) {
+		return false, nil
+	}
+	if err := fsx.AtomicWriteInExistingDir(path, rewritten, info.Mode().Perm()); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // mkdirParents creates the directories of a record at path and of its lock at lockPath.
 // The lock may sit in another tree.
 func mkdirParents(path, lockPath string) error {

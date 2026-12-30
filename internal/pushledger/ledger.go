@@ -190,11 +190,31 @@ func List(hubPath string) (map[Key]Entry, error) {
 // readEntries reads every entry file of an existing ledger directory.
 // The caller holds the ledger lock.
 func readEntries(hubPath string) (map[Key]Entry, error) {
+	keys, err := entryKeys(hubPath)
+	if err != nil {
+		return nil, err
+	}
+	entries := map[Key]Entry{}
+	for _, key := range keys {
+		entry, found, err := Read(hubPath, key)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			entries[key] = entry
+		}
+	}
+	return entries, nil
+}
+
+// entryKeys returns the key of every entry file of an existing ledger directory, decoding none.
+// The caller holds the ledger lock.
+func entryKeys(hubPath string) ([]Key, error) {
 	files, err := os.ReadDir(ledgerDir(hubPath))
 	if err != nil {
 		return nil, fmt.Errorf("list the push ledger: %w", err)
 	}
-	entries := map[Key]Entry{}
+	var keys []Key
 	for _, file := range files {
 		name, isEntry := strings.CutSuffix(file.Name(), entrySuffix)
 		if !isEntry || file.Name() == retiredClearFileName || file.Name() == milestoneFileName {
@@ -204,15 +224,9 @@ func readEntries(hubPath string) (map[Key]Entry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read the push ledger file name %s: %w", file.Name(), err)
 		}
-		entry, found, err := Read(hubPath, Key(unescaped))
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			entries[Key(unescaped)] = entry
-		}
+		keys = append(keys, Key(unescaped))
 	}
-	return entries, nil
+	return keys, nil
 }
 
 // MilestonePath returns the file holding the hub's last milestone.

@@ -163,6 +163,19 @@ func AccountKeeper(dirs configengine.Dirs, worktree shuttleengine.Worktree) (shu
 	return nil, false
 }
 
+// HubMovers returns the registered engines whose provider's sessions follow a hub that was moved, in name order.
+// They find the sessions of every account dirs lists.
+func HubMovers(dirs configengine.Dirs) []shuttleengine.HubMover {
+	var movers []shuttleengine.HubMover
+	for _, name := range Names() {
+		mover, ok := registry[name].constructor(shuttleengine.Config{}, dirs, LaunchSeams{}, shuttleengine.Worktree{}).(shuttleengine.HubMover)
+		if ok {
+			movers = append(movers, mover)
+		}
+	}
+	return movers
+}
+
 // KeepsAccounts reports whether the engine registered under name spreads its sessions over accounts.
 // It reports false for a name no engine is registered under.
 func KeepsAccounts(name string) bool {

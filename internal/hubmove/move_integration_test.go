@@ -4,9 +4,11 @@ package hubmove_test
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +160,11 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 		t.Fatalf("LaunchScriptDir: %v", err)
 	}
 	filekit.Write(t, filepath.Join(scripts, "strand.sh"), "true\n")
+	seedStoredState(t, h.Path, prime)
+	neighbour := h.Path + "-2"
+	neighbourSessions := map[string]string{neighbour: inProjects(".claude", neighbour)}
+	recordSessions(t, neighbourSessions)
+	tracked := trackedState(t, h.Path, prime)
 
 	report, err := hubmove.Move(hubmove.Request{Hub: h.Path, NewParent: second, Cwd: outside}, deps)
 	if err != nil {
@@ -168,6 +175,7 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 		t.Errorf("report = %+v; want the hub moved to %s", report, moved)
 	}
 	mended := map[string]int{"worktrees with their git links rewritten": 4, "links into the records made anew": links, "entries in this machine's list of hubs": 1}
+	maps.Copy(mended, storedKinds())
 	want := map[string]int{"folders of launch scripts deleted": 1}
 	for kind, count := range mended {
 		want[kind] = count
@@ -180,6 +188,16 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 	if _, listed, err := records.Find(moved); err != nil || !listed {
 		t.Errorf("Find(%s) = %v, %v; want the moved hub listed", moved, listed, err)
 	}
+	requireStoredState(t, moved, h.Path, prime)
+	if _, err := os.Stat(neighbourSessions[neighbour]); err != nil {
+		t.Errorf("the neighbour's session folder: %v; want it untouched", err)
+	}
+	if got := trackedState(t, moved, prime); got != tracked {
+		t.Errorf("tracked files after the move = %s; want them unchanged: %s", got, tracked)
+	}
+	if settings := filepath.Join(os.Getenv("HOME"), ".claude.json"); !slices.ContainsFunc(report.Warnings, func(warning string) bool { return strings.Contains(warning, settings) }) {
+		t.Errorf("warnings = %v; want one naming %s", report.Warnings, settings)
+	}
 
 	again, err := hubmove.Move(hubmove.Request{Hub: h.Path, NewParent: second, Cwd: outside}, deps)
 	if err != nil || again.Moved {
@@ -187,6 +205,8 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 	}
 	requireChanged(t, again, nil)
 
+	// A session tells that it is the moved hub's only once it was resumed there.
+	recordSessions(t, sessionFolders(t, moved, prime))
 	byHand := filepath.Join(third, name)
 	if err := os.Rename(moved, byHand); err != nil {
 		t.Fatalf("move the hub by hand: %v", err)
@@ -202,6 +222,7 @@ func TestMove_RefusesAHubInUseThenMovesItAndMendsItsLinks(t *testing.T) {
 	}
 	requireChanged(t, report, mended)
 	requireWhole(t, byHand, moved, prime, links)
+	requireStoredState(t, byHand, moved, prime)
 }
 
 // openRecords opens this machine's list of hubs.

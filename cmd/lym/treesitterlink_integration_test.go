@@ -20,6 +20,8 @@ var treeSitterAllowedLinks = []scankit.Entry{
 	{Key: "internal/quarrycli", Why: "the quarry verbs call quarry directly"},
 	{Key: "internal/loomcli", Why: "wires planglyph.NewSlottedIndex into the plan gates and Weaver's geometry"},
 	{Key: "internal/hardencli", Why: "builds the reap's production seams through loomcli, which links planglyph"},
+	{Key: "internal/hubmove", Why: "moves a hub's autorun approvals through loomcli, which links planglyph"},
+	{Key: "internal/hubcli", Why: "mounts the move verb of hubmove, which links planglyph through loomcli"},
 	{Key: "cmd/lym", Why: "mounts every CLI, including the ones that link planglyph"},
 	{Key: "internal/loomshed", Why: "its gate tests assert resolve-backed findings through planglyph.NewSlottedIndex"},
 	{Key: "internal/failuretrace", Why: "traces a failed verify through planglyph's EncloseAt"},

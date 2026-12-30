@@ -35,6 +35,7 @@ var dobbyengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/lock",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/machinename",
+	"github.com/Knatte18/loomyard/internal/movedpath",
 	"github.com/Knatte18/loomyard/internal/parentdirective",
 	"github.com/Knatte18/loomyard/internal/pauserecord",
 	"github.com/Knatte18/loomyard/internal/proc",

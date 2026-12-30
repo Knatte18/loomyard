@@ -117,6 +117,7 @@ func Move(req Request, deps Deps) (Report, error) {
 			}
 		}
 		report.Left = append(report.Left, outcome.Left...)
+		report.Warnings = append(report.Warnings, outcome.Warnings...)
 	}
 	return report, nil
 }
@@ -130,6 +131,10 @@ func locate(req Request) (route, error) {
 	}
 	if err != nil {
 		return route{}, fmt.Errorf("the new parent folder %s cannot be used: %w; way forward: make the folder, or name one that exists", req.NewParent, err)
+	}
+	if strings.Contains(parent, "'") {
+		return route{}, fmt.Errorf("the path of the new parent folder %s holds a single quote, which the stored launch lines of the sessions cannot take; "+
+			"way forward: name a folder without one, and move a hub that already stands there by hand to it", parent)
 	}
 	given := filepath.Clean(req.Hub)
 	info, err := os.Lstat(given)

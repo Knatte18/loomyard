@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/movedpath"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -315,6 +316,17 @@ func updateState(p Paths, mutate func(State) State) error {
 		return fmt.Errorf("orch: update state: %w", err)
 	}
 	return nil
+}
+
+// MendMovedState makes the persisted state name the present place of the hub that move moved.
+// It reports whether the state changed; an absent state is no change.
+// No watcher of the orch may run.
+func MendMovedState(p Paths, move movedpath.Move) (bool, error) {
+	rewritten, err := state.RewriteFile(p.StatePath, p.StateLockPath, move.InJSON)
+	if err != nil {
+		return false, fmt.Errorf("orch: mend the state of a moved hub: %w", err)
+	}
+	return rewritten, nil
 }
 
 // CycleRequest is the recorded content of the cycle request marker.

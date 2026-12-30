@@ -5,8 +5,10 @@
 package loomcli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/movedpath"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -32,14 +35,53 @@ const autorunApproveRefusedInAgentSession = "loom: autorun-approve: this call ru
 // autorunApproveWayForward is the way forward of a failed read or write the verb can only retry.
 const autorunApproveWayForward = "; way forward: fix what the error names, then run lym loom autorun-approve again"
 
-// autorunApprovalRecord returns the autorun approval record of the worktree at l and its lock.
+// MoveAutorunApproval takes the autorun approval of the worktree anchored at anchorPath along with its moved hub.
+// It reports whether an approval was moved.
+// An approval already given at the present path is kept, and the one of the former path is then deleted.
+func MoveAutorunApproval(move movedpath.Move, anchorPath string) (bool, error) {
+	present, _, err := autorunApprovalRecord(anchorPath)
+	if err != nil {
+		return false, fmt.Errorf("resolve the autorun approval of %s: %w", anchorPath, err)
+	}
+	moved := false
+	for _, formerAnchor := range move.Former(anchorPath) {
+		former, _, err := autorunApprovalRecord(formerAnchor)
+		if err != nil {
+			return moved, fmt.Errorf("resolve the autorun approval of %s: %w", formerAnchor, err)
+		}
+		if _, err := os.Lstat(former); errors.Is(err, fs.ErrNotExist) || former == present {
+			continue
+		} else if err != nil {
+			return moved, fmt.Errorf("read the autorun approval %s: %w", former, err)
+		}
+		switch _, err := os.Lstat(present); {
+		case errors.Is(err, fs.ErrNotExist):
+			if err := os.MkdirAll(filepath.Dir(present), 0o755); err != nil {
+				return moved, fmt.Errorf("make the directory of an autorun approval: %w", err)
+			}
+			if err := os.Rename(former, present); err != nil {
+				return moved, fmt.Errorf("move an autorun approval: %w", err)
+			}
+			moved = true
+		case err != nil:
+			// The former approval may be the only one, so it stays.
+			return moved, fmt.Errorf("read the autorun approval %s: %w", present, err)
+		}
+		if err := os.RemoveAll(filepath.Dir(former)); err != nil {
+			return moved, fmt.Errorf("delete the former directory of an autorun approval: %w", err)
+		}
+	}
+	return moved, nil
+}
+
+// autorunApprovalRecord returns the autorun approval record of the worktree anchored at anchorPath and its lock.
 // They sit in the anchor's directory under lym's per-user state directory.
-func autorunApprovalRecord(l *lymcwd.Location) (path, lockPath string, err error) {
+func autorunApprovalRecord(anchorPath string) (path, lockPath string, err error) {
 	userStateDir, err := standalonestate.UserStateDir()
 	if err != nil {
 		return "", "", err
 	}
-	anchorHash, err := standalonestate.Hash8(l.AnchorPath())
+	anchorHash, err := standalonestate.Hash8(anchorPath)
 	if err != nil {
 		return "", "", err
 	}
@@ -51,7 +93,7 @@ func autorunApprovalRecord(l *lymcwd.Location) (path, lockPath string, err error
 // Each call of the reader reads the record as it stands then.
 func autorunApprovalReader(l *lymcwd.Location) func() (landingshed.AutorunApproval, bool, error) {
 	return func() (landingshed.AutorunApproval, bool, error) {
-		path, lockPath, err := autorunApprovalRecord(l)
+		path, lockPath, err := autorunApprovalRecord(l.AnchorPath())
 		if err != nil {
 			return landingshed.AutorunApproval{}, false, err
 		}
@@ -167,7 +209,7 @@ Example:
 					}
 					return f.ChangedPaths(from, to)
 				},
-				record: func() (string, string, error) { return autorunApprovalRecord(l) },
+				record: func() (string, string, error) { return autorunApprovalRecord(l.AnchorPath()) },
 			})
 			clihelp.SetExit(cmd.Context(), code)
 			return nil

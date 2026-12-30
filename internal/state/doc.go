@@ -34,5 +34,5 @@
 // # Reads create nothing
 //
 // Only writes create directories.
-// WriteJSON, WriteFile and UpdateJSON make the record's directory, and ReadJSON makes none.
+// WriteJSON, WriteFile and UpdateJSON make the record's directory, and ReadJSON and RewriteFile make none.
 package state

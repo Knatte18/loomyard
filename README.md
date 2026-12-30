@@ -246,6 +246,7 @@ You need Claude Code, Go, a C toolchain, git and tmux.
 - [The architecture in figures](docs/architecture/README.md), and [on one page](docs/architecture/overview.md):
   the parts, the principles and where things are stored.
 - [The hub view](docs/guides/hub-view.md): your runs and tasks in the browser.
+- [Moving a hub](docs/guides/moving-a-hub.md): giving a hub another place on your machine.
 - [Languages](docs/languages/README.md): what LoomYard does for Go, .NET, Python, TypeScript and Rust, and for any other project.
 - [Research](docs/research/README.md): studies with something left to do, and what was decided against.
 - [PATTERN.md](PATTERN.md) and [contracts/](contracts/): the rules of the code, the formats and the prompts.

@@ -1,4 +1,4 @@
-// steps.go holds the list of mending steps and the steps themselves.
+// steps.go holds the list of mending steps, and the steps for the links, the list of hubs and the launch scripts.
 
 package hubmove
 
@@ -40,6 +40,8 @@ type Step struct {
 type Outcome struct {
 	Changed []Change
 	Left    []Unmended
+	// Warnings are the notes on what the step leaves as it is on purpose.
+	Warnings []string
 }
 
 // Steps returns the mending steps in the order they run.
@@ -49,6 +51,10 @@ func Steps() []Step {
 		{Name: "the links of git and lym", Mend: mendLinks},
 		{Name: "this machine's list of hubs", Mend: listHub},
 		{Name: "the launch scripts of the old place", Mend: deleteLaunchScripts},
+		{Name: "the sessions of the agents", Mend: moveSessions},
+		{Name: "the stored paths of the worktrees", Mend: mendWorktreeState},
+		{Name: "the hub view's list of hubs", Mend: mendHubView},
+		{Name: "the editor workspace files", Mend: rewriteWorkspaces},
 	}
 }
 

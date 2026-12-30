@@ -199,8 +199,13 @@ func newestTranscript(configDirs []string, workdir, sessionID string) (string, b
 }
 
 // projectDirUnder returns the project directory of workdir under projects.
-// The directory name is workdir with every non-alphanumeric byte replaced by '-'.
 func projectDirUnder(projects, workdir string) string {
+	return filepath.Join(projects, projectDirName(workdir))
+}
+
+// projectDirName returns the name of workdir's project directory:
+// workdir with every non-alphanumeric byte replaced by '-'.
+func projectDirName(workdir string) string {
 	encoded := []byte(workdir)
 	for i, b := range encoded {
 		isAlnum := (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
@@ -208,7 +213,7 @@ func projectDirUnder(projects, workdir string) string {
 			encoded[i] = '-'
 		}
 	}
-	return filepath.Join(projects, string(encoded))
+	return string(encoded)
 }
 
 // transcriptPathIn returns the path of the transcript of the session sessionID inside projectDir.

@@ -13,6 +13,7 @@
 // The codex engine ignores the told worktree.
 // AccountKeeper returns the account-keeping capability of the first registered engine that keeps accounts,
 // built over given Dirs and a told worktree.
+// HubMovers returns the engines that take their provider's sessions along when a hub is moved.
 //
 // NewWithSeams builds the same set with a caller's plugin hook runner and sandbox probe, held in LaunchSeams.
 // It is the one entry point that does;

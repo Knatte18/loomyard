@@ -21,6 +21,7 @@ var orchengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentname",
 	"github.com/Knatte18/loomyard/internal/configengine",
 	"github.com/Knatte18/loomyard/internal/fsx",
+	"github.com/Knatte18/loomyard/internal/movedpath",
 	"github.com/Knatte18/loomyard/internal/pauserecord",
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	"github.com/Knatte18/loomyard/internal/slackengine",

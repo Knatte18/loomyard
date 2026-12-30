@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/movedpath"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -26,6 +27,34 @@ const pendingTeardownSuffix = ".pending.json"
 // pendingTeardownPath returns the path of the pending-teardown record of slug in the hub at hubPath.
 func pendingTeardownPath(hubPath, slug string) string {
 	return filepath.Join(filepath.Dir(fabriclayout.TeardownLockPath(hubPath, slug)), slug+pendingTeardownSuffix)
+}
+
+// MendMovedPendingTeardowns makes every pending-teardown record of a moved hub name its present place.
+// hubPath is that place.
+// It returns how many records changed, and names in the error each one that could not be mended.
+func MendMovedPendingTeardowns(hubPath string, move movedpath.Move) (int, error) {
+	dir := filepath.Dir(pendingTeardownPath(hubPath, ""))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("list the pending teardowns: %w", err)
+	}
+	mended := 0
+	var failures []error
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), pendingTeardownSuffix) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		changed, err := state.RewriteFile(path, path+".lock", move.InJSON)
+		failures = append(failures, err)
+		if changed {
+			mended++
+		}
+	}
+	return mended, errors.Join(failures...)
 }
 
 // writePendingTeardown writes the pending-teardown record of job, with handedAt as the time the teardown is handed off.
