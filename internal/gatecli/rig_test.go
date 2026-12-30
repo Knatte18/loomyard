@@ -1064,6 +1064,8 @@ func redFirstOverBase(t *testing.T, gateYAML string, base, head map[string]strin
 type typescriptCallFixture struct {
 	// testFile is the base name of the changed test file under web/src; empty for a diff that changes none.
 	testFile string
+	// skippedFile is the base name of a second changed test file there; empty for none.
+	skippedFile string
 	// unreadAliases gives the working tree a root package.json with workspaces, so an import may stay unresolved.
 	unreadAliases bool
 }
@@ -1076,11 +1078,22 @@ func (f typescriptCallFixture) testPath() string {
 	return "web/src/" + f.testFile
 }
 
+// withSkippedFile adds the second test file to files with text, when there is one, and returns files.
+func (f typescriptCallFixture) withSkippedFile(files map[string]string, text string) map[string]string {
+	if f.skippedFile != "" {
+		files["web/src/"+f.skippedFile] = text
+	}
+	return files
+}
+
 // changed returns the worktree-relative slash paths that differ between the base and the working tree.
 func (f typescriptCallFixture) changed() []string {
 	changed := []string{"web/src/halve.ts", "web/src/test-utils.ts", "web/test/helpers.ts"}
 	if f.testFile != "" {
 		changed = append(changed, f.testPath())
+	}
+	if f.skippedFile != "" {
+		changed = append(changed, "web/src/"+f.skippedFile)
 	}
 	return changed
 }
@@ -1091,7 +1104,7 @@ func (f typescriptCallFixture) baseFiles() map[string]string {
 	if f.testFile != "" {
 		files[f.testPath()] = "base test\n"
 	}
-	return files
+	return f.withSkippedFile(files, "base test\n")
 }
 
 // headFiles returns the files of the working tree; installed adds its installed packages at the root.
@@ -1109,7 +1122,7 @@ func (f typescriptCallFixture) headFiles(installed bool) map[string]string {
 	if f.unreadAliases {
 		files["package.json"] = "{\"workspaces\": []}\n"
 	}
-	return files
+	return f.withSkippedFile(files, "head test\n")
 }
 
 // checkoutFiles returns the files a checkout of the base holds when a tier runs.
@@ -1119,10 +1132,10 @@ func (f typescriptCallFixture) checkoutFiles() map[string]string {
 	if f.unreadAliases {
 		utils = "base utils\n"
 	}
-	return map[string]string{
+	return f.withSkippedFile(map[string]string{
 		"web/src/halve.ts": "base halve\n", "web/src/test-utils.ts": utils, "web/test/helpers.ts": typescriptHeadHelper,
 		f.testPath(): "head test\n", typescriptInstallMarker: typescriptInstalled,
-	}
+	}, "head test\n")
 }
 
 // writeDotnetFixture commits the files of the .NET fixture in a fresh git repository outside every hub.

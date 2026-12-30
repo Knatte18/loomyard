@@ -364,6 +364,8 @@
 // Under the `python` scoper the forms are derived over pytest test files.
 // A narrowed share runs each tier once in its `dir`.
 // Its `{targets}` are the selected test files' paths relative to that `dir`.
+// Each tier takes only the files its `all_targets` reach, and a tier left with none is one whose change selects no test.
+// A tier whose files would make the command too long for the system runs whole, and the call prints why.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A change that selects no test file runs a tier with `shared_build` only its build, and any other tier whole.
 // A key of scope `all` may narrow a tier, by `gate.tiers.<tier>.diff_only` or a low-risk change.

@@ -155,6 +155,29 @@ running: A</Text></RunInfo>
 		{name: "JUnit fixed parametrized test", reader: "junit", recording: "testdata/junit/class-parametrized-fixed.xml", wantCounts: tierCounts{discovered: 2, passed: 2}},
 		{name: "vitest JUnit fixed tests", reader: "junit", recording: "testdata/junit/vitest-failed-fixed.xml", wantCounts: tierCounts{discovered: 2, passed: 2}},
 		{name: "vitest JUnit fixed load error", reader: "junit", recording: "testdata/junit/vitest-load-error-fixed.xml", wantCounts: tierCounts{discovered: 1, passed: 1}},
+		{name: "vitest JUnit fixed unhandled rejection", reader: "junit", recording: "testdata/junit/vitest-unhandled-fixed.xml", wantCounts: tierCounts{discovered: 1, passed: 1}},
+		{
+			name: "vitest JUnit unhandled rejection", reader: "junit", recording: "testdata/junit/vitest-unhandled.xml", wantCounts: tierCounts{discovered: 2, passed: 1, failed: 1},
+			wantFailures: []runFailure{{test: "vitest unhandled errors.Unhandled Rejection: write lost", lines: []string{
+				"write lost",
+				"Error: write lost",
+				"❯ src/unhandled.test.ts:5:23",
+				`This error originated in "src/unhandled.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.`,
+				`The last test to run before this error was "halves while a write is lost". This means either:`,
+				"- the error was thrown while Vitest was running this test, or",
+				"- the error was thrown after the test completed, and this was the most recent test at that point.",
+			}}},
+		},
+		{
+			name: "vitest JUnit unhandled rejection of a skipped file", reader: "junit", recording: "testdata/junit/vitest-unhandled-skipped.xml",
+			wantCounts: tierCounts{discovered: 5, passed: 2, failed: 1, skipped: 2},
+			wantFailures: []runFailure{{test: "vitest unhandled errors.Unhandled Rejection: write lost", lines: []string{
+				"write lost",
+				"Error: write lost",
+				"❯ src/skipped.test.ts:3:21",
+				`This error originated in "src/skipped.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.`,
+			}}},
+		},
 		{
 			name: "JUnit bare testsuite root", reader: "junit", path: "bare-suite.xml",
 			files:        map[string]string{"bare-suite.xml": `<testsuite name="pytest"><testcase classname="a" name="b"><failure message="boom" /></testcase></testsuite>`},

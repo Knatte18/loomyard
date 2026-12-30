@@ -12,3 +12,6 @@ vitest-load-error-fixed.xml | npx vitest run --root fixed src/broken.test.ts --r
 failed-fixed.xml | python3 -m pytest fixed/test_failing.py | exit 0 | 2026-12-29 | pytest 9.1.1
 collection-error-fixed.xml | python3 -m pytest fixed/test_broken.py | exit 0 | 2026-12-29 | pytest 9.1.1
 class-parametrized-fixed.xml | python3 -m pytest fixed/tests | exit 0 | 2026-12-29 | pytest 9.1.1
+vitest-unhandled.xml | npx vitest run src/unhandled.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 1 | 2026-12-29 | vitest 5.1.2, Node v22.24.0, npm 10.9.9
+vitest-unhandled-fixed.xml | npx vitest run --root fixed src/unhandled.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 0 | 2026-12-29 | vitest 5.1.2, Node v22.24.0, npm 10.9.9
+vitest-unhandled-skipped.xml | npx vitest run src/passing.test.ts src/skipped.test.ts --reporter=default --reporter=junit --outputFile.junit=<file> | exit 1 | 2026-12-30 | vitest 5.1.2, Node v22.24.0, npm 10.9.9

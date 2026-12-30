@@ -6,6 +6,7 @@ package gatecli
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ func TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow(t *testing.T) {
 	var checks sync.WaitGroup
 	defer checks.Wait()
 	checks.Go(func() { checkTiersInFolders(t) })
+	checks.Go(func() { checkSharesOfAllTargets(t) })
 	for _, change := range changesOfEveryLanguage() {
 		root := plankit.Repo(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n", "lib/lib.go": "package lib\n"})
 		gitkit.Git(t, root, "init", "-q")
@@ -150,6 +152,74 @@ func checkTiersInFolders(t *testing.T) {
 			t.Errorf("touchedTiers(%s) = %v; want %v", tt.change, added, tt.added)
 		}
 		gitkit.Git(t, root, "clean", "-fdq")
+	}
+}
+
+// checkSharesOfAllTargets checks which test files a change gives tiers of one folder that differ in their all_targets.
+// It may run on any goroutine of the test.
+func checkSharesOfAllTargets(t *testing.T) {
+	t.Helper()
+	cfg := gateslot.Config{Languages: langtable.Shipped(), LanguageEntries: map[string]gateslot.LanguageEntry{}, Tiers: map[string]gateslot.Tier{}}
+	for number, of := range []struct{ language, allTargets string }{
+		{"python", "tests/unit"}, {"python", "tests/integration tests/many"}, {"python", "docs"}, {"typescript", "SRC"},
+	} {
+		row, _ := cfg.Languages.Lookup(of.language)
+		tier := tierOfRow(row)
+		tier.Scoper, tier.AllTargets = of.language, of.allTargets
+		cfg.Tiers[tierName(number)] = tier
+		cfg.LanguageEntries[of.language] = gateslot.LanguageEntry{}
+	}
+	files := map[string]string{
+		"app/__init__.py":                   "",
+		"app/db.py":                         "",
+		"app/core.py":                       "",
+		"tests/unit/test_db.py":             "from app import db\n",
+		"tests/integration/test_live_db.py": "from app import db\n",
+		"scripts/test_connection.py":        "from app import db\n",
+		"src/halve.ts":                      "",
+		"src/halve.test.ts":                 "import { halve } from \"./halve\";\n",
+		"e2e/halve.spec.ts":                 "import { halve } from \"../src/halve\";\n",
+	}
+	// Linux starts no process with an argument of 128 KiB, and the paths of these files are longer together.
+	for i := range 400 {
+		files[fmt.Sprintf("tests/many/%s/test_%s_%d.py", strings.Repeat("d", 200), strings.Repeat("f", 180), i)] = "from app import core\n"
+	}
+	root := plankit.Repo(t, files)
+	gitkit.Git(t, root, "init", "-q")
+	gitkit.Git(t, root, "add", "-A")
+	gitkit.Git(t, root, "commit", "-q", "-m", "seed the tests")
+	all := cfg.TierNumbers()
+	for _, tt := range []struct {
+		change string
+		// want is what each tier runs: its targets, whole, no test or nothing.
+		want []string
+	}{
+		{"app/db.py", []string{"tests/unit/test_db.py", "tests/integration/test_live_db.py", "no test", "nothing"}},
+		{"app/core.py", []string{"no test", "whole", "no test", "nothing"}},
+		{"src/halve.ts", []string{"nothing", "nothing", "nothing", "src/halve.test.ts"}},
+	} {
+		plankit.WriteTree(t, root, map[string]string{tt.change: "changed = 1\n"})
+		sc, err := computeScope(t.Context(), cfg, nil, root, testRequest{tiers: all, base: "HEAD"}, nil)
+		if err != nil {
+			t.Errorf("computeScope(%s) error = %v; want nil", tt.change, err)
+			return
+		}
+		for i, number := range all {
+			share, got := sc.forTier(number), "nothing"
+			switch {
+			case share.whole:
+				got = "whole"
+			case share.noTests:
+				got = "no test"
+			case len(share.modules) > 0:
+				got = renderTargetList(share.modules[0].targets, " ", "targets")
+			}
+			if got != tt.want[i] {
+				t.Errorf("a change of %s gives %s with all_targets %q %s to run; want %s",
+					tt.change, tierName(number), cfg.Tiers[tierName(number)].AllTargets, got, tt.want[i])
+			}
+		}
+		gitkit.Git(t, root, "checkout", "-q", "--", ".")
 	}
 }
 

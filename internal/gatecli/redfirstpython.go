@@ -21,6 +21,7 @@ const pythonHubGuide = "docs/languages/python-hub.md"
 
 // runPython runs the test functions the diff changes by node id, in a checkout of the base.
 // A tier runs them when its command takes {targets} and it sets results junit.
+// It leaves out those whose file belongs to another tier's folder alone.
 // A diff with no changed test function exits gateslot.RedFirstNoTestExit.
 func (c checkoutRedFirstCall) runPython(ctx context.Context) redFirstReport {
 	tests, err := pythonimpact.ChangedTests(c.changed, c.baseTree.file, workingTree{root: c.root}.file)
@@ -34,16 +35,28 @@ func (c checkoutRedFirstCall) runPython(ctx context.Context) redFirstReport {
 	if err != nil {
 		return redFirstRefusal("find the files that serve tests alone: %v; way forward: re-run the same command", err)
 	}
+	elsewhereByDir := map[string]func(rel string) bool{}
+	testsOf := func(tier gateslot.Tier) []pythonimpact.ChangedTest {
+		elsewhere, known := elsewhereByDir[tier.Dir]
+		if !known {
+			elsewhere = inOtherFolder(c.cfg, c.root, tier.Dir, nil)
+			elsewhereByDir[tier.Dir] = elsewhere
+		}
+		return slices.DeleteFunc(slices.Clone(tests), func(test pythonimpact.ChangedTest) bool { return elsewhere(test.File) })
+	}
 	return c.run(ctx, pythonLabels(tests), func(labels []string) checkoutLanguage {
-		return pythonCheckoutLanguage(testSide, slices.DeleteFunc(slices.Clone(tests), func(test pythonimpact.ChangedTest) bool {
-			return !slices.Contains(labels, test.Node())
-		}))
+		return pythonCheckoutLanguage(testSide, func(tier gateslot.Tier) []pythonimpact.ChangedTest {
+			return slices.DeleteFunc(testsOf(tier), func(test pythonimpact.ChangedTest) bool {
+				return !slices.Contains(labels, test.Node())
+			})
+		})
 	})
 }
 
-// pythonCheckoutLanguage returns the parts of a checkout run that runs tests by node id.
+// pythonCheckoutLanguage returns the parts of a checkout run in which each tier runs what testsOf gives it, by node id.
 // testSide reports whether a changed file keeps its working-tree text in the checkout.
-func pythonCheckoutLanguage(testSide func(row langtable.Row, rel string) bool, tests []pythonimpact.ChangedTest) checkoutLanguage {
+func pythonCheckoutLanguage(testSide func(row langtable.Row, rel string) bool,
+	testsOf func(tier gateslot.Tier) []pythonimpact.ChangedTest) checkoutLanguage {
 	return checkoutLanguage{
 		testSide:      testSide,
 		packagesDir:   pythonimpact.VenvDirName,
@@ -56,15 +69,16 @@ func pythonCheckoutLanguage(testSide func(row langtable.Row, rel string) bool, t
 		},
 		noFitReason: "no tier of --gate %q holds {targets} and sets results " + langtable.ResultsJUnit.String() +
 			", so no tier can run a test of the base's checkout by node id",
-		targets: func(_ gateslot.Tier, checkout string) []string {
+		targets: func(tier gateslot.Tier, checkout string) []string {
+			tests := testsOf(tier)
 			targets := make([]string, len(tests))
 			for i, test := range tests {
 				targets[i] = filepath.Join(checkout, filepath.FromSlash(test.Node()))
 			}
 			return targets
 		},
-		judge: func(_ gateslot.Tier, exitCode int, results junitResults) checkoutVerdict {
-			return judgePythonRedFirst(exitCode, results, tests)
+		judge: func(tier gateslot.Tier, exitCode int, results junitResults, _ []string) checkoutVerdict {
+			return judgePythonRedFirst(exitCode, results, testsOf(tier))
 		},
 	}
 }

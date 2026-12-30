@@ -77,6 +77,10 @@ var vitestRecordings = []struct {
 	// The root fixed holds passing tests under the names of the failing ones.
 	{"vitest-failed-fixed.xml", []string{"--root", "fixed", "src/failing.test.ts"}},
 	{"vitest-load-error-fixed.xml", []string{"--root", "fixed", "src/broken.test.ts"}},
+	{"vitest-unhandled.xml", []string{"src/unhandled.test.ts"}},
+	{"vitest-unhandled-fixed.xml", []string{"--root", "fixed", "src/unhandled.test.ts"}},
+	// The skipped file rejects a promise as it loads, so it alone fails the run.
+	{"vitest-unhandled-skipped.xml", []string{"src/passing.test.ts", "src/skipped.test.ts"}},
 }
 
 func TestPytestJUnitContract(t *testing.T) {

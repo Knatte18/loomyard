@@ -17,8 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
-// packageJSONName is the base name of a package manifest.
-const packageJSONName = "package.json"
+// PackageJSONName is the base name of a package manifest.
+const PackageJSONName = "package.json"
 
 // The package.json keys that let a specifier name a file by something other than its path.
 const (
@@ -52,14 +52,14 @@ var utf8BOM = []byte("\xef\xbb\xbf")
 // The files a scan of row's tree skips give no reason.
 // A file it cannot read, or a failed walk, is a reason too.
 func packageReason(worktree, dir string, tracked importimpact.TrackedFiles, row langtable.Row) string {
-	rootManifest := filepath.Join(worktree, packageJSONName)
+	rootManifest := filepath.Join(worktree, PackageJSONName)
 	reason := manifestReason(worktree, rootManifest, packageWholeKeys)
 	if reason != "" {
 		return reason
 	}
 	treeRoot := filepath.Join(worktree, filepath.FromSlash(dir))
 	err := importimpact.WalkFiles(worktree, dir, row, tracked, Reader{}.DropsDir, func(file string) error {
-		if reason != "" || filepath.Base(file) != packageJSONName || file == rootManifest {
+		if reason != "" || filepath.Base(file) != PackageJSONName || file == rootManifest {
 			return nil
 		}
 		wholeKeys := nestedWholeKeys

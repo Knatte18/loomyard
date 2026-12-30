@@ -32,6 +32,10 @@ type redFirstReport struct {
 	// redIn and ranIn give, per changed test, the numbers of the tiers whose run found it failing and of those that ran it.
 	// A checkout run that runs each tier apart sets them.
 	redIn, ranIn map[string][]int
+	// exitRed names the changed tests that a tier's run found failing by its exit code alone; set by a checkout run.
+	exitRed []string
+	// skippedBesideExit names the changed tests that such a run held without running them.
+	skippedBesideExit []string
 	// extra holds more keys for the envelope of a red run.
 	extra map[string]any
 	// reason says why the run was refused, cancelled or cannot judge the tests.

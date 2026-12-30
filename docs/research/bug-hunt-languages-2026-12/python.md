@@ -6,7 +6,13 @@ commit: 8a7145341
 by: hunt-python, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `farm-skip-reason-unread`, `python-fixture-named-test`, `red-first-other-project-tier`,
+  `exit-zero-over-failed-test`, `python-star-import-unselected`, `python-lazy-import-unselected`,
+  `doctest-removal-as-comment`, `move-python-method-nests`, `ruff-formats-excluded-files`,
+  `move-carries-byte-order-mark`, `narrowed-run-past-all-targets`, `narrowed-command-too-long`,
+  `unittest-class-red-first`, `pytest-module-skip-fails`, `python-property-rename-refused` and
+  `python-branch-defs-ambiguous` are fixed;
+  the other six filed faults and the two in quarry are not yet acted on.
 ```
 
 This is a hunt for faults in how lym handles ordinary Python projects, from setup to landing.

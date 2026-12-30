@@ -41,6 +41,9 @@ type checkoutRedFirstCall struct {
 	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
 	// everyChange gives every changed file its working-tree text in the checkout, not the test-side ones alone.
 	everyChange bool
+	// exitRed are the changed tests whose failure on the base showed in a tier run's exit code alone.
+	// It is read only with everyChange set.
+	exitRed []string
 }
 
 // checkoutCallOf returns the checkout run of diff's changed tests, which runs them on the real tiers.
@@ -104,6 +107,8 @@ func (c checkoutRedFirstCall) checkOutBase(keepsText func(rel string) bool) (bas
 // That call tests in a checkout of the base that holds every change of the working tree.
 // A red test that does not pass there shows nothing about the bug, and is not red in the returned report.
 // Such a test passes only when each tier that found it failing also ran it there.
+// There a tier run's exit code alone counts against onBase's exitRed only.
+// The call also takes the tests of onBase's skippedBesideExit.
 // A report with no red test is returned as it is.
 func (c checkoutRedFirstCall) confirmRed(onBase redFirstReport, rerun func(changed checkoutRedFirstCall, red []string) redFirstReport) redFirstReport {
 	if onBase.exit != 0 {
@@ -111,8 +116,9 @@ func (c checkoutRedFirstCall) confirmRed(onBase redFirstReport, rerun func(chang
 	}
 	changed := c
 	changed.everyChange = true
+	changed.exitRed = onBase.exitRed
 	changed.base = c.base + " with every change of the working tree"
-	report := rerun(changed, onBase.red)
+	report := rerun(changed, slices.Concat(onBase.red, labelsWithout(onBase.skippedBesideExit, onBase.red)))
 	// An exit code above 128 is a terminating signal's, which ends the whole call.
 	if report.exit > 128 {
 		return report
@@ -177,6 +183,10 @@ type checkoutLanguage struct {
 	testSide func(row langtable.Row, rel string) bool
 	// packagesDir is the name of the directory of installed packages the checkout links from the worktree.
 	packagesDir string
+	// manifest is the base name of the file beside which every project of the worktree keeps a packagesDir of its own.
+	// Such a directory may link to the worktree's own projects, and the checkout's links lead to its own copies of them.
+	// It is empty for a language whose packagesDir is linked as it is, from the worktree root and the tiers' dirs alone.
+	manifest string
 	// packagesAbout names that directory in a message, such as "virtual environment".
 	packagesAbout string
 	// buildWayForward says how to give the hub a build step that makes packagesDir;
@@ -191,7 +201,8 @@ type checkoutLanguage struct {
 	// noCaseCause says why a run whose JUnit file holds no test case ran none of the changed tests; empty for no cause.
 	noCaseCause string
 	// judge judges one run of tier from its exit code and the test cases of its JUnit file, at least one.
-	judge func(tier gateslot.Tier, exitCode int, results junitResults) checkoutVerdict
+	// byExit are the changed tests that an exit code other than 0 may by itself make red.
+	judge func(tier gateslot.Tier, exitCode int, results junitResults, byExit []string) checkoutVerdict
 	// unranNote follows the labels of the changed tests that no tier's run ran.
 	unranNote string
 }
@@ -202,6 +213,10 @@ type checkoutVerdict struct {
 	outcome redFirstOutcome
 	// red are the changed tests that failed on the base; set for redFirstRed.
 	red []string
+	// redByExit is set when the run's exit code alone made the tests of red fail.
+	redByExit bool
+	// skippedBesideExit are the changed tests such a run held without running them.
+	skippedBesideExit []string
 	// noTestRan is set for an unjudged run that ran none of the changed tests, and cause says why when it is known.
 	noTestRan bool
 	cause     string
@@ -247,7 +262,7 @@ func (c checkoutRedFirstCall) runInCheckout(ctx context.Context, labels []string
 	}
 	defer os.RemoveAll(base.dir)
 	checkout := base.checkout
-	links, err := c.linkPackages(checkout, dirs, language)
+	links, linkedDirs, err := c.linkPackages(checkout, dirs, language)
 	defer removeLinks(links)
 	if err != nil {
 		return redFirstRefusal("%v; way forward: re-run the same command", err)
@@ -255,11 +270,15 @@ func (c checkoutRedFirstCall) runInCheckout(ctx context.Context, labels []string
 
 	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; "+
 		"%d changed files keep their working-tree text, and %d worktree directories link their %s in",
-		redFirstVerb, strings.Join(labels, ", "), c.base, base.kept, len(links), language.packagesDir))
+		redFirstVerb, strings.Join(labels, ", "), c.base, base.kept, linkedDirs, language.packagesDir))
 
 	runCtx, caught, stop := catchTerminatingSignals(ctx)
 	defer stop()
-	var red, noTestRan, ranLabels []string
+	byExit := labels
+	if c.everyChange {
+		byExit = c.exitRed
+	}
+	var red, exitRed, skippedBesideExit, noTestRan, ranLabels []string
 	redIn, ranIn := map[string][]int{}, map[string][]int{}
 	ran := false
 	unjudgedCode := 0
@@ -283,7 +302,11 @@ func (c checkoutRedFirstCall) runInCheckout(ctx context.Context, labels []string
 		if caught.Load() != 0 {
 			return redFirstCancelled(exitAfterSignal(caught, 1))
 		}
-		verdict := judgeCheckoutRun(tier, code, junitPath, language)
+		verdict := judgeCheckoutRun(tier, code, junitPath, language, byExit)
+		if verdict.redByExit {
+			exitRed = append(exitRed, verdict.red...)
+			skippedBesideExit = append(skippedBesideExit, labelsWithout(verdict.skippedBesideExit, skippedBesideExit)...)
+		}
 		for _, label := range verdict.red {
 			redIn[label] = append(redIn[label], number)
 			if !slices.Contains(red, label) {
@@ -329,6 +352,7 @@ func (c checkoutRedFirstCall) runInCheckout(ctx context.Context, labels []string
 	report := redFirstJudged(c.base, labels, red, unjudgedCode, nil)
 	report.passed = labelsWithout(ranLabels, red)
 	report.redIn, report.ranIn = redIn, ranIn
+	report.exitRed, report.skippedBesideExit = exitRed, skippedBesideExit
 	return report
 }
 
@@ -341,7 +365,7 @@ func labelsWithout(labels, dropped []string) []string {
 // The file is read whatever the exit code, since a tier can exit 0 when it collected no test.
 // Unless the file can be read and holds at least one test case, the verdict judges none of the tests.
 // Otherwise the language's judge gives the verdict.
-func judgeCheckoutRun(tier gateslot.Tier, exitCode int, junitPath string, language checkoutLanguage) checkoutVerdict {
+func judgeCheckoutRun(tier gateslot.Tier, exitCode int, junitPath string, language checkoutLanguage, byExit []string) checkoutVerdict {
 	results, err := readJUnitResults(junitPath)
 	if err != nil {
 		return checkoutVerdict{outcome: redFirstUnjudged}
@@ -349,7 +373,7 @@ func judgeCheckoutRun(tier gateslot.Tier, exitCode int, junitPath string, langua
 	if results.counts.discovered == 0 {
 		return checkoutVerdict{outcome: redFirstUnjudged, noTestRan: true, noTestCase: true, cause: language.noCaseCause}
 	}
-	return language.judge(tier, exitCode, results)
+	return language.judge(tier, exitCode, results, byExit)
 }
 
 // packageDirs returns the worktree-relative slash directories that may hold installed packages for tiers.
@@ -463,9 +487,142 @@ func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Wri
 }
 
 // linkPackages links into checkout language's directory of installed packages from each of dirs in the worktree.
+// For a language with a manifest it does so from the directory of every tracked manifest too.
+// There a link that leads to a project of the worktree leads to the same project of checkout instead.
 // A directory that holds none, or whose checkout already holds the name, gets no link.
-// It returns every link it made.
-func (c checkoutRedFirstCall) linkPackages(checkout string, dirs []string, language checkoutLanguage) ([]string, error) {
+// It returns every link it made, also beside an error, and how many directories have their packages linked in.
+func (c checkoutRedFirstCall) linkPackages(checkout string, dirs []string, language checkoutLanguage) (links []string, linkedDirs int, err error) {
+	if language.manifest == "" {
+		links, err = c.linkPackagesWhole(checkout, dirs, language)
+		return links, len(links), err
+	}
+	tracked, err := gitrepo.New(c.root).Files(gitrepo.FileQuery{Tracked: true})
+	if err != nil {
+		return nil, 0, fmt.Errorf("list the %s files of the worktree: %w", language.manifest, err)
+	}
+	dirs = slices.Clone(dirs)
+	for _, rel := range tracked {
+		if dir := path.Dir(rel); path.Base(rel) == language.manifest && !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	worktree, err := filepath.EvalSymlinks(c.root)
+	if err != nil {
+		return nil, 0, fmt.Errorf("resolve the worktree %s: %w", c.root, err)
+	}
+	mirror := packageMirror{worktree: worktree, checkout: checkout, packagesDir: language.packagesDir}
+	for _, dir := range dirs {
+		source := filepath.Join(c.root, filepath.FromSlash(dir), language.packagesDir)
+		if info, err := os.Stat(source); err != nil || !info.IsDir() {
+			continue
+		}
+		target := filepath.Join(checkout, filepath.FromSlash(dir), language.packagesDir)
+		if _, err := os.Lstat(target); err == nil {
+			continue
+		}
+		if err := mirror.addDir(source, target); err != nil {
+			return mirror.links, linkedDirs, fmt.Errorf("link the %s %s into the base's checkout: %w", language.packagesAbout, source, err)
+		}
+		linkedDirs++
+	}
+	return mirror.links, linkedDirs, nil
+}
+
+// packageMirror makes directories of installed packages in a checkout that hold a link per package of the worktree's.
+type packageMirror struct {
+	// worktree is the worktree root with every link in it resolved.
+	worktree    string
+	checkout    string
+	packagesDir string
+	// links are the links made so far.
+	links []string
+}
+
+// binDirName is the directory of a node_modules that holds a link to each program of its packages.
+const binDirName = ".bin"
+
+// addDir makes the directory target with the entries of the worktree's directory source.
+// A package is a link to the worktree's, and a file is a copy.
+// A scope directory, such as `@types`, and the directory of programs are made the same way as source is.
+func (m *packageMirror) addDir(source, target string) error {
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		from, to := filepath.Join(source, entry.Name()), filepath.Join(target, entry.Name())
+		isLink, err := fslink.IsLink(from)
+		switch {
+		case err != nil:
+		case isLink:
+			err = m.addLink(from, to)
+		case entry.IsDir() && (strings.HasPrefix(entry.Name(), "@") || entry.Name() == binDirName):
+			err = m.addDir(from, to)
+		case entry.IsDir():
+			if err = fslink.CreateDirLink(to, from); err == nil {
+				m.links = append(m.links, to)
+			}
+		case entry.Type().IsRegular():
+			err = copyFile(from, to)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addLink makes the link to, which leads where the worktree's link from leads.
+// When that is in the worktree and in no directory of installed packages, it leads to the same path of the checkout.
+// It does so also when the checkout holds nothing there.
+// A link that leads nowhere is left out.
+func (m *packageMirror) addLink(from, to string) error {
+	target, err := fslink.PointsTo(from)
+	if isMissing(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(m.worktree, target)
+	if err == nil && filepath.IsLocal(rel) && !slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), m.packagesDir) {
+		target = filepath.Join(m.checkout, rel)
+	}
+	create := fslink.CreateFileLink
+	if info.IsDir() {
+		create = fslink.CreateDirLink
+	}
+	if err := create(to, target); err != nil {
+		return err
+	}
+	m.links = append(m.links, to)
+	return nil
+}
+
+// copyFile writes the text of the file from to the new file to, with the same permissions.
+func copyFile(from, to string) error {
+	info, err := os.Stat(from)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, info.Mode().Perm())
+}
+
+// linkPackagesWhole links into checkout language's directory of installed packages from each of dirs, as one link each.
+// A directory that holds none, or whose checkout already holds the name, gets no link.
+// It returns every link it made, also beside an error.
+func (c checkoutRedFirstCall) linkPackagesWhole(checkout string, dirs []string, language checkoutLanguage) ([]string, error) {
 	var links []string
 	for _, dir := range dirs {
 		target := filepath.Join(c.root, filepath.FromSlash(dir), language.packagesDir)

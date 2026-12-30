@@ -63,7 +63,9 @@ const (
 	RedFirstPythonCheckout
 	// RedFirstTypeScriptCheckout runs the changed test files in a checkout of the base, once per vitest tier.
 	// It judges each file from the JUnit file of each tier run.
-	// There the changed test-side files keep their working-tree text, and the worktree's node_modules is linked in.
+	// There the changed test-side files keep their working-tree text.
+	// The packages of the worktree's node_modules directories are linked in,
+	// and its workspace members are taken from the checkout.
 	RedFirstTypeScriptCheckout
 )
 

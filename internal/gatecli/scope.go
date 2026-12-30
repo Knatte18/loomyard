@@ -866,12 +866,12 @@ func narrowTiersByDir(ctx context.Context, cfg gateslot.Config, root string, req
 		if gatecore.DecideSharedType(spread) == gatecore.SpreadSharedType {
 			derived = sharedTypeShare(derived.share.modules)
 		}
-		assignShare(tiers, group, derived, request)
+		assignShare(cfg, root, tiers, group, derived, request)
 		for _, number := range group.tiers {
 			tier, _ := cfg.Tier(number)
 			tiers[number] = shareUnderTierFilter(number, tier, request, tiers[number])
+			narrowed = narrowed || !tiers[number].whole
 		}
-		narrowed = narrowed || !derived.share.whole
 	}
 	if !narrowed {
 		return sc, nil

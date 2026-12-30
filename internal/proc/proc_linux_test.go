@@ -1,13 +1,17 @@
 package proc
 
 import (
+	"bufio"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -112,6 +116,47 @@ func TestIsRunning(t *testing.T) {
 		if RecordedProcessRuns(childPID, recorded) {
 			t.Errorf("RecordedProcessRuns(unreaped child %d, %q) = true; want false", childPID, recorded)
 		}
+	}
+}
+
+func TestAwaitExec_WaitsOutAForkThatStillRunsItsParentsProgram(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	// The subshell is a fork of the shell, and runs the shell's program until a line releases it to execute cat.
+	parent := exec.Command("sh", "-c", `exec 3<&0; ( read -r line <&3; exec cat <&3 ) & echo $!; wait`)
+	stdin, err := parent.StdinPipe()
+	if err != nil {
+		t.Fatalf("StdinPipe: %v", err)
+	}
+	stdout, err := parent.StdoutPipe()
+	if err != nil {
+		t.Fatalf("StdoutPipe: %v", err)
+	}
+	if err := parent.Start(); err != nil {
+		t.Fatalf("start sh: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		_ = parent.Wait()
+	})
+	answer, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("read the fork's pid: %v", err)
+	}
+	fork, err := strconv.Atoi(strings.TrimSpace(answer))
+	if err != nil {
+		t.Fatalf("the shell printed %q; want the fork's pid", answer)
+	}
+
+	if AwaitExec(fork, 50*time.Millisecond) {
+		t.Errorf("AwaitExec(held fork %d) = true; want false", fork)
+	}
+	if _, err := io.WriteString(stdin, "run\n"); err != nil {
+		t.Fatalf("release the fork: %v", err)
+	}
+	if !AwaitExec(fork, time.Minute) {
+		t.Errorf("AwaitExec(released fork %d) = false; want true", fork)
 	}
 }
 

@@ -94,9 +94,9 @@ what is left of those was found and not filed.
 - [bug-hunt-languages-2026-12/rust](bug-hunt-languages-2026-12/rust.md) — faults in how lym handles Rust projects, from the preset to the landing gates, each shown by a test and filed as a bug note, with those left unfiled, the faults in quarry, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [python](bug-hunt-languages-2026-12/python.md) — faults in how lym handles ordinary Python projects, from setup to landing, with twenty-two filed as bug notes, two in quarry, those left unfiled and what was tried without a fault.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `farm-skip-reason-unread`, `python-fixture-named-test`, `red-first-other-project-tier`, `exit-zero-over-failed-test`, `python-star-import-unselected`, `python-lazy-import-unselected`, `doctest-removal-as-comment`, `move-python-method-nests`, `ruff-formats-excluded-files`, `move-carries-byte-order-mark`, `narrowed-run-past-all-targets`, `narrowed-command-too-long`, `unittest-class-red-first`, `pytest-module-skip-fails`, `python-property-rename-refused` and `python-branch-defs-ambiguous` are fixed; the other six filed faults and the two in quarry are not yet acted on.
 - [typescript](bug-hunt-languages-2026-12/typescript.md) — faults in the support for TypeScript projects, from setup to landing, with the eighteen filed as bug notes, three in quarry, what was tried without a fault and what was not tried.
-  Outcome: open; `ts-scope-misses-package-names`, `ts-scope-misses-vitest-loaders`, `ts-scope-byte-order-mark`, `red-first-base-snapshot` and `ts-scope-stops-at-js-and-vue` are fixed; the other thirteen filed faults and the three in quarry are not yet acted on.
+  Outcome: open; `ts-scope-misses-package-names`, `ts-scope-misses-vitest-loaders`, `ts-scope-byte-order-mark`, `red-first-base-snapshot`, `ts-scope-stops-at-js-and-vue`, `red-first-workspace-packages`, `red-first-unhandled-rejection`, `ts-build-skips-references`, `vitest-only-hides-failure`, `vitest-no-test-file-yet`, `junit-failing-todo`, `move-splits-const-statement`, `ts-create-without-glyph` and `rewrite-drops-jsx-pragma` are fixed; the other four filed faults and the three in quarry are not yet acted on.
 
 ## burler — review rounds, lenses and fixers
 

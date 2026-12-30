@@ -26,6 +26,9 @@ It runs no compiler and no vitest, and reads no vitest configuration.
 - `vi.importActual(...)` and `vi.importMock(...)` count as imports.
   `import.meta.glob(...)` imports every file below the directory its pattern names before a wildcard.
 - A test file is one whose name ends in `.test` or `.spec` and a source extension.
+- A narrowed run takes only the files that a filter of the tier's `all_targets` matches,
+  and a tier left with none counts as one whose change selects no test.
+- A tier whose files would make the command too long for the system runs whole, naming the reason on stderr.
 
 A change runs whole, naming the reason on stderr, in cases such as:
 
@@ -180,19 +183,31 @@ or another file that is not test-side, inert, Markdown or another language's cod
 Every other changed file keeps the base's text.
 No type check judges the base.
 
-The worktree's `node_modules` is linked into the checkout.
-When there is none, the check first runs the build step in the worktree.
+The checkout gets a `node_modules` with a link to each package of the worktree's,
+at the worktree root, in each tier's `dir` and beside every tracked `package.json`.
+A package that is a link to a folder of the worktree, as npm makes for a workspace member,
+leads to the checkout's own folder, so a test that imports the member runs the base's code.
+When the worktree has no `node_modules`, the check first runs the build step in the worktree.
 It fails with exit 1 when a build fails or leaves no `node_modules`,
 or when the hub declares no build step, in which case it names the build to declare.
 
 A failed test case or suite of a changed file is red, and a changed file no test case ran is unjudged.
 A tier run with no readable JUnit file fails the check.
+A run that fails with no failed test, as for an unhandled rejection, may still show the bug:
+
+- It makes every changed file it ran red when a test case names each changed file under the tier's `dir`.
+- It judges none of them when it held a test file the change does not touch.
+- The run with every change in place follows this rule only for the files that the rule made red on the base.
+  It also takes the changed files that such a run on the base held without running a test of them.
 
 Bound:
 
 - A test file that fails to load may read unjudged, as when a new test imports a module only the fix adds.
 - A tier whose vitest root differs from its `dir`, through a config `root`, `test.projects` or a workspace file,
   reads unjudged.
+- A workspace member whose entry point is a file git ignores, such as one below `dist/`, has none in the checkout.
+  A test that imports it reads unjudged.
+- A third-party package that imports a workspace member gets the worktree's, so it runs the head's code.
 - The checkout lacks every file git ignores, such as a local settings file.
   A test file that is red on the base runs once more there with every change in place,
   and reads unjudged, not red, when it does not pass.

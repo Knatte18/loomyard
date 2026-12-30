@@ -85,7 +85,7 @@ var scopeKinds = map[langtable.ScopeKind]scopeKind{
 // importScopeKind returns the gate's code for a scope kind that narrows by import closure through derivations.
 // tests finds the test files of its language.
 func importScopeKind(derivations importDerivations, tests testPlaces) scopeKind {
-	shares := importShares(derivations)
+	shares := importShares(derivations, tests)
 	return scopeKind{derive: shares.derive, diffShare: shares.diff, tests: tests}
 }
 
@@ -128,7 +128,7 @@ func (s dirShares) derive(ctx context.Context, call scopeCall) (scope, error) {
 		if err != nil {
 			return scope{}, fmt.Errorf("gate test: cannot derive the %s of the cards: %w; way forward: re-run the same command", s.noun, err)
 		}
-		assignShare(shares, group, derived, call.request)
+		assignShare(call.cfg, call.root, shares, group, derived, call.request)
 	}
 	return scope{form: call.form, tiers: shares}, nil
 }

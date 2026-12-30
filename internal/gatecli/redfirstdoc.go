@@ -105,13 +105,19 @@
 // Each distinct one runs once in the worktree.
 // When some of those directories hold it, only tiers' own builds run.
 // Such a build is that of a tier with a changed test to run, whose `dir` and the worktree root both hold none.
-// Each tier that fits the kind runs once, with the checkout as its root.
+// Each tier that fits the kind and has a changed test to run runs once, with the checkout as its root.
+// The checkout's `.venv` is one link to the worktree's.
+// Its `node_modules` is a directory with a link per package.
+// There is one at the worktree root, in each tier's `dir` and beside every tracked `package.json`.
+// npm makes a package that is a workspace member a link to its folder in the worktree.
+// The checkout's link leads to its own folder instead.
 // The verdict reads each tier's JUnit file whatever its exit code.
 // The checkout's tiers run no shared build unless the row sets `red_first_shared_build`, as the dotnet row does.
 //
 // Under the python scoper the changed tests are the test functions the diff adds or changes in the changed test files.
 // A tier fits when it holds `{targets}` and sets `results: junit`.
 // Each test's node id fills `{targets}`: its file's absolute path in the checkout, then its classes and name.
+// A tier leaves out a test whose file lies in another tier's folder, as a narrowed run does.
 // A test is red when a failed or errored test case names it, or a collection error names its file.
 // Bound: an editable-mode package reads the worktree's sources unless `pythonpath` or a flat layout wins.
 //
@@ -124,8 +130,15 @@
 // Without a readable JUnit file, every test is unjudged.
 // A failed or errored test case of a changed file, or a test suite of it recording a failure or error, is red.
 // A changed file that no test case ran is unjudged.
+// A run that failed all the same, as for an unhandled rejection, may still show the bug.
+// It makes every changed file it ran red when a test case names each changed file under the tier's `dir`.
+// It judges none of them when it held a test file the change does not touch.
+// The run with every change follows this rule only for the files that the rule made red on the base.
+// It also takes the changed files that such a run on the base held without running a test of them.
 // Any other run is green.
 // Bound: a test file vitest records neither as a test case nor as a failing suite reads unjudged.
+// Bound: a workspace member whose entry point is a file git ignores, such as build output, is not there to import.
+// Bound: a third-party package that imports a workspace member gets the worktree's.
 //
 // The exit code is the contract:
 //   - 0 when a changed test failed on the base

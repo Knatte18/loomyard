@@ -88,9 +88,10 @@ func pytestRuns(target, file string) bool {
 	return impactset.UnderFolder(path.Clean(target), file)
 }
 
-// vitestRuns reports whether vitest, given the filter target, runs the test file: the file's path holds the filter.
+// vitestRuns reports whether vitest, given the filter target, runs the test file.
+// The file's path holds the filter, in any case of its letters.
 func vitestRuns(target, file string) bool {
-	return strings.Contains(file, target)
+	return strings.Contains(strings.ToLower(file), strings.ToLower(target))
 }
 
 // outermostDirs returns the directories of files, leaving out one that lies in another, in path order.

@@ -23,23 +23,25 @@ type importDerivations struct {
 }
 
 // importShares returns the shares of a scope kind that narrows through derivations.
-func importShares(derivations importDerivations) dirShares {
+// tests finds the test files of its language.
+func importShares(derivations importDerivations, tests testPlaces) dirShares {
 	return dirShares{
 		noun: "test files",
 		cards: func(ctx context.Context, cfg gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
 			derived, err := derivations.cards(ctx, root, dir, seeds, cfg.Language(), rules.Skips)
-			return importShare(dir, derived), err
+			return importShare(dir, derived, tests), err
 		},
 		diff: func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
 			derived, err := derivations.diff(ctx, root, dir, base, cfg.Language(), rules.Skips)
-			return importShare(dir, derived), err
+			return importShare(dir, derived, tests), err
 		},
 	}
 }
 
 // importShare returns the share of the tiers that run in dir, from an import-closure derivation.
 // A narrowed share holds dir as its one module, with the selected test files as its targets.
-func importShare(dir string, derived importimpact.Scope) derivedShare {
+// tests compares those files with a tier's targets.
+func importShare(dir string, derived importimpact.Scope, tests testPlaces) derivedShare {
 	switch {
 	case derived.Whole:
 		return derivedShare{share: tierScope{whole: true}, fallback: derived.Fallback}
@@ -48,5 +50,5 @@ func importShare(dir string, derived importimpact.Scope) derivedShare {
 	case len(derived.Files) == 0:
 		return derivedShare{}
 	}
-	return derivedShare{share: tierScope{modules: []moduleTargets{{dir: dir, targets: derived.Files}}}}
+	return derivedShare{share: tierScope{modules: []moduleTargets{{dir: dir, targets: derived.Files}}}, reaches: tests.reaches}
 }

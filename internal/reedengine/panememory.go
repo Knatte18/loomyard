@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -18,6 +19,10 @@ const defaultPaneMemoryMaxMiB = 8192
 // PaneScopeUnitPrefix starts the name of the scope a strand pane runs in;
 // the pane's shell pid and ".scope" end it.
 const PaneScopeUnitPrefix = "lym-pane-"
+
+// paneShellTimeout bounds the wait for a fresh pane's process to run the pane's shell.
+// It outlasts the second tmux gives the scope it starts for the pane.
+const paneShellTimeout = 5 * time.Second
 
 // paneMemoryMax returns cfg's pane memory cap in bytes, floored to the default for a zero or negative value.
 func paneMemoryMax(cfg Config) int64 {
@@ -52,6 +57,17 @@ func (e *Engine) capPaneMemoryLocked(paneID string, s *Strand) (int, error) {
 	}
 	logger.Info("reed: the pane runs in a memory-capped scope", "strand", s.GUID, "pane", paneID, "cgroup", cgroup, "bytes", limit)
 	return pid, nil
+}
+
+// capFreshPaneProcess moves pid, the process of a pane tmux has just made, into the scope unit capped at limit bytes.
+// It returns the scope's cgroup.
+func capFreshPaneProcess(pid int, unit string, limit int64) (cgroup string, err error) {
+	// A tmux built with systemd support moves the pane's process into a scope of its own before that process runs the shell.
+	// That move would take a process capped earlier back out of its cap.
+	if !proc.AwaitExec(pid, paneShellTimeout) {
+		logger.Warn("reed: the pane's shell has not started, so tmux may still move the pane out of its memory cap", "pid", pid, "scope", unit)
+	}
+	return proc.CapProcessMemory(pid, unit, limit)
 }
 
 // logUncappedPane logs that paneID, the fresh pane of s, runs with no memory cap, for the reason cause.

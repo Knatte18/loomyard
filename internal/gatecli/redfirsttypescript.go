@@ -21,6 +21,9 @@ import (
 // typescriptHubGuide is the repository doc that sets up a TypeScript hub.
 const typescriptHubGuide = "docs/languages/typescript-hub.md"
 
+// vitestUnhandledErrors is the name vitest's JUnit file gives the suite and the class of the errors no test caught.
+const vitestUnhandledErrors = "vitest unhandled errors"
+
 // runTypeScript runs the test files the diff adds or changes and the working tree still holds, in a checkout of the base.
 // A tier runs the files under its dir, relative to that dir, when its command takes `{targets}` and its counter is vitest.
 // A tier with none of them under its dir runs nothing.
@@ -52,6 +55,7 @@ func typescriptCheckoutLanguage(testSide func(row langtable.Row, rel string) boo
 	return checkoutLanguage{
 		testSide:      testSide,
 		packagesDir:   typescriptimpact.NodeModulesDirName,
+		manifest:      typescriptimpact.PackageJSONName,
 		packagesAbout: "npm package directory",
 		buildWayForward: func(key string) string {
 			return fmt.Sprintf("make %s install the lock, as %s gives it", key, typescriptHubGuide)
@@ -66,8 +70,8 @@ func typescriptCheckoutLanguage(testSide func(row langtable.Row, rel string) boo
 			return filesUnderTierDir(tier, files)
 		},
 		noCaseCause: "vitest recorded no test case, as when a changed test file fails to load on the base and vitest records no failing test suite for it",
-		judge: func(tier gateslot.Tier, _ int, results junitResults) checkoutVerdict {
-			return judgeTypeScriptRedFirst(tier, results, files)
+		judge: func(tier gateslot.Tier, exitCode int, results junitResults, byExit []string) checkoutVerdict {
+			return judgeTypeScriptRedFirst(tier, exitCode, results, files, byExit)
 		},
 		unranNote: ", as when a test file fails to load on the base and vitest records no test case of it, or every test of it is skipped",
 	}
@@ -92,35 +96,55 @@ func filesUnderTierDir(tier gateslot.Tier, files []string) []string {
 	return under
 }
 
-// judgeTypeScriptRedFirst judges one vitest tier's run of the changed test files from its JUnit file's results.
+// judgeTypeScriptRedFirst judges one vitest tier's run of the changed test files.
+// It reads the run's exit code and its JUnit file's results.
 // files are worktree-relative slash paths.
 // The results name a file relative to the tier's dir, which must be vitest's root.
 // A file is red when a failed or errored test case names it, or a test suite of it records a failure or an error.
 // With none red, a run whose test cases and failed suites name none of files ran none of them, and is unjudged.
 // Its cause names the tier's dir as vitest's root.
-// Any other run is green, whatever its exit code.
+// A run can fail with none red, as for a rejected promise no test caught.
+// byExit are the files such a failure may make red, and it counts only for a tier whose dir holds one of them.
+// One that counts leaves the run unjudged when it held another file than files.
+// When it held files alone and a test case names each of them under the tier's dir, those of byExit it ran are red.
+// That verdict has redByExit set, and lists in skippedBesideExit the files a test case names but none ran.
+// Any other run is green.
 // A red or green verdict lists the files a test case names that was not skipped.
-func judgeTypeScriptRedFirst(tier gateslot.Tier, results junitResults, files []string) checkoutVerdict {
+func judgeTypeScriptRedFirst(tier gateslot.Tier, exitCode int, results junitResults, files, byExit []string) checkoutVerdict {
 	dir := path.Clean(filepath.ToSlash(tier.Dir))
-	var red, ran []string
+	isOther := func(name string) bool {
+		return name != vitestUnhandledErrors && !slices.Contains(files, path.Join(dir, name))
+	}
+	heldOthers := slices.ContainsFunc(results.failedSuites, isOther) ||
+		slices.ContainsFunc(results.cases, func(testCase junitTestCase) bool { return isOther(testCase.Classname) })
+	var red, ran, skipped []string
 	matched := false
 	for _, file := range files {
 		failed := slices.ContainsFunc(results.failedSuites, func(suite string) bool { return path.Join(dir, suite) == file })
 		matched = matched || failed
+		hasCase := false
 		for _, testCase := range results.cases {
 			if path.Join(dir, testCase.Classname) != file {
 				continue
 			}
-			matched = true
+			hasCase = true
 			failed = failed || testCase.problem() != nil
 			if testCase.Skipped == nil && !slices.Contains(ran, file) {
 				ran = append(ran, file)
+			}
+		}
+		if hasCase {
+			matched = true
+			if !slices.Contains(ran, file) {
+				skipped = append(skipped, file)
 			}
 		}
 		if failed {
 			red = append(red, file)
 		}
 	}
+	exitCounts := exitCode != 0 && len(filesUnderTierDir(tier, byExit)) > 0
+	failedByExit := slices.DeleteFunc(slices.Clone(ran), func(file string) bool { return !slices.Contains(byExit, file) })
 	switch {
 	case len(red) > 0:
 		return checkoutVerdict{outcome: redFirstRed, red: red, ran: ran}
@@ -128,6 +152,10 @@ func judgeTypeScriptRedFirst(tier gateslot.Tier, results junitResults, files []s
 		return checkoutVerdict{outcome: redFirstUnjudged, noTestRan: true, cause: fmt.Sprintf(
 			"no test case names a changed test file once its file is read from the tier's dir %s; "+
 				"vitest names a test file from its root, so the tier's dir must be vitest's root", dir)}
+	case exitCounts && heldOthers:
+		return checkoutVerdict{outcome: redFirstUnjudged}
+	case exitCounts && len(failedByExit) > 0 && len(ran)+len(skipped) == len(filesUnderTierDir(tier, files)):
+		return checkoutVerdict{outcome: redFirstRed, red: failedByExit, ran: ran, redByExit: true, skippedBesideExit: skipped}
 	}
 	return checkoutVerdict{outcome: redFirstGreen, ran: ran}
 }

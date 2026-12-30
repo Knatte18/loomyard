@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="5" failures="0" errors="1" time="0.003713316">
+    <testsuite name="src/passing.test.ts" timestamp="2026-12-30T01:03:45.347Z" hostname="Neve" tests="3" failures="0" errors="0" skipped="1" time="0.003713316">
+        <testcase classname="src/passing.test.ts" name="halves &gt; halves an even number" time="0.001575757">
+        </testcase>
+        <testcase classname="src/passing.test.ts" name="halves &gt; is skipped" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="src/passing.test.ts" name="adds" time="0.000483595">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/skipped.test.ts" timestamp="2026-12-30T01:03:45.351Z" hostname="Neve" tests="1" failures="0" errors="0" skipped="1" time="0">
+        <testcase classname="src/skipped.test.ts" name="halves later" time="0">
+            <skipped/>
+        </testcase>
+    </testsuite>
+    <testsuite name="vitest unhandled errors" timestamp="2026-12-30T01:03:45.352Z" hostname="Neve" tests="1" failures="0" errors="1" skipped="0" time="0">
+        <testcase classname="vitest unhandled errors" name="Unhandled Rejection: write lost" time="0">
+            <error message="write lost" type="Error">
+Error: write lost
+ ❯ src/skipped.test.ts:3:21
+
+This error originated in &quot;src/skipped.test.ts&quot; test file. It doesn&apos;t mean the error was thrown inside the file itself, but while it was running.
+            </error>
+        </testcase>
+    </testsuite>
+</testsuites>

@@ -61,6 +61,11 @@ func IsZombie(pid int) bool {
 	return false
 }
 
+// AwaitExec reports true at once on Windows, where a process runs its own program from its start.
+func AwaitExec(pid int, timeout time.Duration) bool {
+	return true
+}
+
 // StartTime reports false on Windows, where no start time is readable.
 func StartTime(pid int) (string, bool) {
 	return "", false

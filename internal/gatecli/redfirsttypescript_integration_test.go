@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -42,8 +43,9 @@ type typescriptTierRuns struct {
 	fixture typescriptCallFixture
 	// recording is the file under testdata/junit every run writes unchanged; empty writes none.
 	recording string
-	// changeRecording takes the place of recording in the checkout that holds every change, where the run exits 0.
+	// changeRecording takes the place of recording in the checkout that holds every change, where the run exits changeExit.
 	changeRecording string
+	changeExit      int
 	// exit is the exit code of every run on the base.
 	exit int
 	// failsWithTheChange ends a run in the checkout that holds every change as one on the base ends.
@@ -54,6 +56,24 @@ type typescriptTierRuns struct {
 	tiers, changeTiers []int
 	// packagesUnder is the directory that holds the installed packages; empty for the worktree root.
 	packagesUnder string
+	// workspace says that the worktree holds the packages of an npm workspace, as linkTypescriptWorkspace makes them.
+	workspace bool
+}
+
+// typescriptNestedPackage is the worktree-relative file of a package installed below a workspace member no tier runs in.
+const typescriptNestedPackage = "packages/app/node_modules/ms/index.js"
+
+// linkTypescriptWorkspace gives the worktree root the links npm makes to the workspace member web and to its program.
+// It also installs a package below the member packages/app.
+func linkTypescriptWorkspace(t *testing.T, root string) {
+	t.Helper()
+	plankit.WriteTree(t, root, map[string]string{typescriptNestedPackage: "nested ms\n"})
+	if err := fslink.CreateDirLink(filepath.Join(root, "node_modules", "@hunt", "web"), filepath.Join(root, "web")); err != nil {
+		t.Fatal(err)
+	}
+	if err := fslink.CreateFileLink(filepath.Join(root, "node_modules", ".bin", "halve"), filepath.Join(root, "web", "src", "halve.ts")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // run records the tier the request asks for and returns the run's exit code.
@@ -76,6 +96,11 @@ func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testR
 		r.changeTiers = append(r.changeTiers, request.tiers[0])
 	} else {
 		r.tiers = append(r.tiers, request.tiers[0])
+	}
+	if r.workspace {
+		wantFiles["node_modules/@hunt/web/src/halve.ts"] = wantFiles["web/src/halve.ts"]
+		wantFiles["node_modules/.bin/halve"] = wantFiles["web/src/halve.ts"]
+		wantFiles[typescriptNestedPackage] = "nested ms\n"
 	}
 	passes := withTheChange && !r.failsWithTheChange
 	if !slices.Equal(request.targets, r.wantTargets) {
@@ -107,7 +132,7 @@ func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testR
 	}
 	_, _ = io.WriteString(out, "vitest ran\n")
 	if passes {
-		return 0
+		return r.changeExit
 	}
 	return r.exit
 }
@@ -174,6 +199,8 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 	failing := typescriptCallFixture{testFile: "failing.test.ts"}
 	broken := typescriptCallFixture{testFile: "broken.test.ts"}
 	passing := typescriptCallFixture{testFile: "passing.test.ts"}
+	unhandled := typescriptCallFixture{testFile: "unhandled.test.ts"}
+	besideSkipped := typescriptCallFixture{testFile: "passing.test.ts", skippedFile: "skipped.test.ts"}
 	const makesPackages = "mkdir -p node_modules && printf '{}\\n' > " + typescriptInstallMarker
 
 	rows := []struct {
@@ -192,11 +219,15 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 		// The key then holds a second tier, in the dir api, whose own build is secondBuild, empty for none.
 		packagesUnder string
 		secondBuild   string
+		// workspace adds the packages of an npm workspace to the worktree.
+		workspace bool
 		// recording is the file every tier run writes; empty writes none.
 		recording string
 		// changeRecording is the file every tier run with every change writes.
 		changeRecording string
 		tierExit        int
+		// changeExit is the exit code of every run with every change.
+		changeExit int
 		// failsWithTheChange makes the runs in the checkout that holds every change fail as those on the base.
 		failsWithTheChange bool
 		// wantTargets are the targets the tier run takes; nil takes the test file relative to web.
@@ -220,6 +251,33 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			name: "ATestFileThatFailsToLoadOnTheBaseExitsZero", fixture: broken, recording: "vitest-load-error.xml", tierExit: 1,
 			changeRecording: "vitest-load-error-fixed.xml",
 			wantRuns:        []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/broken.test.ts"]`},
+		},
+		{
+			name: "ATestFileWhoseRunFailsOnTheBaseForAnUnhandledRejectionExitsZero", fixture: unhandled, recording: "vitest-unhandled.xml", tierExit: 1,
+			changeRecording: "vitest-unhandled-fixed.xml",
+			wantRuns:        []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/unhandled.test.ts"]`},
+		},
+		{
+			name: "AConfirmingRunThatExitsOneStillProvesAFileRedByItsOwnCase", fixture: failing, recording: "vitest-failed.xml", tierExit: 1,
+			changeRecording: "vitest-failed-fixed.xml", changeExit: 1,
+			wantRuns: []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/failing.test.ts"]`},
+		},
+		{
+			name: "AConfirmingRunThatExitsOneProvesNoFileRedByTheExitCode", fixture: unhandled, recording: "vitest-unhandled.xml", tierExit: 1,
+			changeRecording: "vitest-unhandled-fixed.xml", changeExit: 1,
+			wantRuns: []int{0}, wantExit: gateslot.RedFirstUnjudgedExit,
+			wantContains: []string{"web/src/unhandled.test.ts failed on the base"},
+		},
+		{
+			name: "ARejectionASkippedFileLeavesWithTheChangeTooProvesNothing", fixture: besideSkipped, recording: "vitest-unhandled-skipped.xml",
+			tierExit: 1, failsWithTheChange: true, wantTargets: []string{"src/passing.test.ts", "src/skipped.test.ts"},
+			wantRuns: []int{0}, wantExit: gateslot.RedFirstUnjudgedExit,
+			wantContains: []string{"web/src/passing.test.ts failed on the base"},
+		},
+		{
+			name: "AWorkspacesPackagesLeadToTheCheckoutsOwnCode", fixture: failing, workspace: true, recording: "vitest-failed.xml", tierExit: 1,
+			changeRecording: "vitest-failed-fixed.xml",
+			wantRuns:        []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/failing.test.ts"]`},
 		},
 		{
 			name: "ATestFileThatPassesOnTheBaseExitsWithTheGreenCode", fixture: passing, recording: "vitest-passed.xml",
@@ -282,10 +340,11 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	prime := h.PrimeWorktree()
 	fabric := hubforge.OpenFabric(t, h)
-	for _, fixture := range []typescriptCallFixture{failing, broken, passing} {
+	for _, fixture := range []typescriptCallFixture{failing, broken, passing, unhandled, besideSkipped} {
 		plankit.WriteTree(t, prime, fixture.baseFiles())
 	}
-	gitkit.Git(t, prime, "add", "web")
+	plankit.WriteTree(t, prime, map[string]string{"packages/app/package.json": "{}\n"})
+	gitkit.Git(t, prime, "add", "web", "packages")
 	gitkit.Git(t, prime, "commit", "-q", "-m", "seed the typescript fixtures")
 	base := gitkit.RevParse(t, prime, "HEAD")
 
@@ -310,12 +369,15 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			if wantTargets == nil {
 				wantTargets = []string{"src/" + tt.fixture.testFile}
 			}
-			for _, installed := range []string{"node_modules", "web/node_modules", "api/node_modules", "package.json"} {
-				if err := os.RemoveAll(filepath.Join(prime, filepath.FromSlash(installed))); err != nil {
+			for _, leftover := range []string{"node_modules", "web/node_modules", "api/node_modules", "packages/app/node_modules", "package.json"} {
+				if err := os.RemoveAll(filepath.Join(prime, filepath.FromSlash(leftover))); err != nil {
 					t.Fatal(err)
 				}
 			}
 			plankit.WriteTree(t, prime, tt.fixture.headFiles(!tt.uninstalled))
+			if tt.workspace {
+				linkTypescriptWorkspace(t, prime)
+			}
 			tiers := []int{0}
 			if tt.packagesUnder != "" {
 				second := tier
@@ -330,8 +392,8 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			}
 
 			runs := &typescriptTierRuns{
-				t: t, fixture: tt.fixture, recording: tt.recording, changeRecording: tt.changeRecording, exit: tt.tierExit,
-				failsWithTheChange: tt.failsWithTheChange, wantTargets: wantTargets, packagesUnder: tt.packagesUnder,
+				t: t, fixture: tt.fixture, recording: tt.recording, changeRecording: tt.changeRecording, exit: tt.tierExit, changeExit: tt.changeExit,
+				failsWithTheChange: tt.failsWithTheChange, wantTargets: wantTargets, packagesUnder: tt.packagesUnder, workspace: tt.workspace,
 			}
 			call := checkoutRedFirstCall{
 				redFirstDiff: redFirstDiff{
@@ -351,7 +413,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 				t.Errorf("runTypeScript() tier runs mismatch (-want +got):\n%s", diff)
 			}
 			var wantChangeRuns []int
-			if tt.wantExit == 0 || tt.failsWithTheChange {
+			if tt.wantExit == 0 || tt.failsWithTheChange || tt.changeExit != 0 {
 				wantChangeRuns = tt.wantRuns
 			}
 			if diff := cmp.Diff(wantChangeRuns, runs.changeTiers); diff != "" {

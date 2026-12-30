@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="1" failures="0" errors="0" time="0.054474308">
+    <testsuite name="src/unhandled.test.ts" timestamp="2026-12-29T23:53:21.193Z" hostname="Neve" tests="1" failures="0" errors="0" skipped="0" time="0.054474308">
+        <testcase classname="src/unhandled.test.ts" name="halves while a write is lost" time="0.052854167">
+        </testcase>
+    </testsuite>
+</testsuites>

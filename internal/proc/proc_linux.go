@@ -39,6 +39,36 @@ func IsZombie(pid int) bool {
 	return ok && fields[0] == "Z"
 }
 
+// execPollInterval is the wait between two reads of the program a process runs.
+const execPollInterval = 5 * time.Millisecond
+
+// AwaitExec waits, for at most timeout, until the process identified by pid runs another program than its parent does.
+// A forked child runs its parent's program until it executes its own.
+// It reports false when the process still runs its parent's program at the timeout.
+// A process that has ended, or whose program cannot be read, counts as running its own.
+func AwaitExec(pid int, timeout time.Duration) bool {
+	for deadline := time.Now().Add(timeout); runsParentProgram(pid); time.Sleep(execPollInterval) {
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+	return true
+}
+
+// runsParentProgram reports whether the process identified by pid runs the same program as its parent.
+func runsParentProgram(pid int) bool {
+	parent, ok := ParentPID(pid)
+	if !ok {
+		return false
+	}
+	program, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe")
+	if err != nil {
+		return false
+	}
+	parentProgram, err := os.Readlink("/proc/" + strconv.Itoa(parent) + "/exe")
+	return err == nil && program == parentProgram
+}
+
 // StartTime returns the start time of the process identified by pid, in the form Claude's session registry uses.
 // It is in clock ticks since boot, stored as procStart.
 func StartTime(pid int) (string, bool) {

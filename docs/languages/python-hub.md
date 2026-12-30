@@ -25,6 +25,9 @@ A `lazy` import counts, as does a plugin added to `pytest_plugins` by a method s
 The names in the `__all__` of an `__init__.py` count as imports of the package's submodules.
 A test file is a `.py` file named `test_*.py` or `*_test.py`,
 and a `conftest.py` the change reaches selects every test file in and below its directory.
+A narrowed run takes only the files under one of the tier's `all_targets` paths,
+and a tier left with none counts as one whose change selects no test.
+A tier whose files would make the command too long for the system runs whole, naming the reason on stderr.
 A change runs whole, naming the reason on stderr, for:
 
 - a changed path neither inert nor a `.py` file, such as `pyproject.toml`, `uv.lock`, `pytest.ini` or a data file;
@@ -115,7 +118,10 @@ tiers:
 
 ## Red-first
 
-`lym gate red-first` runs the test functions the diff adds or changes, by node id, in a checkout of the merge base.
+`lym gate red-first` runs the test functions the diff adds or changes, by node id, in a checkout of the merge base,
+once per tier of the gate key.
+A tier leaves out a test in [another tier's folder](README.md#a-file-in-another-tiers-folder)
+when nothing in the tier's own folder names its file.
 A test function is one named `test*` at module level, in a class named `Test*`,
 or in a class with a base whose name ends in `TestCase`, such as `unittest.TestCase`.
 A fixture is none, and neither is a function in a class pytest skips for its constructor,

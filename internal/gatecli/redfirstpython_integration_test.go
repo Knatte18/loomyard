@@ -188,8 +188,10 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		name string
 		// tiers are the key's tiers.
 		// nil takes tier0 alone.
-		tiers   []int
-		fixture pythonCallFixture
+		tiers []int
+		// secondDir is the dir of tier1; empty takes the dir of the others.
+		secondDir string
+		fixture   pythonCallFixture
 		// noJUnitTier sets the key's tiers to write no JUnit file.
 		noJUnitTier bool
 		// exportFails makes the export name a commit the repository lacks.
@@ -292,6 +294,12 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			wantExit: 0, wantContains: []string{`"red_tests":["app/tests/test_failing.py::test_breaks"]`},
 		},
 		{
+			name: "ATierRunsNoTestOfAnotherTiersFolder", tiers: []int{0, 1}, secondDir: "lib", fixture: addsAdds,
+			recordings: map[int]string{0: "passed.xml", 1: "failed.xml"},
+			wantTests:  []string{"test_adds"}, wantRuns: []int{0},
+			wantExit: gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug"},
+		},
+		{
 			name: "ATierThatWritesNoJUnitFileInEitherRunKeepsWhatTheOtherProved", tiers: []int{0, 1}, fixture: addsBreaks,
 			recordings: map[int]string{0: "failed.xml"}, changeRecordings: map[int]string{0: "failed-fixed.xml"}, tierExit: 1,
 			wantTests: []string{"test_breaks"}, wantRuns: []int{0, 1},
@@ -329,7 +337,7 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		gitkit.Git(t, prime, "commit", "-q", "-m", "seed the python fixtures")
 		return gitkit.RevParse(t, prime, "HEAD")
 	}
-	plankit.WriteTree(t, prime, map[string]string{"app/.gitignore": "*.local\n", "app/settings.local": "local\n"})
+	plankit.WriteTree(t, prime, map[string]string{"app/.gitignore": "*.local\n", "app/settings.local": "local\n", "lib/libmod.py": "one = 1\n"})
 	// changesHolds has another base text of test_failing.py than addsBreaks, so it has a commit of its own.
 	changesHoldsBase := commitBase(changesHolds)
 	sharedBase := commitBase(addsBreaks, addsAdds, addsNeverCollected, addsParametrizedMethod, addsOtherModulesMethod)
@@ -354,6 +362,11 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			}
 			plankit.WriteTree(t, prime, tt.fixture.headFiles(!tt.buildsVenv))
 			cfg := pythonCallConfig(tiers, results)
+			if tt.secondDir != "" {
+				second := cfg.Tiers[tierName(1)]
+				second.Dir = tt.secondDir
+				cfg.Tiers[tierName(1)] = second
+			}
 			if tt.buildsVenv {
 				cfg.Build = gateslot.BuildStep{Command: "mkdir -p app/.venv && printf 'home = /usr/bin\\n' > app/.venv/pyvenv.cfg", Dir: ".", TimeoutMin: 1}
 			}

@@ -65,6 +65,8 @@
 // Every strand pane runs in a memory-capped scope of the systemd user manager.
 // So a runaway process it starts is killed inside that scope before the host runs out of memory.
 // The scope is named `lym-pane-<pid>.scope`, and the fresh pane's shell is in it before anything is typed there.
+// A tmux built with systemd support first moves a pane's process into a scope of its own,
+// so the shell joins the capped scope only once it runs, after that move.
 // The scope is capped at `reed.pane_memory_max_mib` with no swap.
 // A kill at the cap ends the process the kernel picks, and the pane lives on.
 // The scope is delegated, so a program in the pane may make child cgroups below it.

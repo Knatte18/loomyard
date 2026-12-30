@@ -84,6 +84,10 @@ func shareUnderTierFilter(number int, tier gateslot.Tier, request testRequest, s
 type derivedShare struct {
 	share    tierScope
 	fallback string
+	// reaches reports whether a whole run of tier, whose run directory is the absolute dir, runs file.
+	// file is one of the share's targets.
+	// It is nil when the targets are no test files.
+	reaches func(dir string, tier gateslot.Tier, file string) bool
 }
 
 // diffScopeByDir returns the scope of a call in the computed or --base form,
@@ -103,7 +107,7 @@ func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 				return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", baseGroup.Base, err)
 			}
 			printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", baseGroup.Base, tierNames(group.tiers)))
-			assignShare(shares, group, derived, request)
+			assignShare(cfg, root, shares, group, derived, request)
 		}
 	}
 	for _, number := range wholeTiers {
@@ -135,14 +139,16 @@ func groupByDir(cfg gateslot.Config, numbers []int) []dirGroup {
 	return groups
 }
 
-// assignShare gives every tier of group the share derived holds.
+// assignShare gives every tier of group what it runs of the share derived holds.
+// A tier keeps no test file a whole run of it leaves out, and runs whole when its command would grow too long.
 // On a fallback to whole, it prints the reason on request.stderr.
-func assignShare(shares map[int]tierScope, group dirGroup, derived derivedShare, request testRequest) {
+func assignShare(cfg gateslot.Config, root string, shares map[int]tierScope, group dirGroup, derived derivedShare, request testRequest) {
 	if derived.share.whole {
 		printLine(request.stderr, "gate test: the scope falls back to whole: "+derived.fallback)
 	}
 	for _, number := range group.tiers {
-		shares[number] = derived.share
+		tier, _ := cfg.Tier(number)
+		shares[number] = tierShareOf(root, number, tier, request, derived)
 	}
 }
 

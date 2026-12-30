@@ -11,7 +11,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
@@ -149,7 +148,7 @@ func NewOver(cfg Config, geom Geometry, scrub EnvScrub, outside Outside) *Engine
 		socketGonePoll:   processExitPoll,
 		build:            buildvcs.Running(),
 		paneAge:          PaneProcessAge,
-		capMemory:        proc.CapProcessMemory,
+		capMemory:        capFreshPaneProcess,
 		newGUID:          newGUID,
 		executablePath:   selfexec.LymBinary,
 	}
