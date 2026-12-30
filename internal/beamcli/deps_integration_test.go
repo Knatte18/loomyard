@@ -252,7 +252,7 @@ func TestHubLandDeps_Flow(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "record")
 		writeTextFile(t, source, "{}\n")
 		blob := gitkit.Git(t, worktree, "hash-object", "-w", source)
-		gitkit.Git(t, worktree, "update-index", "--add", "--cacheinfo", "100644,"+blob+",_lym/landing/beam-ready.json")
+		gitkit.Git(t, worktree, "update-index", "--add", "--cacheinfo", "100644,"+blob+",_lym/beam/beam-ready.json")
 		gitkit.Git(t, worktree, "commit", "-m", "beam: bookkeeping")
 
 		at := time.Date(2026, 3, 1, 9, 30, 0, 0, time.UTC)

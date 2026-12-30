@@ -30,6 +30,15 @@
 // The package never resolves cwd; the caller supplies the anchor path.
 // In a lym worktree that is lymcwd.Location.AnchorPath() and never WorktreePath().
 //
+// # Approval
+//
+// A plan's approval is a record beside the plan directory, at ApprovalPath, which holds a digest of the plan.
+// ParsePlan sets Plan.Approved only when the digest is that of the plan it read.
+// So any change of the overview or a card ends the approval, and the overview's `approved:` key has no effect.
+// RecordApproval approves the plan as it stands, and KeepApproval carries the approval over a change lym makes.
+// Approved reads the approval, and ApprovedOrFlagged also counts the flag CarryFlag would carry over.
+// RewriteRefs keeps it; InsertCard, RemoveCard and JoinParts do not, since they change what was reviewed.
+//
 // # Type model
 //
 // A Card carries one or more type labels.
@@ -83,7 +92,7 @@
 // # Reads beside ParsePlan
 //
 // OverviewWithoutCardIndex returns the overview's bytes with the Card Index section cut out.
-// IdentityText returns them without the frontmatter's `approved:` line, so an approval alone never counts as a change.
+// IdentityText returns them without the frontmatter's `approved:` line, so that line alone never counts as a change.
 // CardSeeds reads no disk.
 // Plan.IsTestFile reports whether a repository-relative path is a test file of the plan's language row.
 // A row with no test-file pattern, `none` included, and a language that names no row read every path as a test file.

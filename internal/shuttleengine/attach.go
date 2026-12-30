@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -381,12 +382,22 @@ func collectAttachCandidates(root string, outputFiles []string) ([]attachCandida
 			// An unreadable or truncated run.json mid-scan must not abort the scan for every other candidate.
 			continue
 		}
-		if !outputFilesSetEqual(rs.OutputFiles, outputFiles) {
+		if !recordsOutputFiles(rs, outputFiles) {
 			continue
 		}
 		candidates = append(candidates, attachCandidate{runDir: runDir, dirMtime: info.ModTime(), state: rs})
 	}
 	return candidates, nil
+}
+
+// recordsOutputFiles reports whether the run rs records was started for the set of files outputFiles.
+// A run that an earlier build started records the places it kept those files in, and matches all the same.
+func recordsOutputFiles(rs RunState, outputFiles []string) bool {
+	recorded := make([]string, len(rs.OutputFiles))
+	for i, file := range rs.OutputFiles {
+		recorded[i] = agentdirs.Place(file)
+	}
+	return outputFilesSetEqual(recorded, outputFiles)
 }
 
 // outputFilesSetEqual reports whether a and b name the same set of files, order-insensitive and

@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -29,20 +30,16 @@ func layOutRoundOne(t *testing.T, runDir string, brokenRecord bool) {
 		t.Fatalf("MkdirAll(%s) = %v; want nil", runDir, err)
 	}
 	files := map[string]string{
-		"round-1-review.md": "---\nverdict: BLOCKING\nfindings:\n" +
+		"round-1/reviewer/round-1-review.md": "---\nverdict: BLOCKING\nfindings:\n" +
 			"  - id: F1\n    severity: BLOCKING\n    class: design\n    location: a.go:1\n    summary: s1\n    fix: f1\n---\n",
-		"round-1-fixer-report.md": "---\nspawned: false\ndispositions: []\n---\nnothing fixed\n",
+		"round-1/fixer/round-1-fixer-report.md": "---\nspawned: false\ndispositions: []\n---\nnothing fixed\n",
 	}
 	if !brokenRecord {
 		files["round-1-snapshot.json"] = `{"fix_scope":"overlay","target_paths":["a.go"],"decisions_routed":false}`
 	} else if err := os.Mkdir(filepath.Join(runDir, "round-1-snapshot.json"), 0o755); err != nil {
 		t.Fatalf("Mkdir(snapshot record) = %v; want nil", err)
 	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s) = %v; want nil", name, err)
-		}
-	}
+	filekit.WriteTree(t, runDir, files)
 }
 
 func TestValidateReviewVerb_RoundChecks(t *testing.T) {
@@ -67,7 +64,7 @@ func TestValidateReviewVerb_RoundChecks(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// runDir is where round 2's review is written; round 1 is laid out beside it unless bare.
+		// runDir is the directory round 2's review is written under; round 1 is laid out in it unless bare.
 		runDir       string
 		bare         bool
 		brokenRecord bool
@@ -95,10 +92,8 @@ func TestValidateReviewVerb_RoundChecks(t *testing.T) {
 			t.Parallel()
 			if !tt.bare {
 				layOutRoundOne(t, tt.runDir, tt.brokenRecord)
-			} else if err := os.MkdirAll(tt.runDir, 0o755); err != nil {
-				t.Fatalf("MkdirAll(%s) = %v; want nil", tt.runDir, err)
 			}
-			review := filepath.Join(tt.runDir, "round-2-review.md")
+			review := filepath.Join(tt.runDir, "round-2", "reviewer", "round-2-review.md")
 			content := "---\nverdict: APPROVED\n---\nnothing found\n"
 			if tt.offChangesReview {
 				content = "---\nverdict: BLOCKING\nfindings:\n" +
@@ -108,9 +103,7 @@ func TestValidateReviewVerb_RoundChecks(t *testing.T) {
 					t.Fatalf("WriteFile(changes file) = %v; want nil", err)
 				}
 			}
-			if err := os.WriteFile(review, []byte(content), 0o644); err != nil {
-				t.Fatalf("WriteFile(%s) = %v; want nil", review, err)
-			}
+			filekit.Write(t, review, content)
 			cwd := tt.cwd
 			if cwd == "" {
 				cwd = worktree

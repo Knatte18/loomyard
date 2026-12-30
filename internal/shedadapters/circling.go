@@ -17,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/fsx"
 )
@@ -61,7 +62,7 @@ type circlingDecisionHeader struct {
 // LatestRound returns the run directory's latest round, 0 when it holds none.
 // The latest round is the one a circling decision answers.
 func LatestRound(runDir string) (int, error) {
-	return ResolveRound(runDir, func(n int) string { return filepath.Base(roundReviewPath(runDir, n)) })
+	return ResolveRound(runDir, roundReviewPath)
 }
 
 // RecordCirclingDecision records d, the parent's decision, as pending for the run directory's latest round.
@@ -158,7 +159,7 @@ func checkInScope(runDir string, round int, cause EscalationCause, ids []string)
 			return fmt.Errorf("%w: round %d's escalation cause is %s", ErrInScopeCause, round, cause)
 		}
 	}
-	raw, err := os.ReadFile(roundReviewPath(runDir, round))
+	raw, err := os.ReadFile(agentdirs.Find(roundReviewPath(runDir, round)))
 	if err != nil {
 		return fmt.Errorf("shedadapters: read round %d's review: %w", round, err)
 	}
@@ -271,7 +272,7 @@ func WithdrawCirclingDecision(runDir string, now func() time.Time) error {
 // PendingCirclingDecision reports whether the run directory's latest round carries an unsettled circling decision file.
 // A run directory with no round has no pending decision.
 func PendingCirclingDecision(runDir string) (bool, error) {
-	round, err := ResolveRound(runDir, func(n int) string { return filepath.Base(roundReviewPath(runDir, n)) })
+	round, err := LatestRound(runDir)
 	if err != nil {
 		return false, err
 	}
@@ -326,7 +327,7 @@ func DecidedEscalation(runDir string) (bool, error) {
 
 // pendingEscalation reads the pending escalation of runDir's latest round, returning its round, cause and brief path.
 func pendingEscalation(runDir string) (round int, cause EscalationCause, briefPath string, pending bool, err error) {
-	round, err = ResolveRound(runDir, func(n int) string { return filepath.Base(roundReviewPath(runDir, n)) })
+	round, err = LatestRound(runDir)
 	if err != nil || round == 0 {
 		return 0, "", "", false, err
 	}

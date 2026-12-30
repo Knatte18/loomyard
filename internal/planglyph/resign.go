@@ -359,7 +359,7 @@ func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot 
 				Check: "resign-not-done",
 				Card:  n.card,
 				Detail: fmt.Sprintf(
-					"re-sign arrow %q -> %q mints %q, which answered %q in the tree; make the edit match the arrow's head, or correct the head on card %s to the signature the card wrote and re-step the row%s",
+					"re-sign arrow %q -> %q mints %q, which answered %q in the tree; make the edit match the arrow's head, or have plan review correct the head on card %s to the signature the card wrote, then re-step the row%s",
 					n.target.String(), n.head, n.id, string(answer.Status), number, unseenDeclarationNote(answer.Incomplete)),
 				Severity: SeverityBlocking,
 				Ref:      n.target.String(),

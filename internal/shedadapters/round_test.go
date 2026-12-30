@@ -61,14 +61,14 @@ func TestRoundPathHelpers_PinExactFilenameSpellings(t *testing.T) {
 		fn   func(runDir string, round int) string
 		want string
 	}{
-		{name: "verdictPath", fn: verdictPath, want: "round-5-bouncer-verdict.md"},
-		{name: "ledgerPath", fn: ledgerPath, want: "round-5-bouncer-ledger.md"},
-		{name: "FocusPath", fn: FocusPath, want: "round-5-focus.md"},
+		{name: "verdictPath", fn: verdictPath, want: "round-5/judge/round-5-bouncer-verdict.md"},
+		{name: "ledgerPath", fn: ledgerPath, want: "round-5/judge/round-5-bouncer-ledger.md"},
+		{name: "FocusPath", fn: FocusPath, want: "round-5/focus/round-5-focus.md"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := tt.fn("/run", 5)
-			want := filepath.Join("/run", tt.want)
+			want := filepath.Join("/run", filepath.FromSlash(tt.want))
 			if got != want {
 				t.Errorf("%s(%q, 5) = %q; want %q", tt.name, "/run", got, want)
 			}
@@ -103,6 +103,11 @@ func TestReviewRounds(t *testing.T) {
 			name:  "an earlier escalation still lands in EscalatedRounds",
 			names: []string{"round-1-review.md", "round-1-escalation.md", "round-2-review.md"},
 			want:  RoundSummary{Rounds: 2, Outcome: RoundOutcomeAccepted, EscalatedRounds: []int{1}},
+		},
+		{
+			name:  "files in their round and role folders are read by base name",
+			names: []string{"round-1/reviewer/round-1-review.md", "round-2/reviewer/round-2-review.md", "round-2-escalation.md"},
+			want:  RoundSummary{Rounds: 2, Outcome: RoundOutcomeEscalated, EscalatedRounds: []int{2}},
 		},
 		{name: "empty list", want: RoundSummary{}},
 		{

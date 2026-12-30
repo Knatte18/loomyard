@@ -17,12 +17,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
-// verifyGateReportFileName is the verify-failure record's file name inside the reports dir.
-const verifyGateReportFileName = "verify-gate.yaml"
+// VerifyGateReportFileName is the verify-failure record's file name inside the run directory.
+const VerifyGateReportFileName = "verify-gate.yaml"
 
-// VerifyGateReportPath returns the verify-failure record's path inside reportsDir.
-func VerifyGateReportPath(reportsDir string) string {
-	return filepath.Join(reportsDir, verifyGateReportFileName)
+// VerifyGateReportPath returns the verify-failure record's path inside the run directory runDir.
+// It is lym's own record, so it lies outside the directory of the reports agents write.
+func VerifyGateReportPath(runDir string) string {
+	return filepath.Join(runDir, VerifyGateReportFileName)
 }
 
 // VerifyGateReport is the plan-level verify's record of its latest failed evaluation.

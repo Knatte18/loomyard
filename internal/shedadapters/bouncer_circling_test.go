@@ -55,8 +55,8 @@ func TestBouncer_Circling_AcceptCallsCarryOverBeforeSettling(t *testing.T) {
 		Segment:         "Plan-Review",
 		Round:           2,
 		Closing:         discussionparser.CarryOverAccepted,
-		ReviewPath:      "run/round-2-review.md",
-		FixerReportPath: "run/round-2-fixer-report.md",
+		ReviewPath:      "run/round-2/reviewer/round-2-review.md",
+		FixerReportPath: "run/round-2/fixer/round-2-fixer-report.md",
 		Findings: []discussionparser.CarryOverFinding{
 			{Key: "alpha", Class: "design", Severity: "MEDIUM", Rounds: []int{1, 2}},
 			{Key: "beta", Class: "design", Severity: "BLOCKING", Rounds: []int{2}},

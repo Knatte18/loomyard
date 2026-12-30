@@ -33,10 +33,7 @@ func TestBouncer_SeedCall_HappyPath(t *testing.T) {
 	}
 	shuttle.DuringRun = func() {
 		path := shuttle.GotSpec.OutputFiles[0]
-		content := "---\nround: 1\nexclude_lenses: []\nfocus: [\"check the thing\"]\n---\n"
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-		}
+		writeRoundFileWith(t, path, "---\nround: 1\nexclude_lenses: []\nfocus: [\"check the thing\"]\n---\n")
 	}
 	fx := newBouncerFixture(t, withShuttle(shuttle), withSpecsMarker(specsDir))
 	fx.Config.ParentName = "hub:parent"
@@ -186,10 +183,7 @@ func TestBouncer_SeedSideHarvest_SurvivesALateFailure(t *testing.T) {
 			written := "---\nround: 1\nexclude_lenses: []\nfocus: [\"real targeting\"]\n---\nrationale\n"
 			shuttle := &shedfake.Shuttle{Result: tt.result, Err: tt.err}
 			shuttle.DuringRun = func() {
-				path := shuttle.GotSpec.OutputFiles[0]
-				if err := os.WriteFile(path, []byte(written), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-				}
+				writeRoundFileWith(t, shuttle.GotSpec.OutputFiles[0], written)
 			}
 			b, cfg := newBouncerFixture(t, withShuttle(shuttle)).Build()
 
@@ -221,9 +215,7 @@ func TestBouncer_ReBounceDegradesOnAnUndeterminableProbe(t *testing.T) {
 	b, cfg := fx.Build()
 
 	seeded := "---\nround: 1\nexclude_lenses: []\nfocus: [\"already seeded\"]\n---\n"
-	if err := os.WriteFile(FocusPath(cfg.RunDir, 1), []byte(seeded), 0o644); err != nil {
-		t.Fatalf("WriteFile(...) = %v; want nil", err)
-	}
+	writeRoundFileWith(t, FocusPath(cfg.RunDir, 1), seeded)
 
 	ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
 	if ptr.Path != "" || ptr.Reason == "" {

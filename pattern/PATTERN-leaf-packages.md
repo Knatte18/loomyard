@@ -60,6 +60,9 @@ No import-set test covers these, so the set is here.
 
 - `internal/actionconfig`: standard library, `configengine` and `yamlengine`.
   It holds settings only and never runs a script, since the board checks the script names in its `action.yaml`.
+- `internal/agentdirs`: standard library, `lazyregexp`, `lock`, `lymdirs` and `state`.
+  It names folders an agent writes in apart from lym's files, and Weaver's reports folder,
+  so an engine asks it for one of those and spells none.
 - `internal/loomcore`: standard library only; does no I/O.
 - `internal/gatecore`: standard library only; does no I/O.
 - `internal/markdownquote`: standard library only; does no I/O.

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -173,6 +175,9 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		if err := os.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: remove the stop marker %s: %w", p.name, marker, err)
 		}
+		if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: make the folder of the stop marker %s: %w", p.name, marker, err)
+		}
 	}
 
 	latest, found, err := p.deps.LatestOutcome()
@@ -192,6 +197,12 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return outcome, pointer, err
 	}
 
+	// A writer that an earlier build started leaves its markers where that build told it to.
+	for _, marker := range []string{p.deps.StopMarkerPath, p.deps.ConditionStopMarkerPath} {
+		if err := agentdirs.Adopt(marker); err != nil {
+			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: %w", p.name, err)
+		}
+	}
 	stopped, err := fileExists(p.deps.StopMarkerPath)
 	if err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: read the stop marker: %w", p.name, err)

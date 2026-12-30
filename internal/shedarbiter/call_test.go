@@ -396,13 +396,14 @@ func (f *callFixture) priorAttempt(number int, deadlineIn time.Duration) sheddri
 	return attempt
 }
 
-// writeVerdictFile writes text as the verdict file of the attempt directory dir, creating dir when it is missing.
+// writeVerdictFile writes text as the verdict file of the attempt directory dir, creating its folder when it is missing.
 func writeVerdictFile(t *testing.T, dir, text string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	path := sheddriver.AttemptVerdictPath(dir)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sheddriver.AttemptVerdictPath(dir), []byte(text), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

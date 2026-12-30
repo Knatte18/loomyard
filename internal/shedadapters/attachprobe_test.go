@@ -39,16 +39,14 @@ func TestBouncer_JudgeCall_AttachesToLiveJudgeInsteadOfRespawning(t *testing.T) 
 	// The attached judge writes its verdict and ledger while Call waits on it; `DuringAttach` stands in for that.
 	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
 	attach.DuringAttach = func() {
-		_ = os.WriteFile(verdictPath(cfg.RunDir, 1), []byte(bouncerVerdictContent("CONVERGED")), 0o644)
-		_ = os.WriteFile(ledgerPath(cfg.RunDir, 1), []byte(bouncerLedgerContent(1)), 0o644)
+		writeAgentOutput(verdictPath(cfg.RunDir, 1), bouncerVerdictContent("CONVERGED"))
+		writeAgentOutput(ledgerPath(cfg.RunDir, 1), bouncerLedgerContent(1))
 	}
 	// The round's report is a file the archive step would not touch.
 	// The focus file for round 2 is one it would.
 	// Pre-writing that focus file proves the archive did not run on the attach branch.
 	staleNextFocus := FocusPath(cfg.RunDir, 2)
-	if err := os.WriteFile(staleNextFocus, []byte("---\nround: 2\nexclude_lenses: []\nfocus: []\n---\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(stale next focus) = %v; want nil", err)
-	}
+	writeRoundFileWith(t, staleNextFocus, "---\nround: 2\nexclude_lenses: []\nfocus: []\n---\n")
 
 	ptr := shedfake.RequireOutcome(t, b, shedengine.Done)
 	if want := ledgerPath(cfg.RunDir, 1); ptr.Path != want {
@@ -60,7 +58,7 @@ func TestBouncer_JudgeCall_AttachesToLiveJudgeInsteadOfRespawning(t *testing.T) 
 	if attach.Called {
 		t.Error("Run was called; want a live judge attached to, never respawned over")
 	}
-	if n := stampedSiblingCount(t, cfg.RunDir, filepath.Base(staleNextFocus)); n != 0 {
+	if n := stampedSiblingCount(t, filepath.Dir(staleNextFocus), filepath.Base(staleNextFocus)); n != 0 {
 		t.Errorf("stamped archive siblings of %s = %d; want 0 -- the attach branch must not archive the judge's declared outputs out from under the live agent", filepath.Base(staleNextFocus), n)
 	}
 }
@@ -110,7 +108,7 @@ func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *
 			// and a replay would have synthesized two empty lists over this path before it ever landed.
 			realFocus := "---\nround: 2\nexclude_lenses: []\nfocus: [\"the finding the judge actually targeted\"]\n---\n"
 			attach.DuringAttach = func() {
-				_ = os.WriteFile(FocusPath(cfg.RunDir, 2), []byte(realFocus), 0o644)
+				writeAgentOutput(FocusPath(cfg.RunDir, 2), realFocus)
 			}
 
 			ptr := shedfake.RequireOutcome(t, b, tt.wantOutcome)
@@ -136,7 +134,7 @@ func TestBouncer_EntryProbe_AttachedJudgeSettlesInsteadOfClearingOrReplaying(t *
 			if string(got) != realFocus {
 				t.Errorf("round-2-focus.md = %q; want the live judge's own targeting %q -- a synthetic file written over it drops the judge's targeting for the next round", got, realFocus)
 			}
-			if n := stampedSiblingCount(t, cfg.RunDir, filepath.Base(FocusPath(cfg.RunDir, 2))); n != 0 {
+			if n := stampedSiblingCount(t, filepath.Dir(FocusPath(cfg.RunDir, 2)), filepath.Base(FocusPath(cfg.RunDir, 2))); n != 0 {
 				t.Errorf("stamped archive siblings = %d; want 0 -- the attached branch must not archive the live judge's own output", n)
 			}
 			assertNoArchivedRunDirSibling(t, cfg.RunDir)
@@ -189,9 +187,7 @@ func TestBouncer_SeedCall_ProbesForALiveSeed(t *testing.T) {
 			// A parseable round-1 focus file would make Call take its re-bounce branch instead of seeding,
 			// so the in-progress file here is unparseable, the way a half-written focus file is.
 			focus := FocusPath(cfg.RunDir, 1)
-			if err := os.WriteFile(focus, []byte("---\nround: 1\n"), 0o644); err != nil {
-				t.Fatalf("WriteFile(partial focus) = %v; want nil", err)
-			}
+			writeRoundFileWith(t, focus, "---\nround: 1\n")
 
 			ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
 			if !reflect.DeepEqual(ptr, shedengine.OutputPointer{}) {
@@ -203,7 +199,7 @@ func TestBouncer_SeedCall_ProbesForALiveSeed(t *testing.T) {
 			if attach.Called == tt.attachFound {
 				t.Errorf("Run called = %v; want %v -- a live seed is attached to, a not-found probe falls through to the spawn", attach.Called, !tt.attachFound)
 			}
-			if n := stampedSiblingCount(t, cfg.RunDir, filepath.Base(focus)); !tt.attachFound && n != 1 {
+			if n := stampedSiblingCount(t, filepath.Dir(focus), filepath.Base(focus)); !tt.attachFound && n != 1 {
 				t.Errorf("stamped archive siblings = %d; want 1 -- the respawn branch still archives the stale focus file", n)
 			}
 		})

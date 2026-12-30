@@ -70,22 +70,20 @@ func TestParsePlan_Overview(t *testing.T) {
 		summary string
 	}
 	tests := []struct {
-		name         string
-		overview     string
-		cards        map[string]string
-		wantFormat   int
-		wantApproved bool
-		wantFraming  string
-		wantCards    []wantCard
+		name        string
+		overview    string
+		cards       map[string]string
+		wantFormat  int
+		wantFraming string
+		wantCards   []wantCard
 	}{
 		{
-			name:         "complete overview",
-			overview:     minimalOverview,
-			cards:        map[string]string{"01-only.md": minimalCardFile(1, "only", "a.go")},
-			wantFormat:   5,
-			wantApproved: true,
-			wantFraming:  "Framing paragraph.",
-			wantCards:    []wantCard{{1, "only", "the only card"}},
+			name:        "complete overview",
+			overview:    minimalOverview,
+			cards:       map[string]string{"01-only.md": minimalCardFile(1, "only", "a.go")},
+			wantFormat:  5,
+			wantFraming: "Framing paragraph.",
+			wantCards:   []wantCard{{1, "only", "the only card"}},
 		},
 		{
 			name: "ASCII dash separators",
@@ -96,18 +94,17 @@ func TestParsePlan_Overview(t *testing.T) {
 				"01-single-dash.md": minimalCardFile(1, "single-dash", "a.go"),
 				"02-double-dash.md": minimalCardFile(2, "double-dash", "b.go"),
 			},
-			wantFormat:   5,
-			wantApproved: true,
-			wantFraming:  "Framing paragraph.",
+			wantFormat:  5,
+			wantFraming: "Framing paragraph.",
 			wantCards: []wantCard{
 				{1, "single-dash", "intent using a single ASCII hyphen"},
 				{2, "double-dash", "intent using a double ASCII hyphen"},
 			},
 		},
-		// A missing format: or approved: key is not a ParsePlan failure, so the plan parses with the zero value:
-		// format-unrecognized and plan-unapproved are Validate's checks, not the parser's.
+		// A missing format: key is not a ParsePlan failure, so the plan parses with the zero value:
+		// format-unrecognized is Validate's check, not the parser's.
 		{
-			name:        "absent format and approved parse as zero values",
+			name:        "an absent format parses as the zero value",
 			overview:    "---\n{}\n---\n\n# Plan\n\nFraming.\n\n## Card Index\n\n1 — only — the only card\n",
 			cards:       map[string]string{"01-only.md": minimalCardFile(1, "only", "a.go")},
 			wantFraming: "Framing.",
@@ -117,11 +114,10 @@ func TestParsePlan_Overview(t *testing.T) {
 			name: "headings in a code block of the framing are text",
 			overview: "---\nformat: 5\napproved: true\n---\n\n# Plan\n\nFraming.\n\n```\n# Title\n## Card Index\n\n9 — example — no card\n```\n\n" +
 				"## Card Index\n\n1 — only — the only card\n",
-			cards:        map[string]string{"01-only.md": minimalCardFile(1, "only", "a.go")},
-			wantFormat:   5,
-			wantApproved: true,
-			wantFraming:  "Framing.\n\n```\n# Title\n## Card Index\n\n9 — example — no card\n```",
-			wantCards:    []wantCard{{1, "only", "the only card"}},
+			cards:       map[string]string{"01-only.md": minimalCardFile(1, "only", "a.go")},
+			wantFormat:  5,
+			wantFraming: "Framing.\n\n```\n# Title\n## Card Index\n\n9 — example — no card\n```",
+			wantCards:   []wantCard{{1, "only", "the only card"}},
 		},
 	}
 
@@ -146,8 +142,8 @@ func TestParsePlan_Overview(t *testing.T) {
 			if plan.Format != tt.wantFormat {
 				t.Errorf("plan.Format = %d; want %d", plan.Format, tt.wantFormat)
 			}
-			if plan.Approved != tt.wantApproved {
-				t.Errorf("plan.Approved = %v; want %v", plan.Approved, tt.wantApproved)
+			if plan.Approved {
+				t.Error("plan.Approved = true with no approval record; want false whatever the frontmatter says")
 			}
 			if plan.Root != "" {
 				t.Errorf("plan.Root = %q; want empty (no root: key)", plan.Root)
@@ -940,8 +936,8 @@ func TestParsePlan_GoldenFixture(t *testing.T) {
 	if plan.Format != 5 {
 		t.Errorf("plan.Format = %d; want 5", plan.Format)
 	}
-	if !plan.Approved {
-		t.Errorf("plan.Approved = false; want true")
+	if plan.Approved {
+		t.Errorf("plan.Approved = true; want false, since the fixture has the flag and no approval record")
 	}
 	if plan.Root != "internal/boardcli" {
 		t.Errorf("plan.Root = %q; want %q", plan.Root, "internal/boardcli")

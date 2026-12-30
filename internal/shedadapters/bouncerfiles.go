@@ -6,9 +6,11 @@ package shedadapters
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"gopkg.in/yaml.v3"
@@ -243,7 +245,7 @@ func renderLedger(ledger ledgerFile) ([]byte, error) {
 
 // readLedger reads and parses round's ledger file inside runDir.
 func readLedger(runDir string, round int) (ledgerFile, error) {
-	raw, err := os.ReadFile(ledgerPath(runDir, round))
+	raw, err := os.ReadFile(agentdirs.Find(ledgerPath(runDir, round)))
 	if err != nil {
 		return ledgerFile{}, fmt.Errorf("shedadapters: read ledger of round %d: %w", round, err)
 	}
@@ -359,11 +361,14 @@ func renderFocus(f focusFile) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// writeFocus writes f to path as a bouncer focus file, at mode 0o644.
+// writeFocus writes f to path as a bouncer focus file, at mode 0o644, and creates its folder when that is missing.
 func writeFocus(path string, f focusFile) error {
 	content, err := renderFocus(f)
 	if err != nil {
 		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("bouncer: create the folder of focus file %s: %w", path, err)
 	}
 	if err := fsx.AtomicWriteInExistingDir(path, content, 0o644); err != nil {
 		return fmt.Errorf("bouncer: write focus file %s: %w", path, err)

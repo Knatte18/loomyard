@@ -3025,7 +3025,7 @@ func (r *brokenRunRecordReed) PasteSubmit(guid, text string, submit bool) error 
 	if !strings.HasPrefix(text, "LOAD:") {
 		return nil
 	}
-	record := filepath.Join(filepath.Dir(r.EventsPath()), runStateFileName)
+	record := filepath.Join(filepath.Dir(filepath.Dir(r.EventsPath())), runStateFileName)
 	if err := os.Remove(record); err != nil {
 		return err
 	}

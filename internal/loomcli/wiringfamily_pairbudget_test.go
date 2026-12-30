@@ -232,7 +232,7 @@ func wiringRiskBudgetReachesEveryReader(t *testing.T, hub *hubforge.Hub, locatio
 	}
 	runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
 	for round := 1; round <= 4; round++ {
-		filekit.Write(t, filepath.Join(runDir, fmt.Sprintf("round-%d-review.md", round)), "review\n")
+		filekit.Write(t, filepath.Join(runDir, fmt.Sprintf("round-%d", round), "reviewer", fmt.Sprintf("round-%d-review.md", round)), "review\n")
 	}
 	filekit.Write(t, filepath.Join(runDir, "round-4-escalation.md"), "---\nround: 4\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
 

@@ -244,12 +244,8 @@ func TestBouncer_CarriedFindingDeferredAgain(t *testing.T) {
 			}
 			h := newStalemateHarness(t, 0, earlier, "T1", "T1", "CONTINUE", ledger, tt.tweak)
 			review := carriedReviewContent(tt.secondSeverity, tt.carries)
-			if err := os.WriteFile(roundReviewPath(h.cfg.RunDir, 2), []byte(review), 0o644); err != nil {
-				t.Fatalf("WriteFile(review round 2) = %v; want nil", err)
-			}
-			if err := os.WriteFile(roundFixerReportPath(h.cfg.RunDir, 2), []byte(deferringFixerReport), 0o644); err != nil {
-				t.Fatalf("WriteFile(fixer-report round 2) = %v; want nil", err)
-			}
+			writeRoundFileWith(t, roundReviewPath(h.cfg.RunDir, 2), review)
+			writeRoundFileWith(t, roundFixerReportPath(h.cfg.RunDir, 2), deferringFixerReport)
 
 			shedfake.RequireOutcome(t, h.b, tt.want)
 

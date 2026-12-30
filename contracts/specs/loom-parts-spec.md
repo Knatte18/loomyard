@@ -151,7 +151,7 @@ Outside a table, a card id with no `card` word before it that names no card of i
 stays as written and is not listed.
 It removes every top-level card file and `00-overview.md` of the plan directory, leaving subdirectories in place.
 It then writes the joined cards, and writes `00-overview.md` last.
-The overview carries `approved: false`, the parts' shared `root:` and `language:`, and a framing paragraph naming the parts for the chair to rewrite.
+The overview carries the parts' shared `root:` and `language:`, and a framing paragraph naming the parts for the chair to rewrite.
 It also carries the Card Index, each part's `## Shared Decisions` body under `### Part <name>`,
 and the canonical `## Rename mechanic` when any part has one.
 

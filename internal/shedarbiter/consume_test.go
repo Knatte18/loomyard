@@ -43,7 +43,7 @@ func TestConsumeAttempt(t *testing.T) {
 	}
 
 	err := ConsumeAttempt(attemptDir, request)
-	for _, want := range []string{"the arbiter call left no envelope", "way forward: report the stop to the run's parent", filepath.Join(attemptDir, "verdict.yaml")} {
+	for _, want := range []string{"the arbiter call left no envelope", "way forward: report the stop to the run's parent", filepath.Join(attemptDir, "agent", "verdict.yaml")} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("ConsumeAttempt() with no envelope error = %v; want it to contain %q", err, want)
 		}

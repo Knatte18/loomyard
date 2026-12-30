@@ -51,11 +51,15 @@ _lym/plan/
 
 ```yaml
 format: 5
-approved: true
+approved: false                          # optional; has no effect, see below
 root: <optional worktree-relative dir>   # see Card path resolution below
 language: go                             # optional; a language row's name or its glyph alphabet's name; default below
 first_card: 1                            # optional positive integer, default 1; see Numbering below
 ```
+
+A plan's approval lies outside the plan, in `_lym/plan-approval.yaml`, which only lym writes.
+The record holds a digest of the overview and the cards it approves,
+so a plan changed after its approval is not approved, and no key in the plan approves it.
 
 The body carries a short task-framing paragraph and an ordered **Card Index**.
 Its entries read `N — <card-slug> — <one-line intent>`.
@@ -456,7 +460,6 @@ It also has a `Rename` card with its `## Rename mechanic`.
 ```markdown
 ---
 format: 5
-approved: true
 root: internal/boardcli
 language: go
 ---

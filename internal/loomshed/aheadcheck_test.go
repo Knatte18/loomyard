@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -105,11 +106,16 @@ func (f *aheadFixture) record(t *testing.T) (PlanAheadRecord, bool) {
 	return record, found
 }
 
-// aheadPlan returns the files of a one-card plan, approved or not.
-func aheadPlan(approved bool) map[string][]byte {
-	return plankit.Render(plankit.Plan{Approved: approved, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
+// aheadPlanSpec returns a one-card plan, approved or not.
+func aheadPlanSpec(approved bool) plankit.Plan {
+	return plankit.Plan{Approved: approved, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
 		Number: 1, Slug: "only", ImpactSummary: "impact", Groups: []plankit.Group{{Label: "Prosa", Targets: []string{"README.md"}}},
-	}}})
+	}}}
+}
+
+// aheadPlan returns the files of a one-card plan, whose overview has the flag of an earlier build's approval or not.
+func aheadPlan(flagged bool) map[string][]byte {
+	return plankit.Render(aheadPlanSpec(flagged))
 }
 
 func TestAheadCheck_Call(t *testing.T) {
@@ -228,7 +234,8 @@ func TestAheadCheck_Call(t *testing.T) {
 		t.Parallel()
 		f := newAheadFixture(t)
 		f.depends = []AheadDependency{{Slug: "a", Planned: true}, {Slug: "b", Planned: true}}
-		f.snapshots["a"] = AheadSnapshot{Tip: "tip-a", Record: []byte("# a\n"), Plan: aheadPlan(false)}
+		// The flag in a's plan approves nothing, since a's run keeps the approval in a record; b's run is an earlier build's.
+		f.snapshots["a"] = AheadSnapshot{Tip: "tip-a", Record: []byte("# a\n"), Plan: aheadPlan(true), Settled: true}
 		f.snapshots["b"] = AheadSnapshot{Tip: "tip-b", Record: []byte("# b\n"), Plan: aheadPlan(true)}
 
 		if outcome, _ := f.call(t); outcome != shedengine.Yield {
@@ -265,7 +272,13 @@ func TestAheadCheck_Call(t *testing.T) {
 		t.Parallel()
 		f := newAheadFixture(t)
 		f.depends = []AheadDependency{{Slug: "a", Planned: true}}
-		f.snapshots["a"] = AheadSnapshot{Tip: "tip-a", Record: []byte("# a\n"), Plan: aheadPlan(true)}
+		planDir := filepath.Join(t.TempDir(), "plan")
+		plankit.Write(t, planDir, aheadPlanSpec(true))
+		approval, err := os.ReadFile(planparser.ApprovalPath(planDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.snapshots["a"] = AheadSnapshot{Tip: "tip-a", Record: []byte("# a\n"), Plan: aheadPlan(false), Approval: approval, Settled: true}
 		f.session.verdict = "verdict: ahead\nreasons:\n  a: its record settles every part this task builds on\n"
 
 		outcome, pointer := f.call(t)

@@ -1,6 +1,6 @@
 # Raddle proposal-spec — how a Sketch splits into filed entries
 
-> **Status: Contract — pinned.** This doc pins **proposal-format**: the proposal the raddle agent writes at `_lym/raddle/proposal.yaml`, which `internal/raddleparser` parses and the `raddle` gate, `lym loom raddle-propose`, `lym loom raddle-approve` and Raddle-File check.
+> **Status: Contract — pinned.** This doc pins **proposal-format**: the proposal the raddle agent writes at `_lym/raddle/agent/proposal.yaml`, which `internal/raddleparser` parses and the `raddle` gate, `lym loom raddle-propose`, `lym loom raddle-approve` and Raddle-File check.
 > It is `internal/raddleparser`'s own contract, kept as a durable Go-to-Go reference doc under `contracts/specs/`. The LLM-facing rules for the agent's work are pinned in the raddle stencil, which points here for the format and restates none of it.
 
 ## Producer and contract

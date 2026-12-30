@@ -16,7 +16,7 @@ The report at `{{.report_path}}` holds the same failure with the full verify log
 Read both before you edit anything.
 A finding that lists dirty paths means the worktree held uncommitted changes: commit or remove exactly those paths.
 A finding that names an entry other than the verify entry records the failure of a run-level entry, such as the `drift` entry's changed values.
-You never edit `_lym/drift/expected.yaml`.
+You never edit `_lym/drift/expect/expected.yaml`.
 A value the plan or the decision record shows the change meant to move is intended: leave it as it is and say so in your reply.
 Fix any other value in code, as you fix a failing test.
 

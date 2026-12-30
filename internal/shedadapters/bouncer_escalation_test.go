@@ -509,9 +509,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 				writeEvidenceLedger(t, cfg.RunDir, 2, ledger...)
 			}
 			if tt.fixerReport != "" {
-				if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, 2), []byte(tt.fixerReport), 0o644); err != nil {
-					t.Fatalf("WriteFile(fixer report round 2) = %v; want nil", err)
-				}
+				writeRoundFileWith(t, roundFixerReportPath(cfg.RunDir, 2), tt.fixerReport)
 			}
 			if tt.escalated {
 				if err := writeEscalation(cfg.RunDir, 2, EscalationBudget, "brief\n", "notice", escalationState{}); err != nil {
@@ -612,9 +610,7 @@ func TestBouncer_SpentBudgetEscalatesAnUnreadableLedger(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	b, cfg, _ := escalationBouncer(t, "CONTINUE", func(c *BouncerConfig) { c.Bounces = spentBounces })
-	if err := os.WriteFile(ledgerPath(cfg.RunDir, 2), []byte("not a ledger\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(ledger round 2) = %v; want nil", err)
-	}
+	writeRoundFileWith(t, ledgerPath(cfg.RunDir, 2), "not a ledger\n")
 
 	outcome, _, err := b.settleUndecided(2, verdictContinue, true, shedengine.OutputPointer{})
 
@@ -752,9 +748,7 @@ func runSoftCapRuleRow(t *testing.T, row softCapRuleRow, path softCapPath) {
 		}
 	}
 	if row.badPrevLedger {
-		if err := os.WriteFile(ledgerPath(cfg.RunDir, 1), []byte("not a ledger\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(ledger round 1) = %v; want nil", err)
-		}
+		writeRoundFileWith(t, ledgerPath(cfg.RunDir, 1), "not a ledger\n")
 	}
 	if row.preRecord != "" {
 		if err := writeEscalation(cfg.RunDir, 2, row.preRecord, "brief\n", "notice", escalationState{}); err != nil {

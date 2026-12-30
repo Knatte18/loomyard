@@ -75,7 +75,7 @@ func TestLandedVerb(t *testing.T) {
 		return name
 	}
 
-	reviewRound := filepath.Join(filepath.FromSlash(loomengine.LoomReviewsDirRel()), "code", "round-1-review.md")
+	reviewRound := filepath.Join(filepath.FromSlash(loomengine.LoomReviewsDirRel()), "code", "round-1", "reviewer", "round-1-review.md")
 	decisionRecord := filepath.FromSlash(loomengine.DiscussionDecisionRecordRel())
 	keptAsks := filepath.Join("_lym", "kept", "asks", "asks.json")
 	keptRow := filepath.Join("_lym", "kept", "index-row.json")

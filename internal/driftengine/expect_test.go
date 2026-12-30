@@ -120,7 +120,7 @@ func TestDriftExpect(t *testing.T) {
 		if value, _ := trailerOf(seals[0], SealTrailerKey); value != sealDigest([]byte(validExpectation)) {
 			t.Errorf("seal trailer = %q; want the digest of the agent's file", value)
 		}
-		if got := string(seals[0].files[durableRel(expectedFileName)]); got != validExpectation {
+		if got := string(seals[0].files["_lym/drift/expect/expected.yaml"]); got != validExpectation {
 			t.Errorf("sealed copy = %q; want the agent's file", got)
 		}
 		if mark := f.records().Scope.ExpectSession; mark.Open || mark.OpenedAt == "" {

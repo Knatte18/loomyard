@@ -89,7 +89,6 @@ See `{{.specs_dir}}/loom/loom-plan-spec.md`'s verify model section for the gates
 ```markdown
 ---
 format: 5
-approved: false
 ---
 
 # Plan: <task title>

@@ -55,6 +55,9 @@ type Shuttle struct {
 	AttachCalled  bool
 	GotAttachSpec shuttleengine.Spec
 
+	// EndAgentsErr is EndAgentsUnder's answer.
+	EndAgentsErr error
+
 	// GateAttempts is stamped onto the GateOutcome a gated call builds once the gate was consulted.
 	GateAttempts int
 }
@@ -104,6 +107,9 @@ func (f *Shuttle) Attach(spec shuttleengine.Spec) (shuttleengine.Result, bool, e
 func (f *Shuttle) AttachIfLive(spec shuttleengine.Spec) (shuttleengine.Result, bool, error) {
 	return f.Attach(spec)
 }
+
+// EndAgentsUnder answers EndAgentsErr.
+func (f *Shuttle) EndAgentsUnder(string) error { return f.EndAgentsErr }
 
 // RunGated answers as Run does, then evaluates the gate once.
 // The gate is consulted only when it is non-empty and Run's outcome is OutcomeDone,

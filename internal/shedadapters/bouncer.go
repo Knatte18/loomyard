@@ -417,8 +417,8 @@ func (b *Bouncer) Call(ctx context.Context) (shedengine.Outcome, shedengine.Outp
 				// Without this log, a second generation leaves no trace in the driver log, the status file or the run directory.
 				// A commit-seam failure followed by a resume takes this path.
 				logger.Warn("shedadapters: bouncer clearing an already-approved run directory and re-seeding from round 1", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "approvedRound", n, "runDir", b.cfg.RunDir)
-				if err := archiveRunDir(b.cfg.RunDir, b.cfg.Now); err != nil {
-					return b.degrade(ctx, "shedadapters: bouncer failed to clear an already-approved run directory", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", err)
+				if err := b.archiveSegment(); err != nil {
+					return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer failed to clear an already-approved run directory: %v", err), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", err)
 				}
 				n = 0
 			}

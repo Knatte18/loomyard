@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/fsx"
@@ -42,7 +43,7 @@ const (
 
 // verificationPath returns the path of the verifier's output file for round inside runDir.
 func verificationPath(runDir string, round int) string {
-	return filepath.Join(runDir, fmt.Sprintf("round-%d-verification.md", round))
+	return filepath.Join(agentdirs.Review(runDir, agentdirs.Verifier, round), fmt.Sprintf("round-%d-verification.md", round))
 }
 
 // verificationHeader mirrors a verification file's YAML frontmatter shape.

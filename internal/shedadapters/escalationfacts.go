@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 )
 
@@ -88,9 +89,9 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 		ArbiterDecided:  decision.Arbiter,
 		LiveRed:         header.LiveRed != nil && *header.LiveRed,
 		AtHardCap:       header.AtHardCap || header.AwaitsOperator,
-		ReviewPath:      roundReviewPath(runDir, round),
-		LedgerPath:      ledgerPath(runDir, round),
-		FixerReportPath: roundFixerReportPath(runDir, round),
+		ReviewPath:      agentdirs.Find(roundReviewPath(runDir, round)),
+		LedgerPath:      agentdirs.Find(ledgerPath(runDir, round)),
+		FixerReportPath: agentdirs.Find(roundFixerReportPath(runDir, round)),
 	}
 	var unreadable []error
 	switch {
@@ -167,7 +168,7 @@ type deferredReviewFinding struct {
 // The age is the files' modification times, since a report records nothing of the review it answers.
 // A checkout or restore that rewrites both files can therefore make a stale report read as current.
 func deferredReviewFindings(runDir string, round int) ([]deferredReviewFinding, error) {
-	reviewPath := roundReviewPath(runDir, round)
+	reviewPath := agentdirs.Find(roundReviewPath(runDir, round))
 	raw, err := os.ReadFile(reviewPath)
 	if err != nil {
 		return nil, fmt.Errorf("shedadapters: read review of round %d: %w", round, err)
@@ -176,7 +177,7 @@ func deferredReviewFindings(runDir string, round int) ([]deferredReviewFinding, 
 	if err != nil {
 		return nil, fmt.Errorf("shedadapters: parse review of round %d: %w", round, err)
 	}
-	reportPath := roundFixerReportPath(runDir, round)
+	reportPath := agentdirs.Find(roundFixerReportPath(runDir, round))
 	reportInfo, err := os.Stat(reportPath)
 	if err != nil {
 		return nil, nil

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -222,6 +223,10 @@ func (c *TacklerCall) conclude(attempt Attempt) (TacklerEnvelope, error) {
 		}
 	case TacklerVerdictEscalate:
 		caseBrief := TacklerCaseBriefPath(attempt.Dir)
+		// The brief is no declared output of the spawn, so one left in its earlier place is taken over here.
+		if err := agentdirs.Adopt(caseBrief); err != nil {
+			return TacklerEnvelope{}, tacklerRefusal("the case brief: %v", err)
+		}
 		if info, err := os.Stat(caseBrief); err != nil || info.Size() == 0 {
 			return c.handBack(attempt, tacklerCauseCaseBrief, fmt.Sprintf("an escalate verdict needs a case brief at %s, and it is missing or empty", caseBrief))
 		}

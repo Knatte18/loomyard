@@ -246,7 +246,7 @@ func replayCorpusCase(t *testing.T, name string) {
 	}
 	fake := &shuttlefake.Engine{
 		PrepareFn: func(runDir string, _ shuttleengine.Spec, _ shuttleengine.Config) (shuttleengine.Launch, error) {
-			replay.eventsPath = filepath.Join(runDir, "events.jsonl")
+			replay.eventsPath = shuttleengine.EventsPath(runDir)
 			return launch, nil
 		},
 		ParseEventsFn:       claude.ParseEvents,

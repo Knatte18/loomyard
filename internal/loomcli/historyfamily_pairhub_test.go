@@ -1,5 +1,5 @@
 // historyfamily_pairhub_test.go holds the git history reads family's test over the pair hub.
-// It reads the records commits that mark a config reconcile.
+// It reads the records commits that mark a config reconcile or a settle.
 // It also reads the task's code subject, merge base, branch commits and changed paths.
 
 package loomcli
@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -43,27 +44,36 @@ func TestHistoryFamily_OverAPairHub(t *testing.T) {
 		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
 	}
 
-	t.Run("RecordsCommitsSinceMarksOnlyAReconcileCommitOfConfigFiles", func(t *testing.T) { historyDriftStep(t, location) })
+	t.Run("RecordsCommitsSinceMarksOnlyLymsOwnCommits", func(t *testing.T) { historyDriftStep(t, location) })
 	t.Run("SubjectsFollowTheTaskAcrossAMergedParentTip", func(t *testing.T) { historySubjectsStep(t, hub, location) })
 }
 
-// historyDriftStep pins which records commits of location's pair read as the config reconcile's.
+// historyDriftStep pins which records commits of location's pair read as lym's own.
 // A commit under the reconcile's subject that changes only config files does.
-// One under that subject that changes another path does not, and neither does a config edit under another subject.
+// So does one under the settle's subject that changes only what a settle may commit.
+// One under either subject that changes another path does not, and neither does a config edit under another subject.
 func historyDriftStep(t *testing.T, location *lymcwd.Location) {
 	records := fabricengine.RecordsWorktree(location)
 	since := gitkit.RevParse(t, records, "HEAD")
 	reconcileSubject := hubreconcile.WorktreeCommitSubjectPrefix + "rev"
-	gitkit.CommitFile(t, records, "_lym/config/beam.yaml", "reconciled\n", reconcileSubject)
-	gitkit.CommitFile(t, records, "_lym/decision-record.md", "hand edit\n", reconcileSubject)
-	gitkit.CommitFile(t, records, "_lym/config/drift.yaml", "edited\n", "edit the drift config")
+	for _, commit := range []struct{ path, content, subject string }{
+		{"_lym/config/beam.yaml", "reconciled\n", reconcileSubject},
+		{"_lym/decision-record.md", "hand edit\n", reconcileSubject},
+		{"_lym/config/drift.yaml", "edited\n", "edit the drift config"},
+		{"_lym/plan-approval.yaml", "digest: settled\n", hubgeom.SettleCommitSubject},
+		{"_lym/decision-record.md", "another hand edit\n", hubgeom.SettleCommitSubject},
+	} {
+		gitkit.CommitFile(t, records, commit.path, commit.content, commit.subject)
+	}
 
 	commits, err := recordsCommitsSince(location)(since)
 
 	want := []driftengine.RecordsCommit{
+		{Paths: []string{"_lym/decision-record.md"}},
+		{Paths: []string{"_lym/plan-approval.yaml"}, LymsOwn: true},
 		{Paths: []string{"_lym/config/drift.yaml"}},
 		{Paths: []string{"_lym/decision-record.md"}},
-		{Paths: []string{"_lym/config/beam.yaml"}, ConfigReconcile: true},
+		{Paths: []string{"_lym/config/beam.yaml"}, LymsOwn: true},
 	}
 	if err != nil || !reflect.DeepEqual(commits, want) {
 		t.Errorf("recordsCommitsSince(%s) = %+v, %v; want %+v", since, commits, err, want)

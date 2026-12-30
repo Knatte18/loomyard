@@ -46,8 +46,11 @@ type Plan struct {
 	// The only recognized version is 5.
 	Format int
 
-	// Approved mirrors the overview frontmatter's approved: field.
+	// Approved reports that the plan's approval record approves the plan's present content.
 	Approved bool
+
+	// flagged mirrors the overview frontmatter's approved: field, which approves nothing.
+	flagged bool
 
 	// Root mirrors the overview frontmatter's optional root: field.
 	Root string

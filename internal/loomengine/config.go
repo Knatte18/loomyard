@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lenses"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -106,40 +105,6 @@ const describeReviewDirName = "describe-review"
 // It is AnchorPath-anchored.
 func DescribeReviewDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, landingDirName, describeReviewDirName)
-}
-
-// beamReadyFileName is the file name of a beam's ready record within the landing directory.
-// loomengine is the only package that declares it.
-const beamReadyFileName = "beam-ready.json"
-
-// BeamReadyPath returns the path of the ready record of the beam whose pair is at l.
-// The record sits beside the landing change description.
-// It is AnchorPath-anchored.
-func BeamReadyPath(l *lymcwd.Location) string {
-	return filepath.Join(LandingDir(l), beamReadyFileName)
-}
-
-// BeamReadyLockPath returns the lock path that guards the ready record of the beam at l.
-// It lies at the mirrored, never-tracked landing path under the dot-lym directory.
-func BeamReadyLockPath(l *lymcwd.Location) string {
-	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, landingDirName, beamReadyFileName+".lock")
-}
-
-// beamLandingFileName is the file name of a beam's landing record within the landing directory.
-// loomengine is the only package that declares it.
-const beamLandingFileName = "beam-landing.json"
-
-// BeamLandingPath returns the path of the landing record of the beam whose pair is at l.
-// The record sits beside the ready record.
-// It is AnchorPath-anchored.
-func BeamLandingPath(l *lymcwd.Location) string {
-	return filepath.Join(LandingDir(l), beamLandingFileName)
-}
-
-// BeamLandingLockPath returns the lock path that guards the landing record of the beam at l.
-// It lies under the checkout's never-tracked lock directory.
-func BeamLandingLockPath(l *lymcwd.Location) string {
-	return lock.TrackedFileLockPath(BeamLandingPath(l), ".lock")
 }
 
 // DiscussionDecisionRecordRel returns the worktree-anchor-relative path of the decision record.

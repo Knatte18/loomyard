@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/loomcore"
@@ -309,7 +310,7 @@ func countsAsPlanned(dependency boardengine.Task, recipe string) (bool, error) {
 	return loomrecipe.PastPlanApproval(recipe, producer)
 }
 
-// aheadSnapshot reads the decision record and the top-level plan files of slug's records branch.
+// aheadSnapshot reads the decision record, the top-level plan files and the plan's approval of slug's records branch.
 // It reads the local tip while slug's pair stands here and origin's otherwise;
 // a tip it cannot read is an error wrapping loomshed.ErrAheadSnapshotUnreadable.
 func aheadSnapshot(l *lymcwd.Location, slug string) (loomshed.AheadSnapshot, error) {
@@ -319,12 +320,19 @@ func aheadSnapshot(l *lymcwd.Location, slug string) (loomshed.AheadSnapshot, err
 	}
 	recordRel := filepath.ToSlash(loomengine.DiscussionDecisionRecordRel())
 	planRel := planparser.PlanDirRel()
-	read, err := fabricengine.NewTopology(cfg).PairRecordsSnapshot(l, slug, []string{recordRel}, []string{planRel})
+	files := []string{recordRel, planparser.ApprovalRel(), agentdirs.SettledRel()}
+	read, err := fabricengine.NewTopology(cfg).PairRecordsSnapshot(l, slug, files, []string{planRel})
 	if errors.Is(err, fabricengine.ErrRecordsTipUnreadable) {
 		return loomshed.AheadSnapshot{}, fmt.Errorf("%w: %w", loomshed.ErrAheadSnapshotUnreadable, err)
 	}
 	if err != nil {
 		return loomshed.AheadSnapshot{}, err
 	}
-	return loomshed.AheadSnapshot{Tip: read.Tip, Record: read.Files[recordRel], Plan: loomcore.TopLevelPlanFiles(read.Files, planRel)}, nil
+	return loomshed.AheadSnapshot{
+		Tip:      read.Tip,
+		Record:   read.Files[recordRel],
+		Plan:     loomcore.TopLevelPlanFiles(read.Files, planRel),
+		Approval: read.Files[planparser.ApprovalRel()],
+		Settled:  read.Files[agentdirs.SettledRel()] != nil,
+	}, nil
 }

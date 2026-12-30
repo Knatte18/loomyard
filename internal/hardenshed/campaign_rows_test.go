@@ -5,13 +5,13 @@ package hardenshed
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -53,9 +53,7 @@ func TestCampaignRoundFacts(t *testing.T) {
 			name: "ARedLiveReportListsItsDeferredFailuresBesideTheFixersDeferral",
 			setup: func(t *testing.T, runDir string) {
 				writeLiveReport(t, runDir, LiveReport{Round: 1, Mark: MarkRed, Live: LiveRunReport{Started: 1}, Deferred: []string{"--- FAIL: TestSlow"}})
-				if err := os.WriteFile(filepath.Join(runDir, "round-1-fixer-report.md"), []byte(fixerReport), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				filekit.WriteIn(t, runDir, "round-1/fixer/round-1-fixer-report.md", fixerReport)
 			},
 			want: []string{
 				"- Live report: red. The `harden-live` run failed and started 1 test binaries.",
@@ -82,9 +80,7 @@ func TestCampaignRoundFacts(t *testing.T) {
 		{
 			name: "AnUnparseableFixerReportIsNamedAndFailsNothing",
 			setup: func(t *testing.T, runDir string) {
-				if err := os.WriteFile(filepath.Join(runDir, "round-1-fixer-report.md"), []byte("no frontmatter\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				filekit.WriteIn(t, runDir, "round-1/fixer/round-1-fixer-report.md", "no frontmatter\n")
 			},
 			want: []string{"- Fixer report: unreadable: "},
 		},
@@ -134,7 +130,7 @@ func TestCampaignRoundFactsNameTheCharterAndTheOperatorsAsk(t *testing.T) {
 			if err != nil {
 				t.Fatalf("RoundFacts() error = %v; want nil", err)
 			}
-			for _, want := range []string{filepath.Join(runDir, fmt.Sprintf("round-%d-focus.md", round)), campaign.DecisionRecordPath} {
+			for _, want := range []string{filepath.Join(runDir, fmt.Sprintf("round-%d/focus/round-%d-focus.md", round, round)), campaign.DecisionRecordPath} {
 				if !strings.Contains(got, want) {
 					t.Errorf("RoundFacts(round %d) = %q; want it to name %q", round, got, want)
 				}
@@ -166,9 +162,7 @@ func fullRound(t *testing.T, runDir string) {
 		t.Fatal(err)
 	}
 	report := "---\ndispositions:\n  - id: f1\n    disposition: deferred\n    reason: needs a refactor outside the module\nspawned: true\n---\nbody\n"
-	if err := os.WriteFile(filepath.Join(runDir, "round-1-fixer-report.md"), []byte(report), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	filekit.WriteIn(t, runDir, "round-1/fixer/round-1-fixer-report.md", report)
 }
 
 func TestCampaignSeedBrief(t *testing.T) {
@@ -300,10 +294,8 @@ func TestCampaignHalt(t *testing.T) {
 	t.Parallel()
 
 	runDir := t.TempDir()
-	for _, name := range []string{"round-1-review.md", "round-2-review.md"} {
-		if err := os.WriteFile(filepath.Join(runDir, name), []byte("review"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	for _, name := range []string{"round-1/reviewer/round-1-review.md", "round-2/reviewer/round-2-review.md"} {
+		filekit.WriteIn(t, runDir, name, "review")
 	}
 	reapErr := errors.New("reap refused")
 	campaign := &Campaign{RunDir: runDir, Reap: func(row string, point ReapPoint) ([]StrayEntry, error) {

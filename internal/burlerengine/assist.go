@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lenses"
 	"github.com/Knatte18/loomyard/internal/lensreport"
@@ -56,25 +57,30 @@ func (opts RunOpts) assisted() bool {
 }
 
 // AssistCopyPath returns the path a done assistant's report is copied to once the chair has ended:
-// `<review stem>.assist-<seat>.md` beside the review file.
+// `<review stem>.assist-<seat>.md` in the directory of the review's segment, outside the reviewer's folder.
 func AssistCopyPath(reviewPath, seat string) string {
 	stem := strings.TrimSuffix(filepath.Base(reviewPath), filepath.Ext(reviewPath))
-	return filepath.Join(filepath.Dir(reviewPath), fmt.Sprintf("%s.assist-%s.md", stem, seat))
+	return filepath.Join(agentdirs.ReviewSegment(reviewPath), fmt.Sprintf("%s.assist-%s.md", stem, seat))
 }
 
 // assistPaths returns the assistant seat's report and end marker for the review at reviewPath and the attempt token.
 // They are never tracked.
-// When the review sits under the anchor's _lym, they sit under the anchor's .lym at the review path's subpath;
-// otherwise they sit under the anchor's .lym burler directory.
+// When the review sits under the anchor's _lym, they sit under the anchor's .lym:
+// the report at the review's own subpath, and the marker, which no agent writes, at the subpath of the review's segment.
+// Otherwise both sit under the anchor's .lym burler directory.
 // Each name carries the review's stem, the token and the seat, so a retry's files are never the first attempt's.
 func assistPaths(anchorPath, reviewPath, token, seat string) (report, marker string) {
-	dir := filepath.Join(anchorPath, lymdirs.DotLymDirName, burlerDirName, "assist")
-	if rel, err := filepath.Rel(filepath.Join(anchorPath, lymdirs.LymDirName), filepath.Dir(reviewPath)); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		dir = filepath.Join(anchorPath, lymdirs.DotLymDirName, rel)
+	mirrored := func(dir string) string {
+		rel, err := filepath.Rel(filepath.Join(anchorPath, lymdirs.LymDirName), dir)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return filepath.Join(anchorPath, lymdirs.DotLymDirName, burlerDirName, "assist")
+		}
+		return filepath.Join(anchorPath, lymdirs.DotLymDirName, rel)
 	}
 	stem := strings.TrimSuffix(filepath.Base(reviewPath), filepath.Ext(reviewPath))
-	base := filepath.Join(dir, fmt.Sprintf("%s.attempt-%s.assist-%s", stem, token, seat))
-	return base + ".md", base + ".end"
+	name := fmt.Sprintf("%s.attempt-%s.assist-%s", stem, token, seat)
+	return filepath.Join(mirrored(filepath.Dir(reviewPath)), name+".md"),
+		filepath.Join(mirrored(agentdirs.ReviewSegment(reviewPath)), name+".end")
 }
 
 // assistProfile returns the copy of p the assistant reviews under:

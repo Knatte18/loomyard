@@ -113,6 +113,27 @@ func CommitAnchoredPaths(rec *Mutations, l *lymcwd.Location, relPaths []string, 
 	return CommitRecordsPaths(rec, RecordsWorktree(l), l.AnchorRel, relPaths, msg, opts)
 }
 
+// UnstageAnchoredPaths puts the index entries of relPaths back to HEAD's in the run-records worktree of l.
+// The paths are relative to the anchor, and the files stay as they are.
+// It takes the weft write lock.
+func UnstageAnchoredPaths(l *lymcwd.Location, relPaths []string) error {
+	if len(relPaths) == 0 {
+		return nil
+	}
+	weftPath := RecordsWorktree(l)
+	weft := newSnapshotReader().repo(weftPath)
+	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
+	if err != nil {
+		return err
+	}
+	held, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
+	if err != nil {
+		return fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
+	}
+	defer func() { _ = held.Release() }()
+	return weft.UnstagePaths(fabriclayout.ScopedPathspec(l.AnchorRel, relPaths))
+}
+
 // AnchoredPathHasContent reports whether the anchor-relative relPath matches content in the run-records worktree.
 // Matching content is either of two things:
 // a path the worktree's index tracks, even when deleted from disk, or an untracked, non-ignored file.

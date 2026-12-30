@@ -68,23 +68,53 @@ func TestBouncer_Clear_NonTriggeringCasesLeaveRunDirUntouched(t *testing.T) {
 
 func TestBouncer_Clear_ArchiveFailureDegradesToStuck(t *testing.T) {
 	tiergate.Require(t, 0)
-	logBuf := logcapture.Capture(t)
-	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
-	b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
-	layoutApprovedGeneration(t, cfg, 1)
-
-	// Without write permission on the parent directory, the rename that clears the run directory fails.
-	permkit.Chmod(t, filepath.Dir(cfg.RunDir), 0o555)
-
-	ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
-	if ptr.Path != "" || ptr.GateAttempts != nil {
-		t.Errorf("Call() pointer = %+v; want empty Path and no GateAttempts", ptr)
+	tests := []struct {
+		name string
+		// block makes the clear of the run directory fail.
+		block func(t *testing.T, runDir string, shuttle *shedfake.Shuttle)
+		// wantReason is text the pointer's reason must hold.
+		wantReason string
+	}{
+		{
+			name: "the run directory cannot be renamed",
+			block: func(t *testing.T, runDir string, _ *shedfake.Shuttle) {
+				// Without write permission on the parent directory, the rename that clears the run directory fails.
+				permkit.Chmod(t, filepath.Dir(runDir), 0o555)
+			},
+			wantReason: "archive run dir",
+		},
+		{
+			name: "an agent writing in the run directory cannot be ended",
+			block: func(_ *testing.T, _ string, shuttle *shedfake.Shuttle) {
+				shuttle.EndAgentsErr = errors.New("the reviewer would not stop")
+			},
+			wantReason: "the reviewer would not stop",
+		},
 	}
-	if shuttle.Called {
-		t.Error("Call() invoked the shuttle seam after a failed clear; want it never reached")
-	}
-	if logBuf.String() == "" {
-		t.Error("Call() did not log a warning on the failed clear")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logBuf := logcapture.Capture(t)
+			shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
+			b, cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle)).Build()
+			layoutApprovedGeneration(t, cfg, 1)
+			tt.block(t, cfg.RunDir, shuttle)
+
+			ptr := shedfake.RequireOutcome(t, b, shedengine.Stuck)
+			if ptr.Path != "" || ptr.GateAttempts != nil {
+				t.Errorf("Call() pointer = %+v; want empty Path and no GateAttempts", ptr)
+			}
+			requireReasonContains(t, ptr.Reason, tt.wantReason)
+			assertNoArchivedRunDirSibling(t, cfg.RunDir)
+			if _, err := os.Stat(verdictPath(cfg.RunDir, 1)); err != nil {
+				t.Errorf("Stat(verdict) = %v; want the run directory left as it was", err)
+			}
+			if shuttle.Called {
+				t.Error("Call() invoked the shuttle seam after a failed clear; want it never reached")
+			}
+			if logBuf.String() == "" {
+				t.Error("Call() did not log a warning on the failed clear")
+			}
+		})
 	}
 }
 

@@ -63,6 +63,14 @@ func archiveStaleOutput(path string, now func() time.Time) (string, error) {
 	return target, nil
 }
 
+// archiveSegment archives the Bouncer's run directory once no agent that writes in it lives.
+func (b *Bouncer) archiveSegment() error {
+	if err := b.cfg.Shuttle.EndAgentsUnder(b.cfg.RunDir); err != nil {
+		return err
+	}
+	return archiveRunDir(b.cfg.RunDir, b.cfg.Now)
+}
+
 // archiveRunDir renames runDir to a timestamped sibling beside it and recreates runDir as an empty directory.
 // It carries the settle record, its patch and the generation record into the recreated directory.
 // now resolves the archive stamp; the caller is responsible for defaulting a nil now to time.Now.

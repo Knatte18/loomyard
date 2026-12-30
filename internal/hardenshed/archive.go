@@ -4,6 +4,7 @@ package hardenshed
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -82,41 +83,42 @@ func ArchiveFinalLedger(deps ArchiveDeps) error {
 }
 
 // roundFiles returns the paths of the run directory's files that belong to round:
-// the shed's `round-<round>-*` files and the campaign's `harden-*-<round>.json` files.
+// the shed's `round-<round>-*` files, those in its agents' folders too, and the campaign's `harden-*-<round>.json` files.
 func roundFiles(runDir string, round int) ([]string, error) {
-	entries, err := os.ReadDir(runDir)
-	if err != nil {
-		return nil, fmt.Errorf("list %s: %w", runDir, err)
-	}
 	shedPrefix := fmt.Sprintf("round-%d-", round)
 	hardenSuffix := fmt.Sprintf("-%d.json", round)
+	return filesNamed(runDir, func(name string) bool {
+		return strings.HasPrefix(name, shedPrefix) || (strings.HasPrefix(name, hardenFilePrefix) && strings.HasSuffix(name, hardenSuffix))
+	})
+}
+
+// filesNamed returns the paths of the files anywhere under runDir whose base name matches accepts.
+func filesNamed(runDir string, matches func(name string) bool) ([]string, error) {
 	var files []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() {
-			continue
+	err := filepath.WalkDir(runDir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && matches(entry.Name()) {
+			files = append(files, path)
 		}
-		if strings.HasPrefix(name, shedPrefix) || (strings.HasPrefix(name, hardenFilePrefix) && strings.HasSuffix(name, hardenSuffix)) {
-			files = append(files, filepath.Join(runDir, name))
-		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", runDir, err)
 	}
 	return files, nil
 }
 
 // latestLedger returns the path of the run directory's Bouncer ledger of the highest round, and whether one exists.
 func latestLedger(runDir string) (string, bool, error) {
-	entries, err := os.ReadDir(runDir)
+	ledgers, err := filesNamed(runDir, func(name string) bool { return strings.HasSuffix(name, ledgerFileSuffix) })
 	if err != nil {
-		return "", false, fmt.Errorf("list %s: %w", runDir, err)
+		return "", false, err
 	}
 	var latest string
 	var latestRound int
-	for _, entry := range entries {
-		round, ok := shedadapters.OutputRound(entry.Name())
-		if !ok || entry.IsDir() || !strings.HasSuffix(entry.Name(), ledgerFileSuffix) || round <= latestRound {
-			continue
+	for _, ledger := range ledgers {
+		if round, ok := shedadapters.OutputRound(ledger); ok && round > latestRound {
+			latest, latestRound = ledger, round
 		}
-		latest, latestRound = filepath.Join(runDir, entry.Name()), round
 	}
 	return latest, latest != "", nil
 }

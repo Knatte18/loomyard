@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 )
 
 // TacklerRole is the agent-name role of a tackler strand;
@@ -45,8 +47,11 @@ func (s WorktreeSnapshot) Equal(other WorktreeSnapshot) bool {
 	return s.Head == other.Head && s.Branch == other.Branch && maps.Equal(s.Dirty, other.Dirty)
 }
 
-// TacklerCaseBriefPath names the case-brief.md of the attempt directory dir, which only an escalate writes.
-func TacklerCaseBriefPath(dir string) string { return filepath.Join(dir, tacklerCaseBriefFileName) }
+// TacklerCaseBriefPath names the case-brief.md of the attempt directory dir, in the folder the tackler writes in.
+// Only an escalate writes it.
+func TacklerCaseBriefPath(dir string) string {
+	return filepath.Join(agentdirs.Verdict(dir), tacklerCaseBriefFileName)
+}
 
 // TacklerVerdict is verdict.yaml, the agent's own result.
 // Verdict is TacklerVerdictResume, TacklerVerdictHandBack or TacklerVerdictEscalate.

@@ -6,6 +6,7 @@ package loomengine
 import (
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -38,8 +39,9 @@ func RaddleDir(l *lymcwd.Location) string {
 }
 
 // RaddleProposalRel returns the worktree-anchor-relative path of the proposal the raddle agent writes.
+// It lies in the agent's own folder, apart from the run's records.
 func RaddleProposalRel() string {
-	return filepath.Join(RaddleDirRel(), raddleProposalFileName)
+	return filepath.Join(agentdirs.RaddleProposal(RaddleDirRel()), raddleProposalFileName)
 }
 
 // RaddleProposal returns the path of the proposal the raddle agent writes, in the worktree at l.

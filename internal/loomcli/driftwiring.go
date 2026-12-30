@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -205,8 +206,10 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 }
 
 // recordsCommitsSince returns the seam that lists the records commits of location's worktree made since a revision.
-// A commit is marked as the hub config reconcile's only when its subject opens as the reconcile's worktree commit does,
+// A commit is marked as lym's own in two cases.
+// It is the hub config reconcile's: its subject opens as the reconcile's worktree commit does,
 // and every path it changed is a file of the worktree's config directory.
+// Or it is a settle's: it has that commit's subject, and every path it changed is one a settle may commit.
 func recordsCommitsSince(location *lymcwd.Location) func(rev string) ([]driftengine.RecordsCommit, error) {
 	configDir := filepath.ToSlash(configengine.ConfigDir(location.AnchorRel))
 	return func(rev string) ([]driftengine.RecordsCommit, error) {
@@ -218,7 +221,12 @@ func recordsCommitsSince(location *lymcwd.Location) func(rev string) ([]drifteng
 		for i, commit := range commits {
 			outsideConfig := slices.ContainsFunc(commit.Paths, func(rel string) bool { return path.Dir(rel) != configDir })
 			reconcile := strings.HasPrefix(commit.Subject, hubreconcile.WorktreeCommitSubjectPrefix) && !outsideConfig
-			weighed[i] = driftengine.RecordsCommit{Paths: commit.Paths, ConfigReconcile: reconcile}
+			beyondSettle := slices.ContainsFunc(commit.Paths, func(changed string) bool {
+				rel, err := filepath.Rel(location.AnchorRel, filepath.FromSlash(changed))
+				return err != nil || !hubgeom.SettleMayCommit(filepath.ToSlash(rel))
+			})
+			settle := commit.Subject == hubgeom.SettleCommitSubject && !beyondSettle
+			weighed[i] = driftengine.RecordsCommit{Paths: commit.Paths, LymsOwn: reconcile || settle}
 		}
 		return weighed, nil
 	}

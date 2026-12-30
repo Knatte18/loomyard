@@ -47,7 +47,7 @@ func (e *gateRepromptReadEngine) Prepare(runDir string, spec shuttleengine.Spec,
 		return shuttleengine.Launch{}, fmt.Errorf("gateRepromptReadEngine: want exactly 2 output files (decision record, support log), got %d", len(spec.OutputFiles))
 	}
 	decisionRecordPath, supportLogPath := spec.OutputFiles[0], spec.OutputFiles[1]
-	eventsPath := filepath.Join(runDir, "events.jsonl")
+	eventsPath := shuttleengine.EventsPath(runDir)
 
 	invalidDecisionRecord := "# Decision Record\n\nThis first draft carries none of the required sections.\n"
 	validDecisionRecord := "" +

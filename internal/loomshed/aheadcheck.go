@@ -214,6 +214,11 @@ type AheadSnapshot struct {
 	Record []byte
 	// Plan maps each top-level plan file's name to its bytes.
 	Plan map[string][]byte
+	// Approval is the bytes of the plan's approval record, nil when the branch holds none.
+	Approval []byte
+	// Settled reports that the run keeps its files as this build does.
+	// The run of an earlier build marks its approved plan in the plan itself.
+	Settled bool
 }
 
 // AheadCheckDeps are the told paths and seams of the Ahead-Check producer.
@@ -395,7 +400,7 @@ func (p *aheadCheck) takeSnapshots(ctx context.Context, dependencies []AheadDepe
 	return tips, unapproved, "", shedengine.OutputPointer{}, nil
 }
 
-// writeSnapshot writes snapshot's decision record and plan files into dir and reports whether its plan is approved.
+// writeSnapshot writes snapshot's decision record, plan and approval into dir and reports whether its plan is approved.
 // A plan that is absent or does not parse is not approved; parseErr is what a plan that does not parse failed on.
 func writeSnapshot(dir string, snapshot AheadSnapshot) (approved bool, parseErr, err error) {
 	planDir := loomengine.AheadSnapshotPlanDir(dir)
@@ -414,6 +419,16 @@ func writeSnapshot(dir string, snapshot AheadSnapshot) (approved bool, parseErr,
 	}
 	if len(snapshot.Plan) == 0 {
 		return false, nil, nil
+	}
+	if snapshot.Approval != nil {
+		if err := os.WriteFile(planparser.ApprovalPath(planDir), snapshot.Approval, 0o644); err != nil {
+			return false, nil, err
+		}
+	}
+	if !snapshot.Settled {
+		if err := planparser.CarryFlag(planDir); err != nil {
+			return false, nil, err
+		}
 	}
 	// Only the approval is read, which no plan language changes.
 	plan, parseErr := planparser.ParsePlan(langtable.HubWithLanguages, planDir)

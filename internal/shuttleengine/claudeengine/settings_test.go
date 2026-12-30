@@ -827,6 +827,11 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 			engine := engineWith(t, templateConfig(t))
 			engine.dirs.Board = tt.board
 			runDir := t.TempDir()
+			// A started run's directory holds the folder its hooks write in.
+			hookDir := filepath.Join(runDir, "agent")
+			if err := os.Mkdir(hookDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
 			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{})
 			if err != nil {
 				t.Fatalf("Prepare() error: %v", err)
@@ -850,7 +855,7 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 					got = append(got, command)
 				}
 			}
-			eventsPathForHook := filepath.Join(runDir, "events.jsonl")
+			eventsPathForHook := filepath.Join(hookDir, "events.jsonl")
 			if runtime.GOOS == "windows" {
 				if eventsPathForHook, err = shuttleengine.PosixPath(eventsPathForHook); err != nil {
 					t.Fatal(err)

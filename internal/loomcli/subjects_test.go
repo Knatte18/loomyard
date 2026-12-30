@@ -60,7 +60,7 @@ func TestDocumentSubject(t *testing.T) {
 		before := documentSubjectOf(t, location, record)
 		entry := discussionparser.CarryOver{
 			Segment: "Plan-Review", Round: 2, Closing: discussionparser.CarryOverConverged,
-			ReviewPath: "reviews/plan/round-2-review.md", FixerReportPath: "reviews/plan/round-2-fixer-report.md",
+			ReviewPath: "reviews/plan/round-2/reviewer/round-2-review.md", FixerReportPath: "reviews/plan/round-2/fixer/round-2-fixer-report.md",
 			Findings: []discussionparser.CarryOverFinding{{Key: "cache-key", Class: "design", Severity: "MEDIUM", Rounds: []int{1, 2}}},
 		}
 		if err := discussionparser.WriteCarryOver(record, entry); err != nil {
@@ -92,8 +92,8 @@ func TestDocumentSubject(t *testing.T) {
 		})
 		before := documentSubjectOf(t, location, planDir)
 
-		if err := planparser.SetApproved(planDir); err != nil {
-			t.Fatalf("SetApproved() = %v; want nil", err)
+		if err := planparser.RecordApproval(planDir); err != nil {
+			t.Fatalf("RecordApproval() = %v; want nil", err)
 		}
 		writeSubjectFile(t, filepath.Join(planDir, "archive-1", "01-first.md"), "an older generation\n")
 		writeSubjectFile(t, filepath.Join(planDir, "lens-review.md"), "lens notes\n")

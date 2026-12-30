@@ -286,7 +286,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	}
 
 	// Backslash is git-bash's escape character, so on Windows the hook needs the events path in git-bash POSIX form.
-	eventsPath := filepath.Join(runDir, "events.jsonl")
+	eventsPath := shuttleengine.EventsPath(runDir)
 	eventsPathForHook := eventsPath
 	if runtime.GOOS == "windows" {
 		eventsPathForHook, err = shuttleengine.PosixPath(eventsPath)
@@ -327,7 +327,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		kind:     sessionKind(spec.RowName, spec.Role, spec.ConfigRole),
 		model:    modelKey(spec.Model),
 		id:       cmp.Or(launchID, sessionID),
-		activity: filepath.Join(filepath.Dir(promptPath), shuttleengine.ActivityStampFileName),
+		activity: filepath.Join(filepath.Dir(eventsPath), shuttleengine.ActivityStampFileName),
 	})
 	settingsJSON, err = addStatusLine(settingsJSON, statusLine)
 	if err != nil {
@@ -338,7 +338,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		return shuttleengine.Launch{}, fmt.Errorf("write settings: %w", err)
 	}
 	if claude.BatchingNudge.Enabled {
-		if err := writeBatchingNudgeState(filepath.Join(runDir, batchingNudgeStateFileName), claude.BatchingNudge); err != nil {
+		if err := seedBatchingNudgeState(runDir, claude.BatchingNudge); err != nil {
 			return shuttleengine.Launch{}, fmt.Errorf("write batching nudge state: %w", err)
 		}
 	}

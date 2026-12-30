@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -30,7 +31,11 @@ type RaddleCheck struct {
 
 // readProposal reads and parses the proposal file.
 // A file that is missing or does not parse comes back as the finding that names it, with a nil error.
+// A proposal written where an earlier build's session was told to write it is moved to path first.
 func readProposal(path string) (proposal raddleparser.Proposal, unparsable *raddleparser.Finding, err error) {
+	if err := agentdirs.Adopt(path); err != nil {
+		return proposal, nil, err
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return proposal, &raddleparser.Finding{Check: checkProposalUnparsable, Detail: fmt.Sprintf("no proposal is written at %s; way forward: write it there in the form of the raddle proposal spec", path)}, nil

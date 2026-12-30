@@ -11,13 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// fixerReportFileFormat names a round's fixer report in the run directory.
+// fixerReportFileFormat names a round's fixer report in the fixer's folder.
 const fixerReportFileFormat = "round-%d-fixer-report.md"
 
 // Campaign is one run's loaded hardener config and the seams its Harden rows act through.
@@ -300,7 +301,7 @@ func interruptedNote(entry StrayEntry) string {
 // writeDeferredFacts writes the findings the round's fixer report defers and those its red live report lists.
 // A fixer report that cannot be parsed is named as such and fails nothing.
 func writeDeferredFacts(facts *strings.Builder, runDir string, round int, live LiveReport) error {
-	content, err := os.ReadFile(filepath.Join(runDir, fmt.Sprintf(fixerReportFileFormat, round)))
+	content, err := os.ReadFile(filepath.Join(agentdirs.Review(runDir, agentdirs.Fixer, round), fmt.Sprintf(fixerReportFileFormat, round)))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		facts.WriteString("- Fixer report: absent.\n")

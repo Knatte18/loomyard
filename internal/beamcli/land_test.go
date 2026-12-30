@@ -168,7 +168,7 @@ func (w *landWorld) deps() landDeps {
 				w.marked = append(w.marked, record)
 				w.ready[slug] = true
 			}
-			return "/hub/" + slug + "/_lym/landing/beam-ready.json", nil
+			return "/hub/" + slug + "/_lym/beam/beam-ready.json", nil
 		},
 		Refusal: func(slug string) error {
 			w.refusedFor = append(w.refusedFor, slug)

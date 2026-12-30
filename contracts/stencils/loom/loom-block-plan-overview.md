@@ -10,7 +10,6 @@ Scalar-only frontmatter:
 
 ```yaml
 format: 5
-approved: false
 root: <optional worktree-relative dir>
 language: <the language of the cards' files>
 ```
@@ -57,6 +56,4 @@ The plan gate refuses a renamed symbol whose same-named test a card still lists 
 Every new member a card creates is declared as a `plan:` handle, whether or not a later card references it.
 A handle referenced but never declared, or two `Create:` bullets declaring the same handle, are each hard findings (`handle-dangling`, `handle-collision`) — every handle you invent must be declared exactly once.
 
-Always write `approved: false` — you never self-approve;
-`Plan-Bouncer`'s approved settle writes it to `true`.
 Body: a short task-framing paragraph, then an ordered **Card Index** (`N — <card-slug> — <one-line intent>`), then the optional plan-level sections `## Shared Decisions`, `## Rename mechanic` (required when any card is type `Rename`).

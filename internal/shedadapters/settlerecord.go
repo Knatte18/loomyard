@@ -195,15 +195,12 @@ func liveSettleRecord(runDir string) (settleRecord, bool, error) {
 		return settleRecord{}, false, nil
 	}
 
-	entries, err := os.ReadDir(runDir)
+	reviews, err := RoundReviews(runDir)
 	if err != nil {
-		return settleRecord{}, false, fmt.Errorf("shedadapters: read run dir %s: %w", runDir, err)
+		return settleRecord{}, false, err
 	}
-	for _, entry := range entries {
-		round, kind, ok := parseRoundFileName(entry.Name())
-		if ok && kind == "review.md" && round > record.Round {
-			return settleRecord{}, false, nil
-		}
+	if len(reviews) > 0 && reviews[len(reviews)-1].Round > record.Round {
+		return settleRecord{}, false, nil
 	}
 	return record, true, nil
 }

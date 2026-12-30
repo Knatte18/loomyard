@@ -337,10 +337,8 @@ producers:
             decisions and constraints it settles. The format authority is
             contracts/specs/loom-plan-spec.md, and the mechanical checks over that format are
             already enforced by this round's own gate over this round's own output, so re-deriving
-            them here is duplicated work. This round may never write the approved: key in the
-            plan's overview file: a fixer that set the flag would be approving the very artifact
-            the review round is judging, and this row already has write access to the overview
-            because it runs fix-scope: overlay with the plan directory in its target paths. When
+            them here is duplicated work. No key in the plan approves it: lym records the approval
+            outside the plan. When
             .lym/implementer/plan-conflict.md exists, the implementer's begin refused the approved plan
             against the current tree: each blocking finding it lists is a finding of this round,
             fixed by editing only cards Webster's auto-rebaseline accepts: a pending card, or a

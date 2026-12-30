@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -20,8 +21,6 @@ const (
 	journalFileName = "journal.md"
 	// outcomeFileName is the run's outcome record's fixed filename inside the run directory.
 	outcomeFileName = "outcome.yaml"
-	// reportsDirName is the reports directory's name inside the run directory.
-	reportsDirName = "reports"
 	// promptsDirName is the prompts directory's name inside the scratch directory.
 	promptsDirName = "prompts"
 )
@@ -39,7 +38,7 @@ func DirRel() string {
 
 // ReportsDir returns the directory holding Weaver's per-attempt report files and verify fixer replies.
 func ReportsDir(anchorRoot string) string {
-	return filepath.Join(Dir(anchorRoot), reportsDirName)
+	return agentdirs.WeaverReports(Dir(anchorRoot))
 }
 
 // ScratchDir returns the base directory for Weaver's never-tracked artifacts: the rendered prompts and every lock.

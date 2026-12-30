@@ -71,7 +71,11 @@ func TestArbiterVerb_RecordsNotesAndRulings(t *testing.T) {
 				verdict += "rulings:\n  - finding: D1\n    call: keep the guard\n    follow_up:\n      title: Set the hub key\n      body: the guard needs the key\n      labels: [config]\n"
 				facts = shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision, Decision: shedadapters.CirclingAccept}
 			}
-			if err := os.WriteFile(sheddriver.AttemptVerdictPath(attemptDir(1)), []byte(verdict), 0o644); err != nil {
+			verdictPath := sheddriver.AttemptVerdictPath(attemptDir(1))
+			if err := os.MkdirAll(filepath.Dir(verdictPath), 0o755); err != nil {
+				t.Fatalf("MkdirAll(verdict folder) = %v; want nil", err)
+			}
+			if err := os.WriteFile(verdictPath, []byte(verdict), 0o644); err != nil {
 				t.Fatalf("WriteFile(verdict) = %v; want nil", err)
 			}
 			envelopePath := filepath.Join(root, "stop-envelope.json")

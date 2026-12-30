@@ -126,9 +126,7 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 				t.Parallel()
 				b, cfg, _ := decisionBouncerFor(t, "CONTINUE", decisionReviewContent(blockingDesign), tt.ledger, tt.tweak)
 				report := "---\ndispositions:\n  - id: F1\n    disposition: to-parent\n    reason: " + reason + "\n---\n"
-				if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, 2), []byte(report), 0o644); err != nil {
-					t.Fatalf("WriteFile(fixer report) = %v; want nil", err)
-				}
+				writeRoundFileWith(t, roundFixerReportPath(cfg.RunDir, 2), report)
 
 				shedfake.RequireOutcome(t, b, shedengine.Awaiting)
 				brief := requireDecisionEscalation(t, cfg)
@@ -386,9 +384,7 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 				t.Parallel()
 				b, cfg, _ := decisionBouncerFor(t, "CONVERGED", tt.review, bouncerLedgerContent(2), func(c *BouncerConfig) { c.Bounces = spentBounces })
 				if tt.prevLedger != "" {
-					if err := os.WriteFile(ledgerPath(cfg.RunDir, 1), []byte(tt.prevLedger), 0o644); err != nil {
-						t.Fatalf("WriteFile(ledger round 1) = %v; want nil", err)
-					}
+					writeRoundFileWith(t, ledgerPath(cfg.RunDir, 1), tt.prevLedger)
 				}
 				writeAddedDecisions(t, cfg, "Earlier answer")
 				shedfake.RequireOutcome(t, b, shedengine.Awaiting)

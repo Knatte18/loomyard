@@ -315,7 +315,7 @@ func verifyOnce(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.
 			return verifyOutcome{}, err
 		}
 	}
-	if err := runplan.WriteVerifyGateReport(runplan.VerifyGateReportPath(deps.Geom.ReportsDir), report); err != nil {
+	if err := runplan.WriteVerifyGateReport(runplan.VerifyGateReportPath(deps.Geom.RunDir), report); err != nil {
 		return verifyOutcome{}, err
 	}
 	return verifyOutcome{Findings: runplan.RenderVerifyGateFindings(report, verifyFixerWayForward), Report: report}, nil
@@ -436,7 +436,7 @@ func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gat
 	if fixer.Rung < 0 || fixer.Rung >= len(deps.Ladder) {
 		return gatefixer.Spec{}, fmt.Errorf("weaver: fixer %d names rung %d, but the ladder holds %d rung(s)", fixer.Number, fixer.Rung+1, len(deps.Ladder))
 	}
-	reportPath, err := filepath.Abs(runplan.VerifyGateReportPath(deps.Geom.ReportsDir))
+	reportPath, err := filepath.Abs(runplan.VerifyGateReportPath(deps.Geom.RunDir))
 	if err != nil {
 		return gatefixer.Spec{}, fmt.Errorf("weaver: resolve the verify-failure report path: %w", err)
 	}

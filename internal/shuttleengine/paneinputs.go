@@ -6,6 +6,7 @@ package shuttleengine
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -111,4 +112,31 @@ func (run *Run) dismissStartupGate(capture string) {
 	} else {
 		logger.Info("shuttle: moved the startup gate's caret toward its accepting option", "strandGUID", run.state.StrandGUID, "inputs", sent)
 	}
+}
+
+// playInputs sends inputs to guid's pane through reed in order.
+// It waits each input's SettleMS after sending it; a zero SettleMS adds no pause.
+func playInputs(reed ReedOps, guid string, inputs []PaneInput) error {
+	_, err := playInputsSent(reed, guid, inputs)
+	return err
+}
+
+// playInputsSent sends inputs to guid's pane through reed in order, waiting each input's SettleMS after it.
+// It also reports how many inputs were delivered before it returned, so a failure on the first input reports 0.
+func playInputsSent(reed ReedOps, guid string, inputs []PaneInput) (int, error) {
+	sent := 0
+	for _, in := range inputs {
+		if in.Key != "" {
+			if err := reed.SendKey(guid, in.Key); err != nil {
+				return sent, fmt.Errorf("shuttle: send key %q: %w", in.Key, err)
+			}
+		} else if err := reed.SendText(guid, in.Text, in.Submit); err != nil {
+			return sent, fmt.Errorf("shuttle: send text: %w", err)
+		}
+		sent++
+		if in.SettleMS > 0 {
+			inputSleep(time.Duration(in.SettleMS) * time.Millisecond)
+		}
+	}
+	return sent, nil
 }

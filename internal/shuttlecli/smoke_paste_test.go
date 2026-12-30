@@ -101,7 +101,7 @@ func TestSmokePasteSubmitAndCollapse(t *testing.T) {
 		t.Fatalf("runner.Start: %v", err)
 	}
 	guid := run.StrandGUID()
-	eventsPath := filepath.Join(run.RunDir(), "events.jsonl")
+	eventsPath := shuttleengine.EventsPath(run.RunDir())
 
 	boxEmpty := func() bool {
 		text, ok := readBoxText(t, reedEngine, claude, guid)

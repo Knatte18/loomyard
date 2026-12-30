@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -281,6 +282,9 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			if err != nil {
 				return "", err
 			}
+			if err := hubgeom.SettleAgentFolders(beam); err != nil {
+				return "", err
+			}
 			path := loomengine.BeamReadyPath(beam)
 			flagged, err := pawlengine.ReadyFor(path, loomengine.BeamReadyLockPath(beam), slug)
 			if err != nil {
@@ -291,7 +295,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 					return "", err
 				}
 			}
-			_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), beam, []string{loomengine.LandingDirRel()}, fmt.Sprintf("beam: %s is ready to merge", slug), fabricengine.EnvSyncOptions())
+			_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), beam, []string{loomengine.BeamRecordsDirRel(), agentdirs.SettledRel()}, fmt.Sprintf("beam: %s is ready to merge", slug), fabricengine.EnvSyncOptions())
 			return path, err
 		},
 		Refusal: func(slug string) error { return battencli.BeamLandRefusal(prime, slug) },
@@ -366,6 +370,9 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			}
 			path := summaryparser.Path(loomengine.LandingDir(beam))
 			commit := func() error {
+				if err := hubgeom.SettleAgentFolders(beam); err != nil {
+					return err
+				}
 				stamp := func(rec *pawlengine.LandingRecord) error {
 					rec.DescribedAt = at
 					return nil
@@ -373,7 +380,8 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 				if err := pawlengine.UpdateLanding(loomengine.BeamLandingPath(beam), loomengine.BeamLandingLockPath(beam), slug, stamp); err != nil {
 					return err
 				}
-				_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), beam, []string{loomengine.LandingDirRel()}, fmt.Sprintf("beam: change description for %s", slug), fabricengine.EnvSyncOptions())
+				rels := []string{loomengine.LandingDirRel(), loomengine.BeamRecordsDirRel(), agentdirs.SettledRel()}
+				_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), beam, rels, fmt.Sprintf("beam: change description for %s", slug), fabricengine.EnvSyncOptions())
 				return err
 			}
 			cfg, err := landingshed.LoadConfig(fabricengine.ConfigDirs(beam), "landing")
@@ -542,10 +550,13 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			if err != nil {
 				return err
 			}
+			if err := hubgeom.SettleAgentFolders(beam); err != nil {
+				return err
+			}
 			if err := pawlengine.UpdateLanding(loomengine.BeamLandingPath(beam), loomengine.BeamLandingLockPath(beam), slug, mutate); err != nil {
 				return err
 			}
-			_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), beam, []string{loomengine.LandingDirRel()}, fmt.Sprintf("beam: record the pull request of %s", slug), fabricengine.EnvSyncOptions())
+			_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), beam, []string{loomengine.BeamRecordsDirRel(), agentdirs.SettledRel()}, fmt.Sprintf("beam: record the pull request of %s", slug), fabricengine.EnvSyncOptions())
 			return err
 		},
 		Description: func(slug string) (string, string, error) {

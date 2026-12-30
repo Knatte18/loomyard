@@ -334,7 +334,27 @@ func mergeFiles(sets ...map[string]string) map[string]string {
 }
 
 // reviewFiles returns empty files named names in the review directory segment.
+// A round file an agent writes lies in the folder of its round and role, and every other file in the directory itself.
 func reviewFiles(segment string, names ...string) map[string]string {
+	roles := map[string]string{
+		"review.md": "reviewer", "fixer-report.md": "fixer", "bouncer-verdict.md": "judge",
+		"bouncer-ledger.md": "judge", "focus.md": "focus", "verification.md": "verifier",
+	}
+	files := map[string]string{}
+	for _, name := range names {
+		dir := path.Join(filepath.ToSlash(loomengine.LoomReviewsDirRel()), segment)
+		// A round file's name is "round-<n>-<kind>".
+		if parts := strings.SplitN(name, "-", 3); len(parts) == 3 && roles[parts[2]] != "" {
+			dir = path.Join(dir, "round-"+parts[1], roles[parts[2]])
+		}
+		files[path.Join(dir, name)] = ""
+	}
+	return files
+}
+
+// flatReviewFiles returns empty files named names directly in the review directory segment.
+// An earlier build archived every file of a run there.
+func flatReviewFiles(segment string, names ...string) map[string]string {
 	files := map[string]string{}
 	for _, name := range names {
 		files[path.Join(filepath.ToSlash(loomengine.LoomReviewsDirRel()), segment, name)] = ""
@@ -369,6 +389,7 @@ func parentRoundFiles(number int, delivered bool, pings int, alignmentState, ver
 // arbiterAttemptFiles returns the files of attempt number of slug's arbiter.
 // The attempt.json file holds attempt,
 // and a verdict.yaml file holds verdictYAML unless that is empty.
+// An odd attempt keeps it in the judge's folder, an even one beside attempt.json as an earlier build did.
 // An applied mark is written when applied is true.
 func arbiterAttemptFiles(t *testing.T, slug string, number int, attempt sheddriver.Attempt, verdictYAML string, applied bool) map[string]string {
 	t.Helper()
@@ -381,7 +402,11 @@ func arbiterAttemptFiles(t *testing.T, slug string, number int, attempt sheddriv
 	dir := path.Join(recordPaths(t, slug).Arbiter, fmt.Sprintf("attempt-%d", number))
 	files := map[string]string{path.Join(dir, "attempt.json"): string(data)}
 	if verdictYAML != "" {
-		files[path.Join(dir, "verdict.yaml")] = verdictYAML
+		folder := dir
+		if number%2 == 1 {
+			folder = path.Join(dir, "agent")
+		}
+		files[path.Join(folder, "verdict.yaml")] = verdictYAML
 	}
 	if applied {
 		files[path.Join(dir, "applied")] = ""

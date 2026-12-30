@@ -179,7 +179,7 @@ func manifestCandidates(launched launchFacts) []manifestCandidate {
 	candidates = append(candidates, shuttleengine.NoticeCandidates(notices, inDeveloperInstructions)...)
 	candidates = append(candidates, guardCandidates(launched)...)
 	if launched.codex.BatchingNudge.Enabled {
-		statePath := filepath.Join(launched.runDir, batchingNudgeStateFileName)
+		statePath := filepath.Join(shuttleengine.HookDir(launched.runDir), batchingNudgeStateFileName)
 		candidates = append(candidates, manifestCandidate{
 			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
 			In:    inHookSettings,

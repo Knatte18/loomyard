@@ -7,7 +7,7 @@
 - **`internal/planparser`** checks plan text.
   `ValidateFormat` runs every planparser check but `plan-unapproved`, and `Validate` runs them all.
   Both plan gates, `Plan-Write`'s and `Plan-Burler-Fix`'s, run the format set.
-  They skip `plan-unapproved` because review writes `approved: true` after them.
+  They skip `plan-unapproved` because the plan's approval is recorded after them.
   `lym loom validate-plan --require-approved` runs `Validate`.
   The order of the findings is the order `internal/planparser/validate.go`'s file comment lists.
 - **`internal/planglyph`**'s resolve pass adds the findings that read the tree on top of both entry points;
@@ -50,8 +50,9 @@ and leaves the refs of the other languages alone.
   The resolve half runs only while no card is done.
   It is silent when a card creates a declaration whose head opens with a Go keyword.
   Way forward: set `language:` to the files' language.
-- `plan-unapproved` — `approved:` is not `true`.
-  Only `Validate` runs it; the plan writer never sets the flag, and Plan-Bouncer's approved settle writes it.
+- `plan-unapproved` — no approval record approves the plan as it now stands:
+  the plan was never approved, or its overview or a card changed after the approval.
+  Only `Validate` runs it, and Plan-Bouncer's approved settle writes the record.
 - `index-file-mismatch` — the Card Index and the card files disagree:
   numbering from `first_card` upward, slugs, a gap, or a card file the index does not list.
   A `first_card:` that is no positive integer is a finding of its own, and numbering is then checked from `1`.

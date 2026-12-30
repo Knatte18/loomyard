@@ -141,7 +141,7 @@ func (s *smokeHub) startClaudeRun(t *testing.T, spec shuttleengine.Spec) (name, 
 		t.Fatalf("Start() = %v", err)
 	}
 	t.Cleanup(func() { _ = run.Stop() })
-	return run.StrandName(), run.StrandGUID(), filepath.Join(run.RunDir(), "events.jsonl")
+	return run.StrandName(), run.StrandGUID(), shuttleengine.EventsPath(run.RunDir())
 }
 
 // claudeScenario is one Claude session of the hook delivery smoke test with the files it is told to write.

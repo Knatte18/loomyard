@@ -78,10 +78,7 @@ func TestBouncer_JudgePromptOffersCirclingOnlyFromTheCheckpoint(t *testing.T) {
 			}
 			judge := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 			for round := 1; round <= 2; round++ {
-				report := roundReviewPath(cfg.RunDir, round)
-				if err := os.WriteFile(report, []byte(bouncerReport(round)), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", report, err)
-				}
+				writeRoundFileWith(t, roundReviewPath(cfg.RunDir, round), bouncerReport(round))
 				if round == 2 {
 					b.cfg.Shuttle = judge
 				}
@@ -129,10 +126,7 @@ func TestBouncer_ClusterFansReachesSeedAndJudgePrompts(t *testing.T) {
 				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
 			}
 			if tt.judge {
-				report := roundReviewPath(cfg.RunDir, 1)
-				if err := os.WriteFile(report, []byte("# Round 1 report\n\nA finding.\n"), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", report, err)
-				}
+				writeRoundFileWith(t, roundReviewPath(cfg.RunDir, 1), "# Round 1 report\n\nA finding.\n")
 			}
 
 			shedfake.CallOK(t, b)
@@ -190,10 +184,7 @@ func TestBouncer_ClusterFansReachesSeedAndJudgePrompts(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
 			}
-			report := roundReviewPath(cfg.RunDir, 1)
-			if err := os.WriteFile(report, []byte("# Round 1 report\n\nA finding.\n"), 0o644); err != nil {
-				t.Fatalf("WriteFile(%q) = %v; want nil", report, err)
-			}
+			writeRoundFileWith(t, roundReviewPath(cfg.RunDir, 1), "# Round 1 report\n\nA finding.\n")
 			if tt.record != nil {
 				tt.record(t, cfg.RunDir)
 			}

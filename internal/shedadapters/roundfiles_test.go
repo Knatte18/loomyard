@@ -5,9 +5,11 @@
 package shedadapters
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -91,10 +93,7 @@ func writeFactsLedger(t *testing.T, dir string, round int, entries ...string) {
 	if len(entries) > 0 {
 		list = "ledger:\n" + b.String()
 	}
-	content := fmt.Sprintf("---\nround: %d\n%s---\nprose\n", round, list)
-	if err := os.WriteFile(ledgerPath(dir, round), []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile ledger round %d = %v; want nil", round, err)
-	}
+	writeRoundFileWith(t, ledgerPath(dir, round), fmt.Sprintf("---\nround: %d\n%s---\nprose\n", round, list))
 }
 
 // writeFactsReview writes round's review file with the given findings.
@@ -186,31 +185,19 @@ func openFindingLedger() func(round int) string {
 // The ledger file's own frontmatter round is ledgerRound, which may differ from the round its filename encodes.
 func writeVerdictAndLedger(t *testing.T, runDir string, round, ledgerRound int) {
 	t.Helper()
-	verdict := "---\nverdict: CONVERGED\nrationale: \"looks good\"\n---\n"
-	if err := os.WriteFile(verdictPath(runDir, round), []byte(verdict), 0o644); err != nil {
-		t.Fatalf("WriteFile(verdict): %v", err)
-	}
-	ledger := "---\nround: " + strconv.Itoa(ledgerRound) + "\nledger: []\n---\n"
-	if err := os.WriteFile(ledgerPath(runDir, round), []byte(ledger), 0o644); err != nil {
-		t.Fatalf("WriteFile(ledger): %v", err)
-	}
+	writeRoundFileWith(t, verdictPath(runDir, round), "---\nverdict: CONVERGED\nrationale: \"looks good\"\n---\n")
+	writeRoundFileWith(t, ledgerPath(runDir, round), "---\nround: "+strconv.Itoa(ledgerRound)+"\nledger: []\n---\n")
 }
 
 // layoutCirclingRun writes a review, verdict and ledger for round with the given verdict word.
 func layoutCirclingRun(t *testing.T, dir string, round int, verdict string) {
 	t.Helper()
-	if err := os.WriteFile(roundReviewPath(dir, round), []byte("review\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(review) = %v; want nil", err)
-	}
+	writeRoundFileWith(t, roundReviewPath(dir, round), "review\n")
 	if verdict == "" {
 		return
 	}
-	if err := os.WriteFile(verdictPath(dir, round), []byte(bouncerVerdictContent(verdict)), 0o644); err != nil {
-		t.Fatalf("WriteFile(verdict) = %v; want nil", err)
-	}
-	if err := os.WriteFile(ledgerPath(dir, round), []byte(bouncerLedgerContent(round)), 0o644); err != nil {
-		t.Fatalf("WriteFile(ledger) = %v; want nil", err)
-	}
+	writeRoundFileWith(t, verdictPath(dir, round), bouncerVerdictContent(verdict))
+	writeRoundFileWith(t, ledgerPath(dir, round), bouncerLedgerContent(round))
 }
 
 // writeRoundFile writes a placeholder file at path, creating its parent directory.
@@ -241,12 +228,8 @@ func writeRoundPair(t *testing.T, runDir string, n int) {
 func writeJudgedRound(t *testing.T, runDir string, n int) {
 	t.Helper()
 	writeRoundPair(t, runDir, n)
-	if err := os.WriteFile(verdictPath(runDir, n), []byte(bouncerVerdictContent("CONTINUE")), 0o644); err != nil {
-		t.Fatalf("WriteFile(verdict round %d): %v", n, err)
-	}
-	if err := os.WriteFile(ledgerPath(runDir, n), []byte(bouncerLedgerContent(n)), 0o644); err != nil {
-		t.Fatalf("WriteFile(ledger round %d): %v", n, err)
-	}
+	writeRoundFileWith(t, verdictPath(runDir, n), bouncerVerdictContent("CONTINUE"))
+	writeRoundFileWith(t, ledgerPath(runDir, n), bouncerLedgerContent(n))
 }
 
 // writeRoundFileWith writes content at path, creating its parent directory.
@@ -258,6 +241,38 @@ func writeRoundFileWith(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("WriteFile(%s): %v", path, err)
 	}
+}
+
+// writeAgentOutput writes content at path as a fake agent does, creating its parent directory first.
+// A write that fails leaves no file, which the test's own assertions report.
+func writeAgentOutput(path, content string) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	_ = os.WriteFile(path, []byte(content), 0o644)
+}
+
+// agentRoundFileName matches the name of a round file that an agent writes, capturing its round and kind.
+var agentRoundFileName = regexp.MustCompile(`^round-(\d+)-(review|fixer-report|bouncer-verdict|bouncer-ledger|focus|verification)\.md$`)
+
+// agentRoleOfKind names the role folder that holds each kind of agent round file.
+var agentRoleOfKind = map[string]string{
+	"review":          "reviewer",
+	"fixer-report":    "fixer",
+	"bouncer-verdict": "judge",
+	"bouncer-ledger":  "judge",
+	"focus":           "focus",
+	"verification":    "verifier",
+}
+
+// roundFile returns where the file named name lies in the run directory dir:
+// an agent's round file in the folder of its round and role, and any other file in dir itself.
+func roundFile(dir, name string) string {
+	match := agentRoundFileName.FindStringSubmatch(name)
+	if match == nil {
+		return filepath.Join(dir, name)
+	}
+	return filepath.Join(dir, "round-"+match[1], agentRoleOfKind[match[2]], name)
 }
 
 // writeAcceptedRound writes round n's review and its acceptance record, the state a finished review row leaves.
@@ -308,10 +323,16 @@ func recordDecision(t *testing.T, cfg *BouncerConfig, d CirclingDecision) {
 	}
 }
 
-// requireArchived fails the test unless the file base under dir has exactly want stamped siblings.
+// requireArchived fails the test unless the file base of the run directory dir has exactly want stamped siblings.
+// The siblings lie in the file's own folder, and an absent folder has none.
 func requireArchived(t *testing.T, dir, base string, want int) {
 	t.Helper()
-	if got := stampedSiblingCount(t, dir, base); got != want {
+	folder := filepath.Dir(roundFile(dir, base))
+	got := 0
+	if _, err := os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
+		got = stampedSiblingCount(t, folder, base)
+	}
+	if got != want {
 		t.Errorf("stamped siblings of %s = %d; want %d", base, got, want)
 	}
 }

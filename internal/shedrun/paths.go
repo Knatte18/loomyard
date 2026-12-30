@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -193,10 +194,10 @@ func RunIDs(l *lymcwd.Location) ([]string, error) {
 const StopMarkerFileName = "stop-marker"
 
 // StopMarker returns the path to the marker a run's writer creates to say it stopped instead of making the change.
-// The file is under the run's durable directory.
+// The file is in the writer's folder of the run's durable directory, apart from the run's own records.
 // It is removed before each spawn, and its presence after the session means a halt.
 func StopMarker(l *lymcwd.Location, runID string) string {
-	return filepath.Join(RunDir(l, runID), StopMarkerFileName)
+	return filepath.Join(agentdirs.Markers(RunDir(l, runID)), StopMarkerFileName)
 }
 
 // ConditionStopMarkerFileName is the filename of a run's writer condition-stop marker.
@@ -204,11 +205,11 @@ const ConditionStopMarkerFileName = "condition-stop-marker"
 
 // ConditionStopMarker returns the path to the marker a run's writer creates beside its stop marker.
 // It says the writer stopped on a condition the task's body names.
-// The file is under the run's durable directory.
+// The file is in the writer's folder of the run's durable directory.
 // It is removed before each spawn.
 // Its presence is read, together with the stop marker, after the session.
 func ConditionStopMarker(l *lymcwd.Location, runID string) string {
-	return filepath.Join(RunDir(l, runID), ConditionStopMarkerFileName)
+	return filepath.Join(agentdirs.Markers(RunDir(l, runID)), ConditionStopMarkerFileName)
 }
 
 // SeedFile returns the path to a run's durable seed.json, under the run's durable directory.

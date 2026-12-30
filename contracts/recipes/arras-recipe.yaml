@@ -209,10 +209,10 @@ producers:
       # the seam every approved fix would stay uncommitted in fabric's records working tree.
       commit_seam: plan
       # approve_seam: plan is set on this row and no other -- it is the only row in the whole list
-      # that knows the plan passed review. The approved settle writes the approval flag through
-      # this seam immediately before commit_seam fires, so the flag lands inside the commit rather
+      # that knows the plan passed review. The approved settle writes the approval record through
+      # this seam immediately before commit_seam fires, so the record lands inside the commit rather
       # than as working-tree dirt afterwards. Discussion-Bouncer carries approve_seam: discussion
-      # instead, and Code-Bouncer gets no approve_seam: its artifact carries no approval flag, and an
+      # instead, and Code-Bouncer gets no approve_seam: its artifact has no approval record, and an
       # absent key leaves the seam nil exactly as an omitted commit_seam already does.
       approve_seam: plan
       # carry_over names this row's own segment: the Bouncer files the round's still-open findings
@@ -248,10 +248,8 @@ producers:
             decisions and constraints it settles. The format authority is
             contracts/specs/loom-plan-spec.md, and the mechanical checks over that format are
             already enforced by this round's own gate over this round's own output, so re-deriving
-            them here is duplicated work. This round may never write the approved: key in the
-            plan's overview file: a fixer that set the flag would be approving the very artifact
-            the review round is judging, and this row already has write access to the overview
-            because it runs fix-scope: overlay with the plan directory in its target paths. When
+            them here is duplicated work. No key in the plan approves it: lym records the approval
+            outside the plan. When
             .lym/implementer/plan-conflict.md exists, the implementer's begin refused the approved plan
             against the current tree: each blocking finding it lists is a finding of this round,
             fixed by editing only cards Weaver accepts: a pending card, or a

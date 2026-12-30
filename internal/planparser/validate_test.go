@@ -90,6 +90,8 @@ func TestValidate_GoldenFixture_ZeroFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) error = %v; want nil", goodPlanDir(), err)
 	}
+	// The fixture's files cannot spell an approval.
+	plan.Approved = true
 
 	root := t.TempDir()
 	materializeFiles(t, root,
@@ -232,11 +234,11 @@ func frontmatterRows() []findingRow {
 		{name: "format 3", check: "format-unrecognized", overview: []string{"format: 5", "format: 3"}, want: []string{""}},
 		{
 			name: "format-unrecognized comes before plan-unapproved and both before card findings", check: "plan-unapproved",
-			overview: []string{"format: 5", "format: 3", "approved: true", "approved: false"},
+			overview: []string{"format: 5", "format: 3"},
 			files:    first(intentLine), want: []string{""},
 			sequence: []string{"format-unrecognized", "plan-unapproved", "card-type-missing"},
 		},
-		{name: "ValidateFormat never reports approval", check: "plan-unapproved", overview: []string{"approved: true", "approved: false"}, formatOnly: true},
+		{name: "ValidateFormat never reports approval", check: "plan-unapproved", formatOnly: true},
 
 		{
 			name: "an unrecognized language silences the alphabet-gated checks", check: "plan-language-unrecognized",
@@ -830,6 +832,7 @@ func TestValidate_Findings(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParsePlan(%q) error = %v; want nil", dir, err)
 			}
+			plan.Approved = row.check != "plan-unapproved"
 			if row.adjust != nil {
 				row.adjust(plan)
 			}
@@ -911,6 +914,7 @@ func TestValidate_Findings(t *testing.T) {
 
 		root := t.TempDir()
 		materializeFiles(t, root, "LICENSE")
+		plan.Approved = true
 		if findings := planparser.Validate(plan, root); len(findings) != 0 {
 			t.Errorf("findings = %v; want none", findings)
 		}

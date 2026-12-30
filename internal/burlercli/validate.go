@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -109,7 +110,7 @@ func checkRoundInRunDirectory(cwd, reviewFile string) (refusal error, builderNot
 		return nil, ""
 	}
 	round, ok := shedadapters.ParseRoundReviewName(filepath.Base(reviewFile))
-	runDir := filepath.Dir(reviewFile)
+	runDir := agentdirs.ReviewSegment(reviewFile)
 	if !ok || !isBelow(runDir, loomengine.LoomReviewsDir(location)) {
 		return nil, ""
 	}

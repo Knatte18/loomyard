@@ -4,7 +4,6 @@
 package viewcli
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -159,23 +158,21 @@ func reviewRecords(lymDir, dir string, rows []string) []hubview.RunRecord {
 	}
 	var records []hubview.RunRecord
 	for _, subdir := range order {
+		reviews, err := shedadapters.RoundReviews(filepath.Join(dir, subdir))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			logger.Warn("view: the rounds of a review do not read", "review", subdir, "error", err)
+		}
 		var rounds []hubview.RunRecord
-		for _, entry := range readDirQuietly(filepath.Join(dir, subdir)) {
-			round, ok := shedadapters.ParseRoundReviewName(entry.Name())
-			if !ok {
-				continue
-			}
-			path := filepath.Join(dir, subdir, entry.Name())
-			written, ok := writtenAt(lymDir, path)
+		for _, review := range reviews {
+			written, ok := writtenAt(lymDir, review.Path)
 			if !ok {
 				continue
 			}
 			rounds = append(rounds, hubview.RunRecord{
-				Name: recordName(lymDir, path), Group: groupReviews, Label: fmt.Sprintf("%s round %d", subdir, round),
-				Path: path, Row: bouncers[subdir], Written: written, Round: round,
+				Name: recordName(lymDir, review.Path), Group: groupReviews, Label: fmt.Sprintf("%s round %d", subdir, review.Round),
+				Path: review.Path, Row: bouncers[subdir], Written: written, Round: review.Round,
 			})
 		}
-		slices.SortFunc(rounds, func(a, b hubview.RunRecord) int { return cmp.Compare(a.Round, b.Round) })
 		if len(rounds) == 0 && bouncers[subdir] != "" {
 			rounds = append(rounds, hubview.RunRecord{
 				Name: recordName(lymDir, filepath.Join(dir, subdir)), Group: groupReviews, Label: subdir + " review", Row: bouncers[subdir],

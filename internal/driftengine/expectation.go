@@ -1,4 +1,4 @@
-// expectation.go parses `_lym/drift/expected.yaml` into an `Expectation` and models the cells it covers.
+// expectation.go parses `_lym/drift/expect/expected.yaml` into an `Expectation` and models the cells it covers.
 
 package driftengine
 

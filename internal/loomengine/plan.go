@@ -45,8 +45,7 @@ const planAheadStencil = "loom-fragment-plan-ahead"
 
 // PlanTable builds the seatengine.Table of one Plan-Write run.
 // The lead writes the plan directory's cards and, last, its overview.
-// The plan is one `NN-<card-slug>.md` per card plus `00-overview.md`, which is the run's done-sentinel
-// and has `approved: false` in its frontmatter;
+// The plan is one `NN-<card-slug>.md` per card plus `00-overview.md`, which is the run's done-sentinel;
 // the format is in contracts/specs/loom-plan-spec.md.
 // The decision record is the plan's design input,
 // and the relevant list, when present, is a head start on the code, never scope.

@@ -131,7 +131,7 @@ func TestStartup_NeedsSessionStartLine(t *testing.T) {
 			engine.StartupScript = tt.script
 			engine.PrepareLaunch = Launch{Cmd: "cmd", SessionID: "session-1", RecordsSessionStarts: tt.records}
 			engine.PrepareHook = func(runDir string) {
-				eventsPath := filepath.Join(runDir, eventsFileName)
+				eventsPath := EventsPath(runDir)
 				if tt.eventsIsDir {
 					if err := os.Mkdir(eventsPath, 0o755); err != nil {
 						t.Errorf("mkdir events path: %v", err)
@@ -1448,7 +1448,7 @@ func skillStartFixtureWith(t *testing.T, strand reedengine.Strand, spec Spec, re
 	var used Engine = engine
 	if engine.HookState {
 		engine.PrepareHook = func(runDir string) {
-			if err := os.WriteFile(filepath.Join(runDir, eventsFileName), []byte("SESSIONSTART:startup\n"), 0o644); err != nil {
+			if err := os.WriteFile(EventsPath(runDir), []byte("SESSIONSTART:startup\n"), 0o644); err != nil {
 				t.Errorf("seed the events file: %v", err)
 			}
 		}
@@ -1471,7 +1471,7 @@ func skillStartFixtureWith(t *testing.T, strand reedengine.Strand, spec Spec, re
 	if reed.PauseFor > 0 {
 		fx.Runner.SetPause(pauserecord.Geometry{RecordPath: recordPath, Slug: "slug"})
 	}
-	reed.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
+	reed.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, fastConfig, fx.Anchor)) }
 	if reed.Notifier != nil {
 		fx.Runner.SetNotifier(reed.Notifier)
 	}
@@ -1650,7 +1650,7 @@ func TestStartup_SkillLoadTurns(t *testing.T) {
 				}
 				// The death is loadSkillTurn's after a ready startup, not the startup probe's.
 				if len(tt.dies) > 0 {
-					record, _, rerr := loadRunState(filepath.Dir(reed.EventsPath()))
+					record, _, rerr := loadRunState(filepath.Dir(filepath.Dir(reed.EventsPath())))
 					if rerr != nil || !record.Started {
 						t.Errorf("run record Started = %v (err %v); want true", record.Started, rerr)
 					}
@@ -2055,13 +2055,13 @@ func TestRun_LoadTurnModelRejectedEndsTheStart(t *testing.T) {
 		Timeout: time.Minute,
 	}
 	engine.PrepareHook = func(runDir string) {
-		if err := os.WriteFile(filepath.Join(runDir, eventsFileName), []byte("SESSIONSTART:startup\n"), 0o644); err != nil {
+		if err := os.WriteFile(EventsPath(runDir), []byte("SESSIONSTART:startup\n"), 0o644); err != nil {
 			t.Errorf("seed the events file: %v", err)
 		}
 	}
 	reed := &skillReed{fakeReed: base, Hangs: map[int]bool{}, Dies: map[int]bool{}, TurnEnds: map[int]string{0: "REJECT:model_not_found"}}
 	fx := newFixture(t, reed, &hookStateSkillEngine{skillFakeEngine: engine}, withConfig(fastConfig), withClock(newFakeClock(time.Now())))
-	reed.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
+	reed.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, fastConfig, fx.Anchor)) }
 
 	result, err := fx.Runner.Run(Spec{Prompt: "x", OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}, Skills: []string{"a"}})
 	if err != nil {
@@ -2118,7 +2118,7 @@ func TestRun_LoadTurnCappedHold(t *testing.T) {
 			}
 			output := filepath.Join(t.TempDir(), "out.md")
 			engine.PrepareHook = func(runDir string) {
-				if err := os.WriteFile(filepath.Join(runDir, eventsFileName), []byte("SESSIONSTART:startup\n"), 0o644); err != nil {
+				if err := os.WriteFile(EventsPath(runDir), []byte("SESSIONSTART:startup\n"), 0o644); err != nil {
 					t.Errorf("seed the events file: %v", err)
 				}
 				if tt.outputWritten {
@@ -2129,7 +2129,7 @@ func TestRun_LoadTurnCappedHold(t *testing.T) {
 			}
 			reed := &skillReed{fakeReed: base, Hangs: map[int]bool{}, Dies: map[int]bool{}, TurnEnds: cappedLoadTurnEnds(), OpenTurns: true}
 			fx := newFixture(t, reed, &hookStateSkillEngine{skillFakeEngine: engine}, withConfig(fastConfig), withClock(newFakeClock(time.Now())))
-			reed.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
+			reed.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, fastConfig, fx.Anchor)) }
 
 			result, err := fx.Runner.Run(Spec{Prompt: "x", OutputFiles: []string{output}, Skills: []string{"a"}, Timeout: time.Hour})
 			if err != nil {
@@ -2300,7 +2300,7 @@ func TestStartup_SendFailuresTearDown(t *testing.T) {
 				notices = append(notices, line)
 				return nil
 			})
-			skills.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
+			skills.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, fastConfig, fx.Anchor)) }
 			if tt.startOnWindowClose {
 				start := clock.Now()
 				appended := false
@@ -2439,7 +2439,7 @@ func TestStart_RetypesAPromptLineThatStartedNoTurn(t *testing.T) {
 			skills := &skillReed{fakeReed: base, Hangs: map[int]bool{}, Dies: map[int]bool{}}
 			reed := &promptTurnStartReed{skillReed: skills, prompt: prompt, turnStarts: tt.turnStarts}
 			fx := newFixture(t, reed, engine, withConfig(fastConfig), withClock(newFakeClock(time.Now())))
-			skills.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
+			skills.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, fastConfig, fx.Anchor)) }
 			spec := Spec{Prompt: "x", OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}, Timeout: 3 * submitConfirmTimeout(fastConfig)}
 
 			if _, err := fx.Runner.Run(spec); err != nil {
@@ -2497,7 +2497,7 @@ func TestStart_PromptSendWaitsOutAPauseLongerThanTheRunTimeout(t *testing.T) {
 	base.OnAddStrand = func() { addLiveEntry(t, recordPath, pauserecord.ScopeHub, fc.Now()) }
 	fx := newFixture(t, skills, engine, withConfig(fastConfig), withClock(clock))
 	fx.Runner.SetPause(pauserecord.Geometry{RecordPath: recordPath, Slug: "slug"})
-	skills.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
+	skills.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, fastConfig, fx.Anchor)) }
 
 	run, err := fx.Runner.Start(Spec{Prompt: "x", OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}, Timeout: timeout})
 

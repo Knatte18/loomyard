@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -215,6 +217,14 @@ func TestReset(t *testing.T) {
 		st := h.seed(attempt)
 		h.dirty = []string{"own.go"}
 		card := filepath.Join(geom.PlanDir, "02-two.md")
+		// The approval moved on to a later text of the plan, as a rewrite of lym's moves it, before the edit.
+		rewritten := append(slices.Clone(h.original["02-two.md"]), "\nRewritten.\n"...)
+		if err := os.WriteFile(card, rewritten, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := planparser.RecordApproval(geom.PlanDir); err != nil {
+			t.Fatalf("RecordApproval() = %v; want nil", err)
+		}
 		if err := os.WriteFile(card, []byte("edited since the run began\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -242,6 +252,9 @@ func TestReset(t *testing.T) {
 		}
 		if _, err := os.Stat(stray); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("stat stray plan file = %v; want it removed", err)
+		}
+		if plan, err := planparser.ParsePlan(langtable.HubWithLanguages, geom.PlanDir); err != nil || !plan.Approved {
+			t.Errorf("the restored plan = %v, %v; want it approved", plan, err)
 		}
 		if _, err := os.Stat(filepath.Join(geom.RunDir, "state.json")); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("stat state.json = %v; want it archived", err)

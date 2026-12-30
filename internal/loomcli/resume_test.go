@@ -62,10 +62,11 @@ func fakeBouncerSubdir(row string) (string, bool, error) {
 func layoutResumeBouncerRun(t *testing.T, c *loomCLI, decision string) {
 	t.Helper()
 	runDir := filepath.Join(loomengine.LoomReviewsDir(c.location), resumeBouncerSubdir)
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
+	reviewerDir := filepath.Join(runDir, "round-1", "reviewer")
+	if err := os.MkdirAll(reviewerDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte("review\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(reviewerDir, "round-1-review.md"), []byte("review\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if decision == "" {

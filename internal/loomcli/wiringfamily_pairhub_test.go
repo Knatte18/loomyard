@@ -261,7 +261,9 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		statusLock := shedrun.StatusLock(location, shedrun.SelfRunID)
 		runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
 		beamConfig := configengine.ConfigFile(location.AnchorPath(), "beam")
-		for _, dir := range []string{filepath.Dir(statusLock), runDir, filepath.Dir(beamConfig)} {
+		reviewPath := filepath.Join(runDir, "round-1", "reviewer", "round-1-review.md")
+		ledgerPath := filepath.Join(runDir, "round-1", "judge", "round-1-bouncer-ledger.md")
+		for _, dir := range []string{filepath.Dir(statusLock), filepath.Dir(reviewPath), filepath.Dir(ledgerPath), filepath.Dir(beamConfig)} {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
 			}
@@ -272,9 +274,9 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 		files := map[string]string{
 			beamConfig: "autonomy: maybe\n",
-			filepath.Join(runDir, "round-1-review.md"):         "review\n",
-			filepath.Join(runDir, "round-1-escalation.md"):     "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: true\n---\n",
-			filepath.Join(runDir, "round-1-bouncer-ledger.md"): "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n",
+			reviewPath: "review\n",
+			filepath.Join(runDir, "round-1-escalation.md"): "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: true\n---\n",
+			ledgerPath: "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n",
 		}
 		for path, content := range files {
 			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

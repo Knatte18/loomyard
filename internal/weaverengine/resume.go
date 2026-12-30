@@ -383,7 +383,7 @@ func checkDriftAmended(deps RunDeps, st *State) error {
 // The plan must keep the card set of every begun batch and the text of every done batch's card,
 // and a card of a kept batch may depend only on cards of kept batches.
 // A needs-parent stop awaiting a drift amendment must have one recorded since the stop.
-// An edit to a card's text, the stopped batch's included, carries into the next attempt.
+// The plan must be approved as it stands; an approved edit to a card's text carries into the next attempt.
 // A verify stop sets `Verify`, unless a plan card is not yet built; then the stop is cleared.
 // A needs-parent stop returns its asking batch and rung.
 // A batch stop whose latest attempt's gate judged no code is recorded done, with `Batch` zero, on three conditions:
@@ -402,6 +402,9 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 		return reentry{}, err
 	}
 	if err := checkDoneCardsUnedited(deps, plan, st); err != nil {
+		return reentry{}, err
+	}
+	if err := checkApproved(deps, plan); err != nil {
 		return reentry{}, err
 	}
 	if err := runplan.RestampBaseline(&st.State, geom.PlanDir); err != nil {

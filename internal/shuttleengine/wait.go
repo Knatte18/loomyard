@@ -1220,20 +1220,6 @@ func strandStatusByGUID(strands []reedengine.StrandStatus, guid string) (reedeng
 	return reedengine.StrandStatus{}, false
 }
 
-// allOutputFilesExist reports whether files is non-empty and every entry in it exists on disk.
-// An empty list is an unawaited run's, which has no file contract to satisfy, so it never reads as finished.
-func allOutputFilesExist(files []string) bool {
-	if len(files) == 0 {
-		return false
-	}
-	for _, f := range files {
-		if _, err := os.Stat(f); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
 // checkLivenessTick checks strand liveness and probes the pane during startup.
 // Two status answers do not prove the agent dead:
 // a status that no longer lists this run's strand, and one that lists it with no pane bound.

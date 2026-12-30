@@ -1,4 +1,5 @@
-// judgement.go parses `_lym/drift/judgement.yaml`, which holds the rulings on a diff, and defines the types for them.
+// judgement.go parses `_lym/drift/judge/judgement.yaml`, which holds the rulings on a diff.
+// It also defines the types for them.
 
 package driftengine
 

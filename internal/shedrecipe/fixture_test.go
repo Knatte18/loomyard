@@ -515,18 +515,32 @@ func writeStencil(t *testing.T, baseDir, name, content string) {
 	}
 }
 
+// writeJudgeOutputs writes verdict and ledger to the first two of a judge spawn's three output files.
+// It creates each file's directory.
+// A spec with another number of output files is left alone.
+func writeJudgeOutputs(spec shuttleengine.Spec, verdict, ledger string) error {
+	if len(spec.OutputFiles) != 3 {
+		return nil
+	}
+	for i, content := range []string{verdict, ledger} {
+		if err := os.MkdirAll(filepath.Dir(spec.OutputFiles[i]), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(spec.OutputFiles[i], []byte(content), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // judgeSeamShuttle returns a shedfake.Shuttle whose Run writes round 1's CONVERGED verdict and ledger.
 // The files go to the spec's declared OutputFiles, and Run reports shuttleengine.OutcomeDone.
 func judgeSeamShuttle() *shedfake.Shuttle {
 	return &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-			if len(spec.OutputFiles) == 3 {
-				verdict := "---\nverdict: CONVERGED\nrationale: \"because reasons\"\n---\n"
-				_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
-				ledger := "---\nround: 1\nledger: []\n---\nno open findings\n"
-				_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
-			}
-			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
+			verdict := "---\nverdict: CONVERGED\nrationale: \"because reasons\"\n---\n"
+			ledger := "---\nround: 1\nledger: []\n---\nno open findings\n"
+			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, writeJudgeOutputs(spec, verdict, ledger)
 		},
 	}
 }
@@ -543,12 +557,8 @@ func circlingSeamShuttle() *shedfake.Shuttle {
 func circlingSeamShuttleWriting(ledger string) *shedfake.Shuttle {
 	return &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-			if len(spec.OutputFiles) == 3 {
-				verdict := "---\nverdict: CIRCLING\nrationale: \"no progress\"\n---\n"
-				_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
-				_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
-			}
-			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
+			verdict := "---\nverdict: CIRCLING\nrationale: \"no progress\"\n---\n"
+			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, writeJudgeOutputs(spec, verdict, ledger)
 		},
 	}
 }
@@ -559,11 +569,8 @@ func circlingSeamShuttleWriting(ledger string) *shedfake.Shuttle {
 func continueSeamShuttle() *shedfake.Shuttle {
 	return &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-			if len(spec.OutputFiles) == 3 {
-				_ = os.WriteFile(spec.OutputFiles[0], []byte("---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n"), 0o644)
-				_ = os.WriteFile(spec.OutputFiles[1], []byte(circlingOpenLedger(2)), 0o644)
-			}
-			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
+			verdict := "---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n"
+			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, writeJudgeOutputs(spec, verdict, circlingOpenLedger(2))
 		},
 	}
 }

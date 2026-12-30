@@ -234,7 +234,11 @@ func (f fakeTree) FileAtRevision(rev, relPath string) ([]byte, error) {
 	if f.failing[relPath] {
 		return nil, errors.New("unreadable blob")
 	}
-	return []byte(f.contents[relPath]), nil
+	content, ok := f.contents[relPath]
+	if !ok {
+		return nil, gitrepo.ErrPathNotAtRevision
+	}
+	return []byte(content), nil
 }
 
 func TestExtractLanded(t *testing.T) {
@@ -251,7 +255,7 @@ func TestExtractLanded(t *testing.T) {
 				{Path: "sub", Kind: gitrepo.TreeEntrySubmodule},
 			},
 		},
-		contents: map[string]string{"_lym/discussion/a.md": "a", "_lym/discussion/b.md": "b", "_lym/kept/index-row.json": "{}", "_lym/kept/run.sh": "#!/bin/sh\n"},
+		contents: map[string]string{"_lym/discussion/a.md": "a", "_lym/discussion/b.md": "b", "_lym/kept/index-row.json": "{}", "_lym/kept/run.sh": "#!/bin/sh\n", "_lym/plan-approval.yaml": "digest: a\n"},
 	}
 	failingSecond := tree
 	failingSecond.failing = map[string]bool{"_lym/discussion/b.md": true}
@@ -268,7 +272,7 @@ func TestExtractLanded(t *testing.T) {
 		{
 			name:         "a run with a symlink and a submodule skips them and writes the rest",
 			tree:         tree,
-			wantWritten:  []string{"_lym/discussion/a.md", "_lym/discussion/b.md", "_lym/kept/index-row.json", "_lym/kept/run.sh"},
+			wantWritten:  []string{"_lym/discussion/a.md", "_lym/discussion/b.md", "_lym/kept/index-row.json", "_lym/kept/run.sh", "_lym/plan-approval.yaml"},
 			wantSkipped:  []string{"_lym/kept/link", "_lym/kept/sub"},
 			wantDirState: "extracted",
 		},

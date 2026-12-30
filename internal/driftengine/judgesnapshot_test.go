@@ -22,7 +22,7 @@ const (
 	testFrictionRel    = "_lym/loom/friction"
 	testFrictionPrefix = testFrictionRel + "-"
 	testReviewRel      = "_lym/loom/reviews/review-1.md"
-	testJudgementRel   = "_lym/drift/judgement.yaml"
+	testJudgementRel   = "_lym/drift/judge/judgement.yaml"
 	testRecordRel      = "_lym/discussion/decision-record.md"
 	testKeptAsksRel    = "_lym/kept/asks/asks.json"
 	testKeptReportRel  = "_lym/kept/asks/ask-1.report.yaml"
@@ -136,7 +136,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"ArchivedJudgementIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				archived := []string{"_lym/drift/judgement-20261106T083132Z.yaml", "_lym/drift/judgement-20261106T083132Z-1.yaml"}
+				archived := []string{"_lym/drift/judge/judgement-20261106T083132Z.yaml", "_lym/drift/judge/judgement-20261106T083132Z-1.yaml"}
 				for _, rel := range archived {
 					filekit.WriteIn(t, f.records.Root, rel, "spawn_id: s")
 				}
@@ -148,7 +148,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"ArchivedJudgementOnTheCodeCheckoutIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				archived := "_lym/drift/judgement-20261106T083132Z.yaml"
+				archived := "_lym/drift/judge/judgement-20261106T083132Z.yaml"
 				filekit.WriteIn(t, f.code.Root, archived, "spawn_id: s")
 				f.code.Untracked = []string{archived}
 			},
@@ -158,17 +158,17 @@ func TestJudgeSnapshot(t *testing.T) {
 			"OtherFileBesideTheJudgementIsNamed",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				others := []string{"_lym/drift/judgement-notes.yaml", "_lym/drift/judgement-20261106T083132Z.txt", "_lym/drift/old/judgement-20261106T083132Z.yaml", "_lym/drift/other-20261106T083132Z.yaml"}
+				others := []string{"_lym/drift/judge/judgement-notes.yaml", "_lym/drift/judge/judgement-20261106T083132Z.txt", "_lym/drift/old/judgement-20261106T083132Z.yaml", "_lym/drift/judge/other-20261106T083132Z.yaml"}
 				for _, rel := range others {
 					filekit.WriteIn(t, f.records.Root, rel, "spawn_id: s")
 				}
 				f.records.Untracked = others
 			},
 			[]string{
-				"records: _lym/drift/judgement-20261106T083132Z.txt was added",
-				"records: _lym/drift/judgement-notes.yaml was added",
+				"records: _lym/drift/judge/judgement-20261106T083132Z.txt was added",
+				"records: _lym/drift/judge/judgement-notes.yaml was added",
+				"records: _lym/drift/judge/other-20261106T083132Z.yaml was added",
 				"records: _lym/drift/old/judgement-20261106T083132Z.yaml was added",
-				"records: _lym/drift/other-20261106T083132Z.yaml was added",
 			},
 		},
 		{
@@ -290,7 +290,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			func(t *testing.T, f *judgeFixture) {
 				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: off\n")
 				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
-				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, LymsOwn: true}}
 			},
 			nil,
 		},
@@ -303,7 +303,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			func(t *testing.T, f *judgeFixture) {
 				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: on\n")
 				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
-				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}}, {Paths: []string{testConfigRel}, ConfigReconcile: true}}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}}, {Paths: []string{testConfigRel}, LymsOwn: true}}
 			},
 			[]string{"records: " + testConfigRel + " was changed"},
 		},
@@ -316,9 +316,25 @@ func TestJudgeSnapshot(t *testing.T) {
 			func(t *testing.T, f *judgeFixture) {
 				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: on\n")
 				f.records.Head, f.records.Changed, f.recordsChanged = "records-2", []string{testConfigRel}, []string{testConfigRel}
-				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, LymsOwn: true}}
 			},
 			[]string{"records: " + testConfigRel + " was changed"},
+		},
+		{
+			"AgentFileEditedBeforeASettleCommittedItIsNamed",
+			func(t *testing.T, f *judgeFixture) {
+				const old = "_lym/reviews/plan/round-1-bouncer-verdict.md"
+				filekit.WriteIn(t, f.records.Root, old, "one")
+				f.recordsAt = map[string]string{old: "one"}
+			},
+			func(t *testing.T, f *judgeFixture) {
+				const old, moved = "_lym/reviews/plan/round-1-bouncer-verdict.md", "_lym/reviews/plan/round-1/judge/round-1-bouncer-verdict.md"
+				removeTestFile(t, f.records.Root, old)
+				filekit.WriteIn(t, f.records.Root, moved, "two")
+				f.records.Head, f.recordsChanged = "records-2", []string{old, moved}
+				f.recordsCommits = []RecordsCommit{{Paths: []string{old, moved}, LymsOwn: true}}
+			},
+			[]string{"records: _lym/reviews/plan/round-1/judge/round-1-bouncer-verdict.md was changed"},
 		},
 		{
 			"DeletionCommittedAfterwardsIsNoChange",

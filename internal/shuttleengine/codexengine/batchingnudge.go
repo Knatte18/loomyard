@@ -49,7 +49,7 @@ func validateBatchingNudge(nudge BatchingNudgeConfig) error {
 // toolNameApplyPatch is the tool name a nested apply_patch call's PostToolUse payload carries.
 const toolNameApplyPatch = "apply_patch"
 
-// batchingNudgeStateFileName is the file in a run directory that holds the run's nudge settings and counts.
+// batchingNudgeStateFileName is the file in a run's hook folder that holds the run's nudge settings and counts.
 const batchingNudgeStateFileName = "batching-nudge.json"
 
 // batchingNudgeHookCommand returns the PostToolUse command of the batching hook over the run's state file at statePath:
@@ -107,6 +107,13 @@ func (s batchingNudgeState) WithNudgeCount(rolloutPath string, count batchingnud
 	threads[rolloutPath] = batchingNudgeCount(count)
 	s.Threads = threads
 	return s
+}
+
+// seedBatchingNudgeState seeds the state file of the run in runDir with settings and returns the file's path.
+// It is called before the run's session starts.
+func seedBatchingNudgeState(runDir string, settings BatchingNudgeConfig) (string, error) {
+	statePath := filepath.Join(shuttleengine.HookDir(runDir), batchingNudgeStateFileName)
+	return statePath, writeBatchingNudgeState(statePath, settings)
 }
 
 // writeBatchingNudgeState seeds the state file at statePath with settings and no nudges.

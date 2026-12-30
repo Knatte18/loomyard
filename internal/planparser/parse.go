@@ -119,14 +119,22 @@ var cardIndexLineRe = lazyregexp.New(`^(\d+)\s+(?:—|-{1,2})\s+(\S+)\s+(?:—|-
 // ParsePlan reads the plan directory and returns the parsed Plan.
 // planDefault says which language a plan that names none is of.
 func ParsePlan(planDefault langtable.PlanDefault, planDir string) (*Plan, error) {
-	return ParsePlanFrom(planDefault, planDir, func(name string) ([]byte, error) {
+	plan, err := ParsePlanFrom(planDefault, planDir, func(name string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(planDir, name))
 	})
+	if err != nil {
+		return nil, err
+	}
+	if plan.Approved, err = approvalHolds(planDir, plan); err != nil {
+		return nil, err
+	}
+	return plan, nil
 }
 
 // ParsePlanFrom parses a plan whose top-level files are supplied by read instead of the working tree.
 // read returns the contents of the named plan file (00-overview.md, NN-<slug>.md), and an error wrapping fs.ErrNotExist when the file is absent.
 // Plan.Dir is planDir, and planDefault says which language a plan that names none is of.
+// Plan.Approved stays false, since read supplies no approval.
 func ParsePlanFrom(planDefault langtable.PlanDefault, planDir string, read func(name string) ([]byte, error)) (*Plan, error) {
 	return parsePlanIn(langtable.Shipped(), planDefault, planDir, read)
 }
@@ -194,9 +202,7 @@ func parsePlanIn(languages langtable.Table, planDefault langtable.PlanDefault, p
 	if fm.Format != nil {
 		plan.Format = *fm.Format
 	}
-	if fm.Approved != nil {
-		plan.Approved = *fm.Approved
-	}
+	plan.flagged = fm.Approved != nil && *fm.Approved
 	extractPlanSections(plan, body)
 	if langOK {
 		plan.refs = readRefLanguages(plan)

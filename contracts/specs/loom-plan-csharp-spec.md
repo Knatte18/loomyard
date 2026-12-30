@@ -89,7 +89,8 @@ A later card naming the member by its old glyph therefore runs in a later batch.
 - `resign-not-done` — only when Weaver records a batch:
   a recorded arrow whose minted id does not resolve in the tree, so the card's edit does not match its arrow.
   Way forward: make the edit match the head.
-  Or correct the head to the signature the card wrote; Weaver takes the edited card when the row runs again.
+  Or have plan review correct the head to the signature the card wrote:
+  an edit of the plan outside its review ends the plan's approval, and Weaver then refuses the plan.
 
 A `csharp` plan that names no Go code skips the checks that read Go source or the Go toolchain,
 and in one that does they leave the C# refs alone:

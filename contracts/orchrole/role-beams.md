@@ -154,12 +154,14 @@ It holds four parts:
      its status is no run status (`<state> · <producer>`),
      or, for a beam, its producer is a hold-free row: Worktree-Create, Preflight, Record-Write, Beam-Up or Beam-Await.
    - A beam flagged ready never qualifies, whether `lym beam ready` or its dobby flagged it.
-     That flag is the ready record `_lym/landing/beam-ready.json` under the beam's anchor,
+     That flag is the ready record `_lym/beam/beam-ready.json` under the beam's anchor,
+     or `_lym/landing/beam-ready.json` for a beam an earlier build of lym flagged,
      committed on the beam's records branch (`<beam records branch>`, its branch name with the records suffix) with no push,
      and it counts only when its `slug` is the beam's slug.
      When the beam's worktree is on your machine, the beam qualifies only when that worktree holds no such record.
      Otherwise run `git -C <records repo> fetch origin`,
-     then `git -C <records repo> show origin/<beam records branch>:<anchor>_lym/landing/beam-ready.json`,
+     then `git -C <records repo> show origin/<beam records branch>:<anchor>_lym/beam/beam-ready.json`,
+     and the same with `_lym/landing/beam-ready.json`,
      where `<anchor>` is the anchor's subpath with a trailing slash, empty for an anchor at the repository root.
      The same read serves a one-repository hub.
      A record found there that names the beam means the beam does not qualify.

@@ -34,7 +34,7 @@ func recordAtRelaunch(runDir func() string, into *relaunchSnapshot) func() {
 		dir := runDir()
 		into.taken = true
 		into.record, into.found, into.err = loadRunState(dir)
-		into.eventsSize = eventsSize(filepath.Join(dir, eventsFileName))
+		into.eventsSize = eventsSize(EventsPath(dir))
 	}
 }
 
@@ -139,7 +139,7 @@ func newWaitRelaunchHarness(t *testing.T, row waitRelaunchRow) *waitRelaunchHarn
 	if err := os.MkdirAll(h.runDir, 0o755); err != nil {
 		t.Fatalf("create the run directory: %v", err)
 	}
-	h.events = filepath.Join(h.runDir, eventsFileName)
+	h.events = EventsPath(h.runDir)
 	events := row.events
 	if events == "" {
 		events = defaultLimitedEvents
@@ -204,7 +204,7 @@ func (h *waitRelaunchHarness) attachStartedRun(turnEnd string, gate GateSpec) {
 	h.engine.originalLaunches = 1
 	h.reed.Screen = "the ready screen"
 	h.reed.EventsPath = func() string {
-		return filepath.Join(soleStartupRunDir(h.t, h.fx.Runner.cfg, h.fx.Anchor), eventsFileName)
+		return EventsPath(soleStartupRunDir(h.t, h.fx.Runner.cfg, h.fx.Anchor))
 	}
 	started, err := h.fx.Runner.StartGated(Spec{
 		Prompt: prompt, PromptEngine: "claude", ModelChoice: ModelChoice{Model: "judge-model"}, Skills: []string{"a"}, DenyPublish: true,
@@ -214,7 +214,7 @@ func (h *waitRelaunchHarness) attachStartedRun(turnEnd string, gate GateSpec) {
 		h.t.Fatalf("StartGated() error: %v", err)
 	}
 	h.runDir = started.RunDir()
-	h.events = filepath.Join(h.runDir, eventsFileName)
+	h.events = EventsPath(h.runDir)
 	appendEventsLine(h.t, h.events, "START:"+prompt)
 	appendEventsLine(h.t, h.events, turnEnd)
 	seedPresentReedState(h.t, h.fx.DotLym)
@@ -630,7 +630,7 @@ func startRelaunch(t *testing.T, row startRelaunchRow) *startRelaunchHarness {
 	h.engine.switchErr, h.engine.checkErr, h.engine.checkErrAfter = row.switchErr, row.checkErr, row.checkErrAfter
 	h.engine.originalLaunches = 1
 	h.engine.PrepareHook = func(runDir string) {
-		f, err := os.OpenFile(filepath.Join(runDir, eventsFileName), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		f, err := os.OpenFile(EventsPath(runDir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
 			t.Errorf("open the events file: %v", err)
 			return
@@ -653,7 +653,7 @@ func startRelaunch(t *testing.T, row startRelaunchRow) *startRelaunchHarness {
 	if row.steps != nil {
 		h.clock.steps = row.steps(h)
 	}
-	skill.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, cfg, h.fx.Anchor), eventsFileName) }
+	skill.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, cfg, h.fx.Anchor)) }
 	h.reed.beforeRelaunch = recordAtRelaunch(func() string { return soleStartupRunDir(t, cfg, h.fx.Anchor) }, &h.atRelaunch)
 	h.fx.Runner.SetSessionEnd(func(end SessionEnd) { h.ends = append(h.ends, end) })
 	h.output = filepath.Join(t.TempDir(), "out.md")

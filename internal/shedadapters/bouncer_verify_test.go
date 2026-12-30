@@ -70,7 +70,7 @@ func TestBouncer_FixVerification(t *testing.T) {
 		closedByJudge bool
 		// spawnError makes the verifier's run fail.
 		spawnError bool
-		// blockLedgerRewrite makes the run directory read-only from the verifier's run until the escalation's halt.
+		// blockLedgerRewrite makes the ledger's folder read-only from the verifier's run until the escalation's halt.
 		blockLedgerRewrite bool
 		wantOutcome        shedengine.Outcome
 		wantCause          EscalationCause
@@ -155,15 +155,16 @@ func TestBouncer_FixVerification(t *testing.T) {
 			shuttle.RunFn = func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
 				switch {
 				case len(spec.OutputFiles) == 3:
-					_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
-					_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
-					_ = os.WriteFile(spec.OutputFiles[2], []byte("---\nround: 3\nexclude_lenses: []\nfocus: []\n---\n"), 0o644)
+					writeAgentOutput(spec.OutputFiles[0], verdict)
+					writeAgentOutput(spec.OutputFiles[1], ledger)
+					writeAgentOutput(spec.OutputFiles[2], "---\nround: 3\nexclude_lenses: []\nfocus: []\n---\n")
 				case spec.Role == bouncerVerifyRole && tt.spawnError:
 					return shuttleengine.Result{}, errors.New("the verifier could not start")
 				case tt.verification != "":
-					_ = os.WriteFile(spec.OutputFiles[0], []byte(tt.verification), 0o644)
+					writeAgentOutput(spec.OutputFiles[0], tt.verification)
 					if tt.blockLedgerRewrite {
-						permkit.Chmod(t, filepath.Dir(spec.OutputFiles[0]), 0o555)
+						// The ledger lies in the judge's folder of the round whose verifier folder holds this output.
+						permkit.Chmod(t, filepath.Join(filepath.Dir(filepath.Dir(spec.OutputFiles[0])), "judge"), 0o555)
 					}
 				}
 				return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
@@ -190,9 +191,7 @@ func TestBouncer_FixVerification(t *testing.T) {
 				if content == "" {
 					continue
 				}
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-				}
+				writeRoundFileWith(t, path, content)
 			}
 			if tt.unchangedTarget {
 				if err := updateRoundSnapshot(cfg.RunDir, 2, func(rec *roundSnapshot, _ bool) { rec.TargetID, rec.PostFixTargetID = "tree-1", "tree-1" }); err != nil {
@@ -205,7 +204,7 @@ func TestBouncer_FixVerification(t *testing.T) {
 				}
 			}
 			if tt.blockLedgerRewrite {
-				cfg.OnHalt = func() error { return os.Chmod(cfg.RunDir, 0o755) }
+				cfg.OnHalt = func() error { return os.Chmod(filepath.Dir(ledgerPath(cfg.RunDir, 2)), 0o755) }
 			}
 			b, err := NewBouncer(cfg)
 			if err != nil {

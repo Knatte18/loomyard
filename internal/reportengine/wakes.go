@@ -59,9 +59,10 @@ func newWakeSource(kinds []string) *WakeSource {
 	return source
 }
 
-// filesOfDir reads every regular file directly in dir at rev, keyed by file name.
+// filesOfDir reads every regular file in dir's subtree at rev, keyed by file name without its folder.
+// So a file is found under its name in every layout of dir, and no two files of one dir may share a name.
 func filesOfDir(records Reader, rev, dir string) (map[string][]byte, error) {
-	names, err := records.FilesInDirAtRevision(rev, dir)
+	names, err := records.FilesUnderDirAtRevision(rev, dir)
 	if err != nil {
 		return nil, fmt.Errorf("reportengine: list %s at %s: %w", dir, rev, err)
 	}
@@ -71,7 +72,7 @@ func filesOfDir(records Reader, rev, dir string) (map[string][]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reportengine: read %s at %s: %w", path.Join(dir, name), rev, err)
 		}
-		files[name] = data
+		files[path.Base(name)] = data
 	}
 	return files, nil
 }
@@ -165,7 +166,7 @@ func escalationsOf(records Reader, rev, producer string) (int, error) {
 		if archived, ok := shedadapters.ArchivedRunDirSegment(sibling); sibling != segment && (!ok || archived != segment) {
 			continue
 		}
-		names, err := records.FilesInDirAtRevision(rev, path.Join(reviewsDir, sibling))
+		names, err := records.FilesUnderDirAtRevision(rev, path.Join(reviewsDir, sibling))
 		if err != nil {
 			return 0, fmt.Errorf("reportengine: list %s at %s: %w", path.Join(reviewsDir, sibling), rev, err)
 		}

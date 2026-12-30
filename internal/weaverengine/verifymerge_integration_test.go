@@ -47,7 +47,7 @@ func TestRunVerify_OverARealHub(t *testing.T) {
 	paths := verifytree.NewPaths(task, verifyDir)
 	deps := weaverengine.RunDeps{
 		Geom: weaverengine.Geometry{
-			PaneCwd: task, WorktreeRoot: task, ReportsDir: t.TempDir(), VerifyDir: verifyDir,
+			PaneCwd: task, WorktreeRoot: task, RunDir: t.TempDir(), ReportsDir: t.TempDir(), VerifyDir: verifyDir,
 			GateConfig: func() (gateslot.Config, error) { return testGateConfig(), nil },
 		},
 		Config:      weaverengine.Config{VerifyGate: "weave"},

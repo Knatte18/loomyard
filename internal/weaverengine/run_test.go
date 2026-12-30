@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/planindex"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -825,6 +826,10 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = pending.Close()
+		// The plan is approved with the call in it.
+		if err := planparser.RecordApproval(fx.deps.Geom.PlanDir); err != nil {
+			t.Fatal(err)
+		}
 		rename := runplan.ReportRename{Old: "internal/x#Old", New: "internal/x#New", Reason: "the old name collides"}
 		fx.runner.scripts = []attemptScript{{report: runplan.Report{Renames: []runplan.ReportRename{rename}}}, {}}
 
@@ -940,7 +945,7 @@ func TestRun(t *testing.T) {
 		if len(fx.verify.calls) != 3 {
 			t.Errorf("verify calls = %d; want the run, its rerun and the run after the fixer", len(fx.verify.calls))
 		}
-		if _, err := os.Stat(runplan.VerifyGateReportPath(fx.deps.Geom.ReportsDir)); err != nil {
+		if _, err := os.Stat(filepath.Join(fx.deps.Geom.RunDir, "verify-gate.yaml")); err != nil {
 			t.Errorf("verify-failure record: %v", err)
 		}
 		summary := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "summary.md"))
@@ -1003,7 +1008,7 @@ func TestRun(t *testing.T) {
 		if len(fx.fixer.specs) != 0 {
 			t.Errorf("fixers spawned = %d; want none", len(fx.fixer.specs))
 		}
-		if _, err := os.Stat(runplan.VerifyGateReportPath(fx.deps.Geom.ReportsDir)); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(fx.deps.Geom.RunDir, "verify-gate.yaml")); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("stat verify-failure record = %v; want none", err)
 		}
 		if st := fx.loadState(); st.Stop == nil || st.Stop.Kind != "verify" {
@@ -1065,7 +1070,7 @@ func TestRun(t *testing.T) {
 		if len(fx.fixer.specs) != 3 {
 			t.Fatalf("fixers spawned = %d; want one per rung, 3", len(fx.fixer.specs))
 		}
-		report := readFile(t, runplan.VerifyGateReportPath(fx.deps.Geom.ReportsDir))
+		report := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "verify-gate.yaml"))
 		for name, text := range map[string]string{"report": report, "fixer prompt": string(fx.fixer.specs[0].Prompt)} {
 			if !strings.Contains(text, want) || strings.Contains(text, "budget findings: ") {
 				t.Errorf("%s = %q; want %q and no budget line", name, text, want)

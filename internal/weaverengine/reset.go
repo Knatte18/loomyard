@@ -385,11 +385,20 @@ func firstBatchStart(st *State) string {
 
 // restorePlan writes the plan directory back to its content at the records commit rev,
 // and removes each plan file that rev does not hold.
+// The restored plan is approved, since a run records such a commit only of an approved plan.
 // An empty rev restores nothing.
 func restorePlan(deps ResetDeps, rev string) error {
 	if rev == "" {
 		return nil
 	}
+	if err := restorePlanFiles(deps, rev); err != nil {
+		return err
+	}
+	return planparser.RecordApproval(deps.Geom.PlanDir)
+}
+
+// restorePlanFiles writes each plan file rev holds and removes the others.
+func restorePlanFiles(deps ResetDeps, rev string) error {
 	planDir := deps.Geom.PlanDir
 	names := map[string][]byte{}
 	read := func(name string) ([]byte, error) {

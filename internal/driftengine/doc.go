@@ -111,7 +111,7 @@
 //
 // # Expectation
 //
-// `ParseExpectation` is the only reader of `_lym/drift/expected.yaml`.
+// `ParseExpectation` is the only reader of `_lym/drift/expect/expected.yaml`.
 // It decodes strictly and refuses an unknown key; an empty file is the empty expectation.
 // Under `drift.diff` set to `command`, a case holds one `why` and nothing else.
 // Under both modes, `metadata` marks the capture files and line keys that hold metadata, and no results.
@@ -120,7 +120,7 @@
 //
 // # Judgement
 //
-// `ParseJudgement` is the only reader of `_lym/drift/judgement.yaml`, which holds the judge's rulings.
+// `ParseJudgement` is the only reader of `_lym/drift/judge/judgement.yaml`, which holds the judge's rulings.
 // The file is no record: `Drift-Verify` removes it once the rulings are stored in `judged.json`.
 // It parses strictly, like the expectation, and its error lists every finding.
 //

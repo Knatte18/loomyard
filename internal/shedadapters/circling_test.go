@@ -276,13 +276,9 @@ func TestRecordInScopeContinue(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			if err := os.WriteFile(roundReviewPath(dir, 1), []byte(cmp.Or(tt.review, review)), 0o644); err != nil {
-				t.Fatalf("WriteFile(review) = %v; want nil", err)
-			}
+			writeRoundFileWith(t, roundReviewPath(dir, 1), cmp.Or(tt.review, review))
 			if tt.fixerReport != "" {
-				if err := os.WriteFile(roundFixerReportPath(dir, 1), []byte(tt.fixerReport), 0o644); err != nil {
-					t.Fatalf("WriteFile(fixer report) = %v; want nil", err)
-				}
+				writeRoundFileWith(t, roundFixerReportPath(dir, 1), tt.fixerReport)
 			}
 			if tt.cause != "" {
 				if err := writeEscalation(dir, 1, tt.cause, "brief\n", "notice", escalationState{}); err != nil {

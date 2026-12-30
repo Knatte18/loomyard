@@ -242,7 +242,7 @@ func readRunActivity(runDir string, rs RunState, engine Engine, reader ActivityR
 	if eventsActivity.After(reading.LastActivity) {
 		reading.LastActivity = eventsActivity
 	}
-	if info, err := os.Stat(filepath.Join(runDir, ActivityStampFileName)); err == nil && info.ModTime().After(reading.LastActivity) {
+	if info, err := os.Stat(filepath.Join(HookDir(runDir), ActivityStampFileName)); err == nil && info.ModTime().After(reading.LastActivity) {
 		reading.LastActivity = info.ModTime()
 	}
 	if reading.LastActivity.IsZero() {

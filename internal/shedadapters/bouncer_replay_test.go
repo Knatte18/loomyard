@@ -113,9 +113,7 @@ func TestBouncer_FocusSynthesis_OverUnparseableFile(t *testing.T) {
 				}})
 			}
 			malformed := fmt.Sprintf("garbage, not frontmatter (malformed round-%d focus)", round)
-			if err := os.WriteFile(FocusPath(cfg.RunDir, round), []byte(malformed), 0o644); err != nil {
-				t.Fatalf("WriteFile(malformed focus) = %v; want nil", err)
-			}
+			writeRoundFileWith(t, FocusPath(cfg.RunDir, round), malformed)
 
 			shedfake.CallOK(t, b)
 
@@ -167,9 +165,9 @@ func TestBouncer_Cancellation_ParsedVerdictSurvives(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			shuttle.DuringRun = func() {
 				outputs := shuttle.GotSpec.OutputFiles
-				_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent(tt.verdict)), 0o644)
-				_ = os.WriteFile(outputs[1], []byte(bouncerLedgerContent(1)), 0o644)
-				_ = os.WriteFile(outputs[2], []byte("---\nround: 2\nexclude_lenses: []\nfocus: []\n---\n"), 0o644)
+				writeAgentOutput(outputs[0], bouncerVerdictContent(tt.verdict))
+				writeAgentOutput(outputs[1], bouncerLedgerContent(1))
+				writeAgentOutput(outputs[2], "---\nround: 2\nexclude_lenses: []\nfocus: []\n---\n")
 				cancel()
 			}
 

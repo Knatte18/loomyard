@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -34,7 +35,7 @@ func resetDepsFor(loc *lymcwd.Location) (weaverengine.ResetDeps, error) {
 		return weaverengine.ResetDeps{}, fmt.Errorf("weaver: place the plan directory under the anchor: %w", err)
 	}
 	planRel = filepath.ToSlash(planRel)
-	recordRels := []string{weaverengine.DirRel(), planRel}
+	recordRels := []string{weaverengine.DirRel(), planRel, planparser.ApprovalRel()}
 	scoped := fabriclayout.ScopedPathspec(loc.AnchorRel, recordRels)
 
 	return weaverengine.ResetDeps{

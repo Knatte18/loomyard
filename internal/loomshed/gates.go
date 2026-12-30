@@ -227,8 +227,7 @@ func stampFindings(findings []discussionparser.Finding, path string) []discussio
 // a gate that checks the plan under anchorPath against the tree at worktreeRoot, over index and pc.
 //
 // It must not demand `require_approved`:
-// both plan gate sites run before the Plan-Review approve seam writes the approval flag,
-// so demanding that flag would fail every fix round.
+// both plan gate sites run before the approve seam of Plan-Review records the approval, and would fail every fix round.
 //
 // A plan that does not parse fails the gate with the error text as its findings, a read failure aside.
 // Such an error describes the bytes the agent wrote, the most LLM-fixable defect class there is:

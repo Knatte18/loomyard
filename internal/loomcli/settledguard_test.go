@@ -87,7 +87,7 @@ func TestSettledSegmentGuard(t *testing.T) {
 		},
 		{
 			name: "record made not live by a later round's report", bouncer: "Plan-Bouncer",
-			files:  map[string]string{"settle-record.json": settled, "round-2-review.md": "review"},
+			files:  map[string]string{"settle-record.json": settled, "round-2/reviewer/round-2-review.md": "review"},
 			target: "Plan-Burler-Review",
 		},
 		{
@@ -163,7 +163,11 @@ func TestSettledSegmentGuard(t *testing.T) {
 				t.Fatal(err)
 			}
 			for name, content := range tt.files {
-				if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
+				path := filepath.Join(runDir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -781,7 +781,7 @@ func TestRunCmd_APIErrorEnvelope(t *testing.T) {
 				StartupFn:     func(string) shuttleengine.StartupState { return shuttleengine.StartupReady },
 				ParseEventsFn: func(data []byte) ([]shuttleengine.Event, error) { return nil, nil },
 				PrepareFn: func(runDir string, _ shuttleengine.Spec, _ shuttleengine.Config) (shuttleengine.Launch, error) {
-					if err := os.WriteFile(filepath.Join(runDir, "events.jsonl"), []byte(tt.events), 0o644); err != nil {
+					if err := os.WriteFile(shuttleengine.EventsPath(runDir), []byte(tt.events), 0o644); err != nil {
 						return shuttleengine.Launch{}, err
 					}
 					if tt.writeOutput {

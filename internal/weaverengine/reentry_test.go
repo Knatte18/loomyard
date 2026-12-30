@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/planindex"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -39,6 +40,23 @@ func rewritePlan(t *testing.T, fx *runFixture, slugs ...string) {
 	plankit.Write(t, fx.deps.Geom.PlanDir, plankit.Plan{Approved: true, Language: "none", Framing: "A test plan.", Cards: cards})
 }
 
+// appendToCard appends text to the card file name of the fixture's plan, which ends the plan's approval.
+func appendToCard(t *testing.T, fx *runFixture, name, text string) {
+	t.Helper()
+	path := filepath.Join(fx.deps.Geom.PlanDir, name)
+	if err := os.WriteFile(path, []byte(readFile(t, path)+text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// approvePlan approves the fixture's plan as it stands, as plan review does.
+func approvePlan(t *testing.T, fx *runFixture) {
+	t.Helper()
+	if err := planparser.RecordApproval(fx.deps.Geom.PlanDir); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRun_Reentry(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -48,14 +66,8 @@ func TestRun_Reentry(t *testing.T) {
 		fx := newRunFixture(t, 1, "one", "two")
 		stopFirstBatch(t, fx)
 		fx.git.commit("the parent repaired the batch")
-		card, err := os.OpenFile(filepath.Join(fx.deps.Geom.PlanDir, "02-two.md"), os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := card.WriteString("\nAn edit the arbiter made.\n"); err != nil {
-			t.Fatal(err)
-		}
-		_ = card.Close()
+		appendToCard(t, fx, "02-two.md", "\nAn edit plan review made.\n")
+		approvePlan(t, fx)
 		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true})
 		// The state is that of a crash between an attempt whose gate judged no code and the record of its stop.
 		crashed := fx.loadState()
@@ -161,22 +173,21 @@ func TestRun_Reentry(t *testing.T) {
 		})
 	}
 
-	t.Run("EditToTheStoppedBatchsOwnCardRefreshesItsRecordedHash", func(t *testing.T) {
+	t.Run("EditToTheStoppedBatchsOwnCardIsRefusedUntilApprovedThenRefreshesItsRecordedHash", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
 		stopFirstBatch(t, fx)
 		before := fx.loadState().Batches[1].CardHashes["01-one"]
 		fx.git.dirty = []string{"x.go"}
 		cardPath := filepath.Join(fx.deps.Geom.PlanDir, "01-one.md")
-		card, err := os.OpenFile(cardPath, os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := card.WriteString("\nAn edit the parent made to the stopped card.\n"); err != nil {
-			t.Fatal(err)
-		}
-		_ = card.Close()
+		appendToCard(t, fx, "01-one.md", "\nAn edit to the stopped card.\n")
 		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true})
+
+		requireStuck(t, mustRun(t, fx), "is not approved", "through its review")
+		if got := len(fx.runner.specs); got != 3 {
+			t.Fatalf("strands started = %d; want the stopped batch's three, none over the unapproved edit", got)
+		}
+		approvePlan(t, fx)
 
 		requireDone(t, fx, mustRun(t, fx), 1)
 
@@ -390,14 +401,8 @@ func TestRun_Reentry(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 2, "one", "two", "three")
 		stopFirstBatch(t, fx)
-		card, err := os.OpenFile(filepath.Join(fx.deps.Geom.PlanDir, "03-three.md"), os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := card.WriteString("\n**Uses:**\n- `internal/x/one.go`\n"); err != nil {
-			t.Fatal(err)
-		}
-		_ = card.Close()
+		appendToCard(t, fx, "03-three.md", "\n**Uses:**\n- `internal/x/one.go`\n")
+		approvePlan(t, fx)
 		// The fixture's batcher reads no card text, so its new size stands for the regrouping the edit causes.
 		fx.deps.Batcher = chunkBatcher{size: 1}
 		fx.git.dirty = []string{"x.go"}

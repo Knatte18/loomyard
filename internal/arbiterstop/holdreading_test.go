@@ -81,18 +81,19 @@ func (f *holdFixture) seedRecipe(recipe string) {
 func (f *holdFixture) escalate(cause, decision string) {
 	f.t.Helper()
 	runDir := filepath.Join(loomengine.LoomReviewsDir(f.location), "plan")
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
-		f.t.Fatal(err)
-	}
 	files := map[string]string{
-		"round-1-review.md":     "review\n",
-		"round-1-escalation.md": "---\nround: 1\ncause: " + cause + "\n---\nbrief\n",
+		"round-1/reviewer/round-1-review.md": "review\n",
+		"round-1-escalation.md":              "---\nround: 1\ncause: " + cause + "\n---\nbrief\n",
 	}
 	if decision != "" {
 		files["round-1-circling-decision.md"] = "---\nround: 1\ndecision: " + decision + "\ncause: " + cause + "\n---\n"
 	}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
+		path := filepath.Join(runDir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			f.t.Fatal(err)
 		}
 	}

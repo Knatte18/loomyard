@@ -20,7 +20,7 @@ import (
 // A relaunch prepares again over the same run directory, so an existing file stays as it is.
 func eventsSeeder(t *testing.T, into *string) func(runDir string) {
 	return func(runDir string) {
-		*into = filepath.Join(runDir, eventsFileName)
+		*into = EventsPath(runDir)
 		f, err := os.OpenFile(*into, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
 			t.Errorf("create the events file: %v", err)

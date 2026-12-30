@@ -554,20 +554,14 @@ type stalemateHarness struct {
 func layOutStalemateRound(t *testing.T, cfg BouncerConfig, n int, round stalemateRound, judged bool) {
 	t.Helper()
 	review := decisionReviewContent(reviewFixtureFinding{"F1", "MEDIUM", "design"})
-	if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte(review), 0o644); err != nil {
-		t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-	}
+	writeRoundFileWith(t, roundReviewPath(cfg.RunDir, n), review)
 	report := round.report
 	if report == "" {
 		report = stalemateFixerReport
 	}
-	if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, n), []byte(report), 0o644); err != nil {
-		t.Fatalf("WriteFile(fixer-report round %d) = %v; want nil", n, err)
-	}
+	writeRoundFileWith(t, roundFixerReportPath(cfg.RunDir, n), report)
 	if !judged {
-		if err := os.WriteFile(ledgerPath(cfg.RunDir, n), []byte(bouncerLedgerContent(n)), 0o644); err != nil {
-			t.Fatalf("WriteFile(ledger round %d) = %v; want nil", n, err)
-		}
+		writeRoundFileWith(t, ledgerPath(cfg.RunDir, n), bouncerLedgerContent(n))
 	}
 	if round.noRecord {
 		return
@@ -592,9 +586,9 @@ func newStalemateHarness(t *testing.T, stalemateRounds int, earlier []stalemateR
 			return
 		}
 		round, _ := strconv.Atoi(h.shuttle.GotSpec.Round)
-		_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent(verdict)), 0o644)
-		_ = os.WriteFile(outputs[1], []byte(ledger(round)), 0o644)
-		_ = os.WriteFile(outputs[2], []byte(fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)), 0o644)
+		writeAgentOutput(outputs[0], bouncerVerdictContent(verdict))
+		writeAgentOutput(outputs[1], ledger(round))
+		writeAgentOutput(outputs[2], fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1))
 	}
 	h.cfg = newBouncerFixture(t, withNestedRunDir(), withShuttle(h.shuttle), withEscalationInputs()).Config
 	h.cfg.CirclingCheckpoint = 2
@@ -640,24 +634,16 @@ func layoutBouncerRun(t *testing.T, cfg BouncerConfig, fixtures []bouncerJudgeFi
 	t.Helper()
 	for _, f := range fixtures {
 		if f.report != "" {
-			if err := os.WriteFile(roundReviewPath(cfg.RunDir, f.round), []byte(f.report), 0o644); err != nil {
-				t.Fatalf("WriteFile(report round %d) = %v; want nil", f.round, err)
-			}
+			writeRoundFileWith(t, roundReviewPath(cfg.RunDir, f.round), f.report)
 		}
 		if f.verdict != "" {
-			if err := os.WriteFile(verdictPath(cfg.RunDir, f.round), []byte(f.verdict), 0o644); err != nil {
-				t.Fatalf("WriteFile(verdict round %d) = %v; want nil", f.round, err)
-			}
+			writeRoundFileWith(t, verdictPath(cfg.RunDir, f.round), f.verdict)
 		}
 		if f.ledger != "" {
-			if err := os.WriteFile(ledgerPath(cfg.RunDir, f.round), []byte(f.ledger), 0o644); err != nil {
-				t.Fatalf("WriteFile(ledger round %d) = %v; want nil", f.round, err)
-			}
+			writeRoundFileWith(t, ledgerPath(cfg.RunDir, f.round), f.ledger)
 		}
 		if f.focus != "" {
-			if err := os.WriteFile(FocusPath(cfg.RunDir, f.round), []byte(f.focus), 0o644); err != nil {
-				t.Fatalf("WriteFile(focus round %d) = %v; want nil", f.round, err)
-			}
+			writeRoundFileWith(t, FocusPath(cfg.RunDir, f.round), f.focus)
 		}
 	}
 }
@@ -674,9 +660,7 @@ func layoutApprovedGeneration(t *testing.T, cfg BouncerConfig, round int) {
 		verdict: bouncerVerdictContent("CONVERGED"),
 		ledger:  bouncerLedgerContent(round),
 	}})
-	if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, round), []byte(fmt.Sprintf("fixer report for round %d", round)), 0o644); err != nil {
-		t.Fatalf("WriteFile(fixer report round %d) = %v; want nil", round, err)
-	}
+	writeRoundFileWith(t, roundFixerReportPath(cfg.RunDir, round), fmt.Sprintf("fixer report for round %d", round))
 }
 
 // judgeFakeShuttle returns a shuttle whose judge run writes the verdict and the ledger,
@@ -689,10 +673,10 @@ func judgeFakeShuttle(round int, verdictBody, ledgerBody string, writeFocus bool
 		if len(outputs) != 3 {
 			return
 		}
-		_ = os.WriteFile(outputs[0], []byte(verdictBody), 0o644)
-		_ = os.WriteFile(outputs[1], []byte(ledgerBody), 0o644)
+		writeAgentOutput(outputs[0], verdictBody)
+		writeAgentOutput(outputs[1], ledgerBody)
 		if writeFocus {
-			_ = os.WriteFile(outputs[2], []byte(fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)), 0o644)
+			writeAgentOutput(outputs[2], fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1))
 		}
 	}
 	return shuttle
@@ -710,9 +694,9 @@ func sequencedJudge(round int, answers ...judgeAnswer) *shedfake.Shuttle {
 		if len(outputs) != 3 {
 			return
 		}
-		_ = os.WriteFile(outputs[0], []byte(answer.verdict), 0o644)
-		_ = os.WriteFile(outputs[1], []byte(answer.ledger), 0o644)
-		_ = os.WriteFile(outputs[2], []byte(fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)), 0o644)
+		writeAgentOutput(outputs[0], answer.verdict)
+		writeAgentOutput(outputs[1], answer.ledger)
+		writeAgentOutput(outputs[2], fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1))
 	}
 	return shuttle
 }
@@ -727,9 +711,9 @@ func verdictShuttle(verdict *string, ledger func(round int) string) *shedfake.Sh
 			return
 		}
 		round, _ := OutputRound(outputs[0])
-		_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent(*verdict)), 0o644)
-		_ = os.WriteFile(outputs[1], []byte(ledger(round)), 0o644)
-		_ = os.WriteFile(outputs[2], []byte(fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)), 0o644)
+		writeAgentOutput(outputs[0], bouncerVerdictContent(*verdict))
+		writeAgentOutput(outputs[1], ledger(round))
+		writeAgentOutput(outputs[2], fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1))
 	}
 	return shuttle
 }

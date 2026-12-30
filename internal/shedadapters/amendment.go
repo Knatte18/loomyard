@@ -26,8 +26,8 @@ func (b *Bouncer) startNextGeneration(ctx context.Context, settled settleRecord,
 
 	next := settled.Generation + 1
 	logger.Warn("shedadapters: bouncer starting a new review generation", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "generation", next, "amendment", amendment, "runDir", b.cfg.RunDir)
-	if err := archiveRunDir(b.cfg.RunDir, b.cfg.Now); err != nil {
-		return b.degrade(ctx, "shedadapters: bouncer failed to archive the run directory for a new generation", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "generation", next, "cause", err)
+	if err := b.archiveSegment(); err != nil {
+		return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer failed to archive the run directory for a new generation: %v", err), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "generation", next, "cause", err)
 	}
 
 	record := generationRecord{Number: next}

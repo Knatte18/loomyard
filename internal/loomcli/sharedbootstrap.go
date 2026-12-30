@@ -10,10 +10,12 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -132,6 +134,11 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, boots
 	if err := loomengine.VerifySeedOwnership(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, slug); err != nil {
 		return "", bootstrapStageOwnership, err
 	}
+	// Step 2a: a run an earlier build started gets its files moved before any row reads one.
+	// It follows the ownership check, so another task's files are left as they are.
+	if err := hubgeom.SettleAgentFolders(c.location); err != nil {
+		return "", bootstrapStageCommit, err
+	}
 	// The record comes ahead of the steps that can fail, since a later start keeps an earlier run's record.
 	if !fabricengine.EnvSyncOptions().SkipGit {
 		recordUntrackedAtStart(c.location, seedErr == nil)
@@ -179,7 +186,7 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, boots
 			return "", bootstrapStageCommit, err
 		}
 	}
-	commitPaths := bootstrapCommitPaths(c.location, withFriction)
+	commitPaths := append(bootstrapCommitPaths(c.location, withFriction), agentdirs.SettledRel())
 	if wroteRunUsage {
 		// The record is committed with the seed so the run's first precondition scan finds no untracked file;
 		// the status commits carry the usage directory after it.

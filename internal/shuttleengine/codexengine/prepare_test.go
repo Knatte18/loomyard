@@ -615,6 +615,11 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 			}
 			engine, _ := newEngine(anchor)
 			runDir := t.TempDir()
+			// A started run's directory holds the folder its hooks write in.
+			hookDir := filepath.Join(runDir, "agent")
+			if err := os.Mkdir(hookDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
 
 			cfg := shuttleengine.Config{EditLoopEdits: 4, EditLoopWindowS: 300}
 			if tt.editLoopOff {
@@ -627,14 +632,14 @@ func TestPrepare_SwitchedToolHooks(t *testing.T) {
 			guardIn := guardInputs{}
 			guards := installedGuards(nil, guardIn)
 			tools := toolHooks{guards: guards, lymPath: testLymPath, questionDeny: tt.wantDeny}
-			statePath := filepath.Join(runDir, batchingNudgeStateFileName)
+			statePath := filepath.Join(hookDir, batchingNudgeStateFileName)
 			if tt.wantBatching {
 				tools.batchingStatePath = statePath
 			}
 			if tt.wantEditHook {
-				tools.editRecordsPath = filepath.Join(runDir, shuttleengine.EditRecordsFileName)
+				tools.editRecordsPath = filepath.Join(hookDir, shuttleengine.EditRecordsFileName)
 			}
-			for _, setting := range hookSettings(filepath.Join(runDir, "events.jsonl"), tools, creelDelivery{}) {
+			for _, setting := range hookSettings(filepath.Join(hookDir, "events.jsonl"), tools, creelDelivery{}) {
 				if quoted := shell.ForGOOS().Quote(setting); !strings.Contains(launch.Cmd, quoted) {
 					t.Errorf("Prepare() launch line = %q; want it to hold the setting %s", launch.Cmd, quoted)
 				}

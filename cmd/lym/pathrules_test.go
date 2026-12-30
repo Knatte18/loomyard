@@ -56,6 +56,11 @@ type pathRule struct {
 var pathRules = []pathRule{
 	{name: "planparser.PlanDir", class: classDurable, path: func(l *lymcwd.Location) string { return planparser.PlanDir(l.AnchorPath()) }},
 	{name: "planparser.PlanOverview", class: classDurable, path: func(l *lymcwd.Location) string { return planparser.PlanOverview(l.AnchorPath()) }},
+	{name: "planparser.ApprovalPath", class: classDurable, path: func(l *lymcwd.Location) string {
+		return planparser.ApprovalPath(planparser.PlanDir(l.AnchorPath()))
+	}},
+	{name: "loomengine.BeamReadyPath", class: classDurable, path: loomengine.BeamReadyPath},
+	{name: "loomengine.BeamReadyLockPath", class: classTransient, path: loomengine.BeamReadyLockPath},
 	{name: "loomengine.DiscussionDir", class: classDurable, path: loomengine.DiscussionDir},
 	{name: "loomengine.DiscussionDecisionRecord", class: classDurable, path: loomengine.DiscussionDecisionRecord},
 	{name: "loomengine.DiscussionSupportLog", class: classDurable, path: loomengine.DiscussionSupportLog},

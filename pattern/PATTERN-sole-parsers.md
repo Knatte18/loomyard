@@ -60,9 +60,11 @@ A format another task adds joins this list with its sole parser.
 
 ## Bounds on single formats
 
-- **Plan** (`_lym/plan/`): `internal/planparser` is its sole production parser and writer.
+- **Plan** (`_lym/plan/`) and its approval (`_lym/plan-approval.yaml`):
+  `internal/planparser` is their sole production parser and writer.
   Consumers read only the `planparser.Plan` model.
-  These are the write paths, and no others: `SetApproved` (approval), `RewriteRefs` (ref substitution),
+  `RecordApproval`, `KeepApproval` and `CarryFlag` write the approval.
+  These are the write paths of the plan, and no others: `RewriteRefs` (ref substitution),
   `AppendAmendment` (the append-only amendment log), `InsertCard` and `RemoveCard` (renumbering under a journal),
   `RestoreRenumber` (the journal's only reader, undoing an interrupted renumber)
   and `JoinParts` (a split task's parts' plans joined).
@@ -79,7 +81,7 @@ A format another task adds joins this list with its sole parser.
 - **Summary**: in production code `internal/summaryparser` is also the sole declarer of the artifact's filename.
 - **Drift** (`_lym/drift/`): `ParseExpectation` and `ParseJudgement` are the only readers;
   consumers read their `Expectation` and `Judgement` models.
-- **Raddle proposal** (`_lym/raddle/proposal.yaml`): `internal/raddleparser` is also the sole home of its checks;
+- **Raddle proposal** (`_lym/raddle/agent/proposal.yaml`): `internal/raddleparser` is also the sole home of its checks;
   consumers read only the `raddleparser.Proposal` model and the findings.
   The format is `contracts/specs/raddle-proposal-spec.md`.
 - **Lens report**: `lensreport.Returned` is the sole Go reader, of the `outcome` key alone

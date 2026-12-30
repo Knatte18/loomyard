@@ -298,15 +298,16 @@ func TestRecordCircling(t *testing.T) {
 			t.Parallel()
 			reviewsDir := t.TempDir()
 			runDir := filepath.Join(reviewsDir, "code")
-			if err := os.MkdirAll(runDir, 0o755); err != nil {
-				t.Fatalf("MkdirAll(%s) = %v; want nil", runDir, err)
-			}
 			files := map[string]string{
-				"round-1-review.md":     "---\nverdict: APPROVED\nfindings:\n  - id: D1\n    severity: LOW\n    class: decision\n    location: plan.md:4\n    summary: open question\n    fix: settle it\n---\n",
-				"round-1-escalation.md": fmt.Sprintf("---\nround: 1\ncause: %s\n---\n", tt.cause),
+				"round-1/reviewer/round-1-review.md": "---\nverdict: APPROVED\nfindings:\n  - id: D1\n    severity: LOW\n    class: decision\n    location: plan.md:4\n    summary: open question\n    fix: settle it\n---\n",
+				"round-1-escalation.md":              fmt.Sprintf("---\nround: 1\ncause: %s\n---\n", tt.cause),
 			}
 			for name, content := range files {
-				if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
+				path := filepath.Join(runDir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatalf("MkdirAll(%s) = %v; want nil", filepath.Dir(path), err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 					t.Fatalf("WriteFile(%s) = %v; want nil", name, err)
 				}
 			}

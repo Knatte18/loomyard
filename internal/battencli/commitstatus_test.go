@@ -324,8 +324,8 @@ func TestBattenRunCommitPaths(t *testing.T) {
 
 	driverFiles := []string{
 		filepath.Join(shedrun.DriveReportsDir(loc, runID), "drive-envelope.json"),
-		filepath.Join(shedrun.ArbiterAttemptDir(loc, runID, 1), "verdict.yaml"),
-		filepath.Join(shedrun.TacklerAttemptDir(loc, runID, 1), "verdict.yaml"),
+		filepath.Join(shedrun.ArbiterAttemptDir(loc, runID, 1), "agent", "verdict.yaml"),
+		filepath.Join(shedrun.TacklerAttemptDir(loc, runID, 1), "agent", "verdict.yaml"),
 	}
 	for _, path := range driverFiles {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

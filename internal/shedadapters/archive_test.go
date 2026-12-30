@@ -3,6 +3,7 @@
 package shedadapters
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -117,7 +118,7 @@ func TestArchiveRunDir(t *testing.T) {
 		runDirAbsent bool
 		archives     int
 		wantErr      bool
-		// wantSiblings maps each archived sibling dir to its entry count.
+		// wantSiblings maps each archived sibling dir to the count of files anywhere under it.
 		wantSiblings map[string]int
 	}{
 		{
@@ -160,9 +161,7 @@ func TestArchiveRunDir(t *testing.T) {
 				}
 			}
 			for _, name := range tt.files {
-				if err := os.WriteFile(filepath.Join(runDir, name), []byte("content"), 0o644); err != nil {
-					t.Fatalf("WriteFile: %v", err)
-				}
+				writeRoundFileWith(t, roundFile(runDir, name), "content")
 			}
 			for name, content := range tt.records {
 				if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
@@ -183,16 +182,22 @@ func TestArchiveRunDir(t *testing.T) {
 				}
 			}
 
-			for sibling, wantEntries := range tt.wantSiblings {
+			for sibling, wantFiles := range tt.wantSiblings {
 				if segment, ok := ArchivedRunDirSegment(sibling); segment != "run" || !ok {
 					t.Errorf("ArchivedRunDirSegment(%q) = %q, %v; want run, true", sibling, segment, ok)
 				}
-				entries, err := os.ReadDir(filepath.Join(parent, sibling))
+				files := 0
+				err := filepath.WalkDir(filepath.Join(parent, sibling), func(_ string, entry fs.DirEntry, err error) error {
+					if err == nil && !entry.IsDir() {
+						files++
+					}
+					return err
+				})
 				if err != nil {
 					t.Fatalf("expected archived sibling %s to exist: %v", sibling, err)
 				}
-				if len(entries) != wantEntries {
-					t.Errorf("archived sibling %s has %d entries; want %d", sibling, len(entries), wantEntries)
+				if files != wantFiles {
+					t.Errorf("archived sibling %s has %d files; want %d", sibling, files, wantFiles)
 				}
 			}
 			freshEntries, err := os.ReadDir(runDir)

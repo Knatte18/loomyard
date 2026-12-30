@@ -341,6 +341,7 @@ func writeLanguagePlan(t *testing.T, language string, cards []string, sections .
 	if err != nil {
 		t.Fatalf("ParsePlan(%q) returned error: %v", dir, err)
 	}
+	plan.Approved = spec.Approved
 	return dir, plan
 }
 

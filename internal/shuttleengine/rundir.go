@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -303,7 +304,21 @@ func (rs RunState) relaunching(now time.Time, bound time.Duration) (within, past
 	return false, true
 }
 
+// HookDir returns the folder of the run directory runDir that the session's hooks write in, apart from the launch files.
+// A run directory made without that folder, by an earlier build, is its own hook folder.
+func HookDir(runDir string) string {
+	dir := agentdirs.Hooks(runDir)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return runDir
+	}
+	return dir
+}
+
+// EventsPath returns the path of the events file that the hooks of the run in runDir record to.
+func EventsPath(runDir string) string { return filepath.Join(HookDir(runDir), eventsFileName) }
+
 // createRunDir mints a fresh run id, creates <root>/<runID> marked as a run directory, and returns both.
+// It creates the folder the session's hooks write in with it.
 // The directory is created before its strand exists,
 // so a sweep must treat a directory this fresh as a run still starting, never as an orphan.
 func createRunDir(root string) (runID, runDir string, err error) {
@@ -312,7 +327,7 @@ func createRunDir(root string) (runID, runDir string, err error) {
 		return "", "", fmt.Errorf("mint run id: %w", err)
 	}
 	runDir = filepath.Join(root, runID)
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
+	if err := os.MkdirAll(agentdirs.Hooks(runDir), 0o755); err != nil {
 		return "", "", fmt.Errorf("create run dir: %w", err)
 	}
 	if err := markRunDir(runDir); err != nil {

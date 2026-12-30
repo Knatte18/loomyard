@@ -63,9 +63,9 @@ Exceptions:
 
 - `validate-plan --overlay` is a mode no gate runs; it calls `loomshed.ValidatePlan` over a `planparser.Overlay`.
 - `validate-plan --require-approved` has no gate counterpart by design:
-  both plan gate sites run before the Plan-Review segment's approve seam writes the approval flag,
+  both plan gate sites run before the Plan-Review segment's approve seam records the approval,
   so demanding it would fail every fix round.
-  The flag's guarantee rests on that seam failing loudly, never on a row re-checking it.
+  Weaver refuses a plan with no approval of its present content.
 - `TestCLIForm_EveryCommand` in `cmd/lym` and `lym loom lint-limits` share the help text cap, not the reading:
   the test measures the built commands,
   and `helplint.Lint` reads the source against the constant marked `//lym:help-cap`.

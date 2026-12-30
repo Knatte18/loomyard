@@ -300,8 +300,8 @@ func TestBouncer_JudgeCall_Degradations(t *testing.T) {
 		wantLog string
 	}{
 		{name: "UnreadableReportFile", layout: func(t *testing.T, cfg BouncerConfig) {
-			if err := os.Mkdir(roundReviewPath(cfg.RunDir, 1), 0o755); err != nil {
-				t.Fatalf("Mkdir(report path) = %v; want nil", err)
+			if err := os.MkdirAll(roundReviewPath(cfg.RunDir, 1), 0o755); err != nil {
+				t.Fatalf("MkdirAll(report path) = %v; want nil", err)
 			}
 		}},
 		{name: "BlankReportFile", layout: func(t *testing.T, cfg BouncerConfig) {
@@ -360,8 +360,8 @@ func TestBouncer_JudgeCall_Harvest(t *testing.T) {
 		shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDied}}
 		shuttle.DuringRun = func() {
 			outputs := shuttle.GotSpec.OutputFiles
-			_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent("CONTINUE")), 0o644)
-			_ = os.WriteFile(outputs[1], []byte(bouncerLedgerContent(1)), 0o644)
+			writeAgentOutput(outputs[0], bouncerVerdictContent("CONTINUE"))
+			writeAgentOutput(outputs[1], bouncerLedgerContent(1))
 		}
 		b, cfg := newBouncerFixture(t, withShuttle(shuttle)).Build()
 		layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
@@ -379,8 +379,8 @@ func TestBouncer_JudgeCall_Harvest(t *testing.T) {
 		shuttle := &shedfake.Shuttle{Err: errors.New("run failed after write")}
 		shuttle.DuringRun = func() {
 			outputs := shuttle.GotSpec.OutputFiles
-			_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent("CONVERGED")), 0o644)
-			_ = os.WriteFile(outputs[1], []byte(bouncerLedgerContent(1)), 0o644)
+			writeAgentOutput(outputs[0], bouncerVerdictContent("CONVERGED"))
+			writeAgentOutput(outputs[1], bouncerLedgerContent(1))
 		}
 		b, cfg := newBouncerFixture(t, withShuttle(shuttle)).Build()
 		layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
@@ -470,9 +470,7 @@ func TestBouncer_JudgeCall_DebrisIsNotJudged(t *testing.T) {
 			layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
 			debris := tt.debris(cfg)
 			for path, content := range debris {
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					t.Fatalf("WriteFile(debris %q) = %v; want nil", path, err)
-				}
+				writeRoundFileWith(t, path, content)
 			}
 
 			shedfake.RequireOutcome(t, b, shedengine.Done)

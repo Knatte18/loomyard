@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -456,22 +457,26 @@ func memberLandingDeps(l *lymcwd.Location, cfg landingshed.Config, registry mode
 }
 
 // beamLandingRecordSeams returns the seams that read and drop the pull request in the landing record of slug at l.
-// The drop commits the landing directory in the beam's worktree, so the record leaves the tracked tree the beam branch carries.
+// The drop commits the beam's records in the beam's worktree,
+// so the pull request leaves the tracked tree the beam branch carries.
 func beamLandingRecordSeams(l *lymcwd.Location, slug string) (read func() (landingshed.BeamPullRequest, bool, error), drop func() error) {
-	path, lockPath := loomengine.BeamLandingPath(l), loomengine.BeamLandingLockPath(l)
+	lockPath := loomengine.BeamLandingLockPath(l)
 	read = func() (landingshed.BeamPullRequest, bool, error) {
-		record, found, err := pawlengine.ReadLanding(path, lockPath, slug)
+		record, found, err := pawlengine.ReadLanding(loomengine.BeamLandingPath(l), lockPath, slug)
 		if err != nil || !found || record.PullRequest == nil {
 			return landingshed.BeamPullRequest{}, false, err
 		}
 		return landingshed.BeamPullRequest{Number: record.PullRequest.Number, URL: record.PullRequest.URL}, true, nil
 	}
 	drop = func() error {
-		dropped, err := pawlengine.DropLandingPullRequest(path, lockPath, slug)
+		if err := hubgeom.SettleAgentFolders(l); err != nil {
+			return err
+		}
+		dropped, err := pawlengine.DropLandingPullRequest(loomengine.BeamLandingPath(l), lockPath, slug)
 		if err != nil || !dropped {
 			return err
 		}
-		_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{loomengine.LandingDirRel()}, loomcore.DropLandedPullRequestSubject(slug), fabricengine.EnvSyncOptions())
+		_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{loomengine.BeamRecordsDirRel(), agentdirs.SettledRel()}, loomcore.DropLandedPullRequestSubject(slug), fabricengine.EnvSyncOptions())
 		return err
 	}
 	return read, drop

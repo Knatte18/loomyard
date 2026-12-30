@@ -5,12 +5,17 @@
 package shedadapters
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -31,16 +36,52 @@ const (
 	roundReviewFileSuffix = "-review.md"
 )
 
-// roundReviewPath returns round n's review file path under runDir, joined as "round-<n>-review.md".
+// roundReviewPath returns the path of round n's "round-<n>-review.md" in the reviewer's folder under runDir.
 // n is rendered as a plain positive decimal with no leading zeros and no attempt suffix.
 func roundReviewPath(runDir string, n int) string {
-	return filepath.Join(runDir, fmt.Sprintf("round-%d-review.md", n))
+	return filepath.Join(agentdirs.Review(runDir, agentdirs.Reviewer, n), fmt.Sprintf("round-%d-review.md", n))
 }
 
-// roundFixerReportPath returns round n's fixer-report file path under runDir, joined as "round-<n>-fixer-report.md".
+// roundFixerReportPath returns the path of round n's "round-<n>-fixer-report.md" in the fixer's folder under runDir.
 // n is rendered as a plain decimal with no leading zeros.
 func roundFixerReportPath(runDir string, n int) string {
-	return filepath.Join(runDir, fmt.Sprintf("round-%d-fixer-report.md", n))
+	return filepath.Join(agentdirs.Review(runDir, agentdirs.Fixer, n), fmt.Sprintf("round-%d-fixer-report.md", n))
+}
+
+// RoundReview is the review file of one round.
+type RoundReview struct {
+	Round int
+	Path  string
+}
+
+// RoundReviews returns the review files under the run directory runDir, by ascending round.
+// The review of a run that an earlier build started is found in the place that build kept it in.
+func RoundReviews(runDir string) ([]RoundReview, error) {
+	entries, err := os.ReadDir(runDir)
+	if err != nil {
+		return nil, fmt.Errorf("shedadapters: read run dir %q: %w", runDir, err)
+	}
+	var reviews []RoundReview
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() {
+			// A round's directory is named as its review file is, up to that name's suffix.
+			name += roundReviewFileSuffix
+		}
+		round, ok := ParseRoundReviewName(name)
+		if !ok || slices.ContainsFunc(reviews, func(found RoundReview) bool { return found.Round == round }) {
+			continue
+		}
+		path := agentdirs.Find(roundReviewPath(runDir, round))
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("shedadapters: stat review file %s: %w", path, err)
+		}
+		reviews = append(reviews, RoundReview{Round: round, Path: path})
+	}
+	slices.SortFunc(reviews, func(a, b RoundReview) int { return cmp.Compare(a.Round, b.Round) })
+	return reviews, nil
 }
 
 // roundComplete reports whether round n's review, fixer-report and acceptance record all exist in runDir.
@@ -96,28 +137,19 @@ func ParseRoundReviewName(name string) (int, bool) {
 // The arrangement is not safe by construction.
 // A change that lets the Bouncer run with an orphaned review present would judge a review no fixer round stands behind.
 func highestCompleteRound(runDir string) (int, error) {
-	entries, err := os.ReadDir(runDir)
+	reviews, err := RoundReviews(runDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
 	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("shedadapters: read run dir %q: %w", runDir, err)
+		return 0, err
 	}
-
-	highest := 0
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		n, ok := ParseRoundReviewName(entry.Name())
-		if !ok {
-			continue
-		}
-		if n > highest && roundComplete(runDir, n) {
-			highest = n
+	for _, review := range slices.Backward(reviews) {
+		if roundComplete(runDir, review.Round) {
+			return review.Round, nil
 		}
 	}
-	return highest, nil
+	return 0, nil
 }
 
 // hydrationPaths returns the review path and the fixer-report path of every complete round below current.

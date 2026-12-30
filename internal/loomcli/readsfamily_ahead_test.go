@@ -137,7 +137,7 @@ func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 	plankit.Write(t, planparser.PlanDir(dependencyLocation.AnchorPath()), plankit.Plan{Approved: true, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
 		Number: 1, Slug: "only", ImpactSummary: "impact", Groups: []plankit.Group{{Label: "Prosa", Targets: []string{"README.md"}}},
 	}}})
-	rels := []string{loomengine.DiscussionDirRel(), planparser.PlanDirRel()}
+	rels := []string{loomengine.DiscussionDirRel(), planparser.PlanDirRel(), planparser.ApprovalRel()}
 	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), dependencyLocation, rels, "dependency: record and plan", fabricengine.EnvSyncOptions()); err != nil {
 		t.Fatalf("commit the dependency's record and plan: %v", err)
 	}
@@ -166,6 +166,9 @@ func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 		}
 		if names := slices.Sorted(maps.Keys(snapshot.Plan)); !reflect.DeepEqual(names, []string{"00-overview.md", "01-only.md"}) {
 			t.Errorf("Snapshot() plan files = %v; want the overview and the one card", names)
+		}
+		if len(snapshot.Approval) == 0 || snapshot.Settled {
+			t.Errorf("Snapshot() = approval %q, settled %v; want the plan's approval record of an unsettled run", snapshot.Approval, snapshot.Settled)
 		}
 
 		if _, err := deps.Snapshot("no-such-pair"); !errors.Is(err, loomshed.ErrAheadSnapshotUnreadable) {

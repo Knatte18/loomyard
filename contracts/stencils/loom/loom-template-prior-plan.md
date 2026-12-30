@@ -24,4 +24,4 @@ Before you write anything in the plan directory:
 - Re-verify every glyph you carry forward with `lym quarry`.
 - Revise only what is wrong, missing or stale.
 - Never modify the archive directory.
-- Never copy `00-overview.md` from the archive; write it fresh, last, with `approved: false`.
+- Never copy `00-overview.md` from the archive; write it fresh, last.

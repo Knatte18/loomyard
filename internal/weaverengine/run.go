@@ -279,8 +279,8 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 	if err != nil {
 		return nil, batcher.Batch{}, false, err
 	}
-	if !plan.Approved {
-		return nil, batcher.Batch{}, false, fmt.Errorf("weaver: plan %s is not approved; way forward: approve the plan through its review, then %s", geom.PlanDir, stepOrDefault(deps.ReentryStep))
+	if err := checkApproved(deps, plan); err != nil {
+		return nil, batcher.Batch{}, false, err
 	}
 	if err := adoptPlan(deps, plan, st); err != nil {
 		return nil, batcher.Batch{}, false, err
@@ -363,6 +363,14 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 		return nil, batcher.Batch{}, false, err
 	}
 	return plan, batch, false, nil
+}
+
+// checkApproved refuses a plan that is not approved as it stands, one changed after its approval included.
+func checkApproved(deps RunDeps, plan *planparser.Plan) error {
+	if !plan.Approved {
+		return fmt.Errorf("weaver: plan %s is not approved; way forward: approve the plan through its review, then %s", deps.Geom.PlanDir, stepOrDefault(deps.ReentryStep))
+	}
+	return nil
 }
 
 // adoptPlan records the plan's fingerprint on the run's first begin.

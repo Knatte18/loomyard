@@ -111,7 +111,7 @@ func TestAttemptRecords(t *testing.T) {
 			}
 			dir := filepath.Join("a", "attempt-1")
 			paths := []string{AttemptPromptPath(dir), AttemptVerdictPath(dir), AttemptEnvelopePath(dir), AttemptAppliedPath(dir)}
-			for i, name := range []string{"prompt.md", "verdict.yaml", "envelope.json", "applied"} {
+			for i, name := range []string{"prompt.md", filepath.Join("agent", "verdict.yaml"), "envelope.json", "applied"} {
 				if paths[i] != filepath.Join(dir, name) {
 					t.Errorf("attempt file %d = %q; want %s in %s", i, paths[i], name, dir)
 				}

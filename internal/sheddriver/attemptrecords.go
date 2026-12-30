@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 )
 
 // ResumeVerdict is the verdict word of a judge that sends the run on.
@@ -147,8 +149,10 @@ func NewestAttempts(tacklerRoot, arbiterRoot string, key StopKey) (tackler, arbi
 // AttemptPromptPath names the prompt.md of the attempt directory dir.
 func AttemptPromptPath(dir string) string { return filepath.Join(dir, attemptPromptFileName) }
 
-// AttemptVerdictPath names the verdict.yaml of the attempt directory dir.
-func AttemptVerdictPath(dir string) string { return filepath.Join(dir, AttemptVerdictFileName) }
+// AttemptVerdictPath names the verdict.yaml of the attempt directory dir, in the judge's own folder there.
+func AttemptVerdictPath(dir string) string {
+	return filepath.Join(agentdirs.Verdict(dir), AttemptVerdictFileName)
+}
 
 // AttemptEnvelopePath names the envelope.json of the attempt directory dir.
 func AttemptEnvelopePath(dir string) string { return filepath.Join(dir, attemptEnvelopeFileName) }

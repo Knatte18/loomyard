@@ -106,12 +106,8 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 			name: "the successor of a converged round, as a reroute after an approved episode, is reviewed",
 			setup: func(t *testing.T, runDir string) {
 				writeRoundPair(t, runDir, 2)
-				if err := os.WriteFile(verdictPath(runDir, 2), []byte(bouncerVerdictContent("CONVERGED")), 0o644); err != nil {
-					t.Fatalf("WriteFile(verdict round 2): %v", err)
-				}
-				if err := os.WriteFile(ledgerPath(runDir, 2), []byte(bouncerLedgerContent(2)), 0o644); err != nil {
-					t.Fatalf("WriteFile(ledger round 2): %v", err)
-				}
+				writeRoundFileWith(t, verdictPath(runDir, 2), bouncerVerdictContent("CONVERGED"))
+				writeRoundFileWith(t, ledgerPath(runDir, 2), bouncerLedgerContent(2))
 			},
 			wantRound: 3,
 		},
@@ -119,8 +115,13 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 			name: "stamped, attempt-suffixed and zero-padded names are never adopted",
 			setup: func(t *testing.T, runDir string) {
 				writeJudgedRound(t, runDir, 1)
-				for _, stray := range []string{"round-2-review-20260820T101500Z.md", "round-3b-review.md", "round-02-review.md", "round-2-fixer-report.md"} {
-					writeRoundFile(t, filepath.Join(runDir, stray))
+				for _, stray := range []string{
+					"round-2/reviewer/round-2-review-20260820T101500Z.md",
+					"round-3b/reviewer/round-3b-review.md",
+					"round-02/reviewer/round-02-review.md",
+					"round-2/fixer/round-2-fixer-report.md",
+				} {
+					writeRoundFile(t, filepath.Join(runDir, filepath.FromSlash(stray)))
 				}
 			},
 			wantRound: 2,
@@ -219,7 +220,7 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 				requireArchived(t, runDir, base, want)
 			}
 			for _, name := range tt.wantSurviving {
-				if _, err := os.Stat(filepath.Join(runDir, name)); err != nil {
+				if _, err := os.Stat(roundFile(runDir, name)); err != nil {
 					t.Errorf("%s did not survive: %v", name, err)
 				}
 			}

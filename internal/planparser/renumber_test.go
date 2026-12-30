@@ -806,15 +806,20 @@ func refRows() []rewriteRow {
 			return nil, nil
 		}
 	}
-	approve := func(_ *testing.T, _ planparser.RenumberIO, s rewriteSite) ([]string, error) {
-		if err := planparser.SetApproved(s.plan); err != nil {
-			return nil, err
+	// approvalAfter runs steps on the plan directory and reports whether the plan is then approved.
+	approvalAfter := func(steps ...func(planDir string) error) rewriteCall {
+		return func(_ *testing.T, _ planparser.RenumberIO, s rewriteSite) ([]string, error) {
+			for _, step := range steps {
+				if err := step(s.plan); err != nil {
+					return nil, err
+				}
+			}
+			plan, err := planparser.ParsePlan(langtable.HubWithLanguages, s.plan)
+			if err != nil {
+				return nil, err
+			}
+			return []string{fmt.Sprintf("approved=%v", plan.Approved)}, nil
 		}
-		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, s.plan)
-		if err != nil {
-			return nil, err
-		}
-		return []string{fmt.Sprintf("approved=%v", plan.Approved)}, nil
 	}
 	amend := func(amendments ...planparser.Amendment) rewriteCall {
 		return func(_ *testing.T, _ planparser.RenumberIO, s rewriteSite) ([]string, error) {
@@ -842,7 +847,14 @@ func refRows() []rewriteRow {
 		"internal/bar.go#":      "internal/baz.go#",
 	}
 	const editBar = "**Edit:**\n- `internal/foo/bar.go`\n"
-	barPlan := indexed("1 — card1 — placeholder", map[string]string{"01-card1.md": "# Card 1 — card1\n\n" + editBar + "**Intent:** placeholder.\n"})
+	const barCard = "# Card 1 — card1\n\n" + editBar + "**Intent:** placeholder.\n"
+	barPlan := indexed("1 — card1 — placeholder", map[string]string{"01-card1.md": barCard})
+	changeCard := func(planDir string) error {
+		return os.WriteFile(filepath.Join(planDir, "01-card1.md"), []byte(barCard+"More.\n"), 0o644)
+	}
+	rewriteBar := func(planDir string) error {
+		return planparser.RewriteRefs(langtable.HubWithLanguages, planDir, map[string]string{"internal/foo/bar.go#": "internal/foo/baz.go#"})
+	}
 
 	return []rewriteRow{
 		{
@@ -871,33 +883,37 @@ func refRows() []rewriteRow {
 		},
 		{name: "rewrite: nothing to substitute", plan: barPlan, call: rewrite(nil, map[string]string{"internal/none#Nothing": "internal/none#Something"})},
 		{name: "rewrite: missing plan directory", plan: func(t *testing.T) string { return t.TempDir() }, call: rewrite(map[string]string{"a#B": "a#C"}), wantText: "planparser:"},
+		{name: "approve: leaves the plan's files as they are", plan: unapproved, call: approvalAfter(planparser.RecordApproval), wantReport: []string{"approved=true"}},
 		{
-			name:       "approve: flips false to true",
-			plan:       unapproved,
-			call:       approve,
-			changes:    []fileChange{{file: renumberOverview, edits: []string{"approved: false", "approved: true"}}},
+			name:       "approve: a changed card ends the approval",
+			plan:       barPlan,
+			call:       approvalAfter(planparser.RecordApproval, changeCard),
+			changes:    []fileChange{{file: "01-card1.md", content: barCard + "More.\n"}},
+			wantReport: []string{"approved=false"},
+		},
+		{
+			name:       "approve: a rewrite of refs keeps the approval",
+			plan:       barPlan,
+			call:       approvalAfter(planparser.RecordApproval, rewriteBar),
+			changes:    []fileChange{{file: "01-card1.md", edits: []string{"- `internal/foo/bar.go`", "- `internal/foo/baz.go#`"}}},
 			wantReport: []string{"approved=true"},
 		},
-		{name: "approve: already true", plan: golden, call: approve, wantReport: []string{"approved=true"}},
 		{
-			name: "approve: inserts a missing key",
-			plan: func(t *testing.T) string {
-				return writePlanFiles(t, map[string]string{
-					renumberOverview: "---\nformat: 5\nroot: internal/foo\n---\n\n# Plan: minimal\n\nFraming.\n\n## Card Index\n\n1 — only — the only card\n",
-					"01-only.md":     minimalCardFile(1, "only", "a.go"),
-				})
-			},
-			call:       approve,
-			changes:    []fileChange{{file: renumberOverview, edits: []string{"root: internal/foo\n", "root: internal/foo\napproved: true\n"}}},
-			wantReport: []string{"approved=true"},
+			name:       "approve: a rewrite of refs approves no changed plan",
+			plan:       barPlan,
+			call:       approvalAfter(planparser.RecordApproval, changeCard, rewriteBar),
+			changes:    []fileChange{{file: "01-card1.md", content: strings.Replace(barCard, "- `internal/foo/bar.go`", "- `internal/foo/baz.go#`", 1) + "More.\n"}},
+			wantReport: []string{"approved=false"},
 		},
-		{name: "approve: missing overview", plan: func(t *testing.T) string { return t.TempDir() }, call: approve, wantText: "plan overview not found"},
+		{name: "approve: carries the flag of an earlier build", plan: golden, call: approvalAfter(planparser.CarryFlag), wantReport: []string{"approved=true"}},
+		{name: "approve: carries no flag that is false", plan: unapproved, call: approvalAfter(planparser.CarryFlag), wantReport: []string{"approved=false"}},
+		{name: "approve: missing overview", plan: func(t *testing.T) string { return t.TempDir() }, call: approvalAfter(planparser.RecordApproval), wantText: "plan overview not found"},
 		{
 			name: "approve: no frontmatter",
 			plan: func(t *testing.T) string {
 				return writePlanFiles(t, map[string]string{renumberOverview: "# Plan: none\n\nNo fence anywhere.\n"})
 			},
-			call:     approve,
+			call:     approvalAfter(planparser.RecordApproval),
 			wantText: "missing required frontmatter",
 		},
 		{

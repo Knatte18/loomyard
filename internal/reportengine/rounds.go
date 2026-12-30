@@ -168,7 +168,7 @@ func (row *RunRow) readSegments(records Reader, tag gitrepo.TagRef) error {
 		if subdir == parentReviewDir {
 			continue
 		}
-		names, err := records.FilesInDirAtRevision(tag.Commit, path.Join(reviewsDir, subdir))
+		names, err := records.FilesUnderDirAtRevision(tag.Commit, path.Join(reviewsDir, subdir))
 		if err != nil {
 			return fmt.Errorf("reportengine: list %s at %s: %w", path.Join(reviewsDir, subdir), tag.Name, err)
 		}

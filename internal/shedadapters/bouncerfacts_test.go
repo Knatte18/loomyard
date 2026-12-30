@@ -158,9 +158,7 @@ prose
 	}
 	writeReview := func(t *testing.T, dir, content string) {
 		t.Helper()
-		if err := os.WriteFile(roundReviewPath(dir, 2), []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile review = %v; want nil", err)
-		}
+		writeRoundFileWith(t, roundReviewPath(dir, 2), content)
 	}
 	writeUsage := func(t *testing.T, dir string, round int, usage roundUsage) {
 		t.Helper()

@@ -1,62 +1,163 @@
-// approve.go implements SetApproved, a plan-format write path of this package.
-// The write must live here, not in any caller,
-// because the Planparser Sole-Parser Invariant reserves every plan-format write,
-// the same way it reserves every plan-format read, to this one package.
+// approve.go reads and writes the approval of a plan.
+// The approval is a record beside the plan directory, tied to the content of the plan it approves.
+// Nothing written in the plan itself approves it.
 
 package planparser
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // approvedLinePrefix is the exact prefix of the frontmatter's `approved:` line.
 const approvedLinePrefix = "approved:"
 
-// SetApproved sets the `approved:` frontmatter key of the plan overview in planDir to true.
-// It leaves every other byte of the file untouched: the remaining frontmatter keys, their order, the "---" fences,
-// the framing paragraph, the Card Index, and every plan-level body section.
-// It is idempotent: an overview already carrying `approved: true` is a successful no-op that stays byte-identical.
-// A frontmatter block with no `approved:` key gets `approved: true` inserted.
-func SetApproved(planDir string) error {
-	overviewPath := filepath.Join(planDir, overviewFileName)
+// approvalSuffix follows the plan directory's name in the approval record's.
+const approvalSuffix = "-approval.yaml"
 
-	data, err := os.ReadFile(overviewPath)
+// approval is the record of a plan's approval.
+type approval struct {
+	// Digest identifies the content of the approved plan.
+	Digest string `yaml:"digest"`
+}
+
+// ApprovalRel returns the worktree-relative path of the approval record, `_lym/plan-approval.yaml`.
+// The path is forward-slash on every OS.
+func ApprovalRel() string {
+	return PlanDirRel() + approvalSuffix
+}
+
+// ApprovalPath returns the path of the approval record of the plan in planDir.
+func ApprovalPath(planDir string) string {
+	return filepath.Clean(planDir) + approvalSuffix
+}
+
+// RecordApproval approves the plan in planDir as it now stands.
+// A later change of the overview or a card ends the approval.
+func RecordApproval(planDir string) error {
+	plan, err := parseForApproval(planDir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("planparser: plan overview not found: %s", overviewPath)
-		}
-		return fmt.Errorf("planparser: read plan overview %s: %w", overviewPath, err)
+		return err
 	}
-
-	fmBlock, body, found, err := splitFrontmatter(string(data))
+	data, err := yaml.Marshal(approval{Digest: approvalDigest(plan)})
 	if err != nil {
-		return fmt.Errorf("planparser: plan overview %s: %w", overviewPath, err)
+		return fmt.Errorf("planparser: encode the plan approval: %w", err)
 	}
-	if !found {
-		return fmt.Errorf("planparser: plan overview %s: missing required frontmatter", overviewPath)
+	if err := fsx.AtomicWriteInExistingDir(ApprovalPath(planDir), data, 0o644); err != nil {
+		return fmt.Errorf("planparser: write the plan approval: %w", err)
 	}
-
-	newBlock, changed := setApprovedLine(fmBlock)
-	if !changed {
-		return nil
-	}
-
-	newContent := "---\n" + newBlock + "\n---\n" + body
-	if err := os.WriteFile(overviewPath, []byte(newContent), 0o644); err != nil {
-		return fmt.Errorf("planparser: write plan overview %s: %w", overviewPath, err)
-	}
-
 	return nil
 }
 
-// IdentityText returns overview, a 00-overview.md's bytes, without the frontmatter's `approved:` line, the one line an approval writes.
-// Two overviews that differ only in that line, including an overview an approval inserted it into, return equal bytes, so an approval never changes an overview's identity.
-// Every other byte stays, so an edit anywhere else changes the text.
+// KeepApproval runs rewrite, a change of the plan in planDir that needs no new review.
+// A plan that was approved before it is approved after it too, also when rewrite fails partway.
+func KeepApproval(planDir string, rewrite func() error) error {
+	plan, err := parseForApproval(planDir)
+	approved := err == nil && plan.Approved
+	rewriteErr := rewrite()
+	if !approved {
+		return rewriteErr
+	}
+	return errors.Join(rewriteErr, RecordApproval(planDir))
+}
+
+// CarryFlag approves the plan in planDir when its overview holds `approved: true` and it has no approval record.
+// That flag is how an earlier build marked an approved plan.
+// A plan that is absent or does not parse stays unapproved.
+func CarryFlag(planDir string) error {
+	if _, err := os.Lstat(ApprovalPath(planDir)); err == nil {
+		return nil
+	}
+	plan, err := parseForApproval(planDir)
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return err
+	}
+	if err != nil || !plan.flagged {
+		return nil
+	}
+	return RecordApproval(planDir)
+}
+
+// Approved reports whether the plan in planDir is approved.
+func Approved(planDir string) (bool, error) {
+	plan, err := parseForApproval(planDir)
+	if err != nil {
+		return false, err
+	}
+	return plan.Approved, nil
+}
+
+// ApprovedOrFlagged reports whether the plan in planDir is approved.
+// A plan with no approval record also counts when its overview holds `approved: true`.
+// An earlier build marked an approved plan that way.
+// It changes nothing.
+func ApprovedOrFlagged(planDir string) (bool, error) {
+	plan, err := parseForApproval(planDir)
+	if err != nil {
+		return false, err
+	}
+	if plan.Approved {
+		return true, nil
+	}
+	_, err = os.Lstat(ApprovalPath(planDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return plan.flagged, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("planparser: look at the plan approval: %w", err)
+	}
+	return false, nil
+}
+
+// parseForApproval parses the plan in planDir for its approval, which no plan language changes.
+func parseForApproval(planDir string) (*Plan, error) {
+	return ParsePlan(langtable.HubWithLanguages, planDir)
+}
+
+// approvalHolds reports whether the approval record beside planDir approves the content of plan.
+// A record that does not decode approves nothing.
+func approvalHolds(planDir string, plan *Plan) (bool, error) {
+	data, err := os.ReadFile(ApprovalPath(planDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("planparser: read the plan approval: %w", err)
+	}
+	var record approval
+	if err := yaml.Unmarshal(data, &record); err != nil {
+		return false, nil
+	}
+	return record.Digest == approvalDigest(plan), nil
+}
+
+// approvalDigest returns the digest of plan's overview and cards.
+// The overview's `approved:` line has no part in it.
+func approvalDigest(plan *Plan) string {
+	hash := sha256.New()
+	add := func(name, text string) { fmt.Fprintf(hash, "%s %d\n%s", name, len(text), text) }
+	add(overviewFileName, string(IdentityText([]byte(plan.OverviewText))))
+	for _, card := range plan.Cards {
+		add(cardFileName(card.Number, card.Slug), card.Text)
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// IdentityText returns overview, the bytes of a plan overview, without the frontmatter's `approved:` line.
+// Two overviews that differ only in that line, or in whether they have it, return equal bytes.
 // An overview with no frontmatter block, or an unterminated one, is returned unchanged.
-// It is a pure function of overview.
 func IdentityText(overview []byte) []byte {
 	text := string(overview)
 	_, body, found, err := splitFrontmatter(text)
@@ -73,25 +174,4 @@ func IdentityText(overview []byte) []byte {
 		}
 	}
 	return []byte(strings.Join(kept, "\n") + body)
-}
-
-// setApprovedLine rewrites block's approved: line to "approved: true",
-// inserting that line at the end of the block when none is present.
-// It reports whether it made any change.
-func setApprovedLine(block string) (newBlock string, changed bool) {
-	lines := strings.Split(block, "\n")
-
-	for i, line := range lines {
-		if !strings.HasPrefix(line, approvedLinePrefix) {
-			continue
-		}
-		if strings.TrimSpace(line) == "approved: true" {
-			return block, false
-		}
-		lines[i] = "approved: true"
-		return strings.Join(lines, "\n"), true
-	}
-
-	lines = append(lines, "approved: true")
-	return strings.Join(lines, "\n"), true
 }

@@ -104,7 +104,7 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 	})
 
 	t.Run("RoundRecordFrictionNoteAndDriveReportAreCommitted", func(t *testing.T) {
-		files := []string{"plan/round-1-review.md", "plan/round-1-fixer-report.md", "plan/round-1-focus.md"}
+		files := []string{"plan/round-1/reviewer/round-1-review.md", "plan/round-1/fixer/round-1-fixer-report.md", "plan/round-1/focus/round-1-focus.md"}
 		for _, f := range files {
 			writeReviewsDirFile(t, location, f, "record\n")
 		}
@@ -140,7 +140,7 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 
 	// Relies on RoundRecordFrictionNoteAndDriveReportAreCommitted: round-1-review.md is already in the records HEAD.
 	t.Run("ArchiveRenameCommitsAdditionAndDeletion", func(t *testing.T) {
-		dir := filepath.Join(loomengine.LoomReviewsDir(location), "plan")
+		dir := filepath.Join(loomengine.LoomReviewsDir(location), "plan", "round-1", "reviewer")
 		if err := os.Rename(filepath.Join(dir, "round-1-review.md"), filepath.Join(dir, "round-1-review-20260101T000000.md")); err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +150,7 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 		}
 
 		got := gitkit.Git(t, recordsSibling, "show", "--no-renames", "--name-status", "--format=", "HEAD")
-		prefix := filepath.ToSlash(filepath.Join(loomengine.LoomReviewsDirRel(), "plan")) + "/"
+		prefix := filepath.ToSlash(filepath.Join(loomengine.LoomReviewsDirRel(), "plan", "round-1", "reviewer")) + "/"
 		if !strings.Contains(got, "A\t"+prefix+"round-1-review-20260101T000000.md") {
 			t.Errorf("records HEAD = %q; want the timestamped sibling added", got)
 		}
@@ -291,8 +291,8 @@ func recordsCarryOverStep(t *testing.T, hub *hubforge.Hub) {
 		Segment:         "Plan-Review",
 		Round:           2,
 		Closing:         discussionparser.CarryOverConverged,
-		ReviewPath:      "reviews/plan/round-2-review.md",
-		FixerReportPath: "reviews/plan/round-2-fixer-report.md",
+		ReviewPath:      "reviews/plan/round-2/reviewer/round-2-review.md",
+		FixerReportPath: "reviews/plan/round-2/fixer/round-2-fixer-report.md",
 		Findings:        []discussionparser.CarryOverFinding{{Key: "cache-key", Class: "design", Severity: "MEDIUM", Rounds: []int{1, 2}}},
 	}
 	before := gitkit.Git(t, recordsSibling, "rev-list", "--count", "HEAD")

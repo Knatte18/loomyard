@@ -423,7 +423,7 @@ func TestRunner_Start_WaitsWhileAPauseCoversItsPair(t *testing.T) {
 					resume()
 				}
 			}}))
-			reed.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, fastConfig, fx.Anchor), eventsFileName) }
+			reed.EventsPath = func() string { return EventsPath(soleStartupRunDir(t, fastConfig, fx.Anchor)) }
 			fx.Runner.SetPause(pauserecord.Geometry{RecordPath: path, Slug: tt.runnerSlug})
 			spec := Spec{Prompt: "x", OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}}
 			if tt.skills {

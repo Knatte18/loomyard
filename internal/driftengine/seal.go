@@ -130,7 +130,7 @@ func SealExpectation(d Deps, extra ...fabriclayout.Trailer) error {
 		return fmt.Errorf("drift: read the expectation to seal it: %w", err)
 	}
 	trailers := append([]fabriclayout.Trailer{{Key: SealTrailerKey, Value: sealDigest(data)}}, extra...)
-	if err := d.CommitWithTrailers([]string{durableRel(expectedFileName)}, trailers); err != nil {
+	if err := d.CommitWithTrailers([]string{expectedRel()}, trailers); err != nil {
 		return fmt.Errorf("drift: commit the sealed expectation: %w", err)
 	}
 	return nil
@@ -192,7 +192,11 @@ func CheckSeal(d Deps, rec Records, baselineHead string) (SealState, error) {
 		return SealState{Fault: "expected.yaml exists but no commit sealed it; way forward: the parent runs lym drift amend <slug> --discard"}, nil
 	}
 
-	sealed, copyFound, err := d.FileAt(seal.SHA, durableRel(expectedFileName))
+	sealed, copyFound, err := d.FileAt(seal.SHA, expectedRel())
+	if err == nil && !copyFound {
+		// A seal that an earlier build made holds the expectation directly in the drift directory.
+		sealed, copyFound, err = d.FileAt(seal.SHA, durableRel(expectedFileName))
+	}
 	if err != nil {
 		return SealState{}, fmt.Errorf("drift: read the sealed expectation at %s: %w", seal.SHA, err)
 	}

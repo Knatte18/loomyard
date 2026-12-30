@@ -34,6 +34,7 @@
 // OrchAway returns the hub's away record and the name of a beam's orch in it.
 // EngineWorktree tells an engine its worktree, with its kind and account.
 // TaskSkills narrows the hub's language skills to the languages a worktree's task touches.
+// SettleAgentFolders moves the files of a run an earlier build started to their present places, and commits the move.
 // ReedEngine builds the reed engine of a worktree's session.
 // NewReedAccess adds the shuttle runner and its engine set, and NewPausingReedAccess also has the runner heed pauses.
 //

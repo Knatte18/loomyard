@@ -266,14 +266,15 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err := os.WriteFile(promptPath, []byte(spec.Prompt), 0o644); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: write prompt: %w", err)
 	}
+	hookDir := shuttleengine.HookDir(absRunDir)
 	if codex.BatchingNudge.Enabled {
-		tools.batchingStatePath = filepath.Join(absRunDir, batchingNudgeStateFileName)
-		if err := writeBatchingNudgeState(tools.batchingStatePath, codex.BatchingNudge); err != nil {
+		tools.batchingStatePath, err = seedBatchingNudgeState(absRunDir, codex.BatchingNudge)
+		if err != nil {
 			return shuttleengine.Launch{}, fmt.Errorf("codexengine: write the batching nudge state: %w", err)
 		}
 	}
 	if cfg.EditLoopEdits > 0 && !spec.Interactive {
-		tools.editRecordsPath = filepath.Join(absRunDir, shuttleengine.EditRecordsFileName)
+		tools.editRecordsPath = filepath.Join(hookDir, shuttleengine.EditRecordsFileName)
 	}
 	firstTurn, promptLine := launchPointer(promptPath), ""
 	skillRoots := c.expandSkillRoots(codex)
@@ -282,7 +283,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	}
 
 	sh := shell.ForGOOS()
-	eventsPath := filepath.Join(absRunDir, "events.jsonl")
+	eventsPath := shuttleengine.EventsPath(absRunDir)
 	var creel creelDelivery
 	if c.dirs.Board != "" {
 		creel = creelDelivery{flagDir: shuttleengine.CreelFlagDir(c.dirs.Board), home: home, bin: codexBinary(codex)}

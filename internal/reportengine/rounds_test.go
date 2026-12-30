@@ -154,11 +154,11 @@ func repairCases() []computeCase {
 			},
 		},
 		{
-			name: "an archived generation of a segment adds its rounds to the segment and is no segment of its own",
+			name: "an archived generation of a segment adds its rounds to the segment and is no segment of its own, also in the flat layout of an earlier build",
 			setup: func(w *world) map[string]roundFigures {
 				w.fullRun("a", "ta", 100, nil, nil, mergeFiles(
-					reviewFiles("plan", "round-1-review.md"),
-					reviewFiles("plan-20261012T101500Z", "round-1-review.md", "round-2-review.md")))
+					flatReviewFiles("plan", "round-1-review.md"),
+					flatReviewFiles("plan-20261012T101500Z", "round-1-review.md", "round-2-review.md")))
 				return map[string]roundFigures{"a": {llm: map[string]int{"loom": 0, "landing": 0}, segments: map[string]*SegmentRounds{"plan": {Rounds: 3, Outcome: "accepted"}}}}
 			},
 		},

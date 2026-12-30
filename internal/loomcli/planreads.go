@@ -8,33 +8,71 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
+
+// planApprovalPathspec returns the pathspec of the plan's approval record when it exists or tracked reports it.
+// It returns nil otherwise, since git refuses a pathspec that matches nothing.
+func planApprovalPathspec(location *lymcwd.Location, tracked func(rel string) (bool, error)) []string {
+	rel := planparser.ApprovalRel()
+	_, statErr := os.Stat(planparser.ApprovalPath(planparser.PlanDir(location.AnchorPath())))
+	if loomcore.StagesAmendmentRecord(statErr == nil, func() (bool, error) { return tracked(rel) }) {
+		return []string{rel}
+	}
+	return nil
+}
+
+// weaverCommitPathspec returns the pathspec of a commit of Weaver's records:
+// Weaver's run directory, and the plan with its approval.
+func weaverCommitPathspec(location *lymcwd.Location) []string {
+	return append([]string{weaverengine.DirRel(), planparser.PlanDirRel()}, planApprovalPathspec(location, func(rel string) (bool, error) {
+		return fabricengine.AnchoredPathHasContent(location, rel)
+	})...)
+}
 
 // planApprovedReader returns the seam that reports whether the plan of the worktree anchored at anchorPath is approved.
 // An absent overview answers false.
 func planApprovedReader(anchorPath string) func() (bool, error) {
+	return func() (bool, error) { return readPlanApproval(anchorPath, planparser.Approved) }
+}
+
+// upgradablePlanApprovedReader returns the seam that reports whether the plan of the run at anchorPath is approved.
+// While the run is not settled, the approval an earlier build marked in the plan itself counts too.
+// It changes nothing.
+func upgradablePlanApprovedReader(anchorPath string) func() (bool, error) {
 	return func() (bool, error) {
-		if _, err := os.Stat(planparser.PlanOverview(anchorPath)); errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		} else if err != nil {
-			return false, err
+		if agentdirs.Settled(anchorPath) {
+			return readPlanApproval(anchorPath, planparser.Approved)
 		}
-		// Only the approval is read, which no plan language changes.
-		plan, err := planparser.ParsePlan(langtable.HubWithLanguages, planparser.PlanDir(anchorPath))
-		var pathErr *fs.PathError
-		if errors.As(err, &pathErr) {
-			return false, err
-		}
-		if err != nil {
-			return false, fmt.Errorf("%w: %s", errPlanUnparsed, err)
-		}
-		return plan.Approved, nil
+		return readPlanApproval(anchorPath, planparser.ApprovedOrFlagged)
 	}
+}
+
+// readPlanApproval returns what approved says of the plan of the worktree anchored at anchorPath.
+// An absent overview answers false, and a plan that does not parse an errPlanUnparsed.
+func readPlanApproval(anchorPath string, approved func(planDir string) (bool, error)) (bool, error) {
+	if _, err := os.Stat(planparser.PlanOverview(anchorPath)); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	answer, err := approved(planparser.PlanDir(anchorPath))
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return false, err
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: %s", errPlanUnparsed, err)
+	}
+	return answer, nil
 }
 
 // planCreateTargetsReader returns the seam that lists the Create targets of the plan of the worktree at location.

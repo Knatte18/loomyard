@@ -51,7 +51,7 @@ func resumableAfterInterruption(rs RunState, now time.Time, bound time.Duration)
 // A resume check can refuse, as for a session with no transcript on this machine or one a live process holds.
 // The refusal is logged, and the start runs a fresh session.
 func (r *Runner) resumeInterrupted(spec Spec, engine Engine, pred predecessor, found bool) (resumePlan, bool) {
-	if !found || spec.Unawaited || spec.ResumeSessionID != "" || !outputFilesSetEqual(pred.state.OutputFiles, spec.OutputFiles) {
+	if !found || spec.Unawaited || spec.ResumeSessionID != "" || !recordsOutputFiles(pred.state, spec.OutputFiles) {
 		return resumePlan{}, false
 	}
 	if !resumableAfterInterruption(pred.state, r.clock.Now(), relaunchBound(r.cfg)) {

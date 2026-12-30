@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
@@ -32,8 +33,9 @@ const (
 )
 
 // Paths holds every path the drift module reads or writes, joined onto one anchor root.
-// The durable files lie under `_lym/drift` and are fabric-synced;
-// the ephemeral files lie under `.lym/drift` and are never tracked.
+// The durable files lie under `_lym/drift` and are fabric-synced.
+// The expectation and the judgement each lie in a folder there of the agent that writes it, and the rest is lym's.
+// The ephemeral files lie under `.lym/drift` and are never tracked.
 type Paths struct {
 	// Scope is the durable scope record.
 	Scope string
@@ -79,8 +81,8 @@ func NewPaths(anchorRoot string) Paths {
 	return Paths{
 		Scope:           filepath.Join(durable, scopeFileName),
 		Judged:          filepath.Join(durable, judgedFileName),
-		Expected:        filepath.Join(durable, expectedFileName),
-		Judgement:       filepath.Join(durable, judgementFileName),
+		Expected:        filepath.Join(agentdirs.DriftExpectation(durable), expectedFileName),
+		Judgement:       filepath.Join(agentdirs.DriftJudgement(durable), judgementFileName),
 		LogsDir:         logsDir,
 		Findings:        filepath.Join(logsDir, findingsFileName),
 		Capture:         filepath.Join(ephemeral, "capture.json"),
@@ -107,7 +109,12 @@ func DirRel() string {
 	return path.Join(lymdirs.LymDirName, driftDirName)
 }
 
-// durableRel returns the anchor-relative, forward-slashed path of the durable drift file called name.
+// durableRel returns the anchor-relative, forward-slashed path of the file name directly in the durable drift directory.
 func durableRel(name string) string {
 	return path.Join(DirRel(), name)
+}
+
+// expectedRel returns the anchor-relative, forward-slashed path of the expectation.
+func expectedRel() string {
+	return filepath.ToSlash(filepath.Join(agentdirs.DriftExpectation(DirRel()), expectedFileName))
 }

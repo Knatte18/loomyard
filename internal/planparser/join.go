@@ -316,7 +316,7 @@ func joinedOverview(title string, parts []JoinPart, plans []*Plan, edits []refer
 	}
 
 	b.WriteString("---\n")
-	fmt.Fprintf(&b, "format: %d\napproved: false\n", RecognizedFormat)
+	fmt.Fprintf(&b, "format: %d\n", RecognizedFormat)
 	if plans[0].Root != "" {
 		fmt.Fprintf(&b, "root: %s\n", plans[0].Root)
 	}

@@ -142,9 +142,9 @@ func requireArbiterAcceptIsMarkedAsTheArbiters(t *testing.T, pair *lymcwd.Locati
 	awaiting := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: loomshed.NameCodeBouncer}
 	writeStatusFixture(t, shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), awaiting)
 	runDir := filepath.Join(loomengine.LoomReviewsDir(pair), "code")
-	filekit.Write(t, filepath.Join(runDir, "round-1-review.md"), "review\n")
+	filekit.Write(t, filepath.Join(runDir, "round-1", "reviewer", "round-1-review.md"), "review\n")
 	filekit.Write(t, filepath.Join(runDir, "round-1-escalation.md"), "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
-	filekit.Write(t, filepath.Join(runDir, "round-1-bouncer-ledger.md"), "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n")
+	filekit.Write(t, filepath.Join(runDir, "round-1", "judge", "round-1-bouncer-ledger.md"), "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n")
 	marker := sheddriver.AttemptMarker{Attempt: 1, Deadline: time.Now().Add(time.Hour)}
 	if err := sheddriver.WriteAttemptMarker(shedrun.ArbiterMarker(pair, shedrun.SelfRunID), marker); err != nil {
 		t.Fatalf("WriteAttemptMarker() = %v; want nil", err)

@@ -804,13 +804,13 @@ func TestScopeClosedAt(t *testing.T) {
 	}{
 		{name: "NoReviewsDirectory", recipe: shedrun.RecipeDarn},
 		{name: "EmptyRunDirectory", recipe: shedrun.RecipeDarn, paths: []string{"code/"}},
-		{name: "RoundReview", recipe: shedrun.RecipeDarn, paths: []string{"code/round-1-review.md"}, want: true},
+		{name: "RoundReview", recipe: shedrun.RecipeDarn, paths: []string{"code/round-1/reviewer/round-1-review.md"}, want: true},
 		{name: "GenerationRecord", recipe: shedrun.RecipeDarn, paths: []string{"code/generation-record.json"}, want: true},
 		{name: "SettleRecord", recipe: shedrun.RecipeDarn, paths: []string{"code/settle-record.json"}, want: true},
 		{name: "ArchivedRunDirectory", recipe: shedrun.RecipeDarn, paths: []string{"code-20260301T120000Z/", "code/"}, want: true},
 		{name: "AnotherSegmentsArchive", recipe: shedrun.RecipeDarn, paths: []string{"plan-20260301T120000Z/"}},
 		{name: "UnreadableRunDirectory", recipe: shedrun.RecipeDarn, paths: []string{"code"}, wantErr: true},
-		{name: "RecipeWithoutCodeReview", recipe: shedrun.RecipeRaddle, paths: []string{"code/round-1-review.md"}},
+		{name: "RecipeWithoutCodeReview", recipe: shedrun.RecipeRaddle, paths: []string{"code/round-1/reviewer/round-1-review.md"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -107,6 +108,10 @@ func (p *raddleWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.
 		}
 	}
 
+	// In parent mode the seat's output is the approval record, so nothing else makes the proposal's folder.
+	if err := os.MkdirAll(filepath.Dir(p.deps.ProposalPath), 0o755); err != nil {
+		return "", shedengine.OutputPointer{}, p.fail("make the proposal's folder", err)
+	}
 	outcome, pointer, err := p.inner.Call(ctx)
 	if err != nil || outcome != shedengine.Done {
 		return outcome, pointer, err

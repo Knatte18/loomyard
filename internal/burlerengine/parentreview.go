@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -176,10 +177,10 @@ func (f ParentReviewFiles) ReportPath(number int) string {
 }
 
 // ParentCopyPath returns the path a round's done parent report is copied to once its review is accepted:
-// `<review stem>.parent.yaml` beside the review file, so it is committed with the round.
+// `<review stem>.parent.yaml` in the directory of the review's segment, so it is committed with the round.
 func ParentCopyPath(reviewPath string) string {
 	stem := strings.TrimSuffix(filepath.Base(reviewPath), filepath.Ext(reviewPath))
-	return filepath.Join(filepath.Dir(reviewPath), stem+".parent.yaml")
+	return filepath.Join(agentdirs.ReviewSegment(reviewPath), stem+".parent.yaml")
 }
 
 // ParentFinding is one finding of the parent's report.

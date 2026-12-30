@@ -10,16 +10,18 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 )
 
-// ResolveRound returns the highest round N such that reportName(n) names an existing file inside runDir
-// for every n from 1 to N.
-// It returns 0 when reportName(1) does not exist, which is a non-error answer meaning no round has been run yet.
-func ResolveRound(runDir string, reportName func(round int) string) (int, error) {
+// ResolveRound returns the highest round N such that reportPath(runDir, n) holds a file for every n from 1 to N.
+// It returns 0 when reportPath(runDir, 1) holds none, a non-error answer meaning no round has been run yet.
+func ResolveRound(runDir string, reportPath func(runDir string, round int) string) (int, error) {
 	info, err := os.Stat(runDir)
 	if err != nil {
 		return 0, fmt.Errorf("shedadapters: stat run dir %s: %w", runDir, err)
@@ -29,7 +31,7 @@ func ResolveRound(runDir string, reportName func(round int) string) (int, error)
 	}
 
 	for n := 1; ; n++ {
-		path := filepath.Join(runDir, reportName(n))
+		path := agentdirs.Find(reportPath(runDir, n))
 		if _, err := os.Stat(path); err != nil {
 			// Only fs.ErrNotExist means this round's report is absent.
 			// Any other stat error (permission, I/O) must be returned, not read as absence.
@@ -44,22 +46,22 @@ func ResolveRound(runDir string, reportName func(round int) string) (int, error)
 
 // ReviewRound returns the highest round whose review file exists in runDir, or 0 when none does.
 func ReviewRound(runDir string) (int, error) {
-	return ResolveRound(runDir, func(n int) string { return filepath.Base(roundReviewPath(runDir, n)) })
+	return ResolveRound(runDir, roundReviewPath)
 }
 
 // FixedRound returns the highest round whose fixer report exists in runDir, or 0 when none does.
 func FixedRound(runDir string) (int, error) {
-	return ResolveRound(runDir, func(n int) string { return filepath.Base(roundFixerReportPath(runDir, n)) })
+	return ResolveRound(runDir, roundFixerReportPath)
 }
 
 // verdictPath returns the path of the bouncer verdict file for round inside runDir.
 func verdictPath(runDir string, round int) string {
-	return filepath.Join(runDir, fmt.Sprintf("round-%d-bouncer-verdict.md", round))
+	return filepath.Join(agentdirs.Review(runDir, agentdirs.Judge, round), fmt.Sprintf("round-%d-bouncer-verdict.md", round))
 }
 
 // ledgerPath returns the path of the bouncer ledger file for round inside runDir.
 func ledgerPath(runDir string, round int) string {
-	return filepath.Join(runDir, fmt.Sprintf("round-%d-bouncer-ledger.md", round))
+	return filepath.Join(agentdirs.Review(runDir, agentdirs.Judge, round), fmt.Sprintf("round-%d-bouncer-ledger.md", round))
 }
 
 // factsPath returns the path of the facts file for round inside runDir.
@@ -114,7 +116,7 @@ func judgeOutputs(runDir string, round int) []string {
 // round is the round the file targets, not the round that wrote it.
 // A judge call for round N writes round-<N+1>-focus.md.
 func FocusPath(runDir string, round int) string {
-	return filepath.Join(runDir, fmt.Sprintf("round-%d-focus.md", round))
+	return filepath.Join(agentdirs.Review(runDir, agentdirs.Focus, round), fmt.Sprintf("round-%d-focus.md", round))
 }
 
 // The outcomes a review segment's last round can end in.
@@ -164,7 +166,7 @@ func OutputRound(path string) (int, bool) {
 	return round, true
 }
 
-// ReviewRounds summarizes one review segment's directory from the file names directly in it.
+// ReviewRounds summarizes one review segment's directory from the slash paths of its files, read by their base names.
 // A round is a round number that has a `round-<N>-review.md`.
 // Outcome is the last such round's, and EscalatedRounds lists, ascending, every round number holding an escalation file.
 // A name it does not recognise is ignored.
@@ -173,7 +175,7 @@ func ReviewRounds(names []string) RoundSummary {
 	circled := map[int]bool{}
 	escalated := map[int]bool{}
 	for _, name := range names {
-		n, kind, ok := parseRoundFileName(name)
+		n, kind, ok := parseRoundFileName(path.Base(name))
 		if !ok {
 			continue
 		}

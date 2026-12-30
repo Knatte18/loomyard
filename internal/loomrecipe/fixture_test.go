@@ -80,17 +80,28 @@ func newLoomBurler(t *testing.T) *shedfake.BurlerHalfRunner {
 	}
 	burler.DuringReview = func(callIndex int) {
 		p := burler.GotReviewProfiles[callIndex]
-		if err := os.WriteFile(p.ReviewPath, []byte("---\nverdict: APPROVED\nfindings: []\n---\nreview\n"), 0o644); err != nil {
-			t.Fatalf("write review %s: %v", p.ReviewPath, err)
+		if err := writeSpecOutput(p.ReviewPath, "---\nverdict: APPROVED\nfindings: []\n---\nreview\n"); err != nil {
+			t.Fatalf("write review: %v", err)
 		}
 	}
 	burler.DuringFix = func(callIndex int) {
 		p := burler.GotFixProfiles[callIndex]
-		if err := os.WriteFile(p.FixerReportPath, []byte("fixer report"), 0o644); err != nil {
-			t.Fatalf("write fixer report %s: %v", p.FixerReportPath, err)
+		if err := writeSpecOutput(p.FixerReportPath, "fixer report"); err != nil {
+			t.Fatalf("write fixer report: %v", err)
 		}
 	}
 	return burler
+}
+
+// writeSpecOutput writes content at path, an output file of a fake agent, creating its directory.
+func writeSpecOutput(path, content string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
 }
 
 // parentReviewRoundRel is the anchor-relative path of the fixture's open parent-review request.
@@ -358,20 +369,20 @@ func writeBouncerJudge(spec shuttleengine.Spec, verdict string) (shuttleengine.R
 	}
 
 	verdictContent := fmt.Sprintf("---\nverdict: %s\nrationale: fixture rationale for round %d\n---\n", verdict, round)
-	if err := os.WriteFile(spec.OutputFiles[0], []byte(verdictContent), 0o644); err != nil {
-		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer verdict %s: %w", spec.OutputFiles[0], err)
+	if err := writeSpecOutput(spec.OutputFiles[0], verdictContent); err != nil {
+		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer verdict: %w", err)
 	}
 
 	ledgerContent := fmt.Sprintf("---\nround: %d\nledger: []\n---\n", round)
-	if err := os.WriteFile(spec.OutputFiles[1], []byte(ledgerContent), 0o644); err != nil {
-		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer ledger %s: %w", spec.OutputFiles[1], err)
+	if err := writeSpecOutput(spec.OutputFiles[1], ledgerContent); err != nil {
+		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer ledger: %w", err)
 	}
 
 	// The focus file targets the next round, round+1.
 	// It matters only when the verdict scripts a CONTINUE round.
 	focusContent := fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)
-	if err := os.WriteFile(spec.OutputFiles[2], []byte(focusContent), 0o644); err != nil {
-		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer focus %s: %w", spec.OutputFiles[2], err)
+	if err := writeSpecOutput(spec.OutputFiles[2], focusContent); err != nil {
+		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer focus: %w", err)
 	}
 
 	return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
@@ -409,8 +420,8 @@ func designWrongBouncerJudge(env shedrecipe.Env) {
 			return shuttleengine.Result{}, fmt.Errorf("loom shuttle: bouncer-judge spec.Round %q: %w", spec.Round, err)
 		}
 		ledgerContent := fmt.Sprintf("---\nround: %d\nledger:\n  - key: design-gap\n    status: open\n    rounds: [%d]\n    class: design\n    severity: MEDIUM\n    fix: design-wrong\n---\n", round, round)
-		if err := os.WriteFile(spec.OutputFiles[1], []byte(ledgerContent), 0o644); err != nil {
-			return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer ledger %s: %w", spec.OutputFiles[1], err)
+		if err := writeSpecOutput(spec.OutputFiles[1], ledgerContent); err != nil {
+			return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer ledger: %w", err)
 		}
 		return result, nil
 	}
@@ -453,7 +464,7 @@ func writeBatcherConfig(t *testing.T, anchorPath, content string) {
 // Its CommitDiscussion is a no-op, and a test that counts commits wraps it.
 // The seat runner rewrites the outputs on every run, so the gates still pass after a row archives the seeded files;
 // for the plan it rewrites the whole plan directory, unapproved.
-// ApprovePlan sets the real approval flag on that plan.
+// ApprovePlan writes the real approval record of that plan.
 // Record-Seed finds the discussion record and writes nothing.
 // LockPath and StatusLockPath get two distinct paths, because a pair that names one file is rejected.
 //
@@ -579,7 +590,7 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 	// Do not replace this with a fake that only records the call:
 	// the seam under test is the write itself, and such a fake would let a broken writer pass.
 	env.ApprovePlan = func() error {
-		return planparser.SetApproved(planDir)
+		return planparser.RecordApproval(planDir)
 	}
 
 	paths = shedbuild.ShedPaths{
@@ -596,7 +607,7 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 // Its path fields are absolute paths under one t.TempDir().
 // The bouncer stencils are seeded, and the weaver run, the shuttle, the seats and the burler are fakes,
 // so the discussion and plan paths it points at stay absent on disk.
-// ApprovePlan is a non-nil no-op, so the pair serves no assertion on the plan's approval flag.
+// ApprovePlan is a non-nil no-op, so the pair serves no assertion on the plan's approval record.
 func testEnv(t *testing.T) (shedrecipe.Env, shedbuild.ShedPaths) {
 	t.Helper()
 

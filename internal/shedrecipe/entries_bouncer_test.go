@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -107,10 +108,7 @@ func TestBouncerEntry_EnvJudgeFallback(t *testing.T) {
 			t.Fatalf("bouncerEntry() error = %v; want nil", err)
 		}
 		if writeReport {
-			reportPath := filepath.Join(env.RunRoot, "review-segment", "round-1-review.md")
-			if err := os.WriteFile(reportPath, []byte("a review\n"), 0o644); err != nil {
-				t.Fatalf("write round-1-review.md: %v", err)
-			}
+			filekit.WriteIn(t, env.RunRoot, "review-segment/round-1/reviewer/round-1-review.md", "a review\n")
 		}
 		if _, _, err := producer.Call(context.Background()); err != nil {
 			t.Fatalf("Call() error = %v; want nil", err)
@@ -245,13 +243,7 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 // so a producer's first Call judges round 1 instead of seeding, without depending on the Burler rows.
 func layoutBouncerRound1Report(t *testing.T, env Env) {
 	t.Helper()
-	runDir := filepath.Join(env.RunRoot, "review-segment")
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", runDir, err)
-	}
-	if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte("---\nverdict: APPROVED\nfindings: []\n---\na review\n"), 0o644); err != nil {
-		t.Fatalf("write round-1-review.md: %v", err)
-	}
+	filekit.WriteIn(t, env.RunRoot, "review-segment/round-1/reviewer/round-1-review.md", "---\nverdict: APPROVED\nfindings: []\n---\na review\n")
 }
 
 // TestBouncerEntry_CommitSeam covers the two-value resolution of commit_seam, the presence guard
@@ -478,8 +470,8 @@ func TestBouncerEntry_CarryOver(t *testing.T) {
 			Segment:         "Plan-Review",
 			Round:           1,
 			Closing:         discussionparser.CarryOverConverged,
-			ReviewPath:      "run-root/review-segment/round-1-review.md",
-			FixerReportPath: "run-root/review-segment/round-1-fixer-report.md",
+			ReviewPath:      "run-root/review-segment/round-1/reviewer/round-1-review.md",
+			FixerReportPath: "run-root/review-segment/round-1/fixer/round-1-fixer-report.md",
 		}
 		if len(entries) != 1 || !reflect.DeepEqual(entries[0], want) {
 			t.Errorf("CarryOver entries = %+v; want [%+v]", entries, want)
@@ -686,15 +678,11 @@ func layoutBouncerCirclingRounds(t *testing.T, env Env) {
 	layoutBouncerRound1Report(t, env)
 	runDir := filepath.Join(env.RunRoot, "review-segment")
 	files := map[string]string{
-		"round-1-bouncer-verdict.md": "---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n",
-		"round-1-bouncer-ledger.md":  circlingOpenLedger(1),
-		"round-2-review.md":          "---\nverdict: APPROVED\nfindings: []\n---\na review\n",
+		"round-1/judge/round-1-bouncer-verdict.md": "---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n",
+		"round-1/judge/round-1-bouncer-ledger.md":  circlingOpenLedger(1),
+		"round-2/reviewer/round-2-review.md":       "---\nverdict: APPROVED\nfindings: []\n---\na review\n",
 	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-	}
+	filekit.WriteTree(t, runDir, files)
 }
 
 func TestBouncerEntry_ParentNamePassesToJudgePrompt(t *testing.T) {
@@ -840,20 +828,15 @@ func callStalemateBouncer(t *testing.T, stalemateRounds int) (shedengine.Outcome
 	env.ReviewTreeID = func() (string, error) { return "T0", nil }
 	env.Shuttle = &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
-			if len(spec.OutputFiles) == 3 {
-				_ = os.WriteFile(spec.OutputFiles[0], []byte("---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n"), 0o644)
-				_ = os.WriteFile(spec.OutputFiles[1], []byte("---\nround: 2\nledger: []\n---\nno open findings\n"), 0o644)
-			}
-			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
+			verdict := "---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n"
+			ledger := "---\nround: 2\nledger: []\n---\nno open findings\n"
+			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, writeJudgeOutputs(spec, verdict, ledger)
 		},
 	}
 	writeStencil(t, env.StencilsDir, "bouncer-template-judge", "judge template, no markers\n")
 	cfg := minimalBouncerConfig(t, env)
 
 	runDir := filepath.Join(env.RunRoot, "review-segment")
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", runDir, err)
-	}
 	const (
 		review    = "---\nverdict: APPROVED\nfindings:\n  - id: F1\n    severity: MEDIUM\n    class: design\n    location: plan.md:4\n    summary: question F1 is open\n    fix: settle F1\n---\nreview prose\n"
 		report    = "---\ndispositions:\n  - id: F1\n    disposition: fixed\n---\n"
@@ -861,20 +844,16 @@ func callStalemateBouncer(t *testing.T, stalemateRounds int) (shedengine.Outcome
 		judgedTwo = "{\"fix_scope\":\"source\",\"target_id\":\"T0\",\"decisions_routed\":false}"
 	)
 	files := map[string]string{
-		"round-1-review.md":          review,
-		"round-1-fixer-report.md":    report,
-		"round-1-snapshot.json":      judgedOne,
-		"round-1-bouncer-verdict.md": "---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n",
-		"round-1-bouncer-ledger.md":  "---\nround: 1\nledger: []\n---\nno open findings\n",
-		"round-2-review.md":          review,
-		"round-2-fixer-report.md":    report,
-		"round-2-snapshot.json":      judgedTwo,
+		"round-1/reviewer/round-1-review.md":       review,
+		"round-1/fixer/round-1-fixer-report.md":    report,
+		"round-1-snapshot.json":                    judgedOne,
+		"round-1/judge/round-1-bouncer-verdict.md": "---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n",
+		"round-1/judge/round-1-bouncer-ledger.md":  "---\nround: 1\nledger: []\n---\nno open findings\n",
+		"round-2/reviewer/round-2-review.md":       review,
+		"round-2/fixer/round-2-fixer-report.md":    report,
+		"round-2-snapshot.json":                    judgedTwo,
 	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-	}
+	filekit.WriteTree(t, runDir, files)
 
 	producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 	if err != nil {
@@ -917,13 +896,9 @@ func TestBouncerEntry_SpentBudget(t *testing.T) {
 			env.Shuttle = &shedfake.Shuttle{
 				RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
 					segments = append(segments, spec.Segment)
-					if len(spec.OutputFiles) == 3 {
-						verdict := "---\nverdict: CONTINUE\nrationale: \"more to do\"\n---\n"
-						ledger := "---\nround: 1\nledger:\n  - key: hard\n    status: open\n    rounds: [1]\n    class: design\n    severity: " + tt.severity + "\n---\nprose\n"
-						_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
-						_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
-					}
-					return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
+					verdict := "---\nverdict: CONTINUE\nrationale: \"more to do\"\n---\n"
+					ledger := "---\nround: 1\nledger:\n  - key: hard\n    status: open\n    rounds: [1]\n    class: design\n    severity: " + tt.severity + "\n---\nprose\n"
+					return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, writeJudgeOutputs(spec, verdict, ledger)
 				},
 			}
 			env.Segments[testReviewSegment] = SegmentSettings{HardMaxBounces: tt.hardCap}
@@ -938,9 +913,7 @@ func TestBouncerEntry_SpentBudget(t *testing.T) {
 			layoutBouncerRound1Report(t, env)
 			if tt.decisionReview {
 				review := "---\nverdict: APPROVED\nfindings:\n  - id: D1\n    severity: LOW\n    class: decision\n    location: plan.md:4\n    summary: cache scope left open\n    fix: ask the parent to record the cache scope\n---\n### [LOW] cache scope left open\n"
-				if err := os.WriteFile(filepath.Join(env.RunRoot, "review-segment", "round-1-review.md"), []byte(review), 0o644); err != nil {
-					t.Fatalf("write the decision review: %v", err)
-				}
+				filekit.WriteIn(t, env.RunRoot, "review-segment/round-1/reviewer/round-1-review.md", review)
 			}
 
 			producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)

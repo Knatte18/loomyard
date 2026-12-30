@@ -27,16 +27,15 @@ func documentSettleRecord(generation, round int) settleRecord {
 	}
 }
 
-// writeRecordFiles creates dir when it is absent and writes files, which maps a file name to its content, into it.
+// writeRecordFiles writes each of files, a content by file name, to the place that file has under dir.
+// It creates dir when it is absent.
 func writeRecordFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%s): %v", dir, err)
 	}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s): %v", name, err)
-		}
+		writeRoundFileWith(t, roundFile(dir, name), content)
 	}
 }
 
@@ -287,7 +286,7 @@ func TestCarryRecords(t *testing.T) {
 			}
 			for _, name := range []string{settleRecordFile, settlePatchFile, generationRecordFile, "round-1-review.md"} {
 				want, wantPresent := tt.wantTarget[name]
-				got, err := os.ReadFile(filepath.Join(toDir, name))
+				got, err := os.ReadFile(roundFile(toDir, name))
 				if present := err == nil; present != wantPresent {
 					t.Errorf("target %s present = %t; want %t", name, present, wantPresent)
 					continue

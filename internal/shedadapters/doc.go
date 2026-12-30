@@ -55,9 +55,13 @@
 // # The round-artifact convention
 //
 // This is the binding two-sided contract between the Burler rows and their segment's Bouncer.
-// Artifact paths are flat inside the told run directory, one canonical set per round with no attempt suffix:
+// Artifact names are one canonical set per round with no attempt suffix:
 // round-<N>-review.md, round-<N>-fixer-report.md and the acceptance record round-<N>-acceptance.md.
 // N is a positive decimal integer with no leading zeros.
+// A file an agent writes lies in the folder of its role and round, `round-<N>/<role>/`, which package agentdirs names.
+// The records lym writes, the acceptance record among them, lie flat in the told run directory.
+// Lym writes in an agent's folder only once that agent has ended, and only an empty focus file or a corrected ledger.
+// The run directory is archived only once no agent that writes in it lives.
 // A retry writes to the same paths.
 // The presence of all three files means only that round N has an accepted review and a fixer report.
 // It never means that anyone has judged the round, nor that the fix finished:
@@ -73,7 +77,7 @@
 // and the seed call writes the file for round 1.
 // A directive that does not read counts as no directive.
 // A fanned round's lens exclusions accumulate across the segment generation and return only with a new generation.
-// Every completed round also leaves round-<N>-usage.yaml and round-<N>-snapshot.json beside its other files.
+// Every completed round also leaves round-<N>-usage.yaml and round-<N>-snapshot.json in the told run directory.
 // The usage record also keeps the warnings of the audits of the round's forks.
 // The judge's facts file repeats those of the review's forks, so a lens that never reported is not read as a clean one.
 //

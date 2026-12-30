@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
@@ -101,8 +102,9 @@ func allPathsExist(paths []string, exists func(path string) bool) bool {
 }
 
 // pathExists reports whether a file or directory is at path.
+// An agent's file counts in its present place and in the one an earlier build kept it in, whichever of them path names.
 func pathExists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := os.Stat(agentdirs.Find(agentdirs.Place(path)))
 	return err == nil
 }
 

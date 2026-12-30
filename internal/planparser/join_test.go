@@ -125,7 +125,7 @@ func TestJoinParts(t *testing.T) {
 
 		// Part beta has one card, so a reference to a fifth card or to another part's card id names none of its own.
 		wantMentions := []planparser.ProseMention{
-			{File: "00-overview.md", Line: 30, Text: "- **Applies to:** card 3 and card 5"},
+			{File: "00-overview.md", Line: 29, Text: "- **Applies to:** card 3 and card 5"},
 			{File: "03-resign.md", Line: 1, Text: "# Card 3 — resign, as card 3 needs card 5"},
 			{File: "03-resign.md", Line: 7, Text: "It follows card 1-first."},
 			{File: "03-resign.md", Line: 8, Text: "It feeds card 5."},
@@ -151,7 +151,7 @@ func TestJoinParts(t *testing.T) {
 		}
 		overview := files["00-overview.md"]
 		for _, want := range []string{
-			"approved: false", "language: go", "# Plan: Joined task", "`alpha`, `beta`, `gamma`, `delta`, `epsilon`",
+			"language: go", "# Plan: Joined task", "`alpha`, `beta`, `gamma`, `delta`, `epsilon`",
 			"3 — resign — re-sign, the work of card 3\n", "## Shared Decisions\n\n### Part alpha\n\n### Decision: alpha-choice",
 			"\n\n### Part beta\n\n- **Applies to:** card 3 and card 5\n",
 		} {

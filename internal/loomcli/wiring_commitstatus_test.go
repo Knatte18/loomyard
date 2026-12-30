@@ -248,7 +248,7 @@ func TestStatusCommitPathspec(t *testing.T) {
 		{
 			name: "file in a segment directory",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				filekit.Write(t, filepath.Join(loomengine.LoomReviewsDir(loc), "plan", "round-1-review.md"), "x\n")
+				filekit.Write(t, filepath.Join(loomengine.LoomReviewsDir(loc), "plan", "round-1", "reviewer", "round-1-review.md"), "x\n")
 			},
 			wantReviews: true,
 		},
@@ -329,9 +329,17 @@ func TestPlanCommitPathspec(t *testing.T) {
 		name          string
 		setup         func(t *testing.T, anchorPath string)
 		wantWeaver    bool
+		wantApproval  bool
 		wantAmendment bool
 	}{
 		{name: "no weaver directory", setup: func(t *testing.T, anchorPath string) {}},
+		{
+			name: "approval record present",
+			setup: func(t *testing.T, anchorPath string) {
+				writeFile(t, filepath.Join(anchorPath, "_lym", "plan-approval.yaml"))
+			},
+			wantApproval: true,
+		},
 		{
 			name: "amendment record present",
 			setup: func(t *testing.T, anchorPath string) {
@@ -366,6 +374,9 @@ func TestPlanCommitPathspec(t *testing.T) {
 			want := []string{planparser.PlanDirRel()}
 			if tt.wantWeaver {
 				want = append(want, weaverengine.DirRel())
+			}
+			if tt.wantApproval {
+				want = append(want, "_lym/plan-approval.yaml")
 			}
 			if tt.wantAmendment {
 				want = append(want, loomengine.LoomAmendmentRecordRel())

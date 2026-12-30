@@ -347,9 +347,9 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 				t.Fatalf("clear the review run directory: %v", err)
 			}
 			files := map[string]string{
-				shedrun.StatusFile(pair, shedrun.SelfRunID):    `{"state":"` + tt.state + `","current_producer":"` + bouncerRow + `"}`,
-				filepath.Join(runDir, "round-1-review.md"):     "review\n",
-				filepath.Join(runDir, "round-1-escalation.md"): escalationRecord,
+				shedrun.StatusFile(pair, shedrun.SelfRunID):                       `{"state":"` + tt.state + `","current_producer":"` + bouncerRow + `"}`,
+				filepath.Join(runDir, "round-1", "reviewer", "round-1-review.md"): "review\n",
+				filepath.Join(runDir, "round-1-escalation.md"):                    escalationRecord,
 			}
 			if tt.decisionFile != "" {
 				files[filepath.Join(runDir, "round-1-circling-decision.md")] = tt.decisionFile

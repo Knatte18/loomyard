@@ -67,12 +67,28 @@ func TestSealAndBaseline(t *testing.T) {
 			name: "SealCopyFailingItsOwnHashFaultsDiscard", current: "Drift-Verify",
 			setup: func(t *testing.T, _ *commitStore, d Deps) Records {
 				filekit.Write(t, d.Paths.Expected, expected)
-				if err := d.CommitWithTrailers([]string{durableRel(expectedFileName)}, []fabriclayout.Trailer{{Key: SealTrailerKey, Value: "not-the-hash"}}); err != nil {
+				if err := d.CommitWithTrailers([]string{"_lym/drift/expect/expected.yaml"}, []fabriclayout.Trailer{{Key: SealTrailerKey, Value: "not-the-hash"}}); err != nil {
 					t.Fatalf("commit the bad seal: %v", err)
 				}
 				return Records{}
 			},
 			wantFault: "--discard",
+		},
+		{
+			name: "SealAnEarlierBuildMadeHoldsForTheMovedFile", current: "Drift-Verify",
+			setup: func(t *testing.T, _ *commitStore, d Deps) Records {
+				old := filepath.Join(filepath.Dir(d.Paths.Scope), "expected.yaml")
+				filekit.Write(t, old, expected)
+				if err := d.CommitWithTrailers([]string{"_lym/drift/expected.yaml"}, []fabriclayout.Trailer{{Key: SealTrailerKey, Value: sealDigest([]byte(expected))}}); err != nil {
+					t.Fatalf("commit the earlier build's seal: %v", err)
+				}
+				if err := os.Remove(old); err != nil {
+					t.Fatal(err)
+				}
+				filekit.Write(t, d.Paths.Expected, expected)
+				return Records{}
+			},
+			want: SealState{Sealed: []byte(expected)},
 		},
 		{
 			name: "FileWithNoSealPastDriftExpectFaultsDiscard", current: "Drift-Verify",
@@ -138,7 +154,7 @@ func TestSealAndBaseline(t *testing.T) {
 		if len(store.commits) != 1 {
 			t.Fatalf("SealExpectation() made %d commits; want 1", len(store.commits))
 		}
-		if _, found := store.commits[0].files[durableRel(expectedFileName)]; !found || len(store.commits[0].files) != 1 {
+		if _, found := store.commits[0].files["_lym/drift/expect/expected.yaml"]; !found || len(store.commits[0].files) != 1 {
 			t.Fatalf("SealExpectation() committed %d files; want the expectation alone", len(store.commits[0].files))
 		}
 		want := []fabriclayout.Trailer{{Key: SealTrailerKey, Value: sealDigest([]byte(expected))}, extra}

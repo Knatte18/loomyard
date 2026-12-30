@@ -719,7 +719,7 @@ func TestBurlerFixProducer_Call_TellsARerunFixerWhy(t *testing.T) {
 			}
 			for i, want := range tt.want {
 				if want.Report == stamped {
-					want.Report = filepath.Join(runDir, "round-1-fixer-report-20260816T151326Z.md")
+					want.Report = filepath.Join(runDir, "round-1", "fixer", "round-1-fixer-report-20260816T151326Z.md")
 				}
 				if got := runner.GotFixOpts[i].Rerun; got != want {
 					t.Errorf("Fix call %d rerun = %+v; want %+v", i, got, want)
@@ -776,7 +776,7 @@ func TestBurlerFixProducer_Call_Cancellation(t *testing.T) {
 		}
 		requireArchived(t, runDir, "round-1-fixer-report.md", 1)
 		snapshot, _, err := readRoundSnapshot(runDir, 1)
-		want := fixerRerunRecord{ReviewDigest: "d1", Reason: "the run was cancelled while the fixer ran", Report: filepath.Join(runDir, "round-1-fixer-report-20260816T151326Z.md")}
+		want := fixerRerunRecord{ReviewDigest: "d1", Reason: "the run was cancelled while the fixer ran", Report: filepath.Join(runDir, "round-1", "fixer", "round-1-fixer-report-20260816T151326Z.md")}
 		if err != nil || snapshot.FixerRerun == nil || *snapshot.FixerRerun != want {
 			t.Errorf("round 1 snapshot rerun = %+v, %v; want %+v", snapshot.FixerRerun, err, want)
 		}
@@ -874,7 +874,7 @@ func TestBurlerFixProducer_Call_ProbeAndResume(t *testing.T) {
 			_, ptr, err := p.Call(context.Background())
 
 			if tt.resumeWrites || (tt.reportWritten && tt.wantFixes > 0) {
-				want := burlerengine.FixRerun{Reason: "that session never finished the round", Report: filepath.Join(runDir, "round-1-fixer-report-20260816T151326Z.md")}
+				want := burlerengine.FixRerun{Reason: "that session never finished the round", Report: filepath.Join(runDir, "round-1", "fixer", "round-1-fixer-report-20260816T151326Z.md")}
 				if len(runner.GotFixOpts) != 1 || runner.GotFixOpts[0].Rerun != want {
 					t.Errorf("Fix opts = %+v; want one call given the rerun %+v", runner.GotFixOpts, want)
 				}

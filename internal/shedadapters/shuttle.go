@@ -25,6 +25,9 @@ type Shuttle interface {
 	RunGated(shuttleengine.Spec, shuttleengine.GateSpec) (shuttleengine.Result, error)
 	// AttachGated attaches to a live run and gates its declared output artifacts against the gate's entries, if any.
 	AttachGated(shuttleengine.Spec, shuttleengine.GateSpec) (shuttleengine.Result, bool, error)
+	// EndAgentsUnder leaves no live agent whose output files lie under dir, to be tried before dir is moved.
+	// It stops an agent whose run ended and refuses while one's run is under way.
+	EndAgentsUnder(dir string) error
 }
 
 var _ Shuttle = (*shuttleengine.Runner)(nil)

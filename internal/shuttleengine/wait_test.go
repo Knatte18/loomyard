@@ -1164,7 +1164,7 @@ func TestRun_Wait_StartedRun_SkipsStartupProbe(t *testing.T) {
 		}
 	}
 
-	if err := os.WriteFile(filepath.Join(run.RunDir(), eventsFileName), []byte("STOP:done\n"), 0o644); err != nil {
+	if err := os.WriteFile(EventsPath(run.RunDir()), []byte("STOP:done\n"), 0o644); err != nil {
 		t.Fatalf("seed events: %v", err)
 	}
 	touchOutputFile(t, outputFile)

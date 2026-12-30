@@ -110,7 +110,7 @@ func startTurnScenario(t *testing.T, hub turnHub, spec shuttleengine.Spec) *turn
 // poll snapshots the run's events file.
 // The last snapshot is the record of a run that finished done, whose run directory is gone.
 func (w *turnWatch) poll() {
-	data, err := os.ReadFile(filepath.Join(w.run.RunDir(), "events.jsonl"))
+	data, err := os.ReadFile(shuttleengine.EventsPath(w.run.RunDir()))
 	if err != nil {
 		return
 	}

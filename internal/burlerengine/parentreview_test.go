@@ -734,6 +734,10 @@ func TestParentCopyPath(t *testing.T) {
 	if got, want := burlerengine.ParentCopyPath(filepath.Join(dir, "round-1-review.md")), filepath.Join(dir, "round-1-review.parent.yaml"); got != want {
 		t.Errorf("ParentCopyPath() = %q; want %q", got, want)
 	}
+	inFolder := filepath.Join(dir, "round-2", "reviewer", "round-2-review.md")
+	if got, want := burlerengine.ParentCopyPath(inFolder), filepath.Join(dir, "round-2-review.parent.yaml"); got != want {
+		t.Errorf("ParentCopyPath(review in a reviewer folder) = %q; want %q", got, want)
+	}
 }
 
 // parentReviewFinding returns the review-file frontmatter entry of one finding tagged origin with parentIDs.

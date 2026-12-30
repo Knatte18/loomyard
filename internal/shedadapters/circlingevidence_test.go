@@ -2,7 +2,6 @@ package shedadapters
 
 import (
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -74,9 +73,7 @@ func TestCirclingEvidence(t *testing.T) {
 		{
 			name: "unparseable earlier ledger contributes no rounds",
 			setup: func(t *testing.T, dir string) {
-				if err := os.WriteFile(ledgerPath(dir, 2), []byte("not a ledger"), 0o644); err != nil {
-					t.Fatalf("WriteFile = %v; want nil", err)
-				}
+				writeRoundFileWith(t, ledgerPath(dir, 2), "not a ledger")
 				writeEvidenceLedger(t, dir, 3, gating("alpha", "open"))
 			},
 			want: "[]",

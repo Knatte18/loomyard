@@ -22,6 +22,7 @@ const overviewFile = "00-overview.md"
 
 // Plan describes one plan directory.
 type Plan struct {
+	// Approved renders `approved: true`, the flag that approves nothing, and makes Write record the plan's approval.
 	Approved bool
 	// Framing is the prose between the title and the Card Index.
 	Framing string
@@ -77,7 +78,7 @@ func Render(p Plan) map[string][]byte {
 	return files
 }
 
-// Write renders p into dir, creating it when absent.
+// Write renders p into dir, creating it when absent, and records the approval of an approved plan beside it.
 func Write(t *testing.T, dir string, p Plan) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -86,6 +87,11 @@ func Write(t *testing.T, dir string, p Plan) {
 	for name, data := range Render(p) {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			t.Fatalf("WriteFile(%q) failed: %v", name, err)
+		}
+	}
+	if p.Approved {
+		if err := planparser.RecordApproval(dir); err != nil {
+			t.Fatalf("RecordApproval(%q) failed: %v", dir, err)
 		}
 	}
 }

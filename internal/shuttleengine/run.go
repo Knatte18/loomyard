@@ -5,6 +5,7 @@ package shuttleengine
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -496,6 +497,7 @@ type Run struct {
 // Every Engine.Prepare implementation must write to these same names.
 const (
 	promptFileName = "prompt.md"
+	// eventsFileName lies in the run directory's hook folder.
 	eventsFileName = "events.jsonl"
 	// sentTextsFileName is where every verified send appends the text it types, one JSON string per line,
 	// so the run's turn starts can be told apart from instructions an operator typed.
@@ -506,12 +508,12 @@ const (
 	startupCaptureFileName = "startup-capture.txt"
 )
 
-// ActivityStampFileName is the file in a run directory whose modification time is the run's activity stamp.
+// ActivityStampFileName is the file in a run's hook folder whose modification time is the run's activity stamp.
 // An engine's hooks touch it whenever the session works.
 // So the session reads as active even when its waiter or its events file does not show it.
 const ActivityStampFileName = "activity-stamp"
 
-// EditRecordsFileName is the file in a run directory that an engine's edit hook appends its file-edit records to.
+// EditRecordsFileName is the file in a run's hook folder that an engine's edit hook appends its file-edit records to.
 // It is apart from the events file.
 // The edit hook's frequent writes so never land between the payload append and the newline append of a recording hook.
 // Each record carries a hash of the edited file's content right after the edit.
@@ -612,7 +614,7 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 		spec = freshSpec
 	}
 	// A start of the predecessor's output files takes its place, so once the start is up no later start resumes it.
-	takesPlace := predFound && !spec.Unawaited && outputFilesSetEqual(pred.state.OutputFiles, spec.OutputFiles)
+	takesPlace := predFound && !spec.Unawaited && recordsOutputFiles(pred.state, spec.OutputFiles)
 
 	r.sweepOrphansOpportunistic(spec.ResumeRunDir)
 
@@ -666,6 +668,14 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 	runID, runDir, err := createRunDir(root)
 	if err != nil {
 		return nil, Result{}, fmt.Errorf("shuttle: start run: %w", err)
+	}
+
+	// A policy set when the agent starts holds only for folders that exist then.
+	for _, file := range spec.OutputFiles {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			_ = removeRunDir(runDir)
+			return nil, Result{}, fmt.Errorf("shuttle: make the folder of output file %s: %w", file, err)
+		}
 	}
 
 	launch, err := r.prepareStart(engine, runDir, spec)
@@ -722,7 +732,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		Interactive:          spec.Interactive,
 		OutputFiles:          spec.OutputFiles,
 		PromptPath:           filepath.Join(runDir, promptFileName),
-		EventsPath:           filepath.Join(runDir, eventsFileName),
+		EventsPath:           EventsPath(runDir),
 		CreatedAt:            time.Now().UTC().Format(time.RFC3339),
 		SessionStartedAt:     resumedSessionStart(engine, spec),
 		Outcome:              runOutcomeRunning,
@@ -1401,33 +1411,6 @@ func liveStrand(reed ReedOps, guid string) (reedengine.StrandStatus, error) {
 	// a `lym reed remove`, a `down`/`up` cycle, or a server rebirth.
 	// So the message states what was observed, then lists the causes.
 	return reedengine.StrandStatus{}, strandGoneError{msg: fmt.Sprintf("shuttle: strand %q is not tracked by reed — either its run completed and was cleaned up, or reed's strand table was reset under it (a reed remove/down, or a lost or rebuilt reed.json); check \"lym reed status\"", guid)}
-}
-
-// playInputs sends inputs to guid's pane through reed in order.
-// It waits each input's SettleMS after sending it; a zero SettleMS adds no pause.
-func playInputs(reed ReedOps, guid string, inputs []PaneInput) error {
-	_, err := playInputsSent(reed, guid, inputs)
-	return err
-}
-
-// playInputsSent sends inputs to guid's pane through reed in order, waiting each input's SettleMS after it.
-// It also reports how many inputs were delivered before it returned, so a failure on the first input reports 0.
-func playInputsSent(reed ReedOps, guid string, inputs []PaneInput) (int, error) {
-	sent := 0
-	for _, in := range inputs {
-		if in.Key != "" {
-			if err := reed.SendKey(guid, in.Key); err != nil {
-				return sent, fmt.Errorf("shuttle: send key %q: %w", in.Key, err)
-			}
-		} else if err := reed.SendText(guid, in.Text, in.Submit); err != nil {
-			return sent, fmt.Errorf("shuttle: send text: %w", err)
-		}
-		sent++
-		if in.SettleMS > 0 {
-			inputSleep(time.Duration(in.SettleMS) * time.Millisecond)
-		}
-	}
-	return sent, nil
 }
 
 // sendVerified waits for an idle session, then pastes text and confirms it was submitted.

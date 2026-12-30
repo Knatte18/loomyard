@@ -13,6 +13,8 @@ import (
 
 // loomshedAllowedImports are the only non-stdlib import paths production code in this package may use.
 var loomshedAllowedImports = []string{
+	// internal/agentdirs moves a stop marker from the place an earlier build told its writer; it resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/agentdirs",
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/gateslot",
 	"github.com/Knatte18/loomyard/internal/shedadapters",

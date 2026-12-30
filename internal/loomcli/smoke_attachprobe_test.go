@@ -44,7 +44,7 @@ type shellLaunchEngine struct {
 
 // Prepare writes the stand-in script into runDir and returns the launch that runs it.
 func (e *shellLaunchEngine) Prepare(runDir string, spec shuttleengine.Spec, _ shuttleengine.Config) (shuttleengine.Launch, error) {
-	eventsPath := filepath.Join(runDir, "events.jsonl")
+	eventsPath := shuttleengine.EventsPath(runDir)
 
 	script := fmt.Sprintf("#!/bin/sh\nsleep %d\n", e.quietSeconds)
 	for _, out := range spec.OutputFiles {
@@ -166,7 +166,7 @@ func runBurlerReviewAttach(t *testing.T, _ string, loc *lymcwd.Location, worktre
 	}
 	// The round-artifact convention is a durable two-sided contract.
 	// Naming the files literally here pins that contract.
-	reviewPath := filepath.Join(runDir, "round-1-review.md")
+	reviewPath := filepath.Join(runDir, "round-1", "reviewer", "round-1-review.md")
 
 	// The stand-in run's quiet period is load-bearing:
 	// a review already on disk would be a finished review, and the producer would hand it on without probing anything.

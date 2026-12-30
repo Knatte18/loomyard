@@ -108,8 +108,8 @@ func TestBouncer_UsageRecord(t *testing.T) {
 						ledger = blockingLedger
 					}
 					outputs := shuttle.GotSpec.OutputFiles
-					_ = os.WriteFile(outputs[0], []byte(bouncerVerdictContent("CONVERGED")), 0o644)
-					_ = os.WriteFile(outputs[1], []byte(ledger), 0o644)
+					writeAgentOutput(outputs[0], bouncerVerdictContent("CONVERGED"))
+					writeAgentOutput(outputs[1], ledger)
 				}
 				return shuttle
 			},

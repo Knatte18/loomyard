@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -59,8 +60,9 @@ type JudgeSnapshot struct {
 type RecordsCommit struct {
 	// Paths are the records paths the commit changed, relative to the records checkout's root.
 	Paths []string
-	// ConfigReconcile is true for the commit the hub's config reconcile makes of the config files it rewrote.
-	ConfigReconcile bool
+	// LymsOwn is true for a commit lym makes of files it rewrote or moved itself:
+	// the hub config reconcile's, and the settle of a run an earlier build started.
+	LymsOwn bool
 }
 
 // GuardChange is one change the judge snapshot names.
@@ -423,9 +425,11 @@ func (s *JudgeSnapshot) checkoutOf(label string) *CheckoutSnapshot {
 // The spawn is the one the open session mark names.
 // The exempt copies are the ask record's copy and the report copy of each of that spawn's asks it holds.
 // The record must keep, in its place, every ask that its copy in the snapshot held.
-// A records path that only config reconcile commits changed since the snapshot's head is exempt too.
-// The reconcile rewrites a config file whatever session is open.
+// A records path that only commits of lym's own changed since the snapshot's head is exempt too.
+// Those are the config reconcile's and the settle's, which are made whatever session is open.
 // Such a path counts again once it holds an uncommitted change.
+// An agent's file that a settle committed is not exempt, and is judged by content.
+// A file moved with its content unchanged from the place an earlier build kept it in is no change.
 // The comparison holds the run's decision lock, so a decision verb's write is read only once committed.
 // A path is judged by content.
 // A path the snapshot recorded is a change only when its content now differs from the recorded content,
@@ -489,20 +493,23 @@ func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 		if committed, err = d.RecordsChangedSince(s.Records.Head); err != nil {
 			return nil, fmt.Errorf("drift: list the records paths changed since the snapshot: %w", err)
 		}
-		if reconciled, err = reconciledPaths(d, s.Records.Head); err != nil {
+		if reconciled, err = lymCommittedPaths(d, s.Records.Head); err != nil {
 			return nil, err
 		}
 	}
 	recordsExempt := func(rel string) bool {
 		uncommitted := slices.Contains(records.Changed, rel) || slices.Contains(records.Untracked, rel)
 		return isJudgementPath(judgementRel, rel) || isLoomRecordsPath(lymWritten, rel) || rel == appendedRecord ||
-			(keptAsks != "" && strings.HasPrefix(rel, keptAsks+"/")) || (reconciled[rel] && !uncommitted)
+			(keptAsks != "" && strings.HasPrefix(rel, keptAsks+"/")) || (reconciled[rel] && !uncommitted) || vacated(records.Root, rel)
 	}
 	recordsBase := func(rel string) (string, error) {
 		if s.Records.Head == "" {
 			return absentHash, nil
 		}
 		data, found, err := d.RecordsFileAt(s.Records.Head, rel)
+		if earlier, moved := agentdirs.EarlierPlace(rel); err == nil && !found && moved {
+			data, found, err = d.RecordsFileAt(s.Records.Head, filepath.ToSlash(earlier))
+		}
 		if err != nil {
 			return "", fmt.Errorf("drift: read %s at the snapshot's records head: %w", rel, err)
 		}
@@ -524,8 +531,19 @@ func (s JudgeSnapshot) Changes(d Deps) ([]GuardChange, error) {
 	return append(changes, scratchChanges...), nil
 }
 
-// reconciledPaths returns the records paths that only config reconcile commits changed since the records commit since.
-func reconciledPaths(d Deps, since string) (map[string]bool, error) {
+// vacated reports whether rel, a path in the records checkout at root, is a place an earlier build kept a file in,
+// and no file is there any more.
+func vacated(root, rel string) bool {
+	if agentdirs.Place(rel) == rel {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// lymCommittedPaths returns the records paths that only commits of lym's own changed since the records commit since.
+// It leaves out the place of an agent's file, old or present.
+func lymCommittedPaths(d Deps, since string) (map[string]bool, error) {
 	commits, err := d.RecordsCommitsSince(since)
 	if err != nil {
 		return nil, fmt.Errorf("drift: list the records commits since the snapshot: %w", err)
@@ -533,10 +551,12 @@ func reconciledPaths(d Deps, since string) (map[string]bool, error) {
 	reconciled, other := map[string]bool{}, map[string]bool{}
 	for _, commit := range commits {
 		for _, rel := range commit.Paths {
-			if commit.ConfigReconcile {
-				reconciled[rel] = true
-			} else {
+			_, moved := agentdirs.EarlierPlace(rel)
+			switch {
+			case !commit.LymsOwn:
 				other[rel] = true
+			case !moved && agentdirs.Place(rel) == rel:
+				reconciled[rel] = true
 			}
 		}
 	}

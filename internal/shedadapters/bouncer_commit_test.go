@@ -78,8 +78,8 @@ func TestBouncer_ConvergedSettle_CallsCarryOverBeforeApproveAndCommit(t *testing
 				Segment:         "Plan-Review",
 				Round:           2,
 				Closing:         discussionparser.CarryOverConverged,
-				ReviewPath:      "run/round-2-review.md",
-				FixerReportPath: "run/round-2-fixer-report.md",
+				ReviewPath:      "run/round-2/reviewer/round-2-review.md",
+				FixerReportPath: "run/round-2/fixer/round-2-fixer-report.md",
 				Findings:        tt.want,
 			}
 			if len(recorder.entries) != 1 || !reflect.DeepEqual(recorder.entries[0], want) {

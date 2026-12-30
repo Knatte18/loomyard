@@ -77,7 +77,10 @@ func runsTestRuns() []HubRun {
 func runsTestHub(t *testing.T) Hub {
 	t.Helper()
 	dir := t.TempDir()
-	decision, review := filepath.Join(dir, "decision-record.md"), filepath.Join(dir, "round-2-review.md")
+	decision, review := filepath.Join(dir, "decision-record.md"), filepath.Join(dir, "round-2", "reviewer", "round-2-review.md")
+	if err := os.MkdirAll(filepath.Dir(review), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	for path, content := range map[string]string{decision: "# Decision\n\n<script>alert(1)</script>\n", review: "findings\n"} {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -88,7 +91,7 @@ func runsTestHub(t *testing.T) Hub {
 		{Name: "discussion/decision-record.md", Group: "Decision record", Label: "record", Path: decision, Row: "Record-Seed", Written: written},
 		{Name: "plan", Group: "Plan", Label: "plan", Row: "Plan-Write"},
 		{
-			Name: "reviews/code/round-2-review.md", Group: "Review findings", Label: "code round 2", Path: review,
+			Name: "reviews/code/round-2/reviewer/round-2-review.md", Group: "Review findings", Label: "code round 2", Path: review,
 			Row: "Plan-Write", Written: written, Round: 2,
 		},
 		{Name: "landing/summary.md", Group: "Change description", Label: "summary", Row: "Describe"},
@@ -271,7 +274,7 @@ func TestRunsPanels(t *testing.T) {
 		page := render(t, runRecordsPanel{}, Size{Width: 4, Height: 2}, selectAlpha)
 		wantHolds(t, page,
 			`<a href="/h/aa/r/alpha/discussion/decision-record.md" target="_blank" rel="noopener">Decision record</a>`,
-			`<a href="/h/aa/r/alpha/reviews/code/round-2-review.md" target="_blank" rel="noopener">code round 2</a>`,
+			`<a href="/h/aa/r/alpha/reviews/code/round-2/reviewer/round-2-review.md" target="_blank" rel="noopener">code round 2</a>`,
 			`<li class="pending">Plan <span>at Plan-Write</span></li>`,
 			`<li class="pending">Change description <span>at Describe</span></li>`,
 		)

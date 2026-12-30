@@ -989,6 +989,7 @@ func TestProbeGated_ReturnsHandleWithoutWaiting(t *testing.T) {
 // TestAttach_OutputFileMatching_ResolvedAbsoluteSet pins that matching is on the resolved absolute set.
 // A spec with relative entries matches a run.json written with absolute ones.
 // A spec naming the same files in a different order still matches.
+// So does a record that an earlier build wrote, and the file its agent wrote then ends where the spec names it.
 func TestAttach_OutputFileMatching_ResolvedAbsoluteSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	reed := &fakeReed{StatusQueue: []reedengine.StatusResult{liveStatus("strand-1", "%1")}}
@@ -1000,7 +1001,10 @@ func TestAttach_OutputFileMatching_ResolvedAbsoluteSet(t *testing.T) {
 	// A caller gets these absolute files by joining a relative OutputFiles entry against worktreeRoot.
 	worktreeRoot := runner.worktreeRoot
 	absA := filepath.Join(worktreeRoot, "out-a.md")
-	absB := filepath.Join(worktreeRoot, "out-b.md")
+	absB := filepath.Join(worktreeRoot, "_lym", "drift", "expected.yaml")
+	if err := os.MkdirAll(filepath.Dir(absB), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	runDir := seedAttachRun(t, runRoot, "run-1", seedAttachRunOpts{strandGUID: "strand-1", sessionID: "session-1", outputFiles: []string{absB, absA}, outcome: runOutcomeRunning, includeOutcome: true})
 	if err := os.WriteFile(filepath.Join(runDir, eventsFileName), []byte("STOP:done\n"), 0o644); err != nil {
 		t.Fatalf("seed events: %v", err)
@@ -1008,13 +1012,17 @@ func TestAttach_OutputFileMatching_ResolvedAbsoluteSet(t *testing.T) {
 	touchOutputFile(t, absA)
 	touchOutputFile(t, absB)
 
-	relSpec := Spec{OutputFiles: []string{"out-a.md", "out-b.md"}, Timeout: time.Minute}
+	presentB := filepath.Join("_lym", "drift", "expect", "expected.yaml")
+	relSpec := Spec{OutputFiles: []string{"out-a.md", presentB}, Timeout: time.Minute}
 	_, found, err := runner.Attach(relSpec)
 	if err != nil {
 		t.Fatalf("Attach() error = %v; want nil", err)
 	}
 	if !found {
 		t.Errorf("found = false; want true — relative entries must resolve and match a differently-ordered absolute record")
+	}
+	if _, err := os.Stat(filepath.Join(worktreeRoot, presentB)); err != nil {
+		t.Errorf("the earlier build's output file is not where the spec names it: %v", err)
 	}
 }
 

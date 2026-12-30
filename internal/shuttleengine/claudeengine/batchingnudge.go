@@ -57,7 +57,7 @@ const (
 // so no other tool call starts a process.
 const batchingNudgeMatcher = toolRead + "|" + toolGrep + "|" + toolGlob + "|" + toolBash + "|" + toolEdit + "|" + toolWrite
 
-// batchingNudgeStateFileName is the file in a run directory that holds the run's nudge settings and count.
+// batchingNudgeStateFileName is the file in a run's hook folder that holds the run's nudge settings and count.
 const batchingNudgeStateFileName = "batching-nudge.json"
 
 // batchingNudgeHookCommand returns the PostToolUse command of the batching hook for the run's state file at quotedStatePath.
@@ -121,6 +121,11 @@ func (s batchingNudgeState) WithNudgeCount(agentID string, count batchingnudge.C
 	agents[agentID] = batchingNudgeCount(count)
 	s.Agents = agents
 	return s
+}
+
+// seedBatchingNudgeState seeds the state file of the run in runDir with settings, before its session starts.
+func seedBatchingNudgeState(runDir string, settings BatchingNudgeConfig) error {
+	return writeBatchingNudgeState(filepath.Join(shuttleengine.HookDir(runDir), batchingNudgeStateFileName), settings)
 }
 
 // writeBatchingNudgeState seeds the state file at statePath with settings and no nudges.

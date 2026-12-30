@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/agentdirs"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fsx"
@@ -95,7 +96,7 @@ func handedFindings(runDir string, round int, findings []burlerengine.Finding) m
 // Only an entry of findings counts.
 // A round whose fixer-report is absent or does not parse has none.
 func handedByRoundsFixer(runDir string, round int, findings []burlerengine.Finding) map[string]string {
-	content, err := os.ReadFile(roundFixerReportPath(runDir, round))
+	content, err := os.ReadFile(agentdirs.Find(roundFixerReportPath(runDir, round)))
 	if err != nil {
 		return nil
 	}
@@ -130,7 +131,7 @@ func withCarriedHanded(runDir string, round int, findings []burlerengine.Finding
 // It also reports false at a link the parent ruled in scope, since the fixer then took that finding as work.
 func carriedHandedReason(runDir string, round int, carried string) (string, bool) {
 	for earlier := round - 1; carried != "" && earlier >= 1; earlier-- {
-		raw, err := os.ReadFile(roundReviewPath(runDir, earlier))
+		raw, err := os.ReadFile(agentdirs.Find(roundReviewPath(runDir, earlier)))
 		if err != nil {
 			return "", false
 		}

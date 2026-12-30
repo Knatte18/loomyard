@@ -263,27 +263,29 @@ func (d fakeDelta) DetectDrift(plan *planparser.Plan, completed []planparser.Car
 	if !d.rewriteRenames {
 		return nil, nil
 	}
-	for _, card := range plan.Cards {
-		if slices.ContainsFunc(completed, func(c planparser.Card) bool { return c.Number == card.Number }) {
-			continue
+	return nil, planparser.KeepApproval(planDir, func() error {
+		for _, card := range plan.Cards {
+			if slices.ContainsFunc(completed, func(c planparser.Card) bool { return c.Number == card.Number }) {
+				continue
+			}
+			path := filepath.Join(planDir, runplan.CardID(card)+".md")
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			text := string(data)
+			for _, rename := range reported {
+				text = strings.ReplaceAll(text, rename.Old, rename.New)
+			}
+			if text == string(data) {
+				continue
+			}
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				return err
+			}
 		}
-		path := filepath.Join(planDir, runplan.CardID(card)+".md")
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		text := string(data)
-		for _, rename := range reported {
-			text = strings.ReplaceAll(text, rename.Old, rename.New)
-		}
-		if text == string(data) {
-			continue
-		}
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			return nil, err
-		}
-	}
-	return nil, nil
+		return nil
+	})
 }
 
 // chunkBatcher is a batcher whose batches hold at most size cards each.

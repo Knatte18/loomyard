@@ -110,7 +110,7 @@ func statusCommitPathspec(location *lymcwd.Location, runID string) []string {
 // which are staged together with the archive under the plan, in the same commit.
 // Otherwise it is left out, because git refuses a pathspec that matches nothing in the index or the working tree.
 // A failed tracked check keeps the path, since dropping it could leave the deletions unstaged.
-// The plan amendment record joins when it exists or is tracked, so its removal is staged in the same commit.
+// The plan's approval and amendment records join when they exist or are tracked, so a removal is staged too.
 func planCommitPathspec(location *lymcwd.Location) []string {
 	return planCommitPathspecWith(location, func(rel string) (bool, error) {
 		return fabricengine.PathTracked(location.AnchorPath(), rel)
@@ -125,7 +125,7 @@ func planCommitPathspecWith(location *lymcwd.Location, tracked func(rel string) 
 	if loomcore.StagesImplementerDirectory(shedrun.HoldsFile(weaverengine.Dir(location.AnchorPath())), func() (bool, error) { return tracked(runDirRel) }) {
 		paths = append(paths, runDirRel)
 	}
-	return append(paths, amendmentPathspec(location, tracked)...)
+	return append(append(paths, planApprovalPathspec(location, tracked)...), amendmentPathspec(location, tracked)...)
 }
 
 // partsPlanCommitPathspec returns the pathspec the parts-plan write commit stages:
@@ -663,9 +663,9 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			Register:   gatefixer.Registrar(reedEngine, fabriclayout.RunProcDir(location.HubPath), pairSlug, gatefixer.RoleVerifyFixer),
 		}),
 		Reed: reedEngine,
-		// CommitRecords commits Weaver's run directory and the plan directory, which Weaver rewrites for handle binding.
+		// CommitRecords commits Weaver's run directory and the plan with its approval, which handle binding rewrites.
 		CommitRecords: func(msg string) error {
-			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{weaverengine.DirRel(), planparser.PlanDirRel()}, msg, fabricengine.EnvSyncOptions())
+			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, weaverCommitPathspec(location), msg, fabricengine.EnvSyncOptions())
 			return err
 		},
 		RecordsHead: func() (string, error) {
@@ -901,13 +901,13 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, partsPlanCommitPathspec(location), loomcore.RunCommitSubject(loomcore.RunCommitPlan, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
-		// ApprovePlan sets approved: true on the plan when the Plan-Bouncer row settles as approved.
+		// ApprovePlan records the plan's approval when the Plan-Bouncer row settles as approved.
 		// It runs before that row's commit seam,
-		// so the flag lands inside the commit rather than as working-tree dirt afterwards.
-		// It is idempotent: a second run over an already-approved plan is a successful no-op.
+		// so the record lands inside the commit rather than as working-tree dirt afterwards.
+		// It is idempotent: a second run over an already-approved plan writes the same record.
 		// That lets the failed-settle resume path converge.
 		ApprovePlan: func() error {
-			return planparser.SetApproved(planparser.PlanDir(location.AnchorPath()))
+			return planparser.RecordApproval(planparser.PlanDir(location.AnchorPath()))
 		},
 		// ApproveDiscussion stores the decision record on the board entry on Discussion-Bouncer's approval, before its commit.
 		// A goal interview's record is not copied there, since the operator has yet to approve it.
@@ -932,9 +932,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		RecordHead:      recordHead(location),
 		// Rework opens nothing at wire time: every closure reads or writes on demand, since wire() also runs for status/pause.
 		Rework: loomshed.PRReworkDeps{
-			ArchiveRunRecord: func(dest string) error {
-				return weaverengine.ArchiveRunRecord(weaverGeom, dest)
-			},
+			ArchiveRunRecord: runRecordArchiver(runner, weaverGeom),
 		},
 		// StencilsDir, SpecsDir, RunRoot, Burler, and Now are filled for both review segments:
 		// the Discussion-Bouncer and Discussion-Burler-* rows, and the Plan-Bouncer and Plan-Burler-* rows.

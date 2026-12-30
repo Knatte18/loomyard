@@ -44,6 +44,8 @@
 // # Run directories
 //
 // Each run has a directory of its own under the root that `shuttle.run_dir` names, marked as made for a run.
+// What the session's hooks write, the events file among it, lies in a folder of its own there, which HookDir returns.
+// The launch files and run.json lie beside that folder, since only lym writes them.
 // A start removes the old directories of runs whose strand is gone.
 // It leaves every directory that neither the marker nor a run record shows to be a run's, whatever the root is.
 //

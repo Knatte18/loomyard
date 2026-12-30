@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 
@@ -29,9 +30,7 @@ import (
 // the review, its acceptance record and the usage record.
 func writeFixRound(t *testing.T, runDir string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte("review\n"), 0o644); err != nil {
-		t.Fatalf("write the round-1 review: %v", err)
-	}
+	filekit.WriteIn(t, runDir, "round-1/reviewer/round-1-review.md", "review\n")
 	if err := os.WriteFile(filepath.Join(runDir, "round-1-acceptance.md"), []byte("---\nround: 1\ndigest: abc\n---\n"), 0o644); err != nil {
 		t.Fatalf("write the round-1 acceptance record: %v", err)
 	}
@@ -46,22 +45,15 @@ func writeFixRound(t *testing.T, runDir string) {
 // The fixer-report is that of a round where no fixer is spawned.
 func writeJudgedRoundOne(t *testing.T, runDir string) {
 	t.Helper()
-	if err := os.MkdirAll(runDir, 0o755); err != nil {
-		t.Fatalf("create the run directory: %v", err)
-	}
 	files := map[string]string{
-		"round-1-review.md":          "---\nverdict: BLOCKING\nfindings:\n  - id: F1\n    severity: BLOCKING\n    class: design\n    location: a.go:1\n    summary: s1\n    fix: f1\n---\n",
-		"round-1-fixer-report.md":    "---\nspawned: false\ndispositions: []\n---\nnothing fixed\n",
-		"round-1-acceptance.md":      "---\nround: 1\ndigest: digest\n---\n",
-		"round-1-bouncer-verdict.md": "---\nverdict: CONTINUE\nrationale: because reasons\n---\n",
-		"round-1-bouncer-ledger.md":  "---\nround: 1\nledger: []\n---\nno open findings\n",
-		"round-1-snapshot.json":      `{"fix_scope":"source","target_paths":[],"decisions_routed":false}`,
+		"round-1/reviewer/round-1-review.md":       "---\nverdict: BLOCKING\nfindings:\n  - id: F1\n    severity: BLOCKING\n    class: design\n    location: a.go:1\n    summary: s1\n    fix: f1\n---\n",
+		"round-1/fixer/round-1-fixer-report.md":    "---\nspawned: false\ndispositions: []\n---\nnothing fixed\n",
+		"round-1-acceptance.md":                    "---\nround: 1\ndigest: digest\n---\n",
+		"round-1/judge/round-1-bouncer-verdict.md": "---\nverdict: CONTINUE\nrationale: because reasons\n---\n",
+		"round-1/judge/round-1-bouncer-ledger.md":  "---\nround: 1\nledger: []\n---\nno open findings\n",
+		"round-1-snapshot.json":                    `{"fix_scope":"source","target_paths":[],"decisions_routed":false}`,
 	}
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
-	}
+	filekit.WriteTree(t, runDir, files)
 }
 
 // captureReview returns the Profile and RunOpts that one Call of a BurlerReview entry,
@@ -757,9 +749,7 @@ func TestBurlerFixEntry_RoutesDecisionFindingsThroughEnvNotifyParent(t *testing.
 			runDir := filepath.Join(env.RunRoot, "review-segment")
 			writeFixRound(t, runDir)
 			review := "---\nverdict: APPROVED\nfindings:\n  - id: D1\n    severity: LOW\n    class: decision\n    location: plan.md:4\n    summary: cache scope left open\n    fix: ask the parent to record the cache scope\n---\n### [LOW] cache scope left open\n"
-			if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte(review), 0o644); err != nil {
-				t.Fatalf("write the round-1 review: %v", err)
-			}
+			filekit.WriteIn(t, runDir, "round-1/reviewer/round-1-review.md", review)
 
 			_, _, _ = producer.Call(context.Background())
 
@@ -873,9 +863,7 @@ func TestBurlerFixEntry_GateConfig(t *testing.T) {
 					t.Fatalf("burlerFixEntry() error = %v; want nil", err)
 				}
 				runDir := filepath.Join(env.RunRoot, "review-segment")
-				if err := os.WriteFile(filepath.Join(runDir, "round-1-review.md"), []byte("review\n"), 0o644); err != nil {
-					t.Fatalf("write the round-1 review: %v", err)
-				}
+				filekit.WriteIn(t, runDir, "round-1/reviewer/round-1-review.md", "review\n")
 				if err := os.WriteFile(filepath.Join(runDir, "round-1-acceptance.md"), []byte("---\nround: 1\ndigest: abc\n---\n"), 0o644); err != nil {
 					t.Fatalf("write the round-1 acceptance record: %v", err)
 				}

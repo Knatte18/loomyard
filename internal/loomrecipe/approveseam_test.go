@@ -1,6 +1,6 @@
 // approveseam_test.go pins that the approval seam is wired as shipped, and that a mis-wiring is rejected.
 // The negative cases use hand-authored recipes, since the sequence fixture runs only the embedded one.
-// No row re-checks the approval flag after Plan-Bouncer's settle writes it.
+// No row re-checks the approval record after Plan-Bouncer's settle writes it.
 
 package loomrecipe
 

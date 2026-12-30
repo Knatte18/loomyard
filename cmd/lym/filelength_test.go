@@ -34,12 +34,12 @@ var fileLengthRatchet = map[string]int{
 	"internal/landingshed/finalize.go":        1066,
 	"internal/loomcli/checklist.go":           1027,
 	"internal/loomcli/decision.go":            1838,
-	"internal/loomcli/wiring.go":              1333,
+	"internal/loomcli/wiring.go":              1331,
 	"internal/orchengine/watcher.go":          1058,
 	"internal/planparser/validate.go":         1394,
 	"internal/shedadapters/bouncer.go":        1798,
-	"internal/shuttleengine/run.go":           1463,
-	"internal/shuttleengine/wait.go":          1894,
+	"internal/shuttleengine/run.go":           1446,
+	"internal/shuttleengine/wait.go":          1880,
 }
 
 // fileLengthMinFiles is the vacuous-scan floor for the production Go files the guard counts.

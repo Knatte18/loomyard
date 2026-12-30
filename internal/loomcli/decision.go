@@ -1547,7 +1547,7 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 			return weaverengine.RecordDelivery(target.AnchorPath(), strandName, headings)
 		},
 		amendmentPath: loomengine.LoomAmendmentRecord(target),
-		approvedPlan:  planApprovedReader(target.AnchorPath()),
+		approvedPlan:  upgradablePlanApprovedReader(target.AnchorPath()),
 		createTargets: planCreateTargetsReader(target),
 		appendAmendment: func(title string, at time.Time) error {
 			return loomshed.AppendAmendment(loomengine.LoomAmendmentRecord(target), title, at)

@@ -204,7 +204,7 @@ func checkApproved(plan *Plan) []ValidationError {
 	if !plan.Approved {
 		findings = append(findings, ValidationError{
 			Check:  "plan-unapproved",
-			Detail: "plan frontmatter approved: is not true",
+			Detail: "no approval record approves the plan as it now stands; way forward: send the plan through its review",
 		})
 	}
 

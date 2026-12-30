@@ -61,7 +61,10 @@ func TestAssistPaths(t *testing.T) {
 		token      string
 		wantDir    string
 		wantBase   string
+		// wantMarkerDir is the end marker's directory, the report's when empty.
+		wantMarkerDir string
 	}{
+		{name: "review in a reviewer folder", reviewPath: filepath.Join(anchor, "_lym", "reviews", "code", "round-2", "reviewer", "round-2-review.md"), token: "1", wantDir: filepath.Join(anchor, ".lym", "reviews", "code", "round-2", "reviewer"), wantBase: "round-2-review.attempt-1.assist-assist", wantMarkerDir: filepath.Join(anchor, ".lym", "reviews", "code")},
 		{name: "review under _lym", reviewPath: filepath.Join(anchor, "_lym", "discuss", "x", "review.md"), token: "1", wantDir: filepath.Join(anchor, ".lym", "discuss", "x"), wantBase: "review.attempt-1.assist-assist"},
 		{name: "retry of the review under _lym", reviewPath: filepath.Join(anchor, "_lym", "discuss", "x", "review.md"), token: "1-retry", wantDir: filepath.Join(anchor, ".lym", "discuss", "x"), wantBase: "review.attempt-1-retry.assist-assist"},
 		{name: "review directly in _lym", reviewPath: filepath.Join(anchor, "_lym", "review.md"), token: "2b", wantDir: filepath.Join(anchor, ".lym"), wantBase: "review.attempt-2b.assist-assist"},
@@ -75,7 +78,11 @@ func TestAssistPaths(t *testing.T) {
 			if want := filepath.Join(tt.wantDir, tt.wantBase+".md"); report != want {
 				t.Errorf("assistPaths() report = %q; want %q", report, want)
 			}
-			if want := filepath.Join(tt.wantDir, tt.wantBase+".end"); marker != want {
+			markerDir := tt.wantMarkerDir
+			if markerDir == "" {
+				markerDir = tt.wantDir
+			}
+			if want := filepath.Join(markerDir, tt.wantBase+".end"); marker != want {
 				t.Errorf("assistPaths() marker = %q; want %q", marker, want)
 			}
 		})

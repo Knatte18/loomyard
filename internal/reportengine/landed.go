@@ -231,12 +231,14 @@ func extractedSubtrees() []string {
 		filepath.ToSlash(planparser.PlanDirRel()),
 		filepath.ToSlash(loomengine.LoomReviewsDirRel()),
 		filepath.ToSlash(loomengine.LandingDirRel()),
+		filepath.ToSlash(loomengine.BeamRecordsDirRel()),
 		filepath.ToSlash(driftengine.DirRel()),
 		filepath.ToSlash(shedrun.KeptDirRel()),
 	}
 }
 
-// ExtractLanded writes run's decision record, plan, reviews, landing, drift and kept records into dir.
+// ExtractLanded writes run's records into dir.
+// They are the decision record, plan and its approval, reviews, landing, beam, drift and kept records.
 // Each lands at its path relative to the run's anchor.
 // It writes regular and executable files only and lists the symlinks and submodules it left out.
 // A failure leaves dir as it was.
@@ -314,7 +316,8 @@ func checkExtractTarget(dir, cwd string) (bool, error) {
 	}
 }
 
-// writeSubtrees writes each fixed subtree of run's tag below root and returns what it wrote and skipped.
+// writeSubtrees writes each fixed subtree of run's tag and the plan's approval below root.
+// It returns what it wrote and skipped.
 func writeSubtrees(tree TreeReader, run LandedRun, root string) (ExtractResult, error) {
 	var result ExtractResult
 	for _, subtree := range extractedSubtrees() {
@@ -338,15 +341,36 @@ func writeSubtrees(tree TreeReader, run LandedRun, root string) (ExtractResult, 
 			if err != nil {
 				return ExtractResult{}, fmt.Errorf("reportengine: read %s at %s: %w", rel, run.Tag, err)
 			}
-			target := filepath.Join(root, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return ExtractResult{}, fmt.Errorf("reportengine: create the directory of %s: %w", target, err)
-			}
-			if err := os.WriteFile(target, content, mode); err != nil {
-				return ExtractResult{}, fmt.Errorf("reportengine: write %s: %w", target, err)
+			if err := writeExtracted(root, rel, content, mode); err != nil {
+				return ExtractResult{}, err
 			}
 			result.Written = append(result.Written, rel)
 		}
 	}
+	// A run that landed under an earlier build holds no approval record.
+	approval := planparser.ApprovalRel()
+	content, err := tree.FileAtRevision(run.TagCommit, approval)
+	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return result, nil
+	}
+	if err != nil {
+		return ExtractResult{}, fmt.Errorf("reportengine: read %s at %s: %w", approval, run.Tag, err)
+	}
+	if err := writeExtracted(root, approval, content, 0o644); err != nil {
+		return ExtractResult{}, err
+	}
+	result.Written = append(result.Written, approval)
 	return result, nil
+}
+
+// writeExtracted writes content with mode to the file at the slash path rel below root.
+func writeExtracted(root, rel string, content []byte, mode os.FileMode) error {
+	target := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return fmt.Errorf("reportengine: create the directory of %s: %w", target, err)
+	}
+	if err := os.WriteFile(target, content, mode); err != nil {
+		return fmt.Errorf("reportengine: write %s: %w", target, err)
+	}
+	return nil
 }
