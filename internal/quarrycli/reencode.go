@@ -4,7 +4,9 @@ package quarrycli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,9 +30,9 @@ const reencodeFromFlag = "from"
 const gitEntryName = ".git"
 
 // newReencodeCmd returns the "reencode" subcommand.
-// It reads the resolved repository root and location through root and location at call time;
-// the location is nil outside a hub.
-func newReencodeCmd(root func() string, location func() *lymcwd.Location) *cobra.Command {
+// It calls root, scratchLink and location when the command runs.
+// They give the resolved repository root, the path of its scratch link and the location, which is nil outside a hub.
+func newReencodeCmd(root, scratchLink func() string, location func() *lymcwd.Location) *cobra.Command {
 	var from string
 	cmd := &cobra.Command{
 		Use:         "reencode <file> --from <encoding>",
@@ -41,7 +43,9 @@ func newReencodeCmd(root func() string, location func() *lymcwd.Location) *cobra
 It rewrites one file of the worktree as UTF-8 from its bytes: never write it
 again from what you read.
 
-file is a repository-relative path of any kind of text file. --from names the
+file is a repository-relative path of any kind of text file, also one under the
+worktree's .scratch link. Name that one from the repository root too:
+sub/.scratch/x.md when the worktree is anchored at sub. --from names the
 encoding the file is in now, by a name IANA registers, such as iso-8859-1,
 windows-1252, shift_jis, utf-16le or utf-16be. Nothing guesses it: find out what
 the file is in first, and read the result afterwards, since a wrong single-byte
@@ -60,7 +64,7 @@ The file is left as it was, and the call refused, when
     as in English, Russian or Thai text, so mostly Chinese or Devanagari text
     is refused. No all-ASCII file converts from EBCDIC
   - --from is utf-16, which names no byte order: give utf-16le or utf-16be
-  - it lies outside the worktree, or is one git or lym keeps
+  - it lies outside the worktree and its .scratch, or is one git or lym keeps
 
 Example:
   lym quarry reencode docs/history.md --from windows-1252`,
@@ -68,7 +72,7 @@ Example:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			changed, err := reencodeFile(root(), location(), args[0], from)
+			changed, err := reencodeFile(root(), scratchLink(), location(), args[0], from)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("%s: %v", args[0], err)))
 				return nil
@@ -84,23 +88,29 @@ Example:
 
 // reencodeFile rewrites file, an absolute path or one from repoRoot, from the encoding named from to UTF-8.
 // It reports whether the file's bytes changed.
+// The file lies under repoRoot or under the target of the link at scratchLink.
 // location is the hub worktree at repoRoot, or nil outside a hub.
-func reencodeFile(repoRoot string, location *lymcwd.Location, file, from string) (bool, error) {
-	name, err := pathInside(repoRoot, file)
+func reencodeFile(repoRoot, scratchLink string, location *lymcwd.Location, file, from string) (bool, error) {
+	dir, name, err := confiningDirOf(repoRoot, scratchLink, file)
 	if err != nil {
 		return false, err
 	}
-	if err := checkUnmanaged(location, name); err != nil {
+	if err := checkNotGitOwned(name); err != nil {
 		return false, err
 	}
+	if dir == repoRoot {
+		if err := checkUnmanaged(location, name); err != nil {
+			return false, err
+		}
+	}
 
-	repo, err := os.OpenRoot(repoRoot)
+	confined, err := os.OpenRoot(dir)
 	if err != nil {
 		return false, err
 	}
-	defer repo.Close()
+	defer confined.Close()
 
-	content, err := repo.ReadFile(name)
+	content, err := confined.ReadFile(name)
 	if err != nil {
 		return false, err
 	}
@@ -111,41 +121,53 @@ func reencodeFile(repoRoot string, location *lymcwd.Location, file, from string)
 	if bytes.Equal(converted, content) {
 		return false, nil
 	}
-	return true, replaceFile(repo, name, converted)
+	return true, replaceFile(confined, name, converted)
 }
 
-// pathInside returns the path from repoRoot of the file that file names, with every link followed.
-// file is absolute or a path from repoRoot.
-// The file exists, and one outside repoRoot is refused.
-func pathInside(repoRoot, file string) (string, error) {
-	root, err := filepath.EvalSymlinks(repoRoot)
-	if err != nil {
-		return "", err
-	}
+// confiningDirOf returns the one of repoRoot and scratchLink that holds file, and file's link-free path inside it.
+// Where file lies is judged with every link followed.
+// file is absolute or a path from repoRoot, and names an existing file.
+// A file in neither is refused, and scratchLink need not exist.
+func confiningDirOf(repoRoot, scratchLink, file string) (dir, name string, err error) {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(repoRoot, file)
 	}
 	resolved, err := filepath.EvalSymlinks(file)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	name, err := filepath.Rel(root, resolved)
-	if err != nil {
-		return "", err
+
+	for _, dir := range []string{repoRoot, scratchLink} {
+		target, err := filepath.EvalSymlinks(dir)
+		if dir == scratchLink && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		name, err := filepath.Rel(target, resolved)
+		if err != nil {
+			return "", "", err
+		}
+		if filepath.IsLocal(name) {
+			return dir, name, nil
+		}
 	}
-	if !filepath.IsLocal(name) {
-		return "", fmt.Errorf("it lies outside the worktree %s; only a file of your own worktree is converted", repoRoot)
-	}
-	return name, nil
+	return "", "", fmt.Errorf("it lies outside the worktree %s; only a file of your own worktree, or under its %s, is converted",
+		repoRoot, filepath.Base(scratchLink))
 }
 
-// checkUnmanaged returns an error when name, a link-free path from the worktree's root, is a file git or lym keeps.
-// location is the hub worktree the path lies in, or nil outside a hub.
-func checkUnmanaged(location *lymcwd.Location, name string) error {
+// checkNotGitOwned returns an error when name, a link-free path, is a file git keeps.
+func checkNotGitOwned(name string) error {
 	if slices.Contains(strings.Split(filepath.ToSlash(name), "/"), gitEntryName) {
 		return fmt.Errorf("it lies in git's own %s, which only git writes", gitEntryName)
 	}
+	return nil
+}
 
+// checkUnmanaged returns an error when name, a link-free path from the worktree's root, is a file lym keeps.
+// location is the hub worktree the path lies in, or nil outside a hub.
+func checkUnmanaged(location *lymcwd.Location, name string) error {
 	anchorRel := "."
 	if location != nil {
 		if location.WorktreeName == lymcwd.BoltDirName || lymcwd.IsRecordsSibling(location.HubPath, location.WorktreeName) {

@@ -858,7 +858,15 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			wantExit:  1,
 		},
 		{
-			name:      "ReencodeOutsideRepositoryRefused",
+			name:        "ReencodeUnderScratchLink",
+			scratch:     true,
+			scratchFile: "caf\xe9",
+			args:        []string{"reencode", ".scratch/out/block.go", "--from", "windows-1252"},
+			wantFiles:   map[string]string{".scratch/out/block.go": "café"},
+		},
+		{
+			name:      "ReencodeOutsideRepositoryAndScratchLinkRefused",
+			scratch:   true,
 			files:     map[string]string{"../outside.md": "caf\xe9"},
 			args:      []string{"reencode", "../outside.md", "--from", "iso-8859-1"},
 			wantFiles: map[string]string{"../outside.md": "caf\xe9"},
