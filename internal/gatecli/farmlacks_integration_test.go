@@ -1,4 +1,4 @@
-// farmlacks_integration_test.go reads what real npm, cargo and uv print when an offline install lacks a package.
+// farmlacks_integration_test.go reads what real npm, cargo, uv and dotnet print when an offline install lacks a package.
 
 package gatecli
 
@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmwire"
 )
+
+// unreachableNuGetConfig is a nuget.config with one package source, on which no server listens.
+// A farm reaches no feed either.
+const unreachableNuGetConfig = `<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="absent" value="http://127.0.0.1:9/index.json" allowInsecureConnections="true" />
+  </packageSources>
+</configuration>
+`
 
 // emptyWheel returns the content of a wheel of the package name at version, which holds no module.
 func emptyWheel(t *testing.T, name, version string) string {
@@ -60,9 +72,16 @@ func TestFarmLacksNamesWhatARealOfflineInstallMisses(t *testing.T) {
 		name    string
 		command []string
 		files   map[string]string
-		// want is a part of the one dependency named.
+		// want holds a part of each dependency named, one per line.
 		want string
 	}{
+		{"DotnetAProjectSDKItsSourceDoesNotGive", []string{"dotnet", "restore"}, map[string]string{
+			"nuget.config": unreachableNuGetConfig, "App.csproj": `<Project Sdk="Absent.Sdk/1.0.0" />`,
+		}, "Unable to find package Absent.Sdk\nMSB4236: The SDK 'Absent.Sdk/1.0.0'"},
+		{"DotnetAToolItsSourceDoesNotGive", []string{"dotnet", "tool", "restore"}, map[string]string{
+			"nuget.config":              unreachableNuGetConfig,
+			".config/dotnet-tools.json": `{"version":1,"isRoot":true,"tools":{"absent.tool":{"version":"1.0.0","commands":["absent"]}}}`,
+		}, "Unable to load the service index"},
 		{"NPMATarballItsCacheLacks", []string{"npm", "ci", "--ignore-scripts"}, map[string]string{
 			"package.json": `{"name":"app","version":"1.0.0","dependencies":{"absent":"1.0.0"}}`,
 			"package-lock.json": `{"name":"app","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{
@@ -118,7 +137,10 @@ func TestFarmLacksNamesWhatARealOfflineInstallMisses(t *testing.T) {
 			cmd.Env = append(os.Environ(),
 				"npm_config_cache="+filepath.Join(work, "npm-cache"), "npm_config_offline=true",
 				"CARGO_HOME="+filepath.Join(work, "cargo-home"), "CARGO_NET_OFFLINE=true", "CARGO_TARGET_DIR="+filepath.Join(work, "target"),
-				"UV_CACHE_DIR="+filepath.Join(work, "uv-cache"), "UV_OFFLINE=1", "UV_FIND_LINKS="+empty, "UV_PYTHON_DOWNLOADS=never")
+				"UV_CACHE_DIR="+filepath.Join(work, "uv-cache"), "UV_OFFLINE=1", "UV_FIND_LINKS="+empty, "UV_PYTHON_DOWNLOADS=never",
+				"DOTNET_CLI_HOME="+filepath.Join(work, "dotnet-home"), "NUGET_PACKAGES="+filepath.Join(work, "nuget"), "RestorePackagesPath=",
+				"NUGET_HTTP_CACHE_PATH="+filepath.Join(work, "nuget-http"), "MSBUILDDISABLENODEREUSE=1")
+			cmd.Env = append(cmd.Env, dotnetEnv()...)
 
 			output, err := cmd.CombinedOutput()
 
@@ -126,8 +148,9 @@ func TestFarmLacksNamesWhatARealOfflineInstallMisses(t *testing.T) {
 				t.Fatalf("%s passed; want it to miss a package:\n%s", strings.Join(tt.command, " "), output)
 			}
 			lacks := farmLacks(tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: output})
-			if len(lacks) != 1 || !strings.Contains(lacks[0], tt.want) {
-				t.Errorf("farmLacks() = %q; want one naming %s, from the output:\n%s", lacks, tt.want, output)
+			want := strings.Split(tt.want, "\n")
+			if !slices.EqualFunc(lacks, want, strings.Contains) {
+				t.Errorf("farmLacks() = %q; want one naming each of %q, from the output:\n%s", lacks, want, output)
 			}
 			if failedOfItsOwn(farmwire.RunResult{ExitCode: 1}, output) {
 				t.Errorf("failedOfItsOwn() = true; want false for a run that missed a package")

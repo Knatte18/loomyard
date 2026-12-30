@@ -38,6 +38,7 @@ const (
 	DependenciesGoSum DependencyKind = "go-sum"
 	// DependenciesNuGetLock names the NuGet packages of the lock and assets files of the projects a run reaches,
 	// and those of their command-line tool references, with what the packages of a restore without a lock file depend on.
+	// It also names project SDKs, the tools of tool manifests and the packages of a build configuration a run names.
 	DependenciesNuGetLock DependencyKind = "nuget-lock"
 	// DependenciesUVLock names the registry packages of a run's uv.lock.
 	DependenciesUVLock DependencyKind = "uv-lock"

@@ -336,8 +336,9 @@ Files that tests write in the tree come back to your worktree, apart from hidden
 Git-ignored writes do not come back, and a stderr line names other files that were dropped.
 Other files a tool may run, such as shell scripts and makefiles, are copied back.
 
-[rust-hub.md](../languages/rust-hub.md), [typescript-hub.md](../languages/typescript-hub.md)
-and [python-hub.md](../languages/python-hub.md) describe each language's farm.
+[dotnet-hub.md](../languages/dotnet-hub.md#the-farm), [rust-hub.md](../languages/rust-hub.md),
+[typescript-hub.md](../languages/typescript-hub.md) and [python-hub.md](../languages/python-hub.md)
+describe each language's farm.
 
 A run that fails, with no failing test, because the farm lacks a dependency of it judges no code.
 The output names what is missing, and the run is repeated, on your machine unless the call keeps off it.
@@ -345,6 +346,10 @@ The output names what is missing, and the run is repeated, on your machine unles
 A closing `lym gate test: farm fault:` line means that no run judged the code.
 Wait until `lym gate status` shows that the farm takes runs, then run the same command again;
 a landing or verify gate mostly retries by itself, or halts until `lym loom resume`.
+
+A closing `lym gate test: farm lacks a dependency:` line means that the repeat lacked the same dependency too.
+Waiting does not help: run the same command with `--host local`.
+A landing gate that ends so halts as `farm-lack`.
 
 ## Parallel settings on the farm
 

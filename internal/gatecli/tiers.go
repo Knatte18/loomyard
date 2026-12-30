@@ -102,6 +102,8 @@ type tierRun struct {
 	noGoExtras bool
 	// measuresLoad has a farm read the load of its CPUs around the run.
 	measuresLoad bool
+	// farm is the farm block of the run's language in a farm attempt, and nil in any other run.
+	farm *langtable.Farm
 }
 
 // greenArgs returns the args a green entry of run records and matches on: args without the held tests' skip.

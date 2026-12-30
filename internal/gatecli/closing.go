@@ -97,10 +97,11 @@ type unjudgedRuns struct {
 }
 
 // closingOrder is the order in which the causes of a call's unjudged runs decide its closing line.
-// A missing program comes first, since no wait and no rerun ends that.
+// A missing program comes first and a dependency the farm lacks next, since no wait and no rerun ends either.
 // A cause it leaves out comes after those it lists.
 var closingOrder = []gateslot.UnjudgedCause{
-	gateslot.CauseMissingToolchain, gateslot.CauseFarmFault, gateslot.CauseMemoryPressure, gateslot.CausePrebuiltLost, gateslot.CauseRunnerCrash,
+	gateslot.CauseMissingToolchain, gateslot.CauseFarmLack, gateslot.CauseFarmFault,
+	gateslot.CauseMemoryPressure, gateslot.CausePrebuiltLost, gateslot.CauseRunnerCrash,
 }
 
 // add records the run or build labelled label, which ran and failed as end.
@@ -256,8 +257,9 @@ func printNotRunTiers(stderr io.Writer, numbers []int) {
 }
 
 // failedRunLabel returns the label of a run that ran and failed, with the run's exit code.
-// A resource shortage, a runner crash, a memory guard stop, a farm fault and a NuGet restore failure are named,
-// with the way forward where one applies.
+// It names a resource shortage, a runner crash, a memory guard stop, a farm fault and a NuGet restore failure.
+// It also names a dependency the farm lacked twice.
+// The way forward follows where one applies.
 // A restore error would fail the same way on a rerun with the same packages.
 // A cause that needs a second attempt to fail too is named only if that attempt failed.
 func failedRunLabel(run tierRun, end runEnd) string {
@@ -271,6 +273,9 @@ func failedRunLabel(run tierRun, end runEnd) string {
 			return fmt.Sprintf("%s (exit %d, a runner crash, %s, in its run and its rerun with no failing test: the code under test was not judged)", runLabel(run), end.code, reason.Named)
 		case gateslot.CauseMemoryPressure:
 			return fmt.Sprintf("%s (exit %d, a memory guard kill in its run and its rerun for a memory limit other load filled: an infrastructure stop, not a test failure; way forward: re-run the same command once that load ends)", runLabel(run), end.code)
+		case gateslot.CauseFarmLack:
+			return fmt.Sprintf("%s (exit %d, the farm lacks the same dependency in its run and its rerun, %s: no test failure, and waiting does not help; way forward: re-run the same command with `--%s %s`)",
+				runLabel(run), end.code, reason.Named, hostFlag, beamsetting.GateHostLocal)
 		case gateslot.CauseFarmFault:
 			return fmt.Sprintf("%s (exit %d, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)", runLabel(run), end.code)
 		}
@@ -357,7 +362,13 @@ func (e *execution) unjudgedReasons(run tierRun, result tierResult) []gateslot.U
 	if result.prebuiltLost && result.record.ExitCode != 0 {
 		reasons = append(reasons, gateslot.Unjudged{Cause: gateslot.CausePrebuiltLost})
 	}
-	return append(reasons, faultOfFarm(faultedOnFarm(result) && e.ctx.Err() == nil)...)
+	faulted := faultedOnFarm(result) && e.ctx.Err() == nil
+	if faulted && len(result.lackedAgain) > 0 {
+		// The closing line that names the reason is read up to its first semicolon.
+		named := strings.ReplaceAll(describeFarmLacks(result.lackedAgain), ";", ",")
+		return append(reasons, gateslot.Unjudged{Cause: gateslot.CauseFarmLack, Named: named})
+	}
+	return append(reasons, faultOfFarm(faulted)...)
 }
 
 // lackedProgram returns the reason of a run or build that did not find a program.

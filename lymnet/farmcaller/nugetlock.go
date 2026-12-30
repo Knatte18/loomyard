@@ -1,0 +1,207 @@
+// nugetlock.go tells what a .NET project's lock file and restore result say of its packages:
+// where the lock file lies, whether the packages are all named, and whether a farm can restore them.
+
+package farmcaller
+
+import (
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// isLockFileName reports whether name is one NuGet gives the lock file of a project that names none itself.
+func isLockFileName(name string) bool {
+	return name == packagesLockName || strings.HasPrefix(name, packagesLockPrefix) && strings.HasSuffix(name, packagesLockSuffix)
+}
+
+// restoredAssets returns the restore result of the project in projectDir.
+// It is the zero projectAssets when no readable result lies there.
+func restoredAssets(projectDir string) projectAssets {
+	var assets projectAssets
+	if err := readJSON(filepath.Join(projectDir, objDirName, assetsFileName), &assets); err != nil {
+		return projectAssets{}
+	}
+	return assets
+}
+
+// folders returns the folders the restore of assets read packages from.
+func (a projectAssets) folders() folderList {
+	return listFolders(append([]string{a.Project.Restore.PackagesPath}, a.Project.Restore.FallbackFolders...)...)
+}
+
+// lockFile returns the lock file of the project whose restore result is a.
+// dir is the project's directory and projectFile the name or path of its file.
+// It reports false when the lock file does not exist.
+func (a projectAssets) lockFile(dir, projectFile string) (string, bool) {
+	if named := a.Project.Restore.LockProperties.LockFilePath; named != "" {
+		file := worktreePath(dir, named)
+		return file, isRegularFile(file)
+	}
+	name := strings.TrimSuffix(filepath.Base(projectFile), filepath.Ext(projectFile))
+	file := filepath.Join(dir, packagesLockPrefix+strings.ReplaceAll(name, " ", "_")+packagesLockSuffix)
+	if isRegularFile(file) {
+		return file, true
+	}
+	file = filepath.Join(dir, packagesLockName)
+	return file, isRegularFile(file)
+}
+
+// addLockBeside adds the packages of the lock file at file, which lies in the project directory dir.
+// It adds none when the project there names another lock file.
+func (r restoredPackages) addLockBeside(dir, file string) error {
+	assets := restoredAssets(dir)
+	if named := assets.Project.Restore.LockProperties.LockFilePath; named != "" && worktreePath(dir, named) != file {
+		return nil
+	}
+	return r.in(assets.folders()).addLock(file)
+}
+
+// addRestoreResult adds the packages that the assets file at file names.
+// The file is the restore result of the project in projectDir.
+// They go to locked when the project has a lock file, whose packages are added too, and otherwise to unlocked.
+func addRestoreResult(locked, unlocked restoredPackages, projectDir, file string) error {
+	var assets projectAssets
+	if err := readJSON(file, &assets); err != nil {
+		return err
+	}
+	lockFile, held := assets.lockFile(projectDir, assets.Project.Restore.ProjectPath)
+	if !held {
+		unlocked.addAssets(assets, assets.folders())
+		return nil
+	}
+	// A restore from a lock file takes the locked versions, so the cache may never have held a lower bound.
+	packages := locked.in(assets.folders())
+	packages.addResolved(assets)
+	return packages.addLock(lockFile)
+}
+
+// checkFloatingVersions returns an error for the first of projects that takes a floating version with no lock file.
+// projects are .NET project files, whose current restore results tell, and the error matches ErrOnlyHere.
+func checkFloatingVersions(projects []string) error {
+	for _, project := range projects {
+		if !restoredSince(project, project) {
+			continue
+		}
+		dir := filepath.Dir(project)
+		assets := restoredAssets(dir)
+		if _, locked := assets.lockFile(dir, project); locked {
+			continue
+		}
+		if floating := assets.floatingReferences(); len(floating) > 0 {
+			return fmt.Errorf("%w: the project %s takes packages at a floating version (%s) with no lock file, "+
+				"and only a package source, which a farm cannot reach, tells which version that is; "+
+				"way forward: write the version out, or set RestorePackagesWithLockFile to true for the project and commit its lock file",
+				ErrOnlyHere, project, strings.Join(floating, ", "))
+		}
+	}
+	return nil
+}
+
+// floatingReferences returns the packages the project of a references at a floating version, each once as `<id> <range>`.
+func (a projectAssets) floatingReferences() []string {
+	floating := map[string]bool{}
+	for _, framework := range a.Project.Frameworks {
+		for name, reference := range framework.Dependencies {
+			if strings.Contains(reference.Version, "*") {
+				floating[name+" "+reference.Version] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(floating))
+}
+
+// sdkFramework returns the target framework whose targeting packs an SDK ships, such as net10.0.
+// It returns "" when the SDK's version is not known.
+type sdkFramework func() (string, error)
+
+// sdkFrameworkOf returns the sdkFramework of the SDK that toolchain returns, which it reads at most once.
+// A nil toolchain names no version.
+func sdkFrameworkOf(toolchain ToolchainReader) sdkFramework {
+	return sync.OnceValues(func() (string, error) {
+		if toolchain == nil {
+			return "", nil
+		}
+		sdk, err := toolchain()
+		if err != nil {
+			return "", fmt.Errorf("farmlisten: read the SDK the worktree's lock files are judged by: %w", err)
+		}
+		major, _, found := strings.Cut(sdk.Version, ".")
+		if !found {
+			return "", nil
+		}
+		return "net" + major + ".0", nil
+	})
+}
+
+// unrestoredProjects returns those of projects, .NET project files, whose packages no file names.
+func unrestoredProjects(projects []string, sdk sdkFramework) ([]string, error) {
+	var unrestored []string
+	for _, project := range projects {
+		current, err := hasCurrentRestore(project, sdk)
+		if err != nil {
+			return nil, err
+		}
+		if !current {
+			unrestored = append(unrestored, project)
+		}
+	}
+	return unrestored, nil
+}
+
+// hasCurrentRestore reports whether the packages of the .NET project file at project are named:
+// by an assets file in its obj directory that is not older than the project file, or by its lock file alone.
+// An assets file that records an error of its restore names them not.
+func hasCurrentRestore(project string, sdk sdkFramework) (bool, error) {
+	if restoredSince(project, project) && restoredWithoutError(project) {
+		return true, nil
+	}
+	return lockFileNamesAll(project, sdk)
+}
+
+// restoredWithoutError reports whether the restore result of the project file at project records no error.
+func restoredWithoutError(project string) bool {
+	// A failed restore writes the assets file too, without the packages it could not find.
+	var result struct {
+		Logs []struct {
+			Level string `json:"level"`
+		} `json:"logs"`
+	}
+	if err := readJSON(filepath.Join(filepath.Dir(project), objDirName, assetsFileName), &result); err != nil {
+		return false
+	}
+	for _, entry := range result.Logs {
+		if entry.Level == "Error" {
+			return false
+		}
+	}
+	return true
+}
+
+// lockFileNamesAll reports whether the .NET project file at project has a lock file that names all its packages.
+// A lock file never names a targeting, host or runtime pack.
+// A project needs none when its every target is the framework of sdk itself, with no platform and no runtime.
+// An sdk of no known version leaves the lock file to be taken as whole.
+func lockFileNamesAll(project string, sdk sdkFramework) (bool, error) {
+	dir := filepath.Dir(project)
+	file, held := restoredAssets(dir).lockFile(dir, project)
+	if !held {
+		return false, nil
+	}
+	own, err := sdk()
+	if err != nil || own == "" {
+		return err == nil, err
+	}
+	var lock packagesLock
+	if err := readJSON(file, &lock); err != nil {
+		return false, fmt.Errorf("farmlisten: read the lock file of %s: %w", project, err)
+	}
+	for target := range lock.Dependencies {
+		if target != own {
+			return false, nil
+		}
+	}
+	return true, nil
+}

@@ -239,12 +239,40 @@ On a hub with a farm, set `beam.gate_host` from the prime, such as `lym config b
   In a trial on a small solution, a tier that took 2 s on the caller's machine took 14 to 41 s on the farm,
   after a wait for a slot of up to 218 s.
 - **`farm`** suits a large one, whose runs would load the caller's machine for long.
-  Runs still stay on the caller's machine when [a tier](#tiers) cannot go to the farm
-  or no linked peer runs tiers for it.
+  Runs still stay on the caller's machine when [a tier](#tiers) cannot go to the farm,
+  when no linked peer runs tiers for it, or when [no farm can restore the run](#the-farm).
   Any other run fails when no farm can take it,
   and is refused when the packages of a project it reaches cannot be restored on the caller's machine.
 - **`farm-first`** sends a tier run to the first peer with free slots, and otherwise chooses as `auto` does.
 - **`local`** keeps every run on the caller's machine.
+
+## The farm
+
+A .NET hub's tiers run on a gate farm set up as [gate-farm.md](../guides/gate-farm.md) describes.
+The farm reaches no NuGet feed, so a run sends these packages from the caller's machine:
+
+- those the lock file or restore result of each project the run reaches names,
+  also with a renamed lock file or a fallback folder;
+- the project SDKs that project files and the `msbuild-sdks` of `global.json` name with a version,
+  and the tools of `.config/dotnet-tools.json`, when a packages folder there holds them;
+- those that only a build configuration references, when a command of the run names it, as with `-c Release`.
+
+The gate first runs `dotnet restore` in the worktree when these files do not name every package the run needs,
+or when a packages folder lacks one.
+A failed restore leaves the lock files as they were.
+
+These keep a run on the caller's machine, under `--host farm` too, naming the reason:
+
+- a package at a floating version, such as `2.9.*`, in a project with no lock file;
+- a package that is still missing after a restore that passed:
+  remove the `obj` directory that still names it, and the farm takes the run again;
+- a project with a lock file that targets another framework than its SDK's own, such as `net8.0` on SDK 10,
+  and whose restore writes its result outside its `obj` directory, as under `UseArtifactsOutput`.
+
+A restore on the farm makes no NuGet vulnerability audit:
+the run's `dotnet` commands get `-p:NuGetAudit=false`, which wins over a project that sets `NuGetAudit` itself.
+A restore that a script or a test starts does not get the option,
+and an audit that fails there counts as a dependency the farm lacks.
 
 ## A timing tier
 

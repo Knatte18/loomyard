@@ -83,6 +83,12 @@ func TestWorktreeDependencies(t *testing.T) {
 	lockOf := func(name string) string {
 		return `{"version":1,"dependencies":{"net8.0":{"` + name + `":{"type":"Direct","resolved":"1.0.0"}}}}`
 	}
+	// floatingAssets is a restore result that took Floating.Pkg, for a project that names lockFile, or none when empty.
+	floatingAssets := func(lockFile string) string {
+		return `{"libraries":{"Floating.Pkg/2.9.3":{"type":"package"}},"targets":{"net8.0":{}},
+			"project":{"restore":{"packagesPath":"{root}/cache/","restoreLockProperties":{"nuGetLockFilePath":"` + lockFile + `"}},
+			"frameworks":{"net8.0":{"dependencies":{"Floating.Pkg":{"target":"Package","version":"[2.9.*, )"}}}}}}`
+	}
 	// The solution reaches Tests and, through it, Lib.
 	// Outside was never restored, and Old holds a restore result that names a package.
 	withOutsiders := func(files map[string]string) map[string]string {
@@ -238,6 +244,45 @@ func TestWorktreeDependencies(t *testing.T) {
 		}, "", "", ""},
 		{"DotnetAProjectNeverRestoredIsRefused", farmwire.Language("dotnet"), map[string]string{"src/App/App.csproj": "<Project />"},
 			nil, "run `dotnet restore` in the worktree", "", ""},
+		// The packages folder lacks Absent.Sdk, and Microsoft.NET.Sdk is the SDK's own.
+		{"DotnetTheProjectSDKsAndToolsFromNuGetAreNamed", farmwire.Language("dotnet"), map[string]string{
+			"src/Tests/Tests.csproj": `<Project Sdk="MSTest.Sdk/3.10.4"><Sdk Name="Element.Sdk" Version="1.0" />` +
+				`<Import Project="Sdk.props" Sdk="Imported.Sdk" Version="2.0.0" /></Project>`,
+			"src/Tests/packages.lock.json":      lockOf("Tests.Pkg"),
+			"src/Tests/obj/project.assets.json": `{"project":{"restore":{"packagesPath":"{root}/cache/"}}}`,
+			"global.json": "// The test SDKs.\n" + `{"$schema":"https://json.schemastore.org/global",` +
+				`"msbuild-sdks":{"Global.Sdk":"1.2.0", /* not restored */ "Absent.Sdk":"1.0.0"}}`,
+			".config/dotnet-tools.json":                `{"version":1,"isRoot":true,"tools":{"dotnet-ef":{"version":"9.0.1","commands":["dotnet-ef"]}}}`,
+			"cache/mstest.sdk/3.10.4/.nupkg.metadata":  "{}",
+			"cache/element.sdk/1.0.0/.nupkg.metadata":  "{}",
+			"cache/imported.sdk/2.0.0/.nupkg.metadata": "{}",
+			"cache/global.sdk/1.2.0/.nupkg.metadata":   "{}",
+			"cache/dotnet-ef/9.0.1/.nupkg.metadata":    "{}",
+		}, []farmwire.Dependency{
+			{Name: "dotnet-ef", Version: "9.0.1"},
+			{Name: "Element.Sdk", Version: "1.0.0"},
+			{Name: "Global.Sdk", Version: "1.2.0"},
+			{Name: "Imported.Sdk", Version: "2.0.0"},
+			{Name: "MSTest.Sdk", Version: "3.10.4"},
+			{Name: "Tests.Pkg", Version: "1.0.0"},
+		}, "", "", ""},
+		{"DotnetTheLockFileARestoreResultNamesHoldsForItsProject", farmwire.Language("dotnet"), map[string]string{
+			"App/App.csproj":              "<Project />",
+			"App/obj/project.assets.json": floatingAssets("locks/app.json"),
+			"App/locks/app.json":          lockOf("App.Pkg"),
+			"Lib/Lib.csproj":              "<Project />",
+			"Lib/packages.Lib.lock.json":  lockOf("Lib.Pkg"),
+		}, []farmwire.Dependency{
+			{Name: "App.Pkg", Version: "1.0.0"},
+			{Name: "Floating.Pkg", Version: "2.9.3"},
+			{Name: "Lib.Pkg", Version: "1.0.0"},
+		}, "", "", ""},
+		{"DotnetALockFileForAnotherFrameworkThanTheSDKsNamesNoTargetingPack", farmwire.Language("dotnet"), map[string]string{
+			"App.csproj": "<Project />", "packages.lock.json": lockOf("App.Pkg"),
+		}, nil, "run `dotnet restore` in the worktree", "10.0.116", ""},
+		{"DotnetALockFileForTheSDKsOwnFrameworkNeedsNoRestore", farmwire.Language("dotnet"), map[string]string{
+			"App.csproj": "<Project />", "packages.lock.json": lockOf("App.Pkg"),
+		}, []farmwire.Dependency{{Name: "App.Pkg", Version: "1.0.0"}}, "", "8.0.420", ""},
 		{"PythonBesideAnotherHubsLanguageNamesNone", farmwire.Language("python"), map[string]string{"uv.lock": string(uvLock)}, nil, "", "", ""},
 		{"APythonHubWithNoUVLockIsRefused", farmwire.Language("python"), nil, nil, "the worktree holds no readable uv.lock", "3.12.7+uv0.13.9", ""},
 		{"PythonReadsTheLockOfTheFolderTheCommandRunsIn", farmwire.Language("python"), map[string]string{

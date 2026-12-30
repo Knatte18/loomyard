@@ -74,6 +74,7 @@ func TestWatchdogLine(t *testing.T) {
 	fault := Unjudged{CauseFarmFault, "tier1 (exit 1), tier2 (not run)"}
 	lacking := Unjudged{CauseMissingToolchain, "build (exit 127, cargo not found)"}
 	lost := Unjudged{CausePrebuiltLost, "tier2 (exit 1)"}
+	farmLack := Unjudged{CauseFarmLack, "tier1 (exit 1, absent@1.0.0)"}
 	closingTests := []struct {
 		name   string
 		log    string
@@ -99,6 +100,8 @@ func TestWatchdogLine(t *testing.T) {
 		{name: "PrebuiltLost_the written-out line", log: "lym gate test: prebuilt lym lost: tier2 (exit 1); rest\n", want: lost},
 		{name: "MissingToolchain_the written-out line", log: "lym gate test: missing toolchain: build (exit 127, cargo not found); rest\n", want: lacking},
 		{name: "FarmFault_the written-out line", log: "lym gate test: farm fault: tier1 (exit 1), tier2 (not run); rest\n", want: fault},
+		{name: "FarmLack_the line before a farm fault line", log: fault.Line() + "\n" + farmLack.Line() + "\n", want: farmLack},
+		{name: "FarmLack_the written-out line", log: "lym gate test: farm lacks a dependency: tier1 (exit 1, absent@1.0.0); rest\n", want: farmLack},
 		{name: "Except_a left-out cause gives way to the next one", log: crash.Line() + "\n" + fault.Line() + "\n", except: []UnjudgedCause{CauseRunnerCrash}, want: fault},
 		{name: "Except_a log naming only left-out causes gives none", log: crash.Line() + "\n" + lost.Line() + "\n", except: []UnjudgedCause{CauseRunnerCrash, CausePrebuiltLost}},
 	}

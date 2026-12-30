@@ -88,6 +88,10 @@ func (fz *Finalize) parentFailure(ctx context.Context, parentCommit string, fail
 		reason := fmt.Sprintf("%sthe failed tests of the landing gate got no verdict on parent branch %q alone, at %s, so no run is blamed and no fixer runs; "+
 			"output of the parent's run: %s; way forward: `lym loom resume`, which merges the parent and gates again",
 			LandingStopPrefix, fz.deps.ParentBranch, parentCommit, onParent.Log)
+		// A run that failed with no failing run has no cause, and so no advice.
+		if onParent.Cause != "" {
+			reason += ", and " + onParent.Cause.Advice()
+		}
 		return landingHalt(ctx, finalizeName, cmp.Or(gateHaltKind(onParent), HaltNoFailingRun), reason)
 	}
 	if !allRepeated || slices.ContainsFunc(gated, func(name string) bool { return !slices.Contains(repeated, name) }) {

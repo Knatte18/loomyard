@@ -42,6 +42,15 @@ type languageReads struct {
 	dependencyBars map[string]string
 	// restoreErr is why a restore of the call's projects failed, nil while none has.
 	restoreErr error
+	// configuredMu guards configured, which holds the reads of configuredDependencies by commandsKey.
+	configuredMu sync.Mutex
+	configured   map[string]configuredRead
+}
+
+// configuredRead is what one restore with the build configurations of a run's commands gave.
+type configuredRead struct {
+	dependencies []farmwire.Dependency
+	err          error
 }
 
 // of returns the reads of language, the same ones at every call.
@@ -181,17 +190,10 @@ func commandWords(command string) []string {
 	})
 }
 
-// farmDependencies returns the dependencies a farm request for run carries.
-// They are those of its tier's language that the worktree names for the commands of run.
+// ownDependencies returns the dependencies of the language of run's tier that the worktree names for the commands of run.
 // It first restores the projects those commands reach whose dependencies no file names yet.
-// It adds the dependencies of each other farm language of the hub, each naming its language.
-// An error says why the run cannot go to the farm.
-// It holds a *farmcaller.UnrestoredError when the worktree still lacks a restore.
-// It wraps farmcaller.ErrRestoreElsewhere when a restore wrote its result away from its project.
-// It wraps errOverFrameCap when the request naming the dependencies and the tier's data files is over the frame cap.
-// Another language's that cannot be read are left out with a warning.
-// So are those of a language gate.farm.toolchains does not name, when they take the request over the frame cap.
-func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error) {
+// Its errors are those of farmDependencies.
+func (e *execution) ownDependencies(run tierRun) ([]farmwire.Dependency, error) {
 	own := farmLanguage(e.cfg, run.tier)
 	facts := gateslot.FarmFacts(e.cfg.Languages)
 	ownToolchain := e.dependencyToolchain(own, own)
@@ -211,6 +213,93 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 	if err != nil {
 		return nil, err
 	}
+	configured, err := e.configuredDependencies(run, commands)
+	if err != nil {
+		return nil, err
+	}
+	for _, dep := range configured {
+		if !slices.ContainsFunc(dependencies, func(named farmwire.Dependency) bool {
+			return strings.EqualFold(named.Name, dep.Name) && strings.EqualFold(named.Version, dep.Version)
+		}) {
+			dependencies = append(dependencies, dep)
+		}
+	}
+	return dependencies, nil
+}
+
+// configuredDependencies returns the dependencies that commands need under the build configurations they name.
+// commands are those of run.
+// It returns none for commands that name no such configuration.
+// The call restores once for the runs of the same commands in the same directories.
+func (e *execution) configuredDependencies(run tierRun, commands []farmcaller.RunCommand) ([]farmwire.Dependency, error) {
+	language := farmLanguage(e.cfg, run.tier)
+	configurations := farmcaller.BuildConfigurations(gateslot.FarmFacts(e.cfg.Languages), language, commands)
+	if len(configurations) == 0 {
+		return nil, nil
+	}
+	key, reads := commandsKey(commands), e.farmReads.of(language)
+	reads.configuredMu.Lock()
+	defer reads.configuredMu.Unlock()
+	if read, done := reads.configured[key]; done {
+		return read.dependencies, read.err
+	}
+	printLine(e.request.stderr, fmt.Sprintf("gate test: %s restores its projects with the build configuration %s, which tells the packages the farm needs",
+		runLabel(run), strings.Join(configurations, ", ")))
+	bound := cmp.Or(e.request.farmDependencies, defaultFarmDependencies)
+	ctx, cancel := context.WithTimeout(e.ctx, bound)
+	defer cancel()
+	dependencies, err := e.dependencySource(run, commands).ConfiguredDependencies(ctx)
+	// A cancelled call says nothing of the restore.
+	if e.ctx.Err() != nil {
+		return nil, e.ctx.Err()
+	}
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("the restore took longer than %s: %w", bound, err)
+	}
+	if reads.configured == nil {
+		reads.configured = map[string]configuredRead{}
+	}
+	reads.configured[key] = configuredRead{dependencies: dependencies, err: err}
+	return dependencies, err
+}
+
+// dependencySource returns this machine's source of the dependencies of the language of run's tier.
+// commands are those of run.
+func (e *execution) dependencySource(run tierRun, commands []farmcaller.RunCommand) farmcaller.DependencySource {
+	language, facts := farmLanguage(e.cfg, run.tier), gateslot.FarmFacts(e.cfg.Languages)
+	return farmcaller.DependencySource{
+		Language: language, Languages: facts, Program: farmcaller.DependencyProgram(facts, language, e.request.goBinary),
+		Dir: e.request.root, Commands: commands, Env: e.env, Toolchain: e.dependencyToolchain(language, language),
+	}
+}
+
+// commandsKey returns a key that commands of the same words in the same directories share.
+func commandsKey(commands []farmcaller.RunCommand) string {
+	lines := make([]string, len(commands))
+	for i, command := range commands {
+		lines[i] = command.Dir + "\t" + strings.Join(command.Words, " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// farmDependencies returns the dependencies a farm request for run carries.
+// They are those of its tier's language that the worktree names for the commands of run.
+// It first restores the projects those commands reach whose dependencies no file names yet.
+// It adds the dependencies of each other farm language of the hub, each naming its language.
+// An error says why the run cannot go to the farm.
+// It holds a *farmcaller.UnrestoredError when the worktree still lacks a restore.
+// It wraps farmcaller.ErrRestoreElsewhere when a restore wrote its result away from its project.
+// It wraps farmcaller.ErrConfiguredRestore when the projects do not restore with the commands' build configuration.
+// It wraps farmcaller.ErrOnlyHere when no farm could restore them.
+// It wraps errOverFrameCap when the request naming the dependencies and the tier's data files is over the frame cap.
+// Another language's that cannot be read are left out with a warning.
+// So are those of a language gate.farm.toolchains does not name, when they take the request over the frame cap.
+func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error) {
+	dependencies, err := e.ownDependencies(run)
+	if err != nil {
+		return nil, err
+	}
+	own, facts := farmLanguage(e.cfg, run.tier), gateslot.FarmFacts(e.cfg.Languages)
 	// The listed languages come first, so no unlisted one takes the room under the cap that they need.
 	var listed, unlisted []farmwire.Language
 	for _, language := range e.cfg.FarmLanguages() {
@@ -256,7 +345,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 // It is bounded as the gathering of the dependencies the farm lacks is.
 // Once a restore of that language has failed in the call, it returns that failure and restores nothing.
 func (e *execution) restoreProjects(run tierRun, projects []string) error {
-	language, facts := farmLanguage(e.cfg, run.tier), gateslot.FarmFacts(e.cfg.Languages)
+	language := farmLanguage(e.cfg, run.tier)
 	reads := e.farmReads.of(language)
 	if reads.restoreErr != nil {
 		return reads.restoreErr
@@ -266,10 +355,7 @@ func (e *execution) restoreProjects(run tierRun, projects []string) error {
 	bound := cmp.Or(e.request.farmDependencies, defaultFarmDependencies)
 	ctx, cancel := context.WithTimeout(e.ctx, bound)
 	defer cancel()
-	source := farmcaller.DependencySource{
-		Language: language, Languages: facts, Program: farmcaller.DependencyProgram(facts, language, e.request.goBinary), Env: e.env,
-	}
-	err := source.RestoreProjects(ctx, projects)
+	err := e.dependencySource(run, e.dependencyCommands(run, language)).RestoreProjects(ctx, projects)
 	// A cancelled call says nothing of the restore.
 	if err == nil || e.ctx.Err() != nil {
 		return err
@@ -312,12 +398,7 @@ func unversionedToolchain(language farmwire.Language) farmcaller.ToolchainReader
 func (e *execution) dependencyCause(run tierRun) string {
 	language := farmLanguage(e.cfg, run.tier)
 	commands := e.dependencyCommands(run, language)
-	lines := make([]string, len(commands))
-	for i, command := range commands {
-		lines[i] = command.Dir + "\t" + strings.Join(command.Words, " ")
-	}
-	key := strings.Join(lines, "\n")
-	reads := e.farmReads.of(language)
+	key, reads := commandsKey(commands), e.farmReads.of(language)
 	reads.dependencyMu.Lock()
 	defer reads.dependencyMu.Unlock()
 	cause, read := reads.dependencyBars[key]

@@ -294,7 +294,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	closeHalted := func(end runEnd) int {
 		exe.printReport(inHub)
 		failed.printClosing(request.stderr, true)
-		if line := failed.unjudged.closingLine(); line != "" && len(failed.unjudged.labelsOf(gateslot.CauseFarmFault)) > 0 && exe.ctx.Err() == nil {
+		farmStopped := len(failed.unjudged.labelsOf(gateslot.CauseFarmFault))+len(failed.unjudged.labelsOf(gateslot.CauseFarmLack)) > 0
+		if line := failed.unjudged.closingLine(); line != "" && farmStopped && exe.ctx.Err() == nil {
 			printLine(request.stderr, line)
 		}
 		budget.printLine(request.stderr)

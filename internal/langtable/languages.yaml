@@ -141,7 +141,8 @@ languages:
       # so the background workload update check runs unless it is `true`.
       # A build node ends with its build, so none outlives a command.
       # A restore skips NuGet's vulnerability audit, whose source a farm run cannot reach;
-      # MSBuild reads the variable as a property, so a project that sets the property itself still wins.
+      # MSBuild reads the variable as a property, so a project that sets the property itself still wins over it.
+      # The command option below wins over such a project.
       run_settings:
         - DOTNET_CLI_HOME={home}
         - NUGET_HTTP_CACHE_PATH={temp}/nuget-http
@@ -155,6 +156,11 @@ languages:
         - DOTNET_MULTILEVEL_LOOKUP=0
         - MSBUILDDISABLENODEREUSE=1
         - NuGetAudit=false
+      # A subcommand that is given a built assembly runs no MSBuild and refuses the option.
+      command_option:
+        option: -p:NuGetAudit=false
+        subcommands: [build, test, run, restore, msbuild, publish, pack]
+        except_files: [.dll, .exe]
       go_flags: []
       prebuilds: false
       # The unwinder a runtime built from source links against, and ICU, which the runtime's globalization loads;

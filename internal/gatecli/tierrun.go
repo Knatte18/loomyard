@@ -100,6 +100,8 @@ type tierResult struct {
 	toolSkipsHere, failedHere bool
 	// farmSkips are the tests a farm attempt of the run skipped for a program or host capability the farm lacks.
 	farmSkips []toolSkip
+	// lackedAgain are the dependencies the farm lacked in this farm rerun and in the attempt it repeats alike.
+	lackedAgain []string
 	// farmSkipsRanHere says a run on this machine that held farmSkips followed that attempt.
 	farmSkipsRanHere bool
 	// outcomes holds the counts of each test that ran; nil for a counter that reads none.
@@ -587,13 +589,14 @@ func resourceShortage(log []byte) string {
 }
 
 // failedOnShortage returns the shortage marker of a tier run that failed with no failing test.
-// It returns "" for a run that timed out or hit a NuGet restore error, and for any other result.
+// It returns "" for a run that timed out or hit a NuGet restore error.
+// An error counts whether or not its line calls it one, and any other result gives "" too.
 // A run the process cap or a memory guard stopped is among those:
 // its shortage is the runaway's own, or its restore's missing package.
 // A rerun on the same machine would only repeat either.
 // A failing test says something about the code under test, whatever else the log names.
 func failedOnShortage(result tierResult) string {
-	if result.refusal != "" || result.buildFailed || result.record.ExitCode == 0 || result.record.TimedOut || result.processCapped || result.memoryStopped || nugetRestoreError(result.log) != "" {
+	if result.refusal != "" || result.buildFailed || result.record.ExitCode == 0 || result.record.TimedOut || result.processCapped || result.memoryStopped || holdsRestoreError(result.log) {
 		return ""
 	}
 	if result.record.Failed > 0 || len(result.record.Failures) > 0 {

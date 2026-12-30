@@ -358,7 +358,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		build: languageBuildLine(e.cfg, row.Name, e.location.AnchorRel, "."),
 		data:  func() (farmcaller.DataDirs, error) { return e.farmData(run) },
 	}
-	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease,
+	result := runFarmAttempt(e.ctx, e.out, e.runOnFarm(run, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease,
 		announcedTree{farmTree: tree, sent: beside.start})
 	if result.record.ExitCode != 0 {
 		beside.cancel()
@@ -369,7 +369,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if result.refusal != "" {
 		return after.carryFarmSkips(e.report(run, result, wait))
 	}
-	markFarmLacks(&result, runLabel(run))
+	markFarmLacks(&result, runLabel(run), lease.Answer().Tree)
 	result.farmSkips = result.toolSkips
 
 	if result.noVerdict == "" {
@@ -387,6 +387,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	cause, signal, pressured := farmRerunCause(result, skipsStand || movable)
 	if after != nil {
 		markRerun(&result, after.line, after.signal, after.pressured)
+		result.lackedAgain = lackedByBoth(after.farmLacks, result.record.FarmLacks)
 		if after.toolchainCrash && result.record.ToolchainCrash && after.machine != machine {
 			judgeRepeatedCrash(&result, e.request.stderr, run, after.machine, machine)
 		}
@@ -438,6 +439,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	rerun := farmRerun{
 		signal: signal, pressured: pressured, farmSkips: skips, machine: machine, toolchainCrash: result.record.ToolchainCrash,
+		farmLacks: result.record.FarmLacks,
 	}
 	if len(e.keepOffsOf(run)) > 0 || failedRun != "" && (e.farmPinned() || e.finalizePrefersFarm() && after == nil) {
 		rerun.line = fmt.Sprintf("gate test: %s %s; running it once more on a connected peer, and on the farm machine %s again only when no other is up",
@@ -464,6 +466,16 @@ type farmRerun struct {
 	machine string
 	// toolchainCrash says a Go toolchain program crashed in that attempt.
 	toolchainCrash bool
+	// farmLacks are the dependencies that attempt failed for since the farm lacked them.
+	farmLacks []string
+}
+
+// runOnFarm returns run as an attempt on the farm machine named machine runs it.
+// threads is that machine's thread count, and throttled says it is throttled.
+func (e *execution) runOnFarm(run tierRun, machine string, threads int, throttled bool) tierRun {
+	run = farmTierRun(run, e.cfg.Farm, machine, threads, throttled)
+	run.farm = e.cfg.LanguageOf(run.tier).Farm
+	return run
 }
 
 // carryFarmSkips returns end, a rerun's end that judged no test, with the farm skips of the attempt r repeats.
@@ -550,7 +562,7 @@ func markRerun(result *tierResult, line, signal string, pressured bool) {
 // A re-run that could run on neither machine returns a cause that opens with farmUnconfirmedCause and says why.
 func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int, throttled bool, release func()) budgetRerunner {
 	return func(run tierRun) (tierResult, string) {
-		again := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease, tree)
+		again := runFarmAttempt(e.ctx, e.out, e.runOnFarm(run, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease, tree)
 		why := again.fallback
 		if why == "" && e.ctx.Err() == nil {
 			why = strings.TrimPrefix(again.noVerdict, "gate test: ")

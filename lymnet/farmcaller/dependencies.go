@@ -43,15 +43,21 @@ const goModSuffix = "/go.mod"
 const (
 	// packagesLockName is a project's lock file, which names the version a restore resolved for each package.
 	packagesLockName = "packages.lock.json"
+	// A lock file named after its project opens and ends so, with the project's name between.
+	packagesLockPrefix = "packages."
+	packagesLockSuffix = ".lock.json"
 	// assetsFileName is the file a restore writes into a project's obj directory, naming every package it resolved.
 	assetsFileName = "project.assets.json"
 	// objDirName is the directory of a project that holds its assets file.
 	objDirName = "obj"
 )
 
-// ErrPackagesLacking marks the failure to send NuGet packages that this machine's global packages folders lack.
-// A caller matches it with errors.Is to tell that failure, which a restore in the worktree clears, from any other.
+// ErrPackagesLacking marks a failed restore of the worktree for NuGet packages this machine's packages folders lack.
+// A caller matches it with errors.Is to tell that failure from any other.
 var ErrPackagesLacking = errors.New("farmlisten: packages are missing on this machine")
+
+// ErrOnlyHere marks a run whose NuGet packages no farm can be sent, while a run on this machine may still get them.
+var ErrOnlyHere = errors.New("farmlisten: the run needs this machine")
 
 // skippedDirNames are the directories a walk of a .NET worktree does not enter, since none holds a project's own files.
 // A testdata directory holds fixtures, which no build of the worktree restores.
@@ -84,7 +90,8 @@ type RunCommand struct {
 // A .NET worktree names the packages in the lock files and assets files of the projects that commands reach.
 // Those are the projects their solution and project files name, and every project one of these references.
 // When commands do not tell, every project of the worktree counts.
-// A project's lock file is the packages.lock.json beside it.
+// A project's lock file is the one its assets file names.
+// It is otherwise the packages.<project>.lock.json or packages.lock.json beside the project.
 // Its assets file is the project.assets.json in its obj directory.
 // An assets file of a project with no lock file beside it also names the lowest version each package dependency admits.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
@@ -93,8 +100,13 @@ type RunCommand struct {
 // The packages of a project's command-line tool references are named too.
 // A reference counts only when it writes out its version.
 // One whose package this machine's global packages folder lacks after a restore newer than the reference does not.
+// The project SDKs of its projects and global.json files are named, and so are the tools of its tool manifests.
+// One that no packages folder of this machine holds is left out.
 // It names each package once, ordered by id and version.
 // Projects with neither a lock file nor a current restore result give an *UnrestoredError.
+// So does a project with a lock file alone that targets another framework than the one of toolchain's own version.
+// Its lock file does not name the targeting packs that takes.
+// A project that takes a package at a floating version with no lock file gives an error that matches ErrOnlyHere.
 // A Python worktree names the registry packages of the uv.lock files of commands that an install on the farm reaches.
 // That install runs on Linux, on this machine's architecture, with the CPython of the worktree's toolchain.
 // toolchain returns that toolchain, and one with no version names no package.
@@ -118,6 +130,7 @@ func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, 
 // Their directories name the lock files that hold for it, and their words tell how it installs from them.
 // No run's can be sent when it builds with a package, module, crate or project from a path outside the worktree.
 // A source that .cargo/config.toml names, and a go.work above the worktree, are not read.
+// A .NET run's cannot be sent when a project's restore took a package at a floating version with no lock file.
 // A Python run's cannot be sent when a uv.lock of it cannot be read or is of another version than 1.
 // Nor can they when an install on the farm reaches a package from git, a URL or a local folder of wheels.
 // Nor can they when it reaches one with no wheel that fits the farm.
@@ -196,10 +209,23 @@ type projectAssets struct {
 	} `json:"targets"`
 	Project struct {
 		Restore struct {
+			// ProjectPath is the path of the project file.
+			ProjectPath string `json:"projectPath"`
 			// PackagesPath is the global packages folder the restore used.
 			PackagesPath string `json:"packagesPath"`
+			// FallbackFolders are the further folders the restore read packages from.
+			FallbackFolders []string `json:"fallbackFolders"`
+			LockProperties  struct {
+				// LockFilePath is the lock file the project names, relative to its directory, and empty when it names none.
+				LockFilePath string `json:"nuGetLockFilePath"`
+			} `json:"restoreLockProperties"`
 		} `json:"restore"`
 		Frameworks map[string]struct {
+			// Dependencies are the packages the project itself references.
+			Dependencies map[string]struct {
+				// Version is a range, whose lower bound holds a star when the project floats the version.
+				Version string `json:"version"`
+			} `json:"dependencies"`
 			DownloadDependencies []struct {
 				Name string `json:"name"`
 				// Version is a range, which names one version as `[<version>, <version>]`.
@@ -289,37 +315,44 @@ func (s packageSet) addLowerBounds(assets projectAssets) {
 // worktreePackages returns the NuGet packages that the projects commands reach in the worktree at root name.
 // Each is named once, ordered by id and version.
 // Projects whose packages no lock file and no assets file names give an *UnrestoredError.
-func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency, error) {
-	restored, err := readRestoredPackages(root, commands)
+// toolchain returns the worktree's SDK.
+func worktreePackages(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
+	restored, err := readRestoredPackages(root, commands, toolchain)
 	if err != nil {
 		return nil, err
 	}
 	found := packageSet{}
-	for _, folder := range restored.folders() {
-		for _, pkg := range restored[folder] {
+	for _, list := range restored.lists() {
+		for _, pkg := range restored[list] {
 			found.add(pkg.Name, pkg.Version)
 		}
 	}
-	packages := slices.SortedFunc(maps.Values(found), func(a, b farmwire.Dependency) int {
+	return found.sorted(), nil
+}
+
+// sorted returns the packages of the set, ordered by id and version.
+func (s packageSet) sorted() []farmwire.Dependency {
+	return slices.SortedFunc(maps.Values(s), func(a, b farmwire.Dependency) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
 			cmp.Compare(strings.ToLower(a.Version), strings.ToLower(b.Version)))
 	})
-	return packages, nil
 }
 
 // readRestoredPackages returns the NuGet packages that the projects commands reach in the worktree at root name.
 // Those are every project of the worktree when commands do not tell.
-// Each package is under the global packages folder of the restore that names it.
+// Each package is under the packages folders of the restore that names it.
 // A directory it may not read is left out.
 // Projects whose packages no lock file and no assets file names give an *UnrestoredError.
-func readRestoredPackages(root string, commands []RunCommand) (restoredPackages, error) {
+// A project that takes a floating version with no lock file gives an error that matches ErrOnlyHere.
+// toolchain returns the worktree's SDK.
+func readRestoredPackages(root string, commands []RunCommand, toolchain ToolchainReader) (restoredPackages, error) {
 	reached, known := reachedProjects(commands)
 	reachedDirs := map[string]bool{}
 	for project := range reached {
 		reachedDirs[filepath.Dir(project)] = true
 	}
 	found, unlocked := restoredPackages{}, restoredPackages{}
-	var projects []string
+	var projects, versionFiles []string
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return skipUnreadableDir(root, file, entry, err)
@@ -336,38 +369,38 @@ func readRestoredPackages(root string, commands []RunCommand) (restoredPackages,
 			if !known || reached[file] {
 				projects = append(projects, file)
 			}
-		case entry.Name() == packagesLockName:
+		case isLockFileName(entry.Name()):
 			if !known || reachedDirs[dir] {
-				return found.in(restoredFolder(dir)).addLock(file)
+				return found.addLockBeside(dir, file)
 			}
 		case entry.Name() == assetsFileName && filepath.Base(dir) == objDirName:
 			if projectDir := filepath.Dir(dir); !known || reachedDirs[projectDir] {
-				var assets projectAssets
-				if err := readJSON(file, &assets); err != nil {
-					return err
-				}
-				folder := assets.Project.Restore.PackagesPath
-				// A restore from a lock file takes the locked versions, so the cache may never have held a lower bound.
-				if isRegularFile(filepath.Join(projectDir, packagesLockName)) {
-					found.in(folder).addResolved(assets)
-				} else {
-					unlocked.addAssets(assets, folder)
-				}
+				return addRestoreResult(found, unlocked, projectDir, file)
 			}
+		case slices.Contains(versionFileNames, entry.Name()):
+			versionFiles = append(versionFiles, file)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("farmlisten: read the worktree's NuGet packages: %w", err)
 	}
-	if unrestored := slices.DeleteFunc(slices.Clone(projects), hasCurrentRestore); len(unrestored) > 0 {
+	if err := checkFloatingVersions(projects); err != nil {
+		return nil, err
+	}
+	unrestored, err := unrestoredProjects(projects, sdkFrameworkOf(toolchain))
+	if err != nil {
+		return nil, err
+	}
+	if len(unrestored) > 0 {
 		return nil, &UnrestoredError{Projects: unrestored}
 	}
 	for _, project := range projects {
-		if err := unlocked.addTools(project); err != nil {
+		if err := unlocked.addItems(project); err != nil {
 			return nil, fmt.Errorf("farmlisten: read the NuGet packages of the tools of %s: %w", project, err)
 		}
 	}
+	unlocked.addVersionFiles(versionFiles, slices.Concat(found.lists(), unlocked.lists()))
 	unlocked.addClosedTo(found)
 	return found, nil
 }
@@ -382,39 +415,8 @@ func skipUnreadableDir(root, file string, entry fs.DirEntry, err error) error {
 	return err
 }
 
-// hasCurrentRestore reports whether the packages of the .NET project file at project are named:
-// by a lock file beside it, or by an assets file in its obj directory that is not older than the project file.
-// An assets file that records an error of its restore names them not.
-func hasCurrentRestore(project string) bool {
-	dir := filepath.Dir(project)
-	if isRegularFile(filepath.Join(dir, packagesLockName)) {
-		return true
-	}
-	projectInfo, err := os.Stat(project)
-	if err != nil {
-		return false
-	}
-	assetsFile := filepath.Join(dir, objDirName, assetsFileName)
-	assetsInfo, err := os.Stat(assetsFile)
-	if err != nil || assetsInfo.ModTime().Before(projectInfo.ModTime()) {
-		return false
-	}
-	// A failed restore writes the assets file too, without the packages it could not find.
-	var result struct {
-		Logs []struct {
-			Level string `json:"level"`
-		} `json:"logs"`
-	}
-	if err := readJSON(assetsFile, &result); err != nil {
-		return false
-	}
-	for _, entry := range result.Logs {
-		if entry.Level == "Error" {
-			return false
-		}
-	}
-	return true
-}
+// byteOrderMark is the UTF-8 mark some editors open a file with, which no JSON decoder takes.
+const byteOrderMark = "\ufeff"
 
 // readJSON decodes the JSON file at file into value.
 func readJSON(file string, value any) error {
@@ -422,7 +424,7 @@ func readJSON(file string, value any) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(data, value); err != nil {
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte(byteOrderMark)), value); err != nil {
 		return fmt.Errorf("decode %s: %w", file, err)
 	}
 	return nil
@@ -486,8 +488,9 @@ type DependencySource struct {
 	// Env is the program's environment;
 	// nil means this process's.
 	Env []string
-	// Toolchain returns the worktree's toolchain, whose CPython a Python package's wheels must fit;
-	// nil names none.
+	// Toolchain returns the worktree's toolchain.
+	// A Python package's wheels must fit its CPython, and its SDK tells which .NET lock files name every package.
+	// Nil names none.
 	Toolchain ToolchainReader
 	// FetchRoot is this machine's fetch root, which keeps the dependencies fetched for a farm.
 	// A dependency kind keeps its fetched files in a directory of the root named after the kind.
@@ -520,8 +523,9 @@ func (a *DependencyArchive) add(base string, names ...string) {
 
 // Archive returns the stream of the files of missing that travel and that this machine's dependency cache holds.
 // A Go module whose needed files the module cache lacks is first downloaded with `go mod download`.
-// A NuGet package travels with every file of its directory in the global packages folder of the restore that names it.
+// A NuGet package travels with every file of its directory in a packages folder of the restore that names it.
 // When no such folder holds the package, it comes from the folder the source's program names as its own.
+// When that lacks it too, the worktree's projects are first restored.
 // A Python package travels as its wheels that fit the farm.
 // A wheel the wheel root lacks is fetched into it from the URL the uv.lock names, and checked against the lock's SHA-256.
 // An npm package travels as its tarball, at the path an npm cache's content directory keeps it under.
@@ -593,40 +597,63 @@ func (s DependencySource) packageArchive(ctx context.Context, missing []farmwire
 }
 
 // packageFolders returns, for each package of missing in order, the global packages folder it is read from.
-// It is the folder of a restore of the worktree that names the package, where that folder holds it.
+// It is a folder a restore of the worktree read packages from, one that names the package first.
 // It is otherwise the folder the toolchain program prints.
-// A package none of these holds gives an error that matches ErrPackagesLacking.
+// When none of these holds a package, the projects are first restored again.
+// A failed restore then gives an error that matches ErrPackagesLacking.
+// A package still missing after one that succeeded gives an error that matches ErrOnlyHere.
 func (s DependencySource) packageFolders(ctx context.Context, missing []farmwire.Dependency) ([]string, error) {
-	restored, err := readRestoredPackages(s.Dir, s.Commands)
+	folders, lacking, err := s.heldFolders(ctx, missing)
+	if err != nil || len(lacking) == 0 {
+		return folders, err
+	}
+	if err := s.restoreAll(ctx); err != nil {
+		return nil, fmt.Errorf("%w: this machine lacks %s; "+
+			"way forward: run `dotnet restore` in the worktree, which fetches them; a restore just now failed: %w",
+			ErrPackagesLacking, dependencyNames(lacking), err)
+	}
+	folders, lacking, err = s.heldFolders(ctx, missing)
 	if err != nil {
 		return nil, err
 	}
-	folders := make([]string, len(missing))
-	var elsewhere []farmwire.Dependency
-	for i, pkg := range missing {
-		folder, ok := restored.folderHolding(pkg)
-		if !ok {
-			elsewhere = append(elsewhere, pkg)
-		}
-		folders[i] = folder
+	if len(lacking) > 0 {
+		return nil, fmt.Errorf("%w: a restore of the worktree succeeded, and this machine's packages folders still lack %s, "+
+			"which a restore result or a lock file names; "+
+			"way forward: remove the obj directory that still names them, and the farm takes the run again",
+			ErrOnlyHere, dependencyNames(lacking))
 	}
-	if len(elsewhere) == 0 {
-		return folders, nil
+	return folders, nil
+}
+
+// heldFolders returns, for each package of missing in order, the folder of this machine that holds it.
+// It also returns the packages no folder holds, whose folder is empty.
+func (s DependencySource) heldFolders(ctx context.Context, missing []farmwire.Dependency) (folders []string, lacking []farmwire.Dependency, err error) {
+	restored, err := readRestoredPackages(s.Dir, s.Commands, s.Toolchain)
+	if err != nil {
+		return nil, nil, err
+	}
+	folders = make([]string, len(missing))
+	for i, pkg := range missing {
+		folders[i], _ = restored.folderHolding(pkg)
+	}
+	if !slices.Contains(folders, "") {
+		return folders, nil, nil
 	}
 	printed, err := s.printedPackagesFolder(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if lacking := lackingDependencies(farmlang.LayoutOf(farmlang.DependenciesNuGetLock), printed, elsewhere); len(lacking) > 0 {
-		return nil, fmt.Errorf("%w: no packages folder of a restore that names them holds them, and the folder %s that dotnet prints lacks %s; "+
-			"way forward: run `dotnet restore` in the worktree, which fetches them", ErrPackagesLacking, printed, dependencyNames(lacking))
-	}
-	for i, folder := range folders {
-		if folder == "" {
-			folders[i] = printed
+	for i, pkg := range missing {
+		if folders[i] != "" {
+			continue
+		}
+		if folder, held := listFolders(printed).holding(pkg); held {
+			folders[i] = folder
+		} else {
+			lacking = append(lacking, pkg)
 		}
 	}
-	return folders, nil
+	return folders, lacking, nil
 }
 
 // printedPackagesFolder returns the global packages folder that the toolchain program prints as its own.

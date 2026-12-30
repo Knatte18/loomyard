@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,32 +27,34 @@ const farmDotnetDir = "dotnet"
 // farmDotnetTestProject is the fixture's test project, relative to farmDotnetDir.
 const farmDotnetTestProject = "Library.Tests/Library.Tests.csproj"
 
+// farmDotnetToolManifest is the fixture's tool manifest, whose one tool its test project's build restores.
+const farmDotnetToolManifest = `{"version":1,"isRoot":true,"tools":{"fixture.localtool":{"version":"1.0.0","commands":["fixture-localtool"]}}}`
+
 // farmProvisionBound bounds the wait for a farm to be provisioned with the hub's .NET SDK.
 const farmProvisionBound = 3 * time.Minute
 
 // farmDotnetFixture returns the files of the C# fixture, keyed by slash path under farmDotnetDir.
-// framework is the target framework of every project, and absentFeed is the path of the only package source, which must not exist.
-func farmDotnetFixture(framework, absentFeed string) map[string]string {
+// framework is the target framework of every project, and no machine reaches the only package source.
+// Every project asks for a vulnerability audit, which fails its restore when that source cannot be read.
+func farmDotnetFixture(framework string) map[string]string {
 	return map[string]string{
 		".gitignore": "bin/\nobj/\npackages/\n",
 		"Directory.Build.props": `<Project>
   <PropertyGroup>
     <TargetFramework>` + framework + `</TargetFramework>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <NuGetAudit>false</NuGetAudit>
+    <NuGetAudit>true</NuGetAudit>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <UseSharedCompilation>false</UseSharedCompilation>
   </PropertyGroup>
 </Project>
 `,
-		"nuget.config": `<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <packageSources>
-    <clear />
-    <add key="absent" value="` + absentFeed + `" />
-  </packageSources>
-</configuration>
-`,
+		"nuget.config":              unreachableNuGetConfig,
+		".config/dotnet-tools.json": farmDotnetToolManifest,
 		"Library/Library.csproj": `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <NuGetLockFilePath>Library.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Fixture.Greeting" Version="1.0.0" />
     <PackageReference Include="Fixture.Numbers" Version="1.0.0" />
@@ -78,11 +81,15 @@ public static class Greeter
     <ProjectReference Include="..\Library\Library.csproj" />
     <ProjectReference Include="..\Unlocked\Unlocked.csproj" />
   </ItemGroup>
+  <Target Name="RestoreLocalTools" BeforeTargets="CoreCompile">
+    <Exec Command="dotnet tool restore" WorkingDirectory="$(MSBuildThisFileDirectory).." />
+  </Target>
 </Project>
 `,
 		// With no lock file, each restore of this project resolves its packages anew.
 		// It names a packages folder of its own, which git ignores.
 		"Unlocked/Unlocked.csproj": `<Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="Fixture.Sdk" Version="1.0.0" />
   <PropertyGroup>
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
     <RestorePackagesPath>../packages</RestorePackagesPath>
@@ -90,6 +97,7 @@ public static class Greeter
   <ItemGroup>
     <PackageReference Include="Fixture.Plain.Older" Version="1.0.0" />
     <PackageReference Include="Fixture.Plain.Newer" Version="1.0.0" />
+    <PackageReference Include="Fixture.Release" Version="1.0.0" Condition="'$(Configuration)' == 'Release'" />
   </ItemGroup>
 </Project>
 `,
@@ -126,6 +134,7 @@ var farmDotnetPackages = []string{
 	"fixture.gear.shared@1.0.0",
 	"fixture.gear.shared@2.0.0",
 	"fixture.greeting@1.0.0",
+	"fixture.localtool@1.0.0",
 	"fixture.numbers@1.0.0",
 	"fixture.plain.bridge@1.0.0",
 	"fixture.plain.deep@1.0.0",
@@ -133,6 +142,8 @@ var farmDotnetPackages = []string{
 	"fixture.plain.older@1.0.0",
 	"fixture.plain.shared@1.0.0",
 	"fixture.plain.shared@2.0.0",
+	"fixture.release@1.0.0",
+	"fixture.sdk@1.0.0",
 	"fixture.tool@1.0.0",
 	"fixture.toolkit@1.0.0",
 	"fixture.words@1.0.0",
@@ -156,6 +167,8 @@ var farmDotnetPackages = []string{
 // It also holds two families of packages, Fixture.Plain and Fixture.Gear, of which the tool depends on the second.
 // In a family, Older asks for Shared 1.0.0, which depends on Deep, and Newer asks through Bridge for Shared 2.0.0.
 // So a restore of Older and Newer reads Deep while it resolves, and then leaves it out of its result.
+// It also holds version 1.0.0 of three packages more.
+// Fixture.Release is empty, Fixture.Sdk is a project SDK, and Fixture.LocalTool is a tool for a tool manifest.
 func writeResolvingFeed(t *testing.T) string {
 	t.Helper()
 	feed := t.TempDir()
@@ -170,7 +183,18 @@ func writeResolvingFeed(t *testing.T) string {
 	packages := map[string]string{
 		"Fixture.Tool@1.0.0": `<packageTypes><packageType name="DotnetCliTool" /></packageTypes>` +
 			dependsOn("Fixture.Toolkit@1.0.0", "Fixture.Gear.Older@1.0.0", "Fixture.Gear.Newer@1.0.0"),
-		"Fixture.Toolkit@1.0.0": "",
+		"Fixture.Toolkit@1.0.0":   "",
+		"Fixture.Release@1.0.0":   "",
+		"Fixture.Sdk@1.0.0":       `<packageTypes><packageType name="MSBuildSdk" /></packageTypes>`,
+		"Fixture.LocalTool@1.0.0": `<packageTypes><packageType name="DotnetTool" /></packageTypes>`,
+	}
+	contents := map[string]map[string]string{
+		"Fixture.Sdk@1.0.0": {"Sdk/Sdk.props": "<Project />", "Sdk/Sdk.targets": "<Project />"},
+		"Fixture.LocalTool@1.0.0": {
+			"tools/net8.0/any/DotnetToolSettings.xml": `<?xml version="1.0" encoding="utf-8"?>
+<DotNetCliTool Version="1"><Commands><Command Name="fixture-localtool" EntryPoint="fixture.dll" Runner="dotnet" /></Commands></DotNetCliTool>`,
+			"tools/net8.0/any/fixture.dll": "no test runs the tool",
+		},
 	}
 	for _, family := range []string{"Fixture.Plain", "Fixture.Gear"} {
 		packages[family+".Older@1.0.0"] = dependsOn(family + ".Shared@1.0.0")
@@ -184,14 +208,16 @@ func writeResolvingFeed(t *testing.T) string {
 		id, version, _ := strings.Cut(pkg, "@")
 		var content bytes.Buffer
 		archive := zip.NewWriter(&content)
-		for name, text := range map[string]string{
+		files := map[string]string{
 			id + ".nuspec": `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata>` +
 				`<id>` + id + `</id><version>` + version + `</version><authors>fixture</authors><description>A test fixture package.</description>` + extra +
 				`</metadata></package>`,
 			"[Content_Types].xml": `<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="nuspec" ContentType="application/octet" /></Types>`,
-		} {
+		}
+		maps.Copy(files, contents[pkg])
+		for name, text := range files {
 			entry, err := archive.Create(name)
 			if err != nil {
 				t.Fatal(err)
@@ -329,7 +355,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		if err := os.RemoveAll(filepath.Join(library, "obj")); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Remove(filepath.Join(library, "packages.lock.json")); err != nil {
+		if err := os.Remove(filepath.Join(library, "Library.lock.json")); err != nil {
 			t.Fatal(err)
 		}
 
@@ -351,6 +377,8 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		if err := os.RemoveAll(filepath.Join(rig.prime, farmDotnetDir, "Library.Tests", "obj")); err != nil {
 			t.Fatal(err)
 		}
+		// Only this configuration takes Fixture.Release, which no restore result names yet.
+		rig.declareDotnetTier(t, "dotnet test {targets} -c Release")
 
 		for run, wantSent := range [][]string{farmDotnetPackages, nil} {
 			out, call := rig.gate(t, 0, farmHost...)
@@ -359,7 +387,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 			if got := lowerSorted(attempt.SentDependencies); !slices.Equal(got, wantSent) {
 				t.Errorf("run %d sent %q; want %q", run+1, got, wantSent)
 			}
-			if verdict.Outcome != "passed" || verdict.Command != "dotnet test '"+farmDotnetTestProject+"'" ||
+			if verdict.Outcome != "passed" || verdict.Command != "dotnet test '"+farmDotnetTestProject+"' -c Release" ||
 				verdict.RunDir != filepath.Join(rig.prime, farmDotnetDir) ||
 				verdict.Discovered != 2 || verdict.Passed != 2 || verdict.Failed != 0 || len(verdict.Failures) != 0 {
 				t.Errorf("run %d verdict record = %+v; want both tests passed; the gate call printed:\n%s", run+1, verdict, out)

@@ -306,19 +306,20 @@ func (e *execution) recentRecords() ([]gateslot.RunRecord, error) {
 
 // placeUnsendable returns the placement of run, whose dependencies cannot be sent to a farm for err.
 // A cancelled call gets exit code 1.
-// A run with no local candidate gets the exit code of its refusal, unless the request is over the frame cap.
+// A run with no local candidate gets the exit code of its refusal, unless no farm can take it.
+// None can when its request is over the frame cap or only this machine can get its packages.
 // Any other run gets err as the cause it runs here.
 func (e *execution) placeUnsendable(run tierRun, err error) placement {
 	switch {
 	case e.ctx.Err() != nil:
 		return placement{code: 1}
-	case !e.noLocalCandidate(run) || errors.Is(err, errOverFrameCap):
+	case !e.noLocalCandidate(run) || errors.Is(err, errOverFrameCap) || errors.Is(err, farmcaller.ErrOnlyHere):
 		return placement{cause: err.Error()}
 	}
 	// A restore's own errors name their way forward.
 	way := ""
 	var unrestored *farmcaller.UnrestoredError
-	if !errors.As(err, &unrestored) && !errors.Is(err, farmcaller.ErrRestoreElsewhere) {
+	if !errors.As(err, &unrestored) && !errors.Is(err, farmcaller.ErrRestoreElsewhere) && !errors.Is(err, farmcaller.ErrConfiguredRestore) {
 		way = "; way forward: repair or remove the file the error names, and restore again where it is an assets file"
 	}
 	return placement{code: output.Err(e.out, fmt.Sprintf("gate test: %s cannot run on the farm, and the call never falls back to this machine: %v%s; "+

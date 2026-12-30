@@ -1,5 +1,5 @@
 // nugetprojects.go reads the solution and project files of a .NET worktree:
-// which projects a run's commands reach, and which packages a project's tool references need.
+// which projects a run's commands reach, and which packages a project's tool references and versioned SDKs need.
 
 package farmcaller
 
@@ -33,11 +33,14 @@ const (
 	solutionFilterSuffix  = ".slnf"
 )
 
-// The elements of a project file that name another project, a command-line tool's package and a file read into it.
+// The elements of a project file that name another project, a tool's package, a file read into it and a project SDK.
+// The root element and an import may name an SDK too.
 const (
 	projectReferenceElement = "ProjectReference"
 	toolReferenceElement    = "DotNetCliToolReference"
 	importElement           = "Import"
+	sdkElement              = "Sdk"
+	projectRootElement      = "Project"
 )
 
 // toolRestoresDirName is the directory of a global packages folder that holds the restore results of tool references.
@@ -63,7 +66,8 @@ var solutionProjectLine = regexp.MustCompile(`(?m)^\s*Project\("[^"]*"\)\s*=\s*"
 var fileAboveImport = regexp.MustCompile(
 	`^\$\(\[MSBuild\]::GetPathOfFileAbove\(\s*'([^'$]+)'\s*,\s*'\$\(MSBuildThisFileDirectory\)\.\.[/\\]'\s*\)\)$`)
 
-// projectItem is one project or tool reference of a project.
+// projectItem is one project or tool reference of a project, or one project SDK it names with a version.
+// An SDK's element is sdkElement, whichever element names it.
 type projectItem struct {
 	element string
 	include string
@@ -114,9 +118,10 @@ func reachedProjects(commands []RunCommand) (map[string]bool, bool) {
 	return reached, true
 }
 
-// checkProjectDirectories returns an error naming a project that commands build from outside the worktree at root.
+// checkProjects returns an error naming a project that commands build and no farm can be sent or can restore.
+// Such is one from outside the worktree at root, and one whose restore took a floating version with no lock file.
 // When the files do not tell what commands build, every project of the worktree counts, with those it references.
-func checkProjectDirectories(root string, commands []RunCommand) error {
+func checkProjects(root string, commands []RunCommand) error {
 	reached, known := reachedProjects(commands)
 	if !known {
 		var err error
@@ -124,13 +129,14 @@ func checkProjectDirectories(root string, commands []RunCommand) error {
 			return fmt.Errorf("the .NET projects of the worktree cannot be read: %w", err)
 		}
 	}
-	for _, project := range slices.Sorted(maps.Keys(reached)) {
+	projects := slices.Sorted(maps.Keys(reached))
+	for _, project := range projects {
 		if relative, err := filepath.Rel(root, project); err != nil || !filepath.IsLocal(relative) {
 			return fmt.Errorf("the run builds the project %s, which lies outside the worktree, and a farm is sent the worktree alone",
 				lockPathInWorktree(root, project))
 		}
 	}
-	return nil
+	return checkFloatingVersions(projects)
 }
 
 // projectsWithReferences returns the paths of the project files in the worktree at root.
@@ -169,12 +175,31 @@ func projectsWithReferences(root string) (map[string]bool, error) {
 // It reports false for a command whose projects its words do not tell.
 // A directory word that may be an option's value is one such case.
 func namedProjects(command RunCommand) ([]string, bool) {
+	files, known := namedBuildFiles(command)
+	if !known {
+		return nil, false
+	}
+	var projects []string
+	for _, file := range files {
+		found, known := projectsOfFile(file)
+		if !known {
+			return nil, false
+		}
+		projects = append(projects, found...)
+	}
+	return projects, true
+}
+
+// namedBuildFiles returns the solution and project files command builds, as its words or its directory name them.
+// A command of a built assembly names none.
+// It reports false for a command whose files its words do not tell.
+func namedBuildFiles(command RunCommand) ([]string, bool) {
 	program := slices.IndexFunc(command.Words, func(word string) bool { return !strings.Contains(word, "=") })
 	if program < 0 || command.Words[program] != dotnetProgram {
 		return nil, false
 	}
-	var projects []string
-	namesFile, namesAssembly := false, false
+	var files []string
+	namesAssembly := false
 	for index, word := range command.Words[program+1:] {
 		if joinsCommands(word) {
 			return nil, false
@@ -208,21 +233,13 @@ func namedProjects(command RunCommand) ([]string, bool) {
 			}
 			file = held[0]
 		}
-		found, known := projectsOfFile(file)
-		if !known {
-			return nil, false
-		}
-		namesFile = true
-		projects = append(projects, found...)
+		files = append(files, file)
 	}
-	if namesFile || namesAssembly {
-		return projects, true
+	if len(files) > 0 || namesAssembly {
+		return files, true
 	}
 	held := buildFilesOf(command.Dir)
-	if len(held) != 1 {
-		return nil, false
-	}
-	return projectsOfFile(held[0])
+	return held, len(held) == 1
 }
 
 // joinsCommands reports whether word, a word of a shell command, starts or ends another command.
@@ -353,7 +370,7 @@ func expandDirectoryProperties(value, fileDir, projectDir string) string {
 	).Replace(value)
 }
 
-// projectItems returns the project and tool references of the project file at project.
+// projectItems returns the project and tool references of the project file at project, and its SDKs with a version.
 // They are those of the file itself and of the nearest shared build files at or above its directory.
 // Those of the files these import count too, as far as an import's path can be told without evaluating it.
 func projectItems(project string) ([]projectItem, error) {
@@ -397,7 +414,7 @@ func nearestFile(dir, name string) (string, bool) {
 }
 
 // readBuildFile returns what file, read for the project in the directory projectDir, holds:
-// its project and tool references, and the files it imports.
+// its project and tool references, its SDKs with a version and the files it imports.
 func readBuildFile(file, projectDir string) (items []projectItem, imported []string, err error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -405,6 +422,9 @@ func readBuildFile(file, projectDir string) (items []projectItem, imported []str
 	}
 	fileDir := filepath.Dir(file)
 	err = eachElement(data, func(decoder *xml.Decoder, start xml.StartElement) error {
+		for _, sdk := range versionedSDKs(start) {
+			items = append(items, projectItem{element: sdkElement, include: sdk.Name, version: sdk.Version, file: file})
+		}
 		switch start.Name.Local {
 		case importElement:
 			if path, found := importedFile(start, fileDir, projectDir); found {
@@ -487,17 +507,25 @@ func worktreePath(dir, name string) string {
 	return filepath.Join(dir, name)
 }
 
-// addTools adds the packages that a restore of the project file at project reads for its tool references.
-// They are each tool's own and those its restore result in the global packages folder names.
-// A tool whose version is not written out is left out.
-// So is one whose package that folder lacks after a restore that is newer than the file naming the tool.
-// No lock file holds for a tool's restore, whatever lies beside the project.
-func (r restoredPackages) addTools(project string) error {
+// addItems adds the packages of the tool references and the SDKs of the project file at project.
+// It adds none when a file the project is read from cannot be parsed.
+func (r restoredPackages) addItems(project string) error {
 	items, err := projectItems(project)
 	if err != nil {
-		netlog.Debug("farmlisten: the tool references of a project are not read", "project", project, "err", err)
+		netlog.Debug("farmlisten: the tool references and SDKs of a project are not read", "project", project, "err", err)
 		return nil
 	}
+	r.addSDKs(project, items)
+	return r.addTools(project, items)
+}
+
+// addTools adds the packages that a restore of the project file at project reads for the tool references of items.
+// They are each tool's own and those its restore result in the global packages folder names.
+// A tool whose version is not written out is left out.
+// So is one whose package the project's folders lack after a restore that is newer than the file naming the tool.
+// No lock file holds for a tool's restore, whatever lies beside the project.
+func (r restoredPackages) addTools(project string, items []projectItem) error {
+	list := packagesFolders(project)
 	for _, item := range items {
 		if item.element != toolReferenceElement {
 			continue
@@ -509,15 +537,13 @@ func (r restoredPackages) addTools(project string) error {
 			netlog.Debug("farmlisten: a tool reference names no one package version", "project", project, "tool", item.include, "version", item.version)
 			continue
 		}
-		folder := packagesFolder(project)
 		// The text of a reference tells neither a condition nor a removal, so a restore may never fetch its package.
-		lacking := lackingDependencies(farmlang.LayoutOf(farmlang.DependenciesNuGetLock), folder, []farmwire.Dependency{tool})
-		if len(lacking) > 0 && restoredSince(project, item.file) {
+		if _, held := list.holding(tool); !held && restoredSince(project, item.file) {
 			netlog.Debug("farmlisten: a tool's package is not in the packages folder", "project", project, "tool", tool.Name, "version", tool.Version)
 			continue
 		}
-		r.in(folder).add(tool.Name, tool.Version)
-		restores := filepath.Join(folder, toolRestoresDirName, filepath.FromSlash(dir))
+		r.in(list).add(tool.Name, tool.Version)
+		restores := filepath.Join(list.folders()[0], toolRestoresDirName, filepath.FromSlash(dir))
 		frameworks, err := os.ReadDir(restores)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -531,7 +557,7 @@ func (r restoredPackages) addTools(project string) error {
 			if err := readJSON(result, &assets); err != nil {
 				return err
 			}
-			r.addAssets(assets, folder)
+			r.addAssets(assets, list)
 		}
 	}
 	return nil
@@ -547,22 +573,17 @@ func restoredSince(project, file string) bool {
 	return err == nil && !restored.ModTime().Before(written.ModTime())
 }
 
-// restoredFolder returns the global packages folder that the restore result of the project in projectDir names.
-// It is empty when no readable result names one.
-func restoredFolder(projectDir string) string {
-	var assets projectAssets
-	if err := readJSON(filepath.Join(projectDir, objDirName, assetsFileName), &assets); err != nil {
-		return ""
+// packagesFolders returns the folders a restore of the project file at project reads packages from.
+// They are those its restore result names, or else NuGet's default for this process.
+func packagesFolders(project string) folderList {
+	if list := restoredAssets(filepath.Dir(project)).folders(); list != "" {
+		return list
 	}
-	return assets.Project.Restore.PackagesPath
+	return listFolders(defaultPackagesFolder())
 }
 
-// packagesFolder returns the global packages folder a restore of the project file at project uses.
-// It is the one its restore result names, or else NuGet's default for this process.
-func packagesFolder(project string) string {
-	if folder := restoredFolder(filepath.Dir(project)); folder != "" {
-		return folder
-	}
+// defaultPackagesFolder returns NuGet's global packages folder for this process when no setting file names another.
+func defaultPackagesFolder() string {
 	if folder := os.Getenv("NUGET_PACKAGES"); folder != "" {
 		return folder
 	}

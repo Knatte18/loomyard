@@ -352,6 +352,7 @@ const farmRows = `  - name: user
         - TOOL={toolchain}
         - TMP={temp}/t
         - FIXED=1
+      command_option: {option: --quiet, subcommands: [build], except_files: [.bin]}
       dependencies: none
 `
 
@@ -375,6 +376,10 @@ func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
 	want := []string{"HOME_OF={home}", "CACHE={root}/c", "TOOL={toolchain}", "TMP={temp}/t", "FIXED=1"}
 	if diff := cmp.Diff(want, user.Farm.RunSettings); diff != "" {
 		t.Errorf("Lookup(\"user\").Farm.RunSettings mismatch (-want +got):\n%s", diff)
+	}
+	wantOption := langtable.CommandOption{Option: "--quiet", Subcommands: []string{"build"}, ExceptFiles: []string{".bin"}}
+	if diff := cmp.Diff(wantOption, user.Farm.CommandOption); diff != "" {
+		t.Errorf("Lookup(\"user\").Farm.CommandOption mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -467,6 +472,7 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AnEmptyVersionPattern", "languages:\n" + strings.Replace(farmRows, "'^[0-9]+$'", "''", 1), "version_pattern is empty"},
 		{"AProgramPathOutsideTheDistribution", "languages:\n" + strings.Replace(farmRows, "bin/tool", "../tool", 1), `program_path "../tool"`},
 		{"ARunSettingWithNoName", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "=1", 1), `run setting "=1"`},
+		{"ACommandOptionForNoSubcommand", "languages:\n" + strings.Replace(farmRows, "subcommands: [build]", "subcommands: []", 1), `the option "--quiet" for the subcommands []`},
 		{"AnUnknownPlaceholder", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "FIXED={cache}", 1), "holds the placeholder {cache}"},
 		{"ALauncherWithARegexCharacter", "languages:\n" + validRow + "    raw_runs: {launchers: [ex run+]}\n", `its raw_runs launcher "ex run+"`},
 		{"AHarmlessOptionWithNoDash", "languages:\n" + validRow + "    raw_runs: {harmless_options: [help]}\n", `its raw_runs option "help"`},

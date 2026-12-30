@@ -136,6 +136,7 @@ const (
 	DependenciesGoSum
 	// DependenciesNuGetLock names the NuGet packages of the lock and assets files of the projects a run reaches,
 	// and those of their command-line tool references, with what the packages of a restore without a lock file depend on.
+	// It also names project SDKs, the tools of tool manifests and the packages of a build configuration a run names.
 	// A farm keeps them in a global packages folder.
 	DependenciesNuGetLock
 	// DependenciesUVLock names the registry packages of the uv.lock of a run's folder that an install on a farm reaches.
@@ -342,6 +343,8 @@ type Farm struct {
 	RunSettings []string
 	// GoFlags are appended to GOFLAGS of every build and command of a farm run.
 	GoFlags []string
+	// CommandOption is the option the commands of a farm run get beside the run settings.
+	CommandOption CommandOption
 	// Prebuilds reports whether a farm run of the language may ask for its program under test to be built once.
 	// That build runs before the run's commands.
 	Prebuilds bool
@@ -351,6 +354,17 @@ type Farm struct {
 	SystemPackages []string
 	// Dependencies is the code that finds, sends and keeps the dependencies a worktree names.
 	Dependencies DependencyKind
+}
+
+// CommandOption is an option that a farm run adds to the calls of the toolchain's first program.
+// The zero value adds none.
+type CommandOption struct {
+	// Option is the word the program takes, right after its subcommand.
+	Option string `yaml:"option"`
+	// Subcommands are the subcommands that take it.
+	Subcommands []string `yaml:"subcommands"`
+	// ExceptFiles are the suffixes of the built files beside which a subcommand does not take it.
+	ExceptFiles []string `yaml:"except_files"`
 }
 
 // The placeholders a run setting may hold.
@@ -637,15 +651,16 @@ type sessionFile struct {
 
 // farmFile is a farm block as it is spelled, its kinds still names.
 type farmFile struct {
-	Toolchain      string   `yaml:"toolchain"`
-	Programs       []string `yaml:"programs"`
-	VersionPattern string   `yaml:"version_pattern"`
-	ProgramPath    string   `yaml:"program_path"`
-	RunSettings    []string `yaml:"run_settings"`
-	GoFlags        []string `yaml:"go_flags"`
-	Prebuilds      bool     `yaml:"prebuilds"`
-	SystemPackages []string `yaml:"system_packages"`
-	Dependencies   string   `yaml:"dependencies"`
+	Toolchain      string        `yaml:"toolchain"`
+	Programs       []string      `yaml:"programs"`
+	VersionPattern string        `yaml:"version_pattern"`
+	ProgramPath    string        `yaml:"program_path"`
+	RunSettings    []string      `yaml:"run_settings"`
+	GoFlags        []string      `yaml:"go_flags"`
+	CommandOption  CommandOption `yaml:"command_option"`
+	Prebuilds      bool          `yaml:"prebuilds"`
+	SystemPackages []string      `yaml:"system_packages"`
+	Dependencies   string        `yaml:"dependencies"`
 }
 
 // gateFile is a row's gate facts as they are spelled, its kinds still names.
@@ -937,9 +952,12 @@ func parseFarm(spelled farmFile) (Farm, error) {
 			}
 		}
 	}
+	if option := spelled.CommandOption; (option.Option == "") != (len(option.Subcommands) == 0) {
+		return Farm{}, fmt.Errorf("its farm command_option holds the option %q for the subcommands %q; want both or neither", option.Option, option.Subcommands)
+	}
 	return Farm{
 		Toolchain: toolchain, Programs: spelled.Programs, VersionPattern: versionPattern, ProgramPath: spelled.ProgramPath,
-		RunSettings: spelled.RunSettings, GoFlags: spelled.GoFlags, Prebuilds: spelled.Prebuilds,
+		RunSettings: spelled.RunSettings, GoFlags: spelled.GoFlags, CommandOption: spelled.CommandOption, Prebuilds: spelled.Prebuilds,
 		SystemPackages: spelled.SystemPackages, Dependencies: dependencies,
 	}, nil
 }

@@ -26,6 +26,8 @@ const (
 	CauseMissingToolchain UnjudgedCause = "missing toolchain"
 	// CauseFarmFault means the farm's own state kept a run and its rerun from a verdict, or no farm took the run.
 	CauseFarmFault UnjudgedCause = "farm fault"
+	// CauseFarmLack means the farm lacked the same dependency of a run in its attempt and its rerun.
+	CauseFarmLack UnjudgedCause = "farm lack"
 )
 
 // Unjudged is one reason a gate call, or a run of it, judged no code.
@@ -101,6 +103,15 @@ var unjudgedRows = []unjudgedRow{
 		stop:   "build or test command needs a program that was not found on its PATH",
 		advice: "the program has to be on the PATH of the lym process that starts that run, which can lack what a shell's profile adds, " +
 			"so resume from a shell that finds the program",
+	},
+	{
+		cause:  CauseFarmLack,
+		prefix: "lym gate test: farm lacks a dependency: ",
+		closing: "; the farm lacked the same dependency in the run and its one rerun, so no failed run judged the code, and waiting does not help; " +
+			"way forward: re-run the same command with `--host local`, which runs it on this machine",
+		detail: "gate test got no verdict, as the farm lacks a dependency: ",
+		stop:   "run failed on the farm, which lacks a dependency of it in its rerun too",
+		advice: "waiting does not help, so first run the gate command with `--host local`, which runs it on this machine",
 	},
 	{
 		cause:  CauseFarmFault,

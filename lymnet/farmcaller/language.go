@@ -440,14 +440,15 @@ func (goSumDependencies) archive(ctx context.Context, source DependencySource, m
 type nugetLockDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: the NuGet packages of the projects commands reach.
-func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
-	return worktreePackages(root, commands)
+func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
+	return worktreePackages(root, commands, toolchain)
 }
 
 // localCause implements hubDependencies: a project outside the worktree keeps a run here.
-// A package this machine lacks refuses the run once the farm asks for it.
+// So does a project whose restore took a floating version with no lock file.
+// A package this machine lacks shows only once the farm asks for it.
 func (nugetLockDependencies) localCause(root string, commands []RunCommand, _ ToolchainReader) string {
-	if err := checkProjectDirectories(root, commands); err != nil {
+	if err := checkProjects(root, commands); err != nil {
 		return err.Error()
 	}
 	return ""

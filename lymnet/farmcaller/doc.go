@@ -71,9 +71,16 @@
 // Its .nuspec in the global packages folder names them, and one that folder lacks is left out:
 // the restore on this machine did without it.
 // The same holds for the restore of a tool reference, for which no lock file holds.
-// UnrestoredError names the projects with no lock file and no current restore result.
+// A project's lock file is the one its restore result names, or else one of NuGet's own names beside the project.
+// A package counts as held here in the global packages folder or a fallback folder of a restore result.
+// The project SDKs that project files and global.json name, and the tools of dotnet-tools.json, are packages too.
+// No restore result names those, so each is named where a packages folder of this machine holds it.
+// UnrestoredError names the projects with no current restore result and no lock file that names all their packages.
+// A lock file names no targeting pack, so one for another framework than the SDK's own names not all.
 // DependencySource's RestoreProjects restores them.
 // Its ErrRestoreElsewhere marks a restore whose result is not beside its project.
+// Its ConfiguredDependencies names what the projects need under the build configurations a run's commands name.
+// ErrOnlyHere marks a run no farm can restore, such as one with a floating version and no lock file.
 // A run's uv.lock, package-lock.json or Cargo.lock is the nearest one in the directory of each command or above it.
 // The search ends at the worktree's root.
 // So a worktree may hold several of one language, and each run names the dependencies of its own.
@@ -106,6 +113,7 @@
 // For .NET it reads each package from the global packages folder of the restore that names it.
 // The restore result's packagesPath tells that folder, and projects of one solution may have different ones.
 // A package no such folder holds comes from the folder `dotnet nuget locals global-packages --list` names.
+// When that lacks it too, the projects are restored once more.
 // For Python it fetches each fitting wheel this machine's wheel root lacks from the URL the lock names.
 // The wheel root is the uv-lock kind's directory of the fetch root the source names.
 // It checks each against the lock's SHA-256, and it writes the package's marker after its wheels.

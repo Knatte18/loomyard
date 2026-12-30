@@ -1068,6 +1068,7 @@ var (
 	lostReason     = gateslot.Unjudged{Cause: gateslot.CausePrebuiltLost}
 	faultReason    = gateslot.Unjudged{Cause: gateslot.CauseFarmFault}
 	lackingReason  = gateslot.Unjudged{Cause: gateslot.CauseMissingToolchain, Named: "cargo not found"}
+	farmLackReason = gateslot.Unjudged{Cause: gateslot.CauseFarmLack, Named: "absent@1.0.0"}
 )
 
 // lineOf returns the line a call closes with for cause, naming named.
@@ -1105,6 +1106,10 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 		{name: "ALostBinary", ends: []runEnd{lost}, want: lineOf(gateslot.CausePrebuiltLost, "tier0 (exit 1)"), wantStops: []bool{false}},
 		{name: "ALostBinaryBesideAFailure", ends: []runEnd{lost, failure}, wantStops: []bool{false, true}},
 		{name: "AFarmFaultBesideAPressureStop", ends: []runEnd{faulted, pressure}, want: lineOf(gateslot.CauseFarmFault, "tier0 (exit 1)"), wantStops: []bool{false, false}},
+		{
+			name: "ALackOfTheFarmBesideAFarmFault", ends: []runEnd{faulted, {code: 1, ran: true, unjudged: []gateslot.Unjudged{farmLackReason}}},
+			want: lineOf(gateslot.CauseFarmLack, "tier0 (exit 1, absent@1.0.0)"), wantStops: []bool{false, false},
+		},
 		{name: "AFarmFaultBesideAFailure", ends: []runEnd{faulted, failure}, wantStops: []bool{false, true}},
 		{name: "AMissingToolchainBesideAFarmFault", ends: []runEnd{faulted, lacking}, want: lackingLine, wantStops: []bool{false, false}},
 		{name: "AMissingToolchainBesideAFailure", ends: []runEnd{lacking, failure}, wantStops: []bool{false, true}},
@@ -1148,6 +1153,21 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	if got := (&execution{ctx: context.Background()}).unjudgedReasons(tierRun{}, result); !slices.Equal(got, want) {
 		t.Errorf("unjudgedReasons() = %+v; want %+v, the one that decides the closing line first", got, want)
 	}
+
+	lacks := func(names ...string) tierResult {
+		result := tierResult{record: gateslot.RunRecord{ExitCode: 1, Host: "farm", FarmLacks: names}}
+		for _, name := range names {
+			result.log = append(result.log, name+": reading file:///c/x.zip: no such file or directory\n"...)
+		}
+		return result
+	}
+	for want, first := range map[gateslot.Unjudged][]string{farmLackReason: {"other@1.0.0", "absent@1.0.0"}, faultReason: {"other@1.0.0"}} {
+		again := lacks("absent@1.0.0")
+		again.lackedAgain = lackedByBoth(first, again.record.FarmLacks)
+		if got := (&execution{ctx: context.Background()}).unjudgedReasons(tierRun{}, again); !slices.Equal(got, []gateslot.Unjudged{want}) {
+			t.Errorf("unjudgedReasons() of a rerun that lacks absent@1.0.0 after %q = %+v; want %+v", first, got, want)
+		}
+	}
 }
 
 func TestFailedRunLabel(t *testing.T) {
@@ -1179,6 +1199,11 @@ func TestFailedRunLabel(t *testing.T) {
 			name: "NoFarmVerdictTwice",
 			end:  runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{faultReason}},
 			want: "tier1 (exit 1, a farm fault in its rerun: an infrastructure fault, not a test failure; way forward: re-run the same command once `lym gate status` shows that the farm takes runs)",
+		},
+		{
+			name: "TheSameDependencyLackedTwice",
+			end:  runEnd{code: 1, ran: true, unjudged: []gateslot.Unjudged{farmLackReason}},
+			want: "tier1 (exit 1, the farm lacks the same dependency in its run and its rerun, absent@1.0.0: no test failure, and waiting does not help; way forward: re-run the same command with `--host local`)",
 		},
 		{
 			name: "ALackedProgramOnAFaultyFarm",

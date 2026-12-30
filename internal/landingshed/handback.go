@@ -36,6 +36,8 @@ const (
 	HaltPrebuiltLost HaltKind = "prebuilt-lost"
 	// HaltMissingToolchain is a landing gate whose build or tier needs a program that was not found on its PATH.
 	HaltMissingToolchain HaltKind = "missing-toolchain"
+	// HaltFarmLack is a landing gate run that the farm failed twice for want of the same dependency.
+	HaltFarmLack HaltKind = "farm-lack"
 	// HaltBudgetOnly is a landing gate whose only failures are test packages over time budget, cost baseline or test count.
 	HaltBudgetOnly HaltKind = "budget-only"
 	// HaltNoFailingRun is a gate after a fixer's turn that the farm gave no verdict,

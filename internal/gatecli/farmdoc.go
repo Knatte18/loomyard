@@ -134,10 +134,14 @@
 // runs here and prints the cause.
 // A .NET run names the packages of the projects its commands reach through the solution and project files they name.
 // It names those of every project of the worktree when the commands do not tell.
-// It first restores each of these projects that has no lock file and no current restore result.
+// It first restores each of these projects whose packages no lock file and no current restore result name in full.
+// It restores them with the build configuration of the commands too, which may reference further packages.
 // It does so on this machine and in no slot.
 // When the restore fails, a call that waits on peers alone is refused, and any other run goes here and prints the cause.
-// A .NET run is refused when this machine's global packages folders lack a package the farm needs.
+// A package the farm needs and this machine's packages folders lack is fetched by a restore.
+// When that restore fails, the run is refused.
+// A .NET run no farm can restore, such as one with a floating version and no lock file, runs here and prints the cause.
+// The farm's commands get the option the farm block of the run's language adds, which the run's record leaves out.
 // Any other failure to send a run prints its cause, and the run goes here unless the call waits on peers alone.
 // A run the weighing keeps here prints the figures it compared;
 // a farm-first run records that no peer had free slots.
@@ -164,6 +168,8 @@
 // A run in which a build also failed of the code itself is no such run.
 // It is rerun as one with no verdict is, its record lists what the farm lacked under `farm_lacks`, and a line names it.
 // The rerun on this machine stands, so a dependency this machine lacks too is a failed run.
+// A rerun on a farm that lacks the same dependency again is no farm fault, since no wait ends that.
+// The call then closes with a line of its own, which names `--host local`.
 //
 // A passing farm run whose tests skipped for a capability the farm host lacks,
 // such as Landlock or the user bus, stands for its other tests.

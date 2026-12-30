@@ -1,0 +1,296 @@
+// nugetrestore_integration_test.go restores small .NET projects with the real dotnet from a folder feed:
+// the packages of a build configuration, a floating version, a fallback folder and an older framework.
+// It also covers the packages this machine lacks when a farm asks for them.
+
+package farmcaller_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/lymnet/farmcaller"
+	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/testkit/netkit"
+	"github.com/Knatte18/lymnet/testkit/tiercheck"
+)
+
+// writeNuGetPackage writes version of an empty NuGet package id into the folder feed.
+func writeNuGetPackage(t *testing.T, feed, id, version string) {
+	t.Helper()
+	var packed bytes.Buffer
+	writer := zip.NewWriter(&packed)
+	entry, err := writer.Create(id + ".nuspec")
+	mustDo(t, err)
+	_, err = entry.Write([]byte(`<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>` + id +
+		`</id><version>` + version + `</version><authors>fixture</authors><description>A test fixture package.</description></metadata></package>`))
+	mustDo(t, err)
+	mustDo(t, writer.Close())
+	mustDo(t, os.MkdirAll(feed, 0o755))
+	mustDo(t, os.WriteFile(filepath.Join(feed, id+"."+version+".nupkg"), packed.Bytes(), 0o644))
+}
+
+// ownProject writes the worktree dir with one project, App, which takes Fixture.Always at version from the folder feed.
+// The project targets framework.
+// properties are further elements of its property group, and settings further ones of its nuget.config.
+// It returns source set to that worktree, with no command, and the project file's path.
+func ownProject(t *testing.T, source farmcaller.DependencySource, dir, feed, framework, version, properties, settings string) (farmcaller.DependencySource, string) {
+	t.Helper()
+	project := filepath.Join(dir, "App", "App.csproj")
+	mustDo(t, os.MkdirAll(filepath.Dir(project), 0o755))
+	mustDo(t, os.WriteFile(filepath.Join(dir, "nuget.config"),
+		[]byte(`<configuration><packageSources><clear /><add key="feed" value="`+feed+`" /></packageSources>`+settings+`</configuration>`), 0o644))
+	mustDo(t, os.WriteFile(project, []byte(`<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>`+framework+`</TargetFramework><UseAppHost>false</UseAppHost>`+properties+`</PropertyGroup>
+  <ItemGroup><PackageReference Include="Fixture.Always" Version="`+version+`" /></ItemGroup>
+</Project>
+`), 0o644))
+	source.Dir, source.Commands = dir, nil
+	return source, project
+}
+
+// checkFloatingVersionStaysHere checks that the restored project of source, which floats a version, is refused to a farm.
+func checkFloatingVersionStaysHere(ctx context.Context, t *testing.T, source farmcaller.DependencySource, project string) {
+	t.Helper()
+	mustDo(t, source.RestoreProjects(ctx, []string{project}))
+	if _, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, source.Dir, nil, source.Toolchain); !errors.Is(err, farmcaller.ErrOnlyHere) {
+		t.Errorf("WorktreeDependencies() of a floating version: %v; want ErrOnlyHere", err)
+	}
+	if cause := farmcaller.LocalCause(source.Languages, source.Language, source.Dir, nil, source.Toolchain); !strings.Contains(cause, "Fixture.Always") {
+		t.Errorf("LocalCause() of a floating version = %q; want one naming Fixture.Always", cause)
+	}
+}
+
+// checkFallbackFolderIsRead checks that a package only a fallback folder of the project holds is named and sent.
+func checkFallbackFolderIsRead(ctx context.Context, t *testing.T, source farmcaller.DependencySource, project string) {
+	t.Helper()
+	mustDo(t, source.RestoreProjects(ctx, []string{project}))
+	want := []farmwire.Dependency{{Name: "Fixture.Always", Version: "1.0.0"}}
+	got, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, source.Dir, nil, source.Toolchain)
+	mustDo(t, err)
+	if !slices.Equal(got, want) {
+		t.Errorf("WorktreeDependencies() of a package in a fallback folder = %+v; want Fixture.Always", got)
+	}
+	if archive, err := source.Archive(ctx, want); err != nil || archive.Size() == 0 {
+		t.Errorf("Archive() of a package in a fallback folder = %+v, %v; want it sent", archive, err)
+	}
+}
+
+// writeTargetingPacks writes into feed each targeting pack that project asks for to target framework.
+func writeTargetingPacks(ctx context.Context, t *testing.T, source farmcaller.DependencySource, project, feed, framework string) []farmwire.Dependency {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, source.Program, "msbuild", project, "-getItem:KnownFrameworkReference")
+	cmd.Dir, cmd.Env = source.Dir, source.Env
+	printed, err := cmd.Output()
+	mustDo(t, err)
+	var evaluated struct {
+		Items struct {
+			KnownFrameworkReference []struct {
+				Identity             string
+				TargetFramework      string
+				TargetingPackName    string
+				TargetingPackVersion string
+			}
+		}
+	}
+	mustDo(t, json.Unmarshal(printed, &evaluated))
+	var packs []farmwire.Dependency
+	for _, reference := range evaluated.Items.KnownFrameworkReference {
+		if reference.TargetFramework != framework || reference.Identity != "Microsoft.NETCore.App" && reference.Identity != "Microsoft.AspNetCore.App" {
+			continue
+		}
+		writeNuGetPackage(t, feed, reference.TargetingPackName, reference.TargetingPackVersion)
+		packs = append(packs, farmwire.Dependency{Name: reference.TargetingPackName, Version: reference.TargetingPackVersion})
+	}
+	if len(packs) != 2 {
+		t.Fatalf("the SDK names the targeting packs %+v for %s; want two", packs, framework)
+	}
+	return packs
+}
+
+// checkOlderFrameworkIsRestored checks that a locked project is restored before its targeting packs are named.
+// The project targets framework, which is older than the SDK's own.
+func checkOlderFrameworkIsRestored(ctx context.Context, t *testing.T, source farmcaller.DependencySource, project, feed, framework string) {
+	t.Helper()
+	packs := writeTargetingPacks(ctx, t, source, project, feed, framework)
+	mustDo(t, source.RestoreProjects(ctx, []string{project}))
+	mustDo(t, os.RemoveAll(filepath.Join(filepath.Dir(project), "obj")))
+
+	_, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, source.Dir, nil, source.Toolchain)
+	var unrestored *farmcaller.UnrestoredError
+	if !errors.As(err, &unrestored) {
+		t.Errorf("WorktreeDependencies() of a lock file for %s: %v; want an UnrestoredError", framework, err)
+	}
+
+	mustDo(t, source.RestoreProjects(ctx, []string{project}))
+	got, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, source.Dir, nil, source.Toolchain)
+	mustDo(t, err)
+	for _, pack := range packs {
+		if !slices.Contains(got, pack) {
+			t.Errorf("WorktreeDependencies() after the restore = %+v; want it to name %+v", got, pack)
+		}
+	}
+}
+
+func TestARealRestoreNamesAndFetchesWhatARunsCommandsNeed(t *testing.T) {
+	tiercheck.Require(t, 1)
+	t.Parallel()
+	dotnet, err := exec.LookPath("dotnet")
+	if err != nil {
+		t.Skip("dotnet is not on PATH")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	work := t.TempDir()
+	root, feed, packages := filepath.Join(work, "tree"), filepath.Join(work, "feed"), filepath.Join(work, "packages")
+	writeNuGetPackage(t, feed, "Fixture.Always", "1.0.0")
+	writeNuGetPackage(t, feed, "Fixture.Release", "1.0.0")
+	printed, err := exec.CommandContext(ctx, dotnet, "--version").Output()
+	mustDo(t, err)
+	version := strings.TrimSpace(string(printed))
+	major, _, _ := strings.Cut(version, ".")
+	project, lock := filepath.Join(root, "App", "App.csproj"), filepath.Join(root, "App", "App.lock.json")
+	for file, content := range map[string]string{
+		filepath.Join(root, "nuget.config"): `<configuration><packageSources><clear /><add key="feed" value="` + feed + `" /></packageSources></configuration>`,
+		project: `<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net` + major + `.0</TargetFramework>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath>App.lock.json</NuGetLockFilePath>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Fixture.Always" Version="1.0.0" />
+    <PackageReference Include="Fixture.Release" Version="1.0.0" Condition="'$(Configuration)' == 'Release'" />
+  </ItemGroup>
+</Project>
+`,
+	} {
+		mustDo(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		mustDo(t, os.WriteFile(file, []byte(content), 0o644))
+	}
+	source := farmcaller.DependencySource{
+		Language: "dotnet", Languages: netkit.ShippedFarmLanguages(), Program: dotnet, Dir: root,
+		Commands: []farmcaller.RunCommand{{Dir: root, Words: strings.Fields("dotnet test App/App.csproj -c Release")}},
+		Env: append(os.Environ(), "NUGET_PACKAGES="+packages, "RestorePackagesPath=", "DOTNET_CLI_HOME="+filepath.Join(work, "home"),
+			"DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1", "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true", "MSBUILDDISABLENODEREUSE=1"),
+		Toolchain: func() (farmwire.Toolchain, error) {
+			return farmwire.Toolchain{Language: "dotnet", Version: version}, nil
+		},
+	}
+	always := farmwire.Dependency{Name: "Fixture.Always", Version: "1.0.0"}
+	release := farmwire.Dependency{Name: "Fixture.Release", Version: "1.0.0"}
+	named := func() []farmwire.Dependency {
+		t.Helper()
+		found, err := farmcaller.WorktreeDependencies(source.Languages, source.Language, root, source.Commands, source.Toolchain)
+		mustDo(t, err)
+		return found
+	}
+
+	mustDo(t, source.RestoreProjects(ctx, []string{project}))
+	if got := named(); !slices.Equal(got, []farmwire.Dependency{always}) {
+		t.Fatalf("WorktreeDependencies() after a restore = %+v; want Fixture.Always alone", got)
+	}
+	locked, err := os.ReadFile(lock)
+	mustDo(t, err)
+
+	configured, err := source.ConfiguredDependencies(ctx)
+	mustDo(t, err)
+
+	if !slices.Equal(configured, []farmwire.Dependency{always, release}) {
+		t.Errorf("ConfiguredDependencies() = %+v; want Fixture.Always and Fixture.Release", configured)
+	}
+	if after, err := os.ReadFile(lock); err != nil || !bytes.Equal(after, locked) {
+		t.Errorf("the lock file after ConfiguredDependencies() = %q, %v; want it unchanged, %q", after, err, locked)
+	}
+	if got := named(); !slices.Equal(got, []farmwire.Dependency{always}) {
+		t.Errorf("WorktreeDependencies() after ConfiguredDependencies() = %+v; want Fixture.Always alone", got)
+	}
+
+	// A lock file made with a build configuration may stand beside the result of a plain restore, as after a checkout.
+	restore := func(options ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, dotnet, append([]string{"restore", project}, options...)...)
+		cmd.Dir, cmd.Env = root, source.Env
+		if printed, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("dotnet restore %q: %v\n%s", options, err, printed)
+		}
+	}
+	restore("-p:Configuration=Release")
+	releaseLocked, err := os.ReadFile(lock)
+	mustDo(t, err)
+	restore()
+	mustDo(t, os.WriteFile(lock, releaseLocked, 0o644))
+	_, err = source.ConfiguredDependencies(ctx)
+	mustDo(t, err)
+	if after, err := os.ReadFile(lock); err != nil || !bytes.Equal(after, releaseLocked) {
+		t.Errorf("the Release lock file after ConfiguredDependencies() = %q, %v; want it unchanged, %q", after, err, releaseLocked)
+	}
+	mustDo(t, os.WriteFile(lock, locked, 0o644))
+
+	missing := []farmwire.Dependency{always, release}
+	mustDo(t, os.RemoveAll(packages))
+	if archive, err := source.Archive(ctx, missing); err != nil || archive.Size() == 0 {
+		t.Errorf("Archive() of packages this machine lacks and its feed holds = %+v, %v; want them fetched", archive, err)
+	}
+	unnamed := []farmwire.Dependency{{Name: "Fixture.Gone", Version: "1.0.0"}}
+	if _, err := source.Archive(ctx, unnamed); !errors.Is(err, farmcaller.ErrOnlyHere) || !strings.Contains(err.Error(), "Fixture.Gone@1.0.0") {
+		t.Errorf("Archive() of a package a restore does not fetch: %v; want ErrOnlyHere naming it", err)
+	}
+	mustDo(t, os.RemoveAll(packages))
+	mustDo(t, os.Remove(filepath.Join(feed, "Fixture.Always.1.0.0.nupkg")))
+	if _, err := source.Archive(ctx, missing); !errors.Is(err, farmcaller.ErrPackagesLacking) || !strings.Contains(err.Error(), "NU1101") {
+		t.Errorf("Archive() of a package no feed holds: %v; want ErrPackagesLacking with the restore's NU1101", err)
+	}
+	if after, err := os.ReadFile(lock); err != nil || !bytes.Equal(after, locked) {
+		t.Errorf("the lock file after a failed restore = %q, %v; want it unchanged, %q", after, err, locked)
+	}
+
+	// The obj directory alone names this lock file, so without it no reader knows the file for one.
+	obj, unknown := filepath.Join(root, "App", "obj"), []byte("{}")
+	for _, held := range [][]byte{nil, unknown} {
+		mustDo(t, os.RemoveAll(obj))
+		mustDo(t, os.RemoveAll(lock))
+		if held != nil {
+			mustDo(t, os.WriteFile(lock, held, 0o644))
+		}
+		if err := source.RestoreProjects(ctx, []string{project}); err == nil {
+			t.Errorf("RestoreProjects() of a package no feed holds passed; want it to fail")
+		}
+		if _, err := os.Stat(lock); (err == nil) != (held != nil) {
+			t.Errorf("the lock file after a failed restore: %v; want it there only when it was before, as %q", err, held)
+		}
+	}
+
+	writeNuGetPackage(t, feed, "Fixture.Always", "1.0.0")
+	own := "net" + major + ".0"
+	floating, floatingProject := ownProject(t, source, filepath.Join(work, "floating"), feed, own, "1.0.*", "", "")
+	checkFloatingVersionStaysHere(ctx, t, floating, floatingProject)
+
+	fallback := filepath.Join(work, "fallback-folder")
+	filling, fillingProject := ownProject(t, source, filepath.Join(work, "filling"), feed, own, "1.0.0", "", "")
+	filling.Env = append(slices.Clone(source.Env), "NUGET_PACKAGES="+fallback)
+	mustDo(t, filling.RestoreProjects(ctx, []string{fillingProject}))
+	reading, readingProject := ownProject(t, source, filepath.Join(work, "fallback"), feed, own, "1.0.0", "",
+		`<fallbackPackageFolders><add key="fallback" value="`+fallback+`" /></fallbackPackageFolders>`)
+	reading.Env = append(slices.Clone(source.Env), "NUGET_PACKAGES="+filepath.Join(work, "fallback-packages"))
+	checkFallbackFolderIsRead(ctx, t, reading, readingProject)
+
+	number, err := strconv.Atoi(major)
+	mustDo(t, err)
+	older := "net" + strconv.Itoa(number-2) + ".0"
+	foreign, foreignProject := ownProject(t, source, filepath.Join(work, "foreign"), feed, older, "1.0.0",
+		"<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>", "")
+	checkOlderFrameworkIsRestored(ctx, t, foreign, foreignProject, feed, older)
+}

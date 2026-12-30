@@ -46,6 +46,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
@@ -395,6 +396,13 @@ type dotnetFarmRig struct {
 	gate func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord)
 }
 
+// declareDotnetTier sets the rig's tier0 to run command over the C# fixture's test project.
+func (r *farmRig) declareDotnetTier(t *testing.T, command string) {
+	t.Helper()
+	setGateKey(t, r.hub, configengine.LayerDefault, "tiers.tier0",
+		`{command: "`+command+`", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
+}
+
 // newDotnetFarmRig builds a farm rig holding the C# fixture and a tier0 over its test project, with no farm started.
 // It skips the test when dotnet is not on PATH.
 func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
@@ -409,19 +417,20 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 		t.Fatal(err)
 	}
 	rig := newFarmRig(t)
-	for name, content := range farmDotnetFixture(framework, filepath.Join(t.TempDir(), "absent")) {
+	for name, content := range farmDotnetFixture(framework) {
 		rig.write(t, farmDotnetDir+"/"+name, content)
 	}
 	// A nuget.config reaches the farm only as a committed file.
 	gitkit.Git(t, rig.prime, "add", farmDotnetDir+"/nuget.config")
 	gitkit.Git(t, rig.prime, "commit", "-m", "fixture package source")
 	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{dotnet: {}}")
-	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
-		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
+	rig.declareDotnetTier(t, "dotnet test {targets}")
 	resolvingFeed := writeResolvingFeed(t)
 	hubCache := t.TempDir()
 	// An inherited RestorePackagesPath would win over hubCache. Empty, it also leaves a project's own in force.
-	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache, "RestorePackagesPath=")
+	// This machine reads an empty folder in place of the fixture's source, so its audit has nothing to fail on.
+	// The variable stays here, so a farm run restores against the source itself.
+	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache, "RestorePackagesPath=", "RestoreSources="+t.TempDir(), "DOTNET_CLI_HOME="+t.TempDir())
 	for _, off := range proc.BuildServerOffEnv {
 		dotnetCallEnv = append(dotnetCallEnv, off.Name+"="+off.Value)
 	}
@@ -430,11 +439,32 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 		hubCache: hubCache,
 		restore: func(t *testing.T) {
 			t.Helper()
-			cmd := execkit.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", resolvingFeed, "--source", machinePackages)
-			cmd.Dir, cmd.Env = filepath.Join(rig.prime, farmDotnetDir), append(os.Environ(), dotnetCallEnv...)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)
+			run := func(dir string, words ...string) {
+				t.Helper()
+				cmd := execkit.Command(dotnet, words...)
+				cmd.Dir, cmd.Env = dir, append(os.Environ(), dotnetCallEnv...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("dotnet %q for the fixture: %v\n%s", words, err, out)
+				}
 			}
+			// The SDK resolver and a tool restore read their source from a nuget.config alone,
+			// so a project beside the hub fetches what the fixture needs of them into hubCache.
+			outside := t.TempDir()
+			for name, content := range map[string]string{
+				"nuget.config":              `<configuration><packageSources><clear /><add key="feed" value="` + resolvingFeed + `" /></packageSources></configuration>`,
+				".config/dotnet-tools.json": farmDotnetToolManifest,
+				"Outside.csproj": `<Project Sdk="Microsoft.NET.Sdk"><Sdk Name="Fixture.Sdk" Version="1.0.0" />` +
+					`<PropertyGroup><TargetFramework>` + framework + `</TargetFramework></PropertyGroup></Project>`,
+			} {
+				filekit.WriteIn(t, outside, name, content)
+			}
+			run(outside, "restore")
+			run(outside, "tool", "restore")
+			// The last restore is the plain one, so no restore result names what the Release configuration adds.
+			fixture := filepath.Join(rig.prime, farmDotnetDir)
+			sources := []string{"--source", feed, "--source", resolvingFeed, "--source", machinePackages}
+			run(fixture, append([]string{"restore", farmDotnetTestProject, "-p:Configuration=Release"}, sources...)...)
+			run(fixture, append([]string{"restore", farmDotnetTestProject}, sources...)...)
 		},
 		gate: func(t *testing.T, want int, args ...string) (string, []gateslot.RunRecord) {
 			t.Helper()

@@ -133,6 +133,7 @@ type farmBuildStep struct {
 // farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
 // env is the call's environment, and treeDir is the directory on the farm that the worktree is unpacked into.
 // It returns the request and the commands as rendered for the caller.
+// The request's commands also hold the option the farm block of run's language adds.
 // A non-empty third result is why the tier must run on this machine, with no request.
 // The request leaves the exclude patterns to the caller.
 // A build with a command runs first, in its dir, and its timeout adds to the tier's.
@@ -177,7 +178,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 			buildEnv = append(buildEnv, entry)
 		}
 		commands = append(commands, build.step.Command)
-		sent = append(sent, farmwire.TierCommand{Line: build.step.Command, Dir: farmDir, Env: buildEnv})
+		sent = append(sent, farmwire.TierCommand{Line: farmCommandLine(run.farm, build.step.Command), Dir: farmDir, Env: buildEnv})
 	}
 	kind, format := counterKindOf(run.tier), run.tier.ResultsFormat()
 	const farmResultsFile = `"$` + farmwire.JUnitFileEnv + `"`
@@ -207,7 +208,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 				return farmwire.RunRequest{}, nil, err.Error()
 			}
 			commands = append(commands, command)
-			sent = append(sent, farmwire.TierCommand{Line: command, Dir: farmDir})
+			sent = append(sent, farmwire.TierCommand{Line: farmCommandLine(run.farm, command), Dir: farmDir})
 		}
 	}
 	return farmwire.RunRequest{
@@ -394,7 +395,8 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // Each other language's dependencies are gathered within a bound of the same length of their own.
 // A missing one that cannot be sent within it is left out with a warning, and the run goes ahead without it.
 // A result with refusal set carries no record either, and the tier runs on neither machine.
-// A NuGet package that the farm needs and this machine lacks gives such a result.
+// A NuGet package that the farm needs and this machine lacks gives such a result when no restore here fetches it.
+// One still missing after a restore that succeeded gives a result with fallback and localOnly set.
 // So does a data directory of the tier that cannot be sent, before anything is sent.
 // A farm that does not keep the data directories the run sends gives a result with fallback set.
 // A result with noVerdict set judged no code.
@@ -454,15 +456,17 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	dependencyCtx, cancelDependencies := context.WithTimeout(ctx, dependencyBound)
 	defer cancelDependencies()
 	dependencies, err := tree.Dependencies(dependencyCtx, "", ownMissing)
-	if errors.Is(err, farmcaller.ErrPackagesLacking) {
+	switch {
+	case err == nil:
+	case errors.Is(err, farmcaller.ErrOnlyHere):
+		return tierResult{fallback: err.Error(), localOnly: true}
+	case ctx.Err() == nil && errors.Is(dependencyCtx.Err(), context.DeadlineExceeded):
+		return tierResult{fallback: fmt.Sprintf("gathering the dependencies the farm lacks took longer than %s: %v", dependencyBound, err)}
+	case ctx.Err() == nil && errors.Is(err, farmcaller.ErrPackagesLacking):
 		// A restore cannot clear every such package, such as one only a deleted project's obj directory still names.
 		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, "+
 			"remove the obj directory that still names the package, then re-run the same command", tierName(run.number), err)}
-	}
-	if err != nil && ctx.Err() == nil && errors.Is(dependencyCtx.Err(), context.DeadlineExceeded) {
-		return tierResult{fallback: fmt.Sprintf("gathering the dependencies the farm lacks took longer than %s: %v", dependencyBound, err)}
-	}
-	if err != nil {
+	default:
 		return tierResult{fallback: fmt.Sprintf("the farm lacks dependencies this machine cannot send it: %v", err)}
 	}
 	farmRequest.DependencyBytes = dependencies.Size()

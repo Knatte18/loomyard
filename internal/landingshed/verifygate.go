@@ -704,6 +704,8 @@ func gateHaltKind(result verifytree.Result) HaltKind {
 		return HaltPrebuiltLost
 	case gateslot.CauseMissingToolchain:
 		return HaltMissingToolchain
+	case gateslot.CauseFarmLack:
+		return HaltFarmLack
 	}
 	if result.Verdict() == verifytree.VerdictBudgetOnly {
 		return HaltBudgetOnly

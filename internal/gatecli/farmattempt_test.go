@@ -238,9 +238,22 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				if got.failedWithoutResults {
 					t.Errorf("failedWithoutResults = true; want false")
 				}
-				markFarmLacks(&got, "tier6")
+				markFarmLacks(&got, "tier6", "/farm/tree")
 				if len(got.record.FarmLacks) != 1 || !strings.Contains(got.causes[len(got.causes)-1], "absent-1.0.0.tgz") {
 					t.Errorf("FarmLacks = %q, causes %q; want both to name the package", got.record.FarmLacks, got.causes)
+				}
+			},
+		},
+		{
+			name: "a lack that names a path in the run's tree names it from the tree",
+			lease: endedLease{
+				output: "/farm/tree/A.csproj : error : Unable to find fallback package folder '/farm/tree/fallback'.\n",
+				result: farmwire.RunResult{Started: true, ExitCode: 1},
+			},
+			check: func(t *testing.T, got tierResult, _ string) {
+				markFarmLacks(&got, "tier6", "/farm/tree")
+				if want := []string{"Unable to find fallback package folder './fallback'."}; !slices.Equal(got.record.FarmLacks, want) {
+					t.Errorf("FarmLacks = %q; want %q", got.record.FarmLacks, want)
 				}
 			},
 		},
@@ -566,6 +579,25 @@ func TestFarmRunRequest(t *testing.T) {
 		got.TimeoutSeconds != 300 || got.BuildKey != "call" {
 		t.Errorf("farmRunRequest(with a build) = commands %+v, rendered %q, timeout %d s, build key %q, reason %q; want %+v, timeout 300 s, key call and no reason",
 			got.Commands, commands, got.TimeoutSeconds, got.BuildKey, reason, wantCommands)
+	}
+
+	// A project that sets NuGetAudit itself outranks the variable of a farm run, so the farm's commands hold the property.
+	shipped, _ := langtable.Shipped().Lookup("dotnet")
+	for command, want := range map[string]string{
+		"dotnet test All.sln -c Release":                                           "dotnet test -p:NuGetAudit=false All.sln -c Release",
+		"dotnet build All.sln && dotnet test --no-build 'A.csproj' --filter 'A|B'": "dotnet build -p:NuGetAudit=false All.sln && dotnet test -p:NuGetAudit=false --no-build 'A.csproj' --filter 'A|B'",
+		"dotnet test --filter 'A|B' 'out/A.dll'":                                   "dotnet test --filter 'A|B' 'out/A.dll'",
+		"dotnet tool restore; dotnet build-server shutdown":                        "dotnet tool restore; dotnet build-server shutdown",
+		"dotnet run --project App":                                                 "dotnet run -p:NuGetAudit=false --project App",
+		`"/usr/bin/dotnet" test All.sln`:                                           `"/usr/bin/dotnet" test -p:NuGetAudit=false All.sln`,
+		`grep -q "dotnet" build.log`:                                               `grep -q "dotnet" build.log`,
+	} {
+		dotnetRun := run
+		dotnetRun.farm, dotnetRun.tier.Command = shipped.Farm, command
+		got, commands, _ := farmRunRequest(context.Background(), dotnetRun, env, request, farmBuildStep{}, treeDir, identity)
+		if len(got.Commands) != 1 || got.Commands[0].Line != want || !slices.Equal(commands, []string{command}) {
+			t.Errorf("farmRunRequest(%q) = commands %+v, rendered %q; want %q sent and the command as it is rendered", command, got.Commands, commands, want)
+		}
 	}
 
 	junitRun := run

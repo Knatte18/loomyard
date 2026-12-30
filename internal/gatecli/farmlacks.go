@@ -76,14 +76,22 @@ func lackedDependencies(output string) []string {
 				note(match[1])
 			}
 		}
-		for _, code := range nugetRestoreErrors {
-			if at := strings.Index(line, code); at >= 0 {
-				stated := strings.TrimSpace(strings.TrimPrefix(line[at:], "error "))
-				note(restoreErrorProject.ReplaceAllString(stated, ""))
-			}
+		if stated, _, _, found := restoreErrorOn(line); found {
+			note(restoreErrorProject.ReplaceAllString(strings.TrimSpace(stated), ""))
 		}
 	}
 	return lacks
+}
+
+// lackedByBoth returns those of again that first names too.
+func lackedByBoth(first, again []string) []string {
+	var both []string
+	for _, lacked := range again {
+		if slices.Contains(first, lacked) {
+			both = append(both, lacked)
+		}
+	}
+	return both
 }
 
 // describeFarmLacks returns lacks, which must not be empty, as one phrase that names the first few.
@@ -99,13 +107,18 @@ func describeFarmLacks(lacks []string) string {
 // Such a result judged no code, and a line among its causes says so.
 // It leaves any other result as it is.
 // So it does an attempt that already judged no code, unless its command failed unstopped and sent no whole results file.
-func markFarmLacks(result *tierResult, label string) {
+// treeDir is the absolute directory on the farm that held the run's files.
+// A lack that names it names `.` in its place, so that the lacks of two attempts compare.
+func markFarmLacks(result *tierResult, label, treeDir string) {
 	if result.noVerdict != "" && !result.resultsMissing {
 		return
 	}
 	lacks := farmLacks(*result)
 	if len(lacks) == 0 {
 		return
+	}
+	for i, lacked := range lacks {
+		lacks[i] = strings.ReplaceAll(lacked, treeDir, ".")
 	}
 	result.record.FarmLacks = lacks
 	result.record.Outcome = gateslot.OutcomeNoVerdict

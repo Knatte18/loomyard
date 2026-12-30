@@ -357,6 +357,28 @@ func TestFarmRerunCauseAndFault(t *testing.T) {
 			false, "lacks dependencies of the run (NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.)", "", false, true,
 		},
 		{
+			"a NuGet restore message with no error mark beside a shortage marker's words is a package the farm lacks",
+			tierResult{record: onFarm, log: []byte("Unable to load the service index for source https://api.nuget.org/v3/index.json.\n  Resource temporarily unavailable (api.nuget.org:443)\n")},
+			false, "lacks dependencies of the run (Unable to load the service index for source https://api.nuget.org/v3/index.json.)", "", false, true,
+		},
+		{
+			"a failing run whose vulnerability audit reached no source is rerun",
+			tierResult{record: onFarm, log: []byte("/w/A.csproj : error NU1900: Warning As Error: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json. [/w/A.sln]\n")},
+			false, "lacks dependencies of the run (NU1900: Warning As Error: Error occurred", "", false, true,
+		},
+		{
+			"a failing run whose project SDK the farm lacks is rerun",
+			tierResult{record: onFarm, log: []byte("/w/A.csproj : error : Unable to find package MSTest.Sdk. No packages exist with this id in source(s): nuget.org\n" +
+				"/w/A.csproj : error MSB4236: The SDK 'MSTest.Sdk/3.10.4' specified could not be found.\n")},
+			false, "lacks dependencies of the run (Unable to find package MSTest.Sdk. No packages exist with this id in source(s): nuget.org, " +
+				"MSB4236: The SDK 'MSTest.Sdk/3.10.4' specified could not be found.)", "", false, true,
+		},
+		{
+			"a failing run whose audit only warned stands",
+			tierResult{record: onFarm, log: []byte("/w/A.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json.\n")},
+			false, "", "", false, false,
+		},
+		{
 			"a failing run whose build could not read modules on the farm is rerun",
 			tierResult{record: onFarm, log: []byte("main.go:7:2: example.com/two@v1.0.0: reading file:///srv/lf/gomodcache/cache/download/example.com/two/@v/v1.0.0.zip: no such file or directory\n" +
 				"main.go:8:2: golang.org/x/image@v0.45.0: reading file:///srv/lf/gomodcache/cache/download/golang.org/x/image/@v/v0.45.0.zip: no such file or directory\n" +

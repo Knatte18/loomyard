@@ -350,6 +350,9 @@ The `farm` block:
 - `run_settings`: `NAME=value` entries every command of a farm run gets,
   with `{home}`, `{temp}`, `{root}` and `{toolchain}` placeholders.
 - `go_flags`: appended to `GOFLAGS`.
+- `command_option`: an `option` added to the commands' calls of the first program,
+  for the `subcommands` that take it and not beside a built file with a suffix in `except_files`;
+  a run's record names the command without it.
 - `prebuilds`: a run may ask for its program under test to be built once, before its commands.
 - `system_packages`: OS packages the farm machine needs, which the script `lym peer start` prints installs.
 - `dependencies`: the dependency kind.
