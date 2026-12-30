@@ -390,9 +390,9 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if !skipsStand && result.record.ExitCode == 0 && !result.record.TimedOut {
 		_, movable = skippedTestsRun(run, e.request.root, result.toolSkips)
 	}
-	cause, signal, pressured := farmRerunCause(result, skipsStand || movable)
+	cause, crash, pressured := farmRerunCause(result, skipsStand || movable)
 	if after != nil {
-		markRerun(&result, after.line, after.signal, after.pressured)
+		markRerun(&result, after.line, after.crash, after.pressured)
 		result.lackedAgain = lackedByBoth(after.farmLacks, result.record.FarmLacks)
 		if after.toolchainCrash && result.record.ToolchainCrash && after.machine != machine {
 			judgeRepeatedCrash(&result, e.request.stderr, run, after.machine, machine)
@@ -431,7 +431,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		return e.report(run, result, wait)
 	}
 
-	result.record.RunnerCrash = signal
+	result.record.RunnerCrash = crash
 	result.record.WaitStart, result.record.SlotsHeld = wait.start, wait.held
 	result.record.ReusedFrom = run.reusedFrom
 	e.writeRecord(result.record, result.log, tierName(run.number))
@@ -444,7 +444,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		skips = after.farmSkips
 	}
 	rerun := farmRerun{
-		signal: signal, pressured: pressured, farmSkips: skips, machine: machine, toolchainCrash: result.record.ToolchainCrash,
+		crash: crash, pressured: pressured, farmSkips: skips, machine: machine, toolchainCrash: result.record.ToolchainCrash,
 		farmLacks: result.record.FarmLacks,
 	}
 	if len(e.keepOffsOf(run)) > 0 || failedRun != "" && (e.farmPinned() || e.finalizePrefersFarm() && after == nil) {
@@ -462,8 +462,8 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 type farmRerun struct {
 	// line announces the rerun and opens its log.
 	line string
-	// signal is the crash signal of the attempt it repeats, empty when that attempt did not crash.
-	signal string
+	// crash names the runner crash of the attempt it repeats, empty when that attempt did not crash.
+	crash string
 	// pressured says the attempt it repeats was a slice-pressure stop.
 	pressured bool
 	// farmSkips are the tests the attempt it repeats skipped for what the farm lacks.
@@ -541,12 +541,12 @@ func (e *execution) rerunOnPeer(run tierRun, wait slotWait, rerun farmRerun) run
 }
 
 // markRerun marks result, a rerun's result, as a rerun of the tier after an attempt with no standing result.
-// line opens the result's log, and signal is the crash signal of that attempt.
+// line opens the result's log, and crash names the runner crash of that attempt.
 // pressured says that attempt was a slice-pressure stop.
-func markRerun(result *tierResult, line, signal string, pressured bool) {
+func markRerun(result *tierResult, line, crash string, pressured bool) {
 	result.record.Rerun = true
 	result.shortage = failedOnShortage(*result)
-	if result.shortage == "" && signal != "" {
+	if result.shortage == "" && crash != "" {
 		result.crash = runnerCrash(*result)
 		result.record.RunnerCrash = result.crash
 	}
@@ -647,16 +647,16 @@ func (e *execution) farmBuild(run tierRun) farmBuildStep {
 // The cause is empty when the result stands.
 // toolSkipsStand keeps a passing result whose tests skipped for a program or host capability the farm lacks:
 // the tier does not run again whole on this machine.
-// signal is the crash signal of a runner crash, and pressured says the attempt was a slice-pressure stop.
-func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal string, pressured bool) {
+// crash names the runner crash of the attempt, and pressured says the attempt was a slice-pressure stop.
+func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, crash string, pressured bool) {
 	if result.noVerdict != "" {
 		return "had no verdict on the farm", "", false
 	}
 	if marker := failedOnShortage(result); marker != "" {
 		return fmt.Sprintf("failed on a resource shortage (%q in its output) on the farm, an environment error a rerun clears", marker), "", false
 	}
-	if signal = runnerCrash(result); signal != "" {
-		return fmt.Sprintf("crashed its test runner on the farm (exit %d, %s) with no failing test, which judges no code", result.record.ExitCode, signal), signal, false
+	if crash = runnerCrash(result); crash != "" {
+		return fmt.Sprintf("crashed its test runner on the farm (exit %d, %s) with no failing test, which judges no code", result.record.ExitCode, crash), crash, false
 	}
 	if stoppedOnSlicePressure(result) {
 		return "had a test binary killed on the farm by the memory guard for a memory limit other load filled, which judges no code", "", true
@@ -726,7 +726,7 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, rerun farmRerun, 
 	retried := withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), warning)
 	retried.rerunWait = held.wait
 	retried.farmSkips, retried.farmSkipsRanHere = rerun.farmSkips, true
-	markRerun(&retried, rerun.line, rerun.signal, rerun.pressured)
+	markRerun(&retried, rerun.line, rerun.crash, rerun.pressured)
 	end := e.report(run, e.checkBudget(run, retried, e.rerunInSlots(env)), wait)
 	if retried.refusal != "" {
 		end.farmSkips = unrunFarmSkips(len(rerun.farmSkips))

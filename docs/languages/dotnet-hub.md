@@ -110,6 +110,10 @@ tiers:
   It needs counter `vstest` and `{args}` in the command,
   and a call whose own words hold a results directory, a `trx` logger, `--report-trx` or `--report-trx-filename`
   is refused.
+- With counter `vstest`, a run with no failing test whose output holds `Internal CLR error. (0x80131506)` is run once more,
+  since the .NET runtime itself crashed.
+  When the rerun ends so too, the call fails and says that the code was not judged.
+  A test host that dies of anything else, such as a stack overflow, fails the run at once.
 - `shared_build: true` runs [the build step](#the-build-step) first, so the command carries `--no-build`.
 
 ### Projects on Microsoft.Testing.Platform

@@ -136,7 +136,8 @@ type RunRecord struct {
 	// Abandoned is set on a record written after its call was cancelled.
 	// Cancellation comes from a terminating signal or a passed lease.
 	Abandoned bool `json:"abandoned,omitempty"`
-	// RunnerCrash names the signal, such as SIGABRT, that ended a tier run with no failing test, or the shared build.
+	// RunnerCrash names the crash that ended a tier run with no failing test, or the shared build.
+	// It is a signal, such as SIGABRT, or a fatal error of the test runner's runtime.
 	// Such a run judged no code; the field is empty for any other run.
 	RunnerCrash string `json:"runner_crash,omitempty"`
 	// ToolchainCrash is set on the record of a farm attempt in which a Go toolchain program, such as the compiler, crashed.

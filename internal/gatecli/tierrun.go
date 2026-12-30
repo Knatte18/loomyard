@@ -44,8 +44,10 @@ type tierResult struct {
 	buildFailed bool
 	// shortage is the marker of a tier that failed on a shortage in its run and again in its rerun; empty otherwise.
 	shortage string
-	// crash is the signal of a tier that crashed its test runner in its run and again in its rerun; empty otherwise.
+	// crash names the crash of a tier that crashed its test runner in its run and again in its rerun; empty otherwise.
 	crash string
+	// runtimeCrash names the fatal error of its own that a runtime of the failed run died of, empty when it printed none.
+	runtimeCrash string
 	// processCapped is set when the process cap killed the run's processes, which rules out a rerun for a shortage.
 	processCapped bool
 	// memoryStopped is set when the memory guard or a memory cap of the command's scope killed a process of the run;
@@ -479,7 +481,12 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.Failures = testFailures(counted.failures)
 	record.GuardKills = killedBinaries(stops.GuardKills)
 	_, lost := gateslot.FindPrebuiltLostNotice(logBuffer.String())
+	runtimeCrash := ""
+	if exit != 0 {
+		runtimeCrash = counted.runtimeCrash
+	}
 	return tierResult{
+		runtimeCrash: runtimeCrash,
 		startedTests: counted.startedTests, startedBinaries: counted.startedBinaries,
 		record: record, log: logBuffer.Bytes(), trimpathNote: end.trimpathNote, prebuiltLost: lost,
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
@@ -618,16 +625,24 @@ func failedOnShortage(result tierResult) string {
 	return resourceShortage(result.log)
 }
 
-// runnerCrash returns the name of the crash signal that ended a tier run with no failing test.
-// It reads the signal from an exit code of 128 plus the signal's number, as a shell reports it.
+// runnerCrash returns the name of the crash that ended a tier run with no failing test.
+// It is a crash signal, given by an exit code of 128 plus the signal's number, as a shell reports it.
+// Otherwise it is the fatal error of its own that a runtime of the run died of, whatever the exit code.
 // It returns "" for any other result.
 // A refusal, a blocked or timed-out run and a run with a failing test are no crash:
 // each says something about the code under test, or none ran.
+// A runtime's error in a run that the process cap or a memory guard stopped is none either.
 func runnerCrash(result tierResult) string {
 	if result.refusal != "" || result.buildFailed || result.record.TimedOut || result.record.Failed > 0 || len(result.record.Failures) > 0 {
 		return ""
 	}
-	return crashSignalOf(result.record.ExitCode)
+	if signal := crashSignalOf(result.record.ExitCode); signal != "" {
+		return signal
+	}
+	if result.processCapped || result.memoryStopped {
+		return ""
+	}
+	return result.runtimeCrash
 }
 
 // stoppedOnSlicePressure reports whether a tier run that ran and did not time out ended on slice-pressure kills alone.
@@ -644,7 +659,7 @@ func stoppedOnSlicePressure(result tierResult) bool {
 // Once the delay has passed, recordFirst gets the first run's result,
 // so its record stays on file beside the rerun's, which is marked Rerun.
 // A rerun that fails on a shortage again carries its marker in shortage,
-// and a rerun that crashes after a first run that crashed carries its signal in crash and its record's RunnerCrash.
+// and a rerun that crashes after a first run that crashed carries its crash's name in crash and its record's RunnerCrash.
 // A rerun that the guard stops so after a first run it stopped so carries pressureStop.
 // A rerun that crashes after a first run that failed on a shortage carries no crash:
 // only one of the two runs crashed.
@@ -653,25 +668,25 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 	result := attempt()
 	result.record.MemoryPressure = stoppedOnSlicePressure(result)
 	marker := failedOnShortage(result)
-	signal := ""
+	crash := ""
 	if marker == "" {
-		signal = runnerCrash(result)
+		crash = runnerCrash(result)
 	}
-	pressured := marker == "" && signal == "" && stoppedOnSlicePressure(result)
-	if (marker == "" && signal == "" && !pressured) || ctx.Err() != nil {
+	pressured := marker == "" && crash == "" && stoppedOnSlicePressure(result)
+	if (marker == "" && crash == "" && !pressured) || ctx.Err() != nil {
 		return result
 	}
 	cause := fmt.Sprintf("failed on a resource shortage (%q in its output), an environment error a rerun clears", marker)
-	if signal != "" {
-		cause = fmt.Sprintf("crashed its test runner (exit %d, %s) with no failing test, which judges no code", result.record.ExitCode, signal)
-		result.record.RunnerCrash = signal
+	if crash != "" {
+		cause = fmt.Sprintf("crashed its test runner (exit %d, %s) with no failing test, which judges no code", result.record.ExitCode, crash)
+		result.record.RunnerCrash = crash
 	}
 	if pressured {
 		cause = "had a test binary killed by the memory guard for a memory limit other load filled, which judges no code"
 	}
 	line := fmt.Sprintf("gate test: %s %s; running it once more in %s", tier, cause, delay)
 	printLine(stderr, line)
-	logger.Warn("gate test: rerunning a tier that failed on its environment", "tier", tier, "marker", marker, "signal", signal, "delay", delay)
+	logger.Warn("gate test: rerunning a tier that failed on its environment", "tier", tier, "marker", marker, "crash", crash, "delay", delay)
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
@@ -681,7 +696,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 	}
 	recordFirst(result)
 	retried := attempt()
-	markRerun(&retried, line, signal, pressured)
+	markRerun(&retried, line, crash, pressured)
 	return retried
 }
 

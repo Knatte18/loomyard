@@ -105,12 +105,14 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 
 // mergeCopies folds the results of the copies of one tier run into the tier run's result.
 // The merged record sums the copies' counts, joins their launches, and takes the first failing exit code.
+// The merged result takes that copy's runtime crash too.
 // It lists every copy's guard kills, copy by copy.
 // The merged result keeps each copy's own result.
 // It is a slice-pressure stop when a copy hit slice pressure and no copy failed otherwise.
 func mergeCopies(results []tierResult) tierResult {
+	merged := tierResult{record: results[0].record, runtimeCrash: results[0].runtimeCrash, copies: results}
 	// Every copy runs the same tests, so the first speaks for all.
-	merged := tierResult{record: results[0].record, copies: results, selectedNothing: results[0].selectedNothing}
+	merged.selectedNothing = results[0].selectedNothing
 	merged.record.Launches = slices.Clone(merged.record.Launches)
 	merged.record.Failures = slices.Clone(merged.record.Failures)
 	merged.record.GuardKills = slices.Clone(merged.record.GuardKills)
@@ -161,6 +163,7 @@ func mergeCopies(results []tierResult) tierResult {
 		record.GuardKills = append(record.GuardKills, other.GuardKills...)
 		if record.ExitCode == 0 {
 			record.ExitCode = other.ExitCode
+			merged.runtimeCrash = result.runtimeCrash
 		}
 	}
 	merged.log = log.Bytes()

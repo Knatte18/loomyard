@@ -14,7 +14,8 @@ import (
 type UnjudgedCause string
 
 const (
-	// CauseRunnerCrash means every failed run, its one rerun included, ended on a signal with no failing test.
+	// CauseRunnerCrash means every failed run, its one rerun included, ended on a crash with no failing test.
+	// A crash is a signal or a fatal error of the runtime itself.
 	CauseRunnerCrash UnjudgedCause = "runner crash"
 	// CauseMemoryPressure means the memory guard stopped runs, their one rerun included, for a limit other load filled.
 	CauseMemoryPressure UnjudgedCause = "memory pressure"
@@ -35,7 +36,7 @@ const (
 // Unjudged is one reason a gate call, or a run of it, judged no code.
 type Unjudged struct {
 	Cause UnjudgedCause
-	// Named is what the reason is about, such as the runs a closing line names, a crash's signal or a config's error.
+	// Named is what the reason is about, such as the runs a closing line names, a crash's name or a config's error.
 	// It is empty when the cause says it all.
 	Named string
 }
@@ -61,7 +62,7 @@ var unjudgedRows = []unjudgedRow{
 	{
 		cause:  CauseRunnerCrash,
 		prefix: "lym gate test: runner crash: ",
-		closing: "; every failed run ended on a signal with no failing test, in its run and its one rerun, so no test judged the code; " +
+		closing: "; every failed run ended on a signal or a fatal error of the runtime with no failing test, in its run and its one rerun, so no test judged the code; " +
 			"way forward: re-run the same command, and when the runner crashes again, look in the runs' logs for a fault of the runtime itself, " +
 			"such as a .NET CLR or Go runtime error",
 		detail: "gate test runner crashed with no failing test: ",

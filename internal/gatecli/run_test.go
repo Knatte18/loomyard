@@ -132,7 +132,7 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 			wantLabels:  []string{"tier6 (exit 134, a runner crash, SIGABRT, in its run and its rerun with no failing test: the code under test was not judged)"},
 			wantCode:    134,
 			wantFirst:   "tier6",
-			wantClosing: "lym gate test: runner crash: tier6 (exit 134, SIGABRT); every failed run ended on a signal with no failing test, in its run and its one rerun, so no test judged the code; way forward: re-run the same command, and when the runner crashes again, look in the runs' logs for a fault of the runtime itself, such as a .NET CLR or Go runtime error",
+			wantClosing: "lym gate test: runner crash: tier6 (exit 134, SIGABRT); every failed run ended on a signal or a fatal error of the runtime with no failing test, in its run and its one rerun, so no test judged the code; way forward: re-run the same command, and when the runner crashes again, look in the runs' logs for a fault of the runtime itself, such as a .NET CLR or Go runtime error",
 		},
 		{
 			name:       "ACrashBesideAFailingTierClosesWithoutTheRunnerCrashLine",

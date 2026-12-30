@@ -257,7 +257,7 @@ func TestFarmRerunCauseAndFault(t *testing.T) {
 		// toolSkipsStand is the call's choice to keep a pass whose tests skipped for a missing program or host capability.
 		toolSkipsStand bool
 		wantCause      string
-		wantSignal     string
+		wantCrash      string
 		wantPressure   bool
 		// wantFault says the result, as the end of a rerun, is a farm fault.
 		wantFault bool
@@ -363,10 +363,10 @@ func TestFarmRerunCauseAndFault(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cause, signal, pressured := farmRerunCause(tt.result, tt.toolSkipsStand)
+			cause, crash, pressured := farmRerunCause(tt.result, tt.toolSkipsStand)
 
-			if (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) || signal != tt.wantSignal || pressured != tt.wantPressure {
-				t.Errorf("farmRerunCause() = %q, %q, %v; want a cause holding %q, signal %q, pressure %v", cause, signal, pressured, tt.wantCause, tt.wantSignal, tt.wantPressure)
+			if (tt.wantCause == "") != (cause == "") || !strings.Contains(cause, tt.wantCause) || crash != tt.wantCrash || pressured != tt.wantPressure {
+				t.Errorf("farmRerunCause() = %q, %q, %v; want a cause holding %q, crash %q, pressure %v", cause, crash, pressured, tt.wantCause, tt.wantCrash, tt.wantPressure)
 			}
 			if got := faultedOnFarm(tt.result); got != tt.wantFault {
 				t.Errorf("faultedOnFarm() = %v; want %v", got, tt.wantFault)

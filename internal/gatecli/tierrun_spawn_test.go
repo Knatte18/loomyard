@@ -63,6 +63,17 @@ func TestRunTierReadsTheVSTestResultsFile(t *testing.T) {
 The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 	const warning = `<RunInfo outcome="Warning"><Text>No test matches the given testcase filter</Text></RunInfo>`
 	crashLine := "gate test: the test results file of tier0 reports: The active test run was aborted. Reason: Test host process crashed : Fatal error.; The test running when the crash occurred: Ns.Tests.Kept"
+	// The texts of the two aborted runs are cut from real ones of 2026-12-30, under the .NET SDK 10.0.116 and NUnit 4.3.2.
+	// One is of a test that threw on 16 threads at once, and the other of a test that called Environment.FailFast.
+	const (
+		clrAbort      = "The active test run was aborted. Reason: Test host process crashed : Fatal error.\nInternal CLR error. (0x80131506)"
+		failFastAbort = "The active test run was aborted. Reason: Test host process crashed : Process terminated.\nPROBE the code died\n   at System.Environment.FailFast(System.String)"
+		// failFastReport is the line of that run's crash report that holds the error's number.
+		failFastReport = `    "managed_exception_hresult": "0x80131506",`
+	)
+	runError := func(text string) string {
+		return `<RunInfo outcome="Error"><Text>` + text + `</Text></RunInfo>`
+	}
 	const (
 		detailedConsole = `echo 'Total tests: 1'; echo '     Passed: 1'`
 		summaryOfFour   = `echo 'Passed!  - Failed:     0, Passed:     3, Skipped:     1, Total:     4, Duration: 1 s - a.dll (net8.0)'`
@@ -86,6 +97,8 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 		// wantLine is the line stderr, the log and the causes hold,
 		// or "" when stderr stays empty and no cause is named.
 		wantLine string
+		// wantCrash names the crash that keeps the run from judging the code, empty for a run that judges it.
+		wantCrash string
 		// wantRefusal is the refusal that ends the run before any command starts.
 		wantRefusal string
 	}{
@@ -97,10 +110,28 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 		{
 			name:         "AFailedTestAndACrashedTestHostAreReadFromTheResultsFileNamingTheCrashAlone",
 			files:        []string{trx(passed+failed, crash+warning)},
+			console:      `echo '` + clrAbort + `'`,
 			exit:         1,
 			wantRecord:   gateslot.RunRecord{ExitCode: 1, Discovered: 2, Passed: 1, Failed: 1},
 			wantFailures: []runFailure{{test: "Ns.Tests.Broken", lines: []string{"Assert.That failed", "Expected: 1", "at Ns.Tests.Broken() in Tests.cs:line 9"}}},
 			wantLine:     crashLine,
+		},
+		{
+			name:       "ATestHostThatDiedOfTheRuntimesOwnErrorIsACrash",
+			files:      []string{trx("", runError(clrAbort))},
+			console:    `echo '` + clrAbort + `'`,
+			exit:       1,
+			wantRecord: gateslot.RunRecord{ExitCode: 1},
+			wantLine:   "gate test: the test results file of tier0 reports: The active test run was aborted. Reason: Test host process crashed : Fatal error.; Internal CLR error. (0x80131506)",
+			wantCrash:  "internal CLR error 0x80131506",
+		},
+		{
+			name:       "ATestHostTheCodeEndedIsAFailure",
+			files:      []string{trx("", runError(failFastAbort))},
+			console:    `echo '` + failFastAbort + "\n" + failFastReport + `'`,
+			exit:       1,
+			wantRecord: gateslot.RunRecord{ExitCode: 1},
+			wantLine:   "gate test: the test results file of tier0 reports: The active test run was aborted. Reason: Test host process crashed : Process terminated.; PROBE the code died; at System.Environment.FailFast(System.String)",
 		},
 		{
 			name:       "APassingRunKeepsItsRunMessagesOutOfTheCauses",
@@ -187,6 +218,9 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 			}
 			if diff := cmp.Diff(tt.wantFailures, result.failures, cmp.AllowUnexported(runFailure{})); diff != "" {
 				t.Errorf("runTier() failures mismatch (-want +got):\n%s", diff)
+			}
+			if crash := runnerCrash(result); crash != tt.wantCrash {
+				t.Errorf("runnerCrash() = %q; want %q", crash, tt.wantCrash)
 			}
 			wantStderr := ""
 			var wantCauses []string

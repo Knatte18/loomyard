@@ -175,7 +175,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 ## gate — where gate runs execute
 
 - [dotnet-clr-crash-again](dotnet-clr-crash-again.md) — why `dotnet` still aborts with `Internal CLR error. (0x80131506)`: a race in Ubuntu's `libunwind8` 1.8.3, reproduced on the farm and on Neve, with how often it strikes and what a gate does with it.
-  Outcome: open; the fixed `libunwind8` is not installed on Neve or Septim, and a crash in a .NET test host still reads as a failure of the code.
+  Outcome: open; the fixed `libunwind8` is not installed on Neve or Septim.
+  A test host that crashes so is now rerun once (proposal 3).
 - [lym-gate-cpu-on-caller](lym-gate-cpu-on-caller.md) — what a farm-bound gate call costs the machine that asks, per step, per call and per hour: decoding 14 days of run records is about 80 % of it.
   Outcome: open; a gate process now decodes one day of records and each file once, bar a full read when a slot holder's or waiter's tier ran on neither host in that day;
   a call's package graph and marker scans share one listing per module, and the scans parse each test file once;

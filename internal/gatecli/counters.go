@@ -51,6 +51,10 @@ var vstestBuildError = regexp.MustCompile(`:\s+error\s+([A-Za-z]+\d+|run failed)
 // or `[/r/U/U.csproj::TargetFramework=net10.0]` for a project of several frameworks.
 var msbuildProjectSuffix = regexp.MustCompile(`\[[^\]]*\.\w*proj(?:::[^\]]*)?\]\s*$`)
 
+// clrInternalError is what the .NET runtime prints when it aborts its process on a fault of its own.
+// A crash report of any aborted .NET process holds the number, so the number alone says nothing.
+const clrInternalError = "Internal CLR error. (0x80131506)"
+
 // vstestSections are the headings VSTest prints inside a failed test's block, which state no cause themselves.
 var vstestSections = []string{"Error Message:", "Stack Trace:", "Standard Output Messages:", "Standard Error Messages:"}
 
@@ -126,6 +130,8 @@ type counterResult struct {
 	noSummary bool
 	// ignoredFilter is set when the output said that the test filter of the run was not used.
 	ignoredFilter bool
+	// runtimeCrash names the fatal error of its own that a runtime of the run died of, empty when the output holds none.
+	runtimeCrash string
 	// unfinished holds, per package, the tests that sent a run event and no pass, fail or skip event.
 	// The tests that are not paused come first and the paused ones after them, each group in name order.
 	// A test binary killed in the middle of a test leaves such tests.
@@ -770,6 +776,8 @@ type vstestCounter struct {
 	summarized bool
 	// ignoredFilter is set once the output said that a test filter was not used.
 	ignoredFilter bool
+	// runtimeCrash names the runtime's own fatal error once the output held it.
+	runtimeCrash string
 	// buildErrors are the distinct lines of every invocation that report a build error, at most unparsedLines.
 	buildErrors []string
 	// invocationCounts and invocationFailures are the counts and the number of failures before the invocation in progress.
@@ -839,7 +847,7 @@ func (c *vstestCounter) result() counterResult {
 	defer c.lines.mu.Unlock()
 	result := counterResult{
 		failures: slices.Clone(c.failures), toolSkips: slices.Clone(c.toolSkips),
-		noSummary: !c.summarized, ignoredFilter: c.ignoredFilter,
+		noSummary: !c.summarized, ignoredFilter: c.ignoredFilter, runtimeCrash: c.runtimeCrash,
 	}
 	errorLines := slices.Clone(c.buildErrors)
 	if len(c.failures) == 0 || c.counts.discovered <= c.invocationCounts.discovered {
@@ -878,6 +886,9 @@ func (c *vstestCounter) handle(line []byte, terminated bool) error {
 		c.buildErrors = addErrorLine(c.buildErrors, text)
 	}
 	c.ignoredFilter = c.ignoredFilter || ignoresFilter(text)
+	if strings.Contains(text, clrInternalError) {
+		c.runtimeCrash = "internal CLR error 0x80131506"
+	}
 	return c.lines.passThrough(line, terminated)
 }
 

@@ -6,8 +6,8 @@ commit: 93d6f4105
 by: dotnet-clr-crash-again, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the fixed libunwind8 is not installed on Neve or Septim,
-  and a crash in a .NET test host still reads as a failure of the code.
+  open; the fixed libunwind8 is not installed on Neve or Septim.
+  A test host that crashes so is now rerun once (proposal 3).
 ```
 
 `dotnet` still aborts now and then with `Internal CLR error. (0x80131506)` after `407ceda71`,
@@ -28,7 +28,7 @@ The first study is `git show f7f1b6378:docs/research/dotnet-clr-crash-cause.md`;
   It also happens on Neve with no farm.
 - A real C# project meets it: two gate runs of the sandbox hub's project crashed, one on each machine.
 - A crash of the `dotnet` command itself exits 134, and the gate reruns it once and passes.
-  A crash of a test host makes `dotnet test` exit 1, which the gate takes for a failure of the code.
+  A crash of a test host makes `dotnet test` exit 1, which the gate took for a failure of the code at this commit.
 - The cure is a fixed `libunwind8` on both machines, or Microsoft's own build of .NET.
   Ubuntu had not published the fix for 26.04 on 2026-12-30.
 
@@ -175,8 +175,8 @@ The same error, the same shape of the crashed thread and the same library make t
 |---|---|---|
 | The `dotnet` command, in a tier or the shared build | 134 | It reruns once and says that the crash judges no code. The rerun's result stands. |
 | The same, twice in a row | 134 | It fails, and the closing line says that the code was not judged. |
-| A test host under `dotnet test` | 1 | It reads a failed run with no failing test: red, with no rerun. |
-| An MSBuild worker node | not seen | Not tried. |
+| A test host under `dotnet test` | 1 | At this commit it read a failed run with no failing test: red, with no rerun. Now it reruns once, as for the first row. |
+| An MSBuild worker node | 1 | It fails with `error MSB4166` and no rerun: nothing the node printed reaches the output. |
 
 Both crashes of the sandbox hub's project were of the first kind, and both reruns passed.
 One ran again on Neve after 10 s, and the farm's ran again on Neve.
@@ -185,11 +185,18 @@ The cost was a rerun and a notice.
 The third row was measured on Neve.
 `dotnet test` of an NUnit project whose one test throws on 16 threads at once ran 80 times:
 11 runs aborted with `Test host process crashed`, and each of them exited 1.
-`runnerCrash` in `internal/gatecli/tierrun.go` knows a crash by an exit code of 128 plus a signal alone,
-so the rerun rule never sees this one; that part is read from the code.
+At this commit `runnerCrash` in `internal/gatecli/tierrun.go` knew a crash by an exit code of 128 plus a signal alone,
+so the rerun rule never saw this one; that part was read from the code.
 `gate red-first` does recognise the text of an aborted test run.
 No such crash of a real project stands in the logs.
 A project whose tests run in parallel and throw is the one at risk.
+
+A later run on the farm, under the .NET SDK 10.0.116, filled in what was not tried.
+With a TRX logger and `--blame`, the crash prints the same text on the console and in the TRX file, which lists no test.
+The worker node was ended by a build task that called `Environment.FailFast`, not by the race:
+neither its error output nor the text of the abort reached the build's output.
+The farm's crash report of any aborted .NET process holds `0x80131506`, a `FailFast` in the code under test included,
+so only the whole text `Internal CLR error. (0x80131506)` tells the two apart.
 
 ## What to change
 
@@ -202,7 +209,7 @@ A project whose tests run in parallel and throw is the one at risk.
    It must then be kept up to date by hand.
    This is worth it only if .NET gates begin to fail without a failing test.
 3. **Rerun a test run whose test host died of `0x80131506`, as a crashed `dotnet` command is rerun.**
-   This is a fault of the gate.
+   This was a fault of the gate, and is done.
    The text of an aborted test run is not enough to go by, since a stack overflow in the code under test prints it too.
 
 Not advised:

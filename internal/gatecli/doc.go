@@ -89,6 +89,11 @@
 // The first is a run with no failing test whose output holds a resource-shortage marker and no NuGet restore error.
 // The markers are `resource temporarily unavailable`, `failed to create new OS thread` and `cannot fork`.
 // The second is a run with no failing test that exits 128 plus a crash signal's number, as a shell reports a crash.
+// So is a `vstest` run with no failing test that fails with `Internal CLR error. (0x80131506)` in its output:
+// `dotnet test` exits 1 when the runtime of its test host aborts.
+// The text of an aborted test run alone is no crash: a stack overflow in the code under test prints it too.
+// Bound: a crashed MSBuild worker node ends a run or build with exit 1 and `error MSB4166`, and nothing the node printed.
+// That does not tell the runtime's fault from one of a build task, so it is a failed run and gets no rerun.
 // A farm run copies a bounded number of a crashed runtime's crash reports into its output, and a stderr line names them.
 // The third is a run whose only stops were the memory guard's slice-pressure kills.
 // Such a run has no failing test and no failed package but those whose test binary was killed.
@@ -101,7 +106,7 @@
 // A call that failed closes with one line saying so when none of its failures judged the code.
 // `closingLine` chooses the line, which tells a runtime's crash or a full memory limit from a failing test.
 // Bound: one rerun per tier run, and a test that aborts its own runner is reported as a crash, not a failing test.
-// The shared build gets the same one rerun after such a crash, and its rerun's verdict is the build's.
+// The shared build gets the same one rerun after a crash signal, and its rerun's verdict is the build's.
 // The budget re-run of the Package time budget section is a run of its own, after the run whose verdict stands.
 //
 // A tier is one shell command that may hold these placeholders:
@@ -968,7 +973,9 @@
 // # Exit codes
 //
 // The exit code is the first failing run's own code, in plan order.
-// For a test binary the watchdog quit it is the test run's failure code, and for a runner crash 128 plus the signal.
+// For a test binary the watchdog quit it is the test run's failure code.
+// For a runner crash on a signal it is 128 plus the signal.
+// A crash in which the runtime of a test host aborted gives the command's own code, such as 1 from `dotnet test`.
 // A tier that timed out gives 1, a run that ended without a failure while the call was cancelled gives 1,
 // and a refusal gives 1 with a JSON error envelope on stdout.
 // A terminating signal gives 128 plus the signal number.
