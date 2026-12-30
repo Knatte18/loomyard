@@ -4,16 +4,10 @@
 date: 2026-12-11
 commit: 76d2af5ab
 by: bug-hunt-gate, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
-status: open
+status: acted-on
 outcome: >-
-  open; the eleven filed faults are fixed.
-  The unfiled faults in the gate, the fixer, the card check, the gate run and drift are settled, each fixed or left on purpose, as the report lists them.
-  The other unfiled ones stand.
-  In `internal/gatecli`: a wait for a draining listener with no deadline, and an output buffer with no bound.
-  In `lymnet`: an unreadable update record overwritten, a stalled update that holds every grant,
-  a binary swapped by two renames, no size cap on a received tree, a build directory a run planted,
-  state records written on the farm connection's reader goroutine,
-  cached files sent without a new digest check, and a socket with default permissions before its chmod.
+  the eleven filed faults are fixed.
+  `gate-old-faults` and `farm-old-faults` settled the unfiled ones, each fixed or left on purpose, as the report lists them.
 ```
 
 A read-only hunt for faults no test caught in the packages that run gate tiers, hold gate slots, drive cold fixers, send tier runs to a farm and run drift.
@@ -66,21 +60,11 @@ Each is narrow, documented as intended, or ranked below the eleven filed.
 A twelfth candidate, that the farm listener's accept loops claim to spawn nothing, did not hold:
 the phrase there means no child process, as in the package's other waits.
 
-### Open
-
-- `internal/gatecli/pair.go:581-595`: the wait for a replaced farm listener to drain has no deadline and holds the listener start lock; the listener's own drain bounds it while the listener runs.
-- `internal/gatecli/counters.go:171-186`: the line reader's pending buffer grows without bound on output with no newline, until the tier timeout.
-- `internal/farmserve/update.go:107-125`: an update record that fails to read is replaced by an empty one, dropping the refused builds.
-- `internal/farmserve/update.go:294-303`, `provision.go:301`: a stalled update or provision holds every grant until its connection drops.
-- `internal/farmserve/update.go:405-411`: the binary swap is two renames, so a kill between them leaves no binary at the installed path.
-- `internal/farmserve/spool.go:55`, `unpack.go:99`: a received tree has no size cap and the free-space watch starts only with the runner; the caller holds a paired token.
-- `internal/farmserve/runsession.go:141-143`: a build directory the run's own commands planted is kept and reused for later runs of the same key.
-- `internal/farmlisten/accept.go`: state record writes run on the farm connection's reader goroutine under the hub lock, so a long lock holder stalls frame reads.
-- `internal/farmlisten/uvlock.go`, `npmlock.go`: a cached wheel or tarball is sent without its digest being checked again.
-- `internal/farmlisten/socket.go`: the gate socket has default permissions between its listen and its chmod.
-
 ### Fixed
 
+- `lymnet/farmserve/update.go`: an update renamed the installed server away before it renamed the new one into place,
+  so a kill between the two left no binary to start the farm from.
+  The old binary is now copied aside, and the new one takes its path in one rename.
 - `internal/gatecli/detachfixer.go`: a fixer record that failed to read was logged and the gate ran as if no fixer were live.
   The call now ends with exit 1 and the way forward, and the gate does not run over a tree a fixer may still edit.
 - `internal/gatefixer/await.go`: a reply that failed to read returned done with an empty reply.
@@ -110,6 +94,28 @@ the phrase there means no child process, as in the package's other waits.
   Nothing a test can reach makes the kill of an own child fail, so the fault is not shown, and a bound would free the slot and the lock under a command that still runs.
 - `internal/driftengine/expect.go`, `haltfindings.go`, `copyfile.go`: the listing, findings and snapshot copies are written in place.
   Nothing durable depends on them, and the next pass writes them again.
+- `internal/gatecli/farmlistenerstart.go`: the wait for a replaced farm listener to drain has no deadline and holds the listener start lock.
+  The wait is deliberate, so that no run in flight is cut, and it says on stderr what it waits for.
+  It ends with the listener's process, and the listener ends once its last run and release install have.
+- `internal/gatecli/counters.go`: the line reader's pending buffer has no bound on output with no newline.
+  The gate keeps the whole output of a tier in memory for its log, so a bound there would save nothing,
+  and it would cut a long `go test -json` event in two.
+- `lymnet/farmserve/update.go`: an update record that fails to read is replaced by an empty one.
+  This could not be shown: with the record or its lock file unreadable, the write fails too, and the refused builds stay.
+  Only a record that is no valid JSON is replaced, and the atomic write leaves none.
+- `lymnet/farmserve/update.go`, `provision.go`: a stalled update or provision holds every grant until its connection drops.
+  The package documents that grants wait while the farm takes an update.
+  A caller that goes silent loses its connection within a minute, and its update is then given up.
+- `lymnet/farmserve/spool.go`, `unpack.go`: a received tree has no size cap, and the free-space watch starts only with the runner.
+  The sender is a paired machine whose runs may write as much, and a cap would refuse large but honest trees.
+- `lymnet/farmserve/runsession.go`: a build directory the run's own commands planted is kept for later runs of the same key.
+  A caller draws a key for each gate call, so only that call's own later runs, of the same tree, start from it.
+- `lymnet/farmlisten/accept.go`: state records are written on the farm connection's reader goroutine under the hub lock.
+  Each holder of the record's lock reads or writes one small file, so the reader waits for moments.
+- `lymnet/farmcaller/uvlock.go`, `npmlock.go`: a cached wheel or tarball is sent without its digest being checked again.
+  A file enters the cache only once its digest matched, by a rename, so only a process of the same user could change it.
+- `lymnet/farmlisten/socket.go`: the gate socket has default permissions between its listen and its chmod.
+  The listener makes the socket's directory with mode 0700, so no other user reaches the socket meanwhile.
 
 ## Places read and found sound
 

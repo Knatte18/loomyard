@@ -187,9 +187,19 @@ func (u *updater) copyFromShare(name string) (string, error) {
 		return "", fmt.Errorf("read the shared %s: %w", name, err)
 	}
 	defer source.Close()
-	target, err := os.CreateTemp(u.opts.InstallDir, netdirs.FarmUpdatePrefix+"*")
+	path, err := stageCopy(source, u.opts.InstallDir)
 	if err != nil {
 		return "", fmt.Errorf("copy the shared %s: %w", name, err)
+	}
+	return path, nil
+}
+
+// stageCopy copies what source holds into a new staged file of installDir and returns the file's path.
+// A source above the bound on an update's binary is an error.
+func stageCopy(source io.Reader, installDir string) (string, error) {
+	target, err := os.CreateTemp(installDir, netdirs.FarmUpdatePrefix+"*")
+	if err != nil {
+		return "", err
 	}
 	copied, copyErr := io.Copy(target, io.LimitReader(source, maxUpdateBytes+1))
 	err = errors.Join(copyErr, target.Close())
@@ -198,7 +208,7 @@ func (u *updater) copyFromShare(name string) (string, error) {
 	}
 	if err != nil {
 		removeStaged(target.Name())
-		return "", fmt.Errorf("copy the shared %s: %w", name, err)
+		return "", err
 	}
 	return target.Name(), nil
 }

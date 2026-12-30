@@ -61,6 +61,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/tierlint"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 const (
@@ -1188,7 +1189,7 @@ BEGIN {
 		f.requireFree(t)
 	})
 
-	t.Run("status names each held slot, the slot count and the drain", func(t *testing.T) {
+	t.Run("status names the held slots, the drain, the newest farm run's CPUs and the last hour's queue", func(t *testing.T) {
 		f.writeConfig(t, f.defaultConfig)
 		f.acquire(t, "holder one")
 		lease, err := f.pool.AcquireSlots(context.Background(), gateslot.Holder{Worktree: "/tiered/worktree", Site: "lym gate test tier1", Tier: "tier1"}, 1)
@@ -1201,13 +1202,36 @@ BEGIN {
 			t.Fatalf("TryAcquireWriteLock(drain) = (%v, %v); want the drain held", acquired, err)
 		}
 		t.Cleanup(func() { _ = drain.Release() })
+		now := time.Now()
+		ago := func(minutes int) time.Time { return now.Add(-time.Duration(minutes) * time.Minute) }
+		// Of the waits below, 10 minutes and the last 10 of 70 lie in the last hour.
+		// The other two are older or of a tier that took no slot.
+		for _, record := range []gateslot.RunRecord{
+			{Tier: 1, WaitStart: ago(200), SlotsHeld: ago(150), Start: ago(150), End: ago(149), Host: "farm-one", FarmCPUs: farmwire.CPUs{Allowed: 32, Online: 32}},
+			{Tier: 1, WaitStart: ago(120), SlotsHeld: ago(50), Start: ago(50), End: ago(40)},
+			{Tier: 1, WaitStart: ago(30), SlotsHeld: ago(20), Start: ago(20), End: ago(10), Host: "farm-one", FarmCPUs: farmwire.CPUs{Allowed: 20, Online: 32}},
+			{Tier: 1, WaitStart: ago(50), Start: ago(5), End: ago(5), Carried: true},
+		} {
+			if _, err := gateslot.WriteRunRecord(gateslot.RunLogDir(f.pool.Dir), record, nil, record.End); err != nil {
+				t.Fatal(err)
+			}
+		}
 
 		var envelope struct {
 			OK       bool `json:"ok"`
 			InHub    bool `json:"in_hub"`
 			Slots    int  `json:"slots"`
 			Draining bool `json:"draining"`
-			Held     []struct {
+			// Queued is nil when the envelope lacks it.
+			Queued *int `json:"queued_seconds_last_hour"`
+			Farm   struct {
+				NewestRun struct {
+					Host        string `json:"host"`
+					CPUsAllowed int    `json:"cpus_allowed"`
+					CPUsOnline  int    `json:"cpus_online"`
+				} `json:"newest_run"`
+			} `json:"farm"`
+			Held []struct {
 				Slot     int       `json:"slot"`
 				Worktree string    `json:"worktree"`
 				Site     string    `json:"site"`
@@ -1230,6 +1254,13 @@ BEGIN {
 		}
 		if second.Slot != 2 || second.Worktree != "/tiered/worktree" || second.Site != "lym gate test tier1" || second.Tier != "tier1" || second.Started.Before(first.Started) {
 			t.Errorf("status held[1] = %+v; want slot 2 held by the tier1 run, started no earlier than slot 1", second)
+		}
+		if run := envelope.Farm.NewestRun; run.Host != "farm-one" || run.CPUsAllowed != 20 || run.CPUsOnline != 32 {
+			t.Errorf("status farm.newest_run = %+v; want 20 of the 32 CPUs of farm-one", run)
+		}
+		// The flow's own calls waited too, for seconds, and the hour's start moves on while the status is read.
+		if queued := envelope.Queued; queued == nil || *queued <= 10*60 || *queued >= 30*60 {
+			t.Errorf("status queued_seconds_last_hour = %v; want about 20 minutes", queued)
 		}
 	})
 

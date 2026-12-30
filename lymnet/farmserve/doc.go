@@ -111,9 +111,12 @@
 // A probe that passes and prints the server's handshake version puts the binary in place.
 // The new binary takes the installed server's path, the pushed release becomes the stored one,
 // and the process restarts as the new binary with the swapped flag.
-// A server that ran a release keeps its own binary as the previous one, with that release's record.
+// It replaces the installed server in one step, so a server killed meanwhile leaves a binary to start the farm from.
+// A server that ran a release keeps a copy of its own binary as the previous one, with that release's record.
 // One that ran none keeps no previous binary, unless a start script of an earlier build started it as that binary.
-// A release that cannot be put in place or stored leaves the binaries and both releases' records as they were.
+// A release that cannot be put in place leaves the binaries and both releases' records as they were.
+// One that cannot be stored leaves the previous binary and the records so,
+// and the server's own binary at the installed path.
 // The restart keeps the pid, the namespaces and the RAM root, and the peer service then hands each hub over anew.
 // Once it has connected to a caller it removes the previous binary, unless that is an earlier release's lym.
 // A swapped start whose start probes fail puts the previous binary back and restarts as it.
@@ -396,7 +399,8 @@
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
 // So is a package version of the NuGet global packages folder, and a crate of the cargo directory source.
-// So is a held dependency: its marker, removed first, with the parts it lists.
+// Such a directory loses its name before any of its files, so a server that ends meanwhile leaves no part of it held.
+// A held dependency is one item too: its marker, removed first, with the parts it lists.
 // A clean-up or live trim keeps a listed part that was used too lately for it to take.
 // A Python package version for one CPython is one.
 // The last use of any dependency is the latest grant that named it, which touches what the cache holds of it.

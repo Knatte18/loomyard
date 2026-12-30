@@ -1,6 +1,7 @@
 // status.go implements `lym gate status`, a read-only view of the hub's gate-slot pool and farm.
 // It shows which slots are held, on which machine, by which run and tier, and since when.
-// It also shows what this worktree's runs wait for.
+// It also shows what this worktree's runs wait for and how long the hub's runs queued in the last hour.
+// For the farm it shows how many CPUs the newest ended farm run that named them was allowed.
 
 package gatecli
 
@@ -8,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -19,6 +21,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 )
+
+// newestFarmRunSpan is how far back the status looks for the newest farm run.
+const newestFarmRunSpan = 24 * time.Hour
 
 // statusCmd builds `lym gate status`.
 func statusCmd() *cobra.Command {
@@ -36,6 +41,8 @@ When the farm reports them, it adds ram_root, its RAM root, with size_mb, free_m
 When the farm machine allows disk, it adds disk_root, the disk it keeps files on, with size_mb, free_mb, the bound_mb it keeps within and the held_mb it holds now.
 A listener of more than one peer adds others, one entry per further peer with its peer, up and reason.
 A farm that takes no run of some language rows adds row_refusals, the cause of each by row, on the farm object or that peer's entry.
+The farm object's newest_run is the newest ended farm run of the past day that named its CPUs, on any peer, with its host, started, cpus_allowed and cpus_online.
+queued_seconds_last_hour adds up what the hub's ended runs waited for slots in the last hour, on this machine and on farms.
 It takes no slot and changes nothing.
 Outside every hub it answers in_hub false, since the tiers run unslotted there.`,
 		Args: cobra.NoArgs,
@@ -95,5 +102,54 @@ func runStatus(ctx context.Context, out io.Writer) int {
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate status: read the farm listener's state: %v; way forward: re-run the same command", err))
 	}
-	return output.Ok(out, gatecore.StatusInHub(limits.Slots, draining, gatecore.StatusHeld(heldFacts, machine), gatecore.StatusWaits(waitFacts, machine), farm))
+	now := time.Now()
+	runs, err := gateslot.ReadRunRecordsSince(runLogDirOf(location, true), now.Add(-newestFarmRunSpan))
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("gate status: %v; way forward: re-run the same command", err))
+	}
+	if newest := newestFarmRun(runs); newest != nil {
+		farm["newest_run"] = newest
+	}
+	status := gatecore.StatusInHub(limits.Slots, draining, gatecore.StatusHeld(heldFacts, machine), gatecore.StatusWaits(waitFacts, machine), farm)
+	status["queued_seconds_last_hour"] = int(queuedSince(runs, now.Add(-time.Hour)).Seconds())
+	return output.Ok(out, status)
+}
+
+// newestFarmRun returns the status object of the run in runs that a farm started last and named its CPUs for.
+// It returns nil when there is none.
+func newestFarmRun(runs []gateslot.RunRecord) map[string]any {
+	var newest gateslot.RunRecord
+	for _, run := range runs {
+		if run.FarmCPUs.Allowed > 0 && run.Start.After(newest.Start) {
+			newest = run
+		}
+	}
+	if newest.Start.IsZero() {
+		return nil
+	}
+	return map[string]any{
+		"host": newest.Host, "started": newest.Start.Format(time.RFC3339),
+		"cpus_allowed": newest.FarmCPUs.Allowed, "cpus_online": newest.FarmCPUs.Online,
+	}
+}
+
+// queuedSince returns how long runs waited for their gate slots after since, added up over the runs.
+// A carried tier takes no slot, so it counts for nothing.
+func queuedSince(runs []gateslot.RunRecord, since time.Time) time.Duration {
+	var queued time.Duration
+	for _, run := range runs {
+		if run.Carried || run.WaitStart.IsZero() {
+			continue
+		}
+		held := run.SlotsHeld
+		if held.IsZero() {
+			held = run.Start
+		}
+		from := run.WaitStart
+		if from.Before(since) {
+			from = since
+		}
+		queued += max(0, held.Sub(from))
+	}
+	return queued
 }

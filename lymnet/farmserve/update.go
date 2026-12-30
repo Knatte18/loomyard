@@ -461,13 +461,16 @@ func (u *updater) connected() {
 }
 
 // swap puts p's binary at the installed server's path and makes p's release the stored one, once the probe passes.
-// It keeps the server's own binary as the previous one, with the record of the release the farm ran.
-// It does not rename a server that runs as the previous binary already.
+// It keeps a copy of the server's own binary as the previous one, with the record of the release the farm ran.
+// A server that runs as the previous binary already is not copied.
+// An installed server stays at its path until p's binary replaces it, so that path is never empty.
 // A farm that ran no release keeps neither, except a previous binary the server runs as.
 // It returns the binary to restart as, or else why the farm refused the update, with the way forward.
 // A failed probe's refusal is recorded for good.
 // A release below the stored one's serial is refused too, and not recorded.
-// A failed rename or store is not recorded either, and leaves the binaries and both releases' records as they were.
+// A failed rename or store is not recorded either.
+// A failed rename leaves the binaries and both releases' records as they were.
+// A failed store leaves the previous binary and the records so, and the server's own binary at the installed path.
 // Then retryAt is when the caller's connection is to close for a retry.
 // A server that ends during the probe returns neither.
 func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.Time) {
@@ -523,30 +526,34 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.
 			return retry("keep the record of the release it runs", err)
 		}
 	}
-	restoreOwn := func() {
-		if !keepsOwn {
-			return
-		}
-		if err := os.Rename(previous, own); err != nil {
-			netlog.Warn("farmserve: the server's own binary stays as the previous one", "path", previous, "err", err)
+	dropOwnCopy := func() {
+		if keepsOwn {
+			removeStaged(previous)
 		}
 	}
 	if keepsOwn {
-		if err := os.Rename(own, previous); err != nil {
+		if err := copyBinary(own, previous); err != nil {
 			restoreRecords()
 			return retry("keep its own binary as the previous one", err)
 		}
 	}
 	if err := os.Rename(p.path, installed); err != nil {
-		restoreOwn()
+		dropOwnCopy()
 		restoreRecords()
 		return retry("put lym build "+shortBuild(p.build)+" in place", err)
 	}
 	if err := u.releases.store(p.release, runsRelease || !keepsOwn); err != nil {
-		if backErr := os.Rename(installed, p.path); backErr != nil {
+		var backErr error
+		if keepsOwn {
+			// Moving the copy needs no free space, which the failed store may have lacked.
+			// The copy may be the only one left of the server's binary, so it stays when it cannot be moved.
+			backErr = os.Rename(previous, installed)
+		} else {
+			backErr = copyBinary(own, installed)
+		}
+		if backErr != nil {
 			netlog.Warn("farmserve: the update's binary stays in the installed server's place", "path", installed, "err", backErr)
 		}
-		restoreOwn()
 		restoreRecords()
 		return retry("store the release of lym build "+shortBuild(p.build), err)
 	}
@@ -554,6 +561,28 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.
 	p.release.discard()
 	netlog.Info("farmserve: put an update in place", "build", p.build, "previous", previous)
 	return installed, "", time.Time{}
+}
+
+// copyBinary makes the file at target a copy of the binary at source, which its owner may run.
+// Target never holds part of the copy, and its directory is the install directory.
+func copyBinary(source, target string) error {
+	file, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	staged, err := stageCopy(file, filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	err = os.Chmod(staged, 0o700)
+	if err == nil {
+		err = os.Rename(staged, target)
+	}
+	if err != nil {
+		removeStaged(staged)
+	}
+	return err
 }
 
 // probe runs the binary at path in its probe mode with the server's own flags.

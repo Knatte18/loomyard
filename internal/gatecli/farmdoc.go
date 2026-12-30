@@ -52,6 +52,10 @@
 // With more than one peer, `others` holds one entry per further peer, with its `peer`, `up` and `reason`.
 // `row_refusals` says by language row why a farm takes no run of that row, on the object or a further peer's entry.
 // The top-level fields describe the first peer, and `farms` lists every connected farm.
+// `newest_run` is the exception:
+// it is the newest farm run of the past day that has ended and named its CPUs, on any peer.
+// It stands there whether or not a farm is up.
+// It has its `host`, `started`, `cpus_allowed` and `cpus_online`, and is absent when there was no such run.
 //
 // A tier of any counter kind may go to the farm.
 // Its run takes no `--copies` and no `-overlay` flag, and the tier does not set `gate.tiers.<tier>.memory_mb`.

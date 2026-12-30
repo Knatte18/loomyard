@@ -68,7 +68,7 @@ Every fault the other hunts filed is fixed, but for one remnant in `bug-hunt-fab
 what is left of those was found and not filed.
 
 - [bug-hunt-gate](bug-hunt-gate.md) — the gate, gate slot, cold fixer, farm and drift packages.
-  Outcome: open; about twenty unfiled faults stand, such as records removed or rewritten outside their lock and a farm update that a kill can leave with no binary.
+  Outcome: every filed fault is fixed; `gate-old-faults` and `farm-old-faults` settled the unfiled ones, each fixed or left for a reason the report gives.
 - [bug-hunt-fabric](bug-hunt-fabric.md) — the fabric, board, push and hub reconcile packages.
   Outcome: open; a raddle store write that fails after the board is saved still returns an error; the unfiled faults are settled, each fixed, gone or left for a reason the report gives.
 - [bug-hunt-runs](bug-hunt-runs.md) — the run engine's packages.
@@ -78,7 +78,7 @@ what is left of those was found and not filed.
 - [guards](bug-hunt-2026-12/guards.md) — rules and guards an agent passes by accident in ordinary work, and private content that can leave the machine.
   Outcome: every filed fault and every unfiled one shown is fixed; some rare shell spellings the report names still pass.
 - [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together.
-  Outcome: open; one of the three weaknesses shown but not filed stands: a stopped trim on the farm can leave a crate's checksum file without its sources.
+  Outcome: every weakness shown is fixed; the suspicions the report lists were never shown.
 - [waits](bug-hunt-2026-12/waits.md) — where lym can wait or try again for ever.
   Outcome: open; unfiled places stand, such as a farm listener that stops serving after one failed accept and child processes run with no deadline.
 - [hidden-failures](bug-hunt-2026-12/hidden-failures.md) — places where something went wrong or never ran and lym reports success, nothing or a wrong cause.
@@ -200,7 +200,7 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 ## hindsight — audits of a stretch of time in the hub
 
 - [hindsight-20261229-062100](hindsight/hindsight-20261229-062100/report.md) — a night of fault fixes, from 2026-12-28 21:00 to 2026-12-29 06:21 UTC, with six proposals.
-  Outcome: proposals 1, 2, 5 and 6 are built (`triage-waits-and-drafts`); proposal 3 is dropped, and proposal 4 is left to `farm-old-faults`.
+  Outcome: proposals 1, 2, 5 and 6 are built (`triage-waits-and-drafts`), and so is proposal 4 (`farm-old-faults`); proposal 3 is dropped.
 
 ## loom — planning and agent instructions
 

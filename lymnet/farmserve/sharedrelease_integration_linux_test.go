@@ -6,11 +6,14 @@ package farmserve
 import (
 	"bytes"
 	"crypto/ed25519"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
@@ -43,17 +46,27 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 		wantStored uint64
 		// wantUnfit says the release is left alone, with its lym put right, until the share is written anew.
 		wantUnfit bool
+		// wantPutBack says the server takes the release, cannot store it and has its own binary back in place.
+		wantPutBack bool
 	}{
 		{"ANewerReleaseIsProbedAndPutInPlace", func(t *testing.T, _ *updater, share, script string) {
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
-		}, true, sharedSerial, false},
+		}, true, sharedSerial, false, false},
+		{"AReleaseThatCannotBeStoredLeavesTheServersOwnBinary", func(t *testing.T, u *updater, share, script string) {
+			// The probe removes the record of the trusted key, without which no release is stored.
+			content, err := os.ReadFile(script)
+			mustDo(t, err)
+			content = append(content, "\n/bin/rm '"+u.opts.PolicyFile+"'\n"...)
+			mustDo(t, os.WriteFile(script, content, 0o700))
+			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
+		}, true, 0, false, true},
 		{"AReleaseOfAnotherKeyIsNotTaken", func(t *testing.T, _ *updater, share, script string) {
 			shareOnMachine(t, share, netkit.Signer(2), sharedSerial, script)
-		}, false, 0, false},
+		}, false, 0, false, false},
 		{"AReleaseNotAboveTheStoredOneIsNotTaken", func(t *testing.T, u *updater, share, script string) {
 			netkit.HoldOnFarm(t, u.opts.InstallDir, script, sharedSerial+1)
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
-		}, false, sharedSerial + 1, false},
+		}, false, sharedSerial + 1, false, false},
 		{"ARefusedBuildIsNotTakenAgain", func(t *testing.T, u *updater, share, script string) {
 			build, err := lymrelease.FileSHA256(script)
 			mustDo(t, err)
@@ -61,11 +74,11 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 				record.refuseRelease(build, sharedSerial, "its probe failed")
 			})
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
-		}, false, 0, false},
+		}, false, 0, false, false},
 		{"ALymThatDoesNotMatchItsManifestIsNotTaken", func(t *testing.T, _ *updater, share, script string) {
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
 			mustDo(t, os.WriteFile(filepath.Join(share, netdirs.ReleaseShareLymName), []byte("another lym"), 0o755))
-		}, false, 0, true},
+		}, false, 0, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,8 +86,9 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 			installDir, share := t.TempDir(), t.TempDir()
 			u := updaterIn(t, installDir)
 			u.opts.ReleaseShare = share
-			u.opts.RunnerBinary = filepath.Join(installDir, "own-lymfarm")
-			mustDo(t, os.WriteFile(u.opts.RunnerBinary, []byte("own lym"), 0o700))
+			installed := filepath.Join(installDir, netdirs.FarmServerName)
+			u.opts.RunnerBinary = installed
+			mustDo(t, os.WriteFile(installed, []byte("own lym"), 0o700))
 			ownID, err := lymrelease.FileSHA256(u.opts.RunnerBinary)
 			mustDo(t, err)
 			u.opts.BuildID = ownID
@@ -83,15 +97,29 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 			u.restart = func(binary string) { restarted <- binary }
 			script := farmkit.ScriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))
 			tt.arrange(t, u, share, script)
+			installedChanges, err := filewatch.Watch(installDir, netdirs.FarmServerName)
+			mustDo(t, err)
+			t.Cleanup(func() { _ = installedChanges.Close() })
 
 			if taken := u.takeShared(); taken != tt.wantTaken {
 				t.Fatalf("takeShared() = %v; want %v", taken, tt.wantTaken)
 			}
 
-			if tt.wantTaken {
-				installed := filepath.Join(installDir, netdirs.FarmServerName)
+			if tt.wantPutBack {
+				u.goroutines.Wait()
+				if got, err := os.ReadFile(installed); err != nil || string(got) != "own lym" {
+					t.Errorf("installed server = %q, %v; want the server's own binary back", got, err)
+				}
+				if _, err := os.Stat(filepath.Join(installDir, netdirs.FarmPreviousServerName)); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("stat of the previous binary = %v; want none, as before the update", err)
+				}
+			} else if tt.wantTaken {
 				if got := farmkit.OutcomeOf(t, restarted); got != installed {
 					t.Errorf("restart(%q); want %q", got, installed)
+				}
+				// A server killed at any moment must leave a binary to start the farm from.
+				if event := farmkit.OutcomeOf(t, installedChanges.Events()); event.Op != "create" {
+					t.Errorf("first change at the installed server's path = %q; want the new binary put over the old one, a create", event.Op)
 				}
 				want, err := os.ReadFile(script)
 				mustDo(t, err)

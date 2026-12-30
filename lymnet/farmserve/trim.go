@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/lymnet/netdirs"
@@ -461,10 +462,8 @@ func removeItem(item cacheItem) error {
 		return os.Truncate(item.path, 0)
 	case itemTreeStore:
 		return os.RemoveAll(item.path)
-	case itemKeptBuild:
-		return removeKeptBuild(item.path)
-	case itemModuleDir:
-		return removeTree(item.path)
+	case itemKeptBuild, itemModuleDir:
+		return removeNameFirst(item.path)
 	case itemHeldParts:
 		// The marker goes first, and the parts stay while it does, so no run reads the dependency as held with its parts gone.
 		if err := os.Remove(item.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -483,6 +482,29 @@ func removeItem(item cacheItem) error {
 		return err
 	}
 	return os.Remove(item.path)
+}
+
+// goneMark opens the name of a directory a trim is removing.
+// No build key, crate, module or package version opens with a dot, so no run finds a directory of that name.
+const goneMark = ".gone-"
+
+// removeNameFirst removes the directory at path, its read-only directories included.
+// The directory loses its name before any of its files, so a removal stopped midway leaves no part under path.
+// What such a removal left is a directory a later call may be given.
+func removeNameFirst(path string) error {
+	parent, base := filepath.Split(path)
+	if strings.HasPrefix(base, goneMark) {
+		return removeTree(path)
+	}
+	gone := filepath.Join(parent, goneMark+base)
+	// A directory left there by a stopped removal would refuse the rename.
+	if err := removeTree(gone); err != nil {
+		return err
+	}
+	if err := os.Rename(path, gone); err != nil {
+		return err
+	}
+	return removeTree(gone)
 }
 
 // runningBinaries returns the executables of the live processes the server can see.

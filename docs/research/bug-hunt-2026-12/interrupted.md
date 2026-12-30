@@ -4,12 +4,11 @@
 date: 2026-12-28
 commit: fb6988314
 by: weak-interrupted-midway, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
-status: open
+status: acted-on
 outcome: >-
-  open; the fifteen filed weaknesses are fixed.
-  Of the three shown but not filed, `fabric-old-faults` fixed the advice after a stopped clone,
-  and `sessions-old-faults` fixed the orch's account move.
-  One stands: a stopped trim on the farm can leave a crate's checksum file without its sources.
+  the fifteen filed weaknesses are fixed, and so are the three shown but not filed:
+  the advice after a stopped clone (`fabric-old-faults`), the orch's account move (`sessions-old-faults`)
+  and the crate a stopped trim on the farm left without its sources (`farm-old-faults`).
 ```
 
 A stop between two steps can still lose work, let unchecked work go on, or leave a run or a hub standing.
@@ -73,6 +72,7 @@ with the cause, the test, its failing output and an advised fix.
   `missingDependencies` in `lymnet/farmserve/language.go` then reads the crate as held, and later runs build against it.
   `removeItem` in `lymnet/farmserve/trim.go` removes such a directory in place, with no rename or marker first.
   The test removed the sources itself; which files go first in a real stop depends on the file system.
+  Fixed (`farm-old-faults`): the crate's directory now loses its name before any of its files, and so does any other extracted dependency.
 
 ## Suspicions that could not be shown
 

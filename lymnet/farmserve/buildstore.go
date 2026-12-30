@@ -63,16 +63,6 @@ func (s *buildStore) layOut(key, dir string) (bool, error) {
 	return true, nil
 }
 
-// removeKeptBuild removes the kept build at dir, which loses its name before any of its files.
-func removeKeptBuild(dir string) error {
-	// No build key opens with a dot.
-	gone := filepath.Join(filepath.Dir(dir), ".gone-"+filepath.Base(dir))
-	if err := os.Rename(dir, gone); err != nil {
-		return err
-	}
-	return os.RemoveAll(gone)
-}
-
 // keep moves built, a whole copy of a run's tree as its build left it, into the store under key.
 // A key the store keeps already keeps its first build, and built stays where it is.
 // A failure is only logged, and a later run of key then builds again.

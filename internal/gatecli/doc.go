@@ -580,6 +580,8 @@
 // `held` has one entry per held slot, oldest first, each with its `host`, which is this machine's name.
 // `waits` has one entry per live wait record of the worktree, each with its `host`:
 // the farm's machine for a run queued on the farm, else this machine's name.
+// `queued_seconds_last_hour` adds up how long the hub's ended runs waited for slots in the last hour.
+// It counts the waits on this machine and on farms.
 // Outside every hub it answers `in_hub: false` and nothing held.
 //
 // # Inheritance

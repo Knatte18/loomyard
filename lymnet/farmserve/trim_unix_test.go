@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/lymnet/farmlang"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/internal/filelock"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/farmstart"
@@ -39,6 +41,18 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	if err := os.Chmod(moduleDir, 0o555); err != nil {
 		t.Fatal(err)
 	}
+	// A crate's checksum file says that the farm holds the crate whole.
+	crate := filepath.Join(dir, filepath.FromSlash(cargoLockDir), "serde-1.0.0")
+	writeAged(t, filepath.Join(crate, "src", "lib.rs"), 100<<10, at(1))
+	writeAged(t, filepath.Join(crate, farmlang.CrateChecksumName), 2, at(1))
+	mustDo(t, os.Chtimes(crate, at(1), at(1)))
+	// An earlier trim of the crate that was stopped midway left this part of it.
+	stopped := filepath.Join(filepath.Dir(crate), ".gone-serde-1.0.0")
+	writeAged(t, filepath.Join(stopped, "src", "lib.rs"), 100<<10, at(2))
+	mustDo(t, os.Chtimes(stopped, at(2), at(2)))
+	crateFiles, err := filewatch.Watch(crate, "src", farmlang.CrateChecksumName)
+	mustDo(t, err)
+	t.Cleanup(func() { _ = crateFiles.Close() })
 	writeAged(t, cacheFile, 100<<10, at(2))
 	const wheelName = "cffi-2.0.0-py3-none-any.whl"
 	wheelFile := filepath.Join(dir, uvLockDir, "wheels", wheelName)
@@ -74,10 +88,18 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 		}
 	}
 
-	for _, gone := range []string{moduleDir, cacheFile, wheelMarker, wheelFile, prebuiltFile, keptBuild, dataFile} {
+	for _, gone := range []string{moduleDir, crate, stopped, cacheFile, wheelMarker, wheelFile, prebuiltFile, keptBuild, dataFile} {
 		if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("stat of %s after the trim = %v; want it removed", gone, err)
 		}
+	}
+	// A trim that stops midway must not leave part of the crate under the name a run finds it by.
+	select {
+	case event := <-crateFiles.Events():
+		t.Errorf("the trim's first change to the crate = %+v; want the crate's directory to lose its name before any entry goes", event)
+	case <-crateFiles.Removed():
+	case <-time.After(time.Minute):
+		t.Error("the trim changed nothing of the crate within a minute")
 	}
 	if info, err := os.Stat(logFile); err != nil || info.Size() != 0 {
 		t.Errorf("stat of the log after the trim = %v, %v; want it present and empty", info, err)
