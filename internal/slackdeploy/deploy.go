@@ -101,7 +101,7 @@ func releaseDeploy(prime *lymcwd.Location, commit string) (slackengine.DeployAct
 }
 
 // deployResult words how the action slug of the hub whose prime is prime ended.
-// It is empty while the action is released or runs.
+// It is empty while the action is released or its run is not settled.
 func deployResult(prime *lymcwd.Location, slug string) (string, error) {
 	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(prime.HubPath))
 	if err != nil {
@@ -116,7 +116,11 @@ func deployResult(prime *lymcwd.Location, slug string) (string, error) {
 	}
 	switch *tasks[i].Status {
 	case boardengine.StatusDone:
-		return "is done at the commit " + tasks[i].ActionCommit, nil
+		result := "is done at the commit " + tasks[i].ActionCommit
+		if tasks[i].ActionFailure != "" {
+			result += ": " + tasks[i].ActionFailure
+		}
+		return result, nil
 	case boardengine.StatusFailed:
 		return "failed: " + tasks[i].ActionFailure, nil
 	case boardengine.StatusDraft:

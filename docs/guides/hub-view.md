@@ -200,7 +200,7 @@ The state is the first of these that fits:
 
 | State | Entry |
 |---|---|
-| `done` | a done one |
+| `done` | a done one, or an action whose script succeeded, also while it still holds what waits on it until the dobby runs the new lym |
 | the run's state, such as `running` or `halted` | a task a run holds, or an action whose script runs |
 | `parked` | a parked one, with the park reason on hover |
 | the stored status, such as `draft` or `failed` | one with any other status |
@@ -208,9 +208,12 @@ The state is the first of these that fits:
 | `waiting` | one that waits on another |
 | `ready` | every other one |
 
-Filters by state and type narrow the table; done entries show only under `done` or `all`.
+Filters by state and type narrow the table; done entries show only under `done` or `all`,
+except a done action with a failure, which also shows when no state is picked.
 A click on a row opens the entry's detail, with its brief, body, facts and links to its documents,
 and for a project with a goal, the goal, its checks and its budget.
+An action's detail also says how the last run of its script ended:
+the commit it ran at, when it succeeded or settled, whether what waits on it is still held, and what failed.
 
 #### Board writes
 

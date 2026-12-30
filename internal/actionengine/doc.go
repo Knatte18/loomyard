@@ -27,7 +27,9 @@
 //     One whose runner still lives waits for the runner's end.
 //   - A run started on another machine settles as failed, since its record is not here.
 //   - The success of a script that replaces lym waits until this process runs the installed binary.
+//     The board shows the action as done meanwhile, and what waits on the action stays held.
 //     It waits no longer than half an hour, and not at all where this process cannot move to that binary by itself.
+//     A move that failed or did not come in that time settles the action as done with that failure on it.
 //
 // Nothing here starts a failed run again.
 // An action goes back among the released ones only when its script never started.

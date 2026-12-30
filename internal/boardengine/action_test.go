@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -415,6 +416,16 @@ func actionRunRows() []actionRow {
 		{name: "an open wait holds the start", seed: []string{publishEntry("null", `,"depends_on":["t"]`), taskEntry("t", "null", "")}, write: start, script: "publish"},
 		{name: "a park holds the start", seed: []string{publishEntry("null", `,"parked":"later"`)}, write: start, script: "publish"},
 		{name: "a running action holds the start", seed: []string{publishEntry("null", ""), otherActionEntry(`"running"`, "")}, write: start, script: "publish"},
+		{name: "a script whose success is recorded still holds the next start", seed: []string{actionEntry(`"running"`, stamped+running), otherActionEntry("null", stamped)},
+			write: func(b *boardengine.Board) error {
+				if recorded, err := b.RecordActionSuccess("a", "r1", "c1"); err != nil || !recorded {
+					return fmt.Errorf("RecordActionSuccess = %t, %w; want it recorded", recorded, err)
+				}
+				if started, written, err := b.StartNextAction("r2", "m"); err != nil || written {
+					return fmt.Errorf("StartNextAction started %q, %w; want no start", started.Slug, err)
+				}
+				return nil
+			}, status: "running", stamp: "deploy", script: "deploy", run: "r1", commit: "c1"},
 		{name: "a run settles done with its commit", seed: []string{actionEntry(`"running"`, stamped+running)},
 			write: settle("r1", boardengine.ActionOutcome{Status: "done", Commit: "c1"}), status: "done", stamp: "deploy", script: "deploy", run: "r1", commit: "c1"},
 		{name: "a run settles failed with its reason", seed: []string{actionEntry(`"running"`, stamped+running)},
@@ -433,6 +444,8 @@ func actionRunRows() []actionRow {
 // checkActionRender requires a released action in the Actions section of README.md and of the page's data,
 // and a parked draft one whose title leads with both marks.
 // It also requires the layers of the action and of the tasks that wait on it or are held by it.
+// Then it requires an action whose script has succeeded to show as done while the task after it still waits.
+// Last, it requires an action settled as done with a failure to keep its row.
 func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	b, boardPath := newActionBoard(t, "",
 		actionEntry(`"draft"`, `,"depends_on":["first"],"holds":["held"]`), taskEntry("first", "null", `,"handle":"T1"`),
@@ -469,5 +482,40 @@ func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	}
 	if layers["first"] != "Ready" || layers["a"] != "Action" || layers["next"] != "B" || layers["held"] != "Ready" {
 		t.Errorf("layers = %v; want first and held Ready, a Action, next B", layers)
+	}
+
+	b, boardPath = newActionBoard(t, "", actionEntry(`"running"`, `,"action_run":"r1","action_machine":"m"`), taskEntry("next", "null", `,"handle":"T2","depends_on":["a"]`))
+	if _, err := b.RecordActionSuccess("a", "r1", "c1"); err != nil {
+		t.Fatalf("RecordActionSuccess error = %v; want nil", err)
+	}
+	if readme, err = os.ReadFile(filepath.Join(boardPath, "Home.md")); err != nil {
+		t.Fatal(err)
+	}
+	if want := "| T2 | done<br>commit c1 · succeeded "; !strings.Contains(string(readme), want) {
+		t.Errorf("Home.md lacks %q:\n%s", want, readme)
+	}
+	if listed, err = b.ListTasksBrief(nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range listed {
+		if entry.Slug == "a" && (entry.Status == nil || *entry.Status != "done") {
+			t.Errorf("listed status of the succeeded action = %v; want done", entry.Status)
+		}
+		if entry.Slug == "next" && !slices.Equal(entry.Pending, []string{"a"}) {
+			t.Errorf("the task after the succeeded action waits on %v; want [a]", entry.Pending)
+		}
+	}
+	outcome := boardengine.ActionOutcome{Status: boardengine.StatusDone, Commit: "c1", Failure: "the dobby did not move"}
+	if _, err := b.SettleAction("a", "r1", outcome); err != nil {
+		t.Fatalf("SettleAction error = %v; want nil", err)
+	}
+	if readme, err = os.ReadFile(filepath.Join(boardPath, "Home.md")); err != nil {
+		t.Fatal(err)
+	}
+	// The empty cell ahead of the status says that nothing waits on the done action.
+	for _, want := range []string{"|  | done<br>commit c1 · settled ", outcome.Failure} {
+		if !strings.Contains(string(readme), want) {
+			t.Errorf("Home.md lacks %q:\n%s", want, readme)
+		}
 	}
 }

@@ -31,7 +31,8 @@
 // A written record opens as a page of its own, rendered from its markdown with no raw HTML let through.
 //
 // The Board layout's board panel is one table of the page hub's open projects and their entries.
-// Every entry is one line with the same columns, filtered by state and type, and done entries show only when asked for.
+// Every entry is one line with the same columns, filtered by state and type.
+// A done entry shows only when asked for, unless it is an action with a failure.
 // The filters, the folded projects and the expanded entries are part of the page's query, so a refresh keeps them.
 // A design file, decision record or dossier report in the board's view opens as its own page, rendered from markdown.
 //

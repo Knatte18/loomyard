@@ -846,9 +846,9 @@ func (c *battenCLI) overviewCmd() *cobra.Command {
 It draws the window of the prime or the beam it runs in.
 First comes the worktree's dobby: whether it is alive, its ` + maxRunsName() + `, each
 run it drives with its state, stage, time in the stage and last pass, and each
-released task it has not started with what the task waits on; a run that asks
-for a landing notice shows ` + dobbyLandNotice + `. A run at the implementer
-row lists its batches under it: how many are done and left with the tokens
+released task it has not started with what the task waits on, a task it is
+starting showing as starting until its run is listed; a run that asks for a
+landing notice shows ` + dobbyLandNotice + `. A run at the implementer row lists its batches under it: how many are done and left with the tokens
 they used, then each batch with its state, its time, its card count, its
 tokens and its cards, and under it each agent that worked on it with its
 state, time and tokens. Tokens show as fresh tokens and cache reads, read from

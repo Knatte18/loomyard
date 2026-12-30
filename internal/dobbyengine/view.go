@@ -13,7 +13,7 @@ import (
 )
 
 // View is one reading of a dobby: whether it is alive, its beam.max_runs and, when read, beam.hub_max_runs.
-// It also lists the runs it drives and the released tasks it has not started.
+// It also lists the runs it drives and the released tasks with no run listed yet, those being started included.
 type View struct {
 	// RunsFrom names where Runs were listed, RunsFromSaved or RunsFromBuilt; empty when the builder did not say.
 	RunsFrom string `json:"runs_from,omitempty"`
@@ -28,7 +28,8 @@ type View struct {
 	HubMaxRuns *int `json:"hub_max_runs,omitempty"`
 	// Runs are the runs the dobby drives that are neither done nor cancelled, by slug.
 	Runs []ViewRun `json:"runs"`
-	// Waiting are the released tasks not yet started, in the order of the tasks the view is built from.
+	// Waiting are the released tasks with no run listed yet, in the order of the tasks the view is built from.
+	// Those being started are among them.
 	Waiting []WaitingTask `json:"waiting"`
 	// CatchUp is the catch-up from origin the dobby waits on, nil when it waits on none.
 	CatchUp *CatchUpWait `json:"catch_up,omitempty"`
@@ -67,9 +68,11 @@ type ViewRun struct {
 	CodeTipMachine string `json:"code_tip_machine,omitempty"`
 }
 
-// WaitingTask is one released task a dobby has not started, with everything that holds it back.
+// WaitingTask is one released task with no run yet, with everything that holds it back.
 type WaitingTask struct {
 	Slug string `json:"slug"`
+	// Starting reports whether the dobby is starting the task; every other field but Slug is then empty.
+	Starting bool `json:"starting,omitempty"`
 	// Dependencies are its dependencies that are not met.
 	// Each is a slug of this board, or `<hub shortname>:<slug>` for another hub's entry.
 	Dependencies []string `json:"dependencies,omitempty"`
@@ -110,7 +113,7 @@ type WaitingTask struct {
 
 // Ready reports whether nothing holds the task back, so the dobby starts it on its next tick.
 func (w WaitingTask) Ready() bool {
-	return (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.BudgetReached == "" && len(w.OperatorSteps) == 0 && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold && w.AccountWait == nil
+	return !w.Starting && (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.BudgetReached == "" && len(w.OperatorSteps) == 0 && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold && w.AccountWait == nil
 }
 
 // Where a View's runs were listed.
@@ -147,6 +150,7 @@ type ViewInput struct {
 // BuildView returns the View of the dobby in.
 // A done run takes a slot only while its driver lock is held, and a cancelled one takes none, its pair kept or not.
 // A task waits while it is released to the worktree and not started.
+// A task a live dobby is starting is listed among them until its run is, and counts under every cap as that run will.
 // The slots of beam.max_runs go to the waiting tasks in the order the dobby starts them.
 // With a Hub, beam.hub_max_runs holds back the tasks past the slots the hub's other dobbies and this one leave free.
 // With HubUnread, every task that would take a slot is held back.
@@ -171,33 +175,21 @@ func BuildView(in ViewInput) View {
 	}
 	runs := slices.DeleteFunc(listed, drivenNoFurther)
 	for _, run := range runs {
-		rs := in.Record.Runs[run.Slug]
-		viewRun := ViewRun{
-			Slug: run.Slug, State: run.State, Producer: run.Producer,
-			PassInFlight: run.DriverLockHeld, LastPassExit: rs.LastPassExit,
-			FullPassOwed: rs.FullPassOwed, OwnedElsewhere: rs.OwnedElsewhere,
-			FailingPassError: rs.FailingPassError, FailingPassCount: rs.FailingPassCount,
-			LandNotice: in.Record.LandNotices[run.Slug].Requested,
-		}
-		switch run.Verdict.Reason {
-		case runfsm.ReasonPushOwed:
-			viewRun.PushOwed, viewRun.PushOwedError = true, run.Verdict.PushOwedError
-		case runfsm.ReasonCodeTip:
-			viewRun.CodeTipOwed, viewRun.CodeTipMachine = run.Verdict.CodeTip, run.Verdict.CodeTipMachine
-		}
-		view.Runs = append(view.Runs, viewRun)
+		view.Runs = append(view.Runs, viewRunOf(run, in.Record))
 	}
 
+	starting := startingTasks(in)
+	startingSlots, startingAhead := startingLoad(in, starting)
 	// The driver locks the run views carry stand in for the dobby's own passes in flight, which no reader outside it sees.
 	// Such a reader cannot tell the dobby's own pass from a hand-run driver, so the count is the closest a held lock gives.
-	taken := slotsTaken(in.Runs, in.Record, func(string) bool { return false })
+	taken := slotsTaken(in.Runs, in.Record, func(string) bool { return false }) + startingSlots
 	slots := in.Config.MaxRuns - taken
 	hubSlots := 0
 	if in.Hub != nil {
 		view.HubMaxRuns = new(in.Hub.MaxRuns)
 		hubSlots = in.Hub.MaxRuns - in.Hub.OtherRuns - taken
 	}
-	ahead := 0
+	ahead := startingAhead
 	for _, run := range in.Runs {
 		if countsAhead(run, in.Record) {
 			ahead++
@@ -205,6 +197,10 @@ func BuildView(in ViewInput) View {
 	}
 	front, frontOpen := openFront(in.Tasks, in.Project)
 	for _, task := range in.Tasks {
+		if starting[task.Slug] {
+			view.Waiting = append(view.Waiting, WaitingTask{Slug: task.Slug, Starting: true})
+			continue
+		}
 		if !released(task, in.Worktree) {
 			continue
 		}
@@ -244,4 +240,56 @@ func BuildView(in ViewInput) View {
 		view.Waiting = append(view.Waiting, waiting)
 	}
 	return view
+}
+
+// viewRunOf returns the listed run as a view shows it, with what record says of it.
+func viewRunOf(run RunView, record State) ViewRun {
+	rs := record.Runs[run.Slug]
+	viewRun := ViewRun{
+		Slug: run.Slug, State: run.State, Producer: run.Producer,
+		PassInFlight: run.DriverLockHeld, LastPassExit: rs.LastPassExit,
+		FullPassOwed: rs.FullPassOwed, OwnedElsewhere: rs.OwnedElsewhere,
+		FailingPassError: rs.FailingPassError, FailingPassCount: rs.FailingPassCount,
+		LandNotice: record.LandNotices[run.Slug].Requested,
+	}
+	switch run.Verdict.Reason {
+	case runfsm.ReasonPushOwed:
+		viewRun.PushOwed, viewRun.PushOwedError = true, run.Verdict.PushOwedError
+	case runfsm.ReasonCodeTip:
+		viewRun.CodeTipOwed, viewRun.CodeTipMachine = run.Verdict.CodeTip, run.Verdict.CodeTipMachine
+	}
+	return viewRun
+}
+
+// startingTasks returns the slugs of the tasks the live dobby of in is starting and that have no run in progress yet.
+// It is empty for a dobby that is not alive, whose record may still name the starts it died in.
+func startingTasks(in ViewInput) map[string]bool {
+	starting := map[string]bool{}
+	if !in.Alive {
+		return starting
+	}
+	for slug, start := range in.Record.Starts {
+		started := slices.ContainsFunc(in.Runs, func(run RunView) bool { return run.Slug == slug && !drivenNoFurther(run) })
+		if start.Starting && !started {
+			starting[slug] = true
+		}
+	}
+	return starting
+}
+
+// startingLoad returns how many slots the tasks of in named in starting take, and how many of them start ahead.
+// A task with a listed run of an earlier start is left out, since that run is judged for its slot by itself.
+func startingLoad(in ViewInput, starting map[string]bool) (slots, ahead int) {
+	for _, task := range in.Tasks {
+		if !starting[task.Slug] || slices.ContainsFunc(in.Runs, func(run RunView) bool { return run.Slug == task.Slug }) {
+			continue
+		}
+		if !task.Review {
+			slots++
+		}
+		if startsAhead(task) {
+			ahead++
+		}
+	}
+	return slots, ahead
 }

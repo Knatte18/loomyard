@@ -26,6 +26,8 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 	self := proc.SelfRecord()
 	live := fmt.Sprintf(`"runner":{"pid":%d,"start_time":%q}`, self.PID, self.StartTime)
 	dead := fmt.Sprintf(`"runner":{"pid":%d,"start_time":"another start"}`, self.PID)
+	const notMoved = "the script succeeded, but the dobby did not start itself again on the new lym; way forward: run `lym beam stop`, then `lym beam start` in the prime"
+	const late = "the script succeeded, but the dobby had not started itself again on the new lym 30 minutes later, for example with a pass still in flight; way forward: run `lym beam stop`, then `lym beam start` in the prime"
 	tests := []struct {
 		name string
 		// record is the run's record, empty for none; HUB stands for the hub's directory.
@@ -36,7 +38,11 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 		// replacesLym marks a script that installed a binary the keeper's process does not run.
 		// blind leaves that process no way to move to it, and reexecFailed says that it tried in vain.
 		replacesLym, blind, reexecFailed bool
-		status, commit, reason           string
+		// scriptDropped takes the script out of the config after the first look.
+		scriptDropped          bool
+		status, commit, reason string
+		// succeeded says that the unsettled action carries the success of its script.
+		succeeded bool
 		// deaths is the count of runner deaths on the action before the settling, and wantDeaths the one after it.
 		deaths, wantDeaths int
 	}{
@@ -45,10 +51,11 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 		{name: "StoppedRunThatNeverStartedFails", record: `{` + dead + `,"result":"not_started","reason":"paused","stopped_by":"ly:orch"}`, status: "failed", reason: "stopped by ly:orch"},
 		{name: "StopMarkWithADeadRunnerFails", record: `{` + dead + `,"commit":"c1","stopped_by":"ly:orch"}`, status: "failed", commit: "c1", reason: "stopped by ly:orch"},
 		{name: "StopMarkWithALiveRunnerSettlesNothingYet", record: `{` + live + `,"stopped_by":"ly:orch"}`, waited: time.Hour, status: "running"},
-		{name: "ReplacedLymWaitsForTheReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, waited: 28 * time.Minute, replacesLym: true, status: "running"},
-		{name: "ReplacedLymSettlesAfterHalfAnHour", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, waited: 29 * time.Minute, replacesLym: true, status: "done", commit: "c1"},
+		{name: "ReplacedLymShowsItsSuccessAndWaitsForTheReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, waited: 28 * time.Minute, replacesLym: true, status: "running", commit: "c1", succeeded: true},
+		{name: "ReplacedLymSettlesAfterHalfAnHour", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, waited: 29 * time.Minute, replacesLym: true, status: "done", commit: "c1", reason: late},
+		{name: "RecordedSuccessOutlivesItsScriptInTheConfig", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, waited: 28 * time.Minute, replacesLym: true, scriptDropped: true, status: "running", commit: "c1", succeeded: true},
 		{name: "ReplacedLymSettlesAtOnceWithNoReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, replacesLym: true, blind: true, status: "done", commit: "c1"},
-		{name: "ReplacedLymSettlesAtOnceAfterAFailedReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, replacesLym: true, reexecFailed: true, status: "done", commit: "c1"},
+		{name: "ReplacedLymSettlesAtOnceAfterAFailedReexec", record: `{` + dead + `,"commit":"c1","result":"done","ended":"2026-12-24T08:59:00Z"}`, replacesLym: true, reexecFailed: true, status: "done", commit: "c1", reason: notMoved},
 		{name: "RecordedSuccessWinsOverADeadRunner", record: `{` + dead + `,"commit":"c1","result":"done"}`, status: "done", commit: "c1"},
 		{name: "UnknownKeyIsIgnored", record: `{` + live + `,"commit":"c1","result":"done","added_later":{"x":1}}`, status: "done", commit: "c1"},
 		{name: "FailureKeepsItsReasonWithoutTheHubsPath", record: `{` + dead + `,"commit":"c1","result":"failed","reason":"exit 3; its output is in HUB/x/script.log"}`,
@@ -85,6 +92,7 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			looks := 0
 			keeper := &actionengine.Keeper{
 				HubDir: hub, RunsDir: filepath.Join(hub, "runs"),
 				Read: func() (actionengine.Reading, error) {
@@ -95,7 +103,8 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 					return boardengine.New(boardengine.Config{Path: boardDir, Readme: "README.md", DesignPrefix: "design-", SkipGit: true}), nil
 				},
 				Settings: func(string) (actionconfig.Script, error) {
-					return actionconfig.Script{ReplacesLym: tt.replacesLym}, nil
+					looks++
+					return actionconfig.Script{ReplacesLym: tt.replacesLym && !(tt.scriptDropped && looks > 1)}, nil
 				},
 				RunsInstalled: func() bool { return !tt.replacesLym },
 				CanReexec:     func() bool { return !tt.blind },
@@ -118,6 +127,9 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 			}
 			if status != tt.status || got.ActionCommit != tt.commit || got.ActionFailure != tt.reason {
 				t.Errorf("settled as %q at %q, failure %q; want %q at %q, failure %q", status, got.ActionCommit, got.ActionFailure, tt.status, tt.commit, tt.reason)
+			}
+			if !got.ActionSucceeded.IsZero() != tt.succeeded {
+				t.Errorf("success recorded at %s; want one on record = %t", got.ActionSucceeded, tt.succeeded)
 			}
 			if got.ActionRunnerDeaths != tt.wantDeaths {
 				t.Errorf("runner deaths = %d; want %d", got.ActionRunnerDeaths, tt.wantDeaths)

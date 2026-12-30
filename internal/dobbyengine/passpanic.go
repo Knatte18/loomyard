@@ -221,6 +221,7 @@ func (d *daemon) reexecWhenIdle(ctx context.Context) {
 		func() { d.logOwn(d.deps.Now(), "re-exec onto the changed lym binary") },
 		func(err error) {
 			d.reexecFailed = true
+			d.reexecFailedSinceAction = true
 			d.logOwn(d.deps.Now(), fmt.Sprintf("re-exec failed: %v; the dobby keeps running", err))
 			d.post(ctx, fmt.Sprintf("%s: the dobby could not re-exec onto the changed lym binary: %v; it keeps running on the old binary; way forward: fix the binary, then run lym beam stop and lym beam start", d.geom.WorktreeName, err))
 		},

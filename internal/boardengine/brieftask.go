@@ -5,6 +5,7 @@ package boardengine
 import "time"
 
 // BriefTask is an entry's enriched read-only view, with Layer, Pending and HasProposal computed at read time.
+// Its Status is done for an action whose script has succeeded, also while the action still holds what waits on it.
 type BriefTask struct {
 	ID        int      `json:"id"`
 	Handle    string   `json:"handle,omitempty"`
@@ -135,7 +136,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			Isolated:     t.Isolated,
 			Brief:        t.Brief,
 			Priority:     t.Priority,
-			Status:       t.Status,
+			Status:       shownStatus(t),
 			Created:      t.Created,
 			Revised:      t.Revised,
 			Layer:        layerMap[t.Slug],

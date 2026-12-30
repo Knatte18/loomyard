@@ -7,12 +7,14 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/hubevents"
 )
 
 // ActionDeps are the seams of the action step.
 type ActionDeps struct {
 	// SettleRunning settles the running action once its script's run has ended.
-	// reexecFailed reports that the dobby could not re-exec onto a changed binary.
+	// reexecFailed reports that the dobby could not re-exec onto a changed binary since the action started.
 	SettleRunning func(now time.Time, reexecFailed bool) (ActionStep, error)
 	// StartNext starts the action to run next, unless none is ready or one runs.
 	// It also starts none while a front task is open in the prime or an adopt hold stands.
@@ -54,7 +56,7 @@ func (d *daemon) settleActionStep(ctx context.Context, now time.Time, moving str
 	if d.adoptHolds || moving != "" || d.deps.Actions.SettleRunning == nil {
 		return true
 	}
-	step, err := d.deps.Actions.SettleRunning(now, d.reexecFailed)
+	step, err := d.deps.Actions.SettleRunning(now, d.reexecFailedSinceAction)
 	d.noteActionStep(now, step)
 	stepFailed(&d.actionSettleFailures, d.geom.WorktreeName, "settle the board's running action", err)
 	stepFailed(&d.actionReportFailures, d.geom.WorktreeName, "report the board's actions", d.reportActions(ctx, now))
@@ -83,6 +85,9 @@ func (d *daemon) startAction(now time.Time) error {
 		return nil
 	}
 	step, err := d.deps.Actions.StartNext(now)
+	if step.Event == hubevents.KindActionStart {
+		d.reexecFailedSinceAction = false
+	}
 	d.noteActionStep(now, step)
 	return err
 }

@@ -253,6 +253,8 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		}
 		h.fake.statuses = map[string]bool{"a": true}
 		h.tick(true)
+		// A claimed task is no longer ready; one still offered would be started again, and recorded as starting.
+		h.fake.tasks = nil
 		h.tick(true)
 		if got, found := h.stateRecord().Starts["a"]; found {
 			t.Errorf("start record after the claiming pass = %+v; want none", got)
@@ -1482,6 +1484,9 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 	late.fake.hold = true
 	late.fake.tasks = []TaskView{readyTask("a")}
 	late.tick(true)
+	if !late.stateRecord().Starts["a"].Starting {
+		t.Error("the start record of a first pass in flight does not say starting")
+	}
 	late.fake.tasks[0].BudgetReached = []boardengine.ReachedLimit{runs}
 	late.fake.open["a"] <- PassExit{Code: 1, Error: "the budget is reached"}
 	late.tick(true)

@@ -214,6 +214,8 @@ type StartState struct {
 	// BoardSynced reports whether the dobby synced the board for a start of the entry whose board push a held lock deferred.
 	// It holds until a first pass of the entry exits any other way, and another such exit while it holds backs the start off.
 	BoardSynced bool `json:"board_synced,omitempty"`
+	// Starting reports whether the first pass of the task is in flight in the process that last recorded itself.
+	Starting bool `json:"starting,omitempty"`
 }
 
 // AccountWait is a start held because no Claude account admits the task's session.

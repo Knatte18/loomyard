@@ -112,7 +112,7 @@ func writeRenderManifest(boardPath string, files map[string]string) {
 // primeOwner is the machine that owns the hub's prime, or "" when none is recorded.
 // holds are the board's adopt holds, and a task one of them holds gets no start number in the board files.
 // Every project, open or done, and the root project get a board file each, named project-<slug>.md.
-// Neither the README nor a project's file lists a done entry.
+// Neither the README nor a project's file lists a done entry, but the README keeps a done action with a failure.
 // Every entry flagged discussed is linked to its decision record, which Render takes to exist.
 // BoardDataFile holds the board's view projection beside the README, and BoardPageFile the viewer page.
 // The files carry no beam mode line, since Render reads no hub.
@@ -341,8 +341,8 @@ func metaLine(t Task, middle ...string) string {
 	if len(t.Labels) > 0 {
 		parts = append(parts, strings.Join(t.Labels, ", "))
 	}
-	if t.Status != nil {
-		parts = append(parts, *t.Status)
+	if status := shownStatus(t); status != nil {
+		parts = append(parts, *status)
 	}
 	if ahead := aheadText(t); ahead != "" {
 		parts = append(parts, ahead)
@@ -538,7 +538,7 @@ func (b boardView) projectFacts(project Task) string {
 // renderReadme builds README.md, the overview of every project.
 // Its header names the render time and the prime owner, and the Settings section follows it when the render has modes;
 // then comes the intro.
-// The open actions follow in a section of their own.
+// The open actions, and the done ones with a failure, follow in a section of their own.
 // Each open project directly under the root gets a section, and the root's own section comes last.
 func (b boardView) renderReadme() string {
 	lines := []string{"# " + rootTitle, "", b.renderedLine(), "Prime owner: " + primeOwnerText(b.primeOwner) + ".", ""}
@@ -643,7 +643,7 @@ func (b boardView) table(entries []TaskWithLayer, table readmeTable) []string {
 
 // entrySections renders the open tasks and notes whose project is project as sections at heading level level,
 // leaving out a section with no entry.
-// A done entry is listed nowhere, so a reader sees only what is still open.
+// A done entry is left out, so a reader sees only what is still open.
 // Layers, After cells and owners read the whole board.
 func (b boardView) entrySections(project Task, level int) []string {
 	var own []TaskWithLayer

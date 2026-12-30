@@ -990,10 +990,10 @@
 // The view:
 //
 //   - BuildView carries `beam.max_runs`, `beam.hub_max_runs` given the hub's slots, and each waiting task with its reason.
+//     A task shows as starting while StartState.Starting records an unlisted first pass in flight and the dobby is alive.
 //     When the hub's slots did not read, each task awaiting a turn waits on that.
 //     A task starting ahead of its dependencies shows them with PlanAhead, ready or held on the plan-ahead bound.
-//     It also carries the kept pairs of cancelled runs and the listed runs neither done nor cancelled,
-//     each saying whether it asks for a landing notice.
+//     It also carries kept pairs of cancelled runs and listed runs not done or cancelled, each with its landing-notice ask.
 //   - The view does not read the task-limit hold, and the dobby log records it.
 //
 // Told-geometry tier (PATTERN-cwd-resolution): paths come from the caller; no lymcwd or CLI import, seam-tested.

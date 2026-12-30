@@ -83,6 +83,7 @@ type ViewEntry struct {
 	Types []string `json:"types"`
 	Areas []string `json:"areas"`
 	// Status is empty for an entry with none.
+	// It is done for an action whose script has succeeded, also while the action still holds what waits on it.
 	Status string `json:"status"`
 	// Project is the handle of the entry's project, the root's for none, and empty for an action, which stands under none.
 	Project string `json:"project"`
@@ -135,8 +136,11 @@ type ViewEntry struct {
 	// The handle of a task whose landing the action holds is followed by a mark, as in `T4 (held)`.
 	WaitedOnBy []string `json:"waited_on_by"`
 	// Settled is how the last run of an action's script ended, in plain text: its commit, its time and its failure.
-	// It is empty for an action no run has settled since its last release, and for every other entry.
+	// It is empty for an action whose last run has not ended since its last release, and for every other entry.
 	Settled string `json:"settled"`
+	// Failure is what failed in the last settled run of an action's script.
+	// It is empty when nothing did, and for every other entry.
+	Failure string `json:"failure"`
 	// Recurrence is the text of a chore's Recurrence, empty for every other entry.
 	Recurrence string `json:"recurrence"`
 	// NextFiling is the NextText of a chore's Recurrence, empty for every other entry.
@@ -284,6 +288,7 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Script:     twl.Script,
 		WaitedOnBy: []string{},
 		Settled:    actionSettledText(twl.Task),
+		Failure:    twl.ActionFailure,
 		Recurrence: recurrence.Text,
 		NextFiling: recurrence.NextText,
 		Chore:      twl.Chore,
@@ -305,8 +310,8 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 			entry.Areas = append(entry.Areas, label)
 		}
 	}
-	if twl.Status != nil {
-		entry.Status = *twl.Status
+	if status := shownStatus(twl.Task); status != nil {
+		entry.Status = *status
 	}
 	if twl.Kind == KindTask {
 		entry.Recipe = b.out.recipeOf(twl.Task)

@@ -39,6 +39,7 @@ func TestDobbyLines(t *testing.T) {
 				},
 				Waiting: []dobbyengine.WaitingTask{
 					{Slug: "ready"},
+					{Slug: "setup", Starting: true},
 					{Slug: "deps", Dependencies: []string{"x", "y"}, Paused: true},
 					{Slug: "refused", Refusal: "dirty source", NextTry: overviewNow.Add(4 * time.Minute)},
 					{Slug: "backoff", NextTry: overviewNow.Add(time.Minute)},
@@ -63,6 +64,7 @@ func TestDobbyLines(t *testing.T) {
 				"    01  running 5m  01-a",
 				"  failing  blocked  7. Land         1h12m  last pass 12m ago, full pass owed, failing 2× in a row: pre-run refused",
 				"  ready    ready to start",
+				"  setup    starting",
 				"  deps     waits on dependencies x, y; a pause",
 				"  refused  waits on a refused start (dirty source), retry in 4m",
 				"  backoff  waits on a backoff before the next start, retry in 1m",

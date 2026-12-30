@@ -24,7 +24,8 @@ var boardStateOrder = []string{
 
 // boardFilter is what the page's query asks the table to show.
 type boardFilter struct {
-	// state is one state or boardAllStates, and empty for every entry that is not done.
+	// state is one state or boardAllStates.
+	// It is empty for every entry that is not done, and every done action with a failure.
 	state string
 	// kind is one type, empty for all.
 	kind string
@@ -60,7 +61,7 @@ func (f boardFilter) matches(e boardengine.ViewEntry) bool {
 	}
 	switch f.state {
 	case "":
-		return !isDoneEntry(e)
+		return !isDoneEntry(e) || e.Kind == boardengine.KindAction && e.Failure != ""
 	case boardAllStates:
 		return true
 	}

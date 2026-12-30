@@ -536,8 +536,9 @@ func flowReplacesLym(t *testing.T, f *actionFlow) {
 		t.Fatal("the action did not start")
 	}
 
-	if action, ready := f.settle(); statusOf(action) != boardengine.StatusRunning || ready {
-		t.Errorf("with the old binary running the action is %q and the waiting task ready = %t; want running and false", statusOf(action), ready)
+	if action, ready := f.settle(); statusOf(action) != boardengine.StatusRunning || action.ActionSucceeded.IsZero() || ready {
+		t.Errorf("with the old binary running the action is %q, its success recorded at %s and the waiting task ready = %t; want running, a time and false",
+			statusOf(action), action.ActionSucceeded, ready)
 	}
 	f.requireStopRefused("", `outcome "done"`)
 	startDobby()

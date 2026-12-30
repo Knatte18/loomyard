@@ -107,14 +107,16 @@
 // Its status is one plain word, or empty once it is released: draft, running, failed or done.
 // A write by hand releases a draft or failed action, or makes a released one a draft again;
 // running, failed and done belong to the run of the script.
-// StartNextAction and SettleAction are the writes of that run, and lym itself is their writer in every session.
+// StartNextAction, RecordActionSuccess and SettleAction are that run's writes, made by lym itself in every session.
+// A recorded success leaves the status running, so the action still holds what waits on it and the next action.
+// The listings and the pages show such an action as done, and `lym board get` prints the stored status.
 // NextAction names the action to start: released, under no park, with every dependency met and no other action running.
 // The one released first goes first, though an action has no place in the release queue.
 // A start stamps the run's id and the machine on the action, and a settling applies only while that id still stands.
 // A run that ended before its script started leaves the action released, with its release stamps as they were.
 // The settling then writes how many runs in a row lost their runner before the script.
 // A start keeps that count, and a release of a draft or failed action clears it.
-// An ended run stamps the commit the script ran at, when it settled and, for a failed one, why.
+// An ended run stamps the commit the script ran at, when it settled and, when a step failed, why.
 // The next release clears those facts, and a payload naming one is refused.
 // The release of a failed action is its retry.
 // A running action takes no status, no removal, no rename and no change of its script, depends_on or `holds`.
@@ -270,9 +272,9 @@
 // It renders with the handle `P0`, and RootProjectBrief gives it as one listing row with the slug RootSubject.
 // Every write renders README.md, one board file per project, board-data.js and board.html.
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
-// The open actions stand in a section of README.md of their own, Actions, and in no project's file.
+// The open actions, and the done ones with a failure, stand in README.md's own Actions section, in no project's file.
 // A row names the action's script, what it waits for, what waits for it, its status and how its last run ended.
-// Neither README.md nor a project's file lists a done entry, a done project included.
+// Otherwise neither README.md nor a project's file lists a done entry, a done project included.
 // An open project under a done one stands under the root in README.md.
 // board-data.js and board.html keep the done entries, under a Done section, until a prune removes them.
 // A done action stays under Actions there, and a prune keeps it for a week after it settled.

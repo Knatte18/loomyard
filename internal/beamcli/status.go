@@ -61,9 +61,10 @@ Prints, once, what a beam's window draws for a dobby, for the hub's prime and
 for every local self-driven beam: whether the dobby is alive with its
 ` + maxRunsName() + ` and ` + hubMaxRunsName() + `, each run it
 drives with its state, stage and batches, and each released task it has not
-started with what the task waits on. Each entry carries the structured view and
-its rendered lines, and the beam's orch: whether its strand and watcher are live
-and the session id it recorded.
+started with what the task waits on; a task the dobby is starting shows as
+starting until its run is listed. Each entry carries the structured view and its
+rendered lines, and the beam's orch: whether its strand and watcher are live and
+the session id it recorded.
 The accounts section holds the lines a beam's window draws for the hub's Claude
 accounts on this machine.
 The adopt_checks and adopt sections hold the hub's lym adopt check items and adopt

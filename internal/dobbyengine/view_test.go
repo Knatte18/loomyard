@@ -348,9 +348,31 @@ func TestBuildView(t *testing.T) {
 			}, Waiting: []WaitingTask{}},
 		},
 		{
-			name:   "ADeadDobbyReadsNotAlive",
-			mutate: func(in *ViewInput) { in.Alive = false },
-			want:   View{MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{}},
+			name: "AStartingTaskShowsSoAndTakesItsSlotUntilItsRunIsListed",
+			mutate: func(in *ViewInput) {
+				claim := "running · " + producerWorktreeCreate
+				claimed, begun := readyTask("claimed"), readyTask("begun")
+				claimed.Status, claimed.Parent = &claim, ""
+				begun.Status, begun.Parent = &claim, ""
+				in.Config.MaxRuns = 3
+				in.Runs = []RunView{runningRun("begun")}
+				in.Tasks = []TaskView{begun, readyTask("next"), readyTask("last"), claimed}
+				in.Record.Starts = map[string]StartState{"claimed": {Starting: true}, "begun": {Starting: true}}
+			},
+			want: View{Alive: true, MaxRuns: 3, Runs: []ViewRun{{Slug: "begun", State: runStateRunning, Producer: producerRunShed}}, Waiting: []WaitingTask{
+				{Slug: "next"},
+				{Slug: "last", AtMaxRuns: true},
+				{Slug: "claimed", Starting: true},
+			}},
+		},
+		{
+			name: "ADeadDobbyReadsNotAliveAndStartsNothing",
+			mutate: func(in *ViewInput) {
+				in.Alive = false
+				in.Tasks = []TaskView{readyTask("a")}
+				in.Record.Starts = map[string]StartState{"a": {Starting: true}}
+			},
+			want: View{MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{{Slug: "a"}}},
 		},
 	}
 	for _, tt := range tests {

@@ -222,7 +222,8 @@
 // It then shows each batch's state, time, card count and cards.
 // Its token cell is unknown, since no transcripts are read.
 // Each released task the dobby has not started shows what it waits on.
-// That can be its open dependencies, unless it may start ahead of them.
+// A task the dobby is starting shows as starting until its run is listed.
+// What a task waits on can be its open dependencies, unless it may start ahead of them.
 // It can also be another machine's ownership, a pause or a reached budget of an approved goal above it.
 // A start batten refuses, or a refused start and its retry, shows too, as does any other backoff before a start.
 // It may also wait on `beam.max_runs`, or on runs ahead of their dependencies at that cap or `beam.hub_max_runs`.

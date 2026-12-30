@@ -744,6 +744,7 @@ func (d *daemon) clearStaleAccountWaits(starts map[string]StartState, asked map[
 }
 
 // startFirstPass spawns the first pass of task, a full pass, and keeps it as a flight.
+// The task's start record says that it is starting until that pass exits.
 // A spawn that fails is a refused start with the spawn error as its text.
 func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 	exit, err := d.deps.SpawnPass(task.Slug, false, false)
@@ -754,6 +755,9 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 	d.logLine(now, logOpenStart+task.Slug)
 	d.recordEvent(hubevents.KindRunStart, task.Slug, "started the run's first pass")
 	d.flights[task.Slug] = flight{exit: exit, full: true, first: true, planAhead: startsAhead(task), review: task.Review, fingerprint: task.Fingerprint}
+	if err := d.updateStart(task.Slug, func(s *StartState) { s.Starting = true }); err != nil {
+		logger.Warn("dobbyengine: the start could not be recorded, so the views show the task as not starting", "slug", task.Slug, "error", err)
+	}
 }
 
 // firstPassExited reads how a first pass exited.
@@ -780,9 +784,13 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 		delete(d.originStops, slug)
 	}
 	// Likewise a board sync answers only the exit that directly follows it; a claimed pass resets the whole record below.
-	if !claimed && exit.Code != PassExitBoardPushDeferred {
-		if err := d.updateStart(slug, func(s *StartState) { s.BoardSynced = false }); err != nil {
-			logger.Warn("dobbyengine: the board sync could not be forgotten", "slug", slug, "error", err)
+	if !claimed {
+		err := d.updateStart(slug, func(s *StartState) {
+			s.Starting = false
+			s.BoardSynced = s.BoardSynced && exit.Code == PassExitBoardPushDeferred
+		})
+		if err != nil {
+			logger.Warn("dobbyengine: the end of the start could not be recorded", "slug", slug, "error", err)
 		}
 	}
 	outcome := firstPassOutcome(firstPassFacts{claimed: claimed, exitCode: exit.Code})
@@ -957,7 +965,7 @@ func (d *daemon) updateStart(slug string, mutate func(*StartState)) error {
 		st := s.Starts[slug]
 		mutate(&st)
 		switch {
-		case st.NextTry.IsZero() && st.Interval == 0 && len(st.Noticed) == 0 && st.Refusal == "" && st.EntryFingerprint == "" && st.AccountWait == nil && !st.BoardSynced:
+		case st.NextTry.IsZero() && st.Interval == 0 && len(st.Noticed) == 0 && st.Refusal == "" && st.EntryFingerprint == "" && st.AccountWait == nil && !st.BoardSynced && !st.Starting:
 			delete(s.Starts, slug)
 		default:
 			if s.Starts == nil {

@@ -16,7 +16,7 @@ const (
 
 // The statuses of an action beside draft, done and the empty status of a released one.
 const (
-	// StatusRunning is the status of an action whose script runs.
+	// StatusRunning is the status of an action from the start of its script until its run is settled.
 	StatusRunning = "running"
 	// StatusFailed is the status of an action whose script ended without success,
 	// or whose script the hub's config no longer names.
@@ -31,7 +31,7 @@ func ActionStatusText(status *string) string {
 	return *status
 }
 
-// isRunningAction reports whether t is an action whose script runs.
+// isRunningAction reports whether t is an action whose script has started and whose run is not settled.
 func isRunningAction(t Task) bool {
 	return t.Kind == KindAction && statusText(t.Status) == StatusRunning
 }

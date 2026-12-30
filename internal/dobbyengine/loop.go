@@ -412,12 +412,14 @@ type daemon struct {
 	// a replaced binary's, or the one a panicked or given-up pass owes.
 	// reexecFailed reports that the binary check's re-exec failed.
 	// A replaced binary then holds no pass in this process.
+	// reexecFailedSinceAction reports that a binary check's re-exec failed since the last action started.
 	// reexecHeldSince is when a replaced binary's hold on the passes started, zero while the binary reads unchanged.
 	// reexecHoldLifted reports that this hold reached its bound and its line was logged.
-	passesHeld       bool
-	reexecFailed     bool
-	reexecHeldSince  time.Time
-	reexecHoldLifted bool
+	passesHeld              bool
+	reexecFailed            bool
+	reexecFailedSinceAction bool
+	reexecHeldSince         time.Time
+	reexecHoldLifted        bool
 	// panicRecovery is what the dobby keeps of the passes that panicked or were given up.
 	panicRecovery
 	cutOffStartMemory
@@ -460,6 +462,7 @@ func (d *daemon) post(ctx context.Context, line string) bool {
 // and any other the catch-up from origin and a full pass.
 // A re-exec follows no absence, so it owes the catch-up only while the record holds a wait, which only a success clears.
 // A fresh start keeps a front fault or failed catch-up wait only if told; any other counts from its own failure.
+// It also records that no task is starting, since the first passes of the process before it ended with that process.
 func (d *daemon) recordStart() error {
 	record, found, err := ReadState(d.geom.StatePath)
 	if err != nil {
@@ -492,6 +495,10 @@ func (d *daemon) recordStart() error {
 	return UpdateState(d.geom.StatePath, func(s *State) error {
 		s.PID, s.StartTime, s.StartTicks, s.Cgroup = os.Getpid(), now.UTC().Format(time.RFC3339), d.startTicks, d.cgroup
 		s.CatchUp, s.FrontFault = toldCatchUpFailure(s.CatchUp), toldFrontFault(s.FrontFault)
+		for slug, start := range s.Starts {
+			start.Starting = false
+			s.Starts[slug] = start
+		}
 		return nil
 	})
 }

@@ -223,15 +223,20 @@ type Task struct {
 	// It is written with OperatorRelease alone, and a payload naming it is refused as an unknown field.
 	OperatorReleaseCommit string `json:"operator_release_commit,omitempty"`
 	// ActionRun is the id of the last run of an action's script, empty when none started since its last release.
-	// This field and the other Action fields are written by StartNextAction and SettleAction alone.
+	// This field and the other Action fields are written by StartNextAction, RecordActionSuccess and SettleAction alone.
 	// A release clears them, and a payload naming one is refused as an unknown field.
 	ActionRun string `json:"action_run,omitempty"`
 	// ActionMachine is the name of the machine that started that run.
 	ActionMachine string `json:"action_machine,omitempty"`
-	// ActionCommit is the commit the script ran at, empty until the run settles and when it recorded none.
+	// ActionCommit is the commit the script ran at.
+	// It is empty until the script's success is recorded or the run settles, and when the run recorded none.
 	ActionCommit string `json:"action_commit,omitempty"`
-	// ActionFailure says which step of the run failed and how, empty for an action that has not failed.
+	// ActionFailure says which step of the run failed and how, empty for a run in which nothing failed.
+	// A done action carries one when a step after its script failed.
 	ActionFailure string `json:"action_failure,omitempty"`
+	// ActionSucceeded is when the success of the script of a running action was recorded, in whole UTC seconds.
+	// The action then shows as done, and still holds what waits on it until it settles, which clears the time.
+	ActionSucceeded time.Time `json:"action_succeeded,omitzero"`
 	// ActionSettled is when the action was marked done or failed, in whole UTC seconds.
 	ActionSettled time.Time `json:"action_settled,omitzero"`
 	// ActionRunnerDeaths is how many runs in a row since the last release ended with the runner dead before the script.

@@ -33,7 +33,7 @@ var dobbyLandNotice = configengine.KeyName(beamsetting.Module, dobbyengine.LandN
 // Each run it drives takes one line, with its cells and its last pass.
 // What a run's cells say it owes ends its pass cell.
 // The batch lines of a run's cells follow its line, indented one step further.
-// Each released task it has not started takes one line, naming everything that holds it back.
+// Each released task with no run yet takes one line, saying that it is starting or naming everything that holds it back.
 // A run that asks for a landing notice ends its line with beam.land_notice.
 // Each pair a cancel kept takes one line with its age and the verb that removes it.
 // A run whose cells are unreadable draws `status unreadable` in their place and takes no part in their column widths.
@@ -140,10 +140,13 @@ func dobbyRunPass(run dobbyengine.ViewRun, now time.Time) string {
 	return strings.Join(notes, ", ")
 }
 
-// dobbyTaskWait renders what a released task waits on, or that nothing holds it back.
-// The last refused start is shown when one is recorded.
+// dobbyTaskWait renders what a released task waits on, that nothing holds it back, or that it is starting.
+// The last refused start is shown when one is recorded and the task is not starting.
 // hubMaxRuns is beam.hub_max_runs, nil when the view carries none.
 func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, now time.Time) string {
+	if task.Starting {
+		return "starting"
+	}
 	if task.Ready() {
 		line := "ready to start"
 		if task.PlanAhead && len(task.Dependencies) > 0 {

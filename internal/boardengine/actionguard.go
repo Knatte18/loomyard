@@ -14,6 +14,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/operatorcommand"
 )
 
+// runningActionWayForward is the way forward of a refusal over a running action, formatted with its slug.
+const runningActionWayForward = "wait until its run is settled, which for a script that replaces lym can come well after the script ends, " +
+	"or, while its script still runs, have the operator or an orch end it with `lym action stop %s`"
+
 // actionWrite is one write as the rules for actions read it.
 type actionWrite struct {
 	// strandName is the writing session, empty for the operator.
@@ -214,8 +218,7 @@ func checkActionStatus(before Task, existed bool, now Task) error {
 	}
 	switch {
 	case held == StatusRunning:
-		return fmt.Errorf("action %q is running, and no write changes the status of a running action: way forward: wait until its script has ended, which settles the status, "+
-			"or have the operator or an orch end it with `lym action stop %s`", now.Slug, now.Slug)
+		return fmt.Errorf("action %q is running, and no write changes the status of a running action: way forward: "+runningActionWayForward, now.Slug, now.Slug)
 	case held == StatusDone:
 		return fmt.Errorf("action %q is done, and a done action never runs again: way forward: file a new action with the same script", now.Slug)
 	case wanted == "", wanted == StatusDraft && held != StatusFailed:
@@ -334,8 +337,7 @@ func (w actionWrite) stamp(now *Task) {
 
 // runningActionGoneRefusal returns the error for a write that takes the slug of a running action off the board.
 func runningActionGoneRefusal(slug string) error {
-	return fmt.Errorf("action %q is running, and a running action is not removed or renamed: way forward: wait until its script has ended, "+
-		"or have the operator or an orch end it with `lym action stop %s`", slug, slug)
+	return fmt.Errorf("action %q is running, and a running action is not removed or renamed: way forward: "+runningActionWayForward, slug, slug)
 }
 
 // refuseActionStatusPush checks that a pushed status write does not set the status of the action selector names,
@@ -378,8 +380,8 @@ func checkActionLocks(loaded, after []Task, ownWait func(slug string) bool) erro
 			continue
 		}
 		if isRunningAction(before) {
-			return fmt.Errorf("action %q is running, and its %s, depends_on and %s stand while it runs: way forward: wait until its script has ended, "+
-				"or have the operator or an orch end it with `lym action stop %s`", before.Slug, scriptKey, holdsKey, before.Slug)
+			return fmt.Errorf("action %q is running, and its %s, depends_on and %s stand while it runs: way forward: "+runningActionWayForward,
+				before.Slug, scriptKey, holdsKey, before.Slug)
 		}
 		return fmt.Errorf("action %q is done, and its %s, depends_on and %s stay as the record of what ran: way forward: file a new action", before.Slug, scriptKey, holdsKey)
 	}

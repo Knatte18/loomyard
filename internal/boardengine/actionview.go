@@ -44,18 +44,23 @@ func (b boardView) waitedOnBy(action Task) []string {
 	return waiting
 }
 
-// actionsSection renders the actions that are not done as one section of README.md, no line when there is none.
+// actionsSection renders, as one section of README.md, every action but those settled as done with no failure.
+// It returns no line when there is none.
 func (b boardView) actionsSection() []string {
 	var rows []string
 	for _, twl := range b.ordered {
-		if twl.Kind != KindAction || isDone(twl.Task) {
+		if twl.Kind != KindAction || isDone(twl.Task) && twl.ActionFailure == "" {
 			continue
 		}
-		status := cellText(ActionStatusText(twl.Status))
+		status := cellText(ActionStatusText(shownStatus(twl.Task)))
 		if settled := actionSettledText(twl.Task); settled != "" {
 			status += cellBreak + cellText(settled)
 		}
-		waiting := b.waitedOnBy(twl.Task)
+		var waiting []string
+		// Nothing waits on a done action, though an entry may still name it in depends_on.
+		if !isDone(twl.Task) {
+			waiting = b.waitedOnBy(twl.Task)
+		}
 		waitingNames := b.handlesOf(waiting)
 		for i, slug := range waiting {
 			waitingNames[i] += heldMark(twl.Task, slug)

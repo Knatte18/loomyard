@@ -24,6 +24,17 @@ const (
 	deathLimit = 3
 )
 
+// The failures of a done action whose script replaced lym under a process that did not move to it.
+const (
+	// reexecMissed is the failure when the process tried to move and could not.
+	reexecMissed = "the script succeeded, but the dobby did not start itself again on the new lym; " + restartWayForward
+	// reexecLate is the failure when the process had not moved within reexecBound.
+	reexecLate = "the script succeeded, but the dobby had not started itself again on the new lym 30 minutes later, " +
+		"for example with a pass still in flight; " + restartWayForward
+	// restartWayForward is how the operator moves the process to the new binary.
+	restartWayForward = "way forward: run `lym beam stop`, then `lym beam start` in the prime"
+)
+
 // boardReasonLength caps how many characters of a failure the board keeps.
 const boardReasonLength = 400
 
@@ -74,6 +85,7 @@ type Step struct {
 }
 
 // SettleRunning settles the running action once its run has ended.
+// A success that waits for this process to run the new binary is put on the board at once, with the action unsettled.
 // reexecFailed reports that this process tried to move to a new binary and could not.
 func (k *Keeper) SettleRunning(now time.Time, reexecFailed bool) (Step, error) {
 	reading, err := k.Read()
@@ -85,13 +97,33 @@ func (k *Keeper) SettleRunning(now time.Time, reexecFailed bool) (Step, error) {
 		return Step{}, nil
 	}
 	outcome, ended, err := k.outcomeOf(action, reading, now, reexecFailed)
-	if err != nil || !ended {
+	switch {
+	case err != nil:
+		return Step{}, err
+	case ended:
+		return k.settle(action.Slug, action.ActionRun, outcome)
+	case outcome.Status == boardengine.StatusDone && action.ActionSucceeded.IsZero():
+		return k.recordSuccess(action.Slug, action.ActionRun, outcome.Commit)
+	}
+	return Step{}, nil
+}
+
+// recordSuccess puts the success of the script of the action slug on the board, with the action unsettled.
+// It returns the step that says so.
+func (k *Keeper) recordSuccess(slug, runID, commit string) (Step, error) {
+	board, err := k.OpenBoard()
+	if err != nil {
 		return Step{}, err
 	}
-	return k.settle(action.Slug, action.ActionRun, outcome)
+	recorded, err := board.RecordActionSuccess(slug, runID, commit)
+	if err != nil || !recorded {
+		return Step{}, err
+	}
+	return Step{Slug: slug, Line: fmt.Sprintf("the script of the action %s succeeded at %s; what waits on it is held until the dobby runs the new lym", slug, commit)}, nil
 }
 
 // outcomeOf returns how the run of the running action ended, and false while it goes on.
+// A done outcome beside false is a script that succeeded and waits for this process to run the new binary.
 // It ends what is left of the script of a dead runner.
 // For a runner that died before its script started, it records that outcome.
 func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Time, reexecFailed bool) (boardengine.ActionOutcome, bool, error) {
@@ -112,15 +144,31 @@ func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Ti
 		}
 	}
 	facts := runFacts{
-		observation: seen, unclaimed: k.unclaimedFor(action.ActionRun, seen, now), sinceEnd: now.Sub(seen.Ended),
+		observation: seen, unclaimed: k.unclaimedFor(action.ActionRun, seen, now),
 		earlierDeaths: action.ActionRunnerDeaths, runnerLog: run.RunnerLog(),
 	}
-	if seen.Result == ResultDone && facts.sinceEnd < reexecBound && !reexecFailed && k.CanReexec() && !k.RunsInstalled() {
-		script, err := k.Settings(action.Script)
-		if err != nil {
-			return boardengine.ActionOutcome{}, false, fmt.Errorf("read whether the script of the action %s replaces lym: %w", action.Slug, err)
+	if seen.Result == ResultDone && k.CanReexec() && !k.RunsInstalled() {
+		missed := reexecFailed || now.Sub(seen.Ended) >= reexecBound
+		// Only the success of a script that replaces lym is put on record, so a recorded one needs no settings.
+		replaces := !action.ActionSucceeded.IsZero()
+		if !replaces {
+			script, err := k.Settings(action.Script)
+			switch {
+			case err != nil && !missed:
+				return boardengine.ActionOutcome{}, false, fmt.Errorf("read whether the script of the action %s replaces lym: %w", action.Slug, err)
+			case err != nil:
+				// Settings that do not read must not hold the action past the bound.
+				logger.Warn("actionengine: whether the script replaces lym does not read, so the action settles with no word of a missed re-exec", "action", action.Slug, "script", action.Script, "error", err)
+			}
+			replaces = script.ReplacesLym
 		}
-		facts.awaitsReexec = script.ReplacesLym
+		facts.awaitsReexec = replaces && !missed
+		switch {
+		case replaces && reexecFailed:
+			facts.reexecFailure = reexecMissed
+		case replaces && missed:
+			facts.reexecFailure = reexecLate
+		}
 	}
 	outcome, ended := judge(facts)
 	if ended && seen.Result == "" && seen.Script.PID != 0 {
@@ -153,8 +201,9 @@ type runFacts struct {
 	unclaimed time.Duration
 	// awaitsReexec reports that the script replaced lym and this process can still move to the new binary.
 	awaitsReexec bool
-	// sinceEnd is how long ago the result was recorded.
-	sinceEnd time.Duration
+	// reexecFailure is what failed when a script replaced lym and this process did not move to it in time.
+	// It is empty for every other run.
+	reexecFailure string
 	// earlierDeaths is how many runs in a row before this one ended with the runner dead before the script.
 	earlierDeaths int
 	// runnerLog is the path of the file that holds the runner's own output.
@@ -162,14 +211,13 @@ type runFacts struct {
 }
 
 // judge returns how a run ended, and false while it goes on.
+// A done outcome beside false is a script that succeeded and waits for this process to run the new binary.
 func judge(run runFacts) (boardengine.ActionOutcome, bool) {
 	failure := run.Reason
 	switch {
 	case run.Result == ResultDone:
-		if run.awaitsReexec && run.sinceEnd < reexecBound {
-			return boardengine.ActionOutcome{}, false
-		}
-		return boardengine.ActionOutcome{Status: boardengine.StatusDone, Commit: run.Commit}, true
+		outcome := boardengine.ActionOutcome{Status: boardengine.StatusDone, Commit: run.Commit, Failure: run.reexecFailure}
+		return outcome, !run.awaitsReexec
 	case run.Result != "" && run.Result != ResultNotStarted:
 	case run.Result == "" && (run.runnerLives || (run.Runner.PID == 0 && run.unclaimed < claimBound)):
 		return boardengine.ActionOutcome{}, false
@@ -204,6 +252,9 @@ func (k *Keeper) settle(slug, runID string, outcome boardengine.ActionOutcome) (
 	switch outcome.Status {
 	case boardengine.StatusDone:
 		step.Line = fmt.Sprintf("action %s done at %s", slug, outcome.Commit)
+		if outcome.Failure != "" {
+			step.Line += ": " + outcome.Failure
+		}
 	case boardengine.StatusFailed:
 		step.Line = fmt.Sprintf("action %s failed: %s", slug, outcome.Failure)
 	default:
