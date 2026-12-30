@@ -56,6 +56,7 @@ func Steps() []Step {
 		{Name: "the hub view's list of hubs", Mend: mendHubView},
 		{Name: "the editor workspace files", Mend: rewriteWorkspaces},
 		{Name: "the tent camp of the old place", Mend: findLeftCamp},
+		{Name: "the build folders of the worktrees", Mend: findBoundBuilds},
 	}
 }
 

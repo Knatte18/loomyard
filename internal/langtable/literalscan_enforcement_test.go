@@ -60,7 +60,7 @@ var literalExemptions = []scankit.Entry{
 
 // rowLiterals returns the source, runner, component and shell guard extensions of table's rows,
 // and their build configuration base names and extensions.
-// It leaves out the workspace and fix_cap files.
+// It leaves out the workspace, fix_cap and path_bound_build files.
 func rowLiterals(table langtable.Table) []string {
 	var literals []string
 	for _, row := range table.Rows() {

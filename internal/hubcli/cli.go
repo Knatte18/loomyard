@@ -40,7 +40,8 @@ Then it mends what still names the old place: git's links between the worktrees,
 links _lym, .lym and .scratch, the lists of hubs, Claude's session folders and the paths
 that lym stored for its sessions, runs, helper agents, pushes and approvals. It deletes
 the launch scripts of the old place, which the next launch writes anew. Claude's own
-settings files that hold the old path are named and never written.
+settings files that hold the old path are named and never written. So are the Python
+environments and Rust target folders in the worktrees that work only in the old place.
 
 Run it from a folder outside the hub, in a shell outside any lym session.
 

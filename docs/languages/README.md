@@ -255,6 +255,15 @@ The `files` group:
   `config_name_suffixes` names further configuration files by lowercase suffixes of their base names,
   in any letter case, such as `.lock.json`.
   `test_dir_extensions` names files that count as tests under a directory named for tests, such as `.razor`.
+- `path_bound_build`, optional: the folders the language's tools build for one place, such as a virtual environment.
+  `lym hub move` names each one that still holds the hub's old path, in a hub of any language.
+  `marker` is a file that stands directly in every such folder and in no other.
+  `files` are the glob patterns, from the folder, of the files that hold the path,
+  and `before_path` a regular expression for what stands right before a path that matters, when not every path does.
+  `remake` holds the `command` that makes a deleted folder anew in the directory above it,
+  and the base name, `folder`, of the folder it makes.
+  The command is named only for a folder of that name, and only when the file `beside` stands in that directory;
+  a folder of another name is deleted whole only when it holds nothing but what was built.
 
 The shell guard and the fixer cap read these lists from every row, so a row adds refusals and never removes one.
 The shell guard also reads the rows of the hub's languages, for the interpreters its sessions may call

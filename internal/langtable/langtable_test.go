@@ -474,6 +474,7 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"ARunSettingWithNoName", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "=1", 1), `run setting "=1"`},
 		{"ACommandOptionForNoSubcommand", "languages:\n" + strings.Replace(farmRows, "subcommands: [build]", "subcommands: []", 1), `the option "--quiet" for the subcommands []`},
 		{"AnUnknownPlaceholder", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "FIXED={cache}", 1), "holds the placeholder {cache}"},
+		{"ABeforePathThatDoesNotCompile", "languages:\n" + strings.Replace(validRow, "    gate:", "      path_bound_build: {before_path: '('}\n    gate:", 1), `before_path "(" does not compile`},
 		{"ALauncherWithARegexCharacter", "languages:\n" + validRow + "    raw_runs: {launchers: [ex run+]}\n", `its raw_runs launcher "ex run+"`},
 		{"AHarmlessOptionWithNoDash", "languages:\n" + validRow + "    raw_runs: {harmless_options: [help]}\n", `its raw_runs option "help"`},
 		{"AnExampleTargetThatNeedsQuoting", "languages:\n" + validRow + "    raw_runs: {example_target: it's/x}\n", `its raw_runs example_target "it's/x"`},

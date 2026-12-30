@@ -206,6 +206,12 @@ languages:
       # Each may set an import path or a uv workspace, and pytest reads the configuration above its tests.
       # A package above two folders lets one import the other.
       workspace_files: [pyproject.toml, setup.py, setup.cfg, pytest.toml, .pytest.toml, pytest.ini, .pytest.ini, tox.ini, conftest.py, __init__.py]
+      # The scripts of a virtual environment name its Python, and the files of an editable package name the project.
+      # A plain `uv sync` keeps an installed package and its scripts, so the environment is deleted first.
+      path_bound_build:
+        marker: pyvenv.cfg
+        files: [bin/*, lib/python*/site-packages/*.pth, lib/python*/site-packages/__editable__*]
+        remake: {beside: uv.lock, command: uv sync, folder: .venv}
     gate:
       scope: python-test-files
       own_as_diff: true
@@ -445,6 +451,17 @@ languages:
         base_names: [Cargo.toml, Cargo.lock, rust-toolchain.toml]
         extensions: []
       workspace_files: [Cargo.toml]
+      # Code that reads a path cargo hands it as it compiles, such as CARGO_MANIFEST_DIR or CARGO_BIN_EXE_<name>,
+      # keeps the path, and cargo builds it anew for no other place.
+      # OUT_DIR is left out: code mostly reads it to include a generated file as it compiles, which keeps no path,
+      # so naming it would name folders that work.
+      # Older cargos keep the .d files in deps and newer ones below build,
+      # each one folder further down in a build for a named target platform.
+      path_bound_build:
+        marker: .rustc_info.json
+        files: ["*/deps/*.d", "*/*/deps/*.d", "*/build/*/*/out/*.d", "*/*/build/*/*/out/*.d"]
+        before_path: "env-dep:CARGO_[A-Za-z0-9_-]+="
+        remake: {beside: Cargo.lock, command: cargo build, folder: target}
     gate:
       scope: rust-crates
       own_as_diff: true
