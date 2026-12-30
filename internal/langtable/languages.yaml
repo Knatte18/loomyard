@@ -203,6 +203,45 @@ languages:
       kind: python
       formatter: ruff-format
       comments: python
+    raw_runs:
+      launchers: [uv run, poetry run]
+      # Those of uv's options and `uv run`'s, then poetry's and python's own.
+      value_options:
+        - --directory
+        - --project
+        - --config-file
+        - --cache-dir
+        - --color
+        - --extra
+        - --no-extra
+        - --group
+        - --no-group
+        - --only-group
+        - --env-file
+        - --with
+        - -w
+        - --with-editable
+        - --with-requirements
+        - --package
+        - --python
+        - -p
+        - --python-platform
+        - --index
+        - --default-index
+        - --index-url
+        - -i
+        - --extra-index-url
+        - --find-links
+        - -f
+        - --resolution
+        - --prerelease
+        - --exclude-newer
+        - --link-mode
+        - -C
+        - -P
+        - -W
+        - -X
+      harmless_options: [--help, --version]
     session:
       skills: [scribe:python-code, scribe:python-testing]
     farm:
@@ -234,8 +273,9 @@ languages:
     preset:
       gate:
         languages.python.build:
-          about: make the worktree's .venv from uv.lock, without the project
-          command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
+          about: make the worktree's .venv from uv.lock, without the project's own packages
+          # A lock that names no package exports an empty file, for which `uv pip sync` changes nothing without --allow-empty-requirements.
+          command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-workspace --format requirements-txt --output-file .venv/requirements.txt && uv pip sync --allow-empty-requirements --python .venv/bin/python .venv/requirements.txt
           timeout_min: 10
         tiers.tier0:
           about: the pytest suite without the slow tests
@@ -298,6 +338,10 @@ languages:
       kind: none
       formatter: node-package
       comments: typescript
+    raw_runs:
+      launchers: [npx, npm exec, pnpm exec, pnpm, yarn exec, yarn]
+      value_options: [--package, -p, --workspace, -w, --prefix, --loglevel, --filter, -F, --dir, -C, --cwd]
+      harmless_options: [--help, --version]
     session:
       # A fresh worktree holds no node_modules until the gate's build installs the lock,
       # and `npx tsc` there takes the unrelated registry package of that name.
@@ -343,7 +387,7 @@ languages:
           # Without --force, `tsc -b` of TypeScript 5 skips a project whose own files did not change,
           # also when an installed dependency's types did.
           # --showConfig prints the root config's own keys at four spaces, with no comments.
-          command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    \"references\": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi"
+          command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ -z \"$(find . -name node_modules -prune -o -name package.json -newer node_modules/.package-lock.json -print)\" ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    \"references\": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi"
           timeout_min: 10
         tiers.tier0:
           about: the vitest suite
@@ -356,7 +400,7 @@ languages:
           timeout_min: 20
         gates.weave.scope: diff
         inert_paths: ["*.md", "docs/*"]
-        refuse_raw: [vitest, npx vitest]
+        refuse_raw: [vitest, npx vitest, npm test, npm t, npm run test]
       lenses:
         lens_set: typescript
       language:
@@ -393,6 +437,11 @@ languages:
       kind: none
       formatter: rustfmt
       comments: rust
+    raw_runs:
+      launchers: []
+      value_options: [--color, --config, --config-file, --manifest-path, --profile, --tool-config-file, --user-config-file, -C, -P, -Z]
+      # No tier the preset writes runs a doctest, so an agent runs those itself.
+      harmless_options: [--help, --version, --doc]
     session:
       skills: [scribe:rust-code, scribe:rust-testing]
     farm:
@@ -446,7 +495,8 @@ languages:
           timeout_min: 20
         gates.weave.scope: diff
         inert_paths: ["*.md", "docs/*"]
-        refuse_raw: [cargo test, cargo nextest]
+        # `cargo nextest` alone would refuse its `list` too, which runs no test.
+        refuse_raw: [cargo test, cargo t, cargo nextest run, cargo nextest r, cargo-nextest nextest run, cargo-nextest nextest r]
       lenses:
         lens_set: rust
       language:

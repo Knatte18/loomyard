@@ -114,8 +114,17 @@ A change `gate.risk` ranks low narrows `gate.gates.finalize` too, as does `gate.
 
 ## Refusing raw test runs
 
-The preset sets `gate.refuse_raw` to `["cargo test", "cargo nextest"]`,
-so the shell guard refuses an agent's raw cargo test run and steers it to `lym gate test`.
+The preset sets `gate.refuse_raw`,
+so the shell guard refuses an agent's raw cargo test run and steers it to `lym gate test`:
+
+```yaml
+refuse_raw: ["cargo test", "cargo t", "cargo nextest run", "cargo nextest r", "cargo-nextest nextest run", "cargo-nextest nextest r"]
+```
+
+It refuses one with a toolchain or options before the subcommand, as in `cargo +stable --locked test`, too.
+A call with `--help`, `--version` or `--doc` after the listed command passes,
+so an agent can run the doctests no tier runs.
+So does `cargo nextest list`, which the entry `cargo nextest` would refuse.
 
 ## Skills, lenses and rename tools
 

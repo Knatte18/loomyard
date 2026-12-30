@@ -1,5 +1,6 @@
 // Package langtable holds lym's language table: one row per language, read from one YAML file embedded in the binary.
 // A row holds a language's files facts, gate facts and plan facts.
+// A row names the launchers and options by which a test run typed by hand is known.
 // It also holds the environment settings every agent session of a hub of the language exports.
 // Beside them it names the skills that serve the language alone.
 // It names one adapter kind per concern for what data cannot say.

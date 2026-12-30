@@ -179,6 +179,9 @@ func (scope shellScope) goArguments() string {
 	return `(([^;&|\\` + scope.closing + `]|\\[^` + scope.escapeExcluded + `])*[[:space:]])?`
 }
 
+// pathPrefixPattern matches the directories before a program's name in a command word, or nothing.
+const pathPrefixPattern = "([^[:space:]\"\\\\;&|()`]*/)?"
+
 // commandWordPrefix returns a grep -E pattern matching what may stand between command position and the command word.
 // It is any run of these words, then a path prefix:
 // a shell keyword that opens a command, such as do and then, with ! and {;
@@ -191,11 +194,10 @@ func (scope shellScope) goArguments() string {
 // So sudo -E echo git push is falsely denied: the echo is read as the value of -E, which takes none in sudo.
 // value matches the characters of an assigned value or a flag's value, or nothing.
 func commandWordPrefix(value string) string {
-	const path = "([^[:space:]\"\\\\;&|()`]*/)?"
 	return `(` + wordGapPattern + `)?((do|then|else|if|elif|while|until|!|\{|` +
-		path + `(env|exec|nohup|sudo|time|timeout|xargs)|[0-9.]+[smhd]?|` +
+		pathPrefixPattern + `(env|exec|nohup|sudo|time|timeout|xargs)|[0-9.]+[smhd]?|` +
 		`([A-Za-z_][A-Za-z0-9_]*[+]?=|-|(-[0-9A-Za-z]*[CEILPadfknosu]|--(chdir|unset|argv0|signal|kill-after|max-args|max-procs|max-chars|arg-file|delimiter|process-slot-var|format|output))` + wordGapPattern + `)` + value +
-		`)` + wordGapPattern + `)*` + path
+		`)` + wordGapPattern + `)*` + pathPrefixPattern
 }
 
 // scriptValuePattern matches the value of an assignment or a flag before a command word in a shell -c script.

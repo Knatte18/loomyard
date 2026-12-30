@@ -80,11 +80,23 @@ func TestGuardCommand_RendersEveryRowWithItsCodexText(t *testing.T) {
 	}
 	// Linux starts no Codex whose one PreToolUse argument reaches the cap.
 	// No read-only session starts on Codex, so its largest launch installs every other row.
-	goLanguage, _ := langtable.Shipped().Lookup("go")
-	largest := toolHooks{questionDeny: true, lymPath: testLymPath, guards: installedGuards(sampleRefuseRaw, guardInputs{
+	// The refuse-raw pattern grows with the hub's rows.
+	// The largest hub therefore lists every language but none, whose hub drops the foreign-script row.
+	var hubLanguages []langtable.Row
+	for _, name := range []string{"go", "dotnet", "python", "typescript", "rust"} {
+		row, _ := langtable.Shipped().Lookup(name)
+		hubLanguages = append(hubLanguages, row)
+	}
+	refuseRaw := []string{
+		"go test", "dotnet test",
+		"pytest", "python -m pytest",
+		"vitest", "npx vitest", "npm test", "npm t", "npm run test",
+		"cargo test", "cargo t", "cargo nextest run", "cargo nextest r", "cargo-nextest nextest run", "cargo-nextest nextest r",
+	}
+	largest := toolHooks{questionDeny: true, lymPath: testLymPath, guards: installedGuards(refuseRaw, guardInputs{
 		SwitchInputs: shellguard.SwitchInputs{DenyPython: true, DenyPublish: true},
 		strayLymDirs: shellguard.StrayLymDirs{Root: "/home/u/hub/task", Anchor: "/home/u/hub/task/src/app", DirNames: []string{"_lym", ".lym"}},
-		hubLanguages: []langtable.Row{goLanguage},
+		hubLanguages: hubLanguages,
 		languages:    langtable.Shipped(),
 	})}
 	guarded := false

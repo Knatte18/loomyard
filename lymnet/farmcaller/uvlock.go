@@ -64,7 +64,7 @@ func (uvLockDependencies) localCause(root string, commands []RunCommand, toolcha
 	}
 	if sync := lockSyncCommand(commands); sync != "" {
 		return fmt.Sprintf("its `%s` installs packages from the addresses %s names, which an offline run on the farm cannot reach; "+
-			"way forward: install the lock's export with `uv pip install` in the build step, and run the tests with the environment's own python or `uv run --no-sync`",
+			"way forward: install the lock's export with `uv pip sync` in the build step, and run the tests with the environment's own python or `uv run --no-sync`",
 			sync, uvLockName)
 	}
 	return ""

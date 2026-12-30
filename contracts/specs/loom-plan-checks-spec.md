@@ -255,6 +255,11 @@ None sees a command behind a variable or `bash -c`.
   Way forward: correct the line; a `_test`-suffixed argument names its directory's spelling.
 - `verify-raw-command` *(loomshed)* — a command the hub's `gate.refuse_raw` list names.
   A leading `env`, `exec`, `xargs`, `sudo` or `time` is looked past.
+  The check matches an entry's words as they stand, unlike the shell guard:
+  it steps over no launcher of a language row, such as `uv run`,
+  and over no option or `+toolchain` word between an entry's words,
+  it matches an interpreter only under the name the entry gives,
+  and it refuses an entry's command also with an option such as `--help` or `--doc` after it.
   Way forward: one `lym gate test --wait` call with a tier list and a scope form.
 - `verify-gate-no-wait` *(loomshed)* — a `lym gate test` call without `--wait`.
   Way forward: add `--wait`.

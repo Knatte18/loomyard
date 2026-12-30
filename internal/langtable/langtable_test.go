@@ -468,6 +468,8 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"AProgramPathOutsideTheDistribution", "languages:\n" + strings.Replace(farmRows, "bin/tool", "../tool", 1), `program_path "../tool"`},
 		{"ARunSettingWithNoName", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "=1", 1), `run setting "=1"`},
 		{"AnUnknownPlaceholder", "languages:\n" + strings.Replace(farmRows, "FIXED=1", "FIXED={cache}", 1), "holds the placeholder {cache}"},
+		{"ALauncherWithARegexCharacter", "languages:\n" + validRow + "    raw_runs: {launchers: [ex run+]}\n", `its raw_runs launcher "ex run+"`},
+		{"AHarmlessOptionWithNoDash", "languages:\n" + validRow + "    raw_runs: {harmless_options: [help]}\n", `its raw_runs option "help"`},
 		{"ASessionSettingWithNoName", "languages:\n" + validRow + "    session: {settings: [=false]}\n", `its session setting "=false"; want NAME=value`},
 		{"ASessionSettingWithNoValue", "languages:\n" + validRow + "    session: {settings: [npm_config_yes]}\n", `its session setting "npm_config_yes"`},
 		{"ASessionSettingNamedTwice", "languages:\n" + validRow + "    session: {settings: [A=1, A=2]}\n", "its session settings name A twice"},

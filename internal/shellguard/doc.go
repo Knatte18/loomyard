@@ -63,6 +63,9 @@
 // It is stated once in the system prompt, in the raw go row's notice;
 // the refuse-raw row's notice names only what it refuses.
 // The steers of the raw go and refuse-raw rows each carry the full rule, so a denied call has the way forward at hand.
+// The refuse-raw row refuses each prefix the hub lists, also behind a launcher the hub's language rows name.
+// It lets a call through that carries one of those rows' harmless options, such as --help.
+// Such a call runs no test a gate runs.
 // The raw go row's steer and notice also name a package-scoped go build or go vet as the compile check.
 // Each is named only while no refuse-raw prefix refuses it.
 // The edit rule, reading a file with Read and changing it with Edit or Write, is stated likewise:

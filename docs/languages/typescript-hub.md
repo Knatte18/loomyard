@@ -60,12 +60,16 @@ languages:
   typescript:
     build:
       about: install the lock into node_modules when it changed, then type check
-      command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    \"references\": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi"
+      command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ -z \"$(find . -name node_modules -prune -o -name package.json -newer node_modules/.package-lock.json -print)\" ]; } || npm ci --ignore-scripts && if npx tsc --showConfig | grep '^    \"references\": ' >/dev/null; then npx tsc -b --force; else npx tsc --noEmit; fi"
       timeout_min: 10
 ```
 
 Keep the guard in front of `npm ci`:
 `npm ci` removes `node_modules`, which a concurrent gate call of the worktree may be reading.
+The guard skips the install while neither `package-lock.json` nor any `package.json` outside `node_modules`
+is newer than the last install.
+Every `package.json` is in it so that one out of step with the lock, a workspace member's included,
+fails `npm ci` on this machine as it does on the farm.
 `--ignore-scripts` keeps every package's install script from running,
 so a package that needs one, such as a native module, does not work.
 Keep `typescript` and `vitest` in the project's dependencies.
@@ -98,7 +102,12 @@ Bound:
 - A package a session fetches with `npx --yes` stays in the cache, and a later bare npx runs it.
 - A bare npx of a tool the project does not hold fails in a session, such as one that starts an MCP server.
 - npx still runs a tool installed globally, or in a `node_modules` above the worktree.
-- A change of `package-lock.json` or `package.json` while another gate call of the worktree runs
+- The guard also counts a `package.json` a build writes, such as one `tsc -b` copies into an `outDir`,
+  so every build of such a project installs again.
+- The guard compares modification times,
+  so a workspace member's folder moved with `mv`, or added with its old times kept, does not make it install,
+  and the lock left out of step then fails only in a fresh worktree or on the farm.
+- A change of `package-lock.json` or a `package.json` while another gate call of the worktree runs
   reinstalls under that call, so its tests fail,
   and a red-first check then running can pass falsely.
   Run the gate again once the install ends.
@@ -191,8 +200,15 @@ to the landing gates.
 
 ## Refusing raw test runs
 
-The preset sets `gate.refuse_raw` to `["vitest", "npx vitest"]`,
+The preset sets `gate.refuse_raw` to `["vitest", "npx vitest", "npm test", "npm t", "npm run test"]`,
 so the shell guard refuses an agent's raw vitest run and steers it to `lym gate test`.
+It refuses one through `npm exec`, `pnpm` or `yarn` too,
+and lets one with `--help` or `--version` after the listed command pass.
+`npm run test:<name>` is refused with `npm run test`, whatever the script runs.
+
+Bound: a `package.json` script of any other name that runs vitest passes, unless the list names it.
+So do `npm tst`, `npm run-script test`, `pnpm test`, `yarn test`, `pnpm run test`, `yarn run test`,
+and `pnpm run` or `yarn run` before `vitest`.
 
 ## Skills
 

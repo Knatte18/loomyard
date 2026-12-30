@@ -42,13 +42,18 @@ The landing gates run the whole suite, which catches these.
 
 Each worktree keeps one `.venv`, made by `gate.languages.python.build`,
 and every tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
-It holds the lock's third-party packages and never the project itself,
-so keep pytest in a development group of `pyproject.toml`, and let pytest find the project's modules:
+It holds the lock's third-party packages and never the project itself or a member of its uv workspace,
+so let pytest find the project's modules:
 
 ```toml
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 ```
+
+In a uv workspace, `pythonpath` lists each member's source folder too, such as `packages/a/src`.
+
+Keep pytest in the group `dev` of `pyproject.toml`, or in one that `tool.uv.default-groups` lists,
+since the build installs the default development groups alone.
 
 The build step:
 
@@ -56,12 +61,24 @@ The build step:
 languages:
   python:
     build:
-      about: make the worktree's .venv from uv.lock, without the project
-      command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
+      about: make the worktree's .venv from uv.lock, without the project's own packages
+      command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-workspace --format requirements-txt --output-file .venv/requirements.txt && uv pip sync --allow-empty-requirements --python .venv/bin/python .venv/requirements.txt
       timeout_min: 10
 ```
 
-Keep this form: `uv pip install` from the export installs offline on a farm, which `uv sync` and `uv run` do not.
+Keep this form:
+
+- `uv pip sync` from the export installs offline on a farm, which `uv sync` and `uv run` do not.
+  It also removes every package the lock no longer names,
+  so code that still imports a dropped package fails here as in a fresh worktree.
+- `--no-emit-workspace` leaves out the project and every workspace member, so the install needs no build backend.
+- `--allow-empty-requirements` lets the sync run when the lock names no package at all.
+
+Bound:
+
+- A path dependency outside the workspace is still installed into the `.venv`,
+  and one that must be built fails on the farm.
+- A build after a package left the lock uninstalls it under another gate call of the worktree that still runs.
 
 Keep the tool output out of git:
 
@@ -140,6 +157,8 @@ A landing key may list more tiers than the card keys, such as one without the `-
 
 The preset sets `gate.refuse_raw` to `["pytest", "python -m pytest"]`,
 so the shell guard refuses an agent's raw pytest run and steers it to `lym gate test`.
+It refuses one through `uv run`, `poetry run` or another name of the interpreter, such as `python3`, too.
+A call with `--help` or `--version` after the listed command passes.
 
 ## Skills, rename tools and Python in agent sessions
 

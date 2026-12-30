@@ -9,7 +9,7 @@ languages:
   go: {}
   python:
     build:
-      command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
+      command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-workspace --format requirements-txt --output-file .venv/requirements.txt && uv pip sync --allow-empty-requirements --python .venv/bin/python .venv/requirements.txt
       timeout_min: 10
 ```
 
@@ -203,8 +203,8 @@ when it lies where one of those rows would place it.
 
 ## What a row holds
 
-A row has a `name`, a `files` group, a `gate` group, an optional `plan` group, an optional `session` group,
-an optional `preset`, a `machine` block,
+A row has a `name`, a `files` group, a `gate` group, an optional `plan` group, an optional `raw_runs` group,
+an optional `session` group, an optional `preset`, a `machine` block,
 and either a `farm` block, a `farm_from` naming the row whose block it uses, or neither.
 `internal/langtable` parses it and refuses an unknown key.
 Every extension is a dot followed by lowercase letters and digits.
@@ -231,6 +231,8 @@ The `files` group:
   and a farm run's write to one never comes back.
 
 The shell guard and the fixer cap read these lists from every row, so a row adds refusals and never removes one.
+The shell guard also reads the rows of the hub's languages, for the interpreters its sessions may call
+and for [the raw test runs](#the-raw_runs-group) it refuses.
 
 The `gate` group:
 
@@ -279,6 +281,21 @@ A plan may change code of several rows; `contracts/specs/loom-plan-spec.md` says
 - `import_remover`: removes unused imports while `gate.unused_imports.remove` is true; off by default.
   [dotnet-hub.md](dotnet-hub.md#unused-imports) sets it up.
 - `comments`: tells comments from code for `lym rewrite`.
+
+## The raw_runs group
+
+The shell guard refuses an agent each command `gate.refuse_raw` lists, and this group says how else such a command is typed.
+The guard reads the group of each of the hub's languages, and each key may be left out:
+
+- `launchers` are the commands that run the program named after them, such as `uv run`.
+  A listed command behind one is refused too.
+- `value_options` are the options of the launchers and test runners whose value is the next word, such as `--with`.
+  The guard steps over any option after a launcher and between the words of a listed command,
+  and over a `+toolchain` word, but over an option's separate value only when the option is named here.
+- `harmless_options` are the options with which a listed command is let through, such as `--help`.
+  They count only among the unquoted words after the listed command.
+
+A listed `python` also stands for `python3` and `python3.12`, by the row's `script_interpreters`.
 
 ## The session group
 

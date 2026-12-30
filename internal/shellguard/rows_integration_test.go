@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
@@ -106,6 +108,25 @@ func checkInterpretersOfEveryHub(t *testing.T) {
 	}
 }
 
+// presetRefuseRaw returns the refused prefixes the preset of language writes into a hub.
+func presetRefuseRaw(t *testing.T, language langtable.Row) []string {
+	t.Helper()
+	for _, module := range language.Preset {
+		for _, setting := range module.Settings {
+			if module.Module != "gate" || setting.Key != "refuse_raw" {
+				continue
+			}
+			var prefixes []string
+			if err := yaml.Unmarshal([]byte(setting.Value), &prefixes); err != nil {
+				t.Fatalf("read refuse_raw of the %s preset: %v", language.Name, err)
+			}
+			return prefixes
+		}
+	}
+	t.Fatalf("the %s preset names no refuse_raw", language.Name)
+	return nil
+}
+
 func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -118,6 +139,14 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}, langtable.Shipped(), pythonLanguage) {
 		if row.Name == "foreign-script" {
 			rows["foreign-script-in-a-python-hub"] = row
+		}
+	}
+	for _, language := range []string{"python", "typescript", "rust"} {
+		hubLanguage, _ := langtable.Shipped().Lookup(language)
+		for _, row := range Rows("with a long timeout", presetRefuseRaw(t, hubLanguage), StrayLymDirs{}, langtable.Shipped(), hubLanguage) {
+			if row.Name == "refuse-raw" {
+				rows["refuse-raw-in-a-"+language+"-hub"] = row
+			}
 		}
 	}
 	// A parsed table whose ruby row claims an unrowed interpreter, which a second row lists too.
@@ -227,6 +256,51 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"refuse-raw", "longer_word", "go testing", false},
 		{"refuse-raw", "in_a_double_quoted_shell_script", `bash -c "go test ./x"`, true},
 		{"refuse-raw", "gate_route_in_a_shell_script", `bash -c "lym gate test ./x"`, false},
+
+		{"refuse-raw-in-a-python-hub", "bare", "pytest tests", true},
+		{"refuse-raw-in-a-python-hub", "venv_script", ".venv/bin/pytest", true},
+		{"refuse-raw-in-a-python-hub", "venv_module", ".venv/bin/python -m pytest -q", true},
+		{"refuse-raw-in-a-python-hub", "python3_module", ".venv/bin/python3 -m pytest tests", true},
+		{"refuse-raw-in-a-python-hub", "versioned_python_with_an_option", "python3.12 -X dev -m pytest", true},
+		{"refuse-raw-in-a-python-hub", "uv_run", "uv run pytest", true},
+		{"refuse-raw-in-a-python-hub", "uv_run_module", "uv run python -m pytest tests", true},
+		{"refuse-raw-in-a-python-hub", "uv_run_with_options", `uv --directory app run --frozen --with "pytest-cov" -- .venv/bin/pytest tests`, true},
+		{"refuse-raw-in-a-python-hub", "uv_run_in_a_shell_script", "bash -c 'cd app && uv run pytest'", true},
+		{"refuse-raw-in-a-python-hub", "poetry_run", "poetry run pytest", true},
+		{"refuse-raw-in-a-python-hub", "help_of_a_later_command", "pytest tests && ls --help", true},
+		{"refuse-raw-in-a-python-hub", "help", "uv run pytest --help | head", false},
+		{"refuse-raw-in-a-python-hub", "version", "pytest --version", false},
+		{"refuse-raw-in-a-python-hub", "uv_run_of_another_program", "uv run --frozen ruff check pytest", false},
+		{"refuse-raw-in-a-python-hub", "grep_for_pytest", "grep pytest pyproject.toml", false},
+		{"refuse-raw-in-a-python-hub", "dependency_added", "uv add --dev pytest", false},
+		{"refuse-raw-in-a-python-hub", "configuration_file", "cat pytest.ini", false},
+
+		{"refuse-raw-in-a-typescript-hub", "npx", "npx --no-install vitest run", true},
+		{"refuse-raw-in-a-typescript-hub", "npx_with_a_version", "npx vitest@latest run", true},
+		{"refuse-raw-in-a-typescript-hub", "npm_test", "npm test", true},
+		{"refuse-raw-in-a-typescript-hub", "npm_test_of_a_workspace", "npm --workspace a test -- src", true},
+		{"refuse-raw-in-a-typescript-hub", "npm_run_test", "npm run test", true},
+		{"refuse-raw-in-a-typescript-hub", "npm_exec", "npm exec -- vitest run", true},
+		{"refuse-raw-in-a-typescript-hub", "pnpm_exec", "pnpm exec vitest run", true},
+		{"refuse-raw-in-a-typescript-hub", "pnpm", "pnpm vitest run", true},
+		{"refuse-raw-in-a-typescript-hub", "yarn", "yarn vitest run", true},
+		{"refuse-raw-in-a-typescript-hub", "version", "npx vitest --version", false},
+		{"refuse-raw-in-a-typescript-hub", "dependency_added", "pnpm add -D vitest", false},
+		{"refuse-raw-in-a-typescript-hub", "type_check", "npx tsc --noEmit", false},
+
+		{"refuse-raw-in-a-rust-hub", "cargo_test", "cargo test", true},
+		{"refuse-raw-in-a-rust-hub", "cargo_test_alias", "cargo t", true},
+		{"refuse-raw-in-a-rust-hub", "toolchain", "cargo +stable test", true},
+		{"refuse-raw-in-a-rust-hub", "option_before_the_subcommand", "cargo --locked test", true},
+		{"refuse-raw-in-a-rust-hub", "nextest_behind_an_option", "cargo -q nextest run", true},
+		{"refuse-raw-in-a-rust-hub", "nextest_behind_a_profile", "cargo nextest --profile ci run", true},
+		{"refuse-raw-in-a-rust-hub", "nextest_program", "cargo-nextest nextest run", true},
+		{"refuse-raw-in-a-rust-hub", "nextest_filter_named_list", "cargo nextest run list", true},
+		{"refuse-raw-in-a-rust-hub", "help", "cargo test --help", false},
+		{"refuse-raw-in-a-rust-hub", "doctests", "cargo test --doc", false},
+		{"refuse-raw-in-a-rust-hub", "nextest_list", "cargo nextest list", false},
+		{"refuse-raw-in-a-rust-hub", "nextest_version", "cargo nextest --version", false},
+		{"refuse-raw-in-a-rust-hub", "build", "cargo +stable build --tests", false},
 
 		{"python", "python3_with_flag", "python3 -c 'print(1)'", true},
 		{"python", "after_and_separator", "cd x && python script.py", true},

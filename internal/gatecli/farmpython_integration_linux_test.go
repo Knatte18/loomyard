@@ -44,7 +44,8 @@ var farmPythonPackages = []string{"farmhalf", "iniconfig", "packaging", "pluggy"
 
 // farmPythonFixture returns the files of the Python fixture by slash path.
 // A virtual project depends on farmhalf, and on pytest in its development group, for Linux alone.
-// Its one test module holds a test that passes through farmhalf and a test that fails.
+// It also depends on farmmember, a workspace member whose build backend no index of the test serves.
+// Its one test module holds a test that passes through farmhalf and farmmember, and a test that fails.
 func farmPythonFixture() map[string]string {
 	return map[string]string{
 		".gitignore": ".venv/\n__pycache__/\n.pytest_cache/\n",
@@ -52,7 +53,7 @@ func farmPythonFixture() map[string]string {
 name = "farmfixture"
 version = "0.1.0"
 requires-python = "` + farmPythonRequirement + `"
-dependencies = ["farmhalf==1.0.0"]
+dependencies = ["farmhalf==1.0.0", "farmmember"]
 
 [dependency-groups]
 dev = ["pytest==9.1.1"]
@@ -60,10 +61,26 @@ dev = ["pytest==9.1.1"]
 [tool.uv]
 environments = ["sys_platform == 'linux'"]
 
+[tool.uv.sources]
+farmmember = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "packages/farmmember/src"]
 `,
-		"src/halving.py": "from farmhalf import half\n\n\ndef halve_all(values):\n    return [half(value) for value in values]\n",
+		"packages/farmmember/pyproject.toml": `[project]
+name = "farmmember"
+version = "0.1.0"
+requires-python = "` + farmPythonRequirement + `"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+`,
+		"packages/farmmember/src/farmmember/__init__.py": "def each(function, values):\n    return [function(value) for value in values]\n",
+		"src/halving.py": "from farmhalf import half\nfrom farmmember import each\n\n\ndef halve_all(values):\n    return each(half, values)\n",
 		"tests/test_halving.py": "from halving import halve_all\n\n\n" +
 			"def test_halves_each_value():\n    assert halve_all([2, 4]) == [1, 2]\n\n\n" +
 			"def test_breaks():\n    assert halve_all([2]) == [2]\n",
@@ -205,6 +222,52 @@ func requireManagedPython(t *testing.T, uv string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// checkPythonBuildFollowsTheLock runs build, a hub's build command, over the fixture in a directory of its own.
+// The .venv must hold farmhalf and not the workspace member, and lose farmhalf once the lock names no package.
+// runUV runs uv in a directory, and env is the environment build runs in.
+func checkPythonBuildFollowsTheLock(t *testing.T, build string, env []string, runUV func(dir string, args ...string) string) {
+	t.Helper()
+	root := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lockAndBuild := func() {
+		t.Helper()
+		runUV(root, "lock")
+		cmd := execkit.Command("sh", "-c", build)
+		cmd.Dir, cmd.Env = root, env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("the build %q: %v\n%s", build, err, out)
+		}
+	}
+	imports := func(module string) bool {
+		cmd := execkit.Command(filepath.Join(root, ".venv", "bin", "python"), "-c", "import "+module)
+		cmd.Dir = t.TempDir()
+		return cmd.Run() == nil
+	}
+	for name, content := range farmPythonFixture() {
+		write(name, content)
+	}
+
+	lockAndBuild()
+	if !imports("farmhalf") || imports("farmmember") {
+		t.Errorf("the .venv imports farmhalf = %t and farmmember = %t; want the locked package alone", imports("farmhalf"), imports("farmmember"))
+	}
+
+	write("pyproject.toml", "[project]\nname = \"farmfixture\"\nversion = \"0.1.0\"\nrequires-python = \""+farmPythonRequirement+"\"\ndependencies = []\n")
+	lockAndBuild()
+	if imports("farmhalf") {
+		t.Error("farmhalf still imports after it left the lock and the build ran again; want it uninstalled")
+	}
+}
+
 //lym:only finalize
 func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -235,6 +298,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
+	checkPythonBuildFollowsTheLock(t, pythonHubBuildCommand(t), append(os.Environ(), uvEnv...), runUV)
 	runUV(rig.prime, "lock")
 	// The listener reads the CPython of the venv at the anchor path as it starts, so the venv is made first.
 	runUV(rig.hub.Location.AnchorPath(), "venv", "--relocatable", "--allow-existing", ".venv")

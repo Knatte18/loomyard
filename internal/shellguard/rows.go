@@ -421,22 +421,66 @@ func lymEnvNameReachPattern(unit, comment string) string {
 	return `(` + unit + `*([^A-Za-z0-9_"\\'<#]|\{#|\\[^"\\]|` + comment + `\\n))?`
 }
 
+// rawRunWordCharacters matches a run of characters of one word of a raw test run, a simple quoted string among them.
+const rawRunWordCharacters = `([^[:space:]` + unquotedWordBreakers + `]|'[^'"]*'|\\"[^"\\]*\\")*`
+
 // refuseRawPattern returns the grep -E pattern the refuse-raw deny matches against the raw PreToolUse payload JSON.
-// It matches any listed prefix in command position.
-// The prefix's words may be apart by any run of whitespace, and the last must end a word, so go testing is no go test.
+// It matches any listed prefix in command position, a launcher that a row of hub names, such as uv run, before it or not.
+// Options may stand after a launcher and between the words of a launcher or a prefix, as may a +toolchain word.
+// An option that hub's rows give a value takes the next word with it.
+// A script interpreter one of hub's rows lists stands in a prefix for each other one of that row, with a version or none.
+// The prefix's last word must end a word, so go testing is no go test.
 // Each word of a prefix must hold only letters, digits, ., _ and -.
-// It sees static text only, so it is a guardrail and not a barrier:
-// it lets through a run behind a script file and a flag between the prefix's words such as go -C dir test.
-func refuseRawPattern(prefixes []string) string {
+// A command which reaches a harmless option of hub's rows after the listed prefix through unquoted words is no match.
+// It sees static text only, so it is a guardrail and not a barrier.
+// It lets through a run behind a script file or a launcher no row names.
+// It also lets through a run with an undeclared option's separate value between a prefix's words, such as go -C dir test.
+// A run whose harmless option the runner hands on to the tests passes too.
+// Another program behind an option whose value is a listed prefix is falsely denied.
+// One such command is uv run --with pytest python x.py.
+func refuseRawPattern(prefixes []string, hub []langtable.Row) string {
+	var launchers, valueOptions, harmless []string
+	for _, row := range hub {
+		launchers = append(launchers, row.RawRuns.Launchers...)
+		valueOptions = append(valueOptions, row.RawRuns.ValueOptions...)
+		harmless = append(harmless, row.RawRuns.HarmlessOptions...)
+	}
+	option := `[-+]` + rawRunWordCharacters + `[[:space:]]+`
+	if len(valueOptions) > 0 {
+		option = `(` + strings.Join(valueOptions, "|") + `)[[:space:]]+` + rawRunWordCharacters + `[[:space:]]+|` + option
+	}
+	gap := `[[:space:]]+(` + option + `)*`
 	alternatives := make([]string, len(prefixes))
 	for i, prefix := range prefixes {
 		words := strings.Fields(prefix)
 		for j, word := range words {
-			words[j] = strings.ReplaceAll(word, ".", `\.`)
+			words[j] = rawRunWord(word, hub)
 		}
-		alternatives[i] = strings.Join(words, `[[:space:]]+`)
+		alternatives[i] = strings.Join(words, gap)
 	}
-	return commandPositionPattern + `(` + strings.Join(alternatives, "|") + `)([^A-Za-z0-9_./-]|$)`
+	launched := ""
+	if len(launchers) > 0 {
+		for i, launcher := range launchers {
+			launchers[i] = strings.Join(strings.Fields(regexp.QuoteMeta(launcher)), gap)
+		}
+		launched = `((` + strings.Join(launchers, "|") + `)` + gap + pathPrefixPattern + `)*`
+	}
+	// The last word may carry a suffix such as the @latest of vitest@latest.
+	wordTail := `([^A-Za-z0-9_./[:space:]` + unquotedWordBreakers + `-]` + rawRunWordCharacters + `)?`
+	otherWord := notWordFrom(`[:space:]`+unquotedWordBreakers, harmless, "")
+	return commandPositionPattern + launched + `(` + strings.Join(alternatives, "|") + `)` + wordTail +
+		`([[:space:]]+` + otherWord + `)*[[:space:]]*` + unquotedWordRunEnd()
+}
+
+// rawRunWord returns a grep -E pattern matching one word of a refused prefix.
+// A script interpreter of one of hub's rows matches every interpreter of that row, such as python3.12 for python.
+func rawRunWord(word string, hub []langtable.Row) string {
+	for _, row := range hub {
+		if slices.Contains(row.Files.ScriptInterpreters, word) {
+			return `(` + strings.Join(row.Files.ScriptInterpreters, "|") + `)(\.[0-9]+)*`
+		}
+	}
+	return regexp.QuoteMeta(word)
 }
 
 // wholeCommandRefusal opens every steer, plain and per engine.
@@ -474,7 +518,7 @@ const gateRuleAnswers = " A result whose stderr says the tree changed since the 
 // Rows returns a fresh slice of the shell guard rows in table order.
 // foreground is the engine's phrase for running a long command in the foreground.
 // refuseRaw lists the command prefixes the hub refuses to run raw;
-// a non-empty list adds the refuse-raw row.
+// a non-empty list adds the refuse-raw row, which reads the launchers and options of the hub's rows.
 // hub holds the rows of the hub's languages, in any order, each a row of the language table languages.
 // A hub whose every row lists a source extension adds the foreign-script row,
 // unless languages leaves the hub no interpreter to refuse.
@@ -483,7 +527,7 @@ func Rows(foreground string, refuseRaw []string, stray StrayLymDirs, languages l
 	rawGoSteer := "raw module-wide, tmux-tier and llm-tier go runs are refused here." + compileCheckSentence(refuseRaw) + " Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, for example lym gate test ./internal/x, and use its --tier flag for a tier. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers + " Run every other check in the foreground too, and never cd into the directory you already work in. The slot, strand, prebuilt-binary and own-call environment variables belong to lym, and a command setting or reading any of them is refused"
 	rows := rowsBeforeRefuseRaw(rawGoSteer)
 	if len(refuseRaw) > 0 {
-		rows = append(rows, refuseRawRow(foreground, refuseRaw))
+		rows = append(rows, refuseRawRow(foreground, refuseRaw, hub))
 	}
 	rows = append(rows, rowsAfterRawGo()...)
 	if knowsEveryLanguage(hub) {
@@ -528,8 +572,8 @@ func refusedRaw(command string, refuseRaw []string) bool {
 	return false
 }
 
-// refuseRawRow returns the refuse-raw row over the listed prefixes.
-func refuseRawRow(foreground string, refuseRaw []string) Row {
+// refuseRawRow returns the refuse-raw row over the listed prefixes, for a hub of the language rows hub.
+func refuseRawRow(foreground string, refuseRaw []string, hub []langtable.Row) Row {
 	forms := make([][]string, len(refuseRaw))
 	for i, prefix := range refuseRaw {
 		forms[i] = strings.Fields(prefix)
@@ -540,7 +584,7 @@ func refuseRawRow(foreground string, refuseRaw []string) Row {
 		// Installed for every run, the orch included, when the hub's gate config lists a prefix.
 		// A guardrail, not a barrier: refuseRawPattern states what it lets through.
 		Name:     "refuse-raw",
-		Patterns: []string{refuseRawPattern(refuseRaw)},
+		Patterns: []string{refuseRawPattern(refuseRaw, hub)},
 		Steer:    steer,
 		// The notice names only what is refused and the scopes it adds.
 		Notice: refused + "; run it through lym gate test, with --tier to name the tiers or --card to name a card.",

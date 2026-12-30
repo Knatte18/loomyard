@@ -302,6 +302,8 @@ type Row struct {
 	Gate Gate
 	// Plan are the facts about the language's plans.
 	Plan Plan
+	// RawRuns are the facts about the language's test runs typed by hand.
+	RawRuns RawRuns
 	// Session are the facts about the language's agent sessions.
 	Session Session
 	// Farm is the farm block the language's farm runs use: the row's own, or that of the row it names.
@@ -613,6 +615,8 @@ type rowFile struct {
 	Gate  gateFile `yaml:"gate"`
 	// Plan is the row's plan group, absent for a language whose plans have no fact of their own.
 	Plan planFile `yaml:"plan"`
+	// RawRuns is the row's raw_runs group, absent for a language with no launcher or option to name.
+	RawRuns RawRuns `yaml:"raw_runs"`
 	// Session is the row's session group, absent for a language whose sessions have no fact of their own.
 	Session sessionFile `yaml:"session"`
 	// Farm is the row's own farm block.
@@ -790,6 +794,9 @@ func parseRow(spelled rowFile) (Row, error) {
 	if err != nil {
 		return Row{}, refusal("%w", err)
 	}
+	if err := spelled.RawRuns.check(); err != nil {
+		return Row{}, refusal("%w", err)
+	}
 	session, err := parseSession(spelled.Session)
 	if err != nil {
 		return Row{}, refusal("%w", err)
@@ -811,6 +818,7 @@ func parseRow(spelled rowFile) (Row, error) {
 			Narrowing: spelled.Gate.Narrowing, Counters: counters,
 		},
 		Plan:    plan,
+		RawRuns: spelled.RawRuns,
 		Session: session,
 		Preset:  preset,
 		Machine: machine,
