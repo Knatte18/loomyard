@@ -277,7 +277,7 @@ func (r *tierResult) failOnStrayFiles(stderr io.Writer, line string) {
 // That line, logged before the first command, is left in the result's trimpathNote, not printed.
 // The tier's own command, and each covered tier's share, gets env with its tier's env and test cache flag.
 // A passing invocation that reported no test may print a line naming it to stderr and the log.
-// It fails the run when its project was never built, and the line is then among the causes.
+// It fails the run when a project it tests was never built, and the line is then among the causes.
 // A failed run prints and logs each run-level message its test results files report, such as a test host crash.
 // It counts each among the causes.
 // A run with no invocation passes at once with nothing discovered.
@@ -722,7 +722,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // A kill at that cap, or at the session's cap a tier without one keeps, is among the stops.
 // It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
 // A passing command that reported no test may hand notice a line naming its invocation.
-// It counts as failed when its project was never built.
+// It counts as failed when a project it tests was never built.
 // An invocation of a project that the run's build step leaves out runs no command and counts as failed.
 // notice then gets the line saying so.
 // A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.

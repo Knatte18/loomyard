@@ -73,6 +73,9 @@ type tierRun struct {
 	trxDir string
 	// trxForced is set when the call asks for the TRX files and the tier itself declares none.
 	trxForced bool
+	// trxForSkips marks a run whose TRX files are read for why its tests skipped alone, so the console's counts stand.
+	// Such a file set may lack a project whose runner writes none.
+	trxForSkips bool
 	// guardStep marks the run of a tier's command over the guard tests of the files that belong to that tier.
 	guardStep bool
 	// vetStep marks a run of go vet under a tier's build tag.

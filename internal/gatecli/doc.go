@@ -508,6 +508,7 @@
 // A `dotnet test --no-build` run of a project the build leaves out would test the binaries of some earlier build.
 // So the run of such a project fails without starting, and the line names the `dotnet sln add` call.
 // A tier run that names such a project stays on this machine, so it fails the same way whatever the call's host.
+// A solution or solution filter among the targets is judged by the C# test projects it lists.
 // A build takes the projects that its command names or that a solution or solution filter named there lists.
 // A command that names none builds the solution or project file of its `dir`.
 // A build also takes what such a project references, directly or through others.
@@ -516,7 +517,7 @@
 // Bound: this is judged only for a build command made of `dotnet` calls that name what they build.
 // A script, a `dotnet run`, a `.proj` file, a shell variable or a pipe leaves every project unjudged.
 // So does a quoted word with a space in it.
-// So does a solution among the tier's targets, and a project that the solution lists but its configuration leaves out.
+// Bound: a project that a built solution lists but its configuration leaves out counts as built.
 //
 // A `shared_build` tier run sent to the farm runs the build there as its first command.
 // The run names the call's id with a digest of the build's command and directory as the build's key.
@@ -541,6 +542,7 @@
 // so the machine choice weighs that farm run with its build against a local run without it.
 // A run of the build alone, whose scope selected no test class, stays on this machine.
 // A tier rerun on this machine after its farm attempt runs its build first, unless the call already ran it.
+// A `vstest` farm run sends back TRX files for its skip reasons, and a line names the skips whose reasons it lacks.
 //
 // # Hub resolution
 //

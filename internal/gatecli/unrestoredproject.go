@@ -48,7 +48,8 @@ func isAbsentHere(path string) bool {
 	return os.IsNotExist(err)
 }
 
-// unrestoredProjectLine returns the line of a passing invocation that ran no test since its project was never restored.
+// unrestoredProjectLine returns the line of a passing invocation whose missing restore left it with no test.
+// Its one target is a project file, or a solution or solution filter file, judged by the test projects it lists.
 // It returns "" for any other invocation.
 // dir is the invocation's absolute run directory, root the worktree and discovered the invocation's reported test count.
 // isAbsent reports whether the machine the invocation ran on lacks the file at a path of the worktree.
@@ -56,19 +57,51 @@ func isAbsentHere(path string) bool {
 // A project missing from the solution has none when the build step builds that solution.
 // A project whose restore output may be moved is never named.
 func unrestoredProjectLine(run tierRun, inv invocation, dir, root string, discovered int, isAbsent func(path string) bool) string {
-	project := targetProject(run, inv, dir)
-	if project == "" || discovered > 0 || !isAbsent(restoredMarkerOf(project)) {
+	if discovered > 0 {
 		return ""
 	}
-	target := inv.targets[0]
 	words := slices.Concat(strings.Fields(run.tier.Command), run.args, slices.Collect(maps.Keys(run.tier.Env)))
-	if movesRestoreOutput(project, root, words) {
+	neverRestored := func(project string) bool {
+		return isAbsent(restoredMarkerOf(project)) && !movesRestoreOutput(project, root, words)
+	}
+	if project := targetProject(run, inv, dir); project != "" {
+		if !neverRestored(project) {
+			return ""
+		}
+		target := inv.targets[0]
+		return fmt.Sprintf("gate test: %s ran no test of %s: dotnet test exited 0, %s, since its directory holds no %s, "+
+			"as when the solution the build step builds does not list it; "+
+			"way forward: run dotnet sln add %s, naming the solution file too when the directory holds several, then re-run the same command",
+			tierName(run.number), target, neverBuiltClause, filepath.ToSlash(restoredMarker), target)
+	}
+	var unbuilt []string
+	for _, project := range targetSolutionProjects(run, inv, dir, root) {
+		if neverRestored(resolveRunDir(dir, filepath.FromSlash(project))) {
+			unbuilt = append(unbuilt, project)
+		}
+	}
+	if len(unbuilt) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("gate test: %s ran no test of %s: dotnet test exited 0, %s, since its directory holds no %s, "+
-		"as when the solution the build step builds does not list it; "+
-		"way forward: run dotnet sln add %s, naming the solution file too when the directory holds several, then re-run the same command",
-		tierName(run.number), target, neverBuiltClause, filepath.ToSlash(restoredMarker), target)
+	return fmt.Sprintf("gate test: %s ran no test of %s: dotnet test exited 0, %s, since no %s stands in the directory of any project named here, "+
+		"as when the build step does not build %s; way forward: have the build step build it, then re-run the same command",
+		tierName(run.number), strings.Join(unbuilt, ", "), neverBuiltClause, filepath.ToSlash(restoredMarker), inv.targets[0])
+}
+
+// targetSolutionProjects returns the test projects under root that inv's one target lists.
+// That target is a solution or solution filter file.
+// The paths have slashes and start at dir, the invocation's absolute run directory.
+// It returns none for any other targets and for a tier that names no empty invocation.
+func targetSolutionProjects(run tierRun, inv invocation, dir, root string) []string {
+	if !run.tier.NamesEmptyInvocation() || len(inv.targets) != 1 {
+		return nil
+	}
+	file := resolveRunDir(dir, filepath.FromSlash(inv.targets[0]))
+	extension := strings.ToLower(filepath.Ext(file))
+	if extension != solutionFilterExtension && !slices.Contains(solutionFileExtensions, extension) || isAbsentHere(file) {
+		return nil
+	}
+	return testProjectsListedBy([]string{file}, dir, root)
 }
 
 // movesRestoreOutput reports whether the restore output of the project may stand outside its directory.

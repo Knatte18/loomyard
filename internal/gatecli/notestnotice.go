@@ -8,7 +8,7 @@ import (
 )
 
 // judgeEmptyPass returns the line of a passing invocation that reported no test, or "" when nothing is to be said.
-// fails means the pass does not stand, since the invocation's project was never built.
+// fails means the pass does not stand, since a project the invocation tests was never built.
 // dir is the invocation's absolute run directory, root the worktree and discovered the invocation's reported test count.
 // noSummary says that the invocation printed no test summary its counter can read.
 // isAbsent reports whether the machine the invocation ran on lacks the file at a path of the worktree.

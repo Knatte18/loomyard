@@ -765,6 +765,20 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		"old/ran.csproj": "<Project />", "old/obj/project.assets.json": "{}", "all/all.csproj": "<Project />",
 		"All.sln": `= "all", "all\all.csproj", "{1}"`,
 	}
+	// secondSolution is a solution, ran.slnx, that lists a test project besides the one of All.slnx and Fast.slnf.
+	secondSolution := map[string]string{
+		"All.slnx": `<Solution><Project Path="all/all.csproj" /></Solution>`, "all/all.csproj": "<Project />",
+		"all/AllTests.cs":   "namespace All;\npublic class AllTests { [Test] public void Runs() { } }\n",
+		"ran.slnx":          `<Solution><Project Path="all/all.csproj" /><Project Path="tool/tool.csproj" /></Solution>`,
+		"tool/tool.csproj":  "<Project />",
+		"tool/ToolTests.cs": "namespace Tool;\npublic class ToolTests { [Test] public void Runs() { } }\n",
+		"Fast.slnf":         `{"solution":{"path":"ran.slnx","projects":["all\\all.csproj"]}}`,
+		"ran.slnf":          `{"solution":{"path":"ran.slnx","projects":["tool\\tool.csproj"]}}`,
+		"commented.slnf":    `{"solution":{"path":"ran.slnx","projects":["all\\all.csproj"] /* ran */}}`,
+	}
+	const unlistedBySolution = "gate test: tier0 cannot test tool/tool.csproj: the build step builds All.slnx, which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: run dotnet sln add tool/tool.csproj, naming the solution file too when the directory holds several, then re-run the same command"
+	const unbuiltInSolution = "gate test: tier0 ran no test of all/all.csproj: dotnet test exited 0, but the project was never built, since no obj/project.assets.json stands in the directory of any project named here, as when the build step does not build All.slnx; way forward: have the build step build it, then re-run the same command"
+	const unlistedByFilter = "gate test: tier0 cannot test tool/tool.csproj: the build step builds Fast.slnf, which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: have the command of "
 	noMatchRecording, err := filepath.Abs(filepath.Join(dotnetTestRecordingsDir, "vstest-no-match.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -887,6 +901,31 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		{
 			name: "AProjectTheBuildNamesBesideTheSolutionRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
 			files: builtOnce, commandTail: noBuild, build: "dotnet build All.sln && dotnet build old",
+		},
+		{
+			name: "ASolutionWithATestProjectOutsideTheBuiltOneFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran.slnx"}}},
+			files: secondSolution, commandTail: noBuild, build: "dotnet build All.slnx", wantExit: 1, want: []string{unlistedBySolution},
+		},
+		{
+			name: "ASolutionFilterWithATestProjectOutsideTheBuiltSolutionFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran.slnf"}}},
+			files: secondSolution, commandTail: noBuild, build: "dotnet build All.slnx", wantExit: 1, want: []string{unlistedBySolution},
+		},
+		{
+			name: "ASolutionWithATestProjectOutsideTheBuiltFilterFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran.slnx"}}},
+			files: secondSolution, commandTail: noBuild, build: "dotnet build Fast.slnf", wantExit: 1,
+			want: []string{unlistedByFilter + gateslot.BuildStep{Command: "dotnet build Fast.slnf"}.KeyName() + " build it, with \"lym config gate\" from the prime" + roleClause},
+		},
+		{
+			name: "ASolutionWhoseTestProjectsTheBuildNamesRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran.slnx"}}},
+			files: secondSolution, commandTail: noBuild, build: "dotnet build All.slnx && dotnet build tool",
+		},
+		{
+			name: "ASolutionFilterWithACommentIsNotJudged", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran.csproj", "commented.slnf"}}},
+			files: secondSolution, commandTail: noBuild, build: "dotnet build All.slnx",
+		},
+		{
+			name: "ASolutionWithAProjectAScriptedBuildNeverBuiltFailsTheRun", counter: counterVSTest, invocations: []invocation{{targets: []string{"All.slnx"}}},
+			files: secondSolution, commandTail: noBuild, build: "./build.sh", wantExit: 1, want: []string{unbuiltInSolution},
 		},
 		{
 			name: "AProjectOutsideAScriptedBuildRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},

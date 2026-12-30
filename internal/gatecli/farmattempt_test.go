@@ -95,6 +95,8 @@ type endedLease struct {
 	result  farmwire.RunResult
 	// written are the chunks of written files the run sends.
 	written []farmwire.WrittenChunk
+	// joined is the results file the run sends back when the request asks for one.
+	joined string
 	// lacks is the one file the farm's tree lacks, which the result says of a request that asks about it.
 	lacks string
 	// roomMB is the memory the farm says its runs may take.
@@ -121,6 +123,14 @@ func (l endedLease) Run(ctx context.Context, request farmwire.RunRequest, tree f
 			ReceiveWritten(farmwire.WrittenChunk) error
 		})
 		if err := receiver.ReceiveWritten(chunk); err != nil {
+			return farmwire.RunResult{}, false, err
+		}
+	}
+	if l.joined != "" && request.AsksForJUnitFile() {
+		receiver := output.(interface {
+			ReceiveResults(farmwire.ResultsChunk) error
+		})
+		if err := receiver.ReceiveResults(farmwire.ResultsChunk{Data: []byte(l.joined), Last: true}); err != nil {
 			return farmwire.RunResult{}, false, err
 		}
 	}
@@ -169,8 +179,8 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		end func(ctx context.Context, cancelCall func()) (farmwire.RunResult, bool, error)
 		// unit is the tier's timeout and each allowance beside it; 0 means a minute.
 		unit time.Duration
-		// counter, when set, replaces the tier's counter.
-		counter string
+		// counter and command, when set, replace the tier's.
+		counter, command string
 		// project, when set, is a project file of the worktree and replaces the run's target.
 		project string
 		// quiet, when set, holds the run after its output until a quiet line ends in it, and then ends it timed out.
@@ -247,6 +257,53 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				if got.record.ExitCode != 1 || got.noVerdict != "" || !isCause || !strings.Contains(stderr, want) || !strings.Contains(string(got.log), want) {
 					t.Errorf("exit %d, noVerdict %q, causes %q, stderr %q, log %q; want exit 1, a verdict and the others to hold %q",
 						got.record.ExitCode, got.noVerdict, got.causes, stderr, got.log, want)
+				}
+			},
+		},
+		{
+			name: "a vstest run's joined TRX files tell which test skipped for a program the farm lacks",
+			lease: endedLease{
+				output: dotnetTestRecording(t, "vstest-skipped.txt"), result: farmwire.RunResult{Started: true, AllRan: true},
+				joined: "\uFEFF<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TestRun><Results><UnitTestResult testName=\"Other\" outcome=\"NotExecuted\">" +
+					"<Output><ErrorInfo><Message>not written yet</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>" +
+					"\uFEFF<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<TestRun><Results><UnitTestResult testName=\"Later\" outcome=\"NotExecuted\">" +
+					"<Output><ErrorInfo><Message>farmtool is not on PATH</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>",
+			},
+			counter: counterVSTest, command: "dotnet test {targets}",
+			check: func(t *testing.T, got tierResult, stderr string) {
+				want := []toolSkip{{test: "Later", reason: "farmtool is not on PATH"}}
+				if got.record.ExitCode != 0 || got.record.Skipped != 1 || !slices.Equal(got.toolSkips, want) || strings.Contains(stderr, "cannot read") {
+					t.Errorf("record %+v, tool skips %+v, stderr %q; want a pass with the console's one skip, %+v and no line on unread reasons",
+						got.record, got.toolSkips, stderr, want)
+				}
+			},
+		},
+		{
+			name: "a vstest run whose TRX files cover only some of its skips reads those and names the rest",
+			lease: endedLease{
+				output: dotnetTestRecording(t, "vstest-skipped.txt") + dotnetTestRecording(t, "vstest-skipped.txt"),
+				result: farmwire.RunResult{Started: true, AllRan: true},
+				joined: "<TestRun><Results><UnitTestResult testName=\"Later\" outcome=\"NotExecuted\">" +
+					"<Output><ErrorInfo><Message>farmtool is not on PATH</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>",
+			},
+			counter: counterVSTest, command: "dotnet test {targets}",
+			check: func(t *testing.T, got tierResult, stderr string) {
+				want := []toolSkip{{test: "Later", reason: "farmtool is not on PATH"}}
+				const line = "on the farm machine septim, 1 of them for reasons the gate cannot read"
+				if got.record.Skipped != 2 || !slices.Equal(got.toolSkips, want) || !strings.Contains(stderr, line) {
+					t.Errorf("record %+v, tool skips %+v, stderr %q; want two skips, %+v and a line that holds %q",
+						got.record, got.toolSkips, stderr, want, line)
+				}
+			},
+		},
+		{
+			name:    "a vstest run that sends no TRX file back names its skipped tests",
+			lease:   endedLease{output: dotnetTestRecording(t, "vstest-skipped.txt"), result: farmwire.RunResult{Started: true, AllRan: true}},
+			counter: counterVSTest, command: "dotnet test {targets}",
+			check: func(t *testing.T, got tierResult, stderr string) {
+				const want = "on the farm machine septim, 1 in all, for reasons the gate cannot read, so none of them runs again on this machine: Later; way forward: "
+				if got.record.ExitCode != 0 || got.noVerdict != "" || !strings.Contains(stderr, want) || !strings.Contains(string(got.log), want) {
+					t.Errorf("exit %d, noVerdict %q, stderr %q, log %q; want a pass and both to hold %q", got.record.ExitCode, got.noVerdict, stderr, got.log, want)
 				}
 			},
 		},
@@ -521,7 +578,7 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			if tt.junit {
 				run.tier.Command, run.tier.Counter, run.tier.Results = "true; : {targets} {args}", counterPytest, resultsJUnit
 			}
-			run.tier.Counter = cmp.Or(tt.counter, run.tier.Counter)
+			run.tier.Counter, run.tier.Command = cmp.Or(tt.counter, run.tier.Counter), cmp.Or(tt.command, run.tier.Command)
 			if tt.project != "" {
 				// A farm call may have restored the project on this machine, while the farm's tree lacks the restore output.
 				restored := filepath.ToSlash(filepath.Join(filepath.Dir(tt.project), "obj", "project.assets.json"))
@@ -700,6 +757,38 @@ func TestFarmRunRequest(t *testing.T) {
 		got, commands, _ := farmRunRequest(context.Background(), dotnetRun, env, request, farmBuildStep{}, treeDir, identity)
 		if len(got.Commands) != 1 || got.Commands[0].Line != want || !slices.Equal(commands, []string{command}) {
 			t.Errorf("farmRunRequest(%q) = commands %+v, rendered %q; want %q sent and the command as it is rendered", command, got.Commands, commands, want)
+		}
+	}
+
+	// A vstest run sends its TRX files back joined, with the exit code of the tests, unless its runner takes other words.
+	const joinTRX = "\ngate_exit=$?\ncat \"$LYM_JUNIT_FILE.d\"/*.trx > \"$LYM_JUNIT_FILE\" 2>/dev/null\nexit $gate_exit"
+	for _, tt := range []struct{ command, want, wantFormat string }{
+		{
+			"dotnet test {targets} --no-build",
+			`dotnet test './a' --results-directory "$LYM_JUNIT_FILE.d" --logger 'trx;LogFilePrefix=gate' '-v' 'n' --no-build` + joinTRX, resultsJUnit,
+		},
+		{`dotnet test {targets} {args} --logger "trx;LogFileName=a.trx"`, `dotnet test './a' '-v' 'n' --logger "trx;LogFileName=a.trx"`, ""},
+		{"sh -c 'dotnet test {targets} {args}'", "sh -c 'dotnet test './a' '-v' 'n''", ""},
+		{"dotnet test {targets} && ./after.sh {args}", "dotnet test './a' && ./after.sh '-v' 'n'", ""},
+		{"dotnet test {targets} --collect:Coverage {args}", "dotnet test './a' --collect:Coverage '-v' 'n'", ""},
+		{"dotnet test {targets} --blame-crash {args}", "dotnet test './a' --blame-crash '-v' 'n'", ""},
+		{
+			"dotnet test {targets} -m:$(nproc) 2>&1 {args}",
+			`dotnet test './a' -m:$(nproc) 2>&1 --results-directory "$LYM_JUNIT_FILE.d" --logger 'trx;LogFilePrefix=gate' '-v' 'n'` + joinTRX, resultsJUnit,
+		},
+		{
+			"dotnet test {targets} --filter 'A&B' {args}",
+			`dotnet test './a' --filter 'A&B' --results-directory "$LYM_JUNIT_FILE.d" --logger 'trx;LogFilePrefix=gate' '-v' 'n'` + joinTRX, resultsJUnit,
+		},
+		{"dotnet test {targets} -- {args}", "dotnet test './a' -- '-v' 'n'", ""},
+		{"dotnet run --project {targets} {args}", "dotnet run --project './a' '-v' 'n'", ""},
+	} {
+		vstestRun := run
+		vstestRun.tier.Command, vstestRun.tier.Counter, vstestRun.args = tt.command, counterVSTest, []string{"-v", "n"}
+		got, commands, _ := farmRunRequest(context.Background(), vstestRun, env, request, farmBuildStep{}, treeDir, identity)
+		if len(got.Commands) != 1 || got.Commands[0].Line != tt.want || got.ResultsFormat != tt.wantFormat || len(commands) != 1 || strings.Contains(commands[0], "LYM_JUNIT_FILE") {
+			t.Errorf("farmRunRequest(vstest %q) = commands %+v, results format %q, rendered %q; want %q sent, format %q and a rendered command without the results file",
+				tt.command, got.Commands, got.ResultsFormat, commands, tt.want, tt.wantFormat)
 		}
 	}
 

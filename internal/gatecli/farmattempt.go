@@ -149,6 +149,8 @@ type farmBuildStep struct {
 // or, for a runner that reads the file's path from a config file alone,
 // name that config file as `"$LYM_RESULTS_CONFIG_FILE"`, and the request carries it for the farm to write.
 // The farm's shell expands either variable, and the build's line names neither.
+// The command of a vstest tier without a results file also writes TRX files where it can.
+// The farm sends them back joined as the results file, and the commands returned beside the request do not show it.
 // A run of one .NET project asks whether the farm's tree lacks the file a restore of that project leaves.
 func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build farmBuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
 	commandEnv := tierCommandEnv(run, env, request)
@@ -183,7 +185,15 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		sent = append(sent, farmwire.TierCommand{Line: farmCommandLine(run.farm, build.step.Command), Dir: farmDir, Env: buildEnv})
 	}
 	kind, format := counterKindOf(run.tier), run.tier.ResultsFormat()
-	const farmResultsFile = `"$` + farmwire.JUnitFileEnv + `"`
+	sentFormat := format.String()
+	trxTier, writesTRX := run.tier, false
+	if kind.farmTRX != nil {
+		trxTier, writesTRX = kind.farmTRX(run, request.root)
+	}
+	if writesTRX {
+		// The farm sends back one file per run, and only for this format; it does not read what the file holds.
+		sentFormat = farmwire.ResultsJUnit
+	}
 	var resultsWords []string
 	var resultsConfig *farmwire.ResultsConfig
 	switch {
@@ -191,7 +201,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		words, config := kind.farmResults()
 		resultsWords, resultsConfig = words, &config
 	case format == langtable.ResultsJUnit && kind.resultsWords != nil:
-		resultsWords = kind.resultsWords(farmResultsFile)
+		resultsWords = kind.resultsWords(farmResultsWord)
 	}
 	for _, invocation := range run.invocations {
 		gateWords := resultsWords
@@ -203,14 +213,22 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		if !inside {
 			return farmwire.RunRequest{}, nil, fmt.Sprintf("the dir %s of %s lies outside the worktree %s", dir, tierName(run.number), request.root)
 		}
-		own := gateShellText{argsFront: strings.Join(gateWords, " "), resultsFile: farmResultsFile}
+		own := gateShellText{argsFront: strings.Join(gateWords, " "), resultsFile: farmResultsWord}
 		for _, step := range invocationSteps(ctx, run, invocation, dir, nil, env, commandEnv, request) {
 			command, err := renderStepCommand(run, step, invocation, dir, own, run.args, request)
 			if err != nil {
 				return farmwire.RunRequest{}, nil, err.Error()
 			}
 			commands = append(commands, command)
-			sent = append(sent, farmwire.TierCommand{Line: farmCommandLine(run.farm, command), Dir: farmDir})
+			line := farmCommandLine(run.farm, command)
+			if writesTRX {
+				step.tier = trxTier
+				if command, err = renderStepCommand(run, step, invocation, dir, gateShellText{argsFront: farmTRXWords}, run.args, request); err != nil {
+					return farmwire.RunRequest{}, nil, err.Error()
+				}
+				line = joiningTRX(farmCommandLine(run.farm, command))
+			}
+			sent = append(sent, farmwire.TierCommand{Line: line, Dir: farmDir})
 		}
 	}
 	askedFile := ""
@@ -236,7 +254,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		Revision:         identity.Revision,
 		Modified:         identity.Modified,
 		BuildKey:         buildKey,
-		ResultsFormat:    format.String(),
+		ResultsFormat:    sentFormat,
 		ResultsConfig:    resultsConfig,
 		MeasuresLoad:     run.measuresLoad,
 		KeepGoing:        goesOnPastFailure(run),
@@ -543,6 +561,16 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		}
 		defer results.discard()
 	}
+	var joinedTRX *farmResultsFile
+	if kind.farmTRX != nil {
+		if _, writesTRX := kind.farmTRX(run, request.root); writesTRX {
+			joinedTRX, err = newFarmResultsFile("")
+			if err != nil {
+				return tierResult{fallback: err.Error()}
+			}
+			defer joinedTRX.discard()
+		}
+	}
 	written := &farmWrittenFiles{}
 	slow := &repeatedTests{kind: kind}
 	var repeats func(line []byte) bool
@@ -554,7 +582,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	quiet := quietWatch(request, tierName(run.number), counter, repeats,
 		func([]string) string { return farmTestsClause(slow.latest()) },
 		func(line string) { lastQuiet = line }).Over(counter)
-	output := farmRunOutput{counter: counter, watched: quiet, results: results, written: written}
+	output := farmRunOutput{counter: counter, watched: quiet, results: cmp.Or(results, joinedTRX), written: written}
 	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
 	envLine, trimpathNote := "", ""
 	if len(run.invocations) > 0 {
@@ -691,6 +719,12 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			exit = kind.readInvocation(counter, results.path, exit, func() bool {
 				return holdsTestFile(run.tier, request.root, resolveRunDir(request.root, run.invocations[0].dir))
 			})
+		}
+		if kind.readFarmSkips != nil {
+			if line := kind.readFarmSkips(counter, run, joinedTRX, answer.Machine, logBuffer.Bytes()[outputStart:]); line != "" && exit == 0 {
+				logBuffer.WriteString(line + "\n")
+				printLine(request.stderr, line)
+			}
 		}
 		// The counts of several invocations cannot be told apart, since the farm sends their output as one.
 		var causes []string

@@ -37,6 +37,7 @@ const dotnetXunitPackageReferences = `    <PackageReference Include="Microsoft.N
 // It edits one production type first.
 // It then asserts that the call builds the solution once, runs only the test class naming that type, and exits 0.
 // It also reads the reason of an ignored test from the TRX file a real run writes.
+// It reads that reason from the joined file that the command line sent to a farm leaves too.
 // A call that waited on an MSBuild node or compiler server holding the build's output pipe would time out instead.
 // It then commits a test project that the solution does not list.
 // A narrowed call must fail on it.
@@ -107,6 +108,14 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 	results, _ := readTRXResults(resultsDir)
 	if len(results.toolSkips) != 1 || results.toolSkips[0].test != "NeedsATool" || results.toolSkips[0].reason != "farmtool is not on PATH" {
 		t.Errorf("tool skips of the TRX file = %+v; want NeedsATool with its reason alone", results.toolSkips)
+	}
+	joined := filepath.Join(t.TempDir(), "joined.xml")
+	line := joiningTRX("dotnet test Fixture.Tests/Fixture.Tests.csproj --no-build " + farmTRXWords)
+	if out, err := runDotnetProbe("sh", repo, "-c", "LYM_JUNIT_FILE='"+joined+"'\n"+line); err != nil {
+		t.Fatalf("sh -c %q: %v\n%s", line, err, out)
+	}
+	if fromFarm, _ := readJoinedTRX(joined); fromFarm.counts != results.counts || !slices.Equal(fromFarm.toolSkips, results.toolSkips) {
+		t.Errorf("the joined TRX files of a farm's command line = %+v; want the counts and tool skips of %+v", fromFarm, results)
 	}
 
 	project, err := os.ReadFile(filepath.Join(repo, "Fixture.Tests", "Fixture.Tests.csproj"))

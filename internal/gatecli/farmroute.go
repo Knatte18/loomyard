@@ -724,7 +724,14 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, rerun farmRerun, 
 	}
 	// The listing is taken with the slots held, so files local work wrote during the farm attempt are not the rerun's.
 	before, listed, warning := e.untrackedFiles(run)
-	retried := withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), warning)
+	attempted := run
+	// A test the farm skipped may skip here too, which only a run that reads its skip reasons can tell.
+	if kind := counterKindOf(run.tier); len(rerun.farmSkips) > 0 && kind.farmTRX != nil {
+		if tier, reads := kind.farmTRX(run, e.request.root); reads {
+			attempted.tier, attempted.trxForSkips = tier, true
+		}
+	}
+	retried := withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, attempted, env, e.request, before, listed), warning)
 	retried.rerunWait = held.wait
 	retried.farmSkips, retried.farmSkipsRanHere = rerun.farmSkips, true
 	markRerun(&retried, rerun.line, rerun.crash, rerun.pressured)

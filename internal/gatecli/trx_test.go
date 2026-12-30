@@ -5,6 +5,7 @@
 package gatecli
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,7 @@ running: A</Text></RunInfo>
 
 	tests := []struct {
 		name string
-		// reader is `trx` or `junit`.
+		// reader is `trx`, `junit` or `skips`, the last a vstest invocation whose TRX files are read for tool skips alone.
 		reader string
 		// files are written into a fresh temporary directory.
 		files map[string]string
@@ -103,6 +104,13 @@ running: A</Text></RunInfo>
 			wantCounts:    tierCounts{discovered: 3, skipped: 3},
 			wantToolSkips: []toolSkip{{test: "M", reason: "farmtool is not on PATH"}, {test: "O", reason: "no farmtool on PATH"}},
 			wantRead:      true,
+		},
+		{
+			name: "TRX files read for skips alone leave the console's counts, which hold a project that wrote none", reader: "skips",
+			files: map[string]string{"skips.trx": trxRun(`<UnitTestResult testName="M" outcome="NotExecuted">` +
+				`<Output><ErrorInfo><Message>farmtool is not on PATH</Message></ErrorInfo></Output></UnitTestResult>`)},
+			wantCounts:    tierCounts{discovered: 5, passed: 4, skipped: 1},
+			wantToolSkips: []toolSkip{{test: "M", reason: "farmtool is not on PATH"}},
 		},
 		{name: "a malformed TRX file reads nothing", reader: "trx", files: map[string]string{"bad.trx": "<TestRun"}},
 		{name: "a missing TRX directory reads nothing", reader: "trx", path: "none"},
@@ -238,6 +246,22 @@ running: A</Text></RunInfo>
 					t.Fatalf("readJUnitResults(%s) error = %v; want error %v", path, err, tt.wantErr)
 				}
 				counts, failures = got.counts, got.failures
+			case "skips":
+				counter, err := newCounter(counterVSTest, io.Discard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				run := tierRun{tier: gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}, trxDir: dir, trxForSkips: true}
+				results, _ := startInvocationResults(run, counter, false, dir)
+				writeTRX(t, results.path, "skips.trx", tt.files["skips.trx"])
+				if _, err := io.WriteString(counter, "Passed!  - Failed:     0, Passed:     4, Skipped:     1, Total:     5, Duration: 1 s - a.dll (net8.0)\n"); err != nil {
+					t.Fatal(err)
+				}
+				results.finish(counter, 0, nil)
+				if diff := cmp.Diff(tt.wantToolSkips, counter.(*vstestCounter).toolSkips, cmp.AllowUnexported(toolSkip{})); diff != "" {
+					t.Errorf("tool skips mismatch (-want +got):\n%s", diff)
+				}
+				counts = counter.Counts()
 			default:
 				t.Fatalf("unknown reader %q", tt.reader)
 			}

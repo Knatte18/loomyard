@@ -27,6 +27,8 @@ type invocationResults struct {
 	tier   string
 	kind   counterKind
 	format langtable.ResultsFormat
+	// skipsOnly has finish read the results for tool skips alone, and set only for a kind that can.
+	skipsOnly bool
 	// dir is the temp directory the gate made for the invocation's results, empty when it made none.
 	dir string
 	// path is where the invocation's results are written: the TRX directory or the JUnit file, empty for none.
@@ -49,7 +51,7 @@ type invocationResults struct {
 // Such a run writes no TRX files when only the call asked for them:
 // the runner refuses the words in a project without its report extension.
 func startInvocationResults(run tierRun, counter counter, share bool, dir string) (invocationResults, []string) {
-	results := invocationResults{tier: tierName(run.number), kind: counterKindOf(run.tier), format: run.tier.ResultsFormat()}
+	results := invocationResults{tier: tierName(run.number), kind: counterKindOf(run.tier), format: run.tier.ResultsFormat(), skipsOnly: run.trxForSkips}
 	if results.kind.startInvocation != nil {
 		results.kind.startInvocation(counter)
 	}
@@ -130,7 +132,11 @@ func (r invocationResults) finish(counter counter, exit int, holdsTestFile func(
 	if err := counter.Flush(); err != nil {
 		logger.Warn("gate test: could not flush the tier's output", "tier", r.tier, "cause", err)
 	}
-	exit = r.kind.readInvocation(counter, r.path, exit, holdsTestFile)
+	if r.skipsOnly {
+		r.kind.addSkips(counter, r.path)
+	} else {
+		exit = r.kind.readInvocation(counter, r.path, exit, holdsTestFile)
+	}
 	r.discard()
 	return exit
 }

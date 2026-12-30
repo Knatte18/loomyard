@@ -31,6 +31,18 @@ type counterKind struct {
 	// and the config file the farm writes beside the run's JUnit file, which the words name.
 	// It is nil for a kind whose results words name the JUnit file itself, which a farm run names as shell text.
 	farmResults func() ([]string, farmwire.ResultsConfig)
+	// farmTRX returns the tier a farm run of run renders to write TRX files that tell why tests skipped.
+	// It reports whether such a run can write them.
+	// root is the worktree.
+	farmTRX func(run tierRun, root string) (gateslot.Tier, bool)
+	// readFarmSkips reads into c why the tests of a farm run of run skipped, from joined, its results file.
+	// joined is nil for a run that was not asked for one.
+	// It returns a line on the skips whose reasons cannot be read, or "".
+	// output is what the run printed on the farm machine named machine.
+	readFarmSkips func(c counter, run tierRun, joined *farmResultsFile, machine string, output []byte) string
+	// addSkips adds to c the tool skips that the results at path tell, and leaves its counts as they are.
+	// An empty path, or results it cannot read, add none.
+	addSkips func(c counter, path string)
 	// shareWords follow the results words in the {args} of an invocation that runs a narrowed share of the tier.
 	shareWords []string
 	// emptyShare words the line on a passing narrowed share that reported no test.
@@ -132,7 +144,17 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			c.lines = lineReader{out: out, handle: c.handle}
 			return c
 		},
-		resultsWords:     vstestResultsArgs,
+		resultsWords:  vstestResultsArgs,
+		farmTRX:       farmTRXTier,
+		readFarmSkips: readFarmSkipReasons,
+		addSkips: func(c counter, dir string) {
+			if dir == "" {
+				return
+			}
+			if results, read := readTRXResults(dir); read {
+				c.(*vstestCounter).addToolSkips(results.toolSkips)
+			}
+		},
 		ownedResultsWord: vstestOwnedResultsWord,
 		startInvocation:  func(c counter) { c.(*vstestCounter).startInvocation() },
 		readInvocation: func(c counter, dir string, exit int, _ func() bool) int {
@@ -311,7 +333,8 @@ func vstestOwnedResultsWord(args []string) string {
 			if !joined && i+1 < len(args) {
 				value, word = args[i+1], arg+" "+args[i+1]
 			}
-			if strings.HasPrefix(strings.ToLower(value), "trx") {
+			// A tier's command reaches this as raw shell words, and the shell needs quotes around a `;`.
+			if strings.HasPrefix(strings.ToLower(strings.TrimLeft(value, `"'`)), "trx") {
 				return word
 			}
 		}

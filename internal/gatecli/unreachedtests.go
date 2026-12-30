@@ -204,10 +204,18 @@ func filesNamedBy(dir, word string) []string {
 // solutionFilterLists reports whether the solution filter lists the project; both are relative to dir.
 // It is true for a filter that cannot be read, whose run fails by itself.
 func solutionFilterLists(dir, filter, project string) bool {
-	file := resolveRunDir(dir, filepath.FromSlash(filter))
+	listed, err := solutionFilterProjects(resolveRunDir(dir, filepath.FromSlash(filter)))
+	return err != nil || slices.ContainsFunc(listed, func(file string) bool {
+		return strings.EqualFold(file, filepath.Join(dir, filepath.FromSlash(project)))
+	})
+}
+
+// solutionFilterProjects returns the absolute paths of the projects a solution filter lists.
+// file is the filter's absolute path.
+func solutionFilterProjects(file string) ([]string, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return true
+		return nil, err
 	}
 	var content struct {
 		Solution struct {
@@ -216,14 +224,16 @@ func solutionFilterLists(dir, filter, project string) bool {
 		} `json:"solution"`
 	}
 	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\uFEFF")), &content); err != nil {
-		return true
+		return nil, fmt.Errorf("decode %s: %w", file, err)
 	}
 	native := func(listed string) string { return filepath.FromSlash(strings.ReplaceAll(listed, `\`, "/")) }
 	// The filter names its solution from its own directory, and the solution's projects from the solution's.
 	base := filepath.Dir(resolveRunDir(filepath.Dir(file), native(content.Solution.Path)))
-	return slices.ContainsFunc(content.Solution.Projects, func(listed string) bool {
-		return strings.EqualFold(resolveRunDir(base, native(listed)), filepath.Join(dir, filepath.FromSlash(project)))
-	})
+	projects := make([]string, len(content.Solution.Projects))
+	for i, listed := range content.Solution.Projects {
+		projects[i] = resolveRunDir(base, native(listed))
+	}
+	return projects, nil
 }
 
 // solutionLists reports whether the solution file lists the project; both are relative to dir.

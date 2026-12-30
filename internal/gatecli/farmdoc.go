@@ -60,7 +60,8 @@
 // A tier of any counter kind may go to the farm.
 // Its run takes no `--copies` and no `-overlay` flag, and the tier does not set `gate.tiers.<tier>.memory_mb`.
 // A `vstest` tier, and one with `results: junit`, runs one invocation at most.
-// A `vstest` tier requests no TRX file.
+// A farm run of a `vstest` tier writes TRX files where its command can, for the skip reasons alone;
+// its counts and failures come from the console output.
 // A tier with `results: junit` gets its JUnit XML file back from the farm.
 // A farm run is sent the worktree's files that git does not ignore.
 // A file that is not committed and whose name `fabric.secret_paths` or a shipped pattern matches stays here,

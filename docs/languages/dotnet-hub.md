@@ -104,6 +104,14 @@ tiers:
   which fails when it names several projects.
 - A run over several projects stays on this machine, and so does any run of a tier with `results: trx`.
   For a whole run that may go to the farm, name one solution file and leave `results` out.
+- When a test skips on the farm for a program the farm lacks, the whole tier run is repeated on this machine.
+  The farm run writes TRX files to tell the reason, which needs a `dotnet test` command with `{targets}` or `{args}`.
+  Without a reason to read, a line on stderr names the skipped tests and nothing is repeated:
+  under [Microsoft.Testing.Platform](#projects-on-microsofttestingplatform),
+  when the command or the call sets a `trx` logger or a results directory of its own,
+  when the command or the call holds `--collect` or a `--blame` option,
+  when `{args}` stands inside quotes or in another shell command than `dotnet test`,
+  and when the run's TRX files pass 32 MiB together.
 - `{filter}` is `--filter <expression>`: the tier's `filter`, ANDed with the selected classes under a narrowed scope.
   A `--filter` after `--` replaces the tier's `filter`,
   so a call that names one test runs it whatever its category, an NUnit `[Explicit]` class included.
@@ -180,12 +188,17 @@ languages:
   The gate fails the run of such a project before it starts,
   and names the `dotnet sln add` call that adds the project.
   A tier run that names such a project stays on this machine.
+  A target that is a solution or a solution filter is judged by the C# test projects it lists,
+  so a second solution in `all_targets` needs a build step that builds its test projects too.
+  A filter that is no plain JSON, such as one with comments, is not judged.
   A project that a listed one references counts as built.
   This needs a build command made of `dotnet` calls, such as `dotnet restore && dotnet build Models.sln`:
   a script, a `dotnet run`, a shell variable or a quoted path with a space does not tell what is built.
 - After any other build, the gate fails a run without a test
   when the project's directory holds no `obj/project.assets.json` on the machine that ran it.
   On a farm machine whose `lym` is too old to report that, the run passes, and a line says that it ran no test.
+  A target that is a solution or a solution filter is judged so by the C# test projects it lists,
+  except on a farm run, since the farm is asked about one project file alone.
   It does not judge a project whose `obj` directory may be moved, such as with `UseArtifactsOutput` or `--artifacts-path`.
 - A scope that selects no test class still runs the build, so a compile break fails the gate.
   A narrowed run names on stderr each changed file for which it runs no test, and the call that runs the tier whole.

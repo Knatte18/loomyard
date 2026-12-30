@@ -1,4 +1,4 @@
-// `farmresults.go` holds the JUnit XML file and the written files a farm attempt receives from the farm in chunks.
+// `farmresults.go` holds the results file and the written files a farm attempt receives from the farm in chunks.
 // It also holds `farmRunOutput`, which takes the run's console output and those chunks.
 // It copies the written files into the worktree.
 
@@ -23,7 +23,8 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 )
 
-// farmResultsFile is the JUnit XML file of one farm attempt, written from the chunks the farm sends.
+// farmResultsFile is the results file of one farm attempt, written from the chunks the farm sends.
+// It holds JUnit XML, or TRX documents joined one after another.
 // It is incomplete once a chunk does not start where the earlier ones ended,
 // or once a chunk would take it past the maximum size of a results file.
 // That chunk and every later one are dropped.
@@ -350,7 +351,7 @@ type farmRunOutput struct {
 	counter
 	// watched takes the console output in the counter's place, and passes it on to the counter.
 	watched io.Writer
-	// results is the run's results file, nil for a tier with none, whose results chunks are then dropped.
+	// results is the run's results file, nil for a run that asked for none, whose results chunks are then dropped.
 	results *farmResultsFile
 	written *farmWrittenFiles
 }

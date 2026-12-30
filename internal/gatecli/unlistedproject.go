@@ -5,7 +5,6 @@ package gatecli
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -31,7 +30,8 @@ var (
 // unlistedProjectLine returns the line of an invocation that would test a project the build step of run does not build.
 // It returns "" for any other invocation, and for a build step whose command does not tell what it builds.
 // dir is the invocation's absolute run directory and root the worktree.
-// A solution among the invocation's targets is not judged, nor is a target that names no project file.
+// A solution or solution filter among the invocation's targets is judged by the test projects it lists.
+// A target that names no project, solution or solution filter file is not judged.
 func unlistedProjectLine(run tierRun, inv invocation, dir, root string) string {
 	words := strings.Fields(run.tier.Command)
 	if run.build.Command == "" || !slices.Contains(words, "dotnet") || !slices.Contains(slices.Concat(words, run.args), noBuildSwitch) {
@@ -42,7 +42,7 @@ func unlistedProjectLine(run tierRun, inv invocation, dir, root string) string {
 		return ""
 	}
 	var left []string
-	for _, project := range testedProjects(run, inv, dir) {
+	for _, project := range testedProjects(run, inv, dir, root, built) {
 		rel, err := filepath.Rel(root, resolveRunDir(dir, filepath.FromSlash(project)))
 		if err != nil {
 			continue
@@ -75,16 +75,31 @@ func testsUnbuiltProject(run tierRun, root string) bool {
 }
 
 // testedProjects returns the project files that the invocation inv of run tests, as paths from dir, its run directory.
-// A directory stands for the project files in it, and a project file that does not exist is left out.
-// An invocation that names `.`, or nothing that can be tested, tests the project of dir.
-func testedProjects(run tierRun, inv invocation, dir string) []string {
+// A directory stands for the project and solution files in it, and a file that does not exist is left out.
+// A solution or solution filter stands for the test projects under root, the worktree, that it lists.
+// One among built, the absolute slash paths of the files the build step builds, stands for none.
+// An invocation that names `.`, or nothing that can be tested, tests the solution or else the project of dir.
+func testedProjects(run tierRun, inv invocation, dir, root string, built []string) []string {
 	words := inv.targets
 	if !gateslot.HoldsTargets(run.tier.Command) {
 		words = strings.Fields(run.tier.Command)
 		// The subcommand can share its name with a directory of test projects.
 		words = words[slices.Index(words, "test")+1:]
 	}
-	var projects []string
+	var projects, solutions []string
+	add := func(named string) {
+		file := resolveRunDir(dir, filepath.FromSlash(named))
+		extension := strings.ToLower(path.Ext(named))
+		switch {
+		case isAbsentHere(file):
+		case slices.Contains(projectFileExtensions, extension):
+			projects = append(projects, named)
+		case extension == solutionFilterExtension || slices.Contains(solutionFileExtensions, extension):
+			if !slices.ContainsFunc(built, func(one string) bool { return strings.EqualFold(filepath.FromSlash(one), file) }) {
+				solutions = append(solutions, file)
+			}
+		}
+	}
 	namesTestable, namesDir := false, false
 	for _, word := range words {
 		word = slashWord(word)
@@ -93,35 +108,87 @@ func testedProjects(run tierRun, inv invocation, dir string) []string {
 			continue
 		}
 		for _, named := range filesNamedBy(dir, word) {
-			extension := strings.ToLower(path.Ext(named))
-			namesTestable = namesTestable || slices.Contains(testableExtensions, extension)
-			if !slices.Contains(projectFileExtensions, extension) {
-				continue
-			}
-			if _, err := os.Stat(resolveRunDir(dir, filepath.FromSlash(named))); err == nil {
-				projects = append(projects, named)
-			}
+			namesTestable = namesTestable || slices.Contains(testableExtensions, strings.ToLower(path.Ext(named)))
+			add(named)
 		}
 	}
 	if namesDir || !namesTestable {
-		projects = append(projects, projectsDirectlyIn(dir)...)
+		for _, named := range testedDirectlyIn(dir) {
+			add(named)
+		}
+	}
+	for _, project := range testProjectsListedBy(solutions, dir, root) {
+		if !slices.Contains(projects, project) {
+			projects = append(projects, project)
+		}
 	}
 	return projects
 }
 
-// projectsDirectlyIn returns the names of the project files directly in the absolute directory dir.
-// It returns none when dir also holds a solution file, which then is what a test of dir takes.
-func projectsDirectlyIn(dir string) []string {
-	var projects []string
+// testedDirectlyIn returns the names of the files that a test of the absolute directory dir takes:
+// the solution files directly in it, or the project files when it holds no solution file.
+func testedDirectlyIn(dir string) []string {
+	var projects, solutions []string
 	for _, file := range filesNamedBy(dir, filepath.ToSlash(dir)) {
 		switch extension := strings.ToLower(path.Ext(file)); {
 		case slices.Contains(solutionFileExtensions, extension):
-			return nil
+			solutions = append(solutions, path.Base(file))
 		case slices.Contains(projectFileExtensions, extension):
 			projects = append(projects, path.Base(file))
 		}
 	}
+	if len(solutions) > 0 {
+		return solutions
+	}
 	return projects
+}
+
+// testProjectsListedBy returns the test projects under root that solutions list, as slash paths from dir.
+// solutions are the absolute paths of solution and solution filter files, and dir is an absolute directory.
+// A solution filter that cannot be read lists none, and so does every file when the tree cannot be read.
+func testProjectsListedBy(solutions []string, dir, root string) []string {
+	solutions = slices.DeleteFunc(slices.Clone(solutions), func(file string) bool {
+		if !strings.EqualFold(filepath.Ext(file), solutionFilterExtension) {
+			return false
+		}
+		_, err := solutionFilterProjects(file)
+		if err != nil {
+			logger.Warn("gate test: could not read a solution filter, so the projects it lists count as built", "file", file, "cause", err)
+		}
+		return err != nil
+	})
+	if len(solutions) == 0 {
+		return nil
+	}
+	tests, err := dotnetimpact.TestProjects(root, ".")
+	if err != nil {
+		logger.Warn("gate test: could not list the test projects, so those a solution lists count as built", "solutions", solutions, "cause", err)
+		return nil
+	}
+	var listed []string
+	for _, project := range tests {
+		if !slices.ContainsFunc(solutions, func(file string) bool { return fileLists(root, file, project) }) {
+			continue
+		}
+		rel, err := filepath.Rel(dir, filepath.Join(root, filepath.FromSlash(project)))
+		if err != nil {
+			continue
+		}
+		listed = append(listed, filepath.ToSlash(rel))
+	}
+	return listed
+}
+
+// fileLists reports whether file, the absolute path of a solution, solution filter or project file, takes in the project.
+// project is a slash path relative to root, and a project file takes in itself alone.
+func fileLists(root, file, project string) bool {
+	switch extension := strings.ToLower(path.Ext(file)); {
+	case extension == solutionFilterExtension:
+		return solutionFilterLists(root, file, project)
+	case slices.Contains(solutionFileExtensions, extension):
+		return solutionLists(root, file, project)
+	}
+	return strings.EqualFold(filepath.FromSlash(file), filepath.Join(root, filepath.FromSlash(project)))
 }
 
 // slashWord returns a command's word without quotes around it and with slashes for backslashes.
@@ -202,15 +269,7 @@ func buildFilesAmong(words []string, dir string) (files []string, told bool) {
 // It is true too when the tree's project files cannot be read.
 func buildsProject(root string, built []string, project string) bool {
 	lists := func(project string) bool {
-		return slices.ContainsFunc(built, func(file string) bool {
-			switch extension := strings.ToLower(path.Ext(file)); {
-			case extension == solutionFilterExtension:
-				return solutionFilterLists(root, file, project)
-			case slices.Contains(solutionFileExtensions, extension):
-				return solutionLists(root, file, project)
-			}
-			return strings.EqualFold(filepath.FromSlash(file), filepath.Join(root, filepath.FromSlash(project)))
-		})
+		return slices.ContainsFunc(built, func(file string) bool { return fileLists(root, file, project) })
 	}
 	if lists(project) {
 		return true

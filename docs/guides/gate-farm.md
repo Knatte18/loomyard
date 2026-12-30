@@ -341,6 +341,8 @@ Tests that skip on the farm for a program or host capability it lacks are run ag
 except in an upkeep call, which names them.
 A skip for a toolchain program that the farm run had on its `PATH` fails the run instead.
 vitest gives no reason for a skip, so a test it skips there is not run again.
+For .NET the run's TRX files give the reasons,
+and [a run that cannot write them](../languages/dotnet-hub.md#tiers) names its skipped tests instead.
 
 Files that tests write in the tree come back to your worktree, apart from hidden, source, build and config files.
 Git-ignored writes do not come back, and a stderr line names other files that were dropped.
