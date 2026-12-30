@@ -89,6 +89,10 @@ func (s Step) Run(ctx context.Context, base string) (notes []string, err error) 
 		return notes, nil
 	}
 
+	before, err := s.contents(groups)
+	if err != nil {
+		return notes, err
+	}
 	for _, group := range groups {
 		notes = append(notes, s.remove(ctx, group)...)
 	}
@@ -111,11 +115,29 @@ func (s Step) Run(ctx context.Context, base string) (notes []string, err error) 
 	if len(removed) == 0 {
 		return notes, nil
 	}
-	_, unlanded, err := sourceformat.CommitRewrite(repo, s.GateDir, CommitMessage, removed)
+	_, unlanded, err := sourceformat.Rewrite{
+		Root: s.Root, GateDir: s.GateDir, Languages: s.Languages,
+		Message: CommitMessage, Files: removed, Before: before,
+	}.Commit(repo)
 	if unlanded {
 		err = errors.Join(err, s.putBack(repo, nil))
 	}
 	return notes, err
+}
+
+// contents returns the bytes each file of groups holds in the worktree.
+func (s Step) contents(groups []*languageFiles) (map[string][]byte, error) {
+	contents := map[string][]byte{}
+	for _, group := range groups {
+		for _, file := range group.files {
+			content, err := os.ReadFile(filepath.Join(s.Root, filepath.FromSlash(file)))
+			if err != nil {
+				return nil, fmt.Errorf("unusedimports: read a file before the removal: %w", err)
+			}
+			contents[file] = content
+		}
+	}
+	return contents, nil
 }
 
 // languageGroups returns the files of changed the step works on, grouped by language row in the order first met.

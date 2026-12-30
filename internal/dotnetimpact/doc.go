@@ -12,6 +12,7 @@
 // A changed or targeted file that declares no type or extension member gives a Whole Scope.
 // TestProjects lists every test project under a directory, whatever changed.
 // IsReferenced tells whether a build of some projects takes in another by a project reference.
+// StringLiterals lists the string literals of one C# source.
 //
 // A test class carries `TestFixture`, `TestClass` or a test method,
 // or is non-abstract and derives from a class that does.

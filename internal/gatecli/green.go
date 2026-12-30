@@ -483,7 +483,7 @@ func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg
 }
 
 // formattedCarries returns a copy, for start's tree and commit, of each entry of record that stands for a tree in from.
-// The format step alone made start's tree from each tree in from, and it keeps behaviour, so the pass still holds.
+// Rewrites that keep behaviour alone made start's tree from each tree in from, so the pass still holds.
 // A copy keeps whether a run passed on the tree it copies from, and none is written to a record.
 func formattedCarries(record greenRecord, from []string, start startTree) []greenEntry {
 	var carried []greenEntry

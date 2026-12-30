@@ -1,5 +1,6 @@
 // lex.go turns C# source into identifier and punctuation tokens.
-// It drops comments, preprocessor lines, character literals and the literal text of every string.
+// The tokens leave out comments, preprocessor lines, character literals and the literal text of every string.
+// It also lists the string literals of a source.
 
 package dotnetimpact
 
@@ -29,6 +30,17 @@ type lexer struct {
 	tokens []token
 	// directives are the lines of conditional compilation seen so far.
 	directives []directive
+	// literals are the source texts of the string literals seen so far.
+	literals []string
+}
+
+// StringLiterals returns the source text of every string literal in the UTF-8 C# source, quotes and prefixes included.
+// A literal inside an interpolation hole is returned too, before the one that holds it.
+// Two sources whose literals are equal in order give their strings the same values.
+func StringLiterals(source []byte) []string {
+	l := &lexer{src: string(source)}
+	l.code(false)
+	return l.literals
 }
 
 // lex returns the identifier and punctuation tokens of data.
@@ -183,8 +195,10 @@ func (l *lexer) stringOrOther() {
 		i++
 	}
 	if i < len(l.src) && l.src[i] == '"' {
+		start := l.pos
 		l.pos = i
 		l.stringBody(dollars, verbatim)
+		l.literals = append(l.literals, l.src[start:min(l.pos, len(l.src))])
 		return
 	}
 	if l.src[l.pos] == '@' && i == l.pos+1 {

@@ -6,6 +6,7 @@ package sourceformat_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -43,37 +44,63 @@ func TestStepRun(t *testing.T) {
 		return string(got)
 	}
 
-	t.Run("CommitsTheFormattedFiles_AndRecordsTheTreeItFormatted", func(t *testing.T) {
-		t.Parallel()
-		root, base, step := newBranch(t)
-		gitkit.CommitFile(t, root, "a.go", misformattedGo, "add a")
-		before := gitkit.RevParse(t, root, "HEAD^{tree}")
+	for _, tt := range []struct {
+		name, file, source, want string
+		// wantRecorded is true when the formatted tree is recorded as made from the tree before it.
+		wantRecorded bool
+	}{
+		{"CommitsTheFormattedFiles_AndRecordsTheTreeItFormatted", "a.go", misformattedGo, formattedGo, true},
+		{
+			"NewLineBreaksInACSharpString_AreNotRecorded", "A.cs",
+			"class A\n{\n    string s = \"\"\"\n        a\n        b\n        \"\"\";\n}\n",
+			"class A\r\n{\r\n    string s = \"\"\"\r\n        a\r\n        b\r\n        \"\"\";\r\n}\r\n", false,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := exec.LookPath(sourceformat.DotnetProgram); err != nil && filepath.Ext(tt.file) == ".cs" {
+				t.Skip("dotnet is not on PATH")
+			}
+			root, base, step := newBranch(t)
+			if err := os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), []byte(".editorconfig\n"), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".editorconfig"), []byte("root = true\n\n[*.cs]\nend_of_line = crlf\n"), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			gitkit.CommitFile(t, root, tt.file, tt.source, "add the file")
+			before := gitkit.RevParse(t, root, "HEAD^{tree}")
 
-		report, err := step.Run(context.Background(), base)
+			report, err := step.Run(context.Background(), base)
 
-		if err != nil {
-			t.Fatalf("Run: %v", err)
-		}
-		if head := gitkit.RevParse(t, root, "HEAD"); report.Commit != head {
-			t.Errorf("Run().Commit = %q; want HEAD %q", report.Commit, head)
-		}
-		if !slices.Equal(report.Rewritten, []string{"a.go"}) {
-			t.Errorf("Run().Rewritten = %v; want [a.go]", report.Rewritten)
-		}
-		if subject := strings.TrimSpace(gitkit.Git(t, root, "log", "-1", "--format=%s")); subject != sourceformat.CommitMessage {
-			t.Errorf("HEAD's subject = %q; want %q", subject, sourceformat.CommitMessage)
-		}
-		if got := read(t, root, "a.go"); got != formattedGo {
-			t.Errorf("a.go = %q; want %q", got, formattedGo)
-		}
-		if status := gitkit.GitStatusPorcelain(t, root); status != "" {
-			t.Errorf("git status after Run = %q; want a clean worktree", status)
-		}
-		after := gitkit.RevParse(t, root, "HEAD^{tree}")
-		if got := sourceformat.TreesFormattedInto(step.GateDir, after); !slices.Equal(got, []string{before}) {
-			t.Errorf("TreesFormattedInto(HEAD's tree) = %v; want [%s]", got, before)
-		}
-	})
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if head := gitkit.RevParse(t, root, "HEAD"); report.Commit != head {
+				t.Errorf("Run().Commit = %q; want HEAD %q", report.Commit, head)
+			}
+			if !slices.Equal(report.Rewritten, []string{tt.file}) {
+				t.Errorf("Run().Rewritten = %v; want [%s]", report.Rewritten, tt.file)
+			}
+			if subject := strings.TrimSpace(gitkit.Git(t, root, "log", "-1", "--format=%s")); subject != sourceformat.CommitMessage {
+				t.Errorf("HEAD's subject = %q; want %q", subject, sourceformat.CommitMessage)
+			}
+			if got := read(t, root, tt.file); got != tt.want {
+				t.Errorf("%s = %q; want %q", tt.file, got, tt.want)
+			}
+			if status := gitkit.GitStatusPorcelain(t, root); status != "" {
+				t.Errorf("git status after Run = %q; want a clean worktree", status)
+			}
+			var wantFrom []string
+			if tt.wantRecorded {
+				wantFrom = []string{before}
+			}
+			after := gitkit.RevParse(t, root, "HEAD^{tree}")
+			if got := sourceformat.TreesFormattedInto(step.GateDir, after); !slices.Equal(got, wantFrom) {
+				t.Errorf("TreesFormattedInto(HEAD's tree) = %v; want %v", got, wantFrom)
+			}
+		})
+	}
 
 	t.Run("AFormattedBranch_GetsNoCommit", func(t *testing.T) {
 		t.Parallel()

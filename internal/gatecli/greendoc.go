@@ -23,6 +23,8 @@
 // A formatter keeps behaviour, so no tier runs again over the formatting.
 // A removal of unused imports keeps it too once each build of those files' languages has passed without them.
 // The record names the tree of such a removal as well.
+// It names no tree whose making changed the text of a C# string literal, as new line breaks can.
+// The tiers run again on such a tree.
 // A carried entry keeps the `ran_on_tree` of the entry it copies,
 // so a call of Finalize's gate key takes a pass that ran on the earlier tree.
 // Bound: a test that reads source text, such as a line cap, is not rerun when only formatting changes that text.

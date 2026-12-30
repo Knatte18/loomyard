@@ -68,7 +68,10 @@ func formatFixerEdits(ctx context.Context, root, gateDir string, before, after t
 	}
 	committed := slices.DeleteFunc(slices.Clone(outcome.Rewritten), func(file string) bool { return slices.Contains(uncommitted, file) })
 	if len(committed) > 0 {
-		_, unlanded, err := sourceformat.CommitRewrite(repo, gateDir, sourceformat.CommitMessage, committed)
+		_, unlanded, err := sourceformat.Rewrite{
+			Root: root, GateDir: gateDir, Languages: languages,
+			Message: sourceformat.CommitMessage, Files: committed, Before: outcome.Originals,
+		}.Commit(repo)
 		if err != nil {
 			logger.Warn("gate run-detached: could not commit the formatting of the files the cold fixer committed", "root", root, "cause", err)
 		}

@@ -7,6 +7,7 @@
 //
 //   - When they all pass, the step commits the removal.
 //     The commit joins the formatted-trees record, so a gate pass of the earlier tree carries over.
+//     It does not join when the tool also changed a string literal, as by writing other line breaks.
 //   - When one fails or cannot run, the step puts every file back and leaves a note.
 //
 // The step removes nothing from the files of a language no build step checks, and leaves a note.

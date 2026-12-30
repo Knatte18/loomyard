@@ -6,6 +6,8 @@
 // A file's extension picks its language row, and the row's formatter kind picks the formatter.
 // Each kind is a formatter alone, never a linter or a lint fix:
 // a formatter keeps the code's behaviour, while a lint fix such as import sorting can change it.
+// The one exception is C#, whose raw and verbatim strings keep the line breaks of the source:
+// a formatter that sets another line break, as an `.editorconfig` can ask, changes their values.
 //
 //   - `go-format` rewrites a Go file to its go/format form and needs no `gofmt` binary.
 //   - `ruff-format` runs `ruff format`:
@@ -47,11 +49,13 @@
 // It records the tree before that commit and the tree after it in the formatted-trees record.
 // With the record, a pass of the earlier tree carries to the later one:
 // the two differ by formatting alone, and a formatter keeps behaviour.
+// A formatting that changed the text of a C# string literal is committed and not recorded, so no pass carries over it.
+// The whole text counts, so a changed layout in an interpolation hole does too.
 // The record keeps the pairs written last and never refuses a key it does not know.
 //
 // # Other rewrites
 //
 // A step that rewrites source files by other means than a formatter is no part of this package.
-// Tool and CommitRewrite serve such a step: the run of its program, and the commit that carries a pass over.
-// A caller of CommitRewrite has checked that its rewrite keeps behaviour.
+// Tool and Rewrite serve such a step: the run of its program, and the commit that carries a pass over.
+// A caller of Rewrite has checked that its rewrite keeps behaviour, string literals aside, which Rewrite checks.
 package sourceformat

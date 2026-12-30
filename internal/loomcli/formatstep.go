@@ -24,7 +24,7 @@ const importBuildSite = "unused imports build"
 // formatStepOf returns the format step over the files the task branch changed since base.
 // The step answers one note per thing it left undone, such as a language or file left unformatted.
 // It works with every shipped language.
-// A gate's pass carries over to the trees the step makes.
+// A gate's pass carries over to each tree the step makes without changing a string literal.
 // It removes unused imports only while the hub's `gate.unused_imports.remove` is true,
 // and it formats nothing while the hub's `gate.format` is false.
 func formatStepOf(location *lymcwd.Location) func(ctx context.Context, base string) ([]string, error) {

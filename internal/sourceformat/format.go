@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -24,7 +25,7 @@ import (
 const toolTimeout = 5 * time.Minute
 
 // formatter is the code behind one formatter kind;
-// a kind that ships no formatter sets no field, and any other sets one.
+// a kind that ships no formatter sets no field, and any other sets one of source, runs and rewrite.
 type formatter struct {
 	// source formats one file's bytes in-process.
 	source func(source []byte) ([]byte, error)
@@ -35,6 +36,10 @@ type formatter struct {
 	// rewrite formats files of language, slash paths under root, in place.
 	// It returns a note per skip or failure.
 	rewrite func(ctx context.Context, root, language string, files []string) []string
+	// literals returns the source texts of the string literals in one UTF-8 file.
+	// It is set beside the formatter for a language whose strings keep the line breaks of the source,
+	// so that a change of line breaks can change what the code does.
+	literals func(source []byte) []string
 }
 
 // formatters maps each formatter kind to the code that formats a source file of it.
@@ -43,7 +48,7 @@ var formatters = map[langtable.FormatterKind]formatter{
 	langtable.FormatterGoFormat:         {source: format.Source},
 	langtable.FormatterRuffFormat:       {runs: ruffRuns},
 	langtable.FormatterNodePackage:      {runs: singleRun(nodePackageTool)},
-	langtable.FormatterDotnetWhitespace: {runs: singleRun(dotnetWhitespaceTool)},
+	langtable.FormatterDotnetWhitespace: {runs: singleRun(dotnetWhitespaceTool), literals: dotnetimpact.StringLiterals},
 	langtable.FormatterRustfmt:          {rewrite: formatCrateFiles},
 }
 
@@ -102,8 +107,8 @@ type Outcome struct {
 	// A note quotes no parser error or program output, since both can carry a file's text to whoever reads the note;
 	// the log holds them.
 	Notes []string
-	// originals holds the bytes each file the call formatted had before it.
-	originals map[string][]byte
+	// Originals holds the bytes each file the call formatted had before it.
+	Originals map[string][]byte
 }
 
 // languageFiles are the files of one language row a Format call formats.
@@ -143,7 +148,7 @@ func Format(ctx context.Context, request Request) Outcome {
 		group.files = append(group.files, file)
 	}
 
-	outcome := Outcome{originals: before}
+	outcome := Outcome{Originals: before}
 	for _, group := range groups {
 		code := formatters[group.row.Plan.Formatter]
 		var notes []string
