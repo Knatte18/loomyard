@@ -34,22 +34,26 @@ type WatchedTest struct {
 // Each directory's tests are sorted by name.
 // The caller passes the package directories, worktree-relative and slash-separated.
 func FindWatchedTests(worktree string, dirs []string) (map[string][]WatchedTest, error) {
-	return findMarkedTests(worktree, dirs, func(test WatchedTest) string { return test.Name }, func(file testFile) ([]WatchedTest, error) {
-		var tests []WatchedTest
-		err := file.eachMarkedTest(watchLine, func(test string, placed []placedMarker) error {
-			var patterns []string
-			for _, line := range placed {
-				if bad := malformedWatch(line.arguments); bad != "" {
-					return file.scanError(WatchMalformed, line.line,
-						fmt.Sprintf("%s; way forward: write the marker as `%s <pattern>...` with `path.Match` patterns", bad, watchMarker))
-				}
-				patterns = append(patterns, line.arguments...)
+	return findMarkedTests(worktree, dirs, func(test WatchedTest) string { return test.Name },
+		func(markers fileMarkers) markedTests[WatchedTest] { return markers.watched })
+}
+
+// watchedTests returns the tests of the file marked `//lym:watch`, in file order.
+func (f testFile) watchedTests() ([]WatchedTest, error) {
+	var tests []WatchedTest
+	err := f.eachMarkedTest(watchLine, func(test string, placed []placedMarker) error {
+		var patterns []string
+		for _, line := range placed {
+			if bad := malformedWatch(line.arguments); bad != "" {
+				return f.scanError(WatchMalformed, line.line,
+					fmt.Sprintf("%s; way forward: write the marker as `%s <pattern>...` with `path.Match` patterns", bad, watchMarker))
 			}
-			tests = append(tests, WatchedTest{Name: test, File: file.rel, Patterns: patterns})
-			return nil
-		})
-		return tests, err
+			patterns = append(patterns, line.arguments...)
+		}
+		tests = append(tests, WatchedTest{Name: test, File: f.rel, Patterns: patterns})
+		return nil
 	})
+	return tests, err
 }
 
 // UnwatchedTests returns, per package directory of watched, the sorted names of its tests that changedPaths leave alone.

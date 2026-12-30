@@ -38,6 +38,12 @@ func TestModuleGuardTests_OverAModule(t *testing.T) {
 		if !slices.Equal(got["g"], []GuardTest{{Name: "TestGuard", Tier: 0}}) || len(got["p"]) != 0 {
 			t.Errorf("ModuleGuardTests() = %v; want {g: [{TestGuard 0}]}", got)
 		}
+
+		// The new content has the old one's length, so only its bytes tell the two apart.
+		writeRepoFile(t, moduleDir, "g/g_test.go", "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestOther(t *testing.T) {}\n")
+		if got, err = ModuleGuardTests(moduleDir); err != nil || !slices.Equal(got["g"], []GuardTest{{Name: "TestOther", Tier: 0}}) {
+			t.Errorf("ModuleGuardTests() after a rename = %v, %v; want {g: [{TestOther 0}]}", got, err)
+		}
 	})
 
 	t.Run("the only-marked tests of every package are keyed by directory", func(t *testing.T) {

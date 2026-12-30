@@ -37,6 +37,17 @@
 // a local git read already in flight runs to its end.
 // No package listing lets a module's go.mod pick another Go release, and none rewrites go.mod or go.sum.
 //
+// A process keeps a module's listing until one of these files under the module's directory has another content:
+// Go source, module and workspace files.
+// The environment counts the same way.
+// ModuleMainPackages alone always lists again.
+// A listing in which a package failed to load is never kept.
+// The markers of a test file are kept in the same way, so each content is parsed once for every kind of marker.
+// Bound: a kept listing misses a change outside the module's directory, such as one to a go.work above it.
+// It also misses one under a directory whose name opens with a dot or an underscore.
+// Nor does it see a change to any other file that decides whether a package loads.
+// A file that a `//go:embed` directive names is one.
+//
 // DeriveChangedTargets derives the same Targets with the set kept to the packages the diff changes.
 // No package that reaches one of them joins, and a `cmd/lym` change adds no package that builds the binary.
 // The one exception is a changed file that a `//go:embed` directive of its package names, such as a prompt template.

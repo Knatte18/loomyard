@@ -1,21 +1,17 @@
 // derive.go declares the pure core that turns a package graph and the changed paths into an impacted set.
-// It also declares the git and `go list` reads that feed that core.
+// It also declares the git reads that feed that core, and turns a module's listing into the packages of the worktree.
 
 package impactset
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/gocmdenv"
-	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // AncestorBase resolves base to its commit hash and reports whether that commit is an ancestor of HEAD.
@@ -115,7 +111,7 @@ func parseRenames(output string) map[string]string {
 }
 
 // listPackages returns the packages of one module of the worktree under every tag.
-// Every directory it returns is relative to the worktree.
+// Every directory it returns is relative to the worktree, and a package outside the worktree is left out.
 // module is the module's slash-separated directory relative to the worktree, `.` for the root.
 // A cancelled ctx kills a stalled `go list`.
 func listPackages(ctx context.Context, worktree, module string) ([]pkg, error) {
@@ -123,24 +119,24 @@ func listPackages(ctx context.Context, worktree, module string) ([]pkg, error) {
 	if err != nil {
 		return nil, err
 	}
-	moduleDir := filepath.Join(worktree, filepath.FromSlash(module))
-	cmd := exec.CommandContext(ctx, "go", "list", "-tags", "tier0,tier1,tier2,tier3", "-f", goListFormat, "./...")
-	cmd.Dir, cmd.Env = moduleDir, gocmdenv.LocalReadOnly(nil)
-	logger.Info("impactset: spawning go list", "dir", moduleDir)
-	output, err := cmd.Output()
-	logger.Info("impactset: go list exited", "dir", moduleDir, "err", err)
+	packages, err := listLoadedModule(ctx, filepath.Join(absolute, filepath.FromSlash(module)))
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
-		}
 		return nil, err
 	}
-	pkgs := parseGoList(string(output), absolute)
-	if module != "." {
-		for i := range pkgs {
-			pkgs[i].ModuleDir = module
+	moduleDir := module
+	if module == "." {
+		moduleDir = ""
+	}
+	var pkgs []pkg
+	for _, listed := range packages {
+		relative, err := filepath.Rel(absolute, listed.dir)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			continue
 		}
+		pkgs = append(pkgs, pkg{
+			ImportPath: listed.importPath, Dir: filepath.ToSlash(relative), ModuleDir: moduleDir,
+			Imports: listed.imports, TestImports: listed.testImports,
+		})
 	}
 	return pkgs, nil
 }

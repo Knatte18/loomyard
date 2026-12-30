@@ -32,6 +32,17 @@ func TestDependentPackages(t *testing.T) {
 		if want := []string{"./lib", "./probe", "./user"}; !slices.Equal(got, want) {
 			t.Errorf("DependentPackages() = %q; want %q", got, want)
 		}
+
+		writeRepoFile(t, moduleDir, "other/other.go", "package other\n\nimport _ \"example.com/m/lib\"\n")
+		got, err = DependentPackages(context.Background(), moduleDir, []string{"./lib"})
+		if want := []string{"./lib", "./other", "./probe", "./user"}; err != nil || !slices.Equal(got, want) {
+			t.Errorf("DependentPackages() after a new import = %q, %v; want %q", got, err, want)
+		}
+
+		writeRepoFile(t, moduleDir, "other/other.go", "package other\n\nimport _ \"example.com/m/gone\"\n")
+		if got, err = DependentPackages(context.Background(), moduleDir, []string{"./lib"}); err == nil {
+			t.Errorf("DependentPackages() with an import of no package = %q; want an error", got)
+		}
 	})
 
 	t.Run("a directory with no go.mod is an error naming it", func(t *testing.T) {

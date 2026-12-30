@@ -9,15 +9,11 @@ import (
 	"go/ast"
 	"go/build/constraint"
 	"go/token"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/Knatte18/loomyard/internal/gocmdenv"
-	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // guardLine is the `//lym:guard` marker, which is the whole comment.
@@ -83,10 +79,6 @@ func IsGuardScanError(err error) bool {
 	return errors.As(err, &scanErr)
 }
 
-// moduleDirsFormat is the `go list -f` template for one NUL-terminated record per package.
-// Each record is the package directory, a tab, and the list error, if any.
-const moduleDirsFormat = `{{.Dir}}{{"\t"}}{{with .Error}}{{.Err}}{{end}}{{"\x00"}}`
-
 // ModuleGuardTests returns, per package directory of the module at moduleDir, the tests marked `//lym:guard`.
 // The map is keyed by the module-relative, slash-separated directory, and each test carries the tier of its file.
 // The packages are those under the tier tags `tier0` through `tier3`.
@@ -115,32 +107,19 @@ func modulePackageDirs(ctx context.Context, moduleDir string) (string, []string,
 	if err != nil {
 		return "", nil, fmt.Errorf("impactset: resolve %s: %w", moduleDir, err)
 	}
-	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", "tier0,tier1,tier2,tier3", "-f", moduleDirsFormat, "./...")
-	cmd.Dir, cmd.Env = moduleDir, gocmdenv.LocalReadOnly(nil)
-	logger.Info("impactset: spawning go list", "dir", moduleDir)
-	output, err := cmd.Output()
-	logger.Info("impactset: go list exited", "dir", moduleDir, "err", err)
+	packages, _, err := listModule(ctx, absolute)
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return "", nil, fmt.Errorf("impactset: list the packages of %s: %w: %s", moduleDir, err, strings.TrimSpace(string(exitErr.Stderr)))
-		}
 		return "", nil, fmt.Errorf("impactset: list the packages of %s: %w", moduleDir, err)
 	}
 
 	var dirs []string
-	for _, record := range strings.Split(string(output), "\x00") {
-		record = strings.TrimPrefix(record, "\n")
-		if record == "" {
-			continue
+	for _, listed := range packages {
+		if listed.dir == "" {
+			return "", nil, fmt.Errorf("impactset: list the packages of %s: %s", moduleDir, listed.listError)
 		}
-		dir, listError, _ := strings.Cut(record, "\t")
-		if dir == "" {
-			return "", nil, fmt.Errorf("impactset: list the packages of %s: %s", moduleDir, strings.TrimSpace(listError))
-		}
-		relative, err := filepath.Rel(absolute, dir)
+		relative, err := filepath.Rel(absolute, listed.dir)
 		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			return "", nil, fmt.Errorf("impactset: list the packages of %s: package directory %s lies outside the module directory", absolute, dir)
+			return "", nil, fmt.Errorf("impactset: list the packages of %s: package directory %s lies outside the module directory", absolute, listed.dir)
 		}
 		dirs = append(dirs, filepath.ToSlash(relative))
 	}
@@ -152,28 +131,32 @@ func modulePackageDirs(ctx context.Context, moduleDir string) (string, []string,
 // Each directory with a test file has an entry, also when no test of it is marked.
 // The caller passes the package directories, worktree-relative and slash-separated.
 func FindGuardTests(worktree string, dirs []string) (map[string][]GuardTest, error) {
-	return findMarkedTests(worktree, dirs, func(test GuardTest) string { return test.Name }, func(file testFile) ([]GuardTest, error) {
-		tier := FileTier(file.syntax)
-		var guards []GuardTest
-		firstLine := 0
-		err := file.eachMarkedTest(guardLine, func(test string, placed []placedMarker) error {
-			if firstLine == 0 {
-				firstLine = placed[0].line
-			}
-			for range placed {
-				guards = append(guards, GuardTest{Name: test, Tier: tier})
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
+	return findMarkedTests(worktree, dirs, func(test GuardTest) string { return test.Name },
+		func(markers fileMarkers) markedTests[GuardTest] { return markers.guards })
+}
+
+// guardTests returns the tests of the file marked `//lym:guard`, in file order.
+func (f testFile) guardTests() ([]GuardTest, error) {
+	tier := FileTier(f.syntax)
+	var guards []GuardTest
+	firstLine := 0
+	err := f.eachMarkedTest(guardLine, func(test string, placed []placedMarker) error {
+		if firstLine == 0 {
+			firstLine = placed[0].line
 		}
-		if len(guards) > 0 && tier > GuardTierCap {
-			return nil, file.scanError(GuardWrongTier, firstLine,
-				fmt.Sprintf("%s marks a guard test in a tier%d file; a guard test lives in a tier0 or tier1 file", guardLine.text, tier))
+		for range placed {
+			guards = append(guards, GuardTest{Name: test, Tier: tier})
 		}
-		return guards, nil
+		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	if len(guards) > 0 && tier > GuardTierCap {
+		return nil, f.scanError(GuardWrongTier, firstLine,
+			fmt.Sprintf("%s marks a guard test in a tier%d file; a guard test lives in a tier0 or tier1 file", guardLine.text, tier))
+	}
+	return guards, nil
 }
 
 // FileTier returns the tier of a test file.

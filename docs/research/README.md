@@ -175,8 +175,9 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 ## gate — where gate runs execute
 
 - [lym-gate-cpu-on-caller](lym-gate-cpu-on-caller.md) — what a farm-bound gate call costs the machine that asks, per step, per call and per hour: decoding 14 days of run records is about 80 % of it.
-  Outcome: open; a gate process now decodes one day of records and each file once, bar a full read when a slot holder's or waiter's tier ran on neither host in that day, but narrowing still lists the packages and parses the test files three times;
-  the dobby no longer walks every run's history at each tick.
+  Outcome: open; a gate process now decodes one day of records and each file once, bar a full read when a slot holder's or waiter's tier ran on neither host in that day;
+  a call's package graph and marker scans share one listing per module, and the scans parse each test file once;
+  the dobby no longer walks every run's history at each tick, but its CPU on the new code is not measured.
 - [farm-disk-measure-decisions](farm-disk-measure-decisions.md) — several whole gates at once on Septim with a run's temporary files in RAM: three pass, and four fail on tests with fixed time limits.
   Outcome: open; nothing limits Septim to three whole gates at once, and a run cannot be marked as a whole gate.
 - [farm-new-cpu-gate-times](farm-new-cpu-gate-times.md) — a landing gate's `tier2` on Septim before and after its new CPU, and what `internal/gatecli`, the longest package, waits for.

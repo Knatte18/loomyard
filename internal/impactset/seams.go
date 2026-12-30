@@ -73,28 +73,32 @@ func (s SeamTest) marksStructIn(dirs map[string]bool) bool {
 // The caller passes the package directories, worktree-relative and slash-separated.
 // Whether a glyph names a struct is not checked.
 func FindSeamTests(worktree string, dirs []string) (map[string][]SeamTest, error) {
-	return findMarkedTests(worktree, dirs, func(test SeamTest) string { return test.Name }, func(file testFile) ([]SeamTest, error) {
-		unit := file.dir
-		if strings.HasSuffix(file.syntax.Name.Name, "_test") {
-			unit += "_test"
-		}
-		tier := FileTier(file.syntax)
-		var tests []SeamTest
-		err := file.eachMarkedTest(seamLine, func(test string, placed []placedMarker) error {
-			var structs []string
-			for _, line := range placed {
-				glyph, ok := seamGlyph(line.arguments)
-				if !ok {
-					return file.scanError(SeamMalformed, line.line,
-						fmt.Sprintf("%q is not one %s <unit>#<Type> token; way forward: write the marker as `%s <unit>#<Type>`, one struct per line", line.text, seamLine.text, seamLine.text))
-				}
-				structs = append(structs, glyph)
+	return findMarkedTests(worktree, dirs, func(test SeamTest) string { return test.Name },
+		func(markers fileMarkers) markedTests[SeamTest] { return markers.seams })
+}
+
+// seamTests returns the tests of the file marked `//lym:seam`, in file order.
+func (f testFile) seamTests() ([]SeamTest, error) {
+	unit := f.dir
+	if strings.HasSuffix(f.syntax.Name.Name, "_test") {
+		unit += "_test"
+	}
+	tier := FileTier(f.syntax)
+	var tests []SeamTest
+	err := f.eachMarkedTest(seamLine, func(test string, placed []placedMarker) error {
+		var structs []string
+		for _, line := range placed {
+			glyph, ok := seamGlyph(line.arguments)
+			if !ok {
+				return f.scanError(SeamMalformed, line.line,
+					fmt.Sprintf("%q is not one %s <unit>#<Type> token; way forward: write the marker as `%s <unit>#<Type>`, one struct per line", line.text, seamLine.text, seamLine.text))
 			}
-			tests = append(tests, SeamTest{Name: test, Unit: unit, File: file.rel, Tier: tier, Structs: structs})
-			return nil
-		})
-		return tests, err
+			structs = append(structs, glyph)
+		}
+		tests = append(tests, SeamTest{Name: test, Unit: unit, File: f.rel, Tier: tier, Structs: structs})
+		return nil
 	})
+	return tests, err
 }
 
 // seamGlyph returns the marker's argument when it is exactly one token holding one `#` with a non-empty unit and member.

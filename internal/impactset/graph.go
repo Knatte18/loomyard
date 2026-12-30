@@ -1,11 +1,10 @@
-// graph.go reads a worktree's package graph from `go list` and answers the reachability questions the impacted set needs.
+// graph.go declares a worktree's package graph and answers the reachability questions the impacted set needs.
 
 package impactset
 
 import (
 	"maps"
 	"path"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -17,11 +16,6 @@ const (
 	// commandDir is the module-relative directory of the `lym` command.
 	commandDir = "cmd/lym"
 )
-
-// goListFormat is the `go list -f` template for one line per package.
-// Fields are tab-separated,
-// and the imports within one field are joined by a semicolon.
-const goListFormat = `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .Imports ";"}}{{"\t"}}{{join .TestImports ";"}}{{"\t"}}{{join .XTestImports ";"}}`
 
 // pkg is one package of a module of the worktree, as `go list` reports it.
 type pkg struct {
@@ -35,38 +29,6 @@ type pkg struct {
 	Imports []string
 	// TestImports are the import paths of its in-package and external test files, under every tag.
 	TestImports []string
-}
-
-// parseGoList reads `go list -f goListFormat` output into packages, making each absolute Dir relative to rootDir.
-// A package whose directory lies outside rootDir is skipped.
-func parseGoList(output, rootDir string) []pkg {
-	var pkgs []pkg
-	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 5 {
-			continue
-		}
-		relative, err := filepath.Rel(rootDir, fields[1])
-		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			continue
-		}
-		dir := filepath.ToSlash(relative)
-		pkgs = append(pkgs, pkg{
-			ImportPath:  fields[0],
-			Dir:         dir,
-			Imports:     splitImports(fields[2]),
-			TestImports: append(splitImports(fields[3]), splitImports(fields[4])...),
-		})
-	}
-	return pkgs
-}
-
-// splitImports returns the import paths of a semicolon-joined list, nil when the list is empty.
-func splitImports(joined string) []string {
-	if joined == "" {
-		return nil
-	}
-	return strings.Split(joined, ";")
 }
 
 // moduleGraph indexes the packages of one or more modules by import path and worktree-relative directory,

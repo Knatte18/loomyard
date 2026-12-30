@@ -46,27 +46,31 @@ func ModuleOnlyTests(ctx context.Context, moduleDir string) (only map[string][]O
 // The caller passes the package directories, worktree-relative and slash-separated.
 // A rejected marker is a *GuardScanError.
 func FindOnlyTests(worktree string, dirs []string) (map[string][]OnlyTest, error) {
-	only, err := findMarkedTests(worktree, dirs, func(test OnlyTest) string { return test.Name }, func(file testFile) ([]OnlyTest, error) {
-		tier := FileTier(file.syntax)
-		var tests []OnlyTest
-		err := file.eachMarkedTest(onlyLine, func(test string, placed []placedMarker) error {
-			var keys []string
-			for _, line := range placed {
-				if len(line.arguments) == 0 {
-					return file.scanError(OnlyMalformed, line.line,
-						fmt.Sprintf("%s names no gate key; way forward: write the marker as `%s <key>...` with the gate keys that run the test", onlyLine.text, onlyLine.text))
-				}
-				keys = append(keys, line.arguments...)
-			}
-			slices.Sort(keys)
-			tests = append(tests, OnlyTest{Name: test, Tier: tier, Keys: slices.Compact(keys)})
-			return nil
-		})
-		return tests, err
-	})
+	only, err := findMarkedTests(worktree, dirs, func(test OnlyTest) string { return test.Name },
+		func(markers fileMarkers) markedTests[OnlyTest] { return markers.only })
 	if err != nil {
 		return nil, err
 	}
 	maps.DeleteFunc(only, func(_ string, tests []OnlyTest) bool { return len(tests) == 0 })
 	return only, nil
+}
+
+// onlyTests returns the tests of the file marked `//lym:only`, in file order.
+func (f testFile) onlyTests() ([]OnlyTest, error) {
+	tier := FileTier(f.syntax)
+	var tests []OnlyTest
+	err := f.eachMarkedTest(onlyLine, func(test string, placed []placedMarker) error {
+		var keys []string
+		for _, line := range placed {
+			if len(line.arguments) == 0 {
+				return f.scanError(OnlyMalformed, line.line,
+					fmt.Sprintf("%s names no gate key; way forward: write the marker as `%s <key>...` with the gate keys that run the test", onlyLine.text, onlyLine.text))
+			}
+			keys = append(keys, line.arguments...)
+		}
+		slices.Sort(keys)
+		tests = append(tests, OnlyTest{Name: test, Tier: tier, Keys: slices.Compact(keys)})
+		return nil
+	})
+	return tests, err
 }

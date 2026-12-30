@@ -57,24 +57,28 @@ type testFile struct {
 	syntax   *ast.File
 }
 
-// parseTestFile parses the file called name in the package directory dir of worktree.
+// parseTestFile parses source, the content of the test file at filePath.
+// dir is its package directory and rel the file, both worktree-relative and slash-separated.
 // A file the parser rejects gives a *GuardScanError.
-func parseTestFile(worktree, dir, name string) (testFile, error) {
-	file := testFile{dir: dir, rel: dir + "/" + name, fset: token.NewFileSet()}
-	if dir == "." {
-		file.rel = name
-	}
-	syntax, err := parser.ParseFile(file.fset, filepath.Join(worktree, filepath.FromSlash(file.rel)), nil, parser.ParseComments)
+func parseTestFile(filePath, dir, rel string, source []byte) (testFile, error) {
+	file := testFile{dir: dir, rel: rel, fset: token.NewFileSet()}
+	syntax, err := parser.ParseFile(file.fset, filePath, source, parser.ParseComments)
 	if err != nil {
-		parseLine := 0
-		var positions scanner.ErrorList
-		if errors.As(err, &positions) && len(positions) > 0 {
-			parseLine = positions[0].Pos.Line
-		}
-		return testFile{}, &GuardScanError{File: file.rel, Kind: GuardParse, Line: parseLine, message: fmt.Sprintf("impactset: parse %s: %v", file.rel, err)}
+		return testFile{}, parseFailure(rel, err)
 	}
 	file.syntax = syntax
 	return file, nil
+}
+
+// parseFailure returns the *GuardScanError for the test file at the worktree-relative rel.
+// err says why the file could not be read or parsed.
+func parseFailure(rel string, err error) error {
+	parseLine := 0
+	var positions scanner.ErrorList
+	if errors.As(err, &positions) && len(positions) > 0 {
+		parseLine = positions[0].Pos.Line
+	}
+	return &GuardScanError{File: rel, Kind: GuardParse, Line: parseLine, message: fmt.Sprintf("impactset: parse %s: %v", rel, err)}
 }
 
 // scanError returns the failure of kind at line of the file, whose text message ends.
@@ -121,10 +125,10 @@ func (f testFile) eachMarkedTest(m marker, mark func(test string, placed []place
 	return nil
 }
 
-// findMarkedTests returns, per directory of dirs, the tests inFile finds in its `_test.go` files, sorted by name.
+// findMarkedTests returns, per directory of dirs, the tests ofKind picks from its `_test.go` files, sorted by name.
 // dirs are worktree-relative and slash-separated.
 // A directory that holds such a file has an entry even when no test of it is marked.
-func findMarkedTests[T any](worktree string, dirs []string, name func(test T) string, inFile func(file testFile) ([]T, error)) (map[string][]T, error) {
+func findMarkedTests[T any](worktree string, dirs []string, name func(test T) string, ofKind func(markers fileMarkers) markedTests[T]) (map[string][]T, error) {
 	marked := map[string][]T{}
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(filepath.Join(worktree, filepath.FromSlash(dir)))
@@ -135,15 +139,15 @@ func findMarkedTests[T any](worktree string, dirs []string, name func(test T) st
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
 				continue
 			}
-			file, err := parseTestFile(worktree, dir, entry.Name())
+			markers, err := readFileMarkers(worktree, dir, entry.Name())
 			if err != nil {
 				return nil, err
 			}
-			found, err := inFile(file)
-			if err != nil {
-				return nil, err
+			found := ofKind(markers)
+			if found.err != nil {
+				return nil, found.err
 			}
-			marked[dir] = append(marked[dir], found...)
+			marked[dir] = append(marked[dir], found.tests...)
 		}
 		tests := marked[dir]
 		sort.Slice(tests, func(i, j int) bool { return name(tests[i]) < name(tests[j]) })
