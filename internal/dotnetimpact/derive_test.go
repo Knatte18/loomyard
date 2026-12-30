@@ -4,6 +4,7 @@ package dotnetimpact
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -196,6 +197,81 @@ func TestDeriveCards(t *testing.T) {
 			},
 			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
 			want:  Scope{Projects: []Project{circleScope().Projects[0], {Path: "Shop.Specs/Shop.Specs.csproj"}}},
+		},
+		{
+			name: "ControllerOverTheChange_SelectsTheTestsThatStartItsApp",
+			extra: map[string]string{
+				"cs/Lib/Program.cs":         "Run();",
+				"cs/Lib/AppController.cs":   "namespace Lib; public abstract class AppController : ControllerBase { }",
+				"cs/Lib/SidesController.cs": "namespace Lib; public class SidesController(Circle circle) : AppController { }",
+				"cs/Lib.Tests/ApiTests.cs":  "class ApiTests(WebApplicationFactory<Program> factory) { [Fact] void M() { factory.CreateClient(); } }",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~ApiTests", "FullyQualifiedName~Lib.Tests.CircleTests"},
+			}}},
+		},
+		{
+			name: "TestProjectsOverCodeTheChangedProjectGenerates_RunWhole",
+			extra: map[string]string{
+				"cs/App/App.csproj":                 `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" /></ItemGroup></Project>`,
+				"cs/App.Tests/App.Tests.csproj":     `<Project><ItemGroup><ProjectReference Include="..\App\App.csproj" /></ItemGroup></Project>`,
+				"cs/Gen/Gen.csproj":                 `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup></Project>`,
+				"cs/Web/Web.csproj":                 `<Project><ItemGroup><ProjectReference Include="..\Gen\Gen.csproj"><OutputItemType>Analyzer</OutputItemType></ProjectReference></ItemGroup></Project>`,
+				"cs/Web.Tests/Web.Tests.csproj":     `<Project><ItemGroup><ProjectReference Include="..\Web\Web.csproj" /></ItemGroup></Project>`,
+				"cs/Plain.Tests/Plain.Tests.csproj": `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup></Project>`,
+				"cs/Mapper/Mapper.csproj":           `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup></Project>`,
+				"cs/Upd/Upd.csproj": `<Project><ItemGroup><ProjectReference Include="..\Mapper\Mapper.csproj" />` +
+					`<ProjectReference Update="..\Mapper\Mapper.csproj" OutputItemType="Analyzer" /></ItemGroup></Project>`,
+				"cs/Upd.Tests/Upd.Tests.csproj": `<Project><ItemGroup><ProjectReference Include="..\Upd\Upd.csproj" /></ItemGroup></Project>`,
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{
+				{Path: "App.Tests/App.Tests.csproj"}, circleScope().Projects[0], {Path: "Upd.Tests/Upd.Tests.csproj"}, {Path: "Web.Tests/Web.Tests.csproj"},
+			}},
+		},
+		{
+			name: "FixtureWithANameOfItsOwn_RunsItsProjectWhole",
+			extra: map[string]string{
+				"cs/Lib.Tests/MarkedTests.cs":       "namespace Lib.Tests; [IntegrationTest] class MarkedTests { [Fact] void M() { new Circle(); } }",
+				"cs/Sized.Tests/Sized.Tests.csproj": "<Project />",
+				"cs/Sized.Tests/SizedTests.cs":      "[TestFixture(1, TestName = \"small\")] class SizedTests { [Test] void M() { new Circle(); } }",
+				"cs/Heir.Tests/Heir.Tests.csproj":   "<Project />",
+				"cs/Heir.Tests/HeirTests.cs":        "[TestFixture(TestName = \"heir\")] abstract class NamedBase { [Test] void M() { new Circle(); } } class HeirTests : NamedBase { }",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{
+				{Path: "Heir.Tests/Heir.Tests.csproj"},
+				{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~Lib.Tests.CircleTests", "FullyQualifiedName~Lib.Tests.MarkedTests"}},
+				{Path: "Sized.Tests/Sized.Tests.csproj"},
+			}},
+		},
+		{
+			name: "AssemblyInitializersOverTheChange_RunTheTestProjectsOverThemWhole",
+			extra: map[string]string{
+				"cs/Boot/Boot.csproj":             "<Project />",
+				"cs/Boot/Start.cs":                "static class Start { [ModuleInitializer] internal static void Run() { new Circle(); } }",
+				"cs/Boot.Tests/Boot.Tests.csproj": `<Project><ItemGroup><ProjectReference Include="..\Boot\Boot.csproj" /></ItemGroup></Project>`,
+				"cs/Ms.Tests/Ms.Tests.csproj":     "<Project />",
+				"cs/Ms.Tests/SetUp.cs":            "[TestClass] public class SetUp { [AssemblyInitialize] public static void Up(TestContext context) { new Circle(); } }",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{
+				{Path: "Boot.Tests/Boot.Tests.csproj"}, circleScope().Projects[0], {Path: "Ms.Tests/Ms.Tests.csproj"},
+			}},
+		},
+		{
+			name: "TestFilesInUTF16_SelectTheirClasses",
+			extra: map[string]string{
+				"cs/Lib.Tests/CircleTests.cs": inUTF16("namespace Lib.Tests; class CircleTests { [Fact] void M() { new Circle(); } }", binary.LittleEndian),
+				"cs/Lib.Tests/RoundTests.cs":  inUTF16("namespace Lib.Tests; class RoundTests { [Fact] void M() { new Circle(); } }", binary.BigEndian),
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~Lib.Tests.CircleTests", "FullyQualifiedName~Lib.Tests.RoundTests"},
+			}}},
 		},
 		{
 			name: "InertSeedDroppedBesideRealOne",

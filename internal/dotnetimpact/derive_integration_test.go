@@ -79,6 +79,23 @@ func TestDeriveDiff(t *testing.T) {
 			}},
 		},
 		{
+			name: "DeletedControllerAndModuleInitializer_EachSelectTheirTests",
+			extra: map[string]string{
+				"cs/Lib/Program.cs":               "Run();",
+				"cs/Lib/SidesController.cs":       "namespace Lib; [ApiController] class SidesController { }",
+				"cs/Lib.Tests/ApiTests.cs":        "[TestFixture] class ApiTests { WebApplicationFactory<Program> factory; [Test] void M() { } }",
+				"cs/Snap.Tests/Snap.Tests.csproj": "<Project />",
+				"cs/Snap.Tests/Start.cs":          "static class Start { [ModuleInitializer] internal static void Run() { } }",
+			},
+			edit: func(t *testing.T, worktree string) {
+				gitkit.Git(t, worktree, "rm", "-q", "cs/Lib/SidesController.cs", "cs/Snap.Tests/Start.cs")
+			},
+			want: Scope{Projects: []Project{
+				{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~ApiTests"}},
+				{Path: "Snap.Tests/Snap.Tests.csproj"},
+			}},
+		},
+		{
 			name: "UntrackedCsFile_CountsAsChanged",
 			edit: func(t *testing.T, worktree string) {
 				filekit.WriteIn(t, worktree, "cs/Lib.Tests/ExtraTests.cs", "[TestFixture] class ExtraTests { [Test] void M() { } }")

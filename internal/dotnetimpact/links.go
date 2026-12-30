@@ -1,5 +1,5 @@
-// links.go reads what ties a C# file to files that do not name its types:
-// the xUnit collections it defines or joins, the types its generic interfaces are declared for, and its step bindings.
+// links.go reads what ties a C# file to files that do not name its types.
+// Such are xUnit collections, the types its generic interfaces are declared for, step bindings and assembly initializers.
 
 package dotnetimpact
 
@@ -26,6 +26,8 @@ func (p *sourceParser) attributeLinks(name string, start, stop int) {
 	switch name {
 	case "Binding":
 		p.file.Binding = true
+	case "ModuleInitializer", "AssemblyInitialize":
+		p.file.Initializer = true
 	case "CollectionDefinition":
 		switch collection, spelled, given := p.collectionName(start, stop); {
 		case spelled:

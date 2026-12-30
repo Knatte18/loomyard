@@ -105,7 +105,7 @@ func classTests(decl typeDecl, byName map[string][]classRef, customCategories bo
 // partialClass returns decl joined with the other parts of its partial class:
 // the `partial` declarations of the same fully qualified name.
 // It holds the test methods and categories of every part and the first base a part names,
-// and it is open or renamed when a part is.
+// and it is open when a part is.
 // A declaration without `partial` is returned as it is.
 func partialClass(decl typeDecl, byName map[string][]classRef) typeDecl {
 	if !decl.Partial {
@@ -122,7 +122,6 @@ func partialClass(decl typeDecl, byName map[string][]classRef) typeDecl {
 		joined.TestMethods = append(joined.TestMethods, part.TestMethods...)
 		joined.Traits = joined.Traits.with(part.Traits)
 		joined.Open = joined.Open || part.Open
-		joined.Renamed = joined.Renamed || part.Renamed
 		if joined.Base == "" {
 			joined.Base = part.Base
 		}
@@ -134,9 +133,6 @@ func partialClass(decl typeDecl, byName map[string][]classRef) typeDecl {
 // A name the runner may extend with arguments holds only its start, and a name an attribute gives is not read.
 func newTestCase(class string, fixture typeDecl, method testMethod, categories traits) testCase {
 	className := openName{text: class, open: fixture.Open}
-	if fixture.Renamed {
-		className = openName{open: true}
-	}
 	name := openName{text: method.Name, open: method.Open}
 	if method.Renamed {
 		name = openName{open: true}

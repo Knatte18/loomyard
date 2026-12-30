@@ -36,6 +36,11 @@ A project runs whole, with no class filter, in these cases:
 - it is a test project that references such an F# or Visual Basic project, directly or through others;
 - it holds `.feature` files, and the change reaches a `[Binding]` class of it
   or of a project it references, directly or through others;
+- it is a test project over a project that references a changed one as an `Analyzer`, such as a source generator;
+- it is a test project over a project where the change reaches a file
+  with a `[ModuleInitializer]` or MSTest's `[AssemblyInitialize]`;
+- it holds a selected NUnit fixture that `TestName` or a `[TestFixtureSource]` may name,
+  since no class filter matches the tests of such a fixture;
 - it is a test project, and the change reaches a C# file of it whose `#if` branches leave different numbers of braces open,
   or in which one `#if` leaves different namespaces or types open and another `#if` stands apart from it,
   neither inside the other.
@@ -51,6 +56,9 @@ Some shapes tie a file to more than the types it spells out:
 
 - a `global using static` or a `global using` alias names its type in every file of the project;
 - a file of top-level statements declares `Program`, which a test names in `WebApplicationFactory<Program>`;
+- a type that an app finds by scanning its assemblies selects every test class that names `Program`:
+  one with `[ApiController]`, or one that derives, directly or not,
+  from `ControllerBase`, `Controller`, `Hub`, `PageModel`, `AbstractValidator<T>` or `Profile`;
 - a `.razor` file declares the component it is named after, and names every word it holds;
 - a non-abstract class with NUnit's `[SetUpFixture]`, its own or inherited,
   selects every test class of its namespace and those below it, or of its whole project when it has no namespace;
@@ -69,7 +77,8 @@ a test written in a `.razor` file,
 a project reference or `Compile` item set in a file such as `Directory.Build.props`,
 a chain that leaves the tier's `dir` through a `ProjectReference` whose path cannot be told,
 such as one through `$(SolutionDir)`,
-and tests that MSTest's `[AssemblyInitialize]` runs around.
+a type that an app finds by scanning in another way than those above,
+and a test that starts the app by another type than `Program`.
 The landing gates catch those, since they run the whole solution.
 
 The `dotnet` scoper plans no guard step and no vet step,

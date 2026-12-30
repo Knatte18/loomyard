@@ -156,7 +156,7 @@ func testAndSupportProjects(projects projectTexts, testFiles map[string]bool) (t
 		if slices.ContainsFunc(includedItems(data, "PackageReference"), func(name string) bool { return strings.EqualFold(name, testSDKPackage) }) {
 			tests[project] = true
 		}
-		for _, reference := range includedItems(data, "ProjectReference") {
+		for _, reference := range includedItems(data, projectReferenceItem) {
 			used := path.Join(path.Dir(project), strings.ReplaceAll(reference, `\`, "/"))
 			users[used] = append(users[used], project)
 		}
@@ -188,11 +188,18 @@ func attributeValues(project []byte, element, attribute string) []string {
 			if attr.Name.Local != attribute {
 				continue
 			}
-			for _, value := range strings.Split(attr.Value, ";") {
-				if value = strings.TrimSpace(value); value != "" {
-					values = append(values, value)
-				}
-			}
+			values = append(values, listEntries(attr.Value)...)
 		}
 	}
+}
+
+// listEntries returns the entries of the `;`-separated MSBuild list, without blanks around them.
+func listEntries(list string) []string {
+	var entries []string
+	for _, entry := range strings.Split(list, ";") {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }

@@ -32,6 +32,10 @@
 // A file whose type implements a generic interface, such as `IRequestHandler<GetPrice, int>`, passes `GetPrice` on:
 // once the file is selected or changed, every file that names that type is selected too.
 // The interface is told by its name, an `I` before another capital, and xUnit's fixture interfaces pass nothing on.
+// An app discovers some types by scanning its assemblies, so that no source ties them to it.
+// Such a type has the `ApiController` attribute or one of these bases, directly or through others:
+// `ControllerBase`, `Controller`, `Hub`, `PageModel`, `AbstractValidator` or `Profile`.
+// Once its file is selected or changed, every file that names `Program` is selected too, in whichever project.
 // A file with `[CollectionDefinition("Db")]` counts as named by every file with `[Collection("Db")]`.
 // Where one of the two takes its name from other code than a string or a `nameof`, it counts as a match.
 // A selected abstract test class selects every class deriving from it.
@@ -68,6 +72,15 @@
 // That project runs whole when a file with a `[Binding]` class is changed or would be selected,
 // and the project compiles that file or references one that does, directly or through others.
 //
+// A project may reference another as an `Analyzer`, whose build then runs that project's code, as a source generator's.
+// A change to the analyzer's project, or to one it references, runs the test projects over the referencing project whole.
+// Those are that project and every one that references it, directly or through others.
+// A method with a `[ModuleInitializer]` or an `[AssemblyInitialize]` attribute runs before every test of its assembly.
+// When its file is changed or would be selected, the test projects over the file's project run whole.
+// The project of a selected class whose fixture has a name of its own, by `TestName` or its source data, runs whole:
+// the runner puts that name in place of the class's, so no class term selects its tests.
+//
+// A source file is read as UTF-8, or as UTF-16 when it opens with the byte order mark of that encoding.
 // Files under `bin`, `obj`, `.scratch`, `.git`, `_lym` and `.lym` directories are not read.
 //
 // A Scope that is Whole says that the run cannot be narrowed, and why.
@@ -99,8 +112,9 @@
 // Bound: a selection misses a reference that spells neither a type's name nor an extension member's.
 // Such are a reflection lookup by a computed string and a `foreach` over an extension `GetEnumerator`.
 // It also misses a name spelled only in a `Using` item of an MSBuild file or in an `_Imports.razor`.
-// Of code that runs around tests that do not name it, only `SetUpFixture` and xUnit's collection fixtures are followed.
-// MSTest's `AssemblyInitialize` is missed.
+// Of code that runs around tests that do not name it, these alone are followed:
+// `SetUpFixture`, xUnit's collection fixtures, `ModuleInitializer` and MSTest's `AssemblyInitialize`.
+// A type an app discovers in another way than those above is missed, as is a test that starts the app by another type.
 // A test written in a `.razor` file is not seen.
 // Only a whole run catches those.
 // Bound: a non-test attribute type declared outside the scanned sources gives categories that are not seen.

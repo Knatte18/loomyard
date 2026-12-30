@@ -1,10 +1,12 @@
 // wholeprojects.go finds the projects to run whole, where a change may reach classes that cannot be told.
 // Such are those of F# and Visual Basic code, which is not read.
 // So are those of C# files with unsettled conditional branches and those generated from `.feature` files.
+// So are the classes over generated code and those an assembly initializer runs before.
 
 package dotnetimpact
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -12,6 +14,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/impactset"
 )
+
+// projectReferenceItem is the MSBuild item by which a project references another.
+const projectReferenceItem = "ProjectReference"
 
 // testPackageWords are the words of which the package of a test framework or its SDK holds one.
 var testPackageWords = []string{"test", "xunit", "nunit", "tunit", "expecto"}
@@ -30,9 +35,8 @@ type scannedTree struct {
 	links    linkIndex
 	// customCategories is set when a source declares a test category attribute of its own.
 	customCategories bool
-	// references holds the direct references of each project;
-	// nil for a tree with no `.feature` file and no F# or Visual Basic project.
-	references map[string][]string
+	// references returns the direct references of each project.
+	references func() map[string][]string
 }
 
 // projectsRunWhole returns the projects that a change of s needs run without a class filter.
@@ -40,7 +44,11 @@ type scannedTree struct {
 // They are test projects, every F# or Visual Basic project over the change,
 // and every project of `.feature` files whose step definitions the change reaches.
 func (t scannedTree) projectsRunWhole(s seed, reached []bool) map[string]bool {
-	candidates := t.projectsThroughOtherLanguages(t.changedProjects(s))
+	changed := t.changedProjects(s)
+	candidates := t.projectsThroughOtherLanguages(changed)
+	maps.Copy(candidates, t.projectsThroughAnalyzers(changed))
+	initializers := t.projectsOfFiles(s.Initializers, reached, func(source sourceFile) bool { return source.Initializer })
+	maps.Copy(candidates, t.withUsers(initializers))
 	// A set-up fixture selects test classes by their namespace, which an unsettled file does not tell.
 	fixtures := t.setUpFixtureProjects(reached)
 	for i, source := range t.sources {
@@ -72,31 +80,51 @@ func (t scannedTree) projectsRunWhole(s seed, reached []bool) map[string]bool {
 // It may run the steps of that project and of every project it references, directly or through others.
 func (t scannedTree) featureProjects(s seed, reached []bool) map[string]bool {
 	running := map[string]bool{}
-	bound := map[string]bool{}
-	bind := func(projects []string) {
-		for _, project := range projects {
-			bound[project] = true
-		}
-	}
-	for file := range s.Bindings {
-		bind(t.index.owners(file))
-	}
-	for i, source := range t.sources {
-		if source.Binding && reached[i] {
-			bind(t.owners[i])
-		}
-	}
+	bound := t.projectsOfFiles(s.Bindings, reached, func(source sourceFile) bool { return source.Binding })
 	if len(bound) == 0 || len(t.features) == 0 {
 		return running
 	}
 	for _, feature := range t.features {
 		for _, project := range t.index.nearest(feature) {
-			if !running[project] && (bound[project] || referencesAny(project, t.references, bound, map[string]bool{})) {
+			if !running[project] && (bound[project] || referencesAny(project, t.references(), bound, map[string]bool{})) {
 				running[project] = true
 			}
 		}
 	}
 	return running
+}
+
+// projectsOfFiles returns the projects that compile one of files, or a source marked in reached for which marked is true.
+func (t scannedTree) projectsOfFiles(files map[string]bool, reached []bool, marked func(source sourceFile) bool) map[string]bool {
+	compiling := map[string]bool{}
+	add := func(projects []string) {
+		for _, project := range projects {
+			compiling[project] = true
+		}
+	}
+	for file := range files {
+		add(t.index.owners(file))
+	}
+	for i, source := range t.sources {
+		if reached[i] && marked(source) {
+			add(t.owners[i])
+		}
+	}
+	return compiling
+}
+
+// withUsers returns the projects of used and every project that references one of them, directly or through others.
+func (t scannedTree) withUsers(used map[string]bool) map[string]bool {
+	users := map[string]bool{}
+	if len(used) == 0 {
+		return users
+	}
+	for _, project := range t.texts.projects() {
+		if used[project] || referencesAny(project, t.references(), used, map[string]bool{}) {
+			users[project] = true
+		}
+	}
+	return users
 }
 
 // setUpFixtureProjects returns the projects of the set-up fixtures in the files marked in reached.
@@ -141,25 +169,12 @@ func (t scannedTree) changedProjects(s seed) map[string]bool {
 // and every project that so references one of them.
 func (t scannedTree) projectsThroughOtherLanguages(changed map[string]bool) map[string]bool {
 	through := map[string]bool{}
-	projects := t.texts.projects()
-	others := slices.DeleteFunc(slices.Clone(projects), func(project string) bool {
-		return !slices.Contains(otherLanguageExtensions, path.Ext(project))
-	})
-	if len(others) == 0 {
-		return through
-	}
-	for _, project := range others {
-		if referencesAny(project, t.references, changed, map[string]bool{}) {
+	for _, project := range t.texts.projects() {
+		if slices.Contains(otherLanguageExtensions, path.Ext(project)) && referencesAny(project, t.references(), changed, map[string]bool{}) {
 			through[project] = true
 		}
 	}
-	users := map[string]bool{}
-	for _, project := range projects {
-		if through[project] || referencesAny(project, t.references, through, map[string]bool{}) {
-			users[project] = true
-		}
-	}
-	return users
+	return t.withUsers(through)
 }
 
 // projects returns the paths of the project files, of every .NET language, in path order.
@@ -170,10 +185,16 @@ func (t projectTexts) projects() []string {
 // directReferences returns the projects that each project references directly.
 // unresolved returns the expression of the projects that a reference counts for when its path cannot be resolved.
 func (t projectTexts) directReferences(unresolved func(include string) *regexp.Regexp) map[string][]string {
+	return t.referencesOf(func(project []byte) []string { return includedItems(project, projectReferenceItem) }, unresolved)
+}
+
+// referencesOf returns the projects that each project references by the paths that includes gives for its text.
+// unresolved returns the expression of the projects that a path counts for when it cannot be resolved.
+func (t projectTexts) referencesOf(includes func(project []byte) []string, unresolved func(include string) *regexp.Regexp) map[string][]string {
 	projects := t.projects()
 	references := map[string][]string{}
 	for _, project := range projects {
-		references[project] = t.references(project, projects, unresolved)
+		references[project] = projectsNamedBy(includes(t[project]), project, projects, unresolved)
 	}
 	return references
 }
@@ -200,11 +221,11 @@ func projectsEndingAs(include string) *regexp.Regexp {
 	return globExpression("**" + ending)
 }
 
-// references returns those of projects that project references directly.
-// unresolved returns the expression of those that a reference counts for when its path cannot be resolved.
-func (t projectTexts) references(project string, projects []string, unresolved func(include string) *regexp.Regexp) []string {
+// projectsNamedBy returns those of projects that includes, paths in the file of project, name.
+// unresolved returns the expression of those that a path counts for when it cannot be resolved.
+func projectsNamedBy(includes []string, project string, projects []string, unresolved func(include string) *regexp.Regexp) []string {
 	var referenced []string
-	for _, include := range includedItems(t[project], "ProjectReference") {
+	for _, include := range includes {
 		expression := unresolved(include)
 		if item, ok := resolveItem(project, project, include); ok {
 			expression = globExpression(item)
@@ -222,7 +243,7 @@ func (t projectTexts) references(project string, projects []string, unresolved f
 // It returns "" when none does.
 func (t projectTexts) projectReferencingOutside() string {
 	for _, project := range t.projects() {
-		for _, include := range includedItems(t[project], "ProjectReference") {
+		for _, include := range includedItems(t[project], projectReferenceItem) {
 			if item, ok := resolveItem(project, project, include); ok && strings.HasPrefix(item, "../") {
 				return project
 			}

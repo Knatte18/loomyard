@@ -32,13 +32,16 @@ type typeDecl struct {
 	TestAttributed bool
 	// SetUpFixture reports a `SetUpFixture` attribute on the type, whose code runs around other classes' tests.
 	SetUpFixture bool
+	// APIController reports an `ApiController` attribute on the type.
+	APIController bool
 	// HasTestMethod reports a member carrying a test-method attribute.
 	HasTestMethod bool
 	// TestMethods are the type's own methods that carry a test-method attribute, in source order.
 	TestMethods []testMethod
 	// Open reports a name the test runner may extend with arguments: the type is generic or a fixture that takes them.
 	Open bool
-	// Renamed reports a fixture attribute argument that names the fixture, so the runner's name for it is not read.
+	// Renamed reports a fixture attribute whose argument or source data may name the fixture.
+	// The runner's name for it is then not read.
 	Renamed bool
 	// Traits are the categories the type's own attributes give every test it runs.
 	Traits traits
@@ -97,6 +100,9 @@ type sourceFile struct {
 	Served []string
 	// Binding reports a `Binding` attribute, which makes a class one of step definitions for `.feature` files.
 	Binding bool
+	// Initializer reports a method that runs before any test of its assembly:
+	// one with a `ModuleInitializer` or an `AssemblyInitialize` attribute.
+	Initializer bool
 	// TopLevel reports statements outside every type, which make the file the project's `Program`.
 	TopLevel bool
 	// CustomCategories reports a file through which a test may get a category no attribute on it spells out:
@@ -169,8 +175,8 @@ var (
 	// traitAttributeAncestors are the bases that make a type naming one in its base list a category or trait attribute type.
 	// A base list spells them in full.
 	traitAttributeAncestors = []string{"ITraitAttribute", "PropertyAttribute"}
-	// namedTestAttributes are the attributes whose named argument may name a test or fixture.
-	namedTestAttributes = slices.Concat(frameworkMethodAttributes, typeAttributes, []string{"DataRow", "DynamicData"})
+	// namedTestAttributes are the attributes whose named argument may name a test.
+	namedTestAttributes = slices.Concat(frameworkMethodAttributes, []string{"DataRow", "DynamicData"})
 	// dataSourceAttributes are the attributes whose source data can give a test or fixture categories.
 	dataSourceAttributes = []string{"TestCaseSource", "TestFixtureSource"}
 )
@@ -211,7 +217,9 @@ type sourceParser struct {
 	pendingTraits traits
 	// pendingOpen reports a fixture attribute among them that takes arguments.
 	pendingOpen bool
-	// pendingRenamed reports a test or fixture attribute among them whose argument names the test or fixture.
+	// pendingRenamedFixture reports a fixture attribute among them that names the fixture, or whose source data may.
+	pendingRenamedFixture bool
+	// pendingRenamed reports a test attribute among them whose argument names the test.
 	// A data source among them sets it too, since its data may name the test.
 	// So does a test-method attribute that is no framework's own, since its code may name the test.
 	pendingRenamed bool
@@ -236,6 +244,7 @@ func parseSource(rel string, data []byte) sourceFile {
 // A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
 // The declarations and attributes of every branch count, since which branch builds cannot be told.
 func parseSourceMarking(rel string, data []byte, declared testAttributeNames) sourceFile {
+	data = utf8Text(data)
 	if path.Ext(rel) == razorExtension {
 		return parseRazor(rel, data)
 	}
@@ -386,6 +395,9 @@ func (p *sourceParser) attributeList() {
 		if (a.name == "TestFixture" && a.hasArgs) || a.name == "TestFixtureSource" {
 			p.pendingOpen = true
 		}
+		if (a.name == "TestFixture" && a.namesTest) || a.name == "TestFixtureSource" {
+			p.pendingRenamedFixture = true
+		}
 		marksTest := p.testAttributes.marksTest(a.name)
 		// MSTest's `TestMethod("x")` takes the display name as its one positional argument.
 		if (a.namesTest && slices.Contains(namedTestAttributes, a.name)) || slices.Contains(dataSourceAttributes, a.name) ||
@@ -523,6 +535,7 @@ func (p *sourceParser) endMember() {
 	clear(p.pending)
 	p.pendingTraits = traits{}
 	p.pendingOpen = false
+	p.pendingRenamedFixture = false
 	p.pendingRenamed = false
 	p.testMember = false
 }
@@ -757,7 +770,8 @@ func (p *sourceParser) typeDecl() {
 		Partial:        p.hasModifier("partial"),
 		TestAttributed: p.hasPending(typeAttributes),
 		SetUpFixture:   p.hasPending(setUpAttributes),
-		Renamed:        p.pendingRenamed,
+		APIController:  p.pending["ApiController"],
+		Renamed:        p.pendingRenamedFixture,
 		Traits:         p.pendingTraits,
 	}
 	afterName := next

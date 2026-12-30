@@ -228,6 +228,10 @@ func (s seed) addEitherVersion(ctx context.Context, worktree, dir, base, file st
 		if source.Binding {
 			s.Bindings[rel] = true
 		}
+		if source.Initializer {
+			s.Initializers[rel] = true
+		}
+		s.Declared[rel] = append(s.Declared[rel], source.Types...)
 		declaresNothing = declaresNothing && source.declaresNothing()
 	}
 	if err := ctx.Err(); err != nil {

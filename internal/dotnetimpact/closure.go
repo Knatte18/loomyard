@@ -19,6 +19,8 @@ type linkIndex struct {
 	globalUsers map[string][]int
 	// compiled maps a project to the files it compiles.
 	compiled map[string][]int
+	// discovered are the bases of the types an app discovers by scanning.
+	discovered discoveredBaseNames
 }
 
 // newLinkIndex returns the index of sources, whose projects are owners.
@@ -27,6 +29,7 @@ func newLinkIndex(sources []sourceFile, owners [][]string, seeded map[string]boo
 	index := linkIndex{
 		sources: sources, owners: owners,
 		types: map[string]bool{}, users: map[string][]int{}, globalUsers: map[string][]int{}, compiled: map[string][]int{},
+		discovered: newDiscoveredBaseNames(sources),
 	}
 	known := map[string]bool{}
 	for name := range seeded {
@@ -60,6 +63,7 @@ func newLinkIndex(sources []sourceFile, owners [][]string, seeded map[string]boo
 // They are the files of s and those that use a name s seeds.
 // Transitively, they are also those that use a name a reached file declares.
 // A reached file also passes on the types of the sources that its generic interfaces are declared for.
+// A type that an app discovers by scanning, declared by s or in a reached file, reaches the files that name `Program`.
 // A `global using` of a reached name makes every file of its project one that uses the name.
 func (index linkIndex) reachedBy(s seed) []bool {
 	files := make([]bool, len(index.sources))
@@ -71,11 +75,17 @@ func (index linkIndex) reachedBy(s seed) []bool {
 			names = append(names, name)
 		}
 	}
+	reachAppsOf := func(types []typeDecl) {
+		if slices.ContainsFunc(types, index.discovered.isDiscovered) {
+			reachName(programName)
+		}
+	}
 	reachFile := func(i int) {
 		if files[i] {
 			return
 		}
 		files[i] = true
+		reachAppsOf(index.sources[i].Types)
 		for _, name := range index.sources[i].linkedNames() {
 			reachName(name)
 		}
@@ -86,6 +96,9 @@ func (index linkIndex) reachedBy(s seed) []bool {
 		}
 	}
 
+	for _, types := range s.Declared {
+		reachAppsOf(types)
+	}
 	for name := range s.Types {
 		reachName(name)
 	}

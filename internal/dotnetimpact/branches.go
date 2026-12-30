@@ -251,6 +251,7 @@ func (s *sourceFile) joinReading(src string, other sourceFile) {
 	s.TopLevel = s.TopLevel || other.TopLevel
 	s.CustomCategories = s.CustomCategories || other.CustomCategories
 	s.Binding = s.Binding || other.Binding
+	s.Initializer = s.Initializer || other.Initializer
 	s.Collections = append(s.Collections, other.Collections...)
 	s.CollectionUses = append(s.CollectionUses, other.CollectionUses...)
 	s.Served = append(s.Served, other.Served...)
@@ -301,6 +302,7 @@ func (s *sourceFile) joinType(src string, decl typeDecl) {
 	known.Partial = known.Partial || decl.Partial
 	known.TestAttributed = known.TestAttributed || decl.TestAttributed
 	known.SetUpFixture = known.SetUpFixture || decl.SetUpFixture
+	known.APIController = known.APIController || decl.APIController
 	known.HasTestMethod = known.HasTestMethod || decl.HasTestMethod
 	known.Open = known.Open || decl.Open
 	known.Renamed = known.Renamed || decl.Renamed

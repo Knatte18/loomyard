@@ -6,10 +6,10 @@ package dotnetimpact
 import (
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Scope is the answer of a derivation.
@@ -78,11 +78,18 @@ type seed struct {
 	Served map[string]bool
 	// Bindings are the files of Files that hold step definitions in either version.
 	Bindings map[string]bool
+	// Initializers are the files of Files that hold an assembly initializer in either version.
+	Initializers map[string]bool
+	// Declared maps a file of Files to the types that either of its versions declares.
+	Declared map[string][]typeDecl
 }
 
 // newSeed returns an empty seed to add to.
 func newSeed() seed {
-	return seed{Files: map[string]bool{}, Types: map[string]bool{}, Served: map[string]bool{}, Bindings: map[string]bool{}}
+	return seed{
+		Files: map[string]bool{}, Types: map[string]bool{}, Served: map[string]bool{},
+		Bindings: map[string]bool{}, Initializers: map[string]bool{}, Declared: map[string][]typeDecl{},
+	}
 }
 
 // seeds are the changes a derivation starts from, each under the name a reader knows it by.
@@ -104,6 +111,8 @@ func (s seeds) joined() seed {
 		maps.Copy(all.Types, part.Types)
 		maps.Copy(all.Served, part.Served)
 		maps.Copy(all.Bindings, part.Bindings)
+		maps.Copy(all.Initializers, part.Initializers)
+		maps.Copy(all.Declared, part.Declared)
 	}
 	return all
 }
@@ -158,11 +167,7 @@ func narrow(sources []sourceFile, projects projectTexts, features []string, chan
 		sources: sources, owners: owners, classes: classes, byName: byName,
 		index: index, texts: projects, features: features, links: newLinkIndex(sources, owners, s.Types),
 		customCategories: slices.ContainsFunc(sources, func(source sourceFile) bool { return source.CustomCategories }),
-	}
-	// Only the projects that run `.feature` files or F# and Visual Basic code are found through references.
-	isOtherLanguage := func(project string) bool { return slices.Contains(otherLanguageExtensions, path.Ext(project)) }
-	if len(features) > 0 || slices.ContainsFunc(projects.projects(), isOtherLanguage) {
-		tree.references = projects.directReferences(everyProject)
+		references:       sync.OnceValue(func() map[string][]string { return projects.directReferences(everyProject) }),
 	}
 	selected, reason := tree.projectsOf(tree.selectedBy(s))
 	if reason != "" {
@@ -177,8 +182,11 @@ func narrow(sources []sourceFile, projects projectTexts, features []string, chan
 }
 
 // projectsOf returns the projects to run for the classes marked in selected and the projects of whole, in path order.
+// The project of a marked class whose fixture has a name of its own runs whole too:
+// no class term selects its tests.
 // reason is why the run cannot be narrowed, empty when it can.
 func (t scannedTree) projectsOf(selected []bool, whole map[string]bool) (projects []Project, reason string) {
+	whole = maps.Clone(whole)
 	terms := map[string][]string{}
 	selectedClasses := map[string][]testClass{}
 	for _, ref := range t.classes {
@@ -193,7 +201,11 @@ func (t scannedTree) projectsOf(selected []bool, whole map[string]bool) (project
 			return nil, fmt.Sprintf("%s holds more than one .csproj", t.index.nearestDir(file))
 		}
 		class := testClass{term: filterTerm(ref.decl), tests: classTests(ref.decl, t.byName, t.customCategories)}
+		renamed := isRenamedFixture(withBases([]typeDecl{ref.decl}, t.byName))
 		for _, project := range t.owners[ref.file] {
+			if renamed {
+				whole[project] = true
+			}
 			terms[project] = append(terms[project], class.term)
 			selectedClasses[project] = append(selectedClasses[project], class)
 		}

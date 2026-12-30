@@ -118,15 +118,18 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 				"Fixture.Tests/SourceTests.cs": strings.Replace(sourceTests, "ROW", "", 1),
 			},
 			head: map[string]string{
-				"Fixture.Tests/Cube.cs":        "namespace Fixture;\n\npublic class Cube { public int Sides() => 6; }\n",
-				"Fixture.Tests/CubeTests.cs":   nunit + "[TestFixture(6)] public class CubeTests { int sides; public CubeTests(int sides) { this.sides = sides; } [Test] public void HasSixSides() { Assert.That(new Fixture.Cube().Sides(), Is.EqualTo(sides)); } }\n",
+				"Fixture.Tests/Cube.cs":      "namespace Fixture;\n\npublic class Cube { public int Sides() => 6; }\n",
+				"Fixture.Tests/CubeTests.cs": nunit + "[TestFixture(6)] public class CubeTests { int sides; public CubeTests(int sides) { this.sides = sides; } [Test] public void HasSixSides() { Assert.That(new Fixture.Cube().Sides(), Is.EqualTo(sides)); } }\n",
+				// The case that fails on the base runs under a name of its own, in a fixture that has one too.
+				"Fixture.Tests/NamedTests.cs": nunit + "[TestFixture(6, TestName = \"cube\")] public class NamedTests { int sides; public NamedTests(int sides) { this.sides = sides; } " +
+					"[TestCase(false)] [TestCase(true, TestName = \"six of them\")] public void CountsSixSides(bool exact) { Assert.That(new Fixture.Cube().Sides(), exact ? Is.EqualTo(sides) : Is.GreaterThan(0)); } }\n",
 				"Fixture.Tests/SourceTests.cs": strings.Replace(sourceTests, "ROW", ", 2.0", 1),
 				// The second case runs under a name that is not its method's.
 				"Fixture.Tests/RenamedTests.cs": nunit + "public class RenamedTests { [TestCase(1.0)] [TestCase(2.0, TestName = \"radius two\")] " +
 					"public void AreaIsPi(double r) { Assert.That(new Circle { Radius = r }.Area(), r == 1.0 ? Is.GreaterThan(3) : Is.EqualTo(System.Math.PI * r * r)); } }\n",
 			},
-			wantContains: []string{`"red_tests":["Fixture.Tests.CubeTests.HasSixSides","Fixture.Tests.RenamedTests.AreaIsPi","Fixture.Tests.SourceTests.AreaIsPi"]`},
-			wantCounts:   "discovered 5 passed 2 failed 3",
+			wantContains: []string{`"red_tests":["Fixture.Tests.CubeTests.HasSixSides","Fixture.Tests.NamedTests.CountsSixSides","Fixture.Tests.RenamedTests.AreaIsPi","Fixture.Tests.SourceTests.AreaIsPi"]`},
+			wantCounts:   "discovered 7 passed 3 failed 4",
 		},
 	}
 	// The gate caps the memory that one test binary's processes hold together, builds and test hosts included.

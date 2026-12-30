@@ -154,11 +154,15 @@ func TestChangedTests(t *testing.T) {
 		{
 			name: "FixtureThatTakesArguments_ReturnedWithOpen",
 			head: map[string]string{
-				"T.cs": "[TestFixture(1)] class T { [Test] void M() { } } partial class P { [Test] void N() { } } class G<X> { [Test] void O() { } }",
+				"T.cs": "[TestFixture(1)] class T { [Test] void M() { } } partial class P { [Test] void N() { } } class G<X> { [Test] void O() { } } " +
+					"[TestFixture(2, TestName = \"two\")] class S { [Test] void Q() { } }",
 				"P.cs": "[TestFixtureSource(nameof(All))] partial class P { }",
 			},
 			want: []ChangedTest{
-				{File: "T.cs", Class: "T", Method: "M", Open: true}, {File: "T.cs", Class: "P", Method: "N", Open: true}, {File: "T.cs", Class: "G", Method: "O", Open: true},
+				{File: "T.cs", Class: "T", Method: "M", Open: true},
+				{File: "T.cs", Class: "P", Method: "N", Open: true, RenamedFixture: true, OtherClasses: []string{"G", "T"}},
+				{File: "T.cs", Class: "G", Method: "O", Open: true},
+				{File: "T.cs", Class: "S", Method: "Q", Open: true, RenamedFixture: true, OtherClasses: []string{"G", "T"}},
 			},
 		},
 		{
@@ -223,6 +227,23 @@ func TestChangedTest_FilterTermAndLabel(t *testing.T) {
 	} {
 		if got := open.NamedBy(name); got != want {
 			t.Errorf("NamedBy(%q) = %v; want %v", name, got, want)
+		}
+	}
+	renamed := ChangedTest{Class: "N.T", Method: "M", Open: true, RenamedFixture: true, Renamed: true, Others: []string{"Other"}, OtherClasses: []string{"N.U"}}
+	if got, want := renamed.FilterTerm(), "FullyQualifiedName~.M"; got != want {
+		t.Errorf("FilterTerm() of a renamed fixture = %q; want %q", got, want)
+	}
+	for name, want := range map[string]bool{"N.small.M": true, "N.small.M(1)": true, "N.T(1).M": true, "N.small.More": false, "Other.small.M": false, "N.U.M": false} {
+		if got := renamed.NamedBy(name); got != want {
+			t.Errorf("NamedBy(%q) of a renamed fixture = %v; want %v", name, got, want)
+		}
+	}
+	for name, want := range map[string]bool{
+		"N.small.two": true, "N.small.M_zero": true,
+		"N.small.M(1)": false, "N.small.Other": false, "N.U.More": false, "X.small.two": false,
+	} {
+		if got := renamed.NamesRenamedRun(name); got != want {
+			t.Errorf("NamesRenamedRun(%q) of a renamed fixture = %v; want %v", name, got, want)
 		}
 	}
 }

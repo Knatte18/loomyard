@@ -88,12 +88,16 @@
 // Each test's `FullyQualifiedName~<Class>.<Method>` term fills `{filter}`.
 // The term of a generic fixture, or of one that takes arguments, is `FullyQualifiedName~<Class>`:
 // the runner puts the arguments between the two names.
+// That of a fixture that `TestName` or a `[TestFixtureSource]` may name is `FullyQualifiedName~.<Method>`:
+// the runner puts that name in place of the class's.
+// A result in that namespace that ends in the method's name counts for the test.
+// One that lies in a test class there that has no name of its own does not.
 // Each `vstest` tier writes TRX files for the run, whether or not it sets `results: trx`.
 // The words that ask for them follow `{targets}` when the command holds no `{args}`.
 // A tier on the testing platform of a `global.json` writes them only when it sets `results: trx`.
 // A failed test is red when a TRX file names its class and method, whatever name the test displays.
 // NUnit records a case that `TestName` renames by that name in the method's place.
-// So a failed result of the class also counts when it names no test method there.
+// So a failed result of the fixture also counts when it names no test method there.
 // That holds for a test that an attribute argument or a data source may rename.
 // A test no TRX file names is red when the failure report names its method, bare, with arguments or fully qualified.
 // With none failed, a C# compile error in a file that serves the tests makes every test of the project red.

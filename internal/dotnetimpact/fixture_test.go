@@ -2,7 +2,11 @@
 
 package dotnetimpact
 
-import "strings"
+import (
+	"encoding/binary"
+	"strings"
+	"unicode/utf16"
+)
 
 // treeDir is the tier directory the shared tree sits under.
 const treeDir = "cs"
@@ -38,6 +42,15 @@ func circleScope() Scope {
 		Path:  "Lib.Tests/Lib.Tests.csproj",
 		Terms: []string{"FullyQualifiedName~Lib.Tests.CircleTests"},
 	}}}
+}
+
+// inUTF16 returns the bytes of text in UTF-16 of the given byte order, after its byte order mark.
+func inUTF16(text string, order binary.AppendByteOrder) string {
+	data := order.AppendUint16(nil, 0xFEFF)
+	for _, unit := range utf16.Encode([]rune(text)) {
+		data = order.AppendUint16(data, unit)
+	}
+	return string(data)
 }
 
 // isMarkdown reports whether rel is a Markdown file, which the tests treat as inert.

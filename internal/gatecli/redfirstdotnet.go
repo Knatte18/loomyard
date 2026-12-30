@@ -561,7 +561,7 @@ type dotnetVerdict struct {
 // An exit code 0 is green, unless the output reports no test discovered, so the filter selected none.
 // Nor is it green when results name other tests and none of tests, whose filter terms then selected only the others.
 // A test is red when a failed result ran its method.
-// A result of a renamed test's class that names no test method there counts as a run of that test.
+// A result of a renamed test's fixture that names no test method there counts as a run of that test.
 // A test no result names is red when the output names it as failed.
 // A failed name matches when it is the test's method, or ends with `.` and the method, ignoring any argument list.
 // With no test failed, every test is red if the output reports a C# compile error in a file under testDirs,
