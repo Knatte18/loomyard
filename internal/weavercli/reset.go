@@ -33,7 +33,7 @@ It refuses, changing nothing, while the row's run lock is held (wait for the row
 to stop, or pause it with "lym loom pause --after" the implementer row), while a
 merge is in progress, and while a tracked path the run did not leave is
 uncommitted (commit it, which the tag then keeps, or restore it with
-"git checkout -- <path>").
+"lym loom undo <path>" and then "git add -- <path>").
 
 A strand of the run that is still live refuses the reset. --stop-strand stops
 the strands the reset finds by the output files of this run's recorded attempts

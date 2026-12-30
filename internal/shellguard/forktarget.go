@@ -20,7 +20,7 @@ const ScratchDirName = ".scratch"
 
 // forkTargetRefusal is what the fork target row refuses.
 // It must contain no single/double quote or backslash (checked at init).
-const forkTargetRefusal = "a fork of this session writes files only under " + ScratchDirName + "/: an output redirect, tee, touch, mkdir, cp, mv, ln, install, rsync, truncate, chmod or dd into any other path is refused in a fork, and so is a git command that changes the working tree, the index or the checkout"
+const forkTargetRefusal = "a fork of this session writes files only under " + ScratchDirName + "/: an output redirect, tee, touch, mkdir, cp, mv, ln, install, rsync, truncate, chmod or dd into any other path is refused in a fork, and so is a git command that changes the working tree, the index or the checkout, or lym loom undo"
 
 // steerForkTargetWrite refuses a fork's shell write and names where and how the fork may write instead.
 // It must contain no single/double quote or backslash (checked at init).
@@ -66,6 +66,7 @@ var forkCommandOpeningPattern = commandFieldPattern + `[[:space:]]*([^c[:space:]
 // It matches a dd with such a path as the value of of=.
 // It also matches a git subcommand of forkGitWriters and a git stash that writes.
 // Each is matched where the shell stands and with -C on such a path.
+// It matches lym loom undo, whatever files it names.
 var forkWritePattern = `(` + commandRowPattern(forkWriteCommandIn) + `)|(` + redirectIntoPattern(
 	`((\\"|')?`+outsideScratchPath("")+`|&[[:space:]]*`+outsideScratchPath("0123456789-")+`)([`+pathBreakers+`]|$)`) + `)`
 
@@ -82,6 +83,7 @@ func forkWriteCommandIn(scope shellScope) string {
 	return `((` + strings.Join(forkAnyWordWriters, "|") + `)` + arguments + anyWord +
 		`|(` + strings.Join(forkLastWordWriters, "|") + `)` + arguments + lastWord +
 		`|dd` + arguments + `of=` + outsideScratchPath("") + `([` + pathBreakers + `]|$)` +
+		`|` + lymWithFlagsIn(scope) + `loom[[:space:]]+undo` + wordEndPattern +
 		`|` + git + `(` + strings.Join(forkGitWriters, "|") + `)` + wordEndPattern +
 		`|` + git + `stash([[:space:]]+(-|(push|save|pop|apply|drop|clear|branch|create|store)` + wordEndPattern + `)|[[:space:]]*([` + `"\\;&|()<>'` + "`" + `]|$)))`
 }

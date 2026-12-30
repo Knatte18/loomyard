@@ -55,7 +55,7 @@ func TestCleanGate(t *testing.T) {
 			name:         "the undo gate asks for a modified file to be put back, never committed",
 			dirty:        func(t *testing.T, worktree string) { filekit.Write(t, filepath.Join(worktree, "a.txt"), "changed\n") },
 			undo:         true,
-			wantFindings: []string{"a.txt", "Never commit", "put each changed file back"},
+			wantFindings: []string{"a.txt", "Never commit", "put each changed file back", "lym loom undo"},
 			wantAbsent:   "Commit each one",
 		},
 	}

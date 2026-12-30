@@ -12,6 +12,8 @@
 // It moves a declaration or a span of lines to another file, or within one, with `lym quarry move`, never by retyping it.
 // It converts a file that is not UTF-8 with `lym quarry reencode`, never by writing it again.
 // It writes a whole file with Write, and it never edits by shell, which the shell guard refuses.
+// It moves or removes a tracked file with `mv` or `rm`, and undoes its changes of one with `lym loom undo`.
+// Each is followed by a `git add` of the paths by name, since other git commands fail where `.git` is read-only.
 // It states that in lym sessions it overrides any harness text that permits changing files by shell.
 // Scratch files go under `.scratch/`, and those with a source extension are written with Write.
 // A tried program writes under `.scratch/`, and an odd file name is tried in a folder of its own there.

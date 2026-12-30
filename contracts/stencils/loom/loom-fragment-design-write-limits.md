@@ -18,7 +18,7 @@ In particular, never write, move, delete, or reconcile any of:
   The driver owns it; a write from here corrupts orchestration state.
 - **`_lym/plan/`** — a later phase's artifact, not yours.
 - **repository source files**, the board, and **git history**:
-  no `git add`, `git commit`, `git checkout`, `git restore`, or any other mutating git command.
+  no `git add`, `git commit`, `git checkout`, `git restore`, or any other mutating git command, and no `lym loom undo`.
   Committing your output files is the loop owner's job, not yours.
 
 Read whatever you need, but read it read-only.

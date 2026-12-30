@@ -140,7 +140,7 @@ func TestReset(t *testing.T) {
 			h.seed()
 			h.dirty = []string{"other.go"}
 			return false
-		}, []string{"other.go", "git checkout --"}},
+		}, []string{"other.go", "lym loom undo"}},
 		{"FoundLiveStrand", func(h *resetHarness) bool {
 			attempt := h.fx.seededAttempt(1, "one", 1, 0, "", true)
 			h.seed(attempt)
@@ -297,8 +297,8 @@ func TestReset(t *testing.T) {
 
 		_, err := weaverengine.Reset(h.deps, false)
 
-		if err == nil || !strings.Contains(err.Error(), "--stop-strand") || strings.Contains(err.Error(), "git checkout --") {
-			t.Errorf("Reset() error = %v; want the strand's way forward and no checkout advice", err)
+		if err == nil || !strings.Contains(err.Error(), "--stop-strand") || strings.Contains(err.Error(), "lym loom undo") {
+			t.Errorf("Reset() error = %v; want the strand's way forward and no undo advice", err)
 		}
 		if len(h.moves) != 0 {
 			t.Errorf("moves = %v; want a refusal to move nothing", h.moves)

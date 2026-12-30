@@ -319,7 +319,7 @@ func refuseForeignPaths(deps ResetDeps, own []string) error {
 		return nil
 	}
 	return resetRefusal("tracked changes the run did not leave would be lost: "+strings.Join(foreign, ", "),
-		fmt.Sprintf("commit them on the task branch, whose old tip the reset keeps under a local tag it names, or restore each with `git checkout -- <path>`, then re-run `%s`", resetRerun))
+		fmt.Sprintf("commit them on the task branch, whose old tip the reset keeps under a local tag it names, or restore each with `lym loom undo <path>` and then `git add -- <path>`, then re-run `%s`", resetRerun))
 }
 
 // settleRecordedStrands stops the strands that wrote an output file the state records, when stopStrands is set.

@@ -980,6 +980,8 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"fork-target-write", "git_index_plumbing", "git read-tree HEAD", true},
 		{"fork-target-write", "touch_with_an_outside_path_before_a_scratch_one", "touch internal/a .scratch/b", true},
 		{"fork-target-write", "move_out_of_the_target", "mv internal/a.go .scratch/t/", true},
+		{"fork-target-write", "undo_of_a_file", "lym loom undo internal/a.go", true},
+		{"fork-target-write", "another_loom_verb", "lym loom output-paths", false},
 		{"fork-target-write", "touch_in_scratch_before_a_discarded_stream", "touch .scratch/t/a 2>/dev/null", false},
 
 		{"fork-target-write", "redirect_under_the_scratch_directory", "mkdir -p .scratch/trial-x && echo x > .scratch/trial-x/a.txt", false},

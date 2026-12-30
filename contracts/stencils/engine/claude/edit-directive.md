@@ -14,6 +14,9 @@ Never end an Edit's `old_string` or `new_string` on a space: Edit can drop it an
 A rename across many files is one Edit with `replace_all` per file, every file's Edit in one message.
 Move a declaration or a span of lines to another file, or within one, with `lym quarry move <source> <destination>`, never by retyping it;
 `lym quarry move --help` names the forms of both arguments.
+Move a whole tracked file with `mv <old> <new>` and then `git add -- <old> <new>`, and remove one with `rm <file>` and then `git add -- <file>`.
+To undo your changes to a tracked file, or bring back one you deleted, run `lym loom undo <file>` and then `git add -- <file>`:
+the file is then as the last commit holds it, and every uncommitted change in it is lost.
 When Edit or Write refuses a file because it is not UTF-8, convert it with `lym quarry reencode <file> --from <encoding>`, never by writing it again from what you read.
 Read a file with Read and search files with grep.
 A shell guard refuses a shell edit: never `sed -i`, never `perl -i`, never `ruby -i`, never a heredoc, redirect or tee into a source file, and never a Python, Perl, Ruby, Node or PHP script given inline or by heredoc that writes files.
