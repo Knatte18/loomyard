@@ -66,6 +66,7 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			// The farm was held to half its CPUs while the lease waited.
 			held := farmwire.CPUs{Allowed: 16, Online: 32}
 			c.served.opts.CPUs = func() farmwire.CPUs { return held }
+			c.served.opts.MemoryRoomMB = func() int64 { return 9000 }
 			if tt.ownUser {
 				c.served.opts.OwnUser = &OwnUser{}
 				writeRecord(t, policyFile, farmkit.Peer, tt.farmAll)
@@ -101,8 +102,8 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			if answer.Granted != (tt.wantRefusal == "") || answer.Slots != tt.wantSlots || !strings.Contains(answer.Refusal, tt.wantRefusal) {
 				t.Errorf("lease answer = %+v; want %d slots granted, or a refusal naming %q", answer, tt.wantSlots, tt.wantRefusal)
 			}
-			if answer.Granted && answer.CPUs != held {
-				t.Errorf("lease answer names the CPUs %+v; want those the farm has as it grants, %+v", answer.CPUs, held)
+			if answer.Granted && (answer.CPUs != held || answer.MemoryRoomMB != 9000) {
+				t.Errorf("lease answer names the CPUs %+v and %d MB; want what the farm has as it grants, %+v and 9000 MB", answer.CPUs, answer.MemoryRoomMB, held)
 			}
 			if answer.Granted && answer.Storage != farmwire.StorageRAM {
 				t.Errorf("lease answer of a farm with no disk root names the storage %q; want ram", answer.Storage)

@@ -97,13 +97,15 @@ type endedLease struct {
 	written []farmwire.WrittenChunk
 	// lacks is the one file the farm's tree lacks, which the result says of a request that asks about it.
 	lacks string
+	// roomMB is the memory the farm says its runs may take.
+	roomMB int64
 	// end replaces how the run ends, under the run's own context; nil ends it with result and no error.
 	end func(ctx context.Context) (result farmwire.RunResult, finished bool, err error)
 }
 
 // Answer returns the septim machine, whose tree is `/farm/tree`, with the lease's missing dependencies.
 func (l endedLease) Answer() farmwire.LeaseAnswer {
-	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree", MissingDependencies: l.missing}
+	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree", MissingDependencies: l.missing, MemoryRoomMB: l.roomMB}
 }
 
 // Run writes the lease's output to output and returns its result, with true, or ends as the lease's end does.
@@ -174,8 +176,38 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		// quiet, when set, holds the run after its output until a quiet line ends in it, and then ends it timed out.
 		// A printed line and a cause of the result must both end in it.
 		quiet string
-		check func(t *testing.T, got tierResult, stderr string)
+		// earlierMB, when set, is what each package held in earlier runs, and they are the run's targets, two at a time.
+		earlierMB map[string]int64
+		check     func(t *testing.T, got tierResult, stderr string)
 	}{
+		{
+			name: "packages that would pass the farm's memory together run apart there, and the record keeps what each held",
+			lease: endedLease{roomMB: 100, result: farmwire.RunResult{Started: true, AllRan: true,
+				MemoryPeaks: []farmwire.MemoryPeaks{{DirsMB: map[string]int64{"a": 70, "b": 60}, TreeMB: 90}}}},
+			earlierMB: map[string]int64{"a": 60, "b": 60},
+			check: func(t *testing.T, got tierResult, _ string) {
+				if strings.Count(got.record.Command, "( true; ") != 2 {
+					t.Errorf("command = %q; want it in two parts", got.record.Command)
+				}
+				want := []gateslot.PackagePeak{{Package: "a", PeakMB: 70}, {Package: "b", PeakMB: 60}}
+				if !slices.Equal(got.record.PackagePeaks, want) || got.record.MissingPeaks != nil {
+					t.Errorf("peaks = %+v, missing %+v; want %+v and none missing", got.record.PackagePeaks, got.record.MissingPeaks, want)
+				}
+			},
+		},
+		{
+			name:      "a farm of an earlier build, which tells no memory, gets the command as it is, and the record says so",
+			lease:     endedLease{result: farmwire.RunResult{Started: true, AllRan: true}},
+			earlierMB: map[string]int64{"a": 60, "b": 60},
+			check: func(t *testing.T, got tierResult, _ string) {
+				if want := "true; : './a' './b'"; got.record.Command != want {
+					t.Errorf("command = %q; want %q", got.record.Command, want)
+				}
+				if missing := got.record.MissingPeaks; len(missing) != 1 || missing[0].Reason != peakEarlierFarm {
+					t.Errorf("missing peaks = %+v; want one entry that names the farm's earlier build", missing)
+				}
+			},
+		},
 		{
 			name:  "a silent go-json run names the test it started",
 			lease: endedLease{output: `{"Action":"run","Package":"example.com/m/p","Test":"TestHang"}` + "\n"},
@@ -317,6 +349,9 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			junit: true,
 			check: func(t *testing.T, got tierResult, stderr string) {
 				checkNoVerdict(t, got, stderr, "septim", "the farm could not run it: it holds no such toolchain")
+				if missing := got.record.MissingPeaks; len(missing) != 1 || missing[0].Reason != peakNoVerdict {
+					t.Errorf("missing peaks = %+v; want one entry that says the run has no verdict", missing)
+				}
 			},
 		},
 		{
@@ -380,6 +415,9 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				record := got.record
 				if !record.ToolchainCrash || record.Discovered != 0 || record.Passed != 0 || record.Skipped != 0 || record.Launches != nil {
 					t.Errorf("record = %+v; want a toolchain crash with no test count and no launches", record)
+				}
+				if missing := record.MissingPeaks; len(missing) != 1 || missing[0].Reason != peakNoVerdict {
+					t.Errorf("missing peaks = %+v; want one entry that says the run has no verdict", missing)
 				}
 				if !strings.Contains(got.noVerdict, "go1.99.0") {
 					t.Errorf("noVerdict = %q; want it to name the toolchain go1.99.0", got.noVerdict)
@@ -494,6 +532,18 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			request := testRequest{
 				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},
 				timeoutUnit: unit, farmGrace: unit, farmSetup: unit, farmDependencies: tt.farmDependencies, goNotices: true,
+			}
+			if tt.earlierMB != nil {
+				run.tier.Command, run.tier.Parallel = "true; : {test_targets}", 2
+				run.invocations[0].targets = []string{"./a", "./b"}
+				request.tierTestsUnread, request.memoryGuarding = true, true
+				request.earlierPeaks = func(int) map[string]int64 {
+					earlier := map[string]int64{}
+					for pkg, held := range tt.earlierMB {
+						earlier[pkg] = held << 20
+					}
+					return earlier
+				}
 			}
 			ctx, cancelCall := context.WithCancel(t.Context())
 			t.Cleanup(cancelCall)

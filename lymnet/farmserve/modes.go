@@ -95,6 +95,9 @@ type Host struct {
 	Peers func() (peerengine.Dirs, error)
 	// TempDir returns the process's temp directory.
 	TempDir func() (string, error)
+	// MemoryRoomMB returns how much memory, in MB, the process and what it starts may still take; 0 for no known limit.
+	// Nil knows none.
+	MemoryRoomMB func() int64
 }
 
 // ModeArgs returns the farm mode words and flags args holds, and whether args names a farm mode.
@@ -564,6 +567,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		Floors:           host.Floors,
 		Jobs:             host.Jobs,
 		TempDir:          host.TempDir,
+		MemoryRoomMB:     host.MemoryRoomMB,
 		Args:             slices.Clone(args[1:]),
 		Swapped:          *swapped,
 		IDFiles:          idFiles,
@@ -593,8 +597,8 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		opts.PolicyRecheck = *testPolicyRecheck
 		// A test's server never takes the release the machine running the test shares.
 		opts.ReleaseShare = *testReleaseShare
-		// Nor does what a test's run gets back depend on how busy that machine is.
-		opts.BusyShare = nil
+		// Nor does what a test's run gets back depend on how busy that machine is, or on the memory it has left.
+		opts.BusyShare, opts.MemoryRoomMB = nil, nil
 	}
 	return opts, *failStart, true
 }

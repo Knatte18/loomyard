@@ -205,7 +205,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		}
 		own := gateShellText{argsFront: strings.Join(gateWords, " "), resultsFile: farmResultsFile}
 		for _, step := range invocationSteps(ctx, run, invocation, dir, nil, env, commandEnv, request) {
-			command, err := renderTierCommand(step.number, step.tier, step.targets, step.testTargets, invocation.terms, own, run.args)
+			command, err := renderStepCommand(run, step, invocation, dir, own, run.args, request)
 			if err != nil {
 				return farmwire.RunRequest{}, nil, err.Error()
 			}
@@ -453,7 +453,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if err != nil {
 		return tierResult{fallback: err.Error(), localOnly: errors.As(err, &staysLocal)}
 	}
-	farmRequest, commands, localReason := farmRunRequest(ctx, run, env, request, build, answer.Tree, identity)
+	onFarm := request
+	// The farm runs the commands under its own memory limit, and the tier's own limit holds on this machine alone.
+	onFarm.memoryRoom = func(int64) int64 { return answer.MemoryRoomMB << 20 }
+	farmRequest, commands, localReason := farmRunRequest(ctx, run, env, onFarm, build, answer.Tree, identity)
 	if localReason != "" {
 		return tierResult{fallback: localReason, localOnly: true}
 	}
@@ -618,6 +621,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	resultsWhole := results != nil && results.complete()
 	expired := errors.Is(context.Cause(runCtx), errTimeoutMinPassed)
 	reused := finished && result.BuildReused && build.step.Command != ""
+	builds := 0
+	if build.step.Command != "" && !reused {
+		builds = 1
+	}
 	if reused {
 		// The farm skipped the build, the first command, and started from the tree an earlier run of the call built.
 		commands = commands[1:]
@@ -709,6 +716,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		farm = finishTierRun(run, request, counter, tierEnd{
 			started: granted, exit: exit, commands: commands, stops: stops, causes: causes,
 			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote, lastQuiet: lastQuiet, left: left,
+			peaks: farmPeaks(run, request, result, builds, len(commands)-builds),
 		}, &logBuffer)
 		if line := result.StrayFiles; line != "" {
 			farm.failOnStrayFiles(request.stderr, line)
@@ -879,7 +887,8 @@ func markToolchainCrash(farm *tierResult, stderr io.Writer, tier, machine string
 	farm.record.Outcome = gateslot.OutcomeNoVerdict
 	farm.record.ToolchainCrash = true
 	farm.record.Discovered, farm.record.Passed, farm.record.Failed, farm.record.Skipped = 0, 0, 0, 0
-	farm.record.Launches = nil
+	farm.record.Launches, farm.record.PackagePeaks = nil, nil
+	farm.record.MissingPeaks = []gateslot.MissingPeaks{{Reason: peakNoVerdict}}
 }
 
 // failedOfItsOwn reports whether result holds a failed command that the farm's own state does not explain:
@@ -905,6 +914,7 @@ func noVerdictResult(run tierRun, request testRequest, counter counter, commands
 		Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep,
 		Command: strings.Join(commands, "; "), Start: granted, End: end, WallSec: end.Sub(granted).Seconds(),
 		ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, Uncounted: run.tier.CountsNoTests(),
+		MissingPeaks: []gateslot.MissingPeaks{{Reason: peakNoVerdict}},
 	}
 	if len(run.invocations) > 0 {
 		record.RunDir = resolveRunDir(request.root, run.invocations[0].dir)

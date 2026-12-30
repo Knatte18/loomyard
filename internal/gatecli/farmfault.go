@@ -108,7 +108,8 @@ func (e *execution) holdsNoTierTest(run tierRun) bool {
 	}
 	env := tierCommandEnv(run, e.env, e.request)
 	return !slices.ContainsFunc(run.invocations, func(call invocation) bool {
-		return len(tierTestTargets(e.ctx, e.request.goBinary, resolveRunDir(e.request.root, call.dir), run, call.targets, env)) > 0
+		testTargets, _ := tierTestTargets(e.ctx, e.request.goBinary, resolveRunDir(e.request.root, call.dir), run, call.targets, env)
+		return len(testTargets) > 0
 	})
 }
 

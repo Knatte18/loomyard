@@ -113,6 +113,9 @@ type counterResult struct {
 	// A binary that never closed its package counts.
 	// A package the test cache answered, one with no test files and one whose build failed add to neither.
 	startedTests, startedBinaries int
+	// started names the packages of those binaries.
+	// cached names those the test cache answered, and unbuilt those whose build failed.
+	started, cached, unbuilt []string
 	// packageTimes holds, per package the events named, its measured time summed over every command the counter read.
 	packageTimes map[string]packageTime
 	// failures holds the failures in the order they failed:
@@ -478,7 +481,11 @@ func (c *goJSONCounter) result() counterResult {
 	}
 	for _, pkg := range c.started {
 		run := pkg.run
-		if run.cached || run.noTestFiles {
+		if run.noTestFiles {
+			continue
+		}
+		if run.cached {
+			result.cached = append(result.cached, pkg.name)
 			continue
 		}
 		if run.hasGap && run.closed {
@@ -487,6 +494,9 @@ func (c *goJSONCounter) result() counterResult {
 		if !run.buildFailed {
 			result.startedBinaries++
 			result.startedTests += pkg.testsRun
+			result.started = append(result.started, pkg.name)
+		} else {
+			result.unbuilt = append(result.unbuilt, pkg.name)
 		}
 	}
 	for key, test := range c.tests {

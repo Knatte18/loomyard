@@ -156,6 +156,9 @@ type LeaseAnswer struct {
 	KeepsData bool `json:"keeps_data,omitempty"`
 	// MissingData holds the digest of each file of the data directories that the farm's store of the hub lacks, each once.
 	MissingData []string `json:"missing_data,omitempty"`
+	// MemoryRoomMB is how much memory, in MB, the farm's runs may still take as the lease is granted.
+	// It is 0 from a farm that no memory limit holds, and from one of an earlier build, which does not tell.
+	MemoryRoomMB int64 `json:"memory_room_mb,omitempty"`
 }
 
 // CPUs says how many of a farm machine's CPUs its runs may use.
@@ -294,6 +297,23 @@ type GuardKill struct {
 	HeldMB int64 `json:"held_mb"`
 }
 
+// MaxPeakDirBytes is the most bytes the directories of a RunResult's MemoryPeaks take together.
+// Each counts as its JSON string, the value and the characters between them.
+// The bound keeps the result inside the one frame it travels in.
+const MaxPeakDirBytes = 16 << 10
+
+// MemoryPeaks is the most resident memory the processes of one command held at one reading, in MB, rounded up.
+type MemoryPeaks struct {
+	// DirsMB holds what the test binaries started in a directory held at once, by the directory's slash path below the tree.
+	DirsMB map[string]int64 `json:"dirs_mb,omitempty"`
+	// Unnamed counts the directories left out for the bound on their bytes, which are those that held the least.
+	Unnamed int `json:"unnamed,omitempty"`
+	// TreeMB is what the command and every process it started held together.
+	TreeMB int64 `json:"tree_mb,omitempty"`
+	// Missing says why the command has no reading, empty for one that has.
+	Missing string `json:"missing,omitempty"`
+}
+
 // RunResult is how a run ended on the farm: the exit code and the facts only the farm can observe.
 type RunResult struct {
 	// Started reports whether the commands started.
@@ -354,6 +374,9 @@ type RunResult struct {
 	// AskedFileMissing reports that the tree lacked the request's AskedFile once the commands ended.
 	// It is false when the farm could not tell, and from a farm of an earlier build, which does not look.
 	AskedFileMissing bool `json:"asked_file_missing,omitempty"`
+	// MemoryPeaks holds the most memory each command that started held, in the order of the commands.
+	// It is empty for a run without the memory guard, and from a farm of an earlier build.
+	MemoryPeaks []MemoryPeaks `json:"memory_peaks,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

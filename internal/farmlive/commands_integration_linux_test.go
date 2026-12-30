@@ -262,7 +262,9 @@ func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
 					`"$TMPDIR/hog.test" -c 'read -r line <>"$TMPDIR/hold"'`,
 				guard: func(r *farmwire.RunRequest) { r.MemoryGuarding, r.MemoryQuitBytes = true, 1 },
 				holds: func(r farmwire.RunResult) bool {
-					return r.ExitCode != 0 && len(r.GuardKills) == 1 && strings.Contains(r.GuardKills[0].Line, "hog.test") && r.GuardKills[0].Binary == "hog.test"
+					// The guard reads the binary's memory and its directory in the tree before it kills it.
+					return r.ExitCode != 0 && len(r.GuardKills) == 1 && strings.Contains(r.GuardKills[0].Line, "hog.test") && r.GuardKills[0].Binary == "hog.test" &&
+						len(r.MemoryPeaks) == 1 && len(r.MemoryPeaks[0].DirsMB) == 1 && r.MemoryPeaks[0].TreeMB > 0
 				},
 			},
 			{

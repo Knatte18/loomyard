@@ -630,6 +630,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 		} else {
 			answer.Trees = stores.joinLease()
 			answer.CPUs, answer.Storage = c.served.opts.CPUs(), request.Storage
+			answer.MemoryRoomMB = c.served.opts.MemoryRoomMB()
 			answer.KeepsData = len(request.Data) > 0
 		}
 		dir = created

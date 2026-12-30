@@ -55,7 +55,7 @@ transfer_seconds leaves out the send of a budget re-run.
 cpu_seconds sums the record's package_costs, so it leaves out builds, vet and packages that print no cost line.
 slowest_tests gives per tier the slowest top-level tests of the newest whole-tree run that measured each package, one of scope all that reuses no earlier pass.
 droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec.
-package_costs gives each Go test package's baseline per tier inside a hub, its stated rises and its newest cost.
+package_costs gives each package's baseline per tier inside a hub, its stated rises, newest cost and newest memory peak.
 Inside a hub, fixers tallies the gate fixers of each reported slug, and fixer_findings lists what that tally cannot read.
 --since also drops the fixers spawned before its day.
 The fixer tally fetches the commits only the records repository's origin holds.
@@ -252,7 +252,7 @@ func recordLabel(record gateslot.RunRecord) string {
 // A whole-tree run is one of scope form all that is no guard step and reuses no earlier pass.
 // droppable_exemptions lists each package whose exemption a kept record noticed can go.
 // It is sorted by package, with each one's newest such measurement.
-// package_costs joins baselines with the newest cost each package's runs of a tier measured in a kept record.
+// package_costs joins baselines with the newest cost and memory peak each package has in a kept record of a tier.
 // A tier run counts toward it where it counts toward a row's figures.
 // fixers and fixer_findings carry fixers' tallies and findings as they are.
 func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string, fixers fixerSection, baselines gateslot.PackageBaselines) int {
@@ -260,6 +260,7 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 	calls := map[string]*callCounts{}
 	droppable := map[string]droppableExemption{}
 	latest := map[costKey]latestCost{}
+	peaks := map[costKey]latestPeak{}
 	newestTests := map[costKey]packageTestTimes{}
 	tierRuns := []tierRunFigures{}
 	rerun := map[callRun]bool{}
@@ -337,6 +338,14 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 			key := costKey{pkg: cost.Package, tier: record.Tier}
 			if kept, seen := latest[key]; !seen || record.Start.After(kept.Measured) {
 				latest[key] = latestCost{Cost: cost.Cost, Host: host, Measured: record.Start}
+			}
+		}
+		if !record.PeaksPartial {
+			for _, peak := range record.PackagePeaks {
+				key := costKey{pkg: peak.Package, tier: record.Tier}
+				if kept, seen := peaks[key]; !seen || record.Start.After(kept.Measured) {
+					peaks[key] = latestPeak{PeakMB: peak.PeakMB, Host: host, Measured: record.Start}
+				}
 			}
 		}
 		for _, launch := range record.Launches {
@@ -423,7 +432,7 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 	}
 	return output.Ok(out, map[string]any{
 		"rows": rows, "calls": callRows, "tier_runs": tierRuns, "slowest_tests": slowestTestRows(newestTests),
-		"droppable_exemptions": exemptions, "package_costs": packageCostRows(baselines, latest),
+		"droppable_exemptions": exemptions, "package_costs": packageCostRows(baselines, latest, peaks),
 		"fixers": fixers.tallies, "fixer_findings": fixers.findings,
 	})
 }
@@ -530,19 +539,28 @@ type latestCost struct {
 	Measured time.Time `json:"measured"`
 }
 
+// latestPeak is the newest memory peak a kept record holds of one package in one tier, with that run's host and start.
+type latestPeak struct {
+	PeakMB   int64     `json:"peak_mb"`
+	Host     string    `json:"host"`
+	Measured time.Time `json:"measured"`
+}
+
 // packageCostRow is one row of a report's package_costs.
-// A row of a package and tier holds its baseline and newest cost where they exist, and the package's stated rises.
-// A package a stated rise holds with no baseline and no newest cost of any tier gets one row with no tier.
+// A row of a package and tier holds its baseline, newest cost and newest memory peak where they exist,
+// and the package's stated rises.
+// A package a stated rise holds with none of the three in any tier gets one row with no tier.
 type packageCostRow struct {
 	Package  string                   `json:"package"`
 	Tier     *int                     `json:"tier,omitempty"`
 	Baseline *gateslot.TierBaseline   `json:"baseline,omitempty"`
 	Raise    []gateslot.BaselineRaise `json:"raise,omitempty"`
 	Latest   *latestCost              `json:"latest,omitempty"`
+	Peak     *latestPeak              `json:"latest_peak,omitempty"`
 }
 
-// packageCostRows joins baselines with latest into the report's rows, sorted by package and then tier.
-func packageCostRows(baselines gateslot.PackageBaselines, latest map[costKey]latestCost) []packageCostRow {
+// packageCostRows joins baselines with latest and peaks into the report's rows, sorted by package and then tier.
+func packageCostRows(baselines gateslot.PackageBaselines, latest map[costKey]latestCost, peaks map[costKey]latestPeak) []packageCostRow {
 	keys := map[costKey]bool{}
 	for pkg, entry := range baselines.Packages {
 		for tier := range entry.Tiers {
@@ -550,6 +568,9 @@ func packageCostRows(baselines gateslot.PackageBaselines, latest map[costKey]lat
 		}
 	}
 	for key := range latest {
+		keys[key] = true
+	}
+	for key := range peaks {
 		keys[key] = true
 	}
 	rows := []packageCostRow{}
@@ -560,6 +581,9 @@ func packageCostRows(baselines gateslot.PackageBaselines, latest map[costKey]lat
 		}
 		if cost, found := latest[key]; found {
 			row.Latest = &cost
+		}
+		if peak, found := peaks[key]; found {
+			row.Peak = &peak
 		}
 		rows = append(rows, row)
 	}

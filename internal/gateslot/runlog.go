@@ -54,7 +54,7 @@ var (
 const OutcomeNoVerdict = "no-verdict"
 
 // RunRecord is the diagnostic record of one tier run.
-// It is a domain log: no run reads it to proceed.
+// It is a domain log.
 type RunRecord struct {
 	Worktree string `json:"worktree"`
 	// Slug is the task slug of the worktree, empty when it has none.
@@ -151,6 +151,15 @@ type RunRecord struct {
 	// it is empty for a run in which the guard killed none.
 	// A record written before the field existed lacks it whatever the guard did.
 	GuardKills []GuardKill `json:"guard_kills,omitempty"`
+	// PackagePeaks lists, sorted by package, the most memory each package or project was read to hold in the run.
+	PackagePeaks []PackagePeak `json:"package_peaks,omitempty"`
+	// MissingPeaks says which packages of the run have no such value, and why.
+	// A record with neither list is of a run that ran no command.
+	// A record written before the fields existed has neither list whatever it ran.
+	MissingPeaks []MissingPeaks `json:"missing_peaks,omitempty"`
+	// PeaksPartial is set on a run of guard tests alone, or one whose call picked its tests or changed their cost,
+	// so its peaks may fall short of what its whole packages hold.
+	PeaksPartial bool `json:"peaks_partial,omitempty"`
 	// Rerun is set on the record of a tier's or the shared build's one rerun.
 	// The rerun follows a first run that judged no code:
 	// a runner crash, a resource shortage or a stop for a memory limit other load filled.
@@ -234,6 +243,21 @@ type GuardKill struct {
 	HeldMB int64 `json:"held_mb"`
 	// SlicePressure is set when other load filled the memory limit that drove the kill, so the kill judged no code.
 	SlicePressure bool `json:"slice_pressure,omitempty"`
+}
+
+// PackagePeak is the most resident memory one package's test processes were read to hold together in a tier run.
+type PackagePeak struct {
+	// Package is a Go package's import path, or the slash path of another language's project or crate below the worktree.
+	Package string `json:"package"`
+	// PeakMB is in MB, rounded up.
+	PeakMB int64 `json:"peak_mb"`
+}
+
+// MissingPeaks is why packages of a tier run have no peak.
+type MissingPeaks struct {
+	Reason string `json:"reason"`
+	// Packages are sorted; none stands for every package of the run that has no peak.
+	Packages []string `json:"packages,omitempty"`
 }
 
 // TestFailure is one failed test of a tier run.

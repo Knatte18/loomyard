@@ -1,4 +1,4 @@
-// memoryguard_test.go covers the memory guard's kill decisions over a scripted sampler and memory limit.
+// memoryguard_test.go covers the memory guard's kill decisions and readings over a scripted sampler and memory limit.
 // It also covers the conditions under which the guard runs at all.
 
 package gaterun
@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,8 @@ const (
 	guardChildPID = 43
 	innerPID      = 50
 	otherPID      = 60
+	cargoPID      = 70
+	cargoTestDir  = "/work/crates/area"
 )
 
 // guardTree returns a tier's tree: a shell, the go command, the test binary and one child the binary started.
@@ -43,6 +46,7 @@ type guardRun struct {
 	lines  []string
 	// kills are the kills the guard returned, as a run record lists them.
 	kills   []gateslot.GuardKill
+	peaks   MemoryPeaks
 	out     string
 	samples int
 }
@@ -51,7 +55,7 @@ type guardRun struct {
 // limit is the memory limit the guard reads, and limited whether it finds one.
 // holders answers the guard's read of the limit's cgroup.
 // own answers the guard's read of the gate call's processes; nil answers with the tree last sampled.
-// Only the test binary at testBinaryPID can be described.
+// Only the test binary at testBinaryPID and the Cargo test binaries at cargoPID and after it can be described.
 func runGuardScripted(t *testing.T, script []scriptedSample, limit proc.MemoryLimit, limited bool, holders func(cgroup string) ([]proc.ProcessSample, error), own func() ([]proc.ProcessSample, error)) guardRun {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -78,6 +82,9 @@ func runGuardScripted(t *testing.T, script []scriptedSample, limit proc.MemoryLi
 		pressure: func() (proc.MemoryLimit, bool) { return limit, limited },
 		holders:  holders,
 		describe: func(pid int) (proc.Process, bool) {
+			if pid >= cargoPID {
+				return proc.Process{PID: pid, Cwd: cargoTestDir}, true
+			}
 			process := proc.Process{PID: pid, Cwd: guardTestDir, Argv: []string{testBinaryPath, testRunFlagPrefix + guardFilter, "-test.v=true"}}
 			return process, pid == testBinaryPID
 		},
@@ -93,10 +100,12 @@ func runGuardScripted(t *testing.T, script []scriptedSample, limit proc.MemoryLi
 		out: &out,
 	}
 
-	for _, kill := range g.run(ctx, 1) {
+	report := g.run(ctx, 1)
+	for _, kill := range report.Kills {
 		result.lines = append(result.lines, kill.Line)
 		result.kills = append(result.kills, kill.Killed)
 	}
+	result.peaks = report.Peaks
 	result.out = out.String()
 	return result
 }
@@ -164,7 +173,24 @@ func TestMemoryGuard(t *testing.T) {
 		// wantKills are the kills as a run record lists them.
 		wantKills   []gateslot.GuardKill
 		wantSamples int
+		// wantPeaks is the memory the guard read; nil leaves it unchecked.
+		wantPeaks *MemoryPeaks
 	}{
+		{
+			name: "each directory keeps the most its test binaries held at once",
+			script: []scriptedSample{
+				{tree: guardTree(100<<20, 200<<20)},
+				{tree: []proc.ProcessSample{
+					{PID: 1, Path: "/bin/sh", RSS: 1 << 20},
+					{PID: testBinaryPID, Parent: 1, Path: testBinaryPath, RSS: 150 << 20},
+					{PID: innerPID, Parent: testBinaryPID, Path: longBinaryPath, RSS: 40 << 20},
+					{PID: otherPID, Parent: 1, Path: longBinaryPath, RSS: 700 << 20},
+					{PID: cargoPID, Parent: 1, Path: "/work/target/debug/deps/area-0123456789abcdef", RSS: 30 << 20},
+					{PID: cargoPID + 1, Parent: 1, Path: "/work/target/debug/deps/area-0123456789abcdef", RSS: 20 << 20},
+				}},
+			},
+			wantPeaks: &MemoryPeaks{Dirs: map[string]int64{guardTestDir: 300 << 20, cargoTestDir: 50 << 20}, Tree: 9301 << 20},
+		},
 		{
 			name:       "a tree over the cap is killed whole, once",
 			script:     []scriptedSample{{tree: overCap}, {tree: overCap}},
@@ -288,6 +314,7 @@ func TestMemoryGuard(t *testing.T) {
 			name:        "an unsupported platform ends the guard after its first sample",
 			script:      []scriptedSample{{err: errors.ErrUnsupported}, {tree: overCap}},
 			wantSamples: 1,
+			wantPeaks:   &MemoryPeaks{Missing: peaksUnsupported},
 		},
 	}
 	for _, tt := range tests {
@@ -312,6 +339,9 @@ func TestMemoryGuard(t *testing.T) {
 			}
 			if tt.wantSamples != 0 && got.samples != tt.wantSamples {
 				t.Errorf("sampler calls = %d; want %d", got.samples, tt.wantSamples)
+			}
+			if tt.wantPeaks != nil && !reflect.DeepEqual(got.peaks, *tt.wantPeaks) {
+				t.Errorf("peaks = %+v; want %+v", got.peaks, *tt.wantPeaks)
 			}
 		})
 	}

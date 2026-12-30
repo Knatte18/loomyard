@@ -96,6 +96,7 @@
 // and its RunResult reports the reuse.
 // A RunResult names a bounded number of the crash reports the run's crashed runtimes wrote.
 // The run's output carries what the farm could read of them.
+// A RunResult names the most memory each command held, by directory below the tree up to a bound on their bytes.
 // A RunRequest may ask about one file of the tree, and the RunResult says when the tree lacks it after the commands.
 // The messages travel as JSON,
 // and a listener's unix socket wraps them in a SocketMessage.
@@ -112,6 +113,7 @@
 // It also names the machine's hardware thread count, by which the caller sizes the parallelism of a run's commands.
 // A farm may be held to fewer CPUs while a connection stands, so each LeaseAnswer names the CPUs its runs may use.
 // The caller takes that number ahead of the Hello's.
+// A LeaseAnswer also names the memory the farm's runs may still take, by which the caller sizes its run.
 // Each RunResult names the fewer of the CPUs the farm read before and after its run.
 // After the Hello the caller sends a Provision naming its toolchain and the packages its runs need.
 // When the Hello lacks that toolchain of that digest, the caller's distribution of it follows.

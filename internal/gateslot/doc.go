@@ -348,10 +348,12 @@
 // One that failed since the farm lacks a dependency lists it under `farm_lacks`.
 // A record holds its run's budget findings and notices, and the launches of its budget re-run apart from Launches.
 // It also holds each package's measured cost and the packages that rose past their cost baseline.
+// It holds the most memory each package was read to hold too, or why there is no such value.
 // ReadRunRecords skips a file that does not decode.
 // ReadRunRecordsSince opens only the files written since a moment, which their names tell.
 // A RunRecordReader makes that read repeatedly and decodes each file once.
-// The record is a domain log that no run reads to proceed.
+// The record is a domain log.
+// A run reads the last day's to choose its machine and to keep its heaviest packages apart, and it proceeds without them.
 // Each write also sweeps the directory, and SweepRunLog runs the same sweep.
 // A record is kept two weeks.
 // A run's full output, which dominates the directory's size, is kept three days and within a total size cap,

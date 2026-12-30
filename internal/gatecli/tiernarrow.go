@@ -87,7 +87,10 @@ type commandStep struct {
 	// targets fill {targets}, and testTargets fill {test_targets}.
 	targets     []string
 	testTargets []string
-	env         []string
+	// listed holds the packages testTargets stand for when they are too long to name and so were left unnarrowed.
+	// It is nil otherwise.
+	listed []string
+	env    []string
 }
 
 // invocationSteps returns the commands invocation inv of run makes in dir.
@@ -117,7 +120,7 @@ func invocationSteps(ctx context.Context, run tierRun, inv invocation, dir strin
 // the tier's own command runs over every kept package, so whatever else it runs still covers them.
 // env is the call's environment before any tier's env, and commandEnv is the one the tier's own command gets.
 func narrowedSteps(ctx context.Context, run tierRun, inv invocation, dir string, cached []int, env, commandEnv []string, request testRequest) ([]commandStep, string) {
-	testTargets := tierTestTargets(ctx, request.goBinary, dir, run, inv.targets, commandEnv)
+	testTargets, listed := tierTestTargets(ctx, request.goBinary, dir, run, inv.targets, commandEnv)
 	shares, rest := splitCachedCovered(dir, run, cached, testTargets)
 	steps := make([]commandStep, 0, len(shares)+1)
 	for _, share := range shares {
@@ -127,11 +130,16 @@ func narrowedSteps(ctx context.Context, run tierRun, inv invocation, dir string,
 	targets, own := renderTargetList(inv.targets, " ", "targets"), tierName(run.number)
 	switch {
 	case len(rest) > 0:
-		steps = append(steps, commandStep{number: run.number, tier: run.tier, targets: inv.targets, testTargets: rest, env: commandEnv})
+		step := commandStep{number: run.number, tier: run.tier, targets: inv.targets, testTargets: rest, env: commandEnv}
+		// Beside a share, listed would name the share's packages a second time.
+		if len(shares) == 0 {
+			step.listed = listed
+		}
+		steps = append(steps, step)
 	case len(shares) == 0:
 		return nil, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", targets, dir, own, own)
 	default:
-		steps = []commandStep{{number: run.number, tier: run.tier, targets: inv.targets, testTargets: testTargets, env: commandEnv}}
+		steps = []commandStep{{number: run.number, tier: run.tier, targets: inv.targets, testTargets: testTargets, listed: listed, env: commandEnv}}
 	}
 	return steps, leftOutLine(run, inv, dir, testTargets)
 }
@@ -166,11 +174,12 @@ func leftOutLine(run tierRun, inv invocation, dir string, testTargets []string) 
 // A target that names no directory, such as an import path, is kept.
 // It returns targets unnarrowed when their packages cannot be listed or the narrowed list exceeds the command budget:
 // the narrowing only saves time, so a failure around it runs every target.
-func tierTestTargets(ctx context.Context, goBinary, moduleDir string, run tierRun, targets, env []string) []string {
+// listed is the narrowed list when it exceeds the budget, and nil otherwise.
+func tierTestTargets(ctx context.Context, goBinary, moduleDir string, run tierRun, targets, env []string) (testTargets, listed []string) {
 	packages, err := expandPackages(ctx, goBinary, moduleDir, run.tier, targets, env)
 	if err != nil {
 		logger.Warn("gate test: could not list the packages to keep those with a test of the tier; every target runs", "tier", tierName(run.number), "dir", moduleDir, "cause", err)
-		return targets
+		return targets, nil
 	}
 	tiers := append([]int{run.number}, run.tier.Covers...)
 	kept := slices.DeleteFunc(packages, func(pkg string) bool {
@@ -178,7 +187,7 @@ func tierTestTargets(ctx context.Context, goBinary, moduleDir string, run tierRu
 	})
 	if len(strings.Join(kept, " ")) > greenCommandBudget {
 		logger.Info("gate test: the packages with a test of the tier exceed the command budget; every target runs", "tier", tierName(run.number), "packages", len(kept))
-		return targets
+		return targets, kept
 	}
-	return kept
+	return kept, nil
 }

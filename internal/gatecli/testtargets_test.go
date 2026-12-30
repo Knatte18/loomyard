@@ -196,7 +196,7 @@ func TestTierTestTargets(t *testing.T) {
 				goBinary = defaultGoBinary
 			}
 			run := tierRun{number: 1, tier: gateslot.Tier{Covers: tt.covers}}
-			got := tierTestTargets(context.Background(), goBinary, moduleDir, run, tt.targets, nil)
+			got, _ := tierTestTargets(context.Background(), goBinary, moduleDir, run, tt.targets, nil)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("tierTestTargets(%q) = %q; want %q", tt.targets, got, tt.want)
 			}
@@ -209,9 +209,29 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 	t.Parallel()
 
 	moduleDir := writeTierModule(t)
+	// Import paths past the command budget keep every target in the one command, while the narrowed list leaves ./b out.
+	overBudget := []string{"./a", "./b"}
+	for len(strings.Join(overBudget[2:], " ")) <= greenCommandBudget {
+		overBudget = append(overBudget, fmt.Sprintf("example.com/m/package%04d", len(overBudget)))
+	}
+	imports := len(overBudget) - 2
+	// A module whose listed packages pass the budget, so that the pattern stays the one target of its command.
+	wideModule, wide := writeTierModule(t), 0
+	for name := strings.Repeat("w", 200); wide*len(name) <= greenCommandBudget; wide++ {
+		dir := filepath.Join(wideModule, fmt.Sprintf("%s%02d", name, wide))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		test := "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/Knatte18/loomyard/internal/testkit/tiergate\"\n)\n\nfunc TestP(t *testing.T) {\n\ttiergate.Require(t, 1)\n}\n"
+		if err := os.WriteFile(filepath.Join(dir, "p_test.go"), []byte(test), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tests := []struct {
 		name        string
 		invocations [][]string
+		// module replaces the module the run is in when set.
+		module string
 		// tierTestsUnread runs under a scope kind that reads no Go test files.
 		tierTestsUnread bool
 		// command replaces the tier's echo command when set.
@@ -226,6 +246,11 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 		wantExit   int
 		// wantUnrun is the failure report's lines on what the run left unrun.
 		wantUnrun []string
+		// peaks is what each package held in earlier runs, and room what this one may take; two packages run at once.
+		peaks map[string]int64
+		room  int64
+		// wantCommand is the one command the run renders; empty checks none.
+		wantCommand string
 	}{
 		{
 			name:        "the command gets the kept packages in {test_targets} and every target in {targets}",
@@ -307,6 +332,54 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			wantExit:    3,
 			wantUnrun:   []string{gateslot.ReportUnrunLine([]string{"./absent/..."})},
 		},
+		{
+			name:        "packages that fit in the memory together get the command as it is",
+			invocations: [][]string{{"./a", "./b"}}, tierTestsUnread: true,
+			command: "echo ran {test_targets}",
+			peaks:   map[string]int64{"example.com/m/a": 60 << 20, "example.com/m/b": 60 << 20}, room: 120 << 20,
+			wantOutput: "ran ./a ./b\n", wantCommand: "echo ran './a' './b'",
+		},
+		{
+			name:        "packages with no earlier value get the command as it is",
+			invocations: [][]string{{"./a", "./b"}}, tierTestsUnread: true,
+			command: "echo ran {test_targets}",
+			peaks:   map[string]int64{"example.com/m/a": 600 << 20}, room: 100 << 20,
+			wantOutput: "ran ./a ./b\n", wantCommand: "echo ran './a' './b'",
+		},
+		{
+			name:        "packages that would pass the memory together run apart, and the first failure's code stands",
+			invocations: [][]string{{"./a", "./b"}}, tierTestsUnread: true,
+			command: "set -e; echo ran {test_targets}; test {test_targets} = ./b && exit 4; exit 3",
+			peaks:   map[string]int64{"example.com/m/a": 60 << 20, "example.com/m/b": 60 << 20}, room: 100 << 20,
+			wantOutput: "ran ./a\nran ./b\n", wantExit: 3,
+			wantStderr: "gate test: tier1 runs its 2 packages in 2 parts, one after another, " +
+				"since the heaviest of them by earlier runs would together pass the 100 MB of memory the run may take\n",
+		},
+		{
+			name:        "targets past the command budget are still split by the listed packages, an import path's earlier value included",
+			invocations: [][]string{overBudget},
+			command:     `printf '%s\n' {test_targets} | grep -c .`,
+			peaks:       map[string]int64{"example.com/m/a": 60 << 20, "example.com/m/package0002": 60 << 20}, room: 100 << 20,
+			wantOutput: fmt.Sprintf("1\n%d\n", imports),
+			wantStderr: fmt.Sprintf("gate test: tier1 runs its %d packages in 2 parts, one after another, "+
+				"since the heaviest of them by earlier runs would together pass the 100 MB of memory the run may take\n", imports+1),
+		},
+		{
+			name:        "a pattern whose listed packages pass the command budget is split by them",
+			invocations: [][]string{{"./..."}}, module: wideModule,
+			command: `printf '%s\n' {test_targets} | grep -c .`,
+			peaks:   map[string]int64{"example.com/m/a": 60 << 20, "example.com/m/" + strings.Repeat("w", 200) + "00": 60 << 20}, room: 100 << 20,
+			wantOutput: fmt.Sprintf("1\n%d\n", wide),
+			wantStderr: fmt.Sprintf("gate test: tier1 runs its %d packages in 2 parts, one after another, "+
+				"since the heaviest of them by earlier runs would together pass the 100 MB of memory the run may take\n", wide+1),
+		},
+		{
+			name:        "a command that names a coverage profile is not split",
+			invocations: [][]string{{"./a", "./b"}}, tierTestsUnread: true,
+			command: "echo ran {test_targets} -coverprofile=c.out",
+			peaks:   map[string]int64{"example.com/m/a": 60 << 20, "example.com/m/b": 60 << 20}, room: 100 << 20,
+			wantOutput: "ran ./a ./b -coverprofile=c.out\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -317,20 +390,26 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 				t.Fatal(err)
 			}
 			run := tierRun{
-				number: 1, tier: gateslot.Tier{Command: "echo narrowed {test_targets} && echo whole {targets}", Counter: counterGoJSON},
+				number: 1, tier: gateslot.Tier{Command: "echo narrowed {test_targets} && echo whole {targets}", Counter: counterGoJSON, Parallel: 2},
 				scopeForm: tt.scopeForm, args: tt.args,
 			}
 			if tt.command != "" {
 				run.tier.Command = tt.command
 			}
+			root := moduleDir
+			if tt.module != "" {
+				root = tt.module
+			}
 			for i, targets := range tt.invocations {
-				dir := moduleDir
+				dir := root
 				if i > 0 {
-					dir = filepath.Join(moduleDir, tt.laterDir)
+					dir = filepath.Join(root, tt.laterDir)
 				}
 				run.invocations = append(run.invocations, invocation{dir: dir, targets: targets})
 			}
-			request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, tierTestsUnread: tt.tierTestsUnread}
+			request := testRequest{goBinary: defaultGoBinary, root: root, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, tierTestsUnread: tt.tierTestsUnread}
+			request.memoryRoom = func(int64) int64 { return tt.room }
+			request.earlierPeaks = func(int) map[string]int64 { return tt.peaks }
 
 			end, refusal := runInvocations(context.Background(), run, counter, nil, request, gaterun.QuietWatch{}, func(string) {})
 			if err := counter.Flush(); err != nil {
@@ -341,6 +420,9 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			}
 			if got := unrunTestLines(run, request, nil, end.left); !slices.Equal(got, tt.wantUnrun) {
 				t.Errorf("unrunTestLines() = %q; want %q", got, tt.wantUnrun)
+			}
+			if tt.wantCommand != "" && !slices.Equal(end.commands, []string{tt.wantCommand}) {
+				t.Errorf("rendered commands = %q; want only %q", end.commands, tt.wantCommand)
 			}
 			if output.String() != tt.wantOutput {
 				t.Errorf("command output = %q; want %q", output.String(), tt.wantOutput)

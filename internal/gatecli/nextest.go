@@ -52,6 +52,7 @@ func nextestCounterKind() counterKind {
 	kind.holdsFilterset = nextestHoldsFilterset
 	kind.repeatsRunning = nextestRepeatsRunning
 	kind.repeatedTest = nextestSlowTest
+	kind.peakName = pathBelow
 	return kind
 }
 

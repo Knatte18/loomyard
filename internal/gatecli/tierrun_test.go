@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -570,9 +571,30 @@ func TestRunTierMemoryGuard(t *testing.T) {
 		// wantRerun is whether the result is marked for the slice-pressure rerun.
 		wantRerun  bool
 		wantStarts int32
+		// args are the call's words, and wantPartial whether the record then marks its peaks partial.
+		args        []string
+		wantPartial bool
+		// wantMissing is what the record says of the packages with no peak.
+		wantMissing []gateslot.MissingPeaks
 	}{
-		{name: "AGuardKillFailsACommandThatExitedZero", guarding: true, wantKilled: true, wantStarts: 1},
-		{name: "ASlicePressureKillMarksTheRunForARerun", guarding: true, slicePressure: true, wantKilled: true, wantRerun: true, wantStarts: 1},
+		{
+			name: "AGuardKillFailsACommandThatExitedZero", guarding: true, wantKilled: true, wantStarts: 1,
+			events: []string{
+				`{"Action":"start","Package":"example.com/m/cached"}`,
+				`{"Action":"output","Package":"example.com/m/cached","Output":"ok  \texample.com/m/cached\t(cached)\n"}`,
+				`{"Action":"pass","Package":"example.com/m/cached"}`,
+				`{"Action":"start","Package":"example.com/m/broken"}`,
+				`{"Action":"fail","Package":"example.com/m/broken","FailedBuild":"example.com/m/broken"}`,
+			},
+			wantMissing: []gateslot.MissingPeaks{
+				{Reason: peakNotBuilt, Packages: []string{"example.com/m/broken"}},
+				{Reason: peakCached, Packages: []string{"example.com/m/cached"}},
+			},
+		},
+		{
+			name: "ASlicePressureKillMarksTheRunForARerun", guarding: true, slicePressure: true, wantKilled: true, wantRerun: true, wantStarts: 1,
+			args: []string{"-run=TestHog"}, wantPartial: true,
+		},
 		{
 			name: "TheKilledPackagesOwnFailureKeepsTheRerun", guarding: true, slicePressure: true,
 			events: killedPackageEvents, wantKilled: true, wantRerun: true, wantStarts: 1,
@@ -607,13 +629,17 @@ func TestRunTierMemoryGuard(t *testing.T) {
 			var stderr bytes.Buffer
 			request := testRequest{
 				root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay, memoryGuarding: tt.guarding,
-				memoryGuardFor: func(context.Context, int) []gaterun.GuardKill {
+				args: tt.args,
+				memoryGuardFor: func(context.Context, int) gaterun.GuardReport {
 					starts.Add(1)
 					fmt.Fprintln(&stderr, wantLine)
 					if err := os.WriteFile(killed, nil, 0o644); err != nil {
 						t.Error(err)
 					}
-					return []gaterun.GuardKill{{Line: wantLine, Killed: wantKill}}
+					return gaterun.GuardReport{
+						Kills: []gaterun.GuardKill{{Line: wantLine, Killed: wantKill}},
+						Peaks: gaterun.MemoryPeaks{Dirs: map[string]int64{filepath.Join(dir, "p"): 5000<<20 - 1, "/elsewhere": 1 << 20}},
+					}
 				},
 			}
 			run := tierRun{
@@ -635,7 +661,17 @@ func TestRunTierMemoryGuard(t *testing.T) {
 					t.Errorf("runTier() exit = %d, stderr = %q, record guard kills = %+v; want exit 0, no stderr and no kill",
 						result.record.ExitCode, stderr.String(), result.record.GuardKills)
 				}
+				if missing := result.record.MissingPeaks; len(missing) != 1 || missing[0].Reason != gaterun.PeaksUnguarded || result.record.PackagePeaks != nil {
+					t.Errorf("runTier() record peaks = %+v, missing %+v; want none, since no guard ran", result.record.PackagePeaks, missing)
+				}
 				return
+			}
+			if want := []gateslot.PackagePeak{{Package: "p", PeakMB: 5000}}; !slices.Equal(result.record.PackagePeaks, want) {
+				t.Errorf("runTier() record peaks = %+v; want %+v", result.record.PackagePeaks, want)
+			}
+			if !reflect.DeepEqual(result.record.MissingPeaks, tt.wantMissing) || result.record.PeaksPartial != tt.wantPartial {
+				t.Errorf("runTier() record missing peaks = %+v, partial %v; want %+v and %v",
+					result.record.MissingPeaks, result.record.PeaksPartial, tt.wantMissing, tt.wantPartial)
 			}
 			if result.record.ExitCode != 1 {
 				t.Errorf("runTier() exit = %d; want 1 for a command that exited 0 after a guard kill", result.record.ExitCode)

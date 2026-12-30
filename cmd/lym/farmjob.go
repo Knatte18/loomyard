@@ -3,9 +3,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/lymnet/farmjob"
@@ -64,6 +68,10 @@ func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farm
 			Binary: kill.Killed.Binary, PID: kill.Killed.PID, Dir: kill.Killed.Dir, Filter: kill.Killed.Filter, HeldMB: kill.Killed.HeldMB,
 		})
 	}
+	var peaks []farmwire.MemoryPeaks
+	if job.Guards.MemoryGuarding {
+		peaks = wirePeaks(ran.Peaks, job.Tree)
+	}
 	named := countNamedWritten(ran.Written)
 	return farmwire.RunResult{
 		Started:          ran.Started,
@@ -81,7 +89,45 @@ func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farm
 		WrittenUncarried: ran.WrittenUncarried,
 		WrittenUnknown:   ran.WrittenUnknown,
 		AllRan:           ran.AllRan,
+		MemoryPeaks:      peaks,
 	}
+}
+
+// wirePeaks returns the peaks of a run's commands as its result carries them, with each directory's path below tree.
+// A directory outside tree is left out.
+// The directories that held the most are named first, up to the bound on their bytes, and the rest are counted.
+func wirePeaks(peaks []gaterun.MemoryPeaks, tree string) []farmwire.MemoryPeaks {
+	if resolved, err := filepath.EvalSymlinks(tree); err == nil {
+		// A process's working directory reads with its links resolved.
+		tree = resolved
+	}
+	size := 0
+	sent := make([]farmwire.MemoryPeaks, len(peaks))
+	for i, command := range peaks {
+		sent[i] = farmwire.MemoryPeaks{TreeMB: gaterun.WholeMB(command.Tree), Missing: command.Missing}
+		heaviest := slices.SortedFunc(maps.Keys(command.Dirs), func(a, b string) int {
+			return cmp.Or(cmp.Compare(command.Dirs[b], command.Dirs[a]), strings.Compare(a, b))
+		})
+		for _, dir := range heaviest {
+			below, err := filepath.Rel(tree, dir)
+			if err != nil || !filepath.IsLocal(below) {
+				continue
+			}
+			below, held := filepath.ToSlash(below), gaterun.WholeMB(command.Dirs[dir])
+			// A map of a string and a number always marshals.
+			encoded, _ := json.Marshal(map[string]int64{below: held})
+			if size+len(encoded) > farmwire.MaxPeakDirBytes {
+				sent[i].Unnamed++
+				continue
+			}
+			size += len(encoded)
+			if sent[i].DirsMB == nil {
+				sent[i].DirsMB = map[string]int64{}
+			}
+			sent[i].DirsMB[below] = held
+		}
+	}
+	return sent
 }
 
 // countNamedWritten returns how many of written, from the first, a run's result can name.

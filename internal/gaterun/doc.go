@@ -128,6 +128,12 @@
 // The guard is off when `gate.memory_quit_mb` is 0 or when `LYM_GATE_TEST_PID` names a live ancestor.
 // It is also off on a platform that cannot sample a process tree.
 //
+// From the same samples, the guard keeps the most memory the command's tree held,
+// and the most the test binaries of each working directory held at once.
+// Those are the binaries of go test and Cargo, each with the processes it started.
+// A command it has no reading of carries the reason.
+// Bound: the guard samples once a second, so a binary that ends sooner may go unread, and a short rise unseen.
+//
 // A tier's `gate.tiers.<tier>.memory_mb` is the memory limit of its command's scope.
 // One cap holds its builds and test binaries together.
 // A kill at that cap is among the stops, with a line naming the tier and its cap.

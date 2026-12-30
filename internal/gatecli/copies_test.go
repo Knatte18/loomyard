@@ -214,6 +214,18 @@ func TestMergeCopies(t *testing.T) {
 			}
 		})
 	}
+
+	unread := func(packages ...string) []gateslot.MissingPeaks {
+		return []gateslot.MissingPeaks{{Reason: "unread", Packages: packages}}
+	}
+	merged := mergeCopies([]tierResult{
+		{record: gateslot.RunRecord{PackagePeaks: []gateslot.PackagePeak{{Package: "m/a", PeakMB: 5}, {Package: "m/b", PeakMB: 9}}, MissingPeaks: unread("m/c", "m/d")}},
+		{record: gateslot.RunRecord{PackagePeaks: []gateslot.PackagePeak{{Package: "m/a", PeakMB: 7}, {Package: "m/c", PeakMB: 3}}, MissingPeaks: unread("m/b", "m/d")}},
+	})
+	want := []gateslot.PackagePeak{{Package: "m/a", PeakMB: 7}, {Package: "m/b", PeakMB: 9}, {Package: "m/c", PeakMB: 3}}
+	if !reflect.DeepEqual(merged.record.PackagePeaks, want) || !reflect.DeepEqual(merged.record.MissingPeaks, unread("m/d")) {
+		t.Errorf("merged peaks = %+v, missing %+v; want the highest of any copy, %+v, and only m/d missing", merged.record.PackagePeaks, merged.record.MissingPeaks, want)
+	}
 }
 
 func TestTierRun_PrebuildsLymOnceAndNotesItsLoss(t *testing.T) {

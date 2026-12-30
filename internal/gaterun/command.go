@@ -57,9 +57,9 @@ type Guards struct {
 	// It returns the line of a tripped cap, or "".
 	// Nil means the production cap.
 	ProcessCap func(ctx context.Context, marker string) string
-	// MemoryGuard runs the memory guard over the tree under pid until ctx ends, and returns its kills.
+	// MemoryGuard runs the memory guard over the tree under pid until ctx ends, and returns its kills and readings.
 	// Nil means the production guard.
-	MemoryGuard func(ctx context.Context, pid int) []GuardKill
+	MemoryGuard func(ctx context.Context, pid int) GuardReport
 	// Quiet hears of a command that prints nothing for a while; it stops nothing.
 	Quiet QuietWatch
 }
@@ -76,6 +76,8 @@ type Outcome struct {
 	CarriedCapKilled bool
 	// Stops is what the guards stopped.
 	Stops Stops
+	// Peaks is the most memory the command held.
+	Peaks MemoryPeaks
 }
 
 // RunCommand runs command's shell line as a child tied to this process and waits for it.
@@ -92,7 +94,7 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 	}
 	runGuard := guards.MemoryGuard
 	if runGuard == nil {
-		runGuard = func(ctx context.Context, pid int) []GuardKill {
+		runGuard = func(ctx context.Context, pid int) GuardReport {
 			return newMemoryGuard(guards.MemoryQuit, guards.Stderr).run(ctx, pid)
 		}
 	}
@@ -109,7 +111,12 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 		logger.Info("gate test: spawning tier command", "tier", command.Tier, "dir", command.Dir, "command", command.Line)
 	}
 
-	var outcome Outcome
+	// A guarded command whose shell never starts has no reading, though a guard was set over it.
+	missing := PeaksUnguarded
+	if guards.MemoryGuarding {
+		missing = peaksUnread
+	}
+	outcome := Outcome{Peaks: MemoryPeaks{Missing: missing}}
 	watchCtx, stopWatching := context.WithCancel(ctx)
 	defer stopWatching()
 	var watchdogDone sync.WaitGroup
@@ -125,7 +132,8 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 			watchdogDone.Add(1)
 			go func() {
 				defer watchdogDone.Done()
-				outcome.Stops.GuardKills = runGuard(watchCtx, pid)
+				report := runGuard(watchCtx, pid)
+				outcome.Stops.GuardKills, outcome.Peaks = report.Kills, report.Peaks
 			}()
 		}
 		if guards.Quiet.After > 0 {

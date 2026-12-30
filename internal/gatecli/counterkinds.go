@@ -75,6 +75,12 @@ type counterKind struct {
 	// shapingWords are the words after `--` that only shape a run's output or pace, and so pick no test.
 	// One that ends in "=" stands for the option with any value.
 	shapingWords []string
+	// peakName returns the package or crate, as a run record names it, whose test binary runs in dir of the worktree at root.
+	// It is empty for a dir outside root.
+	// It is nil for a kind whose runner starts no test binary of its own per package or crate.
+	peakName func(root, dir string) string
+	// namesPackages is set for a kind whose counter names the packages it started or answered from the test cache.
+	namesPackages bool
 }
 
 // mayTellNoSelection reports whether a run under args, a call's words after `--`, can be found to have selected no test.
@@ -114,9 +120,11 @@ var (
 // counterKinds holds the gate's code for every counter kind.
 var counterKinds = map[langtable.CounterKind]counterKind{
 	langtable.CounterGoJSON: {
-		build:       func(out io.Writer) counter { return newGoJSONCounter(out) },
-		selectTests: goTestSelection,
-		oneTest:     goOneTest,
+		build:         func(out io.Writer) counter { return newGoJSONCounter(out) },
+		selectTests:   goTestSelection,
+		oneTest:       goOneTest,
+		peakName:      goPackageOfDir,
+		namesPackages: true,
 	},
 	langtable.CounterVSTest: {
 		build: func(out io.Writer) counter {

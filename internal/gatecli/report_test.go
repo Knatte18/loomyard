@@ -40,7 +40,9 @@ func TestGateReport(t *testing.T) {
 	}}
 	records := []gateslot.RunRecord{
 		// A run over less than the whole tree names no slowest test, however slow.
+		// Its peak of m/a is the newest, and is shown nowhere since the run's peaks are partial.
 		{Slug: "s1", GateKey: "code-burler-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
+			PeaksPartial: true, PackagePeaks: []gateslot.PackagePeak{{Package: "m/a", PeakMB: 5}},
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}},
 			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1, SkippedRerun: &gateslot.SkippedRerun{Tests: 4, Binaries: 2},
 			SlowestTests: []gateslot.PackageTests{{Package: "m/c", Tests: []gateslot.TestTime{{Test: "TestC", Seconds: 50}}}}},
@@ -53,9 +55,10 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 5,
 			BudgetNotices: []gateslot.BudgetNotice{{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 5, Host: "neve", BudgetSec: 300, Exempt: true}},
 			PackageCosts:  []gateslot.PackageCost{{Package: "m/a", Cost: newerCostA}},
+			PackagePeaks:  []gateslot.PackagePeak{{Package: "m/a", PeakMB: 700}},
 			SlowestTests:  []gateslot.PackageTests{{Package: "m/a", Tests: []gateslot.TestTime{{Test: "TestA1", Seconds: 3}, {Test: "TestA2", Seconds: 1}}}},
 			CallID:        "c4", Discovered: 5, Passed: 5},
-		// The older record's time, cost and slowest tests of m/a give way to the newer ones,
+		// The older record's time, cost, memory peak and slowest tests of m/a give way to the newer ones,
 		// and m/b's are the only ones of it.
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", Start: at.Add(-72 * time.Hour), WallSec: 7, CallID: "c0", Discovered: 7, Passed: 6, Skipped: 1,
 			BudgetNotices: []gateslot.BudgetNotice{
@@ -64,6 +67,7 @@ func TestGateReport(t *testing.T) {
 				{Package: "m/c", Kind: gateslot.BudgetNoticeUntouched, Seconds: 90, Host: "neve", BudgetSec: 60},
 			},
 			PackageCosts: []gateslot.PackageCost{{Package: "m/a", Cost: olderCostA}, {Package: "m/b", Cost: costB}},
+			PackagePeaks: []gateslot.PackagePeak{{Package: "m/a", PeakMB: 900}},
 			SlowestTests: []gateslot.PackageTests{
 				{Package: "m/a", Tests: []gateslot.TestTime{{Test: "TestOld", Seconds: 9}}},
 				{Package: "m/b", Tests: []gateslot.TestTime{{Test: "TestB", Seconds: 2}}},
@@ -182,12 +186,18 @@ func TestGateReport(t *testing.T) {
 		Host     string `json:"host"`
 		Measured string `json:"measured"`
 	}
+	type peak struct {
+		PeakMB   int64  `json:"peak_mb"`
+		Host     string `json:"host"`
+		Measured string `json:"measured"`
+	}
 	type costRow struct {
 		Package  string                   `json:"package"`
 		Tier     *int                     `json:"tier"`
 		Baseline *gateslot.TierBaseline   `json:"baseline"`
 		Raise    []gateslot.BaselineRaise `json:"raise"`
 		Latest   *latest                  `json:"latest"`
+		Peak     *peak                    `json:"latest_peak"`
 	}
 	// Each run a row's tier runs or partly carried tiers count gives its own figures, in record order;
 	// a carried tier, a build and an abandoned run give none,
@@ -244,7 +254,8 @@ func TestGateReport(t *testing.T) {
 
 	tierZero := 0
 	// m/a's row joins its baseline with the newer record's cost, m/b's holds a cost alone and m/z's a stated rise alone.
-	costsA := costRow{Package: "m/a", Tier: &tierZero, Baseline: &baselineA, Latest: &latest{Cost: newerCostA, Host: "neve", Measured: "2026-10-20T12:00:00Z"}}
+	costsA := costRow{Package: "m/a", Tier: &tierZero, Baseline: &baselineA, Latest: &latest{Cost: newerCostA, Host: "neve", Measured: "2026-10-20T12:00:00Z"},
+		Peak: &peak{PeakMB: 700, Host: "neve", Measured: "2026-10-20T12:00:00Z"}}
 	costsB := costRow{Package: "m/b", Tier: &tierZero, Latest: &latest{Cost: costB, Host: "neve", Measured: "2026-10-17T12:00:00Z"}}
 	raisedZ := costRow{Package: "m/z", Raise: []gateslot.BaselineRaise{raiseZ}}
 

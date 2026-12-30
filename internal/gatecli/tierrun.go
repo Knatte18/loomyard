@@ -359,6 +359,8 @@ type tierEnd struct {
 	commands []string
 	// stops is what the guards stopped.
 	stops gaterun.Stops
+	// peaks is the most memory each of the tier's own commands that ran held.
+	peaks []commandPeaks
 	// left are the invocations with a command that may not have run, since one before it ended the run.
 	left []invocation
 	// causes are the lines, already printed and logged, that say why an invocation whose command passed failed the run.
@@ -380,7 +382,7 @@ type tierEnd struct {
 // After a timeout with no such test known, the last line on what a quiet command still ran takes their place.
 // It fails a passing run in which a package that holds a test of the tier ran none.
 // The result of a failed run names the Go tests the failure kept from running.
-// The record keeps the slowest tests of each package the run ran whole.
+// The record keeps the slowest tests of each package the run ran whole, and the most memory each package held.
 func finishTierRun(run tierRun, request testRequest, counter counter, end tierEnd, logBuffer *bytes.Buffer) tierResult {
 	exit, stops := end.exit, end.stops
 	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: end.started}
@@ -469,6 +471,8 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.Discovered, record.Passed, record.Failed, record.Skipped = counts.discovered, counts.passed, counts.failed, counts.skipped
 	record.Uncounted = run.tier.CountsNoTests()
 	record.Launches = counted.launches
+	recordPeaks(&record, run, request.root, end.peaks, counted)
+	record.PeaksPartial = holdsPartialPeaks(run, request)
 	// The filter is judged on the call's own words, since the gate's own skip of held tests leaves a run whole.
 	// Neither a skip of watched tests nor a test skipped for what the host lacks does.
 	if !run.guardStep && len(run.skip) <= len(run.held) {
@@ -713,6 +717,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // A line on request.stderr says so, and in a run of explicit targets names each package directory left out.
 // While a command runs, the process cap watches every process carrying env's run marker, when env sets one,
 // and the memory guard watches its test binaries, when the request turns it on.
+// A command whose heaviest packages would together pass the memory the run may take runs them in parts.
 // A tier with memory_mb runs each command under that cap, refusing one it cannot start under it.
 // A kill at that cap, or at the session's cap a tier without one keeps, is among the stops.
 // It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
@@ -777,9 +782,13 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		steps := invocationSteps(ctx, run, invocation, dir, cached, env, commandEnv, request)
 		for j, step := range steps {
 			discoveredBefore := counter.Counts().discovered
-			command, stepExit, stepStops, stepRefusal := runCommandStep(ctx, run, step, invocation, dir, request.root, counter, guards)
-			if command != "" {
-				end.commands = append(end.commands, command)
+			ended := runCommandStep(ctx, run, step, invocation, dir, request, counter, guards)
+			stepExit, stepStops, stepRefusal := ended.exit, ended.stops, ended.refusal
+			if ended.command != "" {
+				end.commands = append(end.commands, ended.command)
+			}
+			if stepRefusal == "" {
+				end.peaks = append(end.peaks, commandPeaks{project: targetProject(run, invocation, dir), peaks: ended.peaks})
 			}
 			if stepRefusal == "" && stepExit == 0 && ctx.Err() == nil && !stepStops.Stopped() {
 				discovered := counter.Counts().discovered - discoveredBefore
@@ -817,19 +826,31 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 	return end, ""
 }
 
+// stepEnd is how one command of a tier run ended.
+type stepEnd struct {
+	// command is the command as rendered, empty when it could not be rendered.
+	command string
+	exit    int
+	// stops is what the guards stopped.
+	stops gaterun.Stops
+	// peaks is the most memory the command held.
+	peaks gaterun.MemoryPeaks
+	// refusal is why the command could not be run at all, empty for one that ran.
+	refusal string
+}
+
 // runCommandStep renders the command of step for invocation inv of run and runs it in dir under ctx, into counter.
-// dir is an absolute directory of the worktree at root.
-// It returns the rendered command, empty when it could not be rendered, its exit code, what the guards stopped,
-// and a refusal when the command could not be run at all.
-func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir, root string, counter counter, guards gaterun.Guards) (command string, exit int, stops gaterun.Stops, refusal string) {
+// dir is an absolute directory of the request's worktree.
+func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir string, request testRequest, counter counter, guards gaterun.Guards) stepEnd {
 	results, args := startInvocationResults(run, counter, inv.share, dir)
+	command := ""
 	resultsFile, err := quoteAll([]string{results.path})
 	if err == nil {
-		command, err = renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, gateShellText{resultsFile: resultsFile[0]}, args)
+		command, err = renderStepCommand(run, step, inv, dir, gateShellText{resultsFile: resultsFile[0]}, args, request)
 	}
 	if err != nil {
 		results.discard()
-		return "", 0, gaterun.Stops{}, err.Error()
+		return stepEnd{refusal: err.Error()}
 	}
 
 	outcome := gaterun.RunCommand(ctx, gaterun.Command{
@@ -837,21 +858,20 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 		MemoryLimit: run.tier.MemoryLimit(), MemoryMB: run.tier.MemoryMB,
 		SessionCapKey: configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey),
 	}, guards)
-	stops = outcome.Stops
 	runErr := outcome.WaitErr
-	exit = gaterun.TierExitCode(runErr)
+	exit := gaterun.TierExitCode(runErr)
 	logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", outcome.CapKilled, "session_cap_kill", outcome.CarriedCapKilled)
-	exit = results.finish(counter, exit, func() bool { return holdsTestFile(run.tier, root, dir) })
+	exit = results.finish(counter, exit, func() bool { return holdsTestFile(run.tier, request.root, dir) })
 	if errors.Is(runErr, proc.ErrMemoryCap) && ctx.Err() == nil {
 		if run.tier.MemoryMB == 0 {
-			return command, 0, gaterun.Stops{}, gaterun.ScopeStartRefusal("the command of "+tierName(run.number), dir, runErr)
+			return stepEnd{command: command, refusal: gaterun.ScopeStartRefusal("the command of "+tierName(run.number), dir, runErr)}
 		}
-		return command, 0, gaterun.Stops{}, gaterun.TierMemoryCapRefusal(tierName(run.number), run.tier.MemoryMB, dir, runErr)
+		return stepEnd{command: command, refusal: gaterun.TierMemoryCapRefusal(tierName(run.number), run.tier.MemoryMB, dir, runErr)}
 	}
 	if !outcome.Started && ctx.Err() == nil {
-		return command, 0, gaterun.Stops{}, fmt.Sprintf("gate test: could not start the shell for %s in %s: %v; way forward: make the tier's dir an existing directory and put the platform shell on PATH, then re-run the same command", tierName(run.number), dir, runErr)
+		return stepEnd{command: command, refusal: fmt.Sprintf("gate test: could not start the shell for %s in %s: %v; way forward: make the tier's dir an existing directory and put the platform shell on PATH, then re-run the same command", tierName(run.number), dir, runErr)}
 	}
-	return command, exit, stops, ""
+	return stepEnd{command: command, exit: exit, stops: outcome.Stops, peaks: outcome.Peaks}
 }
 
 // guardStepRun returns the guard step of one tier group for the module at moduleDir.

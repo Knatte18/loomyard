@@ -51,6 +51,27 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
+// copyMemoryRoom returns the room of one of copies that start at once, as a function of the tier's own memory limit.
+// read gives the room for a tier's limit, and nil means the production reading.
+// A copy gets an equal share of the room the copies have in common, and never more than the tier's limit.
+func copyMemoryRoom(read func(tierLimit int64) int64, copies int) func(tierLimit int64) int64 {
+	if read == nil {
+		read = gaterun.MemoryRoom
+	}
+	return func(tierLimit int64) int64 {
+		// The tier's limit caps each copy's command by itself, so it is not divided.
+		room := read(0)
+		if room <= 0 {
+			return tierLimit
+		}
+		share := max(room/int64(copies), 1)
+		if tierLimit > 0 {
+			return min(share, tierLimit)
+		}
+		return share
+	}
+}
+
 // runTierCopies runs request.copiesRun copies of run side by side, each a tier run, and returns the merged result.
 // Each copy runs under the tier's own counter, timeout, CPU watchdog and memory guard.
 // A tier that asks for a prebuilt `lym` builds it once for all the copies, when a test they run may use it.
@@ -79,6 +100,7 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 
 	copyRequest := request
 	copyRequest.copiesRun = 0
+	copyRequest.memoryRoom = copyMemoryRoom(request.memoryRoom, request.copiesRun)
 	if request.stderr != nil {
 		copyRequest.stderr = &lockedWriter{w: request.stderr}
 	}
@@ -106,7 +128,7 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 // mergeCopies folds the results of the copies of one tier run into the tier run's result.
 // The merged record sums the copies' counts, joins their launches, and takes the first failing exit code.
 // The merged result takes that copy's runtime crash too.
-// It lists every copy's guard kills, copy by copy.
+// It lists every copy's guard kills, copy by copy, and the most memory each package held in any copy.
 // The merged result keeps each copy's own result.
 // It is a slice-pressure stop when a copy hit slice pressure and no copy failed otherwise.
 func mergeCopies(results []tierResult) tierResult {
@@ -116,6 +138,7 @@ func mergeCopies(results []tierResult) tierResult {
 	merged.record.Launches = slices.Clone(merged.record.Launches)
 	merged.record.Failures = slices.Clone(merged.record.Failures)
 	merged.record.GuardKills = slices.Clone(merged.record.GuardKills)
+	merged.record.PackagePeaks, merged.record.MissingPeaks = mergedPeaks(results)
 	var log bytes.Buffer
 	pressured, failedOtherwise := false, false
 	for i, result := range results {

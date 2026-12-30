@@ -930,7 +930,7 @@
 // Each test names that run's host and start.
 // A whole-tree run is a record of scope form `all` that is no guard step and reuses no earlier pass.
 // `package_costs` gives, per package and tier, its cost baseline inside a hub, its stated rises,
-// and its newest cost a kept record measured, with that run's host and start.
+// and its newest cost and newest memory peak a kept record measured, each with that run's host and start.
 // A baseline and a cost measured on Linux hold the kernel counts too, which no call is judged against.
 // A baseline set under a rise names it in `raised_by`.
 // A tier's baseline names in `counts_lowered_by` the landing commit that last lowered its counts.

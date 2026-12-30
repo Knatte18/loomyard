@@ -179,9 +179,9 @@ func TestRunAttempt(t *testing.T) {
 
 			if tt.guardKill {
 				attempt.Guards.MemoryGuarding = true
-				attempt.Guards.MemoryGuard = func(ctx context.Context, _ int) []GuardKill {
+				attempt.Guards.MemoryGuard = func(ctx context.Context, _ int) GuardReport {
 					<-ctx.Done()
-					return []GuardKill{{Line: "the guard killed a test binary"}}
+					return GuardReport{Kills: []GuardKill{{Line: "the guard killed a test binary"}}, Peaks: MemoryPeaks{Tree: 5}}
 				}
 			}
 
@@ -199,6 +199,11 @@ func TestRunAttempt(t *testing.T) {
 			}
 			if got := len(result.Stops.GuardKills) > 0; got != tt.guardKill {
 				t.Errorf("RunAttempt() guard kills = %+v; want a kill %t", result.Stops.GuardKills, tt.guardKill)
+			}
+			for _, peaks := range result.Peaks {
+				if tt.guardKill != (peaks.Tree == 5) || tt.guardKill == (peaks.Missing != "") {
+					t.Errorf("RunAttempt() peaks = %+v; want the guard's reading, or a reason without a guard", result.Peaks)
+				}
 			}
 
 			if result.ExitCode != tt.wantExit || result.TimedOut != tt.wantTimedOut {

@@ -119,32 +119,38 @@ type GuardKill struct {
 // It kills whole a binary's tree, itself and every process it started, that holds more than limit,
 // or the largest one when the memory limit the calling process sits under is nearly spent.
 // Each binary is killed once.
+// The report also holds the most memory the tree held in the samples taken, those that led to a kill included.
 // On a platform that cannot sample a process tree it logs one line and returns.
-func (g memoryGuard) run(ctx context.Context, root int) []GuardKill {
+func (g memoryGuard) run(ctx context.Context, root int) GuardReport {
 	logger.Info("gate: memory guard started", "limit_mb", g.limit>>20, "period", g.period)
 	var kills []GuardKill
 	killed := map[int]bool{}
+	recorder := peakRecorder{describe: g.describe, peaks: MemoryPeaks{Missing: peaksUnread}}
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
-			return kills
+			return GuardReport{Kills: kills, Peaks: recorder.peaks}
 		case <-g.after(g.period):
 		}
 		tree, err := g.sample(root)
 		if errors.Is(err, errors.ErrUnsupported) {
 			logger.Info("gate: no memory guard applies on this platform")
-			return kills
+			return GuardReport{Kills: kills, Peaks: MemoryPeaks{Missing: peaksUnsupported}}
 		}
 		if err != nil {
 			logger.Warn("gate: the memory guard could not sample the process tree", "cause", err)
+			if recorder.peaks.Missing != "" {
+				recorder.peaks.Missing = peaksUnsampled
+			}
 			continue
 		}
+		recorder.read(tree)
 		for _, kill := range g.kills(testTrees(tree), killed) {
 			killed[kill.tree.binary.PID] = true
 			kills = append(kills, g.killTree(kill))
 		}
 	}
-	return kills
+	return GuardReport{Kills: kills, Peaks: recorder.peaks}
 }
 
 // testTrees returns each Go test binary of tree with its descendants and the memory they hold together.

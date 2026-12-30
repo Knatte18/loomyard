@@ -74,6 +74,8 @@ type AttemptResult struct {
 	AllRan bool
 	// Stops is what the guards stopped.
 	Stops Stops
+	// Peaks holds the most memory each command that started held, in the order of the commands.
+	Peaks []MemoryPeaks
 	// TimedOut reports that the attempt's timeout ended it.
 	TimedOut bool
 	// StrayLine names the untracked files the commands left under the root, empty when they left none.
@@ -184,6 +186,7 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 			result.Started = true
 			break
 		}
+		result.Peaks = append(result.Peaks, outcome.Peaks)
 		if exit == 0 {
 			completed++
 		}

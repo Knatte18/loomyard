@@ -72,6 +72,9 @@ type Options struct {
 	// BusyShare reads the share, from 0 to 1, of the time of the CPUs the server's runs may use that is busy now;
 	// nil reads none, so each result says 0.
 	BusyShare func(ctx context.Context) float64
+	// MemoryRoomMB reads how much memory, in MB, the server's runs may still take, 0 for no known limit;
+	// nil reads none, so each lease says 0.
+	MemoryRoomMB func() int64
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
 	// StandIns selects the mode tests run the server in.
@@ -142,6 +145,9 @@ func noCPUs() farmwire.CPUs { return farmwire.CPUs{} }
 // noLoad returns 0, by which a farm says nothing of the load of its CPUs.
 func noLoad(context.Context) float64 { return 0 }
 
+// noMemoryRoom returns 0, by which a farm says nothing of the memory its runs may take.
+func noMemoryRoom() int64 { return 0 }
+
 // BuildID returns the identity of the farm server binary at path: its SHA-256 in hex.
 func BuildID(path string) (string, error) {
 	return lymrelease.FileSHA256(path)
@@ -184,6 +190,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.BusyShare == nil {
 		opts.BusyShare = noLoad
+	}
+	if opts.MemoryRoomMB == nil {
+		opts.MemoryRoomMB = noMemoryRoom
 	}
 	if opts.HandshakeVersion == 0 {
 		opts.HandshakeVersion = farmwire.HandshakeVersion

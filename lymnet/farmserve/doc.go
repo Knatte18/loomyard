@@ -373,6 +373,7 @@
 // One queue holds the slot requests of every caller, so the farm's slot count holds across them.
 // A request waits behind those of a higher priority and those of its own that arrived before it.
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
+// A grant names the CPUs and the memory the farm's runs may take then, by which the caller sizes its run.
 // A farm with no RAM root refuses instead of granting.
 // The caches of the RAM root share one bound, which is DefaultCacheBoundMB by default.
 // They are every language's caches, the prebuilt binaries and the log.

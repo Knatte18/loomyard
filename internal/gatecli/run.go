@@ -304,6 +304,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	guarding, guardReason := gaterun.MemoryGuardApplies(request.memoryQuit, os.Getenv(enclosingGateEnv), proc.IsAncestor)
 	logger.Info("gate test: memory guard decision", "applies", guarding, "reason", guardReason)
 	exe.request.memoryGuarding = guarding
+	exe.request.earlierPeaks = exe.earlierPeaks
 	// A nested `lym gate test` reads the variable to learn this run's watchdog already sees its test binaries.
 	exe.env = append(slices.DeleteFunc(env, func(entry string) bool { return strings.HasPrefix(entry, enclosingGateEnv+"=") }), runMarkerEntry(os.Getpid()))
 

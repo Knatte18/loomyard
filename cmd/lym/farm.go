@@ -7,6 +7,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/creelcli"
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -43,5 +44,7 @@ func farmHost() farmserve.Host {
 		Machine:    machinename.Name,
 		Peers:      netstate.PeerDirs,
 		TempDir:    lymtemp.Dir,
+		// Rounded up, so that a farm with nearly no memory left never reads as one with no limit.
+		MemoryRoomMB: func() int64 { return gaterun.WholeMB(gaterun.MemoryRoom(0)) },
 	}
 }

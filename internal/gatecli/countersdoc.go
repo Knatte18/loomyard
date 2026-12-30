@@ -83,4 +83,25 @@
 // A guard step and a run that skips watched tests keep none;
 // nor does a run whose words after `--` filter the tests or change their cost.
 // The skip of held `//lym:only` tests does not stop the record.
+//
+// `package_peaks` holds the most memory each package's test processes held together, as the memory guard read it.
+// It names a Go package by import path, a crate under cargo-nextest by its directory,
+// and a .NET project by its project file when one command tests that project alone.
+// `missing_peaks` says why a package has none, or why the whole run has none:
+// other runners do not tell which of their processes run which package.
+// The report shows the newest value beside each package's cost.
+// A record of a guard step, or of a call whose words pick tests or change their cost, carries `peaks_partial`,
+// and the report leaves its values out.
+//
+// A Go run reads the highest peak each of its packages had in the last day's records of the tier, from any host.
+// The heaviest of them, as many as run at once, may together pass the memory the run may take.
+// The command then runs its packages in a few parts, one after another, and a line on stderr says so.
+// The run may take what its memory limits leave as it starts: the tier's `memory_mb` on this machine,
+// and the limit of the cgroup lym runs in, here or on the farm, less the share below which the guard kills.
+// Copies of a run share what the cgroup leaves in equal parts.
+// The command stays one command when the packages fit, no limit is known or no package has an earlier peak.
+// It does so too in these cases:
+// the tier runs one package at a time, the host is Windows, the command has no `{test_targets}`,
+// or `-coverprofile` is set.
+// So does a command of parts past 32 KiB, with a line on stderr.
 package gatecli

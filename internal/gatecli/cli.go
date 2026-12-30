@@ -403,7 +403,14 @@ type testRequest struct {
 	processCapFor func(ctx context.Context, marker string) string
 	// memoryGuardFor runs the memory guard over a tier run's command.
 	// Nil means the production guard.
-	memoryGuardFor func(ctx context.Context, pid int) []gaterun.GuardKill
+	memoryGuardFor func(ctx context.Context, pid int) gaterun.GuardReport
+	// memoryRoom returns the bytes a tier run that starts now may take, given the tier's own memory limit in bytes.
+	// Either is 0 for no known limit.
+	// Nil means this machine's.
+	memoryRoom func(tierLimit int64) int64
+	// earlierPeaks returns the most memory, in bytes, each package held in earlier runs of a tier.
+	// Nil knows of none.
+	earlierPeaks func(tier int) map[string]int64
 }
 
 // absoluteDir returns the directory a request runs in: dir made absolute against cwd, or cwd when dir is empty.
