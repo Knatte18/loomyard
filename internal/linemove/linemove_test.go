@@ -183,7 +183,8 @@ func TestWithin(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := linemove.Within([]byte(tt.content), tt.span, tt.at)
+			noComment := func(first, last int) bool { return false }
+			got, err := linemove.Within([]byte(tt.content), tt.span, tt.at, noComment)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("Within(%q, %v, %d) = nil error; want an error", tt.content, tt.span, tt.at)

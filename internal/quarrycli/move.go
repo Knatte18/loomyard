@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fslink"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/linemove"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -65,10 +66,13 @@ Either file may lie under the worktree's .scratch link. Name it from the reposit
 the worktree is anchored at sub. Name a source there by path:start-end: a glyph
 works for a Go package in a directory below .scratch, but not in .scratch itself.
 
-A blank line sets the block off from each new neighbour, and the gap it leaves
-closes to at most one blank line. Package clauses, imports and file headers stay
-as they are: fix them with an edit afterwards. Both files are left unchanged when
-the move is refused, as it is when git or lym keeps either file.
+A blank line sets the block off from each new neighbour, unless the two were
+lines of one comment before the move. Comments are known only in languages with
+glyphs, except a block comment that opens after code holding a quote. The gap
+the block leaves closes to at most one blank line. Package clauses, imports and
+file headers stay as they are: fix them with an edit afterwards. Both files are
+left unchanged when the move is refused, as it is when git or lym keeps either
+file.
 
 Examples:
   lym quarry move internal/planglyph#Validate internal/planglyph/validate.go
@@ -162,7 +166,10 @@ func moveLines(repoRoot, scratchLink string, location *lymcwd.Location, source, 
 		return nil
 	}
 	if same {
-		moved, err := linemove.Within(sourceContent, span, at)
+		oneComment := func(first, last int) bool {
+			return planglyph.InOneComment(langtable.Shipped(), sourceFile, sourceContent, first, last)
+		}
+		moved, err := linemove.Within(sourceContent, span, at, oneComment)
 		if err != nil {
 			return nil, err
 		}

@@ -454,6 +454,30 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			},
 		},
 		{
+			name:   "SpanWithinLineCommentAddsNoBlank",
+			source: "// Package sub does.\n// One.\n// Two.\n// Three.\npackage sub\n",
+			args:   []string{"move", "sub/a.go:2-2", "sub/a.go:4"},
+			wantFiles: map[string]string{
+				"sub/a.go": "// Package sub does.\n// Two.\n// One.\n// Three.\npackage sub\n",
+			},
+		},
+		{
+			name:  "SpanWithinBlockCommentAddsNoBlank",
+			files: map[string]string{"m.ts": "/*\n  One.\n\n  Two.\n  Three.\n*/\nexport const a = 1;\n"},
+			args:  []string{"move", "m.ts:5-5", "m.ts:2"},
+			wantFiles: map[string]string{
+				"m.ts": "/*\n  Three.\n  One.\n\n  Two.\n*/\nexport const a = 1;\n",
+			},
+		},
+		{
+			name:  "SpanIntoAnotherCommentIsSetOff",
+			files: map[string]string{"m.py": "# One.\n\n# Two.\n# Three.\nx = 1\n"},
+			args:  []string{"move", "m.py:1-1", "m.py:4"},
+			wantFiles: map[string]string{
+				"m.py": "# Two.\n\n# One.\n\n# Three.\nx = 1\n",
+			},
+		},
+		{
 			name:      "MissingGlyphRefused",
 			args:      []string{"move", "sub#Missing", "sub/c.go"},
 			wantFiles: map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},

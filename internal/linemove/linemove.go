@@ -5,6 +5,7 @@ package linemove
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -34,13 +35,14 @@ func Between(source []byte, span Span, destination []byte, at int) (newSource, n
 	}
 
 	remaining, _ := cut(sourceLines, span)
-	newDestinationLines := insert(destinationLines, index, blockOf(sourceLines, span))
+	newDestinationLines := insert(destinationLines, index, blockOf(sourceLines, span), joins{})
 	return joinLines(sourceMark, remaining), joinLines(destinationMark, newDestinationLines), nil
 }
 
 // Within returns content with span's lines moved before line at, or after content's last line when at is Append.
-// Line at counts in content as given, before the move.
-func Within(content []byte, span Span, at int) ([]byte, error) {
+// oneComment reports whether the lines from first to last are all one comment.
+// Line at and the lines oneComment is asked about count in content as given, before the move.
+func Within(content []byte, span Span, at int, oneComment func(first, last int) bool) ([]byte, error) {
 	mark, lines := splitLines(content)
 	if err := checkSpan(span, len(lines)); err != nil {
 		return nil, err
@@ -60,7 +62,29 @@ func Within(content []byte, span Span, at int) ([]byte, error) {
 			shift++
 		}
 	}
-	return joinLines(mark, insert(remaining, index-shift, blockOf(lines, span))), nil
+	joined := joinsOf(len(lines), span, index, removed, oneComment)
+	return joinLines(mark, insert(remaining, index-shift, blockOf(lines, span), joined)), nil
+}
+
+// joins tells at which ends a moved block continues its new neighbour, so no blank line parts the two.
+type joins struct {
+	before, after bool
+}
+
+// joinsOf returns the ends at which span and its new neighbour were lines of one comment before the move.
+// The text had count lines, the block goes before the one at the 0-based index, and removed are those the cut dropped.
+func joinsOf(count int, span Span, index int, removed []int, oneComment func(first, last int) bool) joins {
+	before, after := index-1, index
+	for slices.Contains(removed, before) {
+		before--
+	}
+	for slices.Contains(removed, after) {
+		after++
+	}
+	return joins{
+		before: before >= 0 && oneComment(min(before+1, span.Start), max(before+1, span.Start)),
+		after:  after < count && oneComment(min(after+1, span.End), max(after+1, span.End)),
+	}
 }
 
 // checkSpan returns an error unless span names lines of a text of count lines.
@@ -177,8 +201,8 @@ func breakOf(line string) string {
 }
 
 // insert returns lines with block placed before the line at index.
-// A blank line sets the block off at each end that meets a line that is not blank.
-func insert(lines []string, index int, block []string) []string {
+// A blank line sets the block off at each end that meets a line that is not blank, unless joined holds for that end.
+func insert(lines []string, index int, block []string, joined joins) []string {
 	result := append([]string(nil), lines[:index]...)
 	if index > 0 {
 		lineBreak := breakOf(block[0])
@@ -187,12 +211,12 @@ func insert(lines []string, index int, block []string) []string {
 		}
 		previous := withBreak(result[index-1], lineBreak)
 		result[index-1] = previous
-		if !isBlank(previous) {
+		if !isBlank(previous) && !joined.before {
 			result = append(result, breakOf(previous))
 		}
 	}
 	result = append(result, block...)
-	if index < len(lines) && !isBlank(lines[index]) {
+	if index < len(lines) && !isBlank(lines[index]) && !joined.after {
 		result = append(result, breakOf(block[len(block)-1]))
 	}
 	return append(result, lines[index:]...)
