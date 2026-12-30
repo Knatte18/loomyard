@@ -1,0 +1,15 @@
+vstest-failed.txt | dotnet test P/P.csproj --no-build | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+vstest-skipped.txt | dotnet test P/P.csproj --no-build --filter FullyQualifiedName~Later | exit 0 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+vstest-no-match.txt | dotnet test P/P.csproj --no-build --filter FullyQualifiedName~Nope | exit 0 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+vstest-compile-error.txt | dotnet test Green.slnx --no-restore | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+vstest-compile-error-beside-failure.txt | dotnet test Failing.slnx --no-restore | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+analyzer-error.txt | dotnet test P.csproj --no-restore | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+property-refused.txt | dotnet test P.csproj --no-build --ignore-exit-code 8 | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+property-failed.txt | dotnet test P.csproj --no-build | exit 1 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+property-filter.txt | dotnet test P.csproj --no-build -- --filter FullyQualifiedName~Ok --ignore-exit-code 8 | exit 0 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+property-argument-filter.txt | dotnet test P.csproj --no-build -p:TestingPlatformCommandLineArguments=--filter FullyQualifiedName~Ok --ignore-exit-code 8 | exit 0 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+property-no-match.txt | dotnet test P.csproj --no-build -- --filter FullyQualifiedName~Nope --ignore-exit-code 8 | exit 0 | 2026-12-30 | .NET SDK 10.0.116, NUnit 4.3.2, NUnit3TestAdapter 5.0.0
+property-ignored-filter.txt | dotnet test P.csproj --no-build --filter FullyQualifiedName~Ok | exit 1 | 2026-12-30 | .NET SDK 10.0.116, MSTest 3.11.1
+platform-failed.txt | dotnet test --project P.csproj --no-build --report-trx --results-directory RESULTS | exit 2 | 2026-12-30 | .NET SDK 10.0.116, MSTest 3.11.1
+platform-no-match.txt | dotnet test --project P.csproj --no-build --filter FullyQualifiedName~Nope --ignore-exit-code 8 | exit 0 | 2026-12-30 | .NET SDK 10.0.116, MSTest 3.11.1
+platform-refused.txt | dotnet test P.csproj --no-build | exit 1 | 2026-12-30 | .NET SDK 10.0.116, MSTest 3.11.1

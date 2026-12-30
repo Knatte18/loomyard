@@ -1,0 +1,1 @@
+/tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesanalyzer2871319528/001/P.csproj(11,5): error xUnit1013: Public method should be marked as test.

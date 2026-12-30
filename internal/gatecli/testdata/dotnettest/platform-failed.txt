@@ -1,0 +1,35 @@
+Running tests from /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/bin/Debug/net10.0/P.dll (net10.0|x64)
+failed Breaks (19ms)
+  Assert.AreEqual failed. Expected:<2>. Actual:<1>. first line
+second line
+  from /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/bin/Debug/net10.0/P.dll (net10.0|x64)
+  Assert.AreEqual failed. Expected:<2>. Actual:<1>. first line
+  second line
+    at Ns.Fail.Breaks() in /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/Tests.cs:7
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+    
+failed Case (3) (0ms)
+  Assert.Fail failed. case
+  from /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/bin/Debug/net10.0/P.dll (net10.0|x64)
+  Assert.Fail failed. case
+    at Ns.Fail.Case(Int32 x) in /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/Tests.cs:7
+    at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+    at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+    
+skipped Later (0ms)
+  later
+  from /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/bin/Debug/net10.0/P.dll (net10.0|x64)
+/tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/bin/Debug/net10.0/P.dll (net10.0|x64) failed with 2 error(s) (295ms)
+Exit code: 2
+
+  In process file artifacts produced:
+    - /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/003/_host_2026-12-30_02_06_47.1624473.trx
+
+Test run summary: Failed!
+  total: 4
+  failed: 2
+  succeeded: 1
+  skipped: 1
+  duration: 467ms
+Test run completed with non-success exit code: 2. At least one test failed. See: https://aka.ms/testingplatform/exitcodes

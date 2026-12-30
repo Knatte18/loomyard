@@ -10,15 +10,26 @@ import (
 // judgeEmptyPass returns the line of a passing invocation that reported no test, or "" when nothing is to be said.
 // fails means the pass does not stand, since the invocation's project was never built.
 // dir is the invocation's absolute run directory, root the worktree and discovered the invocation's reported test count.
-func judgeEmptyPass(run tierRun, inv invocation, dir, root string, discovered int) (line string, fails bool) {
+// noSummary says that the invocation printed no test summary its counter can read.
+func judgeEmptyPass(run tierRun, inv invocation, dir, root string, discovered int, noSummary bool) (line string, fails bool) {
 	if line := unrestoredProjectLine(run, inv, dir, root, discovered); line != "" {
 		return line, true
 	}
-	if line := emptyShareNotice(run, inv, discovered); line != "" {
-		return line, false
-	}
-	return noTestNotice(run, inv, dir, discovered), false
+	return emptyPassNotice(run, inv, dir, discovered, noSummary), false
 }
+
+// emptyPassNotice returns the line that names a passing invocation that reported no test, or "" for any other.
+// dir is the invocation's absolute run directory and discovered its reported test count.
+// noSummary says that the invocation printed no test summary its counter can read.
+func emptyPassNotice(run tierRun, inv invocation, dir string, discovered int, noSummary bool) string {
+	if line := emptyShareNotice(run, inv, discovered); line != "" {
+		return line
+	}
+	return noTestNotice(run, inv, dir, discovered, noSummary)
+}
+
+// noSummaryClause is what the line on an invocation with no test says when its output held no summary to read.
+const noSummaryClause = "its output held no test summary the gate can read"
 
 // emptyShareNotice returns the line of a passing narrowed invocation that reported no test, or "" for any other.
 // It covers a runner whose narrowed run passes without a test.
@@ -41,7 +52,8 @@ func emptyShareNotice(run tierRun, inv invocation, discovered int) string {
 // It sees no skip inside an invocation that ran some test.
 // The hand run is offered only while the hub's `gate.refuse_raw` does not list `dotnet test`.
 // A run whose args carry a test filter gets a line about the filter instead.
-func noTestNotice(run tierRun, inv invocation, dir string, discovered int) string {
+// With noSummary the line says that no summary could be read, and never blames the filter.
+func noTestNotice(run tierRun, inv invocation, dir string, discovered int, noSummary bool) string {
 	if !run.tier.NamesEmptyInvocation() || discovered > 0 {
 		return ""
 	}
@@ -53,10 +65,14 @@ func noTestNotice(run tierRun, inv invocation, dir string, discovered int) strin
 	if len(inv.terms) > 0 {
 		classes = " under the class filter " + strings.Join(inv.terms, "|")
 	}
-	if holdsCallerFilter(run.args) {
+	reported := "reported no test"
+	switch {
+	case noSummary:
+		reported += ", and " + noSummaryClause
+	case holdsCallerFilter(run.args):
 		return filteredNoTestNotice(run, project, classes)
 	}
-	return fmt.Sprintf("gate test: %s ran no test of %s%s: dotnet test exited 0 and reported no test, as it does for a project the build step does not build and for one that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it cannot tell which, names no property and sees no skip inside an invocation that ran some test; way forward: check that the solution the build step builds lists the project and builds it; when its project file has an IsTestProject condition, those tests must run and the hub's %s does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property that condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent", tierName(run.number), project, classes, keyName(refuseRawKey))
+	return fmt.Sprintf("gate test: %s ran no test of %s%s: dotnet test exited 0 and %s, as it does for a project the build step does not build and for one that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it cannot tell which, names no property and sees no skip inside an invocation that ran some test; way forward: check that the solution the build step builds lists the project and builds it; when its project file has an IsTestProject condition, those tests must run and the hub's %s does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property that condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent", tierName(run.number), project, classes, reported, keyName(refuseRawKey))
 }
 
 // filteredNoTestNotice returns the line of a passing `vstest` invocation of project that reported no test.

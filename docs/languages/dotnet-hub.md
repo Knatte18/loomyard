@@ -100,11 +100,47 @@ tiers:
   a filter that matches no test passes the tier vacuously and writes a green entry that later gates carry.
 - `results: trx` reads counts, failed tests and a crashed test host's cause from a TRX file.
   It needs counter `vstest` and `{args}` in the command,
-  and a call whose own words hold a results directory or a `trx` logger is refused.
+  and a call whose own words hold a results directory, a `trx` logger, `--report-trx` or `--report-trx-filename`
+  is refused.
 - `shared_build: true` runs [the build step](#the-build-step) first, so the command carries `--no-build`.
-- On Microsoft.Testing.Platform a session that ran zero tests exits 8,
-  so give every tier that holds `{filter}` `--ignore-exit-code 8` in its command,
-  or `TESTINGPLATFORM_EXITCODE_IGNORE: "8"` in its `env`.
+
+### Projects on Microsoft.Testing.Platform
+
+A test project runs on Microsoft.Testing.Platform in one of two ways, and each takes a command of its own.
+A session that ran zero tests exits 8 there, so both commands hold `--ignore-exit-code 8`.
+
+When the project file sets `TestingPlatformDotnetTestSupport`, the platform's words go after a `--`:
+
+```yaml
+command: dotnet test {targets} --no-build {args} -- {filter} --ignore-exit-code 8
+```
+
+- A `--filter` before the `--` is ignored, and every test of the project runs.
+  The gate names this when the output holds `warning MTP0001` with `VSTestTestCaseFilter`.
+  Bound: an older platform, such as the 1.5.3 that `NUnit3TestAdapter` 5.0.0 brings, ignores the filter without a warning.
+- Leave `results` out, since `results: trx` puts its words before the `--`.
+- The output gives the counts but names no failed test, so the failure report names the project's log file instead.
+- `-p:TestingPlatformCommandLineArguments="--filter <expression> --ignore-exit-code 8"` works too,
+  but `{filter}` quotes its expression for the shell, so do not put it inside that property.
+- [Red-first](#red-first) cannot name a test here that builds on the base and fails when it runs:
+  the TRX words it puts before the `--` are ignored and the output names no failed test,
+  so `lym gate red-first` exits 1 with `judged none of`.
+  A test that does not compile on the base still counts as red.
+  A project whose tests must pass red-first runs on VSTest,
+  or on the runner of a `global.json` with `results: trx`.
+
+When a `global.json` sets `test.runner` to `Microsoft.Testing.Platform`, `dotnet test` takes the words itself,
+and the project after `--project`:
+
+```yaml
+command: dotnet test --project {targets} --no-build {filter} --ignore-exit-code 8 {args}
+```
+
+- List each test project in `all_targets`, not the solution.
+- `results: trx` asks for the file with `--report-trx`,
+  so each test project needs the package `Microsoft.Testing.Extensions.TrxReport`, which `MSTest` brings.
+- That runner refuses `--logger` and `--blame`,
+  so the gate's hint to add `--logger "console;verbosity=detailed"` holds for VSTest alone.
 
 ## The build step
 
@@ -126,6 +162,7 @@ languages:
 - A test project the solution does not list is never built, and `dotnet test --no-build` then exits 0 without a test.
   On this machine the gate fails such a run when the project's directory holds no `obj/project.assets.json`,
   and names the `dotnet sln add` call that adds the project.
+  On the farm the run passes, and a line says that it ran no test.
   It does not judge a project whose `obj` directory may be moved, such as with `UseArtifactsOutput` or `--artifacts-path`.
 - A scope that selects no test class still runs the build, so a compile break fails the gate.
 - A build that fails or times out on this machine fails every tier that uses it, naming the build's log;
@@ -172,7 +209,15 @@ When the diff changes no production code elsewhere, the files of a project that 
 take the same two steps beside such a file.
 
 The run writes TRX files for each `vstest` tier with `{targets}`, whether or not it sets `results: trx`,
-unless the command names a results directory or a `trx` logger of its own.
+unless the command names a results directory, a `trx` logger, `--report-trx` or `--report-trx-filename` of its own.
+A tier on [the testing platform of a `global.json`](#projects-on-microsofttestingplatform) writes them only with `results: trx`.
+
+A run that passes with no test summary the gate can read exits 1 as a fault, since nothing says whether the tests ran.
+So does a failing run that ran no test, unless it reports a restore or build error with its code, crashed,
+lost its prebuilt binary or had its config refused.
+`error MSB1001:`, by which MSBuild refuses a command word, and `error run failed:` are no such errors.
+A test project the diff adds that the base's build never reaches is unjudged and no fault.
+So is one that passes with no summary and has no restore output beside it, as when a build setting moves that output.
 
 ## Unused imports
 
@@ -357,6 +402,7 @@ The shell guard then refuses an agent's raw `dotnet test` and steers it to `lym 
 lym sets `MSBUILDDISABLENODEREUSE=1`, `DOTNET_CLI_USE_MSBUILD_SERVER=0`
 and `DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true` in its gate runs,
 so no MSBuild node outlives its build and piles up against the user's task limit.
+It also sets `DOTNET_CLI_UI_LANGUAGE=en`, since it reads the counts and errors from the English output.
 
 Set neither `MSBUILDENSURESTDOUTFORTASKPROCESSES` nor `MSBUILDNODEWINDOW` in a `build` or tier `env`:
 on a later SDK the call then waits on idle nodes until the tier times out.

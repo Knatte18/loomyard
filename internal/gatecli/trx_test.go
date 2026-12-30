@@ -274,6 +274,7 @@ func TestResultsArgsRefusal(t *testing.T) {
 		{name: "a trx logger with its value", tier: trxTier, args: []string{"--logger", "trx;LogFileName=mine.trx"}, want: refusal("--logger trx;LogFileName=mine.trx")},
 		{name: "a joined trx logger", tier: trxTier, args: []string{"--logger:trx"}, want: refusal("--logger:trx")},
 		{name: "a short trx logger", tier: trxTier, args: []string{"-l", "trx"}, want: refusal("-l trx")},
+		{name: "a trx report of the testing platform", tier: trxTier, args: []string{"--report-trx"}, want: refusal("--report-trx")},
 		{name: "a console logger is not refused", tier: trxTier, args: []string{"--logger", "console;verbosity=detailed"}},
 		{name: "a runtime option is not refused", tier: trxTier, args: []string{"-r", "linux-x64"}},
 		{name: "a tier that reads no results file refuses nothing", tier: gateslot.Tier{Counter: counterVSTest}, args: []string{"--results-directory", "/elsewhere"}},

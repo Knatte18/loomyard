@@ -107,7 +107,7 @@ Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <
 Arguments after "--" fill each tier's {args}.
 A --filter among them replaces the tier's filter where the command holds {filter}.
 A tier that takes no targets selects tests by a filter there.
-vstest shows a passing test's output only with --logger "console;verbosity=detailed" there.
+VSTest shows a passing test's output only with --logger "console;verbosity=detailed" there.
 --guards, and a narrower Go tier scope, also run the //lym:guard tests outside the scope and, bar --all, the //lym:seam tests over edited packages;
 a --gate card call without --guards runs only those of the tiers it lists or they cover.
 

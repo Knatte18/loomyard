@@ -92,6 +92,15 @@ func outputEvents(test string, lines []string) []string {
 	return events
 }
 
+// errorLinesNumbered returns count distinct lines that each state an error without a code.
+func errorLinesNumbered(count int) []string {
+	lines := numberedLines(count)
+	for i := range lines {
+		lines[i] = "error: " + lines[i]
+	}
+	return lines
+}
+
 func TestCounters(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -108,6 +117,14 @@ func TestCounters(t *testing.T) {
 	// long is two lines more than one failure keeps.
 	long := numberedLines(failureKeptLines + 2)
 	vstestLongBlock := "  Failed Ns.Tests.Long [1 ms]\n  Error Message:\n   " + strings.Join(long, "\n   ") + "\n"
+	const besideFailure = "vstest-compile-error-beside-failure.txt"
+	compileError := recordedLine(t, "vstest-compile-error.txt", "error CS0117")
+	// Another project's compile error, moved into the block of a failed test that printed an error of its own.
+	besideError := recordedLine(t, besideFailure, "error CS0117")
+	besideBlock := strings.Join([]string{
+		recordedLine(t, besideFailure, "Failed Breaks"), recordedLine(t, besideFailure, "Error Message:"),
+		recordedLine(t, besideFailure, "error CS1002"), besideError, "", recordedLine(t, besideFailure, "Failed!  -"),
+	}, "\n") + "\n"
 
 	tests := []struct {
 		name string
@@ -131,6 +148,8 @@ func TestCounters(t *testing.T) {
 		wantFailures []runFailure
 		// wantUnparsed is the first lines that were no JSON event.
 		wantUnparsed []string
+		// wantBuildErrors is the error lines the counter reports beside its failed tests.
+		wantBuildErrors []string
 		// wantUnfinished is the per-package tests that started and never ended.
 		wantUnfinished map[string][]string
 		// wantCutShort is the packages with a failed test whose test binary ended early.
@@ -516,6 +535,22 @@ func TestCounters(t *testing.T) {
 			wantUnparsed: []string{"/r/A.csproj : error NU1008: Serilog", "/r/B.csproj : error NU1008: NUnit"},
 		},
 		{
+			name:         "later error lines never push a VSTest compile error out of the report",
+			kind:         "vstest",
+			writes:       []string{compileError + "\n" + strings.Join(errorLinesNumbered(unparsedLines), "\n") + "\n"},
+			wantOut:      compileError + "\n" + strings.Join(errorLinesNumbered(unparsedLines), "\n") + "\n",
+			wantUnparsed: append([]string{compileError}, errorLinesNumbered(unparsedLines)[1:]...),
+		},
+		{
+			name:            "another project's compile error inside a VSTest failed test's block is a build error, and a test's own is not",
+			kind:            "vstest",
+			writes:          []string{besideBlock},
+			wantOut:         besideBlock,
+			wantCounts:      tierCounts{discovered: 4, passed: 1, failed: 2, skipped: 1},
+			wantFailures:    []runFailure{{test: "Breaks", lines: []string{"out: error CS1002: printed by the test", besideError}}},
+			wantBuildErrors: []string{besideError},
+		},
+		{
 			name:       "a results file that replaces a VSTest invocation closes its open Total tests summary",
 			kind:       "vstest",
 			opening:    []string{"Total tests: 9\n"},
@@ -583,6 +618,9 @@ func TestCounters(t *testing.T) {
 			}
 			if !slices.Equal(result.unparsed, tt.wantUnparsed) {
 				t.Errorf("unparsed = %q; want %q", result.unparsed, tt.wantUnparsed)
+			}
+			if !slices.Equal(result.buildErrors, tt.wantBuildErrors) {
+				t.Errorf("buildErrors = %q; want %q", result.buildErrors, tt.wantBuildErrors)
 			}
 			if diff := cmp.Diff(tt.wantUnfinished, result.unfinished); diff != "" {
 				t.Errorf("unfinished mismatch (-want +got):\n%s", diff)

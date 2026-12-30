@@ -32,12 +32,14 @@ func gateEnv(base []string, hubEnv envconfig.Config) []string {
 	return withDotnetSwitches(env)
 }
 
-// dotnetSwitches are the variables every .NET build and test a gate call starts gets:
-// the build-server switches, and the one that turns off the SDK's background workload update check.
-// That check is the likely cause of an internal CLR error that aborts `dotnet`.
+// dotnetSwitches are the variables every .NET build and test a gate call starts gets.
+// They are the build-server switches, the switch of the SDK's background workload update check and its output language.
+// That check is off, since it is the likely cause of an internal CLR error that aborts `dotnet`.
 // The SDK reads its switch as a boolean word and ignores `1`.
+// The output is English whatever the machine's locale, since the counts and errors are read from its words.
 var dotnetSwitches = append(slices.Clone(proc.BuildServerOffEnv),
-	proc.EnvVar{Name: "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE", Value: "true"})
+	proc.EnvVar{Name: "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE", Value: "true"},
+	proc.EnvVar{Name: "DOTNET_CLI_UI_LANGUAGE", Value: "en"})
 
 // withDotnetSwitches returns env with every .NET switch set to its value,
 // replacing any inherited value of the same name.

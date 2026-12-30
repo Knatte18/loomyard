@@ -69,7 +69,12 @@ var runRelativeGoFile = regexp.MustCompile(`^(\.[/\\]|[A-Za-z0-9_.\-]+[/\\])([A-
 // errorWord matches a log line that states an error, as `error:`, `error <code>:` or a host's `fatal error`.
 // A name that ends in `error` counts as the word, as in `ModuleNotFoundError:`.
 // A count line such as `1 Error(s)` is no match.
-var errorWord = regexp.MustCompile(`(?i)\bfatal error\b|\b\w*error(\s+[A-Z]+[0-9]+)?\s*:`)
+// Two lines of Microsoft.Testing.Platform match too, as the only ones to say why a run failed:
+// `error run failed:`, and the closing line that gives a non-success exit code.
+var errorWord = regexp.MustCompile(`(?i)\bfatal error\b|\b\w*error(\s+[A-Z]+[0-9]+|\s+run failed)?\s*:|^Test run completed with non-success exit code:`)
+
+// noFailureReadLine is the report's line on a failed run that gave neither a failure, an output line nor a cause.
+const noFailureReadLine = "no failing test or error line was read from its output; its log holds the cause"
 
 // failedRun is one failed run of a gate call: a tier, vet, guard or build run, or a lint step.
 type failedRun struct {
@@ -94,6 +99,8 @@ type failedRun struct {
 	// unparsed are the lines of the run's output its counter kept outside any test, listed when no failure was read.
 	// A silent run that read no test lists its log's error lines instead.
 	unparsed []string
+	// buildErrors are the error lines of the run's output that its failures do not explain, listed after them.
+	buildErrors []string
 	// unrun are the lines naming the tests the failure kept from running.
 	unrun []string
 	// notes are lines listed with the run that state no cause of its failure.
@@ -109,7 +116,7 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string, languag
 	if result.record.TimedOut {
 		outcome = "timed out"
 	}
-	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed, unrun: result.unrun, notes: result.notes}
+	failed := failedRun{label: runLabel(run), outcome: outcome, log: logPath, host: result.record.Host, failures: result.failures, causes: result.causes, unparsed: result.unparsed, buildErrors: result.buildErrors, unrun: result.unrun, notes: result.notes}
 	if result.failedHere {
 		failed.host = ""
 	}
@@ -332,6 +339,7 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 // A long line is cut, but never a budget finding's, whose figures a halt reason quotes.
 // Nor is one that names unrun targets, which a rerun reads.
 // With no failure read, a run lists the output lines kept outside any test.
+// With one, it lists the build errors the failures do not explain.
 // A silent run that read no test lists its log's error lines instead.
 // With no such lines and no cause, it says that its log holds the cause.
 // The lines a failure does not show are counted, with where to read them.
@@ -432,15 +440,18 @@ func (run failedRun) reportLines(shortened bool) []string {
 	for _, cause := range run.causes {
 		body = append(body, "  "+cause)
 	}
+	outputLines := run.unparsed
+	if len(run.failures) > 0 {
+		outputLines = run.buildErrors
+	}
 	switch {
-	case len(run.failures) > 0:
-	case len(run.unparsed) > 0:
+	case len(outputLines) > 0:
 		body = append(body, "  "+gateslot.ReportOutputLine)
-		for _, line := range run.unparsed {
+		for _, line := range outputLines {
 			body = append(body, "    "+line)
 		}
-	case len(run.causes) == 0:
-		body = append(body, "  no failing test or error line was read from its output; its log holds the cause")
+	case len(run.failures) == 0 && len(run.causes) == 0:
+		body = append(body, "  "+noFailureReadLine)
 	}
 	for _, line := range slices.Concat(run.unrun, run.notes) {
 		body = append(body, "  "+line)

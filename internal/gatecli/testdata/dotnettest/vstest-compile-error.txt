@@ -1,0 +1,9 @@
+  G -> /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesvstest1223231529/001/G/bin/Debug/net10.0/G.dll
+Test run for /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesvstest1223231529/001/G/bin/Debug/net10.0/G.dll (.NETCoreApp,Version=v10.0)
+VSTest version 18.0.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+/tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesvstest1223231529/001/U/Broken.cs(5,59): error CS0117: 'string' does not contain a definition for 'Third' [/tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesvstest1223231529/001/U/U.csproj::TargetFramework=net10.0]
+
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 1 ms - G.dll (net10.0)

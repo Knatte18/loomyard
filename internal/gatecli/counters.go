@@ -20,9 +20,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testcost"
 )
 
-// vstestSummary matches a VSTest summary line, whose `Passed!` and `Failed!` forms carry the same four counts.
+// vstestSummary matches a VSTest summary line.
+// Its `Passed!`, `Failed!` and `Skipped!` forms carry the same four counts.
 // The minimal console logger, the default of `dotnet test`, prints it.
-var vstestSummary = regexp.MustCompile(`(?:Passed|Failed)!\s+-\s+Failed:\s*(\d+),\s*Passed:\s*(\d+),\s*Skipped:\s*(\d+),\s*Total:\s*(\d+)`)
+var vstestSummary = regexp.MustCompile(`(?:Passed|Failed|Skipped)!\s+-\s+Failed:\s*(\d+),\s*Passed:\s*(\d+),\s*Skipped:\s*(\d+),\s*Total:\s*(\d+)`)
 
 // vstestTotalTests matches the line `Total tests: N` that opens the summary of the normal and detailed console loggers.
 var vstestTotalTests = regexp.MustCompile(`^\s*Total tests:\s*(\d+)\s*$`)
@@ -37,6 +38,18 @@ var vstestTotalTime = regexp.MustCompile(`^\s*Total time:`)
 // vstestResult matches the VSTest console line that reports one test's result, such as `  Failed Ns.Tests.A [12 ms]`.
 // Its first group is the result and its second the test's display name.
 var vstestResult = regexp.MustCompile(`^\s*(Passed|Failed|Skipped)\s+(\S.*?)\s+\[[^\]]*\]\s*$`)
+
+// vstestNoTest matches the line VSTest prints in place of a summary when a run finds no test to run.
+var vstestNoTest = regexp.MustCompile(`^\s*No test (?:matches the given testcase filter|is available in)\b`)
+
+// vstestBuildError matches a line by which MSBuild reports an error with a code, such as `error CS0117:`,
+// or a project whose tests failed on the testing platform, as `error run failed:`.
+// Its first group is the code, or the words `run failed`.
+var vstestBuildError = regexp.MustCompile(`:\s+error\s+([A-Za-z]+\d+|run failed)\s*:`)
+
+// msbuildProjectSuffix matches the project MSBuild names at the end of an error line, such as `[/r/U/U.csproj]`,
+// or `[/r/U/U.csproj::TargetFramework=net10.0]` for a project of several frameworks.
+var msbuildProjectSuffix = regexp.MustCompile(`\[[^\]]*\.\w*proj(?:::[^\]]*)?\]\s*$`)
 
 // vstestSections are the headings VSTest prints inside a failed test's block, which state no cause themselves.
 var vstestSections = []string{"Error Message:", "Stack Trace:", "Standard Output Messages:", "Standard Error Messages:"}
@@ -103,9 +116,16 @@ type counterResult struct {
 	failures []runFailure
 	// unparsed holds the first non-empty lines of output that no test event carried, up to a fixed cap.
 	// Such lines include a `go build` or `go vet` step's errors.
-	// A counter that reads no events but tells its invocations apart gives the error lines of one that ran no test.
+	// A counter that reads no events but tells its invocations apart gives error lines, when no failed test was read.
 	// A counter that counts no tests gives the last non-empty lines of the whole output instead.
 	unparsed []string
+	// buildErrors holds the error lines the failures do not explain, such as another project's compile error.
+	// It is empty when there is no failure, since unparsed holds the error lines then.
+	buildErrors []string
+	// noSummary is set when the invocation in progress printed no test summary the counter can read.
+	noSummary bool
+	// ignoredFilter is set when the output said that the test filter of the run was not used.
+	ignoredFilter bool
 	// unfinished holds, per package, the tests that sent a run event and no pass, fail or skip event.
 	// The tests that are not paused come first and the paused ones after them, each group in name order.
 	// A test binary killed in the middle of a test leaves such tests.
@@ -726,9 +746,11 @@ func (c *goJSONCounter) handle(line []byte, terminated bool) error {
 	return err
 }
 
-// vstestCounter passes every line through and sums the counts of the VSTest summaries.
+// vstestCounter passes every line through and sums the counts of the summaries `dotnet test` prints.
 // It reads the minimal logger's one-line summary and the normal and detailed loggers' summary of several lines.
-// It also reads each failed test's block, which opens with the `Failed <name> [<duration>]` line.
+// It reads the testing platform's summary too.
+// It also reads each failed test's block, which opens with the `Failed <name> [<duration>]` line,
+// or on the testing platform with `failed <name> (<duration>)`.
 // The block runs up to a blank line, the next result line or a summary line.
 // The console counts and failures of an invocation can be replaced by those of its results file.
 type vstestCounter struct {
@@ -740,6 +762,14 @@ type vstestCounter struct {
 	inFailure bool
 	// inTotals is set while the lines read belong to a summary that opened with `Total tests: N`.
 	inTotals bool
+	// inPlatformTotals is set while the lines read belong to a summary of the testing platform.
+	inPlatformTotals bool
+	// summarized is set once the invocation in progress reported a total, or said that it found no test.
+	summarized bool
+	// ignoredFilter is set once the output said that a test filter was not used.
+	ignoredFilter bool
+	// buildErrors are the distinct lines of every invocation that report a build error, at most unparsedLines.
+	buildErrors []string
 	// invocationCounts and invocationFailures are the counts and the number of failures before the invocation in progress.
 	// Its results file replaces whatever its console output added past them.
 	invocationCounts   tierCounts
@@ -752,12 +782,12 @@ type vstestCounter struct {
 }
 
 // startInvocation marks the counts and failures so far as those before the invocation about to run.
-// It forgets the error lines of the invocation before it.
+// Of the error lines of the invocation before it, it keeps those that report a build error.
 func (c *vstestCounter) startInvocation() {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
 	c.invocationCounts, c.invocationFailures, c.invocationErrors = c.counts, len(c.failures), nil
-	c.inFailure, c.inTotals = false, false
+	c.inFailure, c.inTotals, c.inPlatformTotals, c.summarized = false, false, false, false
 }
 
 // replaceInvocation replaces what the invocation since startInvocation counted from its console output with results,
@@ -775,7 +805,7 @@ func (c *vstestCounter) replaceInvocation(results trxResults) {
 	c.failures = append(c.failures[:c.invocationFailures:c.invocationFailures], results.failures...)
 	c.runMessages = append(c.runMessages, results.runMessages...)
 	c.toolSkips = append(c.toolSkips, results.toolSkips...)
-	c.inFailure, c.inTotals = false, false
+	c.inFailure, c.inTotals, c.inPlatformTotals, c.summarized = false, false, false, true
 }
 
 // RunMessages returns a copy of the run-level messages of every results file read.
@@ -796,25 +826,56 @@ func (c *vstestCounter) Counts() tierCounts {
 	return c.counts
 }
 
-// result returns the failed tests and the tool skips of the results files.
-// When the invocation in progress counted no test, it returns that invocation's error lines too.
-// An invocation that fails before its tests run, as on a compile error, so shows why after others ran theirs.
+// result returns the failed tests, the tool skips of the results files and the error lines.
+// With no failed test, those are every build error.
+// The latest error lines of the invocation in progress that the cap leaves room for follow them.
+// Beside a failed test they are the build errors,
+// and those latest lines when the invocation in progress counted no test.
+// So a project that does not build shows why, whatever the tests of another did.
 func (c *vstestCounter) result() counterResult {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	result := counterResult{failures: slices.Clone(c.failures), toolSkips: slices.Clone(c.toolSkips)}
-	if c.counts.discovered <= c.invocationCounts.discovered {
-		result.unparsed = slices.Clone(c.invocationErrors)
+	result := counterResult{
+		failures: slices.Clone(c.failures), toolSkips: slices.Clone(c.toolSkips),
+		noSummary: !c.summarized, ignoredFilter: c.ignoredFilter,
+	}
+	errorLines := slices.Clone(c.buildErrors)
+	if len(c.failures) == 0 || c.counts.discovered <= c.invocationCounts.discovered {
+		errorLines = appendLatestLines(errorLines, c.invocationErrors)
+	}
+	if len(c.failures) == 0 {
+		result.unparsed = errorLines
+	} else {
+		result.buildErrors = errorLines
 	}
 	return result
+}
+
+// appendLatestLines returns lines followed by the last of those in more that lines does not hold.
+// It adds as many as keep the result within unparsedLines, and lines holds at most that many.
+func appendLatestLines(lines, more []string) []string {
+	added := slices.DeleteFunc(slices.Clone(more), func(line string) bool { return slices.Contains(lines, line) })
+	return append(lines, added[max(0, len(added)-(unparsedLines-len(lines))):]...)
 }
 
 // handle counts what line reports and passes it through.
 // The caller must hold the line reader's lock.
 func (c *vstestCounter) handle(line []byte, terminated bool) error {
-	c.invocationErrors = addErrorLine(c.invocationErrors, string(line))
-	c.observeFailure(string(line))
-	c.observeSummary(line)
+	text := string(line)
+	c.observeFailure(text)
+	if !c.observePlatformSummary(text) {
+		c.observeSummary(line)
+	}
+	// The testing platform's summary may hold a count line `error: 1`, which states no error.
+	if !c.inPlatformTotals {
+		c.invocationErrors = addErrorLine(c.invocationErrors, text)
+	}
+	// A failed test may print a build error of its own.
+	// Another project's build can write one into the test's block, and MSBuild then names that project.
+	if vstestBuildError.MatchString(text) && (!c.inFailure || msbuildProjectSuffix.MatchString(text)) {
+		c.buildErrors = addErrorLine(c.buildErrors, text)
+	}
+	c.ignoredFilter = c.ignoredFilter || ignoresFilter(text)
 	return c.lines.passThrough(line, terminated)
 }
 
@@ -835,13 +896,17 @@ func (c *vstestCounter) observeSummary(line []byte) {
 		c.counts.passed += passed
 		c.counts.skipped += skipped
 		c.counts.discovered += total
-		c.inTotals = false
+		c.inTotals, c.summarized = false, true
+		return
+	}
+	if vstestNoTest.Match(line) {
+		c.summarized = true
 		return
 	}
 	if match := vstestTotalTests.FindSubmatch(line); match != nil {
 		total, _ := strconv.Atoi(string(match[1]))
 		c.counts.discovered += total
-		c.inTotals = true
+		c.inTotals, c.summarized = true, true
 		return
 	}
 	if !c.inTotals {
@@ -869,12 +934,16 @@ func (c *vstestCounter) observeSummary(line []byte) {
 // observeFailure folds line into the failed tests.
 // A `Failed` result line opens a failed test's block;
 // any other result line, a blank line or a summary line closes it.
-// A line inside the block is kept, trimmed, unless it is a section heading;
+// A line inside the block is kept, trimmed, unless it is a section heading or names the test's assembly;
 // past the cap on kept lines it is counted instead.
 func (c *vstestCounter) observeFailure(line string) {
 	text := strings.TrimSpace(line)
-	if match := vstestResult.FindStringSubmatch(line); match != nil {
-		c.inFailure = match[1] == "Failed"
+	match := vstestResult.FindStringSubmatch(line)
+	if match == nil {
+		match = platformResult.FindStringSubmatch(line)
+	}
+	if match != nil {
+		c.inFailure = strings.EqualFold(match[1], "failed")
 		if c.inFailure {
 			c.failures = append(c.failures, runFailure{test: match[2]})
 		}
@@ -884,7 +953,7 @@ func (c *vstestCounter) observeFailure(line string) {
 		c.inFailure = false
 		return
 	}
-	if !c.inFailure || slices.Contains(vstestSections, text) {
+	if !c.inFailure || slices.Contains(vstestSections, text) || platformOrigin.MatchString(text) {
 		return
 	}
 	failure := &c.failures[len(c.failures)-1]

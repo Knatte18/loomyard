@@ -47,6 +47,9 @@ type projectTests struct {
 // It exits so too when a test file's project cannot be told.
 // It exits so too when no tier of the key takes {targets}.
 // It exits so too when a project's tier run discovered no test, as its filter selected none or a restore or build failed.
+// Such a run exits 1 instead when nothing tells why no test ran: a passing one whose output held no test summary,
+// and a failing one that reported no restore or build error, with no crash or other known end.
+// A project the diff adds that was never built in the checkout is no such run.
 // It exits so too when the tests pass only beside a changed file that may be the fix or a test helper.
 // A run that started tests and judged none of them exits 1.
 // So does a refused one, whatever failed before the refusal.
@@ -127,7 +130,7 @@ func (c checkoutRedFirstCall) runDotnetProjects(ctx context.Context, tiers []int
 
 // joinDotnetVerdicts returns the report of the runs that gave verdicts, over the changed tests labels on base.
 func joinDotnetVerdicts(base string, labels []string, verdicts []dotnetVerdict) redFirstReport {
-	var red, ran, buildErrors, reasons []string
+	var red, ran, buildErrors, reasons, faults []string
 	unjudgedCode := 0
 	for _, verdict := range verdicts {
 		red = append(red, dotnetLabels(verdict.red)...)
@@ -136,11 +139,19 @@ func joinDotnetVerdicts(base string, labels []string, verdicts []dotnetVerdict) 
 			buildErrors = append(buildErrors, fmt.Sprintf("%s: %s", verdict.project, verdict.buildError))
 		}
 		switch {
+		case verdict.unread:
+			faults = append(faults, verdict.reason)
 		case verdict.reason != "":
 			reasons = append(reasons, verdict.reason)
 		case verdict.outcome == redFirstUnjudged && unjudgedCode == 0:
 			unjudgedCode = verdict.exitCode
 		}
+	}
+	if len(red) == 0 && len(faults) > 0 {
+		report := redFirstRefusal("%s; way forward: read the run's output above and change the tier's command so that dotnet test runs the project's tests and prints their summary, then re-run the same command",
+			strings.Join(faults, "; "))
+		report.passed = ran
+		return report
 	}
 	if len(red) == 0 && unjudgedCode == 0 && len(reasons) > 0 {
 		report := redFirstCannotJudge(strings.Join(reasons, "; "))
@@ -184,6 +195,29 @@ func noTestRanReason(project string, terms []string, exitCode int) string {
 		return fmt.Sprintf("the run of %s ended with exit %d before any test ran, as its toolchain crashed (%s)", project, exitCode, signal)
 	}
 	return fmt.Sprintf("the run of %s ended with exit %d before any test ran", project, exitCode)
+}
+
+// unreadRunReason says that the output of project's tier run, which exited with exitCode, tells nothing of its tests.
+func unreadRunReason(project string, exitCode int) string {
+	if exitCode == 0 {
+		return fmt.Sprintf("the run of %s exited 0, but %s, so nothing says whether its tests ran", project, noSummaryClause)
+	}
+	return fmt.Sprintf("the run of %s exited %d and ran no test, and no error line of its output shows that the code did not restore or build", project, exitCode)
+}
+
+// commandLineErrorCode matches the code of an error by which MSBuild refuses its command line, such as `MSB1001`.
+var commandLineErrorCode = regexp.MustCompile(`^MSB1\d{3}$`)
+
+// showsUnbuiltCode reports whether an MSBuild error line of output shows that the code did not restore or build.
+// A refused command line and a failed test run show no such thing.
+func showsUnbuiltCode(output string) bool {
+	for line := range strings.Lines(output) {
+		match := vstestBuildError.FindStringSubmatch(line)
+		if match != nil && match[1] != "run failed" && !commandLineErrorCode.MatchString(match[1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // crashSignalOf returns the name of the crash signal an exit code of 128 plus its number reports, as a shell reports it.
@@ -364,7 +398,18 @@ func (r dotnetBaseRun) judgeGroup(ctx context.Context, group projectTests) (dotn
 	}
 	verdict := judgeDotnetRedFirst(code, captured.String(), readMethodResults(trxDir), group.tests, testDirs)
 	verdict.project, verdict.exitCode = group.project, code
+	leftUnbuilt := false
+	if verdict.unread {
+		if leftUnbuilt, err = r.call.leftAddedProjectUnbuilt(group.project, inCheckout(group.project), captured.String()); err != nil {
+			return dotnetVerdict{}, err
+		}
+		verdict.unread = !leftUnbuilt
+	}
 	switch {
+	case verdict.unread:
+		verdict.reason = unreadRunReason(group.project, code)
+	case leftUnbuilt:
+		verdict.reason = fmt.Sprintf("no build of the base reached %s, a test project the diff adds", group.project)
 	case verdict.noTestRan:
 		verdict.reason = noTestRanReason(group.project, run.terms, code)
 	case verdict.outcome == redFirstRed && dotnetRunCutShort(code, captured.String()):
@@ -373,6 +418,28 @@ func (r dotnetBaseRun) judgeGroup(ctx context.Context, group projectTests) (dotn
 		verdict.ran = group.tests
 	}
 	return verdict, nil
+}
+
+// leftAddedProjectUnbuilt reports whether the base holds no such project as project and nothing shows a build of it:
+// output says that the project was never built,
+// or that a passing run held no test summary while the checkout holds no restore output of the project.
+// checkoutProject is the project's absolute path in the checkout.
+// A project whose restore output is moved holds none beside it, so its passing run with no summary counts as unbuilt.
+// The base's solution cannot list a project the diff adds, so nothing in the diff gets it built there.
+func (c checkoutRedFirstCall) leftAddedProjectUnbuilt(project, checkoutProject, output string) (bool, error) {
+	if !strings.Contains(output, neverBuiltClause) {
+		if !strings.Contains(output, noSummaryClause) {
+			return false, nil
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(checkoutProject), restoredMarker)); err == nil {
+			return false, nil
+		}
+	}
+	_, held, err := c.baseTree.file(project)
+	if err != nil {
+		return false, fmt.Errorf("read %s of the base: %w", project, err)
+	}
+	return !held, nil
 }
 
 // targetTiers returns the tiers of the call whose command takes {targets}, which alone can run one test project.
@@ -423,6 +490,10 @@ type dotnetVerdict struct {
 	// Of the gate's reasons, a lost prebuilt binary and a config refusal do not count here.
 	// A failing run sets it only when a tier or a build of it ran and failed, and no refusal ended the run.
 	noTestRan bool
+	// unread is set for a run with noTestRan that nothing explains, which is a fault.
+	// A passing one held no test summary.
+	// A failing one reported no restore or build error, and no crash, lost prebuilt binary or config refusal ended it.
+	unread bool
 	// reason says why the tests cannot be judged on the base; empty for any other verdict.
 	reason string
 }
@@ -446,11 +517,17 @@ type dotnetVerdict struct {
 // Such a run may have started tests before it ended, or says nothing about the tests.
 // Two reasons are exceptions and still report noTestRan: a lost prebuilt binary and a config refusal.
 // Nor does a refused run report it, whose output holds an error envelope, even beside an earlier failed tier or build.
+// A passing run that reports it is unread too when its output held no test summary.
+// A failing one is unread too, bar two kinds of run.
+// One reports an MSBuild error code showing that the code did not restore or build.
+// The other was ended by a crash, a lost prebuilt binary or a config refusal.
+// The codes of a refused command line and the words of a failed test run show no such thing.
 func judgeDotnetRedFirst(exitCode int, captured string, results []methodResult, tests []dotnetimpact.ChangedTest, testDirs []string) dotnetVerdict {
 	discovered, summarized := gateslot.TierDiscovered(captured)
 	if exitCode == 0 {
 		if summarized && discovered == 0 || ranOnlyOthers(results, tests) {
-			return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true}
+			unread := discovered == 0 && strings.Contains(captured, noSummaryClause)
+			return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true, unread: unread}
 		}
 		return dotnetVerdict{outcome: redFirstGreen}
 	}
@@ -481,7 +558,11 @@ func judgeDotnetRedFirst(exitCode int, captured string, results []methodResult, 
 	if allPassed && anotherFailed && !timedOut && !unjudged && !refused {
 		return dotnetVerdict{outcome: redFirstGreen}
 	}
-	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: commandFailed && !refused && discovered == 0 && !timedOut && !unjudged}
+	noTestRan := commandFailed && !refused && discovered == 0 && !timedOut && !unjudged
+	// A run that reports no test is left with no unjudged reason bar a lost prebuilt binary and a config refusal.
+	_, excused := gateslot.FindUnjudged(captured)
+	unread := noTestRan && !excused && crashSignalOf(exitCode) == "" && !showsUnbuiltCode(captured)
+	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: noTestRan, unread: unread}
 }
 
 // methodOutcome returns whether results name test, and whether a run of it failed and one passed.
@@ -510,6 +591,8 @@ func ranOnlyOthers(results []methodResult, tests []dotnetimpact.ChangedTest) boo
 // A parameterized test's name carries its arguments in parentheses, and a fully qualified name carries its class.
 func failedNameMatches(name, method string) bool {
 	bare, _, _ := strings.Cut(name, "(")
+	// MSTest puts a space before the arguments.
+	bare = strings.TrimSpace(bare)
 	return bare == method || strings.HasSuffix(bare, "."+method)
 }
 

@@ -716,11 +716,17 @@ func TestRunTierNoTestNotice(t *testing.T) {
 	command := "case \"{targets}\" in *ran*) echo '" + summary + "';; *bad*) exit 3;; *) echo 'Restored the project';; esac"
 	// notice builds the expected line; project "{dir}" stands for the invocation's run directory.
 	notice := func(project, classes string) string {
-		return "gate test: tier0 ran no test of " + project + classes + ": dotnet test exited 0 and reported no test, as it does for a project the build step does not build and for one that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it cannot tell which, names no property and sees no skip inside an invocation that ran some test; way forward: check that the solution the build step builds lists the project and builds it; when its project file has an IsTestProject condition, those tests must run and the hub's gate.refuse_raw does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property that condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent"
+		return "gate test: tier0 ran no test of " + project + classes + ": dotnet test exited 0 and reported no test, and its output held no test summary the gate can read, as it does for a project the build step does not build and for one that sets IsTestProject false unless an MSBuild property is passed, so the gate's pass covers none of its tests; the gate reads only the invocation's total, so it cannot tell which, names no property and sees no skip inside an invocation that ran some test; way forward: check that the solution the build step builds lists the project and builds it; when its project file has an IsTestProject condition, those tests must run and the hub's gate.refuse_raw does not list dotnet test, run them by hand with dotnet test <project> -p:<property>=true, the property that condition names, and check that the run's summary line reports them; otherwise report the skipped tests to your parent"
 	}
 	const unbuilt = "gate test: tier0 ran no test of new/new.csproj: dotnet test exited 0, but the project was never built, since its directory holds no obj/project.assets.json, as when the solution the build step builds does not list it; way forward: run dotnet sln add new/new.csproj, naming the solution file too when the directory holds several, then re-run the same command"
 	const leftOut = "gate test: tier0 ran no test of e2e/a.spec.ts: the run passed and reported no test, as it does when the include patterns of its config leave the files out, so the gate's pass covers none of their tests; way forward: when no other tier runs them, add the files to those patterns, then re-run the same command"
 	const deselected = "gate test: tier0 ran no test of tests/test_a.py: the run passed and reported no test, as it does when the files hold nothing its config collects, or the options of the run deselect every test, so the gate's pass covers none of their tests; way forward: when no other tier runs them, check that the files hold tests the config collects and that neither the tier's command nor the words after \"--\" deselect them all, then re-run the same command"
+	noMatchRecording, err := filepath.Abs(filepath.Join(dotnetTestRecordingsDir, "vstest-no-match.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// saysNoMatch makes the command also print what VSTest prints on a filter that matches nothing.
+	saysNoMatch := "; cat '" + noMatchRecording + "'"
 	filtered := func(others, wayForward string) string {
 		return "gate test: tier0 ran no test of slow.csproj: dotnet test exited 0 and no test of slow.csproj matched the filter among the words after \"--\"; " + others + "; way forward: " + wayForward
 	}
@@ -742,13 +748,25 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		{
 			name: "ACallerFilterThatMatchesNoTestNamesTheTiersTheCallDoesNotRun", counter: counterVSTest,
 			invocations: []invocation{{targets: []string{"slow.csproj"}}}, args: []string{"--filter", "FullyQualifiedName~Ns.Slow"}, otherTiers: []int{1, 3},
+			commandTail: saysNoMatch,
 			want: []string{filtered("the hub also declares tier1, tier3, which this call does not run, and the test may belong to one of them",
 				"run the test through the tier that holds it, with lym gate test --tier <N> <its package or test project> -- <args> and the same words after \"--\"")},
 		},
 		{
 			name: "ACallerFilterInAHubWithNoOtherTierNamesTheFilter", counter: counterVSTest,
 			invocations: []invocation{{targets: []string{"slow.csproj"}}}, args: []string{"-p:VSTestTestCaseFilter=Name=X"},
-			want: []string{filtered("the hub declares no tier besides those this call runs", "check that the filter selects a test of the project, then re-run the same command")},
+			commandTail: saysNoMatch,
+			want:        []string{filtered("the hub declares no tier besides those this call runs", "check that the filter selects a test of the project, then re-run the same command")},
+		},
+		{
+			name: "ACallerFilterIsNotBlamedWithoutASummaryToRead", counter: counterVSTest,
+			invocations: []invocation{{targets: []string{"slow.csproj"}}}, args: []string{"--filter", "FullyQualifiedName~Ns.Slow"},
+			want: []string{notice("slow.csproj", "")},
+		},
+		{
+			name: "ARunThatSaysItFoundNoTestHasASummaryToRead", counter: counterVSTest,
+			invocations: []invocation{{targets: []string{"slow.csproj"}}}, commandTail: saysNoMatch,
+			want: []string{strings.Replace(notice("slow.csproj", ""), ", and its output held no test summary the gate can read", "", 1)},
 		},
 		{name: "AProjectThatReportsATestPrintsNoLine", counter: counterVSTest, invocations: []invocation{{targets: []string{"ran.csproj"}}}},
 		{

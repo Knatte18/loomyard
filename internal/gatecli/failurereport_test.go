@@ -163,6 +163,21 @@ func TestRenderFailureReport(t *testing.T) {
 			},
 		},
 		{
+			name: "the build errors of another project are listed after the failed tests",
+			runs: []failedRun{{
+				label: "tier1", outcome: "exit 1", log: "/logs/tier1.log", failures: []runFailure{{test: "Breaks", lines: []string{"boom"}}},
+				buildErrors: []string{"U/Broken.cs(6,50): error CS0117: 'Calc' does not contain a definition for 'Third'"},
+			}},
+			want: []string{
+				failureReportHeader,
+				"tier1 (exit 1), log /logs/tier1.log:",
+				"  Breaks:",
+				"    boom",
+				"  its output:",
+				"    U/Broken.cs(6,50): error CS0117: 'Calc' does not contain a definition for 'Third'",
+			},
+		},
+		{
 			name: "a run with no failure read lists its unparsed lines, or says its log holds the cause, and a lint step names its way forward",
 			runs: []failedRun{
 				{label: "vet tier1", outcome: "exit 1", log: "/logs/vet.log", unparsed: []string{"# example.com/m/p", "p.go:3:2: unreachable code"}},

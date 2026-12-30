@@ -89,7 +89,6 @@ In a hub of several languages each language's tests run once, through the key's 
 Under the go scoper a Go build overlay puts the base's production files and the non-Go files they embed back.
 Under the dotnet, python and typescript scopers it runs them in a checkout of the base,
 where the changed test-side files keep their working-tree text.
-Code that serves tests alone may keep it too.
 A Python or TypeScript checkout links in the worktree's ` + pythonimpact.VenvDirName + ` or ` + typescriptimpact.NodeModulesDirName + `;
 when the worktree holds none, each build of those tiers, ` + gateslot.LanguageBuildKeyName("") + ` by default, runs once there first.
 A test that does not build or import on the base counts as failing there,
@@ -103,7 +102,7 @@ or when the changed tests cannot be selected, no tier of the key can run them, o
 or C# tests build only with a changed file that may be the fix,
 or no red test passed with every change in place.
 It exits 1 for a refusal, when the build the run needs is undeclared, fails or makes nothing to link,
-or when tests ran and the run judged none of them.
+or when tests ran and the run judged none of them, or a C# run does not tell why none ran.
 The package doc of internal/gatecli gives each scoper's selection and judgement.
 
 Examples:

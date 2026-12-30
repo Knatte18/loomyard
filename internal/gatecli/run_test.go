@@ -356,6 +356,7 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheDotnetS
 		"MSBUILDDISABLENODEREUSE=0",
 		"DOTNET_CLI_USE_MSBUILD_SERVER=1",
 		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1",
+		"DOTNET_CLI_UI_LANGUAGE=de",
 	}
 	got := gateEnv(base, envconfig.Config{Vars: map[string]string{"BUILD_MARK": "from-hub", "MSBUILDDISABLENODEREUSE": "0"}})
 
@@ -367,6 +368,7 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheDotnetS
 		"MSBUILDDISABLENODEREUSE=1",
 		"DOTNET_CLI_USE_MSBUILD_SERVER=0",
 		"DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true",
+		"DOTNET_CLI_UI_LANGUAGE=en",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("gateEnv = %q; want %q", got, want)

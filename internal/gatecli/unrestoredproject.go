@@ -17,6 +17,9 @@ import (
 // restoredMarker is the file a restore leaves in a project's directory, unless a build setting moves it.
 var restoredMarker = filepath.Join("obj", "project.assets.json")
 
+// neverBuiltClause is what the line on a project that was never restored says of it.
+const neverBuiltClause = "but the project was never built"
+
 // restoreMovingSettings are the MSBuild properties that move a project's restore output, in lower case.
 var restoreMovingSettings = []string{"useartifactsoutput", "artifactspath", "baseintermediateoutputpath", "msbuildprojectextensionspath"}
 
@@ -45,10 +48,10 @@ func unrestoredProjectLine(run tierRun, inv invocation, dir, root string, discov
 	if movesRestoreOutput(project, root, words) {
 		return ""
 	}
-	return fmt.Sprintf("gate test: %s ran no test of %s: dotnet test exited 0, but the project was never built, since its directory holds no %s, "+
+	return fmt.Sprintf("gate test: %s ran no test of %s: dotnet test exited 0, %s, since its directory holds no %s, "+
 		"as when the solution the build step builds does not list it; "+
 		"way forward: run dotnet sln add %s, naming the solution file too when the directory holds several, then re-run the same command",
-		tierName(run.number), target, filepath.ToSlash(restoredMarker), target)
+		tierName(run.number), target, neverBuiltClause, filepath.ToSlash(restoredMarker), target)
 }
 
 // movesRestoreOutput reports whether the restore output of the project may stand outside its directory.

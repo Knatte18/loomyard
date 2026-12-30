@@ -71,6 +71,8 @@ type tierRun struct {
 	// trxDir is an existing directory in which the TRX files of each invocation stay, in a directory of its own.
 	// A tier run leaves it empty to have the gate write them into a temp directory it removes.
 	trxDir string
+	// trxForced is set when the call asks for the TRX files and the tier itself declares none.
+	trxForced bool
 	// guardStep marks the run of a tier's command over the guard tests of the files that belong to that tier.
 	guardStep bool
 	// vetStep marks a run of go vet under a tier's build tag.
@@ -281,6 +283,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			args:         request.args,
 			junitFile:    request.junitFile,
 			trxDir:       request.trxDir,
+			trxForced:    request.trxDir != "" && cfg.Tiers[tierName(number)].ResultsFormat() != langtable.ResultsTRX,
 			buildOnly:    tier.SharedBuild && share.noTests && len(invocations) == 0,
 			coveredTiers: coveredTiers[number],
 			noCode:       noCode,

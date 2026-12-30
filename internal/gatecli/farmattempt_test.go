@@ -188,6 +188,29 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			quiet:   "what still runs on the farm cannot be read",
 		},
 		{
+			name:    "a passing vstest run that ran no test says so",
+			lease:   endedLease{output: dotnetTestRecording(t, "vstest-no-match.txt"), result: farmwire.RunResult{Started: true, AllRan: true}},
+			counter: counterVSTest,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				const want = "gate test: tier6 ran no test of ./pkg: dotnet test exited 0 and reported no test"
+				if got.record.ExitCode != 0 || !strings.Contains(stderr, want) || !strings.Contains(string(got.log), want) {
+					t.Errorf("exit %d, stderr %q, log %q; want exit 0 and both to hold %q", got.record.ExitCode, stderr, got.log, want)
+				}
+			},
+		},
+		{
+			name:    "a vstest run that did not use its filter says so among the causes",
+			lease:   endedLease{output: dotnetTestRecording(t, "property-ignored-filter.txt"), result: farmwire.RunResult{Started: true, ExitCode: 1, AllRan: true}},
+			counter: counterVSTest,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				const want = "gate test: tier6 did not use its test filter: dotnet test warned MTP0001"
+				isCause := slices.ContainsFunc(got.causes, func(cause string) bool { return strings.HasPrefix(cause, want) })
+				if !strings.Contains(stderr, want) || !strings.Contains(string(got.log), want) || !isCause {
+					t.Errorf("stderr %q, log %q, causes %q; want each to hold %q", stderr, got.log, got.causes, want)
+				}
+			},
+		},
+		{
 			name: "a result judges the code whatever ended the run after it",
 			end: func(_ context.Context, cancelCall func()) (farmwire.RunResult, bool, error) {
 				cancelCall()

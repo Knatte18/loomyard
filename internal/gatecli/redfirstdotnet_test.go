@@ -31,6 +31,14 @@ func tierSummary(discovered, exitCode int) string {
 	return gateslot.TierSummaryLine(gateslot.RunRecord{Tier: 0, ScopeForm: "--base main", Discovered: discovered, ExitCode: exitCode}, "/l/tier0.log") + "\n"
 }
 
+// unreadPass is the line on a passing run that printed no test summary.
+// unreadReport is the failure report of a failing run with neither a failed test nor an error line.
+var (
+	unreadPass = emptyPassNotice(tierRun{tier: gateslot.Tier{Counter: counterVSTest}},
+		invocation{targets: []string{"Calc.Tests.csproj"}}, "/c", 0, true) + "\n"
+	unreadReport = strings.Join(renderFailureReport([]failedRun{{label: "tier0", outcome: "exit 1", log: "/l/tier0.log"}}, nil), "\n") + "\n"
+)
+
 //testtiming:keep pins parameterized and fully qualified failure-name matching, another test's failure and an out-of-project compile error judging none, and the exact build-error text
 func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -95,6 +103,18 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 			want: dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
 		},
 		{
+			name: "ARunThatPassedWithNoSummaryToReadIsUnread", exitCode: 0, captured: unreadPass + tierSummary(0, 0),
+			want: dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true, unread: true},
+		},
+		{
+			name: "ARunThatFailedWithNothingToReadIsUnread", exitCode: 1, captured: tierSummary(0, 1) + unreadReport,
+			want: dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true, unread: true},
+		},
+		{
+			name: "ATestTheReportNamesWithASpaceBeforeItsArgumentsIsRed", exitCode: 1, captured: report("  Scales (2):"),
+			want: dotnetVerdict{outcome: redFirstRed, red: []dotnetimpact.ChangedTest{scales}},
+		},
+		{
 			name: "ATestTheReportNamesByItsMethodIsRed", exitCode: 1, captured: report("  AddsTwo:", "    Expected: 2"),
 			want: dotnetVerdict{outcome: redFirstRed, red: []dotnetimpact.ChangedTest{addsTwo}},
 		},
@@ -118,8 +138,18 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 		},
 		{
 			name: "AFailedSharedBuildJudgedNoneAsNoTestRan", exitCode: 1,
-			captured: "restore failed\n" + gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 0, ExitCode: 1}, "/l/build.log") + "\n",
+			captured: recordedLine(t, "analyzer-error.txt", "error xUnit1013") + "\n" + gateslot.BuildSummaryLine(gateslot.RunRecord{Tier: 0, ExitCode: 1}, "/l/build.log") + "\n",
 			want:     dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
+		},
+		{
+			name: "ARunWhoseCommandLineDotnetRefusedIsUnread", exitCode: 1,
+			captured: dotnetTestRecording(t, "property-refused.txt") + tierSummary(0, 1),
+			want:     dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true, unread: true},
+		},
+		{
+			name: "ARunThatSaysOnlyThatItsTestRunFailedIsUnread", exitCode: 1,
+			captured: recordedLine(t, "property-failed.txt", "error run failed:") + "\n" + tierSummary(0, 1),
+			want:     dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true, unread: true},
 		},
 		{
 			name: "ARefusedRunIsNoRunWithoutTests", exitCode: 1,
@@ -243,6 +273,10 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 	otherChanged := []string{"Other.Tests/OtherTests.cs"}
 	bothRuns := append(slices.Clone(addsTwoRun), tierRunWant{"Other.Tests/Other.Tests.csproj", []string{"FullyQualifiedName~Other.Tests.OtherTests.Mul"}})
 	bothReport := gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  AddsTwo:\n  Mul:\n"
+	// neverBuilt is the output of a tier run that failed since no build reached the project.
+	neverBuilt := func(project string) string {
+		return "gate test: tier0 ran no test of " + project + ": dotnet test exited 0, but the project was never built, since its directory holds no obj/project.assets.json\n" + tierSummary(0, 1)
+	}
 	rows := []struct {
 		name string
 		// command is tier0's command.
@@ -404,8 +438,53 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit: 1, wantContains: []string{"judged none of"},
 		},
 		{
-			name: "ARunThatFailedBeforeAnyTestRanCannotBeJudged", tierExit: 1, tierOutput: "restore failed\n" + tierSummary(0, 1), wantRuns: addsTwoRun,
-			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"before any test ran", "a red-first gate passes this exit"},
+			name: "ARunThatFailedBeforeAnyTestRanCannotBeJudged", tierExit: 1, wantRuns: addsTwoRun,
+			tierOutput: recordedLine(t, "vstest-compile-error.txt", "error CS0117") + "\n" + tierSummary(0, 1),
+			wantExit:   gateslot.RedFirstUnjudgedExit, wantContains: []string{"before any test ran", "a red-first gate passes this exit"},
+		},
+		{
+			name: "ARunWhoseCommandLineDotnetRefusedIsAFault", tierExit: 1, wantRuns: addsTwoRun,
+			tierOutput: dotnetTestRecording(t, "property-refused.txt") + tierSummary(0, 1),
+			wantExit:   1, wantContains: []string{"no error line of its output shows", "way forward"},
+		},
+		{
+			name: "ARunThatSaysOnlyThatItsTestRunFailedIsAFault", tierExit: 1, wantRuns: addsTwoRun,
+			tierOutput: recordedLine(t, "property-failed.txt", "error run failed:") + "\n" + tierSummary(0, 1),
+			wantExit:   1, wantContains: []string{"no error line of its output shows", "way forward"},
+		},
+		{
+			name: "AProjectOfTheBaseThatWasNeverBuiltIsAFault", tierExit: 1, tierOutput: neverBuilt("Calc.Tests/Calc.Tests.csproj"), wantRuns: addsTwoRun,
+			wantExit: 1, wantContains: []string{"no error line of its output shows", "way forward"},
+		},
+		{
+			name: "ATestProjectTheDiffAddsThatNoBuildOfTheBaseReachedCannotBeJudged", tierExit: 0, tierOutput: tierSummary(1, 0),
+			// A test file the base lacks adds every test it holds.
+			wantRuns: append(slices.Clone(addsTwoRun), tierRunWant{"Other.Tests/Other.Tests.csproj", []string{
+				"FullyQualifiedName~Other.Tests.OtherTests.Kept", "FullyQualifiedName~Other.Tests.OtherTests.Mul",
+			}}),
+			extraFiles: otherFiles, extraChanged: []string{"Other.Tests/Other.Tests.csproj", "Other.Tests/OtherTests.cs"},
+			ends:     map[int]fakeTierEnd{1: {1, neverBuilt("Other.Tests/Other.Tests.csproj")}},
+			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"no build of the base reached Other.Tests/Other.Tests.csproj"},
+		},
+		{
+			name: "AnAddedTestProjectThatPassedWithNoSummaryCannotBeJudged", tierExit: 0, tierOutput: tierSummary(1, 0),
+			wantRuns: append(slices.Clone(addsTwoRun), tierRunWant{"Other.Tests/Other.Tests.csproj", []string{
+				"FullyQualifiedName~Other.Tests.OtherTests.Kept", "FullyQualifiedName~Other.Tests.OtherTests.Mul",
+			}}),
+			extraFiles: otherFiles, extraChanged: []string{"Other.Tests/Other.Tests.csproj", "Other.Tests/OtherTests.cs"},
+			ends:     map[int]fakeTierEnd{1: {0, unreadPass + tierSummary(0, 0)}},
+			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"no build of the base reached Other.Tests/Other.Tests.csproj"},
+		},
+		{
+			name: "AnAddedTestProjectThatWasRestoredAndPassedWithNoSummaryIsAFault", tierExit: 0, tierOutput: tierSummary(1, 0),
+			wantRuns: append(slices.Clone(addsTwoRun), tierRunWant{"Other.Tests/Other.Tests.csproj", []string{
+				"FullyQualifiedName~Other.Tests.OtherTests.Kept", "FullyQualifiedName~Other.Tests.OtherTests.Mul",
+			}}),
+			extraFiles: otherFiles, extraChanged: []string{"Other.Tests/Other.Tests.csproj", "Other.Tests/OtherTests.cs"},
+			// The export stands for the restore, which leaves this file in the checkout.
+			extraBase: map[string]string{"Other.Tests/obj/project.assets.json": "{}\n"},
+			ends:      map[int]fakeTierEnd{1: {0, unreadPass + tierSummary(0, 0)}},
+			wantExit:  1, wantContains: []string{"its output held no test summary"},
 		},
 		{
 			name: "ARefusedRunExitsOne", tierExit: 1, wantRuns: addsTwoRun,
@@ -420,6 +499,14 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			name: "AFilterThatSelectedNoTestCannotBeJudged", tierExit: 0, tierOutput: tierSummary(0, 0), wantRuns: addsTwoRun,
 			wantExit:     gateslot.RedFirstUnjudgedExit,
 			wantContains: []string{"selected no test", "FullyQualifiedName~Calc.Tests.CalcTests.AddsTwo", "a red-first gate passes this exit"},
+		},
+		{
+			name: "ARunThatPassedWithNoSummaryToReadIsAFault", tierExit: 0, tierOutput: unreadPass + tierSummary(0, 0), wantRuns: addsTwoRun,
+			wantExit: 1, wantContains: []string{"the run of Calc.Tests/Calc.Tests.csproj exited 0, but its output held no test summary", "way forward"},
+		},
+		{
+			name: "ARunThatFailedWithNothingToReadIsAFault", tierExit: 1, tierOutput: tierSummary(0, 1) + unreadReport, wantRuns: addsTwoRun,
+			wantExit: 1, wantContains: []string{"no error line of its output shows", "way forward"},
 		},
 		{
 			name: "ADiffThatChangesNoTestMethodExitsWithTheNoTestCode", headTests: dotnetBaseTests,

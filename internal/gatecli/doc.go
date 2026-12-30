@@ -142,7 +142,7 @@
 // `lym gate card-verify` drops them for its line too.
 // A value of the `env` config module then replaces an inherited value, save for the account as said below.
 // `proc.BuildServerOffEnv` replaces an env module value, and the tier's `env` replaces an env module value.
-// The switch that turns off the .NET SDK's workload update check replaces one too.
+// The switches that turn off the .NET SDK's workload update check and make its output English replace one too.
 // A call lym starts itself in a hub's worktree runs its tiers on the provider account of the worktree's sessions.
 // The builds before the tier runs take the same account.
 // Without one they run on the account their next launch would take.
@@ -607,7 +607,8 @@
 // Under a run each failure follows: a failed test as its package and test path, a package that failed outside any test,
 // and a lint finding as its `file:line`, each with the lines it printed.
 // A run that read no test and printed no line the report reads lists its log's distinct error lines instead.
-// So does a `vstest` run whose last invocation read none, with that invocation's error lines.
+// A `vstest` run that read no failed test lists its build errors and the error lines of its last invocation.
+// One that read some lists the build errors after them, and the last invocation's error lines when that ran no test.
 // Only the last few are listed when there are many.
 // After its failures a run of a `go-json` tier names what they kept from running:
 // each package with a failed test whose test binary ended early, as on a panic,

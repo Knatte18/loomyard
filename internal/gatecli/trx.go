@@ -33,7 +33,7 @@ func vstestResultsArgs(dir string) []string {
 // writingTRX returns tier set to write TRX results files, whether or not it is declared to.
 // A command with no `{args}` takes the words that ask for them right after its targets.
 // A tier whose counter reads no such file is returned as it is.
-// So is one whose command sets a results directory or a TRX logger of its own.
+// So is one whose command sets a results directory, a TRX logger or a TRX report of its own.
 func writingTRX(tier gateslot.Tier) gateslot.Tier {
 	if tier.Counter != langtable.CounterVSTest.String() || vstestOwnedResultsWord(strings.Fields(tier.Command)) != "" {
 		return tier

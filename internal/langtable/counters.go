@@ -18,7 +18,7 @@ type CounterKind int
 const (
 	// CounterGoJSON reads the test events `go test -json` prints.
 	CounterGoJSON CounterKind = iota
-	// CounterVSTest reads VSTest's console summaries, or the TRX results files its tier asks for.
+	// CounterVSTest reads the console summaries `dotnet test` prints, or the TRX results files its tier asks for.
 	CounterVSTest
 	// CounterPytest reads the JUnit XML file pytest writes.
 	CounterPytest
@@ -42,7 +42,7 @@ type ResultsFormat int
 const (
 	// ResultsNone asks for no results file, so the counts come from the command's output.
 	ResultsNone ResultsFormat = iota
-	// ResultsTRX asks for VSTest's TRX results files, written into a directory the gate names.
+	// ResultsTRX asks for the TRX results files of `dotnet test`, written into a directory the gate names.
 	ResultsTRX
 	// ResultsJUnit asks for one JUnit XML file, at a path the gate names.
 	ResultsJUnit

@@ -62,6 +62,8 @@ type tierResult struct {
 	failures []runFailure
 	causes   []string
 	unparsed []string
+	// buildErrors are the error lines the failures do not explain, listed after them.
+	buildErrors []string
 	// unrun are the failure report's lines naming the tests the failure kept from running.
 	unrun []string
 	// notes are lines the failure report prints that state no cause of the failure.
@@ -369,7 +371,7 @@ type tierEnd struct {
 
 // finishTierRun turns how the commands of run ended into the run's result.
 // counter must already have read their output, and logBuffer holds the run's log so far.
-// It prints and logs the lines of a timeout and of what the guards stopped.
+// It prints and logs the lines of a test filter that was not used, of a timeout and of what the guards stopped.
 // After a timeout or a memory kill it logs the tests that never reported a result and counts them among the causes.
 // After a timeout with no such test known, the last line on what a quiet command still ran takes their place.
 // It fails a passing run in which a package that holds a test of the tier ran none.
@@ -384,6 +386,14 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	counted := counter.result()
 
 	causes := slices.Clone(end.causes)
+	if counted.ignoredFilter {
+		line := ignoredFilterLine(run.number)
+		logBuffer.WriteString(line + "\n")
+		printLine(request.stderr, line)
+		if exit != 0 {
+			causes = append(causes, line)
+		}
+	}
 	if exit != 0 {
 		// A crashed test host fails the run with no failed test, so its results file's message is the only cause.
 		for _, line := range resultsFileLines(run, counter) {
@@ -473,7 +483,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(counted.failures),
 		failures:      counted.failures, causes: causes, unparsed: counted.unparsed, packageTimes: counted.packageTimes,
-		unrun: unrun, toolSkips: counted.toolSkips, outcomes: counted.outcomes,
+		buildErrors: counted.buildErrors, unrun: unrun, toolSkips: counted.toolSkips, outcomes: counted.outcomes,
 	}
 }
 
@@ -740,7 +750,9 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 				end.commands = append(end.commands, command)
 			}
 			if stepRefusal == "" && stepExit == 0 && ctx.Err() == nil && !stepStops.Stopped() {
-				line, fails := judgeEmptyPass(run, invocation, dir, request.root, counter.Counts().discovered-discoveredBefore)
+				discovered := counter.Counts().discovered - discoveredBefore
+				noSummary := discovered == 0 && counter.result().noSummary
+				line, fails := judgeEmptyPass(run, invocation, dir, request.root, discovered, noSummary)
 				if line != "" {
 					notice(line)
 				}
@@ -778,7 +790,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 // It returns the rendered command, empty when it could not be rendered, its exit code, what the guards stopped,
 // and a refusal when the command could not be run at all.
 func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invocation, dir, root string, counter counter, guards gaterun.Guards) (command string, exit int, stops gaterun.Stops, refusal string) {
-	results, args := startInvocationResults(run, counter, inv.share)
+	results, args := startInvocationResults(run, counter, inv.share, dir)
 	resultsFile, err := quoteAll([]string{results.path})
 	if err == nil {
 		command, err = renderTierCommand(step.number, step.tier, step.targets, step.testTargets, inv.terms, gateShellText{resultsFile: resultsFile[0]}, args)

@@ -243,14 +243,14 @@ func vitestOwnedResultsWord(args []string) string {
 	return ""
 }
 
-// vstestOwnedResultsWord returns the first word of args that names the results directory or a trx logger.
-// A call's own copy of either could move the file out of the gate's directory.
+// vstestOwnedResultsWord returns the first word of args that names the results directory, a trx logger or a trx report.
+// A call's own copy of one could move the file out of the gate's directory.
 // A logger word keeps its value, as `--logger trx;LogFileName=a.trx`.
 func vstestOwnedResultsWord(args []string) string {
 	for i, arg := range args {
 		name, value, joined := splitOptionWord(arg)
 		switch name {
-		case "--results-directory":
+		case "--results-directory", "--report-trx", "--report-trx-filename":
 			return arg
 		case "--logger", "-l":
 			word := arg

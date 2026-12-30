@@ -23,13 +23,17 @@
 // A leftover `.only` fails a vitest run.
 // A skip whose reason in a JUnit or TRX file names a missing program or host capability counts as one in Go does.
 // Bound: vitest writes no skip reason into its file, so such a skip of its tests goes unseen.
+// A `vstest` tier reads the summaries of VSTest and of Microsoft.Testing.Platform, in English,
+// so every command of a gate call gets `DOTNET_CLI_UI_LANGUAGE=en`.
 // With `results: trx`, they come from the TRX files the gate asks for, and replace the console counts.
+// Where the nearest `global.json` names the testing platform as the runner, the gate asks for them with `--report-trx`.
 // An invocation that wrote no readable TRX file keeps the console counts.
 // A run-level error message in those files, such as a test host crash, is listed among the causes.
 // A tier with `results: junit` and more than one invocation stays on this machine.
 // The gate sets some options itself, so a call whose own words set one of them is refused.
 // Those are `--junit-xml`, `--junitxml`, `--outputFile` (also `--outputFile.<reporter>`),
-// `--profile`, `-P` and `--tool-config-file`; for TRX, the results-directory word and a `trx` logger.
+// `--profile`, `-P` and `--tool-config-file`.
+// For TRX, they are the results-directory word, a `trx` logger, `--report-trx` and `--report-trx-filename`.
 //
 // A tier command on this machine that prints nothing for two minutes gets a stderr line naming what it still runs,
 // and another each time the silence has doubled.
@@ -54,8 +58,10 @@
 // The prebuild of a `--copies` run is in neither figure; a run without copies counts it in `wall`.
 // A passing `vstest` invocation that reports no test prints a line to stderr and the log.
 // It fails the run when its project was never restored, since `dotnet test --no-build` then exits 0 without a test.
-// A run on the farm gets neither the line nor the failure.
 // A passing `vitest` or `pytest` invocation of a narrowed share that reports no test prints a line too.
+// A run on the farm of one invocation gets the same lines, but not the failure.
+// A `vstest` run whose output warns that its test filter was not used prints a line saying so, on the farm too.
+// The line is among the causes of a failed run.
 //
 // The verb writes the run record and log under the board's gate directory inside a hub,
 // so they outlive the worktree; elsewhere it writes them under the worktree's `.lym` gate directory.

@@ -1,0 +1,6 @@
+MSBUILD : error MSB1001: Unknown switch.
+    Full command line: '/usr/lib/dotnet/sdk/10.0.116/MSBuild.dll -maxcpucount --verbosity:m -tlp:default=auto --property:VSTestNoBuild=true --property:NuGetInteractive=false --property:VSTestArtifactsProcessingMode=collect --property:VSTestSessionCorrelationId=1929688_3beb8991-17b0-4b93-bc5b-0c29b4fbf9dd --target:VSTest -nodereuse:false -nologo P.csproj --ignore-exit-code 8 -tlp:DISABLENODEDISPLAY'
+  Switches appended by response files:
+Switch: --ignore-exit-code
+
+For switch syntax, type "MSBuild -help"

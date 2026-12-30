@@ -1,0 +1,9 @@
+Running tests from /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/bin/Debug/net10.0/P.dll (net10.0|x64)
+/tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesmstest-global1466279699/002/bin/Debug/net10.0/P.dll (net10.0|x64) passed (176ms)
+
+Test run summary: Zero tests ran
+  total: 0
+  failed: 0
+  succeeded: 0
+  skipped: 0
+  duration: 341ms

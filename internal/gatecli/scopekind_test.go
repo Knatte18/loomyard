@@ -1,7 +1,7 @@
 // scopekind_test.go covers the gate's kind registries and a language row the gate learns from a table it is handed.
 // It covers hubs that hold a tier of every shipped row, with each row in turn as the language of tier0.
 // That covers planning, scope derivation and farm runs.
-// It also covers the words the vitest and nextest counter kinds open an invocation's {args} with.
+// It also covers the words the vitest, vstest and nextest counter kinds open an invocation's {args} with.
 
 package gatecli
 
@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -262,19 +264,41 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const file = "/results/gate.xml"
+	vitest := gateslot.Tier{Counter: counterVitest, Results: resultsJUnit}
+	vstest := gateslot.Tier{Counter: counterVSTest, Results: resultsTRX}
+	const platform = `{"test": {"runner": "Microsoft.Testing.Platform"}}`
+	// The word RESULTS stands for the directory of the invocation's TRX files.
+	vstestWords := []string{"--results-directory", "RESULTS", "--logger", "trx;LogFilePrefix=gate", "--blame", "-run", "X"}
 	tests := []struct {
 		name  string
 		tier  gateslot.Tier
 		share bool
-		want  []string
+		// files are the files above and in the run directory `tests`.
+		files map[string]string
+		// trxForced makes the call, not the tier, ask for the TRX files.
+		trxForced bool
+		want      []string
 	}{
 		{
-			"AWholeVitestInvocationAsksForItsJUnitFileBesideTheConsole", gateslot.Tier{Counter: counterVitest, Results: resultsJUnit}, false,
-			[]string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "--allowOnly=false", "-run", "X"},
+			name: "AWholeVitestInvocationAsksForItsJUnitFileBesideTheConsole", tier: vitest,
+			want: []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "--allowOnly=false", "-run", "X"},
 		},
 		{
-			"AVitestShareAlsoPassesWithNoTest", gateslot.Tier{Counter: counterVitest, Results: resultsJUnit}, true,
-			[]string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "--allowOnly=false", "--passWithNoTests", "-run", "X"},
+			name: "AVitestShareAlsoPassesWithNoTest", tier: vitest, share: true,
+			want: []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=" + file, "--allowOnly=false", "--passWithNoTests", "-run", "X"},
+		},
+		{name: "AVSTestInvocationAsksForItsTRXFiles", tier: vstest, want: vstestWords},
+		{
+			name: "ATestingPlatformInvocationAsksForThemInThatRunnersWords", tier: vstest, files: map[string]string{"global.json": platform},
+			want: []string{"--report-trx", "--results-directory", "RESULTS", "-run", "X"},
+		},
+		{
+			name: "TheNearestGlobalJSONNamesTheRunner", tier: vstest, files: map[string]string{"global.json": platform, "tests/global.json": "{}"},
+			want: vstestWords,
+		},
+		{
+			name: "ATestingPlatformTierThatDeclaresNoTRXFilesGetsNoWords", tier: vstest, files: map[string]string{"global.json": platform}, trxForced: true,
+			want: []string{"-run", "X"},
 		},
 	}
 	for _, tt := range tests {
@@ -284,11 +308,17 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 			if err != nil {
 				t.Fatalf("newCounter(%q) error = %v; want nil", tt.tier.Counter, err)
 			}
-			run := tierRun{tier: tt.tier, args: []string{"-run", "X"}, junitFile: file}
-			results, got := startInvocationResults(run, counter, tt.share)
+			root, trxDir := t.TempDir(), t.TempDir()
+			plankit.WriteTree(t, root, tt.files)
+			run := tierRun{tier: tt.tier, args: []string{"-run", "X"}, junitFile: file, trxDir: trxDir, trxForced: tt.trxForced}
+			results, got := startInvocationResults(run, counter, tt.share, filepath.Join(root, "tests"))
 			results.discard()
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("startInvocationResults(%s, share %t) args = %q; want %q", tt.tier.Counter, tt.share, got, tt.want)
+			want := slices.Clone(tt.want)
+			for i, word := range want {
+				want[i] = strings.Replace(word, "RESULTS", filepath.Join(trxDir, "tier0-0"), 1)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("startInvocationResults(%s, share %t) args = %q; want %q", tt.tier.Counter, tt.share, got, want)
 			}
 		})
 	}
@@ -303,7 +333,7 @@ func TestStartInvocationResults_OpensTheArgsWithTheKindsWords(t *testing.T) {
 		dir := t.TempDir()
 		junit := filepath.Join(dir, "gate.xml")
 		run := tierRun{tier: tier, args: []string{"-E", "test(x)"}, junitFile: junit}
-		results, got := startInvocationResults(run, counter, false)
+		results, got := startInvocationResults(run, counter, false, dir)
 		results.discard()
 		config := filepath.Join(dir, "nextest-tool.toml")
 		if want := []string{"--tool-config-file=lym:" + config, "--profile=lym-gate", "-E", "test(x)"}; !reflect.DeepEqual(got, want) {

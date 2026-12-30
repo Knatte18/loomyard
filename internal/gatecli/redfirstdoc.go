@@ -75,6 +75,7 @@
 // the runner puts the arguments between the two names.
 // Each `vstest` tier writes TRX files for the run, whether or not it sets `results: trx`.
 // The words that ask for them follow `{targets}` when the command holds no `{args}`.
+// A tier on the testing platform of a `global.json` writes them only when it sets `results: trx`.
 // A failed test is red when a TRX file names its class and method, whatever name the test displays.
 // NUnit records a case that `TestName` renames by that name in the method's place.
 // So a failed result of the class also counts when it names no test method there.
@@ -156,6 +157,11 @@
 //     or when no test that failed in a checkout of the base passes there with every change in place.
 //     A red-first gate passes that exit.
 //   - 1 for a refusal, a failed build the checkout needs, or a run judging none of its tests, such as a timeout or a crash.
+//     So it is for a C# test run that passed with no test summary the gate can read,
+//     or failed with no test run and nothing to explain it:
+//     no restore or build error with its code, no crash, no lost prebuilt binary and no refused config.
+//     A test project the diff adds that was never built in the checkout is unjudged instead.
+//     So is one that passed with no summary and has no restore output beside it, as when that output is moved.
 //   - 128 plus the signal number after a terminating signal.
 //
 // The green exit's way forward names a second path, for a change that fixes no bug.

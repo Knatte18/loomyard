@@ -44,7 +44,11 @@ type invocationResults struct {
 // The args then also take the kind's share words before their own.
 // A counter kind that prepares files for its results does so once the results path is known.
 // A failure to make or prepare the results is only logged, and the invocation then runs with no results words.
-func startInvocationResults(run tierRun, counter counter, share bool) (invocationResults, []string) {
+// dir is the invocation's absolute run directory.
+// Where it makes `dotnet test` run on the testing platform, a TRX format takes that runner's own words.
+// Such a run writes no TRX files when only the call asked for them:
+// the runner refuses the words in a project without its report extension.
+func startInvocationResults(run tierRun, counter counter, share bool, dir string) (invocationResults, []string) {
 	results := invocationResults{tier: tierName(run.number), kind: counterKindOf(run.tier), format: run.tier.ResultsFormat()}
 	if results.kind.startInvocation != nil {
 		results.kind.startInvocation(counter)
@@ -53,8 +57,15 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 	if share && len(results.kind.shareWords) > 0 {
 		args = slices.Concat(results.kind.shareWords, run.args)
 	}
+	resultsWords := results.kind.resultsWords
 	switch results.format {
 	case langtable.ResultsTRX:
+		if usesTestingPlatform(dir) {
+			if run.trxForced {
+				return results, args
+			}
+			resultsWords = platformResultsArgs
+		}
 		var err error
 		if run.trxDir != "" {
 			results.path, err = makeNumberedDir(run.trxDir, results.tier)
@@ -86,10 +97,10 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 			return results, args
 		}
 	}
-	if results.kind.resultsWords == nil {
+	if resultsWords == nil {
 		return results, args
 	}
-	return results, slices.Concat(results.kind.resultsWords(results.path), args)
+	return results, slices.Concat(resultsWords(results.path), args)
 }
 
 // makeNumberedDir makes a new directory under parent, whose name is prefix and the first free number, and returns it.

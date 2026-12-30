@@ -1,0 +1,8 @@
+Test run for /tmp/lym-1000/rvpwt/TestDotnetTestOutputContractfixturesvstest1223231529/001/P/bin/Debug/net10.0/P.dll (.NETCoreApp,Version=v10.0)
+VSTest version 18.0.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+  Skipped Later [1 ms]
+
+Skipped! - Failed:     0, Passed:     0, Skipped:     1, Total:     1, Duration: 1 ms - P.dll (net10.0)

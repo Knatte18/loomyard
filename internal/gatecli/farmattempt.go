@@ -670,6 +670,14 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 				return holdsTestFile(run.tier, request.root, resolveRunDir(request.root, run.invocations[0].dir))
 			})
 		}
+		// The counts of several invocations cannot be told apart, since the farm sends their output as one.
+		if exit == 0 && !result.TimedOut && !stops.Stopped() && len(run.invocations) == 1 {
+			dir := resolveRunDir(request.root, run.invocations[0].dir)
+			if line := emptyPassNotice(run, run.invocations[0], dir, counter.Counts().discovered, counter.result().noSummary); line != "" {
+				logBuffer.WriteString(line + "\n")
+				printLine(request.stderr, line)
+			}
+		}
 		var left []invocation
 		if !result.AllRan {
 			// The farm does not say which command failed, so only the first is known to have run.
