@@ -6,7 +6,8 @@ commit: b343282e9
 by: reed-typing-lag, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the fix is left: reed's tmux server gets no systemd scope of its own with a raised CPU weight,
+  the agent panes' scopes keep the default weight, and the fix's trial was never made.
 ```
 
 Typing into a Claude Code session through `lym reed attach` lags visibly on Neve and on OSL-1046,
@@ -51,10 +52,9 @@ Nothing here measured that fix; its trial is part of it.
 
 ## The measurement
 
-The study test is [typinglag_linux_test.go](typinglag_linux_test.go), `TestTypingLag`,
-with the pane programs in [typist_test.go](typist_test.go).
-No whole-tree gate runs it.
-It runs only by hand, one call per repeat:
+The study test was `TestTypingLag` in `typinglag_linux_test.go`, with the pane programs in `typist_test.go`.
+Commit `8a7145341` last held both, under `docs/research/reed/typing-lag/`.
+It was run by hand, one call per repeat:
 
 ```sh
 lym gate test --tier 2 --host local ./docs/research/reed/typing-lag -- -run '^TestTypingLag$' -v

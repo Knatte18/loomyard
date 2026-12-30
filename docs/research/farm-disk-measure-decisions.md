@@ -6,15 +6,13 @@ commit: c7440cbd8
 by: farm-disk-measure-decisions, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the three tests with fixed limits and the watchdog that missed a busy binary on a full CPU are repaired (step 2),
-  but four whole gates at once were not measured again;
-  the race in `TestPIDsWithEnv_FindsTheProcessCarryingTheEntry` had the likely cause named here, now proven,
-  and is fixed in `PIDsWithEnv` itself (step 3, `pids-with-env-test-exec-race`);
-  the farm server's log now holds its info lines, a run's fall back to disk among them (step 4); step 1 is not acted on.
+  open; step 1 is left: nothing limits Septim to three whole gates at once,
+  and a run cannot be marked as a whole gate for such a limit.
+  Steps 2 to 4 are done, but four whole gates at once were not measured again after step 2.
 ```
 
 **Moving a run's temporary files to RAM removed the wait for the disk. Three whole gates at once now work, and four do not.**
-A lone gate writes about 150 MB to the disk, against 6,900 MB in [the first study](farm-disk-measure.md),
+A lone gate writes about 150 MB to the disk, against 6,900 MB in the first study,
 and programs waited for the disk for at most about a second in any round, against 11 to 168 s.
 What stops four gates is the CPU: six of eight failed, each on a test with a fixed limit of 30 or 60 s.
 

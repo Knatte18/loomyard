@@ -22,8 +22,7 @@ Each run had its own empty directory under `/tmp`.
 No lym process and no hub process was restricted, and no lym production code changed.
 The report is a snapshot of those runs.
 Commit `81f3798b9` last held this study's programs and raw output, under `docs/research/platform/landlock-trials/`.
-D-numbers name the decisions of the closed area's design,
-as in [landlock-abi9-kernel-2026-11-30.md](landlock-abi9-kernel-2026-11-30.md).
+D-numbers name the decisions of the closed area's design.
 
 ## Answer in brief
 

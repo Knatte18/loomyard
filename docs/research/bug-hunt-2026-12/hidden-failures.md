@@ -6,12 +6,11 @@ commit: fb6988314
 by: weak-hidden-failures, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; of the fifteen filed weaknesses,
-  `accept-drops-findings` fixed `accept-drops-findings`, `prose-only-finding-dropped` and `lens-without-report-unseen`,
-  `farm-run-sends-secret-file` fixed `csharp-red-first-refusal-ok` and `junit-reader-takes-any-xml`,
-  and `csharp-test-attributes-unseen` and `plan-parser-drops-card-text` are fixed;
-  the other eight are not yet acted on;
-  of the unfiled ones, the `DirtyPaths` case is fixed by `remove-misses-hidden-untracked`.
+  open; the fifteen filed weaknesses are fixed, and these unfiled ones stand:
+  a test binary killed on the base counts as the changed test failing; an unreadable TRX file is left out of the verdict;
+  an approval on a pull request counts from any account; the cost report drops the findings of the timing it builds on;
+  a run whose record does not decode is reported as abandoned; an unreadable stencil is listed as `absent`;
+  and a pair with no origin is removed with nothing archived.
 ```
 
 This is a hunt for one kind of weakness: something went wrong or was never done,

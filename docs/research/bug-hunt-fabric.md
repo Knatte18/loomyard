@@ -6,10 +6,13 @@ commit: 61479d0b2
 by: bug-hunt-fabric, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; every filed fault is fixed,
-  except that in `board-write-error-after-save` a file write failing after the save still returns an error;
-  of the unfiled faults, the prime half of the hub-wide write's rollback is gone with the fold of the prime's config
-  (`cuts-old-dobby-records`).
+  open; the filed faults are fixed, except that a raddle store write failing after the board is saved still returns an error.
+  Of the unfiled ones these stand, among others:
+  `internal/runpusher` deletes a landing by run slug alone and rewrites tips from a snapshot taken before the lock;
+  `internal/fabricengine` takes the owed flags before a step that may fail, removes a failure record without its lock,
+  waits for the records write lock with no timeout, and drops a live pair whose branch does not read;
+  `internal/boardengine` commits stale views when the board config does not load and reuses the id of a removed highest entry;
+  and `internal/gitexec` lets variables such as `GIT_INDEX_FILE` reach git.
 ```
 
 A read-only hunt for faults no test caught in the fabric and records layer.

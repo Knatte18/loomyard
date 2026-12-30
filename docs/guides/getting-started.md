@@ -42,7 +42,6 @@ It shows the commands for what it knows how to install,
 and after you answer `y` it runs them, asking for `sudo`'s password for the apt packages.
 `--language <row>` adds a language's programs before the first clone of a hub in it.
 
-That is the two-repository hub.
 The first clone of a two-repository hub expects a records repository that is empty or already holds LoomYard's records.
 It refuses one that holds anything else, such as a README, to catch swapped URLs.
 When the order is right, add `--force-bootstrap`.
@@ -63,7 +62,7 @@ It refuses a dirty tree, and a `HEAD` that is not on `origin/main`.
 `./deploy-dev` builds the working tree into `.dev-bin` instead, to try a change without touching production.
 Try it in a hub that `creel.sandbox_hubs` of this hub lists, or in a harden sandbox of the worktree it was built in:
 in any other hub, this one included, a dev build starts no beam and brings no config, stencils or specs up to date.
-`lym fabric clone --help` describes `--shortname`, `--subpath` for a monorepo, `--reset` and `--single-repo`.
+For a monorepo, `lym fabric clone` takes `--subpath`.
 
 ### Hazards of one repository
 
@@ -124,6 +123,7 @@ lym board set-status '{"slug":"fix-login","status":null}'   # clear the draft st
 
 `brief` is the entry's one-line summary;
 the body that says in full what is wanted goes in with `--body-file`.
-Run `lym --help` for the full command list; every command takes `--help` and `--json`.
+Run `lym --help` for the full command list;
+every command takes `--help`, and `--json` to print that help as JSON without running the command.
 Commands print a JSON envelope, `{"ok":true, ...}` or `{"ok":false,"error":"..."}`.
 On a terminal, an operator command shows it as a short summary instead, and `--envelope` keeps the JSON.

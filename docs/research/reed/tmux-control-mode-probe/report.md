@@ -6,7 +6,8 @@ commit: a76e88ffd
 by: tmux-control-mode-probe, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the control-mode client was advised against, and the two cheaper cuts are neither made nor turned down:
+  the orch watcher still polls every 2 s, and reed still reads the bindings stamp with a tmux call of its own.
 ```
 
 lym drives tmux with one short-lived `tmux` client process per command,

@@ -394,12 +394,7 @@ func docsLinkScan(t *testing.T, base string, roots []string, allow []scankit.Ent
 // docsLinkAllowlist holds the broken links the scan admits, such as a kept record's link to a deleted page.
 // Each entry states its reason and is keyed by file and target, never by line number.
 // An entry that matches no break is reported as deletable.
-var docsLinkAllowlist = []scankit.Entry{
-	{
-		Key: docsLinkKey("docs/benchmarks/cold-restore-bytes.md", "../tenter-network.md"),
-		Why: "the benchmark record keeps its text as measured, and the page it links to stays readable at the tag before-tenting-removal",
-	},
-}
+var docsLinkAllowlist = []scankit.Entry{}
 
 // TestEnforcement_MarkdownLinks is the permanent guard behind the Markdown Link Integrity invariant:
 // every inline markdown link in a .md file under docs/, other than an http, https or mailto one, must resolve,

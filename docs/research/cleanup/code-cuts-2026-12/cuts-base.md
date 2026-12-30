@@ -6,20 +6,10 @@ commit: 30636220d
 by: cuts-base, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; finding 2, one abort check for all commands, is made (`cuts-abort-guard`),
-  finding 4, one atomic file write, is made (`cuts-one-atomic-write`),
-  findings 5 to 9, on config keys, the config registry, `lymdirs` and `logger`, are made (`cuts-config-loading`),
-  and so is the one pattern for a redirect into a source file among the small ones,
-  finding 10, one reader of `/proc/<pid>/stat`, is made (`cuts-reed-dead-code`),
-  finding 11, one prompt renderer, is made (`cuts-launch-wiring`),
-  finding 13, the unused settings of the shuttle and shed fakes, is made (`cuts-session-leftovers`),
-  findings 14, 16 and 17, the shared test helpers and the `cmd/lym` guards, are made (`cuts-test-repeats`),
-  finding 12 falls away, since `hubforge` keeps its own git setup,
-  findings 1 and 3, the config migrations every hub has run and the refusals of retired batcher keys,
-  are made (`cuts-old-config-rewrites`), but for `CarryBeamTaskSettings`, which went before them (`cuts-old-dobby-records`),
-  of the operator's list, `lym config menu`, `lym config --set` without a hub (and with it `SetValues`)
-  and the `cost` grouping with the `cautious` profile are removed (`cuts-config-and-reed-options`),
-  and the other findings stand as written.
+  open; two weaknesses in `cmd/lym/destructiveguard_test.go` are left:
+  it bans the raw reset only as `code.ResetHard(` and `records.ResetHard(`, so a call through another variable passes,
+  and it still bans `UpdateRemoteBranchLeasedUnderHeldLocks`, which is gone.
+  The rest is made or turned down.
 ```
 
 This study looked for code that can go from the shared base packages, the test kits and `cmd/lym`

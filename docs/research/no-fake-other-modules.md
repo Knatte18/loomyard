@@ -4,36 +4,15 @@
 date: 2026-11-26
 commit: 248543129
 by: unknown
-status: acted-on
+status: open
 outcome: >-
-  the rule became a PATTERN (`6cd2546f7`)
-  and the sweep began with tmux and GitHub stand-ins (`c17e0a5f8`, `9cf62a05e`);
-  the GitHub issue reads gained a test against real GitHub beside their hand-written servers;
-  the webster engine's git and code-index fakes went, bar the standing fakes;
-  the webster CLI's failing-git fake and hand-built hub and state fixtures went, bar the standing fakes;
-  kits such as `shedfake` and `shuttlefake` are still open;
-  the test cut of `internal/dobbyengine`, `internal/battencli` and `internal/battenshed`
-  removed the fakes its deleted tests used,
-  while their kept `tier0` flows still use standing fakes, so the sweep of these packages is not finished;
-  the test cut of `internal/pairteardown` removed `recordingRemover` and `closeRecordingAPI`,
-  while its kept `tier0` tables still use standing fakes;
-  the `tier0` test cut of `internal/fabriccli`
-  removed the hand-built removal results of its remove-fields test and the marshalled hibernate request,
-  while `anchorFake` and the fake seams of `TestRemover` still stand;
-  the `tier1` test cut of `internal/fabriccli`
-  removed the hand-written webster state and the hand-written board and tapestry config seeds;
-  the test cut of `internal/landingshed`'s Finalize tests removed `orderedResolver`
-  and gave the hub flow a real gate command,
-  while the scripted resolvers and parent pair of its kept `tier0` tests still stand;
-  the test cut of that package's gate, queue and lock tests
-  removed the hand-built run histories of its batch wait tests,
-  while the fake verify tree and fixer seats of its kept `tier0` tests still stand;
-  the test cut of that package's pull-request, description and config tests
-  removed the hand-built beam commits and the describe stencil fixture,
-  while the fake pull request API of its kept `tier0` tests still stands;
-  `internal/reedcli`'s down test holds a real watchdog lock on a fake clock,
-  so its lock-probe and sleep seams are gone (`cuts-process-and-locks`),
-  while its strand fake still stands.
+  open; the rule became a PATTERN (`6cd2546f7`), and these standing fakes are left:
+  the kits `shedfake`, `shuttlefake`, `creelfake`, `prkit`, `indexkit` and `envkit`;
+  `anchorFake` and the seams of `TestRemover` in `internal/fabriccli`;
+  the scripted resolvers and the fake verify tree, fixer seats and pull request API in `internal/landingshed`;
+  and the fakes of the kept `tier0` tests in `internal/dobbyengine`, `internal/battencli`, `internal/battenshed`,
+  `internal/pairteardown` and `internal/reedcli`.
+  The inventory's webster entries have no subject any more.
 ```
 
 Task `no-fake-other-modules`, 2026-11-26, read from the tree at `248543129`.

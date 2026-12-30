@@ -6,12 +6,10 @@ commit: 77d1a460a
 by: full-auto-stretch-look-back, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the timing report now gives halted stops their time and counts their waits,
-  `lym hindsight` answers the study's table of questions but the one on tests not run (`hindsight-verb`),
-  lym tells the operator when a farm's threads change, with the time limits as they were,
-  and the orch gets no mail of the three kinds proposal 4 names, but for a retried fault that lasts 15 minutes;
-  a bug no longer waits on an enhancement, and the board-tidy agent, not the orch, drops the needless waits of proposal 2;
-  proposals 3 and 5 stand.
+  open; proposals 3 and 5 are left:
+  a beam that is landing cannot take its parent's place in the landing queue, so finished runs are held by hand,
+  and the change description's writer is still told to list changed tests as not run although the landing gate runs them.
+  The other proposals are done.
 ```
 
 The stretch ran from 2026-12-27 20:00 to 2026-12-28 09:00, and 104 commits landed on main in it.
@@ -58,8 +56,7 @@ Limits on time, cost and test count are a class that neither earlier count has.
 14 of its 18 stops came while the farm had 8 threads.
 One of those, at 04:17, was a test count, since tests had moved into a new package.
 The stop's text names all three kinds of limit at once, so the other 13 are put down to time by when they came.
-Review escalations were the largest class in [the count of 2026-11-27](stop-classes-2026-11-27.md) and in
-[the later one](../stop-classes-remeasure.md) too.
+Review escalations were the largest class in the count of 2026-11-27 and in the later one too.
 The arbiter now settles most of them.
 
 The orch had 202 turns before, with 603 model calls and 92 minutes of work,

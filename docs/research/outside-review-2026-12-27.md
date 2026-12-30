@@ -6,8 +6,12 @@ commit: 968c8c38b
 by: Claude Opus 5.6
 status: open
 outcome: >-
-  open; F10, F22 and the missed C# extension methods are acted on (`bare-gate-test-tier0-only`),
-  and nothing has yet acted on the rest.
+  open; left are F5, a spending limit that pauses running work; F13, a supported container or VM setup and a warning about rights in the README;
+  F16, public CI and race-detector runs; F17, a statement of which systems are supported;
+  F18, the account registration step in Getting started;
+  F21, state files that are not forced to disk and an unreadable pause record that counts as no pause;
+  and F23, the copyright line of `LICENSE`.
+  F1 to F4, F6 to F12, F19 and F22 are fixed; whether F14, F15 and F20 still hold was not settled.
 ```
 
 Note on this copy: the reviewer's text stands unchanged from section 1 on, also where it is wrong, and no private content had to be taken out.

@@ -6,10 +6,12 @@ commit: 61479d0b2
 by: bug-hunt-runs, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; arbiter-attempt-torn-record and decision-record-inplace-write are fixed,
-  the arbiter records and the decision record now written through an atomic replace;
-  for the decision record that first covered the replace verb alone,
-  and added decisions and rulings followed with `decision-record-torn-write`.
+  open; the twelve filed faults are fixed, and these unfiled ones stand, among others:
+  a failed settle append that is only logged, and a torn line that swallows the next record;
+  records of `internal/shedadapters` and `internal/shedrun` and the park marker written in place;
+  a parent lock granted to any process of the same run; one misnamed file that fails every listing of the landing queue;
+  a child `loom start` with no deadline; a batch of rulings that can fail midway;
+  and a `pause_after` read under one lock and acted on later.
 ```
 
 A read-only hunt for faults that break a run or lose data, in the packages that drive a run.

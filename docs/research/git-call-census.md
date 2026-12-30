@@ -6,15 +6,10 @@ commit: 0bcba8d75
 by: git-call-census, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; `boardengine-git-calls-rest` acted on ranks 1 to 5 and 7:
-  one fetch where one does, commit first in `StageAndCommit`, `ConfigEntries` read in process,
-  equal-end ancestry answered in process, `MERGE_HEAD` read from its file
-  and the auto-gc settings written only where a store lacks them;
-  of rank 9 it built only the in-process answer of `HasUnpushed` and `HasUnpulled` when HEAD is at the upstream,
-  and it replaced the template copy's push with in-process writes;
-  `fixture-pair-add-followup-603b7a` writes the push's tracking ref, its reflog entry and a first push's upstream in process,
-  the `update-ref -m "update by push"` the study left without a proposal;
-  ranks 6, 8, 10, 11 and 12 are still open.
+  open; three savings are unbuilt: keeping the list of commits between two SHAs within a process,
+  keeping the `git --version` check across processes, and asking several `ls-remote` questions in one call.
+  Asking ahead and behind in one call is done only where counts are needed;
+  the other ranks are built.
 ```
 
 `lym gate report`'s `package_costs` shows 2,300 to 9,500 git processes per tier for six packages:
@@ -77,7 +72,7 @@ lym gate test --tier 1 --host local --no-carry ./internal/<package> -- -parallel
 | all six | 38,451 | 16,196 | 22,255 | 11,513 | 4,299 | 22,639 |
 
 The config and remote-URL lookups took a fifth of the git in the earlier study,
-[test-git-call-sources](test-git-call-sources.md).
+`test-git-call-sources`.
 They are gone: no `config --list` or `remote get-url` ran.
 
 ### By subcommand

@@ -6,7 +6,9 @@ commit: 39150dcdd
 by: cost-where-spend-goes, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; two savings were neither tried nor turned down:
+  the Code-Review fixer on Haiku instead of Sonnet (rank 1), and the hub orch on Sonnet.
+  The other ranked changes are done or decided.
 ```
 
 Every Claude Code message on this machine dated 2026-12-02 to 2026-12-08, local time,
@@ -454,4 +456,4 @@ Next after the five: the hub orch on Sonnet, $99, 1.8%, and its idle-gap re-writ
 
 Change 3 is the one with no quality cost.
 Changes 1, 2 and 4 each need a bench of the cheaper model on that role before a default moves,
-as [model-downgrade](../model-downgrade/model-downgrade.md) did for the review rounds.
+as the study `model-downgrade` did for the review rounds.

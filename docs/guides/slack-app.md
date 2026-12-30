@@ -90,8 +90,8 @@ type the command in a channel of the other machine.
 A message is a command only when it starts with `%lym` and holds nothing but the command.
 `%lym away` and `%lym back` say whether you are away from the channel's orch or present at it,
 and `%lym status` shows which, with the machine's app id.
-`%lym approve` and `%lym revoke` pair machines.
-`%lym deploy` [deploys lym](#deploying-from-slack).
+`%lym approve` and `%lym revoke` [pair machines](#pairing-two-machines),
+and `%lym deploy` [deploys lym](#deploying-from-slack).
 The relay answers each in the channel and forwards none to the orch;
 a `%lym away` or `%lym back` sends a notice to each orch whose state it changes,
 the channel's own and those of the beams below it that inherit their away.

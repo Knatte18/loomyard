@@ -1,5 +1,4 @@
 // pane.go reads Codex's TUI from a plain pane capture and holds the key choreography sent into it.
-// The readings come from the pane classifiers in docs/research/codex/codex-spike-2026-10-24/report.md.
 
 package codexengine
 

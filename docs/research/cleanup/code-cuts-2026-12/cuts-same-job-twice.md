@@ -6,20 +6,10 @@ commit: 30636220d
 by: cuts-same-job-twice, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the verified-tree record also compares the gate config, so a changed one brings a new run (`verified-tree-skips-gate-config`);
-  cut 1 is made: the predicate stands in `internal/proc` and serves `parentlock`, `actionengine`
-  and the six readers that asked for the id alone (`pid-records-without-start-time`),
-  and `gatecli`, `slackengine` and `adoptcli` (`cuts-process-and-locks`);
-  a record with no start time is read by its id, except in `gatecli`, where it names no runner;
-  both faults of `early-merge-leaves-ignored-files` are fixed: the early merge removes ignored leftovers,
-  and the PR-Review gate reruns once and names a watchdog quit;
-  cuts 2 and 4, one paced wait and one cancellable sleep, are made in `internal/pacedwait` (`cuts-one-paced-wait`),
-  with the copy of the sleep in `pauserecord` left;
-  cut 3, one decode step for module config, is made (`cuts-config-loading`);
-  cut 5, one atomic file write, is made (`cuts-one-atomic-write`),
-  and so is cut 6, one polling helper in tests (`cuts-test-repeats`);
-  the copy of `HubOfCwd` in `gatecli` is gone (`cuts-gate-scopes`);
-  the other cuts stand as written.
+  open; two small copies are left:
+  the rule that a parent branch requires a pull request is read in both `internal/beamcli` and `internal/landingshed`,
+  and the retry of a start that hits EAGAIN stands in both `internal/gitexec` and `internal/reedengine`.
+  The six cuts are made.
 ```
 
 This study looked across the whole program for mechanisms that exist more than once:

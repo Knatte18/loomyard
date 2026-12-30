@@ -6,9 +6,9 @@ commit: 0ff86b5f2
 by: bench-tier-times-neve-septim, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; finding 1 is acted on by gate-report-slowest-tests,
-  after which lym gate report lists each tier run's tier, host, wall and CPU seconds;
-  findings 2 to 4 are still open.
+  open; what is left is that neither `lym gate report` nor `lym gate status` shows Septim's load for an ordinary farm run:
+  a busy share is measured only when a run is repeated for its time budget.
+  The other findings are done or overtaken by later test cuts.
 ```
 
 How long each gate tier takes over the whole tree, on Neve alone and on Septim's farm,
@@ -48,7 +48,7 @@ The four calls, all on 2026-12-19:
 The figures come from `lym gate report`, the run record of each call, which the report reads,
 the output of the four calls, and `uptime` and `lym gate status` run beside them.
 The tier 2 figures on Neve come from a run record
-and from [neve-gate-parallelism-bench](neve-gate-parallelism-bench.md).
+and from the study `neve-gate-parallelism-bench`.
 
 ## Figures
 

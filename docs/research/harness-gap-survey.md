@@ -6,13 +6,11 @@ commit: 5f8ba2750
 by: harness-gap-survey, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; a Rust row that runs on this machine landed (`lang-rust-row`):
-  the whole scope, the nextest counter, the rustfmt formatter, a preset, a lens set and docs/languages/rust-hub.md;
-  gap 5 was acted on: `lym machine setup` reports what a machine lacks
-  and installs what has a route, through apt or the language table's install commands, after the operator's yes at a terminal;
-  Rust plans now cite code by glyph through quarry v0.8.0's rust alphabet, and a Rust `--card` scope follows them,
-  narrowed to the crates a change reaches;
-  the other ranked gaps and the Rust farm are still open.
+  open; gaps 1, 3 and 4 are left:
+  no cap on money or tokens stops a run,
+  loops are noticed only in repeated edits and not in repeated tool calls or errors,
+  and agents get no language-server diagnostics.
+  The other gaps are closed, and Rust is a language of lym, on the farm too.
 ```
 
 A comparison of lym with five coding-agent harnesses in ten areas:
@@ -201,7 +199,7 @@ Each size counts non-test Go lines; stencil, YAML and doc lines come on top.
 - **Checkpoints and rewind** — every step commits on the task branch, so git already holds each checkpoint.
 - **An OpenTelemetry export** — one operator has no collector to send it to; the cross-hub view of rank 2 answers the same need.
 - **A critic model scoring a finished run** — the Bouncer, Code-Review and Drift rows judge a run against its plan and its baseline.
-- **A diff review view with inline comments** — the operator reviews through the review rows and the PR; what a hub view should show is already open in [gui-contents-research](gui-contents-research.md).
+- **A diff review view with inline comments** — the operator reviews through the review rows and the PR.
 - **Watch-mode comments in source files** — the board is where a request is written, so its record and review survive.
 - **Ten agent CLIs to choose from** — each engine lym adds must reach parity across skills, guards and hooks, and [gemini-antigravity-engine-study-2026-11-17.md](engines/gemini-antigravity-engine-study-2026-11-17.md) already sizes the next one.
 - **One workspace across several repositories** — a hub holds one project repository, and a change across repositories is two tasks with a dependency.

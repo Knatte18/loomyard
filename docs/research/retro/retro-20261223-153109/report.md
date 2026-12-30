@@ -6,11 +6,10 @@ commit: a1be032b1
 by: retro-20261223-153109, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; proposal 1 is acted on (`retro-reads-every-account`), as `retro.sh` now reads every account's transcripts and fails when it finds none;
-  proposal 2 is done: Code-Review no longer reviews the change description's text,
-  and Describe is told the changed tests left unrun (`code-review-skips-description`);
-  proposal 3 is done: `lym loom lint-limits` checks help text length and test counts before a commit;
-  nothing has yet acted on the other three.
+  open; proposals 5 and 6 are left:
+  the change description's writer still reads a large diff whole instead of in pieces,
+  and the rule that a subagent never runs `cd` is neither dropped nor held by a shell guard.
+  Proposals 1 to 4 are done.
 ```
 
 ## The runs and the window

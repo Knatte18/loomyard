@@ -1,6 +1,6 @@
-// bench_test.go holds the hub fixture benchmarks behind the numbers in docs/benchmarks/fixture-copy.md.
+// bench_test.go holds the benchmarks of building the hub fixture and of its bare-copy step.
 // b.TempDir() cleanup accumulates until the benchmark returns, as it does in real tests until each test ends.
-// Run them with: go test -tags integration -bench 'BenchmarkNewHub|BenchmarkCopyBares' -run '^$' ./internal/hubforge
+// Run them with: LYM_TEST_TIER=1 go test -bench 'BenchmarkNewHub|BenchmarkCopyBares' -run '^$' ./internal/hubforge
 
 package hubforge
 

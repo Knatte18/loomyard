@@ -6,7 +6,9 @@ commit: fb6988314
 by: weak-leftovers-of-cuts, darn writer on claude-opus-5-6 with claude-sonnet readers
 status: open
 outcome: >-
-  open; `card-fence-hides-labels` is fixed; the other four filed weaknesses are not yet acted on.
+  open; the five filed weaknesses are fixed.
+  One refusal in `internal/loomcli/resume.go` still says that a watching batten run resumes the run, which it never does,
+  and a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 ```
 
 The cuts left little behind: five weaknesses are filed, and only the first can do real harm.

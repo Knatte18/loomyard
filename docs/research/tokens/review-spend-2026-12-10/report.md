@@ -6,7 +6,7 @@ commit: 1fd1e5753
 by: review-spend-remeasure, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; each check fork writing its own lens-report file instead of the fixer copying it (rank 2) is neither built nor turned down.
 ```
 
 What do the Code-Review rows cost per run after three landings:
@@ -288,7 +288,7 @@ Measured and not worth building:
 - **Cold checkers in place of the fixer's check forks:** the median fork breaks even at a 16k-token start,
   below what a checker must read.
 - **The reviewers on Sonnet:** the 2026-12-02 study's ceiling was $577 a week,
-  but [sonnet-fan-bench](../../sonnet-fan-bench.md) found Sonnet missed the most serious defect on both Code-Review inputs
+  but `sonnet-fan-bench` found Sonnet missed the most serious defect on both Code-Review inputs
   and recommends Opus.
 
 The cost after the cuts per run needs more runs than the two here, on the loomyard hub;

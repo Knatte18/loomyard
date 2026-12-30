@@ -44,7 +44,7 @@ Whichever way, the run is one gate tier 1 run, so it holds one gate slot and the
 The run's wall is the script's start to end, which excludes the gate's build and vet.
 
 - The script splits the tests longest-processing-time first,
-  by the per-test serial times of the [redundancy study of 2026-11-08](../fabric-test-redundancy-2026-11-08/report.md),
+  by the per-test serial times of the redundancy study of 2026-11-08,
   whose table commit `81f3798b9` last held.
   A test with no time there weighs 0.05 s.
   A test that tier 1 skips is shared out like any other and costs nothing.
