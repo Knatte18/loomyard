@@ -23,6 +23,15 @@ func csTree() map[string]string {
 	}
 }
 
+// emptyProjects returns the texts of project files at paths that say nothing.
+func emptyProjects(paths ...string) projectTexts {
+	texts := projectTexts{}
+	for _, project := range paths {
+		texts[project] = []byte("<Project />")
+	}
+	return texts
+}
+
 // circleScope returns the Scope of a change to Circle in the shared tree.
 func circleScope() Scope {
 	return Scope{Projects: []Project{{

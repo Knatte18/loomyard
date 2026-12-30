@@ -186,7 +186,7 @@ func TestProject_TermsUnderFilter(t *testing.T) {
 				sources = append(sources, parseSource(rel, []byte(content)))
 				s.Files[rel] = true
 			}
-			scope := narrow(sources, []string{"Tests/Tests.csproj"}, s)
+			scope := narrow(sources, emptyProjects("Tests/Tests.csproj"), s)
 			if len(scope.Projects) != 1 {
 				t.Fatalf("narrow() = %+v; want one project", scope)
 			}

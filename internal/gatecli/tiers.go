@@ -42,9 +42,9 @@ type invocation struct {
 	// dir is the run directory, relative to the worktree root unless absolute.
 	dir     string
 	targets []string
-	// terms are the class filter terms of a dotnet invocation narrowed to one project; nil for every other one.
+	// terms are the class filter terms of a dotnet invocation; empty for a project that runs whole and for every other one.
 	terms []string
-	// partial marks a dotnet invocation narrowed to one project, which never counts as a whole pass.
+	// partial marks a dotnet invocation that carries terms, which never counts as a whole pass.
 	partial bool
 	// share marks an invocation that runs a narrowed share of the tier on a computed, base or card scope.
 	// Its {args} take the share words of the tier's counter kind.
@@ -449,7 +449,8 @@ func watchSkipArgs(names []string) []string {
 // They run in one invocation each under the same scope kinds, unless one of them is an option.
 // It then runs `./...` in the directory of each nested module.
 // A narrower scope runs the tier once per module in that module's directory, and the empty scope makes none.
-// A dotnet share's module is a selected project, whose invocation carries its class filter terms and is partial.
+// A dotnet share's module is a selected project.
+// Its invocation carries the project's class filter terms and is then partial; a project selected whole has none.
 // A python share's module is the tier's directory with the selected test files as its targets.
 // Each invocation of a narrower scope's modules is marked as a share.
 // A scope that selected no test makes no invocation for a tier with shared_build, and runs any other tier whole.

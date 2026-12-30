@@ -75,6 +75,7 @@ func (r *dataReference) addArguments(arguments string) {
 // It is empty for a method that names none.
 func dataText(decl typeDecl, method testMethod, byName map[string][]classRef) string {
 	var text strings.Builder
+	written := map[string]bool{}
 	for _, reference := range dataReferences(method.Text) {
 		holders := []typeDecl{decl}
 		if len(reference.types) > 0 {
@@ -90,7 +91,7 @@ func dataText(decl typeDecl, method testMethod, byName map[string][]classRef) st
 				text.WriteString(holder.Source)
 			}
 			for _, member := range reference.members {
-				text.WriteString(memberText(holder.Source, member))
+				text.WriteString(memberText(holder.Source, member, written))
 			}
 		}
 	}
@@ -125,21 +126,26 @@ func withBases(decls []typeDecl, byName map[string][]classRef) []typeDecl {
 }
 
 // memberText returns the source text of the members called name that a type declares itself.
+// It holds the members of every conditional branch.
 // source is the type's own source text, from its keyword to the end of its body.
-func memberText(source, name string) string {
-	tokens, _ := lex([]byte(source))
-	p := &sourceParser{src: source, tokens: tokens}
-	open := slices.IndexFunc(tokens, func(t token) bool { return !t.ident && t.text == "{" })
-	if open < 0 {
-		return ""
-	}
+// A member whose text written holds is left out, and written gains the text of every member returned.
+func memberText(source, name string, written map[string]bool) string {
 	var text strings.Builder
-	for i := open + 1; i < len(tokens) && !p.isPunct(i, "}"); {
-		end, declares := p.readMember(i, name)
-		if declares {
-			text.WriteString(source[tokens[i].pos : tokens[end].pos+len(tokens[end].text)])
+	for _, tokens := range parseBranches(lex([]byte(source))).readings() {
+		p := &sourceParser{src: source, tokens: tokens}
+		open := slices.IndexFunc(tokens, func(t token) bool { return !t.ident && t.text == "{" })
+		if open < 0 {
+			continue
 		}
-		i = end + 1
+		for i := open + 1; i < len(tokens) && !p.isPunct(i, "}"); {
+			end, declares := p.readMember(i, name)
+			member := source[tokens[i].pos : tokens[end].pos+len(tokens[end].text)]
+			if declares && !written[member] {
+				written[member] = true
+				text.WriteString(member)
+			}
+			i = end + 1
+		}
 	}
 	return text.String()
 }

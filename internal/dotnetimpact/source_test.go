@@ -13,9 +13,10 @@ import (
 
 // ignoreFilterFacts leaves out the names' openness and renaming, the categories and the types' source text.
 // Other tests cover them.
+// It leaves out the positions too, which only tell declarations of one file apart.
 var ignoreFilterFacts = cmp.Options{
-	cmpopts.IgnoreFields(typeDecl{}, "Open", "Renamed", "Traits", "Source"),
-	cmpopts.IgnoreFields(testMethod{}, "Open", "Renamed", "Traits"),
+	cmpopts.IgnoreFields(typeDecl{}, "Pos", "Open", "Renamed", "Traits", "Source"),
+	cmpopts.IgnoreFields(testMethod{}, "Pos", "Start", "Open", "Renamed", "Traits"),
 }
 
 func TestParseSource_TestMethods(t *testing.T) {

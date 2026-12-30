@@ -115,6 +115,9 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 				return readFallback(ctx, err)
 			case len(target.Names) == 0:
 				return wholeScope(fmt.Sprintf("%s is absent from the working tree and names no type", target.File)), nil
+			default:
+				// The file's place still says which projects held it.
+				s.Files[rel] = true
 			}
 		}
 		for _, name := range target.Names {
@@ -132,7 +135,9 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 
 // TestProjects returns the `.csproj` files under dir whose project holds a non-abstract test class, in path order.
 // dir is relative to worktree, and the paths are relative to dir.
-// A test class with no single `.csproj` in the nearest directory above it that holds one counts for no project.
+// A test class counts for the `.csproj` in the nearest directory above it that holds one.
+// When that directory holds several, the class counts for none of them.
+// It also counts for every project elsewhere whose `Compile` items take its file.
 func TestProjects(worktree, dir string) ([]string, error) {
 	files, projects, err := readTree(filepath.Join(worktree, filepath.FromSlash(dir)))
 	if err != nil {
@@ -142,9 +147,16 @@ func TestProjects(worktree, dir string) ([]string, error) {
 	classes, byName := indexClasses(sources)
 	holding := map[string]bool{}
 	for _, ref := range classes {
-		owners := index.nearest(sources[ref.file].Rel)
-		if len(owners) == 1 && !ref.decl.Abstract && isTestClass(ref.decl, byName, map[string]bool{}) {
-			holding[owners[0]] = true
+		if ref.decl.Abstract || !isTestClass(ref.decl, byName, map[string]bool{}) {
+			continue
+		}
+		file := sources[ref.file].Rel
+		owners := index.owners(file)
+		if nearest := index.nearest(file); len(nearest) > 1 {
+			owners = owners[len(nearest):]
+		}
+		for _, project := range owners {
+			holding[project] = true
 		}
 	}
 	return sortedKeys(holding), nil
@@ -220,10 +232,10 @@ func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (
 }
 
 // readTree returns the text of every `.cs` and `.razor` file under dir by its slash path relative to dir.
-// It lists every `.csproj` in path order.
+// projects holds the .NET project files and the shared items files the same way.
 // It skips build output, git, scratch and record directories below dir, and a link to a file that does not exist.
-func readTree(dir string) (files map[string][]byte, projects []string, err error) {
-	files = map[string][]byte{}
+func readTree(dir string) (files map[string][]byte, projects projectTexts, err error) {
+	files, projects = map[string][]byte{}, projectTexts{}
 	err = filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -239,19 +251,23 @@ func readTree(dir string) (files map[string][]byte, projects []string, err error
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		switch path.Ext(rel) {
-		case ".cs", razorExtension:
-			data, err := os.ReadFile(p)
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			files[rel] = data
-		case ".csproj":
-			projects = append(projects, rel)
+		extension := path.Ext(rel)
+		into := files
+		switch {
+		case extension == ".cs", extension == razorExtension:
+		case extension == csharpProjectExtension, extension == sharedItemsExtension, slices.Contains(otherLanguageExtensions, extension):
+			into = projects
+		default:
+			return nil
 		}
+		data, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		into[rel] = data
 		return nil
 	})
 	return files, projects, err

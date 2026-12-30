@@ -130,6 +130,14 @@ func TestChangedTests(t *testing.T) {
 			},
 		},
 		{
+			name: "BraceInEveryConditionalBranch_LeavesTheClassesBelowTheirNames",
+			head: map[string]string{
+				"T.cs": "namespace N;\n#if NET8_0_OR_GREATER\nclass T : IDisposable\n{\n#else\nclass T\n{\n#endif\n" +
+					"void Help() {\n#if X\nif (a) {\n#elif Y\nif (b) {\n#else\nif (c) {\n#endif\n} }\n[Fact] void M() { }\n}\nclass U { [Fact] void O() { } }",
+			},
+			want: []ChangedTest{{File: "T.cs", Class: "N.T", Method: "M"}, {File: "T.cs", Class: "N.U", Method: "O"}},
+		},
+		{
 			name: "NonClassKind_Skipped",
 			head: map[string]string{"T.cs": "struct S { [Test] void M() { } } interface I { [Test] void N(); }"},
 		},

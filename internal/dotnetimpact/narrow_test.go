@@ -200,6 +200,46 @@ func TestNarrow(t *testing.T) {
 			}},
 		},
 		{
+			name: "ConditionalBranchesOfDifferentDepth_RunTheProjectWhole",
+			extra: map[string]string{
+				"A.Tests/ATests.cs": "namespace N;\n#if X\nclass Outer {\n#endif\nclass ATests { [Fact] void M() { new Unused(); } }\n#if X\n}\n#endif",
+			},
+			projects: []string{"A.Tests/A.csproj", "Lib/Lib.csproj", "Lib.Tests/Lib.Tests.csproj"},
+			files:    []string{"Lib/Unused.cs"},
+			want:     Scope{Projects: []Project{{Path: "A.Tests/A.csproj"}}},
+		},
+		{
+			name: "NamespacePickedByOneConditionalGroup_RunsTheProjectOfAnotherWhole",
+			extra: map[string]string{
+				"A.Tests/ATests.cs": "#if NUNIT\nnamespace Shop.NUnit;\n#else\nnamespace Shop.Xunit;\n#endif\n" +
+					"#if NET8_0_OR_GREATER\nclass ATests { [Fact] void M() { new Unused(); } }\n#endif",
+			},
+			projects: []string{"A.Tests/A.csproj", "Lib/Lib.csproj", "Lib.Tests/Lib.Tests.csproj"},
+			files:    []string{"Lib/Unused.cs"},
+			want:     Scope{Projects: []Project{{Path: "A.Tests/A.csproj"}}},
+		},
+		{
+			name: "NamespaceSplitByAConditionalGroup_RunsTheProjectOfAnotherWhole",
+			extra: map[string]string{
+				"A.Tests/ATests.cs": "namespace Shop\n#if NUNIT\n.NUnit;\n#else\n.Xunit;\n#endif\n" +
+					"#if NET8_0_OR_GREATER\nclass ATests { [Fact] void M() { new Unused(); } }\n#endif",
+			},
+			projects: []string{"A.Tests/A.csproj", "Lib/Lib.csproj", "Lib.Tests/Lib.Tests.csproj"},
+			files:    []string{"Lib/Unused.cs"},
+			want:     Scope{Projects: []Project{{Path: "A.Tests/A.csproj"}}},
+		},
+		{
+			name: "SetUpFixtureOverAnUnsettledFile_RunsItsProjectWhole",
+			extra: map[string]string{
+				"A.Tests/SetUp.cs": "[SetUpFixture] class SetUp { [OneTimeSetUp] void Up() => Unused.Run(); }",
+				"A.Tests/ATests.cs": "#if NUNIT\nnamespace Shop.NUnit;\n#else\nnamespace Shop.Xunit;\n#endif\n" +
+					"#if NET8_0_OR_GREATER\nclass ATests { [Test] void M() { } }\n#endif",
+			},
+			projects: []string{"A.Tests/A.csproj", "Lib/Lib.csproj", "Lib.Tests/Lib.Tests.csproj"},
+			files:    []string{"Lib/Unused.cs"},
+			want:     Scope{Projects: []Project{{Path: "A.Tests/A.csproj"}}},
+		},
+		{
 			name:  "SeedFileWithoutProject_Whole",
 			files: []string{"Loose/Thing.cs"},
 			want:  Scope{Whole: true, Fallback: "no .csproj holds Loose/Thing.cs"},
@@ -254,7 +294,7 @@ func TestNarrow(t *testing.T) {
 			for _, name := range tt.types {
 				s.Types[name] = true
 			}
-			if diff := cmp.Diff(tt.want, narrow(sources, projects, s), cmpopts.IgnoreUnexported(Project{})); diff != "" {
+			if diff := cmp.Diff(tt.want, narrow(sources, emptyProjects(projects...), s), cmpopts.IgnoreUnexported(Project{})); diff != "" {
 				t.Errorf("narrow() mismatch (-want +got):\n%s", diff)
 			}
 		})

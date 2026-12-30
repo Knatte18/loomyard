@@ -5,7 +5,6 @@ package dotnetimpact
 
 import (
 	"fmt"
-	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -17,17 +16,18 @@ type Scope struct {
 	// and Fallback says why.
 	Whole    bool
 	Fallback string
-	// Projects are the test projects holding a selected class, in path order.
+	// Projects are the projects to run, each holding a selected class or running whole, in path order.
 	Projects []Project
 	// NoTestClass is set when a non-empty seed selected no test class.
 	NoTestClass bool
 }
 
-// Project is one test project of a narrowed run.
+// Project is one project of a narrowed run.
 type Project struct {
-	// Path is the `.csproj` path relative to the tier's `dir`.
+	// Path is the project file's path relative to the tier's `dir`.
 	Path string
 	// Terms are the class filter terms of the project's selected classes, sorted and without repeats.
+	// A project with none runs whole.
 	Terms []string
 	// classes are the selected classes, each with what a test filter can read of its tests.
 	classes []testClass
@@ -65,26 +65,31 @@ func indexClasses(sources []sourceFile) (classes []classRef, byName map[string][
 }
 
 // narrow derives the Scope of seed over the scanned sources.
-// projects lists every `.csproj` path the scan found, relative to the tier's `dir`.
-// An empty seed is the empty scope, and a non-empty seed that selects no test class sets NoTestClass.
-func narrow(sources []sourceFile, projects []string, s seed) Scope {
+// projects holds the project files the scan found, by their paths relative to the tier's `dir`.
+// An empty seed is the empty scope, and a non-empty seed that selects no test sets NoTestClass.
+func narrow(sources []sourceFile, projects projectTexts, s seed) Scope {
 	if len(s.Files) == 0 && len(s.Types) == 0 {
 		return Scope{}
 	}
 	index := newProjectIndex(projects)
+	if index.unresolved != "" {
+		return wholeScope(index.unresolved)
+	}
 	for _, file := range sortedKeys(s.Files) {
-		if len(index.nearest(file)) == 0 {
+		if len(index.owners(file)) == 0 {
 			return wholeScope(fmt.Sprintf("no .csproj holds %s", file))
 		}
 	}
 
 	classes, byName := indexClasses(sources)
-	projectDirs := make([]string, len(sources))
+	owners := make([][]string, len(sources))
 	for i, source := range sources {
-		projectDirs[i] = index.nearestDir(source.Rel)
+		owners[i] = index.owners(source.Rel)
 	}
-	reached := closeOver(sources, projectDirs, s)
-	selected := selectClasses(sources, projectDirs, classes, byName, reached, s)
+	reached := closeOver(sources, owners, s)
+	selected := selectClasses(sources, owners, classes, byName, reached, s)
+	tree := scannedTree{sources: sources, owners: owners, classes: classes, byName: byName, index: index, texts: projects}
+	whole := tree.projectsRunWhole(s, reached)
 	customCategories := slices.ContainsFunc(sources, func(source sourceFile) bool { return source.CustomCategories })
 
 	terms := map[string][]string{}
@@ -94,16 +99,20 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 			continue
 		}
 		file := sources[ref.file].Rel
-		owners := index.nearest(file)
 		switch {
-		case len(owners) == 0:
+		case len(owners[ref.file]) == 0:
 			return wholeScope(fmt.Sprintf("no .csproj holds %s", file))
-		case len(owners) > 1:
+		case len(index.nearest(file)) > 1:
 			return wholeScope(fmt.Sprintf("%s holds more than one .csproj", index.nearestDir(file)))
 		}
-		term := filterTerm(ref.decl)
-		terms[owners[0]] = append(terms[owners[0]], term)
-		selectedClasses[owners[0]] = append(selectedClasses[owners[0]], testClass{term: term, tests: classTests(ref.decl, byName, customCategories)})
+		class := testClass{term: filterTerm(ref.decl), tests: classTests(ref.decl, byName, customCategories)}
+		for _, project := range owners[ref.file] {
+			terms[project] = append(terms[project], class.term)
+			selectedClasses[project] = append(selectedClasses[project], class)
+		}
+	}
+	for project := range whole {
+		terms[project], selectedClasses[project] = nil, nil
 	}
 	if len(terms) == 0 {
 		return Scope{NoTestClass: true}
@@ -131,20 +140,20 @@ func noTypeReason(file string) string {
 type reach struct {
 	// names are the names of the reached types and extension members.
 	names map[string]bool
-	// projects are the directories of the projects whose every file counts as naming one of names.
+	// projects are the projects whose every file counts as naming one of names.
 	projects map[string]bool
 }
 
-// holds reports whether the source, whose project lies in projectDir, names something reached.
-func (r reach) holds(source sourceFile, projectDir string) bool {
-	return r.projects[projectDir] || holdsAny(source.Identifiers, r.names)
+// holds reports whether the source, which the projects owners compile, names something reached.
+func (r reach) holds(source sourceFile, owners []string) bool {
+	return slices.ContainsFunc(owners, func(project string) bool { return r.projects[project] }) || holdsAny(source.Identifiers, r.names)
 }
 
 // closeOver returns what the seed reaches.
 // That is the seeded names, the names the seed files declare and, transitively, those a file naming one of them declares.
 // A `global using` that names one of them makes every file of its project name it.
-// projectDirs holds the directory of each source's project.
-func closeOver(sources []sourceFile, projectDirs []string, s seed) reach {
+// owners holds the projects of each source.
+func closeOver(sources []sourceFile, owners [][]string, s seed) reach {
 	reached := reach{names: map[string]bool{}, projects: map[string]bool{}}
 	for name := range s.Types {
 		reached.names[name] = true
@@ -159,11 +168,13 @@ func closeOver(sources []sourceFile, projectDirs []string, s seed) reach {
 	for changed := true; changed; {
 		changed = false
 		for i, source := range sources {
-			if !reached.projects[projectDirs[i]] && holdsAny(source.GlobalUsings, reached.names) {
-				reached.projects[projectDirs[i]] = true
-				changed = true
+			if holdsAny(source.GlobalUsings, reached.names) {
+				for _, project := range owners[i] {
+					changed = changed || !reached.projects[project]
+					reached.projects[project] = true
+				}
 			}
-			if !reached.holds(source, projectDirs[i]) {
+			if !reached.holds(source, owners[i]) {
 				continue
 			}
 			for _, name := range source.declaredNames() {
@@ -192,11 +203,12 @@ func holdsAny(identifiers, names map[string]bool) bool {
 // Every class deriving, transitively, from a selected abstract class is selected too.
 // So is every test class whose tests a set-up fixture in such a file runs around:
 // a non-abstract class with a `SetUpFixture` attribute, its own or one of its base chain.
-func selectClasses(sources []sourceFile, projectDirs []string, classes []classRef, byName map[string][]classRef, reached reach, s seed) []bool {
+// owners holds the projects of each source.
+func selectClasses(sources []sourceFile, owners [][]string, classes []classRef, byName map[string][]classRef, reached reach, s seed) []bool {
 	selected := make([]bool, len(classes))
 	for _, ref := range classes {
 		source := sources[ref.file]
-		if !s.Files[source.Rel] && !reached.holds(source, projectDirs[ref.file]) {
+		if !s.Files[source.Rel] && !reached.holds(source, owners[ref.file]) {
 			continue
 		}
 		if isTestClass(ref.decl, byName, map[string]bool{}) {
@@ -206,7 +218,7 @@ func selectClasses(sources []sourceFile, projectDirs []string, classes []classRe
 			continue
 		}
 		for _, other := range classes {
-			if projectDirs[other.file] == projectDirs[ref.file] && isInNamespace(other.decl.Namespace, ref.decl.Namespace) &&
+			if shareProject(owners[other.file], owners[ref.file]) && isInNamespace(other.decl.Namespace, ref.decl.Namespace) &&
 				!other.decl.Abstract && isTestClass(other.decl, byName, map[string]bool{}) {
 				selected[other.index] = true
 			}
@@ -228,6 +240,11 @@ func selectClasses(sources []sourceFile, projectDirs []string, classes []classRe
 		}
 	}
 	return selected
+}
+
+// shareProject reports whether a and b, the projects of two files, hold one project in common or are both empty.
+func shareProject(a, b []string) bool {
+	return len(a)+len(b) == 0 || slices.ContainsFunc(a, func(project string) bool { return slices.Contains(b, project) })
 }
 
 // isInNamespace reports whether namespace is outer or lies in it; the empty outer holds every namespace.
@@ -284,43 +301,6 @@ func filterTerm(t typeDecl) string {
 		return ""
 	}
 	return "FullyQualifiedName~" + qualifiedName(t)
-}
-
-// projectIndex answers which `.csproj` files sit in which directory.
-type projectIndex struct {
-	byDir map[string][]string
-}
-
-// newProjectIndex returns the index of the `.csproj` paths in projects by their directory.
-func newProjectIndex(projects []string) projectIndex {
-	index := projectIndex{byDir: map[string][]string{}}
-	for _, project := range projects {
-		dir := path.Dir(project)
-		index.byDir[dir] = append(index.byDir[dir], project)
-	}
-	return index
-}
-
-// nearestDir returns the nearest ancestor directory of file, up to the tier's `dir`, that holds a `.csproj`.
-// It returns the empty string when none does.
-func (index projectIndex) nearestDir(file string) string {
-	for dir := path.Dir(file); ; dir = path.Dir(dir) {
-		if len(index.byDir[dir]) > 0 {
-			return dir
-		}
-		if dir == "." || dir == "/" {
-			return ""
-		}
-	}
-}
-
-// nearest returns the `.csproj` paths of the nearest ancestor directory of file that holds one.
-func (index projectIndex) nearest(file string) []string {
-	dir := index.nearestDir(file)
-	if dir == "" {
-		return nil
-	}
-	return index.byDir[dir]
 }
 
 // sortedKeys returns the keys of m in order.

@@ -65,10 +65,7 @@ func ReadDiff(root string, changed []string, baseFile func(rel string) ([]byte, 
 
 	baseSources, headSources := parseSources(base), parseSources(head)
 	headTestFiles := testClassFiles(headSources)
-	testProjects, support, err := testAndSupportProjects(root, projects, headTestFiles)
-	if err != nil {
-		return Diff{}, err
-	}
+	testProjects, support := testAndSupportProjects(projects, headTestFiles)
 	testFiles := testClassFiles(baseSources)
 	maps.Copy(testFiles, headTestFiles)
 	return Diff{tests: changedTests(baseSources, headSources), testFiles: testFiles, testProjects: testProjects, supportProjects: support}, nil
@@ -110,10 +107,9 @@ func testClassFiles(sources []sourceFile) map[string]bool {
 	return files
 }
 
-// testAndSupportProjects returns those of projects, `.csproj` paths relative to root, that are test projects,
-// and those that serve tests alone.
+// testAndSupportProjects returns the `.csproj` files of the test projects and of the projects that serve tests alone.
 // A test project holds a file of testFiles or references the test SDK.
-func testAndSupportProjects(root string, projects []string, testFiles map[string]bool) (tests, support map[string]bool, err error) {
+func testAndSupportProjects(projects projectTexts, testFiles map[string]bool) (tests, support map[string]bool) {
 	tests = map[string]bool{}
 	index := newProjectIndex(projects)
 	for file := range testFiles {
@@ -122,11 +118,8 @@ func testAndSupportProjects(root string, projects []string, testFiles map[string
 		}
 	}
 	users := map[string][]string{}
-	for _, project := range projects {
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(project)))
-		if err != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", project, err)
-		}
+	for _, project := range projects.csharp() {
+		data := projects[project]
 		if slices.ContainsFunc(includedItems(data, "PackageReference"), func(name string) bool { return strings.EqualFold(name, testSDKPackage) }) {
 			tests[project] = true
 		}
@@ -135,30 +128,36 @@ func testAndSupportProjects(root string, projects []string, testFiles map[string
 			users[used] = append(users[used], project)
 		}
 	}
-	return tests, impactset.TestSupport(users, func(project string) bool { return tests[project] }, impactset.NamesTests), nil
+	return tests, impactset.TestSupport(users, func(project string) bool { return tests[project] }, impactset.NamesTests)
 }
 
 // includedItems returns what the `Include` attributes of a project file's items of the type item name, in file order.
 // A file that is no valid XML gives the items before its fault.
 func includedItems(project []byte, item string) []string {
-	var included []string
+	return attributeValues(project, item, "Include")
+}
+
+// attributeValues returns the entries of the `;`-separated attribute of a project file's elements named element.
+// They come in file order, and a file that is no valid XML gives those before its fault.
+func attributeValues(project []byte, element, attribute string) []string {
+	var values []string
 	decoder := xml.NewDecoder(bytes.NewReader(project))
 	for {
 		token, err := decoder.Token()
 		if err != nil {
-			return included
+			return values
 		}
-		element, isStart := token.(xml.StartElement)
-		if !isStart || element.Name.Local != item {
+		start, isStart := token.(xml.StartElement)
+		if !isStart || start.Name.Local != element {
 			continue
 		}
-		for _, attr := range element.Attr {
-			if attr.Name.Local != "Include" {
+		for _, attr := range start.Attr {
+			if attr.Name.Local != attribute {
 				continue
 			}
-			for _, name := range strings.Split(attr.Value, ";") {
-				if name = strings.TrimSpace(name); name != "" {
-					included = append(included, name)
+			for _, value := range strings.Split(attr.Value, ";") {
+				if value = strings.TrimSpace(value); value != "" {
+					values = append(values, value)
 				}
 			}
 		}

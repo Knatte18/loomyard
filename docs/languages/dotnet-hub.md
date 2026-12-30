@@ -8,17 +8,38 @@ Project names below are examples, so use the hub's own.
 ## The dotnet scoper
 
 A computed, `--base` or `--card` scope of a tier of the `dotnet` row
-is the test projects and test classes a change can reach, derived from C# and Razor source alone:
+is the test projects and test classes a change can reach,
+derived from C# and Razor source and from the project files, whose `Compile` items and project references are read:
 the changed types, closed over every file that names one of them.
 A tier is of that row when `gate.languages` lists `dotnet` alone or the tier's `scoper` names it.
-A tier whose command holds `{targets}` runs once per selected test project, with the selected classes as `{filter}`.
+A tier whose command holds `{targets}` runs once per selected project, with its selected classes as `{filter}`.
 A run over several projects stops at the first one that fails, bar a call with explicit targets, which runs them all;
 otherwise the projects after it stay unrun until it passes and the call is run again.
 A change runs whole, naming the reason on stderr, for:
 
 - a changed file that is neither inert nor a `.cs` file, such as a `.csproj` or `global.json`;
 - a `.cs` file outside the tier's `dir`, or one that declares no type;
-- a test class with no single `.csproj` above it.
+- a test class with several `.csproj` files in the nearest folder above it that holds one,
+  or with none above it and none that compiles it by a `Compile` item;
+- any `.csproj` with a `Compile` item whose files cannot be told,
+  since it holds an MSBuild property other than `$(MSBuildThisFileDirectory)` or leads outside the tier's `dir`.
+
+A test file that several projects compile, by a `Compile` item or an imported `.projitems` file, runs in each of them.
+
+A project runs whole, with no class filter, in these cases:
+
+- it is an F# or Visual Basic project that references a changed project, directly or through others,
+  since its code is not read;
+- it is a test project that references such an F# or Visual Basic project, directly or through others;
+- it is a test project, and the change reaches a C# file of it whose `#if` branches leave different numbers of braces open,
+  or in which one `#if` leaves different namespaces or types open and another `#if` stands apart from it,
+  neither inside the other.
+  The change need not reach such a file when it reaches a non-abstract `[SetUpFixture]` class that the project compiles.
+
+An F# or Visual Basic library is among them, whatever its project file says.
+Its run holds no test.
+It passes, and the gate names it on stderr as a project that ran no test, when the build step builds it.
+The gate fails the run of one that was never restored, and names the `dotnet sln add` call that adds it to the solution.
 
 Four shapes name or declare a type for more than their own file:
 
@@ -35,6 +56,7 @@ Bound: the closure misses a reference that spells neither a type's name nor an e
 such as a reflection lookup by a computed name or a `foreach` over an extension `GetEnumerator`.
 It also misses a name given only in a `Using` item of an MSBuild file or in an `_Imports.razor`,
 a test written in a `.razor` file,
+a project reference or `Compile` item set in a file such as `Directory.Build.props`,
 and tests that MSTest's `[AssemblyInitialize]` or an xUnit collection fixture named by a string runs around.
 The landing gates catch those, since they run the whole solution.
 

@@ -111,6 +111,7 @@
 // Only a `junit` tier's command holds it.
 // `{filter}` renders as `--filter ` and the tier's filter expression, or as nothing when there is none.
 // A narrowed dotnet invocation combines the tier's filter with the class terms the scoper chose.
+// A project selected whole carries no terms.
 // A `--filter` among the words after `--` leaves `{args}`,
 // and it replaces the tier's filter in `{filter}`, still ANDed with the class terms.
 // It names the tests to run, so a test the tier's filter leaves out, such as an NUnit `[Explicit]` class, runs too.
@@ -329,6 +330,7 @@
 // Under the `dotnet` scoper the forms are derived over test projects and their classes.
 // A narrowed share runs each selected test project once in the tier's `dir`.
 // The project path is `{targets}` and its class terms render into `{filter}`.
+// A project selected whole has no class terms.
 // Explicit targets run once each too, since `dotnet test` takes one project, and the tier reports them as one run.
 // So do the words of `all_targets` in a whole run.
 // A value that holds an option goes into one invocation, since an option belongs to the target beside it.
@@ -345,7 +347,7 @@
 // Such a tier runs not at all instead.
 // A compile break is then caught only by a tier that runs whole or has `gate.tiers.<tier>.shared_build`.
 // A `--diff` call is the computed form, so it keeps that form's rule and runs such a tier whole.
-// A share of that narrowing by a key of scope `all` may select classes in more than one test project.
+// A share of that narrowing by a key of scope `all` may select more than one project, one that runs whole included.
 // That change counts as one to a shared type, so its tiers stay whole and the call prints why.
 // A `--diff` call does not apply this rule.
 // Each tier of that narrowing reads its test filter against the selected classes' source.
@@ -355,7 +357,8 @@
 // A tier whose filter may select any of them runs every selected class.
 // The scope plans no guard step and no vet step,
 // and a hub none of whose languages takes Go's extras refuses `--guards`, naming its languages.
-// A narrowed project invocation is partial and writes no green entry.
+// A project invocation that carries class terms is partial and writes no green entry.
+// A project selected whole carries none, so its invocation is not partial.
 // The class closure misses the references the package doc of `internal/dotnetimpact` names;
 // the `finalize` gate, which runs whole, catches those.
 // A landing gate a `--tier0-base` call narrows is not one of them.

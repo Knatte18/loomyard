@@ -12,6 +12,8 @@ import (
 type typeDecl struct {
 	// Name is the type's name without its type parameters.
 	Name string
+	// Pos is the byte offset of the declaration's keyword in the source.
+	Pos int
 	// Namespace is the enclosing namespaces joined by `.`, empty when there are none.
 	Namespace string
 	// Outer are the names of the enclosing types, outermost first.
@@ -47,8 +49,12 @@ type typeDecl struct {
 type testMethod struct {
 	// Name is the method's name without type parameters.
 	Name string
+	// Pos is the byte offset of the name in the source.
+	Pos int
 	// Text is the method's source text, from the opening `[` of its first attribute list to the end of its body.
 	Text string
+	// Start is the byte offset of Text in the source.
+	Start int
 	// Open reports a name the test runner may extend with arguments: the method is generic or takes parameters.
 	Open bool
 	// Renamed reports a test attribute argument that names the test, so the runner's name for it is not read.
@@ -82,6 +88,10 @@ type sourceFile struct {
 	// CustomCategories reports a file through which a test may get a category no attribute on it spells out:
 	// it declares a category or trait attribute type, or gives one to its whole assembly or module.
 	CustomCategories bool
+	// Unsettled reports conditional compilation whose declarations, or their names, cannot all be told.
+	// Such are branches that leave different numbers of braces open,
+	// and a group whose branches leave different namespaces or types open beside another group.
+	Unsettled bool
 }
 
 // declaresNothing reports whether the file declares no type and no extension member.
@@ -210,41 +220,65 @@ func parseSource(rel string, data []byte) sourceFile {
 // parseSourceMarking reads the C# or Razor source data of the file rel into its identifiers, types and extension members.
 // An attribute marks a test method by its name alone or by being in declared.
 // A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
-// The attributes of every branch count, since which branch builds cannot be told.
+// The declarations and attributes of every branch count, since which branch builds cannot be told.
 func parseSourceMarking(rel string, data []byte, declared testAttributeNames) sourceFile {
 	if path.Ext(rel) == razorExtension {
 		return parseRazor(rel, data)
 	}
-	tokens, conditional := lex(data)
+	tokens, directives := lex(data)
+	text := parseBranches(tokens, directives)
+	readings := text.readings()
+	file := parseReading(rel, string(data), readings[0], declared)
+	for _, reading := range readings[1:] {
+		file.joinReading(string(data), parseReading(rel, string(data), reading, declared))
+	}
+	file.Identifiers = map[string]bool{}
+	for _, t := range tokens {
+		if t.ident {
+			file.Identifiers[t.text] = true
+		}
+	}
+	if len(directives) == 0 {
+		return file
+	}
+	file.sortDeclarations()
+	_, settled := text.braceDepth()
+	file.Unsettled = !settled || text.namesUnsettled(string(data))
+	for i := range file.Types {
+		decl := &file.Types[i]
+		decl.Traits.Unknown = true
+		for j := range decl.TestMethods {
+			decl.TestMethods[j].Traits.Unknown = true
+		}
+	}
+	return file
+}
+
+// parseReading returns what tokens, one reading of the source text src of the file rel, declare.
+// It leaves the file's identifiers unset.
+func parseReading(rel, src string, tokens []token, declared testAttributeNames) sourceFile {
+	p := parseTokens(rel, src, tokens, declared)
+	p.file.Extensions = p.extensionMembers()
+	p.file.GlobalUsings = p.globalUsingNames()
+	return p.file
+}
+
+// parseTokens returns the parser that has read all of tokens, a stream of the source text src of the file rel.
+// Its open braces and file-scoped namespace are those the stream leaves in force.
+func parseTokens(rel, src string, tokens []token, declared testAttributeNames) *sourceParser {
 	p := &sourceParser{
-		src:            string(data),
+		src:            src,
 		tokens:         tokens,
-		file:           sourceFile{Rel: rel, Identifiers: map[string]bool{}},
+		file:           sourceFile{Rel: rel},
 		testAttributes: declared,
 		pending:        map[string]bool{},
 		attributeEnd:   -1,
-	}
-	for _, t := range p.tokens {
-		if t.ident {
-			p.file.Identifiers[t.text] = true
-		}
 	}
 	for p.i < len(p.tokens) {
 		p.file.TopLevel = p.file.TopLevel || p.startsTopLevelStatement()
 		p.step()
 	}
-	p.file.Extensions = p.extensionMembers()
-	p.file.GlobalUsings = p.globalUsingNames()
-	if conditional {
-		for i := range p.file.Types {
-			decl := &p.file.Types[i]
-			decl.Traits.Unknown = true
-			for j := range decl.TestMethods {
-				decl.TestMethods[j].Traits.Unknown = true
-			}
-		}
-	}
-	return p.file
+	return p
 }
 
 // step handles the token at the cursor and advances past what it consumed.
@@ -497,7 +531,9 @@ func (p *sourceParser) testMethod() {
 	decl := &p.file.Types[p.frames[len(p.frames)-1].decl]
 	decl.TestMethods = append(decl.TestMethods, testMethod{
 		Name:    p.tokens[nameIndex].text,
+		Pos:     p.tokens[nameIndex].pos,
 		Text:    p.src[p.memberStart : endToken.pos+len(endToken.text)],
+		Start:   p.memberStart,
 		Open:    nameIndex != open-1 || closing != open+1,
 		Renamed: p.pendingRenamed,
 		Traits:  p.pendingTraits,
@@ -692,6 +728,7 @@ func (p *sourceParser) typeDecl() {
 	name, next := p.declaredName()
 	decl := typeDecl{
 		Name:           name,
+		Pos:            p.tokens[p.i].pos,
 		Namespace:      p.namespace(),
 		Outer:          p.outerTypes(),
 		Kind:           kind,
@@ -743,7 +780,7 @@ func (p *sourceParser) delegateDecl() {
 		p.i++
 		return
 	}
-	p.file.Types = append(p.file.Types, typeDecl{Name: names[0], Namespace: p.namespace(), Outer: p.outerTypes(), Kind: "delegate"})
+	p.file.Types = append(p.file.Types, typeDecl{Name: names[0], Pos: p.tokens[p.i].pos, Namespace: p.namespace(), Outer: p.outerTypes(), Kind: "delegate"})
 	p.i = head
 }
 

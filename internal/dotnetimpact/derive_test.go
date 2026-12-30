@@ -78,6 +78,71 @@ func TestDeriveCards(t *testing.T) {
 			want:  circleScope(),
 		},
 		{
+			name: "BraceInBothConditionalBranches_KeepsTheClassesAndTheNamesBelow",
+			extra: map[string]string{
+				"cs/Lib.Tests/FormatTests.cs": "namespace Lib.Tests;\n#if NET8_0_OR_GREATER\npublic class FormatTests : System.IDisposable\n{\n#else\npublic class FormatTests\n{\n#endif\n" +
+					"  [Fact] public void M() { new Circle(); }\n}\npublic class TotalTests { [Fact] public void M() { } }\n",
+				"cs/Lib.Tests/HelperTests.cs": "namespace Lib.Tests;\npublic class HelperTests\n{\n  void Help(bool a)\n  {\n#if NET8_0_OR_GREATER\n    if (a) {\n#else\n    if (!a) {\n#endif\n    }\n  }\n" +
+					"  [Fact] public void M() { new Circle(); }\n}\n",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{{
+				Path: "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{
+					"FullyQualifiedName~Lib.Tests.CircleTests",
+					"FullyQualifiedName~Lib.Tests.FormatTests",
+					"FullyQualifiedName~Lib.Tests.HelperTests",
+					"FullyQualifiedName~Lib.Tests.TotalTests",
+				},
+			}}},
+		},
+		{
+			name: "TestFileCompiledByOtherProjects_SelectedInEach",
+			extra: map[string]string{
+				"cs/Glob.Tests/Glob.Tests.csproj":     `<Project><ItemGroup><Compile Include="..\Lib.Tests\**\C*Tests.cs" /></ItemGroup></Project>`,
+				"cs/Shared.Tests/Shared.Tests.csproj": `<Project><Import Project="..\Contracts\Contracts.projitems" Label="Shared" /></Project>`,
+				"cs/Contracts/Contracts.projitems":    `<Project><ItemGroup><Compile Include="$(MSBuildThisFileDirectory)Contract.cs" /></ItemGroup></Project>`,
+				"cs/Contracts/Contract.cs":            "class Contract { [Fact] void M() { new Circle(); } }",
+				"cs/Strict.Tests/Strict.Tests.csproj": `<Project><ItemGroup><Compile Include="..\Lib.Tests\CircleTests.cs;../Lib.Tests/OtherTests.cs" Link="T.cs" /></ItemGroup></Project>`,
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{
+				{Path: "Glob.Tests/Glob.Tests.csproj", Terms: []string{"FullyQualifiedName~Lib.Tests.CircleTests"}},
+				circleScope().Projects[0],
+				{Path: "Shared.Tests/Shared.Tests.csproj", Terms: []string{"FullyQualifiedName~Contract"}},
+				{Path: "Strict.Tests/Strict.Tests.csproj", Terms: []string{"FullyQualifiedName~Lib.Tests.CircleTests"}},
+			}},
+		},
+		{
+			name: "CompileItemWithAnUnknownProperty_Whole",
+			extra: map[string]string{
+				"cs/Strict.Tests/Strict.Tests.csproj": `<Project><ItemGroup><Compile Include="$(Contracts)\T.cs" /></ItemGroup></Project>`,
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want:  Scope{Whole: true, Fallback: `Strict.Tests/Strict.Tests.csproj compiles $(Contracts)\T.cs, whose files cannot be told`},
+		},
+		{
+			name: "TestProjectsOverTheChangeThroughOtherLanguages_RunWhole",
+			extra: map[string]string{
+				"cs/Mid/Mid.csproj":             `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup></Project>`,
+				"cs/Fs.Tests/Fs.Tests.fsproj":   `<Project><ItemGroup><ProjectReference Include="..\Mid\Mid.csproj" /></ItemGroup></Project>`,
+				"cs/Vb.Specs/Vb.Specs.vbproj":   `<Project><ItemGroup><PackageReference Include="xunit" /><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup></Project>`,
+				"cs/FsLib/FsLib.fsproj":         `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup></Project>`,
+				"cs/Over/Over.csproj":           `<Project><ItemGroup><ProjectReference Include="..\FsLib\FsLib.fsproj" /></ItemGroup></Project>`,
+				"cs/Over/OverChecks.cs":         "class OverChecks { [Fact] void M() { } }",
+				"cs/Apart.Tests/Apart.fsproj":   "<Project />",
+				"cs/Unrelated/Unrelated.csproj": "<Project />",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{
+				{Path: "Fs.Tests/Fs.Tests.fsproj"},
+				{Path: "FsLib/FsLib.fsproj"},
+				circleScope().Projects[0],
+				{Path: "Over/Over.csproj"},
+				{Path: "Vb.Specs/Vb.Specs.vbproj"},
+			}},
+		},
+		{
 			name:  "FileOfTopLevelStatements_Whole",
 			extra: map[string]string{"cs/Lib/Program.cs": "Run();"},
 			seeds: []planparser.Seed{{Ref: "cs/Lib/Program.cs", File: "cs/Lib/Program.cs"}},
@@ -114,6 +179,14 @@ func TestDeriveCards(t *testing.T) {
 			name:  "DeletedCsFile_Whole",
 			seeds: []planparser.Seed{{Ref: "cs/Lib/Gone.cs", File: "cs/Lib/Gone.cs"}},
 			want:  Scope{Whole: true, Fallback: "cs/Lib/Gone.cs is absent from the working tree and names no type"},
+		},
+		{
+			name: "DeletedCsFileWithNames_RunsTheOtherLanguageTestsOverIt",
+			extra: map[string]string{
+				"cs/Fs.Tests/Fs.Tests.fsproj": `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup></Project>`,
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Gone.cs", File: "cs/Lib/Gone.cs", Names: []string{"Gone"}}},
+			want:  Scope{Projects: []Project{{Path: "Fs.Tests/Fs.Tests.fsproj"}}},
 		},
 		{
 			name:  "CsFileOutsideDir_Whole",

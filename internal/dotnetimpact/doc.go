@@ -30,6 +30,22 @@
 // the test classes of its project in its namespace or below, and all of them when it has no namespace.
 // Such a class may inherit the attribute, and an abstract one selects none that way.
 // A selected class belongs to the `.csproj` in the nearest ancestor directory of its file, up to the tier's `dir`.
+// It also belongs to every other whose `Compile` items take the file, its own or those of a `.projitems` file it imports.
+// A `Compile` item whose files cannot be told gives a Whole Scope:
+// one that holds another property than `MSBuildThisFileDirectory`, or that leads outside the tier's `dir`.
+//
+// Each branch of an `#if` is read as if it alone were compiled, and the declarations of all of them count.
+// A selected file whose branches leave different numbers of braces open runs its test projects whole.
+// So does one where the branches of an `#if` leave different namespaces or types open, and another `#if` stands apart.
+// Two stand apart when neither is inside the other.
+// Such a file need not be selected itself.
+// Its test projects also run whole when one of them compiles a set-up fixture whose file would select its test classes.
+// F# and Visual Basic source is not read.
+// A project of those languages that references a changed project, directly or through others, runs whole.
+// So does a test project that references such a project, directly or through others.
+// A test project compiles a test class, its path names tests,
+// or it references the package or SDK of a test framework.
+//
 // Files under `bin`, `obj`, `.scratch`, `.git`, `_lym` and `.lym` directories are not read.
 //
 // A Scope that is Whole says that the run cannot be narrowed, and why.
@@ -63,5 +79,8 @@
 // Nor is one that makes tests through an interface alone, such as NUnit's `ITestBuilder`.
 // Bound: a change to what a test's data member calls or reads in turn changes no test.
 // Nor does one to the arguments or the data source of its fixture.
-// Bound: a project reference set outside the `.csproj` file, as in a `Directory.Build.props`, is not seen.
+// Bound: a reference, package or `Compile` item set outside the project file is not seen.
+// Such is one in a `Directory.Build.props`.
+// Of the files a project imports, only a `.projitems` file is read, and only for its `Compile` items.
+// Bound: NearestProject and a Diff give a file to the project above it alone, whatever other project compiles it.
 package dotnetimpact
