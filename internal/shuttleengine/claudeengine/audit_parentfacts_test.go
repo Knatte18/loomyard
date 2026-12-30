@@ -30,7 +30,8 @@ func TestAuditForks_ParentWritesAndBashInOrder(t *testing.T) {
 		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"go test ./..."}}]}}`,
 		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/repo/b.go","old_string":"a","new_string":"b"}}]}}`,
 		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"NotebookEdit","input":{"notebook_path":"/repo/nb.ipynb","new_source":"1+1"}}]}}`,
-		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"git status"}}]}}`,
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"git status"}}]}}`,
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b2","is_error":true,"content":"PreToolUse:Bash hook error: refused"}]}}`,
 	})
 
 	audit, err := New().AuditForks([]string{sessionID}, workdir)
@@ -52,5 +53,8 @@ func TestAuditForks_ParentWritesAndBashInOrder(t *testing.T) {
 	}
 	if want := []string{"go test ./...", "git status"}; !slices.Equal(audit.ParentBashCommands, want) {
 		t.Errorf("ParentBashCommands = %v; want %v", audit.ParentBashCommands, want)
+	}
+	if want := []int{1}; !slices.Equal(audit.ParentRefusedBashCalls, want) {
+		t.Errorf("ParentRefusedBashCalls = %v; want %v", audit.ParentRefusedBashCalls, want)
 	}
 }

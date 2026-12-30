@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitmark"
@@ -31,6 +32,8 @@ type ForkSpawnReader interface {
 
 // ForkTarget is what became of a run's target while its forks ran.
 type ForkTarget struct {
+	// Root is the absolute path of the target's root, empty when the marks of the target could not be read.
+	Root string
 	// Changes holds the differences between the start and the end of the forks.
 	Changes []gitmark.Change
 	// EndUnmarked reports that the end of the last forks was not marked while the session ran.
@@ -38,6 +41,10 @@ type ForkTarget struct {
 	// ChangesByRunEnd holds the differences between the start of those last forks and the end of the run.
 	// What the session itself did after its forks is among them.
 	ChangesByRunEnd []gitmark.Change
+	// PassedFiles holds the untracked files that came and went, slash-separated and relative to the target's root.
+	// Neither the start of the first forks nor the end of the run holds them, and no change above names them.
+	// It is empty when HEAD, the index or a tracked file differs between those two moments.
+	PassedFiles []string
 	// Uncompared says, one entry per point, what could not be compared and why.
 	Uncompared []string
 }
@@ -159,18 +166,49 @@ func compareForkTarget(runDir string, outputFiles []string) *ForkTarget {
 		return nil
 	}
 	ignored := ignoredInForkTarget(record.Dir, outputFiles)
-	target := &ForkTarget{}
+	target := &ForkTarget{Root: record.Dir}
+	atRunEnd := sync.OnceValue(func() forkTargetMark { return takeForkTargetMark(record.Dir) })
 	for _, wave := range record.Waves {
 		into, after := &target.Changes, wave.After
 		if after == nil {
-			atRunEnd := takeForkTargetMark(record.Dir)
-			target.EndUnmarked, into, after = true, &target.ChangesByRunEnd, &atRunEnd
+			end := atRunEnd()
+			target.EndUnmarked, into, after = true, &target.ChangesByRunEnd, &end
 		}
 		changes, uncompared := wave.Before.compare(record.Dir, *after, ignored)
 		*into = append(*into, changes...)
 		target.Uncompared = append(target.Uncompared, uncompared...)
 	}
+	changesFiles := func(change gitmark.Change) bool { return len(change.Paths) > 0 }
+	if slices.ContainsFunc(target.Changes, changesFiles) || slices.ContainsFunc(target.ChangesByRunEnd, changesFiles) {
+		target.takeOutPassedFiles(record.Dir, record.Waves[0].Before, atRunEnd(), ignored)
+	}
 	return target
+}
+
+// takeOutPassedFiles moves the untracked files that came and went from the target's changes to its PassedFiles.
+// start and end are the marks of the worktree at dir before its first forks and at the end of the run.
+// A mark that could not be taken leaves every change where it is.
+func (t *ForkTarget) takeOutPassedFiles(dir string, start, end forkTargetMark, ignored func(string) bool) {
+	// The comparison of the first forks has already reported a start mark that could not be taken.
+	if start.Failed != "" {
+		return
+	}
+	const point = "the files left at the end of the run: "
+	if failed := cmp.Or(end.Failed, end.Mark.IndexError, end.Mark.TreeError); failed != "" {
+		t.Uncompared = append(t.Uncompared, point+failed)
+		return
+	}
+	for _, changes := range []*[]gitmark.Change{&t.Changes, &t.ChangesByRunEnd} {
+		lasting, passed, err := gitmark.SplitPassing(dir, *changes, start.Mark, end.Mark, ignored)
+		if err != nil {
+			t.Uncompared = append(t.Uncompared, point+err.Error())
+			return
+		}
+		*changes = lasting
+		t.PassedFiles = append(t.PassedFiles, passed...)
+	}
+	slices.Sort(t.PassedFiles)
+	t.PassedFiles = slices.Compact(t.PassedFiles)
 }
 
 // pathsInTarget returns those of the absolute paths that lie in dir and are not ignored.

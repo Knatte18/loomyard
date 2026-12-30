@@ -306,6 +306,9 @@
 // The audit of a done run compares each span and sets ForkAudit.Target; the policy over it is the caller's.
 // It also names, per subagent, the edits the subagent made in the target with the edit tools, in a span or not.
 // A span whose end was not marked is compared with the end of the run, and reported apart.
+// An untracked file that came and went is no change but one of ForkTarget.PassedFiles.
+// Such a file is there neither at the start of the first span nor at the end of the run.
+// HEAD, the index and every tracked file must also be at that end as they were at that start.
 // An engine whose tool hooks can tell a fork's call refuses the fork's writes as well.
 // ForkReport leaves a refused edit out of its write counts, and marks each shell command call a hook refused.
 //

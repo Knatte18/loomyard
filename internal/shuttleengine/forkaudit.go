@@ -15,6 +15,8 @@ type ForkAudit struct {
 	ParentWriteCalls   int          // Write/Edit/NotebookEdit tool_use blocks in parent's transcripts.
 	ParentWrites       []string     // File paths of every parent Write/Edit/NotebookEdit block, in transcript order.
 	ParentBashCommands []string     // Verbatim Bash commands in parent's transcripts.
+	// ParentRefusedBashCalls holds the indexes into ParentBashCommands of the calls a hook refused, so they never ran.
+	ParentRefusedBashCalls []int
 	// Target is what became of the spec's ForkTargetDir while the forks ran, nil when its state was never recorded.
 	// The run fills it, not the engine.
 	Target *ForkTarget

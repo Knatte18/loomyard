@@ -108,4 +108,52 @@ func TestForkAuditNamesOnlyWhatChangedWhileTheForksRan(t *testing.T) {
 	if got := audited(); len(got.Changes) != 1 || !got.EndUnmarked || len(got.ChangesByRunEnd) != 1 || !strings.HasPrefix(got.ChangesByRunEnd[0].What, "HEAD moved") {
 		t.Errorf("target after an unawaited wave = %+v; want the moved HEAD apart, as a change by the end of the run", got)
 	}
+
+	// Without its marks the run starts over.
+	remove := func(path string) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tracked, stray, late := filepath.Join(target, "tracked.txt"), filepath.Join(target, "stray.txt"), filepath.Join(target, "late.txt")
+	write(tracked)
+	gitkit.Git(t, target, "add", "tracked.txt")
+	gitkit.Git(t, target, "commit", "-m", "a tracked file")
+	remove(filepath.Join(runDir, forkTargetFileName))
+	changedPaths := func() []string {
+		t.Helper()
+		var paths []string
+		for _, change := range audited().Changes {
+			paths = append(paths, change.Paths...)
+		}
+		return paths
+	}
+
+	start()
+	write(stray)
+	await()
+	if got := changedPaths(); !slices.Equal(got, []string{"stray.txt"}) {
+		t.Errorf("changed paths with a stray file still there = %q; want stray.txt", got)
+	}
+	remove(stray)
+	if got := changedPaths(); len(got) != 0 {
+		t.Errorf("changed paths once the stray file is gone again = %q; want none", got)
+	}
+	write(late)
+	start()
+	remove(late)
+	remove(tracked)
+	await()
+	write(tracked)
+	if got := changedPaths(); !slices.Equal(got, []string{"tracked.txt"}) {
+		t.Errorf("changed paths after an undone edit of a tracked file = %q; want tracked.txt alone", got)
+	}
+	if got := audited().PassedFiles; !slices.Equal(got, []string{"late.txt", "stray.txt"}) {
+		t.Errorf("files that came and went = %q; want late.txt and stray.txt", got)
+	}
+	gitkit.Git(t, target, "commit", "--allow-empty", "-m", "after the forks")
+	if got := changedPaths(); !slices.Equal(got, []string{"stray.txt", "late.txt", "tracked.txt"}) {
+		t.Errorf("changed paths beside a moved HEAD = %q; want every one", got)
+	}
 }

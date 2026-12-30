@@ -59,6 +59,10 @@ func TestAuditClusterRound(t *testing.T) {
 	tests := []struct {
 		name  string
 		forks []shuttleengine.ForkReport
+		// session holds the Bash commands of the session itself.
+		session []string
+		// sessionRefused holds the indexes into session of the calls a hook refused.
+		sessionRefused []int
 		// target is what became of the target;
 		// nil stands for one that was compared and did not change.
 		target *shuttleengine.ForkTarget
@@ -245,16 +249,18 @@ func TestAuditClusterRound(t *testing.T) {
 		{
 			name: "a changed file names each fork and command that wrote it",
 			forks: []shuttleengine.ForkReport{
-				forkRunning("a", "echo x > .scratch/trial-a/notes.md", "cp internal/notes.md .scratch/trial-a/", "cat notes.md"),
+				forkRunning("a", "echo x > .scratch/trial-a/notes.md", "cp internal/notes.md .scratch/trial-a/", "cat notes.md",
+					"mv .scratch/trial-a/notes.md /work/tree/"),
 				forkRunning("b", "ls", "cd internal && echo x > notes.md"),
 				forkRunning("c", "(echo x > notes.md)", "echo x >| notes.md", "chmod -x notes.md", "chmod --reference=r notes.md",
 					"sed -i.pre s/a/b/ notes.md", `echo x > "report (1)"`),
 			},
-			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{
+			target: &shuttleengine.ForkTarget{Root: "/work/tree", Changes: []gitmark.Change{
 				notesWritten, {What: "the working tree changed: report (1)", Paths: []string{"report (1)"}},
 			}},
 			wantN: 3,
-			wantErr: notesWritten.What + `; the working tree changed: report (1) (fork "b" ran "cd internal && echo x > notes.md"; ` +
+			wantErr: notesWritten.What + `; the working tree changed: report (1) (fork "a" ran "mv .scratch/trial-a/notes.md /work/tree/"; ` +
+				`fork "b" ran "cd internal && echo x > notes.md"; ` +
 				`fork "c" ran "(echo x > notes.md)"; fork "c" ran "echo x >| notes.md"; fork "c" ran "chmod -x notes.md"; ` +
 				`fork "c" ran "chmod --reference=r notes.md"; fork "c" ran "sed -i.pre s/a/b/ notes.md"; ` +
 				`fork "c" ran "echo x > \"report (1)\"") — `,
@@ -270,8 +276,8 @@ func TestAuditClusterRound(t *testing.T) {
 				{What: "the working tree changed: internal/notes.md, internal/made.go", Paths: []string{"internal/notes.md", "internal/made.go"}},
 			}},
 			wantN: 2,
-			wantErr: `(fork "a" ran "cd internal && echo x > notes.md"; no command is seen to account for this: ` +
-				`the change of internal/made.go; read the transcripts of: fork "a", fork "b") — `,
+			wantErr: `(fork "a" ran "cd internal && echo x > notes.md"; no fork command and no file write of the session ` +
+				`is seen to account for this: the change of internal/made.go; read the transcripts of: fork "a", fork "b") — `,
 			wantWayForward: revertWayForward,
 		},
 		{
@@ -290,7 +296,7 @@ func TestAuditClusterRound(t *testing.T) {
 		{
 			name: "a changed file no command accounts for names every transcript by its kind",
 			forks: []shuttleengine.ForkReport{
-				forkRunning("a", "make", "go test ./x 2>&1", "sed -i s/a/b/ f", "chmod 644 g", "cp y internal/", "sed -i.safe s/a/b/ h"),
+				forkRunning("a", "make", "go test ./x 2>&1", "sed -i s/a/b/ f", "chmod 644 g", "cp y internal/", "mv y internal/", "sed -i.safe s/a/b/ h"),
 				{TranscriptPath: "fresh", FreshSubagent: true},
 				cleanFork("b"),
 			},
@@ -300,6 +306,42 @@ func TestAuditClusterRound(t *testing.T) {
 			wantN:          2,
 			wantErr:        `account for this: the change of 1, b, 644, internal/other.go; read the transcripts of: fork "a", subagent "fresh", fork "b") — `,
 			wantWayForward: revertWayForward,
+		},
+		{
+			name:           "a change the session's own command made is named as the session's",
+			forks:          []shuttleengine.ForkReport{forkRunning("a", "git status")},
+			session:        []string{"echo x > internal/notes.md"},
+			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{notesWritten}},
+			wantN:          1,
+			wantErr:        "session, fork(s) or subagent(s) changed the target: " + notesWritten.What + ` (the session ran "echo x > internal/notes.md")`,
+			wantWayForward: revertWayForward,
+		},
+		{
+			name:           "a session command that undid a change does not account for it",
+			forks:          []shuttleengine.ForkReport{forkRunning("a", "go run ./fix")},
+			session:        []string{"git checkout -- internal/notes.md"},
+			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{notesWritten}},
+			wantN:          1,
+			wantErr:        `(the session ran "git checkout -- internal/notes.md"; no fork command and no file write of the session is seen to account for this: the change of internal/notes.md; read the transcripts of: fork "a", the session) — `,
+			wantWayForward: revertWayForward,
+		},
+		{
+			name:    "untracked files that came and went are a warning that names their makers and no removal",
+			forks:   []shuttleengine.ForkReport{forkRunning("a", "echo x > f")},
+			session: []string{"rm '&2' f 2>/dev/null", "echo x > g", "touch '&2'", "mv f elsewhere/"}, sessionRefused: []int{2},
+			target: &shuttleengine.ForkTarget{PassedFiles: []string{"&2", "f", "g"}},
+			wantN:  1,
+			wantWarnings: []string{`untracked file(s) came and went in the target around the forks, and none is left: &2, f, g ` +
+				`(fork "a" ran "echo x > f"; the session ran "echo x > g"; no fork command and no file write of the session ` +
+				`is seen to account for this: the change of &2; read the transcripts of: fork "a", the session)`},
+		},
+		{
+			name:         "a shared branch the session's own command made is named as the session's",
+			forks:        []shuttleengine.ForkReport{cleanFork("a")},
+			session:      []string{"git branch probe"},
+			target:       &shuttleengine.ForkTarget{Changes: []gitmark.Change{branchMade}},
+			wantN:        1,
+			wantWarnings: []string{branchMade.What + unattributed + `; the session ran "git branch probe"`},
 		},
 		{
 			name:           "a target that changed by the end of a review whose forks' end was not marked is a hard error",
@@ -454,7 +496,7 @@ func TestAuditClusterRound(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var audit *shuttleengine.ForkAudit
 			if !tt.noAudit {
-				audit = &shuttleengine.ForkAudit{Forks: tt.forks, NamedForkSpawns: tt.namedForkSpawns, Target: tt.target}
+				audit = &shuttleengine.ForkAudit{Forks: tt.forks, NamedForkSpawns: tt.namedForkSpawns, ParentBashCommands: tt.session, ParentRefusedBashCalls: tt.sessionRefused, Target: tt.target}
 				if tt.target == nil && !tt.unrecorded {
 					audit.Target = &shuttleengine.ForkTarget{}
 				}
@@ -575,7 +617,7 @@ func TestReadForkCommandsNotesEachPushThatMayLeaveTheThrowawayRepositories(t *te
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pushes := readForkCommands(tt.commands, nil).pushes
+			pushes := readForkCommands(tt.commands, nil, "").pushes
 			got := passes
 			if len(pushes) > 0 {
 				got = outside

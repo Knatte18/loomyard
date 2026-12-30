@@ -283,6 +283,11 @@
 // The target is the repository, and its git state before and after the forks is compared:
 // HEAD, index, working tree, local branches, tags and stash, and the branch's head on origin.
 // For a review the end of the run stands in for a missing end of the forks, since the reviewer changes nothing either.
+// An untracked file that came and went is a warning, whoever made it.
+// Such a file is there neither before the first forks nor at the end of the run.
+// HEAD, the index and every tracked file must also be at that end as they were before those forks.
+// A change that is still there is a hard error, and so is an undone edit of a tracked file:
+// a fork may have read or tested the changed file.
 // `.scratch`, the round's own output files and the lens reports beside them are no part of the target.
 // Changes that others make during the round do not count, such as a head of origin that took in the branch's own commits.
 // Every worktree shares the branches, the tags and the stash.
@@ -297,14 +302,19 @@
 // A target or a point of it that could not be compared is a warning, never a halt.
 //
 // The error of a changed target names each fork or subagent and each of its commands that accounts for a change.
-// A command accounts for a changed file by the file's name, or by a git call that can change files.
+// It names the session's own commands the same way, whenever the session ran them.
+// The warning about files that came and went does so too, and leaves out what a command only removes or moves away.
+// A fork's command accounts for a changed file by the file's name, or by a git call that can change files.
 // It accounts for any other change by a git call that can make that kind of change.
+// A command of the session accounts only for a changed file it can make by name.
+// Its git call or its removal is named too, but may only have undone or followed what a fork did.
 // For a ref and for the branch on origin, one command of each is named.
 // It thus names a likely cause: another one's command may write a file of the same name.
-// When no command accounts for a change or a changed path, the error names it and every transcript.
+// When nothing accounts for a change or a changed path, the message names it and every transcript.
 //
 // The comparison cannot see a push to a remote.
 // The forks' Bash commands are therefore read for a push and for the files and shared refs they write.
+// The session's own commands are read for the files and refs they write, and not for a push.
 // A `git push` from a repository that is no throwaway one is a hard error, even when it was refused.
 // The fork makes a throwaway repository with git init or git clone.
 // A worktree that git worktree add made from such a repository is one too.

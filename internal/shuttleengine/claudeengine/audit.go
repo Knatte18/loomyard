@@ -266,6 +266,8 @@ type parentTranscriptFacts struct {
 	writes     []string
 	// bashCommands holds every Bash command, in transcript order.
 	bashCommands []string
+	// refusedBashCalls holds the indexes into bashCommands of the calls a hook refused.
+	refusedBashCalls []int
 	// toolUseIDs holds the id of every tool_use block, the calls a subagent's inherited history can replay.
 	toolUseIDs map[string]bool
 }
@@ -276,6 +278,9 @@ func (f parentTranscriptFacts) addTo(audit *shuttleengine.ForkAudit) {
 	audit.NamedForkSpawns += f.namedForkSpawns
 	audit.ParentWriteCalls += f.writeCalls
 	audit.ParentWrites = append(audit.ParentWrites, f.writes...)
+	for _, at := range f.refusedBashCalls {
+		audit.ParentRefusedBashCalls = append(audit.ParentRefusedBashCalls, len(audit.ParentBashCommands)+at)
+	}
 	audit.ParentBashCommands = append(audit.ParentBashCommands, f.bashCommands...)
 }
 
@@ -283,8 +288,14 @@ func (f parentTranscriptFacts) addTo(audit *shuttleengine.ForkAudit) {
 // A tool call whose id is in counted, the ids the run's older sessions hold, adds to no count.
 func auditParentTranscript(path string, counted map[string]bool) (parentTranscriptFacts, error) {
 	facts := parentTranscriptFacts{toolUseIDs: map[string]bool{}}
+	commandAt := map[string]int{}
 	err := forEachTranscriptLine(path, func(line transcriptLine) {
 		if line.Type != "assistant" {
+			for _, block := range line.Message.Content {
+				if at, isCommand := commandAt[block.ToolUseID]; isCommand && block.isHookRefusal() {
+					facts.refusedBashCalls = append(facts.refusedBashCalls, at)
+				}
+			}
 			return
 		}
 		collectToolUseIDs(line, facts.toolUseIDs)
@@ -307,6 +318,7 @@ func auditParentTranscript(path string, counted map[string]bool) (parentTranscri
 				}
 			case "Bash":
 				if cmd, _ := block.Input["command"].(string); cmd != "" {
+					commandAt[block.ID] = len(facts.bashCommands)
 					facts.bashCommands = append(facts.bashCommands, cmd)
 				}
 			}

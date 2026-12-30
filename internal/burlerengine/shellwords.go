@@ -1,4 +1,4 @@
-// shellwords.go reads a fork's Bash command.
+// shellwords.go reads a Bash command of a fork, a subagent or the session.
 // It splits the command into segments of words and resolves a shell path lexically.
 // It expands no variable, so the value of a word holding one is unknown.
 

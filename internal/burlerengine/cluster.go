@@ -90,8 +90,12 @@ type targetVerdict struct {
 	edited []string
 	// changed words each change held against the forks.
 	changed []string
-	// writers words which fork or subagent ran which command behind the changes held against the forks.
+	// writers words who ran which command behind the changes held against the forks.
 	writers string
+	// bySession reports whether a command of the session itself is named for a change held against the forks.
+	bySession bool
+	// passed reports whether untracked files came and went.
+	passed bool
 	// warnings words each change held against no fork, and each point that was not compared.
 	warnings []string
 	// unattributed words each change that no fork command accounts for.
@@ -105,6 +109,7 @@ type targetVerdict struct {
 // A changed branch, tag or stash counts only when a fork's command writes it:
 // every worktree of the repository shares those refs, so another session may have changed it.
 // A checked-out branch no fork writes is moved by its worktree, and its change warns of nothing.
+// Untracked files that came and went are a warning.
 func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRunEnd bool) targetVerdict {
 	target := audit.Target
 	switch {
@@ -125,6 +130,8 @@ func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRu
 		verdict.compared = false
 		verdict.warnings = append(verdict.warnings, "the target was not compared: its git state was not recorded when the forks finished, and the session's own later changes hide theirs")
 	}
+	session := readForkCommands(audit.ParentBashCommands, audit.ParentRefusedBashCalls, target.Root)
+	runners := commandRunners(audit, read, session)
 	var held []gitmark.Change
 	for _, change := range changes {
 		written := slices.ContainsFunc(read, func(commands forkCommands) bool {
@@ -137,11 +144,46 @@ func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRu
 			verdict.changed = append(verdict.changed, change.What)
 		case !change.CheckedOut:
 			verdict.unattributed = append(verdict.unattributed, change.What)
-			verdict.warnings = append(verdict.warnings, change.What+" while the forks ran, and no fork command accounts for it")
+			warning := change.What + " while the forks ran, and no fork command accounts for it"
+			if command, found := session.refWriter(change.Ref, change.CheckedOut); found {
+				warning += fmt.Sprintf("; %s ran %q", sessionName, command)
+			}
+			verdict.warnings = append(verdict.warnings, warning)
 		}
 	}
-	verdict.writers = describeWriters(held, audit.Forks, read)
+	verdict.writers = describeWriters(held, runners)
+	verdict.bySession = slices.ContainsFunc(held, func(change gitmark.Change) bool { return len(session.writers(change)) > 0 })
+	if len(target.PassedFiles) > 0 {
+		verdict.passed = true
+		verdict.warnings = append(verdict.warnings, passedFilesWarning(target.PassedFiles, runners))
+	}
 	return verdict
+}
+
+// sessionName is what a message calls the session that spawned the forks.
+const sessionName = "the session"
+
+// commandRunners returns the runner of each of audit's forks, whose commands are read in the same order.
+// The session itself is the last one when it ran a command.
+func commandRunners(audit *shuttleengine.ForkAudit, read []forkCommands, session forkCommands) []commandRunner {
+	var runners []commandRunner
+	for i, fork := range audit.Forks {
+		runners = append(runners, commandRunner{name: reportName(fork), commands: read[i]})
+	}
+	if len(audit.ParentBashCommands) > 0 {
+		runners = append(runners, commandRunner{name: sessionName, commands: session, session: true})
+	}
+	return runners
+}
+
+// passedFilesWarning words the warning about files, untracked files that came and went, and who may have made them.
+func passedFilesWarning(files []string, runners []commandRunner) string {
+	makers := slices.Clone(runners)
+	for i := range makers {
+		makers[i].commands = makers[i].commands.withoutRemovals()
+	}
+	return fmt.Sprintf("untracked file(s) came and went in the target around the forks, and none is left: %s (%s)",
+		gitmark.NameSome(files), describeWriters([]gitmark.Change{{Paths: files}}, makers))
 }
 
 // wayForward words what the target holds after a violation and the way forward from it.
@@ -153,8 +195,11 @@ func (v targetVerdict) wayForward(pushed bool) string {
 		return "way forward: inspect the target's working tree, HEAD, branches, tags and remotes for what was changed there, undo it, and resume the run"
 	}
 	found := "no target change was found"
-	if len(v.unattributed) > 0 {
+	switch {
+	case len(v.unattributed) > 0:
 		found = "no fork command accounts for these changes of the target: " + strings.Join(v.unattributed, "; ")
+	case v.passed:
+		found = "no target change is left"
 	}
 	if pushed {
 		return found + "; way forward: check the remotes of the repository the push ran in for what it changed there, undo it, and resume the run"
@@ -169,9 +214,13 @@ func (v targetVerdict) wayForward(pushed bool) string {
 // A delegate, a fresh subagent of the session or one under it, may spawn, take a name and write outside the target.
 // The error carries no burler prefix.
 func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings []string, violation error) {
+	root := ""
+	if audit.Target != nil {
+		root = audit.Target.Root
+	}
 	read := make([]forkCommands, len(audit.Forks))
 	for i, fork := range audit.Forks {
-		read[i] = readForkCommands(fork.BashCommands, fork.RefusedBashCalls)
+		read[i] = readForkCommands(fork.BashCommands, fork.RefusedBashCalls, root)
 	}
 	target := judgeTarget(audit, read, countsToRunEnd)
 	forks, delegates := splitForks(audit.Forks)
@@ -212,7 +261,11 @@ func judgeForks(audit *shuttleengine.ForkAudit, countsToRunEnd bool) (warnings [
 		return warnings, broken("%s — a subagent of a review must never change the target", strings.Join(target.edited, "; "))
 	}
 	if len(target.changed) > 0 {
-		return warnings, broken("fork(s) or subagent(s) changed the target: %s (%s) — neither may change the target", strings.Join(target.changed, "; "), target.writers)
+		changers, rule := "fork(s) or subagent(s)", "neither may change the target"
+		if target.bySession {
+			changers, rule = "session, fork(s) or subagent(s)", "none may change the target while the forks run"
+		}
+		return warnings, broken("%s changed the target: %s (%s) — %s", changers, strings.Join(target.changed, "; "), target.writers, rule)
 	}
 	if outsideCommand != "" {
 		return warnings, broken("%s attempted a git push outside a throwaway repository (%q) — neither a fork nor a subagent may push to a remote", outsidePush, outsideCommand)

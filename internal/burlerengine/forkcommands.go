@@ -1,4 +1,5 @@
-// forkcommands.go reads from a fork's Bash commands what a comparison of the target cannot show.
+// forkcommands.go reads the Bash commands of a fork, a subagent or the session.
+// It reads from them what a comparison of the target cannot show.
 // That is a push to a remote, and which command, if any, made a change the comparison found.
 
 package burlerengine
@@ -72,7 +73,7 @@ const (
 	unplacedHereDocument = "it stands in or after a here-document the audit cannot rule out as shell code"
 )
 
-// forkPush is a git push a fork attempted that the round does not let pass in silence.
+// forkPush is an attempted git push that may have left the throwaway repositories.
 type forkPush struct {
 	// command is the Bash command as the transcript holds it.
 	command string
@@ -94,7 +95,7 @@ type refWrite struct {
 	prefixes []string
 }
 
-// forkCommands is what the audit reads from one fork's Bash commands.
+// forkCommands is what the audit reads from the Bash commands of one fork, subagent or the session.
 type forkCommands struct {
 	pushes    []forkPush
 	refWrites []refWrite
@@ -114,7 +115,7 @@ const (
 	placedUnknown
 )
 
-// madeRepository is what the audit knows of one repository a fork made.
+// madeRepository is what the audit knows of one repository the commands made.
 type madeRepository struct {
 	place placement
 	// clonedFromOutside reports a clone of a repository on this machine that is no throwaway one,
@@ -122,7 +123,7 @@ type madeRepository struct {
 	clonedFromOutside bool
 }
 
-// madeRepositories maps the directory of each repository a fork made to what is known of it.
+// madeRepositories maps the directory of each repository the commands made to what is known of it.
 // A worktree added from a repository that is no throwaway one shares that repository, so it is outside.
 type madeRepositories map[string]madeRepository
 
@@ -137,10 +138,11 @@ type gitCall struct {
 	dirKnown bool
 }
 
-// readForkCommands reads commands, one fork's Bash commands in transcript order.
+// readForkCommands reads commands, the Bash commands of one fork, subagent or the session in transcript order.
 // Each command starts in the same unknown directory, and a call that only asks for help is skipped.
 // A command whose index is in refused never ran, so it wrote nothing; a push in it still counts as attempted.
-func readForkCommands(commands []string, refused []int) forkCommands {
+// root is the absolute path of the target's root, empty when unknown.
+func readForkCommands(commands []string, refused []int, root string) forkCommands {
 	var read forkCommands
 	made := madeRepositories{}
 	for at, command := range commands {
@@ -153,8 +155,8 @@ func readForkCommands(commands []string, refused []int) forkCommands {
 		for i, segment := range segments {
 			words, grouped, namesRepository := commandWords(segment)
 			afterGroup = afterGroup || grouped
-			if names := writtenNames(words, targets[i], dir); ran && i < bodiesFrom && len(names) > 0 {
-				read.fileWrites = append(read.fileWrites, fileWrite{command: command, names: names})
+			if ran && i < bodiesFrom {
+				read.fileWrites = append(read.fileWrites, fileWritesOf(command, words, targets[i], dir, root)...)
 			}
 			var unplaced string
 			noted := false
@@ -367,7 +369,7 @@ func pushDestination(call gitCall) string {
 }
 
 // record notes repository, which call makes at operand.
-// It notes none at the starting directory or above it, since the fork did not make that one.
+// It notes none at the starting directory or above it, since the commands did not make that one.
 func (made madeRepositories) record(call gitCall, operand string, repository madeRepository) {
 	created, known := resolveShellPath(call.dir, operand)
 	if !known || !call.dirKnown && !isAnchoredPath(operand) || created == "." || created == ".." || strings.HasPrefix(created, "../") {
@@ -376,7 +378,7 @@ func (made madeRepositories) record(call gitCall, operand string, repository mad
 	made[created] = repository
 }
 
-// innermost returns the innermost repository the fork made that holds dir, and its root, "" when none does.
+// innermost returns the innermost repository the commands made that holds dir, and its root, "" when none does.
 func (made madeRepositories) innermost(dir string) (root string, repository madeRepository) {
 	for candidate, held := range made {
 		if (dir == candidate || strings.HasPrefix(dir, candidate+"/")) && len(candidate) > len(root) {
@@ -400,7 +402,7 @@ func (made madeRepositories) isOutsidePath(call gitCall, location string) bool {
 }
 
 // placementOf returns the placement of the repository call ran in.
-// The innermost repository the fork made decides.
+// The innermost repository the commands made decides.
 // Without one, the repository of a directory at or below a scratch directory is unknown.
 func (made madeRepositories) placementOf(call gitCall) placement {
 	if !call.dirKnown {
@@ -417,7 +419,7 @@ func (made madeRepositories) placementOf(call gitCall) placement {
 }
 
 // refPlacementOf returns the placement of call for the refs it writes.
-// In a directory with no repository the fork is known to have made,
+// In a directory with no repository the commands are known to have made,
 // one below a scratch directory is a throwaway one, and the scratch directory itself is outside.
 func (made madeRepositories) refPlacementOf(call gitCall) placement {
 	place := made.placementOf(call)
@@ -601,7 +603,7 @@ func (made madeRepositories) pushedPrefixes(call gitCall) []string {
 	return prefixes
 }
 
-// refWriter returns the first command of the fork whose git call writes ref, as far as its words tell.
+// refWriter returns the first of the commands whose git call writes ref, as far as its words tell.
 // found reports whether there is one.
 // ref is the full name of a branch, a tag or the stash.
 // For a checked-out branch only a call outside the throwaway repositories counts.

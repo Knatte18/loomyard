@@ -5,6 +5,8 @@
 // and the head its branch has on origin.
 // Worktrees of one repository share their refs, so a Change of a branch, a tag or the stash names the ref:
 // another worktree may have made it, and the caller decides whom it belongs to.
+//
+// SplitPassing tells the untracked files that came and went from every other change.
 package gitmark
 
 import (
@@ -139,11 +141,7 @@ func (m *Mark) readOrigin(repo *gitrepo.Repo, deadline time.Duration) error {
 // indexDigest returns a digest of the entries of repo's index.
 // It leaves out the file times the index file also holds, which a reading git command may refresh.
 func indexDigest(repo *gitrepo.Repo) (string, error) {
-	gitDir, err := repo.GitDir()
-	if err != nil {
-		return "", err
-	}
-	entries, err := repo.IndexEntriesIn(filepath.Join(gitDir, "index"), nil)
+	entries, err := indexEntries(repo)
 	if err != nil {
 		return "", err
 	}
@@ -152,6 +150,15 @@ func indexDigest(repo *gitrepo.Repo) (string, error) {
 		fmt.Fprintf(digest, "%s %s %s\x00", entry.Mode, entry.Blob, entry.Path)
 	}
 	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+// indexEntries returns the entries of repo's index.
+func indexEntries(repo *gitrepo.Repo) ([]gitrepo.IndexEntry, error) {
+	gitDir, err := repo.GitDir()
+	if err != nil {
+		return nil, err
+	}
+	return repo.IndexEntriesIn(filepath.Join(gitDir, "index"), nil)
 }
 
 // Compare names each difference between two marks of the worktree at dir, before taken ahead of after.
@@ -175,7 +182,7 @@ func Compare(dir string, before, after Mark, ignored func(path string) bool) ([]
 			return nil, err
 		}
 		if paths = slices.DeleteFunc(paths, ignored); len(paths) > 0 {
-			changes = append(changes, Change{What: "the working tree changed: " + NameSome(paths), Paths: paths})
+			changes = append(changes, treeChange(paths))
 		}
 	}
 	changes = append(changes, refChanges(before, after)...)
@@ -187,6 +194,70 @@ func Compare(dir string, before, after Mark, ignored func(path string) bool) ([]
 		changes = append(changes, Change{What: fmt.Sprintf("branch %s on origin %s", after.Branch, describeMove(before.Origin, after.Origin)), Origin: true})
 	}
 	return changes, nil
+}
+
+// treeChange returns the change of the working tree that covers paths.
+func treeChange(paths []string) Change {
+	return Change{What: "the working tree changed: " + NameSome(paths), Paths: paths}
+}
+
+// SplitPassing takes out of changes, found at dir between start and end, the untracked files that came and went.
+// passed holds the path of each file that neither start nor end holds and the index does not track, sorted.
+// lasting holds changes without those paths.
+// Nothing passed when HEAD, the index or a tracked file differs between start and end, or a mark could not read them.
+// end is the present state of the worktree.
+// A path that ignored reports true for is no tracked file.
+func SplitPassing(dir string, changes []Change, start, end Mark, ignored func(path string) bool) (lasting []Change, passed []string, err error) {
+	unread := start.IndexError != "" || start.TreeError != "" || end.IndexError != "" || end.TreeError != ""
+	if unread || start.Branch != end.Branch || start.Head != end.Head || start.Index != end.Index {
+		return changes, nil, nil
+	}
+	repo := gitrepo.New(dir)
+	entries, err := indexEntries(repo)
+	if err != nil {
+		return nil, nil, err
+	}
+	tracked := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		tracked[entry.Path] = true
+	}
+	differing, err := repo.ChangedPaths(start.Tree, end.Tree, gitrepo.DiffQuery{})
+	if err != nil {
+		return nil, nil, err
+	}
+	if slices.ContainsFunc(differing, func(path string) bool { return tracked[path] && !ignored(path) }) {
+		return changes, nil, nil
+	}
+	startFiles, err := repo.TreeFiles(start.Tree)
+	if err != nil {
+		return nil, nil, err
+	}
+	heldAtStart := make(map[string]bool, len(startFiles))
+	for _, file := range startFiles {
+		heldAtStart[file.Path] = true
+	}
+	differs := make(map[string]bool, len(differing))
+	for _, path := range differing {
+		differs[path] = true
+	}
+	for _, change := range changes {
+		var left []string
+		for _, path := range change.Paths {
+			if tracked[path] || differs[path] || heldAtStart[path] {
+				left = append(left, path)
+			} else {
+				passed = append(passed, path)
+			}
+		}
+		switch {
+		case len(left) == len(change.Paths):
+			lasting = append(lasting, change)
+		case len(left) > 0:
+			lasting = append(lasting, treeChange(left))
+		}
+	}
+	slices.Sort(passed)
+	return lasting, slices.Compact(passed), nil
 }
 
 // describeHead words where the mark's HEAD stood.

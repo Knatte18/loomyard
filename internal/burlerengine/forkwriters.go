@@ -1,5 +1,6 @@
-// forkwriters.go names the fork, and the command where its text shows one, behind each change of the forks' target.
-// It reads which files a fork's shell commands write, and matches them with the changes the comparison found.
+// forkwriters.go names who made each change of the forks' target, and the command where its text shows one.
+// It reads which files the shell commands of the forks and of the session itself write.
+// It matches those files with the changes the comparison found.
 
 package burlerengine
 
@@ -13,12 +14,25 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// fileWrite is a shell command that writes files outside every scratch directory.
+// commandRunner is a fork, a subagent or the session itself, with what was read from its commands.
+type commandRunner struct {
+	// name is what a message calls the runner.
+	name     string
+	commands forkCommands
+	// session reports that the runner is the session itself.
+	session bool
+}
+
+// fileWrite is what a shell command does to files outside every scratch directory:
+// either what it removes or what it can make.
 type fileWrite struct {
 	// command is the Bash command as the transcript holds it.
 	command string
-	// names holds the last path element of each file or directory the command writes or removes.
+	// names holds what a changed path is matched with for each of those files or directories:
+	// its last path element, or its last two for one a move places inside a directory written with a slash.
 	names []string
+	// onlyRemoves reports that the command removes names or moves them away.
+	onlyRemoves bool
 }
 
 // checkoutWrite is a shell command with a git call that writes HEAD, the index or the working tree of the target.
@@ -72,25 +86,57 @@ func writesCheckout(call gitCall) bool {
 	return gitCheckoutWriters[call.subcommand] && !lists
 }
 
-// writtenNames returns the last path element of each file that a command run from dir writes or removes.
-// words is the command from its name on, and targets are the words its output redirections name.
-// It leaves out a path under a scratch directory, and one whose value the shell alone knows.
-func writtenNames(words, targets []string, dir string) []string {
-	var names []string
+// fileWritesOf returns what command does to files when run from dir:
+// what it removes apart from what it can make, each only when there is any.
+// words is the command from its name on.
+// targets are the words its output redirections name.
+// root is the absolute path of the target's root, empty when unknown.
+func fileWritesOf(command string, words, targets []string, dir, root string) []fileWrite {
+	removed, made, madeInside := removedAndMadeFiles(words)
 	// A redirect that closes a group or a substitution has the closing characters glued to its target.
-	closed := make([]string, 0, len(targets))
 	for _, target := range targets {
 		if target = trimUnopenedClosers(target); target != "" {
-			closed = append(closed, target)
+			made = append(made, target)
 		}
 	}
-	for _, file := range slices.Concat(closed, writtenOperands(words)) {
+	var writes []fileWrite
+	if names := writtenNames(removed, dir, root, 1); len(names) > 0 {
+		writes = append(writes, fileWrite{command: command, names: names, onlyRemoves: true})
+	}
+	if names := append(writtenNames(made, dir, root, 1), writtenNames(madeInside, dir, root, 2)...); len(names) > 0 {
+		writes = append(writes, fileWrite{command: command, names: names})
+	}
+	return writes
+}
+
+// writtenNames returns the last count path elements of each of files, named by a command run from dir.
+// A path under root, the absolute path of the target's root or empty, is read relative to it.
+// It leaves out a path under a scratch directory, and one whose value the shell alone knows.
+func writtenNames(files []string, dir, root string, count int) []string {
+	var names []string
+	for _, file := range files {
 		resolved, known := resolveShellPath(dir, file)
-		if known && !slices.Contains(strings.Split(resolved, "/"), shuttleengine.ScratchDirName) {
-			names = append(names, path.Base(resolved))
+		if !known {
+			continue
+		}
+		if root != "" {
+			resolved = strings.TrimPrefix(resolved, path.Clean(root)+"/")
+		}
+		elements := strings.Split(resolved, "/")
+		if !slices.Contains(elements, shuttleengine.ScratchDirName) {
+			names = append(names, strings.Join(elements[max(0, len(elements)-count):], "/"))
 		}
 	}
 	return names
+}
+
+// withoutRemovals returns c without what only removes files.
+func (c forkCommands) withoutRemovals() forkCommands {
+	c.fileWrites = slices.DeleteFunc(slices.Clone(c.fileWrites), func(write fileWrite) bool { return write.onlyRemoves })
+	c.checkoutWrites = slices.DeleteFunc(slices.Clone(c.checkoutWrites), func(write checkoutWrite) bool {
+		return write.subcommand == "clean" || write.subcommand == "rm"
+	})
+	return c
 }
 
 // trimUnopenedClosers cuts from the end of target each parenthesis and backquote that target does not open.
@@ -102,11 +148,12 @@ func trimUnopenedClosers(target string) string {
 	return target
 }
 
-// writtenOperands returns the paths a command names as what it writes or removes.
+// removedAndMadeFiles returns three lists of paths a command names:
+// what it removes or moves away, what it can make, and what it can make inside a directory written with a slash.
 // words is the command from its name on, and a command that is no common file writer gives none.
-func writtenOperands(words []string) []string {
+func removedAndMadeFiles(words []string) (removed, made, madeInside []string) {
 	if len(words) < 2 {
-		return nil
+		return nil, nil, nil
 	}
 	name := path.Base(words[0])
 	args := words[1:]
@@ -115,27 +162,50 @@ func writtenOperands(words []string) []string {
 	}
 	operands := gitOperands(args, fileWriterValuedOptions[name])
 	switch name {
-	case "tee", "touch", "mkdir", "rmdir", "rm", "unlink", "truncate":
-		return operands
+	case "rmdir", "rm", "unlink":
+		return operands, nil, nil
+	case "tee", "touch", "mkdir", "truncate":
+		return nil, operands, nil
 	case "chmod":
 		if slices.ContainsFunc(args, leavesNoModeOperand) {
-			return operands
+			return nil, operands, nil
 		}
-		return operands[min(1, len(operands)):]
+		return nil, operands[min(1, len(operands)):], nil
 	case "sed":
-		return sedEditedFiles(args, operands)
+		return nil, sedEditedFiles(args, operands), nil
 	case "dd":
 		for _, word := range operands {
 			if file, found := strings.CutPrefix(word, "of="); found {
-				return []string{file}
+				return nil, []string{file}, nil
 			}
 		}
 	case "cp", "ln", "install", "rsync":
-		return copiedPaths(operands)
+		return nil, copiedPaths(operands), nil
 	case "mv":
-		return append(copiedPaths(operands), operands[:max(0, len(operands)-1)]...)
+		return movedAndMadeFiles(operands)
 	}
-	return nil
+	return nil, nil, nil
+}
+
+// movedAndMadeFiles returns the sources a move with operands takes away, the paths it can make,
+// and the paths it can make inside a destination written with a slash.
+func movedAndMadeFiles(operands []string) (moved, made, madeInside []string) {
+	if len(operands) < 2 {
+		return nil, nil, nil
+	}
+	moved = operands[:len(operands)-1]
+	destination := operands[len(operands)-1]
+	if base := path.Base(destination); base == "." || base == ".." {
+		return moved, copiedPaths(operands), nil
+	}
+	// A source's name alone would also match the file the move took away.
+	// A slash says that the destination is a directory, whose name alone would match every change below it,
+	// so the two names are matched together.
+	if strings.HasSuffix(destination, "/") {
+		return moved, nil, copiedPaths(operands)
+	}
+	// Without a slash the destination may be the file itself, so its name stands for what the move makes.
+	return moved, []string{destination}, nil
 }
 
 // leavesNoModeOperand reports whether word, an argument of chmod, makes every operand a file.
@@ -197,7 +267,7 @@ func copiedPaths(operands []string) []string {
 	return paths
 }
 
-// writers returns the commands of the fork that account for change, as far as their text tells.
+// writers returns those of the commands that account for change, as far as their text tells.
 // change covers at most one path.
 // A changed path is matched by name, since the directory a command starts in is unknown.
 // For a ref or a branch on origin only the first such command is returned.
@@ -218,9 +288,8 @@ func (c forkCommands) writers(change gitmark.Change) []string {
 	}
 	var commands []string
 	for _, changed := range change.Paths {
-		elements := strings.Split(changed, "/")
 		for _, write := range c.fileWrites {
-			if slices.ContainsFunc(write.names, func(name string) bool { return slices.Contains(elements, name) }) {
+			if write.matches(changed) {
 				commands = append(commands, write.command)
 			}
 		}
@@ -236,6 +305,18 @@ func (c forkCommands) writers(change gitmark.Change) []string {
 	return commands
 }
 
+// matches reports whether one of the names is a run of whole elements of changed, a slash-separated path.
+func (w fileWrite) matches(changed string) bool {
+	return slices.ContainsFunc(w.names, func(name string) bool { return strings.Contains("/"+changed+"/", "/"+name+"/") })
+}
+
+// writesNamedFile reports whether a command can make, by its name, a file that change covers.
+func (c forkCommands) writesNamedFile(change gitmark.Change) bool {
+	return slices.ContainsFunc(change.Paths, func(changed string) bool {
+		return slices.ContainsFunc(c.fileWrites, func(write fileWrite) bool { return !write.onlyRemoves && write.matches(changed) })
+	})
+}
+
 // canMake reports whether the git call can make change, a change of HEAD, of the index or of the working tree.
 func (w checkoutWrite) canMake(change gitmark.Change) bool {
 	switch {
@@ -248,19 +329,25 @@ func (w checkoutWrite) canMake(change gitmark.Change) bool {
 	return w.subcommand != "clean" && w.subcommand != "checkout-index"
 }
 
-// describeWriters words which fork or subagent ran which command behind changes.
-// read holds what was read from the commands of each of forks, in the same order.
-// For changes and changed paths no command accounts for, it names every report of forks by its kind and transcript.
-func describeWriters(changes []gitmark.Change, forks []shuttleengine.ForkReport, read []forkCommands) string {
+// describeWriters words which of runners ran which command behind changes.
+// A command of the session accounts only for a file it can make by name:
+// any other may have undone or followed what a fork did.
+// For changes and changed paths nothing accounts for, it names every one of runners.
+func describeWriters(changes []gitmark.Change, runners []commandRunner) string {
 	var writers, unexplained []string
-	// name adds the writers of change and reports whether there is one.
+	// name adds the writers of change and reports whether one accounts for it.
 	name := func(change gitmark.Change) (explained bool) {
-		for i, fork := range forks {
-			for _, command := range read[i].writers(change) {
-				explained = true
-				if writer := fmt.Sprintf("%s ran %q", reportName(fork), command); !slices.Contains(writers, writer) {
+		for _, runner := range runners {
+			commands := runner.commands.writers(change)
+			for _, command := range commands {
+				if writer := fmt.Sprintf("%s ran %q", runner.name, command); !slices.Contains(writers, writer) {
 					writers = append(writers, writer)
 				}
+			}
+			if runner.session {
+				explained = explained || runner.commands.writesNamedFile(change)
+			} else {
+				explained = explained || len(commands) > 0
 			}
 		}
 		return explained
@@ -285,12 +372,12 @@ func describeWriters(changes []gitmark.Change, forks []shuttleengine.ForkReport,
 		}
 	}
 	if len(unexplained) > 0 {
-		reports := make([]string, len(forks))
-		for i, fork := range forks {
-			reports[i] = reportName(fork)
+		names := make([]string, len(runners))
+		for i, runner := range runners {
+			names[i] = runner.name
 		}
-		writers = append(writers, fmt.Sprintf("no command is seen to account for this: %s; read the transcripts of: %s",
-			strings.Join(unexplained, "; "), strings.Join(reports, ", ")))
+		writers = append(writers, fmt.Sprintf("no fork command and no file write of the session is seen to account for this: %s; read the transcripts of: %s",
+			strings.Join(unexplained, "; "), strings.Join(names, ", ")))
 	}
 	return strings.Join(writers, "; ")
 }
