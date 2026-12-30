@@ -108,9 +108,12 @@ func OneTestCall(cfg gateslot.Config) string {
 
 // answeredInProcess reports whether request, a call run in dir, is one that this process has to answer:
 // runAgentRefusal refuses it, or the gate config does not load.
-// It reads that config only for a run agent's call that names tiers, and reports false for any other call.
+// It reads that config only for a run agent's call that names tiers, or targets beside a gate key.
+// It reports false for any other call.
 func answeredInProcess(dir string, request testRequest) bool {
-	if !request.runAgent || (len(request.tiers) == 0 && !request.uptoGiven) {
+	namesTiers := len(request.tiers) > 0 || request.uptoGiven
+	keyOverTargets := request.gate != "" && len(request.targets) > 0
+	if !request.runAgent || (!namesTiers && !keyOverTargets) {
 		return false
 	}
 	_, _, _, cfg, refusal, _ := loadGate(dir)
@@ -126,8 +129,8 @@ var goOneTest = oneTest{
 		return targetWord(takesTargets, "<the package that holds the test>") + "-- -run '^<TestName>$'"
 	},
 	named: func(takesTargets bool, targets, args []string) bool {
-		// `all` is the go command's pattern for every package.
-		if takesTargets && (len(targets) != 1 || targets[0] == "all" || strings.Contains(targets[0], "...")) {
+		// A leading word of args is one more package beside the target.
+		if takesTargets && (len(targets) != 1 || isWildcardTarget(targets[0]) || len(leadingWords(args)) > 0) {
 			return false
 		}
 		var patterns []string

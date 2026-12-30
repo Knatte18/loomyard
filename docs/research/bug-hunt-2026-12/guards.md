@@ -6,7 +6,8 @@ commit: fb6988314
 by: weak-guards-passed, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; the fifteen filed weaknesses are fixed, and the six shown but not filed stand, as the report lists them.
+  open; the fifteen filed weaknesses are fixed.
+  Of the six shown but not filed, the run agent's call of the tmux tier is fixed, and the other five stand, as the report lists them.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.
@@ -51,10 +52,11 @@ They are left out of the notes because they do less harm or come up less often.
 
 - `lym loom step` never asks who owns the run, while `start` and `resume` refuse one another machine owns.
   Its hook `loomPreStep` in `internal/loomcli/arm.go` has no call of `refuseRestart`.
-- A run agent's call of the tmux tier is refused when it names no package,
-  but `all`, `./... ./internal/x` and a `--gate` key with `./...` pass.
-  `namesPackage` in `internal/gatecli/run.go` is content with one target without dots,
-  and `startsTier` never reads the gate key's tiers.
+- Fixed: a run agent's call of the tmux tier was refused when it named no package,
+  but `all`, `./... ./internal/x` and a `--gate` key with `./...` passed.
+  `namesPackage` in `internal/gatecli/run.go` was content with one target without dots,
+  and nothing read the gate key's tiers.
+  All three are refused now; a gate key with no targets still runs over the scope `gate.yaml` gives it.
 - `lym fabric git-push` skips the search for secret file names in any checkout whose directory ends in `-weft`,
   one outside a hub included.
   `isRecordsCheckout` in `internal/fabricengine/secretfiles.go` judges by the name alone.

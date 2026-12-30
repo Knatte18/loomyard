@@ -808,7 +808,8 @@ type detachRig struct {
 	observed *runningGate
 }
 
-// newDetachRig builds a hub whose gate.yaml declares the scenario tiers and a `finalize` key over tier0.
+// newDetachRig builds a hub whose gate.yaml declares the scenario tiers and two keys.
+// The `finalize` key runs tier0, and the `weave` key runs tier0 and tier6.
 // Its tier0 is never carried, so a step's call over a tree an earlier step passed on still starts a runner.
 // Its tier3 is not billed, and its tier6 is a tmux tier.
 // It settles every runner its calls started when the test ends.
@@ -819,7 +820,10 @@ func newDetachRig(t *testing.T) *detachRig {
 	holdHeavyTree(t, lightTreeUnits)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	config := scenarioConfig(t, func(cfg map[string]any) {
-		cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0}, "scope": "all"}}
+		cfg["gates"] = map[string]any{
+			"finalize": map[string]any{"tiers": []int{0}, "scope": "all"},
+			"weave":    map[string]any{"tiers": []int{0, 6}, "scope": "all"},
+		}
 		cfg["tiers"].(map[string]any)["tier0"].(map[string]any)["carry"] = false
 		cfg["tiers"].(map[string]any)["tier3"].(map[string]any)["billed"] = false
 		cfg["tiers"].(map[string]any)["tier6"].(map[string]any)["tmux"] = true

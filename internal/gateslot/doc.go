@@ -1,8 +1,8 @@
 // Package gateslot owns the hub-wide pool of gate slots.
 // The pool bounds how many gate builds and test runs the hub executes at once.
 //
-// The package is told every directory it works on.
-// Only Dir, WaitDir and Pool.PrebuiltDir derive a directory.
+// The package is told the directories it works under.
+// It derives the slot, wait, prebuilt, queue and run-log directories below them.
 //
 // # Slots
 //

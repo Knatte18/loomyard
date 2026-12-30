@@ -6,14 +6,13 @@ commit: 76d2af5ab
 by: bug-hunt-gate, darn writer on claude-opus-5-5 with claude-sonnet-5-5 readers
 status: open
 outcome: >-
-  open; the eleven filed faults are fixed, and about twenty unfiled ones stand.
-  In `internal/gatecli`: the run id of `current.json` joined into a path unchecked, a malformed green record removed outside its lock,
-  a wait for a draining listener with no deadline, an unreadable fixer record read as no fixer, and an output buffer with no bound.
-  In `internal/gateslot`, `gatefixer`, `cardverify`, `gaterun` and `driftengine`: a crashed waiter's record that is never removed,
-  a fixer's check and save without one lock, a caller's deadline told as `timed out after 0s`, a busy loop on a zero sample period,
-  and records committed with no lock.
+  open; the eleven filed faults are fixed.
+  The unfiled faults in the gate, the fixer, the card check, the gate run and drift are settled, each fixed or left on purpose, as the report lists them.
+  The other unfiled ones stand.
+  In `internal/gatecli`: a wait for a draining listener with no deadline, and an output buffer with no bound.
   In `lymnet`: an unreadable update record overwritten, a stalled update that holds every grant,
   a binary swapped by two renames, no size cap on a received tree, a build directory a run planted,
+  state records written on the farm connection's reader goroutine,
   cached files sent without a new digest check, and a socket with default permissions before its chmod.
 ```
 
@@ -67,19 +66,10 @@ Each is narrow, documented as intended, or ranked below the eleven filed.
 A twelfth candidate, that the farm listener's accept loops claim to spawn nothing, did not hold:
 the phrase there means no child process, as in the package's other waits.
 
-- `internal/gatecli/detachfront.go:733-745`: the run id read from `current.json` is joined into a path with no check.
-  Unfiled: a process that can write that file can already write the run files the path would reach.
-- `internal/gatecli/green.go:197-209`: a green record that fails to decode is removed outside its lock, so a concurrent writer's entry can be lost; the cost is a re-run.
+### Open
+
 - `internal/gatecli/pair.go:581-595`: the wait for a replaced farm listener to drain has no deadline and holds the listener start lock; the listener's own drain bounds it while the listener runs.
-- `internal/gatecli/detachfixer.go:169-173`: a fixer record that fails to read is logged and the gate runs as if no fixer were live.
 - `internal/gatecli/counters.go:171-186`: the line reader's pending buffer grows without bound on output with no newline, until the tier timeout.
-- `internal/gateslot/wait.go:63-90`: a crashed waiter's wait record is skipped but never removed.
-- `internal/gateslot/pool.go:510-520`: `Lease.Release` called twice removes the record of the slot's next holder; no caller releases twice.
-- `internal/gateslot/doc.go:5` says only three joins derive a directory; the queue and run-log directories are derived too.
-- `internal/gatefixer/spawn.go:97-143`: the live-record check and the save of a new fixer are not under one lock, so two drivers of one visit could both spawn; no path runs two at once.
-- `internal/gatefixer/await.go:199-206`: a reply that fails to read still returns done, with an empty reply.
-- `internal/cardverify/runner.go:387-388`: a deadline of the caller's context reads as the line's own timeout, `timed out after 0s` for a gate call.
-- `internal/gaterun/command.go:142-149`: a zero sample period with watching set makes the CPU watchdog poll in a tight loop; the local gate always sets the period, and the farm path takes it from the caller.
 - `internal/farmserve/update.go:107-125`: an update record that fails to read is replaced by an empty one, dropping the refused builds.
 - `internal/farmserve/update.go:294-303`, `provision.go:301`: a stalled update or provision holds every grant until its connection drops.
 - `internal/farmserve/update.go:405-411`: the binary swap is two renames, so a kill between them leaves no binary at the installed path.
@@ -88,10 +78,38 @@ the phrase there means no child process, as in the package's other waits.
 - `internal/farmlisten/accept.go`: state record writes run on the farm connection's reader goroutine under the hub lock, so a long lock holder stalls frame reads.
 - `internal/farmlisten/uvlock.go`, `npmlock.go`: a cached wheel or tarball is sent without its digest being checked again.
 - `internal/farmlisten/socket.go`: the gate socket has default permissions between its listen and its chmod.
-- `internal/driftengine/recordsguard.go:149-175`: `WriteRecords` reads, writes and commits the records with no lock across the three; verbs run only at blocked rows.
-- `internal/driftengine/steprun.go:165-172`: after a kill that fails, the step waits on its child with no bound while it holds the slot and capture lock.
-- `internal/driftengine/expect.go:412`, `haltfindings.go:144`, `copyfile.go:20`: the listing, findings and snapshot copies are written in place; nothing durable depends on them.
-- `internal/driftengine/doc.go:234` says the await commits on every way out; with drift switched off it returns before the commit.
+
+### Fixed
+
+- `internal/gatecli/detachfixer.go`: a fixer record that failed to read was logged and the gate ran as if no fixer were live.
+  The call now ends with exit 1 and the way forward, and the gate does not run over a tree a fixer may still edit.
+- `internal/gatefixer/await.go`: a reply that failed to read returned done with an empty reply.
+  The reply now says that it could not be read, and why.
+- `internal/cardverify/runner.go`: a deadline of the caller's context read as the line's own timeout, `timed out after 0s` for a gate call.
+  It now reads `stopped at the caller's deadline`.
+- `internal/driftengine/recordsguard.go`: `WriteRecords` read, wrote and committed the records with no lock across the three.
+  Eight writes at once lost two of the eight changes; one lock now covers a write from its read to its commit, and a restore.
+- `internal/gateslot/doc.go` said only three joins derive a directory, and now names the queue and run-log directories too.
+- `internal/driftengine/doc.go` said the await commits on every way out; it had been corrected before `gate-old-faults`.
+
+### Left on purpose
+
+- `internal/gatecli/detachfront.go`: the run id read from `current.json` is joined into a path with no check.
+  A process that can write that file can already write the run files the path would reach.
+- `internal/gatecli/green.go`: a green record that fails to decode is removed outside its lock, so a concurrent writer's entry can be lost.
+  The cost is a re-run, which the code documents.
+- `internal/gateslot/wait.go`: a crashed waiter's wait record is skipped but never removed.
+  It is a small file that no reader shows.
+- `internal/gateslot/pool.go`: `Lease.Release` called twice removes the record of the slot's next holder.
+  No caller releases twice.
+- `internal/gatefixer/spawn.go`: the live-record check and the save of a new fixer are not under one lock, so two drivers of one visit could both spawn.
+  No path runs two at once, and a lock would be held through an agent's start.
+- `internal/gaterun/command.go`: a zero sample period with watching set makes the CPU watchdog poll in a tight loop.
+  Every caller sets the period, the one that sends it to a farm included.
+- `internal/driftengine/steprun.go`: after a kill that fails, the step waits on its child with no bound while it holds the slot and capture lock.
+  Nothing a test can reach makes the kill of an own child fail, so the fault is not shown, and a bound would free the slot and the lock under a command that still runs.
+- `internal/driftengine/expect.go`, `haltfindings.go`, `copyfile.go`: the listing, findings and snapshot copies are written in place.
+  Nothing durable depends on them, and the next pass writes them again.
 
 ## Places read and found sound
 

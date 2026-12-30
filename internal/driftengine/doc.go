@@ -49,6 +49,7 @@
 // and volatile lists as first seen.
 // Every field is optional, so a record written without one still reads.
 // `WriteRecords` commits both files at once with the trailer `Drift-Records: <RecordsDigest>`.
+// It holds one lock from its read to its commit, so of two writers at once neither loses the other's change.
 // `ReadRecords` returns both files as of the newest commit that carries that trailer,
 // and sets `Mismatch` when the files on disk digest differently.
 // `WriteRecords` refuses over a mismatch, and only `RestoreRecords` clears one.

@@ -63,6 +63,11 @@ func TestRunner(t *testing.T) {
 		if got := runner.RunLine(context.Background(), "lym gate test --wait ./x", io.Discard); got != "" {
 			t.Errorf("RunLine(gate call) = %q; want a pass", got)
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		if got := runner.RunLine(ctx, "lym gate test --wait ./x", io.Discard); got != "stopped at the caller's deadline" {
+			t.Errorf("RunLine(gate call past the caller's deadline) = %q; want the caller's deadline named", got)
+		}
 		if got := runner.RunLine(context.Background(), "lym gate test ./x", io.Discard); !strings.Contains(got, "could not acquire a gate slot") {
 			t.Errorf("RunLine(gate call without --wait) = %q; want it slot-held", got)
 		}

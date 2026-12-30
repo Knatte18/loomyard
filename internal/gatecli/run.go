@@ -423,44 +423,6 @@ func flagShapeRefusal(request testRequest) string {
 	return ""
 }
 
-// tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
-// It returns "" for any other call, an orch's included, and for every call on a hub that names no tmux tier.
-// A call that runs a tmux tier and names no package is refused.
-// A call that asks for the farm is refused too:
-// tests a passing farm run skipped for what the farm lacks still run on this machine.
-// The refusal names the parent as the way to a whole run of the tier,
-// so an agent that needs one hands it on instead of stalling.
-func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
-	if !request.runAgent || request.orch || namesPackage(request) {
-		return ""
-	}
-	numbers := cfg.TierNumbers()
-	at := slices.IndexFunc(numbers, func(number int) bool {
-		return cfg.Tiers[tierName(number)].Tmux && startsTier(cfg, request, number)
-	})
-	if at < 0 {
-		return ""
-	}
-	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it", numbers[at], numbers[at])
-}
-
-// startsTier reports whether the call runs tier number of cfg's hub.
-// An --upto range passes over a manual tier.
-func startsTier(cfg gateslot.Config, request testRequest, number int) bool {
-	return slices.Contains(request.tiers, number) || (runsTier(request, number) && !cfg.Tiers[tierName(number)].Manual)
-}
-
-// runsTier reports whether the call's flags list tier number, through --tier or an --upto range that reaches it.
-func runsTier(request testRequest, number int) bool {
-	return slices.Contains(request.tiers, number) || (request.uptoGiven && request.upto >= number)
-}
-
-// namesPackage reports whether the call's explicit targets include one that is no wildcard.
-// A wildcard such as ./... stands for many packages, so it names none.
-func namesPackage(request testRequest) bool {
-	return slices.ContainsFunc(request.targets, func(target string) bool { return !strings.Contains(target, "...") })
-}
-
 // gateKeyRefusal returns the refusal for a --gate key the config cannot run, or "" for a runnable key or none.
 // An unknown key, an empty tier list and an undeclared tier carry the config's own way forward.
 // A key of scope card with no --card and no explicit targets is refused, and the refusal names the key.

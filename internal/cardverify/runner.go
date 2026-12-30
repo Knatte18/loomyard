@@ -35,6 +35,9 @@ const waitFlag = "--wait"
 // controlOperators are the shell constructs that make a line more than one `lym gate test` call.
 var controlOperators = []string{";", "&", "|", "\n", "`", "$(", "<", ">"}
 
+// errBoundPassed is the cancel cause of a line's context once the line's own bound has passed.
+var errBoundPassed = errors.New("cardverify: the line's bound passed")
+
 // Runner runs a card's `**Verify:**` lines in a worktree.
 type Runner struct {
 	// Worktree is the directory every line runs in.
@@ -144,21 +147,24 @@ func (r Runner) timeout() time.Duration {
 
 // execute runs line under env and returns how it failed, empty when it passed; a zero bound runs without one.
 func (r Runner) execute(ctx context.Context, line string, env []string, out io.Writer, bound time.Duration) string {
+	runCtx := ctx
 	if bound > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, bound)
+		runCtx, cancel = context.WithTimeoutCause(ctx, bound, errBoundPassed)
 		defer cancel()
 	}
 	var code int
 	var err error
 	if r.Tied != nil {
-		code, err = verifyrun.RunTied(ctx, line, r.Worktree, env, out, r.Tied)
+		code, err = verifyrun.RunTied(runCtx, line, r.Worktree, env, out, r.Tied)
 	} else {
-		code, err = verifyrun.Run(ctx, line, r.Worktree, env, out)
+		code, err = verifyrun.Run(runCtx, line, r.Worktree, env, out)
 	}
 	switch {
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded) && errors.Is(context.Cause(runCtx), errBoundPassed):
 		return fmt.Sprintf("timed out after %s", bound)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "stopped at the caller's deadline"
 	case err != nil:
 		return fmt.Sprintf("failed to start: %v", err)
 	case code != 0:

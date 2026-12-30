@@ -25,7 +25,8 @@ type Result struct {
 	Status string
 	// DeadReason is set only when Status is StatusDead.
 	DeadReason string
-	// Reply is the reply file's content, set only when Status is StatusDone.
+	// Reply is the reply file's content, or a sentence saying why it could not be read.
+	// It is set only when Status is StatusDone.
 	Reply string
 	// ElapsedS is the seconds since the spawn.
 	ElapsedS int
@@ -133,10 +134,11 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 	}
 	if status == StatusDone {
 		reply, err := os.ReadFile(rec.ReplyPath)
+		result.Reply = string(reply)
 		if err != nil {
+			result.Reply = fmt.Sprintf("The cold fixer ended, but its reply could not be read (%v); any change it left uncommitted is in the worktree.", err)
 			result.Warnings = append(result.Warnings, fmt.Sprintf("read reply %s: %v", rec.ReplyPath, err))
 		}
-		result.Reply = string(reply)
 		if rec.ShuttleRunDir != "" {
 			if err := os.RemoveAll(rec.ShuttleRunDir); err != nil {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("remove run dir %s: %v", rec.ShuttleRunDir, err))

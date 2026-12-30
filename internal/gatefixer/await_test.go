@@ -293,23 +293,47 @@ func TestAwait(t *testing.T) {
 		})
 	}
 
-	t.Run("FailedStopIsAWarning", func(t *testing.T) {
-		t.Parallel()
-		fx := newFixture(t)
-		rec := fx.spawn(t)
-		if err := os.WriteFile(fx.replyPath, []byte("fixed"), 0o644); err != nil {
-			t.Fatalf("write reply: %v", err)
-		}
-		fx.stopper.err = os.ErrPermission
+	for _, tt := range []struct {
+		name    string
+		arrange func(fx *fixture) error
+		// wantReply reports whether the reply is the row's.
+		wantReply func(reply string) bool
+		// wantWarning returns the text the one warning holds.
+		wantWarning func(rec *Record) string
+	}{
+		{
+			"FailedStopIsAWarning",
+			func(fx *fixture) error {
+				fx.stopper.err = os.ErrPermission
+				return os.WriteFile(fx.replyPath, []byte("fixed"), 0o644)
+			},
+			func(reply string) bool { return reply == "fixed" },
+			func(rec *Record) string { return "stop strand " + rec.StrandGUID },
+		},
+		{
+			"UnreadableReplyIsNamedInTheReplyAndAWarning",
+			func(fx *fixture) error { return os.Mkdir(fx.replyPath, 0o755) },
+			func(reply string) bool { return strings.Contains(reply, "could not be read") },
+			func(rec *Record) string { return "read reply " + rec.ReplyPath },
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newFixture(t)
+			rec := fx.spawn(t)
+			if err := tt.arrange(fx); err != nil {
+				t.Fatalf("write reply: %v", err)
+			}
 
-		result, err := Await(fx.deps, rec, timeout, 0)
-		if err != nil || result.Status != StatusDone || result.Reply != "fixed" {
-			t.Fatalf("Await() = %+v, %v; want done with the reply", result, err)
-		}
-		if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "stop strand "+rec.StrandGUID) {
-			t.Errorf("warnings = %v; want the one failed stop", result.Warnings)
-		}
-	})
+			result, err := Await(fx.deps, rec, timeout, 0)
+			if err != nil || result.Status != StatusDone || !tt.wantReply(result.Reply) {
+				t.Fatalf("Await() = %+v, %v; want done with the row's reply", result, err)
+			}
+			if want := tt.wantWarning(rec); len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], want) {
+				t.Errorf("warnings = %v; want the one holding %q", result.Warnings, want)
+			}
+		})
+	}
 
 	// The reed status read fails on each of the row's failingReads, counted from 1;
 	// every other read finds the fixer's strand live.

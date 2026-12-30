@@ -3,8 +3,10 @@
 package driftengine
 
 import (
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -25,7 +27,7 @@ func TestRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("WriteMakesOneCommitWhoseTrailerIsTheDigest", func(t *testing.T) {
+	t.Run("EachWriteMakesOneCommitWhoseTrailerIsTheDigestAlsoBesideOthers", func(t *testing.T) {
 		t.Parallel()
 		store := newCommitStore(t)
 		d := store.deps(NewPaths(store.root))
@@ -55,6 +57,28 @@ func TestRecords(t *testing.T) {
 		}
 		if records.Scope.Scope != ScopeFull || len(records.Judged.Tuples) != 1 {
 			t.Errorf("ReadRecords() returned scope %q and %d tuples; want the written ones", records.Scope.Scope, len(records.Judged.Tuples))
+		}
+
+		const writers = 8
+		var writes sync.WaitGroup
+		for i := range writers {
+			writes.Go(func() {
+				err := WriteRecords(d, func(scope *ScopeRecord, _ *JudgedRecord) error {
+					scope.Amendments = append(scope.Amendments, Amendment{By: fmt.Sprintf("writer-%d", i), Kind: amendmentKindDiscard})
+					return nil
+				})
+				if err != nil {
+					t.Errorf("WriteRecords() of writer %d = %v; want nil", i, err)
+				}
+			})
+		}
+		writes.Wait()
+		records, err = ReadRecords(d)
+		if err != nil || records.Mismatch || records.Interrupted {
+			t.Fatalf("ReadRecords() after %d writes at once = %+v, %v; want the committed records", writers, records, err)
+		}
+		if len(records.Scope.Amendments) != writers || len(store.commits) != 1+writers {
+			t.Errorf("%d writes at once left %d amendments in %d commits; want every write kept, in a commit of its own", writers, len(records.Scope.Amendments), len(store.commits)-1)
 		}
 	})
 

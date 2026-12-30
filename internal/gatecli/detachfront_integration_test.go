@@ -558,7 +558,11 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		for _, call := range []struct {
 			args []string
 			want string
-		}{{[]string{"--tier", "3", "./pkg"}, "lym gate test --tier 3"}, {[]string{"--tier", "6"}, "lym gate test --tier 6"}} {
+		}{
+			{[]string{"--tier", "3", "./pkg"}, "lym gate test --tier 3"},
+			{[]string{"--tier", "6"}, "lym gate test --tier 6"},
+			{[]string{"--gate", "weave", "./..."}, "lym gate test --tier 6"},
+		} {
 			refused := rig.call(longCap, nil, call.args...)
 			if code := refused.wait(t); code != 1 || !strings.Contains(refused.stdout.String(), call.want) {
 				t.Errorf("call %q = exit %d, stdout %q; want 1 and a refusal naming %q", call.args, code, refused.stdout.String(), call.want)

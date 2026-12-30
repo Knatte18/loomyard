@@ -14,11 +14,15 @@ import (
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // RecordsTrailerKey is the records commit trailer that carries the digest of the two records as that commit wrote them.
 const RecordsTrailerKey = "Drift-Records"
+
+// recordsLockName names the lock a writer holds from its read of the two records to their commit.
+const recordsLockName = "records"
 
 // Records is the two drift records as a reader may trust them.
 type Records struct {
@@ -99,7 +103,24 @@ func currentDigest(p Paths) (string, error) {
 // It sets Mismatch when they differ in any other way.
 // With no such commit it returns the files as they are, with Committed, Interrupted and Mismatch false,
 // so its records are read unguarded until the first write.
+// A write that runs beside the read is never reported as a Mismatch.
 func ReadRecords(d Deps) (Records, error) {
+	records, err := readRecords(d)
+	if err != nil || !records.Mismatch {
+		return records, err
+	}
+	// A write that committed during the read leaves the same trace, so only a read with no writer beside it tells.
+	held, err := lockRecords(d.Paths)
+	if err != nil {
+		return Records{}, err
+	}
+	defer held.Release()
+	return readRecords(d)
+}
+
+// readRecords is ReadRecords without the wait for a running write, for a caller that holds the lock over both records.
+// Without that lock, its Mismatch may come from a write that ran beside it.
+func readRecords(d Deps) (Records, error) {
 	if err := requireSeams("the records guard", seam{"TrailerCommit", d.TrailerCommit != nil}, seam{"FileAt", d.FileAt != nil}); err != nil {
 		return Records{}, err
 	}
@@ -157,11 +178,17 @@ func ReadRecords(d Deps) (Records, error) {
 // A Mismatch is never written over, because a write would hide that difference;
 // only restoring the files from the newest Drift-Records commit clears it.
 // An earlier write that stopped before its commit is dropped first, so change sees the committed records.
+// Writes from several processes run one after the other, so change must not read, write or restore the records itself.
 func WriteRecords(d Deps, change func(scope *ScopeRecord, judged *JudgedRecord) error, extra ...fabriclayout.Trailer) error {
 	if err := requireSeams("the records guard", seam{"CommitWithTrailers", d.CommitWithTrailers != nil}); err != nil {
 		return err
 	}
-	records, err := ReadRecords(d)
+	held, err := lockRecords(d.Paths)
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	records, err := readRecords(d)
 	if err != nil {
 		return err
 	}
@@ -205,6 +232,19 @@ func WriteRecords(d Deps, change func(scope *ScopeRecord, judged *JudgedRecord) 
 	return nil
 }
 
+// lockRecords takes the lock over both records, waiting while another writer holds it.
+func lockRecords(p Paths) (*lock.FileLock, error) {
+	path, err := recordLock(p, recordsLockName)
+	if err != nil {
+		return nil, err
+	}
+	held, err := lock.AcquireWriteLock(path)
+	if err != nil {
+		return nil, fmt.Errorf("drift: lock the records: %w", err)
+	}
+	return held, nil
+}
+
 // commitRecords commits both record files as they are on disk, with trailers.
 func commitRecords(d Deps, trailers []fabriclayout.Trailer) error {
 	if err := d.CommitWithTrailers([]string{durableRel(scopeFileName), durableRel(judgedFileName)}, trailers); err != nil {
@@ -216,6 +256,16 @@ func commitRecords(d Deps, trailers []fabriclayout.Trailer) error {
 // RestoreRecords writes both records back from the newest Drift-Records commit and removes a file that commit lacks.
 // It adds no commit, so the history stays as it was and the files match the commit's digest again.
 func RestoreRecords(d Deps) error {
+	held, err := lockRecords(d.Paths)
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	return restoreLocked(d)
+}
+
+// restoreLocked is RestoreRecords for a caller that holds the lock over both records.
+func restoreLocked(d Deps) error {
 	if err := requireSeams("the records guard", seam{"TrailerCommit", d.TrailerCommit != nil}, seam{"FileAt", d.FileAt != nil}); err != nil {
 		return err
 	}

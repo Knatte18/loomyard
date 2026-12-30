@@ -196,8 +196,10 @@
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
 // Once the config is loaded, its call is refused in two cases, neither of which refuses an orch's call.
 // The first is for a tier whose `gate.tiers.<tier>.tmux` is true, whatever its number:
-// `--tier` or a reaching `--upto` lists it,
-// and the call names no explicit target free of `...`; a filter after `--` alone does not open the call.
+// `--tier` or a reaching `--upto` lists it, or a `--gate` key does and the call has explicit targets,
+// and the call names no package or holds a wildcard;
+// a wildcard is `all`, `work` or a word holding `...`, among the targets or the words that open the args after `--`;
+// a filter after `--` alone does not open the call.
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
 // For a whole run of the tier it names the agent's parent.
 // `--host farm` does not open the call:
@@ -213,7 +215,8 @@
 // `RefusesRunAgentCall` judges a call's words by the same two rules, so a call written into text is judged early.
 // Bound: both read only the call's words,
 // so a name that several files, packages or test binaries share counts as one test.
-// A `--gate` key that lists either tier is not refused, since `gate.yaml` sets its scope.
+// A `--gate` key that lists either tier is not refused over its own scope, since `gate.yaml` sets it.
+// A key of scope `marked` is never refused, since its targets only narrow the marked tests.
 //
 // # Scoper
 //
@@ -806,6 +809,8 @@
 // A fixer that cannot be set up ends the same way, after the runner logs why.
 //
 // Before the gate runs, a live fixer an earlier run left is waited on, and its files are formatted as described below.
+// A fixer record that cannot be read ends the call with exit 1 and the way forward, and the gate does not run:
+// the fixer it names may still be editing the tree.
 // With the card fixer on, stderr names the files changed since that fixer started, also when a failed wait stopped it.
 //
 // On a red verdict, once the slots are released, the runner writes the phase `fixing`.

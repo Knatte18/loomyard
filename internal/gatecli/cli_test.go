@@ -20,10 +20,18 @@ func TestCallRefusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it"
+	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package or holds a wildcard, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it"
 	languages := langtable.Shipped()
 	goHubWith := func(tier string, tmux bool) gateslot.Config {
-		return gateslot.Config{Scoper: "go", Languages: languages, Tiers: map[string]gateslot.Tier{tier: {Command: "go test {test_targets} {args}", Tmux: tmux}}}
+		return gateslot.Config{
+			Scoper: "go", Languages: languages,
+			Tiers: map[string]gateslot.Tier{tier: {Command: "go test {test_targets} {args}", Tmux: tmux}},
+			Gates: map[string]gateslot.GateKey{
+				"weave":      {Tiers: []int{0, 2}, Scope: "all"},
+				"darn-write": {Tiers: []int{0, 1}, Scope: gateslot.ScopeOwn},
+				"upkeep":     {Tiers: []int{2}, Scope: gateslot.ScopeMarked},
+			},
+		}
 	}
 	goHub := goHubWith("tier2", true)
 
@@ -68,6 +76,15 @@ func TestCallRefusals(t *testing.T) {
 		{name: "all_scope_of_the_tier_on_the_farm", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, all: true, host: beamsetting.GateHostFarm}, want: wantRefusal},
 		{name: "package_target", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}}},
 		{name: "wildcard_target", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./..."}}, want: wantRefusal},
+		{name: "every_package_by_the_word_all", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"all"}}, want: wantRefusal},
+		{name: "wildcard_beside_a_package", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./...", "./internal/reedengine"}}, want: wantRefusal},
+		{name: "every_package_by_the_word_work", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"work"}}, want: wantRefusal},
+		{name: "wildcard_opening_the_words_after_dashes", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}, args: []string{"./..."}}, want: wantRefusal},
+		{name: "gate_key_listing_the_tier_with_a_wildcard", cfg: goHub, request: testRequest{runAgent: true, gate: "weave", targets: []string{"./..."}}, want: wantRefusal},
+		{name: "gate_key_listing_the_tier_with_a_package", cfg: goHub, request: testRequest{runAgent: true, gate: "weave", targets: []string{"./internal/reedengine"}}},
+		{name: "gate_key_listing_the_tier_over_its_own_scope", cfg: goHub, request: testRequest{runAgent: true, gate: "weave"}},
+		{name: "gate_key_without_the_tier_with_a_wildcard", cfg: goHub, request: testRequest{runAgent: true, gate: "darn-write", targets: []string{"./..."}}},
+		{name: "gate_key_of_marked_tests_with_a_wildcard", cfg: goHub, request: testRequest{runAgent: true, gate: "upkeep", targets: []string{"./..."}}},
 		{name: "filter_after_dashes_alone", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, args: []string{"-run", "TestAttach"}}, want: wantRefusal},
 		{name: "package_and_filter", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}, args: []string{"-run", "TestAttach"}}},
 		{name: "operator_call", cfg: goHub, request: testRequest{tiers: []int{2}}},
@@ -89,6 +106,7 @@ func TestCallRefusals(t *testing.T) {
 		{name: "unbilled_go_tier3_one_anchored_name", cfg: slowGoHub, request: tier3Call([]string{"./rig"}, "-run", "^TestHolds$/^deep$")},
 		{name: "unbilled_go_tier3_open_pattern", cfg: slowGoHub, request: tier3Call([]string{"./rig"}, "-run", "TestHolds"), want: wantOneTest("<the package that holds the test> -- -run '^<TestName>$'")},
 		{name: "unbilled_go_tier3_no_package", cfg: slowGoHub, request: tier3Call(nil, "-run", "^TestHolds$"), want: wantOneTest("<the package that holds the test> -- -run '^<TestName>$'")},
+		{name: "unbilled_go_tier3_package_after_dashes", cfg: slowGoHub, request: tier3Call([]string{"./rig"}, "./...", "-run", "^TestHolds$"), want: wantOneTest("<the package that holds the test> -- -run '^<TestName>$'")},
 		{name: "unbilled_pytest_tier3_one_node", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::TestScores::test_holds[1-2]"})},
 		{name: "unbilled_pytest_tier3_class_node", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::TestScores"}), want: wantOneWordTest("'<test file>.py::<test_name>'")},
 		{name: "unbilled_vitest_tier3_one_name", cfg: slowVitestHub, request: tier3Call([]string{"src/rig.test.ts"}, "-t", "^scores holds$")},
@@ -105,6 +123,7 @@ func TestCallRefusals(t *testing.T) {
 		{name: "tier_name_reaching_the_tier", words: []string{"--tier", "tier2"}, yes: true},
 		{name: "upto_in_equals_form", words: []string{"--upto=3"}, yes: true},
 		{name: "package_target_beside_equals_form", words: []string{"--tier=2", "./internal/reedengine"}},
+		{name: "gate_key_and_wildcard_as_words", words: []string{"--gate", `"weave"`, "./..."}, yes: true},
 		{name: "tier_word_that_is_no_number", words: []string{"--tier", "N"}},
 
 		{name: "--tags names --tier", args: []string{"test", "--tags", "integration", "./pkg"}, want: "--tier"},

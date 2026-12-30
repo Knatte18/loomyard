@@ -188,7 +188,8 @@ func (d detachRun) endedBudgetOnly() bool {
 // changes is the text naming the files changed since that fixer started, for the caller to append to stderr.
 // It is empty when the call ends there, when the card fixer is off, or when the record has no report path.
 // The run's phase is fixing while the record is settled.
-// A record that cannot be read is only logged, and the gate runs without a wait.
+// When the record cannot be read, the call ends with exit 1 and a stderr line giving the way forward:
+// the fixer it names may still be editing the tree.
 // A wait that succeeds marks the record terminal, after the check of the tree the fixer left,
 // so a run that dies during the check leaves the record live.
 // When the record has a report path and the kit formats, the files the fixer left are formatted before the gate runs.
@@ -200,8 +201,8 @@ func (d detachRun) endedBudgetOnly() bool {
 func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, seams detachSeams, kit cardFixerKit, on bool, store keyFixerStore) (exit detachExit, changes string, ended bool) {
 	live, err := store.Live()
 	if err != nil {
-		logger.Warn("gate run-detached: could not read the fixer record, so the gate runs without waiting on a fixer", "dir", d.dir, "cause", err)
-		return detachExit{}, "", false
+		d.appendStderr(fmt.Sprintf("gate test: the record of an earlier run's cold fixer could not be read, so that fixer may still be editing the worktree and the gate did not run: %v; way forward: run the same gate call again, and when it fails the same way, check with `lym reed status` that no %s strand is live in this worktree, remove %s, then run the call again\n", err, gatefixer.RoleGateFixer, store.path()))
+		return detachExit{Code: 1}, "", true
 	}
 	if live == nil {
 		return detachExit{}, "", false

@@ -97,8 +97,9 @@ func holdsStoppedWrite(p Paths, committed ...recordCopy) (bool, error) {
 }
 
 // dropStoppedWrite puts the records back as their newest Drift-Records commit holds them, and commits them so.
+// The caller holds the lock over both records.
 func dropStoppedWrite(d Deps) error {
-	if err := RestoreRecords(d); err != nil {
+	if err := restoreLocked(d); err != nil {
 		return err
 	}
 	digest, err := currentDigest(d.Paths)

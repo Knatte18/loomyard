@@ -666,27 +666,46 @@ func TestRunWithFixer(t *testing.T) {
 		})
 	}
 
-	t.Run("FailedStopLeavesTheRecordLiveAndEndsTheCall", func(t *testing.T) {
-		t.Parallel()
-		rig := newFixerRig(t, 0)
-		rig.on = false
-		rig.stopperErr = errors.New("reed unreachable")
-		if err := rig.store.Save(liveRecord); err != nil {
-			t.Fatal(err)
-		}
-		if exit := rig.runRequest(request); exit != (detachExit{Code: 1}) {
-			t.Errorf("exit = %+v; want exit 1", exit)
-		}
-		if rig.calls.Load() != 0 {
-			t.Errorf("gate calls = %d; want the gate not to run over a fixer's edits", rig.calls.Load())
-		}
-		if stderr := rig.stderr(); !strings.Contains(stderr, "old-strand") || !strings.Contains(stderr, "way forward") {
-			t.Errorf("stderr = %q; want the strand and the way forward", stderr)
-		}
-		if record := rig.storedRecord(); record.Status != "" {
-			t.Errorf("fixer record status = %q; want it live", record.Status)
-		}
-	})
+	for _, tt := range []struct {
+		name string
+		// unreadable leaves a record file that does not decode in place of the live record.
+		unreadable bool
+		wantNamed  string
+	}{
+		{"FailedStopLeavesTheRecordLiveAndEndsTheCall", false, "old-strand"},
+		{"UnreadableRecordStaysAndEndsTheCall", true, fixerRecordFile},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newFixerRig(t, 0)
+			rig.on = tt.unreadable
+			rig.stopperErr = errors.New("reed unreachable")
+			if err := rig.store.Save(liveRecord); err != nil {
+				t.Fatal(err)
+			}
+			if tt.unreadable {
+				if err := os.WriteFile(rig.store.path(), []byte(`{"strandGuid":`), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := os.ReadFile(rig.store.path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if exit := rig.runRequest(request); exit != (detachExit{Code: 1}) {
+				t.Errorf("exit = %+v; want exit 1", exit)
+			}
+			if rig.calls.Load() != 0 {
+				t.Fatalf("gate calls = %d; want the gate not to run over a fixer's edits", rig.calls.Load())
+			}
+			if stderr := rig.stderr(); !strings.Contains(stderr, tt.wantNamed) || !strings.Contains(stderr, "way forward") {
+				t.Errorf("stderr = %q; want %q and the way forward", stderr, tt.wantNamed)
+			}
+			if after, err := os.ReadFile(rig.store.path()); err != nil || string(after) != string(before) {
+				t.Errorf("fixer record = %q, %v; want it left as %q", after, err, before)
+			}
+		})
+	}
 
 	// A one-second lease read, a package constant, makes this subtest slow.
 	t.Run("LapsedLeaseDuringTheFixerStopsIt", func(t *testing.T) {

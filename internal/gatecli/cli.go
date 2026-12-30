@@ -230,6 +230,8 @@ func RefusesRunAgentCall(cfg gateslot.Config, words []string) bool {
 	}
 	request.tiers = *flags.Lookup("tier").Value.(*tierFlagValue).numbers
 	request.upto, _ = flags.GetInt("upto")
+	request.gate, _ = flags.GetString("gate")
+	request.gate = unquote.Replace(request.gate)
 	return runAgentRefusal(cfg, request) != ""
 }
 
