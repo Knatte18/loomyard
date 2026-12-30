@@ -43,7 +43,13 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n\ntype T struct{}\n"})
+	root := writeFixtureRepo(t, map[string]string{
+		"sub/a.go":              "package sub\n\nfunc Foo() {}\n\ntype T struct{}\n",
+		"src/Form.cs":           "namespace Acme;\n\npublic partial class Form\n{\n    void Show() { }\n}\n",
+		"src/Form.Designer.cs":  "namespace Acme;\n\npartial class Form\n{\n    void Hide() { }\n}\n",
+		"src/App/Program.cs":    "namespace Acme;\n\nclass Program\n{\n}\n",
+		"src/Worker/Program.cs": "namespace Acme;\n\nclass Program\n{\n}\n",
+	})
 	sub := filepath.Join(root, "sub")
 	linked := filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(root, linked); err != nil {
@@ -56,19 +62,25 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 		wantExit0 bool
 		// sameAs, when set, is a second call that must print the same answer.
 		sameAs []string
+		// wantParts are texts the output must hold.
+		wantParts []string
 	}{
-		{"toc", []string{"toc", "sub"}, true, nil},
-		{"glyphs", []string{"glyphs", "sub"}, true, nil},
-		{"resolve", []string{"resolve", "sub#Foo"}, true, nil},
-		{"expand a type glyph", []string{"expand", "sub#T"}, true, nil},
+		{"toc", []string{"toc", "sub"}, true, nil, nil},
+		{"glyphs", []string{"glyphs", "sub"}, true, nil, nil},
+		{"resolve", []string{"resolve", "sub#Foo"}, true, nil, nil},
+		{"expand a type glyph", []string{"expand", "sub#T"}, true, nil, nil},
+		{"expand a type of several parts", []string{"expand", "Acme#Form"}, true, nil,
+			[]string{`"multipart"`, `"src/Form.cs"`, `"src/Form.Designer.cs"`, "Acme#Form.Show", "Acme#Form.Hide"}},
+		{"expand a type name declared twice", []string{"expand", "Acme#Program"}, false, nil,
+			[]string{"ambiguous", "src/App/Program.cs:3-5", "src/Worker/Program.cs:3-5"}},
 		// A directory is not a type, so expand answers not_found for it.
-		{"expand a directory", []string{"expand", "sub"}, false, nil},
-		{"toc of an absolute path", []string{"toc", sub}, true, []string{"toc", "sub"}},
-		{"glyphs of an absolute path", []string{"glyphs", sub}, true, []string{"glyphs", "sub"}},
-		{"glyphs of the absolute root", []string{"glyphs", root}, true, []string{"glyphs", "."}},
-		{"glyphs of an absolute path through a link", []string{"glyphs", filepath.Join(linked, "sub")}, true, []string{"glyphs", "sub"}},
-		{"resolve an absolute glyph", []string{"resolve", sub + "#Foo"}, true, []string{"resolve", "sub#Foo"}},
-		{"expand an absolute glyph", []string{"expand", sub + "#T"}, true, []string{"expand", "sub#T"}},
+		{"expand a directory", []string{"expand", "sub"}, false, nil, nil},
+		{"toc of an absolute path", []string{"toc", sub}, true, []string{"toc", "sub"}, nil},
+		{"glyphs of an absolute path", []string{"glyphs", sub}, true, []string{"glyphs", "sub"}, nil},
+		{"glyphs of the absolute root", []string{"glyphs", root}, true, []string{"glyphs", "."}, nil},
+		{"glyphs of an absolute path through a link", []string{"glyphs", filepath.Join(linked, "sub")}, true, []string{"glyphs", "sub"}, nil},
+		{"resolve an absolute glyph", []string{"resolve", sub + "#Foo"}, true, []string{"resolve", "sub#Foo"}, nil},
+		{"expand an absolute glyph", []string{"expand", sub + "#T"}, true, []string{"expand", "sub#T"}, nil},
 	}
 
 	for _, tt := range tests {
@@ -77,9 +89,15 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 			var out bytes.Buffer
 			exitCode := clihelp.ExecuteIn(Command(), root, &out, tt.args)
 
+			for _, part := range tt.wantParts {
+				if !strings.Contains(out.String(), part) {
+					t.Errorf("ExecuteIn(%v) output = %q; want it to hold %q", tt.args, out.String(), part)
+				}
+			}
+
 			if !tt.wantExit0 {
 				if exitCode == 0 {
-					t.Errorf("ExecuteIn(%v) = 0; want non-zero for a non-type target", tt.args)
+					t.Errorf("ExecuteIn(%v) = 0; want non-zero", tt.args)
 				}
 				return
 			}
