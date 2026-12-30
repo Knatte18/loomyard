@@ -135,8 +135,9 @@ func TestTriageAgent(t *testing.T) {
 		released bool
 		// asks reports that the one line asks the orch to release tasks.
 		asks bool
-		// settled is the delivery of the lym-settle event, empty for none.
-		settled string
+		// settled is the delivery of the lym-settle event, empty for no event or, with unlisted, for one no report lists.
+		settled  string
+		unlisted bool
 	}{
 		{
 			name: "ASettledReportPostsItsLymSettle", report: "verdict: settled\nwhy: alpha and beta touch the board\nnotes:\n  alpha: task alpha\n  beta: task alpha\n  gamma: skipped\n",
@@ -146,6 +147,18 @@ func TestTriageAgent(t *testing.T) {
 		{
 			name: "ASettledReportIsBatchedWhileOrchWakeBatchedListsLymSettle", batched: "lym-settle",
 			report: "verdict: settled\nwhy: alpha and beta touch the board\nnotes:\n  alpha: task alpha\n  beta: task alpha\n  gamma: skipped\n",
+			at:     2,
+			held:   true, settled: hubevents.DeliveryBatched,
+		},
+		{
+			name: "ASettleThatOnlyMadeDraftsStaysOutOfTheBatchedReport", batched: "lym-settle",
+			report:   "verdict: settled\nwhy: alpha and beta touch the board\nnotes:\n  alpha: task alpha\n  beta: task alpha\n  gamma: waits\n",
+			at:       2,
+			unlisted: true,
+		},
+		{
+			name: "ASettleWhoseDraftsTheModuleDoesNotOfferIsBatched", batched: "lym-settle",
+			report: "verdict: settled\nwhy: alpha and beta touch the board\nnotes:\n  alpha: task alpha\n  beta: task alpha\n  gamma: waits\n",
 			at:     2,
 			held:   true, settled: hubevents.DeliveryBatched,
 		},
@@ -221,12 +234,20 @@ func TestTriageAgent(t *testing.T) {
 				t.Errorf("posts = %+v; want the release asked: %t", h.posts, tt.asks)
 			}
 			settles := f.eventsOf(hubevents.KindSettle)
+			concludes := tt.settled != "" || tt.unlisted
+			var wantSettled []string
+			if concludes {
+				wantSettled = []string{"alpha"}
+			}
+			if !slices.Equal(f.settled, wantSettled) {
+				t.Errorf("tasks the module was told of = %v; want %v", f.settled, wantSettled)
+			}
 			switch {
-			case tt.settled == "" && len(settles) != 0:
+			case !concludes && len(settles) != 0:
 				t.Errorf("settle events = %+v; want none", settles)
-			case tt.settled != "" && (len(settles) != 1 || settles[0].Actor != triageAgentStrand ||
+			case concludes && (len(settles) != 1 || settles[0].Actor != triageAgentStrand ||
 				settles[0].Class != hubevents.ClassLymSettle || settles[0].Delivery != tt.settled):
-				t.Errorf("settle events = %+v; want one lym-settle by %s delivered %s", settles, triageAgentStrand, tt.settled)
+				t.Errorf("settle events = %+v; want one lym-settle by %s delivered %q", settles, triageAgentStrand, tt.settled)
 			}
 			if recordListing(t, h) != nil || !slices.Equal(f.shuttle.stopped, []string{"strand-1"}) || !slices.Equal(f.shuttle.endedAtStop, []bool{true}) {
 				t.Errorf("after the conclusion: strands stopped %q, record ended at each stop %v; want no record, strand-1 stopped once, the record ended first",

@@ -181,11 +181,11 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 			t.Fatalf("UpsertTask(%s, depends_on %v) = %v; want nil", slug, deps, err)
 		}
 	}
-	writeDraft := func(slug string) {
+	writeDraft := func(slug string, touches ...string) {
 		t.Helper()
 		fields := map[string]any{
 			"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}, "status": boardengine.StatusDraft,
-			"revised": now.Format(time.RFC3339),
+			"revised": now.Format(time.RFC3339), "touches": touches,
 		}
 		if _, err := board.UpsertTask(fields); err != nil {
 			t.Fatalf("UpsertTask(%s) = %v; want nil", slug, err)
@@ -233,9 +233,11 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 	tickAt(now.Add(window))
 	// Drafts written minutes apart go out in one offer once the later has stood the window.
 	staggered := now.Add(time.Minute)
-	writeDraft("early")
+	writeDraft("early", "internal/board", "docs/a.md")
 	tickAt(staggered)
-	writeDraft("late")
+	// late shares a file with early, and last only the directory early lists.
+	writeDraft("late", "docs/a.md")
+	writeDraft("last", "internal/board/x.go")
 	tickAt(staggered.Add(4 * time.Minute))
 	tickAt(staggered.Add(window))
 	tickAt(staggered.Add(4*time.Minute + window))
@@ -261,6 +263,22 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		}
 	}
 	tickAt(released.Add(window))
+	// Triage's draft goes out on the tick after its settle, while handmade, written beside it, waits for the window.
+	settled := now.Add(10 * time.Second)
+	now = settled
+	writeDraft("triaged")
+	writeDraft("handmade")
+	offeredAtSettle, err := module.TriageSettled(t.Context(), []string{"triaged"}, settled)
+	if err != nil || !slices.Equal(offeredAtSettle, []string{"triaged"}) {
+		t.Fatalf("TriageSettled(triaged) = %v, %v; want [triaged] offered and nil", offeredAtSettle, err)
+	}
+	tickAt(settled)
+	// A change after the settle is another session's, so triaged then waits for the window too.
+	now = settled.Add(time.Minute)
+	setDeps("triaged", []string{"typed"})
+	tickAt(now)
+	tickAt(settled.Add(window))
+	tickAt(settled.Add(time.Minute + window))
 
 	for _, slug := range []string{"draft", "parked", "first", "second", "blocked", "lone", "slow"} {
 		if status, _ := statusOf(t, board, slug); status != boardengine.StatusDraft {
@@ -287,7 +305,10 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		offers = append(offers, offeredIn(string(raw)))
 	}
 	// keen has stood a window by gone's due tick, so it goes out then, alone.
-	want := [][]string{{"draft", "blocked", "lone", "game"}, {"draft", "proj", "slow"}, {"early", "late"}, {"calm"}, {"keen"}}
+	want := [][]string{
+		{"draft", "blocked", "lone", "game"}, {"draft", "proj", "slow"}, {"early", "late", "last"}, {"calm"}, {"keen"},
+		{"triaged"}, {"triaged", "handmade"},
+	}
 	if !slices.EqualFunc(offers, want, slices.Equal) {
 		t.Fatalf("draft offers to the orch name %v; want %v", offers, want)
 	}
@@ -307,6 +328,14 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		"draft task draft can be released; draft depends on typed; draft overlaps running, which run or stand released; "+
 			"draft is to be waited on by the overlapping enhancements polish") {
 		t.Errorf("the first offer of draft reads:\n%s\nwant its depends_on, running named as an overlap wait and polish as waiting on it", draft)
+	}
+	for _, wait := range []string{
+		"late is to wait on the drafts of this offer early\n",
+		"last is to wait on the drafts of this offer early (by a directory alone)",
+	} {
+		if !strings.Contains(forwards[2], wait) {
+			t.Errorf("the offer of early, late and last reads:\n%s\nwant it to hold %q", forwards[2], wait)
+		}
 	}
 	if proj := forwards[1]; !strings.Contains(proj, "project proj can be released with its draft member tasks first, second") {
 		t.Errorf("the offer of proj reads:\n%s\nwant the project offered with both its draft members", proj)

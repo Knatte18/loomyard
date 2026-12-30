@@ -237,12 +237,20 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 			t.Errorf("envelope = %v; want no notice key", result)
 		}
 	})
-	t.Run("a batch joins the run-settings notice and the sibling line", func(t *testing.T) {
+	t.Run("a batch joins the run-settings notice, the sibling line and the line on a directory in touches", func(t *testing.T) {
 		seed(t, `{"slug":"rs","title":"RS","kind":"task","labels":["bug"],"status":"running · Discussion-Write"}`)
-		result := runJSON(t, 0, "upsert-batch", `{"tasks":[{"slug":"rs","run_settings":{"loom":{"review":{"max_bounces":4}}}},{"slug":"X","depends_on":["D"]}]}`)
+		// Only the two files under the directory count, not the qualified name, the URL or the file elsewhere.
+		result := runJSON(t, 0, "upsert-batch", `{"tasks":[{"slug":"rs","run_settings":{"loom":{"review":{"max_bounces":4}}}},`+
+			`{"slug":"X","depends_on":["D"],"touches":["internal/board","docs/a.md"],"body":"internal/board/sub.Open fails in `+
+			"`internal/board/open.go:12`"+` and (internal/board/sub/read_test.go). See https://x.io/internal/board/web.html and internal/cli/run.go."}]}`)
 		notice, _ := result["notice"].(string)
-		if !strings.Contains(notice, "--layer local") || !strings.Contains(notice, `"X" now waits on D`) {
-			t.Errorf("notice = %q; want the run-settings line and the sibling line", notice)
+		broad := `"X" lists the directory internal/board in touches, and its body names files inside it: internal/board/open.go, internal/board/sub/read_test.go. `
+		if !strings.Contains(notice, "--layer local") || !strings.Contains(notice, `"X" now waits on D`) || !strings.Contains(notice, broad) {
+			t.Errorf("notice = %q; want the run-settings line, the sibling line and %q", notice, broad)
+		}
+		// A later write that changes neither the body nor the touches says nothing more of them.
+		if again, _ := runJSON(t, 0, "upsert", `{"slug":"X","brief":"b"}`)["notice"].(string); strings.Contains(again, "lists the directory") {
+			t.Errorf("notice of an unrelated write = %q; want no line on the directory", again)
 		}
 	})
 }

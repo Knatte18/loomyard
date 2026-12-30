@@ -4,9 +4,10 @@
 date: 2026-12-29
 commit: 97c07f9f1
 by: hindsight-20261229-062100, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  proposals 1, 2, 5 and 6 are built (`triage-waits-and-drafts`);
+  proposal 3 is dropped, and proposal 4 is left to `farm-old-faults`.
 ```
 
 The stretch ran from 2026-12-28T21:00:00Z to 2026-12-29T06:21:00Z.

@@ -865,7 +865,8 @@
 // the other open tasks that wait on that same entry and overlap the written task by the chaining rule.
 // A sibling judged on labels names the tasks with no paths.
 // SetDeps, UpsertTaskReporting, UpsertTasksBatch and MergeTasks return the siblings.
-// The check never refuses, never changes a stored record and returns no siblings for a refused write.
+// The writes that change a body or touches also return each directory in the touches whose files the body names.
+// Neither check refuses or changes a stored record, and a refused write returns neither report.
 //
 // # Steps outside a run
 //
@@ -889,9 +890,8 @@
 // The same warning also names each refused gate call:
 // a `lym gate test` call a task's body asks of its run that the hub's gate refuses a run's agents.
 // Config.GateCallRefused judges each call, and a nil one judges none.
-// There are two ways forward.
-// One is to name the package or the one test whose run counts as the proof.
-// The other is to move the call into the steps the operator or the hub orch takes.
+// The way forward is to name the package or the one test whose run counts as the proof,
+// or to move the call into the steps the operator or the hub orch takes.
 // The hardener exemption does not apply to such a call.
 // Each of the two kinds is judged on its own, so a task that warned of one still warns when it newly names the other.
 //
@@ -991,9 +991,8 @@
 // The commit's `store.json` may record as filed an entry whose add the replay refused or lost.
 // Then the store directory's files are set aside and reported refused.
 // That keeps origin from holding the done marker without the entries it marks.
-// Origin's side is kept and the local value is reported lost in two cases.
-// One is both sides changing the same field or design file since the merge base.
-// The other is origin removing the entry.
+// Origin's side is kept and the local value is reported lost when origin removed the entry,
+// or when both sides changed the same field or design file since the merge base.
 // A change a check refuses is reported refused, and so is a later change depending on an entry a refused change added.
 // A commit whose holds differ from its parent's is refused whole when origin gained a hold of another machine.
 // The replay takes neither the board lock nor the push lock, spawns no sync, and writes nothing when no change survives.

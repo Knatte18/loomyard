@@ -254,8 +254,10 @@ func readTriageAgentReport(path string, listing []string) (TriageAgentReport, bo
 }
 
 // settleTriageAgent ends a settled agent: the line's notes enter the triage memory and the triage record goes.
-// Its call is then recorded as one lym-settle event with the agent's strand as actor.
+// The autonomy module is told of the tasks the agent made, so it offers those still drafts at once.
+// The agent's call is then recorded as one lym-settle event with the agent's strand as actor.
 // The event goes to the batched report while the dobby delivers lym settles batched.
+// One that tells of nothing but drafts the module offers is recorded with no delivery, and no report lists it.
 // Otherwise, or when the batched append fails, a `[dobby triage-agent]` line names the call to the orch at once.
 // The event then records a wake when that line was sent, and stays batched when it was not.
 // Where the agent releases the tasks it makes, the call also names the tasks the board reads as released.
@@ -273,6 +275,7 @@ func (d *daemon) settleTriageAgent(ctx context.Context, now time.Time, agent tri
 		return
 	}
 	stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "", nil)
+	offered := d.tellModuleOfDrafts(ctx, agent, report)
 	what := triageSettleText(agent.Listing, report.Notes)
 	if agent.Releases {
 		if released, read := d.triageTasksReleased(agent.Listing, report.Notes); read {
@@ -289,7 +292,9 @@ func (d *daemon) settleTriageAgent(ctx context.Context, now time.Time, agent tri
 	line := triageAgentLinePrefix + what + ": " + oneLine(report.Why)
 	if d.deps.RecordEvents != nil && d.deliversBatched(hubevents.ClassLymSettle) {
 		batched := draft
-		batched.Delivery = hubevents.DeliveryBatched
+		if !d.settlesOnlyDrafts(agent, report, offered) {
+			batched.Delivery = hubevents.DeliveryBatched
+		}
 		if d.deps.RecordEvents(batched) == nil {
 			return
 		}
@@ -302,6 +307,49 @@ func (d *daemon) settleTriageAgent(ctx context.Context, now time.Time, agent tri
 	if d.deps.RecordEvents != nil {
 		_ = d.deps.RecordEvents(draft)
 	}
+}
+
+// tellModuleOfDrafts names the tasks a settled report made to the autonomy module while it runs.
+// It returns those of them the module offers.
+// It returns none while the module does not run or takes no settle.
+// It returns none on a failure too, which is only logged.
+func (d *daemon) tellModuleOfDrafts(ctx context.Context, agent triageagent.Record, report TriageAgentReport) []string {
+	made, _ := triageTasksMade(agent.Listing, report.Notes)
+	if len(made) == 0 || d.deps.Module.TriageSettled == nil || !d.moduleRuns() {
+		return nil
+	}
+	// A write after the agent's report is another session's, so the settle is the report's own time.
+	info, err := os.Stat(agent.ReportPath())
+	if err != nil {
+		logger.Warn("dobbyengine: the triage agent's report did not stat, so the offer of its drafts waits", "worktree", d.geom.WorktreeName, "error", err)
+		return nil
+	}
+	offered, err := d.deps.Module.TriageSettled(ctx, made, info.ModTime())
+	if err != nil {
+		logger.Warn("dobbyengine: the autonomy module did not answer which drafts triage settled it offers", "worktree", d.geom.WorktreeName, "error", err)
+		return nil
+	}
+	return offered
+}
+
+// settlesOnlyDrafts reports whether a settled report tells the orch of nothing but drafts the autonomy module offers it:
+// the module runs, the agent made a task and skipped no note, offered holds every task made,
+// and the board reads none of them as released.
+func (d *daemon) settlesOnlyDrafts(agent triageagent.Record, report TriageAgentReport, offered []string) bool {
+	made, _ := triageTasksMade(agent.Listing, report.Notes)
+	if len(made) == 0 || !d.moduleRuns() {
+		return false
+	}
+	if slices.ContainsFunc(made, func(task string) bool { return !slices.Contains(offered, task) }) {
+		return false
+	}
+	for _, outcome := range report.Notes {
+		if strings.TrimSpace(outcome) == triageOutcomeSkipped {
+			return false
+		}
+	}
+	released, read := d.triageTasksReleased(agent.Listing, report.Notes)
+	return read && len(released) == 0
 }
 
 // triageSettleText words the outcomes a settled report gives the notes of listing:

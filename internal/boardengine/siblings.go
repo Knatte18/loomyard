@@ -116,6 +116,8 @@ func addedSiblings(before, after []Task, v Vocabulary, pathsOf func(Task) []stri
 // WriteReport is what a board write reports beside its result.
 type WriteReport struct {
 	Siblings []Sibling
+	// BroadTouches are the directories in touches whose files the body names, of each entry whose body or touches changed.
+	BroadTouches []BroadTouch
 	// StepsWarning names, one line per kind and task, the steps a run's session is refused and the `lym gate test` calls
 	// the hub's gate refuses a run's agents, that a task's body names.
 	// A task gets its lines when the write leaves it naming such steps or calls, and it is new,
@@ -134,7 +136,10 @@ type WriteReport struct {
 
 // report returns the report of one write, from the entries as loaded and as the write left them.
 func (b *Board) report(before, after []Task) WriteReport {
-	return WriteReport{Siblings: addedSiblings(before, after, b.vocab, b.expectedPaths()), StepsWarning: addedStepsWarnings(before, after, b.stepsWarning)}
+	return WriteReport{
+		Siblings: addedSiblings(before, after, b.vocab, b.expectedPaths()), BroadTouches: addedBroadTouches(before, after),
+		StepsWarning: addedStepsWarnings(before, after, b.stepsWarning),
+	}
 }
 
 // writeReporting runs fn as a board write under the write lock.
@@ -168,6 +173,8 @@ func (b *Board) writeReporting(fn func(store *Store) (any, error), payloads ...m
 type UpsertResult struct {
 	Task     Task
 	Siblings []Sibling
+	// BroadTouches are the directories in the task's touches whose files its body names, when either changed.
+	BroadTouches []BroadTouch
 	// RecordWarning is set when the write changed the body of an entry whose decision record is stored,
 	// and the record was not stored against the new body.
 	// It is also set when the write corrected the body of a beam project whose run holds its project record.
@@ -216,7 +223,7 @@ func (b *Board) UpsertTaskReporting(fields map[string]any) (UpsertResult, error)
 		return UpsertResult{}, err
 	}
 	return UpsertResult{
-		Task: result.(Task), Siblings: report.Siblings, ProjectNotice: report.ProjectNotice,
+		Task: result.(Task), Siblings: report.Siblings, BroadTouches: report.BroadTouches, ProjectNotice: report.ProjectNotice,
 		RecordWarning: warning, StepsWarning: report.StepsWarning, RenderWarning: report.RenderWarning,
 	}, nil
 }

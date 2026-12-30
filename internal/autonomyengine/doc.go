@@ -48,11 +48,14 @@
 // A draft is offered where the release-draft row gives the orch the release at the draft's own level.
 // The module writes no release itself: the orch judges each offer and releases the draft or leaves it.
 // An offer goes out once until one of its entries is revised.
-// The waiting offers go out together once no waiting offer's entries have changed for a quiet window, read at each tick.
+// A draft a triage agent made is offered at the first plan read after TriageSettled names it.
+// It waits like any other when it, or another entry of its project's offer, was revised lately by someone else.
+// The other waiting offers go out together once none of their entries have changed for a quiet window, read at each tick.
 // A write within the window starts it again, so a draft the orch edits or releases at once gets no offer.
 // Once one offer has waited three windows, every offer whose own entries have stood a window goes out,
 // so a draft edited without end holds back no other.
 // Every offer due at one tick goes out as one draft-offer item, its line holding one line per offer.
+// It names the waits between its own drafts, and marks each wait that rests on a directory alone.
 // An offer naming a task no longer in draft when it is due to be mailed is left out,
 // and the next tick plans what is left of it.
 //
@@ -66,7 +69,7 @@
 // No later listing mails another until one finds no flood.
 //
 // Paths holds the module's directory, a never-tracked cache a fresh machine starts without.
-// It holds the cache of offers, intake memory and tidy removals, and the forwards directory.
+// It holds the cache of offers, settled drafts, intake memory and tidy removals, and the forwards directory.
 // A forward file goes a week after its last write.
 //
 // The package imports no board, dobby, shuttle, creel-engine or tender package, which a test pins.

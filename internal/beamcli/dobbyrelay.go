@@ -291,5 +291,5 @@ func (p dobbyPrograms) wireOperatorSteps(deps *dobbyengine.Deps) {
 
 // moduleDeps returns the dobby's seams of the autonomy module.
 func (p dobbyPrograms) moduleDeps() dobbyengine.ModuleDeps {
-	return dobbyengine.ModuleDeps{Runs: p.module.Runs, Hand: p.module.Hand, Tick: p.module.Tick}
+	return dobbyengine.ModuleDeps{Runs: p.module.Runs, Hand: p.module.Hand, Tick: p.module.Tick, TriageSettled: p.module.TriageSettled}
 }

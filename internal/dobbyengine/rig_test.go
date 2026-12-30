@@ -5,6 +5,7 @@ package dobbyengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -1402,6 +1404,10 @@ type triageAgentFake struct {
 	// entries are the board entries the board reading answers.
 	entries []TaskView
 	events  []hubevents.Draft
+	// settled are the tasks the module was told triage settled, in order.
+	settled []string
+	// taken are the notes of every start the fake tried, a failed start included.
+	taken []NoteView
 }
 
 // wire gives the daemon of h the triage agent's seams, a module, the board reading and an event recorder.
@@ -1413,12 +1419,64 @@ func (f *triageAgentFake) wire(h *intakeHarness) {
 	d.deps.Module = ModuleDeps{
 		Runs: func() bool { return !f.moduleOff },
 		Hand: func(_ context.Context, line autonomyengine.Line) autonomyengine.Outcome { return f.hand(h, line) },
+		TriageSettled: func(ctx context.Context, slugs []string, at time.Time) ([]string, error) {
+			f.settled = append(f.settled, slugs...)
+			return f.releaseModule(h.t).TriageSettled(ctx, slugs, at)
+		},
 	}
 	d.deps.Tasks = func() ([]TaskView, error) { return slices.Clone(f.entries), nil }
 	d.deps.RecordEvents = func(drafts ...hubevents.Draft) error {
 		f.events = append(f.events, drafts...)
 		return nil
 	}
+}
+
+// releaseModule returns an autonomy module that reads its release plan from a board holding the fake's entries.
+// The board labels each entry bug.
+// An entry's autonomy reading is that of the note of its slug a start took.
+func (f *triageAgentFake) releaseModule(t *testing.T) *autonomyengine.Module {
+	t.Helper()
+	config := boardengine.Config{
+		Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true,
+		Types: []boardengine.Label{{Name: "bug"}},
+	}
+	board := boardengine.New(config)
+	for _, entry := range f.entries {
+		fields := map[string]any{"slug": entry.Slug, "title": entry.Slug, "kind": entry.Kind, "labels": []string{"bug"}}
+		if entry.Status != nil {
+			fields["status"] = *entry.Status
+		}
+		if _, err := board.UpsertTask(fields); err != nil {
+			t.Fatalf("UpsertTask(%s) = %v; want nil", entry.Slug, err)
+		}
+		if entry.Kind == boardengine.KindTask && entry.Status == nil {
+			if err := board.SetStatus(entry.Slug, nil); err != nil {
+				t.Fatalf("SetStatus(%s, released) = %v; want nil", entry.Slug, err)
+			}
+		}
+	}
+	level := func(slug string) stopclass.Reading {
+		at := slices.IndexFunc(f.taken, func(note NoteView) bool { return note.Slug == slug })
+		if at < 0 {
+			return stopclass.Reading{}
+		}
+		return f.taken[at].Cells.Reading(f.taken[at].Level, true)
+	}
+	verb := func(_ context.Context, envelope any, args ...string) error {
+		if !slices.Equal(args, []string{"board", "release-offers"}) {
+			t.Fatalf("the module ran lym %v; want only the board's release-offers", args)
+		}
+		plan, err := boardengine.PlanReleases(board, config, "", level)
+		if err != nil {
+			t.Fatalf("PlanReleases() = %v; want nil", err)
+		}
+		raw, err := json.Marshal(map[string]any{"ok": true, "offers": plan.Offers, "drafts": plan.Drafts, "parked": plan.Parked})
+		if err != nil {
+			t.Fatalf("Marshal(plan) = %v; want nil", err)
+		}
+		return json.Unmarshal(raw, envelope)
+	}
+	return autonomyengine.New(autonomyengine.Deps{Verb: verb, Paths: autonomyengine.PathsAt(t.TempDir())})
 }
 
 // mail records the text of a line the module mails the orch as a post stamped with level, as a post of the dobby is.
@@ -1476,6 +1534,7 @@ func (f *triageAgentFake) hand(h *intakeHarness, line autonomyengine.Line) auton
 			due = append(due, listed.Slug)
 		}
 	}
+	f.taken = append(f.taken, taken...)
 	notes := make([]triageagent.Note, len(taken))
 	for i, note := range taken {
 		notes[i] = note.TriageNote()

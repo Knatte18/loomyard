@@ -196,7 +196,7 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 ## hindsight — audits of a stretch of time in the hub
 
 - [hindsight-20261229-062100](hindsight/hindsight-20261229-062100/report.md) — a night of fault fixes, from 2026-12-28 21:00 to 2026-12-29 06:21 UTC, with six proposals.
-  Outcome: open; the operator has yet to decide on the six proposals.
+  Outcome: proposals 1, 2, 5 and 6 are built (`triage-waits-and-drafts`); proposal 3 is dropped, and proposal 4 is left to `farm-old-faults`.
 
 ## loom — planning and agent instructions
 

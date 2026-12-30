@@ -23,6 +23,10 @@ type ModuleDeps struct {
 	Hand func(ctx context.Context, line autonomyengine.Line) autonomyengine.Outcome
 	// Tick runs the module's timers once.
 	Tick func(ctx context.Context, in autonomyengine.TickInput) (autonomyengine.TickOutcome, error)
+	// TriageSettled tells the module which draft tasks a triage agent had made when it settled its line at at.
+	// It returns those of them the module offers.
+	// A nil TriageSettled tells it of none, so those drafts wait like any other.
+	TriageSettled func(ctx context.Context, slugs []string, at time.Time) (offered []string, err error)
 }
 
 // moduleRuns reports whether the autonomy module runs.

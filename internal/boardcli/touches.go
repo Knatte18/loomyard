@@ -1,4 +1,4 @@
-// touches.go words the sibling notice and builds `lym board deps`.
+// touches.go words the notices on siblings and on directories in touches, and builds `lym board deps`.
 
 package boardcli
 
@@ -39,6 +39,17 @@ func siblingNotice(siblings []boardengine.Sibling) string {
 		}
 		lines[i] = fmt.Sprintf(`%s, and the two share module labels %s, but %s %s no %s: set %s with "lym board upsert" and judge the pair by paths, rather than chain on the label alone`,
 			waits, strings.Join(sibling.Labels, ", "), strings.Join(unpathed, " and "), records, boardengine.TouchesKey, boardengine.TouchesKey)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// broadTouchNotice formats broad as one line per directory, joined by newlines, and is empty when there are none.
+// Each line names the entry, the directory and the files its body names there, and asks for those files instead.
+func broadTouchNotice(broad []boardengine.BroadTouch) string {
+	lines := make([]string, len(broad))
+	for i, touch := range broad {
+		lines[i] = fmt.Sprintf(`%q lists the directory %s in %s, and its body names files inside it: %s. A directory overlaps every task that changes a file in it, so set %s to those files with "lym board upsert", unless the change reaches the whole directory`,
+			touch.Task, touch.Directory, boardengine.TouchesKey, strings.Join(touch.Files, ", "), boardengine.TouchesKey)
 	}
 	return strings.Join(lines, "\n")
 }

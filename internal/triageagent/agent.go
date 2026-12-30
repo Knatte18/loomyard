@@ -44,7 +44,9 @@ var writes = []string{
 		"A bundle takes `lym board merge`, which keeps one note and folds the group's other notes into it, " +
 		"its `upsert` giving the kept note these fields, a `title` that covers every note in the group, " +
 		"and a `depends_on` holding every entry the group's notes' `depends_on` name. " +
-		"Run `lym board merge --help` for its payload.",
+		"Run `lym board merge --help` for its payload. " +
+		"In `touches`, name the files the task's body names and not a directory that holds them, unless the change reaches the whole directory. " +
+		"A notice that asks for files in place of a directory in `touches` is left alone, since the task is already made.",
 	"A note `lym board entry-types` makes a motif task, " +
 		"never a `bug` or `enhancement` note with no `motif_reason` already on it, becomes a draft motif task of its own: " +
 		"a create write of that note alone, with recipe `motif` in place of `darn` and the other fields as for a darn task.",

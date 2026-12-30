@@ -1,5 +1,17 @@
 // foreignwaits.go implements the waits on other hubs' board entries.
 // The dobby rereads them and tells the orch once when one lands or is gone unseen done.
+//
+// The waits on other hubs' board entries:
+//
+//   - At its start step, before it reads the board's tasks, each dobby rereads through Deps.ForeignWaits
+//     the other hubs' entries that the open entries it drives wait on.
+//     Deps.ForeignWaits refreshes the board's record of those entries as it reads them.
+//   - A wait owes the orch one line through Deps.Notice once its entry is seen done.
+//     It owes one too once its entry is gone from its hub's board without having been seen done.
+//     An open wait owes none, and neither does one whose hub's board never read.
+//   - The state record remembers the state each wait told of, so each is told once;
+//     a failed post goes again at the next tick, and the memory keeps only the waits still listed and not open.
+//   - No line is posted while the state record cannot be written.
 
 package dobbyengine
 

@@ -24,26 +24,59 @@ func TestPushSummary(t *testing.T) {
 		t.Parallel()
 		h := newSummaryHarness(t)
 		worktree := t.TempDir()
+		// early opens the period and is pushed in time, so it counts for no other branch.
+		h.write("early-records", pushledger.Entry{Worktree: "/hub/early", FirstOwed: h.start.Add(-5 * time.Minute)}, true)
 		h.write(pushledger.BoardKey, pushledger.Entry{FirstOwed: h.start}, true)
-		h.write("foo-records", pushledger.Entry{Worktree: worktree, FirstOwed: h.start.Add(time.Minute)}, true)
-		h.waits = []RunView{{Slug: "bar", WaitProducer: "Land", WaitSince: h.start.Add(2 * time.Minute)}}
+		h.write("foo-records", pushledger.Entry{Worktree: worktree, FirstOwed: h.start}, true)
+		h.write("fresh-records", pushledger.Entry{Worktree: "/hub/fresh", FirstOwed: h.start.Add(5 * time.Minute)}, true)
+		h.waits = []RunView{
+			{Slug: "bar", WaitProducer: "Land", WaitSince: h.start},
+			{Slug: "new", WaitProducer: "Land", WaitSince: h.start.Add(2 * time.Minute)},
+		}
 
+		h.tickAt(4, 0)
+		h.write("early-records", pushledger.Entry{}, false)
 		h.tickAt(9, 0)
 		h.tickAt(10, 1)
-		h.wantNotice(0,
-			"the board, owed since 2026-11-01 12:00 UTC (10m), no pusher has tried it yet (way forward: `lym board sync` from the prime worktree);",
-			"the branches of "+filepath.Base(worktree)+", owed since 2026-11-01 12:01 UTC (9m), no pusher has tried it yet.",
-			"bar at Land for 8m")
+		want := "prime: not yet on origin: the board, owed since 2026-11-01 12:00 UTC (10m), no pusher has tried it yet (way forward: `lym board sync` from the prime worktree); " +
+			"the branches of " + filepath.Base(worktree) + ", owed since 2026-11-01 12:00 UTC (10m), no pusher has tried it yet. " +
+			"waiting on the network: bar at Land for 10m. " +
+			"lym retries only a branch whose pusher retries it, so each other one needs the step its reason names"
+		if h.notices[0] != want {
+			t.Errorf("first notice = %q; want %q", h.notices[0], want)
+		}
 		h.tickAt(11, 1)
 
+		// new and fresh pass the threshold later, and each gets a notice of its own while the older ones stay owed.
+		h.tickAt(12, 2)
+		h.wantNotice(1, "prime: waiting on the network: new at Land for 10m.")
+		h.tickAt(14, 2)
+		h.tickAt(15, 3)
+		h.wantNotice(2, "prime: not yet on origin: the branches of fresh, owed since 2026-11-01 12:05 UTC (10m), no pusher has tried it yet. lym retries")
+
+		// foo is pushed and owed again between two ticks, so it is listed again once it passes the threshold anew.
+		h.write("foo-records", pushledger.Entry{Worktree: worktree, FirstOwed: h.start.Add(15 * time.Minute)}, true)
+		h.tickAt(16, 3)
+		h.tickAt(25, 4)
+		h.wantNotice(3, "prime: not yet on origin: the branches of "+filepath.Base(worktree)+", owed since 2026-11-01 12:15 UTC (10m)")
+
+		// late is owed, but for less than the threshold, so the period ends and late opens the next.
+		h.write("late-records", pushledger.Entry{Worktree: "/hub/late", FirstOwed: h.start.Add(26 * time.Minute)}, true)
 		h.write(pushledger.BoardKey, pushledger.Entry{}, false)
 		h.write("foo-records", pushledger.Entry{}, false)
+		h.write("fresh-records", pushledger.Entry{}, false)
 		h.waits = nil
-		h.tickAt(12, 2)
-		if h.notices[1] != allClear {
-			t.Errorf("second notice = %q; want %q", h.notices[1], allClear)
+		h.tickAt(27, 5)
+		h.wantNotice(4, "no branch and no network wait")
+		h.tickAt(35, 5)
+		h.tickAt(36, 6)
+		h.wantNotice(5, "the branches of late, owed since 2026-11-01 12:26 UTC (10m)")
+		h.write("late-records", pushledger.Entry{}, false)
+		h.tickAt(37, 7)
+		if h.notices[6] != allClear {
+			t.Errorf("last notice = %q; want %q", h.notices[6], allClear)
 		}
-		h.tickAt(13, 2)
+		h.tickAt(38, 7)
 	})
 
 	// The run is one the dobby lists nowhere else, as a beam member's is.

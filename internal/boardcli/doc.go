@@ -155,5 +155,6 @@
 // It also releases a draft or failed action, and `draft` makes a released action a draft again.
 //
 // `touches` lists the repository-relative paths an entry's change is expected to touch.
+// Where they hold a directory, a write's notice lists the files inside it the body names, and asks for them instead.
 // `deps audit` lists each open task's `depends_on` link whose two tasks share no path, and writes nothing.
 package boardcli

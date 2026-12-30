@@ -44,6 +44,9 @@ type Overlap struct {
 	// Paths are the shared paths, set when both tasks have paths:
 	// of each pair where one task's path is equal to or under the other's, the narrower one.
 	Paths []string
+	// ByDirectory reports that both tasks have paths and name no file in common,
+	// so the overlap is a guess that rests on a directory one of them lists.
+	ByDirectory bool
 	// Labels are the module labels both tasks carry, compared because one of them has no paths.
 	Labels []string
 }
@@ -72,8 +75,10 @@ func ExpectedOverlap(aPaths, bPaths, aModuleLabels, bModuleLabels []string) Over
 		}
 		return Overlap{Labels: shared}
 	}
+	fileShared := false
 	for _, a := range aPaths {
 		for _, b := range bPaths {
+			fileShared = fileShared || (a == b && namesFile(a))
 			switch {
 			case pathUnder(a, b):
 				add(a)
@@ -82,7 +87,7 @@ func ExpectedOverlap(aPaths, bPaths, aModuleLabels, bModuleLabels []string) Over
 			}
 		}
 	}
-	return Overlap{Paths: shared}
+	return Overlap{Paths: shared, ByDirectory: len(shared) > 0 && !fileShared}
 }
 
 // ModuleLabels returns the labels of t that v does not report as type labels, in t's order.

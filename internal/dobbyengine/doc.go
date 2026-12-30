@@ -537,18 +537,6 @@
 //     so each always goes at once.
 //   - A run first seen past its Land row gets no line, and a done board entry owes none by itself.
 //
-// The waits on other hubs' board entries:
-//
-//   - At its start step, before it reads the board's tasks, each dobby rereads through Deps.ForeignWaits
-//     the other hubs' entries that the open entries it drives wait on.
-//     Deps.ForeignWaits refreshes the board's record of those entries as it reads them.
-//   - A wait owes the orch one line through Deps.Notice once its entry is seen done.
-//     It owes one too once its entry is gone from its hub's board without having been seen done.
-//     An open wait owes none, and neither does one whose hub's board never read.
-//   - The state record remembers the state each wait told of, so each is told once;
-//     a failed post goes again at the next tick, and the memory keeps only the waits still listed and not open.
-//   - No line is posted while the state record cannot be written.
-//
 // The batched report:
 //
 //   - The hand-backs, chases, run notices, landing notices and lym settles the dobby sends the orch carry an event class.
@@ -559,8 +547,11 @@
 //   - A hand-back, a chase and the gate-hold notice always wake the orch.
 //     Any other event of a batchable class is batched, at every level, when the dobby's own `beam.orch_wake_batched`,
 //     the worktree that flushes the event, lists its class; every other wakes the orch.
+//     A triage settle whose drafts the module offers is the exception: it is recorded with no delivery
+//     and listed in no report.
 //   - A batched event is recorded in the hub's event record and no line goes;
-//     every event records its class, the dobby's worktree as its beam, and its delivery, batched or wake.
+//     every event records its class and the dobby's worktree as its beam,
+//     and its delivery, batched or wake, where it has one.
 //   - Every dobby runs the flush on its scheduling ticks, whatever its own level, at most once per `beam.report_batch_min`.
 //     It sends nothing while no batched event of its scope is unreported,
 //     so an event batched before the dobby's list changed still goes.
@@ -944,9 +935,10 @@
 //     or once its deadline, moved out by its waits at a usage limit, has passed.
 //     An agent it ends because its line never started has its record removed with its notes unmarked, so the line goes again.
 //     It marks the triage record ended before it stops the strand, so the board refuses the strand's writes from then on.
-//   - A settled report records one lym-settle event with the agent's strand as actor,
-//     naming each task made with its notes and each note skipped, waiting or gone.
+//   - A settled report records one lym-settle event of the agent's strand, naming each task made and each note's outcome.
 //     It is batched while beam.orch_wake_batched lists lym-settle, and otherwise sent as a `[dobby triage-agent]` line.
+//     No report lists one that only made drafts where the module, told of them at the settle,
+//     answers that it offers every one of them.
 //     That line and a hand-on go to the autonomy module while it runs, and to the orch through Triage.Post while it does not.
 //   - Where the release-draft row gives the release for the listing, as a line to the orch would ask it,
 //     the prompt opens the release write and words each note's waits, and the triage record opens that write to the board.

@@ -78,7 +78,8 @@ type State struct {
 	CatchUp *CatchUpWait `json:"catch_up,omitempty"`
 	// FrontFault is the failure of the front settle step the dobby retries by itself, nil while there is none.
 	FrontFault *FrontFaultState `json:"front_fault,omitempty"`
-	// PushPeriod is the owed period of the push summary, nil while nothing is owed.
+	// PushPeriod is the owed period of the push summary, nil outside one.
+	// It lasts while anything is owed, and once a notice went out only while something is owed past the threshold.
 	PushPeriod *PushPeriod `json:"push_period,omitempty"`
 	// SlackReachWarned reports whether the current episode's warning that lym's Slack posts reach no operator went out.
 	SlackReachWarned bool `json:"slack_reach_warned,omitempty"`
@@ -128,12 +129,15 @@ type State struct {
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.
-// It outlasts a restart of dobby, so a period gets one summary.
+// It lasts while anything is owed, and once a notice went out only while something is owed past the threshold.
+// It outlasts a restart of dobby, so each thing owed is listed once while it stays owed.
 type PushPeriod struct {
 	// Since is when the earliest thing owed in the period became owed.
 	Since time.Time `json:"since"`
-	// Posted reports whether the period's summary was posted, which owes an all-clear.
+	// Posted reports whether a notice of the period was posted, which owes an all-clear.
 	Posted bool `json:"posted,omitempty"`
+	// Listed holds the keys of the things still owed past the threshold that the period's notices named.
+	Listed []string `json:"listed,omitempty"`
 }
 
 // ReadyHoldState is the memory of one episode of a beam flagged ready.

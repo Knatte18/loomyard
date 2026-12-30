@@ -552,7 +552,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to add work or an idea to the board, or change an entry.
-A "notice" names siblings to chain or give touches, a "warning" operator or orch steps.
+A "notice" names siblings to chain, touches to set, a "warning" operator or orch steps.
 
 Fields:
   "slug"       string — unique id, required
@@ -618,7 +618,7 @@ Example:
 				if recordFile != "" {
 					var report boardengine.WriteReport
 					result.Task, report, err = board().WithWhy(why).UpsertTaskWithRecord(fields, record, recordsBranchLive)
-					result.Siblings, result.StepsWarning, result.RenderWarning = report.Siblings, report.StepsWarning, report.RenderWarning
+					result.Siblings, result.BroadTouches, result.StepsWarning, result.RenderWarning = report.Siblings, report.BroadTouches, report.StepsWarning, report.RenderWarning
 				} else {
 					result, err = board().WithWhy(why).UpsertTaskReporting(fields)
 				}
@@ -626,7 +626,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": result.Task},
-					joinNotices(notice, result.ProjectNotice, siblingNotice(result.Siblings)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
+					joinNotices(notice, result.ProjectNotice, siblingNotice(result.Siblings), broadTouchNotice(result.BroadTouches)), joinNotices(result.RecordWarning, result.StepsWarning, result.RenderWarning))
 			})(cmd, args)
 		},
 	}
@@ -643,7 +643,7 @@ Example:
 
 An absent or empty "tasks" array is an error. Each task element uses the same fields as
 "lym board upsert".
-The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names, per task, steps left to the operator or orch.
+The "notice" names the project chosen for a run agent's new note, siblings sharing a new depends_on and paths, or labels where touches are missing, and the files to set in touches in place of a directory; a "warning" names, per task, steps left to the operator or orch.
 
 Field:
   "tasks" array — one or more task objects (each with "slug" required)
@@ -703,7 +703,7 @@ Example:
 				return outputError(out, err.Error())
 			}
 			return outputOkWithNoticeAndWarning(out, map[string]any{"count": len(tasks)},
-				joinNotices(append(notices, report.ProjectNotice, siblingNotice(report.Siblings))...), joinNotices(report.StepsWarning, report.RenderWarning))
+				joinNotices(append(notices, report.ProjectNotice, siblingNotice(report.Siblings), broadTouchNotice(report.BroadTouches))...), joinNotices(report.StepsWarning, report.RenderWarning))
 		}),
 	}
 
@@ -986,7 +986,7 @@ Examples:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to fold entries that cover the same work into one, without losing their issues or waits.
 
-It removes the tasks, upserts one and sets the status in one atomic write. The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
+It removes the tasks, upserts one and sets the status in one atomic write. The "notice" names the project chosen for a run agent's new note, siblings sharing a new depends_on and paths, or labels where touches are missing, and the files to set in touches in place of a directory; a "warning" names steps left to the operator or orch.
 
 Fields:
   "remove_slugs" array  — slug strings to remove (optional)
@@ -1094,7 +1094,7 @@ Example:
 					return outputError(out, err.Error())
 				}
 				return outputOkWithNoticeAndWarning(out, map[string]any{"task": task},
-					joinNotices(notice, report.ProjectNotice, siblingNotice(report.Siblings)), joinNotices(report.StepsWarning, report.RenderWarning))
+					joinNotices(notice, report.ProjectNotice, siblingNotice(report.Siblings), broadTouchNotice(report.BroadTouches)), joinNotices(report.StepsWarning, report.RenderWarning))
 			})(cmd, args)
 		},
 	}

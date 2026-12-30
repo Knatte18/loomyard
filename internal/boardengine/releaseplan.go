@@ -30,6 +30,13 @@ type ReleaseOffer struct {
 	// Yielding maps a bug of Tasks to the released enhancements that overlap it and are to wait on it,
 	// and a task with none is absent.
 	Yielding map[string][]string `json:"yielding,omitempty"`
+	// DraftWaits maps a task of Tasks to the drafts of the plan's offers that share a path with it and that it is to wait on.
+	// It leaves out those its depends_on names, and a task with none is absent.
+	// The waits of all offers together close no cycle.
+	DraftWaits map[string][]string `json:"draft_waits,omitempty"`
+	// DirectoryWaits maps a task of Tasks to those of its Waits, Yielding and DraftWaits that rest on a directory alone,
+	// and a task with none is absent.
+	DirectoryWaits map[string][]string `json:"directory_waits,omitempty"`
 	// Revised maps Slug and each task of Tasks to its revised time, the change that offers the release again.
 	Revised map[string]time.Time `json:"revised"`
 }
@@ -106,22 +113,45 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 
 // planOffers returns the releases of the draft tasks of tasks that beam drives that the orch is offered, in store order.
 // The empty beam is the prime, and a beam drives the tasks under it and under each root-driven beam it drives.
+// raddleFiled and offered decide which draft tasks qualify, and bundledFixes names the project whose tasks go alone.
+// Each offered task's waits name every task that runs or stands released and overlaps it by ExpectedOverlap,
+// and its draft waits the other offered drafts it is to wait on.
+// The enhancements that are to wait on it by SplitOverlaps stand in its yielding instead.
+// The overlap reads the paths pathsOf gives and the module labels vocabulary leaves.
+// A task that waits on it already is left out, since the board refuses a cycle.
+// It waits directly or through other entries, a project waiting on its member tasks and projects.
+func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
+	bySlug := tasksBySlug(tasks)
+	units := releasableUnits(tasks, bySlug, bundledFixes, beam, raddleFiled, offered)
+	planner := waitPlanner{
+		tasks: tasks, bySlug: bySlug, waitsOn: newDependencies(tasks).WaitEdges(),
+		overlap: func(a, b Task) Overlap {
+			return ExpectedOverlap(pathsOf(a), pathsOf(b), ModuleLabels(a, vocabulary), ModuleLabels(b, vocabulary))
+		},
+	}
+	for i := range units {
+		unit := &units[i]
+		unit.Revised = map[string]time.Time{unit.Slug: bySlug[unit.Slug].Revised}
+		for _, slug := range unit.Tasks {
+			task := bySlug[slug]
+			unit.Revised[slug] = task.Revised
+			addSlugs(&unit.DependsOn, slug, task.DependsOn...)
+			planner.planReleased(unit, task)
+		}
+	}
+	planner.planDrafts(units)
+	return units
+}
+
+// releasableUnits returns the releases of the draft tasks of tasks that beam drives, in store order, with no wait filled.
+// bySlug holds tasks by slug.
 // A draft task qualifies when it stands under no park, raddleFiled answers false for it and offered answers true for it.
 // A task in no project, in a done project, in a beam project or in a project the reading lacks is offered on its own.
 // So is a task in the project bundledFixes names.
 // A task in any other project is offered only through its project:
 // once the project carries no status, stands under no park, offered answers true for the project itself,
 // and every draft member task qualifies.
-// Each offered task's waits name every task that runs or stands released and overlaps it by ExpectedOverlap.
-// The enhancements that are to wait on it by SplitOverlaps stand in its yielding instead.
-// The overlap reads the paths pathsOf gives and the module labels vocabulary leaves.
-// A task that waits on it already is left out, since the board refuses a cycle.
-// It waits directly or through other entries, a project waiting on its member tasks and projects.
-func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
-	bySlug := make(map[string]Task, len(tasks))
-	for _, task := range tasks {
-		bySlug[task.Slug] = task
-	}
+func releasableUnits(tasks []Task, bySlug map[string]Task, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
 	parks := NewParks(tasks)
 	unparked := func(slug string) bool {
 		_, parkedBy := parks.Of(slug)
@@ -163,47 +193,6 @@ func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string
 		}
 		if allQualify {
 			units = append(units, ReleaseOffer{Slug: project.Slug, Project: true, Tasks: members})
-		}
-	}
-
-	waitsOn := newDependencies(tasks).WaitEdges()
-	for i := range units {
-		units[i].Revised = map[string]time.Time{units[i].Slug: bySlug[units[i].Slug].Revised}
-		for _, slug := range units[i].Tasks {
-			task := bySlug[slug]
-			units[i].Revised[slug] = task.Revised
-			if len(task.DependsOn) > 0 {
-				if units[i].DependsOn == nil {
-					units[i].DependsOn = map[string][]string{}
-				}
-				units[i].DependsOn[slug] = slices.Clone(task.DependsOn)
-			}
-			var overlapping []Task
-			for _, other := range tasks {
-				if other.Slug == slug || other.Kind != KindTask || !isStartable(other) || slices.Contains(task.DependsOn, other.Slug) ||
-					!ExpectedOverlap(pathsOf(task), pathsOf(other), ModuleLabels(task, vocabulary), ModuleLabels(other, vocabulary)).Found() ||
-					Reaches(waitsOn, other.Slug, slug) {
-					continue
-				}
-				overlapping = append(overlapping, other)
-			}
-			waits, yielding := SplitOverlaps(waitsOn, task, overlapping)
-			waitsOn[slug] = append(waitsOn[slug], waits...)
-			for _, other := range yielding {
-				waitsOn[other] = append(waitsOn[other], slug)
-			}
-			if len(yielding) > 0 {
-				if units[i].Yielding == nil {
-					units[i].Yielding = map[string][]string{}
-				}
-				units[i].Yielding[slug] = yielding
-			}
-			if len(waits) > 0 {
-				if units[i].Waits == nil {
-					units[i].Waits = map[string][]string{}
-				}
-				units[i].Waits[slug] = waits
-			}
 		}
 	}
 	return units
