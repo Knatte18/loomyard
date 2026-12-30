@@ -39,13 +39,18 @@ func (c checkoutRedFirstCall) runTypeScript(ctx context.Context) redFirstReport 
 	if len(files) == 0 {
 		return redFirstNoTest(c.base)
 	}
-	return c.run(ctx, files, typescriptCheckoutLanguage)
+	testSide, err := c.testSideWithSupport(typescriptimpact.Reader{}.TestSide, typescriptimpact.TestSupport)
+	if err != nil {
+		return redFirstRefusal("find the files that serve tests alone: %v; way forward: re-run the same command", err)
+	}
+	return c.run(ctx, files, func(files []string) checkoutLanguage { return typescriptCheckoutLanguage(testSide, files) })
 }
 
 // typescriptCheckoutLanguage returns the parts of a checkout run that runs files, worktree-relative slash paths.
-func typescriptCheckoutLanguage(files []string) checkoutLanguage {
+// testSide reports whether a changed file keeps its working-tree text in the checkout.
+func typescriptCheckoutLanguage(testSide func(row langtable.Row, rel string) bool, files []string) checkoutLanguage {
 	return checkoutLanguage{
-		testSide:      typescriptimpact.Reader{}.TestSide,
+		testSide:      testSide,
 		packagesDir:   typescriptimpact.NodeModulesDirName,
 		packagesAbout: "npm package directory",
 		buildWayForward: func(key string) string {

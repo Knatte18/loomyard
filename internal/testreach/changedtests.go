@@ -46,12 +46,15 @@ type ChangedTest struct {
 }
 
 // declaredTest is one test function declaration of one side, with its declaration text.
+// The text also holds that of each package-level variable and constant of the test files it names.
 type declaredTest struct {
 	pkg, file, name string
 	text            string
 }
 
 // ChangedTests returns the test functions of head that are new or whose declaration text differs from base.
+// The declarations of the variables and constants of its package's test files that a test names are part of its text,
+// so a row added to a table outside the function changes the test.
 // The result is sorted by package and name.
 // A test function is a top-level function of a `_test.go` file of the module.
 // Its name is `Test` and a suffix that opens with no lower-case letter, as `go test` names one; TestMain is none.
@@ -120,6 +123,9 @@ func ambiguousNames(sides ...[]declaredTest) map[string]bool {
 // declaredTests returns the test functions of the test files of files that lie in the module, in path order.
 func declaredTests(module Module, files FileSet) ([]declaredTest, error) {
 	var tests []declaredTest
+	// named holds, per test, the identifiers its declaration holds; values holds the declarations by package and name.
+	var named []map[string]bool
+	values := map[string]map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		pkg, ok := testFileImportPath(module, name)
 		if !ok {
@@ -131,20 +137,51 @@ func declaredTests(module Module, files FileSet) ([]declaredTest, error) {
 			return nil, fmt.Errorf("parse %s: %w", name, err)
 		}
 		file := fset.File(parsed.Pos())
+		textOf := func(node ast.Node) string {
+			return string(files[name][file.Offset(node.Pos()):file.Offset(node.End())])
+		}
+		if values[pkg] == nil {
+			values[pkg] = map[string]string{}
+		}
 		for _, decl := range parsed.Decls {
-			fn, isFunc := decl.(*ast.FuncDecl)
-			if !isFunc || !isTestFunc(fn) {
-				continue
+			switch decl := decl.(type) {
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					value, isValue := spec.(*ast.ValueSpec)
+					if !isValue {
+						continue
+					}
+					for _, ident := range value.Names {
+						values[pkg][ident.Name] += "\n" + textOf(value)
+					}
+				}
+			case *ast.FuncDecl:
+				if isTestFunc(decl) {
+					tests = append(tests, declaredTest{pkg: pkg, file: path.Base(name), name: decl.Name.Name, text: textOf(decl)})
+					named = append(named, identifiersIn(decl))
+				}
 			}
-			tests = append(tests, declaredTest{
-				pkg:  pkg,
-				file: path.Base(name),
-				name: fn.Name.Name,
-				text: string(files[name][file.Offset(fn.Pos()):file.Offset(fn.End())]),
-			})
+		}
+	}
+	for i := range tests {
+		declared := values[tests[i].pkg]
+		for _, name := range slices.Sorted(maps.Keys(named[i])) {
+			tests[i].text += declared[name]
 		}
 	}
 	return tests, nil
+}
+
+// identifiersIn returns the set of the identifiers under node, the blank one left out.
+func identifiersIn(node ast.Node) map[string]bool {
+	names := map[string]bool{}
+	ast.Inspect(node, func(n ast.Node) bool {
+		if ident, isIdent := n.(*ast.Ident); isIdent && ident.Name != "_" {
+			names[ident.Name] = true
+		}
+		return true
+	})
+	return names
 }
 
 // testFileImportPath returns the import path of the directory that holds a test file.

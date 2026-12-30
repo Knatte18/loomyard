@@ -115,6 +115,13 @@ type configReader struct {
 	visited map[string]bool
 	// extending holds, by absolute path, the files on the extends path being read.
 	extending map[string]bool
+	// passPackages reads past an extends entry that names a package, in place of giving it as a reason.
+	passPackages bool
+}
+
+// newConfigReader returns a reader of the tsconfig files of worktree.
+func newConfigReader(worktree string) *configReader {
+	return &configReader{worktree: worktree, visited: map[string]bool{}, extending: map[string]bool{}}
 }
 
 // rel returns the absolute file as a slash path from the worktree.
@@ -149,6 +156,9 @@ func (c *configReader) readChain(file string) (compilerPaths, string) {
 	var settled compilerPaths
 	for _, entry := range extends {
 		if !isRelative(entry) && !filepath.IsAbs(entry) {
+			if c.passPackages {
+				continue
+			}
 			return compilerPaths{}, fmt.Sprintf("%s extends the package %s", c.rel(file), entry)
 		}
 		base := entry

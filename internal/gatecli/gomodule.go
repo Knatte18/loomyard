@@ -1,16 +1,20 @@
 // gomodule.go reads the Go module a hub's tiers build and the source trees of a worktree and of a commit.
 // It tells a module's packages from the rest of a tree by their worktree-relative paths.
+// It also finds the packages that serve tests alone.
 
 package gatecli
 
 import (
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -198,4 +202,75 @@ func moduleOfPackage(modules []goModule, importPath string) goModule {
 // with the same directory, relative path and import path.
 func testreachModule(module goModule) testreach.Module {
 	return testreach.Module{Dir: module.dir, Rel: module.rel, Path: module.path}
+}
+
+// goTestUnit follows a package's directory in the name of the unit its `_test.go` files form.
+const goTestUnit = "#test"
+
+// goSupportPackages returns the worktree-relative slash directories of the packages of modules that serve tests alone.
+// Such a package imports `testing`, or a word of its path in the module opens with `test`.
+// Only `_test.go` files and other such packages import it.
+// modules are a module and those nested in it, by directory.
+func goSupportPackages(modules []goModule) (map[string]bool, error) {
+	users := map[string][]string{}
+	importsTesting := map[string]bool{}
+	err := filepath.WalkDir(modules[0].dir, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		below, err := filepath.Rel(modules[0].dir, file)
+		if err != nil {
+			return err
+		}
+		rel := path.Join(modules[0].rel, filepath.ToSlash(below))
+		if entry.IsDir() {
+			if !isModulePackage(modules[0].rel, rel) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		// The go command ignores a file whose name opens with `_` or `.`.
+		if name := entry.Name(); path.Ext(name) != ".go" || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
+			return nil
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		if err != nil {
+			return fmt.Errorf("read the imports of %s: %w", rel, err)
+		}
+		dir := path.Dir(rel)
+		user := dir
+		if strings.HasSuffix(rel, "_test.go") {
+			user += goTestUnit
+		}
+		for _, spec := range parsed.Imports {
+			imported, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				continue
+			}
+			if imported == "testing" && user == dir {
+				importsTesting[dir] = true
+			}
+			if used, inModules := packageDirOf(modules, imported); inModules && used != dir {
+				users[used] = append(users[used], user)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	isTest := func(unit string) bool { return strings.HasSuffix(unit, goTestUnit) }
+	return impactset.TestSupport(users, isTest, func(dir string) bool {
+		return importsTesting[dir] || impactset.NamesTests(modulePackageOf(modules[0].rel, dir))
+	}), nil
+}
+
+// packageDirOf returns the worktree-relative slash directory of the package at importPath.
+// It reports whether one of modules holds that path.
+func packageDirOf(modules []goModule, importPath string) (string, bool) {
+	module := moduleOfPackage(modules, importPath)
+	if importPath != module.path && !strings.HasPrefix(importPath, module.path+"/") {
+		return "", false
+	}
+	return path.Join(module.rel, module.relativePackage(importPath)), true
 }

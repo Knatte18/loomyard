@@ -59,6 +59,15 @@ func TestChangedTests(t *testing.T) {
 			want:    []ChangedTest{{File: file, Name: "test_scales"}},
 		},
 		{
+			name:    "ARowAddedToATableOutsideTheFunctionChangesTheTestsThatNameIt",
+			changed: []string{file},
+			base: map[string]string{file: "ROWS = [\n    1,\n]\nTYPED: list[int] = [1]\nGROWN = [1]\nOTHER = 1\n\n\n@pytest.mark.parametrize(\"x\", ROWS)\ndef test_rows(x):\n    pass\n\n\n" +
+				"@pytest.mark.parametrize(\"x\", TYPED)\ndef test_typed(x):\n    pass\n\n\n@pytest.mark.parametrize(\"x\", GROWN)\ndef test_grown(x):\n    pass\n\n\ndef test_own():\n    pass\n"},
+			head: map[string]string{file: "ROWS = [\n    1,\n    2,\n]\nTYPED: list[int] = [1, 2]\nGROWN = [1]\nGROWN += [2]\nOTHER = 2\n\n\n@pytest.mark.parametrize(\"x\", ROWS)\ndef test_rows(x):\n    pass\n\n\n" +
+				"@pytest.mark.parametrize(\"x\", TYPED)\ndef test_typed(x):\n    pass\n\n\n@pytest.mark.parametrize(\"x\", GROWN)\ndef test_grown(x):\n    pass\n\n\ndef test_own():\n    pass\n"},
+			want: []ChangedTest{{File: file, Name: "test_rows"}, {File: file, Name: "test_typed"}, {File: file, Name: "test_grown"}},
+		},
+		{
 			name:    "ACommentOrABlankLineChangesNoTest",
 			changed: []string{file},
 			base:    map[string]string{file: baseCalc},

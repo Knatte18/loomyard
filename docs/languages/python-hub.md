@@ -120,8 +120,16 @@ A test function is one named `test*` at module level, in a class named `Test*`,
 or in a class with a base whose name ends in `TestCase`, such as `unittest.TestCase`.
 A fixture is none, and neither is a function in a class pytest skips for its constructor,
 or in a class or module whose body last sets `__test__` to False.
-The checkout keeps the head's text of each changed test file and `conftest.py`,
-and of each changed file in or below a directory whose name ends in `tests` or is `__snapshots__`.
+A test counts as changed too when a module-level or class-level assignment of its file that it names changed,
+such as a table of `parametrize` rows.
+
+The checkout keeps the head's text of each changed test-side file:
+a test file, a `conftest.py`, or a file in or below a directory whose name ends in `tests` or is `__snapshots__`.
+It keeps the head's text too of a changed `.py` file elsewhere that serves tests alone, such as `testing.py`:
+a word of its path opens with `test`, and only test-side and other such files import it.
+When the diff changes no other production code, such a file is what the diff fixes, and it takes the base's text.
+Production code there is a source file that is neither test-side nor such a file,
+or another file that is not test-side, inert, Markdown or another language's code or build configuration.
 Every other changed file keeps the base's text.
 The tier needs `{targets}` in its command and results `junit`.
 
@@ -138,7 +146,7 @@ Bound:
 - The checkout lacks every file git ignores, such as a local settings file.
   A test that fails on the base runs once more there with every change in place,
   and reads unjudged, not red, when it does not pass.
-- A change only to a fixture or helper names no test, so red-first finds none.
+- A change only to a fixture, a helper or a table in another file names no test, so red-first finds none.
 - A unittest case whose base has another name than `*TestCase` is seen only when its own name opens with `Test`.
 - A `Test*` class that inherits its constructor is still named to pytest, which skips the class,
   so the run may judge no test.

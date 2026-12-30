@@ -11,10 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ignoreFilterFacts leaves out the names' openness and renaming and the categories.
+// ignoreFilterFacts leaves out the names' openness and renaming, the categories and the types' source text.
 // Other tests cover them.
 var ignoreFilterFacts = cmp.Options{
-	cmpopts.IgnoreFields(typeDecl{}, "Open", "Renamed", "Traits"),
+	cmpopts.IgnoreFields(typeDecl{}, "Open", "Renamed", "Traits", "Source"),
 	cmpopts.IgnoreFields(testMethod{}, "Open", "Renamed", "Traits"),
 }
 

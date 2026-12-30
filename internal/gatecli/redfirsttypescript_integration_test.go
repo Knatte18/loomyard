@@ -1,6 +1,7 @@
 // redfirsttypescript_integration_test.go tests the TypeScript path of `lym gate red-first` over a real export of the base.
-// Its tier runs are fakes that write the recordings under testdata/junit; a row's build step is a real shell command.
-// It is a Tier 1 test: it builds a hub and spawns git and a shell.
+// One test's tier runs are fakes that write the recordings under testdata/junit, and another runs the real vitest.
+// A build step is a real shell command.
+// Both are Tier 1 tests: they build a hub and spawn git and a shell.
 
 package gatecli
 
@@ -9,6 +10,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -108,6 +110,60 @@ func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testR
 		return 0
 	}
 	return r.exit
+}
+
+func TestGateRedFirst_VitestKeepsANewHelperThatServesTestsAlone(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const install = "npm install --offline --no-audit --no-fund"
+	for _, tool := range []string{"node", "npm", "npx"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not on PATH")
+		}
+	}
+	manifest, err := os.ReadFile(filepath.Join(vitestSuiteDir, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := t.TempDir()
+	plankit.WriteTree(t, probe, map[string]string{"package.json": string(manifest)})
+	if output, err := runInDir(t, probe, "sh", "-c", install); err != nil {
+		// A skip is read by its last printed line, so npm's output goes before the reason.
+		t.Log(output)
+		t.Skip("vitest is not in npm's local cache")
+	}
+	const gateYAML = "slots: 1\n" +
+		"languages:\n  typescript:\n    build: {command: \"" + install + "\", timeout_min: 5}\n" +
+		"tiers:\n  tier0:\n    command: \"npx --no-install vitest run {targets} {args}\"\n    all_targets: src\n" +
+		"    counter: vitest\n    results: junit\n    timeout_min: 5\n" +
+		"gates:\n  rf: {tiers: [0], scope: diff}\n"
+
+	const (
+		calc    = "export const add = (a: number, b: number) => a + b;\n"
+		helper  = "export const one = () => 1;\n"
+		imports = "import { expect, test } from \"vitest\";\nimport { add } from \"./calc\";\n"
+		addsOne = "import { one } from \"./test-utils\";\n\ntest(\"adds one\", () => expect(add(one(), 1)).toBe(2));\n"
+	)
+	config := "export default { test: { include: [\"src/**/*.test.ts\"] } };\n"
+	code, out := redFirstOverBase(t, gateYAML,
+		map[string]string{
+			"package.json": string(manifest), "vitest.config.js": config,
+			"src/calc.ts": calc, "src/test-utils.ts": helper, "src/calc.test.ts": imports + addsOne,
+		},
+		map[string]string{
+			"src/calc.ts":       calc + "export const subtract = (a: number, b: number) => a - b;\n",
+			"src/test-utils.ts": helper + "export const two = () => 2;\n",
+			"src/calc.test.ts": imports + strings.Replace(addsOne, "{ one }", "{ one, two }", 1) +
+				"test(\"adds two\", () => expect(add(two(), 2)).toBe(4));\n",
+		})
+
+	if code != gateslot.RedFirstGreenExit {
+		t.Errorf("red-first = exit %d, output %q; want exit %d", code, out, gateslot.RedFirstGreenExit)
+	}
+	if want := "discovered 2 passed 2"; !strings.Contains(out, want) {
+		t.Errorf("red-first printed %q; want the tier run to report %q", out, want)
+	}
 }
 
 func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t *testing.T) {
@@ -215,6 +271,10 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			wantExit: gateslot.RedFirstNoTestExit, wantContains: []string{"adds or changes no test", gateslot.NoTestSeamTitle},
 		},
 		{
+			name: "AHelperOfATreeWithUnreadAliasesTakesTheBasesText", fixture: typescriptCallFixture{testFile: "passing.test.ts", unreadAliases: true},
+			recording: "vitest-passed.xml", wantRuns: []int{0}, wantExit: gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug"},
+		},
+		{
 			name: "AKeyWithNoVitestTierCannotBeJudged", fixture: failing, counter: "pytest",
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"holds {targets} and has counter vitest"},
 		},
@@ -250,7 +310,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			if wantTargets == nil {
 				wantTargets = []string{"src/" + tt.fixture.testFile}
 			}
-			for _, installed := range []string{"node_modules", "web/node_modules", "api/node_modules"} {
+			for _, installed := range []string{"node_modules", "web/node_modules", "api/node_modules", "package.json"} {
 				if err := os.RemoveAll(filepath.Join(prime, filepath.FromSlash(installed))); err != nil {
 					t.Fatal(err)
 				}

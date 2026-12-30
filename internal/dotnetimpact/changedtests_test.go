@@ -1,4 +1,4 @@
-// changedtests_test.go covers ChangedTests: which head test methods count as added or changed against base.
+// changedtests_test.go covers which head test methods count as added or changed against base.
 
 package dotnetimpact
 
@@ -92,7 +92,42 @@ func TestChangedTests(t *testing.T) {
 				"SmokeAttribute.cs": "class SmokeAttribute : Xunit.FactAttribute { }",
 				"T.cs":              "class T { [SkippableFact] void Reads() { } [Smoke] void Starts() { } [Obsolete] void Helper() { } }",
 			},
-			want: []ChangedTest{{File: "T.cs", Class: "T", Method: "Reads"}, {File: "T.cs", Class: "T", Method: "Starts"}},
+			want: []ChangedTest{
+				{File: "T.cs", Class: "T", Method: "Reads", Renamed: true, Others: []string{"Starts"}},
+				{File: "T.cs", Class: "T", Method: "Starts", Renamed: true, Others: []string{"Reads"}},
+			},
+		},
+		{
+			name: "RowAddedToANamedDataMember_ChangesTheTestsThatNameItAlone",
+			base: map[string]string{
+				"T.cs": "partial class T : Base { [TestCaseSource(nameof(Rows))] void ByName(int x) { } [Theory, MemberData(\"Own\")] void ByText(int x) { } " +
+					"[Theory] [MemberData(nameof(Shared.All), MemberType = typeof(Shared))] void ByType(int x) { } [Theory] [ClassData(typeof(Table))] void ByClass(int x) { } " +
+					"[DynamicData(nameof(Inherited))] [TestMethod] void ByBase(int x) { } [TestCaseSource(nameof(Same))] void Kept(int x) { } }",
+				"Rows.cs":   "partial class T { static object[] Rows = { 1 }; static int[] Same => new[] { 1 }; static int[] Own { get; } = { 1 }; }",
+				"Shared.cs": "class Shared { public static IEnumerable<object[]> All() { yield return 1; } } class Table { int[] rows = { 1 }; } class Base { static int[] Inherited => new[] { 1 }; }",
+			},
+			head: map[string]string{
+				"T.cs": "partial class T : Base { [TestCaseSource(nameof(Rows))] void ByName(int x) { } [Theory, MemberData(\"Own\")] void ByText(int x) { } " +
+					"[Theory] [MemberData(nameof(Shared.All), MemberType = typeof(Shared))] void ByType(int x) { } [Theory] [ClassData(typeof(Table))] void ByClass(int x) { } " +
+					"[DynamicData(nameof(Inherited))] [TestMethod] void ByBase(int x) { } [TestCaseSource(nameof(Same))] void Kept(int x) { } }",
+				"Rows.cs":   "partial class T { static object[] Rows = { 1, 2 }; static int[] Same => new[] { 1 }; static int[] Own { get; } = { 1, 2 }; }",
+				"Shared.cs": "class Shared { public static IEnumerable<object[]> All() { yield return 1; yield return 2; } } class Table { int[] rows = { 1, 2 }; } class Base { static int[] Inherited => new[] { 1, 2 }; }",
+			},
+			want: []ChangedTest{
+				{File: "T.cs", Class: "T", Method: "ByName", Renamed: true, Others: []string{"ByText", "ByType", "ByClass", "ByBase", "Kept"}},
+				{File: "T.cs", Class: "T", Method: "ByText"}, {File: "T.cs", Class: "T", Method: "ByType"},
+				{File: "T.cs", Class: "T", Method: "ByClass"}, {File: "T.cs", Class: "T", Method: "ByBase"},
+			},
+		},
+		{
+			name: "FixtureThatTakesArguments_ReturnedWithOpen",
+			head: map[string]string{
+				"T.cs": "[TestFixture(1)] class T { [Test] void M() { } } partial class P { [Test] void N() { } } class G<X> { [Test] void O() { } }",
+				"P.cs": "[TestFixtureSource(nameof(All))] partial class P { }",
+			},
+			want: []ChangedTest{
+				{File: "T.cs", Class: "T", Method: "M", Open: true}, {File: "T.cs", Class: "P", Method: "N", Open: true}, {File: "T.cs", Class: "G", Method: "O", Open: true},
+			},
 		},
 		{
 			name: "NonClassKind_Skipped",
@@ -114,8 +149,9 @@ func TestChangedTests(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if diff := cmp.Diff(tt.want, ChangedTests(toBytes(tt.base), toBytes(tt.head))); diff != "" {
-				t.Errorf("ChangedTests() mismatch (-want +got):\n%s", diff)
+			got := changedTests(parseSources(toBytes(tt.base)), parseSources(toBytes(tt.head)))
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("changedTests() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -128,8 +164,20 @@ func TestChangedTest_FilterTermAndLabel(t *testing.T) {
 	if got, want := test.FilterTerm(), "FullyQualifiedName~N.Outer+Inner.M"; got != want {
 		t.Errorf("FilterTerm() = %q; want %q", got, want)
 	}
+	open := ChangedTest{Class: "N.T", Method: "M", Open: true}
+	if got, want := open.FilterTerm(), "FullyQualifiedName~N.T"; got != want {
+		t.Errorf("FilterTerm() of a fixture that takes arguments = %q; want %q", got, want)
+	}
 	if got, want := test.Label(), "N.Outer+Inner.M"; got != want {
 		t.Errorf("Label() = %q; want %q", got, want)
+	}
+	for name, want := range map[string]bool{
+		"N.T.M": true, "N.T.M(1)": true, "N.T(1).M": true, "N.T(1.5).M(2)": true, "N.T<Int32>.M": true, "N.T.M<Int32>(1)": true,
+		"N.T.More": false, "N.T(1).More": false, "N.Tall.M": false, "M": false, "N.T": false,
+	} {
+		if got := open.NamedBy(name); got != want {
+			t.Errorf("NamedBy(%q) = %v; want %v", name, got, want)
+		}
 	}
 }
 

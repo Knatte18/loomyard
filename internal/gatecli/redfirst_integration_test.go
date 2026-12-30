@@ -153,10 +153,13 @@ func TestGateRedFirst(t *testing.T) {
 			t.Errorf("red-first = exit %d, error %q; want exit %d, the changed tests passing in their own packages", code, message, gateslot.RedFirstGreenExit)
 		}
 	})
-	t.Run("ANonGoFileNoProductionFileEmbedsLeavesTheVerdictToTheTests", func(t *testing.T) {
-		if err := os.WriteFile(filepath.Join(prime, "calc", "data.json"), []byte("{}\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	t.Run("ANonGoFileNoProductionFileEmbedsAndANewTestHelperLeaveTheVerdictToTheTests", func(t *testing.T) {
+		plankit.WriteTree(t, prime, map[string]string{
+			"calc/data.json":                      "{}\n",
+			"internal/testkit/numbers/numbers.go": "package numbers\n\n// Two returns two.\nfunc Two() int { return 2 }\n",
+			"calc/calc_test.go": "package calc\n\nimport (\n\t\"testing\"\n\n\t\"github.com/Knatte18/loomyard/internal/testkit/numbers\"\n\t\"github.com/Knatte18/loomyard/internal/testkit/tiergate\"\n)\n\n" +
+				"func TestTwoIsTwo(t *testing.T) {\n\ttiergate.Require(t, 0)\n\tif Two() != numbers.Two() {\n\t\tt.Fatal(\"Two() != 2\")\n\t}\n}\n",
+		})
 		code, _, message := run()
 		if code != gateslot.RedFirstGreenExit || !strings.Contains(message, "does not show the bug") {
 			t.Errorf("red-first = exit %d, error %q; want exit %d, the changed tests passing on the base", code, message, gateslot.RedFirstGreenExit)
@@ -171,6 +174,12 @@ func TestGateRedFirst(t *testing.T) {
 		code, envelope, message := run()
 		if code != 0 || !strings.Contains(envelope, `"red_tests":["github.com/Knatte18/loomyard/spec.TestTextIsFixed"]`) {
 			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit 0 naming TestTextIsFixed as red on the base's text", code, envelope, message)
+		}
+		// The embedded file is then the only production change, and calc.TestTwoIsTwo calls the new helper.
+		editRedFirstCalc(t, prime, "func One() int { return 2 }", "func One() int { return 1 }")
+		code, envelope, message = run()
+		if code != 0 || !strings.Contains(envelope, `"red_tests":["github.com/Knatte18/loomyard/spec.TestTextIsFixed"]`) {
+			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit 0 with TestTextIsFixed alone red", code, envelope, message)
 		}
 	})
 	t.Run("AHubOfSeveralLanguagesRunsTheTestsOfTheKeysTiersAlone", func(t *testing.T) {

@@ -1,6 +1,6 @@
 // redfirstpython_integration_test.go tests the python path of `lym gate red-first` against a real export of the base.
-// Its tier runs are stand-ins that write recorded JUnit files,
-// and the test is Tier 1.
+// One test's tier runs are stand-ins that write recorded JUnit files, and another runs the real pytest.
+// Both are Tier 1.
 
 package gatecli
 
@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,6 +111,47 @@ func (r *pythonTierRuns) run(_ context.Context, out io.Writer, request testReque
 		return 0
 	}
 	return r.exit
+}
+
+func TestGateRedFirst_PytestKeepsANewHelperThatServesTestsAlone(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const venv = "uv venv --relocatable --allow-existing .venv && uv pip install --offline --python .venv/bin/python pytest"
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Skip("uv is not on PATH")
+	}
+	if output, err := runInDir(t, t.TempDir(), "sh", "-c", venv); err != nil {
+		// A skip is read by its last printed line, so uv's output goes before the reason.
+		t.Log(output)
+		t.Skip("pytest is not in uv's local cache")
+	}
+	const gateYAML = "slots: 1\n" +
+		"languages:\n  python:\n    build: {command: \"" + venv + "\", timeout_min: 5}\n" +
+		"tiers:\n  tier0:\n    command: \".venv/bin/python -m pytest {targets} {args}\"\n    all_targets: tests\n" +
+		"    counter: pytest\n    results: junit\n    timeout_min: 5\n" +
+		"gates:\n  rf: {tiers: [0], scope: diff}\n"
+
+	const (
+		calc    = "def add(a, b):\n    return a + b\n"
+		helper  = "def one():\n    return 1\n"
+		addsOne = "from calc import add\nfrom testing import one\n\n\ndef test_adds_one():\n    assert add(one(), 1) == 2\n"
+	)
+	code, out := redFirstOverBase(t, gateYAML,
+		map[string]string{"calc.py": calc, "testing.py": helper, "tests/test_calc.py": addsOne},
+		map[string]string{
+			"calc.py":    calc + "\n\ndef subtract(a, b):\n    return a - b\n",
+			"testing.py": helper + "\n\ndef two():\n    return 2\n",
+			"tests/test_calc.py": strings.Replace(addsOne, "import one", "import one, two", 1) +
+				"\n\ndef test_adds_two():\n    assert add(two(), 2) == 4\n",
+		})
+
+	if code != gateslot.RedFirstGreenExit {
+		t.Errorf("red-first = exit %d, output %q; want exit %d", code, out, gateslot.RedFirstGreenExit)
+	}
+	if want := "discovered 1 passed 1"; !strings.Contains(out, want) {
+		t.Errorf("red-first printed %q; want the tier run to report %q", out, want)
+	}
 }
 
 func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testing.T) {

@@ -27,6 +27,25 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 	return withTreeFallback(derived, fallback), err
 }
 
+// TestSupport returns the source files of worktree that serve tests alone though they lie outside every test directory.
+// The keys are worktree-relative slash paths.
+// Such a file has a path in which a word opens with `test`, and only test-side and other such files import it.
+// A bare specifier resolves through the tsconfig.json at the worktree root alone.
+// It returns no file for a tree in which an import may stay unresolved, since production code could be its importer.
+// Such a tree has a tsconfig file setting paths or baseUrl outside the root tsconfig.json and what it extends.
+// So is one whose package.json sets workspaces or imports.
+// What a package's configuration sets, for a tsconfig file that extends it, is not read.
+func TestSupport(worktree string, row langtable.Row) (map[string]bool, error) {
+	tracked := importimpact.TrackedIn(worktree)
+	configs := newConfigReader(worktree)
+	configs.passPackages = true
+	reader, unresolved := readSettings(configs, ".", tracked, row)
+	if unresolved != "" {
+		return nil, nil
+	}
+	return importimpact.TestSupport(worktree, tracked, row, reader)
+}
+
 // DeriveCards derives the Scope of the card targets in seeds.
 // dir is the tier's directory, relative to worktree, and row the tier's language row.
 // inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.
@@ -55,12 +74,17 @@ func deriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 // It also returns the reason the tree's settings make a narrowing derivation run whole, empty when they do not.
 // tracked are the worktree's tracked files.
 func newReader(worktree, dir string, tracked importimpact.TrackedFiles, row langtable.Row) (Reader, string) {
+	return readSettings(newConfigReader(worktree), dir, tracked, row)
+}
+
+// readSettings returns the reader and the reason as newReader does, reading the tsconfig files through configs.
+func readSettings(configs *configReader, dir string, tracked importimpact.TrackedFiles, row langtable.Row) (Reader, string) {
+	worktree := configs.worktree
 	treeRoot := filepath.Join(worktree, filepath.FromSlash(dir))
 	reader := Reader{
 		extensions:          slices.Concat(row.Files.SourceExtensions, row.Files.RunnerExtensions),
 		componentExtensions: row.Files.ComponentExtensions,
 	}
-	configs := &configReader{worktree: worktree, visited: map[string]bool{}, extending: map[string]bool{}}
 	tierConfig := filepath.Join(treeRoot, tsconfigName)
 	if _, err := os.Stat(tierConfig); err == nil {
 		settled, reason := configs.readChain(tierConfig)

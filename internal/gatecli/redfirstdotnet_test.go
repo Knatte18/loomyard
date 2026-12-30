@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,12 +48,46 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 		return file + "(3,9): error CS0117: 'Calc' does not contain a definition for 'Two' [" + filepath.Join(projectDir, "Calc.Tests.csproj") + "]\n"
 	}
 
+	fixture := dotnetimpact.ChangedTest{File: "Calc.Tests/SizedTests.cs", Class: "Calc.Tests.SizedTests", Method: "Fits", Open: true}
+	ran := func(name string, passed bool) methodResult {
+		return methodResult{name: name, passed: passed, failed: !passed}
+	}
+	renamed := dotnetimpact.ChangedTest{File: "Calc.Tests/CalcTests.cs", Class: "Calc.Tests.CalcTests", Method: "AddsTwo", Renamed: true, Others: []string{"Scales"}}
+
 	rows := []struct {
 		name     string
 		exitCode int
 		captured string
-		want     dotnetVerdict
+		results  []methodResult
+		// tests are the changed tests; nil takes addsTwo and scales.
+		tests []dotnetimpact.ChangedTest
+		want  dotnetVerdict
 	}{
+		{
+			name: "ATestTheReportGivesAnotherNameIsRedByTheMethodItsResultRan", exitCode: 1, captured: report("  adds two:", "  scales <Int32>:"),
+			results: []methodResult{ran("Calc.Tests.CalcTests.AddsTwo", false), ran("Calc.Tests.CalcTests.Scales", true)},
+			want:    dotnetVerdict{outcome: redFirstRed, red: []dotnetimpact.ChangedTest{addsTwo}},
+		},
+		{
+			name: "AFailedCaseUnderANameOfItsOwnMakesItsRenamedTestRed", exitCode: 1, captured: report("  adds two:"), tests: []dotnetimpact.ChangedTest{renamed},
+			results: []methodResult{ran("Calc.Tests.CalcTests.adds two", false)},
+			want:    dotnetVerdict{outcome: redFirstRed, red: []dotnetimpact.ChangedTest{renamed}},
+		},
+		{
+			name: "AFailedRenamedCaseBesideAPassedCaseIsRed", exitCode: 1, captured: report("  adds two:"), tests: []dotnetimpact.ChangedTest{renamed},
+			results: []methodResult{ran("Calc.Tests.CalcTests.AddsTwo(1)", true), ran("Calc.Tests.CalcTests.adds two", false)},
+			want:    dotnetVerdict{outcome: redFirstRed, red: []dotnetimpact.ChangedTest{renamed}},
+		},
+		{
+			name: "AFailureOfAnotherTestOfTheFixtureLeavesAPassedTestGreen", exitCode: 1, captured: report("  Grows:"), tests: []dotnetimpact.ChangedTest{fixture},
+			results: []methodResult{ran("Calc.Tests.SizedTests(1).Fits", true), ran("Calc.Tests.SizedTests(1).Grows", false)},
+			want:    dotnetVerdict{outcome: redFirstGreen},
+		},
+		{
+			name: "ARunOfOnlyOtherTestsOfTheFixtureRanNoneOfTheTests", exitCode: 0, captured: tierSummary(1, 0), tests: []dotnetimpact.ChangedTest{fixture},
+			results: []methodResult{ran("Calc.Tests.SizedTests(1).Grows", true)},
+			want:    dotnetVerdict{outcome: redFirstUnjudged, noTestRan: true},
+		},
 		{name: "ARunThatDiscoveredTestsAndPassedIsGreen", exitCode: 0, captured: tierSummary(2, 0) + "Passed!\n", want: dotnetVerdict{outcome: redFirstGreen}},
 		{name: "ARunThatPassedWithNoSummaryLineIsGreen", exitCode: 0, captured: "Passed!\n", want: dotnetVerdict{outcome: redFirstGreen}},
 		{
@@ -147,7 +182,11 @@ func TestJudgeDotnetRedFirst_ReadsTheRunsExitCodeFailureReportAndCompileErrors(t
 	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := judgeDotnetRedFirst(tt.exitCode, tt.captured, tests, projectDir)
+			changed := tests
+			if tt.tests != nil {
+				changed = tt.tests
+			}
+			got := judgeDotnetRedFirst(tt.exitCode, tt.captured, tt.results, changed, []string{projectDir})
 			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(dotnetVerdict{})); diff != "" {
 				t.Errorf("judgeDotnetRedFirst(%d, ...) mismatch (-want +got):\n%s", tt.exitCode, diff)
 			}
@@ -168,11 +207,23 @@ const (
 	dotnetOverloadTests = "namespace Calc.Tests;\n\npublic class CalcTests\n{\n    [Test]\n    public void Kept() { }\n\n" +
 		"    [Test]\n    public void Zeta() { }\n\n    [Test]\n    public void Alpha() { }\n\n" +
 		"    [TestCase(1)]\n    public void Mid(int x) { }\n\n    [TestCase(\"a\")]\n    public void Mid(string x) { }\n}\n"
+	// referencesTestSupport is the project file of a test project that references TestSupport.
+	referencesTestSupport = "<Project><ItemGroup><ProjectReference Include=\"..\\TestSupport\\TestSupport.csproj\" /></ItemGroup></Project>\n"
+	// dbTestBase is a fixture base that declares a test class in a project that serves tests alone.
+	dbTestBase = "namespace TestSupport;\n\n[TestFixture]\npublic abstract class DbTestBase { }\n"
+	// appChecks is a test file of a project whose name does not say it holds tests.
+	appChecks = "namespace App; public class Checks { [Test] public void HasSides() { Assert.That(new Cube().Sides(), Is.EqualTo(6)); } }\n"
 	// The second test project's file Other.Tests/OtherTests.cs, in the base and in the diff.
 	otherBaseTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n}\n"
 	otherHeadTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n\n" +
 		"    [Test]\n    public void Mul() { Assert.That(Calc.Mul(2, 3), Is.EqualTo(6)); }\n}\n"
 )
+
+// fakeTierEnd is how one tier run ends.
+type fakeTierEnd struct {
+	exit   int
+	output string
+}
 
 // tierRunWant is one expected tier run: the test project's path and the filter terms of its tests.
 type tierRunWant struct {
@@ -192,11 +243,6 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 	otherChanged := []string{"Other.Tests/OtherTests.cs"}
 	bothRuns := append(slices.Clone(addsTwoRun), tierRunWant{"Other.Tests/Other.Tests.csproj", []string{"FullyQualifiedName~Other.Tests.OtherTests.Mul"}})
 	bothReport := gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  AddsTwo:\n  Mul:\n"
-	// runEnd is what one tier run ends with.
-	type runEnd struct {
-		exit   int
-		output string
-	}
 	rows := []struct {
 		name string
 		// command is tier0's command.
@@ -212,6 +258,8 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		extraChanged []string
 		// removeTestProject drops Calc.Tests.csproj from the working tree.
 		removeTestProject bool
+		// noProductionChange leaves Calc.cs out of the changed paths.
+		noProductionChange bool
 		// exportFails makes the export of the base's tree fail.
 		exportFails bool
 		// tierExit and tierOutput are what every tier run on the base ends with.
@@ -221,7 +269,7 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		// Otherwise that run passes.
 		failsWithTheChange bool
 		// changeEnds replaces, per test project, how its tier run with every change ends.
-		changeEnds map[string]runEnd
+		changeEnds map[string]fakeTierEnd
 		// links are directory links made in the working tree, each to the directory it names.
 		links        map[string]string
 		wantExit     int
@@ -232,7 +280,101 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		wantRuns []tierRunWant
 		// wantAbsent are checkout files that the tier runs must find missing.
 		wantAbsent []string
+		// ends are the ends of the runs that differ from tierExit and tierOutput, by the run's number from 0.
+		ends map[int]fakeTierEnd
+		// wantCheckout are more checkout files and the text each run must find, by the run's number from 0.
+		wantCheckout []map[string]string
 	}{
+		{
+			name: "AChangedProjectThatServesTestsAloneKeepsItsTextInTheCheckout", tierExit: 0, tierOutput: tierSummary(1, 0), wantRuns: addsTwoRun,
+			extraFiles: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "head numbers\n",
+				"TestSupport/DbTestBase.cs": dbTestBase,
+			},
+			extraBase: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "base numbers\n",
+				"TestSupport/DbTestBase.cs": dbTestBase,
+			},
+			extraChanged: []string{"TestSupport/Numbers.cs"},
+			wantCheckout: []map[string]string{{"TestSupport/Numbers.cs": "head numbers\n"}},
+			wantExit:     gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug"},
+		},
+		{
+			name: "AFixInASupportProjectBesideAChangedHelperTakesTheBasesText", noProductionChange: true, tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
+			extraFiles: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "head numbers\n",
+				"Calc.Tests/Helper.cs": "head helper\n", "Calc/README.md": "no production data\n",
+				"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherBaseTests, "Other.Tests/Helper.cs": "head other helper\n",
+			},
+			extraBase: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "base numbers\n",
+				"Calc.Tests/Helper.cs":           "base helper\n",
+				"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherBaseTests, "Other.Tests/Helper.cs": "base other helper\n",
+			},
+			extraChanged: []string{"TestSupport/Numbers.cs", "Calc.Tests/Helper.cs", "Calc/README.md", "Other.Tests/Helper.cs"},
+			wantCheckout: []map[string]string{{
+				"TestSupport/Numbers.cs": "base numbers\n", "Calc.Tests/Helper.cs": "base helper\n", "Other.Tests/Helper.cs": "base other helper\n",
+			}},
+			wantExit: 0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
+		},
+		{
+			name: "ACodeProjectWithTestsOfItsOwnStillHoldsProductionCode", noProductionChange: true, tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
+			extraFiles: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "head numbers\n",
+				"App/App.csproj": "<Project />\n", "App/Checks.cs": appChecks, "App/Cube.cs": "head cube\n",
+			},
+			extraBase: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "base numbers\n",
+				"App/App.csproj": "<Project />\n", "App/Checks.cs": appChecks, "App/Cube.cs": "base cube\n",
+			},
+			extraChanged: []string{"TestSupport/Numbers.cs", "App/Cube.cs"},
+			wantCheckout: []map[string]string{{"TestSupport/Numbers.cs": "head numbers\n", "App/Cube.cs": "base cube\n"}},
+			wantExit:     0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
+		},
+		{
+			name: "ProductionCodeOfTheTestProjectTakesTheBasesText", tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
+			extraFiles:   map[string]string{"Calc.Tests/Cube.cs": "head cube\n"},
+			extraBase:    map[string]string{"Calc.Tests/Cube.cs": "base cube\n"},
+			extraChanged: []string{"Calc.Tests/Cube.cs"},
+			wantCheckout: []map[string]string{{"Calc.Tests/Cube.cs": "base cube\n"}},
+			wantExit:     0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
+		},
+		{
+			name: "ANewHelperOfTheTestProjectIsPutBackWhenTheTestsDoNotBuildWithoutIt", tierExit: 0, tierOutput: tierSummary(1, 0),
+			extraFiles:   map[string]string{"Calc.Tests/Numbers.cs": "head numbers\n"},
+			extraChanged: []string{"Calc.Tests/Numbers.cs"},
+			ends:         map[int]fakeTierEnd{0: {1, "CHECKOUT/Calc.Tests/CalcTests.cs(9,55): error CS0103: The name 'Numbers' does not exist\n"}},
+			wantRuns:     append(slices.Clone(addsTwoRun), addsTwoRun...),
+			wantCheckout: []map[string]string{nil, {"Calc.Tests/Numbers.cs": "head numbers\n"}},
+			wantExit:     gateslot.RedFirstUnjudgedExit, wantContains: []string{"Calc.Tests/Numbers.cs, which may be a test helper or the fix itself"},
+		},
+		{
+			name: "AHelperOfAnotherTestProjectIsPutBackForTheProjectThatDidNotBuildAlone", tierExit: 0, tierOutput: tierSummary(1, 0),
+			extraFiles: map[string]string{
+				"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherHeadTests, "Other.Tests/Numbers.cs": "head numbers\n",
+			},
+			extraBase:    map[string]string{"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/OtherTests.cs": otherBaseTests},
+			extraChanged: []string{"Other.Tests/OtherTests.cs", "Other.Tests/Numbers.cs"},
+			ends:         map[int]fakeTierEnd{0: {1, "CHECKOUT/Calc.Tests/CalcTests.cs(9,55): error CS0103: The name 'Numbers' does not exist\n"}},
+			wantRuns: []tierRunWant{
+				addsTwoRun[0], {"Other.Tests/Other.Tests.csproj", []string{"FullyQualifiedName~Other.Tests.OtherTests.Mul"}}, addsTwoRun[0],
+			},
+			wantCheckout: []map[string]string{nil, nil, {"Other.Tests/Numbers.cs": "head numbers\n"}},
+			wantExit:     gateslot.RedFirstUnjudgedExit, wantContains: []string{"Other.Tests/Numbers.cs, which may be a test helper or the fix itself"},
+		},
+		{
+			name: "TestsThatBuildOnlyBesideAFileThatMayBeTheFixCannotBeJudged", tierExit: 0, tierOutput: tierSummary(1, 0),
+			extraFiles:   map[string]string{"App/App.csproj": "<Project />\n", "App/Checks.cs": appChecks, "App/Cube.cs": "head cube\n"},
+			extraBase:    map[string]string{"App/App.csproj": "<Project />\n", "App/Cube.cs": "base cube\n"},
+			extraChanged: []string{"App/Checks.cs", "App/Cube.cs"},
+			ends:         map[int]fakeTierEnd{0: {1, "CHECKOUT/App/Checks.cs(1,55): error CS0117: 'Cube' does not contain a definition for 'Sides'\n"}},
+			wantRuns: []tierRunWant{
+				{"App/App.csproj", []string{"FullyQualifiedName~App.Checks.HasSides"}}, addsTwoRun[0],
+				{"App/App.csproj", []string{"FullyQualifiedName~App.Checks.HasSides"}},
+			},
+			wantCheckout: []map[string]string{{"App/Cube.cs": "base cube\n"}, nil, {"App/Cube.cs": "head cube\n"}},
+			wantExit:     gateslot.RedFirstUnjudgedExit, wantContains: []string{"App/Cube.cs, which may be a test helper or the fix itself"},
+		},
 		{
 			name: "ATestThatFailsOnTheBaseExitsZeroNamingIt", tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
 			wantExit: 0, wantContains: []string{`"ok":true`, `"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
@@ -311,13 +453,13 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 		{
 			name: "AProjectThatDiscoversNoTestWithTheChangeKeepsWhatTheOtherProved", tierExit: 1, tierOutput: bothReport,
 			extraFiles: otherFiles, extraBase: otherBase, extraChanged: otherChanged, wantRuns: bothRuns,
-			changeEnds: map[string]runEnd{"Other.Tests/Other.Tests.csproj": {1, tierSummary(0, 1)}},
+			changeEnds: map[string]fakeTierEnd{"Other.Tests/Other.Tests.csproj": {1, tierSummary(0, 1)}},
 			wantExit:   0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`, "Other.Tests.OtherTests.Mul failed on the base"},
 		},
 		{
 			name: "AProjectWhoseRunWithTheChangeJudgesNoneKeepsWhatTheOtherProved", tierExit: 1, tierOutput: bothReport,
 			extraFiles: otherFiles, extraBase: otherBase, extraChanged: otherChanged, wantRuns: bothRuns,
-			changeEnds: map[string]runEnd{"Other.Tests/Other.Tests.csproj": {1, tierSummary(3, 1)}},
+			changeEnds: map[string]fakeTierEnd{"Other.Tests/Other.Tests.csproj": {1, tierSummary(3, 1)}},
 			wantExit:   0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`, "Other.Tests.OtherTests.Mul failed on the base"},
 		},
 		{
@@ -326,7 +468,7 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantRuns: []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{
 				"FullyQualifiedName~Calc.Tests.CalcTests.Alpha", "FullyQualifiedName~Calc.Tests.CalcTests.Mid", "FullyQualifiedName~Calc.Tests.CalcTests.Zeta",
 			}}},
-			changeEnds: map[string]runEnd{"Calc.Tests/Calc.Tests.csproj": {1, gateslot.FailureReportHeader +
+			changeEnds: map[string]fakeTierEnd{"Calc.Tests/Calc.Tests.csproj": {1, gateslot.FailureReportHeader +
 				"\ntier0 (exit 1), log /l/tier0.log:\n  Alpha:\n" + gateslot.TierTimeoutLine("tier0", 30*time.Minute) + "\n"}},
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"Calc.Tests.CalcTests.Zeta"},
 		},
@@ -336,7 +478,7 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantRuns: []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{
 				"FullyQualifiedName~Calc.Tests.CalcTests.Alpha", "FullyQualifiedName~Calc.Tests.CalcTests.Mid", "FullyQualifiedName~Calc.Tests.CalcTests.Zeta",
 			}}},
-			changeEnds: map[string]runEnd{"Calc.Tests/Calc.Tests.csproj": {1, "The active test run was aborted. Reason: Test host process crashed\n" +
+			changeEnds: map[string]fakeTierEnd{"Calc.Tests/Calc.Tests.csproj": {1, "The active test run was aborted. Reason: Test host process crashed\n" +
 				gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  Alpha:\n"}},
 			wantExit: gateslot.RedFirstUnjudgedExit, wantContains: []string{"Calc.Tests.CalcTests.Zeta"},
 		},
@@ -411,12 +553,16 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 				base[rel] = []byte(text)
 			}
 			var gotRuns, gotChangeRuns []tierRunWant
+			changed := append([]string{"Calc/Calc.cs", "Calc.Tests/CalcTests.cs", "Calc.Tests/data.json"}, tt.extraChanged...)
+			if tt.noProductionChange {
+				changed = changed[1:]
+			}
 			call := checkoutRedFirstCall{
 				redFirstDiff: redFirstDiff{
 					request: redFirstRequest{gate: "rf"},
 					cfg:     gateslot.Config{Tiers: map[string]gateslot.Tier{"tier0": {Command: command, Dir: "."}}},
 					tiers:   []int{0}, root: root, base: "abc123",
-					changed:  append([]string{"Calc/Calc.cs", "Calc.Tests/CalcTests.cs", "Calc.Tests/data.json"}, tt.extraChanged...),
+					changed:  changed,
 					baseTree: base,
 				},
 				exportBase: func(dest string) error {
@@ -439,40 +585,48 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 						t.Errorf("tier run target %s lies outside the checkout %s: %v", request.targets[0], checkout, err)
 						return 1
 					}
-					calc, err := os.ReadFile(filepath.Join(checkout, "Calc", "Calc.cs"))
-					if err != nil {
-						t.Error(err)
-					}
-					withTheChange, wantCalc := string(calc) == "head calc\n", "base calc\n"
-					if withTheChange {
-						wantCalc = "head calc\n"
-						gotChangeRuns = append(gotChangeRuns, tierRunWant{filepath.ToSlash(project), request.terms})
-					} else {
-						gotRuns = append(gotRuns, tierRunWant{filepath.ToSlash(project), request.terms})
-					}
 					if !request.noCarry || !slices.Equal(request.tiers, []int{0}) {
 						t.Errorf("tier run request = noCarry %v, tiers %v; want no carry and tier0", request.noCarry, request.tiers)
-					}
-					for rel, want := range map[string]string{"Calc/Calc.cs": wantCalc, "Calc.Tests/CalcTests.cs": headTests, "Calc.Tests/data.json": "head data\n"} {
-						if got, err := os.ReadFile(filepath.Join(checkout, filepath.FromSlash(rel))); err != nil || string(got) != want {
-							t.Errorf("checkout %s = %q, %v; want %q", rel, got, err, want)
-						}
 					}
 					for _, rel := range tt.wantAbsent {
 						if _, err := os.Stat(filepath.Join(checkout, filepath.FromSlash(rel))); !errors.Is(err, os.ErrNotExist) {
 							t.Errorf("checkout %s: stat error = %v; want it absent, since the working tree deleted it", rel, err)
 						}
 					}
-					if end, ok := tt.changeEnds[filepath.ToSlash(project)]; ok && withTheChange {
-						_, _ = io.WriteString(out, end.output)
-						return end.exit
+					run := tierRunWant{filepath.ToSlash(project), request.terms}
+					end := fakeTierEnd{tt.tierExit, tt.tierOutput}
+					withTheChange := !slices.ContainsFunc(changed, func(rel string) bool {
+						// A changed path may be deleted or a directory, and then neither side has a text.
+						inHead, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+						got, _ := os.ReadFile(filepath.Join(checkout, filepath.FromSlash(rel)))
+						return !bytes.Equal(inHead, got)
+					})
+					if withTheChange {
+						gotChangeRuns = append(gotChangeRuns, run)
+						if !tt.failsWithTheChange {
+							end = fakeTierEnd{0, tierSummary(1, 0)}
+						}
+						if differing, ok := tt.changeEnds[run.project]; ok {
+							end = differing
+						}
+					} else {
+						number := len(gotRuns)
+						gotRuns = append(gotRuns, run)
+						if differing, ok := tt.ends[number]; ok {
+							end = differing
+						}
+						wantFiles := map[string]string{"Calc/Calc.cs": "base calc\n", "Calc.Tests/CalcTests.cs": headTests, "Calc.Tests/data.json": "head data\n"}
+						if number < len(tt.wantCheckout) {
+							maps.Copy(wantFiles, tt.wantCheckout[number])
+						}
+						for rel, want := range wantFiles {
+							if got, err := os.ReadFile(filepath.Join(checkout, filepath.FromSlash(rel))); err != nil || string(got) != want {
+								t.Errorf("checkout %s = %q, %v; want %q", rel, got, err, want)
+							}
+						}
 					}
-					if withTheChange && !tt.failsWithTheChange {
-						_, _ = io.WriteString(out, tierSummary(1, 0))
-						return 0
-					}
-					_, _ = io.WriteString(out, strings.ReplaceAll(tt.tierOutput, "CHECKOUT", checkout))
-					return tt.tierExit
+					_, _ = io.WriteString(out, strings.ReplaceAll(end.output, "CHECKOUT", checkout))
+					return end.exit
 				},
 			}
 			var out bytes.Buffer

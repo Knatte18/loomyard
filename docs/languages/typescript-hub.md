@@ -169,8 +169,14 @@ tiers:
 `lym gate red-first` runs, in a checkout of the merge base,
 the test files the diff adds or changes and the working tree still holds,
 once per tier of the gate key that holds `{targets}` and has counter `vitest`, over the files under its `dir`.
-The checkout keeps the head's text of each changed test file
-and each changed file under a directory named `test`, `tests`, `__tests__`, `__snapshots__` or `__mocks__`.
+
+The checkout keeps the head's text of each changed test-side file:
+a test file, or any file under a directory named `test`, `tests`, `__tests__`, `__snapshots__` or `__mocks__`.
+It keeps the head's text too of a changed source file elsewhere that serves tests alone, such as `src/test-utils.ts`:
+a word of its path opens with `test`, and only test-side and other such files import it.
+When the diff changes no other production code, such a file is what the diff fixes, and it takes the base's text.
+Production code there is a source file that is neither test-side nor such a file,
+or another file that is not test-side, inert, Markdown or another language's code or build configuration.
 Every other changed file keeps the base's text.
 No type check judges the base.
 
@@ -191,6 +197,12 @@ Bound:
   A test file that is red on the base runs once more there with every change in place,
   and reads unjudged, not red, when it does not pass.
 - A change that only edits old tests which still pass on the base reads green.
+- A tree in which an import may stay unresolved has no file that serves tests alone:
+  one with a `tsconfig` file that sets `paths` or `baseUrl`,
+  other than the root `tsconfig.json` and the files it extends,
+  or one whose `package.json` sets `workspaces` or `imports`.
+  A helper outside the test directories takes the base's text there, and a test that needs its change counts as red.
+  What a package's configuration sets, for a `tsconfig` file that extends it, is not read.
 
 ## Inert paths and gate keys
 

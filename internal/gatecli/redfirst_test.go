@@ -129,7 +129,9 @@ func TestBaseOverlay_ReplacesTheFilesOfTheModuleTheBasesBuildReads(t *testing.T)
 			"var data string\n",
 		"sub/a/a_test.go":  "package a\n\nimport _ \"embed\"\n\n//go:embed fixture.json\nvar fixture string\n",
 		"sub/a/inner/i.go": "package inner\n",
+		"sub/kit/kit.go":   "package kit\n\nimport _ \"embed\"\n\n//go:embed golden.json\nvar golden string\n",
 	}
+	support := map[string]bool{"sub/kit": true}
 	tests := []struct {
 		name         string
 		rel          string
@@ -142,6 +144,8 @@ func TestBaseOverlay_ReplacesTheFilesOfTheModuleTheBasesBuildReads(t *testing.T)
 		{name: "ProductionFileTheBaseHoldsMapsToACopyOfTheBaseText", rel: "sub/a/a.go", baseHolds: true, wantReplaced: true, wantCopy: baseText},
 		{name: "ProductionFileTheBaseLacksMapsToNoCopy", rel: "sub/a/new.go", wantReplaced: true},
 		{name: "TestFileIsLeftAsTheWorkingTreeHoldsIt", rel: "sub/a/a_test.go", baseHolds: true},
+		{name: "FileOfAPackageThatServesTestsAloneIsLeftAlone", rel: "sub/kit/more.go"},
+		{name: "NonGoFileOnlyAPackageThatServesTestsAloneEmbedsIsLeftAlone", rel: "sub/kit/golden.json", baseHolds: true},
 		{name: "FileOutsideTheModuleIsLeftAlone", rel: "other/x.go", baseHolds: true},
 		{name: "NonGoFileAProductionFileEmbedsMapsToACopyOfTheBaseText", rel: "sub/a/data.json", baseHolds: true, wantReplaced: true, wantCopy: baseText},
 		{name: "NonGoFileUnderAnEmbeddedDirectoryMapsToACopy", rel: "sub/a/embedded/deep/data.json", baseHolds: true, wantReplaced: true, wantCopy: baseText},
@@ -174,7 +178,7 @@ func TestBaseOverlay_ReplacesTheFilesOfTheModuleTheBasesBuildReads(t *testing.T)
 			if tt.baseHolds {
 				base[tt.rel] = []byte(baseText)
 			}
-			got, err := baseOverlay(dir, "/w", module, []string{tt.rel}, base)
+			got, err := baseOverlay(dir, "/w", module, []string{tt.rel}, support, base)
 			if err != nil {
 				t.Fatalf("baseOverlay() error = %v; want none", err)
 			}
@@ -226,7 +230,7 @@ func TestBaseOverlay_ReturnsTheErrorOfAFailedBaseReadWhileFindingEmbeddingFiles(
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := baseOverlay(t.TempDir(), "/w", module, []string{"sub/a/data.json"}, tt.base)
+			got, err := baseOverlay(t.TempDir(), "/w", module, []string{"sub/a/data.json"}, nil, tt.base)
 			if !errors.Is(err, boom) || !strings.Contains(err.Error(), tt.wantText) {
 				t.Errorf("baseOverlay() error = %v; want it to wrap %v and contain %q", err, boom, tt.wantText)
 			}

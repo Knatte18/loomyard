@@ -33,6 +33,7 @@
 // It skips the directories the reader drops, `.git`, `_lym`, `.lym` and `.scratch`.
 // Below the row's tool paths it reads only the files git tracks and the seeds' own.
 // WalkFiles offers that walk to a reader that looks for other files.
+// TestSupport scans the same way for the files that serve tests alone though they lie among the code.
 // The package spawns nothing but git.
 // A cancelled ctx is the one error.
 //

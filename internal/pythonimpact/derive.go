@@ -28,6 +28,13 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 	return importimpact.DeriveDiff(ctx, worktree, dir, base, row, Reader{}, inert)
 }
 
+// TestSupport returns the `.py` files of worktree that serve tests alone though they lie outside every test directory.
+// The keys are worktree-relative slash paths.
+// Such a file has a path in which a word opens with `test`, and only test-side and other such files import it.
+func TestSupport(worktree string, row langtable.Row) (map[string]bool, error) {
+	return importimpact.TestSupport(worktree, importimpact.TrackedIn(worktree), row, Reader{})
+}
+
 // DeriveCards derives the Scope of the card targets in seeds.
 // dir is the tier's directory, relative to worktree, and row the tier's language row.
 // inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.

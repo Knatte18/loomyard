@@ -55,7 +55,7 @@ const (
 	// RedFirstGoOverlay runs the tests in the worktree, under a build overlay of the base's production files.
 	RedFirstGoOverlay
 	// RedFirstDotnetCheckout runs the tests in a checkout of the base.
-	// There the changed test files keep their working-tree text.
+	// There the changed tests and the projects that serve them alone keep their working-tree text.
 	RedFirstDotnetCheckout
 	// RedFirstPythonCheckout runs the tests by node id in a checkout of the base.
 	// It judges them from the JUnit file of each tier run.

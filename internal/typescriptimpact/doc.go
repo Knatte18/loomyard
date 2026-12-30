@@ -34,6 +34,8 @@
 // and a tracked source folder that shares a name with one of them is source.
 // The test side of a diff is every test file of the row.
 // Every file under a directory called `test`, `tests`, `__tests__`, `__snapshots__` or `__mocks__` is on it too.
+// TestSupport finds the files outside it that serve tests alone, such as a `test-utils.ts` that only tests import.
+// It finds none in a tree where an import may stay unresolved.
 //
 // Beside the shared cases, a derivation runs whole, with the reason, when:
 // a changed source file is a runner configuration, `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`;

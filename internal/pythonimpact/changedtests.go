@@ -66,6 +66,7 @@ func (t ChangedTest) Node() string {
 // A conditional fixture likewise leaves an earlier test of its name in place.
 // A test changed when the base lacks it, or when the tokens of its definition differ from the base's.
 // The definition holds its decorators, and the definition lines of its classes with their decorators.
+// It holds too each assignment its file makes, outside every function, to a name found in it.
 // So a change to a comment, a blank line or indentation alone changes no test.
 // The tests come in the order of changed, then of their definitions.
 // A function defined twice under one name counts once, with its last definition.
@@ -107,7 +108,32 @@ type testDefinition struct {
 	name    string
 	// tokens hold the definition lines of the enclosing classes, outermost first, each from its first decorator.
 	// Then come the tokens from the function's first decorator, or its def line, to the end of its body.
+	// Last come the assignments, outside every function, to the names the others hold.
 	tokens []token
+}
+
+// addAssigned adds the assignments to each name d's tokens hold, once per name.
+// assignments maps a name to the tokens of the lines that assign it.
+func (d *testDefinition) addAssigned(assignments map[string][]token) {
+	added := map[string]bool{}
+	for _, tok := range slices.Clone(d.tokens) {
+		if tok.kind == tokenName && !added[tok.text] {
+			added[tok.text] = true
+			d.tokens = append(d.tokens, assignments[tok.text]...)
+		}
+	}
+}
+
+// assignedName returns the name that line, a logical line's tokens, assigns, annotates and assigns, or adds to.
+// It returns "" for any other line.
+func assignedName(line []token) string {
+	if len(line) < 3 || line[0].kind != tokenName {
+		return ""
+	}
+	if line[1].isOp("=") || slices.ContainsFunc([]string{":", "+"}, line[1].isOp) && slices.ContainsFunc(line[2:], func(t token) bool { return t.isOp("=") }) {
+		return line[0].text
+	}
+	return ""
 }
 
 // sameTest reports whether other defines the same test: the same function in the same classes.
@@ -145,12 +171,14 @@ type definitionScan struct {
 	switchedOff [][]string
 	// constructed are the class paths that a constructor keeps pytest from collecting.
 	constructed [][]string
+	// assignments maps a name to the tokens of the lines, outside every function, that assign it.
+	assignments map[string][]token
 }
 
 // testDefinitions returns the test functions of source in the order of their first definition.
 func testDefinitions(source []byte) []testDefinition {
 	src := bytes.TrimPrefix(source, []byte(byteOrderMark))
-	scan := definitionScan{tokens: tokenize(src)}
+	scan := definitionScan{tokens: tokenize(src), assignments: map[string][]token{}}
 	decorators := -1
 	for start := 0; start < len(scan.tokens); {
 		end := start
@@ -178,6 +206,9 @@ func testDefinitions(source []byte) []testDefinition {
 		start = min(end+1, len(scan.tokens))
 	}
 	scan.closeBlocks(0, len(scan.tokens))
+	for i := range scan.definitions {
+		scan.definitions[i].addAssigned(scan.assignments)
+	}
 	return slices.DeleteFunc(scan.definitions, scan.isUncollected)
 }
 
@@ -212,6 +243,10 @@ func (s *definitionScan) readLine(indent, first, start, end int) {
 	default:
 		if collects, assigns := readCollectionFlag(line); assigns {
 			s.setCollection(indent, collects)
+		}
+		inFunction := slices.ContainsFunc(s.stack, func(block openBlock) bool { return block.class == "" })
+		if assigned := assignedName(line); assigned != "" && !inFunction {
+			s.assignments[assigned] = append(s.assignments[assigned], line...)
 		}
 	}
 }

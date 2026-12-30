@@ -31,6 +31,7 @@
 // No Python source file forces a whole run of itself; a changed `pyproject.toml` or `uv.lock` does as a non-source path.
 // The test side of a diff is a test file of the row, a `conftest.py`,
 // and every file under a directory whose name ends in one of the row's test directory suffixes or is `__snapshots__`.
+// TestSupport finds the files outside it that serve tests alone, such as a `testing.py` that only tests import.
 //
 // DeriveCards derives from a plan's card seeds.
 // A seed's file is a changed file; a seed's dotted module names every scanned file an absolute import of it names.
@@ -46,6 +47,9 @@
 // A conditional `__test__` line or constructor is not seen.
 // A conditional fixture leaves an earlier test of its name in place.
 // A test changed when the base lacks it or the tokens of its definition, decorators included, differ.
+// The assignments its file makes outside every function to a name the definition holds are part of it,
+// so a row added to a table of parameters changes the tests that take the table.
+// Bound: a change to a table another file holds changes no test.
 // Bound: the defaults name the tests even where pytest's configuration collects other names.
 // A class is judged by its own lines alone, so what it inherits, such as a constructor, is not seen.
 // A unittest case whose base has another name than `*TestCase` counts only when its own name opens with `Test`.

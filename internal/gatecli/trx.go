@@ -7,10 +7,14 @@ package gatecli
 import (
 	"encoding/xml"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -24,6 +28,21 @@ const trxLogFilePrefix = "gate"
 // and the blame collector's report of the test a crashed test host was running.
 func vstestResultsArgs(dir string) []string {
 	return []string{"--results-directory", dir, "--logger", "trx;LogFilePrefix=" + trxLogFilePrefix, "--blame"}
+}
+
+// writingTRX returns tier set to write TRX results files, whether or not it is declared to.
+// A command with no `{args}` takes the words that ask for them right after its targets.
+// A tier whose counter reads no such file is returned as it is.
+// So is one whose command sets a results directory or a TRX logger of its own.
+func writingTRX(tier gateslot.Tier) gateslot.Tier {
+	if tier.Counter != langtable.CounterVSTest.String() || vstestOwnedResultsWord(strings.Fields(tier.Command)) != "" {
+		return tier
+	}
+	tier.Results = langtable.ResultsTRX.String()
+	if !strings.Contains(tier.Command, "{args}") {
+		tier.Command = strings.Replace(tier.Command, "{targets}", "{targets} {args}", 1)
+	}
+	return tier
 }
 
 // trxResults is what the results files of one invocation report.
@@ -40,6 +59,17 @@ type trxResults struct {
 type trxFile struct {
 	Results  []trxTestResult `xml:"Results>UnitTestResult"`
 	RunInfos []trxRunInfo    `xml:"ResultSummary>RunInfos>RunInfo"`
+	// Definitions tell which method each result ran, whatever name the test displays.
+	Definitions []trxDefinition `xml:"TestDefinitions>UnitTest"`
+}
+
+// trxDefinition is one test's definition in a TRX results file.
+type trxDefinition struct {
+	ID     string `xml:"id,attr"`
+	Method struct {
+		Class string `xml:"className,attr"`
+		Name  string `xml:"name,attr"`
+	} `xml:"TestMethod"`
 }
 
 // trxRunInfo is one run-level message in a TRX results file, with the outcome that says how serious it is.
@@ -51,11 +81,23 @@ type trxRunInfo struct {
 // trxTestResult is one test's result in a TRX results file.
 // A skipped test's reason is in its error message or its standard output, by the test framework's adapter.
 type trxTestResult struct {
+	// TestID is the ID of the test's definition.
+	TestID     string `xml:"testId,attr"`
 	TestName   string `xml:"testName,attr"`
 	Outcome    string `xml:"outcome,attr"`
 	Message    string `xml:"Output>ErrorInfo>Message"`
 	StackTrace string `xml:"Output>ErrorInfo>StackTrace"`
 	StdOut     string `xml:"Output>StdOut"`
+}
+
+// passed reports whether the test passed.
+func (r trxTestResult) passed() bool {
+	return r.Outcome == "Passed"
+}
+
+// failed reports whether the test failed or was cut short.
+func (r trxTestResult) failed() bool {
+	return slices.Contains([]string{"Failed", "Error", "Timeout", "Aborted"}, r.Outcome)
 }
 
 // readTRXResults sums the `.trx` files directly under dir and reports whether any of them could be read.
@@ -88,6 +130,43 @@ func readTRXResults(dir string) (trxResults, bool) {
 	return results, read
 }
 
+// methodResult is the result of one run of a test method.
+type methodResult struct {
+	// name is the method's fully qualified name, with the arguments the test runner puts in it.
+	name           string
+	passed, failed bool
+}
+
+// readMethodResults returns the results in every `.trx` file under dir, by the method each ran.
+// A result whose definition its file lacks is left out, and so is a file that cannot be read.
+func readMethodResults(dir string) []methodResult {
+	var results []methodResult
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".trx" {
+			return err
+		}
+		file, err := parseTRXFile(path)
+		if err != nil {
+			logger.Warn("gate red-first: could not read a vstest results file; it is left out", "path", path, "cause", err)
+			return nil
+		}
+		names := map[string]string{}
+		for _, definition := range file.Definitions {
+			names[definition.ID] = definition.Method.Class + "." + definition.Method.Name
+		}
+		for _, result := range file.Results {
+			if name, found := names[result.TestID]; found {
+				results = append(results, methodResult{name: name, passed: result.passed(), failed: result.failed()})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		logger.Warn("gate red-first: could not list the vstest results; the failure report stands", "dir", dir, "cause", err)
+	}
+	return results
+}
+
 // parseTRXFile reads and decodes the TRX results file at path.
 func parseTRXFile(path string) (trxFile, error) {
 	data, err := os.ReadFile(path)
@@ -105,10 +184,10 @@ func parseTRXFile(path string) (trxFile, error) {
 func (r *trxResults) add(file trxFile) {
 	for _, result := range file.Results {
 		r.counts.discovered++
-		switch result.Outcome {
-		case "Passed":
+		switch {
+		case result.passed():
 			r.counts.passed++
-		case "Failed", "Error", "Timeout", "Aborted":
+		case result.failed():
 			r.counts.failed++
 			lines := nonEmptyLines(result.Message, result.StackTrace)
 			kept := min(len(lines), failureKeptLines)

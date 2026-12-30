@@ -26,6 +26,13 @@ const dotnetPackageReferences = `    <PackageReference Include="Microsoft.NET.Te
     <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
 `
 
+// dotnetXunitPackageReferences are the test packages a .NET fixture's xUnit test project references.
+// They are at the versions the offline NuGet global-packages folder is expected to hold.
+const dotnetXunitPackageReferences = `    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+`
+
 // TestGateTest_DotnetFixture runs `lym gate test --base` over a committed two-project .NET solution.
 // It edits one production type first.
 // It then asserts that the call builds the solution once, runs only the test class naming that type, and exits 0.
@@ -190,19 +197,24 @@ func probeDotnetTestPackages(dotnet string) (framework, packages, failure string
 	}
 
 	// Restoring inside a fixture would leave an obj/ in a tree the gate diffs when a package is missing.
-	probeProject := `<Project Sdk="Microsoft.NET.Sdk">
+	for dir, references := range map[string]string{"nunit": dotnetPackageReferences, "xunit": dotnetXunitPackageReferences} {
+		probeProject := `<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>` + framework + `</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-` + dotnetPackageReferences + `  </ItemGroup>
+` + references + `  </ItemGroup>
 </Project>
 `
-	if err := os.WriteFile(filepath.Join(probeDir, "Probe.csproj"), []byte(probeProject), 0o644); err != nil {
-		return "", "", fmt.Sprintf("write the probe project: %v", err)
-	}
-	if out, err := runDotnetProbe(dotnet, probeDir, "restore", "Probe.csproj", "--source", packages); err != nil {
-		return "", "", fmt.Sprintf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
+		if err := os.Mkdir(filepath.Join(probeDir, dir), 0o755); err != nil {
+			return "", "", fmt.Sprintf("make the probe project's directory: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(probeDir, dir, "Probe.csproj"), []byte(probeProject), 0o644); err != nil {
+			return "", "", fmt.Sprintf("write the probe project: %v", err)
+		}
+		if out, err := runDotnetProbe(dotnet, probeDir, "restore", filepath.Join(dir, "Probe.csproj"), "--source", packages); err != nil {
+			return "", "", fmt.Sprintf("the global-packages folder %s lacks the test packages: %v\n%s", packages, err, out)
+		}
 	}
 	return framework, packages, ""
 }

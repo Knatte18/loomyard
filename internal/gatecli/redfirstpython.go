@@ -30,17 +30,22 @@ func (c checkoutRedFirstCall) runPython(ctx context.Context) redFirstReport {
 	if len(tests) == 0 {
 		return redFirstNoTest(c.base)
 	}
+	testSide, err := c.testSideWithSupport(pythonimpact.Reader{}.TestSide, pythonimpact.TestSupport)
+	if err != nil {
+		return redFirstRefusal("find the files that serve tests alone: %v; way forward: re-run the same command", err)
+	}
 	return c.run(ctx, pythonLabels(tests), func(labels []string) checkoutLanguage {
-		return pythonCheckoutLanguage(slices.DeleteFunc(slices.Clone(tests), func(test pythonimpact.ChangedTest) bool {
+		return pythonCheckoutLanguage(testSide, slices.DeleteFunc(slices.Clone(tests), func(test pythonimpact.ChangedTest) bool {
 			return !slices.Contains(labels, test.Node())
 		}))
 	})
 }
 
 // pythonCheckoutLanguage returns the parts of a checkout run that runs tests by node id.
-func pythonCheckoutLanguage(tests []pythonimpact.ChangedTest) checkoutLanguage {
+// testSide reports whether a changed file keeps its working-tree text in the checkout.
+func pythonCheckoutLanguage(testSide func(row langtable.Row, rel string) bool, tests []pythonimpact.ChangedTest) checkoutLanguage {
 	return checkoutLanguage{
-		testSide:      pythonimpact.Reader{}.TestSide,
+		testSide:      testSide,
 		packagesDir:   pythonimpact.VenvDirName,
 		packagesAbout: "virtual environment",
 		buildWayForward: func(key string) string {

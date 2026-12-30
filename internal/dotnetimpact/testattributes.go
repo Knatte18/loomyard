@@ -30,13 +30,6 @@ func (n testAttributeNames) namedIn(source sourceFile) bool {
 	return false
 }
 
-// declaredIn reports whether the source declares an attribute of the set.
-func (n testAttributeNames) declaredIn(source sourceFile) bool {
-	return slices.ContainsFunc(source.Types, func(decl typeDecl) bool {
-		return decl.Kind == "class" && n[strings.TrimSuffix(decl.Name, "Attribute")]
-	})
-}
-
 // declaredTestAttributes returns the attributes the sources derive, directly or not, from a test-method attribute.
 func declaredTestAttributes(sources []sourceFile) testAttributeNames {
 	declared := testAttributeNames{}
@@ -63,38 +56,15 @@ func declaredTestAttributes(sources []sourceFile) testAttributeNames {
 // parseSources reads files, which maps the path of each `.cs` and `.razor` file to its text, into sources sorted by path.
 // A test-method attribute that one of the files declares marks the tests of all of them.
 func parseSources(files map[string][]byte) []sourceFile {
-	sources, declared := parseWithDeclared(files)
+	sources := make([]sourceFile, 0, len(files))
+	for _, rel := range sortedKeys(files) {
+		sources = append(sources, parseSource(rel, files[rel]))
+	}
+	declared := declaredTestAttributes(sources)
 	for i, source := range sources {
 		if declared.namedIn(source) {
 			sources[i] = parseSourceMarking(source.Rel, files[source.Rel], declared)
 		}
 	}
 	return sources
-}
-
-// parseWithDeclared returns the sources of files, sorted by path, and the test-method attributes they declare.
-// A method that only a declared attribute marks is no test in these sources.
-func parseWithDeclared(files map[string][]byte) ([]sourceFile, testAttributeNames) {
-	sources := make([]sourceFile, 0, len(files))
-	for _, rel := range sortedKeys(files) {
-		sources = append(sources, parseSource(rel, files[rel]))
-	}
-	return sources, declaredTestAttributes(sources)
-}
-
-// TestAttributeFiles returns the text of each `.cs` file under root that declares a test-method attribute.
-// The keys are slash paths relative to root.
-func TestAttributeFiles(root string) (map[string][]byte, error) {
-	files, _, err := readTree(root)
-	if err != nil {
-		return nil, err
-	}
-	sources, declared := parseWithDeclared(files)
-	declaring := map[string][]byte{}
-	for _, source := range sources {
-		if declared.declaredIn(source) {
-			declaring[source.Rel] = files[source.Rel]
-		}
-	}
-	return declaring, nil
 }

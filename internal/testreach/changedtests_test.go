@@ -70,6 +70,19 @@ func TestChangedTests(t *testing.T) {
 			wantCounts: map[string]int{"ex.com/m": 1},
 		},
 		{
+			name: "ARowAddedToATableOutsideTheFunctionChangesTheTestsThatNameIt",
+			base: testreach.FileSet{
+				"mod/a_test.go":    []byte("package p\n\nfunc TestRows(t *testing.T) { _ = rows }\n\nfunc TestOwn(t *testing.T) { _ = 1 }\n"),
+				"mod/rows_test.go": []byte("package p\n\nvar (\n\trows = []int{1}\n\tother = 1\n)\n"),
+			},
+			head: testreach.FileSet{
+				"mod/a_test.go":    []byte("package p\n\nfunc TestRows(t *testing.T) { _ = rows }\n\nfunc TestOwn(t *testing.T) { _ = 1 }\n"),
+				"mod/rows_test.go": []byte("package p\n\nvar (\n\trows = []int{1, 2}\n\tother = 2\n)\n"),
+			},
+			want:       []testreach.ChangedTest{{Package: "ex.com/m", File: "a_test.go", Name: "TestRows"}},
+			wantCounts: map[string]int{"ex.com/m": 2},
+		},
+		{
 			name: "SameNameInTwoFilesIsMatchedPerFile",
 			base: testreach.FileSet{
 				"mod/x_linux_test.go": []byte("package p\n\nfunc TestPlat(t *testing.T) { _ = 1 }\n"),

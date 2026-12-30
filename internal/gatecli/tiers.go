@@ -68,6 +68,9 @@ type tierRun struct {
 	// A tier run leaves it empty to have the gate write the file into a temp directory it removes.
 	// Every invocation writes the same file, so a caller sets it only for a run of one invocation.
 	junitFile string
+	// trxDir is an existing directory in which the TRX files of each invocation stay, in a directory of its own.
+	// A tier run leaves it empty to have the gate write them into a temp directory it removes.
+	trxDir string
 	// guardStep marks the run of a tier's command over the guard tests of the files that belong to that tier.
 	guardStep bool
 	// vetStep marks a run of go vet under a tier's build tag.
@@ -189,6 +192,9 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		if request.checkoutRoot != "" && !cfg.LanguageOf(tier).Gate.RedFirstSharedBuild {
 			tier.SharedBuild = false
 		}
+		if request.trxDir != "" {
+			tier = writingTRX(tier)
+		}
 		tiers[number] = tier
 		for _, covered := range tier.Covers {
 			coveredTier, err := cfg.Tier(covered)
@@ -272,6 +278,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			packageless:  packageless,
 			args:         request.args,
 			junitFile:    request.junitFile,
+			trxDir:       request.trxDir,
 			buildOnly:    tier.SharedBuild && share.noTests && len(invocations) == 0,
 			coveredTiers: coveredTiers[number],
 			noCode:       noCode,

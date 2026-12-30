@@ -44,9 +44,12 @@
 // counts as having a test of unknown name and categories.
 // An interface cannot be told from a class, so an interface outside those sources, named first, is such a base.
 //
-// ChangedTests names the test methods a diff adds or changes, each by class and method.
+// ReadDiff reads the whole working tree beside its base.
+// Its Diff names the test methods the working tree adds or changes, each by class and method.
 // A change inside a method's string literal or comment counts.
-// TestAttributeFiles reads the files that declare test attributes, which ChangedTests needs beside the changed ones.
+// So does one to a member or type that `TestCaseSource`, `ValueSource`, `MemberData`, `ClassData` or `DynamicData` names.
+// The Diff also tells the files that declare tests from other files.
+// It names the projects that serve tests alone, as a project of shared test helpers does.
 //
 // Bound: a selection misses a reference that spells neither a type's name nor an extension member's.
 // Such are a reflection lookup by a computed string and a `foreach` over an extension `GetEnumerator`.
@@ -58,4 +61,7 @@
 // Bound: a non-test attribute type declared outside the scanned sources gives categories that are not seen.
 // Bound: a test attribute declared outside the scanned sources under a name with another ending is not seen.
 // Nor is one that makes tests through an interface alone, such as NUnit's `ITestBuilder`.
+// Bound: a change to what a test's data member calls or reads in turn changes no test.
+// Nor does one to the arguments or the data source of its fixture.
+// Bound: a project reference set outside the `.csproj` file, as in a `Directory.Build.props`, is not seen.
 package dotnetimpact

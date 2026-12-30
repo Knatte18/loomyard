@@ -1,4 +1,6 @@
-// closure.go declares the import closure, which selects the test files a narrowed run takes from the scanned sources.
+// closure.go reads which files import which.
+// It declares the import closure, which selects the test files a narrowed run takes from the scanned sources,
+// and the search for the files that serve tests alone.
 
 package importimpact
 
@@ -7,6 +9,7 @@ import (
 	"path"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
@@ -26,15 +29,7 @@ func closure[S any](dir string, sources map[string][]byte, seeds []string, row l
 			known = append(known, seed)
 		}
 	}
-	resolve := reader.Resolver(dir, known)
-	importers := map[string][]string{}
-	for _, file := range files {
-		for _, specifier := range reader.Imports(file, sources[file]) {
-			for _, target := range resolve(specifier) {
-				importers[target] = append(importers[target], file)
-			}
-		}
-	}
+	importers := importersOf(dir, sources, known, reader)
 
 	reached := map[string]bool{}
 	selectingDirs := map[string]bool{}
@@ -62,6 +57,37 @@ func closure[S any](dir string, sources map[string][]byte, seeds []string, row l
 		return Scope{NoTestFile: true}
 	}
 	return Scope{Files: selected}
+}
+
+// importersOf maps each of the files known to the files of sources that import it, in path order.
+// dir is the slash-separated root of the paths, relative to the worktree.
+func importersOf[S any](dir string, sources map[string][]byte, known []string, reader Reader[S]) map[string][]string {
+	resolve := reader.Resolver(dir, known)
+	importers := map[string][]string{}
+	for _, file := range slices.Sorted(maps.Keys(sources)) {
+		for _, specifier := range reader.Imports(file, sources[file]) {
+			for _, target := range resolve(specifier) {
+				importers[target] = append(importers[target], file)
+			}
+		}
+	}
+	return importers
+}
+
+// TestSupport returns the source files of worktree that serve tests alone though the reader does not call them test-side.
+// The keys are worktree-relative slash paths.
+// Such a file has a path in which a word opens with `test`, and only test-side and other such files import it.
+// tracked are the files git tracks, and row is the language's row.
+func TestSupport[S any](worktree string, tracked TrackedFiles, row langtable.Row, reader Reader[S]) (map[string]bool, error) {
+	sources, err := scanTree(worktree, ".", tracked, row, reader)
+	if err != nil {
+		return nil, err
+	}
+	importers := importersOf(".", sources, slices.Sorted(maps.Keys(sources)), reader)
+	testSide := func(file string) bool { return reader.TestSide(row, file) }
+	support := impactset.TestSupport(importers, testSide, impactset.NamesTests)
+	maps.DeleteFunc(support, func(file string, _ bool) bool { return testSide(file) })
+	return support, nil
 }
 
 // underSelectingDir reports whether a directory of selectingDirs is the directory of file or a directory above it.

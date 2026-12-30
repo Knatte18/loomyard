@@ -17,6 +17,16 @@
         "requested": "[5.0.0, )",
         "resolved": "5.0.0"
       },
+      "xunit": {
+        "type": "Direct",
+        "requested": "[2.9.3, )",
+        "resolved": "2.9.3"
+      },
+      "xunit.runner.visualstudio": {
+        "type": "Direct",
+        "requested": "[4.0.2, )",
+        "resolved": "4.0.2"
+      },
       "Microsoft.ApplicationInsights": {
         "type": "Transitive",
         "resolved": "2.22.0"
@@ -56,6 +66,30 @@
       "Newtonsoft.Json": {
         "type": "Transitive",
         "resolved": "13.0.3"
+      },
+      "xunit.abstractions": {
+        "type": "Transitive",
+        "resolved": "2.0.3"
+      },
+      "xunit.analyzers": {
+        "type": "Transitive",
+        "resolved": "1.18.0"
+      },
+      "xunit.assert": {
+        "type": "Transitive",
+        "resolved": "2.9.3"
+      },
+      "xunit.core": {
+        "type": "Transitive",
+        "resolved": "2.9.3"
+      },
+      "xunit.extensibility.core": {
+        "type": "Transitive",
+        "resolved": "2.9.3"
+      },
+      "xunit.extensibility.execution": {
+        "type": "Transitive",
+        "resolved": "2.9.3"
       }
     },
     "net8.0-lower-bounds": {

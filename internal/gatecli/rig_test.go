@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -969,8 +971,11 @@ func editRedFirstCalc(t *testing.T, root, from, to string) {
 
 // pythonCallFixture is the worktree of a python call test.
 // It holds a module calc.py and a test file with its data under app, the tier's directory.
+// It also holds a package testing beside calc.py, which only the tests' conftest.py imports.
+// The package's `__init__.py` imports its module numbers.py.
 // It also holds a snapshot under app, outside the test directory.
-// The diff changes calc.py, data.json and the snapshot, and changes the test file from baseTests to headTests.
+// The diff changes calc.py, both files of testing, data.json and the snapshot.
+// It changes the test file from baseTests to headTests.
 // The working tree also holds a virtual environment the base's commit lacks.
 type pythonCallFixture struct {
 	// testFile is the base name of the test file under app/tests.
@@ -988,20 +993,23 @@ func (f pythonCallFixture) testPath() string {
 
 // changed returns the worktree-relative slash paths that differ between the base and the working tree.
 func (f pythonCallFixture) changed() []string {
-	return []string{"app/calc.py", f.testPath(), "app/tests/data.json", pythonSnapshotPath}
+	return []string{"app/calc.py", "app/testing/__init__.py", "app/testing/numbers.py", f.testPath(), "app/tests/data.json", pythonSnapshotPath}
 }
 
 // baseFiles returns the files of the base's commit.
 func (f pythonCallFixture) baseFiles() map[string]string {
 	return map[string]string{
-		"app/calc.py": "base calc\n", f.testPath(): f.baseTests, "app/tests/data.json": "base data\n", pythonSnapshotPath: "base snapshot\n",
+		"app/calc.py": "base calc\n", "app/testing/__init__.py": "from .numbers import two\nbase testing\n", "app/testing/numbers.py": "base numbers\n",
+		"app/tests/conftest.py": "import testing\n", "app/tests/data.json": "base data\n",
+		f.testPath(): f.baseTests, pythonSnapshotPath: "base snapshot\n",
 	}
 }
 
 // headFiles returns the files of the working tree; withVenv adds its virtual environment.
 func (f pythonCallFixture) headFiles(withVenv bool) map[string]string {
 	files := map[string]string{
-		"app/calc.py": "head calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n", pythonSnapshotPath: "head snapshot\n",
+		"app/calc.py": "head calc\n", "app/testing/__init__.py": "from .numbers import two\nhead testing\n", "app/testing/numbers.py": "head numbers\n",
+		f.testPath(): f.headTests, "app/tests/data.json": "head data\n", pythonSnapshotPath: "head snapshot\n",
 	}
 	if withVenv {
 		files["app/.venv/pyvenv.cfg"] = pythonVenvConfig
@@ -1013,7 +1021,8 @@ func (f pythonCallFixture) headFiles(withVenv bool) map[string]string {
 // They are the base's code, the working tree's tests, data and snapshot and the linked environment.
 func (f pythonCallFixture) checkoutFiles() map[string]string {
 	return map[string]string{
-		"app/calc.py": "base calc\n", f.testPath(): f.headTests, "app/tests/data.json": "head data\n", pythonSnapshotPath: "head snapshot\n",
+		"app/calc.py": "base calc\n", "app/testing/__init__.py": "from .numbers import two\nhead testing\n", "app/testing/numbers.py": "head numbers\n",
+		f.testPath(): f.headTests, "app/tests/data.json": "head data\n", pythonSnapshotPath: "head snapshot\n",
 		"app/.venv/pyvenv.cfg": pythonVenvConfig,
 	}
 }
@@ -1027,13 +1036,40 @@ func pythonCallConfig(tiers []int, results string) gateslot.Config {
 	return gateslot.Config{Scoper: "python", Languages: langtable.Shipped(), Tiers: declared}
 }
 
+// redFirstOverBase runs `red-first --gate rf` over head in a new hub, against a commit of base, under gateYAML.
+// It returns the verb's exit code and output.
+func redFirstOverBase(t *testing.T, gateYAML string, base, head map[string]string) (int, string) {
+	t.Helper()
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), []byte(gateYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prime := h.PrimeWorktree()
+	plankit.WriteTree(t, prime, base)
+	gitkit.Git(t, prime, append([]string{"add"}, slices.Sorted(maps.Keys(base))...)...)
+	gitkit.Git(t, prime, "commit", "-q", "-m", "the base")
+	rev := gitkit.RevParse(t, prime, "HEAD")
+	plankit.WriteTree(t, prime, head)
+
+	var out bytes.Buffer
+	code := clihelp.ExecuteIn(Command(), prime, &out, []string{"red-first", "--gate", "rf", "--base", rev})
+	return code, out.String()
+}
+
 // typescriptCallFixture is the worktree of a typescript call test.
 // It holds a module and a test file under web/src, and a test helper under web/test.
-// The diff changes the module and the helper, and the test file when it names one.
+// It also holds a module test-utils.ts under web/src, which only the helper imports.
+// The diff changes both modules and the helper, and the test file when it names one.
+// The working tree's root tsconfig.json extends a package.
 type typescriptCallFixture struct {
 	// testFile is the base name of the changed test file under web/src; empty for a diff that changes none.
 	testFile string
+	// unreadAliases gives the working tree a root package.json with workspaces, so an import may stay unresolved.
+	unreadAliases bool
 }
+
+// typescriptHeadHelper is the text of the fixture's test helper in the working tree.
+const typescriptHeadHelper = "import '../src/test-utils';\nhead helpers\n"
 
 // testPath returns the worktree-relative slash path of testFile under web/src.
 func (f typescriptCallFixture) testPath() string {
@@ -1042,7 +1078,7 @@ func (f typescriptCallFixture) testPath() string {
 
 // changed returns the worktree-relative slash paths that differ between the base and the working tree.
 func (f typescriptCallFixture) changed() []string {
-	changed := []string{"web/src/halve.ts", "web/test/helpers.ts"}
+	changed := []string{"web/src/halve.ts", "web/src/test-utils.ts", "web/test/helpers.ts"}
 	if f.testFile != "" {
 		changed = append(changed, f.testPath())
 	}
@@ -1051,7 +1087,7 @@ func (f typescriptCallFixture) changed() []string {
 
 // baseFiles returns the files of the base's commit.
 func (f typescriptCallFixture) baseFiles() map[string]string {
-	files := map[string]string{"web/src/halve.ts": "base halve\n", "web/test/helpers.ts": "base helpers\n"}
+	files := map[string]string{"web/src/halve.ts": "base halve\n", "web/src/test-utils.ts": "base utils\n", "web/test/helpers.ts": "base helpers\n"}
 	if f.testFile != "" {
 		files[f.testPath()] = "base test\n"
 	}
@@ -1060,12 +1096,18 @@ func (f typescriptCallFixture) baseFiles() map[string]string {
 
 // headFiles returns the files of the working tree; installed adds its installed packages at the root.
 func (f typescriptCallFixture) headFiles(installed bool) map[string]string {
-	files := map[string]string{"web/src/halve.ts": "head halve\n", "web/test/helpers.ts": "head helpers\n"}
+	files := map[string]string{
+		"web/src/halve.ts": "head halve\n", "web/src/test-utils.ts": "head utils\n", "web/test/helpers.ts": typescriptHeadHelper,
+		"tsconfig.json": "{\"extends\": \"@tsconfig/node20/tsconfig.json\"}\n",
+	}
 	if f.testFile != "" {
 		files[f.testPath()] = "head test\n"
 	}
 	if installed {
 		files[typescriptInstallMarker] = typescriptInstalled
+	}
+	if f.unreadAliases {
+		files["package.json"] = "{\"workspaces\": []}\n"
 	}
 	return files
 }
@@ -1073,8 +1115,13 @@ func (f typescriptCallFixture) headFiles(installed bool) map[string]string {
 // checkoutFiles returns the files a checkout of the base holds when a tier runs.
 // They are the base's module, the working tree's test file and helper, and the linked packages.
 func (f typescriptCallFixture) checkoutFiles() map[string]string {
+	utils := "head utils\n"
+	if f.unreadAliases {
+		utils = "base utils\n"
+	}
 	return map[string]string{
-		"web/src/halve.ts": "base halve\n", "web/test/helpers.ts": "head helpers\n", f.testPath(): "head test\n", typescriptInstallMarker: typescriptInstalled,
+		"web/src/halve.ts": "base halve\n", "web/src/test-utils.ts": utils, "web/test/helpers.ts": typescriptHeadHelper,
+		f.testPath(): "head test\n", typescriptInstallMarker: typescriptInstalled,
 	}
 }
 

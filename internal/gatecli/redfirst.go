@@ -85,20 +85,22 @@ func redFirstCmd(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rer
 		Long: `red-first proves that a bug fix's test was red before the fix.
 It takes the tests the worktree's diff adds or changes, from --base, else the merge base with the parent branch.
 It runs them through the tiers of the gate key --gate names, on the code of that base, never the key's lints or its scope.
-In a hub of several languages each language's changed tests run once, through the key's tiers of that language.
+In a hub of several languages each language's tests run once, through the key's tiers of it.
 Under the go scoper a Go build overlay puts the base's production files and the non-Go files they embed back.
 Under the dotnet, python and typescript scopers it runs them in a checkout of the base,
 where the changed test-side files keep their working-tree text.
+Code that serves tests alone may keep it too.
 A Python or TypeScript checkout links in the worktree's ` + pythonimpact.VenvDirName + ` or ` + typescriptimpact.NodeModulesDirName + `;
-when the worktree holds none, each build of those tiers, ` + gateslot.LanguageBuildKeyName("") + ` by default, runs once there first, on this machine.
+when the worktree holds none, each build of those tiers, ` + gateslot.LanguageBuildKeyName("") + ` by default, runs once there first.
 A test that does not build or import on the base counts as failing there,
-except a TypeScript test file that vitest records neither as a test case nor as a failing suite, which reads unjudged.
+except a TypeScript test file vitest records as neither a test case nor a failing suite, which reads unjudged.
 It exits 0 when a changed test fails on the base and, in a checkout, also passes there with every change, naming it.
-It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base, since such a test does not show the bug.
+It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base.
 It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test.
 It exits ` + fmt.Sprint(gateslot.RedFirstUnjudgedExit) + ` when the run cannot judge the tests on the base:
-when they are of a language whose tests it cannot run on the base, such as none,
+when it cannot run tests of their language there,
 or when the changed tests cannot be selected, no tier of the key can run them, or a changed test ran in no tier,
+or C# tests build only with a changed file that may be the fix,
 or no red test passed with every change in place.
 It exits 1 for a refusal, when the build the run needs is undeclared, fails or makes nothing to link,
 or when tests ran and the run judged none of them.
@@ -286,7 +288,11 @@ func (c redFirstCall) run(ctx context.Context) redFirstReport {
 	if err != nil {
 		return redFirstRefusal("%v; way forward: fix the go.mod it names, then re-run the same command", err)
 	}
-	replace, err := baseOverlay(dir, c.root, c.module, c.changed, c.baseTree)
+	support, err := c.keptSupport(modules)
+	if err != nil {
+		return redFirstRefusal("find the packages that serve tests alone: %v; way forward: fix the file it names, then re-run the same command", err)
+	}
+	replace, err := baseOverlay(dir, c.root, c.module, c.changed, support, c.baseTree)
 	if err != nil {
 		return redFirstRefusal("%v; way forward: re-run the same command", err)
 	}
@@ -326,6 +332,45 @@ func (c redFirstCall) run(ctx context.Context) redFirstReport {
 	}
 
 	return redFirstJudged(c.base, labels, testLabels(red), unjudgedCode, nil)
+}
+
+// keptSupport returns the packages of modules that serve tests alone and keep the working tree's text on the base.
+// They are worktree-relative slash directories.
+// A package with a changed test file of its own is left out, since that test judges it.
+// Every package is when the diff changes no other production code, as the support code is then what the diff fixes.
+// Production code is a Go file of a package and a file of the module that one embeds.
+func (c redFirstCall) keptSupport(modules []goModule) (map[string]bool, error) {
+	support, err := goSupportPackages(modules)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range c.changed {
+		if strings.HasSuffix(rel, "_test.go") {
+			delete(support, path.Dir(rel))
+		}
+	}
+	for _, rel := range c.changed {
+		production, err := c.isProductionChange(rel, support)
+		if err != nil {
+			return nil, err
+		}
+		if production {
+			return support, nil
+		}
+	}
+	return nil, nil
+}
+
+// isProductionChange reports whether the changed path rel is production code of the module outside the support packages.
+func (c redFirstCall) isProductionChange(rel string, support map[string]bool) (bool, error) {
+	dir := path.Dir(rel)
+	switch {
+	case path.Ext(rel) == ".go":
+		return !strings.HasSuffix(rel, "_test.go") && isModulePackage(c.module.rel, dir) && !support[dir], nil
+	case !inModule(c.module.rel, dir):
+		return false, nil
+	}
+	return embeddedAtBase(c.baseTree, c.module.rel, rel, support)
 }
 
 // testsByPackage splits tests into one slice per package, in the order of each package's first test.
@@ -469,18 +514,19 @@ func testFileSets(base, head sourceTree, module goModule, changed []string) ([]g
 // It returns the overlay's replacements: the absolute working-tree path of the file, mapped to the written copy.
 // A file the base lacks maps to "", which the Go overlay reads as deleted.
 // changed are the worktree-relative slash paths that differ between base and the working tree under root.
-// These files are left as the working tree holds them:
-// a test file, a Go file outside the module's packages or under testdata, a file outside the module,
-// and a non-Go file no production file embeds.
+// support holds the worktree-relative slash directories of the packages that serve tests alone.
+// A test file, and a file outside the module, is left as the working tree holds it.
+// So is a Go file that lies in a support package, outside the module's packages or under testdata.
+// So is a non-Go file that no production file outside the support packages embeds.
 // They are the tests' inputs, or nothing the build reads.
-func baseOverlay(dir, root string, module goModule, changed []string, base sourceTree) (map[string]string, error) {
+func baseOverlay(dir, root string, module goModule, changed []string, support map[string]bool, base sourceTree) (map[string]string, error) {
 	replace := map[string]string{}
 	for i, rel := range changed {
 		if strings.HasSuffix(rel, "_test.go") {
 			continue
 		}
 		if strings.HasSuffix(rel, ".go") {
-			if !isModulePackage(module.rel, path.Dir(rel)) {
+			if !isModulePackage(module.rel, path.Dir(rel)) || support[path.Dir(rel)] {
 				continue
 			}
 		} else {
@@ -488,7 +534,7 @@ func baseOverlay(dir, root string, module goModule, changed []string, base sourc
 				continue
 			}
 			// The go command reads an embedded file through the overlay too.
-			embedded, err := embeddedAtBase(base, module.rel, rel)
+			embedded, err := embeddedAtBase(base, module.rel, rel, support)
 			if err != nil {
 				return nil, err
 			}
@@ -514,9 +560,9 @@ func baseOverlay(dir, root string, module goModule, changed []string, base sourc
 
 // embeddedAtBase reports whether a production Go file of base embeds the worktree-relative slash path rel.
 // The Go files that count are those in rel's directory
-// and in each directory above it, up to the module's root at moduleRel.
+// and in each directory above it, up to the module's root at moduleRel, bar the directories in support.
 // A pattern embeds rel when it matches rel's path below the Go file's directory, or a directory rel lies under.
-func embeddedAtBase(base sourceTree, moduleRel, rel string) (bool, error) {
+func embeddedAtBase(base sourceTree, moduleRel, rel string, support map[string]bool) (bool, error) {
 	dir := path.Dir(rel)
 	for {
 		names, err := base.goFiles(dir)
@@ -525,7 +571,7 @@ func embeddedAtBase(base sourceTree, moduleRel, rel string) (bool, error) {
 		}
 		below := strings.TrimPrefix(rel, dir+"/")
 		for _, name := range names {
-			if strings.HasSuffix(name, "_test.go") {
+			if strings.HasSuffix(name, "_test.go") || support[dir] {
 				continue
 			}
 			source, _, err := base.file(path.Join(dir, name))

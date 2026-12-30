@@ -347,6 +347,8 @@ type testRequest struct {
 	// junitFile, when set, is the JUnit XML file a `results: junit` tier writes,
 	// and it stays after counting.
 	junitFile string
+	// trxDir, when set, is an existing directory in which the TRX files of the tier runs stay after counting.
+	trxDir string
 
 	// The fields below are filled once the hub is resolved and the config loaded,
 	// except the observer, the phase, the front tree and the two production seams at the end.

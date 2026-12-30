@@ -4,6 +4,9 @@
 package gatecli
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +37,7 @@ type invocationResults struct {
 // It also returns the args the command renders with.
 // It marks the invocation's start in counter, which also ends a summary or failure block the last invocation left open.
 // For a tier with a results format, the args begin with the counter kind's words that write the results, if it has any.
-// A TRX format writes them into a fresh temp directory.
+// A TRX format writes them into a fresh directory, under `run.trxDir` when the caller set one and else a temp one.
 // A JUnit format writes them to `run.junitFile` when the caller set one.
 // Otherwise it writes them to `gate.xml` in a fresh temp directory.
 // With share set, the invocation runs a narrowed share of the tier.
@@ -52,12 +55,18 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 	}
 	switch results.format {
 	case langtable.ResultsTRX:
-		made, err := lymtemp.MkdirTemp("gate-vstest-")
+		var err error
+		if run.trxDir != "" {
+			results.path, err = makeNumberedDir(run.trxDir, results.tier)
+		} else {
+			results.dir, err = lymtemp.MkdirTemp("gate-vstest-")
+			results.path = results.dir
+		}
 		if err != nil {
 			logger.Warn("gate test: could not make the vstest results directory; the console counts stand", "tier", results.tier, "cause", err)
+			results.dir, results.path = "", ""
 			return results, args
 		}
-		results.dir, results.path = made, made
 	case langtable.ResultsJUnit:
 		results.path = run.junitFile
 		if results.path == "" {
@@ -83,6 +92,18 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 	return results, slices.Concat(results.kind.resultsWords(results.path), args)
 }
 
+// makeNumberedDir makes a new directory under parent, whose name is prefix and the first free number, and returns it.
+func makeNumberedDir(parent, prefix string) (string, error) {
+	for number := 0; ; number++ {
+		dir := filepath.Join(parent, fmt.Sprintf("%s-%d", prefix, number))
+		if err := os.Mkdir(dir, 0o755); err == nil {
+			return dir, nil
+		} else if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+}
+
 // finish reads the results of the invocation whose command ended with exit into counter,
 // and returns the exit code the tier is judged by.
 // It flushes counter first: a last console line without a newline would otherwise count on top of the file's results.
@@ -90,7 +111,7 @@ func startInvocationResults(run tierRun, counter counter, share bool) (invocatio
 // A JUnit file gives the counts and failures of its invocation.
 // holdsTestFile reports whether the invocation's directory holds a test file its test runner could run.
 // The results directory is removed after the counter kind reads it.
-// A JUnit file the caller named stays.
+// A JUnit file the caller named stays, and so do TRX files under a directory the caller named.
 func (r invocationResults) finish(counter counter, exit int, holdsTestFile func() bool) int {
 	if r.format == langtable.ResultsNone || r.kind.readInvocation == nil {
 		return exit

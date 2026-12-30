@@ -51,6 +51,19 @@ type classRef struct {
 	decl typeDecl
 }
 
+// indexClasses returns every type declaration of sources, in their order, and the same by simple name.
+func indexClasses(sources []sourceFile) (classes []classRef, byName map[string][]classRef) {
+	byName = map[string][]classRef{}
+	for i, source := range sources {
+		for _, decl := range source.Types {
+			ref := classRef{index: len(classes), file: i, decl: decl}
+			classes = append(classes, ref)
+			byName[decl.Name] = append(byName[decl.Name], ref)
+		}
+	}
+	return classes, byName
+}
+
 // narrow derives the Scope of seed over the scanned sources.
 // projects lists every `.csproj` path the scan found, relative to the tier's `dir`.
 // An empty seed is the empty scope, and a non-empty seed that selects no test class sets NoTestClass.
@@ -65,7 +78,7 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 		}
 	}
 
-	classes, byName := declaredClasses(sources)
+	classes, byName := indexClasses(sources)
 	projectDirs := make([]string, len(sources))
 	for i, source := range sources {
 		projectDirs[i] = index.nearestDir(source.Rel)
@@ -112,19 +125,6 @@ func wholeScope(reason string) Scope {
 // noTypeReason returns the reason of a Whole Scope for a changed or targeted file that declares no type.
 func noTypeReason(file string) string {
 	return fmt.Sprintf("%s declares no type", file)
-}
-
-// declaredClasses returns every type declaration of the sources in order, and the same by type name.
-func declaredClasses(sources []sourceFile) (classes []classRef, byName map[string][]classRef) {
-	byName = map[string][]classRef{}
-	for i, source := range sources {
-		for _, decl := range source.Types {
-			ref := classRef{index: len(classes), file: i, decl: decl}
-			classes = append(classes, ref)
-			byName[decl.Name] = append(byName[decl.Name], ref)
-		}
-	}
-	return classes, byName
 }
 
 // reach is what a seed reaches through the sources.

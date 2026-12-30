@@ -39,6 +39,8 @@ type typeDecl struct {
 	Renamed bool
 	// Traits are the categories the type's own attributes give every test it runs.
 	Traits traits
+	// Source is the declaration's source text, from its keyword to the end of its body.
+	Source string
 }
 
 // testMethod is one method of a type that carries a test-method attribute.
@@ -718,6 +720,11 @@ func (p *sourceParser) typeDecl() {
 		}
 		next++
 	}
+	last := min(next, len(p.tokens)-1)
+	if p.isPunct(next, "{") {
+		last = p.matching(next, "{", "}")
+	}
+	decl.Source = p.src[p.tokens[p.i].pos : p.tokens[last].pos+len(p.tokens[last].text)]
 	p.file.Types = append(p.file.Types, decl)
 	p.endMember()
 	if p.isPunct(next, "{") {

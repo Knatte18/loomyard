@@ -1,5 +1,6 @@
 // Package impactset derives the packages a `lym gate test` run has to cover.
 // It reads the diff between a base commit and the working tree.
+// TestSupport finds the units of any language that serve tests alone, and NamesTests tells whether a path names tests.
 //
 // DeriveTargets resolves no cwd.
 // It diffs the base to the working tree, not to HEAD:

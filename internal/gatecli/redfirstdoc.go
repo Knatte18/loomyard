@@ -13,6 +13,12 @@
 // A changed production file the base lacks is absent from the run.
 // Changed non-Go files that a base production file embeds take their base text.
 // Test files and every other changed non-Go file keep their working-tree text.
+// So does a package that serves tests alone, so a new test may call a new helper:
+// it imports `testing` or a word of its path opens with `test`, and only test files and other such packages import it.
+// Such a package takes the base's text when it holds a changed test file of its own.
+// It does so too when the diff changes no other production code, since it is then what the diff fixes.
+// Production code there is a Go file of a package, or a file that one embeds.
+// A test changed when its function did, or a variable or constant of its package's test files that it names.
 // The key's lints and scope do not run,
 // and each tier's command must hold `{args}`.
 //
@@ -40,22 +46,60 @@
 // When another test is red, the envelope lists that reason under `unjudged`.
 //
 // Under the dotnet scoper the changed tests are the test methods the diff adds or changes.
+// The member or type a data attribute names, such as `TestCaseSource` or `MemberData`, is part of its method.
 // Each belongs to the `.csproj` nearest above its file.
 // A changed method of an abstract class cannot be selected by name and is not run;
 // when the diff's changed tests are all such methods, the verb exits `gateslot.RedFirstUnjudgedExit`.
-// Every changed file whose nearest `.csproj` is one of those test projects keeps its working-tree text.
+// In those test projects, every changed file that declares a test class or is no `.cs` file keeps its working-tree text.
+// So does every changed file of a project that serves tests alone:
+// a word of its path opens with `test`, and only test projects and other such projects reference it.
+// Such a project's files are kept when the diff changes production code.
+// That is a `.cs` file that declares no test and lies outside three kinds of project:
+// those of the changed tests, those that serve tests alone and test projects whose path names tests.
+// So is a file of another kind in a project of none of those kinds.
+// An inert file, a Markdown file and another language's code or build configuration never count.
+// Without such a change they are what the diff fixes, and take the base's text.
+// Another `.cs` file of a test project may be a test helper or the code under test, so it takes the base's text first.
+// That holds too for a test project with no changed test whose path names tests,
+// and no changed file of such a project counts as production code.
+// Beside such a file, and without production code, the files of a project that serves tests alone are treated as it is.
+// When the tests of a project do not build so, the files take their working-tree text,
+// and each test project whose tests did not build or were not judged runs once more.
+// Tests that then pass are unjudged, since such a file may be the fix:
+// the verb exits `gateslot.RedFirstUnjudgedExit` and names the files.
 // The key's tiers that hold `{targets}` run once per test project.
 // The shared build and each tier build and run the base's production code with the changed tests.
 // The one target is the project's absolute path in the checkout.
 // Each test's `FullyQualifiedName~<Class>.<Method>` term fills `{filter}`.
-// A failed test is red when the failure report names its method, bare, with arguments or fully qualified.
-// With none named, a C# compile error in a file of the test project makes every test of the project red.
+// The term of a generic fixture, or of one that takes arguments, is `FullyQualifiedName~<Class>`:
+// the runner puts the arguments between the two names.
+// Each `vstest` tier writes TRX files for the run, whether or not it sets `results: trx`.
+// The words that ask for them follow `{targets}` when the command holds no `{args}`.
+// A failed test is red when a TRX file names its class and method, whatever name the test displays.
+// NUnit records a case that `TestName` renames by that name in the method's place.
+// So a failed result of the class also counts when it names no test method there.
+// That holds for a test that an attribute argument or a data source may rename.
+// A test no TRX file names is red when the failure report names its method, bare, with arguments or fully qualified.
+// With none failed, a C# compile error in a file that serves the tests makes every test of the project red.
+// Such a file is one of the test project or of a project that serves tests alone.
 // A test that reads a member only the change adds does not build on the base.
 // The envelope then lists the error under `build_errors`.
 //
 // The python-checkout and typescript-checkout kinds share one checkout run.
 // Each kind selects its own changed tests.
 // Changed files the language counts as test-side keep their working-tree text.
+// So does a source file that serves tests alone:
+// a word of its path opens with `test`, and only test-side and other such files import it.
+// Such a file takes the base's text when the diff changes no other production code.
+// That code is a source file that is neither test-side nor such a file.
+// So is another file that is not test-side.
+// An inert file, a Markdown file and another language's code or build configuration never count.
+// A TypeScript tree in which an import may stay unresolved has no file that serves tests alone.
+// Such a tree has a tsconfig file setting `paths` or `baseUrl` outside the root `tsconfig.json` and what it extends.
+// So is one whose `package.json` sets `workspaces` or `imports`.
+// What a package's configuration sets, for a tsconfig file that extends it, is not read.
+// Bound: in such a tree a helper outside the test directories takes the base's text,
+// so a test that needs its change counts as red.
 // The language's directory of installed packages is `.venv` or `node_modules`.
 // When neither the worktree root nor any tier's `dir` holds it, the build steps of the tiers that fit the kind run first.
 // Each distinct one runs once in the worktree.
@@ -94,7 +138,7 @@
 //     its way forward is to add a test that fails on the merge base and passes with the fix,
 //     or, when the bug has no seam a test can reach, to record a decision whose title opens `gateslot.NoTestSeamTitle`.
 //   - `gateslot.RedFirstUnjudgedExit` when the tests are of a language that is unjudged,
-//     or when a C# change's tests cannot be selected or run.
+//     or when a C# change's tests cannot be selected or run, or build only with a changed file that may be the fix.
 //     So it is when a Python or TypeScript change's tests cannot be run or one ran in no tier,
 //     or when no test that failed in a checkout of the base passes there with every change in place.
 //     A red-first gate passes that exit.
@@ -108,6 +152,15 @@
 // or names its package as failed outside its tests,
 // so a test that does not build on the base counts as red.
 //
+// Bound: a test helper whose path does not name tests takes the base's text under the go, python and typescript scopers.
+// It does so under dotnet too when it lies in a project of its own.
+// A new test that needs its change then does not build and counts as red.
+// Go's exception is a helper package that imports `testing`.
+// Bound: under the dotnet scoper, a `.cs` file of a test project that declares no test takes the base's text at first.
+// When the tests build so, one that fails only for the old text of a helper counts as red.
+// The verdict cannot tell this from code under test in the same project, whose change such a test does show.
+// Bound: under the dotnet scoper, a result is matched by its class name.
+// One that records an NUnit fixture's new name in the class's place names no test.
 // Bound: `go.mod` and `go.sum` are not put back.
 // Bound: a changed non-Go file that the code reads at run time, rather than embeds, keeps its working-tree text.
 // Bound: under the go and dotnet scopers, a test that every tier of the key skips counts as passing.

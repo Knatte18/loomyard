@@ -139,7 +139,7 @@ func TestProjects(worktree, dir string) ([]string, error) {
 		return nil, err
 	}
 	sources, index := parseSources(files), newProjectIndex(projects)
-	classes, byName := declaredClasses(sources)
+	classes, byName := indexClasses(sources)
 	holding := map[string]bool{}
 	for _, ref := range classes {
 		owners := index.nearest(sources[ref.file].Rel)

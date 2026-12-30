@@ -124,6 +124,34 @@ A diff whose changed paths are all inert runs no listed tier's command, bar a ti
 A test that reads an inert file is skipped when only that file changes, so list only files no test reads.
 Changing the list voids the green entries written under the old one.
 
+## Red-first
+
+Under the dotnet scoper `lym gate red-first` runs, in a checkout of the merge base,
+the test methods the diff adds or changes.
+
+The checkout keeps the head's text of:
+
+- each changed file of those tests' projects that declares a test class or is no `.cs` file;
+- each changed file of a project that serves tests alone, when the diff changes production code too.
+
+Production code is a `.cs` file that declares no test,
+outside the projects of those tests, the test projects whose path names tests and the projects that serve tests alone,
+or another file, in a project that is none of these,
+that is not inert, Markdown or another language's code or build configuration.
+
+A project serves tests alone when a word of its path opens with `test`, such as `TestSupport`,
+and only test projects and other such projects reference it.
+So name a helper project that way: one named `Fakes` takes the base's text.
+
+Another changed `.cs` file of a test project may be a helper or the code under test, so it takes the base's text first.
+When the tests do not build so, they run once more with its head text,
+and tests that then pass are unjudged, naming the file.
+When the diff changes no production code elsewhere, the files of a project that serves tests alone
+take the same two steps beside such a file.
+
+The run writes TRX files for each `vstest` tier with `{targets}`, whether or not it sets `results: trx`,
+unless the command names a results directory or a `trx` logger of its own.
+
 ## Unused imports
 
 `gate.unused_imports.remove: true` removes the unused `using` directives of the files a branch changed,

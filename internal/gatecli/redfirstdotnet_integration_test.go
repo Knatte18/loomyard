@@ -36,8 +36,23 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 	delete(files, ".gitignore")
 	baseCircle, baseTests := files["Circles/Circle.cs"], files["Fixture.Tests/CircleTests.cs"]
 
+	const (
+		nunit        = "using NUnit.Framework;\nusing Circles;\n\nnamespace Fixture.Tests;\n\n"
+		xunit        = "using Xunit;\nusing Circles;\n\nnamespace Fixture.Tests;\n\n"
+		testsProject = "Fixture.Tests/Fixture.Tests.csproj"
+		// sourceTests takes its cases from a member; ROW stands where the diff adds one.
+		sourceTests = nunit + "public class SourceTests\n{\n    static object[] Rows = { 1.0ROW };\n\n    [TestCaseSource(nameof(Rows))]\n" +
+			"    public void AreaIsPi(double r) { Assert.That(new Circle { Radius = r }.Area(), r == 1.0 ? Is.GreaterThan(3) : Is.EqualTo(System.Math.PI * r * r)); }\n}\n"
+	)
+	xunitProject := strings.Replace(files[testsProject], dotnetPackageReferences, dotnetXunitPackageReferences, 1)
+	supportingProject := strings.Replace(files[testsProject], "    <ProjectReference Include=\"..\\Squares",
+		"    <ProjectReference Include=\"..\\TestSupport\\TestSupport.csproj\" />\n    <ProjectReference Include=\"..\\Squares", 1)
+
 	tests := []struct {
 		name string
+		// base and head are laid over the fixture before and after the base's commit.
+		base, head map[string]string
+		wantExit   int
 		// extraMember is appended to Circle beside the fix.
 		extraMember string
 		// testMethods are added to CircleTests, each as a [Test] method.
@@ -69,18 +84,71 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 			testMethods:  []string{"public void PerimeterIsTwoPi() { Assert.That(new Circle().Perimeter(), Is.EqualTo(2 * System.Math.PI)); }"},
 			wantContains: []string{`"red_tests":["Fixture.Tests.CircleTests.PerimeterIsTwoPi"]`, `"build_errors"`, "Perimeter"},
 		},
+		{
+			name: "PassingTestsOfAFixtureWithArgumentsAndOfNewHelpersAreGreen",
+			base: map[string]string{
+				testsProject:                     supportingProject,
+				"TestSupport/TestSupport.csproj": files["Circles/Circles.csproj"],
+				"TestSupport/Numbers.cs":         "namespace TestSupport;\n\npublic static class Numbers { public static int One() => 1; }\n",
+			},
+			head: map[string]string{
+				"TestSupport/Numbers.cs":      "namespace TestSupport;\n\npublic static class Numbers { public static int One() => 1; public static int Two() => 2; }\n",
+				"Fixture.Tests/NewTests.cs":   nunit + "public class NewTests { [Test] public void Passes() { Assert.That(TestSupport.Numbers.Two(), Is.EqualTo(2)); } }\n",
+				"Fixture.Tests/SizedTests.cs": nunit + "[TestFixture(1)] public class SizedTests { public SizedTests(int x) { } [Test] public void Passes() { } }\n",
+			},
+			wantExit: gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug"}, wantCounts: "discovered 2 passed 2",
+		},
+		{
+			name: "FailingXunitTestsWithADisplayNameOrTypeArgumentsAreRed",
+			base: map[string]string{
+				testsProject:                   xunitProject,
+				"Fixture.Tests/CircleTests.cs": xunit + "public class CircleTests { [Fact] public void Positive() { Assert.True(new Circle().Area() > 0); } }\n",
+				"Fixture.Tests/SquareTests.cs": "",
+			},
+			head: map[string]string{"Fixture.Tests/NewTests.cs": xunit + "public class NewTests\n{\n" +
+				"    [Fact(DisplayName = \"area is pi\")] public void AreaIsPi() { Assert.Equal(System.Math.PI, new Circle().Area()); }\n" +
+				"    [Theory] [InlineData(1)] public void AreaIsPiFor<T>(T value) { Assert.NotNull(value); Assert.Equal(System.Math.PI, new Circle().Area()); }\n}\n"},
+			wantContains: []string{`"red_tests":["Fixture.Tests.NewTests.AreaIsPi","Fixture.Tests.NewTests.AreaIsPiFor"]`},
+			wantCounts:   "discovered 2 passed 0 failed 2",
+		},
+		{
+			name: "TestsOfCodeInTheirOwnProjectOfAnAddedRowAndOfAFixtureWithArgumentsAreRed",
+			base: map[string]string{
+				"Fixture.Tests/Cube.cs":        "namespace Fixture;\n\npublic class Cube { public int Sides() => 5; }\n",
+				"Fixture.Tests/SourceTests.cs": strings.Replace(sourceTests, "ROW", "", 1),
+			},
+			head: map[string]string{
+				"Fixture.Tests/Cube.cs":        "namespace Fixture;\n\npublic class Cube { public int Sides() => 6; }\n",
+				"Fixture.Tests/CubeTests.cs":   nunit + "[TestFixture(6)] public class CubeTests { int sides; public CubeTests(int sides) { this.sides = sides; } [Test] public void HasSixSides() { Assert.That(new Fixture.Cube().Sides(), Is.EqualTo(sides)); } }\n",
+				"Fixture.Tests/SourceTests.cs": strings.Replace(sourceTests, "ROW", ", 2.0", 1),
+				// The second case runs under a name that is not its method's.
+				"Fixture.Tests/RenamedTests.cs": nunit + "public class RenamedTests { [TestCase(1.0)] [TestCase(2.0, TestName = \"radius two\")] " +
+					"public void AreaIsPi(double r) { Assert.That(new Circle { Radius = r }.Area(), r == 1.0 ? Is.GreaterThan(3) : Is.EqualTo(System.Math.PI * r * r)); } }\n",
+			},
+			wantContains: []string{`"red_tests":["Fixture.Tests.CubeTests.HasSixSides","Fixture.Tests.RenamedTests.AreaIsPi","Fixture.Tests.SourceTests.AreaIsPi"]`},
+			wantCounts:   "discovered 5 passed 2 failed 3",
+		},
 	}
+	// The gate caps the memory that one test binary's processes hold together, builds and test hosts included.
+	building := make(chan struct{}, 2)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// Each build is cold and slow, so every row has its own hub and runs in parallel.
+			building <- struct{}{}
+			defer func() { <-building }()
+			// Each build is cold and slow, so every row has its own hub and two run at a time.
 			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 			if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), []byte(gateYAML), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			prime := h.PrimeWorktree()
 			plankit.WriteTree(t, prime, files)
-			gitkit.Git(t, prime, "add", "Fixture.sln", "Circles", "Squares", "Fixture.Tests")
+			plankit.WriteTree(t, prime, tt.base)
+			added := []string{"add", "Fixture.sln", "Circles", "Squares", "Fixture.Tests"}
+			if tt.base["TestSupport/TestSupport.csproj"] != "" {
+				added = append(added, "TestSupport")
+			}
+			gitkit.Git(t, prime, added...)
 			gitkit.Git(t, prime, "commit", "-q", "-m", "the .NET fixture")
 			base := gitkit.RevParse(t, prime, "HEAD")
 
@@ -91,9 +159,13 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 				circleTests += "\n    [Test]\n    " + method + "\n"
 			}
 			plankit.WriteTree(t, prime, map[string]string{
-				"Circles/Circle.cs": circle, "Fixture.Tests/CircleTests.cs": circleTests + "}\n",
+				"Circles/Circle.cs":        circle,
 				"Fixture.Tests/.gitignore": "local.settings\n", "Fixture.Tests/local.settings": "local\n",
 			})
+			if len(tt.testMethods) > 0 {
+				plankit.WriteTree(t, prime, map[string]string{"Fixture.Tests/CircleTests.cs": circleTests + "}\n"})
+			}
+			plankit.WriteTree(t, prime, tt.head)
 
 			// The build leaves an MSBuild node running until the SDK's idle timeout.
 			var out bytes.Buffer
@@ -107,8 +179,8 @@ func TestGateRedFirst_Dotnet(t *testing.T) {
 			if code != 0 && (strings.Contains(envelope, "as its toolchain crashed") || unjudged.Cause == gateslot.CauseRunnerCrash) {
 				t.Fatalf("red-first = exit %d, envelope %q; the host's dotnet crashed in the build, or in the test run and its rerun, which is no red-first verdict", code, envelope)
 			}
-			if code != 0 {
-				t.Errorf("red-first = exit %d, envelope %q; want exit 0", code, envelope)
+			if code != tt.wantExit {
+				t.Errorf("red-first = exit %d, envelope %q; want exit %d", code, envelope, tt.wantExit)
 			}
 			if !strings.Contains(out.String(), tt.wantCounts) {
 				t.Errorf("red-first printed %q; want the tier run to report %q", out.String(), tt.wantCounts)
