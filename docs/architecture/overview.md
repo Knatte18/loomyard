@@ -88,6 +88,7 @@ The comments at the top of a package's files tell the rest.
 - `lymnet`: the links between your machines, and the gate farm
 - `peer`: which machines are linked, and what each does
 - `machine`: this machine's name and setup
+- `hub`: moving a hub's folder to another place on this machine
 - `adopt`: moving work to another machine
 - `tender`: pausing and resuming everything
 - `hibernate`: hibernating the machine once all is paused

@@ -101,6 +101,12 @@ type heldTicket struct {
 	rank Priority
 }
 
+// QueueDir returns the directory of the queue tickets of the hub-wide slot pool under boardDir.
+// A ticket file in it ends in `.lock`, and its waiter holds an OS lock on it.
+func QueueDir(boardDir string) string {
+	return filepath.Join(Dir(boardDir), queueDirName)
+}
+
 // queueDir returns the path of the directory of the pool's queue tickets.
 func (p *Pool) queueDir() string {
 	return filepath.Join(p.Dir, queueDirName)

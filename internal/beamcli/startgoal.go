@@ -345,6 +345,7 @@ step whose result stands is skipped, so run it again after a stop halfway.
 
 It refuses, each naming its way forward, what "lym beam create" refuses, and:
   - a dev build in a hub that is not its sandbox
+  - a hub whose folder was moved or copied by hand, naming the "lym hub move" call that mends it
   - a project whose goal the operator has not approved with "lym board approve-goal"
   - a project whose goal is reached
   - a project whose budget has reached a limit
@@ -366,6 +367,9 @@ Example:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runVerb(cmd, func(_ context.Context, acting string, prime *lymcwd.Location) (any, error) {
 				if err := sandboxhub.RefuseDevBuild(prime.HubPath); err != nil {
+					return nil, fmt.Errorf("%s: %w", startGoalVerb, err)
+				}
+				if err := orchcli.RefuseMovedHub(prime.HubPath); err != nil {
 					return nil, fmt.Errorf("%s: %w", startGoalVerb, err)
 				}
 				deps, err := hubStartGoalDeps(prime, acting)

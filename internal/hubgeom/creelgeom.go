@@ -27,11 +27,16 @@ func CreelGeometry(hubPath, tempRoot string) (creelengine.Geometry, error) {
 		Shortname:     shortname,
 		StateDir:      stateDir,
 		JournalDir:    filepath.Join(stateDir, "journal"),
-		LockPath:      filepath.Join(stateDir, "daemon.lock"),
+		LockPath:      CreelLockPath(hubPath),
 		SocketPath:    CreelSocketPath(tempRoot, shortname, hubPath),
 		DaemonLogPath: filepath.Join(stateDir, "daemon.log"),
 		FlagDir:       filepath.Join(stateDir, lymdirs.CreelFlagDirName),
 	}, nil
+}
+
+// CreelLockPath returns the path of the lock that the creel daemon of the hub at hubPath holds.
+func CreelLockPath(hubPath string) string {
+	return filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.CreelDirName, "daemon.lock")
 }
 
 // CreelSocketPath answers the creel socket of the hub at hubPath under shortname:

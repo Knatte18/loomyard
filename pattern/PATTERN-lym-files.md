@@ -78,6 +78,7 @@ Review holds this section.
   The worktree's teardown in `pairteardown` and reed's `Down` delete the anchor's directory,
   except the autorun approvals:
   an approval covers only files as the operator saw them, so a later task in the same anchor gains nothing.
+  A move of the hub deletes the launch scripts of each anchor's old path.
 - A confined session writes neither the release directory nor the pin directory;
   the pin is a receiving machine's whole trust root.
 - What lives there is a cache a fresh machine starts without, and an absent file reads as empty.

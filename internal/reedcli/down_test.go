@@ -109,7 +109,7 @@ func TestDownCmd_WaitsForTheWatchdogOnlyWhenItEndedTheServer(t *testing.T) {
 					t.Fatalf("mkdir scratch: %v", err)
 				}
 			}
-			lockPath := filepath.Join(scratch, watchdogLockFileName)
+			lockPath := filepath.Join(scratch, WatchdogLockFileName)
 
 			strands := &fakeStrandOps{down: tt.down, downErr: tt.downErr}
 			c := &reedCLI{

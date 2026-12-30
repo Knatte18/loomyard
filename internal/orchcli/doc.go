@@ -1,6 +1,9 @@
 // Package orchcli is the CLI for the hub orchestrator:
 // the long-lived session in the hub's prime worktree, or in any beam, that runs the task loop for the operator.
 // `BeamUp` and `BeamDown` bring that session up and take it down.
+// `RefuseMovedHub` refuses a hub whose git links name another folder.
+// The bring-up of a worktree and the restart of its orch ask it first.
+// The watcher's relaunch and the account move do not ask it.
 // Its verbs host it as an interactive agent in a reed strand and cycle its context before it fills:
 // `status`, `refresh`, `distill`, `withdraw`, `stop`, `rules` and the watcher behind them.
 // The orch's procedure lives in its role text, not in this package or the launch prompt.

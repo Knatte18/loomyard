@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/spf13/cobra"
@@ -58,6 +59,7 @@ Example:
 			out := cmd.OutOrStdout()
 			location, prime, err := resolveCall(ctx)
 			if err != nil {
+				err = movedHubCause(ctx, "lym adopt", err)
 				clihelp.SetExit(ctx, output.Err(out, err.Error()))
 				return nil
 			}
@@ -72,6 +74,10 @@ Example:
 				return nil
 			}
 			if err := sandboxhub.RefuseDevBuild(prime.HubPath); err != nil {
+				clihelp.SetExit(ctx, output.Err(out, fmt.Sprintf("lym adopt: %v", err)))
+				return nil
+			}
+			if err := orchcli.RefuseMovedHub(prime.HubPath); err != nil {
 				clihelp.SetExit(ctx, output.Err(out, fmt.Sprintf("lym adopt: %v", err)))
 				return nil
 			}
@@ -106,6 +112,20 @@ func resolveCall(ctx context.Context) (location, prime *lymcwd.Location, err err
 	}
 	prime, err = battencli.ResolveBattenPrime(location)
 	return location, prime, err
+}
+
+// movedHubCause returns why the worktree of the command did not resolve.
+// A hub moved or copied by hand that holds the working directory gives its refusal, headed by verb.
+// Every other call gets err back.
+func movedHubCause(ctx context.Context, verb string, err error) error {
+	cwd, cwdErr := lymcwd.CwdFrom(ctx)
+	if cwdErr != nil {
+		return err
+	}
+	if moved := orchcli.RefuseMovedHubAbove(cwd); moved != nil {
+		return fmt.Errorf("%s: %w", verb, moved)
+	}
+	return err
 }
 
 // adoptFields returns the fields of the adopt envelope for result.

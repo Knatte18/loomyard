@@ -100,12 +100,38 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 		}
 	}
 	unmarkedPair := taskHub.PairCodeWorktree("task1")
+	formerPath := func(hub *hubforge.Hub) string {
+		return filepath.Join(filepath.Dir(hub.Path), "gone", filepath.Base(hub.Path))
+	}
+	// movedByHand makes the git links of hub's Bolt checkout and of the given pairs name a folder that is gone.
+	movedByHand := func(hub *hubforge.Hub, pairs ...string) func(*testing.T) {
+		return func(t *testing.T) {
+			for _, checkout := range append([]string{hub.BoardDir()}, pairs...) {
+				link := filepath.Join(checkout, ".git")
+				standing, err := os.ReadFile(link)
+				if err != nil {
+					t.Fatalf("read %s: %v", link, err)
+				}
+				moved := strings.ReplaceAll(string(standing), filepath.ToSlash(hub.Path), filepath.ToSlash(formerPath(hub)))
+				if err := os.WriteFile(link, []byte(moved), 0o644); err != nil {
+					t.Fatalf("write %s: %v", link, err)
+				}
+				t.Cleanup(func() {
+					if err := os.WriteFile(link, standing, 0o644); err != nil {
+						t.Errorf("restore %s: %v", link, err)
+					}
+				})
+			}
+		}
+	}
 
 	// The start and stop rows come first: they assert a hub no verb has reconciled.
 	tests := []struct {
 		name string
 		// channel is the build channel the verb runs under; empty is the test binary's own.
 		channel string
+		// prepare, when set, runs before the verb and undoes its change when the row ends.
+		prepare func(t *testing.T)
 		cwd     string
 		args    []string
 		want    []string
@@ -184,6 +210,30 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 			check: startWroteNothing,
 		},
 		{
+			name:    "StartInAHubMovedByHandNamesTheMoveThatMendsIt",
+			prepare: movedByHand(h),
+			cwd:     h.PrimeWorktree(),
+			args:    []string{"start"},
+			want:    []string{"lym beam start: ", "`lym hub move " + formerPath(h) + " " + filepath.Dir(h.Path) + "`"},
+			check:   startWroteNothing,
+		},
+		{
+			name:    "StartFromAPairOfAHubMovedByHandNamesTheMoveThatMendsIt",
+			prepare: movedByHand(h, h.PairCodeWorktree("b")),
+			cwd:     h.PairCodeWorktree("b"),
+			args:    []string{"start"},
+			want:    []string{"lym beam start: ", "`lym hub move " + formerPath(h) + " " + filepath.Dir(h.Path) + "`"},
+			check:   startWroteNothing,
+		},
+		{
+			name:    "StartGoalInAHubMovedByHandNamesTheMoveThatMendsIt",
+			prepare: movedByHand(h),
+			cwd:     h.PrimeWorktree(),
+			args:    []string{"start-goal", "b"},
+			want:    []string{"lym beam start-goal: ", "`lym hub move " + formerPath(h) + " " + filepath.Dir(h.Path) + "`"},
+			check:   startWroteNothing,
+		},
+		{
 			name: "CreateFromABeamReachesTheVerbsOwnRefusal",
 			cwd:  h.PairCodeWorktree("b"),
 			args: []string{"create", "t"},
@@ -222,6 +272,14 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 			want:  []string{"lym beam start"},
 			check: dobbyWroteNothing(unmarkedPair),
 		},
+		{
+			name:    "DobbyInAHubMovedByHandNamesTheMoveThatMendsIt",
+			prepare: movedByHand(taskHub),
+			cwd:     taskHub.Path,
+			args:    []string{"dobby", taskHub.PrimeWorktree()},
+			want:    []string{"lym beam dobby: ", "`lym hub move " + formerPath(taskHub) + " " + filepath.Dir(taskHub.Path) + "`"},
+			check:   dobbyWroteNothing(taskHub.PrimeWorktree()),
+		},
 	}
 	for _, tt := range tests {
 		// The rows share their hubs, so they run in sequence.
@@ -230,6 +288,9 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 				channel := buildinfo.Channel
 				t.Cleanup(func() { buildinfo.Channel = channel })
 				buildinfo.Channel = tt.channel
+			}
+			if tt.prepare != nil {
+				tt.prepare(t)
 			}
 			var out bytes.Buffer
 			exit := clihelp.ExecuteIn(beamcli.Command(), tt.cwd, &out, tt.args)

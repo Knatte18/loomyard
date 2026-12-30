@@ -165,7 +165,7 @@ func testWatchdogDaemonLifecycle(t *testing.T) {
 	hubforge.AddPair(t, h, pairSlug)
 	prime := h.PrimeWorktree()
 	pair := h.PairCodeWorktree(pairSlug)
-	lockPath := filepath.Join(fabriclayout.HubScratchDir(h.Path), watchdogLockFileName)
+	lockPath := filepath.Join(fabriclayout.HubScratchDir(h.Path), WatchdogLockFileName)
 
 	primeEng := watchdogIntegrationEngine(t, prime)
 	tmuxPath := primeEng.TmuxPath()

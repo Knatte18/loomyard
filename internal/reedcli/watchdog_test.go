@@ -827,7 +827,7 @@ func TestWatchdogCmd_ExitsZeroBeforeOrInsteadOfLooping(t *testing.T) {
 			if err := os.MkdirAll(scratch, 0o755); err != nil {
 				t.Fatalf("mkdir scratch: %v", err)
 			}
-			lockPath := filepath.Join(scratch, watchdogLockFileName)
+			lockPath := filepath.Join(scratch, WatchdogLockFileName)
 			signalPath := filepath.Join(scratch, reedengine.DiscoverSignalFileName)
 			if tt.holdLock {
 				held, acquired, err := lock.TryAcquireWriteLock(lockPath)

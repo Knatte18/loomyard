@@ -66,7 +66,7 @@
 //
 //   - With another package as the engine: stencilcli (internal/stencilstore, and internal/shedrun
 //     for the stencils a run recorded at its start), peercli (lymnet/peerengine), viewcli (internal/hubview),
-//     reviewcli (internal/reviewtask) and sandboxcli (internal/sandboxhub).
+//     reviewcli (internal/reviewtask), sandboxcli (internal/sandboxhub) and hubcli (internal/hubmove).
 //   - With no engine package of its own, calling other packages:
 //     adoptcli, battencli, beamcli, claudecli, cleanupcli, gatecli, hardencli, helpcli, machinecli,
 //     quarrycli, shedcli and versioncli.

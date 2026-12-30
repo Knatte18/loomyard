@@ -146,6 +146,46 @@ func ReadGitFile(path string) (string, error) {
 	return "", fmt.Errorf("%w: %s: no gitdir line", ErrNotRepository, path)
 }
 
+// GitDirOutside returns the full path that dir's `.git` file names as its git dir, when that path lies outside root.
+// It is empty when dir has no `.git` file, and when the file names a git dir in root or names one by a relative path.
+// dir and root must be absolute, and a git dir in root counts as such under every spelling of either path.
+// Nothing needs to exist at the returned path.
+func GitDirOutside(dir, root string) (string, error) {
+	entry := filepath.Join(dir, ".git")
+	info, err := os.Stat(entry)
+	if errors.Is(err, os.ErrNotExist) || err == nil && info.IsDir() {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	named, err := ReadGitFile(entry)
+	if err != nil {
+		return "", err
+	}
+	gitDir := filepath.Clean(filepath.FromSlash(named))
+	if !filepath.IsAbs(gitDir) || liesIn(root, gitDir) {
+		return "", nil
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	if liesIn(realRoot, gitDir) {
+		return "", nil
+	}
+	if realGitDir, err := filepath.EvalSymlinks(gitDir); err == nil && liesIn(realRoot, realGitDir) {
+		return "", nil
+	}
+	return gitDir, nil
+}
+
+// liesIn reports whether path is root or lies below it, by their spelling alone.
+func liesIn(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && filepath.IsLocal(rel)
+}
+
 // readCommonDir returns the common dir of gitDir:
 // the directory its `commondir` file names, or gitDir itself when it has none.
 func readCommonDir(gitDir string) (string, error) {

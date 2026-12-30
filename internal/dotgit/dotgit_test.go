@@ -207,6 +207,50 @@ func TestRead(t *testing.T) {
 	}
 }
 
+func TestGitDirOutside_NamesOnlyAFullPathIntoAnotherFolder(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the temp dir: %v", err)
+	}
+	root, other := filepath.Join(base, "root"), filepath.Join(base, "other")
+	admin := filepath.Join("main", ".git", "worktrees", "task")
+	plainClone(t, filepath.Join(root, "main"))
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatalf("link %s: %v", alias, err)
+	}
+	mkdirs(t, filepath.Join(root, admin))
+	link := func(name, target string) string {
+		dir := filepath.Join(root, name)
+		filekit.Write(t, filepath.Join(dir, ".git"), "gitdir: "+target+"\n")
+		return dir
+	}
+
+	tests := []struct {
+		name string
+		dir  string
+		want string
+	}{
+		{"AFullPathInTheRoot", link("inside", filepath.Join(root, admin)), ""},
+		{"AFullPathInTheRootThroughALink", link("aliased", filepath.Join(alias, admin)), ""},
+		{"ARelativePath", link("relative", "../main/.git/worktrees/task"), ""},
+		{"AGitDirectory", filepath.Join(root, "main"), ""},
+		{"NoGitEntry", filepath.Join(root, "absent"), ""},
+		{"AFullPathIntoAGoneFolder", link("moved", filepath.Join(other, admin)), filepath.Join(other, admin)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got, err := GitDirOutside(tt.dir, root); err != nil || got != tt.want {
+				t.Errorf("GitDirOutside(%s, %s) = %q, %v; want %q", tt.dir, root, got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestFindRoot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -52,6 +52,15 @@ func BoltDir(hub string) string {
 	return filepath.Join(hub, BoltDirName)
 }
 
+// CommandPath returns path as one argument of a printed command:
+// in double quotes when it holds a space, else as it is.
+func CommandPath(path string) string {
+	if strings.Contains(path, " ") {
+		return `"` + path + `"`
+	}
+	return path
+}
+
 // BoardDir returns the absolute path to the board's own data inside hub:
 // board.json, its overview and design files, and its decision records.
 // Everything else the Bolt checkout holds lives under BoltDir.

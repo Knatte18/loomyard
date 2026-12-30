@@ -691,9 +691,9 @@ func hubIsLiveDir(hub string) bool {
 	return info.IsDir()
 }
 
-// watchdogLockFileName names the daemon's single-instance lock file.
-// It lies in the hub's scratch directory.
-const watchdogLockFileName = "reed-watchdog.lock"
+// WatchdogLockFileName names the watchdog's single-instance lock file, which it holds for its life.
+// The file lies in the hub's scratch directory.
+const WatchdogLockFileName = "reed-watchdog.lock"
 
 // watchdogDownWait is the longest a down waits for the watchdog to exit after the hub's server has ended.
 const watchdogDownWait = 10 * time.Second
@@ -702,7 +702,7 @@ const watchdogDownWait = 10 * time.Second
 // A hub with no scratch directory has no watchdog to wait for.
 // A wait that runs out is logged with the hub and the lock path, and never fails the caller.
 func awaitWatchdogExit(hub string) {
-	lockPath := filepath.Join(fabriclayout.HubScratchDir(hub), watchdogLockFileName)
+	lockPath := filepath.Join(fabriclayout.HubScratchDir(hub), WatchdogLockFileName)
 	held, acquired, err := lock.AcquireWriteLockWithin(lockPath, watchdogDownWait)
 	if err != nil {
 		logger.Debug("reed: down could not probe the watchdog lock, not waiting for the watchdog", "hub", hub, "lock", lockPath, "err", err)
@@ -772,7 +772,7 @@ Example:
 			}
 			setSinkDir(fabriclayout.HubLogsDir(hubPath))
 
-			lockPath := filepath.Join(fabriclayout.HubScratchDir(hubPath), watchdogLockFileName)
+			lockPath := filepath.Join(fabriclayout.HubScratchDir(hubPath), WatchdogLockFileName)
 			fl, acquired, err := lock.TryAcquireWriteLock(lockPath)
 			if err != nil {
 				// A non-nil error is a failure, not contention.

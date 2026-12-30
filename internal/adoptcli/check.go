@@ -495,6 +495,7 @@ say why none was filed.`,
 			}
 			location, err := lymcwd.Resolve(cwd)
 			if err != nil {
+				err = movedHubCause(ctx, "lym adopt check", err)
 				clihelp.SetExit(ctx, output.Err(out, err.Error()))
 				return nil
 			}
@@ -504,6 +505,10 @@ say why none was filed.`,
 				return nil
 			}
 			if err := sandboxhub.RefuseDevBuild(prime.HubPath); err != nil {
+				clihelp.SetExit(ctx, output.Err(out, fmt.Sprintf("lym adopt check: %v", err)))
+				return nil
+			}
+			if err := orchcli.RefuseMovedHub(prime.HubPath); err != nil {
 				clihelp.SetExit(ctx, output.Err(out, fmt.Sprintf("lym adopt check: %v", err)))
 				return nil
 			}

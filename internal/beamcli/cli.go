@@ -381,6 +381,7 @@ the orch.
 
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
 A dev build refuses every hub that is not its sandbox, before it writes anything.
+A hub whose folder was moved or copied by hand is refused, naming the "lym hub move" call that mends it.
 It prints the outcome per beam and exits non-zero when any beam failed to come up.
 
 Example:
@@ -413,9 +414,18 @@ Example:
 func start(cmd *cobra.Command, slug string, all, noPrimeClaim bool) (*startResult, error) {
 	location, err := actingLocation(cmd, "start")
 	if err != nil {
+		// A pair of a moved hub does not resolve, so the hub above it is what tells why.
+		if cwd, cwdErr := lymcwd.CwdFrom(cmd.Context()); cwdErr == nil {
+			if moved := orchcli.RefuseMovedHubAbove(cwd); moved != nil {
+				return nil, fmt.Errorf("lym beam start: %w", moved)
+			}
+		}
 		return nil, err
 	}
 	if err := sandboxhub.RefuseDevBuild(location.HubPath); err != nil {
+		return nil, fmt.Errorf("lym beam start: %w", err)
+	}
+	if err := orchcli.RefuseMovedHub(location.HubPath); err != nil {
 		return nil, fmt.Errorf("lym beam start: %w", err)
 	}
 	targets, err := startTargets(location, slug, all)
@@ -720,7 +730,13 @@ func placeDobby(root string) (*lymcwd.Location, *lymcwd.Location, dobbyengine.Ge
 	}
 	location, err := lymcwd.ResolveWorktree(absolute)
 	if err != nil {
+		if moved := orchcli.RefuseMovedHubAbove(absolute); moved != nil {
+			return nil, nil, dobbyengine.Geometry{}, fmt.Errorf("lym beam dobby: %w", moved)
+		}
 		return nil, nil, dobbyengine.Geometry{}, refuse("%s is not a worktree of a hub: %v", absolute, err)
+	}
+	if err := orchcli.RefuseMovedHub(location.HubPath); err != nil {
+		return location, nil, dobbyengine.Geometry{}, fmt.Errorf("lym beam dobby: %w", err)
 	}
 	if err := fabricengine.RequireDrivableWorktree(location); err != nil {
 		return location, nil, dobbyengine.Geometry{}, refuse("%s is not a worktree a dobby drives: %v", absolute, err)

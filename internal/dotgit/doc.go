@@ -3,6 +3,7 @@
 // and the worktrees `git worktree list --porcelain` reports.
 // It names the paths of a repository's git data whose content makes git run a program:
 // its config, worktree config and hooks.
+// It tells when a `.git` file names a git dir outside a given folder, as after a move of that folder.
 // It is the one `.git` parser and imports the standard library alone.
 //
 // It is a separate package because `lymcwd` uses it and cannot import `gitrepo`.

@@ -183,6 +183,32 @@ func TestOrchInBeam(t *testing.T) {
 		}
 	}
 
+	movedByHand := func(t *testing.T) {
+		link := filepath.Join(h.BoardDir(), ".git")
+		standing, err := os.ReadFile(link)
+		if err != nil {
+			t.Fatalf("read %s: %v", link, err)
+		}
+		former := filepath.Join(filepath.Dir(h.Path), "gone", filepath.Base(h.Path))
+		if err := os.WriteFile(link, bytes.ReplaceAll(standing, []byte(filepath.ToSlash(h.Path)), []byte(filepath.ToSlash(former))), 0o644); err != nil {
+			t.Fatalf("write %s: %v", link, err)
+		}
+		defer func() {
+			if err := os.WriteFile(link, standing, 0o644); err != nil {
+				t.Fatalf("restore %s: %v", link, err)
+			}
+		}()
+
+		_, err = BeamUp(h.Location, BeamUpOptions{Prepare: true})
+
+		if want := "`lym hub move " + former + " " + filepath.Dir(h.Path) + "`"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("BeamUp in a hub moved by hand = %v; want a refusal naming %s", err, want)
+		}
+		if _, err := os.Stat(primeOrchDir); err == nil {
+			t.Error(".lym/orch was created under the prime; the refusal must land first")
+		}
+	}
+
 	permissionMode := func(t *testing.T) {
 		hubforge.SeedBoltConfig(t, h, map[string]string{"orch": "permission_mode: prompt\n"})
 		// No orch verb reconciles the hub's config, so none writes the build stamp.
@@ -213,6 +239,7 @@ func TestOrchInBeam(t *testing.T) {
 		{"ABeamsWatcherChecksItsOwnDobby", dobbyWatched},
 		{"ATaskPairIsRefused", refused(h.PairCodeWorktree("orch-task"))},
 		{"ThePrimesRecordsSiblingIsRefused", refused(h.PrimeRecords())},
+		{"AHubMovedByHandIsRefusedNamingTheMove", movedByHand},
 		{"ANonBypassPermissionModeIsRefusedNamingTheFix", permissionMode},
 	}
 	for _, tt := range tests {

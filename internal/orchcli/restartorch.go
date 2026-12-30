@@ -20,6 +20,9 @@ func RestartOrch(location *lymcwd.Location) error {
 	if testing.Testing() {
 		return ErrBeamUpUnderTest
 	}
+	if err := RefuseMovedHub(location.HubPath); err != nil {
+		return fmt.Errorf("orch: %w", err)
+	}
 	c := &orchCLI{}
 	if err := wireCLI(c, location); err != nil {
 		return err
