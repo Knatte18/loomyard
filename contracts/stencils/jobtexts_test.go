@@ -87,6 +87,12 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"restore or compile anything under"},
 	},
 	{
+		job:     "keeping private repositories out of public text",
+		owner:   "heddle's shipped lym-private-names entry, which every agent's instruction file carries and no scan reads",
+		owns:    func(string) bool { return false },
+		phrases: []string{"name no private repository"},
+	},
+	{
 		job:     "what an audit writes and leaves alone",
 		owner:   "audit-fragment-outcome",
 		owns:    ownedBy("audit-fragment-outcome"),

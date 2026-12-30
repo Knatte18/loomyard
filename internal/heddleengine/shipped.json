@@ -52,8 +52,16 @@
       ]
     },
     {
+      "slug": "lym-private-names",
+      "text": "## Keep private repositories out of public text\n\n- In a public repository, name no private repository and quote nothing from one: not in a file, a branch name, a commit, a pull request, an issue, a run's records or the board. Describe what was seen in general words, such as \"another repository\".\n- `gh repo view <url> --json visibility --jq .visibility` prints `PUBLIC` for a public repository. `git remote get-url origin` prints the URL of the code's repository, and `git -C _lym remote get-url origin` that of the repository holding the records and the board: check the one your text goes to, and, when that one is public, each repository you would name or quote from.\n- When the command gives no answer, treat the repository you write in as public and one you would name or quote from as private.",
+      "order": 70,
+      "targets": [
+        "agents-file"
+      ]
+    },
+    {
       "slug": "lym-no-attribution",
-      "text": "{\"attribution\": {\"commit\": \"\", \"pr\": \"\"}}",
+      "text": "{\"attribution\": {\"commit\": \"\", \"pr\": \"\", \"sessionUrl\": false}}",
       "order": 100,
       "targets": [
         "claude-settings"

@@ -269,7 +269,7 @@ func TestShippedClaudeSettings(t *testing.T) {
 		t.Fatalf("Show(%s) = %v", claudeSettingsTarget, err)
 	}
 	requireJSON(t, "Show("+claudeSettingsTarget+")", shown, `{
-  "attribution": {"commit": "", "pr": ""},
+  "attribution": {"commit": "", "pr": "", "sessionUrl": false},
   "enabledPlugins": {"ly@loomyard": true, "scribe@scribe": true},
   "extraKnownMarketplaces": {"scribe": {"source": {"source": "github", "repo": "Knatte18/scribe"}}},
   "permissions": {"deny": ["Artifact", "Workflow", "ReportFindings", "ScheduleWakeup", "SendFeedback",
