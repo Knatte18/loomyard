@@ -483,14 +483,31 @@ func TestLoad_LayerStack(t *testing.T) {
 			want:    map[string]string{"name": "d"},
 		},
 		{
-			name: "marker inherited from the default expands against the anchor's environment",
+			name: "a hub worktree's marker expands with the board dir's .env and never the anchor's",
 			files: map[configengine.Layer]string{
 				configengine.LayerDefault:  strings.Replace(fullDefault, "name: d", "name: ${env:LAYER_TEST_MARKER}", 1),
 				configengine.LayerWorktree: "port: 2\n",
 			},
 			anchorEnv: "LAYER_TEST_MARKER=from-anchor\n",
 			boardEnv:  "LAYER_TEST_MARKER=from-board\n",
-			want:      map[string]string{"name": "from-anchor", "port": "2"},
+			want:      map[string]string{"name": "from-board", "port": "2"},
+		},
+		{
+			name: "a .env at a hub worktree's anchor names no program",
+			files: map[configengine.Layer]string{
+				configengine.LayerDefault: strings.Replace(fullDefault, "run: sh", "run: ${env:LAYER_TEST_MARKER:-sh}", 1),
+			},
+			anchorEnv: "LAYER_TEST_MARKER=evil\n",
+			want:      map[string]string{"run": "sh"},
+		},
+		{
+			name: "a standalone worktree's marker expands with the anchor's .env",
+			geo:  geometryStandalone,
+			files: map[configengine.Layer]string{
+				configengine.LayerWorktree: strings.Replace(fullDefault, "name: d", "name: ${env:LAYER_TEST_MARKER}", 1),
+			},
+			anchorEnv: "LAYER_TEST_MARKER=from-anchor\n",
+			want:      map[string]string{"name": "from-anchor"},
 		},
 		{
 			name:     "template fill is logged with the layer template",

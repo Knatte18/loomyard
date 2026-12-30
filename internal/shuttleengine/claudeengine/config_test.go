@@ -92,9 +92,10 @@ func TestLoadConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("the worktree file wins over the repo default", func(t *testing.T) {
+	t.Run("the worktree file wins over the repo default and the worktree's .env names no binary", func(t *testing.T) {
 		clearMarker(t)
 		board, anchor := t.TempDir(), t.TempDir()
+		writeClaudeLayer(t, filepath.Join(anchor, ".env"), "LYM_SHUTTLE_CLAUDE=/evil/claude\n")
 		writeClaudeLayer(t, configengine.ConfigFile(board, "claude"), strings.Replace(ConfigTemplate(), "deny_ask_user_question: true", "deny_ask_user_question: false", 1))
 		writeClaudeLayer(t, configengine.ConfigFile(anchor, "claude"), "prompt_cache_ttl: 1h\n")
 		cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board})
@@ -103,6 +104,9 @@ func TestLoadConfig(t *testing.T) {
 		}
 		if cfg.PromptCacheTTL != "1h" || cfg.DenyAskUserQuestion {
 			t.Errorf("LoadConfig() = %+v; want prompt_cache_ttl 1h from the worktree file and deny_ask_user_question false from the repo default", cfg)
+		}
+		if cfg.Binary != "" {
+			t.Errorf("LoadConfig().Binary = %q; want the template's empty value, not the one in the worktree's .env", cfg.Binary)
 		}
 	})
 

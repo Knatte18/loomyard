@@ -6,7 +6,9 @@ commit: 2d24b5fe8
 by: tent-files-lym-acts-on, darn writer on claude-sonnet-5-6
 status: open
 outcome: >-
-  open; the orphan sweep no longer removes folders no run made (run-dir-sweep-anywhere),
+  open; a config load no longer reads the `.env` of a hub's worktree,
+  while the per-task beam lookup, whose keys name no program, still does;
+  the orphan sweep no longer removes folders no run made (run-dir-sweep-anywhere),
   and the study's other proposed changes are left.
 ```
 

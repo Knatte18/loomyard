@@ -67,13 +67,22 @@
 // [Layers] is the one reader of layer files, and [StackLayers] the one place layers are merged.
 // [TopLevelValue] answers the one top-level key the highest present layer under the told dirs sets.
 // Told one anchor alone, it reads what that worktree's own files set and no layer below them.
-// The merged document is expanded through envsource's markers once.
+// The merged document's environment markers are expanded once, with the variables [Environment] returns.
 //
 // [Provenance] returns the resolved document of [Load], with strictness and refusals unchanged.
 //
 // [Settings] lists a module's keys as the layers below the local one leave them.
 // Each has its template's explanation, its value as its layer spells it, that layer and the shipped value.
 // A [Spec]'s `HubView` marks which of them the hub view writes, and [HubViewAccess] answers for one key.
+//
+// # The `.env` rule
+//
+// A marker takes its value from the process environment, else from one `.env` file, else from its own default.
+// That file is the one beside the base layer: `<Board>/.env` when `Board` is set, for every module, else `<Anchor>/.env`.
+// With `Board` set, the `.env` at a worktree's anchor, the prime's included, is therefore never read.
+// An agent can write that file, and a marker may stand in a key that names a program or a folder.
+// Reading it would get round what [ValidateWorktree] and the local rule refuse.
+// Outside a hub the worktree's tracked file may name programs itself, so its `.env` opens nothing more.
 //
 // # The local rule
 //

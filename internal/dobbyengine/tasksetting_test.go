@@ -792,7 +792,7 @@ func TestLookupAccount(t *testing.T) {
 	}
 }
 
-func TestLookupTaskSettings_ExpandsAnEnvMarkerAsLoadConfigDoes(t *testing.T) {
+func TestLookupTaskSettings_ExpandsAnEnvMarkerWithThePlacesEnvFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 

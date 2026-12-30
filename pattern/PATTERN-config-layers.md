@@ -25,8 +25,11 @@ so a dev build rewrites no hub but its sandboxes.
 - No cleanup, `lym-cleanup` included, deletes a local override file.
   The only removals are Seed-Child rewriting the pair's local layer to equal the task's run settings,
   and reconcile deleting a local file that its pruning of unknown keys, or a key move, left empty.
-- The git-ignored per-worktree `.env` stays an untracked route for marker-carrying denied keys;
-  the local layer must not widen it.
+- In a hub, a config load expands environment markers with the board dir's `.env` alone, never one in a worktree:
+  an agent writes its worktree, and a marker may stand in a key that names a program or a folder.
+  Code that expands a marker takes its variables from `configengine.Environment`.
+  The per-task beam lookup reads the `.env` beside each place's own tracked file, a worktree's included,
+  so no key of `beamsetting.TaskKeys` may name a program or a folder.
 
 ### Classifying a key
 
@@ -137,10 +140,7 @@ Beyond it:
 - Only `lym claude account set <letter>` run in a task worktree writes a pin, and `set auto` there clears it.
 - One place's own value is read through `hubgeom.OwnSettingDirs`, `hubgeom.BeamModes`
   or `dobbyengine.GateHostOverrides`.
-- The board files show the root's and each beam's value and its place through the same lookup,
-  none for a beam whose worktree is not on the rendering machine.
-  The account a running task runs on is no setting lookup:
-  only `hubgeom.ListedAccounts` reads it, from the task's worktree row there.
+- The account a running task runs on is no setting lookup: only `hubgeom.ListedAccounts` reads it.
 
 ## Sparse hub base
 
@@ -150,12 +150,10 @@ Writing a hub base file, from any package: only the units the hub tuned, never a
 
 Changing a hub config value's meaning: its module carries a `configreg.Reinterpretation`
 that rewrites the value to its old meaning or flags it with a way forward.
-Only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch.
+Only `hubreconcile`'s walk applies it, once per hub behind its board marker.
 Remove it once every hub holds that marker and, when it has a `CarryLocal`, every machine its `carried-<id>` one.
 Never use its ID again.
-A board with no config file has nothing to carry:
-`fabric clone` marks every reinterpretation there through `hubreconcile.MarkReinterpretationsOnFirstWrite`
-before its first config write, as do the walk and `fabric reconcile`.
+Before a new hub's first config write, call `hubreconcile.MarkReinterpretationsOnFirstWrite`.
 
 A hub that holds a whole per-name entry, such as a gate key's tiers, pins values it never chose.
 A reinterpretation may move such a value to the new default, reporting each move;

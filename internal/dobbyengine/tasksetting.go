@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/envsource"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -304,7 +303,8 @@ const templatePlace = "beam.yaml's template"
 // A board entry's place gives beam.window_placement from its entry's values alone.
 // beam.account answers the account of a session in the worktree at the chain's head,
 // and beam.task_account the account the tasks at the chain's head run under.
-// An environment marker in a file's winning value is expanded the way a load of beam.yaml expands it.
+// An environment marker in a file's winning value is expanded with the process environment over the place's .env file:
+// the board dir's for a place with a Board, and the one at the place's anchor for every other.
 // beam.autonomy answers "off" or "on", also where an older build wrote "halts" or "full".
 func LookupWithSource(chain TaskSettingChain, key string) (value string, source int, err error) {
 	value, source, _, err = lookupWithPlace(chain, key)
@@ -365,7 +365,6 @@ func (at TaskSettingPlace) ownDirs() configengine.Dirs {
 // fileTaskSetting returns the checked value the own files dirs names set for key, and the file's path.
 // set is false when neither its tracked file nor its local file sets the key.
 func fileTaskSetting(dirs configengine.Dirs, key string) (value, path string, set bool, err error) {
-	anchor := dirs.Anchor
 	raw, path, set, err := ownTaskSetting(dirs, key)
 	if err != nil {
 		return "", "", false, fmt.Errorf("look up %s: %w", keyName(key), err)
@@ -373,11 +372,11 @@ func fileTaskSetting(dirs configengine.Dirs, key string) (value, path string, se
 	if !set {
 		return "", "", false, nil
 	}
-	expanded, err := expandEnvMarkers(anchor, key, raw)
+	expanded, err := expandEnvMarkers(dirs, key, raw)
 	if err != nil {
 		return "", path, true, fmt.Errorf("expand %s in %s: %w", keyName(key), path, err)
 	}
-	value, err = checkTaskSetting(key, expanded, path, path == configengine.LocalFile(anchor, beamsetting.Module))
+	value, err = checkTaskSetting(key, expanded, path, path == configengine.LocalFile(dirs.Anchor, beamsetting.Module))
 	return value, path, true, err
 }
 
@@ -404,14 +403,14 @@ func IsAccountBeamAbsent(err error) (beam string, absent bool) {
 	return "", false
 }
 
-// expandEnvMarkers expands the environment markers of a text value, with the environment of the worktree at anchor.
+// expandEnvMarkers expands the environment markers of a text value, with the environment of a config under dirs.
 // A value that is no text, or holds no marker, comes back as it is.
-func expandEnvMarkers(anchor, key string, value any) (any, error) {
+func expandEnvMarkers(dirs configengine.Dirs, key string, value any) (any, error) {
 	text, isText := value.(string)
 	if !isText || !strings.Contains(text, "${") {
 		return value, nil
 	}
-	env, err := envsource.Build(anchor)
+	env, err := configengine.Environment(dirs)
 	if err != nil {
 		return nil, fmt.Errorf("build environment: %w", err)
 	}

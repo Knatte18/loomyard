@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/envsource"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -167,7 +166,7 @@ func expandSettings(dirs Dirs, spec Spec, settings []Setting, held heldUnits, sh
 		}
 		if env == nil {
 			var err error
-			if env, err = envsource.Build(expansionDir(dirs, spec)); err != nil {
+			if env, err = Environment(dirs); err != nil {
 				return fmt.Errorf("%s config: build environment: %w", spec.Name, err)
 			}
 		}

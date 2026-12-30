@@ -27,7 +27,8 @@ Its agents are trusted to mean well and expected to make mistakes.
   without a file with a secret's name and with no link that leads out of them:
   `internal/gatecli/farmdata.go`, `lymnet/farmcaller/datadirs.go`.
 - A program named in a worktree's tracked config does not start:
-  lym refuses such keys there (`ValidateWorktree` in `internal/configengine`)
+  lym refuses such keys there (`ValidateWorktree` in `internal/configengine`),
+  reads no `.env` file of a hub's worktree when it loads config (`Environment` in the same package),
   and overrides most of git's own (Repository config in `internal/gitexec/doc.go`, with its bounds).
 - Every agent session is refused a `--set` or `--unset` of `board.intake_trusted_logins`
   and any write of the `action` and `tent` modules.

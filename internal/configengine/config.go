@@ -223,10 +223,7 @@ func LoadOrTemplate(dirs Dirs, spec Spec) ([]byte, error) {
 // The merged document is expanded once.
 // lym config reconcile stays the only writer of config files.
 func load(dirs Dirs, spec Spec, fallbackOnAbsent bool) ([]byte, error) {
-	baseDir := dirs.Board
-	if baseDir == "" {
-		baseDir = dirs.Anchor
-	}
+	baseDir := dirs.baseDir()
 	if baseDir == "" {
 		return nil, fmt.Errorf("%s config: neither an anchor nor a board dir was told", spec.Name)
 	}
@@ -316,7 +313,7 @@ func load(dirs Dirs, spec Spec, fallbackOnAbsent bool) ([]byte, error) {
 		return nil, MarkInvalid(fmt.Errorf("config file %s: missing keys: %s", label, strings.Join(missing, ", ")))
 	}
 
-	env, err := envsource.Build(expansionDir(dirs, spec))
+	env, err := Environment(dirs)
 	if err != nil {
 		return nil, fmt.Errorf("config file %s: build environment: %w", label, err)
 	}
@@ -457,16 +454,19 @@ func WarnSkippedEntries(dirs Dirs, spec Spec, key string, entries []string) erro
 	return nil
 }
 
-// expansionDir returns the directory whose .env and process environment expand the merged document:
-// the board dir for a hub-wide module, else the anchor, else whichever is told.
-func expansionDir(dirs Dirs, spec Spec) string {
-	if spec.HubWide && dirs.Board != "" {
+// baseDir returns the directory whose _lym holds the base layer: the board dir when it is told, else the anchor.
+func (dirs Dirs) baseDir() string {
+	if dirs.Board != "" {
 		return dirs.Board
 	}
-	if dirs.Anchor != "" {
-		return dirs.Anchor
-	}
-	return dirs.Board
+	return dirs.Anchor
+}
+
+// Environment returns the variables that expand the environment markers of a config under dirs.
+// They are the process environment over the .env file of the directory that holds the base layer.
+// With a board dir told, a .env file at the anchor is never read, since an agent working there could write it.
+func Environment(dirs Dirs) (map[string]string, error) {
+	return envsource.Build(dirs.baseDir())
 }
 
 // missingBaseError names the absent base-layer file and the way forward for its kind.
@@ -492,7 +492,7 @@ func missingBaseError(dirs Dirs, spec Spec) error {
 func fallbackToTemplate(dirs Dirs, spec Spec, reason string) ([]byte, error) {
 	logger.Info("configengine: degrading to embedded template", "module", spec.Name, "reason", reason)
 
-	env, err := envsource.Build(expansionDir(dirs, spec))
+	env, err := Environment(dirs)
 	if err != nil {
 		return nil, fmt.Errorf("%s config template: %w", spec.Name, err)
 	}

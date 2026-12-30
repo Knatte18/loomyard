@@ -222,7 +222,8 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 - [lym-in-tent-trial](lym-in-tent-trial.md) — a trial of lym inside a tent of tenter v1.1.0 on the sandbox hub `sand`: mail, commands, hooks, git, processes, links and start time.
   Outcome: open; nothing has yet acted on the study.
 - [tent-files-lym-acts-on](tent-files-lym-acts-on.md) — the files an agent writes that lym acts on outside a tent, which tenter's policy lines close, and a proposed policy.
-  Outcome: open; the orphan sweep no longer removes folders no run made (`run-dir-sweep-anywhere`), and the other proposed changes are left.
+  Outcome: open; a config load no longer reads the `.env` of a hub's worktree, while the per-task beam lookup, whose keys name no program, still does;
+  the orphan sweep no longer removes folders no run made (`run-dir-sweep-anywhere`), and the other proposed changes are left.
 - [sandboxing-options-2026-10-30](platform/sandboxing-options-2026-10-30.md) — sandboxing options for a closed area for lym.
   Outcome: declined; no `bwrap` area was built, and the closed area later built on Landlock was removed from lym (`remove-closed-area`).
 - [landlock-cost-2026-12](platform/landlock-cost-2026-12.md) — what the closed area's Landlock ruleset and seccomp filter cost per process start, file operation and git step on Neve.

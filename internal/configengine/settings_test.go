@@ -3,6 +3,7 @@
 package configengine_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -34,6 +35,8 @@ func TestSettings_NameTheValueItsLayerAndTheShippedOne(t *testing.T) {
 	writeLayerFile(t, configengine.ConfigFile(dirs.Board, layerModule), "name: hub\nlist: ['a', b]\nnames:\n  mine: x\ngone: 1\n")
 	writeLayerFile(t, configengine.MachineFile(dirs.Board, layerModule), "slots: 4\n")
 	writeLayerFile(t, configengine.LocalFile(dirs.Anchor, layerModule), "name: own\n")
+	// The anchor's .env is never read in a hub, so area.deep keeps the marker's default.
+	writeLayerFile(t, filepath.Join(dirs.Anchor, ".env"), "LYM_SETTINGS_TEST_ABSENT=high\n")
 
 	got, err := configengine.Settings(dirs, spec)
 	if err != nil {
