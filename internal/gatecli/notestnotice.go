@@ -11,8 +11,9 @@ import (
 // fails means the pass does not stand, since the invocation's project was never built.
 // dir is the invocation's absolute run directory, root the worktree and discovered the invocation's reported test count.
 // noSummary says that the invocation printed no test summary its counter can read.
-func judgeEmptyPass(run tierRun, inv invocation, dir, root string, discovered int, noSummary bool) (line string, fails bool) {
-	if line := unrestoredProjectLine(run, inv, dir, root, discovered); line != "" {
+// isAbsent reports whether the machine the invocation ran on lacks the file at a path of the worktree.
+func judgeEmptyPass(run tierRun, inv invocation, dir, root string, discovered int, noSummary bool, isAbsent func(path string) bool) (line string, fails bool) {
+	if line := unrestoredProjectLine(run, inv, dir, root, discovered, isAbsent); line != "" {
 		return line, true
 	}
 	return emptyPassNotice(run, inv, dir, discovered, noSummary), false

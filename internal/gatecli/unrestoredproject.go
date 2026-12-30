@@ -23,27 +23,44 @@ const neverBuiltClause = "but the project was never built"
 // restoreMovingSettings are the MSBuild properties that move a project's restore output, in lower case.
 var restoreMovingSettings = []string{"useartifactsoutput", "artifactspath", "baseintermediateoutputpath", "msbuildprojectextensionspath"}
 
+// targetProject returns the absolute path of the project file that is inv's one target.
+// It returns "" for any other targets, for a file that does not exist and for a tier that names no empty invocation.
+// dir is the invocation's absolute run directory.
+func targetProject(run tierRun, inv invocation, dir string) string {
+	if !run.tier.NamesEmptyInvocation() || len(inv.targets) != 1 {
+		return ""
+	}
+	project := resolveRunDir(dir, filepath.FromSlash(inv.targets[0]))
+	if !slices.Contains(projectFileExtensions, strings.ToLower(filepath.Ext(project))) || isAbsentHere(project) {
+		return ""
+	}
+	return project
+}
+
+// restoredMarkerOf returns the path of the file a restore leaves for the project file at project.
+func restoredMarkerOf(project string) string {
+	return filepath.Join(filepath.Dir(project), restoredMarker)
+}
+
+// isAbsentHere reports whether this machine holds nothing at path.
+func isAbsentHere(path string) bool {
+	_, err := os.Stat(path)
+	return os.IsNotExist(err)
+}
+
 // unrestoredProjectLine returns the line of a passing invocation that ran no test since its project was never restored.
 // It returns "" for any other invocation.
 // dir is the invocation's absolute run directory, root the worktree and discovered the invocation's reported test count.
+// isAbsent reports whether the machine the invocation ran on lacks the file at a path of the worktree.
 // `dotnet test --no-build` of a project without restore output exits 0 in silence.
 // A project missing from the solution has none when the build step builds that solution.
 // A project whose restore output may be moved is never named.
-func unrestoredProjectLine(run tierRun, inv invocation, dir, root string, discovered int) string {
-	if !run.tier.NamesEmptyInvocation() || discovered > 0 || len(inv.targets) != 1 {
+func unrestoredProjectLine(run tierRun, inv invocation, dir, root string, discovered int, isAbsent func(path string) bool) string {
+	project := targetProject(run, inv, dir)
+	if project == "" || discovered > 0 || !isAbsent(restoredMarkerOf(project)) {
 		return ""
 	}
 	target := inv.targets[0]
-	project := resolveRunDir(dir, filepath.FromSlash(target))
-	if !slices.Contains(projectFileExtensions, strings.ToLower(filepath.Ext(project))) {
-		return ""
-	}
-	if _, err := os.Stat(project); err != nil {
-		return ""
-	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(project), restoredMarker)); !os.IsNotExist(err) {
-		return ""
-	}
 	words := slices.Concat(strings.Fields(run.tier.Command), run.args, slices.Collect(maps.Keys(run.tier.Env)))
 	if movesRestoreOutput(project, root, words) {
 		return ""

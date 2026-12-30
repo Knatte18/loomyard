@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -94,6 +95,8 @@ type endedLease struct {
 	result  farmwire.RunResult
 	// written are the chunks of written files the run sends.
 	written []farmwire.WrittenChunk
+	// lacks is the one file the farm's tree lacks, which the result says of a request that asks about it.
+	lacks string
 	// end replaces how the run ends, under the run's own context; nil ends it with result and no error.
 	end func(ctx context.Context) (result farmwire.RunResult, finished bool, err error)
 }
@@ -104,7 +107,7 @@ func (l endedLease) Answer() farmwire.LeaseAnswer {
 }
 
 // Run writes the lease's output to output and returns its result, with true, or ends as the lease's end does.
-func (l endedLease) Run(ctx context.Context, _ farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
+func (l endedLease) Run(ctx context.Context, request farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
 	if err := tree(io.Discard); err != nil {
 		return farmwire.RunResult{}, false, err
 	}
@@ -122,6 +125,7 @@ func (l endedLease) Run(ctx context.Context, _ farmwire.RunRequest, tree func(io
 	if l.end != nil {
 		return l.end(ctx)
 	}
+	l.result.AskedFileMissing = l.lacks != "" && request.AskedFile == l.lacks
 	return l.result, true, nil
 }
 
@@ -165,6 +169,8 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		unit time.Duration
 		// counter, when set, replaces the tier's counter.
 		counter string
+		// project, when set, is a project file of the worktree and replaces the run's target.
+		project string
 		// quiet, when set, holds the run after its output until a quiet line ends in it, and then ends it timed out.
 		// A printed line and a cause of the result must both end in it.
 		quiet string
@@ -195,6 +201,20 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				const want = "gate test: tier6 ran no test of ./pkg: dotnet test exited 0 and reported no test"
 				if got.record.ExitCode != 0 || !strings.Contains(stderr, want) || !strings.Contains(string(got.log), want) {
 					t.Errorf("exit %d, stderr %q, log %q; want exit 0 and both to hold %q", got.record.ExitCode, stderr, got.log, want)
+				}
+			},
+		},
+		{
+			name:    "a passing vstest run whose project was never built on the farm fails",
+			lease:   endedLease{result: farmwire.RunResult{Started: true, AllRan: true}, lacks: "new/obj/project.assets.json"},
+			counter: counterVSTest,
+			project: "new/new.csproj",
+			check: func(t *testing.T, got tierResult, stderr string) {
+				const want = "gate test: tier6 ran no test of new/new.csproj: dotnet test exited 0, but the project was never built"
+				isCause := slices.ContainsFunc(got.causes, func(cause string) bool { return strings.HasPrefix(cause, want) })
+				if got.record.ExitCode != 1 || got.noVerdict != "" || !isCause || !strings.Contains(stderr, want) || !strings.Contains(string(got.log), want) {
+					t.Errorf("exit %d, noVerdict %q, causes %q, stderr %q, log %q; want exit 1, a verdict and the others to hold %q",
+						got.record.ExitCode, got.noVerdict, got.causes, stderr, got.log, want)
 				}
 			},
 		},
@@ -464,6 +484,12 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				run.tier.Command, run.tier.Counter, run.tier.Results = "true; : {targets} {args}", counterPytest, resultsJUnit
 			}
 			run.tier.Counter = cmp.Or(tt.counter, run.tier.Counter)
+			if tt.project != "" {
+				// A farm call may have restored the project on this machine, while the farm's tree lacks the restore output.
+				restored := filepath.ToSlash(filepath.Join(filepath.Dir(tt.project), "obj", "project.assets.json"))
+				plankit.WriteTree(t, root, map[string]string{tt.project: "<Project />", restored: "{}"})
+				run.invocations[0].targets = []string{tt.project}
+			}
 			unit := cmp.Or(tt.unit, time.Minute)
 			request := testRequest{
 				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},

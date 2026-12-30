@@ -766,7 +766,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 			if stepRefusal == "" && stepExit == 0 && ctx.Err() == nil && !stepStops.Stopped() {
 				discovered := counter.Counts().discovered - discoveredBefore
 				noSummary := discovered == 0 && counter.result().noSummary
-				line, fails := judgeEmptyPass(run, invocation, dir, request.root, discovered, noSummary)
+				line, fails := judgeEmptyPass(run, invocation, dir, request.root, discovered, noSummary, isAbsentHere)
 				if line != "" {
 					notice(line)
 				}

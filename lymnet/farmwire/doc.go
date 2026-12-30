@@ -96,6 +96,7 @@
 // and its RunResult reports the reuse.
 // A RunResult names a bounded number of the crash reports the run's crashed runtimes wrote.
 // The run's output carries what the farm could read of them.
+// A RunRequest may ask about one file of the tree, and the RunResult says when the tree lacks it after the commands.
 // The messages travel as JSON,
 // and a listener's unix socket wraps them in a SocketMessage.
 // A change to their shape bumps ProtocolVersion, except a field an end may leave out or drop unread.

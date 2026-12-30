@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -120,7 +121,7 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 // so neither a sent entry nor the tier's env undoes any of these.
 // Each language's dependencies are readied before the first command, and their settings are among these.
 // A prebuild, which builds lym, runs only for a language that prebuilds.
-// The result names the crash reports and the extra toolchains.
+// The result names the crash reports and the extra toolchains, and says whether the tree lacks the file asked about.
 // A request that names a build key copies the tree into the run directory once its first command, the build, passed.
 func runRequest(ctx context.Context, opts RunnerOptions, request runnerRequest) (farmwire.RunResult, error) {
 	lang, binary, refusal := findToolchain(opts.ToolchainParent, request.Toolchain)
@@ -265,7 +266,25 @@ func runRequest(ctx context.Context, opts RunnerOptions, request runnerRequest) 
 	}
 	result.CrashReports = copyCrashReportsToOutput(opts.Output, temp, patterns)
 	result.ExtraToolchains = request.ExtraToolchains
+	result.AskedFileMissing = request.AskedFile != "" && lacksFile(tree, request.AskedFile)
 	return result, nil
+}
+
+// lacksFile reports whether nothing stands at the slash path name below tree.
+// It is false for a name that leads out of tree and for one that cannot be looked for.
+func lacksFile(tree, name string) bool {
+	root, err := os.OpenRoot(tree)
+	if err != nil {
+		netlog.Warn("farmserve: could not open a run's tree to look for a file", "tree", tree, "err", err)
+		return false
+	}
+	defer root.Close()
+	_, err = root.Stat(filepath.FromSlash(name))
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !missing {
+		netlog.Warn("farmserve: could not look for a file of a run's tree", "file", name, "err", err)
+	}
+	return missing
 }
 
 // maxCrashReportBytes bounds the bytes of one crash report that the runner copies into a run's output.

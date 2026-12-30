@@ -258,6 +258,9 @@ type RunRequest struct {
 	// KeepGoing asks the farm to run the later commands after one that failed, bar a failed build of BuildKey.
 	// A farm of an earlier build stops at the first that failed.
 	KeepGoing bool `json:"keep_going,omitempty"`
+	// AskedFile is the slash path below the tree of a file the caller asks about, empty for none.
+	// The result says whether the tree lacks it once the commands ended.
+	AskedFile string `json:"asked_file,omitempty"`
 }
 
 // AsksForJUnitFile reports whether the request names the JUnit results format.
@@ -348,6 +351,9 @@ type RunResult struct {
 	// AllRan reports that every command ran to its own end, passing or failing.
 	// It is false from a farm of an earlier build, which does not tell.
 	AllRan bool `json:"all_ran,omitempty"`
+	// AskedFileMissing reports that the tree lacked the request's AskedFile once the commands ended.
+	// It is false when the farm could not tell, and from a farm of an earlier build, which does not look.
+	AskedFileMissing bool `json:"asked_file_missing,omitempty"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

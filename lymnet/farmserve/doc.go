@@ -579,6 +579,8 @@
 // A run whose tree cannot be cleared ends with no result.
 // A key that is no single name, or one beside no command, is dropped, and the run neither reuses nor keeps a build.
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
+// A request may ask about one file of the tree, and the result says when the tree lacks it after the commands.
+// The runner looks for it below the tree alone, and a file it cannot look for is not said to be missing.
 // A run whose request names the JUnit results format sends back its JUnit file of at most 32 MiB.
 // The file travels in results chunks ahead of the run's end frame.
 // The file is junit.xml in the run's temporary directory, outside its tree,

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -148,6 +149,7 @@ type farmBuildStep struct {
 // or, for a runner that reads the file's path from a config file alone,
 // name that config file as `"$LYM_RESULTS_CONFIG_FILE"`, and the request carries it for the farm to write.
 // The farm's shell expands either variable, and the build's line names neither.
+// A run of one .NET project asks whether the farm's tree lacks the file a restore of that project leaves.
 func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, build farmBuildStep, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
 	commandEnv := tierCommandEnv(run, env, request)
 	sentEnv := farmEnv(commandEnv, gateSetEnvNames(request.hubEnv.Entries(), renderTierEnv(run.tier)), request.sessionEnv, request.root, treeDir)
@@ -211,6 +213,12 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 			sent = append(sent, farmwire.TierCommand{Line: farmCommandLine(run.farm, command), Dir: farmDir})
 		}
 	}
+	askedFile := ""
+	if len(run.invocations) == 1 {
+		if project := targetProject(run, run.invocations[0], resolveRunDir(request.root, run.invocations[0].dir)); project != "" {
+			askedFile, _ = pathOnFarm(request.root, "", restoredMarkerOf(project))
+		}
+	}
 	return farmwire.RunRequest{
 		Tier:             tierName(run.number),
 		Commands:         sent,
@@ -232,6 +240,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		ResultsConfig:    resultsConfig,
 		MeasuresLoad:     run.measuresLoad,
 		KeepGoing:        goesOnPastFailure(run),
+		AskedFile:        askedFile,
 	}, commands, ""
 }
 
@@ -405,6 +414,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // A tier with `results: junit` has no verdict either when the farm sent no whole JUnit XML file,
 // and a file over the farm's size cap is not whole.
 // With a whole file, the run's exit code is the one judged from that file and the farm's exit code.
+// A run that passed without a test fails when the farm says its .NET project was never restored there.
 // The files the run's commands wrote in the farm's tree are copied into the worktree, as a run here leaves them.
 // A line names those the farm dropped.
 // Another names the files kept home, which the run's tests do not find on the farm.
@@ -671,11 +681,18 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			})
 		}
 		// The counts of several invocations cannot be told apart, since the farm sends their output as one.
+		var causes []string
 		if exit == 0 && !result.TimedOut && !stops.Stopped() && len(run.invocations) == 1 {
 			dir := resolveRunDir(request.root, run.invocations[0].dir)
-			if line := emptyPassNotice(run, run.invocations[0], dir, counter.Counts().discovered, counter.result().noSummary); line != "" {
+			line, fails := judgeEmptyPass(run, run.invocations[0], dir, request.root, counter.Counts().discovered, counter.result().noSummary,
+				func(string) bool { return result.AskedFileMissing })
+			if line != "" {
 				logBuffer.WriteString(line + "\n")
 				printLine(request.stderr, line)
+			}
+			if fails {
+				exit = gatecore.FailedExit
+				causes = append(causes, line)
 			}
 		}
 		var left []invocation
@@ -685,7 +702,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			left = run.invocations[min(1, len(run.invocations)):]
 		}
 		farm = finishTierRun(run, request, counter, tierEnd{
-			started: granted, exit: exit, commands: commands, stops: stops,
+			started: granted, exit: exit, commands: commands, stops: stops, causes: causes,
 			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote, lastQuiet: lastQuiet, left: left,
 		}, &logBuffer)
 		if line := result.StrayFiles; line != "" {

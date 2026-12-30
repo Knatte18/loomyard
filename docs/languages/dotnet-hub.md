@@ -173,8 +173,9 @@ languages:
   A project that a listed one references counts as built.
   This needs a build command made of `dotnet` calls, such as `dotnet restore && dotnet build Models.sln`:
   a script, a `dotnet run`, a shell variable or a quoted path with a space does not tell what is built.
-- After any other build, the gate fails a run without a test when the project's directory holds no `obj/project.assets.json`.
-  On the farm the run passes, and a line says that it ran no test.
+- After any other build, the gate fails a run without a test
+  when the project's directory holds no `obj/project.assets.json` on the machine that ran it.
+  On a farm machine whose `lym` is too old to report that, the run passes, and a line says that it ran no test.
   It does not judge a project whose `obj` directory may be moved, such as with `UseArtifactsOutput` or `--artifacts-path`.
 - A scope that selects no test class still runs the build, so a compile break fails the gate.
   A narrowed run names on stderr each changed file for which it runs no test, and the call that runs the tier whole.

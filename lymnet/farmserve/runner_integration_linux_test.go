@@ -179,6 +179,19 @@ func TestRunnerMode(t *testing.T) {
 	t.Parallel()
 	bin := farmstart.Install(t)
 
+	for line, wantMissing := range map[string]bool{"mkdir obj && echo made >obj/made.json": false, "true": true} {
+		runDir := newRunDirectory(t, t.TempDir(), "ab12")
+		request := runRequestOf(runDir, line)
+		request.AskedFile = "obj/made.json"
+
+		output, result := completedRun(t, bin, runDir, request)
+
+		if result.ExitCode != 0 || result.AskedFileMissing != wantMissing {
+			t.Errorf("run of %q = exit %d, asked file missing %t, output %q; want exit 0 and %t",
+				line, result.ExitCode, result.AskedFileMissing, output, wantMissing)
+		}
+	}
+
 	t.Run("ACommandGetsTheRunsEnvironmentOverTheSentOne", func(t *testing.T) {
 		t.Parallel()
 		ramRoot := t.TempDir()
