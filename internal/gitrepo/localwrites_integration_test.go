@@ -271,6 +271,63 @@ func resetKeepingChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 	requireHead(t, "the refused ResetKeep", repo, later)
 	requireFile(t, dir, "a.txt", "in the way\n")
 	gitkit.Git(t, dir, "reset", "--hard", later)
+	restoreHeadFiles(t, dir, repo)
+}
+
+// restoreHeadFiles writes files back over an unstaged change, a staged one, a deletion and a changed link and mode.
+// A call that names one path it may not write changes no file.
+func restoreHeadFiles(t *testing.T, dir string, repo *gitrepo.Repo) {
+	path := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	filekit.WriteIn(t, dir, "tools/run.sh", "run\n")
+	must(os.Chmod(path("tools/run.sh"), 0o755))
+	filekit.WriteIn(t, dir, "real/kept.txt", "kept\n")
+	must(os.Symlink("a.txt", path("link")))
+	commitAll(t, dir, "files to put back")
+
+	filekit.WriteIn(t, dir, "a.txt", "staged\n")
+	gitkit.Git(t, dir, "add", "a.txt")
+	filekit.WriteIn(t, dir, "a.txt", "unstaged\n")
+	must(os.RemoveAll(path("tools")))
+	must(os.Remove(path("link")))
+	must(os.Symlink("shared.txt", path("link")))
+	filekit.WriteIn(t, dir, "new.txt", "new\n")
+	must(os.Rename(path("real"), path("moved")))
+	must(os.Symlink("moved", path("real")))
+	filekit.WriteIn(t, dir, "moved/kept.txt", "elsewhere\n")
+
+	for name, want := range map[string]gitrepo.HeadFileObstacle{
+		"new.txt": gitrepo.HeadFileAbsent, "tools": gitrepo.HeadFileDirectory, "real/kept.txt": gitrepo.HeadFileBehindLink,
+	} {
+		var refused *gitrepo.HeadFileError
+		if err := repo.RestoreHeadFiles([]string{"a.txt", name}); !errors.As(err, &refused) || refused.Path != name || refused.Obstacle != want {
+			t.Errorf("RestoreHeadFiles(a.txt, %s) error = %v; want %s refused as %s", name, err, name, want)
+		}
+	}
+	requireFile(t, dir, "a.txt", "unstaged\n")
+	requireFile(t, dir, "moved/kept.txt", "elsewhere\n")
+
+	if err := repo.RestoreHeadFiles([]string{"a.txt", "tools/run.sh", "link"}); err != nil {
+		t.Fatalf("RestoreHeadFiles() error = %v; want nil", err)
+	}
+	requireFile(t, dir, "a.txt", "later\n")
+	requireFile(t, dir, "tools/run.sh", "run\n")
+	if target, err := os.Readlink(path("link")); err != nil || target != "a.txt" {
+		t.Errorf("link = %q, %v; want a link to a.txt", target, err)
+	}
+	requireStaged(t, "RestoreHeadFiles", dir, "a.txt")
+	gitkit.Git(t, dir, "add", "--", "a.txt")
+	requireStaged(t, "staging the file put back", dir)
+	if changed := gitkit.Git(t, dir, "status", "--porcelain", "--", "a.txt", "tools", "link"); changed != "" {
+		t.Errorf("status of the files put back = %q; want them as committed, mode included", changed)
+	}
+	gitkit.Git(t, dir, "reset", "--hard", "HEAD~1")
+	gitkit.Git(t, dir, "clean", "-fdq")
 }
 
 // rewriteHistory writes two commits again as a chain, then expires the reflog entries that main no longer reaches.

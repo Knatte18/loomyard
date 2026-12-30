@@ -33,6 +33,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"ResetHard",
 	"ResetKeep",
 	"UnstagePaths",
+	"readHeadFile",
 	"pushRequests",
 	"resolvePushDestination",
 	"moveTrackingRef",

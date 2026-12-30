@@ -393,6 +393,12 @@ const SetAsideVerb = "set-aside"
 // SetAsideHint tells a session how to clear a file it may not delete.
 const SetAsideHint = "When rm is refused for a file's name, `lym loom " + SetAsideVerb + "` lists the file with an id and moves it away by that id."
 
+// UndoVerb is the name of the `lym loom` verb that puts tracked files back as the last commit holds them.
+const UndoVerb = "undo"
+
+// UndoHint tells a session how to throw away its uncommitted changes of a tracked file.
+const UndoHint = "`lym loom " + UndoVerb + " <file>` and then `git add -- <file>` put a changed or deleted tracked file back as the last commit holds it."
+
 // NamePaths returns paths as one comma-separated text.
 // A path holding a blank, a quote or a character that does not print stands in Go quotes, so the reader can see it.
 func NamePaths(paths []string) string {

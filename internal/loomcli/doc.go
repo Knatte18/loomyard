@@ -244,6 +244,14 @@
 // With ids it moves those paths under `.scratch/set-aside/`, so nothing is lost by a wrong pick.
 // The record cannot tell an agent's file from one the operator added while the run went on, so the caller picks.
 //
+// # Undoing a file's changes
+//
+// `lym loom undo` puts tracked files of the caller's own worktree back as HEAD holds them, deleted ones included.
+// The uncommitted changes of those files are lost, and nothing else changes.
+// The index stays as it is, so a change staged earlier is still committed until the caller stages the file again.
+// It refuses a path outside the worktree and one that is no file of HEAD, and then writes nothing.
+// It arms no run, reads no config and runs no git command that writes, so it works where `.git` is read-only.
+//
 // # Description rules
 //
 // `lym loom description-rules` prints the hub's copy of the final-summary spec.

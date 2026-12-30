@@ -148,6 +148,10 @@
 // ResetKeep suits a checkout holding uncommitted work.
 // It changes nothing and returns git's refusal when an uncommitted change sits in a path the move would rewrite.
 //
+// RestoreHeadFiles writes named files back as HEAD holds them, and discards their uncommitted changes.
+// It writes only those files, so it works in a checkout whose git directory is read-only.
+// A git restore would take the index lock there and fail.
+//
 // # Tree stream
 //
 // A copy of a checkout is made elsewhere without its history.

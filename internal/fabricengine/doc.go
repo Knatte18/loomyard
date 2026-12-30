@@ -23,6 +23,7 @@
 // a hard reset of a checkout.
 // Each executor there either runs the gate or meets a guard its doc comment names.
 // The gate checks containment, ownership, dirtiness and force against live state.
+// `RestoreHeadFiles` runs the gate too: it discards the uncommitted changes of the files its caller names, and no more.
 // A raw primitive is bannable everywhere else.
 // Another file may remove fabric's own bookkeeping, scratch or generated files, or a directory it has just emptied.
 // A local archive tag that origin holds at the same commit is no primitive: its tip stays fetchable from origin.

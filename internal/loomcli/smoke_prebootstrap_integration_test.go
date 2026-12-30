@@ -1,7 +1,7 @@
 // smoke_prebootstrap_integration_test.go drives loom's verbs over one real hub pair whose reed config is bad,
 // so none reaches a tmux server. It covers the states before a run bootstraps, the first start's stored-record check,
 // the Record-Seed Stuck recoveries, reed Up refusals, and a bootstrap's untracked origin record and first stencil pins.
-// It also covers which untracked files set-aside moves around a run's start.
+// It also covers which untracked files set-aside moves around a run's start, and which files undo puts back.
 
 package loomcli
 
@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -119,6 +120,49 @@ func requireSetAsideMovesOnlyLaterFiles(t *testing.T, worktree string, start fun
 		if err := os.RemoveAll(filepath.Join(worktree, rel)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// requireUndoPutsBackOnlyTrackedFiles runs the undo verb in worktree over a changed tracked file and a new one.
+// The refused call names both, so it must leave the tracked file's change too.
+func requireUndoPutsBackOnlyTrackedFiles(t *testing.T, worktree string) {
+	t.Helper()
+	tracked, err := gitrepo.New(worktree).Files(gitrepo.FileQuery{Tracked: true})
+	if err != nil || len(tracked) == 0 {
+		t.Fatalf("tracked files of %s = %q, %v; want at least one", worktree, tracked, err)
+	}
+	rel := tracked[0]
+	file, added := filepath.Join(worktree, filepath.FromSlash(rel)), filepath.Join(worktree, "added")
+	committed, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file, added} {
+		if err := os.WriteFile(path, []byte("uncommitted"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requireContent := func(path, want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", path, got, err, want)
+		}
+	}
+
+	out, code := executeLoom(t, worktree, "undo", rel, "added")
+	if env := envelope.Decode(t, lastLine(out)); code != 1 || !strings.Contains(env.Error, `"added"`) || !strings.Contains(env.Error, "way forward: ") {
+		t.Errorf("lym loom undo of a new file = %d, %s; want 1 and a refusal naming it with a way forward", code, out)
+	}
+	requireContent(file, "uncommitted")
+
+	out, code = executeLoom(t, worktree, "undo", rel)
+	if env := envelope.Decode(t, lastLine(out)); code != 0 || !reflect.DeepEqual(env.Raw["restored"], []any{rel}) {
+		t.Errorf("lym loom undo %s = %d, %s; want 0 and the file restored", rel, code, out)
+	}
+	requireContent(file, string(committed))
+	requireContent(added, "uncommitted")
+	if err := os.Remove(added); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -373,6 +417,7 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 		upsertBoardEntry(t, loc, slug, loomshed.BoardRecord("The approved goal."))
 
 		requireSetAsideMovesOnlyLaterFiles(t, worktree, requireStartRefusedAtReedUp)
+		requireUndoPutsBackOnlyTrackedFiles(t, worktree)
 	})
 
 	t.Run("a run Stuck at Record-Seed moves onto Discussion-Write with goto", func(t *testing.T) {
