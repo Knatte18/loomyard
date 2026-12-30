@@ -38,7 +38,7 @@ const (
 	ScopePythonTestFiles
 	// ScopeTypeScriptTestFiles narrows to the vitest test files a change's imports reach.
 	ScopeTypeScriptTestFiles
-	// ScopeRustCrates narrows to the Cargo workspace members a change touches and the members depending on them.
+	// ScopeRustCrates narrows to the Cargo workspace members a change reaches.
 	ScopeRustCrates
 )
 

@@ -167,21 +167,22 @@ func cannotRunOnBase(languages []string) string {
 }
 
 // mayHoldChangedTest reports whether one of changed, worktree-relative slash paths, may hold a test of the language.
+// inert reports whether a file counts for no test.
 // A language whose tests cannot run counts only the files its row tells are tests, or all its code when it tells none.
 // Such a language counts no inert file.
 // A row that names no source file may test any file bar these:
 // an inert file, and the code and build configuration of another of the hub's languages.
-func (l redFirstLanguage) mayHoldChangedTest(changed []string) bool {
+func (l redFirstLanguage) mayHoldChangedTest(inert func(rel string) bool, changed []string) bool {
 	row := l.cfg.Language()
 	return slices.ContainsFunc(changed, func(rel string) bool {
-		if l.unjudged != "" && l.cfg.Inert(rel) {
+		if l.unjudged != "" && inert(rel) {
 			return false
 		}
 		if len(row.Files.SourceExtensions) == 0 {
 			owned := slices.ContainsFunc(l.cfg.HubLanguageRows(), func(other langtable.Row) bool {
 				return other.IsCodeFile(rel) || other.Name != row.Name && other.IsBuildConfig(rel)
 			})
-			return !owned && !l.cfg.Inert(rel)
+			return !owned && !inert(rel)
 		}
 		if row.DeclaresTestFiles() && row.IsTestFile(rel) {
 			return true
@@ -206,8 +207,9 @@ func runLanguagesRedFirst(ctx context.Context, languages []redFirstLanguage, dif
 		return err != nil
 	})
 	var reports []languageReport
+	inert := inertIn(diff.cfg, diff.root)
 	for _, language := range languages {
-		if len(languages) > 1 && !language.mayHoldChangedTest(present) {
+		if len(languages) > 1 && !language.mayHoldChangedTest(inert, present) {
 			continue
 		}
 		report := redFirstCannotJudge(language.unjudged)

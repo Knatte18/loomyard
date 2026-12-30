@@ -16,11 +16,19 @@ func TestDeriveChanges(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	workspace := rustimpact.Workspace{Root: ".", Members: []rustimpact.Member{
-		{Name: "app", Version: "0.1.0", Claims: []string{"src", "tests", "build.rs"}, Dependencies: []string{"shapes"}},
-		{Name: "shapes", Version: "0.1.0", Claims: []string{"crates/shapes"}, Dependencies: []string{"units"}},
-		{Name: "units", Version: "0.2.0", Claims: []string{"crates/units"}},
-		{Name: "tools", Version: "0.1.0", Claims: []string{"crates/tools"}, Dependencies: []string{"units"}},
-		{Name: "nested", Version: "0.1.0", Claims: []string{"crates/shapes/nested", "crates/tools/shared/x.rs"}},
+		{Name: "app", Version: "0.1.0", Manifest: "Cargo.toml", Claims: []string{"src", "tests", "build.rs", "crates/leaf"}, Dependencies: []string{"shapes"}},
+		{Name: "leaf", Version: "0.1.0", Manifest: "crates/leaf/Cargo.toml", Claims: []string{"crates/leaf"}},
+		{
+			Name: "shapes", Version: "0.1.0", Manifest: "crates/shapes/Cargo.toml", Claims: []string{"crates/shapes"},
+			Dependencies: []string{"units"}, OutsideCrates: []string{"vendor/shim"},
+		},
+		{Name: "units", Version: "0.2.0", Manifest: "crates/units/Cargo.toml", Claims: []string{"crates/units"}},
+		{Name: "tools", Version: "0.1.0", Manifest: "crates/tools/Cargo.toml", Claims: []string{"crates/tools"}, Dependencies: []string{"units"}},
+		{
+			Name: "nested", Version: "0.1.0", Manifest: "crates/shapes/nested/Cargo.toml",
+			Claims:        []string{"crates/shapes/nested", "crates/tools/shared/x.rs"},
+			OutsideCrates: []string{"vendor/shim", "crates/tools/vendor/inner"},
+		},
 	}}
 	tests := []struct {
 		name    string
@@ -40,9 +48,29 @@ func TestDeriveChanges(t *testing.T) {
 		{name: "ATopCrate_SelectsItAlone", changed: []string{"src/main.rs", "tests/it.rs"}, want: rustimpact.Scope{Packages: []string{"app@0.1.0"}}},
 		{name: "ARootBuildScript_SelectsTheRootPackage", changed: []string{"build.rs"}, want: rustimpact.Scope{Packages: []string{"app@0.1.0"}}},
 		{
-			name:    "AMemberManifestOrFixture_SelectsTheMember",
-			changed: []string{"crates/tools/Cargo.toml", "crates/tools/fixtures/data.json"},
+			name:    "AMemberFixture_SelectsTheMember",
+			changed: []string{"crates/tools/fixtures/data.json", "crates/tools/fixtures/Cargo.toml"},
 			want:    rustimpact.Scope{Packages: []string{"tools@0.1.0"}},
+		},
+		{
+			name:    "AMemberManifest_SelectsWhatItDependsOnAndTheirDependents",
+			changed: []string{"crates/tools/Cargo.toml"},
+			want:    rustimpact.Scope{Packages: []string{"app@0.1.0", "shapes@0.1.0", "tools@0.1.0", "units@0.2.0"}},
+		},
+		{
+			name:    "AMemberManifest_SelectsEveryUserOfItsOutsideCrates",
+			changed: []string{"crates/shapes/nested/Cargo.toml"},
+			want:    rustimpact.Scope{Packages: []string{"app@0.1.0", "nested@0.1.0", "shapes@0.1.0"}},
+		},
+		{
+			name:    "AnOutsideCrateInsideAMember_SelectsItsUsersToo",
+			changed: []string{"crates/tools/vendor/inner/src/lib.rs"},
+			want:    rustimpact.Scope{Packages: []string{"nested@0.1.0", "tools@0.1.0"}},
+		},
+		{
+			name:    "ARootTargetInAMembersOwnDirectory_SelectsBoth",
+			changed: []string{"crates/leaf/data.txt"},
+			want:    rustimpact.Scope{Packages: []string{"app@0.1.0", "leaf@0.1.0"}},
 		},
 		{name: "ANestedMember_OwnsItsOwnFiles", changed: []string{"crates/shapes/nested/src/lib.rs"}, want: rustimpact.Scope{Packages: []string{"nested@0.1.0"}}},
 		{
@@ -94,7 +122,7 @@ func TestDeriveChanges(t *testing.T) {
 		"crates/shapes":              {"nested@0.1.0", "shapes@0.1.0"},
 		"crates/shapes/nested/tests": {"nested@0.1.0"},
 		"crates/tools/shared/x.rs":   {"nested@0.1.0", "tools@0.1.0"},
-		".":                          {"app@0.1.0", "nested@0.1.0", "shapes@0.1.0", "tools@0.1.0", "units@0.2.0"},
+		".":                          {"app@0.1.0", "leaf@0.1.0", "nested@0.1.0", "shapes@0.1.0", "tools@0.1.0", "units@0.2.0"},
 		"crates/unit":                nil,
 		"docs/guide.md":              nil,
 	} {

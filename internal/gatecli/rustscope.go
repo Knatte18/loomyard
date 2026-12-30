@@ -63,7 +63,7 @@ func crateTargets(ctx context.Context, root, runDir string, targets []string) ([
 	if err != nil {
 		return nil, err
 	}
-	workspace, err := rustimpact.ReadWorkspace(ctx, root, filepath.ToSlash(dir))
+	workspace, err := rustimpact.ReadMembers(ctx, root, filepath.ToSlash(dir))
 	if err != nil {
 		return nil, fmt.Errorf("gate test: cannot read which crates own the targets %s: %w; way forward: make `cargo metadata` pass in %s, then re-run the same command",
 			renderTargetList(paths, " ", "targets"), err, runDir)

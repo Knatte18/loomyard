@@ -31,7 +31,7 @@ Tasks are discussed, planned, written, reviewed and landed as in any other hub.
 Such a project goes without:
 
 - the check of a plan's symbols against the code; plan cards name files by path, and lym checks that they exist;
-- the narrowing of tests: a tier runs whole on any change that is not of `gate.inert_paths` files alone;
+- the narrowing of tests: a tier runs whole on any change that is not of [inert](#inert-files-a-test-may-read) files alone;
 - the check that a bug fix's new test fails on the base: the gate passes such a test unjudged, as for Rust;
 - the formatting of changed files, bar files of a language in the table, such as a Python script.
 
@@ -74,7 +74,7 @@ A computed, `--base` or `--card` gate call derives one scope per language of the
 and hands each tier its own language's targets alone.
 Each changed file counts for the tiers of a language by the first of these rules that fits it:
 
-1. A file `gate.inert_paths` matches counts for no tier.
+1. A file `gate.inert_paths` matches counts for no tier, unless [a test may read it](#inert-files-a-test-may-read).
 2. A file `gate.tiers.<tier>.input_paths` matches runs that tier whole.
 3. A file in the folder of another tier is skipped by a tier whose folder lies beside that one,
    as [below](#a-file-in-another-tiers-folder) says.
@@ -84,7 +84,9 @@ Each changed file counts for the tiers of a language by the first of these rules
 5. A source file of another language of the hub is skipped.
    A row that lists no source extension, such as `none`, skips none.
 6. Any other file runs the tiers whole.
-   A Markdown file under no package selects nothing for the `go` row.
+   A Markdown file under no package selects nothing for the `go` row,
+   unless it is one that `gate.inert_paths` matches and [a test may read](#inert-files-a-test-may-read),
+   which runs the tiers whole.
 
 - What a language's tools write selects nothing under rules 3 to 6: untracked files under its `tool_paths`,
   and for `python` also `.pyc` files and files in any virtual environment.
@@ -113,6 +115,22 @@ Each changed file counts for the tiers of a language by the first of these rules
 - A call with explicit targets runs only the listed tiers whose language the targets hold code of,
   and every listed tier when they hold code of no declared tier's language.
   In a hub that tests several languages, a tier whose language the worktree holds no code of is skipped.
+
+### Inert files a test may read
+
+A file that `gate.inert_paths` matches counts all the same, also at the landing gates, in two cases:
+
+- It lies in a test folder, and only a pattern without a slash, such as `*.md`, matches it.
+  A test folder is one with a word that opens with `test` in its path, such as `crates/a/tests` or `Lib.Tests`.
+  To keep such a file inert, add a pattern with a slash, such as `docs/testing/*`.
+- Code of one of the hub's languages names it, whatever pattern matches it:
+  by a string literal that holds its path from the code file's folder, as in `include_str!("../README.md")`,
+  or by a `//go:embed` pattern.
+  A literal that holds a slash, such as `docs/table.md`, may start from any folder above the code file.
+
+Bound: a test that reads an inert file is skipped when only that file changes
+and it names the file by a path put together at run time, through a project file alone,
+or by a bare file name from another folder than the code file's, such as the project root.
 
 ### A file in another tier's folder
 

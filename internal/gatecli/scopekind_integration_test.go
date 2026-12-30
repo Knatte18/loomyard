@@ -28,13 +28,22 @@ type languageChange struct {
 	// input names the row whose tiers declare the file as a further input; empty for none.
 	input string
 	inert bool
+	// read means a test may read the file although the hub's patterns call it inert.
+	read bool
+	// named means it is read only where the hub has a language whose code names it.
+	named bool
 }
 
-// changesOfEveryLanguage returns an inert file, a file of no row, and two source files of every row that names some.
+// changesOfEveryLanguage returns an inert file, files that a test may read all the same and a file of no row.
+// It also returns two source files of every row that names some.
 // The second of the two is a further input of the tiers of another row.
 func changesOfEveryLanguage() []languageChange {
 	rows := slices.DeleteFunc(langtable.Shipped().Rows(), func(row langtable.Row) bool { return len(row.Files.SourceExtensions) == 0 })
-	changes := []languageChange{{path: "area/note.md", inert: true}, {path: "area/schema.sql"}}
+	changes := []languageChange{
+		{path: "area/note.md", inert: true}, {path: "area/schema.sql"},
+		{path: "lib/tests/table.md", read: true}, {path: "lib/shown.md", read: true, named: true},
+		{path: "spec/tests/table.md", read: true},
+	}
 	for i, row := range rows {
 		file, reader := "/code"+row.Files.SourceExtensions[0], rows[(i+1)%len(rows)].Name
 		changes = append(changes,
@@ -42,6 +51,20 @@ func changesOfEveryLanguage() []languageChange {
 			languageChange{path: "inputs/" + reader + file, owner: row.Name, input: reader})
 	}
 	return changes
+}
+
+// filesNamingAText returns lib/shown.md and one source file of every row that names some, each naming that text.
+func filesNamingAText() map[string]string {
+	files := map[string]string{"lib/shown.md": "shown\n"}
+	for _, row := range langtable.Shipped().Rows() {
+		if len(row.Files.SourceExtensions) > 0 {
+			files["lib/names"+row.Files.SourceExtensions[0]] = "read(\"./shown.md\")\n"
+		}
+	}
+	files["lib/names.go"] = "package lib\n\nimport _ \"embed\"\n\n//go:embed *.md\nvar shown string\n"
+	// One names the text from the root of the worktree, as a test run from there reads it.
+	files["lib/names.py"] = "read(\"lib/shown.md\")\n"
+	return files
 }
 
 func TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow(t *testing.T) {
@@ -53,6 +76,7 @@ func TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow(t *testing.T) {
 	checks.Go(func() { checkSharesOfAllTargets(t) })
 	for _, change := range changesOfEveryLanguage() {
 		root := plankit.Repo(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n", "lib/lib.go": "package lib\n"})
+		plankit.WriteTree(t, root, filesNamingAText())
 		gitkit.Git(t, root, "init", "-q")
 		gitkit.Git(t, root, "add", "-A")
 		gitkit.Git(t, root, "commit", "-q", "-m", "seed the module")
@@ -105,7 +129,7 @@ func checkTiersInFolders(t *testing.T) {
 	})
 	// The python tier in py declares a file of the cs folder that nothing in py names.
 	declaring := cfg.Tiers[tierName(2)]
-	declaring.InputPaths = []string{"cs/limits.json"}
+	declaring.InputPaths = []string{"cs/limits.json", "cs/tests/*.md"}
 	cfg.Tiers[tierName(2)] = declaring
 	gitkit.Git(t, root, "init", "-q")
 	gitkit.Git(t, root, "add", "-A")
@@ -129,6 +153,7 @@ func checkTiersInFolders(t *testing.T) {
 		{"ws/b/b.py", []int{7, 8}, []int{7, 8}},
 		{"pkg/b/b.py", []int{9, 10}, []int{9, 10}},
 		{"cs/limits.json", []int{1, 2, 6}, []int{1, 2, 6}},
+		{"cs/tests/limits.md", []int{1, 2, 6}, []int{1, 2, 6}},
 		{"shared/Common.cs", []int{1, 4, 6}, []int{1, 4, 6}},
 		{"shared/__pycache__/common.py", nil, []int{2, 5, 7, 8, 9, 10}},
 		{"schema.json", all, nil},
@@ -266,6 +291,12 @@ func checkChangePerLanguage(t *testing.T, hub string, cfg gateslot.Config, other
 		t.Errorf("computeScope(a %s hub, %s) error = %v; want nil", hub, change.path, err)
 		return
 	}
+	if change.named && !slices.ContainsFunc(cfg.HubLanguageRows(), func(row langtable.Row) bool { return len(row.Files.SourceExtensions) > 0 }) {
+		change.inert, change.read = true, false
+	}
+	if got := allInertSince(t.Context(), cfg, root, base); got != change.inert {
+		t.Errorf("allInertSince(a %s hub, %s) = %t; want %t", hub, change.path, got, change.inert)
+	}
 	for _, number := range request.tiers {
 		tier, share := cfg.Tiers[tierName(number)], sc.forTier(number)
 		row, miscounted := cfg.LanguageOf(tier), cfg.CountsAnotherLanguage(tier)
@@ -274,6 +305,10 @@ func checkChangePerLanguage(t *testing.T, hub string, cfg gateslot.Config, other
 		case change.inert:
 			if !runsNothing {
 				t.Errorf("a %s hub's %s of the %s row gets %+v for %s; want nothing to run for an inert file", hub, tierName(number), row.Name, share, change.path)
+			}
+		case change.read:
+			if runsNothing {
+				t.Errorf("a %s hub's %s of the %s row gets %+v for %s; want it to run for a file a test may read", hub, tierName(number), row.Name, share, change.path)
 			}
 		case miscounted, change.owner == "", change.input == row.Name, len(row.Files.SourceExtensions) == 0:
 			if !share.whole {

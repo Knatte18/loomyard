@@ -100,11 +100,16 @@ func deriveFromWorkspace(ctx context.Context, worktree, dir string, changed []st
 // It drops the inert paths and those under a tool path of the row at the worktree root or the workspace root.
 // It drops the foreign paths that lie in no member too;
 // a change left empty is the empty scope.
-// The Scope holds each member that owns a changed file, and every member that depends on one of them, transitively.
-// It is Whole, naming the reason, when any other changed file lies in no member.
+// The Scope holds each member that owns a changed file.
+// A changed manifest of a member may turn on features of the crates it depends on,
+// so it adds every member that one depends on, transitively,
+// and every member that reaches a crate outside the workspace that one of these reaches.
+// A changed file of such a crate that a member owns adds the members that reach the crate, its manifest as theirs.
+// Every member that depends on one of all these joins them, transitively.
+// The Scope is Whole, naming the reason, when any other changed file lies in no member.
 // It is Whole too when a changed file is one of the row's build configuration files at the workspace root.
 func DeriveChanges(workspace Workspace, changed []string, row langtable.Row, rules impactset.PathRules) Scope {
-	reached := map[string]bool{}
+	var changedMembers, editedManifests []string
 	for _, changedPath := range keptPaths(changed, workspace.Root, row, rules) {
 		if path.Dir(changedPath) == workspace.Root && slices.Contains(row.Files.BuildConfig.BaseNames, path.Base(changedPath)) {
 			return wholeScope(fmt.Sprintf("%s configures the whole workspace", changedPath))
@@ -116,31 +121,66 @@ func DeriveChanges(workspace Workspace, changed []string, row langtable.Row, rul
 		if len(owners) == 0 {
 			return wholeScope(fmt.Sprintf("%s lies in no workspace member", changedPath))
 		}
-		for _, owner := range owners {
-			reached[owner] = true
+		changedMembers = append(changedMembers, owners...)
+		for _, member := range workspace.Members {
+			if member.Manifest == changedPath {
+				editedManifests = append(editedManifests, member.Name)
+			}
+			for _, crate := range member.OutsideCrates {
+				if !strings.HasPrefix(changedPath, crate+"/") {
+					continue
+				}
+				changedMembers = append(changedMembers, member.Name)
+				if changedPath == crate+"/"+manifestFile {
+					editedManifests = append(editedManifests, member.Name)
+				}
+			}
 		}
 	}
-	if len(reached) == 0 {
-		return Scope{}
-	}
-	dependents := map[string][]string{}
+	dependencies, dependents := map[string][]string{}, map[string][]string{}
 	for _, member := range workspace.Members {
+		dependencies[member.Name] = member.Dependencies
 		for _, dependency := range member.Dependencies {
 			dependents[dependency] = append(dependents[dependency], member.Name)
 		}
 	}
-	pending := slices.Collect(maps.Keys(reached))
-	for len(pending) > 0 {
-		name := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		for _, dependent := range dependents[name] {
-			if !reached[dependent] {
-				reached[dependent] = true
-				pending = append(pending, dependent)
+	featured := workspace.sharingOutsideCrates(closureOf(editedManifests, dependencies))
+	recompiled := slices.AppendSeq(changedMembers, maps.Keys(featured))
+	return workspace.scopeOf(closureOf(recompiled, dependents))
+}
+
+// sharingOutsideCrates returns named and every member that shares a crate outside the workspace with one of named.
+func (w Workspace) sharingOutsideCrates(named map[string]bool) map[string]bool {
+	crates := map[string]bool{}
+	for _, member := range w.Members {
+		if named[member.Name] {
+			for _, crate := range member.OutsideCrates {
+				crates[crate] = true
 			}
 		}
 	}
-	return workspace.scopeOf(reached)
+	sharing := maps.Clone(named)
+	for _, member := range w.Members {
+		if slices.ContainsFunc(member.OutsideCrates, func(crate string) bool { return crates[crate] }) {
+			sharing[member.Name] = true
+		}
+	}
+	return sharing
+}
+
+// closureOf returns names and every name that edges lead to from them, directly or through others.
+func closureOf(names []string, edges map[string][]string) map[string]bool {
+	reached := map[string]bool{}
+	pending := slices.Clone(names)
+	for len(pending) > 0 {
+		name := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if !reached[name] {
+			reached[name] = true
+			pending = append(pending, edges[name]...)
+		}
+	}
+	return reached
 }
 
 // PackagesAt returns the Scope of the members that a file or directory of the worktree stands for.
@@ -173,21 +213,31 @@ func (w Workspace) scopeOf(named map[string]bool) Scope {
 
 // owners returns the names of the members that own the worktree-relative path rel, none when no claim holds it.
 // Every member claiming rel itself owns it, and so does the member with the longest claim on a directory above it.
+// The member at the workspace root claims the directories of its targets, which may lie inside another member.
+// The member whose package directory holds rel then owns it too.
 func (w Workspace) owners(rel string) []string {
 	var owners []string
-	deepest, longest := "", -1
+	var rootMember, packageMember string
+	rootDepth, packageDepth := -1, -1
 	for _, member := range w.Members {
+		holder, depth := &packageMember, &packageDepth
+		if path.Dir(member.Manifest) == w.Root {
+			holder, depth = &rootMember, &rootDepth
+		}
 		for _, claim := range member.Claims {
 			switch {
 			case rel == claim:
 				owners = append(owners, member.Name)
-			case strings.HasPrefix(rel, claim+"/") && len(claim) > longest:
-				deepest, longest = member.Name, len(claim)
+			case strings.HasPrefix(rel, claim+"/") && len(claim) > *depth:
+				*holder, *depth = member.Name, len(claim)
 			}
 		}
 	}
-	if longest >= 0 {
-		owners = append(owners, deepest)
+	if packageDepth >= 0 {
+		owners = append(owners, packageMember)
+	}
+	if rootDepth >= 0 && rootDepth >= packageDepth {
+		owners = append(owners, rootMember)
 	}
 	return owners
 }

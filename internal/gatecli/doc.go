@@ -396,6 +396,9 @@
 //
 // Under the `rust` scoper the forms are derived over the crates of the Cargo workspace `cargo metadata` reports.
 // A share holds the members owning a changed file and every member depending on one of them.
+// A changed member manifest also selects the members it depends on, since it may turn on their features.
+// It selects too the members that use a crate outside the workspace that one of these uses.
+// A change inside such a crate that lies in a member also selects the members that use the crate.
 // A narrowed share runs each tier once in its `dir`, its `{targets}` one `--package=<name>@<version>` word per crate.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A `--card` scope starts from the files the cards name by path.
@@ -452,6 +455,11 @@
 // # Inert paths
 //
 // A hub's `gate.inert_paths` lists the patterns of files no test reads.
+// A file a pattern matches is no inert file when a test may read it, which two things tell.
+// One is its place: a word of its directory's path opens with `test`, and only patterns without a slash match it.
+// The other is the code of the hub's languages, which may name it by a string literal or a `//go:embed` pattern.
+// Such a literal, as in `include_str!`, holds the file's path from the code file's directory.
+// One that holds a slash may hold the path from any directory above the code file too.
 // Under the `go` and `none` scopers a computed or `--base` scope gets the empty scope when its diff is inert-only.
 // A diff is inert-only when it matches only inert paths, untracked files included;
 // an empty diff is not inert-only, and a read error holds the diff not inert.
@@ -468,7 +476,9 @@
 // On its own tree such a call reuses only a pass of that tree, or of a tree the format step turned into it.
 // The record marks an entry a run on its tree passed as `ran_on_tree`, and such a call reuses only those,
 // so it skips the entry a carry writes for the current tree.
-// Bound: a test that reads an inert file is skipped when only that file changes, so list only files no test reads.
+// Bound: a test that reads an inert file in another way is skipped when only that file changes.
+// Such a file is one named by a path put together at run time, or by a project file alone.
+// So is one named by its bare file name from another directory than the code file's.
 //
 // # Build step
 //

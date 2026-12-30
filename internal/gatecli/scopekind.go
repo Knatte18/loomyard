@@ -153,7 +153,7 @@ func tierScopeKind(cfg gateslot.Config, tier gateslot.Tier) scopeKind {
 // each is inert or, for a row that names source files of its own, source of another language of the hub.
 // The changed files are a computed or --base group's diff, or the files a --card call's cards name.
 func deriveWholeScope(ctx context.Context, call scopeCall) (scope, error) {
-	numbers, skips := hubKeptTiers(call.cfg, call.request), pathRules(call.cfg).Skips
+	numbers, skips := hubKeptTiers(call.cfg, call.request), pathRules(call.cfg, call.root).Skips
 	if call.form != scopeCard {
 		return noneScope(ctx, call, numbers, skips), nil
 	}

@@ -1,5 +1,5 @@
 // workspace.go reads a Cargo workspace from `cargo metadata`.
-// It names each member, the files it owns and the members it depends on.
+// It names each member, the files it owns and the members it depends on, also through crates outside the workspace.
 
 package rustimpact
 
@@ -33,10 +33,15 @@ type Member struct {
 	Name string
 	// Version is the package's version.
 	Version string
+	// Manifest is the worktree-relative slash path of the package's `Cargo.toml`.
+	Manifest string
 	// Claims are the worktree-relative slash paths whose files the member owns: directories, or single files.
 	Claims []string
 	// Dependencies are the names of the members it depends on, through a dependency of any kind.
+	// One reached through crates outside the workspace is among them.
 	Dependencies []string
+	// OutsideCrates are the worktree-relative slash paths of the crates outside the workspace that its dependencies reach.
+	OutsideCrates []string
 }
 
 // cargoMetadata is the part of `cargo metadata --format-version 1` output the derivation reads.
@@ -56,27 +61,63 @@ type cargoPackage struct {
 
 // cargoDependency is one dependency of a package.
 // Name is the depended-on package's name, and Path is set for a path dependency alone.
+// Kind is empty for a normal dependency.
 type cargoDependency struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+	Kind string `json:"kind"`
 }
+
+// devKind is the kind of a dependency that only the package's own tests, examples and benchmarks use.
+const devKind = "dev"
 
 // cargoTarget is one build target of a package, such as its library, a binary or an integration test.
 type cargoTarget struct {
 	SrcPath string `json:"src_path"`
 }
 
-// ReadWorkspace runs `cargo metadata --no-deps --offline` in the tier's dir under worktree and returns its workspace.
+// ReadWorkspace returns the workspace cargo reads in the tier's dir under worktree.
 // dir is relative to worktree.
-// ctx bounds the spawn: a cancelled ctx kills a stalled cargo.
+// A cancelled ctx kills a stalled cargo.
 func ReadWorkspace(ctx context.Context, worktree, dir string) (Workspace, error) {
+	metadata, resolved, err := readWorkspaceMetadata(ctx, worktree, dir)
+	if err != nil {
+		return Workspace{}, err
+	}
+	outside, err := readOutsideCrates(ctx, metadata, resolved)
+	if err != nil {
+		return Workspace{}, err
+	}
+	return workspaceOf(metadata, outside, resolved)
+}
+
+// ReadMembers returns the workspace cargo reads in the tier's dir under worktree, reading no crate outside it.
+// So no member has OutsideCrates, and its Dependencies lack the members reached through such a crate.
+// dir is relative to worktree.
+// A cancelled ctx kills a stalled cargo.
+func ReadMembers(ctx context.Context, worktree, dir string) (Workspace, error) {
+	metadata, resolved, err := readWorkspaceMetadata(ctx, worktree, dir)
+	if err != nil {
+		return Workspace{}, err
+	}
+	return workspaceOf(metadata, nil, resolved)
+}
+
+// readWorkspaceMetadata returns the metadata cargo prints in dir under worktree,
+// and the worktree with symbolic links resolved.
+func readWorkspaceMetadata(ctx context.Context, worktree, dir string) (cargoMetadata, string, error) {
 	// cargo prints the paths of the directory it runs in with symbolic links resolved,
 	// so they are made relative to the resolved worktree.
 	resolved, err := filepath.EvalSymlinks(worktree)
 	if err != nil {
-		return Workspace{}, err
+		return cargoMetadata{}, "", err
 	}
-	runDir := filepath.Join(resolved, filepath.FromSlash(dir))
+	metadata, err := readMetadata(ctx, filepath.Join(resolved, filepath.FromSlash(dir)))
+	return metadata, resolved, err
+}
+
+// readMetadata returns what `cargo metadata --no-deps --offline` prints in the absolute directory runDir.
+func readMetadata(ctx context.Context, runDir string) (cargoMetadata, error) {
 	cmd := exec.CommandContext(ctx, cargoProgram, "metadata", "--format-version", "1", "--no-deps", "--offline")
 	cmd.Dir = runDir
 	logger.Info("rustimpact: spawning cargo metadata", "dir", runDir)
@@ -85,39 +126,159 @@ func ReadWorkspace(ctx context.Context, worktree, dir string) (Workspace, error)
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			return Workspace{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+			return cargoMetadata{}, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
 		}
-		return Workspace{}, err
+		return cargoMetadata{}, err
 	}
-	return parseMetadata(output, resolved)
+	return parseMetadata(output)
 }
 
-// parseMetadata returns the workspace `cargo metadata --no-deps` output describes, its paths relative to worktree.
-func parseMetadata(output []byte, worktree string) (Workspace, error) {
+// parseMetadata returns the metadata that output, printed by `cargo metadata --no-deps`, holds.
+func parseMetadata(output []byte) (cargoMetadata, error) {
 	var metadata cargoMetadata
 	if err := json.Unmarshal(output, &metadata); err != nil {
-		return Workspace{}, fmt.Errorf("parse the cargo metadata output: %w", err)
+		return cargoMetadata{}, fmt.Errorf("parse the cargo metadata output: %w", err)
 	}
-	relative := func(absolute string) (string, error) {
-		rel, err := filepath.Rel(worktree, absolute)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", fmt.Errorf("cargo metadata names %s, which lies outside the worktree %s", absolute, worktree)
+	return metadata, nil
+}
+
+// dir returns the absolute directory that holds the package's manifest.
+func (p cargoPackage) dir() string {
+	return filepath.Dir(p.ManifestPath)
+}
+
+// readOutsideCrates returns the crates in worktree that metadata's packages depend on by path and that are none of them.
+// A crate that only another such crate depends on is among them.
+// The keys are the absolute directories the dependencies name.
+// A directory that leads to a package of metadata through a symbolic link holds that package.
+func readOutsideCrates(ctx context.Context, metadata cargoMetadata, worktree string) (map[string]cargoPackage, error) {
+	members := map[string]cargoPackage{}
+	for _, pkg := range metadata.Packages {
+		members[pkg.dir()] = pkg
+	}
+	outside := map[string]cargoPackage{}
+	seen := map[string]bool{}
+	pending := slices.Clone(metadata.Packages)
+	for len(pending) > 0 {
+		pkg := pending[0]
+		pending = pending[1:]
+		for _, dependency := range pkg.Dependencies {
+			dir := filepath.Clean(dependency.Path)
+			if dependency.Path == "" || seen[dir] {
+				continue
+			}
+			seen[dir] = true
+			if _, member := members[dir]; member {
+				continue
+			}
+			if _, err := relativeTo(worktree, dir); err != nil {
+				continue
+			}
+			crate, member, err := readCrate(ctx, dir, members)
+			if err != nil {
+				return nil, fmt.Errorf("read the crate at %s: %w", dir, err)
+			}
+			outside[dir] = crate
+			if !member {
+				pending = append(pending, crate)
+			}
 		}
-		return filepath.ToSlash(rel), nil
 	}
-	root, err := relative(metadata.WorkspaceRoot)
+	return outside, nil
+}
+
+// readCrate returns the package whose manifest lies in the directory that dir leads to, without its dev dependencies.
+// member reports whether it is one of members, keyed by their directories, which is returned as it is.
+func readCrate(ctx context.Context, dir string, members map[string]cargoPackage) (crate cargoPackage, member bool, err error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return cargoPackage{}, false, err
+	}
+	if crate, member = members[resolved]; member {
+		return crate, true, nil
+	}
+	read, err := readMetadata(ctx, resolved)
+	if err != nil {
+		return cargoPackage{}, false, err
+	}
+	for _, crate := range read.Packages {
+		if crate.dir() == resolved {
+			crate.Dependencies = slices.DeleteFunc(crate.Dependencies, func(d cargoDependency) bool { return d.Kind == devKind })
+			return crate, false, nil
+		}
+	}
+	return cargoPackage{}, false, fmt.Errorf("cargo metadata lists no package at %s", resolved)
+}
+
+// relativeTo returns the slash path of absolute relative to worktree, and an error when it lies outside.
+func relativeTo(worktree, absolute string) (string, error) {
+	rel, err := filepath.Rel(worktree, absolute)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("cargo metadata names %s, which lies outside the worktree %s", absolute, worktree)
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+// memberIndex finds the workspace members that a package's dependencies lead to.
+type memberIndex struct {
+	// ofDir maps the absolute directory of a member's manifest to its name.
+	ofDir map[string]string
+	named map[string]bool
+	// outside holds the packages read for the dependencies that name no member's directory, by the directory they name.
+	outside map[string]cargoPackage
+}
+
+// reachedBy returns the names of the members that dependencies name, directly or through crates outside the workspace.
+// crates are the absolute directories of those crates.
+func (m memberIndex) reachedBy(dependencies []cargoDependency) (names, crates []string) {
+	visited := map[string]bool{}
+	pending := slices.Clone(dependencies)
+	for len(pending) > 0 {
+		dependency := pending[0]
+		pending = pending[1:]
+		// A dependency with no path may still be a member, redirected onto its path by `[patch]`,
+		// so a member's name alone makes the edge.
+		name, ok := dependency.Name, m.named[dependency.Name]
+		if dependency.Path != "" {
+			dir := filepath.Clean(dependency.Path)
+			crate, read := m.outside[dir]
+			if read {
+				dir = crate.dir()
+			}
+			name, ok = m.ofDir[dir]
+			if !ok && read && !visited[dir] {
+				visited[dir] = true
+				crates = append(crates, dir)
+				pending = append(pending, crate.Dependencies...)
+			}
+		}
+		if ok && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, crates
+}
+
+// workspaceOf returns the workspace metadata describes, its paths relative to worktree.
+// outside holds the packages of the path dependencies in worktree that name no member's directory.
+// Its keys are the directories they name.
+func workspaceOf(metadata cargoMetadata, outside map[string]cargoPackage, worktree string) (Workspace, error) {
+	root, err := relativeTo(worktree, metadata.WorkspaceRoot)
 	if err != nil {
 		return Workspace{}, err
 	}
-	memberOfDir := map[string]string{}
-	isMember := map[string]bool{}
+	members := memberIndex{ofDir: map[string]string{}, named: map[string]bool{}, outside: outside}
 	for _, pkg := range metadata.Packages {
-		memberOfDir[filepath.Dir(pkg.ManifestPath)] = pkg.Name
-		isMember[pkg.Name] = true
+		members.ofDir[pkg.dir()] = pkg.Name
+		members.named[pkg.Name] = true
 	}
 	workspace := Workspace{Root: root}
 	for _, pkg := range metadata.Packages {
-		dir := filepath.Dir(pkg.ManifestPath)
+		manifest, err := relativeTo(worktree, pkg.ManifestPath)
+		if err != nil {
+			return Workspace{}, err
+		}
+		dir := pkg.dir()
 		claims := []string{dir}
 		if dir == filepath.Clean(metadata.WorkspaceRoot) {
 			claims = rootMemberClaims(dir, pkg.Targets)
@@ -126,25 +287,23 @@ func parseMetadata(output []byte, worktree string) (Workspace, error) {
 		for _, target := range pkg.Targets {
 			claims = append(claims, target.SrcPath)
 		}
-		member := Member{Name: pkg.Name, Version: pkg.Version}
+		dependencies, crates := members.reachedBy(pkg.Dependencies)
+		member := Member{Name: pkg.Name, Version: pkg.Version, Manifest: manifest, Dependencies: dependencies}
+		for _, crate := range crates {
+			// A crate reached through a symbolic link may lie outside the worktree, and still identifies itself.
+			rel, err := filepath.Rel(worktree, crate)
+			if err != nil {
+				return Workspace{}, err
+			}
+			member.OutsideCrates = append(member.OutsideCrates, filepath.ToSlash(rel))
+		}
 		for _, claim := range claims {
-			rel, err := relative(claim)
+			rel, err := relativeTo(worktree, claim)
 			if err != nil {
 				return Workspace{}, err
 			}
 			if !slices.Contains(member.Claims, rel) {
 				member.Claims = append(member.Claims, rel)
-			}
-		}
-		for _, dependency := range pkg.Dependencies {
-			// A dependency with no path may still be a member, redirected onto its path by `[patch]`,
-			// so a member's name alone makes the edge.
-			name, ok := dependency.Name, isMember[dependency.Name]
-			if dependency.Path != "" {
-				name, ok = memberOfDir[filepath.Clean(dependency.Path)]
-			}
-			if ok && !slices.Contains(member.Dependencies, name) {
-				member.Dependencies = append(member.Dependencies, name)
 			}
 		}
 		workspace.Members = append(workspace.Members, member)

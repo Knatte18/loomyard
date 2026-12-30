@@ -168,6 +168,8 @@ func impactedFor(graph moduleGraph, changedPaths []string, rules PathRules, join
 		}
 		if mapped {
 			changed[importPath] = true
+		} else if rules.IsReadByTest(changedPath) && !rules.IsForeign(changedPath) {
+			return nil, changedPath + " may be read by a test and lies under no Go package directory"
 		}
 	}
 	for importPath := range joined {

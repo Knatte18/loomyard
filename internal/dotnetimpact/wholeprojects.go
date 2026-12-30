@@ -195,6 +195,19 @@ func (t projectTexts) references(project string, projects []string) []string {
 	return referenced
 }
 
+// projectReferencingOutside returns the first project, in path order, that references one above the top of the tree.
+// It returns "" when none does.
+func (t projectTexts) projectReferencingOutside() string {
+	for _, project := range t.projects() {
+		for _, include := range includedItems(t[project], "ProjectReference") {
+			if item, ok := resolveItem(project, project, include); ok && strings.HasPrefix(item, "../") {
+				return project
+			}
+		}
+	}
+	return ""
+}
+
 // referencesAny reports whether project references one of targets, directly or through other projects.
 // references holds the direct references of each project, and visited the projects already searched.
 func referencesAny(project string, references map[string][]string, targets, visited map[string]bool) bool {

@@ -34,7 +34,7 @@ const goModFile = "go.mod"
 // outsideGoModules returns a function that reports whether a path of the worktree at root can count for no Go package:
 // it is inert, or source of another language that no Go module holds.
 func outsideGoModules(cfg gateslot.Config, root string) func(rel string) bool {
-	rules := pathRules(cfg)
+	rules := pathRules(cfg, root)
 	return func(rel string) bool {
 		return rules.IsInert(rel) || rules.IsForeign(rel) && !impactset.UnderManifest(root, rel, goModFile)
 	}

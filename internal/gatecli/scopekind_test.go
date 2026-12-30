@@ -62,7 +62,7 @@ func checkRedFirstBeside(t *testing.T, hub string) {
 	holders := func(languages []redFirstLanguage, changed string) []string {
 		var names []string
 		for _, language := range languages {
-			if language.mayHoldChangedTest([]string{changed}) {
+			if language.mayHoldChangedTest(language.cfg.Inert, []string{changed}) {
 				names = append(names, language.name)
 			}
 		}
@@ -77,7 +77,7 @@ func checkRedFirstBeside(t *testing.T, hub string) {
 	for _, row := range langtable.Shipped().Rows() {
 		changed := changedTestOf(row)
 		for _, language := range languages {
-			if !language.mayHoldChangedTest([]string{changed}) {
+			if !language.mayHoldChangedTest(language.cfg.Inert, []string{changed}) {
 				continue
 			}
 			ownTier := slices.ContainsFunc(language.tiers, func(number int) bool { return cfg.Tiers[tierName(number)].Scoper == language.name })

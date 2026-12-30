@@ -40,6 +40,7 @@ and [a file in another tier's folder](README.md#a-file-in-another-tiers-folder).
 
 Bound: the scope misses a module named only in a computed string, such as `importlib.import_module`,
 a plugin entry point, a file a test reads by path, and a test file outside pytest's default names.
+It reads the files below the tier's `dir` alone, so it also misses an import chain that leaves `dir` and comes back.
 The landing gates run the whole suite, which catches these.
 
 ## The virtual environment and the build step
@@ -167,6 +168,7 @@ Bound:
 ## Inert paths and gate keys
 
 `gate.inert_paths` lists glob patterns of files no test reads; the preset sets `["*.md", "docs/*"]`.
+A matched file in a test folder, or one that code names, [counts all the same](README.md#inert-files-a-test-may-read).
 The preset sets `gate.gates.weave` to scope `diff`, and the template's other keys keep the whole suite
 to the landing gates.
 A landing key may list more tiers than the card keys, such as one without the `-m "not slow"` marker.

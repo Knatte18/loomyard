@@ -1,6 +1,7 @@
 // Package impactset derives the packages a `lym gate test` run has to cover.
 // It reads the diff between a base commit and the working tree.
 // TestSupport finds the units of any language that serve tests alone, and NamesTests tells whether a path names tests.
+// NamedInSource tells whether the code of any language names a file by its path.
 //
 // DeriveTargets resolves no cwd.
 // It diffs the base to the working tree, not to HEAD:
@@ -20,6 +21,8 @@
 // the `go.mod` or `go.sum` of any module of the graph changed since the base;
 // a changed file, by its new or its old path, is neither `.md` nor under a Go package directory,
 // and the caller's PathRules pass it over neither as inert nor as source of another language;
+// a changed `.md` file under no Go package directory is one the PathRules say a test may read,
+// and they do not call it source of another language;
 // or `go list` fails in any of those modules.
 // A deleted file whose directory is not a package any more counts as a file outside a Go package directory.
 // So does a file of a nested module the root does not replace with a local path, because no listing holds it.
@@ -32,7 +35,7 @@
 // any other change reaches those packages through the import graph only.
 // Targets.BinaryTests lists those packages, inside the set or not.
 // TestsUseLymBinary answers the same question for one package directory, before any build.
-// A diff touching only Markdown files yields no module and no package.
+// A diff touching only Markdown files yields no module and no package, bar the fallback above.
 // Cancelling the context stops the derivation before its next git read and kills a stalled `go list`;
 // a local git read already in flight runs to its end.
 // No package listing lets a module's go.mod pick another Go release, and none rewrites go.mod or go.sum.

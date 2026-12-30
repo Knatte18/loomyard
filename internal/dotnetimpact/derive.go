@@ -183,6 +183,9 @@ func scanAndNarrow(worktree, dir string, changes seeds) Scope {
 	if err != nil {
 		return wholeScope(fmt.Sprintf("scan failed: %v", err))
 	}
+	if project := tree.projects.projectReferencingOutside(); project != "" {
+		return wholeScope(fmt.Sprintf("%s references a project outside %s", project, dir))
+	}
 	return narrow(parseSources(tree.sources), tree.projects, tree.features, changes)
 }
 

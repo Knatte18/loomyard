@@ -28,11 +28,12 @@ func (c checkoutRedFirstCall) testSideWithSupport(testSide func(row langtable.Ro
 	if err != nil {
 		return nil, err
 	}
+	inert := inertIn(c.cfg, c.root)
 	changesProduction := slices.ContainsFunc(production, func(rel string) bool {
 		if isSource(rel) {
 			return !files[rel]
 		}
-		return c.mayHoldProductionData(rel)
+		return c.mayHoldProductionData(inert, rel)
 	})
 	if !changesProduction {
 		return testSide, nil
@@ -41,11 +42,11 @@ func (c checkoutRedFirstCall) testSideWithSupport(testSide func(row langtable.Ro
 }
 
 // mayHoldProductionData reports whether the changed file rel may be data the language's production code reads.
-// rel is no source file of the call's language.
+// rel is no source file of the call's language, and inert reports whether a file counts for no test.
 // It is not when it is inert, Markdown, or the code or build configuration of another of the hub's languages.
-func (c checkoutRedFirstCall) mayHoldProductionData(rel string) bool {
+func (c checkoutRedFirstCall) mayHoldProductionData(inert func(rel string) bool, rel string) bool {
 	row := c.cfg.Language()
-	if c.cfg.Inert(rel) || strings.EqualFold(path.Ext(rel), ".md") {
+	if inert(rel) || strings.EqualFold(path.Ext(rel), ".md") {
 		return false
 	}
 	return !slices.ContainsFunc(c.cfg.HubLanguageRows(), func(other langtable.Row) bool {

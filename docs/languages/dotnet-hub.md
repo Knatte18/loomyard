@@ -22,7 +22,9 @@ A change runs whole, naming the reason on stderr, for:
 - a test class with several `.csproj` files in the nearest folder above it that holds one,
   or with none above it and none that compiles it by a `Compile` item;
 - any `.csproj` with a `Compile` item whose files cannot be told,
-  since it holds an MSBuild property other than `$(MSBuildThisFileDirectory)` or leads outside the tier's `dir`.
+  since it holds an MSBuild property other than `$(MSBuildThisFileDirectory)` or leads outside the tier's `dir`;
+- a project under the tier's `dir` with a `ProjectReference` that leads outside it,
+  since the chain may lead back into `dir`.
 
 A test file that several projects compile, by a `Compile` item or an imported `.projitems` file, runs in each of them.
 
@@ -64,6 +66,8 @@ such as a reflection lookup by a computed name or a `foreach` over an extension 
 It also misses a name given only in a `Using` item of an MSBuild file or in an `_Imports.razor`,
 a test written in a `.razor` file,
 a project reference or `Compile` item set in a file such as `Directory.Build.props`,
+a chain that leaves the tier's `dir` through a `ProjectReference` whose path cannot be told,
+such as one through `$(SolutionDir)`,
 and tests that MSTest's `[AssemblyInitialize]` runs around.
 The landing gates catch those, since they run the whole solution.
 
@@ -199,7 +203,9 @@ inert_paths: ["*.md", "docs/*"]
 
 A pattern without a slash matches a path's base name and one with a slash matches the worktree-relative path.
 A diff whose changed paths are all inert runs no listed tier's command, bar a tier with `carry: false`.
-A test that reads an inert file is skipped when only that file changes, so list only files no test reads.
+A matched file that code names, or one in a test folder that no pattern with a slash matches,
+[counts all the same](README.md#inert-files-a-test-may-read).
+A test that reads an inert file in another way is skipped when only that file changes, so list only files no test reads.
 Changing the list voids the green entries written under the old one.
 
 ## Red-first
@@ -314,7 +320,7 @@ lym config gate --set gates.weave.scope=diff
 ```
 
 A landing key may list more tiers than the card keys, such as one that runs the slow category.
-Finalize runs no tier when the hub sets `gate.inert_paths` and every changed file matches it,
+Finalize runs no tier when the hub sets `gate.inert_paths` and every changed file is inert, as [above](#inert-paths),
 except a tier with `carry: false`.
 
 ## Where the gates run

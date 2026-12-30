@@ -26,7 +26,7 @@ import (
 // Beside the files that count for none of that language, those are the files of another tier's folder.
 // The first file of such a folder is named on stderr.
 func folderPathRules(cfg gateslot.Config, root, dir string, stderr io.Writer) impactset.PathRules {
-	rules := pathRules(cfg)
+	rules := pathRules(cfg, root)
 	foreign, elsewhere := rules.Foreign, inOtherFolder(cfg, root, dir, stderr)
 	rules.Foreign = func(rel string) bool { return foreign(rel) || elsewhere(rel) }
 	return rules
@@ -247,11 +247,12 @@ func touchedTiers(cfg gateslot.Config, root string, paths []string) []int {
 		}
 	}
 	var touched []int
+	inert := inertIn(cfg, root)
 	for _, lowest := range lowestTiers(cfg, root) {
 		view := cfg.ViewOf(lowest.language)
 		row, rules := view.Language(), folderPathRules(view, root, lowest.dir, nil)
 		own, _ := tierFolder(root, lowest.dir)
-		_, input := cfg.InputChange(cfg.Tiers[tierName(lowest.number)], paths)
+		_, input := cfg.InputChange(cfg.Tiers[tierName(lowest.number)], paths, inert)
 		if input || slices.ContainsFunc(paths, func(rel string) bool {
 			held := own == "." || slices.ContainsFunc(folders, func(folder string) bool { return impactset.UnderFolder(folder, rel) })
 			return (held || row.IsCodeFile(rel) || row.IsBuildConfig(rel)) && !rules.Skips(rel)

@@ -60,18 +60,21 @@ func hubModuleTier(cfg gateslot.Config) (gateslot.Tier, error) {
 	return tier0, nil
 }
 
-// pathRules returns which changed files count for no tier of cfg's own language.
-func pathRules(cfg gateslot.Config) impactset.PathRules {
-	return impactset.PathRules{
-		Inert:   cfg.Inert,
-		Foreign: func(rel string) bool { return cfg.OtherLanguageFile(cfg.Scoper, rel) },
-	}
+// pathRules returns which changed files of the worktree at root count for no tier of cfg's own language.
+func pathRules(cfg gateslot.Config, root string) impactset.PathRules {
+	rules := scopeAllPathRules(cfg, root)
+	rules.Foreign = func(rel string) bool { return cfg.OtherLanguageFile(cfg.Scoper, rel) }
+	return rules
 }
 
-// scopeAllPathRules returns which changed files count for no tier a gate key of scope all narrows.
+// scopeAllPathRules returns which changed files of the worktree at root count for no tier a key of scope all narrows.
 // Those are the inert ones alone, so a source file of another language counts.
-func scopeAllPathRules(cfg gateslot.Config) impactset.PathRules {
-	return impactset.PathRules{Inert: cfg.Inert}
+func scopeAllPathRules(cfg gateslot.Config, root string) impactset.PathRules {
+	inert := inertIn(cfg, root)
+	return impactset.PathRules{
+		Inert:      inert,
+		ReadByTest: func(rel string) bool { return cfg.Inert(rel) && !inert(rel) },
+	}
 }
 
 // languageShares is the scope derived for the tiers of one language.
@@ -136,7 +139,7 @@ func miscountedScope(ctx context.Context, call scopeCall, numbers []int) scope {
 	if call.form == scopeCard {
 		return scope{form: call.form, whole: true}
 	}
-	return noneScope(ctx, call, numbers, call.cfg.Inert)
+	return noneScope(ctx, call, numbers, inertIn(call.cfg, call.root))
 }
 
 // joinShares returns one scope of the call form form that gives every tier of parts its own language's share.
@@ -176,9 +179,10 @@ func joinShares(form string, parts []languageShares) scope {
 func withCardInputTiers(call scopeCall, sc scope) scope {
 	files, unknown := cardTargetFiles(call)
 	shares := maps.Clone(sc.tiers)
+	inert := inertIn(call.cfg, call.root)
 	for _, number := range keptTiers(call.cfg, call.request) {
 		tier := call.cfg.Tiers[tierName(number)]
-		if touched, ok := call.cfg.InputChange(tier, files); ok {
+		if touched, ok := call.cfg.InputChange(tier, files, inert); ok {
 			printLine(call.request.stderr, inputLine(number, touched))
 		} else if unknown != "" && len(tier.InputPaths) > 0 && call.cfg.LanguageOf(tier).Name != planLanguageName(call.plan) {
 			printLine(call.request.stderr, fmt.Sprintf("gate test: %s runs whole, since the file of the card target %s is unknown and %s names further inputs",

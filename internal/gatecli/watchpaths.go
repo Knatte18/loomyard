@@ -42,12 +42,13 @@ func withWatchPathTiers(ctx context.Context, cfg gateslot.Config, location *lymc
 	if tiers == nil {
 		tiers = map[int]tierScope{}
 	}
+	inert := inertIn(cfg, root)
 	for _, number := range keptTiers(cfg, request) {
 		tier, ok := watching[number]
 		if !ok {
 			continue
 		}
-		if input, isInput := cfg.InputChange(tier, paths); isInput {
+		if input, isInput := cfg.InputChange(tier, paths, inert); isInput {
 			printLine(request.stderr, inputLine(number, input))
 			tiers[number] = tierScope{whole: true}
 			continue

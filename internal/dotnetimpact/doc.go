@@ -40,6 +40,11 @@
 // It also belongs to every other whose `Compile` items take the file, its own or those of a `.projitems` file it imports.
 // A `Compile` item whose files cannot be told gives a Whole Scope:
 // one that holds another property than `MSBuildThisFileDirectory`, or that leads outside the tier's `dir`.
+// So does a project under `dir` with a `ProjectReference` that leads outside it:
+// the projects there are not read, and the chain may lead back into `dir`.
+// Bound: a `ProjectReference` whose path cannot be told is not taken to lead outside `dir`.
+// Such a path runs through a property like `$(SolutionDir)`, or is absolute.
+// The reference counts as one to every project under `dir`.
 //
 // Each branch of an `#if` is read as if it alone were compiled, and the declarations of all of them count.
 // A selected file whose branches leave different numbers of braces open runs its test projects whole.

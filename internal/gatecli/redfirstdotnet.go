@@ -269,6 +269,7 @@ func (c checkoutRedFirstCall) dotnetFiles(diff dotnetimpact.Diff, groups []proje
 	files := dotnetFiles{kept: map[string]bool{}, uncertain: map[string][]string{}}
 	support, testProjects := diff.SupportProjects(), diff.TestProjects()
 	supportFiles := map[string][]string{}
+	inert := inertIn(c.cfg, c.root)
 	for _, rel := range c.changed {
 		project, reason := dotnetimpact.NearestProject(c.root, rel)
 		isSource := strings.HasSuffix(rel, ".cs")
@@ -286,7 +287,7 @@ func (c checkoutRedFirstCall) dotnetFiles(diff dotnetimpact.Diff, groups []proje
 			if isSource && !diff.DeclaresTests(rel) {
 				files.uncertain[project] = append(files.uncertain[project], rel)
 			}
-		case isSource && !diff.DeclaresTests(rel), !isSource && reason == "" && c.mayHoldProductionData(rel):
+		case isSource && !diff.DeclaresTests(rel), !isSource && reason == "" && c.mayHoldProductionData(inert, rel):
 			files.changesProduction = true
 		}
 	}

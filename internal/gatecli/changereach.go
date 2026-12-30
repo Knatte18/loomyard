@@ -129,7 +129,7 @@ func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		return scope{form: scopeTargets}, nil
 	}
 	const seamTestsAlone = "gate test: --guards over explicit targets runs, beside the guard tests, only the //lym:seam tests over structs of the packages the change edits"
-	impacted, err := impactset.DeriveTargets(ctx, root, base, pathRules(cfg))
+	impacted, err := impactset.DeriveTargets(ctx, root, base, pathRules(cfg, root))
 	if err != nil {
 		if impactset.IsGuardScanError(err) {
 			return scope{}, errors.New(guardScanRefusal(root, err))

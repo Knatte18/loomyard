@@ -463,7 +463,7 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 		if group.nothingCounts {
 			facts.InertOnly = true
 		} else {
-			targets, err := derive(ctx, root, group.Base, pathRules(cfg))
+			targets, err := derive(ctx, root, group.Base, pathRules(cfg, root))
 			if err != nil {
 				if impactset.IsGuardScanError(err) {
 					return scope{}, errors.New(guardScanRefusal(root, err))
@@ -710,7 +710,7 @@ func tier0BaseScope(ctx context.Context, cfg gateslot.Config, root string, reque
 	}
 	facts := gatecore.Tier0BaseFacts{Base: base, KeptTiers: numbers, Inert: allInertSince(ctx, cfg, root, base)}
 	if !facts.Inert {
-		targets, err := impactset.DeriveTargets(ctx, root, base, scopeAllPathRules(cfg))
+		targets, err := impactset.DeriveTargets(ctx, root, base, scopeAllPathRules(cfg, root))
 		if err != nil {
 			if impactset.IsGuardScanError(err) {
 				return scope{}, errors.New(guardScanRefusal(root, err))
@@ -813,7 +813,7 @@ func narrowableTiers(cfg gateslot.Config, request testRequest, sc scope) []gatec
 func narrowTiersByGoPackages(ctx context.Context, cfg gateslot.Config, root string, request testRequest, sc scope, base string, numbers []int) (scope, error) {
 	var derived gatecore.Derivation
 	if !allInertSince(ctx, cfg, root, base) {
-		targets, err := impactset.DeriveTargets(ctx, root, base, scopeAllPathRules(cfg))
+		targets, err := impactset.DeriveTargets(ctx, root, base, scopeAllPathRules(cfg, root))
 		if err != nil {
 			if impactset.IsGuardScanError(err) {
 				return scope{}, errors.New(guardScanRefusal(root, err))
@@ -862,7 +862,7 @@ func narrowTiersByDir(ctx context.Context, cfg gateslot.Config, root string, req
 	}
 	narrowed := false
 	for _, group := range groupByDir(cfg, numbers) {
-		derived, err := kind.diffShare(ctx, cfg, root, group.dir, base, scopeAllPathRules(cfg))
+		derived, err := kind.diffShare(ctx, cfg, root, group.dir, base, scopeAllPathRules(cfg, root))
 		if err != nil {
 			return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", base, err)
 		}

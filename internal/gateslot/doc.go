@@ -246,6 +246,7 @@
 // A tier's command may hold TestTimeoutPlaceholder, rendered from `gate.tiers.<tier>.test_timeout_min`.
 // It may also hold TestTargetsPlaceholder, which HoldsTargets counts as taking targets.
 // `gate.inert_paths` lists glob patterns of files no test reads; a pattern `path.Match` rejects matches nothing.
+// A matched file that code names, or one in a test folder that no pattern with a slash matches, counts all the same.
 // `gate.package_budget_sec` is the default time budget of one Go test package in one tier run, 0 turning it off,
 // and `gate.package_budget_exempt` lists the packages with a budget of their own, each a package and a `budget_sec`.
 // Both are guard keys, so no run's agent lifts its own package's budget.

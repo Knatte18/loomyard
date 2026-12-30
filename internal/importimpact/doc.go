@@ -39,5 +39,6 @@
 // A cancelled ctx is the one error.
 //
 // Bound: the closure misses a file imported only through a computed name, and a file a test reads by path.
+// It also misses an import chain that leaves the tier's `dir` and comes back.
 // The whole gates catch those.
 package importimpact

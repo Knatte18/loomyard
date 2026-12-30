@@ -23,9 +23,9 @@ func TestParseMetadata(t *testing.T) {
 		{"name": "tools", "version": "0.3.0", "manifest_path": "/repo/tools/Cargo.toml", "dependencies": [], "targets": []}
 	]}`
 	want := rustimpact.Workspace{Root: ".", Members: []rustimpact.Member{
-		{Name: "app", Version: "0.1.0", Claims: []string{"app", "shapes/shared/x.rs"}, Dependencies: []string{"shapes", "tools"}},
-		{Name: "shapes", Version: "0.2.0", Claims: []string{"shapes"}},
-		{Name: "tools", Version: "0.3.0", Claims: []string{"tools"}},
+		{Name: "app", Version: "0.1.0", Manifest: "app/Cargo.toml", Claims: []string{"app", "shapes/shared/x.rs"}, Dependencies: []string{"shapes", "tools"}},
+		{Name: "shapes", Version: "0.2.0", Manifest: "shapes/Cargo.toml", Claims: []string{"shapes"}},
+		{Name: "tools", Version: "0.3.0", Manifest: "tools/Cargo.toml", Claims: []string{"tools"}},
 	}}
 	got, err := rustimpact.ParseMetadata([]byte(output), "/repo")
 	if err != nil {

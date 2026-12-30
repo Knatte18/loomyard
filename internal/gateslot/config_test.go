@@ -1246,10 +1246,11 @@ func TestConfig_Inert(t *testing.T) {
 				t.Errorf("WatchedChange(%q) = %q, %v; want %q", tc.paths, watched, ok, tc.wantWatched)
 			}
 			inputs := Tier{InputPaths: tc.patterns}
-			if input, _ := (Config{}).InputChange(inputs, tc.paths); input != tc.wantWatched {
+			noneInert := func(string) bool { return false }
+			if input, _ := cfg.InputChange(inputs, tc.paths, noneInert); input != tc.wantWatched {
 				t.Errorf("InputChange(%q) = %q; want %q", tc.paths, input, tc.wantWatched)
 			}
-			if input, touched := cfg.InputChange(inputs, tc.paths); touched {
+			if input, touched := cfg.InputChange(inputs, tc.paths, cfg.Inert); touched {
 				t.Errorf("InputChange(%q) = %q where the same patterns are inert; want none", tc.paths, input)
 			}
 		})

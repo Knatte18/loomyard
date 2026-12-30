@@ -18,6 +18,11 @@ For a hub that has another language, see [the languages page](README.md#setting-
 A computed, `--base` or `--card` scope of a tier of the `rust` row is the workspace crates a change reaches:
 the members that own a changed file and every member that depends on one of them,
 dev and build dependencies included.
+A dependency that runs through a crate the workspace excludes counts too.
+A change of a member's `Cargo.toml` also selects the members it depends on, since it may turn on their features,
+and those that use a crate outside the workspace that one of these uses.
+A change inside such a crate in a member's folder also selects the members that use the crate.
+Bound: a registry crate whose feature a `Cargo.toml` turns on does not select the other members that use it.
 The gate reads the workspace from `cargo metadata` in the tier's `dir`.
 `{targets}` takes one `--package=<name>@<version>` word per crate, and a whole run takes `all_targets`, `--workspace`.
 A tier whose command holds no `{targets}` runs whole under every scope.
@@ -28,6 +33,8 @@ A change runs every tier whole, naming the reason, when:
 - it touches a file no member owns, such as one under `.cargo`;
 - a card target names no file;
 - the base commit is missing or no ancestor of `HEAD`, or a git read or `cargo metadata` fails.
+  That counts a path dependency outside the workspace that cargo cannot read alone;
+  the way out cargo prints is to list it under the workspace's `exclude`, or give it an empty `[workspace]` table.
 
 A diff of only inert paths and files under `target` at the worktree root or the workspace root runs nothing.
 In a hub of several languages, see also [what a change runs](README.md#what-a-change-runs-in-each-language)
@@ -37,6 +44,12 @@ Bound: the scope selects crates, not tests,
 and misses a crate that reads another crate's files by path outside its dependencies.
 The keys of scope `all` catch this.
 A member that shares name and version with another package of the resolved graph makes cargo refuse the selection.
+
+Bound: a narrowed run can fail to compile where the whole run passes.
+Cargo turns on only the features the selected crates ask for,
+so a crate that uses a feature only another crate asks for compiles under `--workspace` and not on its own.
+The compile error then names an item that the feature guards.
+The way out is to name the feature in the `Cargo.toml` of the crate that uses it.
 
 ## The build step
 
@@ -124,6 +137,8 @@ A machine with no `rustfmt` or no `cargo` on PATH formats no Rust file, and the 
 ## Inert paths and gate keys
 
 `gate.inert_paths` lists glob patterns of files no test reads; the preset sets `["*.md", "docs/*"]`.
+A matched file in a test folder, or one that code names, as `include_str!` does,
+[counts all the same](README.md#inert-files-a-test-may-read).
 The preset sets `gate.gates.weave` to scope `diff`, and the template's other keys keep the whole suite
 to the landing gates.
 A change `gate.risk` ranks low narrows `gate.gates.finalize` too, as does `gate.tiers.<tier>.diff_only`.

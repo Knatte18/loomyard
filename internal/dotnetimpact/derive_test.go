@@ -122,6 +122,14 @@ func TestDeriveCards(t *testing.T) {
 			want:  Scope{Whole: true, Fallback: `Strict.Tests/Strict.Tests.csproj compiles $(Contracts)\T.cs, whose files cannot be told`},
 		},
 		{
+			name: "ProjectReferenceThatLeavesTheTiersDir_Whole",
+			extra: map[string]string{
+				"cs/Strict.Tests/Strict.Tests.csproj": `<Project><ItemGroup><ProjectReference Include="..\..\vendor\Shim\Shim.csproj" /></ItemGroup></Project>`,
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want:  Scope{Whole: true, Fallback: "Strict.Tests/Strict.Tests.csproj references a project outside cs"},
+		},
+		{
 			name: "TestProjectsOverTheChangeThroughOtherLanguages_RunWhole",
 			extra: map[string]string{
 				"cs/Mid/Mid.csproj":             `<Project><ItemGroup><ProjectReference Include="..\Lib\Lib.csproj" /></ItemGroup></Project>`,

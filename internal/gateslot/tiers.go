@@ -126,10 +126,10 @@ func (t Tier) WatchedChange(paths []string) (string, bool) {
 }
 
 // InputChange returns the first of paths, worktree-relative slash paths, that a pattern of tier's InputPaths matches.
-// It passes over inert paths, and reports false when no pattern matches any other.
-func (c Config) InputChange(tier Tier, paths []string) (string, bool) {
+// It passes over the paths that inert says count for no test, and reports false when no pattern matches any other.
+func (c Config) InputChange(tier Tier, paths []string, inert func(rel string) bool) (string, bool) {
 	for _, rel := range paths {
-		if !c.Inert(rel) && matchesPattern(tier.InputPaths, rel) {
+		if matchesPattern(tier.InputPaths, rel) && !inert(rel) {
 			return rel, true
 		}
 	}

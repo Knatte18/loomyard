@@ -17,12 +17,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// allInertSince reports whether every changed file matches the hub's gate.inert_paths.
+// allInertSince reports whether every changed file is inert.
+// Such a file matches the hub's gate.inert_paths, and no test may read it.
 // The changed files are those that differ between base and the working tree, untracked files included.
 // A hub with no gate.inert_paths, an empty diff and a diff that cannot be read report false.
 // A diff that cannot be read is logged at Warn, and the scope stays as it is.
 func allInertSince(ctx context.Context, cfg gateslot.Config, root, base string) bool {
-	return len(cfg.InertPaths) > 0 && allSkippedSince(ctx, root, base, cfg.Inert)
+	return len(cfg.InertPaths) > 0 && allSkippedSince(ctx, root, base, inertIn(cfg, root))
 }
 
 // nothingCountsSince reports whether skips holds for every file that differs between base and the working tree.
@@ -149,8 +150,9 @@ func inputTiers(ctx context.Context, cfg gateslot.Config, root, base string, num
 		logger.Warn("gate test: could not read the changed files to match them against "+tierKeyName("<tier>", tierInputPathsLeaf)+"; the tiers that set it run whole", "base", base, "cause", err)
 		return declaring
 	}
+	inert := inertIn(cfg, root)
 	return slices.DeleteFunc(declaring, func(number int) bool {
-		touched, ok := cfg.InputChange(cfg.Tiers[tierName(number)], paths)
+		touched, ok := cfg.InputChange(cfg.Tiers[tierName(number)], paths, inert)
 		if ok {
 			printLine(stderr, inputLine(number, touched))
 		}

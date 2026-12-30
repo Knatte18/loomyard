@@ -15,6 +15,8 @@ import (
 type PathRules struct {
 	// Inert reports whether a path counts for no test at all.
 	Inert func(rel string) bool
+	// ReadByTest reports whether a test may read a path that the inert patterns match.
+	ReadByTest func(rel string) bool
 	// Foreign reports whether a path is source of another language.
 	// Such a file still counts where the derivation can place it, such as one inside a package directory.
 	Foreign func(rel string) bool
@@ -23,6 +25,11 @@ type PathRules struct {
 // IsInert reports whether rel counts for no test at all.
 func (r PathRules) IsInert(rel string) bool {
 	return r.Inert != nil && r.Inert(rel)
+}
+
+// IsReadByTest reports whether a test may read rel although the inert patterns match it.
+func (r PathRules) IsReadByTest(rel string) bool {
+	return r.ReadByTest != nil && r.ReadByTest(rel)
 }
 
 // IsForeign reports whether rel is source of another language.

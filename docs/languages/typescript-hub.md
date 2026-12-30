@@ -50,6 +50,7 @@ a test file outside those names,
 a file named by the `src` attribute of a component's `<script>`,
 a file reached only through a file of another extension, such as `.astro` or `.mdx`,
 and an alias declared only in Vite's `resolve.alias`.
+It reads the files below the tier's `dir` alone, so it also misses an import chain that leaves `dir` and comes back.
 The landing gates run the whole suite, which catches these.
 
 ## The install and the build step
@@ -224,6 +225,7 @@ Bound:
 ## Inert paths and gate keys
 
 `gate.inert_paths` lists glob patterns of files no test reads; the preset sets `["*.md", "docs/*"]`.
+A matched file in a test folder, or one that code names, [counts all the same](README.md#inert-files-a-test-may-read).
 The preset sets `gate.gates.weave` to scope `diff`, and the template's other keys keep the whole suite
 to the landing gates.
 
