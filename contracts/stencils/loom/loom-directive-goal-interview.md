@@ -43,6 +43,10 @@ Never put a question to the operator that a dossier answers.
 - What they want done once the project has landed, such as a deploy.
   Ask before you write any such entry into the record, since it stands outside the project.
 
+Propose at least one check that is hard to pass, so that the checks tell a good result from a very good one.
+Say what a poor, a good and a very good result would score on it, and which score passes.
+The operator may turn it down.
+
 Follow up an answer that two people could read in two ways.
 Where the operator has no answer, propose one and have them accept or change it.
 

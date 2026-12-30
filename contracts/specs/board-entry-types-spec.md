@@ -39,6 +39,14 @@ A goal project starts with one `motif` task in it, the goal interview,
 whose `run_settings` is `{"motif":{"discussion":{"interactive":true,"goal_interview":true}}}`.
 The operator answers it in the run's pane and approves the goal there, so start it when they are present.
 
+Work the operator wants to look at, such as figures or a layout, gets one of two settings before its run starts:
+
+- `run_settings` `{"beam":{"pull_request":"review"}}` when they are to judge a finished result.
+  It needs an origin on GitHub: without one the run lands with no review.
+- Recipe `sampler` when they are to shape it live with the agent.
+
+Never pause such a run before its landing instead: no session is there to act on what the operator says.
+
 An action is no task: it is for running one script the hub's action config names, such as a deploy,
 in the prime once the entries it waits on have landed.
 No type of note becomes one, and no entry changes kind to or from action.
