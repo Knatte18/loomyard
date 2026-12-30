@@ -50,6 +50,7 @@ func hubFarmThreads(prime *lymcwd.Location) dobbyengine.FarmThreadDeps {
 // It restarts the hub's pushers through startPusher and settles a parent target whose push is refused.
 // It runs the run relay's tick and the autonomy module's.
 // It also reads where the hub's terminal windows stand, at most every few minutes and off the tick.
+// That read takes a window that its full home passed on back there once a tile is free.
 // It carries the hub's hibernate request and keeps the Slack relay up.
 // It returns their errors joined.
 func primeTick(prime *lymcwd.Location, programs dobbyPrograms, carrier *hibernateengine.Carrier, startPusher func(runpusher.Target) (bool, error)) func(context.Context, dobbyengine.TickInput) (bool, error) {

@@ -40,10 +40,13 @@
 // The parent orch is the hub's orch for a task of the hub's root, and a beam's orch for that beam's tasks.
 // The prime's own window has no parent and counts from the current desktop.
 // A home that is no longer a desktop is forgotten once the window is placed.
-// A window with no home among the desktops takes the desktop it lands on as its home, also when its mode is off.
-// It takes none when it went untiled onto the last desktop or when its placement failed.
+// A window with no home among the desktops takes the desktop its placement started at as its home.
+// It does so also when that desktop was full and passed the window on to a later one.
+// A window whose mode is off takes the desktop it opened on.
+// A window takes none when it is untiled on the full desktop it started at, or when its placement failed.
 // Nor does it take one when it was left where it opened for want of its parent orch's window.
 // A window's own placement never changes a home it has, also when the window passed that home because it was full.
+// A window that its full home passed on awaits a free tile there.
 //
 // The parent orch's window is found from its terminal session, whoever opened it and whatever its title reads.
 // The desktop the window stands on at the time is the one that counts.
@@ -70,7 +73,10 @@
 // A moved window gets none, since the step may move it off its desktop.
 //
 // Spawn starts a placement in a detached process, so opening the window does not wait for it.
-// Once a placement ends, nothing watches its window, but Flow.RecordMovedHomes records where the hub's windows stand.
+// Once a placement ends, nothing watches its window.
+// Two methods that a caller runs now and then stand in for a watch.
+//
+// Flow.RecordMovedHomes records where the hub's windows stand.
 // It records a window that stands in a tile of another desktop than its home as homed there,
 // so the next placement or retile puts it back where the operator moved it.
 // It finds each window through its session's terminal clients.
@@ -82,6 +88,10 @@
 // So does one that stands where it was last placed or seen, while its home is still a desktop,
 // so a window put past its full home keeps that home.
 //
+// Flow.ReturnToFreedHomes puts the windows that await their home into free tiles there, under the placement lock.
+// It moves no other window, so one the operator moved by hand is never moved back.
+// A window that holds the focus stays, since its move would hand the focus to another window.
+//
 // A retile puts the hub's open windows back on their home desktops, under the same placement lock.
 // A window already in a tile of its home stays in it.
 // The others homed on a desktop take its free tiles in order-key order while there are free tiles.
@@ -91,5 +101,13 @@
 // It then puts each of the hub's untiled windows into the first free tile of the desktop it sits on or a later one,
 // and a window stays where it is when none of those has one.
 // Such a window counts when its placement has finished and its worktree's mode is read and is not off.
-// A retile changes no order key, and only the hub's own windows move.
+// A window it takes off its full home that way awaits a free tile there.
+// Such a retile changes no order key, and only the hub's own windows move.
+//
+// A retile to a named desktop first makes that desktop the home of the hub's open windows.
+// The windows new to that desktop are ordered after those already homed there.
+// It then puts them into its free tiles as any retile does, and seats no other untiled window.
+// A window left without a tile there stays where it is until a later retile.
+// One that already awaited that desktop still awaits it, and is taken there once a tile is free.
+// A window whose placement runs, that is minimized, or whose mode is off or cannot be read keeps its home and its place.
 package kwinplace

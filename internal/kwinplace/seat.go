@@ -90,7 +90,7 @@ func planSeats(snap Snapshot, places Places, tilingOutput string, mode func(stri
 // snap is a query made under the lock.
 // A window goes to a later desktop only into a free tile there,
 // and no tiled window moves.
-// It records where the moved windows are now.
+// It records where the moved windows are now, and that one taken off its full home awaits a free tile there.
 // No home and no order key changes.
 // It returns the windows KWin put in their tile's desktop.
 // A failure is only logged,
@@ -128,7 +128,7 @@ func (f Flow) seatUntiled(ctx context.Context, tilingOutput string, snap Snapsho
 			}
 		}
 	}
-	if err := recordSeated(path, seated, tilingOutput); err != nil {
+	if err := recordSeated(path, snap, seated, tilingOutput); err != nil {
 		logger.Warn("kwinplace: seated windows not recorded", "error", err)
 	}
 	return seated
@@ -136,8 +136,9 @@ func (f Flow) seatUntiled(ctx context.Context, tilingOutput string, snap Snapsho
 
 // recordSeated records each seated window as last seen on the desktop of its tile, on tilingOutput,
 // so a later report does not take a window moved to a later desktop for one moved by hand.
+// A window moved off its home awaits a free tile there, and one that awaited its home still does until it is on it.
 // An entry whose process ID differs from the window's, or that is missing, is left unchanged.
-func recordSeated(path string, seated []seat, tilingOutput string) error {
+func recordSeated(path string, snap Snapshot, seated []seat, tilingOutput string) error {
 	if len(seated) == 0 {
 		return nil
 	}
@@ -148,6 +149,8 @@ func recordSeated(path string, seated []seat, tilingOutput string) error {
 				continue
 			}
 			entry.LastDesktop, entry.Output = s.to.ID, tilingOutput
+			home := snap.homeOf(entry)
+			entry.AwaitsHome = home != s.to.ID && (entry.AwaitsHome || home == s.from)
 			places[s.worktree] = entry
 		}
 		return places

@@ -1,17 +1,19 @@
 // homeread_test.go pins which moved windows a read of the hub's windows homes anew, over hand-built snapshots.
+// It also pins which windows then go back to their freed homes.
 
 package kwinplace
 
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestFlow_RecordMovedHomes(t *testing.T) {
+func TestFlow_RecordMovedHomesThenReturnToFreedHomes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -37,6 +39,10 @@ func TestFlow_RecordMovedHomes(t *testing.T) {
 		wantPID  int
 		wantLast string
 		want     []RehomedWindow
+		// wantReturned and wantApplies are the windows that went back to their homes, and the applies that took them.
+		wantReturned []RetiledWindow
+		wantApplies  []ApplyOrder
+		wantAwaits   bool
 	}{
 		{
 			name: "AWindowInATileOfAnotherDesktopIsHomedThere",
@@ -167,6 +173,74 @@ func TestFlow_RecordMovedHomes(t *testing.T) {
 			},
 			wantHome: "d2",
 		},
+		{
+			name: "AWindowItsFullHomePassedOnGoesBackIntoAFreeTile",
+			setup: func(h *flowHarness, entry *Entry) {
+				entry.LastDesktop, entry.AwaitsHome = "d3", true
+				h.windows = append(h.windows, planWindow(5, "d2"))
+				h.tiles["d2"] = tilesHolding("w5", "", "")
+			},
+			wantHome:     "d2",
+			wantLast:     "d2",
+			wantReturned: []RetiledWindow{{"t1", "B1"}},
+			wantApplies:  []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{"w1", 1}}, KeepActive: true}},
+		},
+		{
+			name: "AWindowAwaitingAHomeThatIsStillFullStays",
+			setup: func(h *flowHarness, entry *Entry) {
+				entry.LastDesktop, entry.AwaitsHome = "d3", true
+				h.windows = append(h.windows, planWindow(5, "d2"))
+				h.tiles["d2"] = tilesHolding("w5")
+			},
+			wantHome:   "d2",
+			wantLast:   "d3",
+			wantAwaits: true,
+		},
+		{
+			name:     "AnAwaitingWindowMovedByHandIsHomedWhereItStands",
+			setup:    func(_ *flowHarness, entry *Entry) { entry.LastDesktop, entry.AwaitsHome = "d1", true },
+			wantHome: "d3",
+			want:     []RehomedWindow{{Worktree: "t1", Desktop: "B2"}},
+		},
+		{
+			name: "AnAwaitingWindowMovedByHandIntoNoTileStays",
+			setup: func(h *flowHarness, entry *Entry) {
+				entry.LastDesktop, entry.AwaitsHome = "d1", true
+				h.tiles["d3"] = tilesHolding("", "", "")
+			},
+			wantHome:   "d2",
+			wantLast:   "d1",
+			wantAwaits: true,
+		},
+		{
+			name: "AnAwaitingMinimizedWindowStays",
+			setup: func(h *flowHarness, entry *Entry) {
+				entry.LastDesktop, entry.AwaitsHome = "d3", true
+				h.windows[0].Minimized = true
+			},
+			wantHome:   "d2",
+			wantAwaits: true,
+		},
+		{
+			name:       "AnAwaitingWindowWhoseModeIsOffStays",
+			setup:      func(_ *flowHarness, entry *Entry) { entry.LastDesktop, entry.AwaitsHome = "d3", true },
+			mode:       offFor("t1"),
+			wantHome:   "d2",
+			wantAwaits: true,
+		},
+		{
+			name: "AWindowKWinLeftWhereItWasStillAwaitsItsHome",
+			setup: func(h *flowHarness, entry *Entry) {
+				entry.LastDesktop, entry.AwaitsHome = "d3", true
+				h.report = func(ApplyOrder) (ApplyReport, error) {
+					return ApplyReport{Windows: []AppliedWindow{{InternalID: "w1", Desktops: []string{"d3"}, Output: "DP"}}}, nil
+				}
+			},
+			wantHome:    "d2",
+			wantLast:    "d3",
+			wantApplies: []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{"w1", 0}}, KeepActive: true}},
+			wantAwaits:  true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,9 +283,20 @@ func TestFlow_RecordMovedHomes(t *testing.T) {
 				t.Errorf("RecordMovedHomes() mismatch (-want +got):\n%s", diff)
 			}
 			if len(h.applies) != 0 {
-				t.Errorf("applies = %v; want none", h.applies)
+				t.Errorf("applies of the read = %v; want none", h.applies)
 			}
+			returned, err := h.flow.ReturnToFreedHomes(context.Background(), h.retileRequest(mode))
+			if err != nil {
+				t.Fatalf("ReturnToFreedHomes() error = %v", err)
+			}
+			if !slices.Equal(returned, tt.wantReturned) {
+				t.Errorf("ReturnToFreedHomes() = %v; want %v", returned, tt.wantReturned)
+			}
+			h.wantApplies(tt.wantApplies)
 			saved := ReadPlaces(h.path)["t1"]
+			if saved.AwaitsHome != tt.wantAwaits {
+				t.Errorf("t1 awaits its home = %v; want %v", saved.AwaitsHome, tt.wantAwaits)
+			}
 			if saved.Home != tt.wantHome {
 				t.Errorf("home of t1 = %q; want %q", saved.Home, tt.wantHome)
 			}
@@ -225,7 +310,7 @@ func TestFlow_RecordMovedHomes(t *testing.T) {
 				return
 			}
 			want := entry
-			want.Home, want.HomeName, want.HomeNumber, want.OrderKey, want.LastDesktop, want.Output = "d3", "B2", 3, 1, "d3", "DP"
+			want.Home, want.HomeName, want.HomeNumber, want.OrderKey, want.LastDesktop, want.Output, want.AwaitsHome = "d3", "B2", 3, 1, "d3", "DP", false
 			if diff := cmp.Diff(want, saved); diff != "" {
 				t.Errorf("entry of t1 mismatch (-want +got):\n%s", diff)
 			}

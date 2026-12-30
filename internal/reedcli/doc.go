@@ -35,9 +35,11 @@
 // Text copied by keyboard or by a double or triple click goes to the most recently active client.
 //
 // `retile`, run by hand, puts the hub's open terminal windows back into free tiles of their home desktops.
+// With `--to` it puts them into free tiles of the named desktop, which becomes their home.
 // A window whose placement mode is off or cannot be read stays where it is.
 //
 // `WindowHomeReader` reads every few minutes where the hub's terminal windows stand.
 // It records a window the operator moved into a tile of another desktop as homed there.
+// It takes a window that its full home passed on back to that home once a tile is free there.
 // It follows the same desktop config and placement modes as `retile`.
 package reedcli

@@ -142,7 +142,7 @@ func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 
 			// Only a person reads the reason, in the placement's log.
 			got.Reason = ""
-			if diff := cmp.Diff(Placement{Target: recordedB3, Tile: tt.tile}, got); diff != "" {
+			if diff := cmp.Diff(Placement{Target: recordedB3, Start: recordedB3, Tile: tt.tile}, got); diff != "" {
 				t.Errorf("Plan() mismatch (-want +got):\n%s", diff)
 			}
 		})

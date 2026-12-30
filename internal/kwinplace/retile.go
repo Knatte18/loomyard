@@ -105,6 +105,97 @@ func (f Flow) queryTiling(ctx context.Context, tilingOutput string) (Snapshot, e
 	return snap, nil
 }
 
+// tilingRun is one run that puts the hub's windows into tiles.
+// It holds the placement lock until release is called.
+type tilingRun struct {
+	flow         Flow
+	release      func()
+	path         string
+	tilingOutput string
+	// snap is KWin's state as queried under the lock.
+	snap Snapshot
+	// keepActive leaves a window that holds the focus where it is.
+	keepActive bool
+}
+
+// beginTiling returns a run over the hub whose checkout is at boltDir.
+// The caller releases the run, unless there is an error.
+func (f Flow) beginTiling(ctx context.Context, boltDir string) (tilingRun, error) {
+	tilingOutput, err := f.ReadTilingOutput(ctx)
+	if err != nil {
+		return tilingRun{}, fmt.Errorf("kwinplace: read the tiling screen: %w", err)
+	}
+	release, err := f.lockPlacements(ctx)
+	if err != nil {
+		return tilingRun{}, err
+	}
+	snap, err := f.queryTiling(ctx, tilingOutput)
+	if err != nil {
+		release()
+		return tilingRun{}, err
+	}
+	return tilingRun{flow: f, release: release, path: PlacesPath(boltDir), tilingOutput: tilingOutput, snap: snap}, nil
+}
+
+// newRetileReport returns the report of a retile that has moved nothing yet.
+func newRetileReport(inPlace []RetiledWindow, unplaced []UnplacedWindow) RetileReport {
+	return RetileReport{
+		Seated:    []RetiledWindow{},
+		Retiled:   []RetiledWindow{},
+		InPlace:   append([]RetiledWindow{}, inPlace...),
+		NotPlaced: unplaced,
+	}
+}
+
+// takeHome puts each window of going into its tile, one desktop at a time, and records the ones KWin put there.
+// It returns those windows, and the ones left where they were with why.
+// A failed apply leaves its desktop's windows, and the other desktops still get theirs.
+// The error is ctx's once it ends, and the windows moved before that are still recorded and returned.
+func (r tilingRun) takeHome(ctx context.Context, going []homeGoing) (taken []RetiledWindow, left []UnplacedWindow, err error) {
+	taken = []RetiledWindow{}
+	var landed []homeGoing
+	defer func() {
+		if err := recordRetiled(r.path, landed, r.tilingOutput); err != nil {
+			logger.Warn("kwinplace: retiled windows not recorded", "error", err)
+		}
+	}()
+
+	for _, desktop := range r.snap.orderedDesktops() {
+		// Never nil: the apply script reads lists.
+		order := ApplyOrder{TilingOutput: r.tilingOutput, Desktop: desktop.ID, Moved: []string{}, Snaps: []Snap{}, KeepActive: r.keepActive}
+		var members []homeGoing
+		for _, member := range going {
+			if member.home.ID == desktop.ID {
+				members = append(members, member)
+				order.Moved = append(order.Moved, member.window.InternalID)
+				order.Snaps = append(order.Snaps, Snap{Window: member.window.InternalID, Tile: member.tile})
+			}
+		}
+		if len(members) == 0 {
+			continue
+		}
+		applyReport, err := r.flow.Apply(ctx, order)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return taken, left, ctxErr
+			}
+			for _, member := range members {
+				left = append(left, UnplacedWindow{Worktree: member.worktree, Reason: err.Error()})
+			}
+			continue
+		}
+		for _, member := range members {
+			if !landedOn(applyReport, member.window.InternalID, desktop.ID) {
+				left = append(left, UnplacedWindow{Worktree: member.worktree, Reason: reasonNotLanded})
+				continue
+			}
+			taken = append(taken, RetiledWindow{Worktree: member.worktree, Desktop: desktop.Name})
+			landed = append(landed, member)
+		}
+	}
+	return taken, left, ctx.Err()
+}
+
 // Retile puts the open windows of the hub back into free tiles of their home desktops, and moves no other window.
 // No placement runs from the query of the windows until it returns, and no tiling changes.
 // A window already in a tile of its home stays in it.
@@ -117,78 +208,29 @@ func (f Flow) queryTiling(ctx context.Context, tilingOutput string) (Snapshot, e
 // An error from the screen, the lock or the first query means no window was placed on its home.
 // The report comes back with the error, holding what was done before it, also when a ctx ends during the applies.
 func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, error) {
-	tilingOutput, err := f.ReadTilingOutput(ctx)
-	if err != nil {
-		return RetileReport{}, fmt.Errorf("kwinplace: read the tiling screen: %w", err)
-	}
-	release, err := f.lockPlacements(ctx)
+	run, err := f.beginTiling(ctx, req.BoltDir)
 	if err != nil {
 		return RetileReport{}, err
 	}
-	defer release()
+	defer run.release()
 
-	snap, err := f.queryTiling(ctx, tilingOutput)
+	inPlace, going, unplaced := planRetile(run.snap, ReadPlaces(run.path), run.tilingOutput, req.Mode)
+	report := newRetileReport(inPlace, unplaced)
+	retiled, left, err := run.takeHome(ctx, going)
+	report.Retiled = retiled
+	report.NotPlaced = append(report.NotPlaced, left...)
 	if err != nil {
-		return RetileReport{}, err
-	}
-
-	report := RetileReport{Seated: []RetiledWindow{}, Retiled: []RetiledWindow{}, InPlace: []RetiledWindow{}, NotPlaced: []UnplacedWindow{}}
-	path := PlacesPath(req.BoltDir)
-	inPlace, going, unplaced := planRetile(snap, ReadPlaces(path), tilingOutput, req.Mode)
-	report.InPlace = append(report.InPlace, inPlace...)
-	report.NotPlaced = unplaced
-	var landed []homeGoing
-	// Deferred after the lock's release, so it runs before it, however the applies end.
-	defer func() {
-		if err := recordRetiled(path, landed, tilingOutput); err != nil {
-			logger.Warn("kwinplace: retiled windows not recorded", "error", err)
-		}
-	}()
-
-	for _, desktop := range snap.orderedDesktops() {
-		// Never nil: the apply script reads lists.
-		order := ApplyOrder{TilingOutput: tilingOutput, Desktop: desktop.ID, Moved: []string{}, Snaps: []Snap{}}
-		var members []homeGoing
-		for _, member := range going {
-			if member.home.ID == desktop.ID {
-				members = append(members, member)
-				order.Moved = append(order.Moved, member.window.InternalID)
-				order.Snaps = append(order.Snaps, Snap{Window: member.window.InternalID, Tile: member.tile})
-			}
-		}
-		if len(members) == 0 {
-			continue
-		}
-		applyReport, err := f.Apply(ctx, order)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return report, ctxErr
-			}
-			for _, member := range members {
-				report.NotPlaced = append(report.NotPlaced, UnplacedWindow{Worktree: member.worktree, Reason: err.Error()})
-			}
-			continue
-		}
-		for _, member := range members {
-			if !landedOn(applyReport, member.window.InternalID, desktop.ID) {
-				report.NotPlaced = append(report.NotPlaced, UnplacedWindow{Worktree: member.worktree, Reason: reasonNotLanded})
-				continue
-			}
-			report.Retiled = append(report.Retiled, RetiledWindow{Worktree: member.worktree, Desktop: desktop.Name})
-			landed = append(landed, member)
-		}
-	}
-	if err := ctx.Err(); err != nil {
 		return report, err
 	}
 
+	snap := run.snap
 	if len(going) > 0 {
-		if snap, err = f.queryTiling(ctx, tilingOutput); err != nil {
+		if snap, err = f.queryTiling(ctx, run.tilingOutput); err != nil {
 			return report, err
 		}
 	}
 	// A move that finds the script lock taken is left for the next run, as the report lists no failed move.
-	for _, s := range f.seatUntiled(ctx, tilingOutput, snap, req) {
+	for _, s := range f.seatUntiled(ctx, run.tilingOutput, snap, req) {
 		report.Seated = append(report.Seated, RetiledWindow{Worktree: s.worktree, Desktop: s.to.Name})
 	}
 	return report, ctx.Err()
@@ -307,7 +349,7 @@ func recordRetiled(path string, landed []homeGoing, tilingOutput string) error {
 				continue
 			}
 			setHome(&entry, member.home.ID, []Desktop{member.home})
-			entry.LastDesktop, entry.Output = member.home.ID, tilingOutput
+			entry.LastDesktop, entry.Output, entry.AwaitsHome = member.home.ID, tilingOutput, false
 			places[member.worktree] = entry
 		}
 		return places

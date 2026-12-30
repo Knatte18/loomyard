@@ -21,6 +21,7 @@ type remembered struct {
 	key     int
 	last    string
 	settled bool
+	awaits  bool
 }
 
 // Returns a settled window homed and last seen on home.
@@ -35,11 +36,12 @@ func unsettled(r remembered) remembered {
 }
 
 // placesOf returns Places with an entry for each worktree in entries, keyed by that worktree.
-// Each entry has PID 1, the home, order key and last desktop of its value, and is settled when the value is.
+// Each entry has PID 1 and the home, order key and last desktop of its value.
+// It is settled, and awaits its home, when the value is and does.
 func placesOf(entries map[string]remembered) Places {
 	places := Places{}
 	for worktree, r := range entries {
-		entry := Entry{Worktree: worktree, PID: 1, Home: r.home, OrderKey: r.key, LastDesktop: r.last}
+		entry := Entry{Worktree: worktree, PID: 1, Home: r.home, OrderKey: r.key, LastDesktop: r.last, AwaitsHome: r.awaits}
 		if r.settled {
 			entry.SettledBy = 1
 		}
@@ -52,7 +54,7 @@ func placesOf(entries map[string]remembered) Places {
 func rememberedOf(places Places) map[string]remembered {
 	got := map[string]remembered{}
 	for worktree, entry := range places {
-		got[worktree] = remembered{home: entry.Home, key: entry.OrderKey, last: entry.LastDesktop, settled: entry.Settled()}
+		got[worktree] = remembered{home: entry.Home, key: entry.OrderKey, last: entry.LastDesktop, settled: entry.Settled(), awaits: entry.AwaitsHome}
 	}
 	return got
 }
@@ -75,8 +77,10 @@ func TestUpdatePlaces(t *testing.T) {
 		name string
 		cur  map[string]remembered
 		// placed is the placed window's worktree, and landed the desktop it landed on.
-		placed     string
-		landed     string
+		placed string
+		landed string
+		// start is the desktop the placement started at, read only for an overflowed window.
+		start      string
 		overflowed bool
 		unanchored bool
 		homeGone   bool
@@ -100,8 +104,8 @@ func TestUpdatePlaces(t *testing.T) {
 			want: map[string]remembered{"a": at("d1", 0), "b": at("d1", 1), "c": at("d1", 2)},
 		},
 		{
-			name:   "HandMoveRenumbersTheDesktop",
-			cur:    map[string]remembered{"p": {}, "a": at("d1", 0), "b": at("d2", 0), "c": at("d2", 1)},
+			name:   "HandMoveOfAWindowAwaitingItsHomeRenumbersTheDesktop",
+			cur:    map[string]remembered{"p": {}, "a": {home: "d1", last: "d3", settled: true, awaits: true}, "b": at("d2", 0), "c": at("d2", 1)},
 			placed: "p", landed: "d3",
 			seen: []SeenWindow{seenAt("a", "d2", 0), seenAt("b", "d2", 1), seenAt("c", "d2", 2)},
 			want: map[string]remembered{"p": at("d3", 0), "a": at("d2", 0), "b": at("d2", 1), "c": at("d2", 2)},
@@ -162,9 +166,16 @@ func TestUpdatePlaces(t *testing.T) {
 		{
 			name:   "OverflowKeepsHomeAndKey",
 			cur:    map[string]remembered{"p": at("d1", 3)},
-			placed: "p", landed: "d2", overflowed: true,
+			placed: "p", landed: "d2", start: "d1", overflowed: true,
 			seen: []SeenWindow{seenAt("p", "d2", 0)},
-			want: map[string]remembered{"p": {home: "d1", key: 3, last: "d2", settled: true}},
+			want: map[string]remembered{"p": {home: "d1", key: 3, last: "d2", settled: true, awaits: true}},
+		},
+		{
+			name:   "OverflowWithNoHomeTakesTheStartAsItsHome",
+			cur:    map[string]remembered{"p": {}, "a": at("d1", 0)},
+			placed: "p", landed: "d2", start: "d1", overflowed: true,
+			seen: []SeenWindow{seenAt("a", "d1", 0), seenAt("p", "d2", 0)},
+			want: map[string]remembered{"p": {home: "d1", key: 1, last: "d2", settled: true, awaits: true}, "a": at("d1", 0)},
 		},
 		{
 			name:   "RenumberKeepsAnAbsentEntryInPlace",
@@ -229,6 +240,7 @@ func TestUpdatePlaces(t *testing.T) {
 				Worktree:   tt.placed,
 				PID:        1,
 				Landed:     tt.landed,
+				Start:      tt.start,
 				Overflowed: tt.overflowed,
 				Unanchored: tt.unanchored,
 				HomeGone:   tt.homeGone,
@@ -334,7 +346,7 @@ func TestPlacesFile(t *testing.T) {
 	t.Run("RecordOpenKeepsThePlaceAndUnsettles", func(t *testing.T) {
 		t.Parallel()
 		path := newPath(t)
-		seed(t, path, map[string]remembered{"a": {home: "d1", key: 2, last: "d2", settled: true}})
+		seed(t, path, map[string]remembered{"a": {home: "d1", key: 2, last: "d2", settled: true, awaits: true}})
 		// The entry's own previous process id, as after a reboot.
 		if err := RecordOpen(path, "a", 1, "title", now); err != nil {
 			t.Fatal(err)

@@ -1,5 +1,5 @@
 // retile.go implements the `retile` reed verb.
-// It puts a hub's open terminal windows back into tiles of their home desktops.
+// It puts a hub's open terminal windows back into tiles of their home desktops, or into tiles of one named desktop.
 // The hub is the one holding the cwd.
 
 package reedcli
@@ -10,7 +10,9 @@ import (
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/desktophook"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/kwinplace"
@@ -21,6 +23,9 @@ import (
 
 // retileVerbName is the name the retile verb is called by.
 const retileVerbName = "retile"
+
+// retileToFlag names the flag that gathers the windows on one desktop.
+const retileToFlag = "to"
 
 // retileWindowMode returns the lookup, by worktree name, of the window placement mode in force in prime's hub.
 // primeName is the prime worktree's name, and machineMode is the machine's own mode.
@@ -74,53 +79,56 @@ func retileFlow(location *lymcwd.Location) (kwinplace.Flow, kwinplace.RetileRequ
 	}, nil
 }
 
-// retileHubWindows retiles the open windows of the hub holding location, under the desktop config of its worktree.
-func retileHubWindows(ctx context.Context, location *lymcwd.Location) (kwinplace.RetileReport, error) {
+// retileCall runs one kind of retile of a hub's windows.
+type retileCall func(flow kwinplace.Flow, ctx context.Context, request kwinplace.RetileRequest) (kwinplace.RetileReport, error)
+
+// retileHubWindows runs retile on the open windows of the hub holding location, under the desktop config of its worktree.
+func retileHubWindows(ctx context.Context, location *lymcwd.Location, retile retileCall) (kwinplace.RetileReport, error) {
 	flow, request, err := retileFlow(location)
 	if err != nil {
 		return kwinplace.RetileReport{}, err
 	}
-	return flow.Retile(ctx, request)
+	return retile(flow, ctx, request)
 }
 
 // retileCmd builds the `retile` subcommand.
 func (c *reedCLI) retileCmd() *cobra.Command {
-	return &cobra.Command{
+	var to string
+
+	cmd := &cobra.Command{
 		Use:         retileVerbName,
 		Short:       "put the hub's terminal windows back into tiles of their home desktops",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Can be used to tidy the hub's terminal windows after they have drifted from their places.
 
-retile puts every open terminal window of this hub that window placement
-remembers back on its home desktop, into a free tile of the tiling that
-stands there, and returns once KWin has been told. It never changes a
-desktop's tiling and never creates a desktop. It waits for a window
-placement that is under way. A window already in a tile of its home stays; the
-others homed on a desktop take its free tiles in their remembered order,
-but a window takes the tile it stands over when no other is left for it.
-A tile is free when no open window that is not minimized sits in it. Nor
-is it free while an open window that is not minimized and that no tile
-holds stands over more than half of it, unless retile is about to put
-that window into a tile. A home is found by its desktop's name, or else
-its position, once its desktop's id is gone.
+retile puts each open terminal window of this hub that window placement
+remembers into a free tile of its home desktop. It changes no tiling and
+moves no other window. A window in a tile of its home stays. One that is
+minimized, still being placed, or whose worktree has window placement off
+is left alone. Last, each window left in no tile goes into the first free
+tile of the desktop it is on or a later one.
 
-A window is not taken home while its placement still runs, when window
-placement is off for its worktree, when it is minimized, when it has no
-home desktop or its home is no longer a desktop, and when its home has no
-free tile left for it. A window moved by hand to another desktop takes
-that desktop as its home once another window is placed, or within a few
-minutes when it stands in a tile there, and retile then leaves it there.
-Last, each of the hub's windows that sits in no tile goes
-into the first free tile of the desktop it is on or a later one, and stays
-where it is when none has one.
+A window moved by hand into a tile of another desktop has that desktop as
+its home within a few minutes. One that a full home passed on to a later
+desktop goes home by itself within minutes of a tile being free there,
+unless it holds the focus or is on another screen.
+
+--to <desktop name> gathers the windows instead: each one, the prime's
+included, goes into a free tile of that desktop, which becomes its home.
+One that finds no free tile there gets that home too, but stays where it
+is. An unknown name is refused with the names there are. A new window
+still counts from its parent orch's window by
+` + configengine.KeyName(desktophook.ConfigSpec().Name, desktophook.WindowPlacementKey) + ` or ` + configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.WindowPlacementKey) + `, so with "next" new
+windows open on the desktop after the one named.
 
 The envelope lists the windows "retiled", "in_place", "not_placed" with the
-reason for each, and "seated", the untiled ones put into a free tile.
-It runs only from a
-terminal of the KDE Plasma 6 Wayland session the windows are on.
+reason for each, and "seated", the untiled ones put into a free tile. It
+runs only from a terminal of the KDE Plasma 6 Wayland session the windows
+are on.
 
 Example:
-  lym reed retile`,
+  lym reed retile
+  lym reed retile --to B3`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -136,7 +144,14 @@ Example:
 				clihelp.SetExit(ctx, output.Err(out, err.Error()))
 				return nil
 			}
-			report, err := retileHubWindows(ctx, location)
+			retile := kwinplace.Flow.Retile
+			// An empty name is refused as any unknown one, so the flag's presence decides.
+			if cmd.Flags().Changed(retileToFlag) {
+				retile = func(flow kwinplace.Flow, ctx context.Context, request kwinplace.RetileRequest) (kwinplace.RetileReport, error) {
+					return flow.RetileTo(ctx, request, to)
+				}
+			}
+			report, err := retileHubWindows(ctx, location, retile)
 			fields := map[string]any{
 				"seated":     report.Seated,
 				"retiled":    report.Retiled,
@@ -155,4 +170,8 @@ Example:
 			return nil
 		},
 	}
+
+	cmd.Flags().StringVar(&to, retileToFlag, "", "gather the windows on the desktop of this name, which becomes their home")
+
+	return cmd
 }

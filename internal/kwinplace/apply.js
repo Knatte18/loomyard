@@ -1,5 +1,6 @@
 // apply.js moves the told windows to a desktop of the tiling output, snaps the told windows into the tiles that stand there
 // and reports the result.
+// Told to keep the active window, it leaves the window that holds the focus where it is.
 // It never splits, removes or resizes a tile.
 // Each line is the marker, the run id, a kind and one JSON object; the "end" line is the last.
 // Each line goes to the journal, and with the "end" line the whole report goes to the told report target, if any.
@@ -84,6 +85,12 @@ const input = __LYM_KWINPLACE_INPUT__;
     workspace.windowList().forEach(function (w) {
         byId[String(w.internalId)] = w;
     });
+
+    // KWin gives the focus to another window when the one that holds it leaves the desktop in view.
+    const active = workspace.activeWindow;
+    if (input.keepActive && active) {
+        delete byId[String(active.internalId)];
+    }
 
     input.moved.forEach(function (id) {
         const w = byId[id];

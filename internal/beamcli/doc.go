@@ -287,6 +287,7 @@
 // it tells the orch of an account near its re-login.
 // It alone also reads where the hub's terminal windows stand, at most every few minutes.
 // A window moved by hand into a tile of another desktop is recorded as homed there.
+// A window that its full home passed on is taken back there once a tile is free.
 // It also makes the one hub-wide pusher restart:
 // the prime's, the board's, the landing target's and that of each beam pair with parent work.
 // A parent target whose push is refused is settled instead.

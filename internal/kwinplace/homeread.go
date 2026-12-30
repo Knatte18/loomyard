@@ -95,7 +95,7 @@ func (f Flow) RecordMovedHomes(ctx context.Context, req HomeReadRequest) (rehome
 				found[m.worktree], takers[m.to.ID] = m.window, true
 				rehomed = append(rehomed, RehomedWindow{Worktree: m.worktree, Desktop: m.to.Name})
 			}
-			entry.LastDesktop = m.to.ID
+			entry.LastDesktop, entry.AwaitsHome = m.to.ID, false
 			places[m.worktree] = entry
 		}
 		for desktop := range takers {

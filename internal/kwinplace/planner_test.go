@@ -3,6 +3,7 @@
 package kwinplace
 
 import (
+	"cmp"
 	"maps"
 	"reflect"
 	"slices"
@@ -193,8 +194,10 @@ func TestPlan(t *testing.T) {
 		// windowID is the placed window's internal id.
 		windowID string
 
-		target     string
-		tile       int
+		target string
+		tile   int
+		// start is the desktop the plan started at, "" for target.
+		start      string
 		overflowed bool
 		warning    string
 	}{
@@ -267,7 +270,7 @@ func TestPlan(t *testing.T) {
 			windows: d2Windows,
 			tiles:   d2Full,
 			mode:    "next", anchor: "d1",
-			target: "d3", tile: 0,
+			target: "d3", tile: 0, start: "d2", overflowed: true,
 		},
 		{
 			name:  "AnUnsplitDesktopTakesOneWindow",
@@ -280,14 +283,14 @@ func TestPlan(t *testing.T) {
 			windows: []Window{planWindow(2, "d1")},
 			tiles:   map[string][]Tile{"d1": tilesHolding("w2")},
 			mode:    "same", anchor: "d1",
-			target: "d2", tile: 0,
+			target: "d2", tile: 0, start: "d1", overflowed: true,
 		},
 		{
 			name:    "EveryDesktopFromTheStartFullGoesUntiledOntoTheLast",
 			windows: laterWindows,
 			tiles:   laterFull,
 			mode:    "same", anchor: "d2",
-			target: "d3", tile: -1, overflowed: true,
+			target: "d3", tile: -1, start: "d2", overflowed: true,
 		},
 		{
 			name: "NextFromTheLastDesktopTakesItsFreeTile",
@@ -342,7 +345,7 @@ func TestPlan(t *testing.T) {
 			tiles:   d1Full,
 			places:  []Entry{homed(1, "d1", 0)},
 			mode:    "same", anchor: "d3",
-			target: "d2", tile: 0, overflowed: true,
+			target: "d2", tile: 0, start: "d1", overflowed: true,
 		},
 		{
 			name:    "AFullLastHomeGoesUntiledThere",
@@ -412,7 +415,7 @@ func TestPlan(t *testing.T) {
 			}
 			// The comparison leaves out the reason, which is free text.
 			got.Reason = ""
-			want := Placement{Target: tt.target, Tile: tt.tile, Overflowed: tt.overflowed}
+			want := Placement{Target: tt.target, Tile: tt.tile, Start: cmp.Or(tt.start, tt.target), Overflowed: tt.overflowed}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Plan() = %+v; want %+v", got, want)
 			}

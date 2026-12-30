@@ -113,7 +113,9 @@ type Placement struct {
 	Target string
 	// Tile indexes the tile of Target the window goes into, in reading order, -1 when it goes there untiled.
 	Tile int
-	// Overflowed reports that the window does not land in a tile of its home.
+	// Start is the desktop the plan started at, "" when the window is left where it is.
+	Start string
+	// Overflowed reports that the window does not land in a tile of Start, which was full.
 	Overflowed bool
 	// Warning says why the window is left where it is, "" when it is placed.
 	Warning string
@@ -143,9 +145,8 @@ func Plan(in PlanInput) Placement {
 	}
 	entry := in.Places[in.Worktree]
 	start := indexOf(in.Snapshot.homeOf(entry))
-	fromHome := start >= 0
 	var reason string
-	if fromHome {
+	if start >= 0 {
 		reason = "starts at its home " + in.Snapshot.desktopLabel(desktops[start].ID)
 	} else {
 		start = indexOf(in.Anchor)
@@ -170,7 +171,8 @@ func Plan(in PlanInput) Placement {
 		return Placement{
 			Target:     target,
 			Tile:       free[0],
-			Overflowed: fromHome && i != start,
+			Start:      desktops[start].ID,
+			Overflowed: i != start,
 			Reason: fmt.Sprintf("%s; tile %d of the %d of %s is free",
 				reason, free[0]+1, len(in.Snapshot.Tiles[target]), in.Snapshot.desktopLabel(target)),
 		}
@@ -179,6 +181,7 @@ func Plan(in PlanInput) Placement {
 	return Placement{
 		Target:     last,
 		Tile:       -1,
+		Start:      desktops[start].ID,
 		Overflowed: true,
 		Reason:     fmt.Sprintf("%s; no desktop from there on has a free tile, so it goes untiled onto %s", reason, in.Snapshot.desktopLabel(last)),
 	}

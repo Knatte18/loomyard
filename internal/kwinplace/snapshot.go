@@ -172,11 +172,13 @@ type Snap struct {
 // The tiling of TilingOutput is never changed.
 // Moved names the windows to move onto that desktop alone and onto that output.
 // Snaps names the windows to put into that desktop's tiles.
+// KeepActive leaves the window that holds the focus where it is, also when Moved or Snaps names it.
 type ApplyOrder struct {
 	TilingOutput string   `json:"tilingOutput"`
 	Desktop      string   `json:"desktop"`
 	Moved        []string `json:"moved"`
 	Snaps        []Snap   `json:"snaps"`
+	KeepActive   bool     `json:"keepActive"`
 }
 
 // AppliedWindow is one window once the order is carried out.

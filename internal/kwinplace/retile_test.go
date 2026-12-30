@@ -97,6 +97,62 @@ func TestFlow_Retile(t *testing.T) {
 		}
 	})
 
+	run("TheNamedDesktopTakesEveryHandledWindowAndBecomesItsHome", func(t *testing.T, h *flowHarness) {
+		// Window 2 stands in a tile of d2 but is homed on d1, and window 3 has no home.
+		minimized := planWindow(4, "d3")
+		minimized.Minimized = true
+		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d2"), planWindow(3, "d3"), minimized, planWindow(5, "d3")}
+		h.tiles["d2"] = tilesHolding("w2", "", "")
+		h.seed(homed(1, "d1", 0))
+		h.seed(homed(2, "d1", 1))
+		h.seed(homed(3, "", 0))
+		h.seed(homed(4, "d3", 0))
+		h.seed(homed(5, "d3", 1))
+		got, err := h.flow.RetileTo(context.Background(), h.retileRequest(offFor("t5")), "B1")
+		h.wantReport(got, err,
+			RetileReport{
+				Retiled:   []RetiledWindow{{"t1", "B1"}, {"t3", "B1"}},
+				InPlace:   []RetiledWindow{{"t2", "B1"}},
+				NotPlaced: []UnplacedWindow{{"t4", reasonMinimized}, {"t5", reasonOff}},
+			},
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1", "w3"}, Snaps: []Snap{{"w1", 1}, {"w3", 2}}}})
+		places := ReadPlaces(h.path)
+		for worktree, want := range map[string]string{"t1": "d2", "t2": "d2", "t3": "d2", "t4": "d3", "t5": "d3"} {
+			if home := places[worktree].Home; home != want {
+				t.Errorf("home of %s = %q; want %q", worktree, home, want)
+			}
+		}
+	})
+
+	run("AWindowThatFindsNoFreeTileOnTheNamedDesktopStaysAndTakesItsHome", func(t *testing.T, h *flowHarness) {
+		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1")}
+		h.tiles["d2"] = tilesHolding("")
+		h.seed(homed(1, "d1", 0))
+		h.seed(homed(2, "d1", 1))
+		got, err := h.flow.RetileTo(context.Background(), h.retileRequest(nil), "B1")
+		h.wantReport(got, err,
+			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}}, NotPlaced: []UnplacedWindow{{"t2", reasonFull}}},
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{"w1", 0}}}})
+		places := ReadPlaces(h.path)
+		if moved := places["t1"]; moved.Home != "d2" || moved.LastDesktop != "d2" || moved.AwaitsHome {
+			t.Errorf("entry of the moved window = %+v; want it homed and last seen on d2, awaiting nothing", moved)
+		}
+		if left := places["t2"]; left.Home != "d2" || left.LastDesktop != "d1" || left.AwaitsHome {
+			t.Errorf("entry of the window left = %+v; want it homed on d2, last seen on d1 and awaiting nothing", left)
+		}
+	})
+
+	run("AnUnknownDesktopNameIsRefusedWithTheNamesThereAre", func(t *testing.T, h *flowHarness) {
+		h.seed(homed(1, "d2", 0))
+		_, err := h.flow.RetileTo(context.Background(), h.retileRequest(nil), "B9")
+		if err == nil || !strings.Contains(err.Error(), `"B0", "B1", "B2"`) {
+			t.Errorf("RetileTo() error = %v; want one listing the desktops", err)
+		}
+		if home := ReadPlaces(h.path)["t1"].Home; home != "d2" || len(h.applies) != 0 {
+			t.Errorf("home of t1, applies = %q, %d; want d2 and none", home, len(h.applies))
+		}
+	})
+
 	run("AWindowGoingHomeTakesTheTileItCoversButNotOneAnotherWindowCovers", func(t *testing.T, h *flowHarness) {
 		// Window 1 stands untiled over the second tile of its home d2;
 		// window 100 is no window of the hub and stands over the first.

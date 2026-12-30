@@ -52,6 +52,7 @@ func TestFlow_SeatUntiled(t *testing.T) {
 		setup func(h *flowHarness)
 		want  []ApplyOrder
 		// lastDesktop is the last desktop each named worktree is recorded on afterwards.
+		// Each window is homed on the desktop it started on, and awaits that home once it is recorded elsewhere.
 		lastDesktop map[string]string
 	}{
 		{
@@ -161,8 +162,12 @@ func TestFlow_SeatUntiled(t *testing.T) {
 			h.wantApplies(tt.want)
 			places := ReadPlaces(h.path)
 			for worktree, want := range tt.lastDesktop {
-				if got := places[worktree].LastDesktop; got != want {
-					t.Errorf("last desktop of %s = %q; want %q", worktree, got, want)
+				entry := places[worktree]
+				if entry.LastDesktop != want {
+					t.Errorf("last desktop of %s = %q; want %q", worktree, entry.LastDesktop, want)
+				}
+				if wantAwaits := want != entry.Home; entry.AwaitsHome != wantAwaits {
+					t.Errorf("%s awaits its home %s = %v; want %v", worktree, entry.Home, entry.AwaitsHome, wantAwaits)
 				}
 			}
 		})

@@ -454,6 +454,7 @@ func reportUpdateFrom(snap Snapshot, tilingOutput string, report ApplyReport, pl
 	update := ReportUpdate{
 		Worktree:   req.Worktree,
 		PID:        req.PID,
+		Start:      plan.Start,
 		Overflowed: plan.Overflowed,
 		Unanchored: unanchored,
 		HomeGone:   entry.Home != "" && snap.homeOf(entry) == "",

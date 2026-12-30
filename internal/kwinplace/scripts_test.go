@@ -20,6 +20,7 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 		Desktop:      "desktop-3",
 		Moved:        []string{"{c}", "{a}"},
 		Snaps:        []Snap{{Window: "{c}", Tile: 1}, {Window: "{b}", Tile: 0}},
+		KeepActive:   true,
 	})
 
 	got := scriptInput(t, script)
@@ -38,6 +39,7 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 			map[string]any{"window": "{c}", "tile": 1.0},
 			map[string]any{"window": "{b}", "tile": 0.0},
 		},
+		"keepActive": true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("input = %v; want %v", got, want)

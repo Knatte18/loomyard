@@ -35,6 +35,7 @@ type Places map[string]Entry
 // They find the home again once KWin gives the desktops new ids, as it may across a reboot.
 // OrderKey is the window's position among that desktop's windows.
 // LastDesktop is the desktop it was last placed or seen on.
+// AwaitsHome reports that the window is on LastDesktop, and not on its home, because its home had no free tile.
 type Entry struct {
 	Worktree    string    `json:"worktree"`
 	PID         int       `json:"pid"`
@@ -45,6 +46,7 @@ type Entry struct {
 	HomeNumber  int       `json:"homeNumber"`
 	OrderKey    int       `json:"orderKey"`
 	LastDesktop string    `json:"lastDesktop"`
+	AwaitsHome  bool      `json:"awaitsHome"`
 	Output      string    `json:"output"`
 	RecordedAt  time.Time `json:"recordedAt"`
 }
@@ -111,13 +113,14 @@ func ReadPlaces(path string) Places {
 }
 
 // RecordOpen records that the worktree's window is now process pid titled title, not yet placed.
-// What the entry remembers of the place is kept.
+// What the entry remembers of the place is kept, but that an earlier window awaited its home.
 func RecordOpen(path, worktree string, pid int, title string, now time.Time) error {
 	return writePlaces(path, func(places Places) Places {
 		entry := places[worktree]
 		entry.Worktree, entry.PID, entry.Title, entry.RecordedAt = worktree, pid, title, now
 		// Unsettled even when pid repeats the previous window's, as it may after a reboot.
 		entry.SettledBy = 0
+		entry.AwaitsHome = false
 		places[worktree] = entry
 		return places
 	})
@@ -162,7 +165,9 @@ type ReportUpdate struct {
 	PID      int
 	// Landed is the desktop the placed window is on now, "" when it is on several or on all.
 	Landed string
-	// Overflowed reports that the window landed off its home because the home was full.
+	// Start is the desktop the window was to be placed on, "" when it was left where it opened.
+	Start string
+	// Overflowed reports that Start was full, so the window landed on a later desktop, or untiled on Start itself.
 	Overflowed bool
 	// Unanchored reports that the window was left where it opened for want of its parent orch's window,
 	// so it takes no home there.
@@ -243,6 +248,8 @@ func removeUndecodablePlaces(path string) error {
 // updatePlaces returns cur as a report leaves it.
 // Every home found among the reported desktops takes that desktop's id, name and position as they are now.
 // The placed window is settled where it landed, and windows moved by hand are rehomed.
+// Without a home, the placed window takes the desktop it started at, unless it is untiled there.
+// Landed past its home, it awaits a free tile there.
 // A home of the placed window that is no longer a desktop is forgotten,
 // so a window placed without taking a home is left with none.
 // An entry that names a newer window of the placed one's worktree takes nothing from the placed window.
@@ -279,9 +286,15 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 		}
 		if update.Landed != "" {
 			placed.LastDesktop = update.Landed
-			if placed.Home == "" && !update.Unanchored && !update.Overflowed {
-				rehome(places, &placed, update.Landed, update.Desktops)
+			if placed.Home == "" && !update.Unanchored {
+				switch {
+				case !update.Overflowed:
+					rehome(places, &placed, update.Landed, update.Desktops)
+				case update.Start != update.Landed:
+					rehome(places, &placed, update.Start, update.Desktops)
+				}
 			}
+			placed.AwaitsHome = update.Overflowed && placed.Home != "" && placed.Home != update.Landed
 		}
 		places[update.Worktree] = placed
 	} else {
@@ -300,7 +313,7 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 		if window.Desktop == "" || window.Desktop == entry.LastDesktop {
 			continue
 		}
-		entry.LastDesktop = window.Desktop
+		entry.LastDesktop, entry.AwaitsHome = window.Desktop, false
 		if entry.Home != window.Desktop {
 			rehome(places, &entry, window.Desktop, update.Desktops)
 		}
