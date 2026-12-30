@@ -11,9 +11,11 @@
 // Neither counts an inert path.
 // A changed or targeted file that declares no type or extension member gives a Whole Scope.
 // TestProjects lists every test project under a directory, whatever changed.
+// IsReferenced tells whether a build of some projects takes in another by a project reference.
 //
 // A test class carries `TestFixture`, `TestClass` or a test method,
 // or is non-abstract and derives from a class that does.
+// A record class is a class here, and a record struct is none.
 // A test method carries a test attribute.
 // The name of such an attribute ends in `Fact`, `Theory`, `Test`, `TestCase`, `TestCaseSource` or `TestMethod`.
 // An attribute that the scanned sources derive, directly or not, from one so named is a test attribute too.
@@ -25,6 +27,11 @@
 // A `global using static` or `global using` alias that names a type counts as naming it in every file of its project.
 // A file of top-level statements declares `Program`.
 // A `.razor` file declares the component it is named after, and names every word it holds.
+// A file whose type implements a generic interface, such as `IRequestHandler<GetPrice, int>`, passes `GetPrice` on:
+// once the file is selected or changed, every file that names that type is selected too.
+// The interface is told by its name, an `I` before another capital, and xUnit's fixture interfaces pass nothing on.
+// A file with `[CollectionDefinition("Db")]` counts as named by every file with `[Collection("Db")]`.
+// Where one of the two takes its name from other code than a string or a `nameof`, it counts as a match.
 // A selected abstract test class selects every class deriving from it.
 // A class with NUnit's `SetUpFixture` in a file that would select its test classes selects those its code runs around:
 // the test classes of its project in its namespace or below, and all of them when it has no namespace.
@@ -45,12 +52,18 @@
 // So does a test project that references such a project, directly or through others.
 // A test project compiles a test class, its path names tests,
 // or it references the package or SDK of a test framework.
+// The scenarios of a `.feature` file are tests that no C# source names.
+// A `.feature` file belongs to the project in the nearest directory above it.
+// That project runs whole when a file with a `[Binding]` class is changed or would be selected,
+// and the project compiles that file or references one that does, directly or through others.
 //
 // Files under `bin`, `obj`, `.scratch`, `.git`, `_lym` and `.lym` directories are not read.
 //
 // A Scope that is Whole says that the run cannot be narrowed, and why.
 // The empty Scope, which has no project and does not set NoTestClass, runs nothing: nothing testable changed.
 // NoTestClass says something changed but no test class names it.
+// Unselected names each changed file that selects no test, also when another changed file selects some.
+// UnselectedUnderFilter names beside them each changed file whose tests a `dotnet test` filter expression all leaves out.
 //
 // A Project's TermsUnderFilter narrows its terms by a `dotnet test` filter expression.
 // Test categories are read from NUnit's `Category` and `Property("Category", …)`, MSTest's `TestCategory`
@@ -70,8 +83,8 @@
 // Bound: a selection misses a reference that spells neither a type's name nor an extension member's.
 // Such are a reflection lookup by a computed string and a `foreach` over an extension `GetEnumerator`.
 // It also misses a name spelled only in a `Using` item of an MSBuild file or in an `_Imports.razor`.
-// Of code that runs around tests that do not name it, only `SetUpFixture` is followed.
-// MSTest's `AssemblyInitialize` and an xUnit collection fixture named by a string are missed.
+// Of code that runs around tests that do not name it, only `SetUpFixture` and xUnit's collection fixtures are followed.
+// MSTest's `AssemblyInitialize` is missed.
 // A test written in a `.razor` file is not seen.
 // Only a whole run catches those.
 // Bound: a non-test attribute type declared outside the scanned sources gives categories that are not seen.

@@ -31,6 +31,8 @@ A project runs whole, with no class filter, in these cases:
 - it is an F# or Visual Basic project that references a changed project, directly or through others,
   since its code is not read;
 - it is a test project that references such an F# or Visual Basic project, directly or through others;
+- it holds `.feature` files, and the change reaches a `[Binding]` class of it
+  or of a project it references, directly or through others;
 - it is a test project, and the change reaches a C# file of it whose `#if` branches leave different numbers of braces open,
   or in which one `#if` leaves different namespaces or types open and another `#if` stands apart from it,
   neither inside the other.
@@ -39,15 +41,20 @@ A project runs whole, with no class filter, in these cases:
 An F# or Visual Basic library is among them, whatever its project file says.
 Its run holds no test.
 It passes, and the gate names it on stderr as a project that ran no test, when the build step builds it.
-The gate fails the run of one that was never restored, and names the `dotnet sln add` call that adds it to the solution.
+The gate fails the run of one that [the build step](#the-build-step) leaves out,
+and names the `dotnet sln add` call that adds it to the solution.
 
-Four shapes name or declare a type for more than their own file:
+Some shapes tie a file to more than the types it spells out:
 
 - a `global using static` or a `global using` alias names its type in every file of the project;
 - a file of top-level statements declares `Program`, which a test names in `WebApplicationFactory<Program>`;
 - a `.razor` file declares the component it is named after, and names every word it holds;
 - a non-abstract class with NUnit's `[SetUpFixture]`, its own or inherited,
-  selects every test class of its namespace and those below it, or of its whole project when it has no namespace.
+  selects every test class of its namespace and those below it, or of its whole project when it has no namespace;
+- a class with xUnit's `[CollectionDefinition("Db")]` selects every test class with `[Collection("Db")]`,
+  and one that takes the name from a constant selects the test classes of every collection;
+- a type that implements a generic interface, such as `IRequestHandler<GetPrice, int>`,
+  selects every test class that names `GetPrice` or another of the solution's types between the brackets.
 
 In a hub of several languages, see also [what a change runs](README.md#what-a-change-runs-in-each-language)
 and [a file in another tier's folder](README.md#a-file-in-another-tiers-folder).
@@ -57,7 +64,7 @@ such as a reflection lookup by a computed name or a `foreach` over an extension 
 It also misses a name given only in a `Using` item of an MSBuild file or in an `_Imports.razor`,
 a test written in a `.razor` file,
 a project reference or `Compile` item set in a file such as `Directory.Build.props`,
-and tests that MSTest's `[AssemblyInitialize]` or an xUnit collection fixture named by a string runs around.
+and tests that MSTest's `[AssemblyInitialize]` runs around.
 The landing gates catch those, since they run the whole solution.
 
 The `dotnet` scoper plans no guard step and no vet step,
@@ -159,12 +166,18 @@ languages:
 - A call runs each distinct step once per machine, and relies on MSBuild's incremental build.
   It restores implicitly, so there is no separate restore step.
 - Properties that make gated projects test projects go on this command, so the `--no-build` runs find them built.
-- A test project the solution does not list is never built, and `dotnet test --no-build` then exits 0 without a test.
-  On this machine the gate fails such a run when the project's directory holds no `obj/project.assets.json`,
+- A test project the solution does not list is not built, and `dotnet test --no-build` then tests old binaries or none.
+  The gate fails the run of such a project before it starts,
   and names the `dotnet sln add` call that adds the project.
+  A tier run that names such a project stays on this machine.
+  A project that a listed one references counts as built.
+  This needs a build command made of `dotnet` calls, such as `dotnet restore && dotnet build Models.sln`:
+  a script, a `dotnet run`, a shell variable or a quoted path with a space does not tell what is built.
+- After any other build, the gate fails a run without a test when the project's directory holds no `obj/project.assets.json`.
   On the farm the run passes, and a line says that it ran no test.
   It does not judge a project whose `obj` directory may be moved, such as with `UseArtifactsOutput` or `--artifacts-path`.
 - A scope that selects no test class still runs the build, so a compile break fails the gate.
+  A narrowed run names on stderr each changed file for which it runs no test, and the call that runs the tier whole.
 - A build that fails or times out on this machine fails every tier that uses it, naming the build's log;
   one that fails on the farm fails that tier run alone.
 - On the farm the build runs in its `dir`, and its `timeout_min` adds to the tier's bound.

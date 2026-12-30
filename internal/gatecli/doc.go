@@ -327,6 +327,12 @@
 // When the longer value would not run, it names that key alone.
 // It changes no exit code or record.
 //
+// A narrowed run of such a tier may leave a changed file without a test.
+// The call then names on stderr each changed file for which the tier runs none, a test outside its targets not counted.
+// The line also names the call that runs the tier whole.
+// That is the `finalize` gate's when it runs the tier whole on every change, and one with `--tier` and `--all` otherwise.
+// It changes no exit code or record.
+//
 // Under the `dotnet` scoper the forms are derived over test projects and their classes.
 // A narrowed share runs each selected test project once in the tier's `dir`.
 // The project path is `{targets}` and its class terms render into `{filter}`.
@@ -479,6 +485,17 @@
 // That holds after a budget re-run on this machine that such a refusal left unmeasured.
 // `lym gate report` totals build records apart, in `build_runs` and `build_seconds`.
 // Bound: a `shared_build` tier whose command lacks `--no-build` builds again inside its own run; lym does not read it.
+//
+// A `dotnet test --no-build` run of a project the build leaves out would test the binaries of some earlier build.
+// So the run of such a project fails without starting, and the line names the `dotnet sln add` call.
+// A tier run that names such a project stays on this machine, so it fails the same way whatever the call's host.
+// A build takes the projects that its command names or that a solution or solution filter named there lists.
+// A command that names none builds the solution or project file of its `dir`.
+// A build also takes what such a project references, directly or through others.
+// Bound: this is judged only for a build command made of `dotnet` calls that name what they build.
+// A script, a `dotnet run`, a `.proj` file, a shell variable or a pipe leaves every project unjudged.
+// So does a quoted word with a space in it.
+// So does a solution among the tier's targets, and a project that the solution lists but its configuration leaves out.
 //
 // A `shared_build` tier run sent to the farm runs the build there as its first command.
 // The run names the call's id with a digest of the build's command and directory as the build's key.

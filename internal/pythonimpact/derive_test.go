@@ -7,11 +7,15 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// ignoreChanges leaves out which changed file selects which test, which no language decides.
+var ignoreChanges = cmpopts.IgnoreFields(Scope{}, "Changes")
 
 func TestDeriveChanges(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -138,7 +142,7 @@ func TestDeriveChanges(t *testing.T) {
 			t.Parallel()
 			worktree := plankit.Repo(t, pyTree())
 			got := deriveChanges(worktree, treeDir, tt.changed, pythonRow, isMarkdown)
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, ignoreChanges); diff != "" {
 				t.Errorf("deriveChanges(%q) mismatch (-want +got):\n%s", tt.changed, diff)
 			}
 		})
@@ -211,7 +215,7 @@ func TestDeriveCards(t *testing.T) {
 			if err != nil {
 				t.Fatalf("deriveCards(%+v) error = %v; want nil", tt.seeds, err)
 			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, ignoreChanges); diff != "" {
 				t.Errorf("deriveCards(%+v) mismatch (-want +got):\n%s", tt.seeds, diff)
 			}
 		})

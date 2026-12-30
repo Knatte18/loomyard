@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -19,6 +20,7 @@ func TestDeriveDiff(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	const unknownBase = "0123456789abcdef0123456789abcdef01234567"
+	circleChange := Scope{Files: circleTests, Changes: []importimpact.Change{{File: "app/src/shapes/circle.py", Tests: circleTests}}}
 	tests := []struct {
 		name string
 		// edit changes the repository after its base commit.
@@ -36,14 +38,17 @@ func TestDeriveDiff(t *testing.T) {
 					"app/src/shapes/__pycache__/circle.cpython.pyc": "x",
 				})
 			},
-			want: Scope{Files: circleTests},
+			want: circleChange,
 		},
 		{
 			name: "RenamedModule_SelectsTestsImportingTheOldPath",
 			edit: func(t *testing.T, worktree string) {
 				gitkit.Git(t, worktree, "mv", "app/src/shapes/square.py", "app/src/shapes/block.py")
 			},
-			want: Scope{Files: []string{"tests/test_square.py"}},
+			want: Scope{Files: []string{"tests/test_square.py"}, Changes: []importimpact.Change{
+				{File: "app/src/shapes/block.py"},
+				{File: "app/src/shapes/square.py", Tests: []string{"tests/test_square.py"}},
+			}},
 		},
 		{
 			name: "DeletedModule_SelectsTestsStillImportingIt",
@@ -52,7 +57,7 @@ func TestDeriveDiff(t *testing.T) {
 					t.Fatalf("Remove failed: %v", err)
 				}
 			},
-			want: Scope{Files: circleTests},
+			want: circleChange,
 		},
 		{
 			name: "EmptyBase_Whole",

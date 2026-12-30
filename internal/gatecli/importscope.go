@@ -46,9 +46,13 @@ func importShare(dir string, derived importimpact.Scope, tests testPlaces) deriv
 	case derived.Whole:
 		return derivedShare{share: tierScope{whole: true}, fallback: derived.Fallback}
 	case derived.NoTestFile:
-		return derivedShare{share: tierScope{noTests: true}}
+		return derivedShare{share: tierScope{noTests: true, unselected: changesWithoutTests(derived.Changes, nil)}}
 	case len(derived.Files) == 0:
 		return derivedShare{}
 	}
-	return derivedShare{share: tierScope{modules: []moduleTargets{{dir: dir, targets: derived.Files}}}, reaches: tests.reaches}
+	return derivedShare{
+		share:   tierScope{modules: []moduleTargets{{dir: dir, targets: derived.Files}}},
+		reaches: tests.reaches,
+		changes: derived.Changes,
+	}
 }

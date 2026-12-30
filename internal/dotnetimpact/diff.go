@@ -37,10 +37,11 @@ type Diff struct {
 // changed are the worktree-relative slash paths that differ between the two.
 // baseFile returns a path's text at the base and whether the base holds it.
 func ReadDiff(root string, changed []string, baseFile func(rel string) ([]byte, bool, error)) (Diff, error) {
-	head, projects, err := readTree(root)
+	tree, err := readTree(root)
 	if err != nil {
 		return Diff{}, fmt.Errorf("read the C# files: %w", err)
 	}
+	head := tree.sources
 	base := maps.Clone(head)
 	for _, rel := range changed {
 		if !strings.HasSuffix(rel, ".cs") {
@@ -65,7 +66,7 @@ func ReadDiff(root string, changed []string, baseFile func(rel string) ([]byte, 
 
 	baseSources, headSources := parseSources(base), parseSources(head)
 	headTestFiles := testClassFiles(headSources)
-	testProjects, support := testAndSupportProjects(projects, headTestFiles)
+	testProjects, support := testAndSupportProjects(tree.projects, headTestFiles)
 	testFiles := testClassFiles(baseSources)
 	maps.Copy(testFiles, headTestFiles)
 	return Diff{tests: changedTests(baseSources, headSources), testFiles: testFiles, testProjects: testProjects, supportProjects: support}, nil

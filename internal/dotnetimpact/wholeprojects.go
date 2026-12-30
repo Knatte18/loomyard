@@ -1,6 +1,6 @@
 // wholeprojects.go finds the projects to run whole, where a change may reach classes that cannot be told.
-// Such are those of F# and Visual Basic code, which is not read,
-// and those of C# files with unsettled conditional branches.
+// Such are those of F# and Visual Basic code, which is not read.
+// So are those of C# files with unsettled conditional branches and those generated from `.feature` files.
 
 package dotnetimpact
 
@@ -24,27 +24,37 @@ type scannedTree struct {
 	byName  map[string][]classRef
 	index   projectIndex
 	texts   projectTexts
+	// features are the paths of the `.feature` files.
+	features []string
+	links    linkIndex
+	// customCategories is set when a source declares a test category attribute of its own.
+	customCategories bool
+	// references holds the direct references of each project;
+	// nil for a tree with no `.feature` file and no F# or Visual Basic project.
+	references map[string][]string
 }
 
-// projectsRunWhole returns the projects that a change of s, which reaches reached, needs run without a class filter.
-// They are test projects and every F# or Visual Basic project over the change.
-func (t scannedTree) projectsRunWhole(s seed, reached reach) map[string]bool {
+// projectsRunWhole returns the projects that a change of s needs run without a class filter.
+// reached marks the files the change reaches.
+// They are test projects, every F# or Visual Basic project over the change,
+// and every project of `.feature` files whose step definitions the change reaches.
+func (t scannedTree) projectsRunWhole(s seed, reached []bool) map[string]bool {
 	candidates := t.projectsThroughOtherLanguages(t.changedProjects(s))
 	// A set-up fixture selects test classes by their namespace, which an unsettled file does not tell.
-	fixtures := t.setUpFixtureProjects(s, reached)
+	fixtures := t.setUpFixtureProjects(reached)
 	for i, source := range t.sources {
-		if source.Unsettled && (s.Files[source.Rel] || reached.holds(source, t.owners[i]) ||
+		if source.Unsettled && (reached[i] ||
 			slices.ContainsFunc(t.owners[i], func(project string) bool { return fixtures[project] })) {
 			for _, project := range t.owners[i] {
 				candidates[project] = true
 			}
 		}
 	}
+	whole := t.featureProjects(s, reached)
 	if len(candidates) == 0 {
-		return nil
+		return whole
 	}
 	holding := t.projectsHoldingTests()
-	whole := map[string]bool{}
 	for project := range candidates {
 		// The source of an F# or Visual Basic project is not read, so it may hold tests whatever its project file says.
 		if slices.Contains(otherLanguageExtensions, path.Ext(project)) ||
@@ -55,13 +65,45 @@ func (t scannedTree) projectsRunWhole(s seed, reached reach) map[string]bool {
 	return whole
 }
 
-// setUpFixtureProjects returns the projects of the set-up fixtures that s and reached select.
-// Such a fixture is a non-abstract class whose file is a seed file of s or names something reached.
-func (t scannedTree) setUpFixtureProjects(s seed, reached reach) map[string]bool {
+// featureProjects returns the projects of the `.feature` files that may run step definitions a change reaches.
+// Those are the step definitions of the files marked in reached and of the Bindings of s.
+// A `.feature` file belongs to the project in the nearest directory above it.
+// It may run the steps of that project and of every project it references, directly or through others.
+func (t scannedTree) featureProjects(s seed, reached []bool) map[string]bool {
+	running := map[string]bool{}
+	bound := map[string]bool{}
+	bind := func(projects []string) {
+		for _, project := range projects {
+			bound[project] = true
+		}
+	}
+	for file := range s.Bindings {
+		bind(t.index.owners(file))
+	}
+	for i, source := range t.sources {
+		if source.Binding && reached[i] {
+			bind(t.owners[i])
+		}
+	}
+	if len(bound) == 0 || len(t.features) == 0 {
+		return running
+	}
+	for _, feature := range t.features {
+		for _, project := range t.index.nearest(feature) {
+			if !running[project] && (bound[project] || referencesAny(project, t.references, bound, map[string]bool{})) {
+				running[project] = true
+			}
+		}
+	}
+	return running
+}
+
+// setUpFixtureProjects returns the projects of the set-up fixtures in the files marked in reached.
+// Such a fixture is a non-abstract class.
+func (t scannedTree) setUpFixtureProjects(reached []bool) map[string]bool {
 	projects := map[string]bool{}
 	for _, ref := range t.classes {
-		source := t.sources[ref.file]
-		if !s.Files[source.Rel] && !reached.holds(source, t.owners[ref.file]) {
+		if !reached[ref.file] {
 			continue
 		}
 		if ref.decl.Abstract || !isSetUpFixture(ref.decl, t.byName, map[string]bool{}) {
@@ -98,35 +140,40 @@ func (t scannedTree) changedProjects(s seed) map[string]bool {
 // and every project that so references one of them.
 func (t scannedTree) projectsThroughOtherLanguages(changed map[string]bool) map[string]bool {
 	through := map[string]bool{}
-	var projects, others []string
-	for _, file := range sortedKeys(t.texts) {
-		if path.Ext(file) == sharedItemsExtension {
-			continue
-		}
-		projects = append(projects, file)
-		if slices.Contains(otherLanguageExtensions, path.Ext(file)) {
-			others = append(others, file)
-		}
-	}
+	projects := t.texts.projects()
+	others := slices.DeleteFunc(slices.Clone(projects), func(project string) bool {
+		return !slices.Contains(otherLanguageExtensions, path.Ext(project))
+	})
 	if len(others) == 0 {
 		return through
 	}
-	references := map[string][]string{}
-	for _, project := range projects {
-		references[project] = t.texts.references(project, projects)
-	}
 	for _, project := range others {
-		if referencesAny(project, references, changed, map[string]bool{}) {
+		if referencesAny(project, t.references, changed, map[string]bool{}) {
 			through[project] = true
 		}
 	}
 	users := map[string]bool{}
 	for _, project := range projects {
-		if through[project] || referencesAny(project, references, through, map[string]bool{}) {
+		if through[project] || referencesAny(project, t.references, through, map[string]bool{}) {
 			users[project] = true
 		}
 	}
 	return users
+}
+
+// projects returns the paths of the project files, of every .NET language, in path order.
+func (t projectTexts) projects() []string {
+	return slices.DeleteFunc(sortedKeys(t), func(file string) bool { return path.Ext(file) == sharedItemsExtension })
+}
+
+// directReferences returns the projects that each project references directly.
+func (t projectTexts) directReferences() map[string][]string {
+	projects := t.projects()
+	references := map[string][]string{}
+	for _, project := range projects {
+		references[project] = t.references(project, projects)
+	}
+	return references
 }
 
 // references returns those of projects that project references directly.

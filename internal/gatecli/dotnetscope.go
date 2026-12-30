@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -48,13 +49,13 @@ func dotnetShare(dir string, derived dotnetimpact.Scope) derivedShare {
 	case derived.Whole:
 		return derivedShare{share: tierScope{whole: true}, fallback: derived.Fallback}
 	case derived.NoTestClass:
-		return derivedShare{share: tierScope{noTests: true}}
+		return derivedShare{share: tierScope{noTests: true, unselected: derived.Unselected}}
 	}
-	share := tierScope{}
+	share := tierScope{unselected: derived.Unselected}
 	for _, project := range derived.Projects {
 		share.modules = append(share.modules, moduleTargets{dir: dir, targets: []string{project.Path}, terms: project.Terms, project: project})
 	}
-	return derivedShare{share: share}
+	return derivedShare{share: share, unselectedUnder: derived.UnselectedUnderFilter}
 }
 
 // shareUnderTierFilter returns what the tier runs of share under its test filter.
@@ -74,10 +75,10 @@ func shareUnderTierFilter(number int, tier gateslot.Tier, request testRequest, s
 	case gatecore.FilteredShareKept:
 		return share
 	case gatecore.FilteredShareEmpty:
-		return tierScope{}
+		return tierScope{unselected: share.unselected}
 	}
 	printLine(request.stderr, fmt.Sprintf("gate test: the filter of %s, %s, selects none of the test classes the change reaches, so %s runs no test", tierName(number), expression, tierName(number)))
-	return tierScope{noTests: outcome == gatecore.FilteredShareNoTest}
+	return tierScope{noTests: outcome == gatecore.FilteredShareNoTest, unselected: share.unselected}
 }
 
 // derivedShare is one derivation's share for the tiers of one directory, and the reason of a whole share.
@@ -88,6 +89,11 @@ type derivedShare struct {
 	// file is one of the share's targets.
 	// It is nil when the targets are no test files.
 	reaches func(dir string, tier gateslot.Tier, file string) bool
+	// changes tells which of those test files each changed file selects; set with reaches.
+	changes []importimpact.Change
+	// unselectedUnder returns the changed files that select no test a `dotnet test` filter expression may select.
+	// It is nil for a share whose tests no such expression narrows.
+	unselectedUnder func(expression string) []string
 }
 
 // diffScopeByDir returns the scope of a call in the computed or --base form,

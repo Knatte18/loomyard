@@ -700,6 +700,8 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
 // A passing command that reported no test may hand notice a line naming its invocation.
 // It counts as failed when its project was never built.
+// An invocation of a project that the run's build step leaves out runs no command and counts as failed.
+// notice then gets the line saying so.
 // A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.
 // quiet hears of a command that prints nothing for a while.
 // It returns the first non-zero exit code, the commands it rendered, what the guards stopped and the invocations left,
@@ -742,6 +744,18 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 	}
 	for i, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
+		if line := unlistedProjectLine(run, invocation, dir, request.root); line != "" {
+			notice(line)
+			end.causes = append(end.causes, line)
+			if end.exit == 0 {
+				end.exit = gatecore.FailedExit
+			}
+			if goesOnPastFailure(run) {
+				continue
+			}
+			end.left = run.invocations[i+1:]
+			return end, ""
+		}
 		steps := invocationSteps(ctx, run, invocation, dir, cached, env, commandEnv, request)
 		for j, step := range steps {
 			discoveredBefore := counter.Counts().discovered

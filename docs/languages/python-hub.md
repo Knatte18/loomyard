@@ -27,6 +27,7 @@ A test file is a `.py` file named `test_*.py` or `*_test.py`,
 and a `conftest.py` the change reaches selects every test file in and below its directory.
 A narrowed run takes only the files under one of the tier's `all_targets` paths,
 and a tier left with none counts as one whose change selects no test.
+A narrowed run names on stderr each changed file for which the tier runs no test, and the call that runs the tier whole.
 A tier whose files would make the command too long for the system runs whole, naming the reason on stderr.
 A change runs whole, naming the reason on stderr, for:
 

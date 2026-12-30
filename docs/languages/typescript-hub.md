@@ -28,6 +28,7 @@ It runs no compiler and no vitest, and reads no vitest configuration.
 - A test file is one whose name ends in `.test` or `.spec` and a source extension.
 - A narrowed run takes only the files that a filter of the tier's `all_targets` matches,
   and a tier left with none counts as one whose change selects no test.
+  A narrowed run names on stderr each changed file for which the tier runs no test, and the call that runs the tier whole.
 - A tier whose files would make the command too long for the system runs whole, naming the reason on stderr.
 
 A change runs whole, naming the reason on stderr, in cases such as:

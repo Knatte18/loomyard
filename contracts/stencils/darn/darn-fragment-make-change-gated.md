@@ -61,8 +61,9 @@
    and without leave make the change without the run.
 {{- end}}
 {{- if .names_empty_invocations}}
-   When that report says a project was never built, take the way forward that line names,
-   which adds the project to the solution, and run the gate call again.
+   When that report says a project was never built, or that the build step leaves it out,
+   take the way forward that line names, and run the gate call again.
+   A way forward that changes the gate config is not yours to make: hand it to your parent.
    When it says a project ran no test for another cause and the project file has an `IsTestProject` condition,
    the property that makes its tests run is the one that condition names.
    When the tier's command holds `{args}`, run the same gate call once more with `-p:<property>=true` among the args after `--`,

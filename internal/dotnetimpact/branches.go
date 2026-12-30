@@ -250,6 +250,10 @@ func (b branch) namesInForce(src string, head []token) string {
 func (s *sourceFile) joinReading(src string, other sourceFile) {
 	s.TopLevel = s.TopLevel || other.TopLevel
 	s.CustomCategories = s.CustomCategories || other.CustomCategories
+	s.Binding = s.Binding || other.Binding
+	s.Collections = append(s.Collections, other.Collections...)
+	s.CollectionUses = append(s.CollectionUses, other.CollectionUses...)
+	s.Served = append(s.Served, other.Served...)
 	maps.Copy(s.GlobalUsings, other.GlobalUsings)
 	for _, name := range other.Extensions {
 		if !slices.Contains(s.Extensions, name) {

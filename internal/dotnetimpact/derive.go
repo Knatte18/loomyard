@@ -1,8 +1,9 @@
-// derive.go declares the package's entry points DeriveDiff, DeriveCards and TestProjects, and the tree scan they share.
+// derive.go declares the package's entry points over a tree on disk, such as DeriveDiff, and the tree scan they share.
 
 package dotnetimpact
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,9 @@ import (
 
 // skippedDirs are the directory names the tree scan never enters.
 var skippedDirs = []string{"bin", "obj", ".scratch", ".git", "_lym", ".lym"}
+
+// featureExtension is the extension of a Gherkin file, whose scenarios are tests that run step definitions.
+const featureExtension = ".feature"
 
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree.
 // dir is the tier's directory, relative to worktree.
@@ -57,46 +61,42 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel 
 	slices.Sort(files)
 	files = slices.Compact(files)
 
-	s := seed{Files: map[string]bool{}, Types: map[string]bool{}}
+	changes := seeds{}
 	for _, file := range files {
-		rel, _ := relativeToDir(dir, file)
-		s.Files[rel] = true
-		declared, reason, err := declaredInEitherVersion(ctx, worktree, resolved, file)
+		reason, err := changes.at(file).addEitherVersion(ctx, worktree, dir, resolved, file)
 		if err != nil {
 			return readFallback(ctx, err)
 		}
 		if reason != "" {
 			return wholeScope(reason), nil
 		}
-		for _, name := range declared {
-			s.Types[name] = true
-		}
 	}
-	return scanAndNarrow(worktree, dir, s), nil
+	return scanAndNarrow(worktree, dir, changes), nil
 }
 
-// DeriveCards derives the Scope of the card targets in seeds, whose names are C# type names.
+// DeriveCards derives the Scope of the card targets in targets, whose names are C# type names.
 // dir is the tier's directory, relative to worktree.
 // inert reports whether a worktree-relative path is inert;
-// a seed whose file is inert is dropped.
+// a target whose file is inert is dropped.
 // worktree need not be a repository;
-// a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
+// a target list that is empty, or whose targets are all dropped as inert, is the empty scope.
 // A fallback is the Whole Scope with its reason and is no error;
 // the one error is a cancelled context.
-func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, inert func(rel string) bool) (Scope, error) {
+func DeriveCards(ctx context.Context, worktree, dir string, targets []planparser.Seed, inert func(rel string) bool) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
 	if err := ctx.Err(); err != nil {
 		return Scope{}, err
 	}
-	s := seed{Files: map[string]bool{}, Types: map[string]bool{}}
-	for _, target := range seeds {
+	changes := seeds{}
+	for _, target := range targets {
 		if target.File == "" && len(target.Names) == 0 {
 			return wholeScope(fmt.Sprintf("%s names neither a file nor a type", target.Ref)), nil
 		}
+		if target.File != "" && inert(target.File) {
+			continue
+		}
+		s := changes.at(cmp.Or(target.File, target.Ref))
 		if target.File != "" {
-			if inert(target.File) {
-				continue
-			}
 			if !strings.HasSuffix(target.File, ".cs") {
 				return wholeScope(fmt.Sprintf("%s is neither inert nor a .cs file", target.File)), nil
 			}
@@ -127,10 +127,10 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 			}
 		}
 	}
-	if len(s.Files) == 0 && len(s.Types) == 0 {
+	if len(changes) == 0 {
 		return Scope{}, nil
 	}
-	return scanAndNarrow(worktree, dir, s), nil
+	return scanAndNarrow(worktree, dir, changes), nil
 }
 
 // TestProjects returns the `.csproj` files under dir whose project holds a non-abstract test class, in path order.
@@ -139,11 +139,11 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 // When that directory holds several, the class counts for none of them.
 // It also counts for every project elsewhere whose `Compile` items take its file.
 func TestProjects(worktree, dir string) ([]string, error) {
-	files, projects, err := readTree(filepath.Join(worktree, filepath.FromSlash(dir)))
+	tree, err := readTree(filepath.Join(worktree, filepath.FromSlash(dir)))
 	if err != nil {
 		return nil, err
 	}
-	sources, index := parseSources(files), newProjectIndex(projects)
+	sources, index := parseSources(tree.sources), newProjectIndex(tree.projects)
 	classes, byName := indexClasses(sources)
 	holding := map[string]bool{}
 	for _, ref := range classes {
@@ -162,14 +162,28 @@ func TestProjects(worktree, dir string) ([]string, error) {
 	return sortedKeys(holding), nil
 }
 
-// scanAndNarrow returns the Scope that s selects in the tier's tree at dir, relative to worktree.
+// IsReferenced reports whether a project that from accepts references project, directly or through others.
+// project and the paths from gets are slash paths relative to root.
+// A reference whose path cannot be resolved counts as one to every project.
+func IsReferenced(root, project string, from func(project string) bool) (bool, error) {
+	tree, err := readTree(root)
+	if err != nil {
+		return false, err
+	}
+	references := tree.projects.directReferences()
+	return slices.ContainsFunc(tree.projects.projects(), func(candidate string) bool {
+		return from(candidate) && referencesAny(candidate, references, map[string]bool{project: true}, map[string]bool{})
+	}), nil
+}
+
+// scanAndNarrow returns the Scope that changes select in the tier's tree at dir, relative to worktree.
 // A tree that cannot be read gives the Whole Scope naming the failure.
-func scanAndNarrow(worktree, dir string, s seed) Scope {
-	files, projects, err := readTree(filepath.Join(worktree, filepath.FromSlash(dir)))
+func scanAndNarrow(worktree, dir string, changes seeds) Scope {
+	tree, err := readTree(filepath.Join(worktree, filepath.FromSlash(dir)))
 	if err != nil {
 		return wholeScope(fmt.Sprintf("scan failed: %v", err))
 	}
-	return narrow(parseSources(files), projects, s)
+	return narrow(parseSources(tree.sources), tree.projects, tree.features, changes)
 }
 
 // readFallback turns a failed git or source read into the Whole Scope naming the failure,
@@ -189,32 +203,42 @@ func relativeToDir(dir, rel string) (string, bool) {
 	return strings.CutPrefix(rel, dir+"/")
 }
 
-// declaredInEitherVersion returns the names of the types and extension members the C# file declares.
-// It reads the base version and the working tree, so the names include a renamed or deleted one.
+// addEitherVersion adds the changed C# file, a worktree-relative path inside the tier's dir, to s.
+// It adds what the version at base and the one in the working tree declare, so a renamed or deleted name counts.
 // An attribute class counts under its short name too.
-// A version with top-level statements declares `Program` too, and a missing version declares none.
+// A version with top-level statements declares `Program` too, and a missing version declares nothing.
 // reason is non-empty, and err is nil, when neither version declares a type or an extension member.
-func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (names []string, reason string, err error) {
+func (s seed) addEitherVersion(ctx context.Context, worktree, dir, base, file string) (reason string, err error) {
+	rel, _ := relativeToDir(dir, file)
+	s.Files[rel] = true
 	declaresNothing := true
 	add := func(data []byte) {
 		source := parseSource(file, data)
-		names = append(names, source.declaredNames()...)
+		for _, name := range source.linkedNames() {
+			s.Types[name] = true
+		}
+		for _, name := range source.Served {
+			s.Served[name] = true
+		}
+		if source.Binding {
+			s.Bindings[rel] = true
+		}
 		declaresNothing = declaresNothing && source.declaresNothing()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, "", err
+		return "", err
 	}
 	listed, err := gitexec.Run([]string{"ls-tree", "--name-only", "-z", base, "--", file}, worktree)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	if listed != "" {
 		if err := ctx.Err(); err != nil {
-			return nil, "", err
+			return "", err
 		}
 		content, err := gitexec.Run([]string{"show", base + ":" + file}, worktree)
 		if err != nil {
-			return nil, "", err
+			return "", err
 		}
 		add([]byte(content))
 	}
@@ -223,20 +247,29 @@ func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (
 	case readErr == nil:
 		add(data)
 	case !os.IsNotExist(readErr):
-		return nil, "", readErr
+		return "", readErr
 	}
 	if declaresNothing {
-		return nil, noTypeReason(file), nil
+		return noTypeReason(file), nil
 	}
-	return names, "", nil
+	return "", nil
 }
 
-// readTree returns the text of every `.cs` and `.razor` file under dir by its slash path relative to dir.
-// projects holds the .NET project files and the shared items files the same way.
+// treeFiles are the files of a tree that a derivation reads, by their slash paths relative to its top.
+type treeFiles struct {
+	// sources holds the text of every `.cs` and `.razor` file.
+	sources map[string][]byte
+	// projects holds the text of the .NET project files and the shared items files.
+	projects projectTexts
+	// features are the paths of the `.feature` files, in path order.
+	features []string
+}
+
+// readTree returns the files under dir.
 // It skips build output, git, scratch and record directories below dir, and a link to a file that does not exist.
-func readTree(dir string) (files map[string][]byte, projects projectTexts, err error) {
-	files, projects = map[string][]byte{}, projectTexts{}
-	err = filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {
+func readTree(dir string) (treeFiles, error) {
+	tree := treeFiles{sources: map[string][]byte{}, projects: projectTexts{}}
+	err := filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -252,11 +285,14 @@ func readTree(dir string) (files map[string][]byte, projects projectTexts, err e
 		}
 		rel = filepath.ToSlash(rel)
 		extension := path.Ext(rel)
-		into := files
+		into := tree.sources
 		switch {
+		case extension == featureExtension:
+			tree.features = append(tree.features, rel)
+			return nil
 		case extension == ".cs", extension == razorExtension:
 		case extension == csharpProjectExtension, extension == sharedItemsExtension, slices.Contains(otherLanguageExtensions, extension):
-			into = projects
+			into = tree.projects
 		default:
 			return nil
 		}
@@ -270,5 +306,5 @@ func readTree(dir string) (files map[string][]byte, projects projectTexts, err e
 		into[rel] = data
 		return nil
 	})
-	return files, projects, err
+	return tree, err
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -62,8 +63,14 @@ func TestDerivations_TakeATrackedFolderNamedCoverageForSource(t *testing.T) {
 	}
 
 	checkDiff("one file of the folder deleted and one changed",
-		Scope{Files: []string{"src/coverage/limits.test.ts", "test/limits.test.ts", "test/rates.test.ts"}})
-	checkCards("a file imported only from the folder", Scope{Files: []string{"test/rates.test.ts"}})
+		Scope{Files: []string{"src/coverage/limits.test.ts", "test/limits.test.ts", "test/rates.test.ts"}, Changes: []importimpact.Change{
+			{File: "web/src/coverage/limits.ts", Tests: []string{"src/coverage/limits.test.ts", "test/limits.test.ts"}},
+			{File: "web/src/coverage/rates.ts", Tests: []string{"test/rates.test.ts"}},
+		}})
+	checkCards("a file imported only from the folder", Scope{
+		Files:   []string{"test/rates.test.ts"},
+		Changes: []importimpact.Change{{File: "web/src/orphan.ts", Tests: []string{"test/rates.test.ts"}}},
+	})
 
 	plankit.WriteTree(t, worktree, map[string]string{"web/src/coverage/tsconfig.json": `{"compilerOptions": {"baseUrl": "."}}`})
 	checkCards("a tracked tsconfig in the folder sets baseUrl",

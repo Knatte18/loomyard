@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/importimpact"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -71,6 +72,9 @@ func deriveChanges(worktree, dir string, changed []string) Scope {
 	reader, fallback := newReader(worktree, dir, noneTracked, typescriptRow)
 	return withTreeFallback(importimpact.DeriveChanges(worktree, dir, changed, noneTracked, typescriptRow, reader, isMarkdown), fallback)
 }
+
+// ignoreChanges leaves out which changed file selects which test, which no language decides.
+var ignoreChanges = cmpopts.IgnoreFields(Scope{}, "Changes")
 
 // mathTests are the test files of the shared tree that reach web/src/lib/math.ts.
 var mathTests = []string{"test/alias.test.ts", "test/barrel.test.ts", "test/math.test.ts", "test/setup.test.ts"}
@@ -255,7 +259,7 @@ func TestDeriveChanges(t *testing.T) {
 				}
 				got.Fallback = ""
 			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, ignoreChanges); diff != "" {
 				t.Errorf("deriveChanges(%q) mismatch (-want +got):\n%s", tt.changed, diff)
 			}
 		})
@@ -306,7 +310,7 @@ func TestDeriveCards(t *testing.T) {
 			if err != nil {
 				t.Fatalf("deriveCards() error = %v; want nil", err)
 			}
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, got, ignoreChanges); diff != "" {
 				t.Errorf("deriveCards(%v) mismatch (-want +got):\n%s", tt.seeds, diff)
 			}
 		})

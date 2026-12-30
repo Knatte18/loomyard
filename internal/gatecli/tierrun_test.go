@@ -721,6 +721,14 @@ func TestRunTierNoTestNotice(t *testing.T) {
 	const unbuilt = "gate test: tier0 ran no test of new/new.csproj: dotnet test exited 0, but the project was never built, since its directory holds no obj/project.assets.json, as when the solution the build step builds does not list it; way forward: run dotnet sln add new/new.csproj, naming the solution file too when the directory holds several, then re-run the same command"
 	const leftOut = "gate test: tier0 ran no test of e2e/a.spec.ts: the run passed and reported no test, as it does when the include patterns of its config leave the files out, so the gate's pass covers none of their tests; way forward: when no other tier runs them, add the files to those patterns, then re-run the same command"
 	const deselected = "gate test: tier0 ran no test of tests/test_a.py: the run passed and reported no test, as it does when the files hold nothing its config collects, or the options of the run deselect every test, so the gate's pass covers none of their tests; way forward: when no other tier runs them, check that the files hold tests the config collects and that neither the tier's command nor the words after \"--\" deselect them all, then re-run the same command"
+	const unlisted = "gate test: tier0 cannot test old/ran.csproj: the build step builds All.sln, which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: run dotnet sln add old/ran.csproj, naming the solution file too when the directory holds several, then re-run the same command"
+	const unlistedInDir = "gate test: tier0 cannot test ran.csproj: the build step builds all/All.slnx, which leaves the project out, and the tier's command builds nothing, so it would test old binaries or none; way forward: run dotnet sln add ran.csproj, naming the solution file too when the directory holds several, then re-run the same command"
+	const noBuild = " # dotnet test --no-build"
+	// builtOnce is a project that some earlier build left output of, and a solution that lists only another one.
+	builtOnce := map[string]string{
+		"old/ran.csproj": "<Project />", "old/obj/project.assets.json": "{}", "all/all.csproj": "<Project />",
+		"All.sln": `= "all", "all\all.csproj", "{1}"`,
+	}
 	noMatchRecording, err := filepath.Abs(filepath.Join(dotnetTestRecordingsDir, "vstest-no-match.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -741,6 +749,8 @@ func TestRunTierNoTestNotice(t *testing.T) {
 		otherTiers []int
 		// commandTail is appended to the tier's command.
 		commandTail string
+		// build is the command of the tier's build step, empty for a tier with none.
+		build string
 		// wantExit is the tier's exit code.
 		wantExit int
 		want     []string
@@ -799,6 +809,41 @@ func TestRunTierNoTestNotice(t *testing.T) {
 			want: []string{notice("new/new.csproj", "")},
 		},
 		{
+			name: "AProjectOutsideTheBuiltSolutionFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: builtOnce, commandTail: noBuild, build: "dotnet tool restore && dotnet restore && dotnet build All.sln -m", wantExit: 1, want: []string{unlisted},
+		},
+		{
+			name: "AProjectOfTheRunDirectoryOutsideTheBuiltSolutionFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"."}}},
+			files: map[string]string{
+				"ran.csproj": "<Project />", "all/all.csproj": "<Project />", "all/All.slnx": `<Solution><Project Path="all.csproj" /></Solution>`,
+			},
+			commandTail: noBuild, build: "dotnet build all/All.slnx", wantExit: 1, want: []string{unlistedInDir},
+		},
+		{
+			name: "AProjectOutsideTheSolutionOfTheBuildDirectoryFailsWithoutARun", counter: counterVSTest, invocations: []invocation{{targets: []string{"old"}}},
+			files: builtOnce, commandTail: noBuild, build: "dotnet build -c Release", wantExit: 1, want: []string{unlisted},
+		},
+		{
+			name: "AProjectABuiltOneReferencesRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: map[string]string{
+				"old/ran.csproj": "<Project />", "All.slnx": `<Solution><Project Path="all/all.csproj" /></Solution>`,
+				"all/all.csproj": `<Project><ItemGroup><ProjectReference Include="..\old\ran.csproj" /></ItemGroup></Project>`,
+			},
+			commandTail: noBuild, build: "dotnet build All.slnx",
+		},
+		{
+			name: "AProjectTheBuildNamesBesideTheSolutionRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: builtOnce, commandTail: noBuild, build: "dotnet build All.sln && dotnet build old",
+		},
+		{
+			name: "AProjectOutsideAScriptedBuildRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: builtOnce, commandTail: noBuild, build: "./build.sh All.sln",
+		},
+		{
+			name: "AProjectTheTestCommandBuildsRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: builtOnce, commandTail: " # dotnet test", build: "dotnet build All.sln",
+		},
+		{
 			name: "ANarrowedPytestShareThatReportsNoTestIsNamed", counter: counterPytest,
 			invocations: []invocation{{targets: []string{"tests/test_a.py"}, share: true}}, want: []string{deselected},
 		},
@@ -819,7 +864,7 @@ func TestRunTierNoTestNotice(t *testing.T) {
 			}
 			var stderr bytes.Buffer
 			request := testRequest{root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
-			run := tierRun{number: 0, tier: gateslot.Tier{Command: command + tt.commandTail, Counter: tt.counter, TimeoutMin: 1}, invocations: tt.invocations, args: tt.args, otherTiers: tt.otherTiers}
+			run := tierRun{number: 0, tier: gateslot.Tier{Command: command + tt.commandTail, Counter: tt.counter, TimeoutMin: 1}, invocations: tt.invocations, args: tt.args, otherTiers: tt.otherTiers, build: gateslot.BuildStep{Command: tt.build}}
 
 			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
 

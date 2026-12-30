@@ -149,12 +149,44 @@ func TestDeriveCards(t *testing.T) {
 			want:  Scope{Whole: true, Fallback: "cs/Lib/Program.cs declares no type"},
 		},
 		{
+			name: "ProgramThatDeclaresAType_SelectsTheTestsOfTheWholeApp",
+			extra: map[string]string{
+				"cs/Lib/Program.cs":        "Run();\nrecord Health(string Status);",
+				"cs/Lib.Tests/ApiTests.cs": "class ApiTests(WebApplicationFactory<Program> factory) { [Fact] void M() { factory.CreateClient(); } }",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Program.cs", File: "cs/Lib/Program.cs"}},
+			want:  Scope{Projects: []Project{{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~ApiTests"}}}},
+		},
+		{
+			name: "StepDefinitionOverTheChange_RunsTheProjectsOfItsFeaturesWhole",
+			extra: map[string]string{
+				"cs/Shop.Steps/Shop.Steps.csproj":   "<Project />",
+				"cs/Shop.Steps/CartSteps.cs":        "[Binding] public class CartSteps { [When(\"I add a circle\")] public void Add() { new Circle(); } }",
+				"cs/Shop.Specs/Shop.Specs.csproj":   `<Project><ItemGroup><ProjectReference Include="..\Shop.Steps\Shop.Steps.csproj" /></ItemGroup></Project>`,
+				"cs/Shop.Specs/Cart/Cart.feature":   "Feature: Cart",
+				"cs/Other.Specs/Other.Specs.csproj": "<Project />",
+				"cs/Other.Specs/Other.feature":      "Feature: Other",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want:  Scope{Projects: []Project{circleScope().Projects[0], {Path: "Shop.Specs/Shop.Specs.csproj"}}},
+		},
+		{
 			name: "InertSeedDroppedBesideRealOne",
 			seeds: []planparser.Seed{
 				{Ref: "docs/readme.md", File: "docs/readme.md"},
 				{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"},
 			},
 			want: circleScope(),
+		},
+		{
+			name:  "TargetsThatSelectNothing_NamedByTheirFileOrTheirOwnSpelling",
+			extra: map[string]string{"cs/Lib/Idle.cs": "namespace Lib; class Idle { }"},
+			seeds: []planparser.Seed{
+				{Ref: "Missing.Area", Names: []string{"Missing"}},
+				{Ref: "cs/Lib/Idle.cs#Idle", File: "cs/Lib/Idle.cs", Names: []string{"Idle"}},
+				{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"},
+			},
+			want: Scope{Projects: circleScope().Projects, Unselected: []string{"Missing.Area", "cs/Lib/Idle.cs"}},
 		},
 		{
 			name:  "AllInertSeeds_EmptyScope",
@@ -233,7 +265,7 @@ func TestDeriveCards(t *testing.T) {
 				t.Fatalf("DeriveCards() error = %v; want nil", err)
 			}
 			got.Fallback = filepath.ToSlash(got.Fallback)
-			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(Project{})); diff != "" {
+			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(Scope{}, Project{})); diff != "" {
 				t.Errorf("DeriveCards() mismatch (-want +got):\n%s", diff)
 			}
 		})

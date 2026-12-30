@@ -21,6 +21,7 @@ import (
 // Importing a seed counts even when sources lacks that seed.
 // A test file of sources in the closure is selected.
 // So is every test file of sources in the directory, or below it, of a file in the closure the reader says selects below.
+// The Scope also says which test files each seed selects.
 func closure[S any](dir string, sources map[string][]byte, seeds []string, row langtable.Row, reader Reader[S]) Scope {
 	files := slices.Sorted(maps.Keys(sources))
 	known := slices.Clone(files)
@@ -30,10 +31,32 @@ func closure[S any](dir string, sources map[string][]byte, seeds []string, row l
 		}
 	}
 	importers := importersOf(dir, sources, known, reader)
+	testFiles := slices.DeleteFunc(files, func(file string) bool { return !row.NamesTestFile(file) })
 
-	reached := map[string]bool{}
-	selectingDirs := map[string]bool{}
-	queue := slices.Clone(seeds)
+	var scope Scope
+	selected := map[string]bool{}
+	for _, seed := range seeds {
+		change := Change{File: path.Join(dir, seed)}
+		reached, selectingDirs := importClosure(seed, importers, reader)
+		for _, file := range testFiles {
+			if reached[file] || underSelectingDir(file, selectingDirs) {
+				change.Tests = append(change.Tests, file)
+				selected[file] = true
+			}
+		}
+		scope.Changes = append(scope.Changes, change)
+	}
+	scope.Files = slices.Sorted(maps.Keys(selected))
+	scope.NoTestFile = len(selected) == 0
+	return scope
+}
+
+// importClosure returns seed and every file that imports it, directly or through other files.
+// importers maps a file to those that import it.
+// selectingDirs are the directories of the files among them that the reader says select below.
+func importClosure[S any](seed string, importers map[string][]string, reader Reader[S]) (reached, selectingDirs map[string]bool) {
+	reached, selectingDirs = map[string]bool{}, map[string]bool{}
+	queue := []string{seed}
 	for len(queue) > 0 {
 		file := queue[0]
 		queue = queue[1:]
@@ -46,17 +69,7 @@ func closure[S any](dir string, sources map[string][]byte, seeds []string, row l
 		}
 		queue = append(queue, importers[file]...)
 	}
-
-	var selected []string
-	for _, file := range files {
-		if row.NamesTestFile(file) && (reached[file] || underSelectingDir(file, selectingDirs)) {
-			selected = append(selected, file)
-		}
-	}
-	if len(selected) == 0 {
-		return Scope{NoTestFile: true}
-	}
-	return Scope{Files: selected}
+	return reached, selectingDirs
 }
 
 // importersOf maps each of the files known to the files of sources that import it, in path order.

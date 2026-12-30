@@ -86,6 +86,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm && !upkeepOnFarm(e.request):
 		return fmt.Sprintf("%s is false, which only the call's own --%s %s, or the %q gate key with no --%s, overrides",
 			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag), false
+	case testsUnbuiltProject(run, e.request.root):
+		return "the run names a project its build step leaves out, which this machine fails before it starts", false
 	case e.holdsNoTierTest(run):
 		return fmt.Sprintf("no package of the run holds a %s test, so no command of it is left to run", tier), false
 	}

@@ -78,6 +78,8 @@ type tierRun struct {
 	// vetStep marks a run of go vet under a tier's build tag.
 	// It runs over a --card scope's packages, or over the packages a change can break that no listed run holds.
 	vetStep bool
+	// build is the build step of a shared_build tier, and the zero BuildStep for any other run.
+	build gateslot.BuildStep
 	// buildOnly marks a shared_build tier whose share selected no test: it runs only the build step.
 	buildOnly bool
 	// noCode marks a tier with no invocation for want of code to test:
@@ -168,6 +170,7 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // A guard run is returned as a placeholder, without its packages and names.
 // A covered tier is named on request.stderr when it has one.
 // A tier that a scope selecting no test runs whole is named on request.stderr when it has one.
+// A changed file for which a narrowed tier runs no test is named there too, with the call that runs the tier whole.
 // So is a tier whose command holds neither {targets} nor {test_targets}, which runs whole over any scope;
 // that line prints only once no refusal can follow.
 // A tier of sc.otherLanguageTiers gets no run.
@@ -217,7 +220,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 	runs := make([]tierRun, 0, len(kept)+len(sc.editedTiers)+1)
 	// wholeTiers are the kept tiers whose command ignores the scope's targets.
 	var wholeTiers []int
-	// unrunLines name the nested modules the runs reach and leave untested.
+	// unrunLines name the nested modules the runs reach and leave untested, and the changed files they run no test for.
 	// Like the notices of wholeTiers, they print once no refusal can follow.
 	var unrunLines []string
 	for _, number := range slices.Concat(kept, sc.editedTiers) {
@@ -274,6 +277,9 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		if line := unrunNestedLine(cfg, number, tier, request, share); line != "" {
 			unrunLines = append(unrunLines, line)
 		}
+		if line := unselectedFilesLine(cfg, number, request, share, invocations); line != "" {
+			unrunLines = append(unrunLines, line)
+		}
 		run := tierRun{
 			number:       number,
 			tier:         tier,
@@ -288,6 +294,9 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			coveredTiers: coveredTiers[number],
 			noCode:       noCode,
 			noGoExtras:   noGoExtras,
+		}
+		if tier.SharedBuild {
+			run.build = cfg.BuildOf(tier)
 		}
 		var watched []string
 		if !share.whole {

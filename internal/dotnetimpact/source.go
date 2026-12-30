@@ -19,6 +19,7 @@ type typeDecl struct {
 	// Outer are the names of the enclosing types, outermost first.
 	Outer []string
 	// Kind is `class`, `struct`, `interface`, `record`, `record struct`, `enum` or `delegate`.
+	// A `record class` has the kind `record`.
 	// The type of a Razor file has the kind `component`.
 	Kind string
 	// Abstract reports an `abstract` modifier.
@@ -43,6 +44,11 @@ type typeDecl struct {
 	Traits traits
 	// Source is the declaration's source text, from its keyword to the end of its body.
 	Source string
+}
+
+// isClass reports whether the type is a class, a record class among them.
+func (d typeDecl) isClass() bool {
+	return d.Kind == "class" || d.Kind == "record"
 }
 
 // testMethod is one method of a type that carries a test-method attribute.
@@ -83,6 +89,14 @@ type sourceFile struct {
 	Extensions []string
 	// GlobalUsings are the identifiers of the file's `global using` directives that name a type.
 	GlobalUsings map[string]bool
+	// Collections are the link names of the xUnit test collections the file defines under a string.
+	Collections []string
+	// CollectionUses are the link names of the collections the file's test classes may join; Identifiers holds them too.
+	CollectionUses []string
+	// Served are the identifiers in the type arguments of the generic interfaces the file's types name as a base.
+	Served []string
+	// Binding reports a `Binding` attribute, which makes a class one of step definitions for `.feature` files.
+	Binding bool
 	// TopLevel reports statements outside every type, which make the file the project's `Program`.
 	TopLevel bool
 	// CustomCategories reports a file through which a test may get a category no attribute on it spells out:
@@ -238,6 +252,9 @@ func parseSourceMarking(rel string, data []byte, declared testAttributeNames) so
 			file.Identifiers[t.text] = true
 		}
 	}
+	for _, collection := range file.CollectionUses {
+		file.Identifiers[collection] = true
+	}
 	if len(directives) == 0 {
 		return file
 	}
@@ -328,7 +345,7 @@ func (p *sourceParser) startsAttributeList() bool {
 }
 
 // attributeList reads the attribute list at the cursor.
-// The names land in the pending set, their categories in the pending traits,
+// The names land in the pending set, their categories in the pending traits and their links in the file,
 // and a test-method attribute marks the enclosing type.
 // A list with a target prefix, such as `[assembly: X]`, sets none of them;
 // an assembly or module list naming a category attribute marks the file's categories custom.
@@ -349,7 +366,11 @@ func (p *sourceParser) attributeList() {
 	var attributes []attribute
 	for start := first; start < end; {
 		stop := p.nextComma(start, end)
-		attributes = append(attributes, p.attribute(start, stop))
+		a := p.attribute(start, stop)
+		attributes = append(attributes, a)
+		if !targeted {
+			p.attributeLinks(a.name, start, stop)
+		}
 		start = stop + 1
 	}
 	if targeted {
@@ -747,6 +768,7 @@ func (p *sourceParser) typeDecl() {
 	}
 	if p.isPunct(next, ":") && kind != "enum" {
 		decl.Base = p.lastQualifiedName(next + 1)
+		p.file.Served = append(p.file.Served, p.servedTypes(next+1)...)
 	}
 	if slices.Contains(categoryAttributeBases, strings.TrimSuffix(decl.Base, "Attribute")) || p.pending["TraitDiscoverer"] {
 		p.file.CustomCategories = true

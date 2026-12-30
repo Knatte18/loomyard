@@ -111,7 +111,7 @@ func changedTests(base, head []sourceFile) []ChangedTest {
 	_, headByName := indexClasses(head)
 	for _, source := range head {
 		for _, decl := range source.Types {
-			if decl.Kind != "class" {
+			if !decl.isClass() {
 				continue
 			}
 			class := qualifiedName(decl)

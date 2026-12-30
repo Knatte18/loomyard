@@ -107,12 +107,35 @@ func TestDeriveChanges(t *testing.T) {
 		{
 			name:    "ChangedFile_SelectsTransitiveImporters_NotThoseInToolOutput",
 			changed: []string{"app/lib/core.x"},
-			want:    importimpact.Scope{Files: []string{"lib/shape.test.x"}},
+			want: importimpact.Scope{
+				Files:   []string{"lib/shape.test.x"},
+				Changes: []importimpact.Change{{File: "app/lib/core.x", Tests: []string{"lib/shape.test.x"}}},
+			},
+		},
+		{
+			name:    "SeveralChanges_EachWithTheTestFilesItSelects",
+			changed: []string{"app/specs/helper.x", "app/specs/setup.x", "app/lib/shape.y"},
+			want: importimpact.Scope{
+				Files: []string{"lib/shape.test.x", "specs/area.test.x", "specs/deep/edge.test.x"},
+				Changes: []importimpact.Change{
+					{File: "app/lib/shape.y", Tests: []string{"lib/shape.test.x"}},
+					{File: "app/specs/helper.x"},
+					{File: "app/specs/setup.x", Tests: []string{"specs/area.test.x", "specs/deep/edge.test.x"}},
+				},
+			},
+		},
+		{
+			name:    "ChangeNoTestReaches_NoTestFile",
+			changed: []string{"app/specs/helper.x"},
+			want:    importimpact.Scope{NoTestFile: true, Changes: []importimpact.Change{{File: "app/specs/helper.x"}}},
 		},
 		{
 			name:    "FileThatSelectsBelow_SelectsEveryTestFileBelowIt_ButNoFileATestDirectoryHolds",
 			changed: []string{"app/specs/setup.x"},
-			want:    importimpact.Scope{Files: []string{"specs/area.test.x", "specs/deep/edge.test.x"}},
+			want: importimpact.Scope{
+				Files:   []string{"specs/area.test.x", "specs/deep/edge.test.x"},
+				Changes: []importimpact.Change{{File: "app/specs/setup.x", Tests: []string{"specs/area.test.x", "specs/deep/edge.test.x"}}},
+			},
 		},
 		{
 			name:    "ToolPathsAndReaderDrops_EmptyScope",

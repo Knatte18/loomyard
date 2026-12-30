@@ -7,6 +7,7 @@ package gatecli
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -155,13 +156,14 @@ func checkTiersInFolders(t *testing.T) {
 	}
 }
 
-// checkSharesOfAllTargets checks which test files a change gives tiers of one folder that differ in their all_targets.
+// checkSharesOfAllTargets checks what a change gives the tiers of a hub:
+// python and typescript tiers of one folder that differ in their all_targets, and a dotnet tier with a test filter.
 // It may run on any goroutine of the test.
 func checkSharesOfAllTargets(t *testing.T) {
 	t.Helper()
 	cfg := gateslot.Config{Languages: langtable.Shipped(), LanguageEntries: map[string]gateslot.LanguageEntry{}, Tiers: map[string]gateslot.Tier{}}
 	for number, of := range []struct{ language, allTargets string }{
-		{"python", "tests/unit"}, {"python", "tests/integration tests/many"}, {"python", "docs"}, {"typescript", "SRC"},
+		{"python", "tests/unit"}, {"python", "tests/integration tests/many"}, {"python", "docs"}, {"typescript", "SRC"}, {"dotnet", "all"},
 	} {
 		row, _ := cfg.Languages.Lookup(of.language)
 		tier := tierOfRow(row)
@@ -169,7 +171,17 @@ func checkSharesOfAllTargets(t *testing.T) {
 		cfg.Tiers[tierName(number)] = tier
 		cfg.LanguageEntries[of.language] = gateslot.LanguageEntry{}
 	}
+	dotnet := cfg.Tiers[tierName(4)]
+	dotnet.Dir, dotnet.Command, dotnet.Filter = "cs", "run {targets} {filter} {args}", "TestCategory!=Slow"
+	cfg.Tiers[tierName(4)] = dotnet
 	files := map[string]string{
+		"cs/Lib/Lib.csproj":                 "<Project />",
+		"cs/Lib/Circle.cs":                  "namespace Lib; public class Circle { }",
+		"cs/Lib/Square.cs":                  "namespace Lib; public class Square { }",
+		"cs/Lib/Unused.cs":                  "namespace Lib; public class Unused { }",
+		"cs/Lib.Tests/Lib.Tests.csproj":     "<Project />",
+		"cs/Lib.Tests/CircleTests.cs":       "[TestFixture] class CircleTests { [Test] public void M() { new Circle(); } }",
+		"cs/Lib.Tests/SquareTests.cs":       "[TestFixture] class SquareTests { [Test, Category(\"Slow\")] public void M() { new Square(); } }",
 		"app/__init__.py":                   "",
 		"app/db.py":                         "",
 		"app/core.py":                       "",
@@ -177,6 +189,7 @@ func checkSharesOfAllTargets(t *testing.T) {
 		"tests/integration/test_live_db.py": "from app import db\n",
 		"scripts/test_connection.py":        "from app import db\n",
 		"src/halve.ts":                      "",
+		"src/idle.ts":                       "",
 		"src/halve.test.ts":                 "import { halve } from \"./halve\";\n",
 		"e2e/halve.spec.ts":                 "import { halve } from \"../src/halve\";\n",
 	}
@@ -190,18 +203,28 @@ func checkSharesOfAllTargets(t *testing.T) {
 	gitkit.Git(t, root, "commit", "-q", "-m", "seed the tests")
 	all := cfg.TierNumbers()
 	for _, tt := range []struct {
-		change string
-		// want is what each tier runs: its targets, whole, no test or nothing.
+		changes []string
+		// want is what each tier runs: its targets, whole, no test for the files named or nothing.
+		// Targets are followed by the files the tier runs no test for.
 		want []string
 	}{
-		{"app/db.py", []string{"tests/unit/test_db.py", "tests/integration/test_live_db.py", "no test", "nothing"}},
-		{"app/core.py", []string{"no test", "whole", "no test", "nothing"}},
-		{"src/halve.ts", []string{"nothing", "nothing", "nothing", "src/halve.test.ts"}},
+		{[]string{"app/db.py"}, []string{"tests/unit/test_db.py", "tests/integration/test_live_db.py", "no test for app/db.py", "nothing", "nothing"}},
+		{[]string{"app/core.py"}, []string{"no test for app/core.py", "whole", "no test for app/core.py", "nothing", "nothing"}},
+		{[]string{"src/halve.ts"}, []string{"nothing", "nothing", "nothing", "src/halve.test.ts", "nothing"}},
+		{[]string{"src/idle.ts"}, []string{"nothing", "nothing", "nothing", "no test for src/idle.ts", "nothing"}},
+		{[]string{"cs/Lib/Unused.cs"}, []string{"nothing", "nothing", "nothing", "nothing", "no test for cs/Lib/Unused.cs"}},
+		{[]string{"cs/Lib/Circle.cs", "cs/Lib/Square.cs"}, []string{"nothing", "nothing", "nothing", "nothing", "Lib.Tests/Lib.Tests.csproj, no test for cs/Lib/Square.cs"}},
 	} {
-		plankit.WriteTree(t, root, map[string]string{tt.change: "changed = 1\n"})
+		for _, change := range tt.changes {
+			content := "changed = 1\n"
+			if name, isCSharp := strings.CutSuffix(path.Base(change), ".cs"); isCSharp {
+				content = "namespace Lib; public class " + name + " { int Changed; }\n"
+			}
+			plankit.WriteTree(t, root, map[string]string{change: content})
+		}
 		sc, err := computeScope(t.Context(), cfg, nil, root, testRequest{tiers: all, base: "HEAD"}, nil)
 		if err != nil {
-			t.Errorf("computeScope(%s) error = %v; want nil", tt.change, err)
+			t.Errorf("computeScope(%s) error = %v; want nil", tt.changes, err)
 			return
 		}
 		for i, number := range all {
@@ -210,13 +233,16 @@ func checkSharesOfAllTargets(t *testing.T) {
 			case share.whole:
 				got = "whole"
 			case share.noTests:
-				got = "no test"
+				got = "no test for " + strings.Join(share.unselected, " ")
 			case len(share.modules) > 0:
 				got = renderTargetList(share.modules[0].targets, " ", "targets")
+				if len(share.unselected) > 0 {
+					got += ", no test for " + strings.Join(share.unselected, " ")
+				}
 			}
 			if got != tt.want[i] {
 				t.Errorf("a change of %s gives %s with all_targets %q %s to run; want %s",
-					tt.change, tierName(number), cfg.Tiers[tierName(number)].AllTargets, got, tt.want[i])
+					tt.changes, tierName(number), cfg.Tiers[tierName(number)].AllTargets, got, tt.want[i])
 			}
 		}
 		gitkit.Git(t, root, "checkout", "-q", "--", ".")

@@ -4,6 +4,7 @@ package dotnetimpact
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,6 +24,8 @@ func TestDeriveDiff(t *testing.T) {
 	const unknownBase = "0123456789abcdef0123456789abcdef01234567"
 	tests := []struct {
 		name string
+		// extra are the files the base commit holds beside the shared tree.
+		extra map[string]string
 		// edit changes the repository after its base commit.
 		edit func(t *testing.T, worktree string)
 		// base overrides the base commit; "" takes the repository's first commit, and noBase takes none.
@@ -42,7 +45,7 @@ func TestDeriveDiff(t *testing.T) {
 				gitkit.Git(t, worktree, "mv", "cs/Lib/Circle.cs", "cs/Lib/Round.cs")
 				filekit.WriteIn(t, worktree, "cs/Lib/Round.cs", "namespace Lib; public class Round { }")
 			},
-			want: circleScope(),
+			want: Scope{Projects: circleScope().Projects, Unselected: []string{"cs/Lib/Round.cs"}},
 		},
 		{
 			name: "DeletedFile_SeedsFromBaseVersion",
@@ -52,6 +55,28 @@ func TestDeriveDiff(t *testing.T) {
 				}
 			},
 			want: circleScope(),
+		},
+		{
+			// Each change selects a test of its own, so one repository tells them apart:
+			// the deleted handler CircleTests, the deleted step definitions Shop.Specs,
+			// and the top-level statements beside a type ApiTests.
+			name: "DeletedHandlerAndStepsBesideAChangedProgram_EachSelectTheirTests",
+			extra: map[string]string{
+				"cs/Lib/CircleHandler.cs":         "namespace Lib; class CircleHandler : IRequestHandler<Circle, int> { }",
+				"cs/Shop.Specs/Shop.Specs.csproj": "<Project />",
+				"cs/Shop.Specs/Cart.feature":      "Feature: Cart",
+				"cs/Shop.Specs/CartSteps.cs":      "[Binding] class CartSteps { }",
+				"cs/Lib/Program.cs":               "var app = Build(); app.Run();\nrecord Health(string Status);",
+				"cs/Lib.Tests/ApiTests.cs":        "[TestFixture] class ApiTests { WebApplicationFactory<Program> factory; [Test] void M() { } }",
+			},
+			edit: func(t *testing.T, worktree string) {
+				gitkit.Git(t, worktree, "rm", "-q", "cs/Lib/CircleHandler.cs", "cs/Shop.Specs/CartSteps.cs")
+				filekit.WriteIn(t, worktree, "cs/Lib/Program.cs", "var app = Build(); app.Start();\nrecord Health(string Status);")
+			},
+			want: Scope{Projects: []Project{
+				{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~ApiTests", "FullyQualifiedName~Lib.Tests.CircleTests"}},
+				{Path: "Shop.Specs/Shop.Specs.csproj"},
+			}},
 		},
 		{
 			name: "UntrackedCsFile_CountsAsChanged",
@@ -116,7 +141,9 @@ func TestDeriveDiff(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			worktree := plankit.Repo(t, csTree())
+			files := csTree()
+			maps.Copy(files, tt.extra)
+			worktree := plankit.Repo(t, files)
 			gitkit.Git(t, worktree, "init", "-q")
 			gitkit.Git(t, worktree, "add", "-A")
 			gitkit.Git(t, worktree, "commit", "-q", "-m", "base")
@@ -134,7 +161,7 @@ func TestDeriveDiff(t *testing.T) {
 			if err != nil {
 				t.Fatalf("DeriveDiff() error = %v; want nil", err)
 			}
-			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(Project{})); diff != "" {
+			if diff := cmp.Diff(tt.want, got, cmpopts.IgnoreUnexported(Scope{}, Project{})); diff != "" {
 				t.Errorf("DeriveDiff() mismatch (-want +got):\n%s", diff)
 			}
 		})

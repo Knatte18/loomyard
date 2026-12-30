@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -35,6 +36,7 @@ func TestFarmBar(t *testing.T) {
 	const (
 		unpairedRow   = "a hub with no farm token stays local"
 		outsideHubRow = "a call outside a hub stays local"
+		unbuiltRow    = "a run of a project the build step leaves out stays local"
 	)
 	farmOn := gateslot.FarmConfig{Enabled: true}
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
@@ -136,6 +138,8 @@ func TestFarmBar(t *testing.T) {
 		{"a hub whose peer blocks this machine stays local naming the unblock there", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
 			farmcore.PeerChoice{Bar: farmcore.PeerBlocksUs, Blocking: []string{"rig-a"}, Machine: "neve"},
 			"holds:(rig-a), so no tier run of the hub leaves it; way forward: the operator runs `lym peer block neve --remove` on such a peer", false},
+		{unbuiltRow, on, nil, "", false, gateslot.Tier{Command: "dotnet test {targets} --no-build", Counter: counterVSTest, SharedBuild: true}, 1, false, "", "", "", false, 0, nil, none,
+			"the run names a project its build step leaves out, which this machine fails before it starts", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -154,6 +158,11 @@ func TestFarmBar(t *testing.T) {
 				return farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, tt.toolchainErr
 			}
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
+			if tt.name == unbuiltRow {
+				plankit.WriteTree(t, root, map[string]string{"All.sln": "", "old/ran.csproj": "<Project />"})
+				run.build = gateslot.BuildStep{Command: "dotnet build All.sln"}
+				run.invocations[0].targets = []string{"old/ran.csproj"}
+			}
 
 			got, printed := farmBar(tt.cfg, run, exe)
 			matches := got == want

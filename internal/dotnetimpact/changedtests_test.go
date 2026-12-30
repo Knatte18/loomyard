@@ -139,7 +139,12 @@ func TestChangedTests(t *testing.T) {
 		},
 		{
 			name: "NonClassKind_Skipped",
-			head: map[string]string{"T.cs": "struct S { [Test] void M() { } } interface I { [Test] void N(); }"},
+			head: map[string]string{"T.cs": "struct S { [Test] void M() { } } interface I { [Test] void N(); } record struct R { [Test] void O() { } }"},
+		},
+		{
+			name: "RecordClass_Returned",
+			head: map[string]string{"T.cs": "record R(int Size) { [Fact] void M() { } } record class C { [Fact] void N() { } }"},
+			want: []ChangedTest{{File: "T.cs", Class: "R", Method: "M"}, {File: "T.cs", Class: "C", Method: "N"}},
 		},
 		{
 			name: "SortedByFileThenSourceOrder",

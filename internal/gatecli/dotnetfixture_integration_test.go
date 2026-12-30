@@ -38,9 +38,11 @@ const dotnetXunitPackageReferences = `    <PackageReference Include="Microsoft.N
 // It then asserts that the call builds the solution once, runs only the test class naming that type, and exits 0.
 // It also reads the reason of an ignored test from the TRX file a real run writes.
 // A call that waited on an MSBuild node or compiler server holding the build's output pipe would time out instead.
-// It then commits a test project with a failing test that the solution does not list.
+// It then commits a test project that the solution does not list.
 // A narrowed call must fail on it.
 // Once the solution lists it, a whole call must name it as outside the tier's targets.
+// That call builds the project, and the solution then drops it again while its test comes to fail.
+// A narrowed call must fail on it too, though the project's old binaries pass.
 // It skips when `dotnet` is not on PATH, which keeps a machine without .NET green.
 // A `dotnet` that runs and errors fails it.
 //
@@ -111,11 +113,12 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const extraProject = "Extra.Tests/Extra.Tests.csproj"
-	plankit.WriteTree(t, repo, map[string]string{
-		extraProject:                      string(project),
-		"Extra.Tests/ExtraCircleTests.cs": "using NUnit.Framework;\nusing Circles;\n\nnamespace Extra.Tests;\n\npublic class ExtraCircleTests\n{\n    [Test]\n    public void Fails() { Assert.That(new Circle().Area(), Is.LessThan(0)); }\n}\n",
-	})
+	const (
+		extraProject = "Extra.Tests/Extra.Tests.csproj"
+		extraFile    = "Extra.Tests/ExtraCircleTests.cs"
+		extraTests   = "using NUnit.Framework;\nusing Circles;\n\nnamespace Extra.Tests;\n\npublic class ExtraCircleTests\n{\n    [Test]\n    public void AreaIsPositive() { Assert.That(new Circle().Area(), Is.GreaterThan(0)); }\n}\n"
+	)
+	plankit.WriteTree(t, repo, map[string]string{extraProject: string(project), extraFile: extraTests})
 	gitkit.Git(t, repo, "add", "Extra.Tests")
 	gitkit.Git(t, repo, "commit", "-q", "-m", "a test project outside the solution")
 	args := []string{"test", "--wait", "--base", gitkit.RevParse(t, repo, "HEAD")}
@@ -133,6 +136,13 @@ func TestGateTest_DotnetFixture(t *testing.T) {
 	wantCall := "tiers.tier0.all_targets=Fixture.Tests/Fixture.Tests.csproj " + extraProject
 	if code := unreached.wait(t); code != 0 || !strings.Contains(unreached.stdout.String(), wantCall) {
 		t.Fatalf("whole gate over a test project outside all_targets = exit %d, stdout %q; want 0 and %q", code, unreached.stdout.String(), wantCall)
+	}
+
+	gitkit.Git(t, repo, "checkout", "-q", "--", "Fixture.sln")
+	plankit.WriteTree(t, repo, map[string]string{extraFile: strings.Replace(extraTests, "Is.GreaterThan(0)", "Is.LessThan(0)", 1)})
+	stale := startGate(t, gateRun{cwd: repo, args: args, env: dotnetEnv()})
+	if code := stale.wait(t); code != 1 || !strings.Contains(stale.stdout.String(), "dotnet sln add "+extraProject) {
+		t.Fatalf("gate over a changed test project with old binaries outside the solution = exit %d, stdout %q; want 1 and the call that adds %s", code, stale.stdout.String(), extraProject)
 	}
 }
 

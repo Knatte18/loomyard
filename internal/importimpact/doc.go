@@ -20,6 +20,7 @@
 // A test file is one whose base name the row's test-file patterns name; a test file in the closure is selected.
 // A file in the closure that the reader says selects below selects every test file in its directory and below.
 // A non-empty change that selects no test file sets NoTestFile.
+// Changes names the test files each changed file selects by itself, so a caller can tell one that selects none.
 //
 // A derivation returns the Whole scope, with the reason, when:
 // the base is empty or is not an ancestor of HEAD;

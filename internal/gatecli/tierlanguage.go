@@ -158,7 +158,7 @@ func joinShares(form string, parts []languageShares) scope {
 	for _, part := range parts {
 		for _, number := range part.tiers {
 			own := part.sc.forTier(number)
-			shares[number] = tierScope{whole: own.whole, modules: own.modules, noTests: own.noTests, skip: own.skip}
+			shares[number] = tierScope{whole: own.whole, modules: own.modules, noTests: own.noTests, unselected: own.unselected, skip: own.skip}
 			allWhole = allWhole && own.whole
 		}
 	}

@@ -72,6 +72,19 @@ func TestNarrow(t *testing.T) {
 			}}},
 		},
 		{
+			name: "RecordClasses_SelectedAsClassesAre",
+			extra: map[string]string{
+				"Lib.Tests/PriceTests.cs":   "public record PriceTests { [Fact] public void M() { new Unused(); } }",
+				"Lib.Tests/RecordBase.cs":   "public abstract record RecordBase(int Size) { [Fact] public void M() { new Unused(); } }",
+				"Lib.Tests/DerivedTests.cs": "public record class DerivedTests() : RecordBase(1);",
+			},
+			files: []string{"Lib/Unused.cs"},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~DerivedTests", "FullyQualifiedName~PriceTests"},
+			}}},
+		},
+		{
 			name: "NestedTestClass_JoinsOuterWithPlus",
 			extra: map[string]string{
 				"Lib.Tests/NestedTests.cs": "namespace N; class Outer { class Middle { [TestFixture] class Inner { [Test] void M() { new Unused(); } } } }",
@@ -159,6 +172,48 @@ func TestNarrow(t *testing.T) {
 			},
 			files: []string{"Lib/Unused.cs"},
 			want:  Scope{Projects: []Project{{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~ApiTests"}}}},
+		},
+		{
+			name: "RequestHandler_SelectsTheTestsThatSendItsRequest",
+			extra: map[string]string{
+				"Lib/GetPrice.cs":              "namespace Lib; public record GetPrice(int Id) : IRequest<int>;",
+				"Lib/GetPriceHandler.cs":       "namespace Lib; class GetPriceHandler(Unused rates) : MediatR.IRequestHandler<GetPrice, int> { }",
+				"Lib.Tests/PriceTests.cs":      "class PriceTests { [Fact] void M() { sender.Send(new GetPrice(1)); } }",
+				"Lib.Tests/DbFixture.cs":       "class DbFixture { }",
+				"Lib.Tests/RateTests.cs":       "class RateTests : IClassFixture<DbFixture> { [Fact] void M() { new Unused(); } }",
+				"Lib.Tests/OtherTablesTest.cs": "class OtherTablesTest : IClassFixture<DbFixture> { [Fact] void M() { } }",
+			},
+			files: []string{"Lib/Unused.cs"},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~PriceTests", "FullyQualifiedName~RateTests"},
+			}}},
+		},
+		{
+			name: "CollectionFixture_SelectsTheTestsOfItsCollections",
+			extra: map[string]string{
+				"Lib.Tests/DbFixture.cs":       "class DbFixture { Unused rows; }",
+				"Lib.Tests/DbCollection.cs":    "[CollectionDefinition(\"Db\", DisableParallelization = true)] class DbCollection : ICollectionFixture<DbFixture> { }",
+				"Lib.Tests/CacheCollection.cs": "[CollectionDefinition(nameof(CacheCollection))] class CacheCollection : ICollectionFixture<DbFixture> { }",
+				"Lib.Tests/RowTests.cs":        "[Collection(\"Db\")] class RowTests { [Fact] void M() { } }",
+				"Lib.Tests/CacheTests.cs":      "[Collection(\"CacheCollection\")] class CacheTests { [Fact] void M() { } }",
+				"Lib.Tests/ConstantTests.cs":   "[Collection(Names.Db)] class ConstantTests { [Fact] void M() { } }",
+				"Lib.Tests/QueueTests.cs":      "[Collection(\"Queue\")] class QueueTests { [Fact] void M() { } }",
+			},
+			files: []string{"Lib/Unused.cs"},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~CacheTests", "FullyQualifiedName~ConstantTests", "FullyQualifiedName~RowTests"},
+			}}},
+		},
+		{
+			name: "CollectionNamedByAConstant_SelectsTheTestsOfEveryCollection",
+			extra: map[string]string{
+				"Lib.Tests/DbCollection.cs": "[CollectionDefinition(Names.Db)] class DbCollection : ICollectionFixture<Unused> { }",
+				"Lib.Tests/RowTests.cs":     "[Collection(\"Db\")] class RowTests { [Fact] void M() { } }",
+			},
+			files: []string{"Lib/Unused.cs"},
+			want:  Scope{Projects: []Project{{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~RowTests"}}}},
 		},
 		{
 			name: "SetUpFixture_SelectsTheClassesOfItsNamespace",
@@ -261,7 +316,13 @@ func TestNarrow(t *testing.T) {
 		{
 			name:  "SeedSelectingNothing_NoTestClass",
 			files: []string{"Lib/Unused.cs"},
-			want:  Scope{NoTestClass: true},
+			want:  Scope{NoTestClass: true, Unselected: []string{"Lib/Unused.cs"}},
+		},
+		{
+			name:  "ChangesThatSelectNothingBesideOneThatDoes_NamedAsUnselected",
+			extra: map[string]string{"Lib.Tests/IdleBase.cs": "abstract class IdleBase { [Test] void M() { } }"},
+			files: []string{"Lib/Circle.cs", "Lib/Unused.cs", "Lib.Tests/IdleBase.cs"},
+			want:  Scope{Projects: circleProject.Projects, Unselected: []string{"Lib.Tests/IdleBase.cs", "Lib/Unused.cs"}},
 		},
 		{
 			name: "EmptySeed_EmptyScope",
@@ -287,14 +348,14 @@ func TestNarrow(t *testing.T) {
 			if projects == nil {
 				projects = baseProjects
 			}
-			s := seed{Files: map[string]bool{}, Types: map[string]bool{}}
+			changes := seeds{}
 			for _, file := range tt.files {
-				s.Files[file] = true
+				changes.at(file).Files[file] = true
 			}
 			for _, name := range tt.types {
-				s.Types[name] = true
+				changes.at(name).Types[name] = true
 			}
-			if diff := cmp.Diff(tt.want, narrow(sources, emptyProjects(projects...), s), cmpopts.IgnoreUnexported(Project{})); diff != "" {
+			if diff := cmp.Diff(tt.want, narrow(sources, emptyProjects(projects...), nil, changes), cmpopts.IgnoreUnexported(Scope{}, Project{})); diff != "" {
 				t.Errorf("narrow() mismatch (-want +got):\n%s", diff)
 			}
 		})

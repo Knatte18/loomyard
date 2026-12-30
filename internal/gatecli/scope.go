@@ -56,6 +56,9 @@ type tierScope struct {
 	modules []moduleTargets
 	// noTests means the derivation found changes but selected no test for them.
 	noTests bool
+	// unselected are the changed files that select no test the tier runs, as worktree-relative paths in order.
+	// A derivation that does not tell them leaves it nil.
+	unselected []string
 	// skip names the `//lym:watch` tests of modules that the tier's diff leaves alone, sorted.
 	skip []string
 }
@@ -70,6 +73,8 @@ type scope struct {
 	modules []moduleTargets
 	// noTests means the derivation found changes but selected no test for them; set from the tier's share.
 	noTests bool
+	// unselected are the changed files that select no test the tier runs; set from the tier's share.
+	unselected []string
 	// tiers holds the share of each listed tier of a diff scope, which derives one impacted set per base.
 	// A tier it does not name takes whole and modules.
 	tiers map[int]tierScope
@@ -136,11 +141,11 @@ type scope struct {
 	packagelessDirs map[int][]string
 }
 
-// forTier returns s with the narrowing of tier number in place of its own whole, modules, noTests, skip and noCode.
+// forTier returns s with the narrowing of tier number in place of its own.
 func (s scope) forTier(number int) scope {
 	s.noCode = slices.Contains(s.noCodeTiers, number)
 	if share, ok := s.tiers[number]; ok {
-		s.whole, s.modules, s.noTests, s.skip = share.whole, share.modules, share.noTests, share.skip
+		s.whole, s.modules, s.noTests, s.unselected, s.skip = share.whole, share.modules, share.noTests, share.unselected, share.skip
 	}
 	return s
 }

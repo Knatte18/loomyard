@@ -486,6 +486,31 @@ func TestPlanTierRuns(t *testing.T) {
 			wantStderr: "gate test: the scope selected no test class, so tier1 runs whole",
 		},
 		{
+			name: "a shared_build tier that runs no test names the changed files and the call that runs it whole",
+			mutate: func(cfg *gateslot.Config) {
+				dotnet(cfg)
+				t0 := cfg.Tiers["tier0"]
+				t0.SharedBuild = true
+				cfg.Tiers["tier0"] = t0
+			},
+			scope:      scope{form: scopeComputed, tiers: map[int]tierScope{0: {noTests: true, unselected: []string{"Lib/A.cs", "Lib/B.cs"}}}},
+			want:       []string{"tier0 computed none buildonly"},
+			wantStderr: "gate test: tier0 runs no test for Lib/A.cs, Lib/B.cs, since the scope found none that reaches the change there, so a pass says nothing about it; \"lym gate test --tier 0 --all\" runs the tests of tier0 whole\n",
+		},
+		{
+			name: "a narrowed share names the changed files it leaves untested and the landing gate that covers its tier",
+			mutate: func(cfg *gateslot.Config) {
+				dotnet(cfg)
+				t1 := cfg.Tiers["tier1"]
+				t1.Covers = []int{0}
+				cfg.Tiers["tier1"] = t1
+				cfg.Gates = map[string]gateslot.GateKey{"finalize": {Tiers: []int{1}, Scope: "all"}}
+			},
+			scope:      scope{form: scopeComputed, tiers: map[int]tierScope{0: {modules: projects.modules, unselected: []string{"Lib/A.cs"}}}},
+			want:       []string{"tier0 computed dir=. A/A.csproj terms=T1,T2 partial share | dir=. B/B.csproj terms=T3 partial share"},
+			wantStderr: "gate test: tier0 runs no test for Lib/A.cs, since the scope found none that reaches the change there, so a pass says nothing about it; \"lym gate test --gate finalize\" runs the tests of tier0 whole\n",
+		},
+		{
 			name: "a whole run under the dotnet scoper keeps all_targets that hold an option in one invocation",
 			mutate: func(cfg *gateslot.Config) {
 				dotnet(cfg)

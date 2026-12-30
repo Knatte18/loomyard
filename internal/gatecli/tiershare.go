@@ -19,13 +19,29 @@ const narrowedTargetsBudget = 64 << 10
 
 // tierShareOf returns what tier, of the given number, runs of the share derived holds.
 // A share of test files keeps those alone that a whole run of tier runs too, and one left with none selects no test.
+// It names the changed files that select none of those it keeps.
 // When their paths take too much of the command, the tier runs whole, and a line on request.stderr names the reason.
-// Any other share stays as it is.
+// Any other share keeps what it runs.
+// It also names as unselected each changed file whose tests the tier's test filter all leaves out.
 func tierShareOf(root string, number int, tier gateslot.Tier, request testRequest, derived derivedShare) tierScope {
 	if derived.reaches == nil {
-		return derived.share
+		return shareNamingFilteredChanges(tier, request, derived)
 	}
-	return shareWithinCommandBudget(number, tier, request, shareInsideAllTargets(root, tier, derived))
+	share := shareInsideAllTargets(root, tier, derived)
+	share.unselected = changesWithoutTests(derived.changes, share.modules)
+	return shareWithinCommandBudget(number, tier, request, share)
+}
+
+// shareNamingFilteredChanges returns the share of derived with the unselected files of a run of tier.
+// Those include each changed file whose tests the run's test filter all leaves out.
+func shareNamingFilteredChanges(tier gateslot.Tier, request testRequest, derived derivedShare) tierScope {
+	share := derived.share
+	if derived.unselectedUnder == nil || !strings.Contains(tier.Command, "{filter}") {
+		return share
+	}
+	_, callerFilters := takeCallerFilters(request.args)
+	share.unselected = derived.unselectedUnder(andFilters(testFilters(tier, callerFilters)))
+	return share
 }
 
 // shareInsideAllTargets returns the share of derived with those test files alone that a whole run of tier runs too.

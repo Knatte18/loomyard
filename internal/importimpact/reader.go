@@ -17,6 +17,16 @@ type Scope struct {
 	Files []string
 	// NoTestFile is set when a non-empty change selected no test file.
 	NoTestFile bool
+	// Changes are the changed files that count, in path order; nil when Whole is set.
+	Changes []Change
+}
+
+// Change is one changed file and the test files it selects.
+type Change struct {
+	// File is the changed file's worktree-relative slash path.
+	File string
+	// Tests are the test files the change selects, relative to the tier's dir, sorted; empty when it selects none.
+	Tests []string
 }
 
 // Reader is a language's import reader: what the derivation needs of a language beyond its row's facts.
