@@ -20,7 +20,7 @@ Its agents are trusted to mean well and expected to make mistakes.
 - A pull request's title and body, and the message of its merge on GitHub, are refused when they hold such a key or token:
   `internal/pullrequest/text.go`.
 - An uncommitted file with a secret's name is not sent along with a test run on another machine,
-  nor is an uncommitted `.npmrc`, `.yarnrc.yml` or `nuget.config`, which may hold a registry's token:
+  nor is an uncommitted `.npmrc`, `.yarnrc.yml`, `nuget.config` or `appsettings.*.json`, which may hold a secret:
   `internal/gatecli/farmtree.go`.
 - Beyond the worktree, its toolchain and its dependencies, a test run on another machine is sent from the user's home
   only the directories that `gate.tiers.<tier>.farm_data` lists in the hub's last config commit,

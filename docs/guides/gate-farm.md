@@ -279,8 +279,11 @@ so a machine with little more than that makes a poor farm for a hub on `ram`.
   After a hub's first run, only what changed is sent.
 - Never an ignored file, or an uncommitted file with a secret's name, such as `.env`.
   The names are those a push refuses, including `fabric.secret_paths`,
-  and those of settings files that may hold a registry's token: `.npmrc`, `.yarnrc.yml` and `nuget.config`.
+  and those of settings files that may hold a secret: `.npmrc`, `.yarnrc.yml`, `nuget.config` and `appsettings.*.json`.
   A stderr line names each one left behind; run a tier that needs one with `--host local`.
+  When one is a source file of the tier's own language, the tier runs on your machine instead, under `--host farm` too,
+  since the farm would judge other code than yours.
+  A stderr line names the file; if it holds no secret, rename it to let the tier go to the farm.
   A file the run writes under the name of one left behind is not copied back, so yours stays as it is.
 - The toolchain of the tier's language, and of the hub's other languages, when the farm lacks it.
   `node` must be an official tarball layout or one from nvm or fnm, `rustc` must come from rustup,

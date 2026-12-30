@@ -1480,7 +1480,7 @@ func (r *farmRig) seeTheWorktree(t *testing.T) {
 	r.write(t, "credentials.txt", "committed\n")
 	gitkit.Git(t, r.prime, "add", "data.txt", "gone.txt", "credentials.txt")
 	gitkit.Git(t, r.prime, "commit", "-m", "fixture data")
-	secrets := []string{".env", ".netrc", ".npmrc", ".pypirc", ".yarnrc.yml", "nuget.config"}
+	secrets := []string{".env", ".netrc", ".npmrc", ".pypirc", ".yarnrc.yml", "appsettings.Development.json", "nuget.config", "secrets.json"}
 	for _, name := range secrets {
 		r.write(t, name, "PASSWORD=made-up\n")
 	}

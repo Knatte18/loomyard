@@ -75,6 +75,8 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
 - Of the caller's worktree, no ignored file travels,
   and no uncommitted file whose name `internal/secretpath` matches, `fabric.secret_paths` included:
   `TestFarmWorktreeFlowsOnOneLiveFarm` in `internal/gatecli` holds the second, for the shipped names.
+  A tier with such a file among its own language's source files runs on the caller's machine:
+  `TestFallbacksOverAScriptedFarm` there.
   Which other files of the caller travel is held by review alone.
 - Of the caller's home, only the directories that `gate.tiers.<tier>.farm_data` lists in the hub's last config commit,
   without the files whose name `internal/secretpath` matches, and nothing a link in them leads to outside.

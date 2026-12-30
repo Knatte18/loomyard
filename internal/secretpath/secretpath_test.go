@@ -27,6 +27,17 @@ func TestMatcher_Match(t *testing.T) {
 		{"PemKey", nil, "certs/server.pem", "*.pem"},
 		{"PrivateKey", nil, "home/id_rsa", "id_rsa"},
 		{"CredentialsFile", nil, "credentials.json", "credentials*"},
+		{"CredentialsWithNoExtension", nil, ".aws/credentials", "credentials*"},
+		{"CredentialsToml", nil, "credentials.toml", "credentials*"},
+		{"CredentialsCsvWithALongerName", nil, "credentials-prod.CSV", "credentials*"},
+		{"CredentialsOldCopy", nil, "credentials.json.old", "credentials*"},
+		{"CredentialsEditorBackup", nil, "credentials.json~", "credentials*"},
+		{"CredentialsCSharpSourceAllowed", nil, "tests/CredentialsValidatorTests.cs", ""},
+		{"CredentialsGoSourceAllowed", nil, "auth/credentials_test.go", ""},
+		{"CredentialsTypeScriptSourceAllowed", nil, "src/credentials.test.ts", ""},
+		{"CredentialsPythonSourceAllowed", nil, "app/credentials.py", ""},
+		{"CredentialsRustSourceAllowed", nil, "src/credentials.rs", ""},
+		{"SecretsJson", nil, "src/Secrets.json", "secrets.json"},
 		{"SecretsYml", nil, "deploy/secrets.yml", "secrets.y*ml"},
 		{"SecretsYaml", nil, "secrets.yaml", "secrets.y*ml"},
 		{"EnvLocal", nil, "config/.env.local", ".env.*"},
@@ -67,10 +78,11 @@ func TestMatcher_Match(t *testing.T) {
 		})
 	}
 
-	// A project commits these with its settings, so only an uncommitted one is taken to hold a token.
+	// A project commits these with its settings, so only an uncommitted one is taken to hold a secret.
 	var shipped secretpath.Matcher
 	for file, want := range map[string]string{
 		".npmrc": ".npmrc", "web/.npmrc": ".npmrc", ".yarnrc.yml": ".yarnrc.yml", "src/NuGet.Config": "nuget.config",
+		"src/appsettings.Development.json": "appsettings.*.json", "src/appsettings.json": "",
 	} {
 		if pattern, matched := shipped.Match(file); matched {
 			t.Errorf("Match(%q) = %q; want none, since a project commits it", file, pattern)

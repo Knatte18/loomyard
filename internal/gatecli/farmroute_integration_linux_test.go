@@ -445,6 +445,21 @@ func fallbackCases() []fallbackCase {
 			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
 		},
 		{
+			name: "a run whose own source file has a secret's name and is not committed runs here",
+			farm: &endedLease{output: strings.Join(passedIn("0.5"), "\n") + "\n"},
+			piece: func(t *testing.T, rig *farmRig) string {
+				rig.write(t, "pkg/.env.go", "package pkg\n")
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(rig.prime, "pkg", ".env.go")); err != nil {
+						t.Error(err)
+					}
+				})
+				return "true"
+			},
+			wantLine: `is not committed: "pkg/.env.go"`, wantLocal: 1, wantRecords: []string{"passed"},
+			wantPlacements: []wantPlacement{{"local", `"pkg/.env.go"`}},
+		},
+		{
 			name: "a finalize run the farm gives no verdict, in its rerun there too, runs here", finalize: true,
 			farm:     &endedLease{result: farmwire.RunResult{Refusal: "the farm's store is gone"}},
 			wantLine: "had no verdict on the farm in its rerun too, after a wait of 0s for a peer; running it once more on this machine", wantLocal: 1,
@@ -534,6 +549,59 @@ func TestFallbacksOverAScriptedFarm(t *testing.T) {
 		}
 	}
 	checkSharedShortnameCause(t, h)
+	checkOwnSourcesStayLocal(t, rig)
+}
+
+// checkOwnSourcesStayLocal checks which uncommitted source files with a secret's name keep a run local:
+// for each language row, that row's own and no other row's.
+func checkOwnSourcesStayLocal(t *testing.T, rig *farmRig) {
+	t.Helper()
+	const dir = "kept-home"
+	sources := map[string][]string{
+		"go":         {".env.go"},
+		"dotnet":     {".env.cs", ".env.fs"},
+		"python":     {".env.py"},
+		"typescript": {".env.ts", ".env.js", ".env.vue"},
+		"rust":       {".env.rs"},
+	}
+	var all []string
+	t.Cleanup(func() {
+		if err := os.RemoveAll(filepath.Join(rig.prime, dir)); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, files := range sources {
+		for _, file := range files {
+			rig.write(t, dir+"/"+file, "\n")
+			all = append(all, dir+"/"+file)
+		}
+	}
+	slices.Sort(all)
+
+	for name, files := range sources {
+		row, found := langtable.Shipped().Lookup(name)
+		if !found {
+			t.Errorf("Lookup(%q) = not found", name)
+			continue
+		}
+		_, err := worktreeTree{root: rig.prime, row: row}.KeptHome()
+		var stays worktreeStaysLocal
+		if !errors.As(err, &stays) {
+			t.Errorf("KeptHome() of row %s error = %v; want a worktreeStaysLocal", name, err)
+			continue
+		}
+		for _, file := range all {
+			own := slices.Contains(files, strings.TrimPrefix(file, dir+"/"))
+			if named := strings.Contains(string(stays), `"`+file+`"`); named != own {
+				t.Errorf("KeptHome() of row %s names %s = %v; want %v, in %q", name, file, named, own, stays)
+			}
+		}
+	}
+
+	kept, err := worktreeTree{root: rig.prime}.KeptHome()
+	if err != nil || !slices.Equal(kept, all) {
+		t.Errorf("KeptHome() of no row = %q, %v; want %q", kept, err, all)
+	}
 }
 
 // checkSharedShortnameCause checks which clones of h are named as sharing its farm connection.

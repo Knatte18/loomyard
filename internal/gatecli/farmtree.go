@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,6 +37,8 @@ type worktreeTree struct {
 	secrets secretpath.Matcher
 	// language is the farm language of the run's tier, whose toolchain and dependencies the worktree sends.
 	language farmwire.Language
+	// row is the language row of the run's tier, which tells the tier's own source files; the zero row has none.
+	row langtable.Row
 	// languages is the language table whose farm blocks say how the worktree's toolchain and dependencies are read.
 	languages langtable.Table
 	// goBinary is the call's own go binary, which finds and fetches Go dependencies.
@@ -63,11 +66,11 @@ type worktreeTree struct {
 	data func() (farmcaller.DataDirs, error)
 }
 
-// toolchainStaysLocal is why the farm can run no attempt with the worktree's toolchain, with the way forward.
-type toolchainStaysLocal string
+// worktreeStaysLocal is why no farm can run an attempt of the worktree, with the way forward.
+type worktreeStaysLocal string
 
 // Error implements error.
-func (c toolchainStaysLocal) Error() string {
+func (c worktreeStaysLocal) Error() string {
 	return string(c)
 }
 
@@ -105,16 +108,30 @@ func keptHomeLine(tier, machine string, files []string) string {
 	if len(files) == 0 {
 		return ""
 	}
+	return fmt.Sprintf("gate test: %s runs on the farm machine %s without %s: each has the name of a secret file or of a settings file that may hold a secret, and would travel only as a committed file of the worktree, so not sent"+
+		"; way forward: when a test needs such a file, run the tier here with --%s %s",
+		tier, machine, quotedList(files), hostFlag, beamsetting.GateHostLocal)
+}
+
+// quotedList returns files, each in quotes, separated by commas.
+func quotedList(files []string) string {
 	quoted := make([]string, len(files))
 	for i, file := range files {
 		quoted[i] = fmt.Sprintf("%q", file)
 	}
-	return fmt.Sprintf("gate test: %s runs on the farm machine %s without %s: each has the name of a secret file or of a settings file that may hold a token, and would travel only as a committed file of the worktree, so not sent"+
-		"; way forward: when a test needs such a file, run the tier here with --%s %s",
-		tier, machine, strings.Join(quoted, ", "), hostFlag, beamsetting.GateHostLocal)
+	return strings.Join(quoted, ", ")
+}
+
+// sourceFilesOf returns the files of paths, slash paths of the worktree, that hold code of row's language.
+func sourceFilesOf(row langtable.Row, paths []string) []string {
+	return slices.DeleteFunc(slices.Clone(paths), func(file string) bool {
+		return !row.IsCodeFile(file) && !slices.Contains(row.Files.ComponentExtensions, path.Ext(file))
+	})
 }
 
 // KeptHome implements farmTree.
+// It returns a worktreeStaysLocal naming those that are source files of the tier's language, when there are any.
+// A run without them would judge other code than the worktree's.
 func (t worktreeTree) KeptHome() ([]string, error) {
 	_, keptHome, err := t.files()
 	if err != nil {
@@ -131,6 +148,11 @@ func (t worktreeTree) KeptHome() ([]string, error) {
 		if carried {
 			held = append(held, path)
 		}
+	}
+	if sources := sourceFilesOf(t.row, held); len(sources) > 0 {
+		return nil, worktreeStaysLocal(fmt.Sprintf("the run needs its own source files, and these are not sent, "+
+			"since each has the name of a secret file and is not committed: %s; "+
+			"way forward: rename such a file when it holds no secret, and the tier can go to the farm", quotedList(sources)))
 	}
 	return held, nil
 }
@@ -281,7 +303,7 @@ func (t worktreeTree) toolchainReader(ctx context.Context, language farmwire.Lan
 }
 
 // Toolchain implements farmTree.
-// It returns a toolchainStaysLocal naming why for a toolchain the farm neither holds nor is provisioned with.
+// It returns a worktreeStaysLocal naming why for a toolchain the farm neither holds nor is provisioned with.
 // The farm listener's state record names those.
 // A record that cannot be read leaves the farm to judge the toolchain.
 func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error) {
@@ -297,7 +319,7 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 		return toolchain, nil
 	}
 	if cause := farmcaller.ToolchainCause(record, gateslot.FarmFacts(t.languages), toolchain, t.build); cause != "" {
-		return farmwire.Toolchain{}, toolchainStaysLocal(cause)
+		return farmwire.Toolchain{}, worktreeStaysLocal(cause)
 	}
 	return toolchain, nil
 }

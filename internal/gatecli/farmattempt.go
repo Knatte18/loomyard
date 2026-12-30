@@ -64,6 +64,7 @@ type farmTree interface {
 	Excludes() (info, global []string, err error)
 	// KeptHome returns the slash paths of the files that never travel:
 	// those with a secret's name that the worktree's commit lacks and git does not ignore.
+	// A worktreeStaysLocal error says why no farm can run without them.
 	KeptHome() ([]string, error)
 	// Delta returns the worktree as the tree of its commit and the files that differ from it, bar those kept home.
 	// The result is for a farm whose store holds the trees held.
@@ -387,6 +388,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // counted from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
 // A worktree toolchain the farm neither holds nor is provisioned with gives such a result before anything is sent.
+// So does a source file of the tier's language that never travels.
 // So does gathering the run's own dependencies the farm lacks for longer than request.farmDependencies,
 // a bound that keeps a stalled fetch from holding the lease.
 // Each other language's dependencies are gathered within a bound of the same length of their own.
@@ -429,9 +431,10 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if err != nil {
 		return tierResult{fallback: err.Error()}
 	}
+	var staysLocal worktreeStaysLocal
 	keptHome, err := tree.KeptHome()
 	if err != nil {
-		return tierResult{fallback: err.Error()}
+		return tierResult{fallback: err.Error(), localOnly: errors.As(err, &staysLocal)}
 	}
 	farmRequest, commands, localReason := farmRunRequest(ctx, run, env, request, build, answer.Tree, identity)
 	if localReason != "" {
@@ -440,7 +443,6 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	farmRequest.InfoExclude, farmRequest.ExcludesFile = info, global
 	farmRequest.SentData = answer.MissingData
 	farmRequest.Toolchain, err = tree.Toolchain(ctx)
-	var staysLocal toolchainStaysLocal
 	switch {
 	case errors.As(err, &staysLocal):
 		return tierResult{fallback: staysLocal.Error(), localOnly: true}

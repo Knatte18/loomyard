@@ -61,7 +61,8 @@
 // A farm run is sent the worktree's files that git does not ignore.
 // A file that is not committed and whose name `fabric.secret_paths` or a shipped pattern matches stays here,
 // and a line names it.
-// So does an uncommitted `.npmrc`, `.yarnrc.yml` or `nuget.config`, which may hold a registry's token.
+// So does an uncommitted `.npmrc`, `.yarnrc.yml`, `nuget.config` or `appsettings.*.json`, which may hold a secret.
+// A tier runs here when a file that stays so is a source file of the tier's language, and the cause names the file.
 // A hub whose fabric config cannot be read sends no run.
 // The directories below the user's home that `gate.tiers.<tier>.farm_data` lists travel too, by the same rule for names,
 // and the run finds them at the same place below its own home.
