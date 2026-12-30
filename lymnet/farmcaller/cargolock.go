@@ -33,6 +33,9 @@ const cargoLockName = "Cargo.lock"
 // cargoManifestName is the manifest of a crate or a cargo workspace.
 const cargoManifestName = "Cargo.toml"
 
+// cargoToolLock is the Cargo.lock cargo takes in a directory.
+var cargoToolLock = toolLock{name: cargoLockName, workspaceOf: cargoWorkspaceOf}
+
 // cratesIOSources are the sources by which a Cargo.lock names crates.io: its git index and its sparse index.
 var cratesIOSources = []string{"registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/"}
 
@@ -68,6 +71,11 @@ func (cargoLockDependencies) localCause(root string, commands []RunCommand, _ To
 		return err.Error()
 	}
 	return ""
+}
+
+// lockFiles implements hubDependencies.
+func (cargoLockDependencies) lockFiles(root string, commands []RunCommand) ([]string, error) {
+	return runLockFiles(root, commands, cargoToolLock)
 }
 
 // archive implements hubDependencies.
@@ -149,7 +157,11 @@ func (c lockedCrate) url() string {
 
 // readLockedCrates returns the crates.io crates of the Cargo.lock files of commands in the worktree at root, each once.
 func readLockedCrates(root string, commands []RunCommand) ([]lockedCrate, error) {
-	return readEachLock(runLockFiles(root, commands, cargoLockName), func(file string) ([]lockedCrate, error) {
+	files, err := runLockFiles(root, commands, cargoToolLock)
+	if err != nil {
+		return nil, err
+	}
+	return readEachLock(files, func(file string) ([]lockedCrate, error) {
 		return readCargoLock(root, file)
 	}, lockedCrate.dependency)
 }

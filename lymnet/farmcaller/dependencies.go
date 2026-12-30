@@ -108,12 +108,13 @@ type RunCommand struct {
 // Its lock file does not name the targeting packs that takes.
 // A project that takes a package at a floating version with no lock file gives an error that matches ErrOnlyHere.
 // A Python worktree names the registry packages of the uv.lock files of commands that an install on the farm reaches.
-// That install runs on Linux, on this machine's architecture, with the CPython of the worktree's toolchain.
+// That install runs on Linux, on this machine's architecture, with the CPython of the toolchain the caller resolves.
 // toolchain returns that toolchain, and one with no version names no package.
 // A TypeScript worktree names the tarballs of the package-lock.json files of commands that an install on the farm takes.
 // That install runs on Linux with glibc, on this machine's architecture.
 // A Rust worktree names the crates.io crates of the Cargo.lock files of commands.
-// The uv.lock, package-lock.json or Cargo.lock of a command is the nearest in its directory or one above it, up to root.
+// The uv.lock, package-lock.json or Cargo.lock of a command is that of the workspace its directory belongs to.
+// For a directory of no workspace it is the nearest in that directory or one above it, up to root.
 // A command with none adds nothing while another has one, and nil commands take the one at root.
 func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	row, err := hubLanguageOf(languages, language)
@@ -125,7 +126,7 @@ func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, 
 
 // LocalCause returns why the dependencies of language that the worktree at root names cannot be sent to a farm.
 // It returns "" when they can, and when a failed read of them shows only once the farm asks for them.
-// language is a farm language of languages, and toolchain returns the worktree's toolchain.
+// language is a farm language of languages, and toolchain returns the toolchain the caller resolves for the run.
 // commands are those of the run that needs the dependencies.
 // Their directories name the lock files that hold for it, and their words tell how it installs from them.
 // No run's can be sent when it builds with a package, module, crate or project from a path outside the worktree.
@@ -315,7 +316,7 @@ func (s packageSet) addLowerBounds(assets projectAssets) {
 // worktreePackages returns the NuGet packages that the projects commands reach in the worktree at root name.
 // Each is named once, ordered by id and version.
 // Projects whose packages no lock file and no assets file names give an *UnrestoredError.
-// toolchain returns the worktree's SDK.
+// toolchain returns the run's SDK.
 func worktreePackages(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	restored, err := readRestoredPackages(root, commands, toolchain)
 	if err != nil {
@@ -344,7 +345,7 @@ func (s packageSet) sorted() []farmwire.Dependency {
 // A directory it may not read is left out.
 // Projects whose packages no lock file and no assets file names give an *UnrestoredError.
 // A project that takes a floating version with no lock file gives an error that matches ErrOnlyHere.
-// toolchain returns the worktree's SDK.
+// toolchain returns the run's SDK.
 func readRestoredPackages(root string, commands []RunCommand, toolchain ToolchainReader) (restoredPackages, error) {
 	reached, known := reachedProjects(commands)
 	reachedDirs := map[string]bool{}
@@ -488,7 +489,7 @@ type DependencySource struct {
 	// Env is the program's environment;
 	// nil means this process's.
 	Env []string
-	// Toolchain returns the worktree's toolchain.
+	// Toolchain returns the toolchain the caller resolves for the run.
 	// A Python package's wheels must fit its CPython, and its SDK tells which .NET lock files name every package.
 	// Nil names none.
 	Toolchain ToolchainReader

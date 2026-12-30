@@ -27,7 +27,7 @@ var droppedRustupEntries = []string{"share", "lib/rustlib/src"}
 // systemRustRoots are the roots where a system package installs rustc beside the machine's other programs.
 var systemRustRoots = []string{"/usr", "/usr/local"}
 
-// rustupWayForward is the way forward when a worktree resolves no rustup toolchain.
+// rustupWayForward is the way forward when a worktree or a folder of one resolves no rustup toolchain.
 const rustupWayForward = "install a Rust toolchain with rustup and cargo-nextest with `cargo install --locked cargo-nextest`, " +
 	"then put rustup's .cargo/bin directory on the PATH the hub's gate calls run with"
 

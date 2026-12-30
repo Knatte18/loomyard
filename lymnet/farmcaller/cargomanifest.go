@@ -153,21 +153,62 @@ func checkCratePaths(root, lock string, fromPath map[string]bool) error {
 	return nil
 }
 
+// cargoWorkspaceOf returns the folder of the workspace that cargo takes a command run in folder to be of.
+// Both are slash paths in the worktree at root, and "" stands for a folder of no workspace.
+func cargoWorkspaceOf(root, folder string) (string, error) {
+	for _, dir := range foldersUp(folder) {
+		file := path.Join(dir, cargoManifestName)
+		if !isRegularFile(filepath.Join(root, filepath.FromSlash(file))) {
+			continue
+		}
+		manifest, err := readCargoManifest(root, file)
+		if err != nil {
+			return "", err
+		}
+		if manifest.Workspace != nil {
+			return dir, nil
+		}
+		if named := manifest.Package.Workspace; named != "" {
+			if leavesWorktree(file, named) {
+				return "", outsideWorktreeError(file, "its workspace", named)
+			}
+			return path.Join(dir, filepath.ToSlash(named)), nil
+		}
+		above, err := enclosingWorkspace(root, file)
+		if err != nil || above == "" {
+			return "", err
+		}
+		return path.Dir(above), nil
+	}
+	return "", nil
+}
+
 // enclosingWorkspace looks in the directories above that of file, a slash path in the worktree at root.
-// It returns the slash path of the nearest Cargo.toml there that holds a workspace table, or "" when none does.
+// It returns the slash path of the nearest Cargo.toml there that holds a workspace table and does not exclude the crate.
+// It returns "" when there is none.
 func enclosingWorkspace(root, file string) (string, error) {
-	for dir := path.Dir(file); dir != "."; {
-		dir = path.Dir(dir)
+	crate := path.Dir(file)
+	for _, dir := range foldersUp(crate)[1:] {
 		above := path.Join(dir, cargoManifestName)
 		manifest, err := readCargoManifest(root, above)
 		if err != nil {
 			return "", err
 		}
-		if manifest.Workspace != nil {
+		if manifest.Workspace != nil && !manifest.Workspace.excludes(folderBelow(dir, crate)) {
 			return above, nil
 		}
 	}
 	return "", nil
+}
+
+// excludes reports whether the workspace leaves out the crate in folder, a slash path below the workspace's own.
+// A member listed by a path that holds the crate stays in.
+func (w *cargoWorkspace) excludes(folder string) bool {
+	holds := func(entry string) bool {
+		entry = path.Clean(filepath.ToSlash(entry))
+		return folder == entry || strings.HasPrefix(folder, entry+"/")
+	}
+	return slices.ContainsFunc(w.Exclude, holds) && !slices.ContainsFunc(w.Members, holds)
 }
 
 // readCargoManifest returns the manifest at the slash path file of the worktree at root, an empty one when there is none.

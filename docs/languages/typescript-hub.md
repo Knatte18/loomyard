@@ -273,7 +273,10 @@ The build step's `npm ci` installs there offline, and the call's later runs ther
 
 These keep a TypeScript tier run on this machine, naming the reason on stderr:
 
-- no readable `package-lock.json` in the tier's folder or above it, or one of `lockfileVersion` 1;
+- no readable `package-lock.json`, or one of `lockfileVersion` 1:
+  the lock is the one at the root of the npm workspace that lists the tier's folder,
+  and outside a workspace the nearest in the folder or above it;
+- a `package-lock.json` git ignores, since the farm would not be sent it;
 - a lock entry from git, a file or any source other than an `https` registry URL, or one with no SHA-512 integrity;
 - a link in the lock to a folder outside the worktree, such as a `file:../shared` dependency;
 - a registry that refuses a tarball's fetch as unauthorized or forbidden, since the gate fetches with no credentials;

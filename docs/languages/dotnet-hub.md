@@ -330,6 +330,9 @@ A failed restore leaves the lock files as they were.
 
 These keep a run on the caller's machine, under `--host farm` too, naming the reason:
 
+- a `global.json` where the run's commands run that picks another SDK than the anchor worktree's,
+  when the farm does not hold that one;
+- a lock file git ignores, since the farm would not be sent it;
 - a package at a floating version, such as `2.9.*`, in a project with no lock file;
 - a package that is still missing after a restore that passed:
   remove the `obj` directory that still names it, and the farm takes the run again;

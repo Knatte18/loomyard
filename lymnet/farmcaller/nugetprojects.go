@@ -118,18 +118,26 @@ func reachedProjects(commands []RunCommand) (map[string]bool, bool) {
 	return reached, true
 }
 
-// checkProjects returns an error naming a project that commands build and no farm can be sent or can restore.
-// Such is one from outside the worktree at root, and one whose restore took a floating version with no lock file.
+// builtProjects returns the sorted paths of the project files that commands build, with every project those reference.
 // When the files do not tell what commands build, every project of the worktree counts, with those it references.
-func checkProjects(root string, commands []RunCommand) error {
+func builtProjects(root string, commands []RunCommand) ([]string, error) {
 	reached, known := reachedProjects(commands)
 	if !known {
 		var err error
 		if reached, err = projectsWithReferences(root); err != nil {
-			return fmt.Errorf("the .NET projects of the worktree cannot be read: %w", err)
+			return nil, fmt.Errorf("the .NET projects of the worktree cannot be read: %w", err)
 		}
 	}
-	projects := slices.Sorted(maps.Keys(reached))
+	return slices.Sorted(maps.Keys(reached)), nil
+}
+
+// checkProjects returns an error naming a project that commands build and no farm can be sent or can restore.
+// Such is one from outside the worktree at root, and one whose restore took a floating version with no lock file.
+func checkProjects(root string, commands []RunCommand) error {
+	projects, err := builtProjects(root, commands)
+	if err != nil {
+		return err
+	}
 	for _, project := range projects {
 		if relative, err := filepath.Rel(root, project); err != nil || !filepath.IsLocal(relative) {
 			return fmt.Errorf("the run builds the project %s, which lies outside the worktree, and a farm is sent the worktree alone",

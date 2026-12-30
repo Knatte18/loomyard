@@ -80,7 +80,7 @@ type farmTree interface {
 	// Data returns what the run sends of the directories outside the worktree its tier lists.
 	// An error says why they cannot be sent, with the way forward.
 	Data() (farmcaller.DataDirs, error)
-	// Toolchain returns this machine's toolchain as it resolves for the worktree, which the farm's run must use.
+	// Toolchain returns this machine's toolchain as it resolves where the run's commands run, which the farm's run must use.
 	Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 }
 
@@ -388,7 +388,7 @@ func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
 // The attempt is bounded by the tier's timeout and the build's, plus request.farmSetup and twice request.farmGrace,
 // counted from when the tree has been sent.
 // A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
-// A worktree toolchain the farm neither holds nor is provisioned with gives such a result before anything is sent.
+// A toolchain of the run that the farm neither holds nor is provisioned with gives such a result before anything is sent.
 // So does a source file of the tier's language that never travels.
 // So does gathering the run's own dependencies the farm lacks for longer than request.farmDependencies,
 // a bound that keeps a stalled fetch from holding the lease.
@@ -449,7 +449,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	case errors.As(err, &staysLocal):
 		return tierResult{fallback: staysLocal.Error(), localOnly: true}
 	case err != nil:
-		return tierResult{fallback: fmt.Sprintf("this machine's toolchain for the worktree is unknown: %v", err)}
+		return tierResult{fallback: fmt.Sprintf("this machine's toolchain for the run is unknown: %v", err)}
 	}
 	ownMissing, extraGroups := splitMissingDependencies(answer.MissingDependencies)
 	dependencyBound := cmp.Or(request.farmDependencies, defaultFarmDependencies)

@@ -99,6 +99,11 @@ const FarmToolchainLiveLockName = "lymfarm-toolchains.lock"
 // So servers that share the parent do one of these at a time.
 const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
 
+// FarmRunViewName is the name, below the farm root's path, at which each run sees its own directory.
+// It is the same for every run, since a build may store its tree's path, and a later run may start from that build.
+// It is short so that a unix socket path below it stays within limits, and no cache directory has it.
+const FarmRunViewName = "run"
+
 // FarmRunTreeName is the directory under a run's directory, in either farm root, that holds the run's source tree.
 const FarmRunTreeName = "tree"
 

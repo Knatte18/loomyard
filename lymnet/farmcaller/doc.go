@@ -35,7 +35,7 @@
 // A sysroot of /usr or /usr/local, or one that lacks bin/rustc, bin/cargo or lib/rustlib, is none.
 // UnreadToolchainCause names a failed read and the way forward of the toolchain's kind:
 // go or dotnet on PATH, an official Node tarball, nvm or fnm, rustup and cargo-nextest,
-// or a worktree's .venv made by the hub's build step, whose command it names.
+// or the .venv of a worktree or a folder of one, made by the hub's build step, whose command it names.
 // The Provision names each toolchain with the digest of its distribution, read anew for each farm opened on.
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
 // A .NET distribution travels with that one SDK of its sdk directory's SDKs, and its installed workloads.
@@ -49,7 +49,7 @@
 // Those are the languages of its tiers and the ones its runs need on PATH.
 // The distribution of each one the Hello lacks follows in turn.
 // A farm that names the languages it runs is sent no distribution of another, and no further toolchain of one is named.
-// ToolchainCause tells a call, before it sends anything, that the farm takes no run of its worktree's toolchain.
+// ToolchainCause tells a call, before it sends anything, that the farm takes no run of the toolchain the run resolves.
 //
 // # Dependencies
 //
@@ -81,10 +81,12 @@
 // Its ErrRestoreElsewhere marks a restore whose result is not beside its project.
 // Its ConfiguredDependencies names what the projects need under the build configurations a run's commands name.
 // ErrOnlyHere marks a run no farm can restore, such as one with a floating version and no lock file.
-// A run's uv.lock, package-lock.json or Cargo.lock is the nearest one in the directory of each command or above it.
-// The search ends at the worktree's root.
+// A run's uv.lock, package-lock.json or Cargo.lock is the one its tool takes in the directory of each command:
+// that of the uv, npm or cargo workspace the directory belongs to, also when a member keeps an old lock of its own.
+// For a directory of no workspace it is the nearest one there or above, up to the worktree's root.
 // So a worktree may hold several of one language, and each run names the dependencies of its own.
-// The toolchain a uv.lock is read for is the one that resolves at the worktree's root, wherever the lock lies.
+// LockFiles names the lock files a run reads, so the caller can tell whether each is among the files it sends.
+// The toolchain a uv.lock is read for is the one the caller resolves for the run.
 // A Python run names the registry packages of its uv.lock files, of version 1, that an install on the farm reaches.
 // The install starts from the lock's projects and follows each dependency edge whose marker holds on the farm.
 // It starts from the development groups of a workspace root that is no project too.
@@ -92,7 +94,7 @@
 // Of any other package it follows the edges of the extras a followed edge asks for.
 // A package's wheels travel under a marker per CPython.
 // A farm that holds a package for one CPython is sent it again for another.
-// A marker is judged for Linux, this machine's architecture and the worktree toolchain's CPython.
+// A marker is judged for Linux, this machine's architecture and the CPython of that toolchain.
 // `uv sync` and a `uv run` that syncs install from the addresses the lock names, never from the wheels sent.
 // LocalCause refuses a run with either.
 // A TypeScript run names the registry tarballs of its package-lock.json files, of lockfileVersion 2 or 3.

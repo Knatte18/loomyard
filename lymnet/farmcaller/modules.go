@@ -21,6 +21,8 @@ const (
 	goModName = "go.mod"
 	// goWorkName is the base name of the file that joins Go modules into a workspace.
 	goWorkName = "go.work"
+	// goWorkSumName is the base name of the file beside a go.work that names the further module versions its builds need.
+	goWorkSumName = "go.work.sum"
 )
 
 // skippedModuleDirNames are the directories a search for a worktree's modules does not enter.
@@ -75,7 +77,14 @@ type moduleDirectory struct {
 // The go.mod and the go.work that hold for a command, and the go.mod of each module that go.work uses, name them.
 // A module replaced with such a directory is named also when a vendor directory holds it.
 func checkModuleDirectories(root string, commands []RunCommand) error {
-	files := slices.Concat(runLockFiles(root, commands, goModName), runLockFiles(root, commands, goWorkName))
+	var files []string
+	for _, name := range []string{goModName, goWorkName} {
+		holding, err := runLockFiles(root, commands, toolLock{name: name})
+		if err != nil {
+			return err
+		}
+		files = append(files, holding...)
+	}
 	for len(files) > 0 {
 		file := files[0]
 		files = files[1:]
@@ -101,6 +110,39 @@ func checkModuleDirectories(root string, commands []RunCommand) error {
 		}
 	}
 	return nil
+}
+
+// workspaceSumFiles returns the paths of the files that the go.work holding for each of commands brings in:
+// the go.sum of each module it uses, whether or not it exists, and a go.work.sum beside it with the go.work itself.
+func workspaceSumFiles(root string, commands []RunCommand) ([]string, error) {
+	workFiles, err := runLockFiles(root, commands, toolLock{name: goWorkName})
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, work := range workFiles {
+		data, err := os.ReadFile(work)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the worktree holds no readable %s (%v), so the modules it uses are unknown", lockPathInWorktree(root, work), err)
+		}
+		directories, err := moduleDirectories(work, data)
+		if err != nil {
+			return nil, fmt.Errorf("the worktree's %s does not parse: %v", lockPathInWorktree(root, work), err)
+		}
+		// A go.work.sum holds only beside its go.work, so a cause that names the one must name an unsent other too.
+		if sum := filepath.Join(filepath.Dir(work), goWorkSumName); isRegularFile(sum) {
+			files = append(files, work, sum)
+		}
+		for _, taken := range directories {
+			if taken.module == "" {
+				files = append(files, filepath.Join(filepath.Dir(work), filepath.FromSlash(taken.dir), goSumName))
+			}
+		}
+	}
+	return files, nil
 }
 
 // moduleDirectories returns the directories that data, the content of the go.mod or go.work at the path file, names.

@@ -32,13 +32,15 @@ const hostFlag = "host"
 
 // farmBar returns why run may not go to the farm under cfg, as the cause a call prints and records, or "" when it may.
 // The language of run's tier decides it, whatever the hub's own is.
-// A run the farm's placement rules allow still stays when the worktree resolves no toolchain of that farm language.
-// That cause names the way forward, such as the language's build step that makes a .venv.
+// A run the farm's placement rules allow still stays when a directory of its commands resolves no such toolchain.
+// It also stays when two of those directories resolve different ones.
+// That cause names the directory and the way forward, such as the language's build step that makes a .venv.
 // That cause is printed on a call whose host is auto or farm, which printed reports.
 // A run stays too when no farm run can be sent the dependencies its worktree names for it.
 // A Python run's cannot be sent when the uv.lock of its folder cannot be read or is of another version than 1.
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
 // Nor can they when a uv command of it installs from the addresses its uv.lock names.
+// A run whose lock file git ignores stays as well, since the farm would not be sent that file.
 // A hub whose call chose no peer stays here naming the peer's cause.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, printed bool) {
 	tier := tierName(run.number)
@@ -88,11 +90,13 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 		return fmt.Sprintf("no package of the run holds a %s test, so no command of it is left to run", tier), false
 	}
 	// A cancelled call kills the toolchain's programs, so its failed read says nothing of the toolchain.
-	if _, err := e.worktreeToolchain(language); err != nil && e.ctx.Err() == nil {
-		build := languageBuildLine(cfg, row, e.location.AnchorRel, ".")
-		return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), language, "the worktree "+e.request.root, build, err), true
+	if _, err := e.runToolchain(run); err != nil && e.ctx.Err() == nil {
+		return err.Error(), true
 	}
-	return e.dependencyCause(run), false
+	if cause := e.dependencyCause(run); cause != "" {
+		return cause, false
+	}
+	return e.ignoredLockCause(run), false
 }
 
 // upkeepOnFarm reports whether request is an upkeep call that names no host.
@@ -109,7 +113,7 @@ func upkeepOnFarm(request testRequest) bool {
 // Every placement is logged to the trace and kept for the run's records.
 // A run that stays here prints why.
 // A barred run prints it only when the call asks for the farm,
-// or when the worktree resolves no toolchain of the farm language of run's tier.
+// or when the directories of run's commands resolve no one toolchain of the farm language of its tier.
 // A run of a row this machine keeps off never takes local slots once it may leave the machine.
 // A farm attempt of it, or of a call pinned to the farm, that ran nothing is placed again on another peer.
 // A lease a draining listener withdrew is one such, and its peer stays a candidate once,
@@ -352,7 +356,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	language, row := farmLanguage(e.cfg, run.tier), e.cfg.LanguageOf(run.tier)
 	tree := worktreeTree{
 		root: e.request.root, secrets: secrets, language: language, row: row, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
-		toolchains: func(read farmwire.Language) farmcaller.ToolchainReader { return e.dependencyToolchain(language, read) },
+		toolchains: func(read farmwire.Language) farmcaller.ToolchainReader { return e.dependencyToolchain(run, read) },
 		commands:   func(read farmwire.Language) []farmcaller.RunCommand { return e.dependencyCommands(run, read) },
 		listener:   farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),
 		build: languageBuildLine(e.cfg, row.Name, e.location.AnchorRel, "."),

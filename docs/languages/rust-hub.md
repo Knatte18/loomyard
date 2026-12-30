@@ -157,7 +157,10 @@ The farm machine needs `gcc` and `libc6-dev`, which the script `lym peer start` 
 A run sends the crates.io crates of its `Cargo.lock`, which this machine fetches; the farm reads no registry.
 A tier stays on this machine, naming why, when:
 
-- there is no readable `Cargo.lock` in its folder or above it;
+- there is no readable `Cargo.lock` at the root of its folder's workspace or, outside a workspace, in the folder or above it;
+- git ignores that `Cargo.lock`, since the farm would not be sent it;
+- its folder pins another toolchain than the anchor worktree's, as with a `rust-toolchain.toml`,
+  and the farm does not hold that one;
 - a lock package comes from git or another registry than crates.io, or has no checksum;
 - a `Cargo.toml` takes a used crate from a path outside the worktree, by a path dependency or a `[patch]`;
 - a `nextest` tier has more than one invocation.

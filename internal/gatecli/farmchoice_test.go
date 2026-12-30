@@ -906,10 +906,11 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 				filekit.WriteIn(t, root, name, content)
 			}
 			e := &execution{ctx: t.Context(), request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped(), Tiers: tt.tiers}}
-			// The call's one read of each toolchain is settled here, so no row starts a toolchain program.
+			// The call's reads of each toolchain are settled here, so no row starts a toolchain program.
 			for language, version := range map[farmwire.Language]string{"python": "3.12.7+uv0.13.9", "dotnet": "8.0.420"} {
-				reads := e.farmReads.of(language)
-				reads.toolchainOnce.Do(func() { reads.toolchain = farmwire.Toolchain{Language: language, Version: version} })
+				e.farmReads.of(language).readToolchain = func(string) (farmwire.Toolchain, error) {
+					return farmwire.Toolchain{Language: language, Version: version}, nil
+				}
 			}
 
 			run := tierRun{number: 1, tier: gateslot.Tier{Scoper: tt.tierScoper, Command: tt.command}, invocations: []invocation{{dir: tt.dir}}}

@@ -85,6 +85,10 @@
 // It gets the dependencies its worktree names in that language that the farm lacks; this machine fetches and sends them.
 // A tier whose toolchain or dependencies this machine cannot read stays here, and the tiers of other languages still go.
 // So does one that takes a dependency from a path outside the worktree.
+// So does one that reads a lock file git ignores, since the farm is not sent it, and the cause names the file.
+// The toolchain is the one that resolves in the directories the run's commands run in, where a folder may pin its own.
+// A run whose directories resolve two stays here.
+// So does one whose toolchain the farm neither holds nor is provisioned with, and the cause names the folder.
 // The other languages `gate.languages` lists, and those in `gate.farm.toolchains`, are sent beside the run's own.
 // Such a language that this machine cannot read or send goes without, with a warning.
 // While the farm machine is throttled, the tier runs with the throttle's parallel.
@@ -128,7 +132,7 @@
 // For a language this machine is kept off, once a peer grants a run, only the tests the farm skips take local slots.
 // A tier run that is barred from the farm, such as one whose dependencies cannot be sent,
 // runs on this machine's slots;
-// it prints why only when the call asks for the farm or the worktree resolves no toolchain of the tier's farm language.
+// it prints why only when the call asks for the farm or the run resolves no one toolchain of the tier's farm language.
 // A call whose host is `farm` also names each run this machine ran, and why, in a closing line.
 // A granted run that cannot be sent to any farm, such as one whose request is over the frame cap,
 // runs here and prints the cause.

@@ -49,7 +49,8 @@ type hubToolchain interface {
 	// dependencyProgram returns the toolchain program that finds and fetches the dependencies.
 	// goBinary is the call's own go binary, and an empty result names the language's program on PATH.
 	dependencyProgram(goBinary string) string
-	// wayForward is the way forward when worktree, a phrase naming a worktree, resolves no toolchain of the kind.
+	// wayForward is the way forward when worktree resolves no toolchain of the kind.
+	// worktree is a phrase naming a worktree or a folder of one.
 	// build is the hub's build command, empty when the hub declares none.
 	wayForward(worktree, build string) string
 }
@@ -67,16 +68,19 @@ var hubToolchains = map[farmlang.ToolchainKind]hubToolchain{
 type hubDependencies interface {
 	// worktreeDependencies returns the dependencies the worktree at root names for a run of commands.
 	// Nil commands stand for any run, and a kind whose files name one set for the whole worktree does not read them.
-	// toolchain returns the worktree's toolchain, which a kind that reads it calls.
+	// toolchain returns the toolchain the caller resolves for the run, which a kind that reads it calls.
 	worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error)
 	// localCause returns why no farm run can be sent the dependencies the worktree at root names for commands.
 	// It returns "" when there is no cause.
 	localCause(root string, commands []RunCommand, toolchain ToolchainReader) string
+	// lockFiles returns the paths of the lock files that pick the dependencies commands need in the worktree at root.
+	// One of them may not exist.
+	lockFiles(root string, commands []RunCommand) ([]string, error)
 	// archive returns the stream of the dependency files of missing that source's machine holds or can fetch.
 	archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error)
 }
 
-// ToolchainReader returns the toolchain a worktree resolves to, as CallerToolchain reads it.
+// ToolchainReader returns the toolchain the caller resolves for a run.
 // A toolchain with no version names none, as for a language the farm runs only beside the hub's own.
 type ToolchainReader func() (farmwire.Toolchain, error)
 
@@ -109,45 +113,47 @@ func hubLanguageOf(languages farmlang.Table, name farmwire.Language) (hubLanguag
 	}, nil
 }
 
-// ToolchainCause returns why a farm run whose worktree resolves to the toolchain worktree stays on this machine.
+// ToolchainCause returns why a farm run of the toolchain resolved stays on this machine.
 // It reads that from record, the listener's state record.
-// The cause names the way forward.
+// place is a phrase naming where the toolchain resolves, such as "the worktree" or "the folder backend".
+// The cause names place and the way forward.
 // It returns "" when the farm holds that toolchain or the listener provisions it.
 // It also returns "" when the record lists no provisioned toolchain, which leaves the toolchain for the farm to judge.
 // A version no farm keeps is the cause itself.
-// Otherwise it names the worktree's version and the provisioned one.
+// Otherwise it names the resolved version and the provisioned one.
 // When the listener provisions no version of that language, it names what the hub's anchor worktree lacks instead,
 // and the way forward names build, the hub's build command, for a toolchain the build step makes.
 // languages holds the facts of the toolchain's language, which name its toolchain kind.
-func ToolchainCause(record farmlisten.State, languages farmlang.Table, worktree farmwire.Toolchain, build string) string {
-	if slices.Contains(record.Provisioned, worktree) || slices.Contains(record.Held, worktree) {
+func ToolchainCause(record farmlisten.State, languages farmlang.Table, place string, resolved farmwire.Toolchain, build string) string {
+	if slices.Contains(record.Provisioned, resolved) || slices.Contains(record.Held, resolved) {
 		return ""
 	}
 	if len(record.Provisioned) == 0 {
 		return ""
 	}
-	if cause := UnkeptVersionCause(languages, worktree, "the worktree"); cause != "" {
+	if cause := UnkeptVersionCause(languages, resolved, place); cause != "" {
 		return cause
 	}
 	provisioned := ""
 	for _, toolchain := range record.Provisioned {
-		if toolchain.Language == worktree.Language {
+		if toolchain.Language == resolved.Language {
 			provisioned = toolchain.Version
 		}
 	}
 	const redrain = "the farm listener then drains, and the next gate call starts one that provisions it"
 	if provisioned == "" {
-		way := toolchainWayForward(languages, worktree.Language, "the hub's anchor worktree", build)
-		return fmt.Sprintf("the worktree's %s toolchain %s is on neither the farm nor the farm listener's provision, "+
+		way := toolchainWayForward(languages, resolved.Language, "the hub's anchor worktree", build)
+		return fmt.Sprintf("the %s toolchain %s of %s is on neither the farm nor the farm listener's provision, "+
 			"since the listener read no %s toolchain in the hub's anchor worktree; way forward: %s; %s",
-			worktree.Language, worktree.Version, worktree.Language, way, redrain)
+			resolved.Language, resolved.Version, place, resolved.Language, way, redrain)
 	}
-	return fmt.Sprintf("the worktree's %s toolchain %s is neither the %s the farm listener provisions from the hub's anchor worktree nor one the farm holds; "+
-		"way forward: remake the worktree's toolchain as the anchor's %s, or, to move the hub to %s, rebuild the anchor worktree's toolchain; %s",
-		worktree.Language, worktree.Version, provisioned, provisioned, worktree.Version, redrain)
+	return fmt.Sprintf("the %s toolchain %s of %s is neither the %s the farm listener provisions from the hub's anchor worktree nor one the farm holds; "+
+		"way forward: make %s resolve the anchor's %s, or, to move the hub to %s, rebuild the anchor worktree's toolchain; %s",
+		resolved.Language, resolved.Version, place, provisioned, place, provisioned, resolved.Version, redrain)
 }
 
-// UnkeptVersionCause returns why no farm keeps toolchain, which worktree, a phrase naming a worktree, resolves.
+// UnkeptVersionCause returns why no farm keeps toolchain, which worktree resolves.
+// worktree is a phrase naming a worktree or a folder of one.
 // The cause names the way forward.
 // It is "" for a version a farm keeps, and for a toolchain of no farm language.
 func UnkeptVersionCause(languages farmlang.Table, toolchain farmwire.Toolchain, worktree string) string {
@@ -160,7 +166,7 @@ func UnkeptVersionCause(languages farmlang.Table, toolchain farmwire.Toolchain, 
 }
 
 // UnreadToolchainCause returns why a farm run gets no toolchain of language from worktree, and the way forward.
-// worktree is a phrase naming a worktree, and err is the failed read of the toolchain there.
+// worktree is a phrase naming a worktree or a folder of one, and err is the failed read of the toolchain there.
 // build is the hub's build command, which the way forward names for a kind the build step makes, such as a .venv.
 // It is empty when the hub declares none.
 func UnreadToolchainCause(languages farmlang.Table, language farmwire.Language, worktree, build string, err error) string {
@@ -169,7 +175,8 @@ func UnreadToolchainCause(languages farmlang.Table, language farmwire.Language, 
 }
 
 // toolchainWayForward returns the way forward when worktree resolves no toolchain of language.
-// worktree is a phrase naming a worktree, and build is the hub's build command, empty when the hub declares none.
+// worktree is a phrase naming a worktree or a folder of one.
+// build is the hub's build command, empty when the hub declares none.
 func toolchainWayForward(languages farmlang.Table, language farmwire.Language, worktree, build string) string {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -290,7 +297,7 @@ func (dotnetSDKToolchain) wayForward(worktree, _ string) string {
 	return "put dotnet on the PATH the hub's gate calls run with, with the SDK the global.json of " + worktree + " names"
 }
 
-// uvPythonToolchain is a uv-managed CPython install, whose interpreter uv finds in a worktree.
+// uvPythonToolchain is a uv-managed CPython install, whose interpreter uv finds in a directory.
 // Its language's programs are the interpreter's name and uv's, in that order.
 type uvPythonToolchain struct{}
 
@@ -386,7 +393,7 @@ func (uvPythonToolchain) dependencyProgram(string) string {
 	return ""
 }
 
-// wayForward implements hubToolchain: make the worktree's .venv, through the hub's build step when it declares one.
+// wayForward implements hubToolchain: make the .venv of worktree, through the hub's build step when it declares one.
 func (uvPythonToolchain) wayForward(worktree, build string) string {
 	// The install comes first, since uv falls back to a system Python while it manages none.
 	const install = "install a CPython with `uv python install`, then make the .venv of"
@@ -407,6 +414,11 @@ func (noDependencies) worktreeDependencies(string, []RunCommand, ToolchainReader
 // localCause implements hubDependencies: none.
 func (noDependencies) localCause(string, []RunCommand, ToolchainReader) string {
 	return ""
+}
+
+// lockFiles implements hubDependencies: none.
+func (noDependencies) lockFiles(string, []RunCommand) ([]string, error) {
+	return nil, nil
 }
 
 // archive implements hubDependencies: a language that keeps no dependency cache has none to send.
@@ -431,6 +443,24 @@ func (goSumDependencies) localCause(root string, commands []RunCommand, _ Toolch
 	return ""
 }
 
+// lockFiles implements hubDependencies: the go.sum beside the go.mod that holds for each command.
+// Under a go.work it also names the go.sum of each module the go.work uses,
+// and a go.work.sum with its go.work.
+func (goSumDependencies) lockFiles(root string, commands []RunCommand) ([]string, error) {
+	files, err := runLockFiles(root, commands, toolLock{name: goModName})
+	if err != nil {
+		return nil, err
+	}
+	for i, file := range files {
+		files[i] = filepath.Join(filepath.Dir(file), goSumName)
+	}
+	workspace, err := workspaceSumFiles(root, commands)
+	if err != nil {
+		return nil, err
+	}
+	return append(files, workspace...), nil
+}
+
 // archive implements hubDependencies: the module cache files of the modules.
 func (goSumDependencies) archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error) {
 	return source.moduleArchive(ctx, missing)
@@ -452,6 +482,22 @@ func (nugetLockDependencies) localCause(root string, commands []RunCommand, _ To
 		return err.Error()
 	}
 	return ""
+}
+
+// lockFiles implements hubDependencies: the lock file of each project commands build.
+func (nugetLockDependencies) lockFiles(root string, commands []RunCommand) ([]string, error) {
+	projects, err := builtProjects(root, commands)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, project := range projects {
+		dir := filepath.Dir(project)
+		if file, held := restoredAssets(dir).lockFile(dir, project); held {
+			files = append(files, file)
+		}
+	}
+	return files, nil
 }
 
 // archive implements hubDependencies: the global packages folder files of the packages.

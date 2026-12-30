@@ -39,14 +39,14 @@ type worktreeTree struct {
 	language farmwire.Language
 	// row is the language row of the run's tier, which tells the tier's own source files; the zero row has none.
 	row langtable.Row
-	// languages is the language table whose farm blocks say how the worktree's toolchain and dependencies are read.
+	// languages is the language table whose farm blocks say how the run's toolchain and dependencies are read.
 	languages langtable.Table
 	// goBinary is the call's own go binary, which finds and fetches Go dependencies.
 	goBinary string
 	// env is the environment of the toolchain program that finds and fetches dependencies; nil means this process's.
 	env []string
-	// toolchains returns the reader of the worktree's toolchain of the language given.
-	// Nil reads that of the run's own language at each call and gives any other no version.
+	// toolchains returns the reader of the toolchain of the language given.
+	// Nil reads that of the run's own language where its first command runs, and gives any other no version.
 	toolchains func(language farmwire.Language) farmcaller.ToolchainReader
 	// commands returns the commands of the run in the language given.
 	// For a language whose lock files a command's directory picks, the directories name the lock files that hold for the run.
@@ -54,7 +54,7 @@ type worktreeTree struct {
 	// For .NET, the words and directories tell which projects' restores name the packages.
 	// Nil then takes every project of the worktree.
 	commands func(language farmwire.Language) []farmcaller.RunCommand
-	// listener names the farm listener's state record, whose toolchains decide whether the worktree's may go to the farm.
+	// listener names the farm listener's state record, whose toolchains decide whether the run's may go to the farm.
 	listener farmlisten.Paths
 	// fetchRoot is this machine's fetch root, which keeps the dependencies fetched for the farm.
 	// Its parent may still hold the retired fetch root, which Dependencies removes before it fetches.
@@ -288,7 +288,7 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 	return source.Archive(ctx, missing)
 }
 
-// toolchainReader returns the reader of the worktree's toolchain of language.
+// toolchainReader returns the reader of the toolchain of language for the run.
 func (t worktreeTree) toolchainReader(ctx context.Context, language farmwire.Language) farmcaller.ToolchainReader {
 	switch {
 	case t.toolchains != nil:
@@ -297,13 +297,24 @@ func (t worktreeTree) toolchainReader(ctx context.Context, language farmwire.Lan
 		return unversionedToolchain(language)
 	}
 	return func() (farmwire.Toolchain, error) {
-		toolchain, _, err := farmcaller.CallerToolchain(ctx, gateslot.FarmFacts(t.languages), language, t.root)
+		toolchain, _, err := farmcaller.CallerToolchain(ctx, gateslot.FarmFacts(t.languages), language, t.toolchainDir())
 		return toolchain, err
 	}
 }
 
+// toolchainDir returns the directory that decides the run's toolchain: the one its first command runs in, or else root.
+func (t worktreeTree) toolchainDir() string {
+	if t.commands != nil {
+		if commands := t.commands(t.language); len(commands) > 0 {
+			return commands[0].Dir
+		}
+	}
+	return t.root
+}
+
 // Toolchain implements farmTree.
-// It returns a worktreeStaysLocal naming why for a toolchain the farm neither holds nor is provisioned with.
+// For a toolchain the farm neither holds nor is provisioned with it returns a worktreeStaysLocal.
+// That names why, and the folder that resolves the toolchain.
 // The farm listener's state record names those.
 // A record that cannot be read leaves the farm to judge the toolchain.
 func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error) {
@@ -318,7 +329,8 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 	if err != nil || !found {
 		return toolchain, nil
 	}
-	if cause := farmcaller.ToolchainCause(record, gateslot.FarmFacts(t.languages), toolchain, t.build); cause != "" {
+	place := worktreePlace(t.root, t.toolchainDir())
+	if cause := farmcaller.ToolchainCause(record, gateslot.FarmFacts(t.languages), place, toolchain, t.build); cause != "" {
 		return farmwire.Toolchain{}, worktreeStaysLocal(cause)
 	}
 	return toolchain, nil

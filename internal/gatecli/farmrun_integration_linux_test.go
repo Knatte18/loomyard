@@ -1191,12 +1191,19 @@ func (r *farmRig) buildOnceForTwoTiers(t *testing.T) {
 	if got := strings.Count(out, "build-42-ran"); got != 1 {
 		t.Errorf("gate test of two shared-build tiers on the farm = %s; want the build's output once, got %d", out, got)
 	}
-	log, err := os.ReadFile(summaryLogPath(t, out, 9))
+	requireReusedBuild(t, out, 9)
+}
+
+// requireReusedBuild checks the log of tier that out, what a gate call printed, names.
+// It must say that the farm run of tier started from the build an earlier run of the call left.
+func requireReusedBuild(t *testing.T, out string, tier int) {
+	t.Helper()
+	log, err := os.ReadFile(summaryLogPath(t, out, tier))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "tier9 on the farm reused the build an earlier run of this call left there"; !strings.Contains(string(log), want) {
-		t.Errorf("tier9 log = %q; want %q; the gate call printed:\n%s", log, want, out)
+	if want := tierName(tier) + " on the farm reused the build an earlier run of this call left there"; !strings.Contains(string(log), want) {
+		t.Errorf("%s log = %q; want %q; the gate call printed:\n%s", tierName(tier), log, want, out)
 	}
 }
 

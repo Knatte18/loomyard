@@ -377,4 +377,20 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 		farm.Passed != local.Passed || farm.Failed != local.Failed || !slices.Equal(failedTests(farm), wantFailed) {
 		t.Errorf("record on the farm = %+v; want the results of the local %+v", farm, local)
 	}
+
+	// The console scripts of a .venv that is not relocatable name its interpreter by an absolute path,
+	// so a second tier that starts one from the kept build finds it only at the path the build ran at.
+	rig.write(t, "tests/test_halving.py", "from halving import halve_all\n\n\ndef test_halves_each_value():\n    assert halve_all([2, 4]) == [1, 2]\n")
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey,
+		`{python: {build: {command: "`+strings.Replace(pythonHubBuildCommand(t), " --relocatable", "", 1)+`", timeout_min: 10}}}`)
+	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier1",
+		`{command: ".venv/bin/pytest {targets} {args}", all_targets: tests, counter: pytest, results: junit, shared_build: true, timeout_min: 5}`)
+	rig.awaitIdleFarm(t)
+
+	out, code, err := rig.gate(callEnv(uvEnv...), "--tier", "0", "--tier", "1", "--host", beamsetting.GateHostFarm)
+
+	if err != nil || code != 0 {
+		t.Fatalf("gate test of two shared-build tiers = exit %d, %v, %s; want exit 0", code, err, out)
+	}
+	requireReusedBuild(t, out, 1)
 }

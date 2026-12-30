@@ -118,7 +118,7 @@ func TestWorktreeDependencies(t *testing.T) {
 		// wantErr is what the error holds;
 		// empty means the read succeeds.
 		wantErr string
-		// toolchainVersion is the version of the worktree's toolchain this machine reads;
+		// toolchainVersion is the version of the run's toolchain this machine reads;
 		// empty names no version.
 		toolchainVersion string
 		// command is the run's one command, opened by `<folder>$ ` when it runs below the worktree's root;
@@ -297,6 +297,54 @@ func TestWorktreeDependencies(t *testing.T) {
 			"Cargo.lock":           lockPackage("anyhow", "1.0.0", sparseCratesIndex, lockChecksum),
 			"work/rust/Cargo.lock": lockPackage("serde", "1.0.0", sparseCratesIndex, lockChecksum),
 		}, []farmwire.Dependency{{Name: "serde", Version: "1.0.0"}}, "", "", "work/rust/crates/core$ cargo nextest run"},
+		{"RustTheWorkspacesLockHoldsInAMemberWithAnOldLock", farmwire.Language("rust"), map[string]string{
+			"Cargo.toml":             "[workspace]\nmembers = [\"crates/*\"]\n",
+			"Cargo.lock":             lockPackage("anyhow", "1.0.0", sparseCratesIndex, lockChecksum),
+			"crates/core/Cargo.toml": "[package]\nname = \"core\"\n",
+			"crates/core/Cargo.lock": lockPackage("serde", "1.0.0", sparseCratesIndex, lockChecksum),
+		}, []farmwire.Dependency{{Name: "anyhow", Version: "1.0.0"}}, "", "", "crates/core/tests$ cargo nextest run"},
+		{"RustACrateTheWorkspaceExcludesKeepsItsOwnLock", farmwire.Language("rust"), map[string]string{
+			"Cargo.toml":            "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"tools\"]\n",
+			"Cargo.lock":            lockPackage("anyhow", "1.0.0", sparseCratesIndex, lockChecksum),
+			"tools/make/Cargo.toml": "[package]\nname = \"make\"\n",
+			"tools/make/Cargo.lock": lockPackage("serde", "1.0.0", sparseCratesIndex, lockChecksum),
+		}, []farmwire.Dependency{{Name: "serde", Version: "1.0.0"}}, "", "", "tools/make$ cargo nextest run"},
+		{"TypeScriptTheWorkspacesLockHoldsInAMemberWithAnOldLock", farmwire.Language("typescript"), map[string]string{
+			"package.json":                       `{"workspaces":{"packages":["./packages/**"]}}`,
+			"package-lock.json":                  npmLockNaming("react"),
+			"packages/web/app/package.json":      "{}",
+			"packages/web/app/package-lock.json": npmLockNaming("lodash"),
+		}, []farmwire.Dependency{{Name: "react", Version: "1.0.0/" + strings.Repeat("00", 64)}}, "", "", "packages/web/app$ npx vitest run"},
+		{"TypeScriptAPackageTheWorkspaceLeavesOutKeepsItsOwnLock", farmwire.Language("typescript"), map[string]string{
+			"package.json":                   `{"workspaces":["packages/*","!packages/web"]}`,
+			"package-lock.json":              npmLockNaming("react"),
+			"packages/web/package.json":      "{}",
+			"packages/web/package-lock.json": npmLockNaming("lodash"),
+		}, []farmwire.Dependency{{Name: "lodash", Version: "1.0.0/" + strings.Repeat("00", 64)}}, "", "", "packages/web$ npx vitest run"},
+		{"PythonTheWorkspacesLockHoldsInAMemberWithAnOldLock", farmwire.Language("python"), map[string]string{
+			"pyproject.toml":              "[tool.uv.workspace]\nmembers = [\"packages/*\"]\n",
+			"uv.lock":                     uvLockNaming("attrs"),
+			"packages/api/pyproject.toml": "[project]\nname = \"api\"\n",
+			"packages/api/uv.lock":        uvLockNaming("idna"),
+		}, []farmwire.Dependency{{Name: "attrs", Version: "1.0/cp312"}}, "", "3.12.7+uv0.13.9", "packages/api$ pytest"},
+		{"PythonAProjectTheWorkspaceExcludesKeepsItsOwnLock", farmwire.Language("python"), map[string]string{
+			"pyproject.toml":                    "[tool.uv.workspace]\nmembers = [\"packages/*/api\"]\nexclude = [\"packages/g*\"]\n",
+			"uv.lock":                           uvLockNaming("attrs"),
+			"packages/group/api/pyproject.toml": "[project]\nname = \"api\"\n",
+			"packages/group/api/uv.lock":        uvLockNaming("idna"),
+		}, []farmwire.Dependency{{Name: "idna", Version: "1.0/cp312"}}, "", "3.12.7+uv0.13.9", "packages/group/api$ pytest"},
+		{"TypeScriptTheOuterWorkspaceHoldsOverAMembersOwn", farmwire.Language("typescript"), map[string]string{
+			"package.json":                 `{"workspaces":["packages/*"]}`,
+			"package-lock.json":            npmLockNaming("react"),
+			"packages/a/package.json":      `{"workspaces":["sub/*"]}`,
+			"packages/a/package-lock.json": npmLockNaming("lodash"),
+		}, []farmwire.Dependency{{Name: "react", Version: "1.0.0/" + strings.Repeat("00", 64)}}, "", "", "packages/a$ npx vitest run"},
+		{"TypeScriptABraceGlobNamesItsMembers", farmwire.Language("typescript"), map[string]string{
+			"package.json":                 `{"workspaces":["packages/{a,b}"]}`,
+			"package-lock.json":            npmLockNaming("react"),
+			"packages/b/package.json":      "{}",
+			"packages/b/package-lock.json": npmLockNaming("lodash"),
+		}, []farmwire.Dependency{{Name: "react", Version: "1.0.0/" + strings.Repeat("00", 64)}}, "", "", "packages/b$ npx vitest run"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

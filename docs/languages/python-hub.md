@@ -210,7 +210,10 @@ lym fetches them from the URLs the lock names; the farm never reaches PyPI.
 
 These keep a Python tier run on this machine, naming the reason on stderr:
 
-- no readable `uv.lock` in the tier's folder or above it, or one of another `version` than 1;
+- no readable `uv.lock`, or one of another `version` than 1:
+  the lock is the one at the root of the uv workspace the tier's folder is a member of,
+  and outside a workspace the nearest in the folder or above it;
+- a `uv.lock` git ignores, since the farm would not be sent it;
 - a package the install reaches from a git source or a URL,
   from a local folder of wheels, such as one `find-links` names, or from a path outside the worktree;
 - a package the install reaches with no wheel that fits the farm, such as an sdist-only package;
@@ -220,7 +223,8 @@ These keep a Python tier run on this machine, naming the reason on stderr:
   `uv run --no-project` may go to the farm too;
 - no readable toolchain, as in a worktree or anchor with no `.venv` or with a CPython uv does not manage;
   the line names the build command that makes the `.venv`;
-- a `.venv` of another CPython patch or uv version than the anchor's, when the farm does not hold that one:
+- a `.venv` where the tier runs of another CPython patch or uv version than the anchor's,
+  when the farm does not hold that one:
   remake the worktree's `.venv` as the anchor's, or rebuild the anchor's to move the hub.
 
 Bound: a `uv sync` or `uv run` inside a script the command calls is not seen, so that run fails on the farm.

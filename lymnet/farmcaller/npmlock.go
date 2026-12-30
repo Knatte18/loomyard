@@ -30,6 +30,12 @@ import (
 // npmLockName is the lock file npm writes at a project's root.
 const npmLockName = "package-lock.json"
 
+// npmManifestName is the manifest of an npm package or workspace.
+const npmManifestName = "package.json"
+
+// npmToolLock is the package-lock.json npm takes in a directory.
+var npmToolLock = toolLock{name: npmLockName, workspaceOf: npmWorkspaceOf}
+
 // npmLockVersions are the lockfileVersion values whose packages map this package reads.
 var npmLockVersions = []int{2, 3}
 
@@ -70,6 +76,11 @@ func (npmLockDependencies) localCause(root string, commands []RunCommand, _ Tool
 		return err.Error()
 	}
 	return ""
+}
+
+// lockFiles returns the package-lock.json files that hold for commands.
+func (npmLockDependencies) lockFiles(root string, commands []RunCommand) ([]string, error) {
+	return runLockFiles(root, commands, npmToolLock)
 }
 
 // archive returns an archive of the missing packages' tarballs,
@@ -198,7 +209,11 @@ func (t lockedTarball) dependency() farmwire.Dependency {
 // The farm is a Linux machine with glibc and the architecture arch, as npm names it.
 // Its error names why the runs of commands stay on this machine.
 func readLockedTarballs(root string, commands []RunCommand, arch string) ([]lockedTarball, error) {
-	return readEachLock(runLockFiles(root, commands, npmLockName), func(file string) ([]lockedTarball, error) {
+	files, err := runLockFiles(root, commands, npmToolLock)
+	if err != nil {
+		return nil, err
+	}
+	return readEachLock(files, func(file string) ([]lockedTarball, error) {
 		lock, err := readNPMLock(root, file)
 		if err != nil {
 			return nil, err

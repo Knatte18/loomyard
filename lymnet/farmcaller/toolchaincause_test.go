@@ -4,6 +4,7 @@
 package farmcaller_test
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 	"testing"
@@ -32,20 +33,24 @@ func TestToolchainCauseNamesWhyARunStaysLocal(t *testing.T) {
 		// want are what the cause names;
 		// none means the run may go to the farm.
 		want []string
+		// place is where the toolchain resolves; empty means the worktree.
+		place string
 	}{
-		{"TheProvisionedToolchainGoes", provisionsGo, goToolchain("go1.26.1"), nil},
-		{"AToolchainTheFarmHoldsGoes", provisionsGo, goToolchain("go1.25.4"), nil},
+		{"TheProvisionedToolchainGoes", provisionsGo, goToolchain("go1.26.1"), nil, ""},
+		{"AToolchainTheFarmHoldsGoes", provisionsGo, goToolchain("go1.25.4"), nil, ""},
 		{"AnotherToolchainStaysNamingBothVersionsAndTheWayForward", provisionsGo, goToolchain("go1.24.0"),
-			[]string{"go1.24.0", "go1.26.1", "way forward: remake the worktree's toolchain as the anchor's go1.26.1"}},
-		{"ARecordWithNoProvisionedToolchainsLeavesTheToolchainToTheFarm", farmlisten.State{}, python, nil},
+			[]string{"go1.24.0", "go1.26.1", "way forward: make the worktree resolve the anchor's go1.26.1"}, ""},
+		{"AnotherToolchainOfAFolderStaysNamingTheFolder", provisionsGo, goToolchain("go1.24.0"),
+			[]string{"the go toolchain go1.24.0 of the folder backend", "make the folder backend resolve"}, "the folder backend"},
+		{"ARecordWithNoProvisionedToolchainsLeavesTheToolchainToTheFarm", farmlisten.State{}, python, nil, ""},
 		{"AnAnchorWithNoReadableToolchainNamesWhatItLacksAndTheBuildStep", unreadAnchor, python,
 			[]string{"3.12.7+uv0.13.9", "read no python toolchain in the hub's anchor worktree",
-				"install a CPython with `uv python install`, then make the .venv of the hub's anchor worktree by running the hub's build step there: `uv venv .venv`"}},
+				"install a CPython with `uv python install`, then make the .venv of the hub's anchor worktree by running the hub's build step there: `uv venv .venv`"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := farmcaller.ToolchainCause(tt.record, netkit.ShippedFarmLanguages(), tt.worktree, "uv venv .venv")
+			got := farmcaller.ToolchainCause(tt.record, netkit.ShippedFarmLanguages(), cmp.Or(tt.place, "the worktree"), tt.worktree, "uv venv .venv")
 			if (len(tt.want) == 0) != (got == "") {
 				t.Fatalf("ToolchainCause(%+v) = %q; want a cause naming %q", tt.worktree, got, tt.want)
 			}

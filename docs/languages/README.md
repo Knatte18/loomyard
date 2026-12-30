@@ -189,9 +189,12 @@ lym config gate --layer default --set tiers.tier1.dir=tools --set languages.pyth
 ```
 
 When the first language has a folder of its own, set the `dir` of its tiers and build the same way.
-A farm run sends the dependencies of the `uv.lock`, `package-lock.json` or `Cargo.lock` in the folder
-the tier or its build runs in, or else of the nearest one above it in the worktree.
-Bound: the farm's toolchain is still the one that resolves at the worktree root.
+A farm run sends the dependencies of the `uv.lock`, `package-lock.json` or `Cargo.lock`
+of the workspace the tier's or build's folder belongs to,
+and outside a workspace, of the nearest one in that folder or above it.
+Bound: the toolchain is the one that resolves where the tier and its build run,
+and the tier stays on this machine when the two differ, or when the farm neither holds nor is provisioned with it;
+the hub's other languages still take theirs from the worktree root.
 
 ### Mixed in one folder
 

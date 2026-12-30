@@ -615,6 +615,7 @@
 // They mount a fresh /proc and an empty tmpfs over each masked path, the server's own files among them.
 // They lay an empty tmpfs over the RAM root too and bind there the run's directory and each of its peer's caches.
 // A run so finds its directory directly below the RAM root, which keeps the unix socket paths in it short.
+// Every run finds it under the same name, so a kept build that stores the path of its tree names the later run's own.
 // A temporary directory that lies in the other root is bound at its place in the run's directory.
 // They cover the directory of the files ssh's system config includes with a tmpfs of copies that the run's user owns.
 // In the runner's user namespace a root-owned file reads as owned by the overflow uid.

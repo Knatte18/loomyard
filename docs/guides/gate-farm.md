@@ -285,10 +285,14 @@ so a machine with little more than that makes a poor farm for a hub on `ram`.
   since the farm would judge other code than yours.
   A stderr line names the file; if it holds no secret, rename it to let the tier go to the farm.
   A file the run writes under the name of one left behind is not copied back, so yours stays as it is.
+  A tier that reads a lock file git ignores runs on your machine;
+  take the file out of `.gitignore` to let the tier go to the farm.
 - The toolchain of the tier's language, and of the hub's other languages, when the farm lacks it.
   `node` must be an official tarball layout or one from nvm or fnm, `rustc` must come from rustup,
   and Python must be a uv-managed CPython.
   The farm also gets yours when it holds another distribution of the same version.
+  It gets the version that resolves in the hub's anchor worktree.
+  A tier whose folder pins another, as with a `global.json`, runs on your machine unless the farm holds that one.
   Of a .NET root such as `~/.dotnet` only the install itself is sent, never your own files there.
   A toolchain no run has used for a week leaves the farm, and is sent again when your hub needs it.
 - The dependencies the farm lacks, from your machine's caches or lock files.

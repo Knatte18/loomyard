@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/netdirs"
@@ -122,6 +123,23 @@ public class GreeterTests
 `,
 	}
 }
+
+// farmDotnetBesideTest is a test that reads beside.txt in the folder of its own source file.
+// The compiler stores that file's path in the build.
+const farmDotnetBesideTest = `using NUnit.Framework;
+
+namespace Library.Tests;
+
+[TestFixture]
+public class BesideTests
+{
+    [Test]
+    public void ReadsAFileBesideItsSource() { Assert.That(System.IO.File.ReadAllText(Beside("beside.txt")).Trim(), Is.EqualTo("beside")); }
+
+    private static string Beside(string name, [System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
+        System.IO.Path.Combine(System.IO.Path.GetDirectoryName(source), name);
+}
+`
 
 // farmDotnetPackages are the packages a restore of the fixture reads, each lower-case `<id>@<version>`, sorted.
 // Version 1.0.0 of a family's shared package loses to 2.0.0, and only that losing version depends on the deep one.
@@ -398,5 +416,21 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 		if got := cachedPackages(t, farmCache); !slices.Equal(got, farmDotnetPackages) {
 			t.Errorf("the farm's global packages folder holds %q; want the %q it was sent", got, farmDotnetPackages)
 		}
+	})
+
+	t.Run("ASecondTierFindsTheSourceFilesOfTheKeptBuild", func(t *testing.T) {
+		rig.write(t, farmDotnetDir+"/Library.Tests/beside.txt", "beside\n")
+		rig.write(t, farmDotnetDir+"/Library.Tests/BesideTests.cs", farmDotnetBesideTest)
+		setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey,
+			`{dotnet: {build: {command: "dotnet build `+farmDotnetTestProject+`", dir: `+farmDotnetDir+`, timeout_min: 5}}}`)
+		for _, tier := range []string{"tiers.tier0", "tiers.tier1"} {
+			setGateKey(t, rig.hub, configengine.LayerDefault, tier, `{command: "dotnet test {targets} --no-build", all_targets: `+
+				farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, shared_build: true, timeout_min: 5}`)
+		}
+		rig.awaitIdleFarm(t)
+
+		out, _ := rig.gate(t, 0, append(farmHost, "--tier", "1")...)
+
+		requireReusedBuild(t, out, 1)
 	})
 }

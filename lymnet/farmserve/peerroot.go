@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 )
 
-// A run directory's name is short, since unix socket paths below it have a length limit.
+// The names of the run directories, as the server finds them.
 const (
 	runNameLength   = 4
 	runNameAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -60,6 +60,7 @@ func (p *peerRoot) makeStores() error {
 // runDir is the directory of one run.
 type runDir struct {
 	// path is where the server finds the directory, and view where the run's own processes do.
+	// Every run of a root has the same view, so a build that stores its tree's path holds for a later run too.
 	path, view string
 	// peer is the peer whose run it is.
 	peer *peerRoot
@@ -76,11 +77,11 @@ func (p *peerRoot) newRun() (runDir, error) {
 		for range runNameLength {
 			name.WriteByte(runNameAlphabet[rand.IntN(len(runNameAlphabet))])
 		}
-		// The run's view holds each cache under its own name beside the run's directory.
+		// The peer's directory may hold each cache under its own name beside the runs' directories.
 		if slices.Contains(sharedDirNames(), name.String()) {
 			continue
 		}
-		run := runDir{path: filepath.Join(p.dir, name.String()), view: filepath.Join(p.view, name.String()), peer: p}
+		run := runDir{path: filepath.Join(p.dir, name.String()), view: filepath.Join(p.view, netdirs.FarmRunViewName), peer: p}
 		err := os.Mkdir(run.path, 0o700)
 		if errors.Is(err, fs.ErrExist) {
 			continue

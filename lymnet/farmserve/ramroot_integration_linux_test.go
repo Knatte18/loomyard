@@ -323,7 +323,7 @@ func TestOnlyTheTemporaryFilesOfARunOnDiskLieInRAMAndNoneOfARAMHubsOnDisk(t *tes
 			t.Errorf("lease answer names the storage %q; want %q", got, storage)
 		}
 		started, release := filepath.Join(marks, name+"-started"), filepath.Join(marks, name+"-release")
-		build := `mkdir -p "$GOCACHE" && echo code | tee "$GOCACHE/` + name + `" "$TMPDIR/` + name + `" "$` + farmwire.JUnitFileEnv + `" > ` + name
+		build := `mkdir -p "$GOCACHE" && echo code | tee "$GOCACHE/` + name + `" "$TMPDIR/` + name + `" "$` + farmwire.JUnitFileEnv + `" > ` + name + ` && pwd > built-in`
 		wait := `echo up > '` + started + `'; while [ ! -e '` + release + `' ]; do sleep 0.1; done`
 		tree := lease.Answer().Tree
 		request := farmwire.RunRequest{
@@ -373,9 +373,26 @@ func TestOnlyTheTemporaryFilesOfARunOnDiskLieInRAMAndNoneOfARAMHubsOnDisk(t *tes
 		}
 	}
 
+	// A compiler stores the path of the tree it builds, so a later run of the kept build finds its files at that path.
+	requireSamePath := func(storage farmwire.Storage) {
+		t.Helper()
+		lease := farmkit.LeaseIn(t, farm.Paths, storage)
+		request := farmkit.CommandRequest(lease.Answer().Tree, "echo the build ran again")
+		request.Commands = append(request.Commands, farmwire.TierCommand{Line: `cat "$(cat built-in)/` + string(storage) + `"`, Dir: lease.Answer().Tree})
+		request.BuildKey, request.TimeoutSeconds = string(storage), 60
+		var output bytes.Buffer
+		result, ok, err := lease.Run(ctx, request, farmkit.NoTree, &output)
+		if err != nil || !ok || result.ExitCode != 0 || !result.BuildReused || output.String() != "code\n" {
+			t.Errorf("a later run of the build kept on %s = %+v, %v, %v with output %q; want it to read its file at the path the build stored",
+				storage, result, ok, err, output.String())
+		}
+		mustDo(t, lease.Release())
+	}
+
 	runOn(farmwire.StorageRAM, func() { requireNone(disk, "") })
 	requireNone(disk, "")
 	requireKept(ram, farmwire.StorageRAM)
+	requireSamePath(farmwire.StorageRAM)
 
 	// Of a run on disk, the temporary files alone lie in RAM, and only while it runs.
 	requireTempInRAM := func(name string) {
@@ -397,6 +414,7 @@ func TestOnlyTheTemporaryFilesOfARunOnDiskLieInRAMAndNoneOfARAMHubsOnDisk(t *tes
 	requireNone(ram, string(farmwire.StorageDisk))
 	requireNone(disk, string(farmwire.StorageRAM))
 	requireKept(disk, farmwire.StorageDisk)
+	requireSamePath(farmwire.StorageDisk)
 
 	const killed = "killed"
 	lease, _, _ := start(farmwire.StorageDisk, killed)

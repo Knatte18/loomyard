@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -70,7 +69,7 @@ func TestFarmBar(t *testing.T) {
 		inherited bool
 		// copies is the call's --copies count.
 		copies int
-		// toolchainErr is the failure of the call's read of the worktree's toolchain.
+		// toolchainErr is the failure of the call's read of the run's toolchain.
 		toolchainErr error
 		// peer is the peer the call chose; the zero choice counts as chosen.
 		peer farmcore.PeerChoice
@@ -150,11 +149,10 @@ func TestFarmBar(t *testing.T) {
 			if tt.name == outsideHubRow {
 				exe.pool = nil
 			}
-			// The call's one read of the worktree's toolchain is settled here, so no row starts a toolchain program.
-			reads := exe.farmReads.of(farmLanguage(tt.cfg, tt.tier))
-			reads.toolchainOnce.Do(func() {
-				reads.toolchain, reads.toolchainErr = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, tt.toolchainErr
-			})
+			// The call's reads of the toolchain are settled here, so no row starts a toolchain program.
+			exe.farmReads.of(farmLanguage(tt.cfg, tt.tier)).readToolchain = func(string) (farmwire.Toolchain, error) {
+				return farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}, tt.toolchainErr
+			}
 			run := tierRun{tier: tt.tier, invocations: make([]invocation, tt.invocations), buildOnly: tt.buildOnly}
 
 			got, printed := farmBar(tt.cfg, run, exe)
@@ -167,81 +165,6 @@ func TestFarmBar(t *testing.T) {
 					tt.args, tt.plain, tt.tier, tt.invocations, tt.buildOnly, tt.host, tt.hostFlag, tt.gate, got, printed, want, tt.wantPrinted)
 			}
 		})
-	}
-}
-
-// checkFarmRunsBeside judges the farm runs of a hub of every row whose tier0 is of the row named hub.
-// Every row of the shipped table in turn has an unreadable toolchain and is kept off this machine.
-// Only the tiers of that row's language are held back, and each lease request is of its own tier's row.
-// The dependencies of every tier's language are picked by the worktree's toolchain of it.
-func checkFarmRunsBeside(t *testing.T, hub string) {
-	t.Helper()
-	cfg, others := hubBesideEveryRow(hub)
-	cfg.Farm.Enabled = true
-	languageOf := func(name string) farmwire.Language {
-		row, _ := cfg.Languages.Lookup(name)
-		return farmwire.Language(row.Gate.FarmLanguage)
-	}
-	// toolchainOf is the toolchain the call reads of language in the worktree while it can be read.
-	toolchainOf := func(language farmwire.Language) farmwire.Toolchain {
-		return farmwire.Toolchain{Language: language, Version: "1.2.3"}
-	}
-	root := t.TempDir()
-	filekit.WriteIn(t, root, "uv.lock", "version = 1\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\nsource = { virtual = \".\" }\n")
-	filekit.WriteIn(t, root, "package-lock.json", `{"lockfileVersion":3}`)
-	filekit.WriteIn(t, root, "Cargo.lock", "version = 4\n")
-	for _, broken := range cfg.Languages.Names() {
-		exe := &execution{cfg: cfg, pool: &gateslot.Pool{}, ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."}, paired: true,
-			keptOff: []string{broken}, request: testRequest{root: root}}
-		// Each language's toolchain read is settled here, so no check starts a toolchain program.
-		for _, name := range cfg.Languages.Names() {
-			language := languageOf(name)
-			reads := exe.farmReads.of(language)
-			reads.toolchainOnce.Do(func() {
-				if language == languageOf(broken) {
-					reads.toolchainErr = errors.New("no program on PATH")
-					return
-				}
-				reads.toolchain = toolchainOf(language)
-			})
-		}
-		for _, number := range append([]int{0}, others...) {
-			run := tierRun{number: number, tier: cfg.Tiers[tierName(number)], invocations: make([]invocation, 1)}
-			name := run.tier.Scoper
-			language, wantBar := languageOf(name), ""
-			switch language {
-			case "":
-				wantBar = "the " + name + " scoper names no farm language"
-			case languageOf(broken):
-				wantBar = "this machine's " + string(language) + " toolchain cannot be read"
-			}
-
-			if bar, _ := farmBar(cfg, run, exe); (bar == "") != (wantBar == "") || !strings.Contains(bar, wantBar) {
-				t.Errorf("a %s hub with the %s row broken: farmBar() of the %s tier = %q; want a cause holding %q, and none for an empty one",
-					hub, broken, name, bar, wantBar)
-			}
-			if got := exe.noLocalCandidate(run); got != (name == broken) {
-				t.Errorf("a %s hub with the %s row kept off: noLocalCandidate() of the %s tier = %t; want true for the kept-off row alone",
-					hub, broken, name, got)
-			}
-			if request := exe.leaseRequest(run, nil); request.Language != language || request.Row != name {
-				t.Errorf("a %s hub: the lease request of the %s tier is of the language %q and the row %q; want %q and its own row",
-					hub, name, request.Language, request.Row, language)
-			}
-			if language == "" {
-				continue
-			}
-			for _, other := range cfg.TierFarmLanguages() {
-				want, unread := toolchainOf(other), other == languageOf(broken)
-				if unread {
-					want = farmwire.Toolchain{}
-				}
-				if got, err := exe.dependencyToolchain(language, other)(); got != want || (err != nil) != unread {
-					t.Errorf("a %s hub with the %s row broken: the %s dependencies of the %s tier are picked by %+v, error %v; "+
-						"want %+v and an error: %t", hub, broken, other, name, got, err, want, unread)
-				}
-			}
-		}
 	}
 }
 

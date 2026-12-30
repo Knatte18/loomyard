@@ -11,11 +11,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -32,19 +34,30 @@ type farmReads struct {
 
 // languageReads holds what a call has read of its worktree for one farm language.
 type languageReads struct {
-	// toolchainOnce guards the one read of the worktree's toolchain, which toolchain and toolchainErr keep.
-	toolchainOnce sync.Once
-	toolchain     farmwire.Toolchain
-	toolchainErr  error
-	// dependencyMu guards dependencyBars, which holds why the worktree's dependencies cannot be sent, "" when they can.
-	// Its key is the directories and words of the commands the dependencies are for.
-	dependencyMu   sync.Mutex
-	dependencyBars map[string]string
+	// toolchainMu guards toolchains, which holds the one read of this machine's toolchain in each directory.
+	toolchainMu sync.Mutex
+	toolchains  map[string]toolchainRead
+	// readToolchain returns this machine's toolchain as it resolves in dir; nil starts the toolchain's own programs.
+	readToolchain func(dir string) (farmwire.Toolchain, error)
+	// dependencyMu guards dependencyBars and ignoredLockBars.
+	// The first holds why the worktree's dependencies cannot be sent.
+	// The second holds why an ignored lock file keeps a run here.
+	// Each holds "" when there is no cause.
+	// Their key is the directories and words of the commands the dependencies are for.
+	dependencyMu    sync.Mutex
+	dependencyBars  map[string]string
+	ignoredLockBars map[string]string
 	// restoreErr is why a restore of the call's projects failed, nil while none has.
 	restoreErr error
 	// configuredMu guards configured, which holds the reads of configuredDependencies by commandsKey.
 	configuredMu sync.Mutex
 	configured   map[string]configuredRead
+}
+
+// toolchainRead is what one read of this machine's toolchain in a directory gave.
+type toolchainRead struct {
+	toolchain farmwire.Toolchain
+	err       error
 }
 
 // configuredRead is what one restore with the build configurations of a run's commands gave.
@@ -157,7 +170,7 @@ func (e *execution) dependencyCommands(run tierRun, language farmwire.Language) 
 	// A cause that keeps a run of the language here is none, since it may leave the dependencies to read and send.
 	// Nor is a missing restore.
 	cause := func(commands []farmcaller.RunCommand) string {
-		_, err := farmcaller.WorktreeDependencies(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(own, language))
+		_, err := farmcaller.WorktreeDependencies(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(run, language))
 		var unrestored *farmcaller.UnrestoredError
 		if err == nil || errors.As(err, &unrestored) {
 			return ""
@@ -196,7 +209,7 @@ func commandWords(command string) []string {
 func (e *execution) ownDependencies(run tierRun) ([]farmwire.Dependency, error) {
 	own := farmLanguage(e.cfg, run.tier)
 	facts := gateslot.FarmFacts(e.cfg.Languages)
-	ownToolchain := e.dependencyToolchain(own, own)
+	ownToolchain := e.dependencyToolchain(run, own)
 	commands := e.dependencyCommands(run, own)
 	dependencies, err := farmcaller.WorktreeDependencies(facts, own, e.request.root, commands, ownToolchain)
 	var unrestored *farmcaller.UnrestoredError
@@ -269,7 +282,7 @@ func (e *execution) dependencySource(run tierRun, commands []farmcaller.RunComma
 	language, facts := farmLanguage(e.cfg, run.tier), gateslot.FarmFacts(e.cfg.Languages)
 	return farmcaller.DependencySource{
 		Language: language, Languages: facts, Program: farmcaller.DependencyProgram(facts, language, e.request.goBinary),
-		Dir: e.request.root, Commands: commands, Env: e.env, Toolchain: e.dependencyToolchain(language, language),
+		Dir: e.request.root, Commands: commands, Env: e.env, Toolchain: e.dependencyToolchain(run, language),
 	}
 }
 
@@ -312,7 +325,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 		}
 	}
 	for _, extra := range slices.Concat(listed, unlisted) {
-		found, err := farmcaller.WorktreeDependencies(facts, extra, e.request.root, e.dependencyCommands(run, extra), e.dependencyToolchain(own, extra))
+		found, err := farmcaller.WorktreeDependencies(facts, extra, e.request.root, e.dependencyCommands(run, extra), e.dependencyToolchain(run, extra))
 		if err != nil {
 			logger.Warn("gate test: the farm run gets no dependency of a language besides its tier's", "tier", runLabel(run), "language", extra, "cause", err)
 			continue
@@ -367,25 +380,99 @@ func (e *execution) restoreProjects(run tierRun, projects []string) error {
 	return err
 }
 
-// worktreeToolchain returns this machine's toolchain of the farm language language as it resolves in the worktree.
-// The call reads it once, since its read starts the toolchain's programs.
-func (e *execution) worktreeToolchain(language farmwire.Language) (farmwire.Toolchain, error) {
+// toolchainIn returns this machine's toolchain of the farm language language as it resolves in the directory dir.
+// The call reads it once per directory, since its read starts the toolchain's programs.
+func (e *execution) toolchainIn(language farmwire.Language, dir string) (farmwire.Toolchain, error) {
 	reads := e.farmReads.of(language)
-	reads.toolchainOnce.Do(func() {
-		reads.toolchain, _, reads.toolchainErr = farmcaller.CallerToolchain(e.ctx, gateslot.FarmFacts(e.cfg.Languages), language, e.request.root)
-	})
-	return reads.toolchain, reads.toolchainErr
+	reads.toolchainMu.Lock()
+	defer reads.toolchainMu.Unlock()
+	dir = filepath.Clean(dir)
+	if read, done := reads.toolchains[dir]; done {
+		return read.toolchain, read.err
+	}
+	var read toolchainRead
+	if reads.readToolchain != nil {
+		read.toolchain, read.err = reads.readToolchain(dir)
+	} else {
+		read.toolchain, _, read.err = farmcaller.CallerToolchain(e.ctx, gateslot.FarmFacts(e.cfg.Languages), language, dir)
+	}
+	if reads.toolchains == nil {
+		reads.toolchains = map[string]toolchainRead{}
+	}
+	reads.toolchains[dir] = read
+	return read.toolchain, read.err
 }
 
-// dependencyToolchain returns the reader of the toolchain that picks the dependencies of language for a run of own.
-// It reads the worktree's for own and for a language gate.languages lists.
+// runToolchain returns this machine's toolchain of the language of run's tier, as it resolves where run's commands run.
+// A folder may pin its own, as with a rust-toolchain.toml or a global.json.
+// An error says why run stays on this machine, with the way forward:
+// the toolchain of a command's directory cannot be read, or two commands resolve different ones.
+func (e *execution) runToolchain(run tierRun) (farmwire.Toolchain, error) {
+	language, root := farmLanguage(e.cfg, run.tier), e.request.root
+	commands := e.farmCommands(run)
+	if len(commands) == 0 {
+		commands = []farmcaller.RunCommand{{Dir: root}}
+	}
+	var toolchain farmwire.Toolchain
+	for i, command := range commands {
+		read, err := e.toolchainIn(language, command.Dir)
+		if err != nil {
+			// The cause says to run the build in the command's folder, so its line starts from there.
+			folder, inside := folderInWorktree(root, command.Dir)
+			if !inside {
+				folder = "."
+			}
+			build := languageBuildLine(e.cfg, e.cfg.LanguageOf(run.tier).Name, e.location.AnchorRel, folder)
+			return farmwire.Toolchain{}, errors.New(farmcaller.UnreadToolchainCause(
+				gateslot.FarmFacts(e.cfg.Languages), language, worktreePlace(root, command.Dir), build, err))
+		}
+		if i == 0 {
+			toolchain = read
+		}
+		if read != toolchain {
+			return farmwire.Toolchain{}, fmt.Errorf("the run's commands resolve two %s toolchains, %s in %s and %s in %s, and a farm run has one; "+
+				"way forward: make both resolve the same version, or run the tier and its build in one folder",
+				language, toolchain.Version, worktreePlace(root, commands[0].Dir), read.Version, worktreePlace(root, command.Dir))
+		}
+	}
+	return toolchain, nil
+}
+
+// folderInWorktree returns the slash path of dir relative to the worktree at root.
+// It reports false for a dir outside the worktree.
+func folderInWorktree(root, dir string) (string, bool) {
+	relative, err := filepath.Rel(root, dir)
+	if err != nil || !filepath.IsLocal(relative) {
+		return "", false
+	}
+	return filepath.ToSlash(relative), true
+}
+
+// worktreePlace returns the phrase by which a cause names the directory dir of the worktree at root.
+func worktreePlace(root, dir string) string {
+	folder, inside := folderInWorktree(root, dir)
+	switch {
+	case !inside:
+		return "the directory " + dir
+	case folder == ".":
+		return "the worktree " + root
+	}
+	return "the folder " + folder + " of the worktree " + root
+}
+
+// dependencyToolchain returns the reader of the toolchain that picks the dependencies of language for run.
+// For the language of run's tier it is the one run's commands resolve.
+// For another that gate.languages lists it is the one that resolves at the worktree's root.
 // A language only gate.farm.toolchains names gets no version.
 // So it sends no dependency of a kind that reads the toolchain.
-func (e *execution) dependencyToolchain(own, language farmwire.Language) farmcaller.ToolchainReader {
-	if language != own && !slices.Contains(e.cfg.TierFarmLanguages(), language) {
+func (e *execution) dependencyToolchain(run tierRun, language farmwire.Language) farmcaller.ToolchainReader {
+	if language == farmLanguage(e.cfg, run.tier) {
+		return func() (farmwire.Toolchain, error) { return e.runToolchain(run) }
+	}
+	if !slices.Contains(e.cfg.TierFarmLanguages(), language) {
 		return unversionedToolchain(language)
 	}
-	return func() (farmwire.Toolchain, error) { return e.worktreeToolchain(language) }
+	return func() (farmwire.Toolchain, error) { return e.toolchainIn(language, e.request.root) }
 }
 
 // unversionedToolchain returns the reader of a toolchain of language with no version.
@@ -398,16 +485,58 @@ func unversionedToolchain(language farmwire.Language) farmcaller.ToolchainReader
 func (e *execution) dependencyCause(run tierRun) string {
 	language := farmLanguage(e.cfg, run.tier)
 	commands := e.dependencyCommands(run, language)
-	key, reads := commandsKey(commands), e.farmReads.of(language)
-	reads.dependencyMu.Lock()
-	defer reads.dependencyMu.Unlock()
-	cause, read := reads.dependencyBars[key]
-	if !read {
-		cause = farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(language, language))
-		if reads.dependencyBars == nil {
-			reads.dependencyBars = map[string]string{}
+	reads := e.farmReads.of(language)
+	return reads.causeOnce(&reads.dependencyBars, commandsKey(commands), func() string {
+		return farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(run, language))
+	})
+}
+
+// ignoredLockCause returns why run stays here when git ignores a lock file that picks its dependencies.
+// A farm is sent no ignored file, so its build would run without the lock.
+// It returns "" when each lock file the run reads is sent.
+// The call reads it once for the runs of the same commands in the same directories.
+func (e *execution) ignoredLockCause(run tierRun) string {
+	language := farmLanguage(e.cfg, run.tier)
+	commands := e.dependencyCommands(run, language)
+	reads := e.farmReads.of(language)
+	return reads.causeOnce(&reads.ignoredLockBars, commandsKey(commands), func() string {
+		return e.readIgnoredLockCause(language, commands)
+	})
+}
+
+// causeOnce returns the cause causes holds under key, and reads and keeps it there when it holds none.
+// causes is one of the maps dependencyMu guards.
+func (r *languageReads) causeOnce(causes *map[string]string, key string, read func() string) string {
+	r.dependencyMu.Lock()
+	defer r.dependencyMu.Unlock()
+	cause, held := (*causes)[key]
+	if !held {
+		cause = read()
+		if *causes == nil {
+			*causes = map[string]string{}
 		}
-		reads.dependencyBars[key] = cause
+		(*causes)[key] = cause
 	}
 	return cause
+}
+
+// readIgnoredLockCause returns why a run of commands stays here when git ignores a lock file it reads, "" when none is.
+func (e *execution) readIgnoredLockCause(language farmwire.Language, commands []farmcaller.RunCommand) string {
+	root := e.request.root
+	locks, err := farmcaller.LockFiles(gateslot.FarmFacts(e.cfg.Languages), language, root, commands)
+	if err != nil {
+		return err.Error()
+	}
+	if len(locks) == 0 {
+		return ""
+	}
+	ignored, err := gitrepo.New(root).IgnoredPaths(locks, gitrepo.IgnoreQuery{})
+	if err != nil {
+		return fmt.Sprintf("git does not tell whether it ignores a lock file the run reads (%s): %v", quotedList(locks), err)
+	}
+	if len(ignored) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the run reads a lock file that a farm is not sent, since .gitignore or another exclude file of git's names it: %s; "+
+		"way forward: take it out of .gitignore, and the tier can go to the farm", quotedList(ignored))
 }

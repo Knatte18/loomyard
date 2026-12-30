@@ -30,6 +30,12 @@ import (
 // uvLockName is the lock file uv writes at a project's root.
 const uvLockName = "uv.lock"
 
+// uvManifestName is the project file of a Python project or uv workspace.
+const uvManifestName = "pyproject.toml"
+
+// uvToolLock is the uv.lock uv takes in a directory.
+var uvToolLock = toolLock{name: uvLockName, workspaceOf: uvWorkspaceOf}
+
 // uvLockVersion is the one version of uv.lock's format this package reads.
 const uvLockVersion = 1
 
@@ -68,6 +74,11 @@ func (uvLockDependencies) localCause(root string, commands []RunCommand, toolcha
 			sync, uvLockName)
 	}
 	return ""
+}
+
+// lockFiles returns the uv.lock files that hold for commands.
+func (uvLockDependencies) lockFiles(root string, commands []RunCommand) ([]string, error) {
+	return runLockFiles(root, commands, uvToolLock)
 }
 
 // archive returns the archive of the missing packages.
@@ -226,13 +237,13 @@ type lockedWheel struct {
 
 // readLockedPackages returns the registry packages of the uv.lock files of commands that an install on the farm reaches.
 // Each is named once.
-// The farm is a Linux machine of this machine's architecture, running the CPython of the worktree's toolchain.
+// The farm is a Linux machine of this machine's architecture, running the CPython of toolchain.
 // A toolchain with no version names no package.
 // An error names why the runs of commands stay on this machine.
 func readLockedPackages(root string, commands []RunCommand, toolchain ToolchainReader) ([]lockedPackage, error) {
 	own, err := toolchain()
 	if err != nil {
-		return nil, fmt.Errorf("this machine's toolchain for the worktree is unknown: %v", err)
+		return nil, fmt.Errorf("this machine's toolchain for the run is unknown: %v", err)
 	}
 	if own.Version == "" {
 		return nil, nil
@@ -241,7 +252,11 @@ func readLockedPackages(root string, commands []RunCommand, toolchain ToolchainR
 	if err != nil {
 		return nil, err
 	}
-	return readEachLock(runLockFiles(root, commands, uvLockName), func(file string) ([]lockedPackage, error) {
+	files, err := runLockFiles(root, commands, uvToolLock)
+	if err != nil {
+		return nil, err
+	}
+	return readEachLock(files, func(file string) ([]lockedPackage, error) {
 		lock, err := readUVLock(root, file)
 		if err != nil {
 			return nil, err

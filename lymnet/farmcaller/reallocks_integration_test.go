@@ -130,7 +130,27 @@ func TestTheSourcesOfARealProjectAreSentOrKeepTheRunHere(t *testing.T) {
 		wantCause string
 		// notCause is what the cause must not hold.
 		notCause string
+		// folder is the slash path in the worktree the lock command and the run's one command run in.
+		// Empty runs the lock command at the root and names no command.
+		folder string
 	}{
+		// In the next three the folder keeps a lock from before it joined the workspace.
+		{name: "NPMAMemberWithAnOldLock", language: "typescript", lock: npmLock, folder: "packages/a", files: map[string]string{
+			"tree/package.json":                 `{"name":"app","version":"1.0.0","workspaces":["packages/*"]}`,
+			"tree/packages/a/package.json":      `{"name":"a","version":"1.0.0","dependencies":{"plain":"1.0.0"}}`,
+			"tree/packages/a/package-lock.json": npmLockNaming("lodash"),
+		}, want: []string{"plain@1.0.0"}},
+		{name: "UVAMemberWithAnOldLock", language: "python", lock: uvLock, folder: "packages/a", files: map[string]string{
+			"tree/pyproject.toml":            "[tool.uv.workspace]\nmembers = [\"packages/*\"]\n" + index,
+			"tree/packages/a/pyproject.toml": pythonProject("a", "dependencies = [\"alpha\"]\n"),
+			"tree/packages/a/uv.lock":        uvLockNaming("idna"),
+		}, want: []string{"alpha@1.0"}},
+		{name: "CargoAMemberWithAnOldLock", language: "rust", lock: cargoLock, folder: "crates/a", files: map[string]string{
+			"tree/Cargo.toml":          "[workspace]\nresolver = \"2\"\nmembers = [\"crates/*\"]\n",
+			"tree/crates/a/Cargo.toml": crate("a", ""),
+			"tree/crates/a/src/lib.rs": "",
+			"tree/crates/a/Cargo.lock": lockPackage("serde", "1.0.0", sparseCratesIndex, lockChecksum),
+		}, want: []string{}},
 		{name: "NPMALinkOutside", language: "typescript", lock: npmLock, files: map[string]string{
 			"tree/package.json":   `{"name":"app","version":"1.0.0","dependencies":{"shared":"file:../shared"}}`,
 			"shared/package.json": `{"name":"shared","version":"1.0.0"}`,
@@ -243,7 +263,7 @@ func TestTheSourcesOfARealProjectAreSentOrKeepTheRunHere(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, tt.lock[0], tt.lock[1:]...)
-				cmd.Dir = root
+				cmd.Dir = filepath.Join(root, filepath.FromSlash(tt.folder))
 				cmd.Env = append(os.Environ(),
 					"npm_config_registry="+server.URL, "npm_config_strict_ssl=false", "npm_config_cache="+filepath.Join(work, "npm-cache"),
 					"npm_config_userconfig="+filepath.Join(work, "npmrc"),
@@ -262,7 +282,12 @@ func TestTheSourcesOfARealProjectAreSentOrKeepTheRunHere(t *testing.T) {
 				return farmwire.Toolchain{Language: tt.language, Version: "3.12.7+uv0.13.9"}, nil
 			}
 
-			cause := farmcaller.LocalCause(netkit.ShippedFarmLanguages(), tt.language, root, nil, toolchain)
+			var commands []farmcaller.RunCommand
+			if tt.folder != "" {
+				commands = []farmcaller.RunCommand{{Dir: filepath.Join(root, filepath.FromSlash(tt.folder))}}
+			}
+
+			cause := farmcaller.LocalCause(netkit.ShippedFarmLanguages(), tt.language, root, commands, toolchain)
 
 			if (cause == "") != (tt.wantCause == "") || !strings.Contains(cause, tt.wantCause) ||
 				tt.notCause != "" && strings.Contains(cause, tt.notCause) {
@@ -271,7 +296,7 @@ func TestTheSourcesOfARealProjectAreSentOrKeepTheRunHere(t *testing.T) {
 			if tt.want == nil {
 				return
 			}
-			dependencies, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), tt.language, root, nil, toolchain)
+			dependencies, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), tt.language, root, commands, toolchain)
 			mustDo(t, err)
 			got := []string{}
 			for _, dependency := range dependencies {
