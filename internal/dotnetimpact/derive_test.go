@@ -69,6 +69,25 @@ func TestDeriveCards(t *testing.T) {
 			}}},
 		},
 		{
+			name: "BracesInABaseConstructorArgument_SelectTheirClasses",
+			extra: map[string]string{
+				"cs/Lib.Tests/HostTests.cs": "namespace Lib.Tests;\n" +
+					"class InitializerTests() : HostBase(new Options { Seed = true }) { [Fact] void M() { new Circle(); } }\n" +
+					"class LambdaTests() : HostBase(o => { o.Seed = true; }) { [Fact] void M() { new Circle(); } }\n" +
+					"class TargetTypedTests() : HostBase(new() { Seed = true }) { [Fact] void M() { new Circle(); } }\n",
+			},
+			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
+			want: Scope{Projects: []Project{{
+				Path: "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{
+					"FullyQualifiedName~Lib.Tests.CircleTests",
+					"FullyQualifiedName~Lib.Tests.InitializerTests",
+					"FullyQualifiedName~Lib.Tests.LambdaTests",
+					"FullyQualifiedName~Lib.Tests.TargetTypedTests",
+				},
+			}}},
+		},
+		{
 			name: "RazorComponent_PassesTheTypesItNamesOn",
 			extra: map[string]string{
 				"cs/Lib/Counter.razor":        "@inject Circle Shape\n<p title=\"it's @Shape\">Don't @(new Circle())</p>\n",

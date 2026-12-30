@@ -27,8 +27,8 @@ func typeMembers(source string) []typeMember {
 	read := map[string]int{}
 	for _, tokens := range parseBranches(lex([]byte(source))).readings() {
 		p := &sourceParser{src: source, tokens: tokens}
-		open := slices.IndexFunc(tokens, func(t token) bool { return !t.ident && t.text == "{" })
-		if open < 0 {
+		open := p.typeHeadEnd(0)
+		if !p.isPunct(open, "{") {
 			continue
 		}
 		for i := open + 1; i < len(tokens) && !p.isPunct(i, "}"); {

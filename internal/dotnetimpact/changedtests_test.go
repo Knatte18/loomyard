@@ -145,6 +145,12 @@ func TestChangedTests(t *testing.T) {
 			},
 		},
 		{
+			name: "BracesInABaseConstructorArgument_LeaveTheClassItsTestsAndHelpers",
+			base: map[string]string{"T.cs": "class T() : Base(new Options { Seed = true }) { [Fact] void M() { Check(); } [Fact] void Same() { } void Check() { Run(1); } }"},
+			head: map[string]string{"T.cs": "class T() : Base(new Options { Seed = true }) { [Fact] void M() { Check(); } [Fact] void Same() { } void Check() { Run(2); } }"},
+			want: []ChangedTest{{File: "T.cs", Class: "T", Method: "M"}},
+		},
+		{
 			name: "FixtureThatTakesArguments_ReturnedWithOpen",
 			head: map[string]string{
 				"T.cs": "[TestFixture(1)] class T { [Test] void M() { } } partial class P { [Test] void N() { } } class G<X> { [Test] void O() { } }",

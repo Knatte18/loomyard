@@ -177,7 +177,7 @@ func TestNarrow(t *testing.T) {
 			name: "RequestHandler_SelectsTheTestsThatSendItsRequest",
 			extra: map[string]string{
 				"Lib/GetPrice.cs":              "namespace Lib; public record GetPrice(int Id) : IRequest<int>;",
-				"Lib/GetPriceHandler.cs":       "namespace Lib; class GetPriceHandler(Unused rates) : MediatR.IRequestHandler<GetPrice, int> { }",
+				"Lib/GetPriceHandler.cs":       "namespace Lib; class GetPriceHandler(Unused rates) : Handler(new Options { Seed = true }), MediatR.IRequestHandler<GetPrice, int> { }",
 				"Lib.Tests/PriceTests.cs":      "class PriceTests { [Fact] void M() { sender.Send(new GetPrice(1)); } }",
 				"Lib.Tests/DbFixture.cs":       "class DbFixture { }",
 				"Lib.Tests/RateTests.cs":       "class RateTests : IClassFixture<DbFixture> { [Fact] void M() { new Unused(); } }",

@@ -72,9 +72,14 @@ func (p *sourceParser) collectionName(start, stop int) (name string, spelled, gi
 // The base list starts at start.
 // An interface is told by its name, an `I` before another capital.
 // One that hands a test class its fixture is left out.
+// So is one inside parentheses, such as in an argument to the base constructor.
 func (p *sourceParser) servedTypes(start int) []string {
 	var served []string
 	for i := start; i < len(p.tokens) && !p.isPunct(i, "{") && !p.isPunct(i, ";") && !p.isIdent(i, "where"); i++ {
+		if p.isPunct(i, "(") {
+			i = p.matching(i, "(", ")")
+			continue
+		}
 		if !p.tokens[i].ident || !p.isPunct(i+1, "<") || !namesInterface(p.tokens[i].text) || slices.Contains(fixtureInterfaces, p.tokens[i].text) {
 			continue
 		}

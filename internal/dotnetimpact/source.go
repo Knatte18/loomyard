@@ -773,23 +773,43 @@ func (p *sourceParser) typeDecl() {
 	if slices.Contains(categoryAttributeBases, strings.TrimSuffix(decl.Base, "Attribute")) || p.pending["TraitDiscoverer"] {
 		p.file.CustomCategories = true
 	}
-	for next < len(p.tokens) && !p.isPunct(next, "{") && !p.isPunct(next, ";") {
-		if p.tokens[next].ident && slices.Contains(traitAttributeAncestors, p.tokens[next].text) {
+	headEnd := p.typeHeadEnd(next)
+	for _, t := range p.tokens[next:headEnd] {
+		if t.ident && slices.Contains(traitAttributeAncestors, t.text) {
 			p.file.CustomCategories = true
 		}
-		next++
 	}
-	last := min(next, len(p.tokens)-1)
-	if p.isPunct(next, "{") {
-		last = p.matching(next, "{", "}")
+	last := min(headEnd, len(p.tokens)-1)
+	if p.isPunct(headEnd, "{") {
+		last = p.matching(headEnd, "{", "}")
 	}
 	decl.Source = p.src[p.tokens[p.i].pos : p.tokens[last].pos+len(p.tokens[last].text)]
 	p.file.Types = append(p.file.Types, decl)
 	p.endMember()
-	if p.isPunct(next, "{") {
+	if p.isPunct(headEnd, "{") {
 		p.frames = append(p.frames, frame{kind: frameType, name: name, decl: len(p.file.Types) - 1})
 	}
-	p.i = next + 1
+	p.i = headEnd + 1
+}
+
+// typeHeadEnd returns the index of the `{` or `;` that ends the head of a type declaration, for a start inside that head.
+// One inside parentheses, such as in an argument to the base constructor, ends no head.
+// It returns the index of the last token when parentheses never close and that token is no `)`.
+// It returns the number of tokens when the head otherwise never ends.
+func (p *sourceParser) typeHeadEnd(start int) int {
+	for i := start; i < len(p.tokens); i++ {
+		switch {
+		case p.isPunct(i, "("):
+			end := p.matching(i, "(", ")")
+			if !p.isPunct(end, ")") {
+				return end
+			}
+			i = end
+		case p.isPunct(i, "{"), p.isPunct(i, ";"):
+			return i
+		}
+	}
+	return len(p.tokens)
 }
 
 // delegateDecl reads the delegate declaration whose keyword is at the cursor, up to its constraints or its `;`.
