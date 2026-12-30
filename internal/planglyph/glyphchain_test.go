@@ -157,6 +157,14 @@ func TestGlyphChain_CSharp(t *testing.T) {
 	const namespace = "Glyphchain.Sharp"
 	mismatch := []findingKey{{"plan-language-mismatch", "", SeverityBlocking}}
 	notARenameKeys := []findingKey{{"rename-not-a-rename", "1-card1", SeverityBlocking}}
+	// Each branch of the second #if opens a brace that one brace closes, so the file parses only without its directives.
+	splitStatement := map[string]string{"shop/Till.cs": "namespace Shop;\n\npublic class Till\n{\n" +
+		"#if NET8_0\n    public void Twin() { }\n#else\n    public void Twin() { }\n#endif\n" +
+		"    public void Count(int x)\n    {\n        if (x == 1) { }\n#if NET8_0\n        else if (x == 2) { }\n#endif\n        else { }\n" +
+		"#if NET8_0\n        if (x == 3)\n        {\n#else\n        {\n#endif\n        }\n    }\n\n    public void After() { }\n}\n"}
+	formerlySpelled := map[string]string{"shop/Box.cs": "namespace Shop;\n\npublic class Box\n{\n    public void Take(Single<int> value) { }\n" +
+		"    static Box IAdd<Box>.operator +(Box a, Box b) => a;\n    public void operator -=(int x) { }\n" +
+		"    void IAdd<Box>.operator +=(Box other) { }\n}\n"}
 	tests := []struct {
 		name string
 		// language is the plan's language, csharp when empty.
@@ -295,11 +303,9 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			canonical: "plan:" + namespace + "#Renderer.IProvider<int>.Count",
 		},
 		{
-			name:         "a Create head spelling its qualifier with a space is refused with the canonical qualifier",
-			cards:        []string{createCard(&createLeg{draft: "plan:" + namespace + "#Renderer.IPair<string,int>.First", head: "int IPair<string, int>.First { get; }"})},
-			planFindings: []findingKey{{"handle-name-failed", "1-card1", SeverityBlocking}},
-			dispatch:     []findingKey{{"handle-name-failed", "1-card1", SeverityBlocking}},
-			details:      []string{"invalid_container", "`IPair<string,int>.`"},
+			name:      "a Create head spelling its qualifier with a space binds the canonical qualifier",
+			cards:     []string{createCard(&createLeg{draft: "plan:" + namespace + "#Renderer.IPair<string,int>.First", head: "int IPair<string, int>.First { get; }"})},
+			canonical: "plan:" + namespace + "#Renderer.IPair<string,int>.First",
 		},
 		{
 			name:      "a two-component explicit-interface qualifier leaves the owner Renderer",
@@ -360,7 +366,7 @@ func TestGlyphChain_CSharp(t *testing.T) {
 		{
 			name:         "a member declared twice in one #if branch is glyph-ambiguous",
 			cards:        []string{editCard("Shop#Vm.Now()")},
-			files:        map[string]string{"shop/Vm.cs": "namespace Shop;\n\npublic class Vm\n{\n#if NET8_0_OR_GREATER\n    public int Now() => 1;\n    public int Now() => 2;\n#endif\n}\n"},
+			files:        map[string]string{"shop/Vm.cs": "namespace Shop;\n\npublic class Vm\n{\n#if NET8_0_OR_GREATER\n    public int Now() => 1;\n/*\n#else\n*/\n    public int Now() => 2;\n#endif\n}\n"},
 			planFindings: []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
 			dispatch:     []findingKey{{"glyph-ambiguous", "1-card1", SeverityBlocking}},
 		},
@@ -478,6 +484,43 @@ func TestGlyphChain_CSharp(t *testing.T) {
 			dispatch:     []findingKey{{"create-already-exists", "1-card1", SeverityBlocking}},
 			details:      []string{"one/Options.cs", "name the file it goes into by its path"},
 		},
+		{
+			name:  "an Edit of members beside an #if that splits a statement is clean",
+			cards: []string{editCard("Shop#Till.After()", "Shop#Till.Twin()")},
+			files: splitStatement,
+		},
+		{
+			name:         "an Edit of a missing member beside an #if that splits a statement is glyph-not-found",
+			cards:        []string{editCard("Shop#Till.Before()")},
+			files:        splitStatement,
+			planFindings: []findingKey{{"glyph-not-found", "1-card1", SeverityBlocking}},
+			dispatch:     []findingKey{{"glyph-not-found", "1-card1", SeverityBlocking}},
+			details:      []string{"check for a misspelled member", "Till.After()"},
+		},
+		{
+			name: "an explicit-interface operator keeps its interface once",
+			cards: []string{createCard(&createLeg{
+				draft: "plan:" + namespace + "#Renderer.IAdd<Renderer>.operator +(Renderer,Renderer)",
+				head:  "static Renderer IAdd<Renderer>.operator +(Renderer a, Renderer b)",
+			})},
+			canonical: "plan:" + namespace + "#Renderer.IAdd<Renderer>.operator +(Renderer,Renderer)",
+		},
+		{
+			name:         "a glyph in a former spelling names the current one",
+			cards:        []string{editCard("Shop#Box.Take(float<int>)")},
+			files:        formerlySpelled,
+			planFindings: []findingKey{{"glyph-respelled", "1-card1", SeverityBlocking}},
+			dispatch:     []findingKey{{"glyph-respelled", "1-card1", SeverityBlocking}},
+			details:      []string{"write Shop#Box.Take(Single<int>) in place of it"},
+		},
+		{
+			name:         "a later Delete of operators in their former spelling is not taken for one already done",
+			cards:        []string{editCard(namespace + "#Renderer.Title"), deleteCard("Shop#Box.operator +(Box,Box)", "Shop#Box.operator -(int)", "Shop#Box.operator +(Box)")},
+			files:        formerlySpelled,
+			completed:    1,
+			planFindings: []findingKey{{"glyph-respelled", "2-card2", SeverityBlocking}, {"glyph-respelled", "2-card2", SeverityBlocking}, {"glyph-respelled", "2-card2", SeverityBlocking}},
+			dispatch:     []findingKey{{"glyph-respelled", "2-card2", SeverityBlocking}, {"glyph-respelled", "2-card2", SeverityBlocking}, {"glyph-respelled", "2-card2", SeverityBlocking}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -500,8 +543,8 @@ func TestGlyphChain_CSharp(t *testing.T) {
 				if err != nil {
 					t.Fatalf("ValidateDispatch(...) returned error: %v", err)
 				}
-				if got := sortedKeys(findings); len(got) != 0 {
-					t.Errorf("ValidateDispatch with %d completed findings = %+v; want none", tt.completed, got)
+				if got := sortedKeys(findings); !slices.Equal(got, tt.dispatch) {
+					t.Errorf("ValidateDispatch with %d completed findings = %+v; want %+v", tt.completed, got, tt.dispatch)
 				}
 			} else {
 				assertDispatch(t, plan, root, tt.dispatch)
@@ -793,13 +836,21 @@ func TestGlyphChain_ResignScenarios(t *testing.T) {
 			cards:    []string{resignCard(resignLeg{namespace + "#Renderer.IProvider<int>.Value", "int IProvider<int>.Value { get; }"})},
 		},
 		{
-			name:     "a C# qualifier spelled with a space is a mismatch quoting the canonical qualifier",
+			name:     "a C# qualifier spelled with a space names the member of the canonical qualifier",
 			language: "csharp",
 			cards:    []string{resignCard(resignLeg{namespace + "#Renderer.IPair<string,int>.First", "int IPair<string, int>.First { get; }"})},
 			files:    pairFiles,
-			planGate: mismatch,
-			dispatch: mismatch,
-			detail:   []string{"invalid_container", "`IPair<string,int>.`"},
+		},
+		{
+			// The parser loses the second Draw behind the null-conditional assignment.
+			name:     "a C# head minting an overload that a file read in part may declare says so",
+			language: "csharp",
+			cards:    []string{resignCard(resignLeg{"Shop#Pen.Draw(int)", "public void Draw(string text)"})},
+			files: map[string]string{"shop/Pen.cs": "namespace Shop;\n\npublic class Pen\n{\n    public string T = \"\";\n    public void Draw(int count) { }\n" +
+				"    public void Set(Pen p) { p?.T = \"a\"; }\n    public void Draw(string text) { }\n}\n"},
+			planGate: []findingKey{{"resign-unverified", "1-card1", SeverityInformational}},
+			dispatch: []findingKey{{"resign-unverified", "1-card1", SeverityInformational}},
+			detail:   []string{"shop/Pen.cs"},
 		},
 	}
 	for _, tc := range tests {

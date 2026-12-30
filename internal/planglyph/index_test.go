@@ -209,10 +209,16 @@ func TestResolveGlyphs(t *testing.T) {
 		"p/f_windows.go": "package p\n\nfunc F() {}\n",
 		"p/g1.go":        "package p\n\nfunc G() {}\n",
 		"p/g2.go":        "package p\n\nfunc G() {}\n",
+		// The parser loses After behind the broken line.
+		"half/a.go": "package half\n\nfunc Half( {\n\nfunc After() {}\n",
+		// Not valid UTF-8, so quarry cannot tell its namespace.
+		// Its Missing must not answer for the member of the Go package p.
+		// The directory with the namespace's name holds no Go source.
+		"Acme.Solo/latin.cs": "namespace Acme.Solo;\n\n// \xe9 Missing\npublic class Lost { }\n",
 	})
 	idx := index{matcher: noFabricReference{}, loader: defaultTypesLoader}
 
-	glyphs := []string{"p#T", "p#F", "p#G", "p#Missing", "nosuch#X", "p#bad#x"}
+	glyphs := []string{"p#T", "p#F", "p#G", "p#Missing", "nosuch#X", "p#bad#x", "half#After", "half#Missing", "Acme.Solo#Lost"}
 	answers, err := idx.ResolveGlyphs(root, glyphs)
 	if err != nil {
 		t.Fatalf("ResolveGlyphs() error = %v; want nil", err)
@@ -232,6 +238,9 @@ func TestResolveGlyphs(t *testing.T) {
 		{verdict: planindex.GlyphMissing},
 		{verdict: planindex.GlyphMissing},
 		{verdict: planindex.GlyphMissing},
+		{verdict: planindex.GlyphFound, files: []string{"half/a.go"}},
+		{verdict: planindex.GlyphMissing},
+		{verdict: planindex.GlyphFound, files: []string{"Acme.Solo/latin.cs"}},
 	}
 	for i, want := range tests {
 		got := answers[i]

@@ -92,7 +92,7 @@ what is left of those was found and not filed.
 - [csharp-gate-2](bug-hunt-languages-2026-12/csharp-gate-2.md) — a second hunt over the same ground as `csharp-gate`, in layouts, frameworks and farm runs the first did not try, with eighteen faults filed as bug notes, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [csharp-code](bug-hunt-languages-2026-12/csharp-code.md) — faults in how lym looks up C# names, checks plans, moves code, picks and judges tests and is set up for C#, with the seventeen filed as bug notes, four in quarry, what was tried without a fault and what was not tried.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the operators that shared a glyph are fixed by quarry v0.8.2, and the other three faults in quarry stand.
 - [csharp-code-2](bug-hunt-languages-2026-12/csharp-code-2.md) — a second hunt over the ground of `csharp-code`, after its faults were fixed, with thirteen more filed as bug notes, one in quarry, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [bug-hunt-languages-2026-12/rust](bug-hunt-languages-2026-12/rust.md) — faults in how lym handles Rust projects, from the preset to the landing gates, each shown by a test and filed as a bug note, with those left unfiled, the faults in quarry, what was tried without a fault and what was not tried.
@@ -234,8 +234,6 @@ Seven studies of code that can go with the same behaviour left; the 31 cuts plan
 
 ## quarry — code search
 
-- [quarry-glyph-evaluation](quarry/quarry-glyph-evaluation.md) — whether quarry's glyphs are right in Go, C#, Python, TypeScript and Rust, what the plan checks catch, how agents use quarry, what it costs, and the faults found.
-  Outcome: open; faults 1, 2, 4, 5 and 7 are fixed in quarry's own repository but in no release, so the pinned v0.8.1 still has them.
 - [tsa-quarry-2026-10-24](quarry/tsa-quarry-2026-10-24/report.md) — ideas from tree-sitter-analyzer for quarry.
   Outcome: declined; the plan check already finds missed callers, and a list of changed symbols in review prompts, tested by `changed-symbols-review-check`, is declined too.
 

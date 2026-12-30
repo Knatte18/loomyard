@@ -1,7 +1,7 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
 // naming owners, renaming, re-signing, carried Rename handles, rejected Create handle bodies and interface methods.
 // It holds unit containment, unread declarations, owner matching, comments and the check of a moved declaration too,
-// and the rules for ambiguous candidates, multipart answers and the owners of members.
+// and the rules for ambiguous candidates, multipart answers, the owners of members and former spellings.
 
 package planglyph
 
@@ -36,11 +36,7 @@ type alphabetCode struct {
 	// resignAccepted reports whether res, quarry's name for a re-sign head, names the member target re-signs.
 	resignAccepted func(target glyph.Glyph, res quarry.NameResult) bool
 	// resignWay is the way forward for a re-sign head on target that res shows is not accepted.
-	resignWay func(target glyph.Glyph, head string, res quarry.NameResult) string
-	// nameFailureWay is the way forward a handle-name-failed finding on handle adds, for a head res failed to name.
-	// lang is the alphabet head was named under.
-	// Empty adds none.
-	nameFailureWay func(lang glyph.Language, handle, head string, res quarry.NameResult) string
+	resignWay func(target glyph.Glyph, res quarry.NameResult) string
 	// namesRejectedBodies reports whether a Create handle body the alphabet rejects is still sent for naming,
 	// which then answers the draft.
 	namesRejectedBodies bool
@@ -56,6 +52,9 @@ type alphabetCode struct {
 	mayDeclareUnread func(unit, file string, hasSymbols bool, source func() ([]byte, error)) (bool, error)
 	// sameOwner reports whether wanted, the owner chain of a member that was not found, may stand for the chain declared.
 	sameOwner func(wanted, declared []string) bool
+	// formerSpellings returns the other spellings a plan may hold for a declared member, from before its glyph changed.
+	// It is nil when no glyph of the alphabet changed.
+	formerSpellings func(declared glyph.Glyph) []string
 	// classifyCandidates describes what each candidate of an ambiguous answer is declared under.
 	// It also reports whether the candidates are one member.
 	// It reads the candidates' files under worktreeRoot.
@@ -83,7 +82,6 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		interfaceMethod:     goInterfaceMethod,
 		resignAccepted:      resignNamesTarget,
 		resignWay:           goResignWay,
-		nameFailureWay:      noNameFailureWay,
 		namesRejectedBodies: true,
 		selfGlyphHolds:      noUnitHold,
 		mayDeclareUnread:    noUnreadDeclaration,
@@ -100,11 +98,11 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     csharpResignAccepted,
 		resignWay:          csharpResignWay,
-		nameFailureWay:     csharpNameFailureWay,
 		rejectedBodyWay:    "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
 		selfGlyphHolds:     noUnitHold,
 		mayDeclareUnread:   csharpMayDeclareUnread,
 		sameOwner:          csharpSameOwner,
+		formerSpellings:    csharpFormerSpellings,
 		classifyCandidates: csharpBranches.classify,
 		renamesParts:       true,
 		checkMove:          noMoveCheck,
@@ -118,7 +116,6 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          pythonResignWay,
-		nameFailureWay:     noNameFailureWay,
 		rejectedBodyWay:    "spell the handle plan:<module>#<owner.member> in the Python alphabet, with no parameter list",
 		selfGlyphHolds:     pythonModuleHolds,
 		mayDeclareUnread:   pythonMayDeclareUnread,
@@ -136,7 +133,6 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          typeScriptResignWay,
-		nameFailureWay:     noNameFailureWay,
 		rejectedBodyWay:    "spell the handle plan:<file path>#<owner.member> in the TypeScript alphabet, with no parameter list",
 		selfGlyphHolds:     noUnitHold,
 		mayDeclareUnread:   noUnreadDeclaration,
@@ -155,7 +151,6 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		interfaceMethod:    noInterfaceMethod,
 		resignAccepted:     resignNamesTarget,
 		resignWay:          rustResignWay,
-		nameFailureWay:     noNameFailureWay,
 		rejectedBodyWay:    "spell the handle plan:<file path>#<owner.member> in the Rust alphabet, with no parameter list",
 		selfGlyphHolds:     noUnitHold,
 		mayDeclareUnread:   noUnreadDeclaration,
@@ -212,22 +207,22 @@ func resignNamesTarget(target glyph.Glyph, res quarry.NameResult) bool {
 }
 
 // goResignWay is the way forward for a Go re-sign head that does not name its member.
-func goResignWay(glyph.Glyph, string, quarry.NameResult) string {
+func goResignWay(glyph.Glyph, quarry.NameResult) string {
 	return "write the member's new declaration head, receiver included for a method"
 }
 
 // pythonResignWay is the way forward for a Python re-sign head that does not name its member.
-func pythonResignWay(glyph.Glyph, string, quarry.NameResult) string {
+func pythonResignWay(glyph.Glyph, quarry.NameResult) string {
 	return "write the member's new def or class line, without its class, which the member's glyph supplies"
 }
 
 // typeScriptResignWay is the way forward for a TypeScript re-sign head that does not name its member.
-func typeScriptResignWay(glyph.Glyph, string, quarry.NameResult) string {
+func typeScriptResignWay(glyph.Glyph, quarry.NameResult) string {
 	return "write the member's new declaration head, without its class, which the member's glyph supplies"
 }
 
 // rustResignWay is the way forward for a Rust re-sign head that does not name its member.
-func rustResignWay(glyph.Glyph, string, quarry.NameResult) string {
+func rustResignWay(glyph.Glyph, quarry.NameResult) string {
 	return "write the member's new declaration head, without its impl or trait block, which the member's glyph supplies"
 }
 
@@ -301,9 +296,4 @@ func csharpSameOwner(wanted, declared []string) bool {
 		bareB, _, _ := strings.Cut(b, "<")
 		return bareA == bareB
 	})
-}
-
-// noNameFailureWay adds nothing to a handle-name-failed finding: quarry's own error names the way.
-func noNameFailureWay(glyph.Language, string, string, quarry.NameResult) string {
-	return ""
 }

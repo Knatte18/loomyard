@@ -4,14 +4,12 @@ package planglyph
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -22,6 +20,9 @@ import (
 
 // maxListedIncompleteFiles caps how many files one finding detail names.
 const maxListedIncompleteFiles = 3
+
+// makeReadableWay is the way forward for a file that could not be read whole.
+const makeReadableWay = "save it as UTF-8, or rewrite the code quarry cannot parse"
 
 // unitKey identifies one unit of one glyph alphabet.
 type unitKey struct {
@@ -35,7 +36,8 @@ type incompleteFinder struct {
 	repo         *quarry.Repo
 	worktreeRoot string
 	plan         *planparser.Plan
-	units        map[unitKey][]string
+	// named holds the files of each unit that is no path.
+	named map[unitKey][]string
 	// tree lists the whole worktree, for a unit that is no path.
 	tree *treeListing
 }
@@ -46,56 +48,68 @@ func newIncompleteFinder(repo *quarry.Repo, worktreeRoot string, plan *planparse
 		repo:         repo,
 		worktreeRoot: worktreeRoot,
 		plan:         plan,
-		units:        make(map[unitKey][]string),
+		named:        make(map[unitKey][]string),
 		tree:         &treeListing{repo: repo},
 	}
 }
 
-// filesFor returns the incomplete files that may declare the member target names, worktree-relative and sorted.
+// filesFor returns the incomplete files that may declare the member r did not find, worktree-relative and sorted.
 // An incomplete file is one quarry could not read whole.
+// r is a not_found answer.
 // It returns none for a self glyph and for a target that no language of the plan reads.
 // A failed query or file read is wrapped in ErrQuarryUnavailable.
-func (f *incompleteFinder) filesFor(target string) ([]string, error) {
-	readings, err := planparser.RefReadings(f.plan, target)
+func (f *incompleteFinder) filesFor(r quarry.ResolveResult) ([]string, error) {
+	readings, err := planparser.RefReadings(f.plan, r.Target)
 	if err != nil {
 		return nil, nil
 	}
-	var files []string
+	files := slices.Clone(r.Incomplete)
+	var alphabets []string
 	for _, g := range readings {
 		if g.IsSelf() {
 			continue
 		}
-		key := unitKey{lang: g.Lang, unit: g.Unit}
-		found, known := f.units[key]
-		if !known {
-			if found, err = f.unitFiles(g); err != nil {
+		alphabets = append(alphabets, string(g.Lang))
+		if _, isPath := g.UnitPath(); !isPath {
+			named, err := f.namedUnitFiles(g)
+			if err != nil {
 				return nil, err
 			}
-			f.units[key] = found
+			files = append(files, named...)
 		}
-		files = append(files, found...)
 	}
+	files = slices.DeleteFunc(files, func(file string) bool {
+		row, ok := f.plan.Languages().RowOfSourceExtension(path.Ext(file))
+		return !ok || !slices.Contains(alphabets, row.Plan.GlyphAlphabet)
+	})
 	slices.Sort(files)
 	return slices.Compact(files), nil
 }
 
-// filesNaming returns those incomplete files behind the member target names whose text may still declare it.
-// When the member or an owner has a non-ASCII name, a file that is not plain UTF-8 text counts without that test.
-// The bytes of such a file need not spell the name as the glyph does.
+// filesNaming returns those incomplete files behind the member r did not find whose text may still declare it.
 // They are worktree-relative and sorted.
+// r is a not_found answer.
 // A failed query or file read is wrapped in ErrQuarryUnavailable.
-func (f *incompleteFinder) filesNaming(target string) ([]string, error) {
-	files, err := f.filesFor(target)
+func (f *incompleteFinder) filesNaming(r quarry.ResolveResult) ([]string, error) {
+	files, err := f.filesFor(r)
 	if err != nil || len(files) == 0 {
 		return nil, err
 	}
-	readings, err := planparser.RefReadings(f.plan, target)
+	readings, err := planparser.RefReadings(f.plan, r.Target)
 	if err != nil {
 		return nil, err
 	}
+	return filesHolding(f.worktreeRoot, files, readings)
+}
+
+// filesHolding returns those of files whose text may declare a member that readings name, in the order of files.
+// When the member or an owner has a non-ASCII name, a file that is not plain UTF-8 text counts without that test.
+// The bytes of such a file need not spell the name as the glyph does.
+// files are relative to worktreeRoot, and a failed read is wrapped in ErrQuarryUnavailable.
+func filesHolding(worktreeRoot string, files []string, readings []glyph.Glyph) ([]string, error) {
 	var naming []string
 	for _, file := range files {
-		source, err := os.ReadFile(filepath.Join(f.worktreeRoot, filepath.FromSlash(file)))
+		source, err := os.ReadFile(filepath.Join(worktreeRoot, filepath.FromSlash(file)))
 		if err != nil {
 			return nil, fmt.Errorf("%w: read %s: %v", ErrQuarryUnavailable, file, err)
 		}
@@ -230,57 +244,18 @@ func writtenName(component string) string {
 	return component
 }
 
-// unitFiles returns the incomplete files of g's language that may hold declarations of g's unit.
-func (f *incompleteFinder) unitFiles(g glyph.Glyph) ([]string, error) {
-	var files []string
-	var err error
-	if unitPath, isPath := g.UnitPath(); isPath {
-		files, err = f.pathFiles(g.Lang, unitPath)
-	} else {
-		files, err = f.namedUnitFiles(g)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(files, func(file string) bool {
-		row, ok := f.plan.Languages().RowOfSourceExtension(path.Ext(file))
-		return !ok || row.Plan.GlyphAlphabet != string(g.Lang)
-	}), nil
-}
-
-// pathFiles returns the incomplete files directly in the directory unitPath, or unitPath itself when it is such a file.
-// A Go external test unit's files may also sit in its package's directory, so the test files there count too.
-// A path that does not exist has none.
-func (f *incompleteFinder) pathFiles(lang glyph.Language, unitPath string) ([]string, error) {
-	var files []string
-	for _, listed := range unitListingPaths(lang, unitPath) {
-		answer, err := f.repo.TOC(listed, quarry.TOCOptions{})
-		// A path that runs through a file does not exist either.
-		if errors.Is(err, quarry.ErrTargetNotFound) || errors.Is(err, syscall.ENOTDIR) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%w: list %s: %v", ErrQuarryUnavailable, listed, err)
-		}
-		for _, entry := range answer.Files {
-			// Go reads an external test package from _test.go files alone.
-			if listed != unitPath && !strings.HasSuffix(entry.Name, "_test.go") {
-				continue
-			}
-			if entry.Lossy || entry.Error != "" {
-				files = append(files, path.Join(answer.Dir, entry.Name))
-			}
-		}
-	}
-	return files, nil
-}
-
 // namedUnitFiles returns the incomplete files that may hold declarations of g's unit, a namespace or module.
+// Only a source file of g's own glyph alphabet counts.
 // Those are the files that declare a symbol of the unit.
 // For a C# namespace, a file that yields no symbol is one too.
 // A file whose namespace declarations name the last dotted segment of a namespace other than global is one as well.
 // For a Python module, a file that yields no symbol is one only when its path spells the module.
+// They count also when no file is known to declare the unit.
 func (f *incompleteFinder) namedUnitFiles(g glyph.Glyph) ([]string, error) {
+	key := unitKey{lang: g.Lang, unit: g.Unit}
+	if files, known := f.named[key]; known {
+		return files, nil
+	}
 	tree, err := f.tree.glyphs()
 	if err != nil {
 		return nil, err
@@ -291,6 +266,10 @@ func (f *incompleteFinder) namedUnitFiles(g glyph.Glyph) ([]string, error) {
 	}
 	var files []string
 	for _, file := range tree.Incomplete {
+		row, ok := f.plan.Languages().RowOfSourceExtension(path.Ext(file))
+		if !ok || row.Plan.GlyphAlphabet != string(g.Lang) {
+			continue
+		}
 		holds, hasSymbols := inUnit[file]
 		if !holds {
 			var err error
@@ -305,7 +284,19 @@ func (f *incompleteFinder) namedUnitFiles(g glyph.Glyph) ([]string, error) {
 			files = append(files, file)
 		}
 	}
+	f.named[key] = files
 	return files, nil
+}
+
+// unseenDeclarationNote returns the clause a finding adds when a declaration that was not found may stand in files.
+// Quarry could not read any of files whole.
+// The clause is empty when files is.
+func unseenDeclarationNote(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; quarry could not read %s whole, so the declaration may stand there unseen — if it does, make the file readable: %s",
+		incompleteFileList(files), makeReadableWay)
 }
 
 // incompleteFileList renders files for a finding detail, naming a capped number of them and counting the rest.

@@ -113,7 +113,7 @@ func resignHeadMismatch(card string, target glyph.Glyph, head string, res quarry
 	if res.Error != "" {
 		answer = fmt.Sprintf("failed: %s (%s)", res.Error, res.Reason)
 	}
-	way := codeOf(target.Lang).resignWay(target, head, res)
+	way := codeOf(target.Lang).resignWay(target, res)
 	return Finding{
 		Check:    "resign-head-mismatch",
 		Card:     card,
@@ -124,13 +124,9 @@ func resignHeadMismatch(card string, target glyph.Glyph, head string, res quarry
 }
 
 // csharpResignWay returns the way forward for a C# re-sign head that res shows is not accepted.
-func csharpResignWay(target glyph.Glyph, head string, res quarry.NameResult) string {
+func csharpResignWay(target glyph.Glyph, res quarry.NameResult) string {
 	if res.Error != "" {
-		way := "correct the head to one quarry names under the owner chain"
-		if res.Reason == quarry.NameReasonInvalidContainer {
-			way += canonicalQualifierWayOf(target, head)
-		}
-		return way
+		return "correct the head to one quarry names under the owner chain"
 	}
 	if minted, err := planparser.ParseRefIn(target.Lang, res.ID); err == nil {
 		if sameMemberIgnoringParams(target, minted) {
@@ -264,6 +260,37 @@ func resignCollisionFindings(plan *planparser.Plan, names []resignName, answers 
 	return findings
 }
 
+// unverifiedResignFindings returns an informational resign-unverified finding for each accepted arrow
+// whose new id was not found while a file that could not be read whole holds the member's name.
+// An overload of that id may be declared there.
+// answers holds the resolve answers by target, and finder finds such files.
+func unverifiedResignFindings(names []resignName, answers map[string]quarry.ResolveResult, finder *incompleteFinder) ([]Finding, error) {
+	var findings []Finding
+	for _, arrow := range names {
+		answer := answers[arrow.id]
+		if arrow.id == arrow.target.String() || answer.Status != quarry.StatusNotFound {
+			continue
+		}
+		files, err := finder.filesNaming(answer)
+		if err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			continue
+		}
+		findings = append(findings, Finding{
+			Check: "resign-unverified",
+			Card:  arrow.card,
+			Detail: fmt.Sprintf("re-sign head %q mints %q, which was not found, but quarry could not read %s whole, and the text there holds the name — "+
+				"check there that no overload has that signature, and change the head to a free one if it does",
+				arrow.head, arrow.id, incompleteFileList(files)),
+			Severity: SeverityInformational,
+			Ref:      arrow.target.String(),
+		})
+	}
+	return findings, nil
+}
+
 // cardRetires reports whether card c deletes id, renames it away as a Rename old side, or re-signs it away to another id.
 func cardRetires(c planparser.Card, names []resignName, id string) bool {
 	for _, group := range c.TargetGroups {
@@ -332,8 +359,8 @@ func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot 
 				Check: "resign-not-done",
 				Card:  n.card,
 				Detail: fmt.Sprintf(
-					"re-sign arrow %q -> %q mints %q, which answered %q in the tree; make the edit match the arrow's head, or correct the head on card %s to the signature the card wrote and re-step the row",
-					n.target.String(), n.head, n.id, string(answer.Status), number),
+					"re-sign arrow %q -> %q mints %q, which answered %q in the tree; make the edit match the arrow's head, or correct the head on card %s to the signature the card wrote and re-step the row%s",
+					n.target.String(), n.head, n.id, string(answer.Status), number, unseenDeclarationNote(answer.Incomplete)),
 				Severity: SeverityBlocking,
 				Ref:      n.target.String(),
 			})

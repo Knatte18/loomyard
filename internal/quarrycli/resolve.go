@@ -3,6 +3,9 @@
 package quarrycli
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/quarry/quarry"
@@ -11,6 +14,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 )
+
+// unreadFilesNote returns the clause a not_found error adds when files could not be read whole and may declare the name.
+// It is empty when files is.
+func unreadFilesNote(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (quarry could not read %s whole, so it may be declared there)", strings.Join(files, ", "))
+}
 
 // newResolveCmd returns the "resolve" subcommand, reading the resolved repository root through root at call time.
 func newResolveCmd(root func() string) *cobra.Command {
@@ -25,6 +37,8 @@ rendering, unchanged.
 A glyph that is not found, ambiguous, or rejected by the grammar gets its own answer
 (carrying "status", or "error" and "reason" for a grammar rejection) and makes the exit non-zero,
 but every answer is still printed.
+A "not_found" answer with "incomplete" is no proof that the name is free:
+it lists files that could not be read whole and may declare it.
 The {"ok":false,...} envelope appears only when quarry could not answer at all,
 or a glyph holds an absolute path outside the worktree.
 

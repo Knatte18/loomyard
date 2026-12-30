@@ -333,7 +333,7 @@ func moveSourceOf(repoRoot, source string) (string, linemove.Span, *quarry.Symbo
 		return "", linemove.Span{}, nil, fmt.Errorf("%s is neither path:start-end nor a glyph: %s", source, result.Error)
 	}
 	if result.Status != quarry.StatusFound {
-		return "", linemove.Span{}, nil, fmt.Errorf("%s: %s; a move takes a glyph naming exactly one declaration, or path:start-end", source, result.Status)
+		return "", linemove.Span{}, nil, fmt.Errorf("%s: %s%s; a move takes a glyph naming exactly one declaration, or path:start-end", source, result.Status, unreadFilesNote(result.Incomplete))
 	}
 	// A found self glyph carries a listing and no symbol.
 	if len(result.Symbols) != 1 {

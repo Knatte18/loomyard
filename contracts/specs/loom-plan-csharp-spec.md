@@ -33,9 +33,6 @@ A member declared through an explicit interface writes the interface as a qualif
 The qualifier is the trailing owner components.
 The handle `plan:Glyphchain.Sharp#Renderer.IPair<string,int>.First` takes this head:
 `int IPair<string,int>.First { get; }`.
-A head spells the qualifier's type arguments canonically:
-no space after a comma, and the keyword for a built-in type.
-`IPair<string, int>.` is refused with the canonical spelling named.
 A body the C# alphabet rejects is `handle-name-failed`.
 
 A `Rename` pair's `New` side is a handle.
@@ -63,7 +60,6 @@ A later card naming the member by its old glyph therefore runs in a later batch.
 - `resign-head-mismatch` accepts an arrow when `quarry.Name` answers the glyph's own namespace, owner chain and name.
   The parameter list is free to change.
   Way forward: correct the head to one `Name` accepts under the owner chain.
-  Use the canonical explicit-interface qualifier when that is what it refused.
   Keep the parameter list, or change the member's kind through a `Delete` and a `Create`.
   Use a `Rename` pair for a name change.
   Change type parameters through a `Delete` and a `Create`, or an `Edit` of the file by its path.
@@ -79,6 +75,9 @@ A later card naming the member by its old glyph therefore runs in a later batch.
   The finding is attributed to the later card, naming the earlier.
   It is lifted when a card between them deletes, renames or re-signs the colliding member away.
   Way forward: change the head to a free signature, or remove or re-sign the other declaration on an earlier card.
+- `resign-unverified` *(planglyph)* — informational: the id a head mints was not found, but may be taken.
+  It comes on the condition `loom-plan-checks-spec.md` gives for `glyph-unverified`.
+  Way forward: look in the named file for an overload with that signature, and change the head when there is one.
 - `resign-not-done` — only when Weaver records a batch:
   a recorded arrow whose minted id does not resolve in the tree, so the card's edit does not match its arrow.
   Way forward: make the edit match the head.

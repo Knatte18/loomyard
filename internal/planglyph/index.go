@@ -4,13 +4,16 @@ package planglyph
 
 import (
 	"errors"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
 
@@ -161,20 +164,27 @@ func candidatesGoSource(candidates []quarry.Symbol) bool {
 }
 
 // ResolveGlyphs resolves glyphs and answers each by the status policy a card ref gets,
-// so a glyph resolves here exactly when a card ref naming it would raise no glyph-not-found or glyph-ambiguous finding.
+// so a glyph resolves here exactly when a card ref naming it would raise no blocking finding.
+// One whose name stands in a file that may declare it, and that could not be read whole, is found in that file.
 // A quarry failure is returned wrapping ErrQuarryUnavailable, never an answer.
 func (index) ResolveGlyphs(worktreeRoot string, glyphs []string) ([]planindex.GlyphAnswer, error) {
 	if len(glyphs) == 0 {
 		return nil, nil
 	}
-	results, err := Resolve(worktreeRoot, glyphs)
+	repo, err := openRepo(worktreeRoot)
 	if err != nil {
 		return nil, err
 	}
+	results, err := resolveTargets(repo, glyphs)
+	if err != nil {
+		return nil, err
+	}
+	// The glyphs belong to no plan, so the empty plan stands in for the shipped language table.
+	finder := newIncompleteFinder(repo, worktreeRoot, &planparser.Plan{})
 
 	answers := make([]planindex.GlyphAnswer, len(glyphs))
 	for i, r := range results {
-		verdict, _, classified := resolveVerdict(worktreeRoot, r)
+		verdict, readable, classified := resolveVerdict(worktreeRoot, r)
 		answer := planindex.GlyphAnswer{Glyph: glyphs[i], Verdict: verdict}
 		switch verdict {
 		case planindex.GlyphFound:
@@ -190,10 +200,73 @@ func (index) ResolveGlyphs(worktreeRoot string, glyphs []string) ([]planindex.Gl
 			for _, candidate := range classified.Candidates {
 				answer.Candidates = append(answer.Candidates, candidateList([]constrainedCandidate{candidate}))
 			}
+		case planindex.GlyphMissing:
+			if !readable {
+				break
+			}
+			unread, err := finder.filesNamingAnyReading(r)
+			if err != nil {
+				return nil, err
+			}
+			if len(unread) > 0 {
+				answer.Verdict, answer.Files = planindex.GlyphFound, unread
+			}
 		}
 		answers[i] = answer
 	}
 	return answers, nil
+}
+
+// filesNamingAnyReading returns the incomplete files that may declare the member of the not_found answer r.
+// The text of each may declare that member under some glyph alphabet.
+// Only the files r itself lists count for a target in a directory of the worktree.
+// Such a target has a reading whose unit is a directory holding source of the reading's alphabet.
+// They are worktree-relative and sorted.
+// A failed query or file read is wrapped in ErrQuarryUnavailable.
+func (f *incompleteFinder) filesNamingAnyReading(r quarry.ResolveResult) ([]string, error) {
+	readings := memberReadings(r.Target)
+	files := slices.Clone(r.Incomplete)
+	inDirectory := slices.ContainsFunc(readings, f.namesDirectory)
+	for _, g := range readings {
+		if _, isPath := g.UnitPath(); inDirectory || g.IsSelf() || isPath {
+			continue
+		}
+		named, err := f.namedUnitFiles(g)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, named...)
+	}
+	slices.Sort(files)
+	return filesHolding(f.worktreeRoot, slices.Compact(files), readings)
+}
+
+// namesDirectory reports whether g's unit is a path to a directory holding a source file of g's glyph alphabet.
+// The path of a Go external test unit stands for its package's directory.
+func (f *incompleteFinder) namesDirectory(g glyph.Glyph) bool {
+	unit, isPath := g.UnitPath()
+	if !isPath {
+		return false
+	}
+	entries, err := os.ReadDir(filepath.Join(f.worktreeRoot, filepath.FromSlash(planparser.GoPackageDir(unit))))
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		row, ok := f.plan.Languages().RowOfSourceExtension(path.Ext(entry.Name()))
+		return !entry.IsDir() && ok && row.Plan.GlyphAlphabet == string(g.Lang)
+	})
+}
+
+// memberReadings returns target as every glyph alphabet that accepts it reads it.
+func memberReadings(target string) []glyph.Glyph {
+	var readings []glyph.Glyph
+	for alphabet := range alphabetCodes {
+		if g, err := planparser.ParseRefIn(alphabet, target); err == nil {
+			readings = append(readings, g)
+		}
+	}
+	return readings
 }
 
 // dedupe returns values without repeats, keeping first-seen order.

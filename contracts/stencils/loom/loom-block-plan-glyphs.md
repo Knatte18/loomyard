@@ -16,6 +16,7 @@ and it answers against the current worktree only — it takes no repository-path
 - `lym quarry resolve <glyph>...` checks that a spelling names something real — pass it one or more glyphs, positionally, in one call.
   It answers each glyph separately, and exits non-zero when any glyph is not found, ambiguous, or rejected by the grammar, but still prints every glyph's answer.
   Read each answer's `status` (or `error`, for a grammar-rejected spelling) rather than treating the non-zero exit as a tool failure.
+  A `not_found` answer with `incomplete` is no proof that the name is free: search the files it lists for the name.
 - `lym quarry toc <path>` and `lym quarry expand <glyph>` are the structure and detail queries: `toc` for a directory's shape, and `expand` for a type's own head plus every member whose owner chain begins with it.
 
 **You never spell a glyph — you copy a line verbatim out of a quarry answer.**

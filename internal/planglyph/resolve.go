@@ -69,6 +69,9 @@ func sortedCards(cards []planparser.Card) []planparser.Card {
 // not_found is the blocking finding glyph-not-found,
 // whose detail tells a missing member in an existing unit (a misspelled member)
 // from a missing unit (a misspelled unit).
+// It is the blocking finding glyph-respelled instead when the target is a former spelling of a declared member.
+// It is the informational finding glyph-unverified when the member may exist all the same:
+// a file that could not be read whole holds its name.
 // EVERY other answer is the blocking finding glyph-rejected, so the policy fails closed:
 // a result carrying no Status at all, which is a pre-resolution rejection carrying Error and Reason instead,
 // and equally a status outside the four-value resolve vocabulary.
@@ -129,13 +132,9 @@ func statusFindings(plan *planparser.Plan, worktreeRoot string, results []quarry
 				if isCreated && creator <= c.Number {
 					continue
 				}
-				findings = append(findings, Finding{
-					Check:    "glyph-not-found",
-					Card:     c.ID(),
-					Detail:   missingDetail(r, creator, isCreated, missing[r.Target]),
-					Severity: SeverityBlocking,
-					Ref:      r.Target,
-				})
+				finding := missingFinding(r, creator, isCreated, missing[r.Target])
+				finding.Card = c.ID()
+				findings = append(findings, finding)
 			}
 		}
 	}
@@ -158,45 +157,40 @@ func createdBy(created map[string]int, r quarry.ResolveResult) (int, bool) {
 type missingMember struct {
 	// siblings are the members declared beside it.
 	siblings []string
-	// incomplete are the files that may declare it and that quarry could not read whole.
-	incomplete []string
+	// respelled are the declared members whose former spelling it is.
+	respelled []string
+	// unread are the files that hold its name and that quarry could not read whole.
+	unread []string
 }
 
-// missingDetail renders the glyph-not-found detail for r, a not_found answer.
+// missingFinding returns the finding for r, a not_found answer, without the card it is for.
 // A target a card creates names that card, which comes after the card the finding is for.
-// Otherwise the detail tells a missing member from a missing unit;
-// a missing member's detail says no card creates it and lists the siblings of member.
-// When member has incomplete files, the detail names them, whether or not the unit was found.
-// It then calls the member or unit misspelled only as the second possibility.
-func missingDetail(r quarry.ResolveResult, creator int, created bool, member missingMember) string {
-	if created {
-		return fmt.Sprintf("target %q is created by card %d, which comes after this card — move the use to card %d or later", r.Target, creator, creator)
-	}
-	unitFound := r.Unit == quarry.StatusFound
-	var detail string
+// Otherwise member decides between glyph-respelled, glyph-unverified and glyph-not-found, in that order.
+// The last tells a missing member from a missing unit, and says that no card creates a missing member.
+func missingFinding(r quarry.ResolveResult, creator int, created bool, member missingMember) Finding {
+	finding := Finding{Check: "glyph-not-found", Severity: SeverityBlocking, Ref: r.Target}
 	switch {
-	case len(member.incomplete) > 0:
-		detail = unreadMemberDetail(r.Target, unitFound, member.incomplete)
-	case unitFound:
-		detail = fmt.Sprintf("target %q's unit exists but the member is missing — check for a misspelled member; no card of the plan creates it", r.Target)
+	case created:
+		finding.Detail = fmt.Sprintf("target %q is created by card %d, which comes after this card — move the use to card %d or later", r.Target, creator, creator)
+		return finding
+	case len(member.respelled) > 0:
+		finding.Check = "glyph-respelled"
+		finding.Detail = fmt.Sprintf("target %q is the former spelling of a declared member — write %s in place of it, or drop the target when it means a member that is gone", r.Target, strings.Join(member.respelled, " or "))
+		return finding
+	case len(member.unread) > 0:
+		finding.Check, finding.Severity = "glyph-unverified", SeverityInformational
+		finding.Detail = fmt.Sprintf("target %q was not found, but quarry could not read %s whole, and the text there holds the name, so the member may be declared there"+
+			" — if it is not, correct the target; if it is, the card may keep it, or %s", r.Target, incompleteFileList(member.unread), fileInPlaceWay(member.unread))
+	case r.Unit == quarry.StatusFound:
+		finding.Detail = fmt.Sprintf("target %q's unit exists but the member is missing — check for a misspelled member; no card of the plan creates it", r.Target)
 	default:
-		return fmt.Sprintf("target %q's unit does not exist — check for a misspelled unit", r.Target)
+		finding.Detail = fmt.Sprintf("target %q's unit does not exist — check for a misspelled unit", r.Target)
+		return finding
 	}
 	if len(member.siblings) > 0 {
-		detail += "; members beside it: " + strings.Join(member.siblings, ", ")
+		finding.Detail += "; members beside it: " + strings.Join(member.siblings, ", ")
 	}
-	return detail
-}
-
-// unreadMemberDetail renders the glyph-not-found detail for a target whose member may be declared in files.
-// Those are files that could not be read whole.
-func unreadMemberDetail(target string, unitFound bool, files []string) string {
-	missing, misspelled := "unit was not found", "unit"
-	if unitFound {
-		missing, misspelled = "unit exists but the member was not found", "member"
-	}
-	return fmt.Sprintf("target %q's %s, and quarry could not read %s whole, so the member may be declared there — if it is, %s; if not, check for a misspelled %s; no card of the plan creates it",
-		target, missing, incompleteFileList(files), fileInPlaceWay(files), misspelled)
+	return finding
 }
 
 // fileInPlaceWay returns the way forward for a member no glyph can cite, which one of files declares.

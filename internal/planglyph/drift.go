@@ -182,6 +182,8 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 	if err != nil {
 		return findings, err
 	}
+	// lookupErr is returned after the amendments are appended.
+	var lookupErr error
 	if reloaded.GlyphLanguage() {
 		repo, err := openRepo(worktreeRoot)
 		if err != nil {
@@ -213,7 +215,12 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		// the rewrite DID land on disk, so its audit record is a fact regardless,
 		// and the caller blocks on the finding rather than on a missing amendment.
 		// Only a resolve that fails outright skips the amendment loop.
-		findings = append(findings, statusFindings(reloaded, worktreeRoot, postRepairResults, nil, nil)...)
+		missing, err := missingMembers(repo, reloaded, postRepairResults, nil, newIncompleteFinder(repo, worktreeRoot, reloaded))
+		if err != nil {
+			lookupErr = err
+		} else {
+			findings = append(findings, statusFindings(reloaded, worktreeRoot, postRepairResults, nil, missing)...)
+		}
 	}
 
 	for _, r := range repairs {
@@ -234,7 +241,7 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		}
 	}
 
-	return findings, nil
+	return findings, lookupErr
 }
 
 // RemovedTargets reports every symbol delta deleted that a card of pending targets or uses,

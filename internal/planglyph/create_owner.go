@@ -96,7 +96,7 @@ func createOwnerFindings(repo *quarry.Repo, current, forthcoming *planparser.Pla
 			}
 			continue
 		}
-		unread, err := finder.filesFor(id)
+		unread, err := finder.filesFor(answer)
 		if err != nil {
 			return nil, err
 		}

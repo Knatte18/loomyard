@@ -62,7 +62,7 @@ Example:
 			}
 
 			if answer.Status != quarry.StatusFound && answer.Status != quarry.StatusMultipart {
-				msg := fmt.Sprintf("%s: %s%s", args[0], answer.Status, candidatesNote(answer.Candidates))
+				msg := fmt.Sprintf("%s: %s%s%s", args[0], answer.Status, candidatesNote(answer.Candidates), unreadFilesNote(answer.Incomplete))
 				clihelp.SetExit(cmd.Context(), output.Err(out, msg))
 				return nil
 			}

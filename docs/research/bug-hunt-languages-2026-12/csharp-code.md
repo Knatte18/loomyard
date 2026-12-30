@@ -6,7 +6,8 @@ commit: 8a7145341
 by: hunt-csharp-code, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the seventeen filed faults or the four in quarry.
+  open; quarry v0.8.2, which lym now pins, gives each C# operator a glyph of its own and brings the two fixes that needed a newer pin;
+  the other three faults in quarry stand, and this outcome does not follow the seventeen filed faults.
 ```
 
 This is a hunt for faults in how lym looks up C# names, checks plans over C#, treats C# paths, moves C# code, picks and judges C# tests, and is set up for C#.

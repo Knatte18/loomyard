@@ -107,6 +107,7 @@ A Record-Write record's citations are not tested, and neither is its relevant li
   two such directories are `citation-symbol-ambiguous`, and the way forward is to spell the symbol as a glyph.
   A glyph or symbol that does not resolve is `citation-symbol-missing`, and one declared in several places is `citation-symbol-ambiguous`;
   cite the declaring file by its path in place of the symbol.
+  One whose name stands in a file that quarry could not read whole, and that may declare it, passes.
 - A task that creates or removes the cited thing marks it with ` (new)` or ` (removed)` right after the closing backtick, and a marked citation is not tested.
 - A token holding whitespace or `<` is not tested, so a name that must not exist is written as a `<placeholder>`.
 - The parts no writer authors are not tested: fenced blocks, `### Added after Discussion` entries, appended `## PATTERN changes` bullets and carry-over blocks.

@@ -234,6 +234,8 @@ func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, r
 		} else if plan.Ahead.Creates(oldRef) {
 			detail = fmt.Sprintf("Rename pair's old side %q is created by a dependency's snapshot plan with no declaration head to derive the new declaration from; "+
 				"rename it once that dependency merges", oldRef)
+		} else if len(r.Incomplete) > 0 {
+			detail += fmt.Sprintf("; quarry could not read %s whole, so the member may be declared there — if it is, name the file under Edit instead", incompleteFileList(r.Incomplete))
 		}
 		return quarry.Symbol{}, Finding{
 			Check:    "rename-old-unresolved",
@@ -438,12 +440,10 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 	for i, res := range quarry.Name(decls) {
 		src := sources[i]
 		if res.Error != "" {
-			detail := fmt.Sprintf("handle %q failed naming its declaration %q: %s (%s)", src.handle, src.decl.Decl, res.Error, res.Reason)
-			detail += codeOf(src.decl.Lang).nameFailureWay(src.decl.Lang, src.handle, src.decl.Decl, res)
 			findings = append(findings, Finding{
 				Check:    "handle-name-failed",
 				Card:     src.card,
-				Detail:   detail,
+				Detail:   fmt.Sprintf("handle %q failed naming its declaration %q: %s (%s)", src.handle, src.decl.Decl, res.Error, res.Reason),
 				Severity: SeverityBlocking,
 			})
 			continue
@@ -511,15 +511,6 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 	}
 
 	return findings, true, nil
-}
-
-// csharpNameFailureWay returns the way forward a handle-name-failed finding adds for a C# head res failed to name:
-// the canonical spelling of an explicit-interface qualifier rejected as no valid container, or nothing.
-func csharpNameFailureWay(lang glyph.Language, handle, head string, res quarry.NameResult) string {
-	if res.Reason != quarry.NameReasonInvalidContainer {
-		return ""
-	}
-	return canonicalQualifierWay(lang, handle, head)
 }
 
 // declarationNamed returns the declaration of head under the first of readings whose alphabet can name it.

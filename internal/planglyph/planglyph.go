@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
 
@@ -267,7 +268,8 @@ func convertAll(errs []planparser.ValidationError) []Finding {
 // Such a target passes for every card at or after the earliest card creating that member,
 // and a forthcoming card creates before every pending card.
 // The finding for a member missing from a unit that exists lists the members beside it.
-// The finding for any missing member names the files that may declare it but could not be read whole.
+// A missing member whose name stands in a file that could not be read whole is not refused.
+// Such a file refuses a Create of the name instead.
 //
 // A ref plan.Ahead creates is kept out of the status check like a Create target.
 // A dependency the plan is written ahead of creates it.
@@ -382,6 +384,11 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 		return findings, err
 	}
 	findings = append(findings, unverified...)
+	unverified, err = unverifiedResignFindings(resigns, resultByTarget(results), finder)
+	if err != nil {
+		return findings, err
+	}
+	findings = append(findings, unverified...)
 	withoutGlyph, err := createOwnerFindings(repo, current, forthcomingCards, createIndex, finder)
 	if err != nil {
 		return findings, err
@@ -394,8 +401,8 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 	return findings, nil
 }
 
-// missingMembers maps each not_found target in results to the incomplete files finder has for it.
-// A target whose unit exists also gets the members declared beside it.
+// missingMembers maps each not_found target in results to the incomplete files that hold its name, which finder finds.
+// A target whose unit exists also gets the members declared beside it, and those whose former spelling it is.
 // A target that created names a card creating is left out, since its finding tells neither.
 // A plan that resolves cleanly costs no query.
 func missingMembers(repo *quarry.Repo, plan *planparser.Plan, results []quarry.ResolveResult, created map[string]int, finder *incompleteFinder) (map[string]missingMember, error) {
@@ -411,7 +418,7 @@ func missingMembers(repo *quarry.Repo, plan *planparser.Plan, results []quarry.R
 		if err != nil {
 			return nil, fmt.Errorf("planglyph: parse missing target %q: %w", r.Target, err)
 		}
-		var names []string
+		var names, respelled []string
 		// A unit that was not found has nothing to list, and listing its path fails.
 		if r.Unit == quarry.StatusFound {
 			// The unit is found when any reading's alphabet has it, so each reading is listed.
@@ -421,17 +428,42 @@ func missingMembers(repo *quarry.Repo, plan *planparser.Plan, results []quarry.R
 					return nil, err
 				}
 				names = append(names, siblings...)
+				current, err := respelledMembers(finder.tree, g)
+				if err != nil {
+					return nil, err
+				}
+				respelled = append(respelled, current...)
 			}
 			slices.Sort(names)
 			names = slices.Compact(names)
 		}
-		files, err := finder.filesFor(r.Target)
+		files, err := finder.filesNaming(r)
 		if err != nil {
 			return nil, err
 		}
-		members[r.Target] = missingMember{siblings: names, incomplete: files}
+		members[r.Target] = missingMember{siblings: names, respelled: respelled, unread: files}
 	}
 	return members, nil
+}
+
+// respelledMembers returns the ids of the members in tree whose former spelling the missing member g is, sorted.
+func respelledMembers(tree *treeListing, g glyph.Glyph) ([]string, error) {
+	formerSpellings := codeOf(g.Lang).formerSpellings
+	if formerSpellings == nil || g.IsSelf() {
+		return nil, nil
+	}
+	answer, err := tree.glyphs()
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, s := range answer.Symbols {
+		if s.Glyph.Lang == g.Lang && slices.Contains(formerSpellings(s.Glyph), g.String()) {
+			ids = append(ids, s.ID)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
 }
 
 // renameNewTargetSet returns the set of every Rename pair's New-side ref across plan,

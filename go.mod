@@ -5,7 +5,7 @@ go 1.26
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/Knatte18/lymnet v0.0.0
-	github.com/Knatte18/quarry v0.8.1
+	github.com/Knatte18/quarry v0.8.2
 	github.com/coder/websocket v1.8.15
 	github.com/go-git/go-billy/v5 v5.9.0
 	github.com/go-git/go-git/v5 v5.19.1

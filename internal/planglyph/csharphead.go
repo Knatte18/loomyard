@@ -1,16 +1,14 @@
 // csharphead.go reads a C# declaration head: where its declared name sits,
 // and which components of a handle's owner chain its explicit-interface qualifier spells.
-// It also derives a renamed symbol's head, and the way forward for a qualifier in non-canonical spelling.
+// It also derives a renamed symbol's head.
 
 package planglyph
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
@@ -213,13 +211,18 @@ func opensParameterList(tokens []headToken, i int) bool {
 	return previous.text == ">"
 }
 
-// indexerThisIndex returns the byte index of an outermost `this` followed by `[`, the declared-name position of an indexer.
-func indexerThisIndex(head string) (int, bool) {
+// keywordNameIndex returns the byte index of the keyword that stands for a declared name in head.
+// It is an outermost `this` followed by `[`, for an indexer, or an outermost `operator`.
+// It reports false for a head that declares neither.
+func keywordNameIndex(head string) (int, bool) {
 	tokens := tokenizeHead(head)
 	depth := 0
 	for i, tok := range tokens {
-		if depth == 0 && tok.word && tok.text == "this" && i+1 < len(tokens) && tokens[i+1].text == "[" {
-			return tok.start, true
+		if depth == 0 && tok.word {
+			isIndexer := tok.text == "this" && i+1 < len(tokens) && tokens[i+1].text == "["
+			if isIndexer || tok.text == "operator" {
+				return tok.start, true
+			}
 		}
 		depth = max(depth+nestingDelta(tok), 0)
 	}
@@ -231,22 +234,20 @@ func indexerThisIndex(head string) (int, bool) {
 // dotted and followed by a dot, immediately before the declared name.
 // A head that writes no such qualifier, or has no declared-name position, leaves the chain whole.
 func csharpOwner(g glyph.Glyph, head string) string {
-	run, _ := explicitQualifier(g, head)
-	return strings.Join(g.Owner[:len(g.Owner)-run], ".")
+	return strings.Join(g.Owner[:len(g.Owner)-explicitQualifier(g, head)], ".")
 }
 
-// explicitQualifier returns how many trailing owner components of g head's explicit-interface qualifier spells,
-// and that qualifier as the head writes it, without its trailing dot.
+// explicitQualifier returns how many trailing owner components of g head's explicit-interface qualifier spells.
 // Components are compared with the head's text in the canonical C# spelling,
 // so `IPair<string, int>` matches the component `IPair<string,int>`.
 // It returns zero when the head writes none.
-func explicitQualifier(g glyph.Glyph, head string) (int, string) {
+func explicitQualifier(g glyph.Glyph, head string) int {
 	nameStart, ok := declaredNameIndex(head, g.Name)
 	if !ok {
-		nameStart, ok = indexerThisIndex(head)
+		nameStart, ok = keywordNameIndex(head)
 	}
 	if !ok || !strings.HasSuffix(head[:nameStart], ".") {
-		return 0, ""
+		return 0
 	}
 	written := strings.TrimSuffix(head[:nameStart], ".")
 
@@ -257,11 +258,11 @@ func explicitQualifier(g glyph.Glyph, head string) (int, string) {
 				continue
 			}
 			if glyph.CanonicalCSharpType(written[start:]) == want {
-				return run, written[start:]
+				return run
 			}
 		}
 	}
-	return 0, ""
+	return 0
 }
 
 // qualifierMayStartAt reports whether a qualifier can begin at text[start]:
@@ -333,34 +334,4 @@ func isCSharpConstructor(g glyph.Glyph) bool {
 	ownerBare, _, _ := strings.Cut(g.Owner[len(g.Owner)-1], "<")
 	nameBare, _, _ := strings.Cut(g.Name, "<")
 	return ownerBare == nameBare
-}
-
-// canonicalQualifierWay returns the way forward for a C# Create handle refused as an invalid container
-// because its head spells the explicit-interface qualifier in a non-canonical spelling,
-// or "" when the head does not.
-// It quotes the qualifier in canonical spelling.
-// lang is the C# alphabet, under which the handle was named.
-func canonicalQualifierWay(lang glyph.Language, handle, head string) string {
-	body, _ := planparser.HandleBody(handle)
-	g, err := planparser.ParseRefIn(lang, body)
-	if err != nil {
-		return ""
-	}
-	return canonicalQualifierWayOf(g, head)
-}
-
-// canonicalQualifierWayOf returns the way forward for a C# head under the glyph g
-// whose explicit-interface qualifier is written in a non-canonical spelling,
-// or "" when it is not.
-// It quotes the qualifier in canonical spelling.
-func canonicalQualifierWayOf(g glyph.Glyph, head string) string {
-	run, written := explicitQualifier(g, head)
-	if run == 0 {
-		return ""
-	}
-	canonical := glyph.CanonicalCSharpType(written)
-	if canonical == written {
-		return ""
-	}
-	return fmt.Sprintf("; write the qualifier in the head in canonical spelling, `%s.`", canonical)
 }

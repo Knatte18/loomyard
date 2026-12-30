@@ -54,7 +54,9 @@ func resolveKeyFor(ref string) string {
 // ambiguous, whose candidates are still-present declarations of that name — is check ID delete-not-done;
 // and a Rename pair whose old side is still anything but not_found,
 // or whose new side still does not resolve found or multipart, is check ID rename-not-done in either direction.
-// A not_found Delete target or Rename old side fails too when a file read only in part may declare it and holds its name.
+// A not_found Delete target or Rename old side fails too in two cases:
+// it is the former spelling of a declared member that is no operator,
+// or a file read only in part may declare it and holds its name.
 // A Create target under the worktree root's .scratch/ is a transient draft and is neither resolved nor judged.
 // A target still path-shaped, such as one whose directory holds a space, is a path no glyph spells:
 // its worktree-relative path is checked on disk,
@@ -154,8 +156,10 @@ func DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot str
 }
 
 // unreadDeletionFindings returns the blocking findings on Delete targets and Rename old sides that may still stand.
-// Such a target is one of entries that index answers not_found, while a file read only in part may declare it.
-// Each finding names those files, which finder finds.
+// Such a target is one of entries that index answers not_found, in two cases:
+// it is the former spelling of a declared member that is no operator,
+// or a file read only in part may declare it.
+// Each finding names those members or files, which finder finds.
 func unreadDeletionFindings(entries []doneCheckEntry, index map[string]quarry.ResolveResult, finder *incompleteFinder) ([]Finding, error) {
 	var findings []Finding
 	for _, e := range entries {
@@ -168,10 +172,25 @@ func unreadDeletionFindings(entries []doneCheckEntry, index map[string]quarry.Re
 		default:
 			continue
 		}
-		if e.onDisk || index[e.key].Status != quarry.StatusNotFound {
+		answer := index[e.key]
+		if e.onDisk || answer.Status != quarry.StatusNotFound {
 			continue
 		}
-		files, err := finder.filesNaming(e.key)
+		respelled, err := respelledNonOperators(finder, e.key)
+		if err != nil {
+			return findings, err
+		}
+		if len(respelled) > 0 {
+			findings = append(findings, Finding{
+				Check: check,
+				Card:  e.card.ID(),
+				Detail: fmt.Sprintf("%s %q is the former spelling of a member that is still declared as %s — remove that declaration",
+					subject, e.display, strings.Join(respelled, ", ")),
+				Severity: SeverityBlocking,
+			})
+			continue
+		}
+		files, err := finder.filesNaming(answer)
 		if err != nil {
 			return findings, err
 		}
@@ -182,13 +201,35 @@ func unreadDeletionFindings(entries []doneCheckEntry, index map[string]quarry.Re
 			Check: check,
 			Card:  e.card.ID(),
 			Detail: fmt.Sprintf("%s %q was not found, but quarry could not read %s whole, and the text there still holds the name — "+
-				"remove the declaration if it still stands there; if it is gone, make the file readable: "+
-				"save it as UTF-8, or rewrite the code quarry cannot parse",
-				subject, e.display, incompleteFileList(files)),
+				"remove the declaration if it still stands there; if it is gone, make the file readable: %s",
+				subject, e.display, incompleteFileList(files), makeReadableWay),
 			Severity: SeverityBlocking,
 		})
 	}
 	return findings, nil
+}
+
+// respelledNonOperators returns the ids of the declared members that key, in any of its readings, formerly spelled.
+// It leaves out operators.
+// A key with no reading has none.
+func respelledNonOperators(finder *incompleteFinder, key string) ([]string, error) {
+	readings, err := planparser.RefReadings(finder.plan, key)
+	if err != nil {
+		return nil, nil
+	}
+	var ids []string
+	for _, g := range readings {
+		if isOperatorName(g.Name) {
+			continue
+		}
+		current, err := respelledMembers(finder.tree, g)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, current...)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
 }
 
 // anyMemberMissing reports whether a Create target or Rename new side among entries was answered not_found in index,
@@ -363,6 +404,7 @@ func lookupDescription(key string, status quarry.Status, unitFound bool, candida
 // missing member, and each candidate's file and constraint or branch for an ambiguous answer.
 // A Create or Rename new side answered not_found also names how many files declare its unit
 // and the nearest declarations of its name, read from declarations, the worktree's listed declarations.
+// It names the files of the unit that could not be read whole too, since the declaration may stand there.
 // It is a signature-mismatch finding instead when its unit declares its member only with other parameter lists.
 func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []doneCheckEntry, index map[string]quarry.ResolveResult, declarations []quarry.Symbol) ([]Finding, error) {
 	var findings []Finding
@@ -420,12 +462,15 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 				continue
 			}
 			if mismatched := signatureMismatches(plan, e.key, declarations); len(mismatched) > 0 {
-				findings = append(findings, signatureMismatchFinding(e, mismatched))
+				finding := signatureMismatchFinding(e, mismatched)
+				finding.Detail += unseenDeclarationNote(r.Incomplete)
+				findings = append(findings, finding)
 				continue
 			}
 			if searched := searchedDescription(plan, e.key, declarations); searched != "" {
 				lookup += "; " + searched
 			}
+			lookup += unseenDeclarationNote(r.Incomplete)
 		}
 
 		if finding, failed := doneCheckFinding(e, resolved, stillExists, lookup); failed {

@@ -125,21 +125,27 @@ and leaves the refs of the other languages alone.
   on an earlier card its finding names the creating card.
   A missing member of a unit that exists says no card creates it and lists the members declared beside it.
   For a member of a C# type, those are the members of the types of that name at every arity.
-  When quarry could not read a file that may declare a missing member whole, the finding names the file,
-  also when the unit was not found:
-  the member may exist, and the way forward is then to name the file in its place.
-  A `_test.go` file the card changes goes under `Custom` on a card of its own, since `edit-test-file` refuses it under `Edit`;
-  `Uses` still takes it when the card only reads it.
   A member declared once per mutually exclusive build-constraint set or branch resolves as one member:
   Go files no build environment selects together, clauses of one Python `if` or `try` that exclude each other,
   branches of one C# `#if`, or Rust items that each carry a `cfg` attribute.
   Way forward for any other member with several declarations: name the file by its path in place of the member.
+- `glyph-unverified` *(planglyph)* — informational: a glyph target was not found, but it may exist.
+  Quarry could not read a file that may declare it whole, and the text of that file holds the name.
+  It comes in place of `glyph-not-found`, also when the unit was not found.
+  Way forward: look in the named file.
+  Correct the target when the member is not declared there, and keep it or name the file in its place when it is.
+  A `_test.go` file the card changes goes under `Custom` on a card of its own, since `edit-test-file` refuses it under `Edit`;
+  `Uses` still takes it when the card only reads it.
+- `glyph-respelled` *(planglyph)* — a target written as an earlier quarry release spelled a C# member that is declared.
+  Way forward: write the spelling the finding gives, or drop the target when it means a member that is gone.
 - `create-already-exists` *(planglyph)* — a `Create` target whose name a declaration already holds.
   A C# namespace or Python module names no project, so the declaration may be another project's.
   Way forward then: name the file the new one goes into by its path, under `Create` or `Edit`, in place of the handle.
   `create-new-unit` is its informational partner for a target in a unit that does not exist yet.
-  `create-unverified`, informational too, is a target not found while quarry could not read a file that may declare it whole.
-  Way forward: search the text of the named file for the name before creating it.
+- `create-unverified` *(planglyph)* — a `Create` target not found while quarry could not read a file that may declare it whole.
+  It blocks when the text of that file holds the name, since the name may be taken, and is informational when it does not.
+  Way forward: drop the `Create` when the name is declared there.
+  Otherwise name the file the new one goes into by its path, under `Create` or `Edit`, in place of the handle.
 - `create-member-without-glyph` *(planglyph)* — a TypeScript `Create` target whose owner gives its members no glyph,
   such as a type alias, a variable holding an object, or a type in a `declare global` block.
   An owner that is neither in the tree nor created by a card counts as one.

@@ -114,6 +114,7 @@ type GlyphVerdict string
 const (
 	// GlyphFound marks a glyph that resolves to one or more declarations,
 	// including a name declared once per mutually exclusive build constraint or branch.
+	// It also marks one whose name stands in a file that could not be read whole, since it may be declared there.
 	GlyphFound GlyphVerdict = "found"
 	// GlyphMissing marks a glyph that resolves to no declaration, or that the index could not read an answer for.
 	GlyphMissing GlyphVerdict = "missing"
@@ -123,7 +124,7 @@ const (
 
 // GlyphAnswer is the index's answer for one asked glyph.
 // Glyph is the asked glyph, verbatim.
-// Files holds the worktree-relative files declaring a found glyph, deduplicated, in answer order.
+// Files holds the worktree-relative files that declare a found glyph or may declare it, deduplicated, in answer order.
 // Candidates holds one entry per candidate of an ambiguous answer, naming its file and its constraint or branch.
 type GlyphAnswer struct {
 	Glyph      string

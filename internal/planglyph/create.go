@@ -121,12 +121,11 @@ func createHandleResults(repo *quarry.Repo, plan *planparser.Plan) (map[string]q
 	return byHandle, nil
 }
 
-// unverifiedCreateFindings returns the informational create-unverified findings on plan's Create targets.
+// unverifiedCreateFindings returns the create-unverified findings on plan's Create targets.
 // A target gets one when it was not found, while finder has incomplete files that may declare it.
+// It blocks when such a file holds the name, since the name may then be taken.
+// It is informational otherwise: a blocking one would stop every Create in that unit.
 // index holds the resolve answers keyed by the ref as the card spells it.
-//
-// The finding never blocks:
-// the card cannot make the file readable, so a blocking one would stop every Create in that unit.
 func unverifiedCreateFindings(plan *planparser.Plan, index map[string]quarry.ResolveResult, finder *incompleteFinder) ([]Finding, error) {
 	var findings []Finding
 	for _, c := range plan.Cards {
@@ -139,24 +138,37 @@ func unverifiedCreateFindings(plan *planparser.Plan, index map[string]quarry.Res
 				if !ok || r.Status != quarry.StatusNotFound {
 					continue
 				}
-				files, err := finder.filesFor(r.Target)
+				files, err := finder.filesFor(r)
 				if err != nil {
 					return nil, err
 				}
 				if len(files) == 0 {
 					continue
 				}
-				findings = append(findings, Finding{
+				naming, err := finder.filesNaming(r)
+				if err != nil {
+					return nil, err
+				}
+				finding := Finding{
 					Check:    "create-unverified",
 					Card:     c.ID(),
-					Detail:   fmt.Sprintf("Create target %q was not found, but quarry could not read %s whole, so it may already be declared there — search the text of the file for the name before creating it", t, incompleteFileList(files)),
+					Detail:   fmt.Sprintf("Create target %q was not found, and the text of %s, which quarry could not read whole, does not hold the name", t, incompleteFileList(files)),
 					Severity: SeverityInformational,
-				})
+				}
+				if len(naming) > 0 {
+					finding.Severity = SeverityBlocking
+					finding.Detail = fmt.Sprintf("Create target %q was not found, but quarry could not read %s whole, and the text there holds the name, so it may be taken"+
+						" — if it is declared there, drop the Create; if not, %s", t, incompleteFileList(naming), createdFileWay)
+				}
+				findings = append(findings, finding)
 			}
 		}
 	}
 	return findings, nil
 }
+
+// createdFileWay is the way forward for a new symbol that no Create handle can name.
+const createdFileWay = "name the file it goes into by its path in place of the handle, under Create for a new file and under Edit for an existing one"
 
 // otherProjectWay returns the way forward for creating a symbol that existing already declares in another project.
 // It is empty when existing holds none, and when their unit is a path, which two projects cannot share.
@@ -167,8 +179,7 @@ func otherProjectWay(existing []quarry.Symbol) string {
 	if _, isPath := existing[0].Glyph.UnitPath(); isPath {
 		return ""
 	}
-	return "; the glyph names no project, so when the new one belongs to another project, " +
-		"name the file it goes into by its path in place of the handle, under Create for a new file and under Edit for an existing one"
+	return "; the glyph names no project, so when the new one belongs to another project, " + createdFileWay
 }
 
 // createFindings returns the findings on the targets of every Create group, glyph-shaped and handle-shaped alike,

@@ -41,23 +41,28 @@
 //     A target spelling the member an earlier card's Create handle names resolves for every card from that one on.
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.
 //     For a member of a C# type, those are the members of the types of that name at every arity.
-//     A glyph-not-found member names the files that may declare it but that quarry could not read whole,
-//     also when its unit was not found.
-//     A namespace or module is no path.
-//     For a C# namespace, a file that yields no symbol at all counts as one that may,
-//     and so does a file with a namespace declaration naming the namespace's last dotted segment.
-//     For a Python module, a file that yields no symbol counts only when its path spells the module.
 //     A member declared once per constraint set or branch is one member, so a partitioned ambiguous answer resolves.
 //     In Go its declarations sit in files no single build environment selects together.
 //     In Python they stand in clauses of one if or try that exclude each other, and in C# in branches of one #if.
 //     In Rust each carries a cfg attribute of its own.
 //     Any other ambiguous member is cited by its file's path, which the detail says.
 //     A self glyph that two alphabets both match is ambiguous, and its detail names the way forward.
+//   - glyph-unverified (informational): a glyph target not found,
+//     while a file that may declare it could not be read whole and holds the names of the member and its owners.
+//     The files are those quarry names in its answer.
+//     A namespace or module is no path, so a file whose namespace or module quarry could not tell counts too,
+//     also when the unit was not found.
+//     For a C# namespace, that is a file that yields no symbol at all,
+//     or one with a namespace declaration naming the namespace's last dotted segment.
+//     For a Python module, it is a file that yields no symbol and whose path spells the module.
+//   - glyph-respelled (blocking): a glyph target spelled as an earlier quarry release spelled a declared C# member.
+//     A plan written under that release still holds it.
+//     Its Delete is never taken for one already done, unless the member is an operator.
 //   - create-already-exists (blocking), create-new-unit (informational): the Create inversion over Create targets.
 //     A found, multipart or ambiguous Create target means a declaration already occupies the name.
 //     A namespace or module names no project, so there the detail gives the way forward for a symbol of another project.
-//   - create-unverified (informational): a Create target not found,
-//     while a file that may declare it could not be read whole.
+//   - create-unverified: a Create target not found, while a file that may declare it could not be read whole.
+//     It blocks when the text of the file holds the names, and is informational when it does not.
 //   - create-member-without-glyph (blocking): a TypeScript Create target whose owner gives its members no glyph,
 //     such as a type alias or a variable, or whose owner is neither in the tree nor created by a card.
 //   - delete-before-reference (blocking for a resolved reference, informational for a name-only method match):
@@ -66,6 +71,8 @@
 //     or names as a member other than the arrow's own glyph.
 //     It reads plan text alone, so it runs wherever the resolve pass does.
 //   - resign-overload-collision (blocking): an accepted C# arrow whose minted id collides with another declaration.
+//   - resign-unverified (informational): an accepted C# arrow whose minted id was not found,
+//     while a file that may declare it could not be read whole and holds the names.
 //   - resign-not-done (blocking): a recorded C# arrow whose minted id resolves in the tree
 //     neither found nor as one member declared once per branch.
 //     It fails closed and rewrites nothing; when every minted id resolves, RebindResigns rewrites the old glyphs.
@@ -99,8 +106,9 @@
 //   - scope-outside-plan (informational): ScopeGuard, a symbol a completed batch's delta touched outside its targets.
 //   - create-not-done, delete-not-done, rename-not-done (all blocking): DoneChecks,
 //     a Create, Delete or Rename target judged after the batch that was supposed to build, remove or rename it.
-//     A Delete target or Rename old side that is not found is not done either
-//     while a file quarry could not read whole may declare it and holds its name.
+//     A Delete target or Rename old side that is not found is not done either in two cases:
+//     it is the former spelling of a declared member that is no operator,
+//     or a file quarry could not read whole may declare it and holds its name.
 //     A file that is not plain UTF-8 counts without holding the name when the name or an owner's is not ASCII.
 //     signature-mismatch (blocking) replaces the not_found finding when the unit declares the name with other signatures.
 //     A Create target under the root's git-ignored `.scratch/` is a transient draft and gets no done-check.

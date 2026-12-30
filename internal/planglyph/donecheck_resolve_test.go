@@ -223,6 +223,14 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 			wantDetail: []string{"could not read src/A.cs whole"},
 		},
 		{
+			name:       "Create C# member lost in a file read in part names the file",
+			language:   "csharp",
+			files:      map[string]string{"src/A.cs": halfRead},
+			group:      planparser.TargetGroup{Type: planparser.CardTypeCreate, Refs: []string{"plan:N#A.After()"}},
+			wantChecks: []string{"create-not-done"},
+			wantDetail: []string{"could not read src/A.cs whole", "make the file readable"},
+		},
+		{
 			name:     "Delete C# member survives after an extension block",
 			language: "csharp",
 			files: map[string]string{"src/E.cs": "namespace N;\n\npublic static class E\n{\n    extension(string s)\n    {\n        public bool Blank => s.Length == 0;\n    }\n\n" +
@@ -288,6 +296,26 @@ func TestDoneChecks_Verdicts(t *testing.T) {
 			language: "csharp",
 			files:    map[string]string{"src/A.cs": strings.Replace(halfRead, "public void After() { }", "public A() { }\n    public static A Make() => new A();", 1)},
 			group:    planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"N#A.static A()"}},
+		},
+		{
+			name:       "Delete C# member in a former spelling survives",
+			language:   "csharp",
+			files:      map[string]string{"src/Box.cs": "namespace Shop;\n\npublic class Box\n{\n    public void Take(Single<int> value) { }\n}\n"},
+			group:      planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: []string{"Shop#Box.Take(float<int>)"}},
+			wantChecks: []string{"delete-not-done"},
+			wantDetail: []string{"Shop#Box.Take(Single<int>)"},
+		},
+		{
+			name:     "Rename C# old side in a former spelling survives",
+			language: "csharp",
+			files: map[string]string{"src/Box.cs": "namespace Shop;\n\npublic class Box\n{\n    public void Take(Single<int> value) { }\n" +
+				"    public void Give() { }\n}\n"},
+			group: planparser.TargetGroup{
+				Type:  planparser.CardTypeRename,
+				Refs:  []string{"Shop#Box.Take(float<int>)", "plan:Shop#Box.Give()"},
+				Pairs: []planparser.MovePair{{Old: "Shop#Box.Take(float<int>)", New: "plan:Shop#Box.Give()"}},
+			},
+			wantChecks: []string{"rename-not-done"},
 		},
 	}
 

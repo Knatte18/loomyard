@@ -13,11 +13,19 @@ import (
 	"unsafe"
 
 	treesitter "github.com/tree-sitter/go-tree-sitter"
-	csharp "github.com/tree-sitter/tree-sitter-c-sharp/bindings/go"
 	python "github.com/tree-sitter/tree-sitter-python/bindings/go"
 
 	"github.com/Knatte18/quarry/quarry"
 )
+
+// branchRule tells which branches of one language's source a declaration stands in, and which of them exclude each other.
+type branchRule struct {
+	// around returns the branches of source that the declaration of symbol stands in, innermost first.
+	around func(source []byte, symbol quarry.Symbol) []branch
+	// exclude reports whether two different clauses of one statement never both leave their declarations in force.
+	// The kind of a statement's first clause is empty.
+	exclude func(statement, a, b string) bool
+}
 
 // branchGrammar tells where one language's source divides into branches.
 // Every kind is a node kind of the language's grammar.
@@ -27,16 +35,15 @@ type branchGrammar struct {
 	statements []string
 	// clauses are the kinds of the clauses after a statement's first, each a direct child of its statement.
 	clauses []string
-	// exclude reports whether two different clauses of one statement never both leave their declarations in force.
-	// The kind of a statement's first clause is empty.
-	exclude func(statement, a, b string) bool
 }
 
 var (
-	pythonBranches = branchGrammar{
-		language:   python.Language,
-		statements: []string{"if_statement", "try_statement"},
-		clauses:    []string{"elif_clause", "else_clause", "except_clause", "finally_clause"},
+	pythonBranches = branchRule{
+		around: branchGrammar{
+			language:   python.Language,
+			statements: []string{"if_statement", "try_statement"},
+			clauses:    []string{"elif_clause", "else_clause", "except_clause", "finally_clause"},
+		}.branchesAround,
 		exclude: func(statement, a, b string) bool {
 			if statement == "if_statement" {
 				return true
@@ -45,11 +52,9 @@ var (
 			return (a == "except_clause" || b == "except_clause") && a != "finally_clause" && b != "finally_clause"
 		},
 	}
-	csharpBranches = branchGrammar{
-		language:   csharp.Language,
-		statements: []string{"preproc_if", "preproc_elif"},
-		clauses:    []string{"preproc_elif", "preproc_else"},
-		exclude:    func(string, string, string) bool { return true },
+	csharpBranches = branchRule{
+		around:  csharpBranchesAround,
+		exclude: func(string, string, string) bool { return true },
 	}
 )
 
@@ -70,7 +75,7 @@ type branch struct {
 // The answer is partitioned when it has several candidates and every two stand in clauses that exclude each other.
 // A property's accessors in one clause count as one declaration.
 // A candidate in no branch, or in a file that cannot be read, is described as carrying no constraint.
-func (g branchGrammar) classify(worktreeRoot string, candidates []quarry.Symbol) ambiguity {
+func (r branchRule) classify(worktreeRoot string, candidates []quarry.Symbol) ambiguity {
 	result := unconstrainedCandidates(worktreeRoot, candidates)
 	branches := make([][]branch, len(candidates))
 	for i, candidate := range candidates {
@@ -78,7 +83,7 @@ func (g branchGrammar) classify(worktreeRoot string, candidates []quarry.Symbol)
 		if err != nil {
 			continue
 		}
-		branches[i] = g.branchesAround(source, candidate)
+		branches[i] = r.around(source, candidate)
 		if len(branches[i]) > 0 {
 			result.Candidates[i].Constraint = branches[i][0].header
 		}
@@ -91,7 +96,7 @@ func (g branchGrammar) classify(worktreeRoot string, candidates []quarry.Symbol)
 			if sameFile && candidates[i].Part && slices.Equal(branches[i], branches[j]) {
 				continue
 			}
-			if !sameFile || !g.excludeEachOther(branches[i], branches[j]) {
+			if !sameFile || !r.excludeEachOther(branches[i], branches[j]) {
 				result.Partitioned = false
 			}
 		}
@@ -131,14 +136,14 @@ func (g branchGrammar) branchesAround(source []byte, symbol quarry.Symbol) []bra
 
 // excludeEachOther reports whether two declarations of one file stand in clauses that exclude each other.
 // a and b are the branches around them, innermost first.
-func (g branchGrammar) excludeEachOther(a, b []branch) bool {
+func (r branchRule) excludeEachOther(a, b []branch) bool {
 	for depth := 1; depth <= min(len(a), len(b)); depth++ {
 		outerA, outerB := a[len(a)-depth], b[len(b)-depth]
 		if outerA.statement != outerB.statement {
 			return false
 		}
 		if outerA.clause != outerB.clause {
-			return g.exclude(outerA.statementKind, outerA.clauseKind, outerB.clauseKind)
+			return r.exclude(outerA.statementKind, outerA.clauseKind, outerB.clauseKind)
 		}
 	}
 	return false

@@ -181,7 +181,7 @@ The glyph plan had named the first limit, which has nothing to do with glyphs.
 | Figure | Earlier | Here | Comparable? |
 |---|---|---|---|
 | Glyphs of existing members that resolve | 842 of 842, 2026-10-15 | no wrong name in 10 plans | Yes, and they agree |
-| Names the checks stopped | 24 names judged in 40 runs, 19 rightly, [evaluation](../quarry/quarry-glyph-evaluation.md) | none in 10 runs | In part: most of those came from later rounds and reviews, which this trial left out |
+| Names the checks stopped | 24 names judged in 40 runs, 19 rightly, evaluation, `git show 6cd11ad4d:docs/research/quarry/quarry-glyph-evaluation.md` | none in 10 runs | In part: most of those came from later rounds and reviews, which this trial left out |
 | Looks before the first edit | 7 without and 6 with a pack of resolved glyphs, 2026-10-12; 8 to 8.5, then 4, in later layouts | 14 with glyphs and 12 with paths, per session | No: those implementers inherited a session that had read the code, these start with nothing read |
 | Implementers' use of quarry | none in three of the audits with a pack; 3 commands in 16 runs in the evaluation | one of 18 glyph sessions, to move code | Yes, and they agree |
 | Plan writer's cost | 15.42 USD per run on older models | 2.36 with glyphs, 2.22 with paths | No: other models, prices and tasks |

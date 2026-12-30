@@ -49,6 +49,8 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 		"src/Form.Designer.cs":  "namespace Acme;\n\npartial class Form\n{\n    void Hide() { }\n}\n",
 		"src/App/Program.cs":    "namespace Acme;\n\nclass Program\n{\n}\n",
 		"src/Worker/Program.cs": "namespace Acme;\n\nclass Program\n{\n}\n",
+		// The parser loses U behind the broken line.
+		"half/a.go": "package half\n\nfunc Half( {\n\ntype U struct{}\n",
 	})
 	sub := filepath.Join(root, "sub")
 	linked := filepath.Join(t.TempDir(), "linked")
@@ -75,6 +77,10 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 			[]string{"ambiguous", "src/App/Program.cs:3-5", "src/Worker/Program.cs:3-5"}},
 		// A directory is not a type, so expand answers not_found for it.
 		{"expand a directory", []string{"expand", "sub"}, false, nil, nil},
+		{"expand a type lost in a file read in part", []string{"expand", "half#U"}, false, nil,
+			[]string{"could not read half/a.go whole"}},
+		{"move a type lost in a file read in part", []string{"move", "half#U", "half/b.go"}, false, nil,
+			[]string{"could not read half/a.go whole"}},
 		{"toc of an absolute path", []string{"toc", sub}, true, []string{"toc", "sub"}, nil},
 		{"glyphs of an absolute path", []string{"glyphs", sub}, true, []string{"glyphs", "sub"}, nil},
 		{"glyphs of the absolute root", []string{"glyphs", root}, true, []string{"glyphs", "."}, nil},
