@@ -337,6 +337,7 @@ func taskPairStepStopReport(t *testing.T, h *hubforge.Hub) {
 // It is held while the prime's orch state records a strand, and removed once the strand is gone.
 // A pair whose origin names a worktree that is absent here walks to the prime, so the marker stays.
 // The step ends with the origin's parent worktree restored, and with the marker and the prime's orch state removed.
+// It also checks that a parent cache reads a pair's parent again once the pair's origin record has changed or gone.
 func taskPairStepMarkWatched(t *testing.T, h *hubforge.Hub) {
 	const slug = taskHubSlug
 	c := wireForHub(t, h, slug, nil)
@@ -356,6 +357,30 @@ func taskPairStepMarkWatched(t *testing.T, h *hubforge.Hub) {
 			t.Fatalf("write origin: %v", err)
 		}
 	}
+
+	// A pair removed and made again under a beam has another origin record than the one the cache read.
+	parents := NewDobbyParents(h.Location)
+	if got, err := parents.Of(slug); err != nil || got != "" {
+		t.Fatalf(`Of(%q) of a pair from the prime = %q, %v; want "", nil`, slug, got, err)
+	}
+	underBeam := fabriclayout.Origin{ParentBranch: "another-beam", ParentWorktree: "another-beam"}
+	if err := fabricengine.WriteOrigin(fabricengine.NewMutations(""), h.Location, slug, underBeam); err != nil {
+		t.Fatalf("write origin: %v", err)
+	}
+	parents.ForgetBoardAnswers()
+	if got, err := parents.Of(slug); err != nil || got != "another-beam" {
+		t.Errorf("Of(%q) once the pair was made again under a beam = %q, %v; want another-beam, nil", slug, got, err)
+	}
+	// With the record gone the board decides the parent, and no beam stands above the slug.
+	if err := os.Remove(fabricengine.OriginRecordPathFor(h.Location, slug)); err != nil {
+		t.Fatalf("remove origin: %v", err)
+	}
+	parents.ForgetBoardAnswers()
+	if got, err := parents.Of(slug); err != nil || got != "" {
+		t.Errorf(`Of(%q) once the pair's origin record was gone = %q, %v; want "", nil`, slug, got, err)
+	}
+	setOrigin(origin.ParentWorktree)
+
 	setStrand := func(strand string) {
 		t.Helper()
 		if err := orchengine.SaveState(orchPaths, orchengine.State{Strand: strand, Phase: orchengine.PhaseIdle}); err != nil {

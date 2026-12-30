@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -40,7 +41,7 @@ func WriteLandedCommit(l *lymcwd.Location, runID string, landed LandedCommit) er
 	if landed.EmptyDiff {
 		content += emptyDiffMark + "\n"
 	}
-	return os.WriteFile(path, []byte(content), 0o644)
+	return fsx.AtomicWriteInExistingDir(path, []byte(content), 0o644)
 }
 
 // RecordLandedCommit records landed as the landing of runID.

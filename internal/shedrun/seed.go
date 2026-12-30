@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -221,7 +222,7 @@ func WriteSeed(l *lymcwd.Location, runID string, seed Seed) error {
 		return fmt.Errorf("%w: run %q is already seeded with %+v; refusing to overwrite with %+v; way forward: keep the existing seed and drive it (\"%s status %s\" shows it), or address a different run-id", ErrDisagreeingSeed, runID, existingSeed, seed, commandsOf(existingSeed.Recipe), runID)
 	}
 
-	if err := os.WriteFile(path, encoded, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, encoded, 0o644); err != nil {
 		return fmt.Errorf("shedrun: write seed for run %q: %w", runID, err)
 	}
 	return nil

@@ -31,6 +31,12 @@ func TestEscalation_RoundTrip(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
+			if tt.notice == "" {
+				// A notice an earlier attempt at the round left behind.
+				if err := os.WriteFile(parentNoticePath(dir, 3), []byte("stale"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := writeEscalation(dir, 3, tt.cause, tt.brief, tt.notice, escalationState{}); err != nil {
 				t.Fatalf("writeEscalation(%q) = %v; want nil", tt.cause, err)
 			}
@@ -63,4 +69,18 @@ func TestEscalation_RoundTrip(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a failed notice write leaves the round to be escalated again", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		if err := os.Mkdir(parentNoticePath(dir, 3), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeEscalation(dir, 3, EscalationCircling, "brief", "notice", escalationState{}); err == nil {
+			t.Fatal("writeEscalation() over an unwritable notice = nil; want an error")
+		}
+		if _, err := os.Stat(escalationPath(dir, 3)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Stat(escalation) error = %v; want fs.ErrNotExist, since a standing record is never escalated again", err)
+		}
+	})
 }

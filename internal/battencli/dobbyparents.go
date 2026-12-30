@@ -8,15 +8,17 @@ import (
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
 // DobbyParents caches the slug each pair was forked from, or "" for the prime.
-// A parent its pair's origin record names never changes, so it is read once per slug.
+// A parent its pair's origin record names is kept while that record stays the same:
+// a pair removed has no record, and one made again under another worktree has another.
 // A parent the local board decides, for a slug with no pair yet, is kept only until ForgetBoardAnswers:
 // before its pair is made, the entry may move under a beam or a beam above it may open or end.
-// A parent read while its origin record appears or goes is kept only until ForgetBoardAnswers too.
+// A parent read while its origin record appears, changes or goes is kept only until ForgetBoardAnswers too.
 // It is safe for concurrent use.
 type DobbyParents struct {
 	prime *lymcwd.Location
@@ -24,11 +26,13 @@ type DobbyParents struct {
 	// known holds the parents an origin record named, and boardDecided those the local board decided.
 	known        map[string]string
 	boardDecided map[string]string
+	// origins holds the origin record each parent in known was read from.
+	origins map[string]fabriclayout.Origin
 }
 
 // NewDobbyParents returns an empty cache over the hub of prime.
 func NewDobbyParents(prime *lymcwd.Location) *DobbyParents {
-	return &DobbyParents{prime: prime, known: map[string]string{}, boardDecided: map[string]string{}}
+	return &DobbyParents{prime: prime, known: map[string]string{}, boardDecided: map[string]string{}, origins: map[string]fabriclayout.Origin{}}
 }
 
 // Of returns the slug that slug was forked from, or "" for the prime.
@@ -41,7 +45,7 @@ func (c *DobbyParents) Of(slug string) (string, error) {
 	if parent, ok := c.boardDecided[slug]; ok {
 		return parent, nil
 	}
-	_, recordedBefore, err := fabricengine.ReadOriginFor(c.prime, slug)
+	before, recordedBefore, err := fabricengine.ReadOriginFor(c.prime, slug)
 	if err != nil {
 		return "", fmt.Errorf("read the origin record of %q: %w", slug, err)
 	}
@@ -49,12 +53,12 @@ func (c *DobbyParents) Of(slug string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, recordedAfter, err := fabricengine.ReadOriginFor(c.prime, slug)
+	after, recordedAfter, err := fabricengine.ReadOriginFor(c.prime, slug)
 	if err != nil {
 		return "", fmt.Errorf("read the origin record of %q: %w", slug, err)
 	}
-	if recordedBefore && recordedAfter {
-		c.known[slug] = parent
+	if recordedBefore && recordedAfter && before == after {
+		c.known[slug], c.origins[slug] = parent, after
 	} else {
 		c.boardDecided[slug] = parent
 	}
@@ -74,9 +78,17 @@ func (c *DobbyParents) DriverOf(slug string, rootDriven map[string]bool) (string
 }
 
 // ForgetBoardAnswers drops every parent the local board decided, so the next Of of such a slug reads it again.
+// It also drops a parent whose pair's origin record has changed or gone since, and keeps one whose record is unreadable.
 // A long-lived cache needs this once per pass over the hub, so that a task moved under a beam leaves the prime's runs.
 func (c *DobbyParents) ForgetBoardAnswers() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	clear(c.boardDecided)
+	for slug, read := range c.origins {
+		origin, found, err := fabricengine.ReadOriginFor(c.prime, slug)
+		if err == nil && (!found || origin != read) {
+			delete(c.known, slug)
+			delete(c.origins, slug)
+		}
+	}
 }

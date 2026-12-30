@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // severityOrder is the fixed order severities appear in, most severe first.
@@ -502,7 +503,7 @@ func writeRoundFacts(name, runDir string, round int, clusterExcludes bool, usage
 	}
 	content := renderRoundFacts(facts)
 	path := factsPath(runDir, round)
-	if err := os.WriteFile(path, content, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, content, 0o644); err != nil {
 		return fmt.Errorf("bouncer: write facts file %s: %w", path, err)
 	}
 	return nil

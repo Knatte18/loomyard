@@ -108,5 +108,16 @@ func TestSettleRecords(t *testing.T) {
 		if want := []SettleRecord{first}; !reflect.DeepEqual(got, want) {
 			t.Errorf("ReadSettleRecords() = %+v; want only the first record, not the torn line", got)
 		}
+
+		if err := AppendSettleRecord(path, second); err != nil {
+			t.Fatalf("AppendSettleRecord() after a torn line = %v; want nil", err)
+		}
+		got, err = ReadSettleRecords(path)
+		if err != nil {
+			t.Fatalf("ReadSettleRecords() = _, %v; want nil", err)
+		}
+		if want := []SettleRecord{first, second}; !reflect.DeepEqual(got, want) {
+			t.Errorf("ReadSettleRecords() = %+v; want the records on both sides of the torn line, %+v", got, want)
+		}
 	})
 }

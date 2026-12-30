@@ -74,6 +74,7 @@ func (r *DobbyViewReader) Label() string {
 // It writes nothing and acts on no run;
 // it takes the dobby's lock and each driver lock for an instant to learn whether it is held.
 func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
+	r.parents.ForgetBoardAnswers()
 	alive, err := dobbyengine.Live(r.geom)
 	if err != nil {
 		return dobbyengine.View{}, fmt.Errorf("read whether the dobby is live: %w", err)

@@ -73,7 +73,7 @@ func keepLoop(spec *Spec, loopID string, loopArgv []string, out io.Writer) int {
 // writeKeeperMark writes the mark text of loop loopID to out, the open loop log at logPath, on a line of its own.
 // A log whose directory is gone is never created again.
 func writeKeeperMark(out io.Writer, logPath, loopID, text string) {
-	if _, err := io.WriteString(out, newlineIfUnterminated(logPath)+loopLogMark(loopID, text)); err != nil {
+	if _, err := io.WriteString(out, NewlineIfUnterminated(logPath)+loopLogMark(loopID, text)); err != nil {
 		logger.Warn("shed: the loop's keeper could not mark the loop log", "loop_id", loopID, "error", err.Error())
 	}
 }

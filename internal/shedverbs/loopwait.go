@@ -198,7 +198,7 @@ func spawnLoop(ctx context.Context, spec *Spec, loopID string, argv []string) (<
 		return nil, fmt.Errorf("shedverbs: open the loop log: %w", err)
 	}
 	defer logFile.Close()
-	if _, err := logFile.WriteString(newlineIfUnterminated(loop.LogPath) + loopLogMark(loopID, loopStartingMark)); err != nil {
+	if _, err := logFile.WriteString(NewlineIfUnterminated(loop.LogPath) + loopLogMark(loopID, loopStartingMark)); err != nil {
 		logger.Warn("shed: could not mark the loop's start in the loop log", "loop_id", loopID, "error", err.Error())
 	}
 

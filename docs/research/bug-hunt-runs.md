@@ -6,9 +6,10 @@ commit: 61479d0b2
 by: bug-hunt-runs, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; the twelve filed faults are fixed, and these unfiled ones stand, among others:
-  a failed settle append that is only logged, and a torn line that swallows the next record;
-  records of `internal/shedadapters` and `internal/shedrun` and the park marker written in place;
+  open; the twelve filed faults are fixed.
+  Of the unfiled faults, `runs-old-faults` fixed those a test could show and that do real harm.
+  These were left, among others, and the report gives the reason for each:
+  a failed settle append that is only logged;
   a parent lock granted to any process of the same run; one misnamed file that fails every listing of the landing queue;
   a child `loom start` with no deadline; a batch of rulings that can fail midway;
   and a `pause_after` read under one lock and acted on later.
@@ -57,54 +58,77 @@ Ranked by harm, most harmful first.
 
 ## Faults left unfiled
 
-Each is confirmed in the code but ranked below the cap, or its harm is small or by design.
+Each was confirmed in the code but ranked below the cap, or its harm is small or by design.
+Each ends with what became of it when `runs-old-faults` read it again:
+fixed, once a test had shown it, or left, with the reason.
+The two in `internal/landingshed` were settled apart from the rest, on the date each gives.
 
 - Settle-record append failure is logged and dropped (`internal/sheddriver/settle.go:104-108`), so restep caps counted from the records can be lost while the file is unwritable.
-  Unfiled: needs a persistently unwritable run directory, where every other record fails too.
+  Left: `appendSettle` documents that a failed append never stops the driver, and it needs a run directory where every other record fails too.
 - A torn settle line without its newline swallows the next appended record (`sheddriver/settle.go:75-80`, `123-136`).
-  Unfiled: low harm, an undercounted cap.
+  Fixed: an append after a cut-off line starts a line of its own.
 - Escalation and parent notice are two separate non-atomic writes (`internal/shedadapters/escalation.go:84-94`), so a crash between them leaves an escalation the parent never hears of.
   Other per-round records there (`bouncerdecision.go:388`, `roundusage.go:180`, `bouncerfacts.go:483`, `bouncerfiles.go:373`, `acceptance.go:35`) are also written in place.
-  Unfiled: ranked below the cap; a fix for the filed circling note is the natural place to sweep them.
+  Fixed: all are written through an atomic replace, and the notice goes before the escalation, so a standing escalation has its notice.
 - `seed.json`, `landed-commit` and the child-recipe record in `internal/shedrun` (`seed.go:239`, `landed.go:402`, `childrecipe.go:419`) are written in place, and `RecordLandedCommit` is an unlocked read-modify-write.
-  Unfiled: ranked below the cap.
+  Fixed: the records, the review record among them, are written through an atomic replace.
+  Left: the missing lock, since only a run's own landing writes its landed commit.
 - The park marker is written in place (`internal/battencli/drive.go:333`, `internal/loomcli/commitrecords.go:58`), so a poll mid-write posts a ready notice naming a blank report path.
-  Unfiled: microsecond window, harm is one notice.
+  Fixed: both writers replace the marker atomically.
 - `restoreDoneRunRecords` rewrites `status.json` in place (`battencli/cleanup.go:286`), on a path reached only after a failed removal.
-  Unfiled: narrow window.
+  Fixed: the status is written back through an atomic replace.
 - `runWaitsOnOperator` returns false on a status read error (`internal/loomcli/looparm.go:208-224`), so a transient read error can let the idle timeout count a run waiting on the operator as idle.
-  Unfiled: the idle-timeout consumer in `shedverbs` was not traced, so the end effect is unconfirmed.
+  Left: `watchIdle` in `shedverbs` counts idle time from the last wake that read activity, and every readable wake of such a wait reads as activity now.
+  Only a status file unreadable for the whole idle window ends the step, and the code documents that reading.
 - `parentlock.tryAcquire` grants the lock to any owner of the same run whatever its process (`internal/parentlock/store.go:275`), and the fabric verbs build their owner as worktree plus verb.
-  Unfiled: two concurrent runs of one fabric verb in one worktree were not shown to happen.
+  Left: the grant to the same run is documented, since a loop hands its lock to its steps,
+  and two concurrent runs of one fabric verb in one worktree were not shown to happen.
 - One undecodable or misnamed `*.json` file in a landing queue directory fails `Entries` and `Prune`, blocking every landing on that parent until removed by hand (`internal/landingqueue/queue.go`).
-  Unfiled: writes are atomic, so it needs outside corruption or a version mismatch.
+  Left: `PATTERN-landing` wants an unreadable queue to end in an error, the error names the file,
+  and since writes are atomic it needs outside corruption or a version mismatch.
 - The landing gate mark carries the loop's pid, not the gate's (`internal/landingshed/finalize_join.go:100-121`), so a mark left by a killed step reads as live while the loop lives.
   Left as it is on 2026-12-30: a stale mark only makes a waiting run skip its gate ahead of the lock,
   and that run then gates under the lock, so no ungated tree lands.
 - `DobbyParents.known` caches a slug's parent for the process's life (`internal/battencli/dobbyparents.go:33-58`), and a remove-and-recreate under another beam changes it.
-  Unfiled: needs a reader that outlives the recreate.
+  Fixed: a dobby outlives the recreate, so each of its passes drops a parent whose pair's origin record has changed or gone.
+  The overview pane does the same on each draw.
 - The child `loom start` spawn ignores its context and has no deadline (`battencli/wire.go:1470-1480`).
-  Unfiled: whether `loom start --no-wait` can hang there was not shown.
+  Left: no way for `loom start --no-wait` to hang there was found by reading.
 - `writeRulings` writes an arbiter batch's rulings one at a time and commits once (`loomcli/ruling.go:621-631`), so a failure mid-batch leaves earlier rulings written and says none was recorded.
-  Unfiled: low harm, the next commit sweeps them in.
+  Left: a ruling's id is fixed by its finding, so the arbiter's retry rewrites the same blocks,
+  and only `decision rule`, which writes one ruling, says that none was recorded.
 - The relaunch's `pause_after` is read under one lock and acted on under another (`internal/shedengine/run.go:865-874`).
-  Unfiled: millisecond window.
+  Left: a millisecond window that no test could show, since nothing can be placed between the two locks.
 - `DraftBeamDescription` was a stat-then-write with a plain `os.WriteFile` (`landingshed/beamdescribe.go`).
   Fixed on 2026-12-30: it creates the file exclusively, so a description written meanwhile stands.
 - Smaller items, each low harm or documented as intended:
-  - an unvalidated run-id on the arm-failure report path (`loomcli/cli.go:335-348`);
-  - fail-open owner, act-rule and Finalize guards (`loomcli/ownercheck.go:743-745`, `808`; `loomcli/finalizeguard.go:28-31`; `battencli/owner.go:332-341`);
-  - the notice-dedup record written unlocked (`loomcli/prepush.go:369-385`);
-  - a push-lock-wait record with no start time on Windows (`loomcli/pushlockwait.go:44-50`);
-  - the handoff voucher removed without a lock (`loomcli/entryobservation.go:80-91`);
-  - the tamper snapshot ignoring untracked files (`internal/shedworktree/shedworktree.go:78-93`);
-  - the unbounded network re-step (`sheddriver/driverules.go:333-334`);
-  - the land-lock wait bounded only by pause and cancel, against the package doc's "Every wait is bounded" (`battenshed/land.go`, `battenshed/doc.go:71`);
-  - `copyOverlay` failing when a concurrent writer placed the same content-addressed snapshot (`shedadapters/targetsnapshot.go:134-168`);
-  - the duplicated doc paragraph on `SettleRoundStart` (`shedadapters/settlerecord.go:240-248`);
-  - `parentlock.Acquire` able to return an empty record with no error (`parentlock/acquire.go:118-122`);
-  - the awaiting-child resume marker written after the spawn (`battenshed/innerrun.go:1052-1061`);
+  - an unvalidated run-id on the arm-failure report path (`loomcli/cli.go:335-348`).
+    Left: a test with the run-id `../outside` and a running status file there found that file unchanged.
+    The report finds no loop directory there, reads the run as busy and writes nothing.
+  - fail-open owner, act-rule and Finalize guards (`loomcli/ownercheck.go:743-745`, `808`; `loomcli/finalizeguard.go:28-31`; `battencli/owner.go:332-341`).
+    Left: each documents why it lets the run go on.
+  - the notice-dedup record written unlocked (`loomcli/prepush.go:369-385`).
+    Left: it costs at most a repeated notice.
+  - a push-lock-wait record with no start time on Windows (`loomcli/pushlockwait.go:44-50`).
+    Left: it can be neither shown nor tried on this Linux machine.
+  - the handoff voucher removed without a lock (`loomcli/entryobservation.go:80-91`).
+    Left: `consumeHandoffVoucher` documents the most it costs, one further crash observation suppressed.
+  - the tamper snapshot ignoring untracked files (`internal/shedworktree/shedworktree.go:78-93`).
+    Left: `Snapshot` documents that it covers tracked paths.
+  - the unbounded network re-step (`sheddriver/driverules.go:333-334`).
+    Left: the package doc of `sheddriver` states it as intended.
+  - the land-lock wait bounded only by pause and cancel, against the package doc's "Every wait is bounded" (`battenshed/land.go`, `battenshed/doc.go:71`).
+    Gone: the package doc no longer says so, and the wait is meant to last until the lock is free.
+  - `copyOverlay` failing when a concurrent writer placed the same content-addressed snapshot (`shedadapters/targetsnapshot.go:134-168`).
+    Left: a run takes its snapshots one at a time, and a failed one is only warned of, the round then recording no target id.
+  - the duplicated doc paragraph on `SettleRoundStart` (`shedadapters/settlerecord.go:240-248`).
+    Gone: the paragraph stands once.
+  - `parentlock.Acquire` able to return an empty record with no error (`parentlock/acquire.go:118-122`).
+    Left: the record must vanish between the grant and the read, and nothing lets a test place that.
+  - the awaiting-child resume marker written after the spawn (`battenshed/innerrun.go:1052-1061`).
+    Gone: `InnerRun` never resumes an awaiting child, and the marker is removed.
   - `SyncBoltHold` replacing a moved hold with a lift then a pause (`tenderengine/bolthold.go:110-121`).
+    Gone: `moveBoltHold` moves the hold in place.
 
 ## Read and found sound
 

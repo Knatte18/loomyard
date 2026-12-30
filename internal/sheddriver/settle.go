@@ -16,12 +16,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 )
 
 // SettleRecord is one line of the settle-records file.
 type SettleRecord = shedrun.SettleRecord
 
 // AppendSettleRecord appends r as one JSON line to the file at path, creating the file and its directory.
+// The record gets a line of its own, also after a last line that was cut off.
 func AppendSettleRecord(path string, r SettleRecord) error {
 	line, err := json.Marshal(r)
 	if err != nil {
@@ -34,7 +36,7 @@ func AppendSettleRecord(path string, r SettleRecord) error {
 	if err != nil {
 		return fmt.Errorf("sheddriver:open settle records %q: %w", path, err)
 	}
-	if _, err := file.Write(append(line, '\n')); err != nil {
+	if _, err := file.WriteString(shedverbs.NewlineIfUnterminated(path) + string(line) + "\n"); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("sheddriver:append settle record %q: %w", path, err)
 	}

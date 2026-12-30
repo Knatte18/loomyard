@@ -6,9 +6,10 @@ commit: fb6988314
 by: weak-leftovers-of-cuts, darn writer on claude-opus-5-6 with claude-sonnet readers
 status: open
 outcome: >-
-  open; the five filed weaknesses are fixed, and of the unfiled ones, the help of `merge --abort` is already right.
-  One refusal in `internal/loomcli/resume.go` still says that a watching batten run resumes the run, which it never does,
-  and a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
+  open; the five filed weaknesses are fixed.
+  Of those shown but not filed, `runs-old-faults` fixed the refusal in `awaitingResumability`,
+  and the help of `merge --abort` is already right.
+  A hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 ```
 
 The cuts left little behind: five weaknesses are filed, and only the first can do real harm.
@@ -38,6 +39,7 @@ The note holds the cause, the proof and an advised fix.
 - `internal/loomcli/resume.go`, `awaitingResumability`: the refusal says that a batten run watching the child resumes it.
   `internal/battenshed/innerrun.go` never resumes an awaiting child.
   The text was wrong before the landings of this hunt, and no way for a run to reach that refusal was found.
+  Fixed by `runs-old-faults`: the refusal names a `lym loom goto` to an earlier row, then `lym loom resume`.
 - `internal/shuttleengine/send.go`, the comment on `boundaryIdle`: it is out of date,
   and the message of `5b38d9b8e` says it was left so.
 - `internal/fabriccli/merge_verbs.go`: the help of `merge --abort` says both sides are restored, but only the warp side is.

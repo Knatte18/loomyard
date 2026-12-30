@@ -272,6 +272,16 @@ func TestBattenRecordsCommitSeams(t *testing.T) {
 			if err != nil || string(marker) != "/reports/stop.md" {
 				t.Errorf("park marker = %q, %v; want the stop report path", marker, err)
 			}
+			first, err := os.Stat(shedrun.ParkMarker(c.location, c.slug))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := deps.HandBack.Park("/reports/stop.md"); err != nil {
+				t.Fatalf("Park() again = %v; want nil", err)
+			}
+			if again, err := os.Stat(shedrun.ParkMarker(c.location, c.slug)); err != nil || os.SameFile(first, again) {
+				t.Errorf("the park marker was rewritten in place (%v); want a new file, so no reader sees it blank", err)
+			}
 
 			messages = nil
 			err = deps.CommitRecords()

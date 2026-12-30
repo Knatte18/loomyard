@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -500,7 +501,7 @@ func writeDecisionSnapshot(runDir string, round int, decisionRecordPath string) 
 	if err != nil {
 		return fmt.Errorf("render decision snapshot: %w", err)
 	}
-	if err := os.WriteFile(path, content, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, content, 0o644); err != nil {
 		return fmt.Errorf("write decision snapshot %s: %w", path, err)
 	}
 	return nil

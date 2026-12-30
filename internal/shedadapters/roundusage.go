@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 
@@ -181,7 +182,7 @@ func writeRoundUsage(runDir string, round int, u roundUsage) error {
 	if err != nil {
 		return fmt.Errorf("shedadapters: render round %d usage record: %w", round, err)
 	}
-	if err := os.WriteFile(roundUsagePath(runDir, round), content, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(roundUsagePath(runDir, round), content, 0o644); err != nil {
 		return fmt.Errorf("shedadapters: write round %d usage record: %w", round, err)
 	}
 	return nil

@@ -531,8 +531,7 @@ func (c *loomCLI) noteCrashResumeAtEntry() {
 // A removal would strip the band from a halted run an operator steps by hand.
 //
 // Every returned error carries the transient mark, the bootstrap boundary of the Transient Stop Invariant.
-// No bootstrap sub-step makes a remote call today (the seed-and-commit stage commits without pushing),
-// so the mark is inert now and held in place for a future remote one.
+// The owner check is the one part that reaches a remote: the seed-and-commit stage commits without pushing.
 func (c *loomCLI) loomPreStep(ctx context.Context) (string, error) {
 	kind, err := c.loomPreStepUnmarked(ctx)
 	return kind, shedtransient.Mark(err)
@@ -563,6 +562,10 @@ func (c *loomCLI) loomPreStepUnmarked(ctx context.Context) (string, error) {
 			currentProducer = st.CurrentProducer
 		}
 		return shedverbs.KindBusy, errors.New("loom: a driver already holds the run lock; run \"" + c.pauseAfterCommand(currentProducer) + "\" to request a pause at the end of the current producer")
+	}
+
+	if kind, err := c.stepOwnerRefusal(); err != nil {
+		return kind, err
 	}
 
 	slug := seedSlug(c.location.WorktreeName)

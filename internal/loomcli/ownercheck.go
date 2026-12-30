@@ -1,6 +1,8 @@
 // ownercheck.go judges who owns a run and whether the act rule lets it act.
 // It refuses a run that another machine owns, and a run the act rule waits on.
-// It also holds the one check made before `lym loom start` or `lym loom resume` drives a run, which refuses a paused run too.
+// It also holds the one check made before `lym loom start` or `lym loom resume` drives a run.
+// That check refuses a paused run too.
+// A `lym loom step` that no driver makes gets the owner check alone.
 
 package loomcli
 
@@ -23,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -104,22 +107,47 @@ func (c *loomCLI) refuseRestart(ctx context.Context, out io.Writer, verb string)
 	return c.refuseOwnedElsewhere(ctx, out, again) || c.refuseByAct(ctx, out, `"`+verb+`"`)
 }
 
-// refuseOwnedElsewhere writes the refusal envelope when another machine owns the run or its owner cannot be judged.
-// It returns true when it wrote a refusal, and false when the run may go on.
+// judgeOwner returns who owns the run.
 // It judges only a run whose status file exists.
-// A spawn with no status file is the fresh bootstrap, already judged.
-// An owner elsewhere is the kind shedrun.StartOwnedElsewhereKind with the owner's name.
-// retry is the instruction to run again, which the refusal for an owner that cannot be judged ends with.
-// A receiver with no ownerOf reads as owned here.
-func (c *loomCLI) refuseOwnedElsewhere(ctx context.Context, out io.Writer, retry string) bool {
+// A run with no status file is the fresh bootstrap, already judged, and reads as owned here.
+// A receiver with no ownerOf reads as owned here too.
+func (c *loomCLI) judgeOwner() (ownerVerdict, error) {
 	if c.ownerOf == nil {
-		return false
+		return ownerVerdict{}, nil
 	}
 	if _, err := os.Stat(c.shedPaths.StatusPath); err != nil {
-		return false
+		return ownerVerdict{}, nil
 	}
-	slug := seedSlug(c.location.WorktreeName)
-	verdict, err := c.ownerOf(c.location, slug)
+	return c.ownerOf(c.location, seedSlug(c.location.WorktreeName))
+}
+
+// stepOwnerRefusal returns the kind and the error that refuse a step, and a nil error when the step may go on.
+// It refuses a run that another machine owns and a run whose owner cannot be judged.
+// While a driver holds the run's driver lock nothing is judged, since the run was judged before that driver started.
+func (c *loomCLI) stepOwnerRefusal() (string, error) {
+	driven, err := c.driverLockHeld()
+	if err != nil {
+		return shedverbs.KindBootstrap, err
+	}
+	if driven {
+		return "", nil
+	}
+	verdict, err := c.judgeOwner()
+	if err != nil {
+		return shedverbs.KindBootstrap, fmt.Errorf(`loom: could not judge who owns this run: %w; way forward: fix the cause it names, then run the same "lym loom step" call again`, err)
+	}
+	if verdict.Elsewhere {
+		return shedverbs.KindBusy, errors.New(ownedElsewhereMessage(seedSlug(c.location.WorktreeName), verdict.Owner, verdict.AdoptSubject))
+	}
+	return "", nil
+}
+
+// refuseOwnedElsewhere writes the refusal envelope when another machine owns the run or its owner cannot be judged.
+// It returns true when it wrote a refusal, and false when the run may go on.
+// An owner elsewhere is the kind shedrun.StartOwnedElsewhereKind with the owner's name.
+// retry is the instruction to run again, which the refusal for an owner that cannot be judged ends with.
+func (c *loomCLI) refuseOwnedElsewhere(ctx context.Context, out io.Writer, retry string) bool {
+	verdict, err := c.judgeOwner()
 	if err != nil {
 		clihelp.SetExit(ctx, output.Err(out, fmt.Sprintf("loom: could not judge who owns this run: %v; fix the cause it names, then %s", err, retry)))
 		return true
@@ -127,18 +155,23 @@ func (c *loomCLI) refuseOwnedElsewhere(ctx context.Context, out io.Writer, retry
 	if !verdict.Elsewhere {
 		return false
 	}
-	writeOwnedElsewhere(ctx, out, slug, verdict.Owner, verdict.AdoptSubject)
+	writeOwnedElsewhere(ctx, out, seedSlug(c.location.WorktreeName), verdict.Owner, verdict.AdoptSubject)
 	return true
+}
+
+// ownedElsewhereMessage returns the refusal of the run of slug, owned by owner and moved by `lym adopt` of subject.
+// An empty subject names the slug.
+func ownedElsewhereMessage(slug, owner, subject string) string {
+	if subject == "" {
+		subject = slug
+	}
+	return fmt.Sprintf("loom: this run is owned by machine %q, so this machine does not drive it; way forward: run `lym adopt %s` from this machine's prime", owner, subject)
 }
 
 // writeOwnedElsewhere writes the owned_elsewhere refusal for slug, owned by owner and moved by `lym adopt` of subject.
 // An empty subject names the slug.
 func writeOwnedElsewhere(ctx context.Context, out io.Writer, slug, owner, subject string) {
-	if subject == "" {
-		subject = slug
-	}
-	message := fmt.Sprintf("loom: this run is owned by machine %q, so this machine does not resume it; way forward: run `lym adopt %s` from this machine's prime", owner, subject)
-	clihelp.SetExit(ctx, output.ErrFields(out, message, map[string]any{"kind": shedrun.StartOwnedElsewhereKind, "owner": owner}))
+	clihelp.SetExit(ctx, output.ErrFields(out, ownedElsewhereMessage(slug, owner, subject), map[string]any{"kind": shedrun.StartOwnedElsewhereKind, "owner": owner}))
 }
 
 // hubRunVerdict judges whether the run of slug may act, over the hub of l, with what aside names set aside.

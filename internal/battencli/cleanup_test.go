@@ -569,6 +569,18 @@ func TestClearDoneRun_FinishesTheRemovalOfARunWhoseRecordsCommitFailed(t *testin
 		t.Fatalf("clearDoneRun() with a failing commit = (%v, %v); want false and an error wrapping %v", cleared, err, stubs.commitErr)
 	}
 
+	// A removal that failed before it reached the status file leaves one, which the restore replaces whole.
+	standing, err := os.Stat(shedrun.StatusFile(location, slug))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreDoneRunRecords(location, slug, statusJSON(t, "done"), shedrun.RecipeMotif, "hanf/codex-engine"); err != nil {
+		t.Fatalf("restoreDoneRunRecords() over a standing status = %v; want nil", err)
+	}
+	if restored, err := os.Stat(shedrun.StatusFile(location, slug)); err != nil || os.SameFile(standing, restored) {
+		t.Errorf("the status file after the restore was rewritten in place (%v); want a new file in its place", err)
+	}
+
 	stubs.commitErr = nil
 	cleared, err = clearDoneRun(location, slug, stubs.deps(), admitsMotifRun, nil)
 	if err != nil || !cleared {

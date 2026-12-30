@@ -10,6 +10,8 @@ import (
 	"os"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // EscalationCause names why a Bouncer escalated a round to the parent.
@@ -71,9 +73,11 @@ type escalationState struct {
 	atHardCap bool
 }
 
-// writeEscalation writes round's escalation brief file and, when notice is non-empty, its parent notice file.
+// writeEscalation writes round's escalation brief file and its parent notice file.
+// An empty notice leaves the round with no notice file.
 // The frontmatter carries state beside the round and cause.
 // It is written even when brief is empty.
+// A non-empty notice is on disk before the brief file, so a round with no brief file can be escalated again.
 func writeEscalation(runDir string, round int, cause EscalationCause, brief, notice string, state escalationState) error {
 	if !cause.valid() {
 		return fmt.Errorf("shedadapters: escalation cause must be %q, %q, %q, %q or %q, got %q", EscalationCircling, EscalationBudget, EscalationHardCap, EscalationDecision, EscalationStalemate, cause)
@@ -86,16 +90,17 @@ func writeEscalation(runDir string, round int, cause EscalationCause, brief, not
 	if brief != "" {
 		content = append(content, []byte(brief)...)
 	}
-	path := escalationPath(runDir, round)
-	if err := os.WriteFile(path, content, 0o644); err != nil {
-		return fmt.Errorf("shedadapters: write escalation %s: %w", path, err)
-	}
-	if notice == "" {
-		return nil
-	}
 	noticePath := parentNoticePath(runDir, round)
-	if err := os.WriteFile(noticePath, []byte(notice), 0o644); err != nil {
-		return fmt.Errorf("shedadapters: write parent notice %s: %w", noticePath, err)
+	if notice != "" {
+		if err := fsx.AtomicWriteInExistingDir(noticePath, []byte(notice), 0o644); err != nil {
+			return fmt.Errorf("shedadapters: write parent notice %s: %w", noticePath, err)
+		}
+	} else if err := os.Remove(noticePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("shedadapters: remove stale parent notice %s: %w", noticePath, err)
+	}
+	path := escalationPath(runDir, round)
+	if err := fsx.AtomicWriteInExistingDir(path, content, 0o644); err != nil {
+		return fmt.Errorf("shedadapters: write escalation %s: %w", path, err)
 	}
 	return nil
 }

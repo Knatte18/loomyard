@@ -72,7 +72,7 @@ what is left of those was found and not filed.
 - [bug-hunt-fabric](bug-hunt-fabric.md) — the fabric, board, push and hub reconcile packages.
   Outcome: open; a raddle store write that fails after the board is saved still returns an error; the unfiled faults are settled, each fixed, gone or left for a reason the report gives.
 - [bug-hunt-runs](bug-hunt-runs.md) — the run engine's packages.
-  Outcome: open; unfiled faults stand, such as review and seed records written in place and one misnamed file that fails the landing queue.
+  Outcome: open; the unfiled faults that were left stand, each with its reason, such as one misnamed file that fails the landing queue.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — the session, mail, orch, autonomy, dobby and beam packages.
   Outcome: open; unfiled faults stand, such as mail journalled as delivered before it is written and two merge calls that can pick one task slug.
 - [guards](bug-hunt-2026-12/guards.md) — rules and guards an agent passes by accident in ordinary work, and private content that can leave the machine.
@@ -86,7 +86,7 @@ what is left of those was found and not filed.
 - [concurrent](bug-hunt-2026-12/concurrent.md) — faults that show when two processes, runs or machines touch the same thing at once.
   Outcome: open; unfiled faults stand, such as a new sandbox hub that a concurrent clear can delete while it is built.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the code cuts of 2026-12-28 removed or merged.
-  Outcome: open; one refusal still says that a watching batten run resumes the run, which it never does.
+  Outcome: open; a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 - [csharp-gate](bug-hunt-languages-2026-12/csharp-gate.md) — faults in how lym restores, builds and tests C# projects on this machine and on the farm, each shown by a run or a test and filed as a bug note, with what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [csharp-code](bug-hunt-languages-2026-12/csharp-code.md) — faults in how lym looks up C# names, checks plans, moves code, picks and judges tests and is set up for C#, with the seventeen filed as bug notes, four in quarry, what was tried without a fault and what was not tried.

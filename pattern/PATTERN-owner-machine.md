@@ -2,7 +2,7 @@
 
 ## Owner machine
 
-Rule: Run start, resume, push or landing, a Finalize past its merge included:
+Rule: Run start, resume, driverless loom step, push or landing, a Finalize past its merge included:
 only if no other machine owns its entry, read through Bolt's machine registry;
 a loom pusher reconciles run-scope origin first;
 owners only on roots and beams, set only by `boardengine`'s setter;
@@ -86,7 +86,7 @@ A run is driven in passes, one `lym batten run` each, and a pass is either full 
 - `TestSoleSource_NoOtherProductionFileReadsTheHostname` in `internal/machinename` bars a hostname read elsewhere.
 - The reconcile, batten, loom, `InnerRun` and Finalize tests reach each check:
   `ReconcileOrigin`'s owned-elsewhere outcome, batten's start, resume and claim refusals,
-  loom's `owned_elsewhere` start refusal, the pusher's pre-push stops,
+  loom's `owned_elsewhere` start refusal and its refusal of a step with no driver, the pusher's pre-push stops,
   `InnerRun`'s owner hold and Finalize's `owner check:` halts.
 - `TestReadsAsHere` and `TestRegistryCheck` cover the registry comparison,
   and `TestCatchUp` and `TestRun_CatchUp` the catch-up.

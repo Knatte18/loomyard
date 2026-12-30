@@ -18,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -290,7 +291,7 @@ func restoreDoneRunRecords(location *lymcwd.Location, slug string, status []byte
 	if err := os.MkdirAll(filepath.Dir(statusFile), 0o755); err != nil {
 		return fmt.Errorf("battencli: restore the status of %s: %w", slug, err)
 	}
-	if err := os.WriteFile(statusFile, status, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(statusFile, status, 0o644); err != nil {
 		return fmt.Errorf("battencli: restore the status of %s: %w", slug, err)
 	}
 	if recipe != "" {

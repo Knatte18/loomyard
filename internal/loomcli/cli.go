@@ -332,6 +332,8 @@ var loomVerbTexts = shedverbs.VerbTexts{
 step needs a seed at the addressed run-id and never writes one itself. With one,
 it runs the seed check, status-seeding and commit block "lym loom start" runs,
 then drives exactly one producer.
+With no driver on the run, it refuses a run another machine owns with the kind
+"busy" and names "lym adopt".
 
 Two routes write the seed: "lym loom start", which seeds and spawns the
 driver, and "lym shed seed self --recipe tapestry --driver go --param

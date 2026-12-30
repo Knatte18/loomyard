@@ -74,6 +74,17 @@ func TestLoomPark(t *testing.T) {
 			if readErr != nil || string(marker) != reportPath {
 				t.Errorf("park marker = %q, error %v; want the report path %q", marker, readErr, reportPath)
 			}
+
+			first, err := os.Stat(markerPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := loomPark(commit, markerPath)(reportPath); err != nil {
+				t.Fatalf("park again error = %v; want nil", err)
+			}
+			if again, err := os.Stat(markerPath); err != nil || os.SameFile(first, again) {
+				t.Errorf("the park marker was rewritten in place (%v); want a new file, so no reader sees it blank", err)
+			}
 		})
 	}
 }

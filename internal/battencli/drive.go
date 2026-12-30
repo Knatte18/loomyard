@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -316,7 +317,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 				if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 					return err
 				}
-				return os.WriteFile(marker, []byte(reportPath), 0o644)
+				return fsx.AtomicWriteInExistingDir(marker, []byte(reportPath), 0o644)
 			},
 			Now: time.Now,
 		},

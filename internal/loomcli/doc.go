@@ -113,6 +113,9 @@
 //
 // Start and resume refuse, before anything else, a run whose status file another machine owns:
 // the kind is `owned_elsewhere` and the message names `lym adopt <subject>`.
+// A step refuses such a run with the same message and the kind `busy`, before it applies an arbiter attempt,
+// and a loop stopped by that refusal does not mark the run failed.
+// While a driver holds the driver lock a step judges no owner, since the start or resume that spawned the driver did.
 // A run a live pause covers is refused with the retryable kind `paused`, and the message names `lym tender resume`.
 // A run parked at a dependency wait row is refused with the kind `parked`, unless the dobby's resume pass starts it.
 // Before spawning a driver they refuse an unfinished merge with `merge_in_progress`.
@@ -142,7 +145,7 @@
 //   - no status file: refused, naming `lym loom start`.
 //   - done: a no-op success.
 //   - awaiting at a Bouncer row: handled as a halted run when a circling decision is recorded, otherwise refused.
-//   - awaiting at any other row: refused, naming the verb the run's waiting note names.
+//   - awaiting at any other row: refused, naming `lym loom goto` to an earlier row.
 //   - running: a no-op success when a lock is held, otherwise refused, naming `lym loom start`.
 //   - halted with a lock held: waited for as start waits, then refused with `driver_not_parked`.
 //   - halted with the driver waiting out a network failure: answered at once, naming the wait, with nothing changed.

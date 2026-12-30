@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // roundAcceptancePath returns the path of round n's acceptance record under runDir.
@@ -31,7 +33,7 @@ func writeAcceptance(runDir string, n int, digest string) error {
 		return fmt.Errorf("shedadapters: render round %d acceptance record: %w", n, err)
 	}
 	content := "---\n" + string(header) + "---\n"
-	if err := os.WriteFile(roundAcceptancePath(runDir, n), []byte(content), 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(roundAcceptancePath(runDir, n), []byte(content), 0o644); err != nil {
 		return fmt.Errorf("shedadapters: write round %d acceptance record: %w", n, err)
 	}
 	return nil

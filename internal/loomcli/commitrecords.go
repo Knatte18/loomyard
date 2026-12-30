@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/spf13/cobra"
 )
@@ -42,11 +43,12 @@ func commitRecordsVerb(out io.Writer, d commitStatusDeps) int {
 }
 
 // writeParkMarker writes the driver park marker at markerPath, holding reportPath, creating its directory.
+// A concurrent reader never sees the marker without the whole path.
 func writeParkMarker(markerPath, reportPath string) error {
 	if err := os.MkdirAll(filepath.Dir(markerPath), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(markerPath, []byte(reportPath), 0o644)
+	return fsx.AtomicWriteInExistingDir(markerPath, []byte(reportPath), 0o644)
 }
 
 // commitAndPark commits the run's records over d, then writes the park marker at markerPath holding reportPath.

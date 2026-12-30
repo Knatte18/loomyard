@@ -921,7 +921,7 @@ func appendLoopChildOutput(path, traceID string, stdout []byte) {
 		return
 	}
 	var lines strings.Builder
-	lines.WriteString(newlineIfUnterminated(path))
+	lines.WriteString(NewlineIfUnterminated(path))
 	for _, line := range strings.Split(text, "\n") {
 		lines.WriteString(loopChildOutputPrefix + traceID + " output: " + line + "\n")
 	}
@@ -931,12 +931,12 @@ func appendLoopChildOutput(path, traceID string, stdout []byte) {
 // appendLoopLogMark appends mark to the loop log at path on a line of its own,
 // even when the log's last line of output has no newline.
 func appendLoopLogMark(path, mark string) {
-	appendLoopLog(path, []byte(newlineIfUnterminated(path)+mark))
+	appendLoopLog(path, []byte(NewlineIfUnterminated(path)+mark))
 }
 
-// newlineIfUnterminated returns "\n" when the file at path is non-empty and does not end in a newline,
+// NewlineIfUnterminated returns "\n" when the file at path is non-empty and does not end in a newline,
 // and "" otherwise, including when it cannot be read.
-func newlineIfUnterminated(path string) string {
+func NewlineIfUnterminated(path string) string {
 	file, err := os.Open(path)
 	if err != nil {
 		return ""

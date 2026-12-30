@@ -7,9 +7,9 @@ by: weak-guards-passed, darn writer on claude-opus-5-6 with claude-sonnet-5-6 re
 status: open
 outcome: >-
   open; the fifteen filed weaknesses are fixed.
-  Of the six shown but not filed, the run agent's call of the tmux tier is fixed,
+  Of the six shown but not filed, the owner check of `lym loom step` and the run agent's call of the tmux tier are fixed,
   and `fabric-old-faults` fixed the `-weft` case of `lym fabric git-push`;
-  the other four stand, as the report lists them.
+  the other three stand, as the report lists them.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.
@@ -52,8 +52,10 @@ All paths are under `internal/`.
 A temporary test failed for each of these too.
 They are left out of the notes because they do less harm or come up less often.
 
-- `lym loom step` never asks who owns the run, while `start` and `resume` refuse one another machine owns.
-  Its hook `loomPreStep` in `internal/loomcli/arm.go` has no call of `refuseRestart`.
+- Fixed: `lym loom step` never asked who owned the run, while `start` and `resume` refused one another machine owned.
+  Its hook `loomPreStep` in `internal/loomcli/arm.go` had no such check.
+  A step with no driver on the run refuses such a run now.
+  A driver's own steps judge no owner, since the start or resume that spawned the driver did.
 - Fixed: a run agent's call of the tmux tier was refused when it named no package,
   but `all`, `./... ./internal/x` and a `--gate` key with `./...` passed.
   `namesPackage` in `internal/gatecli/run.go` was content with one target without dots,

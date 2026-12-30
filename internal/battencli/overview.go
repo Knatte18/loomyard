@@ -694,6 +694,7 @@ func newOverviewSource(prime, worktree *lymcwd.Location, thresholds overviewThre
 		orchPaths: orchcli.PrimePaths(worktree),
 		orchLabel: label,
 		orchs: func() ([]orchengine.Paths, []string, error) {
+			parents.ForgetBoardAnswers()
 			return windowOrchPaths(prime, worktree.WorktreeName, parents.Of)
 		},
 		orchCaches: map[string]*statuspane.Cache[orchengine.State]{},

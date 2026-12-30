@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -66,7 +67,7 @@ func writeLineRecord(path, line string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(line+"\n"), 0o644)
+	return fsx.AtomicWriteInExistingDir(path, []byte(line+"\n"), 0o644)
 }
 
 // readLineRecord returns the line of the record at path, empty when there is no record.

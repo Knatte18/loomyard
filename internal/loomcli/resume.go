@@ -202,7 +202,7 @@ func (c *loomCLI) awaitingResumability(row string) (resumeRefusal, bool) {
 		return resumeRefusal{message: "loom resume: " + err.Error() + `; the embedded tapestry recipe failed to parse, so this lym build is broken; rebuild or reinstall lym, then re-run "` + retryResume + `"`}, false
 	}
 	if !isBouncer {
-		return resumeRefusal{message: `loom resume: the run is awaiting a decision, which resume does not give; answer it through the verb the run's waiting note names, such as "lym loom circling accept <slug>", after which a batten run watching the child resumes it, or run "lym batten run <slug>" from the prime when no batten run watches it`}, false
+		return resumeRefusal{message: "loom resume: the run is awaiting at " + row + `, no review segment's Bouncer row, so no recorded decision lets resume carry it on; way forward: move it back to an earlier row with "lym loom goto --to <row>", then run "` + retryResume + `"`}, false
 	}
 	pending, err := shedadapters.PendingCirclingDecision(filepath.Join(loomengine.LoomReviewsDir(c.location), subdir))
 	if err != nil {
@@ -266,7 +266,7 @@ changes nothing.
 
 Each refusal names its way forward: "lym loom start" when there is no run, or
 a running one has no driver, the circling verbs at a review segment awaiting a
-decision, the verb the run's waiting note names at any other awaiting row,
+decision, "lym loom goto" to an earlier row at any other awaiting row,
 and a retry for the kind "driver_not_parked". An unfinished merge in the
 worktree is refused with the kind "merge_in_progress", and a run another
 machine owns with the kind "owned_elsewhere".

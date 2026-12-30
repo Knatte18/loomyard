@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"gopkg.in/yaml.v3"
 )
 
@@ -364,7 +365,7 @@ func writeFocus(path string, f focusFile) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, content, 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, content, 0o644); err != nil {
 		return fmt.Errorf("bouncer: write focus file %s: %w", path, err)
 	}
 	return nil
