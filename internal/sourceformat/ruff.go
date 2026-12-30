@@ -26,7 +26,7 @@ const (
 	ruffWindowsProgram = venvName + "/Scripts/" + ruffProgram + ".exe"
 )
 
-// ruffRuns groups the slash paths files under root by the ruff that formats them, one run per program.
+// ruffRuns groups the slash paths files under root by the ruff that formats them, one toolRun per program.
 // A file no ruff formats is counted in the skip that names why.
 func ruffRuns(root string, files []string) (runs []toolRun, skips []toolSkip) {
 	for _, file := range files {

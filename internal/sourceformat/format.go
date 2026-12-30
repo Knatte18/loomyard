@@ -29,7 +29,7 @@ const toolTimeout = 5 * time.Minute
 type formatter struct {
 	// source formats one file's bytes in-process.
 	source func(source []byte) ([]byte, error)
-	// runs splits files, slash paths under root, into the program runs that rewrite them in place.
+	// runs splits files, slash paths under root, into the programs that rewrite them in place, each with its files.
 	// Each skip names why some of the files are in no run;
 	// with neither a run nor a skip, nothing is formatted or noted.
 	runs func(root string, files []string) (runs []toolRun, skips []toolSkip)
@@ -52,7 +52,7 @@ var formatters = map[langtable.FormatterKind]formatter{
 	langtable.FormatterRustfmt:          {rewrite: formatCrateFiles},
 }
 
-// toolRun is one run of a formatting program.
+// toolRun is a formatting program and the files it formats.
 type toolRun struct {
 	program string
 	// args come before the files.
@@ -103,7 +103,7 @@ type Request struct {
 type Outcome struct {
 	// Rewritten are the files of the request whose bytes changed, in request order.
 	Rewritten []string
-	// Notes are one line per file, group of files or program run whose formatting was skipped or failed, naming why.
+	// Notes are one line per file, group of files or program whose formatting was skipped or failed, naming why.
 	// A note quotes no parser error or program output, since both can carry a file's text to whoever reads the note;
 	// the log holds them.
 	Notes []string
@@ -213,7 +213,7 @@ func formatInProcess(root string, files []string, before map[string][]byte, form
 	return notes
 }
 
-// runTool makes the program runs code answers for group's files under request's root.
+// runTool runs the programs code answers for group's files under request's root.
 // It returns the notes that name a skip or a failure, none when every run was clean or no program was declared.
 func runTool(ctx context.Context, request Request, group *languageFiles, code formatter) []string {
 	language := group.row.Name
@@ -223,8 +223,7 @@ func runTool(ctx context.Context, request Request, group *languageFiles, code fo
 		notes = append(notes, skipNote(language, skip, len(group.files)))
 	}
 	for _, run := range runs {
-		words := slices.Concat([]string{run.program}, run.args, run.files)
-		if note := runProgram(ctx, request, language, words); note != "" {
+		if note := runProgram(ctx, request, language, run); note != "" {
 			notes = append(notes, note)
 		}
 	}
@@ -240,15 +239,16 @@ func skipNote(language string, skip toolSkip, total int) string {
 	return fmt.Sprintf("%s: %s, so %s", language, skip.reason, unformatted)
 }
 
-// runProgram runs words, a formatting program and its arguments over files of language.
+// runProgram runs the formatting program of run over its files of language.
 // It returns the note that names a failure, empty when the program ran clean.
-func runProgram(ctx context.Context, request Request, language string, words []string) string {
-	code, err := Tool{Root: request.Root, Words: words, Timeout: toolTimeout}.Run(ctx)
+func runProgram(ctx context.Context, request Request, language string, run toolRun) string {
+	words := slices.Concat([]string{run.program}, run.args)
+	code, err := Tool{Root: request.Root, Words: words, Files: run.files, Timeout: toolTimeout}.Run(ctx)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("%s: %s did not run to an end: %v", language, words[0], err)
+		return fmt.Sprintf("%s: %s did not run to an end: %v", language, run.program, err)
 	case code != 0:
-		return fmt.Sprintf("%s: %s exited %d", language, words[0], code)
+		return fmt.Sprintf("%s: %s exited %d", language, run.program, code)
 	}
 	return ""
 }

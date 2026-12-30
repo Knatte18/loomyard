@@ -5,6 +5,7 @@ package sourceformat_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -166,12 +168,20 @@ func TestStepRun(t *testing.T) {
 
 	// The stand-in formatter is a shell script, so the subtest is not generated on Windows.
 	if runtime.GOOS != "windows" {
-		t.Run("AProjectInASubfolder_IsFormattedByItsOwnRuff", func(t *testing.T) {
+		t.Run("AProjectOfVeryManyFilesInASubfolder_IsFormattedByItsOwnRuff", func(t *testing.T) {
 			t.Parallel()
 			root, base, step := newBranch(t)
 			gitkit.CommitFile(t, root, "top.py", "x=1\n", "add top")
 			gitkit.CommitFile(t, root, "app/pyproject.toml", "[project]\nname = \"app\"\n", "add the project")
-			gitkit.CommitFile(t, root, "app/src/a.py", "x=1\n", "add a")
+			// Linux starts no process with an argument of 128 KiB, and the paths of these files are longer together.
+			var files []string
+			for i := range 400 {
+				file := fmt.Sprintf("app/src/%s/%s_%03d.py", strings.Repeat("d", 200), strings.Repeat("f", 180), i)
+				filekit.WriteIn(t, root, file, "x=1\n")
+				files = append(files, file)
+			}
+			gitkit.Git(t, root, "add", "-A")
+			gitkit.Git(t, root, "commit", "-q", "-m", "add the project's files")
 			program := filepath.Join(root, "app", ".venv", "bin", "ruff")
 			if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
 				t.Fatalf("MkdirAll: %v", err)
@@ -186,14 +196,16 @@ func TestStepRun(t *testing.T) {
 
 			report, err := step.Run(context.Background(), base)
 
-			if err != nil || !slices.Equal(report.Rewritten, []string{"app/src/a.py"}) {
-				t.Errorf("Run() = rewritten %v, error %v; want [app/src/a.py] and no error", report.Rewritten, err)
+			if err != nil || !slices.Equal(report.Rewritten, files) {
+				t.Errorf("Run() = %d files rewritten, error %v; want the project's %d files and no error", len(report.Rewritten), err, len(files))
 			}
-			if want := []string{"python: .venv/bin/ruff is absent, so 1 of 2 python files were not formatted"}; !slices.Equal(report.Notes, want) {
-				t.Errorf("Run().Notes = %q; want %q", report.Notes, want)
+			if want := []string{"python: .venv/bin/ruff is absent, so 1 of 401 python files were not formatted"}; !slices.Equal(report.Notes, want) {
+				t.Errorf("Run().Notes = %.500q; want %q", report.Notes, want)
 			}
-			if got := read(t, root, "app/src/a.py"); got != "x = 1\n" {
-				t.Errorf("app/src/a.py = %q; want %q", got, "x = 1\n")
+			for _, file := range files {
+				if got := read(t, root, file); got != "x = 1\n" {
+					t.Fatalf("%s = %q; want %q", file, got, "x = 1\n")
+				}
 			}
 		})
 	}

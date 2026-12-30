@@ -187,7 +187,7 @@ func buildsChecking(groups []*languageFiles, removed []string) []gateslot.BuildS
 }
 
 // remove makes the program runs that remove the unused imports of group's files.
-// It returns a note per skip and per run that failed; what a failed run removed stands, for the build to judge.
+// It returns a note per skip and per removal that failed; what a failed removal removed stands, for the build to judge.
 func (s Step) remove(ctx context.Context, group *languageFiles) []string {
 	runs, skips := removers[group.row.Plan.ImportRemover].removals(s.Root, group.files)
 	var notes []string
@@ -195,7 +195,7 @@ func (s Step) remove(ctx context.Context, group *languageFiles) []string {
 		notes = append(notes, fmt.Sprintf("%s: %s, so unused imports were left", group.row.Name, skip))
 	}
 	for _, run := range runs {
-		code, err := sourceformat.Tool{Root: s.Root, Words: run.words, Env: run.env, Timeout: removalTimeout}.Run(ctx)
+		code, err := sourceformat.Tool{Root: s.Root, Words: run.words, Files: run.files, Env: run.env, Timeout: removalTimeout}.Run(ctx)
 		switch {
 		case err != nil:
 			notes = append(notes, fmt.Sprintf("%s: %s did not run to an end: %v", group.row.Name, run.about, err))

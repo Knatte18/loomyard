@@ -39,6 +39,7 @@
 // A program that fails leaves its files as it left them and adds a note, save where `rustfmt` above says otherwise.
 // Formatting never fails its caller.
 // Every program run has a timeout.
+// A program whose files are too many for one command runs several times, each over some of them.
 //
 // # The format step
 //
@@ -56,6 +57,6 @@
 // # Other rewrites
 //
 // A step that rewrites source files by other means than a formatter is no part of this package.
-// Tool and Rewrite serve such a step: the run of its program, and the commit that carries a pass over.
+// Tool and Rewrite serve such a step: the runs of its program, and the commit that carries a pass over.
 // A caller of Rewrite has checked that its rewrite keeps behaviour, string literals aside, which Rewrite checks.
 package sourceformat

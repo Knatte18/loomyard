@@ -32,5 +32,6 @@
 //
 //   - `dotnet-style` runs `dotnet format style` for the diagnostic IDE0005 alone, once per project.
 //     Each file's project is the `.csproj` in the nearest directory above it.
-//     The run loads and restores the project, so it is slow.
+//     A project whose files are too many for one command gets several runs, each over some of them.
+//     A run loads and restores the project, so it is slow.
 package unusedimports
