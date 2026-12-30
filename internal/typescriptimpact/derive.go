@@ -37,13 +37,31 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 // What a package's configuration sets, for a tsconfig file that extends it, is not read.
 func TestSupport(worktree string, row langtable.Row) (map[string]bool, error) {
 	tracked := importimpact.TrackedIn(worktree)
-	configs := newConfigReader(worktree)
-	configs.passPackages = true
-	reader, unresolved := readSettings(configs, ".", tracked, row)
+	reader, unresolved := worktreeReader(worktree, tracked, row)
 	if unresolved != "" {
 		return nil, nil
 	}
 	return importimpact.TestSupport(worktree, tracked, row, reader)
+}
+
+// ChangedHelpers returns the test files of worktree that reach another test-side file of changed.
+// Each maps to every other test-side file it reaches, sorted.
+// A test file reaches what it imports, directly or through other test-side files.
+// A bare specifier resolves through the tsconfig.json at the worktree root alone.
+// Every path is a worktree-relative slash path, and testSide reports whether one is test-side.
+func ChangedHelpers(worktree string, changed []string, row langtable.Row, testSide func(rel string) bool) (map[string][]string, error) {
+	tracked := importimpact.TrackedIn(worktree)
+	reader, _ := worktreeReader(worktree, tracked, row)
+	return importimpact.ChangedHelpers(worktree, changed, tracked, row, reader, testSide)
+}
+
+// worktreeReader returns the reader of the whole worktree.
+// It also returns the reason an import in it may stay unresolved, empty when none may.
+// What a package's configuration sets, for a tsconfig file that extends it, is not read.
+func worktreeReader(worktree string, tracked importimpact.TrackedFiles, row langtable.Row) (Reader, string) {
+	configs := newConfigReader(worktree)
+	configs.passPackages = true
+	return readSettings(configs, ".", tracked, row)
 }
 
 // DeriveCards derives the Scope of the card targets in seeds.

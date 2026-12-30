@@ -84,31 +84,34 @@ func opensWithName(text, name string) bool {
 	return opens && (rest == "" || strings.ContainsRune(argumentOpeners, rune(rest[0])))
 }
 
-// methodIdentity is a test method's class, name and source text, with the text of the data it names.
+// methodIdentity is a test method's class, name and source text, with the text of the data and of the helpers it names.
 type methodIdentity struct {
-	class, method, text, data string
+	class, method, text, data, helpers string
 }
 
 // changedTests returns the test methods that the sources head add or change against the sources base, in head's order.
 // A head test method is changed when no base test method of the same class and name, in any file, has the same text.
 // The members and types its attributes name as the source of its data count as part of its text.
+// So do the members it reaches by name in the types that the files of helperFiles declare, directly or through others.
 // So a test moved to another file unchanged is not returned.
 // An overload is compared with every same-named base method.
 // An attribute the project derives from a test attribute marks a test only when its file is among the sources.
 // Data in a file outside the sources is not compared, so both sides also take the unchanged files.
-func changedTests(base, head []sourceFile) []ChangedTest {
+func changedTests(base, head []sourceFile, helperFiles map[string]bool) []ChangedTest {
 	known := map[methodIdentity]bool{}
 	_, baseByName := indexClasses(base)
+	baseHelpers := helperDeclarations(base, helperFiles)
 	for _, source := range base {
 		for _, decl := range source.Types {
 			for _, method := range decl.TestMethods {
-				known[methodIdentity{qualifiedName(decl), method.Name, method.Text, dataText(decl, method, baseByName)}] = true
+				known[methodIdentity{qualifiedName(decl), method.Name, method.Text, dataText(decl, method, baseByName), helperText(decl, method, baseHelpers)}] = true
 			}
 		}
 	}
 
 	var changed []ChangedTest
 	_, headByName := indexClasses(head)
+	headHelpers := helperDeclarations(head, helperFiles)
 	for _, source := range head {
 		for _, decl := range source.Types {
 			if !decl.isClass() {
@@ -116,7 +119,7 @@ func changedTests(base, head []sourceFile) []ChangedTest {
 			}
 			class := qualifiedName(decl)
 			for _, method := range decl.TestMethods {
-				if known[methodIdentity{class, method.Name, method.Text, dataText(decl, method, headByName)}] {
+				if known[methodIdentity{class, method.Name, method.Text, dataText(decl, method, headByName), helperText(decl, method, headHelpers)}] {
 					continue
 				}
 				parts := withBases([]typeDecl{decl}, headByName)

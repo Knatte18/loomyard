@@ -239,10 +239,20 @@ const (
 		"    [TestCase(1)]\n    public void Mid(int x) { }\n\n    [TestCase(\"a\")]\n    public void Mid(string x) { }\n}\n"
 	// referencesTestSupport is the project file of a test project that references TestSupport.
 	referencesTestSupport = "<Project><ItemGroup><ProjectReference Include=\"..\\TestSupport\\TestSupport.csproj\" /></ItemGroup></Project>\n"
+	// referencesSupportAndOther is the project file of a test project that references TestSupport and Other.Tests.
+	referencesSupportAndOther = "<Project><ItemGroup><ProjectReference Include=\"..\\TestSupport\\TestSupport.csproj\" />" +
+		"<ProjectReference Include=\"..\\Other.Tests\\Other.Tests.csproj\" /></ItemGroup></Project>\n"
 	// dbTestBase is a fixture base that declares a test class in a project that serves tests alone.
 	dbTestBase = "namespace TestSupport;\n\n[TestFixture]\npublic abstract class DbTestBase { }\n"
 	// appChecks is a test file of a project whose name does not say it holds tests.
 	appChecks = "namespace App; public class Checks { [Test] public void HasSides() { Assert.That(new Cube().Sides(), Is.EqualTo(6)); } }\n"
+	// A helper of a project that serves tests alone, in the base and in the diff, and an unchanged test that calls it.
+	supportBaseNumbers = "namespace TestSupport;\n\npublic static class Numbers\n{\n    public static int One() { return 1; }\n}\n"
+	supportHeadNumbers = "namespace TestSupport;\n\npublic static class Numbers\n{\n    public static int One() { return 2; }\n}\n"
+	supportStepTests   = "namespace Calc.Tests;\n\npublic class StepTests\n{\n    [Test]\n    public void Steps() { Numbers.One(); }\n}\n"
+	// The second test project's file Other.Tests/Base.cs, in the base and in the diff, whose changed helper no test reaches.
+	otherBaseBase = "namespace Other.Tests;\n\npublic class Base\n{\n    [Test]\n    public void Holds() { }\n\n    int Rows() => 1;\n}\n"
+	otherHeadBase = "namespace Other.Tests;\n\npublic class Base\n{\n    [Test]\n    public void Holds() { }\n\n    int Rows() => 2;\n}\n"
 	// The second test project's file Other.Tests/OtherTests.cs, in the base and in the diff.
 	otherBaseTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n}\n"
 	otherHeadTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n\n" +
@@ -352,18 +362,42 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			wantExit: 0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
 		},
 		{
-			name: "ACodeProjectWithTestsOfItsOwnStillHoldsProductionCode", noProductionChange: true, tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,
+			name: "ACodeProjectWithTestsOfItsOwnStillHoldsProductionCode", noProductionChange: true, tierExit: 1, tierOutput: redReport + "  Steps:\n",
+			wantRuns: []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{
+				"FullyQualifiedName~Calc.Tests.CalcTests.AddsTwo", "FullyQualifiedName~Calc.Tests.StepTests.Steps",
+			}}},
 			extraFiles: map[string]string{
-				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "head numbers\n",
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": supportHeadNumbers,
+				"Calc.Tests/StepTests.cs": supportStepTests, "App/App.csproj": "<Project />\n", "App/Checks.cs": appChecks, "App/Cube.cs": "head cube\n",
+			},
+			extraBase: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": supportBaseNumbers,
+				"Calc.Tests/StepTests.cs": supportStepTests, "App/App.csproj": "<Project />\n", "App/Checks.cs": appChecks, "App/Cube.cs": "base cube\n",
+			},
+			extraChanged: []string{"TestSupport/Numbers.cs", "App/Cube.cs"},
+			wantCheckout: []map[string]string{{"TestSupport/Numbers.cs": supportHeadNumbers, "App/Cube.cs": "base cube\n"}},
+			wantExit:     0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo","Calc.Tests.StepTests.Steps"]`},
+		},
+		{
+			name: "AFixInACodeProjectThatHoldsAChangedTestKeepsTheSupportProjectsText", noProductionChange: true, tierExit: 0, tierOutput: tierSummary(1, 0),
+			// Other.Tests serves tests alone too, since only a test project references it.
+			extraFiles: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesSupportAndOther, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "head numbers\n",
+				"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/Base.cs": otherHeadBase,
 				"App/App.csproj": "<Project />\n", "App/Checks.cs": appChecks, "App/Cube.cs": "head cube\n",
 			},
 			extraBase: map[string]string{
-				"Calc.Tests/Calc.Tests.csproj": referencesTestSupport, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "base numbers\n",
-				"App/App.csproj": "<Project />\n", "App/Checks.cs": appChecks, "App/Cube.cs": "base cube\n",
+				"Calc.Tests/Calc.Tests.csproj": referencesSupportAndOther, "TestSupport/TestSupport.csproj": "<Project />\n", "TestSupport/Numbers.cs": "base numbers\n",
+				"Other.Tests/Other.Tests.csproj": "<Project />\n", "Other.Tests/Base.cs": otherBaseBase,
+				"App/App.csproj": "<Project />\n", "App/Cube.cs": "base cube\n",
 			},
-			extraChanged: []string{"TestSupport/Numbers.cs", "App/Cube.cs"},
-			wantCheckout: []map[string]string{{"TestSupport/Numbers.cs": "head numbers\n", "App/Cube.cs": "base cube\n"}},
-			wantExit:     0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.AddsTwo"]`},
+			extraChanged: []string{"TestSupport/Numbers.cs", "Other.Tests/Base.cs", "App/Checks.cs", "App/Cube.cs"},
+			wantRuns:     []tierRunWant{{"App/App.csproj", []string{"FullyQualifiedName~App.Checks.HasSides"}}, addsTwoRun[0]},
+			wantCheckout: []map[string]string{
+				{"App/Cube.cs": "base cube\n", "TestSupport/Numbers.cs": "head numbers\n", "Other.Tests/Base.cs": otherHeadBase},
+				{"App/Cube.cs": "base cube\n", "TestSupport/Numbers.cs": "head numbers\n", "Other.Tests/Base.cs": otherHeadBase},
+			},
+			wantExit: gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug"},
 		},
 		{
 			name: "ProductionCodeOfTheTestProjectTakesTheBasesText", tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,

@@ -102,21 +102,46 @@ func TestChangedTests(t *testing.T) {
 			base: map[string]string{
 				"T.cs": "partial class T : Base { [TestCaseSource(nameof(Rows))] void ByName(int x) { } [Theory, MemberData(\"Own\")] void ByText(int x) { } " +
 					"[Theory] [MemberData(nameof(Shared.All), MemberType = typeof(Shared))] void ByType(int x) { } [Theory] [ClassData(typeof(Table))] void ByClass(int x) { } " +
-					"[DynamicData(nameof(Inherited))] [TestMethod] void ByBase(int x) { } [TestCaseSource(nameof(Same))] void Kept(int x) { } }",
-				"Rows.cs":   "partial class T { static object[] Rows = { 1 }; static int[] Same => new[] { 1 }; static int[] Own { get; } = { 1 }; }",
+					"[DynamicData(nameof(Inherited))] [TestMethod] void ByBase(int x) { } [TestCaseSource(nameof(Same))] void Kept(int x) { } " +
+					"static int[] Own => Values(); static int[] Values() => new[] { 1 }; }",
+				"Rows.cs":   "partial class T { public static (int, int)[] Rows = { (1, 1) }; static int[] Same => new[] { 1 }; }",
 				"Shared.cs": "class Shared { public static IEnumerable<object[]> All() { yield return 1; } } class Table { int[] rows = { 1 }; } class Base { static int[] Inherited => new[] { 1 }; }",
 			},
 			head: map[string]string{
 				"T.cs": "partial class T : Base { [TestCaseSource(nameof(Rows))] void ByName(int x) { } [Theory, MemberData(\"Own\")] void ByText(int x) { } " +
 					"[Theory] [MemberData(nameof(Shared.All), MemberType = typeof(Shared))] void ByType(int x) { } [Theory] [ClassData(typeof(Table))] void ByClass(int x) { } " +
-					"[DynamicData(nameof(Inherited))] [TestMethod] void ByBase(int x) { } [TestCaseSource(nameof(Same))] void Kept(int x) { } }",
-				"Rows.cs":   "partial class T { static object[] Rows = { 1, 2 }; static int[] Same => new[] { 1 }; static int[] Own { get; } = { 1, 2 }; }",
+					"[DynamicData(nameof(Inherited))] [TestMethod] void ByBase(int x) { } [TestCaseSource(nameof(Same))] void Kept(int x) { } " +
+					"static int[] Own => Values(); static int[] Values() => new[] { 1, 2 }; }",
+				"Rows.cs":   "partial class T { public static (int, int)[] Rows = { (1, 1), (2, 2) }; static int[] Same => new[] { 1 }; }",
 				"Shared.cs": "class Shared { public static IEnumerable<object[]> All() { yield return 1; yield return 2; } } class Table { int[] rows = { 1, 2 }; } class Base { static int[] Inherited => new[] { 1, 2 }; }",
 			},
 			want: []ChangedTest{
 				{File: "T.cs", Class: "T", Method: "ByName", Renamed: true, Others: []string{"ByText", "ByType", "ByClass", "ByBase", "Kept"}},
 				{File: "T.cs", Class: "T", Method: "ByText"}, {File: "T.cs", Class: "T", Method: "ByType"},
 				{File: "T.cs", Class: "T", Method: "ByClass"}, {File: "T.cs", Class: "T", Method: "ByBase"},
+			},
+		},
+		{
+			name: "RowAddedInAHelper_ChangesTheTestsThatReachItAlone",
+			base: map[string]string{
+				"T.cs": "class T : Base { [Test] void Flow() { Steps(); } void Steps() { Check(); } void Check() { Run(new[] { 1 }); Steps(); } " +
+					"[Test] void ByBase() { Inherited(); } [Test] void ByCode() { Calc.Add(); } [Test] void Own() { } Task<int> Unused() { Run(new[] { 1 }); } " +
+					"[Test] void Branches() { Pick(); } void Pick() {\n#if X\nFirst();\n#else\nSecond();\n#endif\n} void First() { } void Second() { Run(new[] { 1 }); } " +
+					"[Test] void Adds() { Adds(1); } void Adds(int x) { Run(new[] { 1 }); } }",
+				"Base.cs": "class Base { [Test] void M() { } protected void Inherited() { Run(new[] { 1 }); } } class Other { void Own() { Run(new[] { 1 }); } }",
+				"Calc.cs": "class Calc { public static int Add() { return 1; } }",
+			},
+			head: map[string]string{
+				"T.cs": "class T : Base { [Test] void Flow() { Steps(); } void Steps() { Check(); } void Check() { Run(new[] { 1, 2 }); Steps(); } " +
+					"[Test] void ByBase() { Inherited(); } [Test] void ByCode() { Calc.Add(); } [Test] void Own() { } Task<int> Unused() { Run(new[] { 1, 2 }); } " +
+					"[Test] void Branches() { Pick(); } void Pick() {\n#if X\nFirst();\n#else\nSecond();\n#endif\n} void First() { } void Second() { Run(new[] { 1, 2 }); } " +
+					"[Test] void Adds() { Adds(1); } void Adds(int x) { Run(new[] { 1, 2 }); } }",
+				"Base.cs": "class Base { [Test] void M() { } protected void Inherited() { Run(new[] { 1, 2 }); } } class Other { void Own() { Run(new[] { 1, 2 }); } }",
+				"Calc.cs": "class Calc { public static int Add() { return 2; } }",
+			},
+			want: []ChangedTest{
+				{File: "T.cs", Class: "T", Method: "Flow"}, {File: "T.cs", Class: "T", Method: "ByBase"},
+				{File: "T.cs", Class: "T", Method: "Branches"}, {File: "T.cs", Class: "T", Method: "Adds"},
 			},
 		},
 		{
@@ -162,7 +187,8 @@ func TestChangedTests(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := changedTests(parseSources(toBytes(tt.base)), parseSources(toBytes(tt.head)))
+			head := parseSources(toBytes(tt.head))
+			got := changedTests(parseSources(toBytes(tt.base)), head, testClassFiles(head))
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("changedTests() mismatch (-want +got):\n%s", diff)
 			}

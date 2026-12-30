@@ -21,6 +21,9 @@ func TestChangedTests(t *testing.T) {
 		name string
 		base testreach.FileSet
 		head testreach.FileSet
+		// baseHelpers and headHelpers are each side's helper packages by import path.
+		baseHelpers, headHelpers map[string]testreach.FileSet
+
 		want []testreach.ChangedTest
 		// wantCounts is what TestCounts returns for head.
 		wantCounts map[string]int
@@ -83,6 +86,43 @@ func TestChangedTests(t *testing.T) {
 			wantCounts: map[string]int{"ex.com/m": 2},
 		},
 		{
+			name: "ARowAddedInAHelperChangesTheTestsThatReachItAlone",
+			base: testreach.FileSet{
+				"mod/a_test.go": []byte("package p\n\nfunc TestFlow(t *testing.T) { newRig(t).steps() }\n\nfunc TestOwn(t *testing.T) { newRig(t); t.Log(1) }\n"),
+				"mod/rig_test.go": []byte("package p\n\ntype rig struct{}\n\nfunc newRig(t *testing.T) *rig { return &rig{} }\n\nfunc (r *rig) steps() { check(r) }\n\n" +
+					"func (r *rig) other() { _ = 1 }\n\nfunc check(r *rig) { _ = []int{1}; r.steps() }\n\ntype fake struct{}\n\nfunc (fake) Log(int) { _ = 1 }\n"),
+			},
+			head: testreach.FileSet{
+				"mod/a_test.go": []byte("package p\n\nfunc TestFlow(t *testing.T) { newRig(t).steps() }\n\nfunc TestOwn(t *testing.T) { newRig(t); t.Log(1) }\n"),
+				"mod/rig_test.go": []byte("package p\n\ntype rig struct{}\n\nfunc newRig(t *testing.T) *rig { return &rig{} }\n\nfunc (r *rig) steps() { check(r) }\n\n" +
+					"func (r *rig) other() { _ = 2 }\n\nfunc check(r *rig) { _ = []int{1, 2}; r.steps() }\n\ntype fake struct{}\n\nfunc (fake) Log(int) { _ = 2 }\n"),
+			},
+			want:       []testreach.ChangedTest{{Package: "ex.com/m", File: "a_test.go", Name: "TestFlow"}},
+			wantCounts: map[string]int{"ex.com/m": 2},
+		},
+		{
+			name: "AChangeInAHelperPackageChangesTheTestsThatReachItThroughAnImport",
+			base: testreach.FileSet{},
+			head: testreach.FileSet{},
+			// A row with helpers gets the same test files on both sides, so only the helpers differ.
+			baseHelpers: map[string]testreach.FileSet{"ex.com/m/kit": {"mod/kit/kit.go": []byte("package kitpkg\n\nfunc Rows() []int { return []int{1} }\n\n" +
+				"type Rig struct{}\n\nfunc New() *Rig { return nil }\n\nfunc (r *Rig) Steps() { _ = 1 }\n"),
+				"mod/kit/zz_gen.go": []byte("//go:build ignore\n\npackage main\n")}},
+			headHelpers: map[string]testreach.FileSet{"ex.com/m/kit": {"mod/kit/kit.go": []byte("package kitpkg\n\nfunc Rows() []int { return []int{1, 2} }\n\n" +
+				"type Rig struct{}\n\nfunc New() *Rig { return nil }\n\nfunc (r *Rig) Steps() { _ = 2 }\n"),
+				// A generator that a build constraint leaves out does not rename the package.
+				"mod/kit/zz_gen.go": []byte("//go:build ignore\n\npackage main\n")}},
+			want: []testreach.ChangedTest{
+				{Package: "ex.com/m", File: "alias_test.go", Name: "TestAlias"},
+				{Package: "ex.com/m", File: "dot_test.go", Name: "TestDot"},
+				{Package: "ex.com/m", File: "alias_test.go", Name: "TestMethod"},
+				{Package: "ex.com/m", File: "name_test.go", Name: "TestPackageName"},
+				{Package: "ex.com/m", File: "alias_test.go", Name: "TestThroughATestHelper"},
+				{Package: "ex.com/m/kit", File: "kit_test.go", Name: "TestOwnRows"},
+			},
+			wantCounts: map[string]int{"ex.com/m": 6, "ex.com/m/kit": 1},
+		},
+		{
 			name: "SameNameInTwoFilesIsMatchedPerFile",
 			base: testreach.FileSet{
 				"mod/x_linux_test.go": []byte("package p\n\nfunc TestPlat(t *testing.T) { _ = 1 }\n"),
@@ -120,10 +160,23 @@ func TestChangedTests(t *testing.T) {
 			wantErr: "mod/bad_test.go",
 		},
 	}
+	importingTests := testreach.FileSet{
+		"mod/alias_test.go": []byte("package p\n\nimport k \"ex.com/m/kit\"\n\nfunc TestAlias(t *testing.T) { k.Rows() }\n\n" +
+			"func TestMethod(t *testing.T) { k.New().Steps() }\n\nfunc TestThroughATestHelper(t *testing.T) { rows() }\n\n" +
+			"func rows() { k.Rows() }\n\n" +
+			"func TestSameNameElsewhere(t *testing.T) { var other fake; other.Rows() }\n"),
+		"mod/dot_test.go":     []byte("package p\n\nimport . \"ex.com/m/kit\"\n\nfunc TestDot(t *testing.T) { Rows() }\n"),
+		"mod/name_test.go":    []byte("package p\n\nimport \"ex.com/m/kit\"\n\nfunc TestPackageName(t *testing.T) { kitpkg.Rows() }\n"),
+		"mod/kit/kit_test.go": []byte("package kitpkg\n\nfunc TestOwnRows(t *testing.T) { Rows() }\n"),
+	}
 	for _, tt := range tests {
+		if tt.headHelpers != nil {
+			tt.base, tt.head = importingTests, importingTests
+		}
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := testreach.ChangedTests(module, tt.base, tt.head)
+			got, err := testreach.ChangedTests(module,
+				testreach.Sources{Tests: tt.base, Helpers: tt.baseHelpers}, testreach.Sources{Tests: tt.head, Helpers: tt.headHelpers})
 			counts, countErr := testreach.TestCounts(module, tt.head)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {

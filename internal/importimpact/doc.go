@@ -35,6 +35,7 @@
 // Below the row's tool paths it reads only the files git tracks and the seeds' own.
 // WalkFiles offers that walk to a reader that looks for other files.
 // TestSupport scans the same way for the files that serve tests alone though they lie among the code.
+// ChangedHelpers does for the test files that reach a changed file of the test side, through files of that side alone.
 // The package spawns nothing but git.
 // A cancelled ctx is the one error.
 //

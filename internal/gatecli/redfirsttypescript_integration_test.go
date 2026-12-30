@@ -169,14 +169,19 @@ func TestGateRedFirst_VitestKeepsANewHelperThatServesTestsAlone(t *testing.T) {
 		helper  = "export const one = () => 1;\n"
 		imports = "import { expect, test } from \"vitest\";\nimport { add } from \"./calc\";\n"
 		addsOne = "import { one } from \"./test-utils\";\n\ntest(\"adds one\", () => expect(add(one(), 1)).toBe(2));\n"
+		// The diff changes the table of runSteps alone, so steps.test.ts changes through its helper.
+		steps     = "export const runSteps = () => [1].every((value) => value > 0);\n"
+		testSteps = "import { expect, test } from \"vitest\";\nimport { runSteps } from \"../tests/steps\";\n\ntest(\"steps\", () => expect(runSteps()).toBe(true));\n"
 	)
 	config := "export default { test: { include: [\"src/**/*.test.ts\"] } };\n"
 	code, out := redFirstOverBase(t, gateYAML,
 		map[string]string{
 			"package.json": string(manifest), "vitest.config.js": config,
 			"src/calc.ts": calc, "src/test-utils.ts": helper, "src/calc.test.ts": imports + addsOne,
+			"tests/steps.ts": steps, "src/steps.test.ts": testSteps,
 		},
 		map[string]string{
+			"tests/steps.ts":    strings.Replace(steps, "[1]", "[1, 2]", 1),
 			"src/calc.ts":       calc + "export const subtract = (a: number, b: number) => a - b;\n",
 			"src/test-utils.ts": helper + "export const two = () => 2;\n",
 			"src/calc.test.ts": imports + strings.Replace(addsOne, "{ one }", "{ one, two }", 1) +
@@ -186,7 +191,7 @@ func TestGateRedFirst_VitestKeepsANewHelperThatServesTestsAlone(t *testing.T) {
 	if code != gateslot.RedFirstGreenExit {
 		t.Errorf("red-first = exit %d, output %q; want exit %d", code, out, gateslot.RedFirstGreenExit)
 	}
-	if want := "discovered 2 passed 2"; !strings.Contains(out, want) {
+	if want := "discovered 3 passed 3"; !strings.Contains(out, want) {
 		t.Errorf("red-first printed %q; want the tier run to report %q", out, want)
 	}
 }

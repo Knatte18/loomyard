@@ -68,6 +68,22 @@ func TestChangedTests(t *testing.T) {
 			want: []ChangedTest{{File: file, Name: "test_rows"}, {File: file, Name: "test_typed"}, {File: file, Name: "test_grown"}},
 		},
 		{
+			name:    "ARowAddedInAHelperChangesTheTestsThatReachItAlone",
+			changed: []string{file},
+			base: map[string]string{file: "@pytest.fixture\ndef sizes():\n    return [1]\n\n\ndef run_steps():\n    check()\n\n\ndef check():\n    for x in [1]:\n        run_steps\n\n\n" +
+				"def test_flow():\n    run_steps()\n\n\ndef test_sized(sizes):\n    pass\n\n\nclass Base:\n    def rows(self):\n        return [1]\n\n\nclass Other:\n    def own(self):\n        return [1]\n\n\n" +
+				"class TestCalc(Base):\n    def test_rows(self):\n        self.rows()\n\n    def test_own(self):\n        self.own()\n" +
+				"\n\nfrom steps import (other, run_steps as aliased)\n\n\ndef test_aliased():\n    aliased()\n"},
+			head: map[string]string{file: "@pytest.fixture\ndef sizes():\n    return [1, 2]\n\n\ndef run_steps():\n    check()\n\n\ndef check():\n    for x in [1, 2]:\n        run_steps\n\n\n" +
+				"def test_flow():\n    run_steps()\n\n\ndef test_sized(sizes):\n    pass\n\n\nclass Base:\n    def rows(self):\n        return [1, 2]\n\n\nclass Other:\n    def own(self):\n        return [1, 2]\n\n\n" +
+				"class TestCalc(Base):\n    def test_rows(self):\n        self.rows()\n\n    def test_own(self):\n        self.own()\n" +
+				"\n\nfrom steps import (other, run_steps as aliased)\n\n\ndef test_aliased():\n    aliased()\n"},
+			want: []ChangedTest{
+				{File: file, Name: "test_flow"}, {File: file, Name: "test_sized"}, {File: file, Classes: []string{"TestCalc"}, Name: "test_rows"},
+				{File: file, Name: "test_aliased"},
+			},
+		},
+		{
 			name:    "ACommentOrABlankLineChangesNoTest",
 			changed: []string{file},
 			base:    map[string]string{file: baseCalc},
@@ -145,7 +161,7 @@ func TestChangedTests(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ChangedTests(tt.changed, treeReader(tt.base), treeReader(tt.head))
+			got, err := ChangedTests(tt.changed, nil, treeReader(tt.base), treeReader(tt.head))
 			if err != nil {
 				t.Fatalf("ChangedTests(%q) error = %v; want nil", tt.changed, err)
 			}
@@ -158,7 +174,7 @@ func TestChangedTests(t *testing.T) {
 	t.Run("AReadErrorNamesThePath", func(t *testing.T) {
 		t.Parallel()
 		failing := func(string) ([]byte, bool, error) { return nil, false, errors.New("unreadable") }
-		if _, err := ChangedTests([]string{file}, treeReader(nil), failing); err == nil || err.Error() != "read tests/test_calc.py: unreadable" {
+		if _, err := ChangedTests([]string{file}, nil, treeReader(nil), failing); err == nil || err.Error() != "read tests/test_calc.py: unreadable" {
 			t.Errorf("ChangedTests() error = %v; want %q", err, "read tests/test_calc.py: unreadable")
 		}
 	})

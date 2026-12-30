@@ -247,14 +247,23 @@ func runGoOverlayRedFirst(ctx context.Context, diff redFirstDiff) redFirstReport
 	if err != nil {
 		return redFirstRefusal("%v; way forward: set the dir of the hub's lowest Go tier to the Go module's root with lym config gate from the prime, then re-run the same command", err)
 	}
-	tests, err := changedTestsAt(diff.baseTree, workingTree{root: diff.root}, module, diff.changed)
+	modules, err := goModulesWithNested(module)
+	if err != nil {
+		return redFirstRefusal("%v; way forward: fix the go.mod it names, then re-run the same command", err)
+	}
+	call := redFirstCall{redFirstDiff: diff, module: module, modules: modules, runTiers: runTest}
+	call.support, err = call.keptSupport(modules)
+	if err != nil {
+		return redFirstRefusal("find the packages that serve tests alone: %v; way forward: fix the file it names, then re-run the same command", err)
+	}
+	call.tests, err = changedTestsAt(diff.baseTree, workingTree{root: diff.root}, module, diff.changed, call.support)
 	if err != nil {
 		return redFirstRefusal("find the tests the diff changes: %v; way forward: fix the file it names, then re-run the same command", err)
 	}
-	if len(tests) == 0 {
+	if len(call.tests) == 0 {
 		return redFirstNoTest(diff.base)
 	}
-	return redFirstCall{redFirstDiff: diff, module: module, tests: tests, runTiers: runTest}.run(ctx)
+	return call.run(ctx)
 }
 
 // runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base.
@@ -267,6 +276,10 @@ type redFirstCall struct {
 	redFirstDiff
 	// module is the Go module the tests belong to, or are nested in.
 	module goModule
+	// modules are module and those nested in it, by directory.
+	modules []goModule
+	// support holds the worktree-relative slash directories of the packages that keep the working tree's text.
+	support map[string]bool
 	// tests are the tests the diff adds or changes, at least one.
 	tests []testreach.ChangedTest
 	// runTiers runs one package's tests through the gate key's tiers and returns the exit code.
@@ -283,15 +296,7 @@ func (c redFirstCall) run(ctx context.Context) redFirstReport {
 		return redFirstRefusal("cannot make the overlay directory: %v; way forward: re-run the same command", err)
 	}
 	defer os.RemoveAll(dir)
-	modules, err := goModulesWithNested(c.module)
-	if err != nil {
-		return redFirstRefusal("%v; way forward: fix the go.mod it names, then re-run the same command", err)
-	}
-	support, err := c.keptSupport(modules)
-	if err != nil {
-		return redFirstRefusal("find the packages that serve tests alone: %v; way forward: fix the file it names, then re-run the same command", err)
-	}
-	replace, err := baseOverlay(dir, c.root, c.module, c.changed, support, c.baseTree)
+	replace, err := baseOverlay(dir, c.root, c.module, c.changed, c.support, c.baseTree)
 	if err != nil {
 		return redFirstRefusal("%v; way forward: re-run the same command", err)
 	}
@@ -314,7 +319,7 @@ func (c redFirstCall) run(ctx context.Context) redFirstReport {
 		run := c.request.run
 		run.tiers = c.tiers
 		// `go test` takes a package only from the module it runs in.
-		module := moduleOfPackage(modules, group[0].Package)
+		module := moduleOfPackage(c.modules, group[0].Package)
 		run.dir = module.dir
 		run.targets = testTargetsOf(module, group)
 		run.args = []string{"-overlay=" + overlayPath, "-run=^(" + strings.Join(testNamesOf(group), "|") + ")$"}
@@ -434,78 +439,6 @@ func judgeRedFirst(exitCode int, captured string, tests []testreach.ChangedTest)
 		return redFirstVerdict{outcome: redFirstUnjudged}
 	}
 	return redFirstVerdict{outcome: redFirstRed, red: red}
-}
-
-// changedTestsAt returns the tests the working tree head adds or changes against the tree base.
-// changed are the worktree-relative slash paths that differ between the two.
-// It covers the `_test.go` files of each package of module, or of a module nested in it, that holds a changed one.
-// Each test's package is under its own module's import path.
-func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([]testreach.ChangedTest, error) {
-	modules, baseFiles, headFiles, err := testFileSets(base, head, module, changed)
-	if err != nil {
-		return nil, err
-	}
-	var tests []testreach.ChangedTest
-	for i, holder := range modules {
-		changedTests, err := testreach.ChangedTests(testreachModule(holder), baseFiles[i], headFiles[i])
-		if err != nil {
-			return nil, err
-		}
-		tests = append(tests, changedTests...)
-	}
-	return tests, nil
-}
-
-// testFileSets reads the `_test.go` files of each package of module that holds a changed one, in the trees base and head.
-// changed are the worktree-relative slash paths that differ between the two.
-// It returns module and the modules nested in it, and per module the files of each tree that lie in its packages,
-// so a package of a nested module counts under that module.
-func testFileSets(base, head sourceTree, module goModule, changed []string) ([]goModule, []testreach.FileSet, []testreach.FileSet, error) {
-	modules, err := goModulesWithNested(module)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	dirs := map[string]bool{}
-	for _, rel := range changed {
-		if dir := path.Dir(rel); strings.HasSuffix(rel, "_test.go") && isModulePackage(module.rel, dir) {
-			dirs[dir] = true
-		}
-	}
-	baseFiles, headFiles := make([]testreach.FileSet, len(modules)), make([]testreach.FileSet, len(modules))
-	for i := range modules {
-		baseFiles[i], headFiles[i] = testreach.FileSet{}, testreach.FileSet{}
-	}
-	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
-		// The modules are sorted by directory, so the last one holding dir is the deepest.
-		holder := 0
-		for i, nested := range modules {
-			if inModule(nested.rel, dir) {
-				holder = i
-			}
-		}
-		for _, side := range []struct {
-			tree  sourceTree
-			files testreach.FileSet
-		}{{base, baseFiles[holder]}, {head, headFiles[holder]}} {
-			names, err := side.tree.goFiles(dir)
-			if err != nil {
-				return nil, nil, nil, fmt.Errorf("list the Go files of %s: %w", dir, err)
-			}
-			for _, name := range names {
-				if !strings.HasSuffix(name, "_test.go") {
-					continue
-				}
-				data, found, err := side.tree.file(path.Join(dir, name))
-				if err != nil {
-					return nil, nil, nil, fmt.Errorf("read %s: %w", path.Join(dir, name), err)
-				}
-				if found {
-					side.files[path.Join(dir, name)] = data
-				}
-			}
-		}
-	}
-	return modules, baseFiles, headFiles, nil
 }
 
 // baseOverlay writes into dir the base's text of each changed file of module that the base's build reads.

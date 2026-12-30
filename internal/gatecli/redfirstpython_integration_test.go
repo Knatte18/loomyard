@@ -136,12 +136,22 @@ func TestGateRedFirst_PytestKeepsANewHelperThatServesTestsAlone(t *testing.T) {
 		calc    = "def add(a, b):\n    return a + b\n"
 		helper  = "def one():\n    return 1\n"
 		addsOne = "from calc import add\nfrom testing import one\n\n\ndef test_adds_one():\n    assert add(one(), 1) == 2\n"
+		// The diff changes the table of run_steps and the rows of the fixture sizes.
+		// So test_steps changes through its helper, test_sizes through the conftest.py above it, and test_kept does not.
+		steps     = "def run_steps():\n    for value in [1]:\n        assert value\n"
+		conftest  = "import pytest\n\n\n@pytest.fixture\ndef sizes():\n    return [1]\n"
+		testSteps = "from steps import run_steps\n\n\ndef test_steps():\n    run_steps()\n\n\ndef test_sizes(sizes):\n    assert sizes\n\n\ndef test_kept():\n    pass\n"
 	)
 	code, out := redFirstOverBase(t, gateYAML,
-		map[string]string{"calc.py": calc, "testing.py": helper, "tests/test_calc.py": addsOne},
 		map[string]string{
-			"calc.py":    calc + "\n\ndef subtract(a, b):\n    return a - b\n",
-			"testing.py": helper + "\n\ndef two():\n    return 2\n",
+			"calc.py": calc, "testing.py": helper, "tests/test_calc.py": addsOne,
+			"tests/conftest.py": conftest, "tests/steps.py": steps, "tests/test_steps.py": testSteps,
+		},
+		map[string]string{
+			"tests/conftest.py": strings.Replace(conftest, "[1]", "[1, 2]", 1),
+			"tests/steps.py":    strings.Replace(steps, "[1]", "[1, 2]", 1),
+			"calc.py":           calc + "\n\ndef subtract(a, b):\n    return a - b\n",
+			"testing.py":        helper + "\n\ndef two():\n    return 2\n",
 			"tests/test_calc.py": strings.Replace(addsOne, "import one", "import one, two", 1) +
 				"\n\ndef test_adds_two():\n    assert add(two(), 2) == 4\n",
 		})
@@ -149,7 +159,7 @@ func TestGateRedFirst_PytestKeepsANewHelperThatServesTestsAlone(t *testing.T) {
 	if code != gateslot.RedFirstGreenExit {
 		t.Errorf("red-first = exit %d, output %q; want exit %d", code, out, gateslot.RedFirstGreenExit)
 	}
-	if want := "discovered 1 passed 1"; !strings.Contains(out, want) {
+	if want := "discovered 3 passed 3"; !strings.Contains(out, want) {
 		t.Errorf("red-first printed %q; want the tier run to report %q", out, want)
 	}
 }
@@ -338,9 +348,10 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 		return gitkit.RevParse(t, prime, "HEAD")
 	}
 	plankit.WriteTree(t, prime, map[string]string{"app/.gitignore": "*.local\n", "app/settings.local": "local\n", "lib/libmod.py": "one = 1\n"})
+	shared := []pythonCallFixture{addsBreaks, addsAdds, addsNeverCollected, addsParametrizedMethod, addsOtherModulesMethod}
+	sharedBase := commitBase(shared...)
 	// changesHolds has another base text of test_failing.py than addsBreaks, so it has a commit of its own.
 	changesHoldsBase := commitBase(changesHolds)
-	sharedBase := commitBase(addsBreaks, addsAdds, addsNeverCollected, addsParametrizedMethod, addsOtherModulesMethod)
 
 	// The rows are not parallel: each writes its working tree into the one prime.
 	for _, tt := range rows {
@@ -359,6 +370,10 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			}
 			if err := os.RemoveAll(filepath.Join(prime, "app", ".venv")); err != nil {
 				t.Fatal(err)
+			}
+			// An earlier row's test file differs from the base, which the row's changed paths would not name.
+			for _, fixture := range shared {
+				plankit.WriteTree(t, prime, fixture.baseFiles())
 			}
 			plankit.WriteTree(t, prime, tt.fixture.headFiles(!tt.buildsVenv))
 			cfg := pythonCallConfig(tiers, results)

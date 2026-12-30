@@ -5,9 +5,12 @@ package pythonimpact
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/impactset"
 )
 
 // isTestFile reports whether the slash-separated path names a file pytest collects under its default `python_files`.
@@ -52,8 +55,10 @@ func (t ChangedTest) Node() string {
 	return strings.Join(slices.Concat([]string{t.File}, t.Classes, []string{t.Name}), nodeSeparator)
 }
 
-// ChangedTests returns the test functions head adds or changes against base in the changed test files.
+// ChangedTests returns the test functions head adds or changes against base.
+// It reads the changed test files and those that helpers names.
 // changed are the worktree-relative slash paths that differ between the two trees.
+// helpers maps a test file to the other files whose definitions its tests may use.
 // base and head return a path's text in their tree and whether the tree holds it.
 // A changed path that names no test file, or that head no longer holds, is passed over.
 // A test is a function whose name opens with `test`, at module level or in a test class, and that is no fixture.
@@ -66,40 +71,115 @@ func (t ChangedTest) Node() string {
 // A conditional fixture likewise leaves an earlier test of its name in place.
 // A test changed when the base lacks it, or when the tokens of its definition differ from the base's.
 // The definition holds its decorators, and the definition lines of its classes with their decorators.
-// It holds too each assignment its file makes, outside every function, to a name found in it.
+// It holds too each function, class line, assignment and import alias that it names, directly or through others.
+// Those are the ones outside every function, of its own file and of the files helpers gives it.
+// A method is named only where its class is too, and a method such as `__init__` is part of its class.
 // So a change to a comment, a blank line or indentation alone changes no test.
-// The tests come in the order of changed, then of their definitions.
+// The tests come in the order of changed, then of the other test files by path, and of their definitions in each.
 // A function defined twice under one name counts once, with its last definition.
-func ChangedTests(changed []string, base, head func(rel string) ([]byte, bool, error)) ([]ChangedTest, error) {
+func ChangedTests(changed []string, helpers map[string][]string, base, head func(rel string) ([]byte, bool, error)) ([]ChangedTest, error) {
+	files := slices.Clone(changed)
+	for _, rel := range slices.Sorted(maps.Keys(helpers)) {
+		if !slices.Contains(files, rel) {
+			files = append(files, rel)
+		}
+	}
+	baseTree := definitionTree{file: base, atBase: " at the base", read: map[string]*fileDefinitions{}}
+	headTree := definitionTree{file: head, read: map[string]*fileDefinitions{}}
 	var tests []ChangedTest
-	for _, rel := range changed {
+	for _, rel := range files {
 		if !isTestFile(rel) {
 			continue
 		}
-		headSource, inHead, err := head(rel)
+		headTests, err := headTree.testsOf(rel, helpers[rel])
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", rel, err)
+			return nil, err
 		}
-		if !inHead {
+		if len(headTests) == 0 {
 			continue
 		}
-		baseSource, inBase, err := base(rel)
+		baseTests, err := baseTree.testsOf(rel, helpers[rel])
 		if err != nil {
-			return nil, fmt.Errorf("read %s at the base: %w", rel, err)
+			return nil, err
 		}
-		var baseDefinitions []testDefinition
-		if inBase {
-			baseDefinitions = testDefinitions(baseSource)
-		}
-		for _, definition := range testDefinitions(headSource) {
-			index := slices.IndexFunc(baseDefinitions, definition.sameTest)
-			if index >= 0 && sameTokens(baseDefinitions[index].tokens, definition.tokens) {
+		for _, test := range headTests {
+			index := slices.IndexFunc(baseTests, func(before comparedTest) bool { return before.sameTest(test.testDefinition) })
+			if index >= 0 && baseTests[index].text == test.text {
 				continue
 			}
-			tests = append(tests, ChangedTest{File: rel, Classes: definition.classes, Name: definition.name})
+			tests = append(tests, ChangedTest{File: rel, Classes: test.classes, Name: test.name})
 		}
 	}
 	return tests, nil
+}
+
+// definitionTree reads the definitions of one tree's files.
+type definitionTree struct {
+	file func(rel string) ([]byte, bool, error)
+	// atBase ends the text that names a file of the tree in an error; empty for the working tree.
+	atBase string
+	// read holds the files read so far; nil stands for one the tree lacks.
+	read map[string]*fileDefinitions
+}
+
+// definitionsOf returns the definitions of the file rel, nil when the tree lacks it.
+func (t definitionTree) definitionsOf(rel string) (*fileDefinitions, error) {
+	if definitions, known := t.read[rel]; known {
+		return definitions, nil
+	}
+	source, found, err := t.file(rel)
+	if err != nil {
+		return nil, fmt.Errorf("read %s%s: %w", rel, t.atBase, err)
+	}
+	if found {
+		t.read[rel] = readDefinitions(source)
+	} else {
+		t.read[rel] = nil
+	}
+	return t.read[rel], nil
+}
+
+// comparedTest is one test function with the text two versions of it are compared by.
+type comparedTest struct {
+	testDefinition
+	text string
+}
+
+// testsOf returns the tests of the file rel, none when the tree lacks it.
+// Each text holds what the test reaches in rel and in the files of helpers.
+func (t definitionTree) testsOf(rel string, helpers []string) ([]comparedTest, error) {
+	own, err := t.definitionsOf(rel)
+	if err != nil || own == nil {
+		return nil, err
+	}
+	reachable := impactset.Declarations{}
+	for _, file := range slices.Concat([]string{rel}, helpers) {
+		definitions, err := t.definitionsOf(file)
+		if err != nil {
+			return nil, err
+		}
+		if definitions == nil {
+			continue
+		}
+		for _, declaration := range definitions.declarations {
+			reachable.Add(declaration)
+		}
+	}
+	tests := make([]comparedTest, len(own.tests))
+	for i, test := range own.tests {
+		names := slices.DeleteFunc(namesIn(test.tokens), func(name string) bool { return name == test.name })
+		tests[i] = comparedTest{testDefinition: test, text: tokenText(test.tokens) + "\n" + reachable.ReachedText(names)}
+	}
+	return tests, nil
+}
+
+// fileDefinitions are the definitions of one source file.
+type fileDefinitions struct {
+	// tests are the test functions in the order of their first definition.
+	tests []testDefinition
+	// declarations are what stands outside every function:
+	// the functions, the tests among them, class lines, assignments and import aliases.
+	declarations []impactset.Declaration
 }
 
 // testDefinition is one test function of a source file, with the tokens of its definition.
@@ -108,20 +188,27 @@ type testDefinition struct {
 	name    string
 	// tokens hold the definition lines of the enclosing classes, outermost first, each from its first decorator.
 	// Then come the tokens from the function's first decorator, or its def line, to the end of its body.
-	// Last come the assignments, outside every function, to the names the others hold.
 	tokens []token
 }
 
-// addAssigned adds the assignments to each name d's tokens hold, once per name.
-// assignments maps a name to the tokens of the lines that assign it.
-func (d *testDefinition) addAssigned(assignments map[string][]token) {
-	added := map[string]bool{}
-	for _, tok := range slices.Clone(d.tokens) {
-		if tok.kind == tokenName && !added[tok.text] {
-			added[tok.text] = true
-			d.tokens = append(d.tokens, assignments[tok.text]...)
+// namesIn returns the names among tokens, keywords included.
+func namesIn(tokens []token) []string {
+	var names []string
+	for _, tok := range tokens {
+		if tok.kind == tokenName {
+			names = append(names, tok.text)
 		}
 	}
+	return names
+}
+
+// tokenText returns a text that two token lists share only when they hold the same tokens, by kind and text.
+func tokenText(tokens []token) string {
+	var text strings.Builder
+	for _, tok := range tokens {
+		fmt.Fprintf(&text, "%d%q", tok.kind, tok.text)
+	}
+	return text.String()
 }
 
 // assignedName returns the name that line, a logical line's tokens, assigns, annotates and assigns, or adds to.
@@ -149,6 +236,8 @@ type openBlock struct {
 	body int
 	// class is the name of a class definition, empty for a function's.
 	class string
+	// function is the name of a function definition, empty for a class's.
+	function string
 	// unittest means the block is a class with a base whose name ends in `TestCase`.
 	unittest bool
 	// test is the index of a test function's entry among the definitions, -1 for every other block.
@@ -171,14 +260,14 @@ type definitionScan struct {
 	switchedOff [][]string
 	// constructed are the class paths that a constructor keeps pytest from collecting.
 	constructed [][]string
-	// assignments maps a name to the tokens of the lines, outside every function, that assign it.
-	assignments map[string][]token
+	// declarations are the functions, class lines, assignments and import aliases, outside every function, found so far.
+	declarations []impactset.Declaration
 }
 
-// testDefinitions returns the test functions of source in the order of their first definition.
-func testDefinitions(source []byte) []testDefinition {
+// readDefinitions returns the definitions of source.
+func readDefinitions(source []byte) *fileDefinitions {
 	src := bytes.TrimPrefix(source, []byte(byteOrderMark))
-	scan := definitionScan{tokens: tokenize(src), assignments: map[string][]token{}}
+	scan := definitionScan{tokens: tokenize(src)}
 	decorators := -1
 	for start := 0; start < len(scan.tokens); {
 		end := start
@@ -206,10 +295,29 @@ func testDefinitions(source []byte) []testDefinition {
 		start = min(end+1, len(scan.tokens))
 	}
 	scan.closeBlocks(0, len(scan.tokens))
-	for i := range scan.definitions {
-		scan.definitions[i].addAssigned(scan.assignments)
+	return &fileDefinitions{tests: slices.DeleteFunc(scan.definitions, scan.isUncollected), declarations: scan.declarations}
+}
+
+// declare adds the declaration of name with its tokens, when the open blocks hold no function.
+// owner is the class of a method, empty for any other declaration.
+func (s *definitionScan) declare(name, owner string, tokens []token) {
+	if slices.ContainsFunc(s.stack, func(block openBlock) bool { return block.function != "" }) {
+		return
 	}
-	return slices.DeleteFunc(scan.definitions, scan.isUncollected)
+	s.declarations = append(s.declarations, impactset.Declaration{Name: name, Owner: owner, Text: tokenText(tokens), Names: namesIn(tokens)})
+}
+
+// declareFunction adds the declaration of the function name, whose definition is tokens.
+// Python calls a method such as `__init__` with no name in the code, so its class's name stands for it.
+func (s *definitionScan) declareFunction(name string, tokens []token) {
+	owner := ""
+	if len(s.stack) > 0 {
+		owner = s.stack[len(s.stack)-1].class
+	}
+	if owner != "" && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
+		name, owner = owner, ""
+	}
+	s.declare(name, owner, tokens)
 }
 
 // closeBlocks closes the open blocks whose definition lines open at column indent or right of it.
@@ -218,6 +326,9 @@ func (s *definitionScan) closeBlocks(indent, end int) {
 	for len(s.stack) > 0 && s.stack[len(s.stack)-1].indent >= indent {
 		block := s.stack[len(s.stack)-1]
 		s.stack = s.stack[:len(s.stack)-1]
+		if block.function != "" {
+			s.declareFunction(block.function, s.tokens[block.start:end])
+		}
 		if block.test >= 0 {
 			var classHeaders []token
 			for _, enclosing := range s.stack {
@@ -237,6 +348,7 @@ func (s *definitionScan) readLine(indent, first, start, end int) {
 	case isFunction:
 		s.openFunction(name, indent, first, start)
 	case line[0].kind == tokenName && line[0].text == "class" && len(line) > 1:
+		s.declare(line[1].text, "", s.tokens[first:end])
 		s.stack = append(s.stack, openBlock{
 			indent: indent, class: line[1].text, unittest: hasUnittestBase(line), test: -1, header: s.tokens[first:end],
 		})
@@ -244,9 +356,24 @@ func (s *definitionScan) readLine(indent, first, start, end int) {
 		if collects, assigns := readCollectionFlag(line); assigns {
 			s.setCollection(indent, collects)
 		}
-		inFunction := slices.ContainsFunc(s.stack, func(block openBlock) bool { return block.class == "" })
-		if assigned := assignedName(line); assigned != "" && !inFunction {
-			s.assignments[assigned] = append(s.assignments[assigned], line...)
+		if assigned := assignedName(line); assigned != "" {
+			s.declare(assigned, "", line)
+		}
+		s.declareImportAliases(line)
+	}
+}
+
+// declareImportAliases declares each other name an import line gives, as a name that leads to the imported one.
+func (s *definitionScan) declareImportAliases(line []token) {
+	if line[0].kind == tokenName && line[0].text == "lazy" {
+		line = line[1:]
+	}
+	if len(line) == 0 || line[0].kind != tokenName || (line[0].text != "from" && line[0].text != "import") {
+		return
+	}
+	for i := 1; i+1 < len(line); i++ {
+		if line[i].kind == tokenName && line[i].text == "as" && line[i-1].kind == tokenName && line[i+1].kind == tokenName {
+			s.declare(line[i+1].text, "", line[i-1:i])
 		}
 	}
 }
@@ -256,7 +383,7 @@ func (s *definitionScan) readLine(indent, first, start, end int) {
 // A fixture named as a test, standing directly in its body, removes the earlier test it redefines.
 // A constructor that makes pytest skip its class marks that class uncollected.
 func (s *definitionScan) openFunction(name string, indent, first, start int) {
-	block := openBlock{indent: indent, test: -1, start: first}
+	block := openBlock{indent: indent, function: name, test: -1, start: first}
 	classes, collected := testClasses(s.stack)
 	switch {
 	case collected && strings.HasPrefix(name, testFunctionPrefix):
@@ -392,9 +519,4 @@ func testClasses(stack []openBlock) (classes []string, collected bool) {
 // lineColumn returns the column of offset in src: how many bytes of its line come before it.
 func lineColumn(src []byte, offset int) int {
 	return offset - (bytes.LastIndexAny(src[:offset], "\r\n") + 1)
-}
-
-// sameTokens reports whether a and b hold the same tokens, by kind and text, whatever their offsets.
-func sameTokens(a, b []token) bool {
-	return slices.EqualFunc(a, b, func(x, y token) bool { return x.kind == y.kind && x.text == y.text })
 }

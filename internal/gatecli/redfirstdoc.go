@@ -18,7 +18,15 @@
 // Such a package takes the base's text when it holds a changed test file of its own.
 // It does so too when the diff changes no other production code, since it is then what the diff fixes.
 // Production code there is a Go file of a package, or a file that one embeds.
-// A test changed when its function did, or a variable or constant of its package's test files that it names.
+// A test changed when its function did, or a declaration of its package's test files that it reaches by name.
+// So a row added in a helper changes each test that calls the helper, directly or through others.
+// The same holds for a helper in a package that serves tests alone and keeps its working-tree text:
+// it changes each test that reaches it through an import, directly or through other such packages.
+// A helper that many packages use marks many tests, and each of their packages runs in turn.
+// Bound: a change to a helper in another package that takes the base's text changes no test.
+// Nor does a change reach a test through such a package, although the changed helper keeps its working-tree text.
+// Nor does one to a method no test code names although its type is, as when production code calls it on a fake.
+// Nor does one to `TestMain` or an `init` function.
 // The key's lints and scope do not run,
 // and each tier's command must hold `{args}`.
 //
@@ -47,6 +55,8 @@
 //
 // Under the dotnet scoper the changed tests are the test methods the diff adds or changes.
 // The member or type a data attribute names, such as `TestCaseSource` or `MemberData`, is part of its method.
+// So is a helper the method reaches by name, directly or through others, in a file that declares tests.
+// A helper in a project that serves tests alone counts too, when the diff changes other production code in a `.cs` file.
 // Each belongs to the `.csproj` nearest above its file.
 // A changed method of an abstract class cannot be selected by name and is not run;
 // when the diff's changed tests are all such methods, the verb exits `gateslot.RedFirstUnjudgedExit`.
@@ -54,9 +64,9 @@
 // So does every changed file of a project that serves tests alone:
 // a word of its path opens with `test`, and only test projects and other such projects reference it.
 // Such a project's files are kept when the diff changes production code.
-// That is a `.cs` file that declares no test and lies outside three kinds of project:
-// those of the changed tests, those that serve tests alone and test projects whose path names tests.
-// So is a file of another kind in a project of none of those kinds.
+// That is a `.cs` file that declares no test and lies outside two kinds of project:
+// those that serve tests alone and test projects whose path names tests.
+// So is a file of another kind in a project of neither kind that holds no changed test.
 // An inert file, a Markdown file and another language's code or build configuration never count.
 // Without such a change they are what the diff fixes, and take the base's text.
 // Another `.cs` file of a test project may be a test helper or the code under test, so it takes the base's text first.
@@ -115,7 +125,9 @@
 // The verdict reads each tier's JUnit file whatever its exit code.
 // The checkout's tiers run no shared build unless the row sets `red_first_shared_build`, as the dotnet row does.
 //
-// Under the python scoper the changed tests are the test functions the diff adds or changes in the changed test files.
+// Under the python scoper the changed tests are the test functions the diff adds or changes.
+// A helper or fixture that a test reaches by name, directly or through others, is part of it.
+// It stands in the test's file, in a test-side file that file imports or in a `conftest.py` above.
 // A tier fits when it holds `{targets}` and sets `results: junit`.
 // Each test's node id fills `{targets}`: its file's absolute path in the checkout, then its classes and name.
 // A tier leaves out a test whose file lies in another tier's folder, as a narrowed run does.
@@ -123,6 +135,11 @@
 // Bound: an editable-mode package reads the worktree's sources unless `pythonpath` or a flat layout wins.
 //
 // Under the typescript scoper the changed tests are the changed test files of the row the working tree still holds.
+// A test file counts as changed too when it imports a changed test-side file, directly or through others.
+// Bound: it does not for a helper its import reaches only through a workspace package's name.
+// The same holds for one reached through a `package.json` `imports` subpath.
+// Nor does it through a tsconfig file other than the root `tsconfig.json` and what that extends.
+// Nor does it for a vitest `setupFiles` entry, which no test file imports.
 // A tier fits when it holds `{targets}` and has counter `vitest`;
 // its `dir` must be vitest's root.
 // Its targets are the changed files under its `dir`, relative to it.

@@ -131,8 +131,9 @@ A test function is one named `test*` at module level, in a class named `Test*`,
 or in a class with a base whose name ends in `TestCase`, such as `unittest.TestCase`.
 A fixture is none, and neither is a function in a class pytest skips for its constructor,
 or in a class or module whose body last sets `__test__` to False.
-A test counts as changed too when a module-level or class-level assignment of its file that it names changed,
-such as a table of `parametrize` rows.
+A test counts as changed too when a helper, a fixture or a table that it reaches by name changed,
+directly or through others, such as a table of `parametrize` rows or the rows a step function loops over.
+It may stand in the test's file, in a test-side file that file imports, or in a `conftest.py` above it.
 
 The checkout keeps the head's text of each changed test-side file:
 a test file, a `conftest.py`, or a file in or below a directory whose name ends in `tests` or is `__snapshots__`.
@@ -157,7 +158,10 @@ Bound:
 - The checkout lacks every file git ignores, such as a local settings file.
   A test that fails on the base runs once more there with every change in place,
   and reads unjudged, not red, when it does not pass.
-- A change only to a fixture, a helper or a table in another file names no test, so red-first finds none.
+- A change only to code pytest runs unnamed, such as an autouse fixture or a set-up or teardown function,
+  names no test, so red-first finds none.
+- So does a change only to a fixture named only in a string, as `usefixtures("rig")` and `getfixturevalue("rig")` name one,
+  or to one its decorator gives another name, as `fixture(name="rig")` does.
 - A unittest case whose base has another name than `*TestCase` is seen only when its own name opens with `Test`.
 - A `Test*` class that inherits its constructor is still named to pytest, which skips the class,
   so the run may judge no test.

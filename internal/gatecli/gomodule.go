@@ -212,9 +212,24 @@ const goTestUnit = "#test"
 // Only `_test.go` files and other such packages import it.
 // modules are a module and those nested in it, by directory.
 func goSupportPackages(modules []goModule) (map[string]bool, error) {
-	users := map[string][]string{}
-	importsTesting := map[string]bool{}
-	err := filepath.WalkDir(modules[0].dir, func(file string, entry fs.DirEntry, err error) error {
+	users, importsTesting, err := goPackageImports(modules)
+	if err != nil {
+		return nil, err
+	}
+	isTest := func(unit string) bool { return strings.HasSuffix(unit, goTestUnit) }
+	return impactset.TestSupport(users, isTest, func(dir string) bool {
+		return importsTesting[dir] || impactset.NamesTests(modulePackageOf(modules[0].rel, dir))
+	}), nil
+}
+
+// goPackageImports returns who imports each package of modules, and the packages whose non-test files import `testing`.
+// A package is its worktree-relative slash directory.
+// An importer is that directory, followed by goTestUnit for its `_test.go` files.
+// modules are a module and those nested in it, by directory.
+func goPackageImports(modules []goModule) (users map[string][]string, importsTesting map[string]bool, err error) {
+	users = map[string][]string{}
+	importsTesting = map[string]bool{}
+	err = filepath.WalkDir(modules[0].dir, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -257,12 +272,9 @@ func goSupportPackages(modules []goModule) (map[string]bool, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	isTest := func(unit string) bool { return strings.HasSuffix(unit, goTestUnit) }
-	return impactset.TestSupport(users, isTest, func(dir string) bool {
-		return importsTesting[dir] || impactset.NamesTests(modulePackageOf(modules[0].rel, dir))
-	}), nil
+	return users, importsTesting, nil
 }
 
 // packageDirOf returns the worktree-relative slash directory of the package at importPath.

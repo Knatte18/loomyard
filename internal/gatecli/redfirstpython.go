@@ -24,16 +24,21 @@ const pythonHubGuide = "docs/languages/python-hub.md"
 // It leaves out those whose file belongs to another tier's folder alone.
 // A diff with no changed test function exits gateslot.RedFirstNoTestExit.
 func (c checkoutRedFirstCall) runPython(ctx context.Context) redFirstReport {
-	tests, err := pythonimpact.ChangedTests(c.changed, c.baseTree.file, workingTree{root: c.root}.file)
+	testSide, err := c.testSideWithSupport(pythonimpact.Reader{}.TestSide, pythonimpact.TestSupport)
+	if err != nil {
+		return redFirstRefusal("find the files that serve tests alone: %v; way forward: re-run the same command", err)
+	}
+	row := c.cfg.Language()
+	helpers, err := pythonimpact.ChangedHelpers(c.root, c.changed, row, func(rel string) bool { return testSide(row, rel) })
+	if err != nil {
+		return redFirstRefusal("find the test files that use a changed helper: %v; way forward: re-run the same command", err)
+	}
+	tests, err := pythonimpact.ChangedTests(c.changed, helpers, c.baseTree.file, workingTree{root: c.root}.file)
 	if err != nil {
 		return redFirstRefusal("find the tests the diff changes: %v; way forward: re-run the same command", err)
 	}
 	if len(tests) == 0 {
 		return redFirstNoTest(c.base)
-	}
-	testSide, err := c.testSideWithSupport(pythonimpact.Reader{}.TestSide, pythonimpact.TestSupport)
-	if err != nil {
-		return redFirstRefusal("find the files that serve tests alone: %v; way forward: re-run the same command", err)
 	}
 	elsewhereByDir := map[string]func(rel string) bool{}
 	testsOf := func(tier gateslot.Tier) []pythonimpact.ChangedTest {

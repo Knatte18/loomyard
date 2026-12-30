@@ -7,6 +7,7 @@ package gatecli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,6 +26,7 @@ const typescriptHubGuide = "docs/languages/typescript-hub.md"
 const vitestUnhandledErrors = "vitest unhandled errors"
 
 // runTypeScript runs the test files the diff adds or changes and the working tree still holds, in a checkout of the base.
+// A test file that imports a changed test-side file, directly or through others, counts as changed too.
 // A tier runs the files under its dir, relative to that dir, when its command takes `{targets}` and its counter is vitest.
 // A tier with none of them under its dir runs nothing.
 // A diff with no such test file exits `gateslot.RedFirstNoTestExit`.
@@ -39,12 +41,21 @@ func (c checkoutRedFirstCall) runTypeScript(ctx context.Context) redFirstReport 
 			files = append(files, rel)
 		}
 	}
-	if len(files) == 0 {
-		return redFirstNoTest(c.base)
-	}
 	testSide, err := c.testSideWithSupport(typescriptimpact.Reader{}.TestSide, typescriptimpact.TestSupport)
 	if err != nil {
 		return redFirstRefusal("find the files that serve tests alone: %v; way forward: re-run the same command", err)
+	}
+	helpers, err := typescriptimpact.ChangedHelpers(c.root, c.changed, row, func(rel string) bool { return testSide(row, rel) })
+	if err != nil {
+		return redFirstRefusal("find the test files that use a changed helper: %v; way forward: re-run the same command", err)
+	}
+	for _, file := range slices.Sorted(maps.Keys(helpers)) {
+		if !slices.Contains(files, file) {
+			files = append(files, file)
+		}
+	}
+	if len(files) == 0 {
+		return redFirstNoTest(c.base)
 	}
 	return c.run(ctx, files, func(files []string) checkoutLanguage { return typescriptCheckoutLanguage(testSide, files) })
 }

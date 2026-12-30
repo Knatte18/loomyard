@@ -23,6 +23,7 @@ const minScannedLiteralFiles = 500
 // A key ending in "/" exempts a directory, a key holding "#" one function of a file, and any other key one file.
 var literalExemptions = []scankit.Entry{
 	{Key: "internal/gatecli/redfirst.go", Why: "the red-first kind registry and the go-overlay kind"},
+	{Key: "internal/gatecli/redfirstreach.go", Why: "the changed-test reads of the go-overlay red-first kind"},
 	{Key: "internal/gatecli/redfirstdotnet.go", Why: "the dotnet-checkout red-first kind"},
 	{Key: "internal/gatecli/dotnetscope.go", Why: "the dotnet-projects scope kind"},
 	{Key: "internal/gatecli/gomodule.go", Why: "the Go module reads of the go-packages scope and go-overlay red-first kinds"},

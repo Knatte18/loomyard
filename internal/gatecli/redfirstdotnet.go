@@ -252,9 +252,9 @@ type dotnetFiles struct {
 	// When the diff changes no production code, they are every changed file of the support projects too.
 	uncertain map[string][]string
 	// changesProduction reports whether the diff changes production code.
-	// Such code is a `.cs` file that declares no test and lies outside three kinds of project:
-	// those of the changed tests, the support projects and test projects whose path names tests.
-	// So is a file of another kind that may hold production data, in a project of none of those kinds.
+	// Such code is a `.cs` file that declares no test and lies outside two kinds of project:
+	// the support projects and test projects whose path names tests.
+	// So is a file of another kind that may hold production data, in a project of neither kind and of no changed test.
 	changesProduction bool
 	// supportDirs are the worktree-relative slash directories of the support projects.
 	supportDirs []string
@@ -277,6 +277,8 @@ func (c checkoutRedFirstCall) dotnetFiles(diff dotnetimpact.Diff, groups []proje
 		case reason == "" && slices.ContainsFunc(groups, func(group projectTests) bool { return group.project == project }):
 			if isSource && !diff.DeclaresTests(rel) {
 				files.uncertain[project] = append(files.uncertain[project], rel)
+				// A code project that holds tests of its own is a test project too, and its path does not name tests.
+				files.changesProduction = files.changesProduction || !impactset.NamesTests(project)
 			} else {
 				files.kept[rel] = true
 			}

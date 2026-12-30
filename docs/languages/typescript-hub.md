@@ -175,6 +175,8 @@ tiers:
 `lym gate red-first` runs, in a checkout of the merge base,
 the test files the diff adds or changes and the working tree still holds,
 once per tier of the gate key that holds `{targets}` and has counter `vitest`, over the files under its `dir`.
+A test file counts as changed too when it imports a changed test-side file, directly or through others,
+such as a helper that holds a table of cases.
 
 The checkout keeps the head's text of each changed test-side file:
 a test file, or any file under a directory named `test`, `tests`, `__tests__`, `__snapshots__` or `__mocks__`.
@@ -215,6 +217,10 @@ Bound:
   A test file that is red on the base runs once more there with every change in place,
   and reads unjudged, not red, when it does not pass.
 - A change that only edits old tests which still pass on the base reads green.
+- A test file does not count as changed for a helper its import reaches only through a workspace package's name,
+  through a `package.json` `imports` subpath,
+  or through a `tsconfig` file other than the root `tsconfig.json` and the files it extends.
+  Nor does it for a vitest `setupFiles` entry, which no test file imports.
 - A tree in which an import may stay unresolved has no file that serves tests alone:
   one with a `tsconfig` file that sets `paths` or `baseUrl`,
   other than the root `tsconfig.json` and the files it extends,

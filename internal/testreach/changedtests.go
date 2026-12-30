@@ -3,16 +3,15 @@
 package testreach
 
 import (
-	"fmt"
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"maps"
 	"path"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Knatte18/loomyard/internal/impactset"
 )
 
 // testFuncPrefix opens the name of every function `go test` runs as a test.
@@ -45,26 +44,37 @@ type ChangedTest struct {
 	New bool
 }
 
+// Sources are the files of one side of a diff that its tests are read from.
+type Sources struct {
+	// Tests holds the test files of every package whose tests are compared.
+	Tests FileSet
+	// Helpers holds, by import path, the non-test Go files of each package a test may reach through an import.
+	Helpers map[string]FileSet
+}
+
 // declaredTest is one test function declaration of one side, with its declaration text.
-// The text also holds that of each package-level variable and constant of the test files it names.
+// The text also holds that of each declaration it reaches.
 type declaredTest struct {
 	pkg, file, name string
 	text            string
 }
 
 // ChangedTests returns the test functions of head that are new or whose declaration text differs from base.
-// The declarations of the variables and constants of its package's test files that a test names are part of its text,
-// so a row added to a table outside the function changes the test.
+// The declarations of its package's test files that a test names, directly or through others, are part of its text,
+// so a row added to a table in a helper changes the tests that reach the helper.
+// So are the declarations of the helper packages it reaches.
+// A test reaches one through the name its file imports the package under.
+// After a dot import, and inside that package, it reaches one by name alone.
+// A method of a type that a test file of the package or a helper package declares needs that type to be named too.
 // The result is sorted by package and name.
 // A test function is a top-level function of a `_test.go` file of the module.
 // Its name is `Test` and a suffix that opens with no lower-case letter, as `go test` names one; TestMain is none.
-// Both sets hold the test files of every package whose tests the caller wants compared.
 // A test is matched across the sets by package and name, whatever its file.
 // A test moved verbatim to another file is therefore unchanged.
 // A name that either side declares in more than one file of its package is matched by package, file and name instead.
 // A test only base holds is no changed test.
-// A file outside the module, or under testdata or a directory opening with "." or "_", is passed over.
-func ChangedTests(module Module, base, head FileSet) ([]ChangedTest, error) {
+// A test file outside the module, or under testdata or a directory opening with "." or "_", is passed over.
+func ChangedTests(module Module, base, head Sources) ([]ChangedTest, error) {
 	baseTests, err := declaredTests(module, base)
 	if err != nil {
 		return nil, err
@@ -120,64 +130,128 @@ func ambiguousNames(sides ...[]declaredTest) map[string]bool {
 	return ambiguous
 }
 
-// declaredTests returns the test functions of the test files of files that lie in the module, in path order.
-func declaredTests(module Module, files FileSet) ([]declaredTest, error) {
+// declaredTests returns the test functions of the test files of sources that lie in the module, in path order.
+func declaredTests(module Module, sources Sources) ([]declaredTest, error) {
+	helpers, err := parseHelpers(sources.Helpers)
+	if err != nil {
+		return nil, err
+	}
 	var tests []declaredTest
-	// named holds, per test, the identifiers its declaration holds; values holds the declarations by package and name.
-	var named []map[string]bool
-	values := map[string]map[string]string{}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
+	// named holds, per test, the names its declaration holds.
+	var named [][]string
+	packages := map[string]*packageDeclarations{}
+	for _, name := range slices.Sorted(maps.Keys(sources.Tests)) {
 		pkg, ok := testFileImportPath(module, name)
 		if !ok {
 			continue
 		}
-		fset := token.NewFileSet()
-		parsed, err := parser.ParseFile(fset, name, files[name], parser.SkipObjectResolution)
+		parsed, textOf, err := parseSource(name, sources.Tests[name])
 		if err != nil {
-			return nil, fmt.Errorf("parse %s: %w", name, err)
+			return nil, err
 		}
-		file := fset.File(parsed.Pos())
-		textOf := func(node ast.Node) string {
-			return string(files[name][file.Offset(node.Pos()):file.Offset(node.End())])
+		scope := helpers.scopeOf(parsed, pkg)
+		namesOf := func(node ast.Node) []string {
+			qualified, _ := scope.references(node)
+			return append(identifiersIn(node), qualified...)
 		}
-		if values[pkg] == nil {
-			values[pkg] = map[string]string{}
+		if packages[pkg] == nil {
+			packages[pkg] = &packageDeclarations{types: map[string]bool{}}
 		}
 		for _, decl := range parsed.Decls {
-			switch decl := decl.(type) {
-			case *ast.GenDecl:
-				for _, spec := range decl.Specs {
-					value, isValue := spec.(*ast.ValueSpec)
-					if !isValue {
-						continue
-					}
-					for _, ident := range value.Names {
-						values[pkg][ident.Name] += "\n" + textOf(value)
-					}
-				}
-			case *ast.FuncDecl:
-				if isTestFunc(decl) {
-					tests = append(tests, declaredTest{pkg: pkg, file: path.Base(name), name: decl.Name.Name, text: textOf(decl)})
-					named = append(named, identifiersIn(decl))
-				}
+			packages[pkg].add(decl, textOf, namesOf)
+			if fn, isFunc := decl.(*ast.FuncDecl); isFunc && isTestFunc(fn) {
+				tests = append(tests, declaredTest{pkg: pkg, file: path.Base(name), name: fn.Name.Name, text: textOf(fn)})
+				named = append(named, slices.DeleteFunc(namesOf(fn), func(ident string) bool { return ident == fn.Name.Name }))
 			}
 		}
 	}
-	for i := range tests {
-		declared := values[tests[i].pkg]
-		for _, name := range slices.Sorted(maps.Keys(named[i])) {
-			tests[i].text += declared[name]
+	reachable := map[string]impactset.Declarations{}
+	for pkg, declared := range packages {
+		reachable[pkg] = declared.byName()
+		for _, declaration := range helpers.declarations {
+			reachable[pkg].Add(declaration)
 		}
+	}
+	for i := range tests {
+		tests[i].text += "\n" + reachable[tests[i].pkg].ReachedText(named[i])
 	}
 	return tests, nil
 }
 
-// identifiersIn returns the set of the identifiers under node, the blank one left out.
-func identifiersIn(node ast.Node) map[string]bool {
-	names := map[string]bool{}
+// packageDeclarations are top-level declarations of one package.
+type packageDeclarations struct {
+	all []impactset.Declaration
+	// types are the names of the types among them.
+	types map[string]bool
+}
+
+// add adds what decl declares.
+// textOf gives a node's source text, and namesOf the names it holds.
+func (p *packageDeclarations) add(decl ast.Decl, textOf func(node ast.Node) string, namesOf func(node ast.Node) []string) {
+	addNode := func(name, owner string, node ast.Node) {
+		p.all = append(p.all, impactset.Declaration{Name: name, Owner: owner, Text: textOf(node), Names: namesOf(node)})
+	}
+	switch decl := decl.(type) {
+	case *ast.GenDecl:
+		for _, spec := range decl.Specs {
+			switch spec := spec.(type) {
+			case *ast.ValueSpec:
+				for _, ident := range spec.Names {
+					addNode(ident.Name, "", spec)
+				}
+			case *ast.TypeSpec:
+				p.types[spec.Name.Name] = true
+				addNode(spec.Name.Name, "", spec)
+			}
+		}
+	case *ast.FuncDecl:
+		addNode(decl.Name.Name, receiverType(decl), decl)
+	}
+}
+
+// byName returns the declarations by name.
+// A method whose receiver's type is not among them has no owner, since a test may use that type without naming it.
+func (p *packageDeclarations) byName() impactset.Declarations {
+	declarations := impactset.Declarations{}
+	for _, declaration := range p.all {
+		if !p.types[declaration.Owner] {
+			declaration.Owner = ""
+		}
+		declarations.Add(declaration)
+	}
+	return declarations
+}
+
+// receiverType returns the name of the type fn is a method of, empty for a function.
+func receiverType(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return ""
+	}
+	expr := fn.Recv.List[0].Type
+	for {
+		switch typed := expr.(type) {
+		case *ast.StarExpr:
+			expr = typed.X
+		case *ast.ParenExpr:
+			expr = typed.X
+		case *ast.IndexExpr:
+			expr = typed.X
+		case *ast.IndexListExpr:
+			expr = typed.X
+		case *ast.Ident:
+			return typed.Name
+		default:
+			return ""
+		}
+	}
+}
+
+// identifiersIn returns the identifiers under node, the blank one left out.
+func identifiersIn(node ast.Node) []string {
+	var names []string
 	ast.Inspect(node, func(n ast.Node) bool {
 		if ident, isIdent := n.(*ast.Ident); isIdent && ident.Name != "_" {
-			names[ident.Name] = true
+			names = append(names, ident.Name)
 		}
 		return true
 	})

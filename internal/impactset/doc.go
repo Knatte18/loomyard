@@ -1,6 +1,7 @@
 // Package impactset derives the packages a `lym gate test` run has to cover.
 // It reads the diff between a base commit and the working tree.
 // TestSupport finds the units of any language that serve tests alone, and NamesTests tells whether a path names tests.
+// Declarations finds the declarations of test code that a test of any language reaches by name.
 // NamedInSource tells whether the code of any language names a file by its path.
 //
 // DeriveTargets resolves no cwd.

@@ -69,7 +69,39 @@ func ReadDiff(root string, changed []string, baseFile func(rel string) ([]byte, 
 	testProjects, support := testAndSupportProjects(tree.projects, headTestFiles)
 	testFiles := testClassFiles(baseSources)
 	maps.Copy(testFiles, headTestFiles)
-	return Diff{tests: changedTests(baseSources, headSources), testFiles: testFiles, testProjects: testProjects, supportProjects: support}, nil
+	diff := Diff{testFiles: testFiles, testProjects: testProjects, supportProjects: support}
+	diff.tests = changedTests(baseSources, headSources, diff.helperFiles(changed, slices.Sorted(maps.Keys(head)), newProjectIndex(tree.projects)))
+	return diff, nil
+}
+
+// helperFiles returns the files among sources whose members count as part of the tests that reach them.
+// They are the files that declare tests.
+// When a `.cs` file of changed is production code, they are those of the projects that serve tests alone too:
+// without such a change, that code is what the diff fixes.
+// Production code declares no test and lies outside those projects and the test projects whose path names tests.
+func (d Diff) helperFiles(changed, sources []string, index projectIndex) map[string]bool {
+	inProjectOf := func(rel string, projects map[string]bool) bool {
+		return slices.ContainsFunc(index.nearest(rel), func(project string) bool { return projects[project] })
+	}
+	// A code project that holds tests of its own is a test project too, and its path does not name tests.
+	inNamedTestProject := func(rel string) bool {
+		return slices.ContainsFunc(index.nearest(rel), func(project string) bool {
+			return d.testProjects[project] && impactset.NamesTests(project)
+		})
+	}
+	files := maps.Clone(d.testFiles)
+	changesProduction := slices.ContainsFunc(changed, func(rel string) bool {
+		return strings.HasSuffix(rel, ".cs") && !d.testFiles[rel] && !inNamedTestProject(rel) && !inProjectOf(rel, d.supportProjects)
+	})
+	if !changesProduction {
+		return files
+	}
+	for _, rel := range sources {
+		if inProjectOf(rel, d.supportProjects) {
+			files[rel] = true
+		}
+	}
+	return files
 }
 
 // Tests returns the test methods the working tree adds or changes against the base, sorted by file and then source order.

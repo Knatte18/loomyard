@@ -131,53 +131,11 @@ func withBases(decls []typeDecl, byName map[string][]classRef) []typeDecl {
 // A member whose text written holds is left out, and written gains the text of every member returned.
 func memberText(source, name string, written map[string]bool) string {
 	var text strings.Builder
-	for _, tokens := range parseBranches(lex([]byte(source))).readings() {
-		p := &sourceParser{src: source, tokens: tokens}
-		open := slices.IndexFunc(tokens, func(t token) bool { return !t.ident && t.text == "{" })
-		if open < 0 {
-			continue
-		}
-		for i := open + 1; i < len(tokens) && !p.isPunct(i, "}"); {
-			end, declares := p.readMember(i, name)
-			member := source[tokens[i].pos : tokens[end].pos+len(tokens[end].text)]
-			if declares && !written[member] {
-				written[member] = true
-				text.WriteString(member)
-			}
-			i = end + 1
+	for _, member := range typeMembers(source) {
+		if slices.Contains(member.names, name) && !written[member.text] {
+			written[member.text] = true
+			text.WriteString(member.text)
 		}
 	}
 	return text.String()
-}
-
-// readMember reads the type member that starts at the token index start.
-// It returns the index of the member's last token, and whether the member declares name.
-func (p *sourceParser) readMember(start int, name string) (end int, declares bool) {
-	initialized := false
-	for i := start; i < len(p.tokens); i++ {
-		t := p.tokens[i]
-		if t.ident {
-			if !initialized && t.text == name && slices.ContainsFunc([]string{"=", "{", ";", "(", "<", ","}, func(after string) bool { return p.isPunct(i+1, after) }) {
-				declares = true
-			}
-			continue
-		}
-		switch t.text {
-		case "(":
-			i = p.matching(i, "(", ")")
-		case "[":
-			i = p.matching(i, "[", "]")
-		case "=":
-			initialized = true
-		case "{":
-			i = p.matching(i, "{", "}")
-			// A property's accessors may be followed by its initializer.
-			if !initialized && !p.isPunct(i+1, "=") {
-				return i, declares
-			}
-		case ";":
-			return i, declares
-		}
-	}
-	return len(p.tokens) - 1, declares
 }

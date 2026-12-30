@@ -35,6 +35,14 @@ func TestSupport(worktree string, row langtable.Row) (map[string]bool, error) {
 	return importimpact.TestSupport(worktree, importimpact.TrackedIn(worktree), row, Reader{})
 }
 
+// ChangedHelpers returns the test files of worktree that reach another test-side file of changed.
+// Each maps to every other test-side file it reaches, sorted.
+// A test file reaches what it imports, directly or through other test-side files, and the `conftest.py` files above it.
+// Every path is a worktree-relative slash path, and testSide reports whether one is test-side.
+func ChangedHelpers(worktree string, changed []string, row langtable.Row, testSide func(rel string) bool) (map[string][]string, error) {
+	return importimpact.ChangedHelpers(worktree, changed, importimpact.TrackedIn(worktree), row, Reader{}, testSide)
+}
+
 // DeriveCards derives the Scope of the card targets in seeds.
 // dir is the tier's directory, relative to worktree, and row the tier's language row.
 // inert reports whether a worktree-relative path is inert; a seed's inert file is dropped.

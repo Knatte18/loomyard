@@ -82,6 +82,9 @@
 // Its Diff names the test methods the working tree adds or changes, each by class and method.
 // A change inside a method's string literal or comment counts.
 // So does one to a member or type that `TestCaseSource`, `ValueSource`, `MemberData`, `ClassData` or `DynamicData` names.
+// So does one to a member the method reaches by name, directly or through other members, such as a step it calls.
+// Such a member stands in a file that declares tests.
+// When the diff changes production code too, it may stand in a project that serves tests alone.
 // The Diff also tells the files that declare tests from other files.
 // It names the projects that serve tests alone, as a project of shared test helpers does.
 //
@@ -95,8 +98,9 @@
 // Bound: a non-test attribute type declared outside the scanned sources gives categories that are not seen.
 // Bound: a test attribute declared outside the scanned sources under a name with another ending is not seen.
 // Nor is one that makes tests through an interface alone, such as NUnit's `ITestBuilder`.
-// Bound: a change to what a test's data member calls or reads in turn changes no test.
-// Nor does one to the arguments or the data source of its fixture.
+// Bound: a change to a helper in another file of a test project changes no test, since it may be the code under test.
+// Nor does one to a set-up method, or to the arguments or the data source of the test's fixture.
+// Nor does one to a method no test code names although its type is, as when production code calls it on a fake.
 // Bound: a reference, package or `Compile` item set outside the project file is not seen.
 // Such is one in a `Directory.Build.props`.
 // Of the files a project imports, only a `.projitems` file is read, and only for its `Compile` items.

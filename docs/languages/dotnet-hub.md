@@ -212,6 +212,9 @@ Changing the list voids the green entries written under the old one.
 
 Under the dotnet scoper `lym gate red-first` runs, in a checkout of the merge base,
 the test methods the diff adds or changes.
+A method counts as changed too when a helper that it reaches by name changed, directly or through others.
+The helper must stand in a file that declares tests,
+or in a project that serves tests alone when the diff changes a `.cs` file of production code too.
 
 The checkout keeps the head's text of:
 
@@ -219,8 +222,8 @@ The checkout keeps the head's text of:
 - each changed file of a project that serves tests alone, when the diff changes production code too.
 
 Production code is a `.cs` file that declares no test,
-outside the projects of those tests, the test projects whose path names tests and the projects that serve tests alone,
-or another file, in a project that is none of these,
+outside the test projects whose path names tests and the projects that serve tests alone,
+or another file, in a project that is neither of these and holds none of those tests,
 that is not inert, Markdown or another language's code or build configuration.
 
 A project serves tests alone when a word of its path opens with `test`, such as `TestSupport`,

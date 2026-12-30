@@ -37,7 +37,8 @@
 // A seed's file is a changed file; a seed's dotted module names every scanned file an absolute import of it names.
 // It returns the Whole scope, with the reason, when a seed's module names no scanned file.
 //
-// ChangedTests reads the changed test files of two trees through readers the caller gives, and reads no git.
+// ChangedTests reads the changed test files, those the caller names helpers for, and the helpers, of two trees.
+// It reads them through readers the caller gives, and reads no git.
 // A test is a function named `test*` at module level or in a test class, as pytest collects by default.
 // A test class is one named `Test*`, or one with a base whose name ends in `TestCase`, as unittest's does.
 // A fixture is no test, whatever its name.
@@ -47,9 +48,15 @@
 // A conditional `__test__` line or constructor is not seen.
 // A conditional fixture leaves an earlier test of its name in place.
 // A test changed when the base lacks it or the tokens of its definition, decorators included, differ.
-// The assignments its file makes outside every function to a name the definition holds are part of it,
-// so a row added to a table of parameters changes the tests that take the table.
-// Bound: a change to a table another file holds changes no test.
+// What it names outside every function is part of it.
+// Such are functions, fixtures, class lines, assignments and import aliases.
+// So are those they name in turn, so a row added to a table in a helper changes the tests that reach the helper.
+// They are looked for in the test's own file and in the files the caller names for it.
+// ChangedHelpers finds those files: the test-side ones a test file imports, and the `conftest.py` files above it.
+// Bound: code pytest runs unnamed, such as an autouse fixture, is not followed.
+// Nor is a fixture named only in a string, as `usefixtures("rig")` and `getfixturevalue("rig")` name one.
+// The same holds for one its decorator gives another name, as `fixture(name="rig")` does.
+// Nor is a method no test code names although its class is, as when production code calls it on a fake.
 // Bound: the defaults name the tests even where pytest's configuration collects other names.
 // A class is judged by its own lines alone, so what it inherits, such as a constructor, is not seen.
 // A unittest case whose base has another name than `*TestCase` counts only when its own name opens with `Test`.

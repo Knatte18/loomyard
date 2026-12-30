@@ -69,10 +69,20 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// The helper package's importers are read from disk, the compared files from the two trees.
+	const kitImport = "package e\n\nimport k \"example.com/m/kit\"\n\n"
+	const callers = kitImport + "func TestCallsHelper(t *testing.T) { k.Rows() }\n\nfunc TestCallsNoHelper(t *testing.T) {}\n"
 	moduleDir := t.TempDir()
 	plankit.WriteTree(t, moduleDir, map[string]string{
 		"go.mod":        "module example.com/m\n\ngo 1.22\n\nreplace example.com/n => ./nested\n",
 		"nested/go.mod": "module example.com/n\n\ngo 1.22\n",
+		"kit/kit.go":    "package kit\n",
+		"e/e_test.go":   callers,
+		"kitmore/m.go":  "package kitmore\n\nimport \"example.com/m/kit\"\n",
+		"f/f_test.go":   "package f\n\nimport \"example.com/m/kitmore\"\n",
+		// g is a module the root does not build with, so its test is left out.
+		"g/go.mod":    "module example.com/g\n\ngo 1.22\n",
+		"g/g_test.go": callers,
 	})
 	module := goModule{dir: moduleDir, rel: "sub", path: "example.com/m"}
 	base := memoryTree{
@@ -82,8 +92,17 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 		"sub/b/b_test.go":        []byte("package b\n\nfunc TestUntouched(t *testing.T) { _ = 1 }\n"),
 		"sub/testdata/x_test.go": []byte("package x\n"),
 		"sub/c/c_test.go":        []byte("package c\n\nfunc TestCovered(t *testing.T) { _ = 1 }\n"),
+		"sub/kit/kit.go":         []byte("package kit\n\nfunc Rows() []int { return []int{1} }\n"),
+		"sub/e/e_test.go":        []byte(callers),
+		"sub/kitmore/m.go":       []byte("package kitmore\n\nimport \"example.com/m/kit\"\n\nfunc All() []int { return kit.Rows() }\n"),
+		"sub/f/f_test.go":        []byte("package f\n\nimport \"example.com/m/kitmore\"\n\nfunc TestThroughAnotherHelper(t *testing.T) { kitmore.All() }\n"),
 	}
 	head := memoryTree{
+		"sub/kit/kit.go":         []byte("package kit\n\nfunc Rows() []int { return []int{1, 2} }\n"),
+		"sub/e/e_test.go":        []byte(callers),
+		"sub/kitmore/m.go":       base["sub/kitmore/m.go"],
+		"sub/f/f_test.go":        base["sub/f/f_test.go"],
+		"sub/g/g_test.go":        []byte(callers),
 		"sub/nested/d/d_test.go": []byte("package d\n\nfunc TestNested(t *testing.T) { _ = 2 }\n"),
 		"sub/c/c_test.go":        []byte("package c\n\nfunc TestCovered(t *testing.T) { _ = 2 }\n"),
 		"sub/a/a_test.go":        []byte("package a\n\nfunc TestKept(t *testing.T) {}\n\nfunc TestFixed(t *testing.T) { _ = 2 }\n"),
@@ -95,9 +114,10 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 	// sub/b's test differs on the head, but no changed path names it, so the case leaves it out.
 	// sub/c has a changed test file and no changed production file.
 	// sub/nested is a module of its own, with its own import path.
-	changed := []string{"sub/a/a_test.go", "sub/a/other_test.go", "sub/a/a.go", "sub/testdata/x_test.go", "sub/c/c_test.go", "sub/nested/d/d_test.go"}
+	changed := []string{"sub/a/a_test.go", "sub/a/other_test.go", "sub/a/a.go", "sub/testdata/x_test.go", "sub/c/c_test.go", "sub/nested/d/d_test.go", "sub/kit/kit.go"}
+	kept := map[string]bool{"sub/kit": true, "sub/kitmore": true}
 
-	got, err := changedTestsAt(base, head, module, changed)
+	got, err := changedTestsAt(base, head, module, changed, kept)
 	if err != nil {
 		t.Fatalf("changedTestsAt() error = %v; want nil", err)
 	}
@@ -105,6 +125,8 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 		{Package: "example.com/m/a", File: "a_test.go", Name: "TestFixed"},
 		{Package: "example.com/m/a", File: "other_test.go", Name: "TestFresh", New: true},
 		{Package: "example.com/m/c", File: "c_test.go", Name: "TestCovered"},
+		{Package: "example.com/m/e", File: "e_test.go", Name: "TestCallsHelper"},
+		{Package: "example.com/m/f", File: "f_test.go", Name: "TestThroughAnotherHelper"},
 		{Package: "example.com/n/d", File: "d_test.go", Name: "TestNested"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -390,9 +412,15 @@ func TestRedFirstCallRun_JudgesTheTierRunsOfTheChangedTestsOnTheBase(t *testing.
 			if tt.nested {
 				test.Package, wantDir = nestedPkg, filepath.Join(root, "nested")
 			}
+			module := goModule{dir: root, rel: ".", path: "example.com/m"}
+			modules, err := goModulesWithNested(module)
+			if err != nil {
+				t.Fatalf("goModulesWithNested() error = %v; want nil", err)
+			}
 			call := redFirstCall{
 				redFirstDiff: redFirstDiff{root: root, base: "abc123", baseTree: memoryTree{}},
-				module:       goModule{dir: root, rel: ".", path: "example.com/m"},
+				module:       module,
+				modules:      modules,
 				tests:        []testreach.ChangedTest{test},
 				runTiers: func(_ context.Context, out io.Writer, request testRequest) int {
 					if request.dir != wantDir || !slices.Equal(request.targets, []string{"./calc"}) {

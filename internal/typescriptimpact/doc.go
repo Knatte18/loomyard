@@ -36,6 +36,7 @@
 // Every file under a directory called `test`, `tests`, `__tests__`, `__snapshots__` or `__mocks__` is on it too.
 // TestSupport finds the files outside it that serve tests alone, such as a `test-utils.ts` that only tests import.
 // It finds none in a tree where an import may stay unresolved.
+// ChangedHelpers finds the test files that reach a changed file of the test side by their imports.
 //
 // Beside the shared cases, a derivation runs whole, with the reason, when:
 // a changed source file is a runner configuration, `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`;
