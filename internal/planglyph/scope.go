@@ -45,9 +45,14 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 // A package self glyph covers every symbol of a module directly in that package.
 // It also covers a direct subpackage's own `__init__.py`, never a module inside a subpackage.
 // A renamed symbol is covered when each of its old and new sides is, by its file or by its glyph's unit.
+// A type around a targeted member is left out when a member's change explains its own:
+// its head is as it was, or it is a part of a partial type.
+// That holds for the languages whose types hold their members, and each other changed member is judged by itself.
+// A change to a part of such a type that has no glyph of its own goes unreported beside a changed member.
 //
-// It also reports, at file level, each entry of delta.Files that no symbol of the delta lives in,
-// every disposition included, unless some card target covers it.
+// It also reports, at file level, each entry of delta.Files that no symbol of the delta lives in.
+// A left-out type does not count as such a symbol.
+// This holds for every disposition, and a file that some card target covers is not reported.
 // A target covers a path when its file equals the path or its package directory equals the path's own directory.
 // A Python module or package self glyph names no path, so it covers no such file.
 // The bound is file-granular: a symbol-less change in a target's file or package directory passes,
@@ -61,6 +66,9 @@ func targetGlyphUnion(cards []planparser.Card) map[string]bool {
 // A zero-value delta is indistinguishable from a real empty one, so that degradation is the caller's own responsibility.
 func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.GitDeltaAnswer) []Finding {
 	union := targetGlyphUnion(cards)
+	aroundTargets := typesAround(plan, union)
+	aroundChanges := typesAround(plan, changedIDs(delta))
+	explained := func(id string) bool { return aroundTargets[id] && aroundChanges[id] }
 
 	var findings []Finding
 	seen := make(map[string]bool)
@@ -92,13 +100,21 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 		}
 		report(rp.To.ID, rp.To.File, []string{rp.From.File, rp.To.File}, []string{rp.From.ID, rp.To.ID})
 	}
-	for _, s := range delta.Created {
-		report(s.ID, s.File, []string{s.File}, []string{s.ID})
-	}
-	for _, s := range delta.Deleted {
+	// The delta compares changed files only,
+	// so a part added in a new file or removed with its file reads as the whole partial type created or deleted.
+	leftOut := make(map[string]bool)
+	for _, s := range slices.Concat(delta.Created, delta.Deleted) {
+		if s.Partial && explained(s.ID) {
+			leftOut[s.ID] = true
+			continue
+		}
 		report(s.ID, s.File, []string{s.File}, []string{s.ID})
 	}
 	for _, m := range delta.Modified {
+		if explained(m.ID) && keepsHead(m) {
+			leftOut[m.ID] = true
+			continue
+		}
 		file := ""
 		if len(m.After) > 0 {
 			file = m.After[0].File
@@ -115,14 +131,14 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 		report(m.ID, file, files, []string{m.ID})
 	}
 
-	symbolFiles := filesWithSymbols(delta)
+	symbolFiles := filesWithSymbols(delta, leftOut)
 	for _, f := range delta.Files {
 		if symbolFiles[f.Path] || targetsCover(plan, cards, f.Path) {
 			continue
 		}
 		findings = append(findings, Finding{
 			Check:    "scope-outside-plan",
-			Detail:   fmt.Sprintf("file %q was changed outside the completed batch's own targets with no symbol in the delta", f.Path),
+			Detail:   fmt.Sprintf("file %q was changed outside the completed batch's own targets, and no symbol of the delta is reported for it", f.Path),
 			Severity: SeverityInformational,
 			File:     f.Path,
 		})
@@ -131,17 +147,65 @@ func ScopeGuard(plan *planparser.Plan, cards []planparser.Card, delta quarry.Git
 	return findings
 }
 
-// filesWithSymbols returns the files delta gives at least one symbol for,
-// either side of a modified or renamed symbol included.
-func filesWithSymbols(delta quarry.GitDeltaAnswer) map[string]bool {
-	files := make(map[string]bool)
-	for _, s := range delta.Created {
-		files[s.File] = true
+// typesAround returns the ids of the types that hold the members ids names, nested types' outer types included.
+// It holds none for a member of a language whose types do not hold all their members.
+func typesAround(plan *planparser.Plan, ids map[string]bool) map[string]bool {
+	around := make(map[string]bool)
+	for id := range ids {
+		readings, err := planparser.RefReadings(plan, id)
+		if err != nil {
+			continue // A path or a ref no language of the plan reads is no member.
+		}
+		for _, g := range readings {
+			if !codeOf(g.Lang).typesHoldMembers {
+				continue
+			}
+			for i, name := range g.Owner {
+				around[glyph.Glyph{Lang: g.Lang, Unit: g.Unit, Owner: g.Owner[:i], Name: name}.String()] = true
+			}
+		}
 	}
-	for _, s := range delta.Deleted {
-		files[s.File] = true
+	return around
+}
+
+// changedIDs returns the id of every symbol delta holds, both sides of a renamed one included.
+func changedIDs(delta quarry.GitDeltaAnswer) map[string]bool {
+	ids := make(map[string]bool)
+	for _, s := range slices.Concat(delta.Created, delta.Deleted) {
+		ids[s.ID] = true
 	}
 	for _, m := range delta.Modified {
+		ids[m.ID] = true
+	}
+	for _, rp := range delta.Renamed {
+		ids[rp.From.ID], ids[rp.To.ID] = true, true
+	}
+	return ids
+}
+
+// keepsHead reports whether the modified type m changed in its body alone.
+// A partial type that gained or lost a part counts too.
+func keepsHead(m quarry.ModifiedSymbol) bool {
+	if len(m.Before) != len(m.After) {
+		return !slices.ContainsFunc(m.After, func(s quarry.Symbol) bool { return !s.Partial })
+	}
+	return !slices.ContainsFunc(m.Changed, func(changed quarry.ChangedDimension) bool { return changed != quarry.ChangedBody })
+}
+
+// filesWithSymbols returns the files delta gives at least one symbol for,
+// either side of a modified or renamed symbol included.
+// A created, deleted or modified symbol whose ID is in leftOut gives none.
+func filesWithSymbols(delta quarry.GitDeltaAnswer, leftOut map[string]bool) map[string]bool {
+	files := make(map[string]bool)
+	for _, s := range slices.Concat(delta.Created, delta.Deleted) {
+		if !leftOut[s.ID] {
+			files[s.File] = true
+		}
+	}
+	for _, m := range delta.Modified {
+		if leftOut[m.ID] {
+			continue
+		}
 		for _, s := range m.Before {
 			files[s.File] = true
 		}

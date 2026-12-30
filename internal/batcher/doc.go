@@ -62,7 +62,7 @@
 // Two equal refs are shared.
 // So are two members when one's chain holds the other's.
 // So is a member with a file or package ref that covers it.
-// The cover and re-sign rules below also make an edge, and they keep the two cards in separate batches.
+// The cover, re-sign and owner rules below also make an edge, and they keep the two cards in separate batches.
 // No card lands in an earlier batch than a card it depends on, and plan order holds inside a batch.
 // A batch of two or more cards keeps to MaxCards and Budget, priced at its own position,
 // and a card over Budget runs alone, with nothing halting or warning.
@@ -77,6 +77,10 @@
 // and the naming card names it with that arrow's target's exact string among its Targets or Uses.
 // The re-sign is rewritten to the member's minted id only once its batch is recorded.
 // The naming card therefore cannot share the batch.
+// The owner rule keeps apart two rename cards whose members name each other.
+// That is when one's owner chain or parameter list holds the name of the other's member.
+// It holds in any unit.
+// A batch's done-check looks for each new glyph as its own card writes it.
 // The rules only add boundaries: they never merge batches, reorder cards or move a card across a dependency,
 // and every grouping batchifier applies them.
 // The rules' bound is that a file-level old side over-splits from a package-unit target in that file's directory.

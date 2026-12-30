@@ -374,6 +374,8 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 	const useMissingClassMember = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `pkg.cart#Basket.totl`\n\n**Intent:** use it\n"
 	const editModule = "**Edit:**\n- `pkg/cart.py`\n\n**Intent:** unrelated\n"
 	const useTypeWithoutArity = "**Edit:**\n- `cs/Draw.cs`\n\n**Uses:**\n- `Acme.Draw#Renderer`\n- `Acme.Draw#Renderer.Title`\n\n**Intent:** use it\n"
+	const useExplicitMember = "**Edit:**\n- `cs/Conn.cs`\n\n**Uses:**\n- `Acme.Data#Conn.Dispose()`\n\n**Intent:** use it\n"
+	const useTraitMember = "**Edit:**\n- `src/cart.rs`\n\n**Uses:**\n- `src/cart.rs#Cart.fmt`\n\n**Intent:** use it\n"
 	const testFileWay = " (a _test.go file the card changes goes under Custom on a card of its own, since edit-test-file refuses it under Edit;" +
 		" Uses still takes it when the card only reads it)"
 	unverified := func(target, file string) string {
@@ -398,6 +400,10 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 		"pkg/__init__.py":    "",
 		"pkg/cart.py":        "def plain():\n    pass\n\nclass Basket:\n    def total(self):\n        pass\n",
 		"cs/Draw.cs":         "namespace Acme.Draw;\n\npublic class Canvas { }\n\npublic class Renderer<T>\n{\n    public string Title { get; set; }\n}\n",
+		"cs/Conn.cs": "namespace Acme.Data;\n\npublic class Conn : IDisposable\n{\n    public void Open() { }\n\n    void IDisposable.Dispose() { }\n\n" +
+			"    public class Pool\n    {\n        public void Dispose() { }\n    }\n}\n",
+		"src/cart.rs": "pub struct Cart;\n\nimpl Cart {\n    pub fn add(&self) {}\n}\n\n" +
+			"impl Display for Cart {\n    fn fmt(&self) {}\n}\n",
 		// Its readable symbols are all of another namespace, while a namespace line of its text spells Depot.
 		"cs/Two.cs": "namespace Acme.Pay;\n\n// namespace Acme.Depot\npublic class Two\n{\n    public void Broken( { }\n}\n",
 		// It only uses Depot, and names Two.
@@ -511,6 +517,20 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 				`target "Acme.Draw#Renderer.Title"'s unit exists but the member is missing — check for a misspelled member; ` +
 					`no card of the plan creates it; members beside it: Renderer<>.Title`,
 			},
+		},
+		{
+			name:     "MissingMemberListsTheOneDeclaredForAnInterfaceButNotANestedTypes",
+			language: "csharp",
+			cards:    []string{useExplicitMember},
+			want: []string{`target "Acme.Data#Conn.Dispose()"'s unit exists but the member is missing — check for a misspelled member; ` +
+				`no card of the plan creates it; members beside it: Conn.IDisposable.Dispose(), Conn.Open(), Conn.Pool`},
+		},
+		{
+			name:     "MissingMemberListsTheOneDeclaredForATrait",
+			language: "rust",
+			cards:    []string{useTraitMember},
+			want: []string{`target "src/cart.rs#Cart.fmt"'s unit exists but the member is missing — check for a misspelled member; ` +
+				`no card of the plan creates it; members beside it: Cart.Display.fmt, Cart.add`},
 		},
 		{
 			name:          "HalfReadTestFileNamesTheGroupThatTakesIt",

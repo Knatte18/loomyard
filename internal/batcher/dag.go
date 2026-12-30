@@ -57,6 +57,7 @@ const unplaced = -1
 // it holds a Delete or Rename group;
 // it covers one of the earlier card's targets;
 // it names a member the earlier card re-signs;
+// one of the two renames a member and the other a name that the member's glyph spells;
 // its After field names the earlier card;
 // or either card names a glyph-shaped ref no language of the plan can parse, whose overlap no comparison can rule out.
 // Two equal refs are shared.
@@ -67,7 +68,7 @@ const unplaced = -1
 //
 // The result holds every input card exactly once.
 // No card lands in an earlier batch than a card it depends on,
-// and a card never shares a batch with one it covers or whose re-sign it names.
+// and a card never shares a batch with one that a cover, re-sign or owner rule keeps apart from it.
 // Cards inside a batch keep plan order, so each dependency precedes its dependant.
 // Batches come in the order they were formed.
 // The k-th batch is at position before + k.
@@ -223,8 +224,9 @@ func buildCardGraph(plan *planparser.Plan, cards []planparser.Card) cardGraph {
 	for i, earlier := range cards {
 		targets := cardTargets(earlier)
 		resigned := resignTargets(plan, earlier)
+		renamed := renamedRefs(earlier)
 		for j := i + 1; j < len(cards); j++ {
-			conflict := conflictsWithEarlier(plan, cards[j], targets, resigned)
+			conflict := conflictsWithEarlier(plan, cards[j], targets, resigned, renamed)
 			// A plan may have an earlier card still reference what a later one removes,
 			// and that holds only when plan order runs that earlier card first.
 			if conflict || removesOrRenames(cards[j]) || unparsed[i] || unparsed[j] ||

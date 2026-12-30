@@ -152,15 +152,15 @@ func checkShapeRowLegs(t *testing.T, repo *deltaFixtureRepo, base string) {
 				})
 			}
 
-			if row.rename != nil {
+			if row.rename != "" {
 				t.Run("rename", func(t *testing.T) {
 					f := repo.startLeg(t, base)
-					dir, plan := writeLanguagePlan(t, "go", []string{renameCard(row.glyph, row.rename.draft)}, renameMechanic)
+					dir, plan := writeLanguagePlan(t, "go", []string{renameCard(row.glyph, row.rename)}, renameMechanic)
 					assertPlanGate(t, plan, f.root, nil)
 
 					bound := bindCardOne(t, f, dir, base, f.commitEdits(row.renameEdits))
 
-					want := fmt.Sprintf("`%s` -> `%s`", row.glyph, strings.TrimPrefix(row.rename.canonical, "plan:"))
+					want := fmt.Sprintf("`%s` -> `%s`", row.glyph, strings.TrimPrefix(row.rename, "plan:"))
 					if got := readCardFile(t, dir, 1, "card1"); !strings.Contains(got, want) {
 						t.Errorf("card 1 = %q; want the pair bound to %s", got, want)
 					}
@@ -230,7 +230,6 @@ func checkReworkGenerations(t *testing.T, f *deltaFixtureRepo, base string) {
 
 // checkRedundantPackage pins redundant-package-target across the plan gate and dispatch.
 // A package self glyph beside a handle of that package is flagged both before and after card 1's handle is bound.
-// A rename's to-side handle belongs to the old glyph's package, not the package its draft spelling names.
 func checkRedundantPackage(t *testing.T, repo *deltaFixtureRepo, base string) {
 	t.Helper()
 	redundant := []findingKey{{"redundant-package-target", "2-card2", SeverityBlocking}}
@@ -251,14 +250,14 @@ func checkRedundantPackage(t *testing.T, repo *deltaFixtureRepo, base string) {
 			wantBound: redundant,
 		},
 		{
-			name:     "rename to-side handle beside the draft unit's package self glyph",
-			cards:    []string{renameCard("shapes#Func", "plan:dirname#FuncMoved"), editCard("dirname#", "plan:dirname#FuncMoved")},
+			name:     "rename to-side handle beside another package's self glyph",
+			cards:    []string{renameCard("shapes#Func", "plan:shapes#FuncMoved"), editCard("dirname#", "plan:shapes#FuncMoved")},
 			sections: []plankit.Section{renameMechanic},
 			edits:    []codeEdit{replaceText(shapesFile, "func Func() int", "func FuncMoved() int")},
 		},
 		{
-			name:      "rename to-side handle beside the old unit's package self glyph",
-			cards:     []string{renameCard("shapes#Func", "plan:dirname#FuncMoved"), editCard("shapes#", "plan:dirname#FuncMoved")},
+			name:      "rename to-side handle beside its package self glyph",
+			cards:     []string{renameCard("shapes#Func", "plan:shapes#FuncMoved"), editCard("shapes#", "plan:shapes#FuncMoved")},
 			sections:  []plankit.Section{renameMechanic},
 			edits:     []codeEdit{replaceText(shapesFile, "func Func() int", "func FuncMoved() int")},
 			wantGate:  redundant,

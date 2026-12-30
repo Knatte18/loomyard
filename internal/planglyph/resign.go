@@ -371,7 +371,7 @@ func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot 
 		if err != nil {
 			panic(fmt.Sprintf("planglyph: accepted re-sign id %q is no glyph: %v", n.id, err))
 		}
-		maps.Copy(subs, codeOf(n.target.Lang).carriedHandles(plan.Cards, glyphRewrite{from: n.target, to: minted}))
+		maps.Copy(subs, carriedHandleSubs(plan.Cards, glyphRewrite{from: n.target, to: minted}))
 	}
 	if len(findings) > 0 {
 		return findings, nil

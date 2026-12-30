@@ -60,8 +60,46 @@ func hasLinesToItself(symbol quarry.Symbol, source string, skip func(source stri
 	return at == len(rest)+1
 }
 
-// noMoveCheck returns nil: braces rather than indentation bound the alphabet's blocks,
-// and each name of a statement spans the whole statement.
+// checkEnumMemberMove returns an error when moving an enum member would leave two members with no comma between them.
+// textOrComment matches the literals, comments and directives of the enum's language.
+func checkEnumMemberMove(move DeclarationMove, textOrComment *regexp.Regexp) error {
+	rest, _, _ := strings.Cut(string(move.Source[move.Symbol.DeclEnd:]), "\n")
+	if next := skipSpaceAndComments(rest, 0); !strings.HasPrefix(rest[next:], ",") {
+		return errors.New("no comma follows it on its last line, so it would run into the member after its new place; " +
+			"add the comma with an edit first, or move whole lines by path:start-end")
+	}
+
+	lines := strings.SplitAfter(string(move.Destination), "\n")
+	if move.At != linemove.Append {
+		lines = lines[:move.At-1]
+	}
+	before := strings.TrimPrefix(strings.Join(lines, ""), linemove.ByteOrderMark)
+	code := textOrComment.ReplaceAllStringFunc(before, func(match string) string {
+		if match = strings.TrimSpace(match); match[0] == '/' || match[0] == '#' {
+			return " "
+		}
+		return `""`
+	})
+	code = strings.TrimSpace(code)
+	if code != "" && !strings.HasSuffix(code, ",") && !strings.HasSuffix(code, "{") {
+		return errors.New("the code before its new place ends in neither a comma nor an opening brace; " +
+			"add the comma there with an edit first, or move whole lines by path:start-end")
+	}
+	return nil
+}
+
+// csharpCheckMove returns an error when the moved symbol is an enum member whose commas would not fit its new place.
+func csharpCheckMove(move DeclarationMove) error {
+	// Quarry gives a const field and an enum member one kind, and only the field's head writes the keyword.
+	if move.Symbol.Kind != quarry.KindConst || holdsDepthZeroWord(tokenizeHead(move.Symbol.Signature), "const") {
+		return nil
+	}
+	return checkEnumMemberMove(move, csharpDirectiveOrText)
+}
+
+// noMoveCheck returns nil, since moving whole lines breaks no declaration of the alphabet.
+// Braces rather than indentation bound its blocks, and each name of a statement spans the whole statement.
+// No member that a separator parts from the next one has a glyph.
 func noMoveCheck(DeclarationMove) error {
 	return nil
 }
@@ -75,9 +113,18 @@ const typeScriptGap = `(?:\s|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/|//[^\n]*\n)+`
 var typeScriptVariableHead = regexp.MustCompile(
 	`^(?:(?:export|declare)` + typeScriptGap + `)*(?:const|let|var)` + typeScriptGap + `[\p{L}\p{Nl}_$\\]`)
 
+// typeScriptCommentOrText matches a TypeScript comment, or a string or template literal.
+var typeScriptCommentOrText = regexp.MustCompile(`(?m)/\*(?s:.*?)\*/|//.*$` +
+	"|`(?s:\\\\.|[^`\\\\])*`" + `|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`)
+
 // typeScriptCheckMove returns an error when the statement that declares the moved name goes on to declare another.
+// It also returns one when the moved symbol is an enum member whose commas would not fit its new place.
 func typeScriptCheckMove(move DeclarationMove) error {
 	if !typeScriptVariableHead.MatchString(move.Symbol.Signature) {
+		// A const with an owner and no keyword in its head is an enum member.
+		if move.Symbol.Kind == quarry.KindConst && len(move.Symbol.Glyph.Owner) > 0 {
+			return checkEnumMemberMove(move, typeScriptCommentOrText)
+		}
 		return nil
 	}
 	source := string(move.Source)

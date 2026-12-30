@@ -40,6 +40,14 @@ Its declaration is derived from the resolved `Old` symbol with the name replaced
 A member no identifier names — an operator, an indexer, a finalizer or a constructor — cannot be renamed this way.
 The `New` side keeps the `Old` side's type parameters, its owner's included, as in `Shop#Cache<>` -> `plan:Shop#Store<>`,
 and its parameter list, which it may also leave out (`rename-not-a-rename`).
+It keeps the namespace and the owner chain too,
+save an owner a pair of the same or an earlier card renames, which it writes by the new name.
+That holds for the interface of an explicit member as well.
+A type the same card renames may stand by its new name in the parameter list
+and in a type argument of an explicit member's interface,
+as in `Shop#Order.Merge(Order)` -> `plan:Shop#Purchase.Join(Purchase)`.
+A `New` side with no parameter list takes the new names,
+so write the list out when a parameter is another namespace's type of a renamed type's name.
 To make a symbol generic, or no longer generic, delete the old one and create the new one, or `Edit` the file by its path.
 
 ## Re-signs

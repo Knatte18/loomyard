@@ -111,14 +111,14 @@ func TestGlyphChain_Python(t *testing.T) {
 			},
 			{
 				name:      "a module function renames to the canonical handle and passes its done-check once renamed",
-				cards:     []string{renameCard("shapes.circle#area", "plan:shapes.geo.square#surface")},
+				cards:     []string{renameCard("shapes.circle#area", "plan:shapes.circle#surface")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:shapes.circle#surface",
 				build:     []codeEdit{replaceText(circleFile, "def area(radius):", "def surface(radius):")},
 			},
 			{
 				name:      "a module function rename not yet made is rename-not-done for its old and its new side",
-				cards:     []string{renameCard("shapes.circle#area", "plan:shapes.geo.square#surface")},
+				cards:     []string{renameCard("shapes.circle#area", "plan:shapes.circle#surface")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:shapes.circle#surface",
 				doneChecks: []findingKey{
@@ -128,7 +128,7 @@ func TestGlyphChain_Python(t *testing.T) {
 			},
 			{
 				name:      "a method renames to the canonical handle in its class and passes its done-check once renamed",
-				cards:     []string{renameCard("shapes.circle#Circle.scale", "plan:shapes.circle#resize")},
+				cards:     []string{renameCard("shapes.circle#Circle.scale", "plan:shapes.circle#Circle.resize")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:shapes.circle#Circle.resize",
 				build:     []codeEdit{replaceText(circleFile, "def scale(self, by):", "def resize(self, by):")},
@@ -169,7 +169,7 @@ func TestGlyphChain_Python(t *testing.T) {
 			},
 			{
 				name:      "a class renames to the canonical handle",
-				cards:     []string{renameCard("shapes.circle#Circle", "plan:shapes.geo.square#Ring")},
+				cards:     []string{renameCard("shapes.circle#Circle", "plan:shapes.circle#Ring")},
 				sections:  []plankit.Section{renameMechanic},
 				canonical: "plan:shapes.circle#Ring",
 			},

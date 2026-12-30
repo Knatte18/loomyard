@@ -313,6 +313,32 @@ func TestDAGBatchifier_SeparatesCoveringCards(t *testing.T) {
 			wantBatches: [][]int{{1}, {2}},
 		},
 		{
+			name:        "a rename of a method whose type an earlier card renames starts a new batch",
+			params:      params,
+			cards:       []planparser.Card{groupCard(1, renameGroup("internal/a#T", "plan:internal/a#U")), groupCard(2, renameGroup("internal/a#T.M", "plan:internal/a#U.N"))},
+			wantBatches: [][]int{{1}, {2}},
+		},
+		{
+			name:     "a rename of a method that takes a type an earlier card renames starts a new batch",
+			language: "csharp",
+			params:   params,
+			cards: []planparser.Card{
+				groupCard(1, renameGroup("Shop#Order", "plan:Shop#Purchase")),
+				groupCard(2, renameGroup("Shop#Shelf.Merge(Order)", "plan:Shop#Shelf.Join")),
+			},
+			wantBatches: [][]int{{1}, {2}},
+		},
+		{
+			name:     "a rename of a trait whose method an earlier card renames in another file starts a new batch",
+			language: "rust",
+			params:   params,
+			cards: []planparser.Card{
+				groupCard(1, renameGroup("src/b.rs#Cart.Display.fmt", "plan:src/b.rs#Cart.Display.show")),
+				groupCard(2, renameGroup("src/a.rs#Display", "plan:src/a.rs#Render")),
+			},
+			wantBatches: [][]int{{1}, {2}},
+		},
+		{
 			name:   "a delete of a file an earlier card extends starts a new batch",
 			params: params,
 			cards: []planparser.Card{

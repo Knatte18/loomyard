@@ -4,6 +4,7 @@
 package planglyph
 
 import (
+	"cmp"
 	"reflect"
 	"testing"
 
@@ -27,12 +28,85 @@ func TestScopeGuard_SymbolCoverage(t *testing.T) {
 		return quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{From: sym("sub#Foo", fromFile), To: sym("sub#Bar", toFile)}}}
 	}
 
+	// changed is a symbol of file modified in the given dimensions.
+	changed := func(id, file string, dimensions ...quarry.ChangedDimension) quarry.ModifiedSymbol {
+		return quarry.ModifiedSymbol{ID: id, Changed: dimensions, Before: []quarry.SymbolLocation{{File: file}}, After: []quarry.Symbol{sym(id, file)}}
+	}
+	const body, signature = quarry.ChangedBody, quarry.ChangedSignature
+	partial := quarry.Symbol{ID: "Shop#Order", File: "b.cs", Partial: true}
+
 	for _, tc := range []struct {
-		name    string
-		targets []string
-		delta   quarry.DeltaAnswer
-		want    []string
+		name string
+		// language is the plan's language, "go" when empty.
+		language string
+		targets  []string
+		delta    quarry.DeltaAnswer
+		want     []string
 	}{
+		{
+			name:     "the types around a targeted member are left out when only their bodies changed",
+			language: "python",
+			targets:  []string{"shop#Shop.Cart.add"},
+			delta: quarry.DeltaAnswer{Modified: []quarry.ModifiedSymbol{
+				changed("shop#Shop", "shop.py", body), changed("shop#Shop.Cart", "shop.py", body), changed("shop#Shop.Cart.add", "shop.py", body),
+			}},
+		},
+		{
+			name:     "a class around a targeted member is reported when its head changed",
+			language: "typescript",
+			targets:  []string{"src/shop.ts#Cart.add"},
+			delta: quarry.DeltaAnswer{Modified: []quarry.ModifiedSymbol{
+				changed("src/shop.ts#Cart", "src/shop.ts", body, signature), changed("src/shop.ts#Cart.add", "src/shop.ts", body),
+			}},
+			want: []string{"src/shop.ts"},
+		},
+		{
+			name:     "another changed member of the type is reported by itself",
+			language: "csharp",
+			targets:  []string{"Shop#Order.Total()"},
+			delta: quarry.DeltaAnswer{
+				Modified: []quarry.ModifiedSymbol{changed("Shop#Order", "type.cs", body), changed("Shop#Order.Total()", "type.cs", body)},
+				Deleted:  []quarry.Symbol{sym("Shop#Order.Tax()", "tax.cs")},
+			},
+			want: []string{"tax.cs"},
+		},
+		{
+			name:     "a class whose body changed with no changed member is reported",
+			language: "python",
+			targets:  []string{"shop#Cart.add"},
+			delta:    quarry.DeltaAnswer{Modified: []quarry.ModifiedSymbol{changed("shop#Cart", "shop.py", body)}},
+			want:     []string{"shop.py"},
+		},
+		{
+			name:     "a partial class that a member's new file adds a part to is left out",
+			language: "csharp",
+			targets:  []string{"plan:Shop#Order.Total()"},
+			delta:    quarry.DeltaAnswer{Created: []quarry.Symbol{partial, sym("Shop#Order.Total()", "b.cs")}},
+		},
+		{
+			name:     "a partial class's other edited file is reported beside the targeted member's",
+			language: "csharp",
+			targets:  []string{"Shop#Order.Total()"},
+			delta: quarry.DeltaAnswer{
+				Modified: []quarry.ModifiedSymbol{
+					{
+						ID: "Shop#Order", Changed: []quarry.ChangedDimension{body},
+						Before: []quarry.SymbolLocation{{File: "a.cs"}, {File: "b.cs"}},
+						After:  []quarry.Symbol{{ID: "Shop#Order", File: "a.cs", Partial: true}, partial},
+					},
+					changed("Shop#Order.Total()", "a.cs", body),
+				},
+				Files: []quarry.DeltaFile{{Path: "a.cs"}, {Path: "b.cs"}},
+			},
+			want: []string{"b.cs"},
+		},
+		{
+			name:     "a new class around a targeted member is reported",
+			language: "csharp",
+			targets:  []string{"plan:Shop#Order.Total()"},
+			delta:    quarry.DeltaAnswer{Created: []quarry.Symbol{sym("Shop#Order", "b.cs"), sym("Shop#Order.Total()", "b.cs")}},
+			want:     []string{"b.cs"},
+		},
 		{name: "member glyph covers itself", targets: []string{"sub#Foo"}, delta: created(sym("sub#Foo", "sub/a.go"))},
 		{name: "member glyph never covers its package's other members", targets: []string{"sub#Foo"}, delta: created(sym("sub#Bar", "sub/b.go")), want: []string{"sub/b.go"}},
 		{name: "member handle covers the symbol it stands for", targets: []string{"plan:sub#Foo"}, delta: created(sym("sub#Foo", "sub/a.go"))},
@@ -63,7 +137,7 @@ func TestScopeGuard_SymbolCoverage(t *testing.T) {
 			cards := []planparser.Card{{Number: 1, Slug: "one", Targets: tc.targets}}
 
 			var got []string
-			for _, f := range ScopeGuard(&planparser.Plan{Language: "go"}, cards, quarry.GitDeltaAnswer{DeltaAnswer: tc.delta}) {
+			for _, f := range ScopeGuard(&planparser.Plan{Language: cmp.Or(tc.language, "go")}, cards, quarry.GitDeltaAnswer{DeltaAnswer: tc.delta}) {
 				if f.Check != "scope-outside-plan" || f.Severity != SeverityInformational {
 					t.Errorf("finding = %+v; want an informational scope-outside-plan", f)
 				}

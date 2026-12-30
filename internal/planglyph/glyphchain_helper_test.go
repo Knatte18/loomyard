@@ -30,13 +30,6 @@ type createLeg struct {
 	canonical string
 }
 
-// renameLeg is a Rename leg: the draft to-side handle, spelled in the wrong unit.
-// The canonical handle is in the Old glyph's unit.
-type renameLeg struct {
-	draft     string
-	canonical string
-}
-
 // codeEdit is one textual change to a fixture file: old is replaced by new,
 // and an empty old appends new to the file.
 // With whole set, new is the file's whole content,
@@ -86,14 +79,15 @@ func applyEdits(t *testing.T, root string, edits []codeEdit) {
 // A non-empty old must occur exactly once in that file.
 func replaceText(path, old, new string) codeEdit { return codeEdit{path: path, old: old, new: new} }
 
-// shapeRow is one member shape class and the legs the chain runs on it; a nil leg is not run for the row.
+// shapeRow is one member shape class and the legs the chain runs on it; a zero leg is not run for the row.
 type shapeRow struct {
 	name  string
 	glyph string
 	// editFindings is the exact finding set of a card editing the glyph.
 	editFindings []findingKey
 	create       *createLeg
-	rename       *renameLeg
+	// rename is the handle the Rename leg writes as the new side.
+	rename string
 	// deleteGlyphs are the targets of the Delete leg's one card.
 	deleteGlyphs []string
 	// createEdits, renameEdits and deleteEdits are the code change each leg's card describes.
@@ -114,16 +108,6 @@ type shapeRow struct {
 type resignLeg struct {
 	glyph string
 	head  string
-}
-
-// newRenameLeg returns the Rename leg of glyph: a to-side handle carrying member name plus "Renamed" in wrongUnit.
-// The canonical handle is in glyph's own unit.
-func newRenameLeg(glyph, wrongUnit string) *renameLeg {
-	unit, member, _ := strings.Cut(glyph, "#")
-	return &renameLeg{
-		draft:     fmt.Sprintf("plan:%s#%sRenamed", wrongUnit, member),
-		canonical: fmt.Sprintf("plan:%s#%sRenamed", unit, member),
-	}
 }
 
 const (
@@ -291,7 +275,7 @@ func shapeRows() []shapeRow {
 			resignHead:  `var PairB = 9`,
 			create:      &createLeg{"plan:shapes#draft", "var NewPairB int", "plan:shapes#NewPairB"},
 			createEdits: []codeEdit{replaceText(shapesFile, "PairA, PairB = 4, 5\n)", "PairA, PairB = 4, 5\n\tNewPairB int\n)")},
-			rename:      &renameLeg{"plan:dirname#PairRenamed", "plan:shapes#PairRenamed"},
+			rename:      "plan:shapes#PairRenamed",
 			renameEdits: []codeEdit{replaceText(shapesFile, "PairA, PairB = 4, 5", "PairA, PairRenamed = 4, 5")},
 			deleteEdits: []codeEdit{replaceText(shapesFile, "PairA, PairB = 4, 5", "PairA = 4")},
 		},
@@ -300,12 +284,8 @@ func shapeRows() []shapeRow {
 	for i := range rows {
 		r := &rows[i]
 		r.name = r.glyph
-		switch {
-		case r.rename != nil:
-		case r.glyph == "dirname#DirDiffers":
-			r.rename = newRenameLeg(r.glyph, "shapes")
-		case r.renameEdits != nil:
-			r.rename = newRenameLeg(r.glyph, "dirname")
+		if r.rename == "" && r.renameEdits != nil {
+			r.rename = planparser.NewHandle(r.glyph + "Renamed")
 		}
 		if r.deleteEdits != nil && r.deleteGlyphs == nil {
 			r.deleteGlyphs = []string{r.glyph}
@@ -384,7 +364,18 @@ func createCard(leg *createLeg) string {
 
 // renameCard returns a Rename card that maps old to draft with an arrow.
 func renameCard(old, draft string) string {
-	return fmt.Sprintf("**Rename:**\n- `%s` -> `%s`\n\n**Intent:** rename\n", old, draft)
+	return renamesCard([2]string{old, draft})
+}
+
+// renamesCard returns a Rename card that maps the first ref of each pair to its second with an arrow.
+func renamesCard(pairs ...[2]string) string {
+	var b strings.Builder
+	b.WriteString("**Rename:**\n")
+	for _, pair := range pairs {
+		fmt.Fprintf(&b, "- `%s` -> `%s`\n", pair[0], pair[1])
+	}
+	b.WriteString("\n**Intent:** rename\n")
+	return b.String()
 }
 
 // resignCard returns an Edit card that maps the glyph of each leg to its head with an arrow.

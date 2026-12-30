@@ -23,8 +23,6 @@ import (
 // Each declaration keeps its own handle,
 // so a handle sorting after another's whose declared identifier differs from its member name must not be cross-wired.
 // The rewrite lands on every card referencing the handle.
-// A Rename's unit comes from the old side's resolved glyph, never from the draft,
-// so a misspelled unit does not survive.
 // A method rename derives a method declaration.
 func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -66,18 +64,6 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 				"**Create:**\n- `plan:sub#Z` -> `func ActualZ() {}`\n\n**Intent:** one\n",
 				"**Create:**\n- `plan:sub#A` -> `func ActualA() {}`\n\n**Intent:** two\n"},
 			wantPresent: map[int][]string{1: {"plan:sub#ActualZ"}, 2: {"plan:sub#ActualA"}},
-		},
-		{
-			// The draft to-side misspells the unit half ("wrongpkg" instead of "sub", where the old side resolved):
-			// canonicalization derives the Unit from Old's own resolved glyph, never from the draft,
-			// so the wrong unit must not survive the rewrite.
-			name:    "rename draft spelling wrong still rewrites",
-			files:   oldFoo,
-			resolve: []string{"sub#Old"},
-			cards: []string{
-				"**Rename:**\n- `sub#Old` -> `plan:wrongpkg#New`\n\n**Intent:** one\n\n## Rename mechanic\n"},
-			wantPresent: map[int][]string{1: {"plan:sub#New"}},
-			wantAbsent:  map[int][]string{1: {"plan:wrongpkg#New"}},
 		},
 		{
 			name: "rename of a method derives a method declaration",
@@ -152,7 +138,7 @@ func TestCanonicalizeHandles_Rewrites(t *testing.T) {
 }
 
 // TestCanonicalizeHandles_OneDraftTwoCanonicalsRewritesNothing covers one draft handle that two sources claim:
-// a Create declaration (unit from the handle itself) and a Rename to-side (unit from the resolved old side).
+// a Create declaration (name from its head) and a Rename to-side (name from the handle itself).
 // The two canonicalize to different glyphs.
 // A plan like that is refused by the blocking pure handle-collision finding.
 // Neither canonical may be picked arbitrarily:
@@ -170,8 +156,8 @@ func TestCanonicalizeHandles_OneDraftTwoCanonicalsRewritesNothing(t *testing.T) 
 	}
 
 	dir, plan := writeLanguagePlan(t, "go", []string{
-		"**Create:**\n- `plan:other#New` -> `func New() {}`\n\n**Intent:** one\n",
-		"**Rename:**\n- `sub#Old` -> `plan:other#New`\n\n**Intent:** two\n\n## Rename mechanic\n"})
+		"**Create:**\n- `plan:sub#New` -> `func Other() {}`\n\n**Intent:** one\n",
+		"**Rename:**\n- `sub#Old` -> `plan:sub#New`\n\n**Intent:** two\n\n## Rename mechanic\n"})
 
 	before1 := readCardFile(t, dir, 1, "card1")
 	before2 := readCardFile(t, dir, 2, "card2")
@@ -364,7 +350,7 @@ func TestRustRenameDeclaration_KeepsAVisibilityPathHoldingTheName(t *testing.T) 
 		Signature: "#[inline] pub(in crate::add) fn add(&self)",
 		Glyph:     glyph.Glyph{Lang: glyph.Rust, Unit: "src/add.rs", Name: "add"},
 	}
-	decl, finding, ok := rustRenameDeclaration("card1", "src/add.rs#add", "plan:src/add.rs#put", sym)
+	decl, finding, ok := rustRenameDeclaration("card1", "src/add.rs#add", "plan:src/add.rs#put", sym, nil)
 	if !ok {
 		t.Fatalf("rustRenameDeclaration(%q) finding = %+v; want a declaration", sym.Signature, finding)
 	}
@@ -528,7 +514,7 @@ func TestCanonicalizeHandles_RenameOldSelfGlyphNamesTheShapeMistake(t *testing.T
 
 // TestCanonicalizeHandles_RenameOldAheadCreated covers a Rename whose Old side a dependency's snapshot plan creates.
 // The tree does not hold the Old side, so the new declaration derives from the snapshot plan's Create declaration.
-// It takes the Old side's unit, for a type and a method alike.
+// That holds for a type and for its method, which follows the type's new name.
 // A member the snapshot plan creates with no declaration head stays unresolved.
 // That covers a glyph Create target and a Rename New side.
 // Its finding says to rename it once the dependency merges.
@@ -537,25 +523,22 @@ func TestCanonicalizeHandles_RenameOldAheadCreated(t *testing.T) {
 	t.Parallel()
 
 	_, dependency := writeLanguagePlan(t, "go", []string{
-		"**Create:**\n- `plan:sub#Widget` -> `type Widget struct{}`\n- `plan:sub#Counter.Count` -> `func (c *Counter) Count() int`\n\n**Intent:** create\n"})
+		"**Create:**\n- `plan:sub#Counter` -> `type Counter struct{}`\n- `plan:sub#Counter.Count` -> `func (c *Counter) Count() int`\n\n**Intent:** create\n"})
 
 	dir, plan := writeLanguagePlan(t, "go", []string{
-		"**Rename:**\n- `sub#Widget` -> `plan:other#Gadget`\n- `sub#Counter.Count` -> `plan:other#Counter.Tally`\n\n**Intent:** rename\n\n## Rename mechanic\n"})
+		"**Rename:**\n- `sub#Counter` -> `plan:sub#Gauge`\n- `sub#Counter.Count` -> `plan:sub#Gauge.Tally`\n\n**Intent:** rename\n\n## Rename mechanic\n"})
 
 	plan.Ahead = planparser.AheadCreates([]*planparser.Plan{dependency})
 
-	findings, rewrote, err := CanonicalizeHandles(plan, "", nil)
+	findings, _, err := CanonicalizeHandles(plan, "", nil)
 	if err != nil {
 		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
 	}
 	if len(findings) != 0 {
 		t.Errorf("CanonicalizeHandles(...) findings = %+v; want none", findings)
 	}
-	if !rewrote {
-		t.Errorf("CanonicalizeHandles(...) rewrote = false; want true")
-	}
 	got := readCardFile(t, dir, 1, "card1")
-	for _, want := range []string{"`plan:sub#Gadget`", "`plan:sub#Counter.Tally`"} {
+	for _, want := range []string{"`plan:sub#Gauge`", "`plan:sub#Gauge.Tally`"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("card file = %q; want it to contain %s", got, want)
 		}

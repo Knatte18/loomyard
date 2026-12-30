@@ -5,6 +5,7 @@
 package planglyph
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,9 +89,11 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 	emptyOnly := map[string]string{"sub/a.go": "package sub\n"}
 
 	cases := []struct {
-		name  string
-		files map[string]string
-		cards []string
+		name string
+		// language is the plan's language, go when empty.
+		language string
+		files    map[string]string
+		cards    []string
 		// pendingFirstCard drops every card but card 1 from the pending view, as recording card 1's batch does.
 		pendingFirstCard bool
 		delta            quarry.DeltaAnswer
@@ -100,9 +103,34 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 		detailContains []string
 		// unchangedCard, when set, is the card whose file must stay byte-identical.
 		unchangedCard int
+		// card1Holds is what card 1's file must hold afterwards.
+		card1Holds string
 		// noAmendment requires that no amendments file exists afterwards.
 		noAmendment bool
 	}{
+		{
+			name:       "the handle of a pending rename follows its old side to a renamed type",
+			files:      map[string]string{"sub/a.go": "package sub\n\ntype Gauge struct{}\n\nfunc (Gauge) Count() {}\n"},
+			cards:      []string{"**Rename:**\n- `sub#Counter.Count` -> `plan:sub#Counter.Tally`\n\n**Intent:** one\n\n## Rename mechanic\n"},
+			delta:      quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{From: quarry.Symbol{ID: "sub#Counter.Count"}, To: quarry.Symbol{ID: "sub#Gauge.Count"}}}},
+			card1Holds: "`sub#Gauge.Count` -> `plan:sub#Gauge.Tally`",
+		},
+		{
+			name:       "the handle under a renamed inner owner follows a renamed outer one",
+			language:   "python",
+			files:      map[string]string{"shop.py": "class Z:\n    class L:\n        def M(self):\n            pass\n"},
+			cards:      []string{"**Rename:**\n- `shop#A.L.M` -> `plan:shop#A.E.N`\n\n**Intent:** one\n\n## Rename mechanic\n"},
+			delta:      quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{From: quarry.Symbol{ID: "shop#A.L.M"}, To: quarry.Symbol{ID: "shop#Z.L.M"}}}},
+			card1Holds: "`shop#Z.L.M` -> `plan:shop#Z.E.N`",
+		},
+		{
+			name:       "a handle written with a renamed type follows a later change of another parameter",
+			language:   "csharp",
+			files:      map[string]string{"shop/Order.cs": "namespace Shop;\n\npublic class Order\n{\n    public void Merge(Order other, Levy levy) { }\n}\n\npublic class Levy\n{\n}\n"},
+			cards:      []string{"**Rename:**\n- `Shop#Order.Merge(Order,Tax)` -> `plan:Shop#Purchase.Join(Purchase,Tax)`\n\n**Intent:** one\n\n## Rename mechanic\n"},
+			delta:      quarry.DeltaAnswer{Renamed: []quarry.RenamedPair{{From: quarry.Symbol{ID: "Shop#Order.Merge(Order,Tax)"}, To: quarry.Symbol{ID: "Shop#Order.Merge(Order,Levy)"}}}},
+			card1Holds: "`Shop#Order.Merge(Order,Levy)` -> `plan:Shop#Purchase.Join(Purchase,Levy)`",
+		},
 		// Gate one must read the full plan's declared Rename pairs, not the pending view:
 		// recording a batch leaves its own card out of the pending view,
 		// so that card's declared rename would be repaired as exact-tier drift,
@@ -245,7 +273,7 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 			t.Parallel()
 
 			worktree := writeFixtureRepo(t, tc.files)
-			dir, fullPlan := writeLanguagePlan(t, "go", tc.cards)
+			dir, fullPlan := writeLanguagePlan(t, cmp.Or(tc.language, "go"), tc.cards)
 			pending := fullPlan
 			if tc.pendingFirstCard {
 				pending = PendingPlan(fullPlan, []planparser.Card{fullPlan.Cards[0]})
@@ -277,6 +305,9 @@ func TestDetectDrift_HandBuiltDelta(t *testing.T) {
 				if got := readCardFile(t, dir, tc.unchangedCard, fmt.Sprintf("card%d", tc.unchangedCard)); got != before {
 					t.Errorf("card %d was rewritten:\nbefore: %q\nafter:  %q", tc.unchangedCard, before, got)
 				}
+			}
+			if got := readCardFile(t, dir, 1, "card1"); !strings.Contains(got, tc.card1Holds) {
+				t.Errorf("card 1 = %q; want it to hold %q", got, tc.card1Holds)
 			}
 			if _, statErr := os.Stat(filepath.Join(dir, planparser.AmendmentsFileName)); tc.noAmendment && !os.IsNotExist(statErr) {
 				t.Errorf("amendments file exists (stat err = %v); want none — no repair happened", statErr)

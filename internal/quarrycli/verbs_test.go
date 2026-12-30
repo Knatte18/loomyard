@@ -379,6 +379,8 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 	const csharpPair = "class C\n{\n    int a = 1,\n        b = 2;\n}\n"
 	const primaryConstructor = "class Service(ILog log)\n{\n    void Run() => log.Write();\n}\n"
 	const positionalRecord = "record Person(\n    string First,\n    string Last);\n"
+	const typeScriptEnum = "enum E {\n  A,\n  B\n}\n"
+	const csharpEnum = "enum E\n{\n    A,\n    B // last\n}\n"
 	const membersOnBraceLines = "class C\n{ void First() { }\n    void Last() { } }\n"
 	// The records sibling of the worktree w, as a path from the fixture's root.
 	sibling := fabricengine.RecordsWorktreePath(&lymcwd.Location{}, "w")
@@ -660,6 +662,43 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			wantFiles: map[string]string{
 				"m.ts":    "enum E {\n  B = 2,\n}\n",
 				"dest.ts": "  A = 1,\n",
+			},
+		},
+		{
+			name:       "TypeScriptEnumMemberWithoutCommaRefused",
+			files:      map[string]string{"m.ts": typeScriptEnum},
+			args:       []string{"move", "m.ts#E.B", "dest.ts"},
+			wantFiles:  map[string]string{"m.ts": typeScriptEnum},
+			wantExit:   1,
+			wantAbsent: "dest.ts",
+		},
+		{
+			name:      "TypeScriptEnumMemberAfterMemberWithoutCommaRefused",
+			files:     map[string]string{"m.ts": typeScriptEnum},
+			args:      []string{"move", "m.ts#E.A", "m.ts:4"},
+			wantFiles: map[string]string{"m.ts": typeScriptEnum},
+			wantExit:  1,
+		},
+		{
+			name:      "CSharpEnumMemberWithoutCommaRefused",
+			files:     map[string]string{"E.cs": csharpEnum},
+			args:      []string{"move", "global#E.B", "E.cs:3"},
+			wantFiles: map[string]string{"E.cs": csharpEnum},
+			wantExit:  1,
+		},
+		{
+			name:      "CSharpEnumMemberAfterMemberWithoutCommaRefused",
+			files:     map[string]string{"E.cs": csharpEnum, "F.cs": "enum F\n{\n    C // the comma, is missing,\n}\n"},
+			args:      []string{"move", "global#E.A", "F.cs:4"},
+			wantFiles: map[string]string{"E.cs": csharpEnum, "F.cs": "enum F\n{\n    C // the comma, is missing,\n}\n"},
+			wantExit:  1,
+		},
+		{
+			name:  "CSharpEnumMemberAfterCommaCommentAndDirective",
+			files: map[string]string{"E.cs": "enum E\n{\n    A,\n    B, // last\n#if X\n#endif\n}\n"},
+			args:  []string{"move", "global#E.A", "E.cs:7"},
+			wantFiles: map[string]string{
+				"E.cs": "enum E\n{\n    B, // last\n#if X\n#endif\n\n    A,\n\n}\n",
 			},
 		},
 		{

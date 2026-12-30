@@ -145,9 +145,8 @@ func handleClaims(plan *Plan) map[string][]handleClaim {
 
 // fileUnitRuleApplies reports whether the file-unit rule of the handle-malformed check binds a handle carrying claims.
 //
-// It does not bind a handle claimed only as a Rename pair's to-side, because such a handle's unit half is never read:
-// canonicalization takes the unit from the old side,
-// so that a draft misspelling the unit is corrected rather than propagated.
+// It does not bind a handle claimed only as a Rename pair's to-side:
+// such a handle keeps its old side's unit, and one that writes another unit is refused as no rename.
 //
 // A handle with no claim at all keeps the rule: it is already reported as dangling,
 // nothing says which source was intended, and the extra diagnostic can only help.
