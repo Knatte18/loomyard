@@ -86,4 +86,20 @@ func TestDeriveChanges(t *testing.T) {
 			}
 		})
 	}
+
+	for at, want := range map[string][]string{
+		"crates/units":               {"units@0.2.0"},
+		"crates/units/src/lib.rs":    {"units@0.2.0"},
+		"src":                        {"app@0.1.0"},
+		"crates/shapes":              {"nested@0.1.0", "shapes@0.1.0"},
+		"crates/shapes/nested/tests": {"nested@0.1.0"},
+		"crates/tools/shared/x.rs":   {"nested@0.1.0", "tools@0.1.0"},
+		".":                          {"app@0.1.0", "nested@0.1.0", "shapes@0.1.0", "tools@0.1.0", "units@0.2.0"},
+		"crates/unit":                nil,
+		"docs/guide.md":              nil,
+	} {
+		if got := workspace.PackagesAt(at).Packages; !slices.Equal(got, want) {
+			t.Errorf("PackagesAt(%q).Packages = %q; want %q", at, got, want)
+		}
+	}
 }

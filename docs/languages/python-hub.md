@@ -111,7 +111,10 @@ tiers:
 - After a whole run the call names on stderr the directories of test files under the tier's `dir`
   that no tier's `all_targets` hold, with the call that adds them, or the key to change for a path that holds a space.
 - A call whose own words hold `--junit-xml` or `--junitxml` is refused, since the gate owns the option.
-- No tests collected, as when the markers select none or a module skips itself whole, passes.
+- No tests collected passes when lym computed the scope, as when the markers select none, or when a module skips itself whole.
+  A call whose own targets or words after `--` select no test in any tier it runs fails and names them.
+  The words `-v`, `-vv`, `-q`, `-s`, `-x` and `--tb=<style>` pick no test, so they fail nothing on a computed scope.
+  A command that exits 0 over a file with no test collected none too, as under `--collect-only`.
   When the markers select none of a narrowed scope's tests, a call on this machine names the files on stderr.
 - The tier fails when its command exits 0 over a JUnit file that records a failure,
   as `coverage run -m pytest {targets} {args}; coverage report` can.

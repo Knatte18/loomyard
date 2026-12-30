@@ -20,8 +20,17 @@ import (
 // nextestRunner is cargo-nextest, which ends with exit code 4 when no test was selected to run.
 var nextestRunner = junitRunner{
 	name: "cargo-nextest", noTestsExit: 4,
-	exitMeanings: map[int]string{94: "an invalid filterset", 96: "a setup error", 101: "a build failure", 104: "a failure to list the tests"},
+	shapingWords: []string{
+		"--no-capture", "--nocapture", "--no-fail-fast", "--retries=", "--test-threads=",
+		"--status-level=", "--final-status-level=", "--failure-output=", "--success-output=",
+	},
+	exitMeanings: map[int]string{
+		94: "an invalid filterset", 96: "a setup error", 101: "a build failure", 104: "a failure to list the tests", 105: "a failed setup script",
+	},
 }
+
+// nextestSetupSuitePrefix opens the name of the suite cargo-nextest writes for a setup script, before the script's name.
+const nextestSetupSuitePrefix = "@setup-script:"
 
 // nextestProfile is the profile the gate's tool config file declares with the JUnit file as its path.
 // Like every nextest profile, it inherits the settings the repository's own default profile sets.

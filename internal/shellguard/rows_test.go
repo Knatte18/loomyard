@@ -81,6 +81,16 @@ func TestCheckTexts(t *testing.T) {
 		if !found {
 			t.Error("Rows() with a non-empty refuse list has no refuse-raw row")
 		}
+		rust, _ := langtable.Shipped().Lookup("rust")
+		for want, hub := range map[string][]langtable.Row{
+			", for example lym gate test crates/x. ":                 {rust},
+			", for example lym gate test ./internal/x or crates/x. ": {sampleLanguage, rust},
+			" or --card to name a card. ":                            nil,
+		} {
+			if steer := refuseRawRow("", []string{"go test"}, hub).Steer; !strings.Contains(steer, want) {
+				t.Errorf("refuse-raw steer %q: want it to hold %q", steer, want)
+			}
+		}
 		if gateRuleNotices != 1 {
 			t.Errorf("Rows() notices state the gate rule %d times; want once", gateRuleNotices)
 		}

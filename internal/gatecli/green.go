@@ -557,12 +557,14 @@ type inertCarry struct {
 // The whole invocation stays when its remaining targets exceed the command budget in bytes,
 // or when its packages cannot be listed.
 // A run that may not reuse an earlier pass keeps every invocation.
+// So does a run over explicit targets that can be found to have selected no test, by its tier's counter or its args.
+// An earlier pass does not say that these targets select one.
 // Under gate.inert_paths, a whole invocation the record holds nothing for is carried
 // when an ancestor's whole entry stands for it over an inert-only diff, and inertCarried then lists its module.
 // A call of Finalize's gate key takes such an entry only when a run passed on the ancestor's tree.
 func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) greenPlan {
 	plan := greenPlan{carried: map[string][]string{}, carriedRuns: map[string][]string{}}
-	if !g.reuses(run) {
+	if !g.reuses(run) || run.scopeForm == scopeTargets && counterKindOf(run.tier).mayTellNoSelection(run.greenArgs()) {
 		plan.invocations = run.invocations
 		return plan
 	}

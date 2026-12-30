@@ -584,7 +584,11 @@ func refuseRawRow(foreground string, refuseRaw []string, hub []langtable.Row) Ro
 		forms[i] = strings.Fields(prefix)
 	}
 	refused := "a raw " + strings.Join(refuseRaw, " or ") + " run is refused here"
-	steer := refused + ". Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, with --tier to name the tiers or --card to name a card, for example lym gate test ./internal/x. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers
+	example := ""
+	if targets := langtable.ExampleTargets(hub); len(targets) > 0 {
+		example = ", for example lym gate test " + strings.Join(targets, " or ")
+	}
+	steer := refused + ". Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, with --tier to name the tiers or --card to name a card" + example + ". When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers
 	return Row{
 		// Installed for every run, the orch included, when the hub's gate config lists a prefix.
 		// A guardrail, not a barrier: refuseRawPattern states what it lets through.

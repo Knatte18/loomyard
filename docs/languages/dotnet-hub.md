@@ -102,6 +102,7 @@ tiers:
 - `{filter}` is `--filter <expression>`: the tier's `filter`, ANDed with the selected classes under a narrowed scope.
   A `--filter` after `--` replaces the tier's `filter`,
   so a call that names one test runs it whatever its category, an NUnit `[Explicit]` class included.
+  A call whose `--filter` after `--` matches no test in any tier it runs fails.
 - A `filter` is allowed only when the command holds `{filter}`.
   Use it in a landing tier only to exclude categories:
   a filter that matches no test passes the tier vacuously and writes a green entry that later gates carry.

@@ -40,6 +40,12 @@ type callFailures struct {
 	farmSkips   farmSkipTally
 	// stayedHere are the runs this machine ran though the call asked for the farm, each with its cause.
 	stayedHere []string
+	// unselected are the labels of the tier runs in which the call's own picks selected no test.
+	// unselectedLog is the log of the first of them.
+	unselected    []string
+	unselectedLog string
+	// selectedSome is set once a tier run selected a test.
+	selectedSome bool
 }
 
 // farmSkipTally counts the tests farm attempts skipped for a program or host capability the farm lacks.
@@ -56,6 +62,17 @@ func (c *callFailures) addRun(run tierRun, end runEnd) {
 	}
 	c.farmSkips.skipped += end.farmSkips.skipped
 	c.farmSkips.unrun += end.farmSkips.unrun
+	if !run.guardStep && !run.vetStep {
+		switch end.selection {
+		case selectionSome:
+			c.selectedSome = true
+		case selectionEmpty:
+			if len(c.unselected) == 0 {
+				c.unselectedLog = end.log
+			}
+			c.unselected = append(c.unselected, runLabel(run))
+		}
+	}
 	if end.blockedBy != "" {
 		if !slices.Contains(c.buildsNamed, end.blockedBy) {
 			c.buildsNamed = append(c.buildsNamed, end.blockedBy)
@@ -85,6 +102,60 @@ func (c *callFailures) addLint(label, outcome string) {
 	if c.code == 0 {
 		c.code, c.firstFailed = 1, label
 	}
+}
+
+// addNoTestSelected fails a call that passed so far though its own targets and words selected no test in any tier run.
+// It returns the failed run for the failure report, which names those targets and words, and whether the call fails so.
+// Each tier holds its own share of the tests, so a tier that selected none beside one that selected some fails nothing.
+func (c *callFailures) addNoTestSelected(request testRequest) (failedRun, bool) {
+	if c.code != 0 || c.selectedSome || len(c.unselected) == 0 {
+		return failedRun{}, false
+	}
+	const outcome = "no test selected"
+	for _, unselected := range c.unselected {
+		c.addLint(unselected, outcome)
+	}
+	label := strings.Join(c.unselected, ", ")
+	var picks []string
+	if len(request.targets) > 0 {
+		picks = append(picks, "the targets "+renderTargetList(request.targets, " ", "targets"))
+	}
+	if len(request.args) > 0 {
+		picks = append(picks, "the words after \"--\", "+strings.Join(request.args, " "))
+	}
+	return failedRun{label: label, outcome: outcome, log: c.unselectedLog, causes: []string{fmt.Sprintf(
+		"gate test: no test ran, since none matches %s; way forward: check that they name tests that exist and belong to %s, "+
+			"and that no ignore or skip mark and no filter of the tier or of the test runner's config leaves them out, then re-run the command",
+		strings.Join(picks, " and "), label)}}, true
+}
+
+// testSelection says whether a run of the plan selected a test, as far as its counter tells.
+type testSelection int
+
+const (
+	// selectionNone is for a run that started no test command.
+	selectionNone testSelection = iota
+	// selectionSome is for a run that selected a test, or whose counter does not tell that it selected none.
+	selectionSome
+	// selectionEmpty is for a run in which the call's own targets and words selected no test.
+	selectionEmpty
+)
+
+// selectionOf returns the selection of a run of request's call that ended as result, under a tier of kind.
+// A run that selected no test of a scope lym computed counts as one that started no test command.
+func selectionOf(result tierResult, request testRequest, kind counterKind) testSelection {
+	counts := tierCounts{discovered: result.record.Discovered, skipped: result.record.Skipped}
+	switch {
+	case result.record.Carried:
+		return selectionSome
+	case result.record.Command == "":
+		return selectionNone
+	case !result.selectedNothing && (kind.picksNone == nil || !kind.picksNone(request.args, counts)):
+		return selectionSome
+	case len(request.targets) > 0 || kind.picksByArgs(request.args):
+		return selectionEmpty
+	}
+	return selectionNone
 }
 
 // unjudgedRuns collects a call's failures by whether each judged the code.
@@ -337,6 +408,8 @@ type runEnd struct {
 	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, or confirmed a CPU time only on a loaded host.
 	// Its pass is then not carried.
 	budgetUnconfirmed bool
+	// selection says whether the run selected a test.
+	selection testSelection
 }
 
 // unjudgedBy returns the reason of cause among those the run judged no code for, and false when it is none of them.

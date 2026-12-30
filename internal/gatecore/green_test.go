@@ -144,6 +144,7 @@ func TestRecordsPass(t *testing.T) {
 		{"AHaltedRunIsNotRecorded", gatecore.PassFacts{Halted: true, GreenOpen: true}, false},
 		{"APassWhoseTestSkippedForAMissingProgramIsNotRecorded", gatecore.PassFacts{ToolSkipped: true, GreenOpen: true}, false},
 		{"APassWhoseBudgetRerunCouldNotRunIsNotRecorded", gatecore.PassFacts{BudgetUnconfirmed: true, GreenOpen: true}, false},
+		{"APassInWhichTheCallsPicksSelectedNoTestIsNotRecorded", gatecore.PassFacts{NothingSelected: true, GreenOpen: true}, false},
 		{"APassOnADirtyWorktreeHasNoRecordToGoTo", gatecore.PassFacts{}, false},
 	}
 	for _, tt := range tests {

@@ -890,6 +890,12 @@ func TestRunTierNoTestNotice(t *testing.T) {
 					t.Errorf("runTier() log = %q; want it to hold %q", result.log, line)
 				}
 			}
+			// Each row with words after "--" filters for a test that the command does not report.
+			if tt.args != nil {
+				if got := selectionOf(result, testRequest{args: tt.args}, counterKindOf(run.tier)); got != selectionEmpty {
+					t.Errorf("selectionOf(%q) = %d; want %d, no test selected", tt.args, got, selectionEmpty)
+				}
+			}
 		})
 	}
 }
@@ -920,7 +926,18 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 		// wantCauses may name the file as {file}.
 		wantCauses    []string
 		wantToolSkips []toolSkip
+		// args are words after `--` of the call, and wantSelection the selection of the run under them.
+		args          []string
+		wantSelection testSelection
 	}{
+		{
+			name: "AnOptionThatOnlyShapesOutputPicksNoTest", recording: "no-tests.xml", exit: 5,
+			args: []string{"-v", "--tb=short"}, wantSelection: selectionNone,
+		},
+		{
+			name: "AWordThatMayPickTestsAndSelectsNoneIsAnEmptyPick", recording: "no-tests.xml", exit: 5,
+			args: []string{"-v", "-k", "nothing"}, wantSelection: selectionEmpty,
+		},
 		{name: "APassingFileCountsItsTests", recording: "passed.xml", wantCounts: [4]int{3, 2, 0, 1}},
 		{
 			name: "APytestCommandThatExitsZeroOverAFailedTestFails", recording: "failed.xml", wantExit: 1,
@@ -1069,6 +1086,11 @@ func TestRunTierReadsTheJUnitFile(t *testing.T) {
 			wantOutcome := "passed"
 			if tt.wantExit != 0 {
 				wantOutcome = "failed"
+			}
+			if tt.args != nil {
+				if got := selectionOf(result, testRequest{args: tt.args}, counterKindOf(run.tier)); got != tt.wantSelection {
+					t.Errorf("selectionOf(%q) = %d; want %d", tt.args, got, tt.wantSelection)
+				}
 			}
 			record := result.record
 			if record.ExitCode != tt.wantExit || record.Outcome != wantOutcome {

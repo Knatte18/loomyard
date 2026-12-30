@@ -110,13 +110,15 @@ type PassFacts struct {
 	ToolSkipped bool
 	// BudgetUnconfirmed is set when the run's budget re-run confirmed nothing.
 	BudgetUnconfirmed bool
+	// NothingSelected is set when the call's own targets and words selected no test of the run.
+	NothingSelected bool
 	// GreenOpen is set when the call holds a green record.
 	GreenOpen bool
 }
 
 // RecordsPass reports whether a finished run's pass goes to the green record.
 func RecordsPass(facts PassFacts) bool {
-	return facts.ExitCode == 0 && !facts.Halted && !facts.ToolSkipped && !facts.BudgetUnconfirmed && facts.GreenOpen
+	return facts.ExitCode == 0 && !facts.Halted && !facts.ToolSkipped && !facts.BudgetUnconfirmed && !facts.NothingSelected && facts.GreenOpen
 }
 
 // StillOnTree reports whether the worktree still holds the clean tree the call started on:

@@ -180,7 +180,7 @@ func TestStepsWarningNamesAGateCallTheGateRefusesARun(t *testing.T) {
 		},
 		{
 			"QuotedNextestFiltersetInCodeIsSilent", nil,
-			map[string]any{"kind": "task", "body": "Run `lym gate test --tier 3 --all -- -E 'package(=rig) & test(=scores::holds)'` once."}, "",
+			map[string]any{"kind": "task", "body": "Run `lym gate test --tier 3 --all -- -E 'binary_id(=rig) & test(=scores::holds)'` once."}, "",
 		},
 		{
 			"VSTestFilterInProseIsSilent", nil,

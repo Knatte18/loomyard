@@ -169,7 +169,8 @@ var vstestOneTest = oneTest{
 }
 
 // pytestNodeID matches the node id of one test function, a parameter set in brackets included.
-var pytestNodeID = regexp.MustCompile(`^[^:]+\.py(?:::\w+)*::test\w*(?:\[.*\])?$`)
+// A class or function name may hold any letter Python allows.
+var pytestNodeID = regexp.MustCompile(`^[^:]+\.py(?:::[^\s():\[\]]+)*::test[^\s():\[\]]*(?:\[.*\])?$`)
 
 // pytestOneTest names a pytest test by its node id, which is a target.
 // Its command takes targets, since a tier3 that is not billed loads with no other pytest command.
@@ -205,12 +206,13 @@ var vitestOneTest = oneTest{
 	namesTest:      vitestFileLine.MatchString,
 }
 
-// nextestFullName matches a filterset that is one crate and one test of it, each by an exact name.
-var nextestFullName = regexp.MustCompile(`^\s*package\(=[\w-]+\)\s*(?:&|and)\s*test\(=[\w:]+\)\s*$`)
+// nextestFullName matches a filterset that is one test binary and one test of it, each by an exact name.
+// A crate does not do for the binary, since each of its test binaries can hold a test of one path.
+var nextestFullName = regexp.MustCompile(`^\s*binary_id\(=[^\s()]+\)\s*(?:&|and)\s*test\(=[^\s()]+\)\s*$`)
 
-// nextestOneTest names a Rust test by its crate and its path in the crate.
+// nextestOneTest names a Rust test by the id of its test binary and its path in that binary.
 var nextestOneTest = oneTest{
-	words: func(bool) string { return "-- -E 'package(=<crate>) & test(=<module::path::test>)'" },
+	words: func(bool) string { return "-- -E 'binary_id(=<binary>) & test(=<module::path::test>)'" },
 	named: func(_ bool, _, args []string) bool {
 		rest, filters := takeOption(args, "-E", "--filterset", "--filter-expr")
 		// A filterset joined to its short option stays in rest, and would add its tests to the named one.

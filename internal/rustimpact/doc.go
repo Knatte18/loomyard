@@ -19,6 +19,7 @@
 // Otherwise the Scope's packages are the members that own a changed file.
 // Every member depending on one of them joins them, transitively.
 // Its Targets are the cargo `--package=<name>@<version>` words that select them.
+// PackagesAt gives the Scope of a path a caller names: the members that own it or a path below it, with no dependents.
 // The Scope is Whole, with the reason, when:
 // the base is empty or is not an ancestor of HEAD;
 // a changed file is one of the row's build configuration files at the workspace root, such as `Cargo.lock`;

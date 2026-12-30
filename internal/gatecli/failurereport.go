@@ -66,12 +66,16 @@ var bareGoFile = regexp.MustCompile(`^[A-Za-z0-9_.\-]+\.go:[0-9]+`)
 // Either path separator is accepted, since a platform's own paths may use either.
 var runRelativeGoFile = regexp.MustCompile(`^(\.[/\\]|[A-Za-z0-9_.\-]+[/\\])([A-Za-z0-9_.\-]+[/\\])*[A-Za-z0-9_.\-]+\.go:[0-9]+`)
 
-// errorWord matches a log line that states an error, as `error:`, `error <code>:` or a host's `fatal error`.
+// errorWord matches a log line that states an error.
+// Its forms are `error:`, `error <code>:`, `error[<code>]:` and a host's `fatal error`.
 // A name that ends in `error` counts as the word, as in `ModuleNotFoundError:`.
 // A count line such as `1 Error(s)` is no match.
 // Two lines of Microsoft.Testing.Platform match too, as the only ones to say why a run failed:
 // `error run failed:`, and the closing line that gives a non-success exit code.
-var errorWord = regexp.MustCompile(`(?i)\bfatal error\b|\b\w*error(\s+[A-Z]+[0-9]+|\s+run failed)?\s*:|^Test run completed with non-success exit code:`)
+var errorWord = regexp.MustCompile(`(?i)\bfatal error\b|\b\w*error(\s+[A-Z]+[0-9]+|\[[A-Z]+[0-9]+\]|\s+run failed)?\s*:|^Test run completed with non-success exit code:`)
+
+// errorPlace matches the trimmed line rustc prints under a diagnostic with the file, line and column it is about.
+var errorPlace = regexp.MustCompile(`^--> \S`)
 
 // noFailureReadLine is the report's line on a failed run that gave neither a failure, an output line nor a cause.
 const noFailureReadLine = "no failing test or error line was read from its output; its log holds the cause"
@@ -132,14 +136,40 @@ func tierFailedRun(run tierRun, result tierResult, logPath, root string, languag
 	return failed
 }
 
-// errorLines returns the distinct lines of log that state an error, trimmed and in order, or nil when none does.
+// statedErrors collects the distinct lines of an output that state an error, trimmed and in order.
+// Each place a compiler prints under an error follows that error, which is repeated for a second place.
+type statedErrors struct {
+	// lines are the last of those lines, at most unparsedLines of them.
+	lines []string
+	// latest is the error the output's last line stated, empty when it stated none.
+	latest string
+}
+
+// add takes up line as the output's next one.
+func (e *statedErrors) add(line string) {
+	text := strings.TrimSpace(line)
+	if e.latest != "" && errorPlace.MatchString(text) && !slices.Contains(e.lines, text) {
+		if e.lines[len(e.lines)-1] != e.latest {
+			e.lines = append(e.lines, e.latest)
+		}
+		e.lines = append(e.lines, text)
+		e.lines = e.lines[max(0, len(e.lines)-unparsedLines):]
+	}
+	e.lines = addErrorLine(e.lines, text)
+	e.latest = ""
+	if errorWord.MatchString(text) {
+		e.latest = text
+	}
+}
+
+// errorLines returns the distinct lines of log that state an error, each with its places, or nil when none does.
 // It returns the last unparsedLines of them when there are more.
 func errorLines(log []byte) []string {
-	var lines []string
+	var stated statedErrors
 	for line := range strings.Lines(string(log)) {
-		lines = addErrorLine(lines, line)
+		stated.add(line)
 	}
-	return lines
+	return stated.lines
 }
 
 // addErrorLine returns lines with line added, trimmed, when it states an error and lines does not hold it.

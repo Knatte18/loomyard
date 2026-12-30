@@ -161,6 +161,7 @@ tiers:
 - A whole run that finds no test fails, unless the tier's `dir` holds no file named as a test, as in a new project.
 - A leftover `it.only` fails the run, since the gate sets `--allowOnly=false`.
   To focus a test, name it with `-t` after `--`.
+  A call whose `-t` or `--testNamePattern` matches no test in any tier it runs fails.
 - The tier fails when its command exits 0 over a JUnit file that records a failure.
   From vitest 5 on that file records unhandled errors too,
   so `dangerouslyIgnoreUnhandledErrors` does not keep them from failing the tier.

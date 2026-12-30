@@ -172,6 +172,24 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 			wantCode:   134,
 			wantFirst:  "tier6",
 		},
+		{
+			name: "ACallWhoseOwnPicksSelectNoTestInAnyTierFails",
+			steps: []step{
+				{tierRun{number: 0}, runEnd{ran: true, selection: selectionEmpty}},
+				{tierRun{number: 1}, runEnd{ran: true, selection: selectionEmpty}},
+				{tierRun{number: 1, guardStep: true}, runEnd{ran: true, selection: selectionSome}},
+			},
+			wantLabels: []string{"tier0 (no test selected)", "tier1 (no test selected)"},
+			wantCode:   1,
+			wantFirst:  "tier0",
+		},
+		{
+			name: "ATierThatSelectsNoTestBesideOneThatSelectsSomePasses",
+			steps: []step{
+				{tierRun{number: 0}, runEnd{ran: true, selection: selectionSome}},
+				{tierRun{number: 1}, runEnd{ran: true, selection: selectionEmpty}},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -183,6 +201,7 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 			if tt.lint != "" {
 				failed.addLint("lint comments", tt.lint)
 			}
+			failed.addNoTestSelected(testRequest{targets: []string{"crates/a"}})
 			if !slices.Equal(failed.labels, tt.wantLabels) {
 				t.Errorf("labels = %q; want %q", failed.labels, tt.wantLabels)
 			}

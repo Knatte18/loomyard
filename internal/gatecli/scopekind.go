@@ -52,6 +52,11 @@ type scopeKind struct {
 	// oneTargetPerInvocation means the language's test command takes one target,
 	// so each explicit target of a call, and each target of a whole run, gets an invocation of its own.
 	oneTargetPerInvocation bool
+	// ownerTargets returns the words that select, for the language's test command, what owns the explicit targets of a call.
+	// The targets are typed from runDir, an absolute directory of the worktree at root.
+	// It returns an error that refuses the call when nothing owns one of them.
+	// It is nil for a kind whose test command reads a path itself.
+	ownerTargets func(ctx context.Context, root, runDir string, targets []string) ([]string, error)
 	// guardsRefusalIsConfig means a refusal of --guards is one of the hub's config.
 	// It is set for a kind that derives no targets of its own.
 	guardsRefusalIsConfig bool
@@ -79,7 +84,7 @@ var scopeKinds = map[langtable.ScopeKind]scopeKind{
 	langtable.ScopeDotnetProjects:      {derive: dotnetShares.derive, diffShare: dotnetShares.diff, wholeAcrossProjects: true, oneTargetPerInvocation: true, closingLines: unrunProjectLines, tests: dotnetTestPlaces},
 	langtable.ScopePythonTestFiles:     importScopeKind(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff}, importTestPlaces(pythonimpact.Reader{}.DropsDir, pytestRuns)),
 	langtable.ScopeTypeScriptTestFiles: importScopeKind(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}, importTestPlaces(typescriptimpact.Reader{}.DropsDir, vitestRuns)),
-	langtable.ScopeRustCrates:          {derive: rustShares.derive, diffShare: rustShares.diff},
+	langtable.ScopeRustCrates:          {derive: rustShares.derive, diffShare: rustShares.diff, ownerTargets: crateTargets},
 }
 
 // importScopeKind returns the gate's code for a scope kind that narrows by import closure through derivations.

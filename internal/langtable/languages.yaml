@@ -44,6 +44,8 @@ languages:
       kind: go
       formatter: go-format
       comments: go
+    raw_runs:
+      example_target: ./internal/x
     session:
       skills: [scribe:golang-code, scribe:golang-testing]
     farm:
@@ -127,6 +129,8 @@ languages:
       formatter: dotnet-whitespace
       comments: csharp
       import_remover: dotnet-style
+    raw_runs:
+      example_target: tests/X.Tests/X.Tests.csproj
     session:
       skills: [scribe:csharp-code, scribe:csharp-testing]
     farm:
@@ -248,6 +252,7 @@ languages:
         - -W
         - -X
       harmless_options: [--help, --version]
+      example_target: tests/test_x.py
     session:
       skills: [scribe:python-code, scribe:python-testing]
     farm:
@@ -348,6 +353,7 @@ languages:
       launchers: [npx, npm exec, pnpm exec, pnpm, yarn exec, yarn]
       value_options: [--package, -p, --workspace, -w, --prefix, --loglevel, --filter, -F, --dir, -C, --cwd]
       harmless_options: [--help, --version]
+      example_target: src/x.test.ts
     session:
       # A fresh worktree holds no node_modules until the gate's build installs the lock,
       # and `npx tsc` there takes the unrelated registry package of that name.
@@ -448,6 +454,7 @@ languages:
       value_options: [--color, --config, --config-file, --manifest-path, --profile, --tool-config-file, --user-config-file, -C, -P, -Z]
       # No tier the preset writes runs a doctest, so an agent runs those itself.
       harmless_options: [--help, --version, --doc]
+      example_target: crates/x
     session:
       skills: [scribe:rust-code, scribe:rust-testing]
     farm:
@@ -493,7 +500,8 @@ languages:
           timeout_min: 20
         tiers.tier0:
           about: the tests of the crates a change reaches under cargo-nextest
-          command: cargo nextest run --locked {targets} {args}
+          # cargo-nextest otherwise cancels the run at the first failed test, and its JUnit file names no test left unrun.
+          command: cargo nextest run --locked --no-fail-fast {targets} {args}
           all_targets: "--workspace"
           counter: nextest
           results: junit

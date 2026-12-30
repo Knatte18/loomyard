@@ -140,9 +140,30 @@ func DeriveChanges(workspace Workspace, changed []string, row langtable.Row, rul
 			}
 		}
 	}
+	return workspace.scopeOf(reached)
+}
+
+// PackagesAt returns the Scope of the members that a file or directory of the worktree stands for.
+// They are the members that own rel, its slash path relative to the worktree, and those that own a path below it.
+// The Scope is empty when there is none.
+func (w Workspace) PackagesAt(rel string) Scope {
+	named := map[string]bool{}
+	for _, owner := range w.owners(rel) {
+		named[owner] = true
+	}
+	for _, member := range w.Members {
+		if rel == "." || slices.ContainsFunc(member.Claims, func(claim string) bool { return strings.HasPrefix(claim, rel+"/") }) {
+			named[member.Name] = true
+		}
+	}
+	return w.scopeOf(named)
+}
+
+// scopeOf returns the Scope of the members whose names are in named.
+func (w Workspace) scopeOf(named map[string]bool) Scope {
 	var packages []string
-	for _, member := range workspace.Members {
-		if reached[member.Name] {
+	for _, member := range w.Members {
+		if named[member.Name] {
 			packages = append(packages, member.Name+"@"+member.Version)
 		}
 	}

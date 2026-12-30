@@ -41,6 +41,10 @@
 // For a tier carried whole, a line before its summary line says it is carried and ran no test.
 // That line names those logs, and `--no-carry` as the way to run its tests again.
 // A tier with `carry: false` is never carried and writes no entry.
+// Nor is a run over explicit targets that can be found to select no test.
+// Each call therefore judges what its own targets select.
+// That is every such run of a `pytest` or `nextest` tier.
+// It is also one under a `--filter` on a `vstest` tier, or under a test name pattern on a `vitest` tier.
 // Neither the billed tier nor a manual tier is carried, since such a tier runs only when a call names it.
 // Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;
 // that call still writes its passes, so a later call of another key can carry them.

@@ -117,6 +117,36 @@ func TestGreenRecord(t *testing.T) {
 		}
 	})
 
+	t.Run("a whole entry does not carry explicit targets whose counter tells that they selected no test", func(t *testing.T) {
+		t.Parallel()
+		pytest := withTier(greenTier(), func(tier *gateslot.Tier) { tier.Counter = counterPytest })
+		vstest := withTier(greenTier(), func(tier *gateslot.Tier) { tier.Counter = counterVSTest })
+		vitest := withTier(greenTier(), func(tier *gateslot.Tier) { tier.Counter = counterVitest })
+		tests := []struct {
+			name        string
+			tier        gateslot.Tier
+			scopeForm   string
+			args        []string
+			wantCarried bool
+		}{
+			{"ExplicitPytestTargets", pytest, scopeTargets, nil, false},
+			{"EveryPytestTarget", pytest, scopeAll, nil, true},
+			{"ExplicitGoTargets", greenTier(), scopeTargets, nil, true},
+			{"ExplicitVSTestTargetsUnderAFilter", vstest, scopeTargets, []string{"--filter", "Name=X"}, false},
+			{"ExplicitVSTestTargetsUnderAnOption", vstest, scopeTargets, []string{"-c", "Release"}, true},
+			{"ExplicitVitestTargetsUnderATestName", vitest, scopeTargets, []string{"-t", "x"}, false},
+		}
+		for _, tt := range tests {
+			entry := greenEntry{Fingerprint: gateslot.TierFingerprint(tt.tier, gateslot.BuildStep{}, nil), Tree: "t", ModuleDir: ".", Args: tt.args, Whole: true}
+			green := &greenRun{root: t.TempDir(), tree: "t", record: greenRecord{Entries: []greenEntry{entry}}}
+			run := tierRun{number: 1, tier: tt.tier, scopeForm: tt.scopeForm, args: tt.args, invocations: []invocation{{dir: "."}}}
+			plan := green.subtract(context.Background(), run, nil)
+			if carried := len(plan.invocations) == 0; carried != tt.wantCarried {
+				t.Errorf("%s: subtract() carried the run = %t; want %t", tt.name, carried, tt.wantCarried)
+			}
+		}
+	})
+
 	t.Run("covered answers by fingerprint, tree, module and args", func(t *testing.T) {
 		t.Parallel()
 		guardFilter := []string{"-run", "^(TestA|TestB)$"}

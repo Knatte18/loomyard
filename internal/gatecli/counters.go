@@ -137,6 +137,8 @@ type counterResult struct {
 	toolSkips []toolSkip
 	// outcomes holds the counts of each test that ran, subtests included, every run of it counted.
 	outcomes map[testKey]tierCounts
+	// selectedNothing is set when the test runner said of every invocation that it selected no test.
+	selectedNothing bool
 }
 
 // missingToolSkip matches the line a test prints when it skips for a program the host's PATH lacks.

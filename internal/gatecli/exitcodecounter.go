@@ -9,12 +9,22 @@ import (
 	"strings"
 )
 
+// lastLines are the last non-empty lines of an output, trimmed, at most unparsedLines of them.
+type lastLines []string
+
+// add takes up line as the output's latest, unless it is blank.
+func (l *lastLines) add(line []byte) {
+	if text := strings.TrimSpace(string(line)); text != "" {
+		*l = append(*l, text)
+		*l = (*l)[max(0, len(*l)-unparsedLines):]
+	}
+}
+
 // exitCodeCounter passes every line through and counts no test.
 // It keeps the last lines of the output, where a failing command states why it failed.
 type exitCodeCounter struct {
-	lines lineReader
-	// latest are the last non-empty lines, trimmed, at most unparsedLines of them.
-	latest []string
+	lines  lineReader
+	latest lastLines
 }
 
 // newExitCodeCounter returns a counter that writes the tier's text output to out.
@@ -42,9 +52,6 @@ func (c *exitCodeCounter) result() counterResult {
 // handle keeps line among the latest and passes it through.
 // The caller must hold the line reader's lock.
 func (c *exitCodeCounter) handle(line []byte, terminated bool) error {
-	if text := strings.TrimSpace(string(line)); text != "" {
-		c.latest = append(c.latest, text)
-		c.latest = c.latest[max(0, len(c.latest)-unparsedLines):]
-	}
+	c.latest.add(line)
 	return c.lines.passThrough(line, terminated)
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"os"
+	"strings"
 )
 
 // junitResults is what one JUnit XML results file reports.
@@ -93,6 +94,7 @@ func (e foreignRootError) Error() string {
 // vitest's classname is the test file's path and its name the test's full title.
 // Each failure keeps the first failureKeptLines non-empty lines of the element's message and text,
 // and counts the rest as dropped.
+// A setup script nextest writes as a test case counts as no test, and one that failed is among the failures.
 // An XML file of another format gives a foreignRootError.
 func readJUnitResults(path string) (junitResults, error) {
 	data, err := os.ReadFile(path)
@@ -116,13 +118,10 @@ func readJUnitResults(path string) (junitResults, error) {
 		if testCase.Skipped == nil {
 			results.nodes = append(results.nodes, testCase.node())
 		}
-		problem := testCase.problem()
 		switch {
-		case problem != nil:
+		case testCase.problem() != nil:
 			results.counts.failed++
-			lines := nonEmptyLines(problem.Message, problem.Text)
-			kept := min(len(lines), failureKeptLines)
-			results.failures = append(results.failures, runFailure{test: testCase.node(), lines: lines[:kept], dropped: len(lines) - kept})
+			results.addFailure(testCase)
 		case testCase.Skipped != nil:
 			results.counts.skipped++
 			if skip, lacks := toolSkipOf("", testCase.node(), testCase.Skipped.Message, testCase.Skipped.Text); lacks {
@@ -135,9 +134,26 @@ func readJUnitResults(path string) (junitResults, error) {
 	return results, nil
 }
 
+// addFailure adds the failure of testCase, which must have failed.
+func (r *junitResults) addFailure(testCase junitTestCase) {
+	problem := testCase.problem()
+	lines := nonEmptyLines(problem.Message, problem.Text)
+	kept := min(len(lines), failureKeptLines)
+	r.failures = append(r.failures, runFailure{test: testCase.node(), lines: lines[:kept], dropped: len(lines) - kept})
+}
+
 // addSuite adds the test cases of suite and of the suites inside it, and the names of those that record a failure.
+// Of a suite that stands for a setup script it adds only the failure.
 func (r *junitResults) addSuite(suite junitSuite) {
-	r.cases = append(r.cases, suite.Cases...)
+	if strings.HasPrefix(suite.Name, nextestSetupSuitePrefix) {
+		for _, script := range suite.Cases {
+			if script.problem() != nil {
+				r.addFailure(script)
+			}
+		}
+	} else {
+		r.cases = append(r.cases, suite.Cases...)
+	}
 	if suite.Failures+suite.Errors > suite.failedTodos() {
 		r.failedSuites = append(r.failedSuites, suite.Name)
 	}

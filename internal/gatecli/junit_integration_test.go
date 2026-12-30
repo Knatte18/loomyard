@@ -123,11 +123,51 @@ func TestPytestJUnitContract(t *testing.T) {
 	}
 	counter := newJUnitCounter(pytestRunner, io.Discard)
 	judged := counter.readInvocation(file, exitCodeOf(runErr), holdsATestFile)
-	if want := (tierCounts{discovered: 1, skipped: 1}); judged != 0 || counter.Counts() != want {
-		t.Errorf("a module that skips itself is judged %d with counts %+v; want 0 and %+v", judged, counter.Counts(), want)
+	if want := (tierCounts{discovered: 1, skipped: 1}); judged != 0 || counter.Counts() != want || counter.result().selectedNothing {
+		t.Errorf("a module that skips itself is judged %d with counts %+v, selected nothing: %t; want 0, %+v and false", judged, counter.Counts(), counter.result().selectedNothing, want)
 	}
 	if skips := counter.result().toolSkips; len(skips) != 1 || skips[0].test != "test_lacking" {
 		t.Errorf("tool skips = %+v; want test_lacking, whose reason names a missing program", skips)
+	}
+
+	output, runErr = runPytest(t, python, suite, "-p", "no:cacheprovider", pytestJUnitArg+file, "test_passing.py", "-k", "nothing_matches")
+	counter = newJUnitCounter(pytestRunner, io.Discard)
+	if judged := counter.readInvocation(file, exitCodeOf(runErr), holdsATestFile); judged != 0 || !counter.result().selectedNothing {
+		t.Errorf("a -k that matches no test is judged %d, selected nothing: %t; want 0 and true; output: %s", judged, counter.result().selectedNothing, output)
+	}
+	// A command that runs a step after pytest ends with that step's code.
+	after := newJUnitCounter(pytestRunner, io.Discard)
+	if judged := after.readInvocation(file, 0, holdsATestFile); judged != 0 || !after.result().selectedNothing {
+		t.Errorf("an exit 0 over the same file is judged %d, selected nothing: %t; want 0 and true", judged, after.result().selectedNothing)
+	}
+	output, runErr = runPytest(t, python, suite, "-p", "no:cacheprovider", pytestJUnitArg+file, "test_passing.py", "--collect-only")
+	collected := newJUnitCounter(pytestRunner, io.Discard)
+	if judged := collected.readInvocation(file, exitCodeOf(runErr), holdsATestFile); judged != 0 || !collected.result().selectedNothing {
+		t.Errorf("--collect-only is judged %d, selected nothing: %t; want 0 and true; output: %s", judged, collected.result().selectedNothing, output)
+	}
+	unwritten := filepath.Join(fresh, "unwritten.xml")
+	output, runErr = runPytest(t, python, suite, "-p", "no:cacheprovider", pytestJUnitArg+unwritten, "--nosuchoption")
+	checkKeptCause(t, pytestRunner, unwritten, output, exitCodeOf(runErr), "nosuchoption")
+	counter.readInvocation(filepath.Join(junitRecordingsDir, "passed.xml"), 0, holdsATestFile)
+	if counter.result().selectedNothing {
+		t.Error("a run whose second invocation ran tests selected nothing: true; want false")
+	}
+}
+
+// checkKeptCause checks that a run of runner that left no file at file reports a line of its output that holds cause.
+func checkKeptCause(t *testing.T, runner junitRunner, file, output string, exit int, cause string) {
+	t.Helper()
+	counter := newJUnitCounter(runner, io.Discard)
+	if _, err := io.WriteString(counter, output); err != nil {
+		t.Fatal(err)
+	}
+	if err := counter.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	judged := counter.readInvocation(file, exit, holdsATestFile)
+	kept := counter.result().unparsed
+	if judged == 0 || !slices.ContainsFunc(kept, func(line string) bool { return strings.Contains(line, cause) }) {
+		t.Errorf("a %s run that left no file is judged %d and reports %q; want a failing code and a line that holds %q", runner.name, judged, kept, cause)
 	}
 }
 
@@ -231,10 +271,10 @@ func TestNodeRunnersJUnitContract(t *testing.T) {
 		rewriteJUnitSources(t, sources)
 	}
 
-	judge := func(target string) (int, *junitCounter) {
+	judge := func(target string, args ...string) (int, *junitCounter) {
 		t.Helper()
 		file := filepath.Join(t.TempDir(), junitFileName)
-		_, runErr := runInDir(t, suite, "npx", slices.Concat([]string{"--no-install", "vitest", "run", target}, vitestResultsWords(file))...)
+		_, runErr := runInDir(t, suite, "npx", slices.Concat([]string{"--no-install", "vitest", "run", target}, args, vitestResultsWords(file))...)
 		counter := newJUnitCounter(vitestRunner, io.Discard)
 		return counter.readInvocation(file, exitCodeOf(runErr), func() bool {
 			return holdsTestFile(gateslot.Tier{Counter: counterVitest}, suite, suite)
@@ -248,6 +288,17 @@ func TestNodeRunnersJUnitContract(t *testing.T) {
 	if judged, counter := judge("src/focused.test.ts"); judged == 0 {
 		t.Errorf("a leftover it.only over a failing test is judged 0 with counts %+v; want a failing code", counter.Counts())
 	}
+	for _, pick := range [][]string{{"-t", "nothing_matches"}, {"--test-name-pattern=nothing_matches"}} {
+		judged, counter := judge("src/passing.test.ts", pick...)
+		counts := counter.Counts()
+		ended := tierResult{record: gateslot.RunRecord{Command: "vitest", Discovered: counts.discovered, Skipped: counts.skipped}}
+		if got := selectionOf(ended, testRequest{args: pick}, counterKindOf(gateslot.Tier{Counter: counterVitest})); judged != 0 || got != selectionEmpty {
+			t.Errorf("vitest %q, which matches no test, is judged %d with counts %+v and selection %d; want 0 and %d, no test selected", pick, judged, counts, got, selectionEmpty)
+		}
+	}
+	unwritten := filepath.Join(t.TempDir(), junitFileName)
+	output, runErr := runInDir(t, suite, "npx", slices.Concat([]string{"--no-install", "vitest", "run", "--nosuchoption"}, vitestResultsWords(unwritten))...)
+	checkKeptCause(t, vitestRunner, unwritten, output, exitCodeOf(runErr), "nosuchoption")
 	if judged, _ := judge("lib"); judged == 0 {
 		t.Error("a run whose target matches none of the project's test files is judged 0; want a failing code")
 	}
@@ -280,6 +331,9 @@ func TestNextestJUnitContract(t *testing.T) {
 		t.Log(output)
 		t.Skip("cargo-nextest is not installed")
 	}
+	checkRustPresetReports(t)
+	checkNextestOneTestNames(t)
+	checkGateOverCargoWorkspace(t)
 	plankit.WriteTree(t, crate, map[string]string{
 		"Cargo.toml": "[package]\nname = \"suite\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
 		"src/lib.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn passes() {}\n\n    #[test]\n    fn fails() {\n        assert_eq!(1, 2);\n    }\n}\n",
@@ -324,9 +378,10 @@ func TestNextestJUnitContract(t *testing.T) {
 		exit := exitCodeOf(runErr)
 		counter := newJUnitCounter(nextestRunner, io.Discard)
 		judged := counter.readInvocation(file, exit, holdsATestFile)
-		if exit != run.wantExit || judged != 0 || counter.Counts() != run.want {
-			t.Errorf("cargo nextest run -E %q = exit %d, judged %d with counts %+v; want exit %d, judged 0 with %+v; output: %s",
-				run.filterset, exit, judged, counter.Counts(), run.wantExit, run.want, output)
+		selectedNothing := counter.result().selectedNothing
+		if exit != run.wantExit || judged != 0 || counter.Counts() != run.want || selectedNothing != (run.wantExit != 0) {
+			t.Errorf("cargo nextest run -E %q = exit %d, judged %d with counts %+v, selected nothing: %t; want exit %d, judged 0 with %+v; output: %s",
+				run.filterset, exit, judged, counter.Counts(), selectedNothing, run.wantExit, run.want, output)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(crate, "ran")); err != nil {

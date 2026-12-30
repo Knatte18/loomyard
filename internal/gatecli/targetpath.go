@@ -1,9 +1,11 @@
 // targetpath.go settles which directory an explicit target's path is read from:
 // the directory its run starts in, or the worktree root when the path names nothing there.
+// It then hands a runner that reads no path the words for what owns it.
 
 package gatecli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,6 +35,36 @@ func withRerootedTargets(plan []tierRun, request testRequest) []tierRun {
 		}
 	}
 	return plan
+}
+
+// withOwnerTargets returns plan with the explicit targets of each listed run as the words its test command selects by.
+// Only a run whose scope kind has such words changes, and a line on request.stderr names them.
+// It returns an error that refuses the call when nothing owns one of the targets.
+func withOwnerTargets(ctx context.Context, cfg gateslot.Config, plan []tierRun, request testRequest) ([]tierRun, error) {
+	for _, run := range plan {
+		ownerTargets := tierScopeKind(cfg, run.tier).ownerTargets
+		if ownerTargets == nil || run.scopeForm != scopeTargets || !gateslot.HoldsTargets(run.tier.Command) {
+			continue
+		}
+		for i, inv := range run.invocations {
+			runDir := resolveRunDir(request.root, inv.dir)
+			targets, err := ownerTargets(ctx, request.root, runDir, inv.targets)
+			if err != nil {
+				if slices.ContainsFunc(plan, func(other tierRun) bool { return other.number != run.number }) {
+					err = fmt.Errorf("gate test: %s, which runs in %s, refuses the call: %w; when another tier's workspace holds the targets, "+
+						"name with --tier only the tiers whose workspace holds them", tierName(run.number), runDir, err)
+				}
+				return nil, err
+			}
+			if slices.Equal(targets, inv.targets) {
+				continue
+			}
+			printLine(request.stderr, fmt.Sprintf("gate test: %s reads the targets %s as %s", tierName(run.number),
+				renderTargetList(inv.targets, " ", "targets"), renderTargetList(targets, " ", "targets")))
+			run.invocations[i].targets = targets
+		}
+	}
+	return plan, nil
 }
 
 // rerootedLine returns the stderr line for targets a run in dir reads differently from how they were typed.

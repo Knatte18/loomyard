@@ -1103,7 +1103,8 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	// The refuse list comes from the gate config under the engine's dirs.
 	// A seeded scoper go adds the foreign-script row to the autonomous spec.
 	var refuseRow shellguard.Row
-	for _, row := range shellguard.Rows(bashForegroundPhrase, []string{"go test"}, shellguard.StrayLymDirs{}, langtable.Shipped(), langtable.Row{}) {
+	goRow, _ := langtable.Shipped().Lookup("go")
+	for _, row := range shellguard.Rows(bashForegroundPhrase, []string{"go test"}, shellguard.StrayLymDirs{}, langtable.Shipped(), goRow) {
 		if row.Name == "refuse-raw" {
 			refuseRow = row
 		}

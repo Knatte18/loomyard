@@ -631,7 +631,7 @@ type rowFile struct {
 	Gate  gateFile `yaml:"gate"`
 	// Plan is the row's plan group, absent for a language whose plans have no fact of their own.
 	Plan planFile `yaml:"plan"`
-	// RawRuns is the row's raw_runs group, absent for a language with no launcher or option to name.
+	// RawRuns is the row's raw_runs group, absent for a language with no launcher, option or example to name.
 	RawRuns RawRuns `yaml:"raw_runs"`
 	// Session is the row's session group, absent for a language whose sessions have no fact of their own.
 	Session sessionFile `yaml:"session"`

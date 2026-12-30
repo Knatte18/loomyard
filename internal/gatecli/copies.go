@@ -109,7 +109,8 @@ func runTierCopies(ctx context.Context, run tierRun, env []string, request testR
 // The merged result keeps each copy's own result.
 // It is a slice-pressure stop when a copy hit slice pressure and no copy failed otherwise.
 func mergeCopies(results []tierResult) tierResult {
-	merged := tierResult{record: results[0].record, copies: results}
+	// Every copy runs the same tests, so the first speaks for all.
+	merged := tierResult{record: results[0].record, copies: results, selectedNothing: results[0].selectedNothing}
 	merged.record.Launches = slices.Clone(merged.record.Launches)
 	merged.record.Failures = slices.Clone(merged.record.Failures)
 	merged.record.GuardKills = slices.Clone(merged.record.GuardKills)

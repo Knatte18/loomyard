@@ -1,5 +1,5 @@
 // run.go runs one `lym gate test` call.
-// It refuses a malformed call, loads the gate config, and plans the tiers.
+// It loads the gate config and plans the tiers.
 // It takes each tier's gate slots in turn, runs the tier inside them, and turns a terminating signal into a clean exit.
 
 package gatecli
@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -82,7 +83,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	kind := gatecore.ClassifyCall(gatecore.CallFacts{PlainWorktree: plainRoot != "", Targets: len(request.targets), GateKeySet: request.gate != "", HubTiers: len(cfg.Tiers)})
 	if kind == gatecore.CallPlainNeedsTargets {
-		return output.Err(out, fmt.Sprintf("gate test: %s is a plain git worktree of the hub's repository, where a call runs explicit targets only; way forward: name the packages to run, for example lym gate test -C %s ./internal/x, then re-run the command", plainRoot, plainRoot))
+		return output.Err(out, fmt.Sprintf("gate test: %s is a plain git worktree of the hub's repository, where a call runs explicit targets only; way forward: name the targets to run, for example lym gate test -C %s %s, then re-run the command",
+			plainRoot, plainRoot, cmp.Or(strings.Join(langtable.ExampleTargets(cfg.HubLanguageRows()), " or "), "<target>")))
 	}
 	root := buildRoot(location, dir)
 	if plainRoot != "" {
@@ -198,7 +200,13 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
-	plan = withRerootedTargets(plan, request)
+	plan, err = withOwnerTargets(preCtx, cfg, withRerootedTargets(plan, request), request)
+	if refusal := preTierExpiry(preCtx, runCtx, request, "finding what owns the targets"); refusal != "" {
+		return output.Err(out, refusal)
+	}
+	if err != nil {
+		return refuseScope(out, err)
+	}
 	if (request.guards || sc.guardStep) && len(sc.guards) == 0 {
 		logger.Info("gate test: no guard test is left for the guard step; it runs nothing")
 	}
@@ -348,6 +356,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			failed.addLint(lint.label, lint.outcome)
 		}
 	}
+	if unselected, fails := failed.addNoTestSelected(request); fails {
+		exe.failed = append(exe.failed, unselected)
+	}
 	exe.printReport(inHub)
 	failed.printClosing(request.stderr, false)
 	if line := failed.unjudged.closingLine(); line != "" {
@@ -375,95 +386,6 @@ func runLabel(run tierRun) string {
 		return "vet " + tierName(run.number)
 	}
 	return tierName(run.number)
-}
-
-// flagShapeRefusal returns the refusal for a malformed combination of flags, or "" when the call is well-formed.
-// It needs neither a config nor a hub.
-func flagShapeRefusal(request testRequest) string {
-	if request.copies < 0 {
-		return fmt.Sprintf("gate test: --copies %d names no count; way forward: pass 1 or more copies, or drop --copies, then re-run the same command", request.copies)
-	}
-	if request.copies > 0 && request.gate == "" {
-		return "gate test: --copies runs the copies of one gate key's tier; way forward: name the gate key with --gate, then re-run the same command"
-	}
-	if request.copies > 0 && len(request.targets) == 0 {
-		return "gate test: --copies runs the same explicit targets in every copy; way forward: name the packages to run as targets, then re-run the same command"
-	}
-	if request.diff && request.gate == "" {
-		return fmt.Sprintf("gate test: --%s runs a --gate key of scope all over the diff scope, and the call names no key; way forward: name a key of scope all with --gate, or drop --%s, then re-run the same command", gateslot.DiffFlag, gateslot.DiffFlag)
-	}
-	if request.tier0Base != "" && request.gate == "" {
-		return fmt.Sprintf("gate test: --%s runs tier0 of a --gate key of scope all over the diff from a revision, and the call names no key; way forward: name a key of scope all with --gate, or drop --%s, then re-run the same command", gateslot.Tier0BaseFlag, gateslot.Tier0BaseFlag)
-	}
-	if request.tier0Base != "" && request.diff {
-		return fmt.Sprintf("gate test: --%s and --%s each narrow a key of scope all, and a call takes one; way forward: keep one of --%s and --%s, then re-run the same command", gateslot.DiffFlag, gateslot.Tier0BaseFlag, gateslot.DiffFlag, gateslot.Tier0BaseFlag)
-	}
-	if request.tags != "" {
-		return fmt.Sprintf("gate test: --tags %q is refused, since a tier's own command sets its build tags; way forward: name the tier that compiles them with --tier, for example --tier 1, and re-run the same command", request.tags)
-	}
-	if request.gate != "" {
-		for _, other := range []struct {
-			flag  string
-			given bool
-		}{{"--tier", len(request.tiers) > 0}, {"--upto", request.uptoGiven}, {"--all", request.all}, {"--base", request.base != ""}} {
-			if other.given {
-				return fmt.Sprintf("gate test: --gate %q takes its tiers and scope from gate.yaml, so it goes with none of --tier, --upto, --all and --base; way forward: drop %s, then re-run the same command", request.gate, other.flag)
-			}
-		}
-	}
-	if request.uptoGiven && request.upto < 0 {
-		return fmt.Sprintf("gate test: --upto %d names no tier; way forward: pass the highest tier number to run, 0 or more, then re-run the same command", request.upto)
-	}
-	forms := 0
-	for _, given := range []bool{len(request.targets) > 0, request.all, request.base != "", len(request.cards) > 0} {
-		if given {
-			forms++
-		}
-	}
-	if request.dir != "" && len(request.targets) == 0 {
-		return "gate test: -C goes with explicit targets only; way forward: name the packages to run after -C, or drop -C and let the tier's own dir apply, then re-run the same command"
-	}
-	if forms > 1 {
-		return "gate test: explicit targets, --all, --base and --card are each one scope form, and a call takes one; way forward: keep one scope form, then re-run the same command"
-	}
-	if request.mainPackages && len(request.cards) == 0 {
-		return fmt.Sprintf("gate test: --%s adds to a --card scope, and the call names no card; way forward: pass --card <id> once per card, or drop --%s, then re-run the same command", gateslot.MainPackagesFlag, gateslot.MainPackagesFlag)
-	}
-	if request.host != "" && !slices.Contains(beamsetting.GateHostValues(), request.host) {
-		return fmt.Sprintf("gate test: --%s %q names no host; way forward: pass one of %s, or drop --%s so %s decides, then re-run the same command",
-			hostFlag, request.host, strings.Join(beamsetting.GateHostValues(), ", "), hostFlag, gateHostKeyName())
-	}
-	return ""
-}
-
-// gateKeyRefusal returns the refusal for a --gate key the config cannot run, or "" for a runnable key or none.
-// An unknown key, an empty tier list and an undeclared tier carry the config's own way forward.
-// A key of scope card with no --card and no explicit targets is refused, and the refusal names the key.
-// So is --copies beside a key of scope marked, whose tests run only in the guard step, which runs no copies.
-func gateKeyRefusal(cfg gateslot.Config, request testRequest) string {
-	if request.gate == "" {
-		return ""
-	}
-	key, err := cfg.Gate(request.gate)
-	if err != nil {
-		return fmt.Sprintf("gate test: %v", err)
-	}
-	if key.Scope == scopeCard && len(request.cards) == 0 && len(request.targets) == 0 {
-		return fmt.Sprintf("gate test: --gate %q has scope card, which runs the packages of the cards named; way forward: pass --card <id> once per card, then re-run the same command", request.gate)
-	}
-	if request.diff && key.Scope != scopeAll {
-		return fmt.Sprintf("gate test: --%s runs a key of scope all over the diff scope, and --gate %q has scope %s; way forward: drop --%s, or name a key of scope all, then re-run the same command", gateslot.DiffFlag, request.gate, key.Scope, gateslot.DiffFlag)
-	}
-	if request.tier0Base != "" && key.Scope != scopeAll {
-		return fmt.Sprintf("gate test: --%s runs tier0 of a key of scope all over the diff from a revision, and --gate %q has scope %s; way forward: drop --%s, or name a key of scope all, then re-run the same command", gateslot.Tier0BaseFlag, request.gate, key.Scope, gateslot.Tier0BaseFlag)
-	}
-	if request.copies > 0 && key.Scope == gateslot.ScopeMarked {
-		return fmt.Sprintf("gate test: --copies runs copies of a listed tier's run, and --gate %q has scope marked, whose tests run only in the guard step, which runs no copies; way forward: drop --copies, or name a key of scope diff, own or all, then re-run the same command", request.gate)
-	}
-	if request.copies > 0 && (len(key.Tiers) > 1 || slices.ContainsFunc(key.Tiers, cfg.BillsTier)) {
-		return fmt.Sprintf("gate test: --copies runs one tier that is not billed, and --gate %q names tiers %v; way forward: set the key to one tier that is not billed with lym config gate --set from the prime%s", request.gate, key.Tiers, roleClause)
-	}
-	return ""
 }
 
 // preTierExpiry returns the refusal for the work before the first tier outliving request.preTierCeiling at step.
@@ -709,7 +631,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		})
 	}
 	if gatecore.RecordsPass(gatecore.PassFacts{
-		ExitCode: end.code, Halted: end.halt, ToolSkipped: end.toolSkipped, BudgetUnconfirmed: end.budgetUnconfirmed, GreenOpen: e.green != nil,
+		ExitCode: end.code, Halted: end.halt, ToolSkipped: end.toolSkipped, BudgetUnconfirmed: end.budgetUnconfirmed, NothingSelected: end.selection == selectionEmpty, GreenOpen: e.green != nil,
 	}) {
 		e.green.recordPass(e.ctx, run, slices.Concat(run.invocations, run.packageless), plan, e.env, end.log, time.Now())
 	}
@@ -876,7 +798,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		unjudged:     slices.Insert(reasons, lacking, e.tempShortage(result)...),
 		restoreError: nugetRestoreError(result.log), stayedHere: e.stayedHereCause(record),
 		budget: budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
-		budgetUnconfirmed: unconfirmed,
+		budgetUnconfirmed: unconfirmed, selection: selectionOf(result, e.request, counterKindOf(run.tier)),
 	}
 }
 

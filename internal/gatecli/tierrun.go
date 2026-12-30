@@ -108,6 +108,8 @@ type tierResult struct {
 	farmSkipsRanHere bool
 	// outcomes holds the counts of each test that ran; nil for a counter that reads none.
 	outcomes map[testKey]tierCounts
+	// selectedNothing is set when the test runner selected no test in any of the run's invocations.
+	selectedNothing bool
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.
@@ -484,6 +486,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(counted.failures),
 		failures:      counted.failures, causes: causes, unparsed: counted.unparsed, packageTimes: counted.packageTimes,
 		buildErrors: counted.buildErrors, unrun: unrun, toolSkips: counted.toolSkips, outcomes: counted.outcomes,
+		selectedNothing: counted.selectedNothing,
 	}
 }
 

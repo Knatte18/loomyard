@@ -63,7 +63,7 @@ A tier runs cargo-nextest, with counter `nextest` and results `junit`:
 tiers:
   tier0:
     about: the tests of the crates a change reaches under cargo-nextest
-    command: cargo nextest run --locked {targets} {args}
+    command: cargo nextest run --locked --no-fail-fast {targets} {args}
     all_targets: "--workspace"
     counter: nextest
     results: junit
@@ -71,16 +71,32 @@ tiers:
     timeout_min: 20
 ```
 
+- `--no-fail-fast` makes a run go on past a failed test.
+  Without it cargo-nextest stops there, and the failure report names no test it left unrun.
+- A setup script of `.config/nextest.toml` counts as no test, and one that fails fails the tier and is named.
 - The gate runs under its own profile, which inherits the default profile of `.config/nextest.toml`;
   another profile's settings, such as `ci`'s, do not reach the gate's runs.
 - The gate owns `--profile`, `-P` and `--tool-config-file`:
   it refuses a call with one after `--`, and a tier command that names a profile makes cargo-nextest fail.
-- No test selected reads as a pass when the JUnit file holds no test but skipped ones and records no failure.
+- A call's explicit targets are paths, such as `lym gate test crates/x`:
+  each becomes the `--package` word of the crate that owns it, or of every crate below it,
+  and a path no crate owns is refused.
+  Pick tests by name with a filterset, as in `lym gate test --all -- -E 'test(=<module::path::test>)'`.
+- A run that selects no test passes when lym computed its scope,
+  such as a crate with no test, and the JUnit file records no failure.
+  A call whose own targets or words after `--` select no test in any tier it runs fails and names them.
+  Words that only shape output or pace pick no test, so they fail nothing on a computed scope:
+  `--no-capture`, `--nocapture`, `--no-fail-fast`, and `--retries`, `--test-threads`, `--status-level`,
+  `--final-status-level`, `--failure-output` and `--success-output` written with `=<value>`.
 - The tier fails when its command exits 0 over a file that records a failure;
   a test that passes on a retry records none.
 - A tier may choose its tests with a filterset, such as `-E 'not test(slow)'`,
   but the gate then refuses a call's own filterset,
   so keep it out of a tier whose tests a call selects by name.
+- A run's agent runs one test of [a slow `tier3`](dotnet-hub.md#a-slow-tier-numbered-3) as
+  `lym gate test --tier 3 --all -- -E 'binary_id(=<binary>) & test(=<module::path::test>)'`.
+  `cargo nextest list` prints both names; the binary id is the crate's name for its library's unit tests,
+  and `<crate>::<file>` for those of `tests/<file>.rs`.
 
 Bound: an `#[ignore]` test counts nowhere,
 and no tier the preset writes runs doctests, so run `cargo test --doc` by hand or in CI.

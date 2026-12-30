@@ -51,7 +51,7 @@ func TestCallRefusals(t *testing.T) {
 	wantOneWordTest := func(form string) string {
 		return strings.Replace(wantOneTest(form), form, form+", writing any other option's value in the option's own word, such as `--run-ignored=all`", 1)
 	}
-	wantOneNextest := wantOneWordTest("--all -- -E 'package(=<crate>) & test(=<module::path::test>)'")
+	wantOneNextest := wantOneWordTest("--all -- -E 'binary_id(=<binary>) & test(=<module::path::test>)'")
 	tier3Call := func(targets []string, args ...string) testRequest {
 		return testRequest{runAgent: true, tiers: []int{3}, targets: targets, args: args}
 	}
@@ -108,12 +108,16 @@ func TestCallRefusals(t *testing.T) {
 		{name: "unbilled_go_tier3_no_package", cfg: slowGoHub, request: tier3Call(nil, "-run", "^TestHolds$"), want: wantOneTest("<the package that holds the test> -- -run '^<TestName>$'")},
 		{name: "unbilled_go_tier3_package_after_dashes", cfg: slowGoHub, request: tier3Call([]string{"./rig"}, "./...", "-run", "^TestHolds$"), want: wantOneTest("<the package that holds the test> -- -run '^<TestName>$'")},
 		{name: "unbilled_pytest_tier3_one_node", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::TestScores::test_holds[1-2]"})},
+		{name: "unbilled_pytest_tier3_one_node_with_other_letters", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::TestMåling::test_prüfe[a b]"})},
+		{name: "unbilled_pytest_tier3_two_nodes_in_one_word", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::test_holds tests/test_rig.py::test_drops"}), want: wantOneWordTest("'<test file>.py::<test_name>'")},
 		{name: "unbilled_pytest_tier3_class_node", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::TestScores"}), want: wantOneWordTest("'<test file>.py::<test_name>'")},
 		{name: "unbilled_vitest_tier3_one_name", cfg: slowVitestHub, request: tier3Call([]string{"src/rig.test.ts"}, "-t", "^scores holds$")},
 		{name: "unbilled_vitest_tier3_whole_file", cfg: slowVitestHub, request: tier3Call([]string{"src/rig.test.ts"}), want: wantOneWordTest("<its test file> -- -t '^<full test name>$'")},
-		{name: "unbilled_nextest_tier3_one_name", cfg: slowNextestHub, request: tier3Call(nil, "-E", "package(=rig) & test(=scores::holds)")},
+		{name: "unbilled_nextest_tier3_one_name", cfg: slowNextestHub, request: tier3Call(nil, "-E", "binary_id(=rig::it) & test(=scores::r#type::prüfe)")},
+		{name: "unbilled_nextest_tier3_name_that_test_binaries_of_a_crate_may_share", cfg: slowNextestHub, request: tier3Call(nil, "-E", "package(=rig) & test(=scores::holds)"), want: wantOneNextest},
+		{name: "unbilled_nextest_tier3_union_of_two_names", cfg: slowNextestHub, request: tier3Call(nil, "-E", "binary_id(=rig) & test(=scores::holds) | test(=scores::drops)"), want: wantOneNextest},
 		{name: "unbilled_nextest_tier3_name_part", cfg: slowNextestHub, request: tier3Call(nil, "-E", "test(holds)"), want: wantOneNextest},
-		{name: "unbilled_nextest_tier3_second_filterset_attached", cfg: slowNextestHub, request: tier3Call(nil, "-E", "package(=rig) & test(=scores::holds)", "-Etest(drops)"), want: wantOneNextest},
+		{name: "unbilled_nextest_tier3_second_filterset_attached", cfg: slowNextestHub, request: tier3Call(nil, "-E", "binary_id(=rig) & test(=scores::holds)", "-Etest(drops)"), want: wantOneNextest},
 
 		{name: "quoted_full_name_of_an_unbilled_tier3", cfg: slowHub, words: []string{"--tier", "3", "--", "--filter", "'FullyQualifiedName=Rig.Scores.Holds'"}},
 		{name: "unbilled_tier3_with_no_filter", cfg: slowHub, words: []string{"--tier", "3"}, yes: true},

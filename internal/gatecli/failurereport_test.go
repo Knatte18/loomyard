@@ -354,6 +354,7 @@ func TestTierFailedRun(t *testing.T) {
 	const hostError = "A fatal error occurred. The required library libhostfxr.so could not be found."
 	const exceptionError = "E   ModuleNotFoundError: No module named 'module_that_does_not_exist'"
 	const earlierError = "error: an earlier error"
+	const rustError = "error[E0425]: cannot find function `gone` in this scope"
 	// A build states each error as it meets it and again in its closing summary.
 	log := []byte("  Determining projects to restore...\n" + earlierError + "\n" + loadError + "\n\n  " + earlierError + "\n")
 	tests := []struct {
@@ -407,6 +408,13 @@ func TestTierFailedRun(t *testing.T) {
 				log:    []byte(compileError + "\n    0 Warning(s)\n    1 Error(s)\n"),
 			},
 			want: failedRun{outcome: "exit 1", host: "septim", unparsed: []string{compileError}}},
+		{name: "ARustErrorIsListedWithEachOfItsPlacesAndAWarningsPlaceIsNot",
+			result: tierResult{
+				record: gateslot.RunRecord{ExitCode: 101},
+				log: []byte("warning: unused variable\n --> src/a.rs:1:5\n" + rustError + "\n --> src/b.rs:4:14\n  |\n" +
+					"error: aborting\n" + rustError + "\n   --> src/c.rs:12:3\n"),
+			},
+			want: failedRun{outcome: "exit 101", unparsed: []string{rustError, "--> src/b.rs:4:14", "error: aborting", rustError, "--> src/c.rs:12:3"}}},
 		{name: "AFarmRunListsAHostErrorLineWithNoColon",
 			result: tierResult{record: gateslot.RunRecord{ExitCode: 131, Host: "septim"}, log: []byte(hostError + "\n")},
 			want:   failedRun{outcome: "exit 131", host: "septim", unparsed: []string{hostError}}},

@@ -67,6 +67,29 @@ type counterKind struct {
 	// repeatedTest returns the name of the test that a line repeatsRunning accepts says still runs.
 	// It is nil exactly when repeatsRunning is.
 	repeatedTest func(line []byte) string
+	// tellsNoSelection is set for a kind whose counter says of a run that it selected no test.
+	tellsNoSelection bool
+	// picksNone reports whether args, a call's words after `--`, selected none of the tests that counts totals.
+	// It is nil for a kind with no such rule.
+	picksNone func(args []string, counts tierCounts) bool
+	// shapingWords are the words after `--` that only shape a run's output or pace, and so pick no test.
+	// One that ends in "=" stands for the option with any value.
+	shapingWords []string
+}
+
+// mayTellNoSelection reports whether a run under args, a call's words after `--`, can be found to have selected no test.
+func (k counterKind) mayTellNoSelection(args []string) bool {
+	// A rule on args answers true for a run that reported no test exactly when args are such as it judges.
+	return k.tellsNoSelection || k.picksNone != nil && k.picksNone(args, tierCounts{})
+}
+
+// picksByArgs reports whether args hold a word that may pick tests.
+func (k counterKind) picksByArgs(args []string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		return !slices.ContainsFunc(k.shapingWords, func(word string) bool {
+			return arg == word || strings.HasSuffix(word, "=") && strings.HasPrefix(arg, word)
+		})
+	})
 }
 
 // emptyShare says why a narrowed share may run no test and what to do about it.
@@ -122,9 +145,10 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 		},
 		passingOutputWords: `--logger "console;verbosity=detailed"`,
 		oneTest:            vstestOneTest,
+		picksNone:          vstestPicksNone,
 	},
 	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil, pytestEmptyShare, pytestOneTest),
-	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestEmptyShare, vitestOneTest),
+	langtable.CounterVitest:  vitestCounterKind(),
 	langtable.CounterNextest: nextestCounterKind(),
 	langtable.CounterJUnit:   junitCounterKind(anyCommandRunner, nil, nil, nil, emptyShare{}, anyCommandOneTest),
 	langtable.CounterExitCode: {
@@ -174,11 +198,33 @@ func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ow
 		shareWords:       shareWords,
 		emptyShare:       empty,
 		ownedResultsWord: ownedResultsWord,
+		startInvocation:  func(c counter) { c.(*junitCounter).startInvocation() },
 		readInvocation: func(c counter, file string, exit int, holdsTestFile func() bool) int {
 			return c.(*junitCounter).readInvocation(file, exit, holdsTestFile)
 		},
-		runMessages: func(c counter, tier string) []string { return c.(*junitCounter).RunMessages(tier) },
+		runMessages:      func(c counter, tier string) []string { return c.(*junitCounter).RunMessages(tier) },
+		tellsNoSelection: runner.noTestsExit != 0,
+		shapingWords:     runner.shapingWords,
 	}
+}
+
+// vitestCounterKind returns the vitest counter kind's code:
+// the JUnit counter, with the rule that tells a test name that matched no test.
+func vitestCounterKind() counterKind {
+	kind := junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestEmptyShare, vitestOneTest)
+	kind.picksNone = vitestPicksNone
+	return kind
+}
+
+// vstestPicksNone reports whether args carry a test filter and the run reported no test.
+func vstestPicksNone(args []string, counts tierCounts) bool {
+	return holdsCallerFilter(args) && counts.discovered == 0
+}
+
+// vitestPicksNone reports whether args pick tests by name and the run skipped every test it reported.
+func vitestPicksNone(args []string, counts tierCounts) bool {
+	_, names := takeOption(args, "-t", "--testNamePattern", "--test-name-pattern")
+	return len(names) > 0 && counts.discovered == counts.skipped
 }
 
 // newCounter returns a counter of the counter kind named name, which writes the tier's text output to out.

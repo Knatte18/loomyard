@@ -15,9 +15,19 @@
 // With `results: junit`, the counts and failed tests come from one JUnit XML file per invocation.
 // A missing or cut file, and an XML file whose root element is neither `testsuites` nor `testsuite`, fails the tier.
 // So does a command that exits 0 over a file that records a failure, whatever the counter.
+// For a file that could not be read, the failure report shows the errors and the last lines of the invocation's output.
 // A test marked todo counts as skipped, also when it failed.
+// A setup script of cargo-nextest counts as no test, and one that failed is named among the failures.
 // pytest and cargo-nextest each have an exit code that says it ran no test.
-// That code passes when the file holds only skipped tests and records no failure.
+// That code passes the run when the file holds only skipped tests and records no failure.
+// An exit code of 0 over a file with no test says the same.
+// A call that names targets or gives words after `--` fails when its tier runs end so and none selected a test.
+// Its failure report names those targets and words, and no such run is recorded green.
+// Words that only shape output or pace, such as `--no-capture` for cargo-nextest and `-v` for pytest, pick no test.
+// A `--filter` after `--` whose `vstest` run reports no test selects none too.
+// So does a `-t` or `--testNamePattern` whose `vitest` run skips every test it reports.
+// A pytest module that skips itself whole counts as selected.
+// Bound: a pytest call whose words match no test passes when such a module is among its files.
 // vitest's exit code 1 over a file with no test passes when the run's directory holds no test file.
 // Otherwise the run's message says that its targets may match none.
 // A leftover `.only` fails a vitest run.

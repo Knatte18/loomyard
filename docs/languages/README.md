@@ -297,6 +297,8 @@ The guard reads the group of each of the hub's languages, and each key may be le
   and over a `+toolchain` word, but over an option's separate value only when the option is named here.
 - `harmless_options` are the options with which a listed command is let through, such as `--help`.
   They count only among the unquoted words after the listed command.
+- `example_target` is a target of the language as a `lym gate test` call names it, such as `crates/x`.
+  The refusal shows it in an example of the call to run instead.
 
 A listed `python` also stands for `python3` and `python3.12`, by the row's `script_interpreters`.
 

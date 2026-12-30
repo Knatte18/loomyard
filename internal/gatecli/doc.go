@@ -178,7 +178,8 @@
 // Without it, a path that names nothing in the tier's `dir` is read from the worktree root:
 // when it exists there and lies in the tier's `dir`, the run gets it relative to that `dir`, and a stderr line says so.
 // A bare Go package directory, as in `internal/x`, gets its `./` form, and a stderr line says so.
-// Any other target goes in as typed, and only to the tiers of its language, as the section on them says.
+// Any other target goes in as typed, bar a path under the `rust` scoper.
+// It goes only to the tiers of its language, as the section on them says.
 // `--all` sets `{targets}` to the tier's `all_targets`.
 // A command holding neither `{targets}` nor `{test_targets}` runs once, whole, under any scope, and says so on stderr.
 // Explicit targets that no listed tier's command takes are refused before any slot.
@@ -215,7 +216,7 @@
 // On a hub whose tier3 is billed the gate refuses no such call, and the agents' prompts leave the tier to the operator.
 // `RefusesRunAgentCall` judges a call's words by the same two rules, so a call written into text is judged early.
 // Bound: both read only the call's words,
-// so a name that several files, packages or test binaries share counts as one test.
+// so a name that several files or packages share counts as one test.
 // A `--gate` key that lists either tier is not refused over its own scope, since `gate.yaml` sets it.
 // A key of scope `marked` is never refused, since its targets only narrow the marked tests.
 //
@@ -393,6 +394,8 @@
 // A narrowed share runs each tier once in its `dir`, its `{targets}` one `--package=<name>@<version>` word per crate.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A `--card` scope starts from the files the cards name by path.
+// Each explicit target that is a path becomes the words of the crates that own it or a path below it.
+// A path that names no crate refuses the call.
 // The scope plans no guard step and no vet step, as under `dotnet`.
 //
 // Once the config is loaded, planning refuses these before any slot, naming `lym config gate`:
@@ -623,7 +626,9 @@
 // A run on the farm also names the farm machine and `--host farm`, which repeats the run there.
 // Under a run each failure follows: a failed test as its package and test path, a package that failed outside any test,
 // and a lint finding as its `file:line`, each with the lines it printed.
+// A call whose own targets and words select no test is listed there as a failed run too.
 // A run that read no test and printed no line the report reads lists its log's distinct error lines instead.
+// Each such line comes with the places the compiler printed under it.
 // A `vstest` run that read no failed test lists its build errors and the error lines of its last invocation.
 // One that read some lists the build errors after them, and the last invocation's error lines when that ran no test.
 // Only the last few are listed when there are many.
