@@ -76,7 +76,7 @@ what is left of those was found and not filed.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — the session, mail, orch, autonomy, dobby and beam packages.
   Outcome: every filed fault is fixed; `sessions-old-faults` settled the unfiled ones, each fixed, overtaken or left for a reason the report gives.
 - [guards](bug-hunt-2026-12/guards.md) — rules and guards an agent passes by accident in ordinary work, and private content that can leave the machine.
-  Outcome: open; two of the six weaknesses shown but not filed stand.
+  Outcome: every filed fault and every unfiled one shown is fixed; some rare shell spellings the report names still pass.
 - [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together.
   Outcome: open; one of the three weaknesses shown but not filed stands: a stopped trim on the farm can leave a crate's checksum file without its sources.
 - [waits](bug-hunt-2026-12/waits.md) — where lym can wait or try again for ever.
@@ -84,7 +84,7 @@ what is left of those was found and not filed.
 - [hidden-failures](bug-hunt-2026-12/hidden-failures.md) — places where something went wrong or never ran and lym reports success, nothing or a wrong cause.
   Outcome: open; seven unfiled faults stand, such as an unreadable test result file that is left out of the verdict.
 - [concurrent](bug-hunt-2026-12/concurrent.md) — faults that show when two processes, runs or machines touch the same thing at once.
-  Outcome: open; unfiled faults stand, such as a new sandbox hub that a concurrent clear can delete while it is built.
+  Outcome: open; unfiled faults stand, such as a run's seed and its decision record, which are checked and then written without a lock.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the code cuts of 2026-12-28 removed or merged.
   Outcome: open; a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 - [csharp-gate](bug-hunt-languages-2026-12/csharp-gate.md) — faults in how lym restores, builds and tests C# projects on this machine and on the farm, each shown by a run or a test and filed as a bug note, with what was tried without a fault and what was not tried.

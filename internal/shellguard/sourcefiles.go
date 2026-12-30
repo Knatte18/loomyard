@@ -14,6 +14,7 @@ import (
 var languageNeutralExtensions = []string{"md", "ya?ml", "toml", "sh", "ps1"}
 
 // sourceFilePattern matches a file path word ending in a source file's extension, followed by a word end.
+// The word may open with a quote, and a quoted path that holds a space is no match.
 // It names the shell guard extensions of every language row and the language-neutral ones;
 // such a scratch file is written with Write.
 // A .json, .txt or .log target passes, so command output captured into a scratch file of such a type is not refused.
@@ -29,5 +30,5 @@ func sourceFilePatternOf(languages langtable.Table) string {
 		}
 	}
 	alternatives = append(alternatives, languageNeutralExtensions...)
-	return `[^[:space:]"\\;&|()<>'` + "`" + `]*\.(` + strings.Join(alternatives, "|") + `)([^A-Za-z0-9_./-]|$)`
+	return `(\\"|')?[^[:space:]"\\;&|()<>'` + "`" + `]*\.(` + strings.Join(alternatives, "|") + `)([^A-Za-z0-9_./-]|$)`
 }

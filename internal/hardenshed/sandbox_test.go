@@ -117,18 +117,31 @@ func TestNewSandbox(t *testing.T) {
 
 	failureTests := []struct {
 		name   string
-		mutate func(*SandboxDeps)
+		mutate func(*testing.T, *SandboxDeps)
 	}{
-		{"FailingSeed", func(d *SandboxDeps) {
+		{"FailingSeed", func(_ *testing.T, d *SandboxDeps) {
 			d.Seed = func(string) (string, string, error) { return "", "", errors.New("no seed") }
 		}},
-		{"FailingClone", func(d *SandboxDeps) {
+		{"FailingClone", func(_ *testing.T, d *SandboxDeps) {
 			d.Clone = func(string, string, string) (string, error) { return "", errors.New("no clone") }
 		}},
-		{"FailingCommitOverride", func(d *SandboxDeps) { d.CommitOverride = func(string) error { return errors.New("no commit") } }},
-		{"FailingDeploy", func(d *SandboxDeps) {
+		{"FailingCommitOverride", func(_ *testing.T, d *SandboxDeps) {
+			d.CommitOverride = func(string) error { return errors.New("no commit") }
+		}},
+		{"FailingDeploy", func(_ *testing.T, d *SandboxDeps) {
 			d.Revision = func(string) (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
 			d.Deploy = func() error { return errors.New("no deploy") }
+		}},
+		{"ReapDuringTheDeploy", func(t *testing.T, d *SandboxDeps) {
+			d.Revision = func(string) (buildvcs.Identity, error) { return buildvcs.Identity{}, nil }
+			d.Deploy = func() error {
+				if _, err := Reap((&reapFake{}).deps(d.Root, ReapClear)); err != nil {
+					t.Errorf("Reap() error = %v", err)
+				}
+				// The reap keeps the hub list's lock file, which the check of the root below does not expect.
+				_, lockPath := hubListPaths(d.Root)
+				return os.Remove(lockPath)
+			}
 		}},
 	}
 	for _, tt := range failureTests {
@@ -137,7 +150,7 @@ func TestNewSandbox(t *testing.T) {
 			root := SandboxRoot(t.TempDir())
 			var deployed int
 			deps := fakeSandboxDeps(root, &deployed)
-			tt.mutate(&deps)
+			tt.mutate(t, &deps)
 
 			if _, err := NewSandbox(deps); err == nil {
 				t.Fatal("NewSandbox() error = nil; want the seam's failure")

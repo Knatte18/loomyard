@@ -105,6 +105,11 @@ func buildSandboxHub(deps SandboxDeps, container string) (SandboxHub, error) {
 	if err := deployWhenStale(deps); err != nil {
 		return SandboxHub{}, err
 	}
+	// A clear of the root can remove the hub at any time until this process returns it, and nothing above would notice.
+	if _, err := os.Stat(hubPath); err != nil {
+		return SandboxHub{}, fmt.Errorf("the sandbox hub was removed while it was made, as a clear of the sandbox does: %w; "+
+			"way forward: run lym harden sandbox new again once no clear runs", err)
+	}
 	path, lockPath := hubListPaths(deps.Root)
 	err = state.UpdateJSON(path, lockPath, func(cur hubList, _ bool) (hubList, error) {
 		cur.Hubs = append(cur.Hubs, hubPath)

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/linemove"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 )
@@ -34,8 +35,9 @@ const moveSpanSeparator = "-"
 const replaceTemporarySuffix = ".lymquarry-tmp"
 
 // newMoveCmd returns the "move" subcommand.
-// It reads the resolved repository root and the path of its scratch link through root and scratchLink at call time.
-func newMoveCmd(root, scratchLink func() string) *cobra.Command {
+// It calls root, scratchLink and location when the command runs.
+// They give the resolved repository root, the path of its scratch link and the location, which is nil outside a hub.
+func newMoveCmd(root, scratchLink func() string, location func() *lymcwd.Location) *cobra.Command {
 	return &cobra.Command{
 		Use:         "move <source> <destination>",
 		Short:       "move a declaration or a span of lines to another file, or within one, without retyping it",
@@ -65,7 +67,7 @@ works for a Go package in a directory below .scratch, but not in .scratch itself
 A blank line sets the block off from each new neighbour, and the gap it leaves
 closes to at most one blank line. Package clauses, imports and file headers stay
 as they are: fix them with an edit afterwards. Both files are left unchanged when
-the move is refused.
+the move is refused, as it is when git or lym keeps either file.
 
 Examples:
   lym quarry move internal/planglyph#Validate internal/planglyph/validate.go
@@ -74,7 +76,7 @@ Examples:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			fields, err := moveLines(root(), scratchLink(), args[0], args[1])
+			fields, err := moveLines(root(), scratchLink(), location(), args[0], args[1])
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
@@ -86,8 +88,9 @@ Examples:
 }
 
 // moveLines moves the lines source names to destination and returns the answer's fields.
-// Each lies under the repository at repoRoot or under the link at scratchLink.
-func moveLines(repoRoot, scratchLink, source, destination string) (map[string]any, error) {
+// Each lies under the repository at repoRoot or under the link at scratchLink, and neither is a file git or lym keeps.
+// location is the hub worktree at repoRoot, or nil outside a hub.
+func moveLines(repoRoot, scratchLink string, location *lymcwd.Location, source, destination string) (map[string]any, error) {
 	sourceFile, span, symbol, err := moveSourceOf(repoRoot, source)
 	if err != nil {
 		return nil, err
@@ -139,6 +142,12 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 
 	same, err := sameFile(sourceDir, sourceName, destinationDir, destinationName)
 	if err != nil {
+		return nil, destinationError(err)
+	}
+	if _, _, err := writableFileOf(repoRoot, scratchLink, location, sourceFile); err != nil {
+		return nil, sourceError(err)
+	}
+	if _, _, err := writableFileOf(repoRoot, scratchLink, location, destinationFile); err != nil {
 		return nil, destinationError(err)
 	}
 	checkMove := func(destinationContent []byte) error {
@@ -266,8 +275,6 @@ func replaceFile(dir *os.Root, name string, content []byte) error {
 		if name, err = filepath.Rel(root, resolved); err != nil {
 			return err
 		}
-	} else if link, lstatErr := dir.Lstat(name); lstatErr == nil && link.Mode()&fs.ModeSymlink != 0 {
-		return fmt.Errorf("%s is a link to a missing file; name the file itself", filepath.Join(dir.Name(), name))
 	}
 
 	info, statErr := dir.Stat(name)

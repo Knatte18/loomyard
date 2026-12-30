@@ -91,17 +91,9 @@ Example:
 // The file lies under repoRoot or under the target of the link at scratchLink.
 // location is the hub worktree at repoRoot, or nil outside a hub.
 func reencodeFile(repoRoot, scratchLink string, location *lymcwd.Location, file, from string) (bool, error) {
-	dir, name, err := confiningDirOf(repoRoot, scratchLink, file)
+	dir, name, err := writableFileOf(repoRoot, scratchLink, location, file)
 	if err != nil {
 		return false, err
-	}
-	if err := checkNotGitOwned(name); err != nil {
-		return false, err
-	}
-	if dir == repoRoot {
-		if err := checkUnmanaged(location, name); err != nil {
-			return false, err
-		}
 	}
 
 	confined, err := os.OpenRoot(dir)
@@ -124,15 +116,52 @@ func reencodeFile(repoRoot, scratchLink string, location *lymcwd.Location, file,
 	return true, replaceFile(confined, name, converted)
 }
 
+// writableFileOf returns the one of repoRoot and scratchLink that holds file, and file's link-free path inside it.
+// It refuses a file neither holds, and one git or lym keeps.
+// file is absolute or a path from repoRoot, and need not exist.
+// location is the hub worktree at repoRoot, or nil outside a hub.
+func writableFileOf(repoRoot, scratchLink string, location *lymcwd.Location, file string) (dir, name string, err error) {
+	dir, name, err = confiningDirOf(repoRoot, scratchLink, file)
+	if err != nil {
+		return "", "", err
+	}
+	if err := checkNotGitOwned(name); err != nil {
+		return "", "", err
+	}
+	if dir == repoRoot {
+		if err := checkUnmanaged(location, name); err != nil {
+			return "", "", err
+		}
+	}
+	return dir, name, nil
+}
+
+// linkFreePath returns the absolute path with every link of its existing part followed.
+// A path that is or passes through a link to a missing file or directory is an error.
+func linkFreePath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if !errors.Is(err, fs.ErrNotExist) || filepath.Dir(path) == path {
+		return resolved, err
+	}
+	if info, lstatErr := os.Lstat(path); lstatErr == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return "", fmt.Errorf("%s is a link to a missing file or directory; give a path without that link", path)
+	}
+	parent, err := linkFreePath(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, filepath.Base(path)), nil
+}
+
 // confiningDirOf returns the one of repoRoot and scratchLink that holds file, and file's link-free path inside it.
 // Where file lies is judged with every link followed.
-// file is absolute or a path from repoRoot, and names an existing file.
+// file is absolute or a path from repoRoot, and need not exist.
 // A file in neither is refused, and scratchLink need not exist.
 func confiningDirOf(repoRoot, scratchLink, file string) (dir, name string, err error) {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(repoRoot, file)
 	}
-	resolved, err := filepath.EvalSymlinks(file)
+	resolved, err := linkFreePath(file)
 	if err != nil {
 		return "", "", err
 	}
@@ -153,7 +182,7 @@ func confiningDirOf(repoRoot, scratchLink, file string) (dir, name string, err e
 			return dir, name, nil
 		}
 	}
-	return "", "", fmt.Errorf("it lies outside the worktree %s; only a file of your own worktree, or under its %s, is converted",
+	return "", "", fmt.Errorf("it lies outside the worktree %s; only a file of your own worktree, or under its %s, is rewritten",
 		repoRoot, filepath.Base(scratchLink))
 }
 

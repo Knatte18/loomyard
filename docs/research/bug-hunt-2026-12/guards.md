@@ -4,13 +4,15 @@
 date: 2026-12-28
 commit: fb6988314
 by: weak-guards-passed, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
-status: open
+status: acted-on
 outcome: >-
-  open; the fifteen filed weaknesses are fixed.
-  Of the six shown but not filed, the owner check of `lym loom step` and the run agent's call of the tmux tier are fixed,
-  `fabric-old-faults` fixed the `-weft` case of `lym fabric git-push`,
-  and `sessions-old-faults` gave a session opened with `lym shuttle open` its shell guards;
-  the other two stand, as the report lists them.
+  the fifteen filed weaknesses are fixed, and so are the six shown but not filed:
+  the owner check of `lym loom step`, the run agent's call of the tmux tier,
+  the `-weft` case of `lym fabric git-push` (`fabric-old-faults`),
+  the shell guards of a session opened with `lym shuttle open` (`sessions-old-faults`),
+  and `lym quarry move` under `_lym` and the flags before `lym peer` and `lym adopt` (`guards-old-faults`).
+  The shell forms listed with them are refused too, but for the rare spellings the section names.
+  The suspicions were never shown, and no work is filed for them.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.
@@ -68,9 +70,11 @@ They are left out of the notes because they do less harm or come up less often.
   Fixed by `fabric-old-faults`: outside a hub the names are searched whatever the directory is called.
 - `lym quarry move` takes lines out of files under `_lym`, such as the decision record,
   which `lym quarry reencode` refuses to touch.
-  `internal/quarrycli/move.go` never calls `checkUnmanaged`.
+  `internal/quarrycli/move.go` never called `checkUnmanaged`.
+  Fixed by `guards-old-faults`: a move out of or into a file git or lym keeps is refused, as a conversion of one is.
 - `lym -v peer join`, `lym --envelope peer join` and `lym -v adopt --take-hold` pass the guards on those verbs,
-  whose patterns in `internal/shellguard` allow no flag before the module's name.
+  whose patterns in `internal/shellguard` allowed no flag before the module's name.
+  Fixed by `guards-old-faults`: flag words may stand there.
 - A session opened with `lym shuttle open` has no push guard, nor any other shell guard.
   `buildOpenSettings` in `internal/shuttleengine/claudeengine/settings.go` installs the mail and web hooks only.
   The command is meant for the operator, but it does not refuse an agent.
@@ -81,6 +85,18 @@ They are left out of the notes because they do less harm or come up less often.
 The first run of the shell guard test also let these forms through, which the filed notes do not list:
 a `case` arm, `time -p`, `git` and `push` split by a backslash at the line's end, `out="$(git push)"`,
 and a redirect into a quoted source file name.
+The fix of `shell-guard-command-prefix` already covered `time -p`, and `guards-old-faults` fixed the others.
+These rarer spellings still pass, each left because reading it would take more pattern than its harm is worth:
+
+- a case arm whose patterns hold a quote, a parenthesis or an escaped character, or that a comment stands before;
+- a substitution in a double-quoted string that is spelled with backticks, follows a `<` in that string,
+  or stands in a `bash -c` script;
+  the first two would refuse a commit message that only names a command;
+- a command after a parenthesis closed inside a substitution in a double-quoted string;
+- `go test`, `go build` or `go vet` whose module-wide argument stands on a continued line;
+- a command continued on a new line between the words of a `bash -c` before its script,
+  between `git -C` and its directory, after an option of a listed raw test run, or between a `>` and its target;
+- a redirect into a quoted name that holds a space, or into a double-quoted name in a double-quoted `bash -c` script.
 
 ## Suspicions not shown
 

@@ -34,8 +34,7 @@ func gitSubcommandIn(scope shellScope, subcommand string) string {
 // Then come any argument words on the same command and the --amend flag word, the flag with an = value included.
 // A word that crosses a separator ends the match, so a flag of a later command passes.
 // It sees static text only.
-// A written script, a command substitution inside a quoted string and a git alias pass.
-// So does the flag spelled through a variable.
+// A written script, a git alias and the flag spelled through a variable pass.
 // It falsely denies --amend as the unquoted value of another flag, as in git commit -m --amend.
 var amendCommandPattern = commandRowPattern(func(scope shellScope) string {
 	return gitCommitCommandIn(scope) + `([[:space:]]+` + scope.argument() + `)*[[:space:]]+--amend` + wordEndPattern

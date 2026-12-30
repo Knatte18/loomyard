@@ -113,7 +113,7 @@ func readOnlyLymCommandPattern() string {
 
 // readOnlyLymIn returns the read-only lym row's alternatives after a command word in the scope, grouped.
 func readOnlyLymIn(scope shellScope) string {
-	lym := `lym([[:space:]]+-` + scope.word() + `)*[[:space:]]+`
+	lym := lymWithFlagsIn(scope)
 	alternatives := []string{
 		lym + notWordPattern(scope, lymReadOnlyModules()),
 		lym + quotableWord(lymConfigModule) + `([[:space:]]+` + unquotedWordOtherThan(lymConfigReadFlag) + `)*[[:space:]]*` + unquotedWordRunEnd(),

@@ -58,6 +58,8 @@
 // the code bare, and the records bare a two-repository hub has beside it.
 // A one-repository hub's code bare is its one origin.
 // The root's hub list, `hubs.json`, records every hub made, and ListSandbox returns the hubs it records.
+// A reap also removes a hub that is still being made.
+// When the hub is gone as the call that makes it is about to list it, that call fails and lists nothing.
 //
 // # Sandbox reaper
 //

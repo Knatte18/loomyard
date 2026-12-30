@@ -161,7 +161,7 @@ var inPlaceEditCommandPattern = commandRowPattern(inPlaceEditCommandIn)
 // A redirect on a heredoc operator's line counts, as in cat <<EOF > f.go;
 // one inside a heredoc body or a quoted string does not.
 // A redirect inside the script of a shell -c in command position counts, one on a heredoc operator's line included.
-// A fd duplication such as 2>&1 and a target in quotes are no match.
+// A fd duplication such as 2>&1 and a quoted target that holds a space are no match.
 var redirectWritePattern = redirectIntoPattern(sourceFilePattern)
 
 // shellEditPattern is the grep -E pattern the shell-edit deny matches against the raw PreToolUse payload JSON.
@@ -216,15 +216,20 @@ const steerAdoptTakeHoldDeny = "a lym adopt that takes the hold of another machi
 // noticeAdoptTakeHoldDeny announces the adopt takeover deny in the same wording as its steer.
 const noticeAdoptTakeHoldDeny = steerAdoptTakeHoldDeny + "."
 
+// lymWithFlagsIn returns a grep -E pattern matching lym, any flag words and the gap before the module word in the scope.
+func lymWithFlagsIn(scope shellScope) string {
+	return `lym([[:space:]]+-` + scope.word() + `)*[[:space:]]+`
+}
+
 // adoptTakeHoldCommandPattern is the grep -E pattern the adopt takeover deny matches in the payload JSON.
-// It matches lym adopt in command position, optionally path-prefixed.
+// It matches lym, any flag words and adopt in command position, optionally path-prefixed.
 // Any argument words on the same command may follow, then the --take-hold flag word.
 // The flag with an = value is included.
 // A word that crosses a separator ends the match, so a flag of a later command passes.
 // It sees static text only.
-// A written script, a command substitution inside a quoted string and the flag spelled through a variable pass.
+// A written script and the flag spelled through a variable pass.
 var adoptTakeHoldCommandPattern = commandRowPattern(func(scope shellScope) string {
-	return `lym[[:space:]]+adopt([[:space:]]+` + scope.argument() + `)*[[:space:]]+--take-hold` + wordEndPattern
+	return lymWithFlagsIn(scope) + `adopt([[:space:]]+` + scope.argument() + `)*[[:space:]]+--take-hold` + wordEndPattern
 })
 
 // steerPeerGrantDeny refuses a Bash lym peer verb that grants a peer or changes a kept-off language row.
@@ -240,14 +245,14 @@ const steerPeerGrantDeny = "a lym peer verb that opts a machine in, admits a mac
 const noticePeerGrantDeny = steerPeerGrantDeny + "."
 
 // peerGrantCommandPattern is the grep -E pattern the peer grant deny matches in the payload JSON.
-// It matches lym peer in command position, optionally path-prefixed.
+// It matches lym, any flag words and peer in command position, optionally path-prefixed.
 // Any argument words on the same command may follow.
 // Then comes the word join, keep-off, forget or admit, or the flag --remove, which lifts a block or a kept-off row.
 // A word that crosses a separator ends the match, so a verb of a later command passes.
 // It sees static text only.
-// A written script, a command substitution inside a quoted string and a verb spelled through a variable pass.
+// A written script and a verb spelled through a variable pass.
 var peerGrantCommandPattern = commandRowPattern(func(scope shellScope) string {
-	return `lym[[:space:]]+peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(join|keep-off|forget|admit|--remove)` + wordEndPattern
+	return lymWithFlagsIn(scope) + `peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(join|keep-off|forget|admit|--remove)` + wordEndPattern
 })
 
 // steerTmuxScriptDeny refuses a raw tmux or script command and names a tmux-tier test under the gate as the way forward.
@@ -403,7 +408,7 @@ const lymEnvNamesPattern = `(` + gateslot.InheritEnv + `|` + agentname.StrandNam
 // A run hidden behind a script file passes.
 // So do a cd plus a relative pattern it does not cover, a shell variable
 // and a quote misread in finding command position.
-// So do a command substitution inside a double-quoted string and a command after a < before a quote.
+// So do a command after a < before a quote and a module-wide run whose arguments stand on a continued line.
 // So do any raw package-scoped go test and a variable read by printenv with its name quoted.
 // It falsely denies a word holding ... or the word all inside a quoted argument of the go command itself, such as a -run filter.
 var rawGoCommandPattern = commandRowPattern(goCommandIn) + `|(` + commandStartPattern + `(` +
@@ -449,7 +454,7 @@ func refuseRawPattern(prefixes []string, hub []langtable.Row) string {
 	if len(valueOptions) > 0 {
 		option = `(` + strings.Join(valueOptions, "|") + `)[[:space:]]+` + rawRunWordCharacters + `[[:space:]]+|` + option
 	}
-	gap := `[[:space:]]+(` + option + `)*`
+	gap := wordGapPattern + `(` + option + `)*`
 	alternatives := make([]string, len(prefixes))
 	for i, prefix := range prefixes {
 		words := strings.Fields(prefix)
@@ -637,7 +642,7 @@ func rowsAfterRawGo() []Row {
 			// A script writing to standard output through a write method, such as sys.stdout.write, is falsely denied.
 			// Any single-dash flag word ending in c, e, r, p or E, such as node -r or perl -c, counts as an inline script flag.
 			// A write-call spelling later in the command after such a word is thus falsely denied, a script-file run included.
-			// A redirect into a quoted target passes.
+			// A redirect into a quoted target that holds a space passes, and so does a double-quoted one in a double-quoted script.
 			// So does a redirect into a file whose extension sourceFilePattern does not name.
 			// So does an edit or a redirect after a heredoc with no closing line.
 			// Inside a shell -c script, one on a later line of that script passes after a heredoc closed in it.
@@ -705,7 +710,7 @@ func rowsAfterRawGo() []Row {
 		{
 			// Installed for every run, the orch included, with no config key, so no agent moves another machine hold to this one.
 			// A guardrail, not a barrier.
-			// A written script, a command substitution inside a quoted string and a variable-spelled flag pass.
+			// A written script and a variable-spelled flag pass.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "adopt-take-hold",
 			Patterns: []string{adoptTakeHoldCommandPattern},
@@ -718,7 +723,7 @@ func rowsAfterRawGo() []Row {
 			// Installed for every run, the orch included, with no config key.
 			// So no agent opts a machine in, admits one, lets a removed machine in again or changes a kept-off language row.
 			// A guardrail, not a barrier.
-			// A written script, a command substitution inside a quoted string and a variable-spelled word pass.
+			// A written script and a variable-spelled word pass.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "peer-grant",
 			Patterns: []string{peerGrantCommandPattern},

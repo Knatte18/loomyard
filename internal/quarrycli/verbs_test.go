@@ -771,6 +771,22 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			wantExit:  1,
 		},
 		{
+			name:      "SpanFromManagedFileRefused",
+			files:     map[string]string{"_lym/notes.md": "kept\n"},
+			args:      []string{"move", "_lym/notes.md:1-1", "sub/c.go"},
+			wantFiles: map[string]string{"_lym/notes.md": "kept\n", "sub/c.go": oneFunc},
+			wantExit:  1,
+		},
+		{
+			name:       "SpanToNewFileBelowLinkToManagedDirectoryRefused",
+			files:      map[string]string{"_lym/notes.md": "kept\n"},
+			link:       [2]string{"sub/records", "../_lym"},
+			args:       []string{"move", "sub/a.go:3-4", "sub/records/new/x.go"},
+			wantFiles:  map[string]string{"sub/a.go": twoFuncs},
+			wantExit:   1,
+			wantAbsent: "_lym/new",
+		},
+		{
 			name:      "ReencodeKeepsMixedLineEndings",
 			source:    "// caf\xe9\r\n// na\xefve\n\n// end",
 			args:      []string{"reencode", "sub/a.go", "--from", "ISO-8859-1"},

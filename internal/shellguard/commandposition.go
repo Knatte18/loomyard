@@ -34,8 +34,20 @@ const lessThanUnitPattern = `<([[:space:]]|[^<"\\'([:space:]]#*)`
 // or a < that opens no heredoc and no process substitution.
 // A # inside a word belongs to the unit before it.
 // A heredoc operator and the JSON string's closing quote match no unit, so a run of units stops before them.
-const shellUnitPattern = `(` + wordBreakUnitPattern + `|(` + wordCharacterPattern + `|'[^']*'|` + doubleQuotedOpenPattern + `\\"|` + escapedCharacterPattern + `)#*|` +
-	lessThanUnitPattern + `|` + commentPattern + `\\n)`
+const shellUnitPattern = `(` + wordBreakUnitPattern + `|` + unbrokenUnitPattern + `)`
+
+// unbrokenUnitPattern matches what shellUnitPattern matches bar a character that ends a word, as an alternation body.
+const unbrokenUnitPattern = `(` + wordCharacterPattern + `|'[^']*'|` + doubleQuotedOpenPattern + `\\"|` + escapedCharacterPattern + `)#*|` +
+	lessThanUnitPattern + `|` + commentPattern + `\\n`
+
+// substitutionUnitPattern matches what shellUnitPattern matches bar a closing parenthesis.
+// A run of it so ends with the command substitution it stands in.
+const substitutionUnitPattern = "([[:space:];&|(>`]" + `|\\[^"\\]|` + unbrokenUnitPattern + `)`
+
+// quotedSubstitutionOpenPattern matches a double-quoted string from its opening through the $( of a substitution in it.
+// It matches no string that holds a < before the substitution,
+// so the body of a heredoc inside the string is never read as commands.
+const quotedSubstitutionOpenPattern = `\\"([^"\\<]|\\([^"\\]|\\([^"\\]|\\.)))*[$]\(`
 
 // shellLineUnitPattern matches what shellUnitPattern matches except an unescaped newline.
 // A run of it thus stays on one line.
@@ -46,18 +58,26 @@ const shellLineUnitPattern = `([^"\\'<]|\\[^"\\n]|'[^']*'|` + doubleQuotedOpenPa
 // a ; & | ( <( >( or backtick, which also covers $( and ( subshells.
 const lineSeparatorPattern = `[;&|` + "`" + `]|[<>]?\(`
 
+// caseArmPattern matches the opening of a case arm: the in or the ;; before it, then its patterns and their parenthesis.
+// An arm with a quote, a parenthesis or an escaped character in its patterns is no match.
+// An arm with a comment before it is none either.
+const caseArmPattern = `([[:space:]]in([[:space:]]|\\[nt])|;;&?|;&)([[:space:]]|\\[nt])*\(?[^()"\\;&<>#'` + "`" + `]+\)`
+
 // reachPattern returns a pattern matching a run of units up to a command position, or nothing.
-// The position is right after a separator, or after a newline, which a comment may precede.
+// The position is right after a separator or a case arm's opening, or after a newline, which a comment may precede.
 // A separator after a heredoc operator counts only on that operator's line, which lineUnit reads.
 func reachPattern(unit, lineUnit, comment string) string {
-	return `(` + unit + `*(` + lineSeparatorPattern + `|(` + comment + `)?\\n|<<-?` + lineUnit + `*(` + lineSeparatorPattern + `)))?`
+	return `(` + unit + `*(` + lineSeparatorPattern + `|` + caseArmPattern + `|(` + comment + `)?\\n|<<-?` + lineUnit + `*(` + lineSeparatorPattern + `)))?`
 }
 
 // commandStartPattern matches the payload from the start of the command through any closed heredocs, bodies included.
 // What follows it reads on from the command's start or from the line after a heredoc's closing line.
 var commandStartPattern = commandFieldPattern + `(` + shellUnitPattern + `*` + closedHeredocPattern() + `)*`
 
-// wordGapPattern matches what parts the words before a command word: spaces, JSON-escaped tabs and continued lines.
+// whitespaceRunPattern matches a run of whitespace that no JSON escape stands in.
+const whitespaceRunPattern = `[[:space:]]+`
+
+// wordGapPattern matches what parts two words of a command: spaces, JSON-escaped tabs and continued lines.
 const wordGapPattern = `([[:space:]]|\\t|\\\\\\n)+`
 
 // simpleSubstitutionPattern matches a command substitution that holds no quote, backslash or parenthesis.
@@ -210,8 +230,15 @@ var (
 	scriptPrefixPattern   = commandWordPrefix(scriptValuePattern)
 )
 
+// quotedSubstitutionReachPattern matches a run of units up to a command position in a substitution in a quoted string.
+// The string is double-quoted, and the position is the substitution's start or right after a separator in it.
+const quotedSubstitutionReachPattern = shellUnitPattern + `*` + quotedSubstitutionOpenPattern +
+	`(` + substitutionUnitPattern + `*(` + lineSeparatorPattern + `|\\n))?`
+
 // topLevelPositionPattern matches the payload up to a command word at the top level, a path prefix included.
-var topLevelPositionPattern = commandStartPattern + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) + topLevelPrefixPattern
+// A command word of a substitution in a double-quoted string counts.
+var topLevelPositionPattern = commandStartPattern + `(` + reachPattern(shellUnitPattern, shellLineUnitPattern, commentPattern) +
+	`|` + quotedSubstitutionReachPattern + `)` + topLevelPrefixPattern
 
 // The reaches from a shell -c script's opening quote, itself included, up to a command word in the script.
 var (
@@ -227,15 +254,20 @@ func SharedPatterns() []string {
 
 // commandPositionPattern is the grep -E prefix that puts the pattern after it in command position, path prefix optional.
 // It matches the raw PreToolUse payload JSON.
-// Command position is the start of the command, right after a separator or on the line after a closed heredoc.
-// The same places inside the script of a shell -c in command position count too, one level deep.
+// Command position is the start of the command, or right after a separator or a case arm's opening.
+// The start of the line after a closed heredoc is one too.
+// The start of a $( substitution in a double-quoted string, and right after a separator in it, count at the top level.
+// The places outside such a string count inside the script of a shell -c in command position too, one level deep.
 // The words commandWordPrefix names may precede the command word.
 // It sees static text only.
 // It misreads an escaped quote inside a $'...' string.
 // It also misreads a quote inside a command substitution that itself stands in a double-quoted string.
 // It sees nothing after the operator's line of a heredoc that closedHeredocPattern does not match.
 // Inside a script it sees nothing after the line of any heredoc operator.
-// A command substitution inside a double-quoted string is never in command position, so out="$(python3 x.py)" passes.
+// A substitution inside a double-quoted string passes when it is spelled with backticks or a < stands before it there.
+// It passes in a shell -c script too, and so does a command after a parenthesis closed inside the substitution.
+// A command in a case arm passes when the arm's patterns hold a quote, a parenthesis or an escaped character.
+// It passes too when a comment stands before the arm.
 // A command after a < before a quote or a backslash, as in <"f" or <<<"f", passes.
 // So does one behind a wrapper the prefix does not list, or behind a timeout whose duration is a variable.
 // So does one behind an assignment of an unquoted substitution holding a quote or a parenthesis.
@@ -253,9 +285,13 @@ var commandPositionPattern = topLevelPositionPattern + `(` + shellDashCPattern +
 // commandRowPattern returns the grep -E pattern of a command word in command position in any scope.
 // What build returns for a scope follows the command position there.
 // build returns a pattern that is grouped on its own when it holds a top-level alternation.
+// Each whitespaceRunPattern in that pattern also matches a continued line between two words.
 func commandRowPattern(build func(scope shellScope) string) string {
+	row := func(scope shellScope) string {
+		return strings.ReplaceAll(build(scope), whitespaceRunPattern, wordGapPattern)
+	}
 	return topLevelPositionPattern + `(` + strings.Join([]string{
-		build(topLevelScope),
-		shellDashCPattern + `(` + singleQuotedScriptReachPattern + build(singleQuotedScriptScope) + `|` + doubleQuotedScriptReachPattern + build(doubleQuotedScriptScope) + `)`,
+		row(topLevelScope),
+		shellDashCPattern + `(` + singleQuotedScriptReachPattern + row(singleQuotedScriptScope) + `|` + doubleQuotedScriptReachPattern + row(doubleQuotedScriptScope) + `)`,
 	}, "|") + `)`
 }

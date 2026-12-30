@@ -15,6 +15,12 @@
 // A command-shaped row reads the command from the start of the "command" value as the shell would, one unit at a time:
 // unquoted text, an escaped character, a single-quoted string, a double-quoted string, a comment and a closed heredoc.
 // It matches its command word only in command position reached that way.
+// The start of a case arm's commands and of a $( substitution in a double-quoted string are such positions.
+// The words of the refused command may stand on lines a backslash continues.
+// Not every gap crosses such a line.
+// The gap between two words of a shell -c before its script crosses none.
+// Nor does the one between git -C and its directory.
+// The same holds after an option in the refuse-raw row, and between a > and its target.
 // An assignment, a shell keyword that opens a command, such as do and then, and !, { or a common wrapper may come first.
 // The wrappers are env, exec, nohup, sudo, time, timeout and xargs, with flags and their values.
 // The script of a sh, bash, dash, ksh or zsh -c in command position is read the same way, one level deep.
@@ -32,8 +38,10 @@
 // It ties the closing line to the operator's word for a closed set of common words, such as EOF.
 // For another word a line holding a bare word alone closes the body,
 // so a later body line that opens with a refused spelling is falsely denied.
-// A command substitution inside a double-quoted string is not read as command position, so a command behind it passes.
-// The same holds for a < before a quote or a backslash, as in <"f" or <<<"f".
+// A substitution inside a double-quoted string is not read when backticks spell it or a < stands before it there,
+// so the text of a heredoc given as a commit message trips no row.
+// Nor is one read in a double-quoted string of a shell -c script.
+// A command after a < before a quote or a backslash, as in <"f" or <<<"f", passes too.
 // The shell-edit row also refuses a python, perl, ruby, node or php run given its script in the command:
 // through an inline script flag such as -c or -e, or a heredoc or here-string on its command.
 // At the top level only, it also refuses a heredoc whose operator line pipes into such a run.

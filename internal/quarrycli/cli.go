@@ -94,6 +94,6 @@ Examples:
 	locationFn := func() *lymcwd.Location { return location }
 
 	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn),
-		newMoveCmd(rootFn, scratchLinkFn), newReencodeCmd(rootFn, scratchLinkFn, locationFn), newProbeCmd())
+		newMoveCmd(rootFn, scratchLinkFn, locationFn), newReencodeCmd(rootFn, scratchLinkFn, locationFn), newProbeCmd())
 	return cmd
 }

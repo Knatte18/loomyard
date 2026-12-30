@@ -6,8 +6,9 @@ commit: fb6988314
 by: weak-two-at-once, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; the fifteen filed faults are fixed, and these unfiled ones stand:
-  a new sandbox hub is listed only after it is built, so a concurrent clear can delete it;
+  open; the fifteen filed faults are fixed,
+  and a sandbox hub that a clear has removed by the time it is listed is no longer reported as made (`guards-old-faults`).
+  These unfiled faults stand:
   a run's seed and its decision record are checked and then written without a lock;
   a fixer's record is saved only after the fixer starts;
   and stencils and the verify record are rewritten in place while others may read them.
@@ -68,6 +69,12 @@ The arbiter's test withdraws the decision through the package's fixture, not in 
   and `Reap` removes everything under the root that is not listed.
   With a reap inside that build, `NewSandbox` returned a hub with no error, and the hub's directory was gone.
   It is the least harmful of the sixteen: the hub is a throwaway, and making another one repairs it.
+  Fixed by `guards-old-faults`: `NewSandbox` now fails when the hub is gone as it is about to list it,
+  and says to make it again.
+  A clear that runs after that check, or is partway through then, can still remove a hub that is returned;
+  that is left, because another hub repairs it.
+  A clear still removes a hub that is being made, since it empties the whole root,
+  and a lock held over the build would make the clear at a halted run wait for it.
 
 ## Not shown
 
