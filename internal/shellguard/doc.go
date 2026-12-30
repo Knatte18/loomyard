@@ -87,6 +87,8 @@
 // the agent says so to the operator or its parent, who can turn the switch off for the hub.
 // The switch lifts the python row alone;
 // where the foreign-script row refuses Python, the steer has the session name the need in its report.
+// The computed-path rm row's steer and notice name a literal path relative to the working directory as the way forward.
+// An operator's permission settings can deny rm -rf on every absolute path, which no row here decides.
 // The headless claude row's steer and notice name a subagent through the Agent tool as the way to hand work off.
 // A subagent's work shows in the session's own pane, and a headless session's shows in none.
 //

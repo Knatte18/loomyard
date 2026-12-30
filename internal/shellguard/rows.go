@@ -136,8 +136,8 @@ var pythonCommandPattern = commandPositionPattern + `python(3(\.[0-9]+)?)?([^A-Z
 
 // steerComputedRmDeny refuses a Bash rm on a computed path;
 // it must contain no single/double quote or backslash (checked at init).
-// It names the literal-path way forward and no scratch place.
-const steerComputedRmDeny = "rm on a computed path, one built from a variable or a command substitution, is refused here because it raises a permission prompt that stalls the run; remove a file by its literal path"
+// It names the literal relative path as the way forward and no scratch place.
+const steerComputedRmDeny = "rm on a computed path, one built from a variable or a command substitution, is refused here because it raises a permission prompt that stalls the run; remove a file or folder by its literal path, relative to the working directory, since the permission settings of the operator can deny rm -rf on every absolute path"
 
 // noticeComputedRmDeny announces the computed-path rm deny in the same wording as its steer.
 const noticeComputedRmDeny = steerComputedRmDeny + "."

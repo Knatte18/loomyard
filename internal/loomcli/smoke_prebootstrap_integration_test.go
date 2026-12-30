@@ -372,6 +372,12 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 	t.Run("a stored record, then an existing status file, pass the check and refuse at reed Up", func(t *testing.T) {
 		upsertBoardEntry(t, loc, slug, loomshed.BoardRecord("The approved goal."))
 
+		// Permission settings can deny a removal by absolute path, so the way forward has to name a relative one.
+		out, _ := executeLoom(t, worktree, "set-aside")
+		note, _ := envelope.Decode(t, lastLine(out)).Raw["note"].(string)
+		if want := "way forward: remove your own file by its literal path relative to the working directory"; !strings.Contains(note, want) {
+			t.Errorf("lym loom set-aside with no recorded start has the note %q; want it to hold %q", note, want)
+		}
 		requireSetAsideMovesOnlyLaterFiles(t, worktree, requireStartRefusedAtReedUp)
 	})
 

@@ -33,7 +33,7 @@ const setAsideDirName = "set-aside"
 
 // noStartRecordNote is what the listing says of a worktree with no record of its run's start.
 const noStartRecordNote = "no record of the files that were there when a run started, so nothing can be told apart and none is offered; " +
-	"way forward: remove your own file by its literal path, or ask your parent"
+	"way forward: remove your own file by its literal path relative to the working directory, or ask your parent"
 
 // untrackedAtStart is the record of a worktree's untracked paths when its run started.
 type untrackedAtStart struct {
@@ -172,7 +172,7 @@ func readUntrackedFacts(l *lymcwd.Location) (facts loomcore.UntrackedFacts, reco
 	recordPath := loomengine.LoomUntrackedAtStart(l)
 	record, recorded, err := state.ReadJSON[untrackedAtStart](recordPath, recordPath+".lock")
 	if err != nil {
-		return loomcore.UntrackedFacts{}, false, fmt.Errorf("read which files were there when the run started: %w; way forward: remove what you made yourself by its literal path, or ask your parent", err)
+		return loomcore.UntrackedFacts{}, false, fmt.Errorf("read which files were there when the run started: %w; way forward: remove what you made yourself by its literal path relative to the working directory, or ask your parent", err)
 	}
 	files, collapsed, ignored, err := listUntracked(gitrepo.New(l.WorktreePath()))
 	if err != nil {

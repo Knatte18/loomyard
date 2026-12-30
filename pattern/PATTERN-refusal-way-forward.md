@@ -23,6 +23,8 @@ and the text names that verb.
 - Some denies are pattern-shaped and stay outside the closed list and its token scan:
   the `raw-go` row, the computed-path `rm` deny, the `systemctl` sleep verbs behind flag words
   and the `tmux` and `script` deny.
+- An operator's permission rule such as `Bash(rm -rf /*)` denies `rm -rf` on every absolute path,
+  so a text that offers the removal of a folder names a literal path relative to the working directory.
 - No refusal, stencil or spec names a raw module-wide `go` run as a way forward; the way forward is `lym gate test`.
   A spec may still describe the plan verify commands Go runs.
 - The raw `go` deny also refuses a command naming the slot, strand, prebuilt-binary or own-call variable,

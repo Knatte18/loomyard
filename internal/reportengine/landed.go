@@ -259,7 +259,7 @@ func ExtractLanded(tree TreeReader, run LandedRun, dir, cwd string) (ExtractResu
 	sibling := dir + extractSiblingSuffix
 	if err := os.Mkdir(sibling, 0o755); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return ExtractResult{}, fmt.Errorf("reportengine: the extract directory %s exists: remove it by its path, then run the extract again", sibling)
+			return ExtractResult{}, fmt.Errorf("reportengine: the extract directory %s exists: remove it by its path relative to the working directory, then run the extract again", sibling)
 		}
 		return ExtractResult{}, fmt.Errorf("reportengine: create %s: %w", sibling, err)
 	}
