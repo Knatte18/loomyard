@@ -7,7 +7,9 @@ by: weak-guards-passed, darn writer on claude-opus-5-6 with claude-sonnet-5-6 re
 status: open
 outcome: >-
   open; the fifteen filed weaknesses are fixed.
-  Of the six shown but not filed, the run agent's call of the tmux tier is fixed, and the other five stand, as the report lists them.
+  Of the six shown but not filed, the run agent's call of the tmux tier is fixed,
+  and `fabric-old-faults` fixed the `-weft` case of `lym fabric git-push`;
+  the other four stand, as the report lists them.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.
@@ -60,6 +62,7 @@ They are left out of the notes because they do less harm or come up less often.
 - `lym fabric git-push` skips the search for secret file names in any checkout whose directory ends in `-weft`,
   one outside a hub included.
   `isRecordsCheckout` in `internal/fabricengine/secretfiles.go` judges by the name alone.
+  Fixed by `fabric-old-faults`: outside a hub the names are searched whatever the directory is called.
 - `lym quarry move` takes lines out of files under `_lym`, such as the decision record,
   which `lym quarry reencode` refuses to touch.
   `internal/quarrycli/move.go` never calls `checkUnmanaged`.

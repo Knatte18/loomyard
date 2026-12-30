@@ -70,15 +70,15 @@ what is left of those was found and not filed.
 - [bug-hunt-gate](bug-hunt-gate.md) — the gate, gate slot, cold fixer, farm and drift packages.
   Outcome: open; about twenty unfiled faults stand, such as records removed or rewritten outside their lock and a farm update that a kill can leave with no binary.
 - [bug-hunt-fabric](bug-hunt-fabric.md) — the fabric, board, push and hub reconcile packages.
-  Outcome: open; a raddle store write that fails after the board is saved still returns an error, and unfiled faults stand, such as landings deleted by run slug alone.
+  Outcome: open; a raddle store write that fails after the board is saved still returns an error; the unfiled faults are settled, each fixed, gone or left for a reason the report gives.
 - [bug-hunt-runs](bug-hunt-runs.md) — the run engine's packages.
   Outcome: open; unfiled faults stand, such as review and seed records written in place and one misnamed file that fails the landing queue.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — the session, mail, orch, autonomy, dobby and beam packages.
   Outcome: open; unfiled faults stand, such as mail journalled as delivered before it is written and two merge calls that can pick one task slug.
 - [guards](bug-hunt-2026-12/guards.md) — rules and guards an agent passes by accident in ordinary work, and private content that can leave the machine.
-  Outcome: open; the six weaknesses shown but not filed stand.
+  Outcome: open; five of the six weaknesses shown but not filed stand.
 - [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together.
-  Outcome: open; the three weaknesses shown but not filed stand.
+  Outcome: open; two of the three weaknesses shown but not filed stand.
 - [waits](bug-hunt-2026-12/waits.md) — where lym can wait or try again for ever.
   Outcome: open; unfiled places stand, such as a farm listener that stops serving after one failed accept and child processes run with no deadline.
 - [hidden-failures](bug-hunt-2026-12/hidden-failures.md) — places where something went wrong or never ran and lym reports success, nothing or a wrong cause.

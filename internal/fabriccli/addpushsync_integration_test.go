@@ -408,6 +408,16 @@ func TestCommand_PushAndSyncFlow(t *testing.T) {
 		if got := gitkit.Git(t, h.BoardDir(), "status", "--porcelain", "--", pending); got == "" {
 			t.Errorf("%s is committed; want it left pending", pending)
 		}
+
+		// With origin put back one commit, the board stands as a failed push of the record leaves it.
+		boardRef := "refs/heads/" + gitkit.CurrentBranch(t, h.BoardDir())
+		gitkit.MustRun(t, h.BoardDir(), "git", "push", "--force", "origin", "HEAD~1:"+boardRef)
+		if code, output := runFabric(t, prime, "shortname", hubforge.TestShortname); code != 0 {
+			t.Fatalf("Execute(shortname %s) again = %d; want 0\noutput: %s", hubforge.TestShortname, code, output)
+		}
+		if got, want := gitkit.RevParse(t, h.RecordsBare, boardRef), gitkit.RevParse(t, h.BoardDir(), "HEAD"); got != want {
+			t.Errorf("origin's board = %s after the shortname is recorded again; want the unpushed record %s", got, want)
+		}
 	})
 
 	t.Run("MergeStageStagesNoPathWithoutAConflict", func(t *testing.T) {

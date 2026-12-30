@@ -142,7 +142,7 @@ func TestRun(t *testing.T) {
 		})
 	}
 
-	t.Run("ignores GIT_DIR and GIT_WORK_TREE", func(t *testing.T) {
+	t.Run("follows its directory whatever repository the environment names", func(t *testing.T) {
 		first, second := t.TempDir(), t.TempDir()
 		for _, dir := range []string{first, second} {
 			if _, err := gitexec.Run([]string{"init", "-q"}, dir); err != nil {
@@ -166,6 +166,18 @@ func TestRun(t *testing.T) {
 		}
 		if gotDir != wantDir {
 			t.Errorf("git dir = %q; want %q, the directory the command ran in", gotDir, wantDir)
+		}
+
+		// A commit hook hands these to every process it starts.
+		t.Setenv("GIT_INDEX_FILE", filepath.Join(second, ".git", "index"))
+		t.Setenv("GIT_OBJECT_DIRECTORY", filepath.Join(second, ".git", "objects"))
+		t.Setenv("GIT_COMMON_DIR", filepath.Join(second, ".git"))
+		got, err = gitexec.Run([]string{"rev-parse", "--git-path", "index", "--git-path", "objects", "--git-common-dir"}, first)
+		if err != nil {
+			t.Fatalf("Run(rev-parse --git-path) error = %v", err)
+		}
+		if paths, want := strings.Fields(got), []string{".git/index", ".git/objects", ".git"}; !reflect.DeepEqual(paths, want) {
+			t.Errorf("index, objects and common dir = %q; want %q, those of the directory the command ran in", paths, want)
 		}
 	})
 

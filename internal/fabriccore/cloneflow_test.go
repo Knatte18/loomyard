@@ -142,6 +142,9 @@ func TestCloneFlow(t *testing.T) {
 		}), "is whole; way forward: work in it, or move it"},
 		{"HalfBuiltHubStands", after(two, twoHub, func(f *fabriccore.CloneFacts) { f.HubStands = true }),
 			"way forward: replace it with `lym fabric clone records-url code-url --into /into --reset`"},
+		{"UnrecognizedHubStands", after(two, twoHub, func(f *fabriccore.CloneFacts) {
+			f.HubStands, f.MoveAside, f.HubWork = true, "move it", fabriccore.HubWork{Unrecognized: true}
+		}), "holds neither a board nor a records checkout; way forward: move it"},
 		{"HubWithWorkStands", after(two, twoHub, func(f *fabriccore.CloneFacts) {
 			f.HubStands, f.MoveAside, f.HubWork = true, "move it", fabriccore.HubWork{InUse: []string{"a pair"}}
 		}), "holds work origin lacks: a pair; way forward: land or remove that work, or move it"},

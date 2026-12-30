@@ -6,9 +6,9 @@ commit: fb6988314
 by: weak-interrupted-midway, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; the fifteen filed weaknesses are fixed, and the three shown but not filed stand:
+  open; the fifteen filed weaknesses are fixed.
+  Of the three shown but not filed, `fabric-old-faults` fixed the advice after a stopped clone, and two stand:
   a kill between recording a new account and the relaunch leaves the orch on the old one;
-  after a clone stopped early, the refusal advises `--reset`, which the clone then refuses;
   and a stopped trim on the farm can leave a crate's checksum file without its sources.
 ```
 
@@ -67,6 +67,7 @@ with the cause, the test, its failing output and an advised fix.
 - A clone that ends right after it made the hub's directory tells the reader to replace it with `lym fabric clone --reset`.
   That command refuses, since the directory is "not a fabric hub"; removing the empty directory by hand is the way out.
   See `ExistingHubRefusal` in `internal/fabriccore/clonerules.go` and `checkResetTarget` in `internal/fabricengine/clone.go`.
+  Fixed by `fabric-old-faults`: the refusal now says to move such a directory aside.
 - A farm server that ends while it trims its cache can leave a crate with its checksum file and no sources.
   `missingDependencies` in `lymnet/farmserve/language.go` then reads the crate as held, and later runs build against it.
   `removeItem` in `lymnet/farmserve/trim.go` removes such a directory in place, with no rename or marker first.

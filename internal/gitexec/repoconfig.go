@@ -31,7 +31,7 @@ const configFileOrigin = "file:"
 // configEnvPrefixes open the environment entries that change which config files git reads or what the overrides hold.
 var configEnvPrefixes = []string{
 	"GIT_CONFIG", "HOME=", "XDG_CONFIG_HOME=", "GIT_SSH",
-	"GIT_COMMON_DIR=", "GIT_CEILING_DIRECTORIES=", "GIT_DISCOVERY_ACROSS_FILESYSTEM=", "GIT_OBJECT_DIRECTORY=",
+	"GIT_CEILING_DIRECTORIES=", "GIT_DISCOVERY_ACROSS_FILESYSTEM=",
 }
 
 // Environment variables that place the config files git reads outside a repository.
@@ -47,7 +47,7 @@ const (
 // The in-process read does not follow them.
 var unfollowedConfigEnv = []string{
 	"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
-	"GIT_COMMON_DIR", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_OBJECT_DIRECTORY",
+	"GIT_DISCOVERY_ACROSS_FILESYSTEM",
 }
 
 // ceilingEnv lists the directories git's walk for a repository enters none of.

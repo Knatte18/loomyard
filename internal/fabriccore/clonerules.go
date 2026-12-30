@@ -67,6 +67,8 @@ type HubWork struct {
 	InUse []string
 	// Stores names the work the hub's stores hold, which a clone that discards work removes.
 	Stores []string
+	// Unrecognized is whether the directory holds neither a board nor a records checkout, so --reset refuses to remove it.
+	Unrecognized bool
 }
 
 // All returns every item of the work, the hub's uses first.
@@ -91,13 +93,20 @@ func HubWorkWayForward(cwd, moveAside string, opts fabriclayout.CloneOptions, wo
 // ExistingHubRefusal refuses a clone into hubPath, which already exists and whose work was read.
 // A completed hub is whole: its way forward is working in it, or moving it aside.
 // Any other hub is what a stopped clone left.
-// Its way forward is the same clone with --reset, unless it holds work origin lacks;
+// One stopped before a board or records checkout stood is unrecognized, and its way forward is moving it aside.
+// Any later one's way forward is the same clone with --reset, unless it holds work origin lacks;
 // then the refusal names that work and the ways to keep it.
 func ExistingHubRefusal(cwd, hubPath, moveAside string, opts fabriclayout.CloneOptions, completed bool, work HubWork) *Refusal {
 	if completed {
 		return &Refusal{
 			Reason:     fmt.Sprintf("hub already exists at %s and is whole", hubPath),
 			WayForward: "way forward: work in it, or " + moveAside,
+		}
+	}
+	if work.Unrecognized {
+		return &Refusal{
+			Reason:     fmt.Sprintf("hub already exists at %s and holds neither a board nor a records checkout", hubPath),
+			WayForward: "way forward: " + moveAside,
 		}
 	}
 	if lost := work.All(); len(lost) > 0 {

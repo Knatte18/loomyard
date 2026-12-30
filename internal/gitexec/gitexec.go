@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -277,7 +278,8 @@ func runCore(ctx context.Context, args []string, cwd, stdin string, extraEnv []s
 // A local subcommand runs to its end whatever ctx does, since a kill could leave its write half done.
 // A remote subcommand's bounds start only once it runs.
 // Every host wait of one call counts against the one limit.
-// Every child gets the process environment less GIT_DIR, GIT_WORK_TREE and GIT_OPTIONAL_LOCKS, with GIT_OPTIONAL_LOCKS=0 set, and extraEnv after all of it.
+// Every child gets the process environment less GIT_OPTIONAL_LOCKS and the variables that point git away from cwd.
+// It then gets GIT_OPTIONAL_LOCKS=0 set, and extraEnv after all of it.
 // Every child for args but a `git config` call also starts with lym's hooks directory.
 // It starts with the repository's program-running config overridden too.
 // The spawns on the way start without either.
@@ -480,15 +482,24 @@ func createPacketTraceFile() (string, error) {
 // so its index lock would otherwise fail a concurrent `git add` with "index.lock: File exists".
 const noOptionalLocksEnv = "GIT_OPTIONAL_LOCKS=0"
 
-// childEnv returns the process environment minus GIT_DIR, GIT_WORK_TREE and GIT_OPTIONAL_LOCKS.
+// repositoryEnv are the variables that point git away from what its directory names:
+// at another repository, worktree, index, object store or ref namespace.
+// Git sets some of them for the hooks it runs.
+var repositoryEnv = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+}
+
+// childEnv returns the process environment minus repositoryEnv and GIT_OPTIONAL_LOCKS.
 // It then appends noOptionalLocksEnv and extra.
-// Dropping GIT_DIR and GIT_WORK_TREE makes a git child follow the directory it runs in;
+// Dropping repositoryEnv makes a git child follow the directory it runs in;
 // one command then never reads one repository and writes another.
 func childEnv(extra []string) []string {
 	environ := os.Environ()
 	env := make([]string, 0, len(environ)+1+len(extra))
 	for _, entry := range environ {
-		if strings.HasPrefix(entry, "GIT_DIR=") || strings.HasPrefix(entry, "GIT_WORK_TREE=") || strings.HasPrefix(entry, "GIT_OPTIONAL_LOCKS=") {
+		name, _, _ := strings.Cut(entry, "=")
+		if name == "GIT_OPTIONAL_LOCKS" || slices.Contains(repositoryEnv, name) {
 			continue
 		}
 		env = append(env, entry)

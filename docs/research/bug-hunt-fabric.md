@@ -7,12 +7,7 @@ by: bug-hunt-fabric, darn writer on claude-opus-5-5 with claude-sonnet-5-5 reade
 status: open
 outcome: >-
   open; the filed faults are fixed, except that a raddle store write failing after the board is saved still returns an error.
-  Of the unfiled ones these stand, among others:
-  `internal/runpusher` deletes a landing by run slug alone and rewrites tips from a snapshot taken before the lock;
-  `internal/fabricengine` takes the owed flags before a step that may fail, removes a failure record without its lock,
-  waits for the records write lock with no timeout, and drops a live pair whose branch does not read;
-  `internal/boardengine` commits stale views when the board config does not load and reuses the id of a removed highest entry;
-  and `internal/gitexec` lets variables such as `GIT_INDEX_FILE` reach git.
+  `fabric-old-faults` settled the unfiled faults, each fixed, gone or left for the reason given with it.
 ```
 
 A read-only hunt for faults no test caught in the fabric and records layer.
@@ -58,49 +53,78 @@ Each is a board note labelled `bug`.
 
 These were confirmed in the code but not filed.
 Each is narrow, documented as intended, or ranked below the twelve filed.
+`fabric-old-faults` later read each against the code of 2026-12-30, and what it did stands last in each entry.
 
 - `internal/runpusher/parent.go:139`, `parent.go:229-243`: `removeLanding`, `settleLandingOwedElsewhere` and `dropLanding` delete a landing by run slug alone,
   and `refreshTips` rewrites tips from a snapshot taken before the ledger lock.
   A second landing of the same run recorded in between would be lost.
   Unfiled: no path that lands one run twice before the first settles was found.
+  Fixed: only the landing with the same run and tip is removed or given a new tip.
 - `internal/runpusher/parent.go:735-737` with `run.go:793`: a parent attempt that pushed but left a landing unsettled is recorded as a failed attempt and backs off.
   Unfiled: it self-heals on the next attempt.
+  Left: it costs a retry.
 - `internal/fabricengine/pendingflags.go:155-165`: `runHeld` takes the owed sides' pending flags before each step, and a failed step leaves them gone.
   Unfiled: the next push of either side pays them.
+  Left: it costs a retry.
 - `internal/hubreconcile/walk.go:268-334` with `primefold.go:181-221`: the hub-wide write's rollback lives only in memory,
   so a kill between the prime config removal and the board commit leaves a dirty board and a removed prime file.
   Unfiled: the prime file is tracked and recoverable, and whether the next walk is stuck on the dirty board was not confirmed.
+  The prime half is gone with the fold of the prime's config (`cuts-old-dobby-records`).
+  Left: the next board sync commits the dirty files.
 - `internal/fabricengine/failedpush.go:98-104`: `ClearPushFailure` removes the record without its lock, so it can race `RecordPushFailure`'s locked read-modify-write and the cleared record comes back.
   Unfiled: it needs a failing and a succeeding push of one branch at once.
+  Fixed: the removal takes the record's lock.
 - `internal/fabricengine/index.go:152-202`: `RebuildIndex` scans and replaces the correspondence index outside any lock, so a correspondence recorded in between is lost.
   Unfiled: the loss is a lookup miss, not data.
+  Gone: the index is removed (`ea4a4621a`).
 - `internal/fabriccli/shortname.go:28-51`: the recorded shortname is read before the board write lock, so two first recordings at once both write.
   A re-run after a failed push reports ok without pushing.
   Unfiled: both need a hub's first shortname write to race or fail.
+  Fixed: the recorded name is read under the lock, and a re-run pushes what origin lacks.
 - `internal/fabriccore/cleanup.go:247`, `removal.go:207-235`: a records store with no origin gets no archive tag before its branch is deleted.
   Unfiled: documented as intended, though a local tag would keep the tip.
+  Left: documented as intended.
 - `internal/boardengine/ownerset.go:222-229`: an owner or hold write whose board config does not load commits `board.json` with stale rendered views.
   Unfiled: documented, and the next write renders.
+  Left for the same reason.
 - `internal/gitexec/gitexec.go:438-449`: `childEnv` drops only `GIT_DIR`, `GIT_WORK_TREE` and `GIT_OPTIONAL_LOCKS`,
   so `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and their kin reach every git child, against the doc's "never reads one repository and writes another".
   Unfiled: it bites only a lym run inside a commit hook, and lym's own hooks are pre-push.
+  Fixed: every variable that names a repository, its worktree, index, object stores or ref namespace is dropped.
 - `internal/fabricengine/merge.go:30-33,166-179`: the merge verbs take the weft write lock with a blocking acquire that has no timeout.
+  Left: the wait is documented, and the lock ends with the process that holds it.
 - `internal/fabricengine/coalesce.go:42-51`: `coalescePush` loops while a step progresses, with no cap, as its doc says.
+  Left: documented, and each round makes progress.
 - `internal/runpusher/run.go:386-459`: owed retries never give up, as the package doc says.
+  Left: documented.
 - Non-atomic writes of small files that a concurrent reader can see half-written:
   `.lym-shortname` (`internal/fabricengine/shortnamebinding.go:45`), `.lym-warp` (`codebinding.go:59`), the hub's `.code-workspace` (`hubworkspace_write.go:42`),
   the board's rendered views and `.gitignore` (`internal/boardengine/render.go:49`, `sync.go:190`) and the board server's launcher page (`internal/boardserve/state.go:118`).
   Unfiled: each is rewritten on the next write, and `board.json` itself is atomic.
+  Fixed for `.lym-shortname`, `.lym-warp` and the board's `.gitignore`.
+  Gone for the launcher page, with the board server (`fe5b84287`).
+  Left for the rendered views, which are written in place so that an open preview follows them,
+  and for `.code-workspace`, which is generated whole and written again by the next regeneration.
 - `internal/boardengine/store.go:432-443`: entry ids are max+1, so removing the highest entry lets the next one reuse its id.
+  Left: the cure is a stored counter, which is larger than the harm.
 - `internal/boardserve/run.go:106-116`: `Run` does not default a zero `IdleBound` or `PollBound`; the serve verb passes them.
+  Gone with the board server (`fe5b84287`).
 - `internal/fabricengine/remoteteardown.go:460,486` and `pendingteardown.go:60`: a failed write or removal of the pending-teardown record is logged and dropped.
+  Left: the failure is told in the log, and a teardown run again does the work.
 - `internal/fabricengine/recordslayout.go:73`: the origin namespace answer is cached per path for the process lifetime.
+  Left: documented.
 - `internal/fabricengine/snapshotuncommitted.go:142`: any `Lstat` error reads as a deleted file, so its content is left out of the set-aside snapshot.
+  Fixed: a path that cannot be read fails the snapshot.
 - `internal/fabricengine/cleanup.go:196-205`: a failed branch read drops a live pair from the live set; the branch-delete gate still refuses its branch.
+  Left: that gate holds.
 - `internal/fabricengine/destroy.go:1765-1774`, `:1818`: the junction unwire and exclude removal drop their errors.
+  Left: the cost is a stale exclude line.
 - `internal/fabricengine/anchorchange.go:83-125`: the move record is read before the move lock is taken; a stale record is refused or rewritten and self-heals on re-run.
+  Left: it costs a retry.
 - `internal/fabricengine/cloneflow.go:155-163`: the hub name taken from the warp URL's last segment is not checked for `.` or `..`; the clone into a non-empty directory refuses.
+  Left: that refusal holds.
 - `internal/fabriccore/taskbranchdiscard.go:424` and `internal/fabricengine/replay.go:711`: latent faults no current action list reaches.
+  Left: nothing reaches them still.
 
 Two doc faults a reader raised were checked and not confirmed:
 the `--remote` flag help of `lym fabric cleanup` (`internal/fabriccli/fabric.go:405`) agrees with the verb's long help that deleting needs `--apply`,

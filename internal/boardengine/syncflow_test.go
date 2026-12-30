@@ -115,7 +115,15 @@ func TestSyncFlow(t *testing.T) {
 		}},
 		{"LockFilesAndTheRenderManifestStayUncommitted", func(t *testing.T) {
 			dirtyBoardFile(t, work, ".gitignore", "other\n")
+			// A write in place would show through the second name, and a stop in the middle of it would lose the lines.
+			before := filepath.Join(hubPath, "gitignore-before")
+			if err := os.Link(filepath.Join(work, ".gitignore"), before); err != nil {
+				t.Fatalf("link .gitignore: %v", err)
+			}
 			sync(t, false, false)
+			if got, err := os.ReadFile(before); err != nil || string(got) != "other\n" {
+				t.Errorf("the former .gitignore = %q, %v; want it replaced whole, never written in place", got, err)
+			}
 			// A second sync must not append the manifest line again.
 			dirtyBoardFile(t, work, "tasks.json", `{"tasks":["again"]}`)
 			sync(t, false, false)

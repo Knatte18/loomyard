@@ -25,14 +25,9 @@ const refStorageKey = "extensions.refstorage"
 // filesRefStorage is the ref backend go-git reads, which a repository with no refStorage setting uses.
 const filesRefStorage = "files"
 
-// gitReadEnvVars are the variables that change what a git child reads.
-// A child inherits them from this process, and a read in process follows none of them.
+// gitReadEnvVars are the inherited variables that change what a git child reads.
+// A read in process follows none of them, so a read under one of them is left to git.
 var gitReadEnvVars = []string{
-	"GIT_INDEX_FILE",
-	"GIT_COMMON_DIR",
-	"GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_NAMESPACE",
 	"GIT_REPLACE_REF_BASE",
 	"GIT_GRAFT_FILE",
 	"GIT_SHALLOW_FILE",
@@ -54,7 +49,7 @@ var errAskGit = errors.New("gitrepo: the read needs git")
 
 // readsInProcess reports whether this handle's reads may go through go-git instead of git.
 // A repository whose refs are in a backend other than files, which go-git cannot read, reads through git.
-// So does a process whose environment redirects what git reads, as GIT_INDEX_FILE does.
+// So does a process whose environment redirects what git reads, as GIT_SHALLOW_FILE does.
 // A config that does not read in process answers false as well.
 func (r *Repo) readsInProcess() bool {
 	redirected := slices.ContainsFunc(gitReadEnvVars, func(name string) bool {

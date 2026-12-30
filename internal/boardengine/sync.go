@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	flock "github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -203,7 +204,7 @@ func ensureBoardIgnores(boardPath string) error {
 		content += "\n"
 	}
 	content += renderManifestFile + "\n"
-	if err := os.WriteFile(gitignorePath, []byte(content), 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(gitignorePath, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write .gitignore: %w", err)
 	}
 	return nil

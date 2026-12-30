@@ -171,11 +171,19 @@ func orderedLandings(deps Deps) ([]pushledger.Landing, error) {
 	return ordered, nil
 }
 
-// removeLanding removes the landing of run from the parent target's ledger entry.
-func removeLanding(t Target, deps Deps, run string) error {
-	return updateEntry(t, deps, func(entry *pushledger.Entry) {
-		entry.Landings = slices.DeleteFunc(entry.Landings, func(landing pushledger.Landing) bool { return landing.Run == run })
-	})
+// sameLanding reports whether a and b are one landing: the same run under the same tip.
+func sameLanding(a, b pushledger.Landing) bool { return a.Run == b.Run && a.Tip == b.Tip }
+
+// takeLanding removes landing from entry and reports whether its run has no landing left there.
+// A landing of the run recorded since under another tip stays, and the run's steps are that landing's.
+func takeLanding(entry *pushledger.Entry, landing pushledger.Landing) bool {
+	entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return sameLanding(l, landing) })
+	return !slices.ContainsFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
+}
+
+// removeLanding removes landing from the parent target's ledger entry.
+func removeLanding(t Target, deps Deps, landing pushledger.Landing) error {
+	return updateEntry(t, deps, func(entry *pushledger.Entry) { takeLanding(entry, landing) })
 }
 
 // carriesDropped reports whether the parent's head still holds the commit of a dropped landing.
@@ -261,19 +269,22 @@ func landingAccounted(entry pushledger.Entry, run string) bool {
 }
 
 // refreshTips re-reads each landing's tip after a rebase of the parent.
+// A landing recorded while the parent is read keeps its tip.
 // It also forgets each dropped landing whose commit is gone from the parent.
 func refreshTips(t Target, deps Deps) error {
+	before, found, err := pushledger.Read(deps.HubPath, deps.Key)
+	if err != nil || !found {
+		return err
+	}
 	commits, err := deps.Parent.LandingCommits()
 	if err != nil {
 		return err
 	}
-	if _, found, err := pushledger.Read(deps.HubPath, deps.Key); err != nil || !found {
-		return err
-	}
 	forgot := false
 	err = updateEntry(t, deps, func(entry *pushledger.Entry) {
-		for i := range entry.Landings {
-			if commit := commits[entry.Landings[i].Run]; commit != "" {
+		for i, landing := range entry.Landings {
+			stoodBefore := slices.ContainsFunc(before.Landings, func(l pushledger.Landing) bool { return sameLanding(l, landing) })
+			if commit := commits[landing.Run]; commit != "" && stoodBefore {
 				entry.Landings[i].Tip = commit
 			}
 		}
@@ -319,7 +330,7 @@ func settleOnOrigin(t Target, deps Deps) (unsettled, err error) {
 			if err := p.HoldPair(landing.Run, landing.RecordsCommit); err != nil {
 				return nil, err
 			}
-			err := updateEntry(t, deps, func(entry *pushledger.Entry) { settleLandingOwedElsewhere(entry, landing.Run, owner) })
+			err := updateEntry(t, deps, func(entry *pushledger.Entry) { settleLandingOwedElsewhere(entry, landing, owner) })
 			if err != nil {
 				return nil, err
 			}
@@ -333,7 +344,7 @@ func settleOnOrigin(t Target, deps Deps) (unsettled, err error) {
 			pending = append(pending, fmt.Errorf("mark run %s done: %w", landing.Run, err))
 			continue
 		}
-		if err := removeLanding(t, deps, landing.Run); err != nil {
+		if err := removeLanding(t, deps, landing); err != nil {
 			return nil, err
 		}
 		if err := p.WakePair(landing.Run); err != nil {
@@ -346,16 +357,21 @@ func settleOnOrigin(t Target, deps Deps) (unsettled, err error) {
 	return errors.Join(pending...), nil
 }
 
-// settleLandingOwedElsewhere removes the landing of run, which origin holds, and owes its hand-over to owner.
-func settleLandingOwedElsewhere(entry *pushledger.Entry, run, owner string) {
-	entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == run })
-	oweHandOver(entry, run, owner)
+// settleLandingOwedElsewhere removes landing, which origin holds, and owes its run's hand-over to owner.
+// A run with a newer landing owes none yet.
+func settleLandingOwedElsewhere(entry *pushledger.Entry, landing pushledger.Landing, owner string) {
+	if takeLanding(entry, landing) {
+		oweHandOver(entry, landing.Run, owner)
+	}
 }
 
 // dropLanding removes landing from the entry and records its tip as dropped.
 // A run owned elsewhere, owner not empty, is left owing its hand-over.
+// A run with a newer landing gets neither record.
 func dropLanding(entry *pushledger.Entry, landing pushledger.Landing, owner string) {
-	entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
+	if !takeLanding(entry, landing) {
+		return
+	}
 	if entry.Dropped == nil {
 		entry.Dropped = map[string]string{}
 	}

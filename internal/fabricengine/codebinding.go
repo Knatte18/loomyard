@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -52,10 +53,10 @@ func HubOriginURL(hubPath string) (string, error) {
 }
 
 // WriteHubRepoURL records warpURL in <boardDir>/.lym-warp as the repository the hub works on.
-// It replaces any earlier record and commits nothing.
+// It atomically replaces any earlier record and commits nothing.
 func WriteHubRepoURL(boardDir, warpURL string) error {
 	path := filepath.Join(boardDir, fabriclayout.WarpBindingFileName)
-	if err := os.WriteFile(path, []byte(warpURL+"\n"), 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, []byte(warpURL+"\n"), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

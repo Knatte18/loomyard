@@ -51,6 +51,8 @@ func TestSettleParent_LandingCases(t *testing.T) {
 		owners map[string]string
 		// doneFails lists the runs whose done write fails.
 		doneFails []string
+		// landsAgainDuring names the parent step during which the run one lands again as tip-again, empty for none.
+		landsAgainDuring string
 		// aheadAlone is whether the parent is ahead of origin by the dropped commit alone.
 		aheadAlone bool
 		// handOverCancels makes the hand-over end the pass's context and fail with its error.
@@ -70,6 +72,43 @@ func TestSettleParent_LandingCases(t *testing.T) {
 			landings: []pushledger.Landing{seededLanding("one")},
 			history:  []string{"tip-one"}, onOrigin: []string{"tip-one"},
 			wantDone: []string{"one"},
+		},
+		{
+			name:     "ALandingRecordedAgainDuringItsDoneWriteIsKeptAndPushed",
+			landings: []pushledger.Landing{seededLanding("one")},
+			history:  []string{"tip-one", "tip-again"}, onOrigin: []string{"tip-one"},
+			landsAgainDuring: "DoneWrite",
+			wantPushed:       []string{"tip-again"},
+			wantDone:         []string{"one", "one"},
+		},
+		{
+			name:     "ALandingRecordedAgainDuringTheReadOfTheCommitsKeepsItsTip",
+			landings: []pushledger.Landing{seededLanding("one")},
+			commits:  map[string]string{"one": "tip-one"},
+			history:  []string{"tip-one", "tip-again"}, onOrigin: []string{"tip-one"},
+			landsAgainDuring: "LandingCommits",
+			wantPushed:       []string{"tip-again"},
+			wantDone:         []string{"one"},
+		},
+		{
+			name:     "ALandingRecordedAgainWhileThePairOfARunOwnedElsewhereIsHeldOwesNoHandOver",
+			landings: []pushledger.Landing{seededLanding("one")},
+			history:  []string{"tip-one", "tip-again"}, onOrigin: []string{"tip-one"},
+			owners:           map[string]string{"one": owner},
+			landsAgainDuring: "HoldPair",
+			wantErr:          errParentRefused,
+			wantHeld:         []string{"one:rec-one"},
+			wantLandings:     []string{"one"},
+			wantRefusals:     []string{`the landed run one is owned by machine "elsewhere"`},
+		},
+		{
+			name:     "ALandingRecordedAgainWhileThePairOfADroppedOneIsHeldIsPushedAndNotDropped",
+			landings: []pushledger.Landing{seededLanding("one")},
+			history:  []string{"tip-one", "tip-again"}, workElsewhere: []string{"one"},
+			landsAgainDuring: "HoldPair",
+			wantHeld:         []string{"one:rec-one"},
+			wantPushed:       []string{"tip-again"},
+			wantDone:         []string{"one"},
 		},
 		{
 			name:     "AFailedDoneWriteLeavesTheLandingStandingAndOwesAPass",
@@ -188,11 +227,29 @@ func TestSettleParent_LandingCases(t *testing.T) {
 			var pushed, done, reset, handedOver, held, refusals, ways []string
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			commits := tt.commits
+			fetched, landedAgain := false, false
+			landAgain := func() error {
+				landedAgain = true
+				again := seededLanding("one")
+				again.Tip = "tip-again"
+				return updateEntry(target, deps, func(entry *pushledger.Entry) { entry.Landings = []pushledger.Landing{again} })
+			}
 			deps.Parent = ParentDeps{
-				Branch:         func() (string, error) { return "main", nil },
-				Fetch:          func() error { return nil },
-				LandingCommits: func() (map[string]string, error) { return tt.commits, nil },
-				RunDone:        func(string) (bool, error) { return false, nil },
+				Branch: func() (string, error) { return "main", nil },
+				Fetch: func() error {
+					fetched = true
+					return nil
+				},
+				LandingCommits: func() (map[string]string, error) {
+					read := commits
+					if tt.landsAgainDuring == "LandingCommits" && fetched && !landedAgain {
+						commits = map[string]string{"one": "tip-again"}
+						return read, landAgain()
+					}
+					return read, nil
+				},
+				RunDone: func(string) (bool, error) { return false, nil },
 				RunPastFinalize: func(string) (bool, error) {
 					return false, nil
 				},
@@ -216,6 +273,9 @@ func TestSettleParent_LandingCases(t *testing.T) {
 				},
 				HoldPair: func(run, records string) error {
 					held = append(held, run+":"+records)
+					if tt.landsAgainDuring == "HoldPair" && !landedAgain {
+						return landAgain()
+					}
 					return nil
 				},
 				HandOver: func(run, owner string) error {
@@ -235,6 +295,9 @@ func TestSettleParent_LandingCases(t *testing.T) {
 						return errors.New("the board is busy")
 					}
 					done = append(done, run)
+					if tt.landsAgainDuring == "DoneWrite" && !landedAgain {
+						return landAgain()
+					}
 					return nil
 				},
 				WakePair:     func(string) error { return nil },

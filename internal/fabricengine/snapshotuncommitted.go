@@ -3,12 +3,15 @@
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -139,8 +142,14 @@ func uncommittedEntries(repo *gitrepo.Repo, dir, treeDir string, skip []string) 
 	for _, uncommitted := range fabriccore.UncommittedPaths(statusPaths, treeDir, skip) {
 		entry := snapshotEntry{treePath: uncommitted.TreePath}
 		filePath := filepath.Join(dir, filepath.FromSlash(uncommitted.Rel))
-		if _, statErr := os.Lstat(filePath); statErr == nil {
+		_, statErr := os.Lstat(filePath)
+		switch {
+		case statErr == nil:
 			entry.filePath = filePath
+		// ENOTDIR is a deleted path whose parent directory is now a file.
+		case errors.Is(statErr, fs.ErrNotExist), errors.Is(statErr, syscall.ENOTDIR):
+		default:
+			return nil, fmt.Errorf("read an uncommitted path to set it aside: %w", statErr)
 		}
 		entries = append(entries, entry)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -38,11 +39,11 @@ func usableShortname(raw, where string) (string, bool) {
 	return trimmed, true
 }
 
-// WriteShortname writes shortname to <boardDir>/.lym-shortname, replacing any existing content.
+// WriteShortname writes shortname to <boardDir>/.lym-shortname, atomically replacing any existing file.
 // It only touches the working tree and leaves the result uncommitted.
 func WriteShortname(boardDir, shortname string) error {
 	path := filepath.Join(boardDir, fabriclayout.ShortnameFileName)
-	if err := os.WriteFile(path, []byte(shortname+"\n"), 0o644); err != nil {
+	if err := fsx.AtomicWriteInExistingDir(path, []byte(shortname+"\n"), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

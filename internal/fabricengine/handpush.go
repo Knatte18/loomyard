@@ -22,24 +22,24 @@ func HandPush(dir string, args []string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: find the repository to push: %w", err)
 	}
-	load, keys := secretConfig, secretKeys()
+	rules := hubSecretRules(root)
 	inHub := pathPresent(fabriclayout.BoltDir(filepath.Dir(root)))
 	if !inHub {
-		// Outside a hub nothing configures the check, so what lym ships decides alone.
-		load = func(string) (Config, error) { return Config{}, nil }
-		keys = fabriccore.SecretKeys{}
+		// Outside a hub nothing configures the check, so what lym ships decides alone,
+		// and a directory's name does not make it a records checkout.
+		rules = secretRules{loadConfig: func(string) (Config, error) { return Config{}, nil }}
 	}
 	repo := gitrepo.New(root)
 	return repo.PushArgs(args, func(sources []string) error {
 		for _, source := range sources {
-			commits, err := secretCommits(repo, root, source, load)
+			commits, err := secretCommits(repo, root, source, rules)
 			if err != nil {
 				return err
 			}
 			if len(commits) == 0 {
 				continue
 			}
-			refusal := secretRefusal(commits, root, keys)
+			refusal := secretRefusal(commits, root, rules)
 			if !inHub && slices.ContainsFunc(commits, func(commit fabriccore.SecretCommit) bool { return len(commit.Texts) > 0 }) {
 				refusal = fmt.Errorf("%w; a text that only looks like a secret is pushed by the operator from their own shell", refusal)
 			}

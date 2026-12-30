@@ -27,7 +27,21 @@ func secretKeys() fabriccore.SecretKeys {
 	}
 }
 
-// isRecordsCheckout reports whether path is a checkout of the records repository, the board's included.
+// secretRules is what the check for secrets goes by in one checkout.
+type secretRules struct {
+	// records is whether the checkout is one of the records repository, where the names of files do not count.
+	records bool
+	keys    fabriccore.SecretKeys
+	// loadConfig returns the config that adjusts the check in the checkout at path.
+	loadConfig func(path string) (Config, error)
+}
+
+// hubSecretRules returns the rules of the check in the hub's checkout at path.
+func hubSecretRules(path string) secretRules {
+	return secretRules{records: isRecordsCheckout(path), keys: secretKeys(), loadConfig: secretConfig}
+}
+
+// isRecordsCheckout reports whether path, a checkout in a hub, is one of the records repository, the board's included.
 func isRecordsCheckout(path string) bool {
 	name := filepath.Base(path)
 	_, records := fabriclayout.WeftWarpSlug(name)
@@ -50,13 +64,12 @@ func secretConfig(path string) (Config, error) {
 // Origin holds what its branches held when last fetched or pushed.
 // path is the hub's checkout of repo.
 func unpublishedSecretCommits(repo *gitrepo.Repo, path, tip string) ([]fabriccore.SecretCommit, error) {
-	return secretCommits(repo, path, tip, secretConfig)
+	return secretCommits(repo, path, tip, hubSecretRules(path))
 }
 
 // secretCommits returns the commits up to tip that origin lacks and that add a secret.
-// path is the checkout of repo, and loadConfig returns the config that adjusts the check there.
-// The names of files count in a code checkout alone.
-func secretCommits(repo *gitrepo.Repo, path, tip string, loadConfig func(path string) (Config, error)) ([]fabriccore.SecretCommit, error) {
+// path is the checkout of repo, and rules are what the check goes by there.
+func secretCommits(repo *gitrepo.Repo, path, tip string, rules secretRules) ([]fabriccore.SecretCommit, error) {
 	unpublished := gitrepo.CommitQuery{
 		Tips:     []string{tip},
 		HideRefs: []gitrepo.RefSet{{Glob: "refs/remotes/" + originRemoteName + "/*"}},
@@ -66,7 +79,7 @@ func secretCommits(repo *gitrepo.Repo, path, tip string, loadConfig func(path st
 		return nil, fmt.Errorf("fabricengine: check the unpushed commits of %s for secrets: %w", path, err)
 	}
 	var added []gitrepo.CommitAdditions
-	if !isRecordsCheckout(path) {
+	if !rules.records {
 		if added, err = repo.AddedPaths(unpublished); err != nil {
 			return nil, fmt.Errorf("fabricengine: check the unpushed commits of %s for secret files: %w", path, err)
 		}
@@ -74,7 +87,7 @@ func secretCommits(repo *gitrepo.Repo, path, tip string, loadConfig func(path st
 	if len(commits) == 0 && len(added) == 0 {
 		return nil, nil
 	}
-	config, err := loadConfig(path)
+	config, err := rules.loadConfig(path)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: read what adjusts the check for secrets in %s: %w", path, err)
 	}
@@ -233,10 +246,10 @@ func withSecretFiles(commits []fabriccore.SecretCommit, added []gitrepo.CommitAd
 }
 
 // secretRefusal returns the error of a push refused over commits, with the way forward in the checkout at path.
-// keys are the config keys that adjust the check there.
-func secretRefusal(commits []fabriccore.SecretCommit, path string, keys fabriccore.SecretKeys) error {
-	return fmt.Errorf("%w; way forward: %s", fabriccore.SecretFileError(commits, keys),
-		fabriccore.SecretFileWayForward(path, isRecordsCheckout(path)))
+// rules are what the check went by there.
+func secretRefusal(commits []fabriccore.SecretCommit, path string, rules secretRules) error {
+	return fmt.Errorf("%w; way forward: %s", fabriccore.SecretFileError(commits, rules.keys),
+		fabriccore.SecretFileWayForward(path, rules.records))
 }
 
 // refuseSecretSeed returns an error wrapping ErrSecretFile when the seed of origin would publish a secret.
@@ -275,7 +288,7 @@ func refuseSecretFiles(reader *snapshotReader, path, tip string) error {
 	if err != nil || len(commits) == 0 {
 		return err
 	}
-	return secretRefusal(commits, path, secretKeys())
+	return secretRefusal(commits, path, hubSecretRules(path))
 }
 
 // holdsPublishableCommit reports whether the checkout at path holds the commit sha and a push of it publishes no secret.

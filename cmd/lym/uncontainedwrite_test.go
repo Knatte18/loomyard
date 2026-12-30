@@ -47,12 +47,6 @@ var uncontainedWriteAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/cloneflow.go", Why: "the hub scratch directory (in the Bolt checkout's .lym) is created in " +
 		"the Bolt checkout worktree containedWorktreeAdd just added, not the bare hub createExclusiveDir (os.Root) minted, in this " +
 		"same CloneHub call — race-only, not statically pre-plantable"},
-	{Key: "internal/fabricengine/codebinding.go", Why: "the code-side binding writer writes the code-side binding file into the Bolt checkout records worktree fabric created via " +
-		"containedWorktreeAdd; it is committed onto the records main branch by the caller, and the board directory is fabric-owned, never a " +
-		"caller-derived slug path"},
-	{Key: "internal/fabricengine/shortnamebinding.go", Why: "WriteShortname writes .lym-shortname into the Bolt checkout records worktree fabric created via " +
-		"containedWorktreeAdd; it is committed onto the records main branch by the caller, and the board directory is fabric-owned, never a " +
-		"caller-derived slug path"},
 	{Key: "internal/fabricengine/recordsgit.go", Why: "the lock-directory helper's os.MkdirAll creates the lock directory inside the records worktree " +
 		"root fabric created via containedWorktreeAdd; race-only, not statically pre-plantable"},
 	{Key: "internal/fabricengine/junctionnames.go", Why: "BoltLockPath's os.MkdirAll creates the never-tracked lock directory under the Bolt checkout " +

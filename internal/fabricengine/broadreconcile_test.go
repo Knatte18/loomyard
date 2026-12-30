@@ -379,6 +379,17 @@ func TestCloneHub_BuildsAHubFromItsOriginAndReplacesAStandingOne(t *testing.T) {
 		fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: name + "-weft"},
 	)
 
+	// A clone stopped right after it made the hub's directory leaves that directory alone.
+	stoppedParent := t.TempDir()
+	stopped := filepath.Join(stoppedParent, filepath.Base(fresh.HubPath))
+	if err := os.Mkdir(stopped, 0o755); err != nil {
+		t.Fatalf("make the stopped clone's directory: %v", err)
+	}
+	_, err = clone(stoppedParent, options)
+	if err == nil || strings.Contains(err.Error(), "--reset") || !strings.Contains(err.Error(), "mv "+stopped) {
+		t.Errorf("CloneHub() over a stopped clone's directory error = %v; want a refusal that moves it aside and names no --reset, which refuses it", err)
+	}
+
 	originRecordsBranch := headBranch(t, origin.PrimeRecords())
 	originRecordsTip := refAt(t, origin.PrimeRecords(), "HEAD")
 	gitkit.Git(t, origin.PrimeRecords(), "push", "origin", originRecordsBranch)

@@ -433,7 +433,9 @@ With one argument it records the
 shortname in ` + fabriclayout.ShortnameFileName + ` on weft:main when the hub has none, committing and
 pushing it; the shortname is 2-6 characters matching [a-z][a-z0-9]{1,5}.
 
-Recording the shortname a hub already has is a no-op. A different one is refused:
+Recording the shortname a hub already has commits the record
+if it is uncommitted, and pushes what the board still owes origin.
+A different one is refused:
 it would orphan every agent name in use.
 
 Example:

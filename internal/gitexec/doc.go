@@ -62,9 +62,12 @@
 //
 // # Environment
 //
-// Every git child drops GIT_DIR and GIT_WORK_TREE so it follows the directory it is run in.
-// One command therefore never reads one repository and writes another.
-// Bound: an operator who sets either variable to point `lym` at another repository has it ignored.
+// Every git child follows the directory it is run in.
+// It drops the variables that name a repository, its worktree, index, object stores or ref namespace.
+// GIT_DIR and GIT_INDEX_FILE are two of them.
+// One command therefore never reads one repository and writes another, also when a git hook runs `lym`.
+// Bound: an operator who sets such a variable to point `lym` at another repository has it ignored.
+// Bound: an inherited graft file, shallow file or replace-ref base still reaches git.
 // Every git child runs with GIT_OPTIONAL_LOCKS=0,
 // so a read-only command never takes the index lock and fails a concurrent `git add`.
 // Bound: a read probe leaves the stat cache unrefreshed.

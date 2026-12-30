@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -100,8 +101,17 @@ func readFailedPush(hubPath, repo, branch string) (fabriclayout.FailedPush, bool
 }
 
 // ClearPushFailure removes the failed-push record of a repository side and branch, and does nothing when none exists.
+// It waits while that record is being written.
 func ClearPushFailure(hubPath, repo, branch string) error {
 	path := failedPushPath(hubPath, repo, branch)
+	// A record is written under its lock, whose file stays, so with no lock file no write is under way.
+	if lockPath := failedPushLockPath(path); pathPresent(lockPath) {
+		held, err := acquireHookedLock(context.Background(), lockPath)
+		if err != nil {
+			return fmt.Errorf("lock the failed-push record to clear it: %w", err)
+		}
+		defer func() { _ = held.Release() }()
+	}
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("clear failed-push record: %w", err)
 	}

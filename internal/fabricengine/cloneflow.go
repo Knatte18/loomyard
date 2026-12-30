@@ -194,6 +194,7 @@ func readStandingHub(reader *snapshotReader, hubPath string) (completed bool, wo
 	if err != nil {
 		return false, fabriccore.HubWork{}, fmt.Errorf("hub already exists at %s, and what it holds cannot be read: %w; way forward: %s", hubPath, err, moveAsideWayForward(hubPath))
 	}
+	work.Unrecognized = !looksLikeHub(hubPath)
 	return false, work, nil
 }
 

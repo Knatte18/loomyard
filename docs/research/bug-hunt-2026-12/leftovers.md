@@ -6,7 +6,7 @@ commit: fb6988314
 by: weak-leftovers-of-cuts, darn writer on claude-opus-5-6 with claude-sonnet readers
 status: open
 outcome: >-
-  open; the five filed weaknesses are fixed.
+  open; the five filed weaknesses are fixed, and of the unfiled ones, the help of `merge --abort` is already right.
   One refusal in `internal/loomcli/resume.go` still says that a watching batten run resumes the run, which it never does,
   and a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 ```
@@ -42,6 +42,7 @@ The note holds the cause, the proof and an advised fix.
   and the message of `5b38d9b8e` says it was left so.
 - `internal/fabriccli/merge_verbs.go`: the help of `merge --abort` says both sides are restored, but only the warp side is.
   No landing of this hunt caused it.
+  Gone: `fabric-old-faults` found the help saying that the code is restored to its pre-merge state.
 - `docs/benchmarks/cold-restore-bytes.md` names the removed `lym machine restore-bytes`.
   It records one dated measurement, so it stays as written.
 - A hub made by an older build may hold `_launchers/ide-menu.sh`, which calls the removed `lym ide menu`.

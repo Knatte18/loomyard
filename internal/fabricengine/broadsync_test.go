@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/secretform"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -640,6 +641,25 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, recordsBefore)
 			requireSyncTip(t, p.code, "HEAD", codeTip)
 			requireSyncTip(t, p.records, "HEAD", recordsTip)
+
+			// A failure being recorded holds the record's lock, and would write a record cleared meanwhile back.
+			recordLocks, err := filepath.Glob(filepath.Join(fabriclayout.HubScratchDir(p.hub.Path), lymdirs.FailedPushDirName, "*.lock"))
+			if err != nil || len(recordLocks) != 1 {
+				t.Fatalf("locks of the failed-push records = %v, %v; want one", recordLocks, err)
+			}
+			held, err := lock.AcquireWriteLock(recordLocks[0])
+			if err != nil {
+				t.Fatalf("take the record's lock: %v", err)
+			}
+			cleared := parkOnHeldLock(t, recordLocks[0], held.Release, func() error {
+				return fabricengine.ClearPushFailure(p.hub.Path, fabriclayout.RepoRecords, p.recordsBranch)
+			})
+			if err := cleared(); err != nil {
+				t.Errorf("ClearPushFailure() error = %v", err)
+			}
+			if left, err := fabricengine.ListFailedPushes(p.hub.Path); err != nil || len(left) != 0 {
+				t.Errorf("ListFailedPushes() after the clear = %+v, %v; want none", left, err)
+			}
 		}},
 		{"CodeBranchOriginRewoundIsHeldBack", func(t *testing.T, p syncPair) {
 			originHead := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
@@ -681,6 +701,14 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			}
 			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeBefore)
 			requireSyncTip(t, p.code, "HEAD", codeTip)
+
+			// Outside a hub a directory's name says nothing of what the checkout holds.
+			outside := filepath.Join(t.TempDir(), "notes-weft")
+			mustGit(p.hub.Path, "clone", "--quiet", p.hub.CodeBare, outside)
+			commitFile(t, outside, "config/.env", "outside a hub\n")
+			if _, err := fabricengine.HandPush(outside, []string{"origin", "HEAD:refs/heads/outside"}); !errors.Is(err, fabricengine.ErrSecretFile) {
+				t.Errorf("HandPush() from %s error = %v; want ErrSecretFile", outside, err)
+			}
 
 			// A discard origin refuses must not tell the reader to push the withheld tag by hand.
 			hook := filepath.Join(p.hub.CodeBare, "hooks", "pre-receive")
@@ -1107,7 +1135,26 @@ func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
 // requireBoardCommits fails the test unless each narrow board commit takes its own paths alone and records what it did.
 func requireBoardCommits(t *testing.T, p syncPair) {
 	t.Helper()
+	for file, write := range map[string]func(dir string) error{
+		fabriclayout.ShortnameFileName:   func(dir string) error { return fabricengine.WriteShortname(dir, "nv") },
+		fabriclayout.WarpBindingFileName: func(dir string) error { return fabricengine.WriteHubRepoURL(dir, "url") },
+	} {
+		// A write in place would show through the second name, and a reader could meet the file half written.
+		dir := t.TempDir()
+		path, former := filepath.Join(dir, file), filepath.Join(dir, "former")
+		syncWrite(t, path, "former\n")
+		if err := errors.Join(os.Link(path, former), write(dir)); err != nil {
+			t.Fatalf("write %s over a linked one: %v", file, err)
+		}
+		if got := readTrimmedFile(t, former); got != "former" {
+			t.Errorf("the former %s = %q; want it replaced whole, never written in place", file, got)
+		}
+	}
+
 	board, name := p.hub.BoardDir(), filepath.Base(p.hub.BoardDir())
+	if err := os.Remove(filepath.Join(board, fabriclayout.ShortnameFileName)); err != nil {
+		t.Fatalf("remove the shortname record: %v", err)
+	}
 	syncWrite(t, filepath.Join(board, "staged.txt"), "staged\n")
 	syncGit(t, board, "add", "--", "staged.txt")
 	written := func(rel string, opts fabricengine.SyncOptions) func(*fabricengine.Mutations) (string, bool, error) {
@@ -1118,8 +1165,10 @@ func requireBoardCommits(t *testing.T, p syncPair) {
 			}, opts)
 		}
 	}
-	shortname := func(rec *fabricengine.Mutations) (string, bool, error) {
-		return fabricengine.CommitShortname(p.hub.Path, "nv", "record the shortname", rec)
+	shortname := func(value string) func(*fabricengine.Mutations) (string, bool, error) {
+		return func(rec *fabricengine.Mutations) (string, bool, error) {
+			return fabricengine.CommitShortname(p.hub.Path, value, "record the shortname", rec)
+		}
 	}
 	stencils := func(rel string) func(*fabricengine.Mutations) (string, bool, error) {
 		return func(rec *fabricengine.Mutations) (string, bool, error) {
@@ -1140,8 +1189,9 @@ func requireBoardCommits(t *testing.T, p syncPair) {
 	}{
 		{name: "Written", call: written("board.txt", fabricengine.SyncOptions{}), commits: "board.txt"},
 		{name: "WrittenWithoutGit", call: written("skipped.txt", fabricengine.SyncOptions{SkipGit: true})},
-		{name: "Shortname", call: shortname, commits: ".lym-shortname", files: []string{".lym-shortname"}},
-		{name: "ShortnameUnchanged", call: shortname, files: []string{".lym-shortname"}},
+		{name: "Shortname", call: shortname("nv"), commits: ".lym-shortname", files: []string{".lym-shortname"}},
+		{name: "ShortnameUnchanged", call: shortname("nv")},
+		{name: "AnotherShortname", call: shortname("other"), wantErr: `"nv"`},
 		{name: "Stencils", call: stencils("a.md"), commits: "_lym/seeded/a.md", files: []string{"_lym/seeded/a.md"}},
 		{name: "StencilNeverWritten", call: stencils("absent.md"), wantErr: "commit seeded stencils"},
 	}

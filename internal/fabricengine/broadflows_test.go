@@ -438,6 +438,9 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 			h := newBroadPairHub(t)
 			l := h.Location
 			weft := h.PairRecordsSibling(slug)
+			if !tt.deregisterFirst {
+				requireNoSnapshotOfAnUnreadablePath(t, h, slug)
+			}
 			commitFile(t, weft, "scratch/cache/entry.txt", "a cached file\n")
 			permkit.Chmod(t, filepath.Join(weft, "scratch", "cache"), 0o555)
 			if tt.deregisterFirst {
@@ -594,6 +597,27 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// requireNoSnapshotOfAnUnreadablePath fails the test unless a snapshot of the pair slug refuses a file it cannot read.
+// The code worktree is left as it was.
+func requireNoSnapshotOfAnUnreadablePath(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	readable := filepath.Join(h.PairCodeWorktree(slug), "readable.txt")
+	sealed := filepath.Join(h.PairCodeWorktree(slug), "sealed")
+	filekit.Write(t, readable, "work a snapshot can hold\n")
+	filekit.Write(t, filepath.Join(sealed, "note.txt"), "work no commit holds\n")
+	// Git still lists the file, but nothing in the directory can be opened.
+	permkit.Chmod(t, sealed, 0o444)
+
+	tag, paths, err := h.Topology.SnapshotUncommitted(fabricengine.NewMutations(h.Path), h.Location, slug)
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(sealed, "note.txt")) {
+		t.Errorf("SnapshotUncommitted() = %q, %v, %v; want an error naming the file it could not set aside", tag, paths, err)
+	}
+
+	if err := errors.Join(os.Chmod(sealed, 0o755), os.RemoveAll(sealed), os.Remove(readable)); err != nil {
+		t.Fatalf("remove the uncommitted work of %s: %v", slug, err)
 	}
 }
 
