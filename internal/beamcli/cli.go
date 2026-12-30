@@ -528,8 +528,9 @@ hibernate's wait it goes on and names what was still busy. It then downs each ta
 pair's processes and reed session as "lym reed down" does, takes down the prime's and
 each beam's orch and dobby, downs the beams' reed sessions, ends the run processes no
 run owns as "lym tender reap" does, lifts its own pause entry, one a killed stop
-left included, and downs the prime's reed session last. Another caller's hub
-pause, and a Bolt hold, stay.
+left included, and downs the prime's reed session. Last it ends what serves the whole
+hub: the Slack relay, the pushers, the creel daemon and, once no gate uses it, the
+farm listener. Another caller's hub pause, and a Bolt hold, stay.
 Its report goes to lym's log. "lym beam start --all" or "lym s" brings the hub back.
 
 Example:
@@ -549,7 +550,7 @@ Example:
 			return finishVerb(cmd, result, err)
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "take down every orch, dobby, run and reed session of the hub on this machine")
+	cmd.Flags().BoolVar(&all, "all", false, "take down every orch, dobby, run and reed session of the hub on this machine, and the processes that serve the whole hub")
 	cmd.Flags().BoolVar(&detached, stopDetachedFlag, false, "run the hub stop's sequence in this process; set on the detached re-start")
 	_ = cmd.Flags().MarkHidden(stopDetachedFlag)
 	return cmd

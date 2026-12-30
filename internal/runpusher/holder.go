@@ -6,9 +6,12 @@ package runpusher
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +37,9 @@ const (
 	stalledHolderGrace = time.Hour
 	// endedHolderReleaseWait bounds the wait for an ended holder's lock to come free.
 	endedHolderReleaseWait = 5 * time.Second
+	// spawnedEndPasses is how many times an end of a hub's pushers lists their records,
+	// so a pusher registered during the end is reached.
+	spawnedEndPasses = 3
 )
 
 // HolderState is what the pusher holding a target's lock records about itself.
@@ -238,12 +244,10 @@ func registeredPushers(dir string, t Target, cutoff time.Time) ([]int, error) {
 // servesTarget reports whether argv is the command line of a pusher of t, with or without the binary.
 // The board and the landing target are one per hub, so their flag alone names them.
 func servesTarget(argv []string, t Target) bool {
-	command := fabriclayout.PusherCommand(fabriclayout.PusherFlags{})
-	at := slices.Index(argv, command[len(command)-1])
-	if at < 1 || argv[at-1] != command[0] {
+	flags, isPusher := pusherArguments(argv)
+	if !isPusher {
 		return false
 	}
-	flags := argv[at+1:]
 	board := slices.Contains(flags, "--"+fabriclayout.PusherBoardFlag)
 	landing := slices.Contains(flags, "--"+fabriclayout.PusherLandingFlag)
 	switch t.Kind {
@@ -254,6 +258,80 @@ func servesTarget(argv []string, t Target) bool {
 	}
 	worktree := slices.Index(flags, "--"+WorktreeFlag)
 	return !board && !landing && worktree >= 0 && worktree+1 < len(flags) && flags[worktree+1] == t.Location.WorktreePath()
+}
+
+// pusherArguments returns what follows the pusher verb in argv, a command line with or without the binary.
+// It reports false for the command line of any other process.
+func pusherArguments(argv []string) (flags []string, isPusher bool) {
+	command := fabriclayout.PusherCommand(fabriclayout.PusherFlags{})
+	at := slices.Index(argv, command[len(command)-1])
+	if at < 1 || argv[at-1] != command[0] {
+		return nil, false
+	}
+	return argv[at+1:], true
+}
+
+// EndSpawned ends every pusher process registered in the hub at hub, whatever target it serves.
+// It returns what it ended, and goes past a pusher that could not be ended.
+// A push cut off stays owed in the push ledger, so the target's next pusher makes it.
+// A pusher that runs inside another process is left to that process's end.
+func EndSpawned(hub string) ([]runproc.Ended, error) {
+	dir := fabriclayout.RunProcDir(hub)
+	var ended []runproc.Ended
+	var failures []error
+	attempted := map[string]bool{}
+	for range spawnedEndPasses {
+		records, err := runproc.List(dir, runproc.HubOwner)
+		if err != nil {
+			return ended, errors.Join(append(failures, err)...)
+		}
+		found := false
+		for _, record := range records {
+			key := strconv.Itoa(record.PID) + "-" + record.StartTime
+			if _, isPusher := pusherArguments(record.Argv); !isPusher || attempted[key] {
+				continue
+			}
+			attempted[key], found = true, true
+			processes, err := runproc.EndRecord(dir, runproc.HubOwner, record.PID, os.Getpid())
+			ended = append(ended, processes...)
+			failures = append(failures, err)
+		}
+		if !found {
+			break
+		}
+	}
+	return ended, errors.Join(failures...)
+}
+
+// AwaitPusherLocks waits for each pusher lock of the hub at hub to come free, and leaves it free.
+// It returns an error that names each still held after a bounded wait.
+func AwaitPusherLocks(hub string) error {
+	dir := filepath.Dir(fabriclayout.PusherStatePath(hub, fabriclayout.PusherFlags{Board: true}, pusherLockSuffix))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), pusherLockSuffix) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		// A process reads as gone once its main thread has exited, while its other threads may still hold the lock.
+		held, free, err := lock.AcquireWriteLockWithin(path, endedHolderReleaseWait)
+		switch {
+		case err != nil:
+			failures = append(failures, err)
+		case !free:
+			failures = append(failures, fmt.Errorf("runpusher: %s is still held after the pushers were ended (%s)", path, lock.HolderNote(path)))
+		default:
+			failures = append(failures, held.Release())
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // lockOrTakeOver takes the pusher lock without waiting,

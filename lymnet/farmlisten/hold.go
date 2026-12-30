@@ -20,8 +20,8 @@ const HoldAnswerBound = 10 * time.Second
 const recordedRunsPoll = 2 * time.Second
 
 // holdRefusal is why a held listener turns a lease or a run down.
-const holdRefusal = "the farm listener starts no new run, since this machine's peer service restarts as another lym " +
-	"once the active runs end; way forward: re-run the gate call after the restart"
+const holdRefusal = "the farm listener starts no new run, since it is held until its active runs end, " +
+	"before it restarts or is stopped; way forward: re-run the gate call after that"
 
 // HoldRuns has the running listener of paths admit no new lease and start no new run, and returns once it relays none.
 // The listener admits them again once resume is called.

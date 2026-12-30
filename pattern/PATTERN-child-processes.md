@@ -60,8 +60,8 @@ The `internal/runproc` package doc says what each end function above does.
   or `EndSubject` with the caller's own pid, so the caller and its ancestors are spared.
 - A caller ending a stalled process runs `QuitRecord` before `EndRecord`.
 - `runproc.EndProcess` is the one end of a process no record names:
-  it serves the orphans `lym tender reap` ends and the Hardener sandbox reaper's,
-  bounded to processes under a `hardener` run's sandbox root that no record names.
+  it serves the orphans `lym tender reap` ends, the creel daemon `lym beam stop --all` ends by its lock's recorded holder,
+  and the Hardener sandbox reaper's, bounded to processes under a `hardener` run's sandbox root that no record names.
 - A site that signals a run's process by any other route is a review finding.
 
 `internal/runproc`'s tests pin the record and the end sequence, and its leaf test pins the import set.

@@ -103,18 +103,45 @@ func HolderNote(lockPath string) string {
 	if !recorded {
 		return "no holder is recorded"
 	}
-	pid := holder.PID
-	if namespace, _ := proc.PIDNamespace(); holder.PIDNamespace != "" && holder.PIDNamespace != namespace {
-		translated, found, err := proc.PIDInNamespace(holder.PIDNamespace, holder.PID)
-		if err != nil || !found {
-			return fmt.Sprintf("the last record names pid %d running `%s`, a pid of another PID namespace that could not be checked", holder.PID, holder.Command)
-		}
-		pid = translated
+	pid, visible := visiblePID(holder)
+	if !visible {
+		return fmt.Sprintf("the last record names pid %d running `%s`, a pid of another PID namespace that could not be checked", holder.PID, holder.Command)
 	}
-	startTime, readable := proc.StartTime(pid)
-	reused := readable && holder.StartTime != "" && startTime != holder.StartTime
-	if reused || !proc.IsAlive(pid) {
+	if !stillRuns(holder, pid) {
 		return fmt.Sprintf("no holder is recorded; the last record names pid %d running `%s`, which has exited", holder.PID, holder.Command)
 	}
 	return fmt.Sprintf("held by pid %d running `%s` since %s", pid, holder.Command, holder.Since.UTC().Format(time.RFC3339))
+}
+
+// RunningHolder returns the process recorded as the holder of the lock at lockPath, by the pid the caller sees.
+// The start time tells the process from a later one under the same pid.
+// It reports false when no holder is recorded, when the recorded process has exited or when its pid could not be checked.
+// A holder is recorded on Linux only.
+func RunningHolder(lockPath string) (pid int, startTime string, found bool) {
+	holder, recorded := oslock.ReadHolder(lockPath)
+	if !recorded {
+		return 0, "", false
+	}
+	pid, visible := visiblePID(holder)
+	if !visible || !stillRuns(holder, pid) {
+		return 0, "", false
+	}
+	return pid, holder.StartTime, true
+}
+
+// visiblePID returns the pid the caller sees holder's process under.
+// It reports false for a process of a PID namespace the caller cannot look into.
+func visiblePID(holder oslock.Holder) (int, bool) {
+	if namespace, _ := proc.PIDNamespace(); holder.PIDNamespace == "" || holder.PIDNamespace == namespace {
+		return holder.PID, true
+	}
+	pid, found, err := proc.PIDInNamespace(holder.PIDNamespace, holder.PID)
+	return pid, err == nil && found
+}
+
+// stillRuns reports whether pid, the one the caller sees holder's process under, is still that process.
+func stillRuns(holder oslock.Holder, pid int) bool {
+	startTime, readable := proc.StartTime(pid)
+	reused := readable && holder.StartTime != "" && startTime != holder.StartTime
+	return !reused && proc.IsAlive(pid)
 }

@@ -53,7 +53,8 @@ A consumer of a format reads only the model its sole parser returns.
   with `KeepMeasurement`, `SettleMeasurement` and `RaiseBaselines` its writers.
 - The holder record an exclusive lock writes into its lock file: `internal/lock/oslock`, through `ReadHolder`,
   with its exclusive acquires the one writer;
-  `internal/lock`'s `HolderNote` words it for a refusal.
+  `internal/lock`'s `HolderNote` words it for a refusal,
+  and `RunningHolder` returns the process it names while that process runs.
 
 A format another task adds joins this list with its sole parser.
 

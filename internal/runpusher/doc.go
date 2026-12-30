@@ -58,6 +58,7 @@
 // A process with FABRIC_SKIP_GIT or FABRIC_SKIP_PUSH set starts none.
 // A spawned pusher process is detached and runs in the hub's Bolt directory.
 // It is registered under the hub's owner with the push role, so a run's teardown, cancel or hand-over never ends it.
+// EndSpawned ends every such process of a hub that is taken down, and each push it cuts off stays owed.
 // HostInProcess makes a long-lived process the host of the pushers it starts:
 // each then runs on a goroutine of that process through the pusher body the host was given, and nothing is registered.
 // RestartPusher is a start whose failure is logged and never fails its caller.

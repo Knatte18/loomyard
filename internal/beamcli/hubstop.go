@@ -9,17 +9,27 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/creelcli"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/hibernatecli"
 	"github.com/Knatte18/loomyard/internal/hibernateengine"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedcli"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/tendercli"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
 	"github.com/spf13/cobra"
@@ -30,6 +40,10 @@ const (
 	stopPauseCaller = "beam-stop"
 	// stopDetachedFlag is the hidden flag the hub stop's detached process runs under.
 	stopDetachedFlag = "detached"
+	// farmIdleWait is how long the hub stop waits for the gate calls that use the farm listener to end.
+	farmIdleWait = 30 * time.Second
+	// endedRelayReleaseWait bounds the wait for an ended relay's lock to come free.
+	endedRelayReleaseWait = 5 * time.Second
 )
 
 // detachedStop is the envelope of the caller's `beam stop --all`: the pid of the detached process that runs the stop.
@@ -55,6 +69,8 @@ type hubStopReport struct {
 	// PauseLifted reports whether the stop lifted the pause entry it owns;
 	// false when that entry was gone, or had passed to someone who asked for a hub pause meanwhile.
 	PauseLifted bool `json:"pause_lifted"`
+	// Services holds each ended process that served the whole hub.
+	Services []runproc.Ended `json:"services"`
 	// Failures names each step that failed; the sequence goes on past every one.
 	Failures []string `json:"failures"`
 }
@@ -67,6 +83,16 @@ type hubStopSteps struct {
 	beamDown    func(location *lymcwd.Location) (orchcli.BeamDownReport, error)
 	reap        func() (tenderengine.ReapReport, error)
 	lift        func(ref tenderengine.EntryRef) (tenderengine.ResumeReport, error)
+	// services are the processes that serve the whole hub, in the order they are ended.
+	services []hubService
+}
+
+// hubService is a kind of process that serves the whole hub, and how the hub stop ends it.
+type hubService struct {
+	// name is what a failed end names the process by, such as "the Slack relay".
+	name string
+	// end ends the processes and returns them, none when none runs.
+	end func() ([]runproc.Ended, error)
 }
 
 // stopAll runs `beam stop --all` and prints its envelope.
@@ -94,7 +120,7 @@ func stopAll(cmd *cobra.Command, slug string, detached bool) error {
 	}
 	report := runHubStop(prime, hubStopStepsFor(cmd.Context(), prime, os.Getenv(agentname.StrandNameEnv)))
 	logger.Info("beam: the hub stop ended", "pause_owned", report.PauseOwned, "unconfirmed", report.Unconfirmed,
-		"pause_lifted", report.PauseLifted, "failures", report.Failures)
+		"pause_lifted", report.PauseLifted, "services", report.Services, "failures", report.Failures)
 	if len(report.Failures) > 0 {
 		return finishVerb(cmd, &report, fmt.Errorf("lym beam stop --all: steps failed: %s; way forward: fix the cause each names, then run `lym beam stop --all` again", strings.Join(report.Failures, "; ")))
 	}
@@ -159,7 +185,50 @@ func hubStopStepsFor(ctx context.Context, prime *lymcwd.Location, requester stri
 			}
 			return tenderengine.Lift(deps, ref)
 		},
+		services: hubServicesOf(prime),
 	}
+}
+
+// hubServicesOf returns the processes that serve the whole hub of prime, in the order the hub stop ends them.
+func hubServicesOf(prime *lymcwd.Location) []hubService {
+	return []hubService{
+		{"the Slack relay", func() ([]runproc.Ended, error) { return stopRelayAndAwaitLock(prime.HubPath) }},
+		{"the pushers", func() ([]runproc.Ended, error) { return runpusher.EndSpawned(prime.HubPath) }},
+		// The relay's creel calls would start the daemon again, so the daemon ends after the relay.
+		{"the creel daemon", func() ([]runproc.Ended, error) { return creelcli.StopHubDaemon(prime) }},
+		// The events the daemon records start the board's pusher, so the pushers are ended again after it.
+		{"the pushers started meanwhile", func() ([]runproc.Ended, error) { return endPushersAndAwaitLocks(prime.HubPath) }},
+		{"the gate farm's listener", func() ([]runproc.Ended, error) { return gatecli.StopFarmListener(prime, farmIdleWait) }},
+	}
+}
+
+// stopRelayAndAwaitLock ends the relay of the hub at hub and returns what it ended, once the relay's lock is free.
+// A lock still held some seconds later is an error.
+func stopRelayAndAwaitLock(hub string) ([]runproc.Ended, error) {
+	ended, err := slackengine.StopRelay(slackengine.Geometry{RunProcDir: fabriclayout.RunProcDir(hub)}, os.Getpid())
+	if err != nil {
+		return ended, err
+	}
+	lockPath := filepath.Join(fabriclayout.HubScratchDir(hub), lymdirs.SlackDirName, slackengine.RelayLockFileName)
+	if held, err := lock.Held(lockPath); err != nil || !held {
+		return ended, err
+	}
+	// A process reads as gone once its main thread has exited, while its other threads may still hold the lock.
+	freed, free, err := lock.AcquireWriteLockWithin(lockPath, endedRelayReleaseWait)
+	if err != nil {
+		return ended, err
+	}
+	if !free {
+		return ended, fmt.Errorf("%s is still held after the relay's end (%s)", lockPath, lock.HolderNote(lockPath))
+	}
+	return ended, freed.Release()
+}
+
+// endPushersAndAwaitLocks ends the pushers of the hub at hub and returns what it ended.
+// It waits for every pusher lock of the hub to come free, and a lock that stays held is an error.
+func endPushersAndAwaitLocks(hub string) ([]runproc.Ended, error) {
+	ended, err := runpusher.EndSpawned(hub)
+	return ended, errors.Join(err, runpusher.AwaitPusherLocks(hub))
 }
 
 // hubStopWorktrees lists the hub's beams and task pairs on this machine, whoever owns each.
@@ -178,13 +247,14 @@ func hubStopWorktrees(prime *lymcwd.Location) (beams, tasks []*lymcwd.Location, 
 // It pauses the hub and confirms the pause.
 // It downs each task pair's processes and reed session.
 // It takes down the prime's and each beam's orch and dobby, and downs the beams' reed sessions.
-// It then ends the run processes no run owns, lifts the pause entry it owns, and downs the prime's reed session last.
+// It then ends the run processes no run owns, lifts the pause entry it owns, and downs the prime's reed session.
+// It ends the processes that serve the whole hub last.
 // Another's hub entry that stood before it covers the stop and stays.
 // It goes on past an unconfirmed pause, naming what withheld it, and past every failed step, naming each.
 func runHubStop(prime *lymcwd.Location, steps hubStopSteps) hubStopReport {
 	report := hubStopReport{
 		Pairs: []reedcli.DownReport{}, Orchs: []orchcli.BeamDownReport{}, Sessions: []reedcli.DownReport{},
-		Reaped: []tenderengine.ReapedProcess{}, Failures: []string{},
+		Reaped: []tenderengine.ReapedProcess{}, Services: []runproc.Ended{}, Failures: []string{},
 	}
 	failed := func(step string, err error) {
 		logger.Warn("beam: a step of the hub stop failed; the stop goes on", "step", step, "error", err)
@@ -242,5 +312,13 @@ func runHubStop(prime *lymcwd.Location, steps hubStopSteps) hubStopReport {
 		report.PauseLifted = err == nil && len(lifted.Resumed) > 0
 	}
 	downSession(prime, &report.Sessions)
+	// The sessions and the lift start some of these, so none is ended before them.
+	for _, service := range steps.services {
+		ended, err := service.end()
+		report.Services = append(report.Services, ended...)
+		if err != nil {
+			failed("end "+service.name, err)
+		}
+	}
 	return report
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedcli"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -40,7 +41,7 @@ func TestRunHubStop(t *testing.T) {
 	t.Parallel()
 
 	owned := &tenderengine.EntryRef{Scope: pauserecord.ScopeHub, Caller: stopPauseCaller}
-	order := []string{"pause", "down t1", "beam-down prime", "beam-down b1", "down b1", "reap", "lift", "down prime"}
+	order := []string{"pause", "down t1", "beam-down prime", "beam-down b1", "down b1", "reap", "lift", "down prime", "end relay", "end listener"}
 	without := func(calls []string, dropped ...string) []string {
 		return slices.DeleteFunc(slices.Clone(calls), func(call string) bool { return slices.Contains(dropped, call) })
 	}
@@ -58,7 +59,7 @@ func TestRunHubStop(t *testing.T) {
 		wantPairs, wantOrchs, wantReaped int
 	}{
 		{
-			name: "an owned pause is lifted after the reap, and the prime's session goes last", paused: reached,
+			name: "an owned pause is lifted after the reap, and the hub's services go last, after the prime's session", paused: reached,
 			wantCalls: order, wantLifted: true, wantPairs: 1, wantOrchs: 2, wantReaped: 1,
 		},
 		{
@@ -83,7 +84,7 @@ func TestRunHubStop(t *testing.T) {
 		},
 		{
 			name: "a failed worktree list is named and the prime is still taken down", failCall: "worktrees", paused: reached,
-			wantCalls:    []string{"pause", "beam-down prime", "reap", "lift", "down prime"},
+			wantCalls:    []string{"pause", "beam-down prime", "reap", "lift", "down prime", "end relay", "end listener"},
 			wantFailures: []string{"list the hub's worktrees: refused"}, wantLifted: true, wantOrchs: 1, wantReaped: 1,
 		},
 		{
@@ -103,6 +104,11 @@ func TestRunHubStop(t *testing.T) {
 		{
 			name: "a failed lift is named and leaves the pause unlifted", failCall: "lift", paused: reached,
 			wantCalls: order, wantFailures: []string{"lift the stop's own pause entry: refused"},
+			wantPairs: 1, wantOrchs: 2, wantReaped: 1,
+		},
+		{
+			name: "a failed end of one of the hub's services is named and the next one is still ended", failCall: "end relay", paused: reached,
+			wantCalls: order, wantFailures: []string{"end relay: refused"}, wantLifted: true,
 			wantPairs: 1, wantOrchs: 2, wantReaped: 1,
 		},
 	}
@@ -153,6 +159,10 @@ func TestRunHubStop(t *testing.T) {
 				lift: func(ref tenderengine.EntryRef) (tenderengine.ResumeReport, error) {
 					lifted = append(lifted, ref)
 					return tenderengine.ResumeReport{Resumed: []string{ref.Scope}}, record("lift")
+				},
+				services: []hubService{
+					{"relay", func() ([]runproc.Ended, error) { return nil, record("end relay") }},
+					{"listener", func() ([]runproc.Ended, error) { return nil, record("end listener") }},
 				},
 			}
 

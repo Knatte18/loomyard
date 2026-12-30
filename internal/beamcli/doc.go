@@ -197,6 +197,14 @@
 // `stop --all` takes the hub down on this machine, every worktree whoever owns it, and writes no tracked record.
 // It runs detached, so the end of the session it ran from does not cut it.
 // It goes past every failed step and names each in its report, which goes to lym's log.
+// Once every session is down it ends the processes that serve the whole hub:
+// the Slack relay, the detached pushers, the creel daemon and last the gate farm's listener.
+// Each comes back with the next start or the next verb that needs it, and a push cut off stays owed.
+// Bound: a gate call run outside the hub's sessions is not ended.
+// Neither is a detached gate runner started from the prime or a plain worktree of the hub's repository.
+// Such a runner has no pair to be registered under;
+// it ends by itself once its lease has passed.
+// When a gate call still uses the listener after `farmIdleWait`, the listener stays and the report names it.
 // Another's hub pause entry already standing covers the stop and stays.
 // The stop's own stays too once someone asks for a hub pause while it runs.
 // It writes no pause intent, and a Bolt hold stays as it stands.

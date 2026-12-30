@@ -3,6 +3,7 @@
 package hubmove_test
 
 import (
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -262,6 +264,27 @@ func refusals(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location, outside, new
 			t.Cleanup(func() { _ = held.Release() })
 		}
 	}
+	listenerLock := filepath.Join(hubScratch, "farm", "listener.lock")
+	// The listener writes no holder into its lock, as a shared holder writes none.
+	farmListener := func(t *testing.T) {
+		if err := os.MkdirAll(filepath.Dir(listenerLock), 0o755); err != nil {
+			t.Fatalf("make the folder of %s: %v", listenerLock, err)
+		}
+		held, err := lock.AcquireReadLock(listenerLock)
+		if err != nil {
+			t.Fatalf("hold %s: %v", listenerLock, err)
+		}
+		t.Cleanup(func() { _ = held.Release() })
+		record := runproc.SelfRecord(runproc.RoleFarmListener)
+		if err := runproc.Register(fabriclayout.RunProcDir(h.Path), runproc.HubOwner, record); err != nil {
+			t.Fatalf("register the listener: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := runproc.Remove(fabriclayout.RunProcDir(h.Path), runproc.HubOwner, record); err != nil {
+				t.Errorf("remove the listener's record: %v", err)
+			}
+		})
+	}
 	run := func(state string) func(*testing.T) {
 		return func(t *testing.T) {
 			dir := filepath.Join(pair.AnchorPath(), "_lym", "shed", pairSlug)
@@ -300,6 +323,7 @@ func refusals(t *testing.T, h *hubforge.Hub, pair *lymcwd.Location, outside, new
 		{name: "CreelRuns", prepare: hold(filepath.Join(hubScratch, "creel", "daemon.lock")), req: stands, want: "the creel daemon"},
 		{name: "TheSlackRelayRuns", prepare: hold(filepath.Join(hubScratch, "slack", "relay.lock")), req: stands, want: "the Slack relay"},
 		{name: "TheReedWatchdogRuns", prepare: hold(filepath.Join(hubScratch, "reed-watchdog.lock")), req: stands, want: "the reed watchdog"},
+		{name: "TheFarmListenerRuns", prepare: farmListener, req: stands, want: fmt.Sprintf("the gate farm's listener (%s, held by pid %d ", listenerLock, os.Getpid())},
 		{name: "APusherRuns", prepare: hold(filepath.Join(hubScratch, "pusher", "board.lock")), req: stands, want: "a pusher"},
 		{name: "AGateRuns", prepare: hold(filepath.Join(gateslot.Dir(h.BoardDir()), "slot-1.lock")), req: stands, want: "a gate run"},
 		{name: "ARunOfAPairRuns", prepare: func(t *testing.T) { run("done")(t); hold(filepath.Join(runDir, "run.lock"))(t) }, req: stands, want: "the run task of task"},

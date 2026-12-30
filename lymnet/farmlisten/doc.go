@@ -138,7 +138,7 @@
 // # Hold
 //
 // HoldRuns holds the listener's runs over a connection of its gate call socket.
-// While a hold is open the listener refuses a new lease and a further run under a held lease, naming the restart.
+// While a hold is open the listener refuses a new lease and a further run under a held lease, naming the restart or stop.
 // A run already asked for goes on, and the hold answers once none is active.
 // The hold ends with its connection.
 // A listener that takes no hold closes the connection.

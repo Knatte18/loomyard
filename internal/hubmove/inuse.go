@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -132,6 +133,7 @@ func refuseHeldLocks(r route, worktrees []*lymcwd.Location) error {
 		}
 		locks = append(locks, of...)
 	}
+	listenerLock := farmlisten.NewPaths(fabriclayout.HubScratchDir(r.standing)).Lock
 	var holders []string
 	for _, candidate := range locks {
 		held, err := lock.Held(candidate.path)
@@ -139,13 +141,33 @@ func refuseHeldLocks(r route, worktrees []*lymcwd.Location) error {
 			return fmt.Errorf("whether %s runs cannot be told from its lock: %w; way forward: fix the cause it names, then run the command again", candidate.holder, err)
 		}
 		if held {
-			holders = append(holders, fmt.Sprintf("%s (%s, %s)", candidate.holder, candidate.path, lock.HolderNote(candidate.path)))
+			note := lock.HolderNote(candidate.path)
+			if candidate.path == listenerLock {
+				note = listenerNote(r.standing, note)
+			}
+			holders = append(holders, fmt.Sprintf("%s (%s, %s)", candidate.holder, candidate.path, note))
 		}
 	}
 	if len(holders) == 0 {
 		return nil
 	}
 	return fmt.Errorf("the hub still runs: %s; way forward: %s", strings.Join(holders, "; "), r.stopWayForward())
+}
+
+// listenerNote returns a clause naming the process of the gate farm's listener in hub.
+// The listener writes no holder into its lock file, so its process record names it.
+// It returns fallback when no live record does.
+func listenerNote(hub, fallback string) string {
+	records, err := runproc.List(fabriclayout.RunProcDir(hub), runproc.HubOwner)
+	if err != nil {
+		return fallback
+	}
+	for _, record := range records {
+		if record.Role == runproc.RoleFarmListener {
+			return fmt.Sprintf("held by pid %d running `%s`", record.PID, strings.Join(record.Argv, " "))
+		}
+	}
+	return fallback
 }
 
 // hubLocks returns the locks of the processes that serve the whole hub.
