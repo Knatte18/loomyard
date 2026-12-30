@@ -56,15 +56,13 @@ func (c *slackCLI) setAway(orch string, setting slackengine.AwaySetting) (map[st
 	changed := changes.Hold(orch)
 	if changed {
 		if err := c.postNotice(orch, away.Notice()); err != nil {
-			wayForward := "the operator tells the orch in its pane that they are back"
-			if setting != slackengine.AwayEnded {
-				undo := "away"
-				if away.On {
-					undo = "back"
-				}
-				wayForward = fmt.Sprintf("from the operator's terminal, run `lym slack %s` and then `lym slack %s` once creel answers", undo, verbOfAwaySetting[setting])
+			undo := "away"
+			if away.On {
+				undo = "back"
 			}
-			return nil, fmt.Errorf("slack: the state is set, but %s was not told that the %s: %w; way forward: %s", orch, away.Line(), err, wayForward)
+			return nil, fmt.Errorf("slack: the state is set, but %s was not told that the %s: %w; "+
+				"way forward: from the operator's terminal, run `lym slack %s` and then `lym slack %s` once creel answers",
+				orch, away.Line(), err, undo, verbOfAwaySetting[setting])
 		}
 	}
 	fields := map[string]any{"orch": orch, "away": away.On, "changed": changed}

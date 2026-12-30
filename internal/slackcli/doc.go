@@ -20,22 +20,11 @@
 // A prompt that opens with the operator's sign, `%lym`, is a command to lym and no text to the orch.
 // The hook runs an away, a back or a status itself.
 // It hands the session one line that names the command and how it ended.
-// Such a line ends no away, so an away typed in the pane stands.
 // A command taken in Slack alone and an unknown one change nothing, and the line says so.
 // A line lym typed never opens with the sign, so no agent gives a command through a pane.
 // Otherwise the hook acts only while the operator is away.
-// On a prompt the operator typed it ends the away, and it tells that line from what lym puts in the pane itself.
-// An away the beam inherited ends for that beam alone, until away is next set above it.
-// In a beam with auto on whose goal is approved at full auto, no typed line ends it while the work goes on.
-// A message sent through the provider's remote control does not end it, since its sender is not at the machine.
-// While remote control is connected, no message taken in during a turn ends it, a typed line included:
-// the provider does not tell the two apart there.
-// A prompt whose origin the provider has not recorded yet is settled at the turn's end or at the next prompt.
-// Only a hook call from the orch's pane settles it.
-// A Slack message the operator writes meanwhile keeps them away and drops that prompt.
-// One whose origin cannot be read ends the away.
-// A slash command does not end it, since the hook cannot tell the operator's from one lym or `lym creel inject` typed.
 // On any other prompt it hands the session one line saying that the operator is away.
+// No such prompt ends the away, a line the operator typed included, since they may type at the machine and go again.
 // It never starts a turn, so an idle orch is not woken by it.
 // On the end of a main-thread turn it posts the turn's final reply to `<shortname>:SLACK` as the orch.
 // The post is marked as a reply.

@@ -11,7 +11,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -99,7 +98,7 @@ func TestWorktreeOrch(t *testing.T) {
 	}
 }
 
-func TestBeamsFollowTheBoardsProjectLinksAndAGoalKeepsTheAway(t *testing.T) {
+func TestBeamsFollowTheBoardsProjectLinks(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -108,20 +107,14 @@ func TestBeamsFollowTheBoardsProjectLinksAndAGoalKeepsTheAway(t *testing.T) {
 	for _, slug := range []string{outer, inner} {
 		hubforge.AddPairWith(t, hub, slug, fabricengine.AddOptions{Beam: true})
 	}
-	// Only the inner beam's goal is approved, at level, and it stands two projects below the outer beam.
-	writeBoard := func(level string) {
-		t.Helper()
-		board := `{"version":1,"entries":[` +
-			`{"id":0,"slug":"` + outer + `","title":"Outer","kind":"project","labels":["bug"],"beam":true},` +
-			`{"id":1,"slug":"grouping","title":"Grouping","kind":"project","labels":["bug"],"project":"` + outer + `"},` +
-			`{"id":2,"slug":"` + inner + `","title":"Inner","kind":"project","labels":["bug"],"beam":true,"project":"grouping",` +
-			`"body":"## Goal\n\nShip it.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n",` +
-			`"budget":{"hours":1000000,"runs":1,"evaluations":1},"goal_approved":"2026-11-05T12:00:00Z","goal_level":"` + level + `"}]}`
-		if err := os.WriteFile(filepath.Join(hub.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
-			t.Fatalf("write board.json: %v", err)
-		}
+	// The inner beam stands two projects below the outer beam.
+	board := `{"version":1,"entries":[` +
+		`{"id":0,"slug":"` + outer + `","title":"Outer","kind":"project","labels":["bug"],"beam":true},` +
+		`{"id":1,"slug":"grouping","title":"Grouping","kind":"project","labels":["bug"],"project":"` + outer + `"},` +
+		`{"id":2,"slug":"` + inner + `","title":"Inner","kind":"project","labels":["bug"],"beam":true,"project":"grouping"}]}`
+	if err := os.WriteFile(filepath.Join(hub.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
+		t.Fatalf("write board.json: %v", err)
 	}
-	writeBoard("full auto")
 	geom, err := hubgeom.SlackGeometry(hub.Path)
 	if err != nil {
 		t.Fatalf("SlackGeometry(%q) = %v", hub.Path, err)
@@ -134,32 +127,6 @@ func TestBeamsFollowTheBoardsProjectLinksAndAGoalKeepsTheAway(t *testing.T) {
 	const outerOrch, innerOrch = hubforge.TestShortname + ":" + outer + ":orch", hubforge.TestShortname + ":" + inner + ":orch"
 	if diff := cmp.Diff(map[string]string{outerOrch: hubOrch, innerOrch: outerOrch}, above); diff != "" {
 		t.Errorf("Above() mismatch (-want +got):\n%s", diff)
-	}
-
-	setAuto := func(slug, level string) {
-		t.Helper()
-		path := configengine.ConfigFile(hub.PairCodeWorktree(slug), "beam")
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("MkdirAll = %v", err)
-		}
-		if err := os.WriteFile(path, []byte("autonomy: "+level+"\n"), 0o644); err != nil {
-			t.Fatalf("write %s: %v", path, err)
-		}
-	}
-	for _, step := range []struct {
-		orch, slug, auto, level string
-		want                    bool
-	}{
-		{innerOrch, inner, "on", "full auto", true},
-		{innerOrch, inner, "off", "full auto", false},
-		{innerOrch, inner, "on", "auto", false},
-		{outerOrch, outer, "on", "full auto", false},
-	} {
-		writeBoard(step.level)
-		setAuto(step.slug, step.auto)
-		if got, err := goalKeepsAway(hub.Path, step.orch); err != nil || got != step.want {
-			t.Errorf("goalKeepsAway(%s) with auto %s at %s = %v, %v; want %v", step.orch, step.auto, step.level, got, err, step.want)
-		}
 	}
 }
 

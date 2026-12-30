@@ -30,9 +30,6 @@ const (
 	AwayOff AwaySetting = "off"
 	// AwayInherit takes the orch's own value away, so it follows the orch above it.
 	AwayInherit AwaySetting = "inherit"
-	// AwayEnded makes the operator present at the orch until away is next set, at the orch or above it.
-	// It changes nothing for an orch the operator is present at.
-	AwayEnded AwaySetting = "ended"
 	// AwayShown makes the operator away from the orch, and changes nothing for an orch they are away from already.
 	AwayShown AwaySetting = "shown"
 )
@@ -51,35 +48,20 @@ type awayRecord struct {
 }
 
 // awayEntry is what the away file holds of one orch.
-// With neither On nor Off set, the orch has no value of its own,
-// and a non-zero Since then says that no away set above it by that time counts for it.
+// With neither On nor Off set, the orch has no value of its own.
 type awayEntry struct {
 	On  bool `json:"on"`
 	Off bool `json:"off,omitempty"`
 	// Since is when the operator went away or came back, zero when neither has happened.
-	Since time.Time `json:"since"`
-	// SetAt is when the away was last set, a repeat included, zero in an entry of a build that did not record it.
-	SetAt       time.Time `json:"set_at,omitzero"`
-	Answered    int64     `json:"answered"`
-	Undecided   string    `json:"undecided,omitempty"`
-	UndecidedAt time.Time `json:"undecided_at,omitzero"`
+	Since    time.Time `json:"since"`
+	Answered int64     `json:"answered"`
 }
 
 // hasOwn reports whether the entry holds a value of the orch's own.
 func (entry awayEntry) hasOwn() bool { return entry.On || entry.Off }
 
-// lastSet returns when the entry's own value was last set.
-func (entry awayEntry) lastSet() time.Time {
-	if entry.SetAt.IsZero() {
-		return entry.Since
-	}
-	return entry.SetAt
-}
-
 // with returns the entry after setting at now, where before is the state the orch had until then.
-// It drops the undecided prompt, which newer evidence of where the operator is outranks.
 func (entry awayEntry) with(setting AwaySetting, before Away, now time.Time) awayEntry {
-	entry.Undecided, entry.UndecidedAt = "", time.Time{}
 	since := before.Since
 	switch setting {
 	case AwayOn, AwayShown:
@@ -89,18 +71,14 @@ func (entry awayEntry) with(setting AwaySetting, before Away, now time.Time) awa
 		if !before.On {
 			since = now
 		}
-		entry.On, entry.Off, entry.Since, entry.SetAt = true, false, since, now
+		entry.On, entry.Off, entry.Since = true, false, since
 	case AwayOff:
 		if before.On {
 			since = now
 		}
-		entry.On, entry.Off, entry.Since, entry.SetAt = false, true, since, time.Time{}
+		entry.On, entry.Off, entry.Since = false, true, since
 	case AwayInherit:
-		entry.On, entry.Off, entry.Since, entry.SetAt = false, false, time.Time{}, time.Time{}
-	case AwayEnded:
-		if before.On {
-			entry.On, entry.Off, entry.Since, entry.SetAt = false, false, now, time.Time{}
-		}
+		entry.On, entry.Off, entry.Since = false, false, time.Time{}
 	}
 	return entry
 }
@@ -116,11 +94,6 @@ type Away struct {
 	Since time.Time
 	// Answered is the creel id of the operator's latest Slack message that a turn end has taken to answer.
 	Answered int64
-	// Undecided is the provider's id of a prompt that ends the away unless it came through remote control.
-	// It is empty when no prompt waits for its origin.
-	Undecided string
-	// UndecidedAt is when the undecided prompt was remembered, zero while none waits.
-	UndecidedAt time.Time
 }
 
 // Line returns the one line that tells an orch the state.
@@ -238,9 +211,6 @@ func (r AwayRecord) Set(orch string, setting AwaySetting, now time.Time) (Away, 
 	err := updateAwayRecord(r.Path, func(record *awayRecord) {
 		before := awayRecord{Orchs: maps.Clone(record.Orchs)}
 		record.Orchs[orch] = record.Orchs[orch].with(setting, before.resolve(orch, above), now)
-		if setting == AwayShown {
-			record.dropUndecidedBelow(orch, above)
-		}
 		stored = record.resolve(orch, above)
 		for _, name := range record.names(above) {
 			away := record.resolve(name, above)
@@ -266,26 +236,12 @@ func (r AwayRecord) MarkAnswered(orch string, id int64) error {
 	})
 }
 
-// MarkUndecided records promptID as the prompt to orch whose origin decides whether the away ends.
-// An empty promptID records that none does.
-// now is when the prompt was remembered.
-func (r AwayRecord) MarkUndecided(orch, promptID string, now time.Time) error {
-	return updateAwayRecord(r.Path, func(record *awayRecord) {
-		entry := record.Orchs[orch]
-		entry.Undecided, entry.UndecidedAt = promptID, now
-		if promptID == "" {
-			entry.UndecidedAt = time.Time{}
-		}
-		record.Orchs[orch] = entry
-	})
-}
-
 // needsOrder reports whether applying setting to orch depends on which orch stands above it.
 func (r AwayRecord) needsOrder(orch string, setting AwaySetting) (bool, error) {
 	switch {
 	case setting == AwayInherit:
 		return true, nil
-	case setting != AwayEnded && setting != AwayShown, isHubOrch(orch):
+	case setting != AwayShown, isHubOrch(orch):
 		return false, nil
 	}
 	record, err := readAwayRecord(r.Path)
@@ -327,49 +283,19 @@ func (record awayRecord) names(above map[string]string) []string {
 	return slices.Sorted(maps.Keys(all))
 }
 
-// dropUndecidedBelow drops the prompt that waits for its origin at each orch that follows orch.
-func (record awayRecord) dropUndecidedBelow(orch string, above map[string]string) {
-	for name, entry := range record.Orchs {
-		if entry.hasOwn() || entry.Undecided == "" {
-			continue
-		}
-		source, below := above[name]
-		for below && source != orch && !record.Orchs[source].hasOwn() {
-			source, below = above[source]
-		}
-		if below && source == orch {
-			entry.Undecided, entry.UndecidedAt = "", time.Time{}
-			record.Orchs[name] = entry
-		}
-	}
-}
-
 // resolve returns the state of orch, where above names the nearest orch above each orch that has one.
 func (record awayRecord) resolve(orch string, above map[string]string) Away {
 	own := record.Orchs[orch]
-	away := Away{On: own.On, Since: own.Since, Answered: own.Answered, Undecided: own.Undecided, UndecidedAt: own.UndecidedAt}
+	away := Away{On: own.On, Since: own.Since, Answered: own.Answered}
 	source, below := above[orch]
 	if own.hasOwn() || !below {
 		return away
 	}
-	away.Inherited = true
 	for next, more := above[source]; more && !record.Orchs[source].hasOwn(); next, more = above[source] {
 		source = next
 	}
 	followed := record.Orchs[source]
-	if followed.On && !followed.lastSet().After(own.Since) {
-		return away
-	}
-	away.On = followed.On
-	switch {
-	case followed.Since.After(own.Since):
-		away.Since = followed.Since
-	case followed.On:
-		away.Since = followed.lastSet()
-	}
-	if away.UndecidedAt.Before(followed.lastSet()) {
-		away.Undecided, away.UndecidedAt = "", time.Time{}
-	}
+	away.On, away.Since, away.Inherited = followed.On, followed.Since, true
 	return away
 }
 

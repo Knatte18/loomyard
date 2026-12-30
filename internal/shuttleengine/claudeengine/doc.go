@@ -152,12 +152,6 @@
 // A copied subagent transcript can grow under the new id, so its newest copy is the whole one.
 // Never take the newest transcript for the whole record of a run that had several session ids.
 // A usage limit is judged by Claude Code's own classification only, never by an entry's text or the agent's words.
-// PromptOrigin tells a message sent through Remote Control from a line typed at the machine.
-// Its mark is a transcript entry with `promptSource` "queued" and `queueSkipSlashCommands` true.
-// Both fields are Claude Code's own and may change, and a prompt without the mark reads as typed at the machine.
-// SubmittedOrigin does the same for the message a prompt hook submits, and it calls one taken in during a turn untold:
-// such a message carries the id of the turn's own prompt,
-// and the transcript records one from Remote Control and one typed at the machine with the same fields.
 // The package locates finished sessions across every known config directory, carries a transcript to a resume's account,
 // and tells which process holds a session and whether it is alive.
 // It also takes the session folders of a moved hub along, since Claude Code finds a session by its working directory.

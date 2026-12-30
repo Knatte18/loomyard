@@ -40,7 +40,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackdeploy"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // relayReexecLockWait is how long a relay that re-executed onto a replaced binary waits for the lock its old image released.
@@ -133,9 +132,7 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 	}
 	c.liveHubs = liveHubGeometries
 	c.postNotice = NoticePoster(prime)
-	c.goalKeepsAway = func(orch string) (bool, error) { return goalKeepsAway(location.HubPath, orch) }
 	c.strandName = func() string { return os.Getenv(agentname.StrandNameEnv) }
-	c.getenv = os.Getenv
 	c.newStrandClient = func(strand string) (strandClient, error) {
 		client, err := creelcli.NewStrandClient(location, strand)
 		if err != nil {
@@ -234,35 +231,6 @@ func worktreeOrch(location *lymcwd.Location, primeName string, prime *lymcwd.Loc
 		return "", nil
 	}
 	return agentname.Format(shortname, location.WorktreeName, agentname.RoleOrch)
-}
-
-// goalKeepsAway reports whether the beam of orch, in the hub at hubPath, keeps its away over a typed line.
-// Such a beam has auto on and a goal approved at full auto whose work goes on.
-// The hub's own orch never does.
-func goalKeepsAway(hubPath, orch string) (bool, error) {
-	slug := agentname.TaskSlug(orch)
-	if slug == "" {
-		return false, nil
-	}
-	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
-	if err != nil {
-		return false, fmt.Errorf("slack: read the board for the goal of the beam %s: %w", slug, err)
-	}
-	inGoal := func(task boardengine.Task) bool {
-		return task.Slug == slug && task.ApprovedLevel().Away() && boardengine.GoalWorkGoes(task, time.Now())
-	}
-	if !slices.ContainsFunc(tasks, inGoal) {
-		return false, nil
-	}
-	beam, err := lymcwd.NamedWorktree(hubPath, slug)
-	if err != nil {
-		return false, fmt.Errorf("slack: locate the beam %s: %w", slug, err)
-	}
-	autonomy, refusal := hubgeom.ReadAutonomyState(beam, slug)
-	if !autonomy.Reading.Read {
-		return false, errors.Join(fmt.Errorf("slack: the autonomy level of the beam %s does not read", slug), refusal)
-	}
-	return stopclass.RunsModule(autonomy.Reading), nil
 }
 
 // orchProject names the board project the orch of the beam slug runs: its handle and its slug.

@@ -30,12 +30,12 @@ At full auto a cell of the table that reads `operator` still waits for the opera
   in the orch's Slack channel, typed in its pane or sent through Remote Control.
   lym runs it, never the orch.
 - Only the operator sets either, save as the next section says.
-- A line the operator types to an orch ends its away.
-  Where that away was inherited, they are then present for that beam alone, until away is next set above it.
-  A slash command leaves the away on,
-  and so does a line taken in during the orch's turn while its Remote Control is connected.
-- A message the operator sends an orch in Slack makes them away from it.
-- A message that starts with `%lym` follows neither of these two rules: it does only what its command says.
+- Away lasts until the operator turns it off, with the button, `lym slack back` or `%lym back`,
+  or until the work under a goal ends, as the next section says.
+  No other line they type to an orch or send it through Remote Control ends it,
+  so they can ask the orch something without stopping anything.
+- A message the operator sends an orch in Slack makes them away from it,
+  save one that starts with `%lym`, which does only what its command says.
 
 ## With a goal
 
@@ -48,11 +48,6 @@ The operator chooses the level with the approval of the goal, and full auto is t
 `lym beam start-goal <slug>` sets the auto and the away of that level on the beam itself.
 The beam then follows no change above it, so the operator's return to the prime leaves it at its level.
 The approval is the operator's word for both values, and nothing else lets an agent turn either on.
-
-While the work of a goal approved at full auto goes on, and the beam's auto is on,
-a line typed to its orch does not end the away,
-so the operator can ask it something without stopping anything.
-The away lasts until they turn it off with the button, `lym slack back` or `%lym back`, or until the work ends.
 
 When the work under the goal ends, the beam's dobby turns both auto and away off for the beam:
 the goal is reached, a limit is reached, the approval is withdrawn or the project is done.

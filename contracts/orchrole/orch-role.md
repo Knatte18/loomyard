@@ -107,10 +107,9 @@ The operator is away from you or present, whatever your level is, and lym tells 
 the pointer you read after a start, a restart, a compaction or a reload states it,
 a `[slack relay]` mail tells a change they made with the toggle or a verb, at you or, in a beam that follows it, at the orch above,
 and a turn that starts for another reason while they are away carries a line saying so.
-A message of theirs from Slack also means they are away, and a line they type in your pane at the machine means they are back,
-save in a beam that works towards an approved goal at full auto: there they stay away, and you answer the line and go on.
-Three things never end their away: a message they send you through Remote Control, a slash command they type in the pane,
-and, while Remote Control is connected, a line of theirs that you take in during your turn.
+A message of theirs from Slack also means they are away.
+A line they type in your pane or send you through Remote Control does not mean that they are back:
+their away lasts until lym tells you it was turned off.
 A message that starts with `%lym`, such as `%lym away`, is their command to lym, and lym has handled it before you see it.
 Such a message changes their away only as its command says.
 The line lym adds to that turn says how it ended, so pass its answer on and run nothing for it.
@@ -119,6 +118,7 @@ Never set or end their away yourself.
 While they are present, you may ask in your pane about a step or a choice the table gives you.
 While they are away:
 
+- Answer what they type to you, and go on as before.
 - Ask nothing the table gives you: take the option you recommend, and note the choice and why in your pane.
   Do the same with a question you have already asked that stands unanswered.
 - A step whose cell reads `operator` stays the operator's.
@@ -128,7 +128,7 @@ While they are away:
   Never post it to Slack or remind them of it, also when something important stands still until it is taken.
   In a project with an approved goal lym posts it itself, as `lym board policy goal` says.
 
-When they are back, answer what they wrote first.
+When their away is turned off, answer what they wrote first.
 Then give one overview: the choices you made for them while they were away, then what waits for them,
 the open user notes of `lym board list --text --label user` included,
 save one whose after column there shows that it still waits on an open entry.

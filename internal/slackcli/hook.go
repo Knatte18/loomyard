@@ -1,7 +1,6 @@
 // hook.go implements the hidden `hook` verb for an orch session's prompt and turn-end hooks.
 // It takes the operator's commands to lym out of the prompts.
-// It ends the operator's away on a line they typed at the machine.
-// At every other turn's start it tells the orch of an away operator.
+// At every other prompt it tells the orch of an away operator.
 // It also forwards the answer to the operator's Slack message while away.
 
 package slackcli
@@ -46,10 +45,10 @@ type strandClient interface {
 func (c *slackCLI) hookCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         hookVerb + " <engine>",
-		Short:       "keep an orch's away state in step with its prompts and forward its Slack answers (run by the hook)",
+		Short:       "tell an orch that the operator is away and forward its Slack answers (run by the hook)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `Can be used to keep an orch's away state right as the operator types, and get its answers into Slack.
+		Long: `Can be used to remind an orch at each prompt that the operator is away, and get its answers into Slack.
 
 An orch session's prompt and turn-end hooks run it, never an operator, with the
 engine's hook input on standard input.
@@ -57,19 +56,8 @@ engine's hook input on standard input.
 A prompt that opens with %lym is a command to lym: the hook runs %lym away, back
 and status, and no other. The rest happens only while the operator is away.
 
-On a prompt the operator typed into the orch's pane, it ends the away and prints
-the hook output that says so to the session. An away the beam inherited ends for
-that beam alone, until away is next set above it. The away stays on in a beam
-that works towards an approved goal at full auto. On any other prompt it prints the
-hook output that says the operator is away: a slash command, a prompt the
-provider submits by itself, a line of the launch, and a line that opens [creel]
-or [lym. So are a message sent through the provider's remote control and any
-message taken in during a turn while remote control is connected. When the session's transcript does not hold
-the message yet, the hook leaves the away on and decides at the turn's end, or
-at the next prompt when that comes first. Only a
-call from the orch's pane decides, and a Slack message the operator writes
-meanwhile keeps the away on. An away that ends at the turn's end is told to the
-orch by mail.
+On any other prompt, a line the operator typed included, it prints the hook
+output that says the operator is away. No such prompt ends the away.
 
 On the end of a turn of the session's main thread, with the orch's slack button
 on, it posts the turn's final reply to the relay as the orch, marked as the
@@ -113,47 +101,26 @@ func (c *slackCLI) hook(cmd *cobra.Command, engine string) ([]byte, error) {
 	if input.Subagent {
 		return nil, nil
 	}
-	submitted, origin := machineOrigin, machineOrigin
-	if reader, ok := renderer.(shuttleengine.PromptOriginReader); ok {
-		submitted = func(promptID string) shuttleengine.PromptOrigin {
-			return reader.SubmittedOrigin(payload, promptID, c.getenv)
-		}
-		origin = func(promptID string) shuttleengine.PromptOrigin {
-			return reader.PromptOrigin(payload, promptID, c.getenv)
-		}
-	}
 	switch input.Event {
 	case shuttleengine.HookEventPrompt:
-		line, err := c.promptLine(input, submitted, origin)
+		line, err := c.promptLine(input.Prompt)
 		if err != nil || line == "" {
 			return nil, err
 		}
 		return renderer.HookOutput(shuttleengine.HookEventPrompt, line, "")
 	case shuttleengine.HookEventStop:
-		return nil, c.replyHook(input.Reply, origin)
+		return nil, c.replyHook(input.Reply)
 	}
 	return nil, nil
 }
 
-// originReader returns the origin of the prompt with the given id.
-type originReader func(promptID string) shuttleengine.PromptOrigin
-
-// machineOrigin gives every prompt the machine as its origin.
-func machineOrigin(string) shuttleengine.PromptOrigin { return shuttleengine.PromptOriginMachine }
-
-// promptLine returns the line for the orch as input's prompt is submitted: where the operator is.
+// promptLine returns the line for the orch as prompt is submitted: that the operator is away.
 // A prompt that opens with the operator's sign is a command, which runs only from the pane of the orch strand,
 // and the line tells of it alone.
 // When the pane cannot be told, the command does not run and the line says so.
-// Such a prompt never ends the away as a typed line does.
 // The line is empty while the operator is present, and for a prompt that already carries it.
-// A prompt the operator typed at the machine into the orch's pane ends their away, unless the beam's goal keeps it.
-// One whose origin is not recorded yet leaves the away on and stays undecided;
-// one whose origin is never told leaves it on for good.
-// A call from the pane of the orch strand settles an earlier undecided prompt first.
-// The origin of input's own prompt is read with submitted, and that of the earlier one with origin.
-func (c *slackCLI) promptLine(input shuttleengine.HookInput, submitted, origin originReader) (string, error) {
-	prompt := input.Prompt
+// No prompt but a command changes the away.
+func (c *slackCLI) promptLine(prompt string) (string, error) {
 	strand, orch, err := c.hookOrch()
 	if err != nil {
 		return "", err
@@ -175,118 +142,23 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, submitted, origin o
 	if err != nil {
 		return "", warnHookFailure("reading the away state failed", strand, err)
 	}
-	if !away.On {
+	if !away.On || strings.Contains(prompt, away.Line()) {
 		return "", nil
 	}
-	if away.Undecided != "" && c.runsInPane(strand) {
-		if origin(away.Undecided) != shuttleengine.PromptOriginRemote {
-			return c.endAway(strand, orch, away)
-		}
-		if err := c.markUndecided(strand, orch, ""); err != nil {
-			return "", err
-		}
-	}
-	if !typedByOperator(prompt) {
-		if strings.Contains(prompt, away.Line()) {
-			return "", nil
-		}
-		return away.Line(), nil
-	}
-	if !c.runsInPane(strand) {
-		return "", warnHookFailure("the prompt came from outside the orch's pane; the operator stays away", strand, outsidePaneRefusal(strand))
-	}
-	switch submitted(input.PromptID) {
-	case shuttleengine.PromptOriginRemote, shuttleengine.PromptOriginUntold:
-		return away.Line(), nil
-	case shuttleengine.PromptOriginPending:
-		return away.Line(), c.markUndecided(strand, orch, input.PromptID)
-	}
-	return c.endAway(strand, orch, away)
+	return away.Line(), nil
 }
 
-// outsidePaneRefusal returns the refusal of a prompt handed in from outside the pane of strand.
+// outsidePaneRefusal returns the refusal of a command handed in from outside the pane of strand.
 func outsidePaneRefusal(strand string) error {
 	return fmt.Errorf("slack: this runs outside the pane of the strand %s; way forward: none, only that orch session's hooks run `lym slack %s`", strand, hookVerb)
 }
 
-// runsInPane reports whether the process sits in the pane of the strand it claims.
-// Another process's transcript does not hold the orch's prompts, so only that pane settles a remembered one.
-func (c *slackCLI) runsInPane(strand string) bool {
-	// A hook never makes the call that would place it in a pane.
-	pane, _ := callerPane(c.pane())
-	return pane == strand
-}
-
-// endAway ends the operator's away from orch, whose state is away, and returns the line that says where they then are.
-// The away stands when the beam's goal keeps it.
-// Every other orch the end reaches is told by mail.
-func (c *slackCLI) endAway(strand, orch string, away slackengine.Away) (string, error) {
-	kept, err := c.awayKeptByGoal(strand, orch)
-	if err != nil {
-		return "", err
-	}
-	if kept {
-		return away.Line(), c.markUndecided(strand, orch, "")
-	}
-	present, changes, err := c.geom.Away.Set(orch, slackengine.AwayEnded, c.clock.Now())
-	if err != nil {
-		return "", warnHookFailure("ending the operator's away failed", strand, err)
-	}
-	changes.TellOthers(orch, c.postNotice)
-	return present.Line(), nil
-}
-
-// awayKeptByGoal reports whether the goal of orch's beam keeps the operator's away over a line they type.
-func (c *slackCLI) awayKeptByGoal(strand, orch string) (bool, error) {
-	kept, err := c.goalKeepsAway(orch)
-	if err != nil {
-		return false, warnHookFailure("reading whether the beam's goal keeps the operator's away failed", strand, err)
-	}
-	return kept, nil
-}
-
-// markUndecided records promptID as the prompt to orch whose origin is still to be read, or none when it is empty.
-func (c *slackCLI) markUndecided(strand, orch, promptID string) error {
-	if err := c.geom.Away.MarkUndecided(orch, promptID, c.clock.Now()); err != nil {
-		return warnHookFailure("recording the prompt whose origin is unread failed", strand, err)
-	}
-	return nil
-}
-
-// settleAtTurnEnd decides whether the undecided prompt of a finished turn ends the away, and reports whether it did.
-// The away stays on for a prompt sent through remote control, and when the beam's goal keeps it.
-// Any other prompt ends it, and each orch that reaches gets a mail that says so.
-func (c *slackCLI) settleAtTurnEnd(strand, orch string, origin shuttleengine.PromptOrigin) (bool, error) {
-	kept := origin == shuttleengine.PromptOriginRemote
-	if !kept {
-		var err error
-		if kept, err = c.awayKeptByGoal(strand, orch); err != nil {
-			return false, err
-		}
-	}
-	if kept {
-		return false, c.markUndecided(strand, orch, "")
-	}
-	if _, err := c.setAway(orch, slackengine.AwayEnded); err != nil {
-		return false, warnHookFailure("ending the operator's away failed", strand, err)
-	}
-	return true, nil
-}
-
-// typedByOperator reports whether prompt, as a hook input carries it, is a line the operator typed.
-// An empty prompt is one the provider or a launch submitted, or a slash command.
-func typedByOperator(prompt string) bool {
-	return prompt != "" && !strings.HasPrefix(prompt, creelengine.LinePrefix) && !strings.HasPrefix(prompt, shuttleengine.LymLinePrefix)
-}
-
 // replyHook acts on the end of a turn whose final text is reply.
-// A call from the orch's pane settles a prompt whose origin was not recorded as its turn started,
-// and nothing is posted when that ends the away.
 // A turn end while the operator is away and the slack button is on takes one Slack message of the operator.
 // That is the latest one the session has read and no earlier turn end took.
 // It posts reply to the relay as the orch, marked as its reply, only when it takes such a message and reply is not empty.
 // The message is taken whether or not the reply reaches Slack.
-func (c *slackCLI) replyHook(reply string, origin originReader) error {
+func (c *slackCLI) replyHook(reply string) error {
 	strand, orch, err := c.hookOrch()
 	if err != nil {
 		return err
@@ -297,11 +169,6 @@ func (c *slackCLI) replyHook(reply string, origin originReader) error {
 	}
 	if !away.On {
 		return nil
-	}
-	if away.Undecided != "" && c.runsInPane(strand) {
-		if ended, err := c.settleAtTurnEnd(strand, orch, origin(away.Undecided)); err != nil || ended {
-			return err
-		}
 	}
 	on, err := slackengine.ForwardingOn(c.geom.ForwardingPath, orch)
 	if err != nil {

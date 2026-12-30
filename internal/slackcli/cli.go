@@ -89,13 +89,8 @@ type slackCLI struct {
 	worktreeOrch func() (string, error)
 	// postNotice leaves body as a message for receiver, signed as the hub's SLACK program.
 	postNotice func(receiver, body string) error
-	// goalKeepsAway reports whether orch's beam has auto on and a goal approved at full auto whose work goes on.
-	// No line the operator types ends their away there.
-	goalKeepsAway func(orch string) (bool, error)
 	// strandName returns the name of the strand whose pane the process runs in, empty when it names none.
 	strandName func() string
-	// getenv reads the environment `hook` runs in, which tells whether the session has remote control.
-	getenv func(name string) string
 	// newStrandClient builds the creel client that reads the log and posts as the strand named strand.
 	newStrandClient func(strand string) (strandClient, error)
 	// showToggle redraws the clicking client's status bar, showing message on it first when message is not empty.
@@ -150,17 +145,15 @@ laptop::ly:orch.
 
 Away needs no Slack setup. The orch of a beam follows the orch above it until it
 has a value of its own: away and back set one for the orch of the worktree they
-run in, and inherit takes a beam's away. So do the operator's own words: a message
-in an orch's channel makes the operator away from that orch, and a line typed in
-its pane ends it, bar in a beam that works towards an approved goal at full auto.
-A message that opens with %lym, in either place, is a command to lym instead.
-A slash command typed there does not, since the orch's prompt hook cannot tell
-the operator's from one lym or lym creel inject typed. An orch
-the operator is away from asks nothing it may settle itself, and its answers to
-the operator's Slack messages go to its channel while its button is on. start
-and stop run the relay, and status shows both. reed's status bar shows the
-orch's button and its away state as the slack and away toggles, an inherited away
-in brackets.`,
+run in, and inherit takes a beam's away. A message of the operator in an orch's
+channel makes them away from that orch, and no line they type in its pane ends
+it: away lasts until it is turned off, or until the work under a beam's approved
+goal ends. A message that opens with %lym, in either place, is a command to lym
+instead. An orch the operator is away from asks nothing it may settle itself, and
+its answers to the operator's Slack messages go to its channel while its button
+is on. start and stop run the relay, and status shows both. reed's status bar
+shows the orch's button and its away state as the slack and away toggles, an
+inherited away in brackets.`,
 		RunE: clihelp.GroupRunE,
 	}
 	slack.AddCommand(c.loginCmd(), c.setupCmd(), c.startCmd(), c.stopCmd(), c.awayCmd(), c.backCmd(), c.inheritCmd(), c.statusCmd(), c.relayCmd(),
@@ -696,11 +689,9 @@ It ends the away of this worktree's orch and of each orch below it with none of
 its own, mails each that changes and leaves the relay running. In a beam it holds whatever is set above, until away or
 inherit is run there. The operator's terminal and an orch's pane may run it; any
 other strand refuses. The operator's message %lym back does the same, in the
-orch's Slack channel or its session. A line the operator types in the orch's
-pane ends the away too, with no mail to that orch, until away is next set there
-or above; it does not in a beam that works towards an approved goal at full
-auto. A slash command typed there ends none, nor does a line taken in during the
-orch's turn while its remote control is connected.
+orch's Slack channel or its session. The away toggle on the orch's status bar
+does it too, once a click steps it to off. No line but %lym back that the
+operator types to an orch ends the away.
 
 Example:
   lym slack back`,

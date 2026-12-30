@@ -164,24 +164,23 @@ func TestAwayFollowsTheOrchAboveUnlessSetAtTheOrch(t *testing.T) {
 		{primeOrch, slackengine.AwayOff, none, none, [3]string{never, never, never}},
 		{primeOrch, slackengine.AwayOn, all, all, [3]string{away(2), away(2), away(2)}},
 		{primeOrch, slackengine.AwayOn, none, all, [3]string{away(2), away(2), away(2)}},
-		// A typed line ends an inherited away for that beam alone, until away is set above it again.
-		{paymentsOrch, slackengine.AwayEnded, []string{paymentsOrch}, []string{primeOrch, otherOrch}, [3]string{away(2), away(2), present(4)}},
-		{primeOrch, slackengine.AwayOn, []string{paymentsOrch}, all, [3]string{away(2), away(2), away(5)}},
+		{paymentsOrch, slackengine.AwayOff, []string{paymentsOrch}, []string{primeOrch, otherOrch}, [3]string{away(2), away(2), present(4)}},
+		{paymentsOrch, slackengine.AwayInherit, []string{paymentsOrch}, all, [3]string{away(2), away(2), away(2)}},
 		// A value of its own stands against every change above it.
-		{otherOrch, slackengine.AwayOff, []string{otherOrch}, []string{primeOrch, paymentsOrch}, [3]string{away(2), present(6), away(5)}},
+		{otherOrch, slackengine.AwayOff, []string{otherOrch}, []string{primeOrch, paymentsOrch}, [3]string{away(2), present(6), away(2)}},
 		{primeOrch, slackengine.AwayOff, []string{primeOrch, paymentsOrch}, none, [3]string{present(7), present(6), present(7)}},
 		{primeOrch, slackengine.AwayOn, []string{primeOrch, paymentsOrch}, []string{primeOrch, paymentsOrch}, [3]string{away(8), present(6), away(8)}},
 		{otherOrch, slackengine.AwayOn, []string{otherOrch}, all, [3]string{away(8), away(9), away(8)}},
-		{primeOrch, slackengine.AwayEnded, []string{primeOrch, paymentsOrch}, []string{otherOrch}, [3]string{present(10), away(9), present(10)}},
+		{primeOrch, slackengine.AwayOff, []string{primeOrch, paymentsOrch}, []string{otherOrch}, [3]string{present(10), away(9), present(10)}},
 		{otherOrch, slackengine.AwayInherit, []string{otherOrch}, none, [3]string{present(10), present(10), present(10)}},
 		{primeOrch, slackengine.AwayShown, all, all, [3]string{away(12), away(12), away(12)}},
 		// A Slack message to a beam that is away already leaves it following.
 		{paymentsOrch, slackengine.AwayShown, none, all, [3]string{away(12), away(12), away(12)}},
 		{primeOrch, slackengine.AwayOff, all, none, [3]string{present(14), present(14), present(14)}},
 		{paymentsOrch, slackengine.AwayOn, []string{paymentsOrch}, []string{paymentsOrch}, [3]string{present(14), present(14), away(15)}},
-		// A Slack message to an orch the operator is away from leaves an away that a typed line ended below it ended.
+		// A Slack message to an orch the operator is away from leaves them present at a beam below it.
 		{primeOrch, slackengine.AwayOn, []string{primeOrch, otherOrch}, all, [3]string{away(16), away(16), away(15)}},
-		{paymentsOrch, slackengine.AwayEnded, []string{paymentsOrch}, []string{primeOrch, otherOrch}, [3]string{away(16), away(16), present(17)}},
+		{paymentsOrch, slackengine.AwayOff, []string{paymentsOrch}, []string{primeOrch, otherOrch}, [3]string{away(16), away(16), present(17)}},
 		{primeOrch, slackengine.AwayShown, none, []string{primeOrch, otherOrch}, [3]string{away(16), away(16), present(17)}},
 		{paymentsOrch, slackengine.AwayOn, []string{paymentsOrch}, all, [3]string{away(16), away(16), away(19)}},
 	}
@@ -218,33 +217,8 @@ func TestAwayFollowsTheOrchAboveUnlessSetAtTheOrch(t *testing.T) {
 		t.Errorf("Read(%s).Answered = %d, %v; want 7", primeOrch, got.Answered, err)
 	}
 
-	// A repeat of the away drops a prompt still waiting for its origin and keeps the time.
-	if err := record.MarkUndecided(paymentsOrch, "prompt", hour(20)); err != nil {
-		t.Fatalf("MarkUndecided = %v", err)
-	}
-	repeated, changes, err := record.Set(paymentsOrch, slackengine.AwayOn, hour(21))
-	if err != nil || len(changes) != 0 || repeated.Undecided != "" || !repeated.Since.Equal(hour(19)) {
-		t.Errorf("Set of a repeat = %+v, changes %v, %v; want no undecided prompt, since %s", repeated, changes, err, hour(19))
-	}
-	if stored, err := record.Read(paymentsOrch); err != nil || stored.Undecided != "" {
-		t.Errorf("Read after the repeat = %+v, %v; want no undecided prompt", stored, err)
-	}
-
 	if _, _, err := record.Set(primeOrch, slackengine.AwayInherit, hour(18)); err == nil || !strings.Contains(err.Error(), "way forward") {
 		t.Errorf("Set(%s, inherit) = %v; want a refusal with a way forward", primeOrch, err)
-	}
-	// A Slack message to the prime drops the prompt that waits for its origin at a beam that follows it.
-	if _, _, err := record.Set(paymentsOrch, slackengine.AwayInherit, hour(18)); err != nil {
-		t.Fatalf("Set(%s, inherit) = %v", paymentsOrch, err)
-	}
-	if err := record.MarkUndecided(paymentsOrch, "prompt", hour(18)); err != nil {
-		t.Fatalf("MarkUndecided = %v", err)
-	}
-	if _, _, err := record.Set(primeOrch, slackengine.AwayShown, hour(19)); err != nil {
-		t.Fatalf("Set(%s, shown) = %v", primeOrch, err)
-	}
-	if got, err := record.Read(paymentsOrch); err != nil || !got.On || got.Undecided != "" {
-		t.Errorf("Read(%s) after the message to the prime = %+v, %v; want away with no undecided prompt", paymentsOrch, got, err)
 	}
 	// An order of the orchs that does not read keeps nobody from ending their away at the prime.
 	unordered := record
@@ -254,6 +228,15 @@ func TestAwayFollowsTheOrchAboveUnlessSetAtTheOrch(t *testing.T) {
 	}
 	if got, err := unordered.Read(primeOrch); err != nil || got.On {
 		t.Errorf("Read(%s) with no order = %+v, %v; want the operator present", primeOrch, got, err)
+	}
+	// In an older build's file a typed line had ended the beam's away, and a later prompt waited to be judged.
+	older := `{"orchs":{"ly:orch":{"on":true,"since":"2026-11-05T02:00:00+01:00","set_at":"2026-11-05T03:00:00+01:00","answered":0},` +
+		`"ly:payments:orch":{"on":false,"since":"2026-11-05T04:00:00+01:00","answered":7,"undecided":"p1","undecided_at":"2026-11-05T05:00:00+01:00"}}}`
+	if err := os.WriteFile(record.Path, []byte(older), 0o600); err != nil {
+		t.Fatalf("WriteFile = %v", err)
+	}
+	if got, err := record.Read(paymentsOrch); err != nil || got.Line() != away(2) || !got.Inherited || got.Answered != 7 {
+		t.Errorf("Read(%s) of an older build's file = %+v, %v; want the prime's away since %s", paymentsOrch, got, err, hour(2))
 	}
 	if err := os.WriteFile(record.Path, []byte("{"), 0o600); err != nil {
 		t.Fatalf("WriteFile = %v", err)
