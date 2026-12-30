@@ -103,7 +103,7 @@ func readBox(engine Engine, capture string) boxReading {
 }
 
 // judgeReadiness turns a session state, whether a turn start is still unmatched and the box reading into a readiness.
-// A finished, stalled or freshly started session and one waiting on input at a turn end are ready.
+// A finished, stalled or freshly started session and one waiting on input or a reply at a turn end are ready.
 // So is one busy only on background work.
 // All of these are ready provided no turn start is unmatched and the box is read and blank.
 // A running turn, a question awaiting an answer and a dead process are held.
@@ -118,7 +118,7 @@ func judgeReadiness(state SessionState, unmatched bool, box boxReading) readines
 		return readiness{unknown: true, cause: state.Cause}
 	case SessionIdleDone, SessionIdleStalled, SessionIdleFresh:
 	case SessionAsking:
-		if state.Cause != SessionCauseAwaitingInput {
+		if state.Cause != SessionCauseAwaitingInput && state.Cause != SessionCauseAwaitingReply {
 			return readiness{reason: "the session waits on an answer"}
 		}
 	case SessionBusy:

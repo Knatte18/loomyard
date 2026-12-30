@@ -140,6 +140,7 @@
 // OpenLaunch starts a named interactive session with no prompt, in a hub or outside one.
 // It carries `--dangerously-skip-permissions` unless the permission mode is `prompt`,
 // and its resume starts fresh under the same id when the session never took a turn.
+// In a hub it carries the denies of an interactive run that may push by hand, and outside one it carries none.
 //
 // # Readings
 //

@@ -32,7 +32,7 @@ import (
 // Refusal is the landing's refusal of a beam with work remaining under it.
 // WriteRequest writes the land request into the beam worktree and returns its path.
 // Tasks reads the board's entries.
-// FileTask creates the task its fields describe and releases it.
+// FileTask creates the task its fields describe and releases it, and refuses a slug the board already holds.
 // CodeReviewCaps reads the hub's Code-Review budget.
 // HeldSlugs lists the slugs a batten run directory or a task branch holds, local or origin remote-tracking.
 // Only the `merge-parent` verb calls these four.

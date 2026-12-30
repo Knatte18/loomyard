@@ -30,6 +30,8 @@ type heldRun struct {
 	apiContinued bool
 	// sent holds each line the run typed into its pane, in order.
 	sent []string
+	// session is the state another process reads off the run's record when Wait returned; zero for a run with no record.
+	session SessionState
 }
 
 // apiErrorAfterSleep returns a script in which the machine sleeps for three hours while an API-error turn end lands.
@@ -88,7 +90,9 @@ func TestWait_HeldTurnEndNotice(t *testing.T) {
 		gated          bool
 		// sentTexts are recorded as sends into the run before Wait.
 		sentTexts []string
-		check     func(t *testing.T, got heldRun)
+		// awaitsReply is what the reply probe answers call by call, its last entry again after that; nil sets no probe.
+		awaitsReply []bool
+		check       func(t *testing.T, got heldRun)
 	}{
 		{
 			name: "a stop with outputs missing notifies once with prefix, strand, tail and message start", events: "STOP:which approach?\n", strand: strandName,
@@ -506,6 +510,36 @@ func TestWait_HeldTurnEndNotice(t *testing.T) {
 			},
 		},
 		{
+			name: "a stop whose agent awaits a reply is notified, and its session reads as asking and takes the reply", events: "STOP:asked my parent\n", session: true, strand: strandName,
+			awaitsReply: []bool{true},
+			check: func(t *testing.T, got heldRun) {
+				if got.session.Name != SessionAsking || got.session.Cause != "awaiting-reply" || got.session.OnDialog() {
+					t.Errorf("session = %+v; want asking with cause awaiting-reply, on no dialog", got.session)
+				}
+				if last := got.result.SessionStates[len(got.result.SessionStates)-1]; last.Name != SessionAsking || last.Cause != "awaiting-reply" {
+					t.Errorf("last session state of the result = %+v; want asking with cause awaiting-reply", last)
+				}
+				if !judgeReadiness(got.session, false, boxReading{read: true}).ready {
+					t.Errorf("readiness of %+v at an empty box is held; want it ready, so the reply can be typed", got.session)
+				}
+				if len(got.notices) != 1 {
+					t.Errorf("notices = %q; want one", got.notices)
+				}
+			},
+		},
+		{
+			name: "a stop after the reply reads as stalled again", events: "STOP:asked my parent\n", session: true, strand: strandName,
+			awaitsReply: []bool{true, false},
+			script: func(appendLine func(string), _ func(time.Duration)) []func() {
+				return []func(){func() { appendLine("START") }, func() { appendLine("STOP:gave up") }}
+			},
+			check: func(t *testing.T, got heldRun) {
+				if got.session.Name != SessionIdleStalled || got.session.Cause != SessionCauseNoOutput {
+					t.Errorf("session = %+v; want idle-stalled with cause no-output", got.session)
+				}
+			},
+		},
+		{
 			name:   "the agent's message is single-line, delimited and cut to 200 runes",
 			events: "STOP:a\tb«c»d" + strings.Repeat("é", 300) + "\n",
 			check: func(t *testing.T, got heldRun) {
@@ -603,6 +637,17 @@ func TestWait_HeldTurnEndNotice(t *testing.T) {
 				setSteps(tt.script(func(line string) { appendEventsLine(t, run.state.EventsPath, line) }, fc.asleep))
 			}
 
+			if tt.awaitsReply != nil {
+				answers := tt.awaitsReply
+				fx.Runner.SetReplyProbe(func(string) (bool, error) {
+					answer := answers[0]
+					if len(answers) > 1 {
+						answers = answers[1:]
+					}
+					return answer, nil
+				})
+			}
+
 			var got heldRun
 			if !tt.noNotifier {
 				fx.Runner.SetNotifier(func(line string) error {
@@ -625,6 +670,13 @@ func TestWait_HeldTurnEndNotice(t *testing.T) {
 			got.apiContinued = run.state.APIContinued
 			if paneReed != nil {
 				got.sent = paneReed.typed
+			}
+			record, found, err := loadRunState(run.runDir)
+			if err != nil {
+				t.Fatalf("loadRunState: %v", err)
+			}
+			if found {
+				got.session = readRunSessionState(record, run.engine, fc.Now()).State
 			}
 			tt.check(t, got)
 		})

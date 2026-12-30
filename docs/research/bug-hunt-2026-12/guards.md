@@ -8,8 +8,9 @@ status: open
 outcome: >-
   open; the fifteen filed weaknesses are fixed.
   Of the six shown but not filed, the owner check of `lym loom step` and the run agent's call of the tmux tier are fixed,
-  and `fabric-old-faults` fixed the `-weft` case of `lym fabric git-push`;
-  the other three stand, as the report lists them.
+  `fabric-old-faults` fixed the `-weft` case of `lym fabric git-push`,
+  and `sessions-old-faults` gave a session opened with `lym shuttle open` its shell guards;
+  the other two stand, as the report lists them.
 ```
 
 A hunt for one kind of weakness: an agent that means no harm does what a rule of lym forbids, and nothing stops it.
@@ -73,6 +74,9 @@ They are left out of the notes because they do less harm or come up less often.
 - A session opened with `lym shuttle open` has no push guard, nor any other shell guard.
   `buildOpenSettings` in `internal/shuttleengine/claudeengine/settings.go` installs the mail and web hooks only.
   The command is meant for the operator, but it does not refuse an agent.
+  Fixed (`sessions-old-faults`): a Claude session opened in a hub has the shell guards of an interactive run,
+  except that it may push with `lym fabric git-push`, and its system prompt says so.
+  A Codex session runs no hooks, as its package doc says, and a session outside a hub has no guards.
 
 The first run of the shell guard test also let these forms through, which the filed notes do not list:
 a `case` arm, `time -p`, `git` and `push` split by a backslash at the line's end, `out="$(git push)"`,

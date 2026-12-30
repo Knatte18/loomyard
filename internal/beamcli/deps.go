@@ -309,12 +309,14 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 		},
 		// The board gives a new task the draft status, so the filing releases it with a second write.
 		// The writes carry no strand name, so the run-agent task guard does not judge them.
+		// The first write refuses a slug the board holds, since a call beside this one may have filed it meanwhile.
 		FileTask: func(fields map[string]any) error {
 			board, err := boardengine.OpenHub(prime.HubPath)
 			if err != nil {
 				return err
 			}
-			task, err := board.UpsertTask(fields)
+			slug, _ := fields["slug"].(string)
+			task, err := board.Expecting(slug, "").UpsertTask(fields)
 			if err != nil {
 				return err
 			}

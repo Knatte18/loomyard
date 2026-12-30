@@ -189,7 +189,7 @@ func newestSessionID(rs RunState, signals []SessionSignal) string {
 }
 
 // readSessionFacts reads the facts of a fold over signals that the signals themselves do not carry, at the time now.
-// Interactive and the output files come from the record.
+// Interactive, the output files and whether a reply is awaited come from the record.
 // A run that declares no output file has none that exist.
 // Liveness is that of the session named by the newest signal that names one;
 // it is that of the record's session when no signal names one.
@@ -201,6 +201,7 @@ func readSessionFacts(rs RunState, engine Engine, signals []SessionSignal, now t
 	facts := SessionFacts{
 		Interactive:  rs.Interactive,
 		OutputsExist: len(rs.OutputFiles) > 0 && allOutputFilesExist(rs.OutputFiles),
+		AwaitsReply:  rs.AwaitsReply,
 		ReadAt:       now,
 	}
 	prober, _ := engine.(SessionProber)

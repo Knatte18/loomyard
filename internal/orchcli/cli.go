@@ -179,7 +179,9 @@ type orchCLI struct {
 	// It waits a bounded time for the record.
 	awaitRemoteControl func(sessionID string, checkpoint int64) (bool, error)
 	// renewAccount moves the account record of the strand guid's run onto the account the orch's setting names now.
-	// Without always it moves only an account that fails the check against the setting; nil renews nothing.
+	// Without always it moves only an account that fails the check against the setting,
+	// or a run whose last move no launch followed.
+	// A nil renewAccount renews nothing.
 	renewAccount func(guid string, always bool) (shuttleengine.RunAccountRenewal, error)
 	// callerInPane reports whether this process runs below the pane process panePID; nil reads no pane as the caller's.
 	callerInPane func(panePID int) bool

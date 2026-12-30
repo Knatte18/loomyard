@@ -120,6 +120,28 @@ func TestClaude_RenewLaunchedAccount(t *testing.T) {
 			if !got.Moved {
 				return
 			}
+
+			// A process that ends after the move and before the relaunch restores nothing,
+			// and the session still runs on its old account.
+			// The next renewal makes the move again, also one that does not ask for it.
+			again, err := rig.engine.RenewLaunchedAccount(rig.runDir, false)
+			if err != nil {
+				t.Fatalf("RenewLaunchedAccount() after an interrupted move error = %v", err)
+			}
+			if !again.Moved || again.Account != tt.wantMoved {
+				t.Fatalf("RenewLaunchedAccount() after an interrupted move = %+v; want moved to %+v again", again, tt.wantMoved)
+			}
+			if err := again.Restore(); err != nil {
+				t.Fatalf("Restore() of the second move = %v", err)
+			}
+			// A relaunch that fails puts the record back, and the move stays owed.
+			third, err := rig.engine.RenewLaunchedAccount(rig.runDir, false)
+			if err != nil || !third.Moved || third.Account != tt.wantMoved {
+				t.Fatalf("RenewLaunchedAccount() after a restored move = %+v, %v; want moved to %+v again", third, err, tt.wantMoved)
+			}
+			if err := third.Restore(); err != nil {
+				t.Fatalf("Restore() of the third move = %v", err)
+			}
 			if err := got.Restore(); err != nil {
 				t.Fatalf("Restore() = %v", err)
 			}

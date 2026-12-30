@@ -608,6 +608,12 @@ func TestRun_RecordWritesKeepFieldsAnotherProcessWrote(t *testing.T) {
 			wantOutcome: runOutcomeStopped,
 		},
 		{
+			name:        "AwaitsReply",
+			write:       func(_ *testing.T, _ *fixture, run *Run) { run.setAwaitsReply(true) },
+			written:     func(rs RunState) bool { return rs.AwaitsReply },
+			wantOutcome: runOutcomeStopped,
+		},
+		{
 			name: "OperatorHoldReminded",
 			write: func(t *testing.T, _ *fixture, run *Run) {
 				if !run.setOperatorHoldReminded(true) {

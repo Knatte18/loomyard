@@ -1,5 +1,5 @@
 // settings.go composes the Claude Code settings.json document that Prepare writes for each run.
-// It also composes the creel-only document that OpenLaunch writes for a session opened in a hub.
+// It also composes the document of a session OpenLaunch opens in a hub: its mail and web hooks, its denies and its scope.
 // Each recording hook appends to the run's events.jsonl, the only channel ParseEvents reads.
 // Each recording hook writes a stamp line with the hook-side time before its payload, which ParseEvents skips.
 // A document holds only what differs per session or role: hooks naming the session's own paths, its denies and its scope.
@@ -238,7 +238,7 @@ func creelWaitHookEntry() hookEntry {
 }
 
 // openSettingsHooks is the "hooks" object of an opened session's settings document:
-// creel's hook delivery and the web hook, and nothing else.
+// lym's denies, creel's hook delivery and the web hook, and nothing else.
 type openSettingsHooks struct {
 	Stop        []hookEntry `json:"Stop"`
 	PreToolUse  []hookEntry `json:"PreToolUse"`
@@ -253,18 +253,37 @@ type openSettingsDoc struct {
 	sessionScope
 }
 
+// openGuards are the denies of an opened session.
+type openGuards struct {
+	// entries are the PreToolUse entries that install the denies.
+	entries []hookEntry
+	// notice is the system-prompt text that announces them.
+	notice string
+}
+
+// openGuardsFor returns the denies of a session opened by hand: those of an interactive run that may push by hand.
+// A live check in a deny's command runs the lym binary at lymPath.
+func openGuardsFor(cfg shuttleengine.Config, claude Config, lymPath string) openGuards {
+	switches := guardSwitches{allowPush: true}
+	return openGuards{
+		entries: denyHookEntries(denyInputs{interactive: true, cfg: cfg, claude: claude, guardSwitches: switches}, lymPath),
+		notice:  buildDenyNotice(true, cfg, claude, switches),
+	}
+}
+
 // buildOpenSettings marshals an opened session's settings document over the creel flag directory creelFlagDirPosix.
-// The path is a git-bash POSIX path, and the document holds the PostToolUse creel mail hook, the web hook and the scope.
+// The path is a git-bash POSIX path, and the document holds the PostToolUse creel mail hook and the scope.
+// Its PreToolUse entries are those of guards, followed by the web hook.
 // On Stop, it runs creel's turn-end delivery followed by the idle waiter.
 // It records nothing in an events file, since an opened session has none.
-func buildOpenSettings(creelFlagDirPosix string, scope sessionScope) ([]byte, error) {
+func buildOpenSettings(creelFlagDirPosix string, guards openGuards, scope sessionScope) ([]byte, error) {
 	quotedFlagDir := shell.Posix().Quote(creelFlagDirPosix)
 	doc := openSettingsDoc{Hooks: openSettingsHooks{
 		Stop: []hookEntry{
 			{Hooks: []hookCommand{{Type: "command", Command: creelOpenStopHookCommand(quotedFlagDir)}}},
 			creelWaitHookEntry(),
 		},
-		PreToolUse:  []hookEntry{webLookupHookEntry()},
+		PreToolUse:  append(guards.entries, webLookupHookEntry()),
 		PostToolUse: []hookEntry{{Hooks: []hookCommand{{Type: "command", Command: creelMailHookCommand(quotedFlagDir)}}}},
 	}, sessionScope: scope}
 	data, err := json.Marshal(doc)
@@ -468,6 +487,22 @@ func renderShellGuard(row shellguard.Row, lymPath string) standingDeny {
 	}
 }
 
+// denyHookEntries returns the PreToolUse entry of each deny a session with the inputs in installs.
+// They stand in the deny list's order.
+// A live check in a deny's command runs the lym binary at lymPath.
+func denyHookEntries(in denyInputs, lymPath string) []hookEntry {
+	var entries []hookEntry
+	for _, deny := range standingDeniesFor(in.cfg.RefuseRaw, in.cfg.StrayLymDirs, langtable.Shipped(), in.cfg.Languages, lymPath) {
+		if deny.installed(in) {
+			entries = append(entries, hookEntry{
+				Matcher: deny.matcher,
+				Hooks:   []hookCommand{{Type: "command", Command: deny.command}},
+			})
+		}
+	}
+	return entries
+}
+
 // buildDenyNotice returns the one-line system-prompt notice that announces each deny the given inputs announce.
 // The notice is "" when they announce none.
 // A read-only run's notice ends with the sentence announcing the read-only edit deny.
@@ -589,15 +624,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 		}
 	}
 
-	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, guardSwitches: switches}
-	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, langtable.Shipped(), cfg.Languages, lymPath) {
-		if deny.installed(in) {
-			doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, hookEntry{
-				Matcher: deny.matcher,
-				Hooks:   []hookCommand{{Type: "command", Command: deny.command}},
-			})
-		}
-	}
+	doc.Hooks.PreToolUse = denyHookEntries(denyInputs{interactive: interactive, cfg: cfg, claude: claude, guardSwitches: switches}, lymPath)
 	if interactive {
 		// The hook records the live ask like a turn end and lets the tool call proceed.
 		doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, hookEntry{

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -327,15 +328,42 @@ func TestSweepOrphans_AgeGuardAndLiveGuid(t *testing.T) {
 	interrupted := seedEnded("interrupted-run", runOutcomeStopped, true)
 	died := seedEnded("died-run", string(OutcomeDied), false)
 
-	strandGUIDs := map[string]bool{"strand-live": true}
-	removed, err := sweepOrphans(root, strandGUIDs, minAge, now, bound, "")
+	// Of two old dirs whose run.json does not decode, the one a strand's launch line names is kept.
+	seedDamaged := func(id string) string {
+		runDir := seedRun(t, root, id, "strand-damaged")
+		if err := os.WriteFile(filepath.Join(runDir, runStateFileName), []byte(`{"strandGuid": "strand-da`), 0o644); err != nil {
+			t.Fatalf("truncate run.json: %v", err)
+		}
+		setDirMTime(t, runDir, now, 10*time.Minute)
+		return runDir
+	}
+	damagedNamed := seedDamaged("damaged-named")
+	damagedEnded := seedDamaged("damaged-ended")
+
+	// A run.json that fails to read for another reason than its content is kept: here it is a directory.
+	unread := filepath.Join(root, "unread-run")
+	if err := os.MkdirAll(filepath.Join(unread, runStateFileName), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	setDirMTime(t, unread, now, 10*time.Minute)
+
+	strands := []reedengine.Strand{
+		{GUID: "strand-live"},
+		{GUID: "strand-damaged", Cmd: "claude --settings '" + filepath.Join(damagedNamed, "settings.json") + "'"},
+	}
+	removed, err := sweepOrphans(root, strands, minAge, now, bound, "")
 	if err != nil {
 		t.Fatalf("sweepOrphans() error: %v", err)
 	}
 
 	// os.ReadDir hands the dirs back sorted by name, so the removed ones come back in that order.
-	if want := []string{died, oldNoState, oldOrphan, relaunchingPast}; !reflect.DeepEqual(removed, want) {
+	if want := []string{damagedEnded, died, oldNoState, oldOrphan, relaunchingPast}; !reflect.DeepEqual(removed, want) {
 		t.Errorf("removed = %v, want %v", removed, want)
+	}
+	for _, kept := range []string{damagedNamed, unread} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("run dir with an unread record was removed, want kept: %v", err)
+		}
 	}
 	if _, err := os.Stat(interrupted); err != nil {
 		t.Errorf("interrupted run dir was removed, want kept: %v", err)
@@ -381,7 +409,7 @@ func TestSweepOrphans_OneUndeletableDirDoesNotAbandonTheRest(t *testing.T) {
 	permkit.Chmod(t, stuck, 0o500)
 
 	// Neither dir carries a run.json, so both are orphans; both are old enough for the age guard.
-	removed, err := sweepOrphans(root, map[string]bool{}, time.Minute, time.Now().Add(time.Hour), time.Minute, "")
+	removed, err := sweepOrphans(root, nil, time.Minute, time.Now().Add(time.Hour), time.Minute, "")
 	if err == nil {
 		t.Error("sweepOrphans() error = nil; want the undeletable directory reported")
 	}

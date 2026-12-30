@@ -3,13 +3,17 @@
 
 package creelengine
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+)
 
 // ReplyWith posts text as an answer to message id, addressed to the original sender,
 // and returns a PostResult with the reply's id.
 // The caller must hold or have read the message.
 // A reply to an EXTERNAL sender is delivered to anything waiting on id,
-// and is recorded as undelivered when nothing waits.
+// and is recorded as undelivered when nothing waits or the waiting client left before it was handed over.
 // A reply to a chase answers the message the chase chases, and only from that message's holder.
 // A reply to a message from another hub posts nothing here;
 // it is recorded as an outbound message to the sending strand.
@@ -69,6 +73,29 @@ func (s *Store) ReplyWith(sender Sender, id int64, text string) (PostResult, err
 		replied.noteRelay(repliedTo, *relayLive)
 	}
 	return replied, err
+}
+
+// putBackReply takes back the reply to an EXTERNAL sender that outcome carried to a wait whose client never got it.
+// Another wait on the message gets the reply at once, and with none it is recorded as undelivered for the next one.
+// Any other outcome is left as it is, since a reply to a strand or a program stays mail to it.
+// A failed record is logged at Warn.
+func (s *Store) putBackReply(outcome Outcome) {
+	if outcome.Kind != OutcomeReply || !isExternalName(outcome.Message.Holder) {
+		return
+	}
+	err := s.do(func() error {
+		reply := s.state.messages[outcome.Message.ID]
+		if reply == nil || reply.Status != StatusDelivered {
+			return nil
+		}
+		if s.answerLocked(waitKey{kind: waitReply, id: reply.ReplyTo}, Outcome{Kind: OutcomeReply, Message: *reply}) > 0 {
+			return nil
+		}
+		return s.writer.append(record{Event: eventUndelivered, ID: reply.ID})
+	})
+	if err != nil {
+		logger.Warn("creel daemon: could not record a reply its waiting client never got", "id", outcome.Message.ID, "error", err)
+	}
 }
 
 // repliedMessageLocked returns the message a reply by sender to message id answers.

@@ -561,6 +561,7 @@ type postStamp struct {
 // The interim and final responses carry the resolved sender's name.
 // They also carry whether the verb stopped the receiver's turn and whether the receiver was live.
 // A client that closes its connection, or a daemon that shuts down, ends the wait with no answer.
+// A reply that then never reached an EXTERNAL client goes to the next wait on its message.
 func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waiter, id int64, sender Sender, stamp postStamp) error {
 	defer waiter.Cancel()
 	if err := d.write(conn, Response{OK: true, Pending: true, ID: id, Sender: sender.Name, Interrupted: stamp.interrupted, ReceiverLive: stamp.receiverLive, Delivered: stamp.delivered}); err != nil {
@@ -605,7 +606,9 @@ func (d *daemon) awaitOutcome(conn net.Conn, reader *bufio.Reader, waiter *Waite
 			if outcome.Kind == OutcomeReply || outcome.Kind == OutcomeReturned || outcome.Kind == OutcomeUnanswered {
 				resp.Message = &outcome.Message
 			}
-			_ = d.write(conn, resp)
+			if err := d.write(conn, resp); err != nil {
+				d.store.putBackReply(outcome)
+			}
 			return nil
 		case <-watcher.closed:
 			return nil

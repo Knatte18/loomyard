@@ -28,7 +28,8 @@
 // Each drop is recorded as a hub event, worded as sent where the message went out but recording that it did failed.
 //
 // The relay record maps each forwarded question's id to its original.
-// It also lists the mailbox messages sent on whose read is not yet acknowledged, so a message is never forwarded twice.
+// It also lists the mailbox messages sent on whose read is not yet acknowledged, so a later read skips them.
+// A message whose listing failed to be written after it went out is forwarded again.
 // After a read that succeeds, both that list and the list of dropped messages lose some ids:
 // those of messages no longer unread in the mailbox, also of those that left it some other way.
 // A message creel keeps unread but leaves out of a read stays listed.

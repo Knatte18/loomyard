@@ -59,9 +59,9 @@ type Deps struct {
 	BinaryReplaced func() bool
 	// Reexec re-execs onto the lym binary, changed or not, and returns only when the exec failed.
 	// It calls beforeExec right before the exec and failed with the error of an exec that failed.
-	// It runs after a pass panicked or was given up, once no other pass is in flight,
-	// so the end of the process image frees the file locks that pass held.
-	// A nil Reexec re-execs nothing, and a panicked or given-up pass then holds no pass.
+	// It runs after a pass panicked or was given up, or a leftover teardown was given up, once no other pass is in flight,
+	// so the end of the process image frees the file locks they held.
+	// A nil Reexec re-execs nothing, and neither then holds a pass.
 	Reexec func(beforeExec func(), failed func(error))
 	// StartTicks returns the start time `proc.StartTime` reads, empty when unreadable; nil reads this process's pid.
 	StartTicks func() string

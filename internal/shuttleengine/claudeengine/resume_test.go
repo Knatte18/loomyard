@@ -349,7 +349,7 @@ func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 		// wantAccount is the account the run directory's record names afterwards, and the one the transcript is carried to.
 		wantAccount string
 	}{
-		{name: "ARecordNamingARegisteredNumberStaysOnItThoughThePickWouldTakeAnother", record: launchedAccount{Account: "2"}, copyOn: 1, wantAccount: "2"},
+		{name: "ARecordNamingARegisteredNumberStaysOnItThoughThePickWouldTakeAnother", record: launchedAccount{Account: "2", MoveOwed: true}, copyOn: 1, wantAccount: "2"},
 		{name: "ARecordNamingDefaultResolvesAfreshAndIsRewritten", record: launchedAccount{Account: "default"}, copyOn: 2, wantAccount: "1"},
 		{name: "ARecordNamingAnUnregisteredNumberResolvesAfreshAndIsRewritten", record: launchedAccount{Account: "3"}, copyOn: 2, wantAccount: "1"},
 	}
@@ -381,6 +381,15 @@ func TestClaude_ResumeFollowsTheRunDirRecord(t *testing.T) {
 			}
 			if _, err := engine.CheckResume(resumeTestID, workdir, runDir); err != nil {
 				t.Errorf("CheckResume() error = %v; want the carried transcript found", err)
+			}
+			// The resumed run's own record keeps a move that is still owed.
+			resumedDir := t.TempDir()
+			spec := shuttleengine.Spec{Prompt: "carry on", PromptEngine: engineName, Role: "build", ModelChoice: shuttleengine.ModelChoice{Model: "opus"}, ResumeSessionID: resumeTestID, ResumeRunDir: runDir}
+			if _, err := engine.Prepare(resumedDir, spec, shuttleengine.Config{}); err != nil {
+				t.Fatalf("Prepare() error: %v", err)
+			}
+			if got, found, err := readLaunchedAccount(resumedDir); err != nil || !found || got.Account != tt.wantAccount || got.MoveOwed != tt.record.MoveOwed {
+				t.Errorf("resumed run record = %+v, found %v, err %v; want account %s, a move owed: %v", got, found, err, tt.wantAccount, tt.record.MoveOwed)
 			}
 		})
 	}

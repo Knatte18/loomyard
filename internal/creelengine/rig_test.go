@@ -350,7 +350,7 @@ func (r *rig) openRawRequest(req creelengine.Request) *rawResponses {
 	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		r.t.Fatalf("set the read deadline: %v", err)
 	}
-	return &rawResponses{t: r.t, reader: bufio.NewReader(conn)}
+	return &rawResponses{t: r.t, conn: conn, reader: bufio.NewReader(conn)}
 }
 
 // sweepStep moves the daemon clock by the sweep's current wait and waits until it rearmed.

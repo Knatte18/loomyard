@@ -128,7 +128,8 @@
 //
 // A reply (`post --reply <id>`) goes to the original message's sender, and only its holder may send one.
 // A reply to an EXTERNAL sender goes to the `post --wait-reply` that waits on the original.
-// It is journaled undelivered when none waits.
+// It is journaled undelivered when none waits, or when the waiting client left before it was handed over,
+// and the next wait on the original then gets it.
 // `post --expect-reply` marks a message that expects a reply, and `post --wait-reply` implies it.
 // The holder's reply clears the mark.
 // While the message is unread, retention keeps the mark and whether the message was answered or settled unanswered.

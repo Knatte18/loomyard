@@ -7,9 +7,9 @@ by: weak-interrupted-midway, darn writer on claude-opus-5-6 with claude-sonnet-5
 status: open
 outcome: >-
   open; the fifteen filed weaknesses are fixed.
-  Of the three shown but not filed, `fabric-old-faults` fixed the advice after a stopped clone, and two stand:
-  a kill between recording a new account and the relaunch leaves the orch on the old one;
-  and a stopped trim on the farm can leave a crate's checksum file without its sources.
+  Of the three shown but not filed, `fabric-old-faults` fixed the advice after a stopped clone,
+  and `sessions-old-faults` fixed the orch's account move.
+  One stands: a stopped trim on the farm can leave a crate's checksum file without its sources.
 ```
 
 A stop between two steps can still lose work, let unchecked work go on, or leave a run or a hub standing.
@@ -64,6 +64,7 @@ with the cause, the test, its failing output and an advised fix.
 - An orch that moves to another Claude account stays on the old one when the process ends before the relaunch.
   `RenewLaunchedAccount` in `internal/shuttleengine/claudeengine/accountrenew.go` writes the new account to the run's record first,
   so the next check finds nothing to do.
+  Fixed (`sessions-old-faults`): the record keeps the account moved from, and a move no launch followed is made again.
 - A clone that ends right after it made the hub's directory tells the reader to replace it with `lym fabric clone --reset`.
   That command refuses, since the directory is "not a fabric hub"; removing the empty directory by hand is the way out.
   See `ExistingHubRefusal` in `internal/fabriccore/clonerules.go` and `checkResetTarget` in `internal/fabricengine/clone.go`.

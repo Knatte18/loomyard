@@ -209,6 +209,7 @@ func journalText(t *testing.T, geom creelengine.Geometry) string {
 // rawResponses reads the responses a daemon sends to one request on a connection of its own.
 type rawResponses struct {
 	t      *testing.T
+	conn   net.Conn
 	reader *bufio.Reader
 }
 
@@ -464,6 +465,43 @@ func TestDaemon_Protocol(t *testing.T) {
 			got := result(t, waiting)
 			if got.err != nil || got.resp.Outcome != creelengine.OutcomeReply || got.resp.Message == nil || got.resp.Message.Body != "answer" {
 				t.Errorf("post --wait-reply = %+v, %v; want the reply handed over", got.resp, got.err)
+			}
+		}},
+		{"AReplyWhoseWaitingClientLeftBeforeItWasHandedOverReachesTheNextWait", false, func(t *testing.T, r *rig) {
+			// The daemon reaches the first wait with the reply queued and the client seen to leave, and picks either at random.
+			// Rounds repeat so a reply lost on either pick fails the row.
+			const rounds = 8
+			// leaving holds the connection the next wait's client closes, nil for a client that stays.
+			leaving := make(chan net.Conn, 1)
+			r.beforeOutcomeWait = func(outcomeQueued, clientLeft func() bool) {
+				conn := <-leaving
+				if conn == nil {
+					return
+				}
+				deadline := time.Now().Add(10 * time.Second)
+				for !outcomeQueued() && time.Now().Before(deadline) {
+					time.Sleep(time.Millisecond)
+				}
+				_ = conn.Close()
+				for !clientLeft() && time.Now().Before(deadline) {
+					time.Sleep(time.Millisecond)
+				}
+			}
+			r.start()
+			program := r.client(programClaim("ly:BATTEN"), nil, creelfake.NewClock(epoch))
+			mustCall(t, program, creelengine.Request{Verb: creelengine.VerbRead})
+			external := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
+			for round := 1; round <= rounds; round++ {
+				asking := r.openRawRequest(creelengine.Request{Claim: externalClaim(), Verb: creelengine.VerbPost, Receiver: "ly:BATTEN", Text: "question", Wait: true})
+				leaving <- asking.conn
+				question := asking.next()
+				mustCall(t, program, creelengine.Request{Verb: creelengine.VerbRead, Wait: true})
+				mustCall(t, program, creelengine.Request{Verb: creelengine.VerbReply, ID: question.ID, Text: "answer"})
+				leaving <- nil
+				got := mustCall(t, external, creelengine.Request{Verb: creelengine.VerbWaitReply, ID: question.ID, Wait: true})
+				if got.Outcome != creelengine.OutcomeReply || got.Message == nil || got.Message.Body != "answer" {
+					t.Fatalf("round %d: the next wait = %+v; want the reply the first client never took", round, got)
+				}
 			}
 		}},
 		{"InjectWaitReportsInjected", false, func(t *testing.T, r *rig) {

@@ -1116,16 +1116,11 @@ func (r *Runner) sweepOrphansOpportunistic(resumeRunDir string) {
 		return
 	}
 
-	guids := map[string]bool{}
-	for _, s := range st.Strands {
-		guids[s.GUID] = true
-	}
-
 	startupTimeout := time.Duration(r.cfg.StartupTimeoutS) * time.Second
 	minAge := 2 * startupTimeout
 	root := runDirRoot(r.cfg, r.anchorPath)
 	// r.clock, not time.Now: the clock seam makes every age-based decision drivable from a test.
-	if _, err := sweepOrphans(root, guids, minAge, r.clock.Now(), relaunchBound(r.cfg), resumeRunDir); err != nil {
+	if _, err := sweepOrphans(root, st.Strands, minAge, r.clock.Now(), relaunchBound(r.cfg), resumeRunDir); err != nil {
 		logger.Warn("shuttle: orphan sweep failed (non-fatal, new run proceeds)", "runDirRoot", root, "error", err)
 	}
 }

@@ -8,6 +8,7 @@ status: open
 outcome: >-
   open; the five filed weaknesses are fixed.
   Of those shown but not filed, `runs-old-faults` fixed the refusal in `awaitingResumability`,
+  `sessions-old-faults` corrected the comment on `boundaryIdle`,
   and the help of `merge --abort` is already right.
   A hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 ```
@@ -42,6 +43,7 @@ The note holds the cause, the proof and an advised fix.
   Fixed by `runs-old-faults`: the refusal names a `lym loom goto` to an earlier row, then `lym loom resume`.
 - `internal/shuttleengine/send.go`, the comment on `boundaryIdle`: it is out of date,
   and the message of `5b38d9b8e` says it was left so.
+  Fixed (`sessions-old-faults`).
 - `internal/fabriccli/merge_verbs.go`: the help of `merge --abort` says both sides are restored, but only the warp side is.
   No landing of this hunt caused it.
   Gone: `fabric-old-faults` found the help saying that the code is restored to its pre-merge state.

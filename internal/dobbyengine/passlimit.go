@@ -1,5 +1,5 @@
-// passlimit.go bounds how long a pass may stay in flight,
-// so a pass that hangs gives up the place of its run and does not hold off the re-exec for good.
+// passlimit.go bounds how long a pass or a leftover teardown may stay in flight,
+// so one that hangs gives up its place and does not hold off the re-exec for good.
 
 package dobbyengine
 
@@ -14,8 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// passLimit is how long a pass may stay in flight before the dobby gives it up.
-// Only time awake counts, and none from before the end of a pause over the run or of a network wait.
+// passLimit is how long a pass or a leftover teardown may stay in flight before the dobby gives it up.
+// Only time awake counts, and for a pass none from before the end of a pause over the run or of a network wait.
 // It is far above the time a pass at work takes, since giving one up cuts off what it does.
 const passLimit = 6 * time.Hour
 
@@ -68,12 +68,29 @@ func (d *daemon) passWaits(slug string) bool {
 // overdueExit returns the exit the dobby gives the pass of slug it gives up.
 // It logs what every goroutine of the process stands at, which tells where the pass hangs.
 func overdueExit(slug string) PassExit {
+	logger.Error("dobbyengine: a pass did not end and is given up", "slug", slug, "limit", passLimit, "stack", goroutineStacks())
+	return PassExit{Code: PassExitOverdue, Error: fmt.Sprintf("the pass had not ended after %d hours", int(passLimit.Hours()))}
+}
+
+// overdueTeardownResults returns the results the dobby gives a teardown of pairs it gives up: a failure for each.
+// It logs what every goroutine of the process stands at, which tells where the teardown hangs.
+func overdueTeardownResults(pairs []LeftoverPair) map[string]error {
+	reason := fmt.Errorf("the teardown had not ended after %d hours", int(passLimit.Hours()))
+	results := make(map[string]error, len(pairs))
+	for _, pair := range pairs {
+		results[pair.Slug] = reason
+	}
+	logger.Error("dobbyengine: a leftover teardown did not end and is given up", "pairs", pairs, "limit", passLimit, "stack", goroutineStacks())
+	return results
+}
+
+// goroutineStacks returns the stack of every goroutine of the process, as far as they could be read.
+func goroutineStacks() string {
 	var stacks strings.Builder
 	if err := pprof.Lookup("goroutine").WriteTo(&stacks, 1); err != nil {
-		logger.Warn("dobbyengine: the stacks of an overdue pass could not be read", "slug", slug, "error", err)
+		logger.Warn("dobbyengine: the goroutine stacks could not be read", "error", err)
 	}
-	logger.Error("dobbyengine: a pass did not end and is given up", "slug", slug, "limit", passLimit, "stack", stacks.String())
-	return PassExit{Code: PassExitOverdue, Error: fmt.Sprintf("the pass had not ended after %d hours", int(passLimit.Hours()))}
+	return stacks.String()
 }
 
 // leavesPassBehind reports whether a pass that exited with code may still hold file locks and run goroutines.

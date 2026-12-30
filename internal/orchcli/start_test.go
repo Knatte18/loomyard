@@ -1195,6 +1195,9 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 		seedStrand string
 		// stopping seeds WatcherStopping and holds watch.lock for the whole run.
 		stopping bool
+		// stopArrives sets WatcherStopping in the persisted state once the start has loaded it.
+		// It also fails the second withdraw, so the start saves its state twice.
+		stopArrives bool
 		// stopFirst runs the stop verb, then reports no strand, as after the removal.
 		stopFirst bool
 		// away makes the operator away from the orch, which the pointer the launch carries says.
@@ -1261,6 +1264,10 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			name: "a stopping watcher carries its hint with the resume", recorded: recordedTestSessionID, stopping: true,
 			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID, wantHint: stoppingWatcherHint,
 		},
+		{
+			name: "a signal to stop that reaches the watcher during the launch stays recorded", recorded: recordedTestSessionID, stopArrives: true,
+			wantStarts: 1, wantResumeID: recordedTestSessionID, wantSource: orchengine.SourceResume, wantSaved: recordedTestSessionID, wantSessionID: recordedTestSessionID,
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1310,6 +1317,15 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 					t.Fatalf("stop exit = %d; env = %v", code, env)
 				}
 				h.strands.strands = nil
+			}
+			if c.stopArrives {
+				h.creel.withdrawErrs = []error{nil, errors.New("creel is down")}
+				h.creel.onCall = func() {
+					h.creel.onCall = nil
+					st := h.state(t)
+					st.WatcherStopping = true
+					saveSeedState(t, h, st)
+				}
 			}
 
 			code, env := h.run(t)
@@ -1364,6 +1380,9 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			}
 			if st := h.state(t); st.Strand != "new-guid" || st.SessionID != c.wantSaved || st.RunDir != "/runs/launched" || st.LastHandoff != wantNote {
 				t.Errorf("state = %+v; want LastHandoff %q kept, strand new-guid, session id %q and run dir /runs/launched", st, wantNote, c.wantSaved)
+			}
+			if st, want := h.state(t), c.stopping || c.stopArrives; st.WatcherStopping != want || (st.FreshLaunchFailure != "") != c.stopArrives {
+				t.Errorf("WatcherStopping = %v, FreshLaunchFailure = %q; want %v and a failure only after a failed withdraw", st.WatcherStopping, st.FreshLaunchFailure, want)
 			}
 			if st := h.state(t); st.RoleRereadOwed != wantReread || st.RoleRereadOnLaunch != wantReread {
 				t.Errorf("RoleRereadOwed = %v, RoleRereadOnLaunch = %v; want both %v, owed until the launched session answers a pointer naming the role", st.RoleRereadOwed, st.RoleRereadOnLaunch, wantReread)

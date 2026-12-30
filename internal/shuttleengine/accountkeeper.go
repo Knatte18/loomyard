@@ -59,6 +59,8 @@ type AccountKeeper interface {
 	// under the value that lets the engine pick, the launched account must be usable.
 	// A usable account is one the hub's letters map to that is registered, holds a login and is blocked by no usage limit.
 	// A run that recorded no account, or one an older build named otherwise, fails the check.
+	// A move that no launch followed is made again without that check.
+	// It stays owed until a launch follows it or the setting names the account before it.
 	// A fresh resolution that names the account the run launched under moves nothing either.
 	// A failure moves nothing.
 	RenewLaunchedAccount(runDir string, always bool) (AccountRenewal, error)

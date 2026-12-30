@@ -190,7 +190,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // Another hold then holds it.
 // While the beam is flagged ready, the step starts no task at all.
 // Nor does it while the catch-up from origin is owed, which a first pass read earlier in the tick can owe.
-// Nor does it while a replaced binary holds the passes, or the re-exec a panicked or given-up pass owes does;
+// Nor does it while a replaced binary holds the passes, or the re-exec owed for a panic or a give-up does;
 // a task's account wait then stands for the next start step.
 // Otherwise a task whose wait on another hub's entry has ended can start in the same step.
 func (d *daemon) startReady(ctx context.Context, now time.Time) error {

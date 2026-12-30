@@ -55,6 +55,9 @@ with no shell guard and no creel hooks.
 The output names the engine, model and effort the session got, an empty model
 or effort meaning the provider default.
 
+A claude session opened in a hub carries lym's shell guards, so a raw git push
+is refused there while lym fabric git-push is not.
+
 The session opens in its engine's bypass mode, without permission dialogs.
 --permission-mode prompt opts out; an unknown mode is refused before anything
 is created.

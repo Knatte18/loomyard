@@ -951,7 +951,8 @@ func (run *Run) sendWithin(text string) error {
 // boundaryIdle reports whether the writer's turn boundary is idle in fact.
 // An engine without session signal parsing reports true at once.
 // Otherwise a turn start that no later turn end matches means the writer began a new turn after the boundary.
-// Then the call reports false, clears the boundary and the unsent re-prompt mark, and records that it cleared them.
+// Then the call reports false and ends the boundary, whatever was held or unsent at it.
+// It also marks the boundary as ended by a turn start, so that it can come back once that turn start holds no send.
 func (run *Run) boundaryIdle() bool {
 	turnStart, _, found := unmatchedTurnStart(run.engine, run.state.EventsPath)
 	if !found {

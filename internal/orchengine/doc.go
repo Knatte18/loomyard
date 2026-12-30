@@ -124,7 +124,7 @@
 // The age excludes the time a hub pause held the watcher's cycle machine.
 //
 // Every writer and remover of the marker holds the orch state lock,
-// and the watcher removes only the request it read.
+// and the watcher removes only the request it read, once the cycle it starts is saved.
 // A marker that changed since the tick's read leaves a requested start idle.
 // A cycle satisfies a same-mode request made during it, and leaves a request of the other mode pending.
 //
@@ -146,7 +146,8 @@
 //
 // # The cycle
 //
-// A restarted watcher resumes a cycle from the saved State and never sends a step twice.
+// A restarted watcher resumes a cycle from the saved State.
+// It never sends a step twice, except one creel expired undelivered.
 // The persisted phases in clear mode are idle, handoff-requested, clearing and resuming;
 // compact mode uses idle, handoff-requested and compacting.
 //

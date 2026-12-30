@@ -393,6 +393,10 @@ func TestHubLandDeps_Flow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FileTask(b-merge-in) = %v; want nil", err)
 		}
+		// A second call that read the board before the first one filed picks the same slug.
+		if err := land.FileTask(map[string]any{"slug": "b-merge-in", "title": "A second merge", "kind": boardengine.KindTask, "project": "b", "recipe": "darn"}); err == nil {
+			t.Error("FileTask of a slug already filed = nil; want a refusal")
+		}
 
 		tasks, err := land.Tasks()
 		if err != nil {
@@ -406,6 +410,9 @@ func TestHubLandDeps_Flow(t *testing.T) {
 		}
 		if filed == nil {
 			t.Fatalf("Tasks() = %v; want the filed task b-merge-in", tasks)
+		}
+		if filed.Title != "Merge main into the beam b" {
+			t.Errorf("b-merge-in title = %q; want the first filing kept", filed.Title)
 		}
 		if filed.Status != nil {
 			t.Errorf("b-merge-in status = %q; want it released (nil), not draft", *filed.Status)

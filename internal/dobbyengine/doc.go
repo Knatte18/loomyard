@@ -259,7 +259,7 @@
 //   - Each tick hands every leftover pair whose wait ran out to one call of Deps.TearDownLeftovers,
 //     with a retry wait that doubles up to an hour after each failure.
 //     A pair the teardown keeps on purpose, reported by a PairKeptError with its reason, waits as a failed one does.
-//     A teardown in flight holds the binary check until it ends, and a nil TearDownLeftovers tears nothing down.
+//     One in flight holds the binary check until it ends or, past the limit of a pass, is given up for a re-exec.
 //   - The pair of a cancelled run whose cancel kept it stays, and each fresh start posts one notice naming it.
 //
 // The landing step:

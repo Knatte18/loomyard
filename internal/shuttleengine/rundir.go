@@ -12,10 +12,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -179,6 +182,8 @@ type RunState struct {
 	// It is persisted before the line is typed and cleared at the next held turn end that is not an API error.
 	// One turn thus gets at most one continue, and a reattach never sends twice.
 	APIContinued bool `json:"apiContinued,omitempty"`
+	// AwaitsReply is true when the run's agent awaited the reply to a question it asked at its newest held turn end.
+	AwaitsReply bool `json:"awaitsReply,omitempty"`
 	// OperatorHoldReminded is true once the run's agent got the line naming its missing output files.
 	// The line follows a held turn end of a turn the operator started.
 	// It is persisted before the line is typed and cleared when the send fails, so a run gets at most one.
@@ -436,16 +441,18 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 	return findRunByStrand(runDirRoot(cfg, anchorPath), guid)
 }
 
-// sweepOrphans removes every run directory under root whose run.json names a StrandGUID absent from strandGUIDs.
-// strandGUIDs is the live set from reed state.
+// sweepOrphans removes every run directory under root whose run.json names a StrandGUID that none of strands has.
+// strands is the strand table of reed state.
 // A directory younger than minAge is never removed, live guid or not.
 // The age guard exists because a starting run creates its directory and run.json before its strand is persisted.
 // An unguarded sweep could delete a run that is still starting up.
-// strandGUIDs comes from one worktree's reed.json, so the configured shuttle.run_dir must stay worktree-local:
+// strands comes from one worktree's reed.json, so the configured shuttle.run_dir must stay worktree-local:
 // under a root shared across worktrees, every other worktree's runs look like orphans,
 // and their kept diagnosis directories would be swept once past the age guard.
-// A directory whose run.json is missing or unreadable counts as an orphan: no strand can be confirmed live for it.
-// The same age guard applies to it.
+// A directory without a run.json counts as an orphan, under the same age guard.
+// One whose run.json fails to read is kept, since the read may succeed later.
+// One whose run.json does not decode is kept only while the launch line of a strand names the directory.
+// Only then may its run still be live.
 // The directory of kept manifest copies is never removed.
 // A directory whose record's relaunching mark is within bound of now is kept whatever its strand.
 // A relaunch holds its strand down for a moment.
@@ -456,10 +463,15 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 // a start that resumes a session reads the account that session ran under from that directory.
 // now is the clock the caller supplies.
 // It returns the removed directory paths and a joined error naming every directory that could not be removed.
-func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration, now time.Time, bound time.Duration, keep string) ([]string, error) {
+func sweepOrphans(root string, strands []reedengine.Strand, minAge time.Duration, now time.Time, bound time.Duration, keep string) ([]string, error) {
 	runDirs, err := RunDirs(root)
 	if err != nil {
 		return nil, fmt.Errorf("read run dir root: %w", err)
+	}
+
+	strandGUIDs := map[string]bool{}
+	for _, s := range strands {
+		strandGUIDs[s.GUID] = true
 	}
 
 	var removed []string
@@ -481,8 +493,11 @@ func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration
 			continue
 		}
 
-		rs, found, err := loadRunState(runDir)
-		if err == nil && found {
+		rs, found, err := loadRunStateLogged(runDir)
+		if err != nil && keepsUnreadRecord(runDir, err, strands) {
+			continue
+		}
+		if found {
 			if within, _ := rs.relaunching(now, bound); within {
 				continue
 			}
@@ -490,7 +505,7 @@ func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration
 				continue
 			}
 		}
-		if err != nil || !found || !strandGUIDs[rs.StrandGUID] {
+		if !found || !strandGUIDs[rs.StrandGUID] {
 			if rerr := os.RemoveAll(runDir); rerr != nil {
 				// Returning on the first failure would leave every later orphan in place.
 				// Causes of a failed removal include a file held open on Windows,
@@ -503,4 +518,21 @@ func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration
 	}
 
 	return removed, errors.Join(removeErrs...)
+}
+
+// keepsUnreadRecord reports whether an orphan sweep keeps runDir, whose run.json failed to load with loadErr.
+// An absent run.json is never kept.
+// One that does not decode is kept while a launch line of strands names runDir, and any other failure always keeps it.
+func keepsUnreadRecord(runDir string, loadErr error, strands []reedengine.Strand) bool {
+	if _, err := os.Lstat(filepath.Join(runDir, runStateFileName)); os.IsNotExist(err) {
+		return false
+	}
+	if !errors.Is(loadErr, state.ErrDecode) {
+		return true
+	}
+	// The run id alone is matched, since a launch line quotes and escapes the path around it.
+	runID := filepath.Base(runDir)
+	return slices.ContainsFunc(strands, func(s reedengine.Strand) bool {
+		return strings.Contains(s.Cmd, runID) || strings.Contains(s.ResumeCmd, runID)
+	})
 }

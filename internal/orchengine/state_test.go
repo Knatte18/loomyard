@@ -220,6 +220,19 @@ func TestCycleRequest_WriteProbeClear(t *testing.T) {
 			}
 		})
 	}
+
+	q := testPaths(t)
+	if err := RequestCycle(q, CycleCompact, at); err != nil {
+		t.Fatalf("RequestCycle: %v", err)
+	}
+	// JSON holds no year past 9999, so the write of this state fails.
+	unwritable := State{Phase: PhaseHandoffRequested, CycleTrigger: TriggerRequested, PhaseEnteredAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}
+	if err := saveCycleStart(q, unwritable, req, true); err == nil {
+		t.Fatal("saveCycleStart of a state that cannot be written = nil; want the write error")
+	}
+	if kept, pending, err := CycleRequested(q); err != nil || !pending || !kept.RequestedAt.Equal(at) {
+		t.Errorf("CycleRequested after the failed write = %+v, %v, %v; want the request still pending", kept, pending, err)
+	}
 }
 
 func TestResumeMark_WriteReadClear(t *testing.T) {

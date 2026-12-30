@@ -19,6 +19,8 @@ import (
 // RenewLaunchedAccount implements shuttleengine.AccountKeeper.
 // The setting is read under the pin of the worktree's row.
 // The fresh resolution settles the row as a launch would, but records an auto pick only when the run moves.
+// A move that no launch followed is undone first, since the run's session still runs on the account before it.
+// That move is then made again whatever always says, also after a renewal or a relaunch that failed.
 func (c *Claude) RenewLaunchedAccount(runDir string, always bool) (shuttleengine.AccountRenewal, error) {
 	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return shuttleengine.AccountRenewal{}, err
@@ -26,14 +28,14 @@ func (c *Claude) RenewLaunchedAccount(runDir string, always bool) (shuttleengine
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
 		return shuttleengine.AccountRenewal{}, errNoWorktreeTold
 	}
-	launched, recorded, err := readLaunchedAccount(runDir)
+	launched, recorded, err := readSessionAccount(runDir)
 	if err != nil {
-		return shuttleengine.AccountRenewal{}, fmt.Errorf("claudeengine: read the account the run in %s launched under: %w", runDir, err)
+		return shuttleengine.AccountRenewal{}, err
 	}
 	launchedNumber, numbered := parseAccountNumber(launched.Account)
 	numbered = numbered && recorded
 	var renewal shuttleengine.AccountRenewal
-	if !always {
+	if !always && !launched.MoveOwed {
 		reason, err := c.launchedAccountRefusal(launchedNumber, numbered)
 		if err != nil || reason == "" {
 			return renewal, err
@@ -46,12 +48,17 @@ func (c *Claude) RenewLaunchedAccount(runDir string, always bool) (shuttleengine
 	}
 	row := settled.row
 	if numbered && row.number() == launchedNumber {
-		return renewal, nil
+		if !launched.MoveOwed {
+			return renewal, nil
+		}
+		launched.MoveOwed = false
+		return renewal, restoreLaunchedAccount(runDir, launched, recorded)
 	}
 	_, moved, err := c.accountLaunch(row.number())
 	if err != nil {
 		return renewal, err
 	}
+	moved.MovedFrom = &launched
 	if err := writeLaunchedAccount(runDir, moved); err != nil {
 		return renewal, fmt.Errorf("claudeengine: record the account the run in %s moves to: %w", runDir, err)
 	}
@@ -64,6 +71,26 @@ func (c *Claude) RenewLaunchedAccount(runDir string, always bool) (shuttleengine
 		return errors.Join(restoreLaunchedAccount(runDir, launched, recorded), c.restoreRow(settled))
 	}
 	return renewal, nil
+}
+
+// readSessionAccount returns the account record of the session of the run in runDir, and reports whether there is one.
+// It first undoes a move onto another account that no launch followed, and marks that move as owed.
+func readSessionAccount(runDir string) (launchedAccount, bool, error) {
+	launched, recorded, err := readLaunchedAccount(runDir)
+	if err != nil {
+		return launchedAccount{}, false, fmt.Errorf("claudeengine: read the account the run in %s launched under: %w", runDir, err)
+	}
+	if launched.MovedFrom == nil {
+		return launched, recorded, nil
+	}
+	launched = *launched.MovedFrom
+	recorded = launched != (launchedAccount{})
+	// A run with no record holds no mark, and fails the check of its account anyway.
+	launched.MoveOwed = recorded
+	if err := restoreLaunchedAccount(runDir, launched, recorded); err != nil {
+		return launchedAccount{}, false, err
+	}
+	return launched, recorded, nil
 }
 
 // restoreLaunchedAccount puts the account record of dir back to launched.

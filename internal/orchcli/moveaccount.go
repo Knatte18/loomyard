@@ -24,7 +24,7 @@ import (
 // afterPIDFlag names the process the move waits to exit before it relaunches anything.
 const afterPIDFlag = "after-pid"
 
-// onFailedCheckFlag makes the move relaunch only an orch whose account fails the check against its setting.
+// onFailedCheckFlag limits the move to an orch that fails its account check or whose last move never launched.
 const onFailedCheckFlag = "on-failed-check"
 
 // moveAccountWaitCap bounds the move's wait for the process that started it to exit.
@@ -50,7 +50,7 @@ func StartAccountMove(location *lymcwd.Location, afterPID int) error {
 // startAccountMove starts `<lym> orch move-account` detached in the worktree at location.
 // The child's output is appended to the orch's watch log.
 // The child waits for the process afterPID to exit before it reads the orch.
-// With onFailedCheck it relaunches only an orch whose account fails the check against its setting.
+// With onFailedCheck it relaunches only an orch that fails its account check or whose last move never launched.
 // It is a no-op under `go test`, since the running binary there is the test binary.
 func startAccountMove(location *lymcwd.Location, afterPID int, onFailedCheck bool) error {
 	if testing.Testing() {
@@ -88,8 +88,8 @@ resume on the account its beam.account resolves to now, carrying the transcript 
 An orch already on that account, or with no live strand, is left alone, and so is one
 whose --after-pid process still runs after the wait.
 With --on-failed-check only an orch whose account
-fails the check against its setting is relaunched. lym claude account set starts
-it detached, and so does lym beam start run inside the orch's own pane.`,
+fails the check against its setting, or whose last move no launch followed, is
+relaunched. lym claude account set starts it detached, and so does lym beam start run inside the orch's own pane.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
@@ -109,7 +109,7 @@ it detached, and so does lym beam start run inside the orch's own pane.`,
 		},
 	}
 	cmd.Flags().IntVar(&afterPID, afterPIDFlag, 0, "the process to wait for before relaunching, the verb that started the move")
-	cmd.Flags().BoolVar(&onFailedCheck, onFailedCheckFlag, false, "relaunch only an orch whose account fails the check against its setting")
+	cmd.Flags().BoolVar(&onFailedCheck, onFailedCheckFlag, false, "relaunch only an orch whose account fails the check against its setting, or whose last move no launch followed")
 	return cmd
 }
 
@@ -122,7 +122,7 @@ func awaitExit(pid int, sleep func(time.Duration)) {
 
 // moveAccount relaunches the live orch with a resume on the account its setting resolves to now.
 // With always it relaunches whenever the setting resolves to another account;
-// without it, only when the orch's account fails the check against the setting.
+// without it, only when the orch's account fails the check against the setting, or no launch followed its last move.
 // It holds start.lock while it does.
 // An orch on that account already is left alone.
 // An orch with no live strand is left to its next bring-up.

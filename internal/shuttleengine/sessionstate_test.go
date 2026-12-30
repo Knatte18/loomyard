@@ -417,6 +417,20 @@ func TestSessionFold(t *testing.T) {
 			wantHistory: []SessionState{state(SessionAsking, SessionCauseAwaitingInput, at(1)), state(SessionIdleDone, SessionCauseDone, readAt)},
 		},
 		{
+			name: "a stalled turn end reads as asking while a reply is awaited, stamped with the turn end",
+			steps: []step{
+				{[]SessionSignal{turnEnd(1)}, factsWith()},
+				{nil, factsWith(func(f *SessionFacts) { f.AwaitsReply = true })},
+				{nil, factsWith()},
+			},
+			wantState: state(SessionIdleStalled, SessionCauseNoOutput, at(1)),
+			wantHistory: []SessionState{
+				state(SessionIdleStalled, SessionCauseNoOutput, at(1)),
+				state(SessionAsking, SessionCauseAwaitingReply, at(1)),
+				state(SessionIdleStalled, SessionCauseNoOutput, at(1)),
+			},
+		},
+		{
 			name: "outputs that vanish at a later fold never turn idle-done negative",
 			steps: []step{
 				{[]SessionSignal{turnEnd(1)}, factsWith(outputs)},

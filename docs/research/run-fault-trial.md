@@ -4,12 +4,15 @@
 date: 2026-12-27
 commit: e7ac7029c
 by: run-fault-trial, darn writer on claude-sonnet-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; item 3 of the faults that need a fix is left:
-  a writer that ended its turn to wait for its parent's answer still reads as `idle-stalled` with cause `no-output`,
-  since `judgeTurnEnd` in `internal/shuttleengine/sessionstate.go` knows of no open question.
-  Items 1 and 2 are fixed.
+  all three faults that need a fix are acted on.
+  For item 1, the farm is sent the modules of every go.sum in the worktree,
+  and a run that fails there for a dependency the farm lacks is run again on the hub's machine.
+  For item 2 (`conflict-merge-changes-task`),
+  the conflict session reads the decision record and hands back a conflict whose sides ask for different results,
+  which halts the landing.
+  For item 3 (`sessions-old-faults`), a session that waits for its parent's answer reads as `asking` with the cause `awaiting-reply`.
 ```
 
 The question: which faults does a run at `full` recover from by itself,
@@ -225,6 +228,7 @@ ft8-night: verify fails on TestStartupStateIsReady in services/api/startup_test.
    and the relay held back the notice about the waiting turn because its question was already with an answerer.
    The fault is a state name that misleads whoever reads the session state; the run was not treated as stalled.
    `judgeTurnEnd` in `internal/shuttleengine/sessionstate.go` decides it: an open question is not among the facts it reads.
+   Fixed since (`sessions-old-faults`): that fact is now read, and the session reads as `asking` with the cause `awaiting-reply`.
 
 ## What the trial left in `lyt`
 

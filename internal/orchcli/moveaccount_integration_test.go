@@ -130,8 +130,10 @@ func TestWiredRenewal_MovesARunRecordedOnTheDefaultAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var launched map[string]string
-	if err := json.Unmarshal(moved, &launched); err != nil || launched["account"] != "1" {
+	var launched struct {
+		Account string `json:"account"`
+	}
+	if err := json.Unmarshal(moved, &launched); err != nil || launched.Account != "1" {
 		t.Errorf("account.json = %s, %v; want account 1", moved, err)
 	}
 }

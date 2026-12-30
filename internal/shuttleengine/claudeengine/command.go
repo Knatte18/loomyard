@@ -479,21 +479,22 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // an open takes no reservation.
 // That statement runs ahead of both lines.
 // With a hub board directory, it creates dir and writes two files into it:
-// settings.json holds the hooks that deliver the session's mail, the session's scope for spec.Skills
+// settings.json holds lym's guards, the hooks that deliver the session's mail, the session's scope for spec.Skills
 // and the TTL environment alone.
-// The append-system-prompt file holds the mail trust sentence, and the gate rule when the TTL is under an hour.
+// The guards are those of an interactive run that may push by hand.
+// The append-system-prompt file announces the guards and holds the mail trust sentence,
+// and the gate rule when the TTL is under an hour.
 // The Cmd and ResumeCmd lines both name these files, and the launch is marked CreelHooks,
 // so the session gets its mail through its hooks.
 // It also writes account.json there, naming the config directory and the account the session launched under.
 // The settings run lym's account status line, whatever account the session runs under.
 // Without a hub board directory, it creates dir and writes a settings.json into it, which both lines name.
-// That file holds the TTL environment and the status line, and nothing is marked.
+// That file holds the TTL environment and the status line but no guard, and nothing is marked.
 // When the running lym binary does not resolve, the file leaves the status line out.
 // A failure after dir is created removes it.
 // Bypass is the default, and spec.PermissionMode "prompt" opts out per call.
 // "prompt" adds nothing, so it cannot override a default mode the settings set.
-// The session still loads Claude Code's own settings layers, whose deny rules and hooks apply in bypass too,
-// and it carries no guard of lym's.
+// The session still loads Claude Code's own settings layers, whose deny rules and hooks apply in bypass too.
 // A non-empty spec.Skills puts their load message on the fresh line as the session's first turn.
 // The resume line carries no load message.
 // The session takes no other turn until the operator or a mail delivery sends text to its pane.
@@ -574,7 +575,7 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	} else {
 		scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
 		scope.Env = ttlEnv
-		settingsPath, appendPromptPath, err = writeOpenFiles(dir, creelFlagDirForHook, scope, statusLine, promptCacheTTL)
+		settingsPath, appendPromptPath, err = writeOpenFiles(dir, creelFlagDirForHook, openGuardsFor(cfg, claude, lymPath), scope, statusLine, promptCacheTTL)
 		if err != nil {
 			return shuttleengine.Launch{}, err
 		}
@@ -600,13 +601,13 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 }
 
 // writeOpenFiles creates dir and writes an opened session's two files into it.
-// settings.json holds the mail delivery hooks over the flag directory creelFlagDirPosix and the scope passed in.
+// settings.json holds guards, the mail delivery hooks over the flag directory creelFlagDirPosix and the scope passed in.
 // A non-empty statusLine is the command the settings run as the session's status line.
-// The append-system-prompt file holds the mail trust sentence,
+// The append-system-prompt file holds the notice of guards and the mail trust sentence,
 // and the gate rule when promptCacheTTL is under an hour.
 // It returns the two files' absolute paths.
 // A failure after the directory is created removes it, so a failed launch leaves nothing behind.
-func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLine, promptCacheTTL string) (settingsPath, appendPromptPath string, err error) {
+func writeOpenFiles(dir, creelFlagDirPosix string, guards openGuards, scope sessionScope, statusLine, promptCacheTTL string) (settingsPath, appendPromptPath string, err error) {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return "", "", fmt.Errorf("resolve the open session directory: %w", err)
@@ -619,7 +620,7 @@ func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLin
 			_ = os.RemoveAll(absDir)
 		}
 	}()
-	settingsJSON, err := buildOpenSettings(creelFlagDirPosix, scope)
+	settingsJSON, err := buildOpenSettings(creelFlagDirPosix, guards, scope)
 	if err != nil {
 		return "", "", fmt.Errorf("build open settings: %w", err)
 	}
@@ -637,7 +638,7 @@ func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLin
 	if promptCacheTTL != oneHourPromptCacheTTL {
 		passages = []string{subagentGateRule}
 	}
-	if err := os.WriteFile(appendPromptPath, []byte(appendPromptText("", passages)), 0o644); err != nil {
+	if err := os.WriteFile(appendPromptPath, []byte(appendPromptText(guards.notice, passages)), 0o644); err != nil {
 		return "", "", fmt.Errorf("write open append system prompt: %w", err)
 	}
 	return settingsPath, appendPromptPath, nil

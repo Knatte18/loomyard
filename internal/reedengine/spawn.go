@@ -44,6 +44,7 @@ func sendKeysLiteralArg(text string) string {
 // LYM_STRAND_NAME is the strand's stored name, and LYM_PARENT comes from the geometry.
 // The variables that the geometry's PaneEnv supplies are exported ahead of launchCmd, read afresh at each launch.
 // The strand's launch script is written anew on every launch.
+// When the launch line cannot be typed, it ends the new pane again and leaves s bound to no pane.
 //
 // It does not save st.
 // Do not call SaveState here: on the add path st holds a half-added strand record,
@@ -87,12 +88,6 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	// launchCmd is built in the shell.ForGOOS() dialect, so the composed line must use that dialect too.
 	// A launch script that cannot be written, or whose directory cannot be resolved,
 	// leaves the composed line itself as the payload, so the pane still launches.
-	// The payload goes as a literal string (-l), so tmux reads no part of it as a key name such as "Enter" or "C-c".
-	// It also never splits the payload on an embedded ';'.
-	// The launch command is opaque to tmux: it may be an arbitrary PowerShell command chain.
-	// The dialect's discard-line key goes first.
-	// Input that reaches the booting pane before the payload would otherwise prefix the launch line and break it.
-	// Such input includes a viewer's keystrokes or a terminal reply that arrives while a window switch lands on the pane.
 	sh := shell.ForGOOS()
 	launchCmd = sh.Chain(e.paneEnvExports(sh, s.GUID), launchCmd)
 	composedLine := composePaneLaunchLine(sh, e.executablePath, launchCmd, s.GUID, s.Name, e.geom.ParentName)
@@ -103,20 +98,43 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 	} else {
 		payload = stageLaunchScript(sh, launchDir, s.GUID, composedLine)
 	}
+	if err := e.typeLaunchPayloadLocked(sh, paneID, s.GUID, payload, launchDir, launchDirErr); err != nil {
+		var roots []int
+		if panePID > 0 {
+			roots = []int{panePID}
+		}
+		e.killPaneAndReapLocked(paneID, roots)
+		e.clearIdentityBindingsLocked([]string{s.GUID})
+		s.PaneID = ""
+		return err
+	}
+	return nil
+}
+
+// typeLaunchPayloadLocked types payload, the launch line of the strand guid, into paneID and submits it.
+// It types nothing when payload holds a control character.
+// launchDir is the launch script directory, or launchDirErr why it could not be resolved, which the refusal names.
+func (e *Engine) typeLaunchPayloadLocked(sh shell.Shell, paneID, guid, payload, launchDir string, launchDirErr error) error {
 	// Typed text reaches the shell's line editor, where a control character such as C-u edits the line, quoted or not.
 	// The payload is built from the strand's record, which lies within reach of the session the strand ran.
 	if strings.IndexFunc(payload, unicode.IsControl) >= 0 {
 		wayForward := "remove the strand with `lym reed remove` and start it again"
 		switch {
-		case !isPlainFileName(s.GUID):
+		case !isPlainFileName(guid):
 			// No script is ever written for such a GUID, so only the removal helps.
 		case launchDirErr != nil:
 			wayForward = fmt.Sprintf("fix why the launch script directory could not be resolved (%v), or %s", launchDirErr, wayForward)
 		default:
 			wayForward = fmt.Sprintf("make the launch script directory %q writable if it is not, or %s", launchDir, wayForward)
 		}
-		return fmt.Errorf("strand %q has a launch line holding a control character, which is unsafe to type into a pane; way forward: %s", s.GUID, wayForward)
+		return fmt.Errorf("strand %q has a launch line holding a control character, which is unsafe to type into a pane; way forward: %s", guid, wayForward)
 	}
+	// The payload goes as a literal string (-l), so tmux reads no part of it as a key name such as "Enter" or "C-c".
+	// It also never splits the payload on an embedded ';'.
+	// The launch command is opaque to tmux: it may be an arbitrary PowerShell command chain.
+	// The dialect's discard-line key goes first.
+	// Input that reaches the booting pane before the payload would otherwise prefix the launch line and break it.
+	// Such input includes a viewer's keystrokes or a terminal reply that arrives while a window switch lands on the pane.
 	if key := sh.DiscardLineKey(); key != "" {
 		if err := e.tmux.run("send-keys", "-t", paneID, key); err != nil {
 			return fmt.Errorf("discard the pane's pending input: %w", err)
@@ -132,7 +150,7 @@ func (e *Engine) launchStrandLocked(st *ReedState, s *Strand, launchCmd string) 
 }
 
 // killReplacedOwnWindowPaneLocked kills the pane that a relaunched own-window strand held before newPaneID replaced it.
-// It kills only when the session still lists that pane in an own window.
+// It kills only when the session still lists that pane in an own window, and ends the processes below it too.
 // Call it only after the new pane exists, so that a shared window holding only the old pane is never ended mid-launch.
 // An empty or unchanged previous pane is left alone.
 // A failure is logged and never fails the launch.
@@ -149,11 +167,21 @@ func (e *Engine) killReplacedOwnWindowPaneLocked(previousPaneID, newPaneID strin
 		if w.PaneID != previousPaneID || !w.Own {
 			continue
 		}
-		if err := e.tmux.run("kill-pane", "-t", previousPaneID); err != nil {
-			logger.Warn("reed: could not kill the replaced own-window pane", "socket", e.Socket(), "session", e.SessionName(), "pane", previousPaneID, "err", err)
-		}
+		e.killPaneAndReapLocked(previousPaneID, alivePanePIDs([]string{previousPaneID}, []LivePane{w.livePane()}))
 		return
 	}
+}
+
+// killPaneAndReapLocked kills paneID and waits until roots, the pids of its processes, and all below them have ended.
+// A process still up after the engine's reap timeout is force-killed.
+// A failed kill is logged and reaps nothing.
+func (e *Engine) killPaneAndReapLocked(paneID string, roots []int) {
+	targets := e.reapTargetsBelow(roots)
+	if err := e.tmux.run("kill-pane", "-t", paneID); err != nil {
+		logger.Warn("reed: could not kill a pane", "socket", e.Socket(), "session", e.SessionName(), "pane", paneID, "err", err)
+		return
+	}
+	reapPaneChildren(targets, e.reapTimeout)
 }
 
 // createOwnWindowPaneLocked creates the pane of an own-window strand and returns its id.

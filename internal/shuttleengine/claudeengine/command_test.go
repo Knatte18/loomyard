@@ -725,12 +725,13 @@ func TestOpenLaunch(t *testing.T) {
 
 // checkOpenCreelFiles asserts what an open launch with a board directory leaves:
 // CreelHooks is set, and both launch lines name the settings and append-prompt files in dir.
-// The settings document holds creel's hooks and the session scope.
+// The settings document holds the shell guards, creel's hooks and the session scope.
 // It also holds a status line command when wantStatusLine is set.
 // That command prints the launch's cached line under machineDir while it stands.
 // Otherwise it runs wantStatusLine followed by the kind `explore` and the model `default`.
 // It then names the launch's session id as its launch, with no activity stamp.
-// The append prompt holds the trust sentence, followed by the gate rule when wantGateRule is set.
+// The append prompt announces the guards and then holds the trust sentence.
+// The gate rule follows when wantGateRule is set.
 // The launch must come from a spec with the role `explore` and no model.
 func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDir, machineDir string, sh shell.Shell, wantStatusLine string, wantGateRule bool) {
 	t.Helper()
@@ -796,10 +797,28 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 			t.Errorf("statusLine = %s, err %v; want a command entry running %q", keys["statusLine"], err, wantCommand)
 		}
 	}
-	if len(doc.Hooks) != 3 || len(doc.Hooks["PreToolUse"]) != 1 {
-		t.Fatalf("settings.json = %s; want a hooks object holding only Stop, the one PreToolUse entry and PostToolUse", data)
+	if len(doc.Hooks) != 3 || len(doc.Hooks["PreToolUse"]) == 0 {
+		t.Fatalf("settings.json = %s; want a hooks object holding only Stop, PreToolUse and PostToolUse", data)
 	}
-	web := doc.Hooks["PreToolUse"][0]
+	guards := doc.Hooks["PreToolUse"][:len(doc.Hooks["PreToolUse"])-1]
+	guardedBy := func(rowName string) bool {
+		steer := shellRow(t, rowName).Steer
+		for _, guard := range guards {
+			if guard.Matcher == "Bash" && strings.Contains(guard.Hooks[0].Command, steer) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, rowName := range []string{"push", "amend", "headless-claude"} {
+		if !guardedBy(rowName) {
+			t.Errorf("PreToolUse holds no %s guard; want it on an opened session", rowName)
+		}
+	}
+	if guardedBy("hand-push") {
+		t.Error("PreToolUse holds the hand-push guard; want the checked push left to a session opened by hand")
+	}
+	web := doc.Hooks["PreToolUse"][len(guards)]
 	if web.Matcher != webLookupMatcher || len(web.Hooks) != 1 || web.Hooks[0].Command != webLookupHookCommand() || !web.Hooks[0].Async {
 		t.Errorf("PreToolUse entry = %+v; want the web hook on %q, one background command %q", web, webLookupMatcher, webLookupHookCommand())
 	}
@@ -826,8 +845,8 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 	if wantGateRule {
 		wantAppend += "\n\n" + subagentGateRule
 	}
-	if got, want := string(appendBytes), wantAppend; got != want {
-		t.Errorf("append-system-prompt.txt = %q; want %q", got, want)
+	if got := string(appendBytes); !strings.HasSuffix(got, wantAppend) || !strings.Contains(got, shellRow(t, "push").Notice) {
+		t.Errorf("append-system-prompt.txt = %q; want it to announce the push guard and end with %q", got, wantAppend)
 	}
 }
 

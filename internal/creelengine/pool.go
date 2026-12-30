@@ -413,6 +413,7 @@ func (w *Waiter) notify(note StallNote) {
 // A hook waiter's end, answered or not, is recorded at the clock time, from which its strand's bell grace runs.
 // A hook waiter's ring outcome still unread in its channel is drained and its claim released,
 // so a ring nobody took returns its mail.
+// A reply still unread in the channel is put back for the next wait on the message.
 func (w *Waiter) Cancel() {
 	w.store.mu.Lock()
 	if w.key.kind == waitHook {
@@ -431,7 +432,7 @@ func (w *Waiter) Cancel() {
 		w.store.waiters[w.key] = list
 	}
 	w.store.mu.Unlock()
-	if w.key.kind != waitHook {
+	if w.key.kind != waitHook && w.key.kind != waitReply {
 		return
 	}
 	select {
@@ -439,6 +440,7 @@ func (w *Waiter) Cancel() {
 		if outcome.Reading != nil {
 			outcome.Reading.Release()
 		}
+		w.store.putBackReply(outcome)
 	default:
 	}
 }

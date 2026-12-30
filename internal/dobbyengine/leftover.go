@@ -62,6 +62,8 @@ type LeftoverPair struct {
 type leftoverTeardown struct {
 	pairs  []LeftoverPair
 	result <-chan map[string]error
+	// awakeAtStart is the time the machine had been awake when the teardown started.
+	awakeAtStart time.Duration
 }
 
 // leftoverRetry holds when a leftover pair's teardown may start next.
@@ -125,6 +127,9 @@ func keptPair(run RunView) bool {
 // A removed pair waits one probe interval too, since the listing of the tick that read the result still shows it.
 // A pair no longer left over forgets its wait.
 // A teardown in flight keeps the dobby out of its idle backoff; a nil Deps.TearDownLeftovers starts none.
+// One still in flight after the time awake a pass may take is given up: each of its pairs counts as failed,
+// and the dobby owes the re-exec that ends what it left running.
+// None starts while such a re-exec is owed.
 func (d *daemon) tearDownLeftovers(ctx context.Context, now time.Time) error {
 	if d.deps.TearDownLeftovers == nil {
 		return nil
@@ -135,8 +140,13 @@ func (d *daemon) tearDownLeftovers(ctx context.Context, now time.Time) error {
 			d.readLeftoverTeardown(now, d.teardown.pairs, results)
 			d.teardown = nil
 		default:
-			d.busy = true
-			return nil
+			if d.deps.Awake()-d.teardown.awakeAtStart < passLimit {
+				d.busy = true
+				return nil
+			}
+			d.readLeftoverTeardown(now, d.teardown.pairs, overdueTeardownResults(d.teardown.pairs))
+			d.teardown = nil
+			d.oweReexec()
 		}
 	}
 	current, _, err := ReadState(d.geom.StatePath)
@@ -170,10 +180,10 @@ func (d *daemon) tearDownLeftovers(ctx context.Context, now time.Time) error {
 			delete(d.leftoverRetries, slug)
 		}
 	}
-	if len(due) == 0 {
+	if len(due) == 0 || d.reexecOwed {
 		return nil
 	}
-	d.teardown = &leftoverTeardown{pairs: due, result: d.deps.TearDownLeftovers(due)}
+	d.teardown = &leftoverTeardown{pairs: due, result: d.deps.TearDownLeftovers(due), awakeAtStart: d.deps.Awake()}
 	d.busy = true
 	return nil
 }

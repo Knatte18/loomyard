@@ -252,6 +252,19 @@ func TestTearDownLeftovers(t *testing.T) {
 		if calls != 1 || !h.d.inFlight {
 			t.Errorf("teardown calls, in flight = %d, %v; want 1, true", calls, h.d.inFlight)
 		}
+
+		reexecs := 0
+		h.d.deps.Reexec = func(func(), func(error)) { reexecs++ }
+		lines := h.recordLog()
+		h.tickAfter(passLimit)
+		h.tick(false)
+		h.d.reexecWhenIdle(context.Background())
+		if want := "teardown x failing: "; !slices.ContainsFunc(*lines, func(line string) bool { return strings.HasPrefix(line, want) }) {
+			t.Errorf("log past the limit = %q; want a line opening %q", *lines, want)
+		}
+		if calls != 1 || reexecs != 1 {
+			t.Errorf("teardown calls, re-execs past the limit = %d, %d; want 1, 1", calls, reexecs)
+		}
 	})
 
 	t.Run("a result that leaves the pair out fails it as unreported", func(t *testing.T) {

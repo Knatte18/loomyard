@@ -332,7 +332,7 @@ func joinFailures(texts ...string) string {
 // It then runs the second round and saves its failure on top.
 func (c *orchCLI) saveFreshLaunch(next orchengine.State, firstFailure string, creel orchengine.Creel, name string) error {
 	next.FreshLaunchFailure = firstFailure
-	if err := orchengine.SaveState(c.paths, next); err != nil {
+	if err := orchengine.SaveFreshLaunch(c.paths, next); err != nil {
 		return err
 	}
 	secondFailure := c.withdrawSecond(creel, name)
@@ -340,7 +340,7 @@ func (c *orchCLI) saveFreshLaunch(next orchengine.State, firstFailure string, cr
 		return nil
 	}
 	next.FreshLaunchFailure = joinFailures(firstFailure, secondFailure)
-	return orchengine.SaveState(c.paths, next)
+	return orchengine.SaveFreshLaunch(c.paths, next)
 }
 
 // reconcileHub runs the hub-scope origin reconcile from the prime of the hub that location belongs to.
@@ -711,7 +711,7 @@ func (c *orchCLI) startOrch(note string) (BeamUpReport, error) {
 }
 
 // renewOrchAccount relaunches the live orch strand with a resume when the account its run launched under must move.
-// Without always it moves only an account that fails the check against the orch's setting;
+// Without always it moves only a run that fails the check against the orch's setting, or whose move never launched;
 // with always it moves whenever the setting resolves to another account now.
 // The resume carries the session's transcript to the new account.
 // It returns the relaunch's prompt source, empty when it relaunched nothing.

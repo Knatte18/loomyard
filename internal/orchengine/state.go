@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -270,6 +271,15 @@ func SaveState(p Paths, s State) error {
 	return nil
 }
 
+// SaveFreshLaunch writes next, the state of a freshly launched or adopted orch session.
+// The persisted WatcherStopping is kept, since next may come from a state loaded before the signal to stop arrived.
+func SaveFreshLaunch(p Paths, next State) error {
+	return updateState(p, func(cur State) State {
+		next.WatcherStopping = cur.WatcherStopping
+		return next
+	})
+}
+
 // errStrandReplaced reports that the persisted state was bound to another strand after the caller loaded it.
 var errStrandReplaced = errors.New("orch: state was bound to another strand since it was loaded")
 
@@ -387,40 +397,37 @@ func RemoveCycleRequestIf(p Paths, req CycleRequest) (bool, error) {
 		return false, fmt.Errorf("orch: remove cycle request: %w", err)
 	}
 	defer l.Release()
-	return takeMarkerUnlocked(p, req, true)
-}
-
-// takeMarkerUnlocked consumes the cycle request marker the caller read,
-// and reports whether the marker still matched that read.
-// It takes no lock: the caller must hold the orch state lock.
-// When the pending flag equals pending and the request equals req (same mode, equal RequestedAt),
-// it removes the marker if pending and answers true;
-// otherwise it changes nothing and answers false.
-// An unparseable marker reads as pending with the zero request on both reads, so a stale removal of one still matches.
-func takeMarkerUnlocked(p Paths, req CycleRequest, pending bool) (bool, error) {
-	current, currentPending, err := CycleRequested(p)
-	if err != nil {
+	matches, err := markerMatchesUnlocked(p, req, true)
+	if err != nil || !matches {
 		return false, err
 	}
-	if currentPending != pending || current.Mode != req.Mode || !current.RequestedAt.Equal(req.RequestedAt) {
-		return false, nil
-	}
-	if pending {
-		if err := os.Remove(p.CycleRequestPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false, fmt.Errorf("orch: remove cycle request: %w", err)
-		}
+	if err := os.Remove(p.CycleRequestPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("orch: remove cycle request: %w", err)
 	}
 	return true, nil
 }
 
-// saveCycleStart persists s, the first state of a cycle, and consumes the cycle request marker,
-// both under one hold of the orch state lock.
+// markerMatchesUnlocked reports whether the cycle request marker still is as the caller read it:
+// its pending flag equals pending and its request equals req (same mode, equal RequestedAt).
+// It takes no lock: the caller must hold the orch state lock.
+// An unparseable marker reads as pending with the zero request on both reads, so such a marker still matches.
+func markerMatchesUnlocked(p Paths, req CycleRequest, pending bool) (bool, error) {
+	current, currentPending, err := CycleRequested(p)
+	if err != nil {
+		return false, err
+	}
+	return currentPending == pending && current.Mode == req.Mode && current.RequestedAt.Equal(req.RequestedAt), nil
+}
+
+// saveCycleStart persists s, the first state of a cycle, and then consumes the cycle request marker.
 // req and pending are the marker as the caller read it; the marker is removed only while it still holds them.
+// A write that fails leaves the marker pending, and a removal that fails after the write is only logged.
 // When the record names another strand, it answers errStrandReplaced and leaves the marker pending.
 // Otherwise it keeps the persisted WatcherStopping.
 // When the marker changed and s.CycleTrigger is TriggerRequested it writes nothing and answers errMarkerChanged;
 // for a hard or soft trigger it writes s and leaves the newer marker pending for the next idle.
 func saveCycleStart(p Paths, s State, req CycleRequest, pending bool) error {
+	consumes := false
 	err := state.UpdateJSON(p.StatePath, p.StateLockPath, func(cur State, found bool) (State, error) {
 		if found && cur.Strand != s.Strand {
 			return cur, errStrandReplaced
@@ -428,19 +435,28 @@ func saveCycleStart(p Paths, s State, req CycleRequest, pending bool) error {
 		if found {
 			s.WatcherStopping = cur.WatcherStopping
 		}
-		taken, err := takeMarkerUnlocked(p, req, pending)
+		matches, err := markerMatchesUnlocked(p, req, pending)
 		if err != nil {
 			return cur, err
 		}
-		if !taken && s.CycleTrigger == TriggerRequested {
+		if !matches && s.CycleTrigger == TriggerRequested {
 			return cur, errMarkerChanged
 		}
+		consumes = matches && pending
 		return s, nil
 	})
-	if err != nil && !errors.Is(err, errStrandReplaced) && !errors.Is(err, errMarkerChanged) {
+	if errors.Is(err, errStrandReplaced) || errors.Is(err, errMarkerChanged) {
+		return err
+	}
+	if err != nil {
 		return fmt.Errorf("orch: save state: %w", err)
 	}
-	return err
+	if consumes {
+		if _, err := RemoveCycleRequestIf(p, req); err != nil {
+			logger.Warn("orch: the request of a started cycle could not be removed and stays pending", "err", err)
+		}
+	}
+	return nil
 }
 
 // ResumeMark is the recorded delivery of the resume pointer by the session-start hook.

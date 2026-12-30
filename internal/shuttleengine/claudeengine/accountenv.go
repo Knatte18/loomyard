@@ -61,6 +61,11 @@ type launchedAccount struct {
 	// Account names the account whose directory ConfigDir is: a registered number in decimal.
 	// A record written by an older build may name `default`, another account or none.
 	Account string `json:"account"`
+	// MovedFrom is the record that a move onto Account replaced, until a session launches on Account.
+	// The zero record stands for a run that had none, and nil means no such move is pending.
+	MovedFrom *launchedAccount `json:"moved_from,omitempty"`
+	// MoveOwed is true once such a move is undone, until a launch follows a new one or none is needed.
+	MoveOwed bool `json:"move_owed,omitempty"`
 }
 
 // statusLineAccount returns the account the session's status line records its usage reading under:
@@ -186,6 +191,8 @@ func (c *Claude) recordedAccountLaunch(dir string) (accountEnv, launchedAccount,
 		return accountEnv{}, launchedAccount{}, false, nil
 	}
 	env, launched, err := c.accountLaunch(number)
+	// A resume on the account the run already runs on leaves a move off it still owed.
+	launched.MoveOwed = recorded.MoveOwed
 	return env, launched, err == nil, err
 }
 

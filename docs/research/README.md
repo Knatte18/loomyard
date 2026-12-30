@@ -56,7 +56,7 @@ for an `acted-on` study it opens with neither.
 ## autonomy — runs without an operator
 
 - [run-fault-trial](run-fault-trial.md) — eight faults made on purpose in runs of a sandbox hub, and which of them a run recovers from without a person.
-  Outcome: open; a writer that ended its turn to wait for its parent's answer still reads as stalled with no output.
+  Outcome: all three faults that need a fix are fixed, the last by `sessions-old-faults`: a session that waits for its parent's answer reads as `asking`.
 - [full-auto-stretch-2026-12-28](autonomy/full-auto-stretch-2026-12-28.md) — thirteen hours of runs on their own: the stops, the unused capacity, the orch's choices and what woke it, with five proposals.
   Outcome: open; a landing beam cannot take its parent's place in the landing queue (proposal 3),
   and the change description still lists changed tests as not run although the landing gate runs them (proposal 5).
@@ -74,11 +74,11 @@ what is left of those was found and not filed.
 - [bug-hunt-runs](bug-hunt-runs.md) — the run engine's packages.
   Outcome: open; the unfiled faults that were left stand, each with its reason, such as one misnamed file that fails the landing queue.
 - [bug-hunt-sessions](bug-hunt-sessions.md) — the session, mail, orch, autonomy, dobby and beam packages.
-  Outcome: open; unfiled faults stand, such as mail journalled as delivered before it is written and two merge calls that can pick one task slug.
+  Outcome: every filed fault is fixed; `sessions-old-faults` settled the unfiled ones, each fixed, overtaken or left for a reason the report gives.
 - [guards](bug-hunt-2026-12/guards.md) — rules and guards an agent passes by accident in ordinary work, and private content that can leave the machine.
-  Outcome: open; five of the six weaknesses shown but not filed stand.
+  Outcome: open; two of the six weaknesses shown but not filed stand.
 - [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together.
-  Outcome: open; two of the three weaknesses shown but not filed stand.
+  Outcome: open; one of the three weaknesses shown but not filed stands: a stopped trim on the farm can leave a crate's checksum file without its sources.
 - [waits](bug-hunt-2026-12/waits.md) — where lym can wait or try again for ever.
   Outcome: open; unfiled places stand, such as a farm listener that stops serving after one failed accept and child processes run with no deadline.
 - [hidden-failures](bug-hunt-2026-12/hidden-failures.md) — places where something went wrong or never ran and lym reports success, nothing or a wrong cause.

@@ -438,22 +438,28 @@ func testLaunchStrandWriteFailureSendsFullLine(t *testing.T) {
 // A launch whose literal send-keys fails deletes the script it already wrote.
 // A SaveState failure right after the launch deletes the never-persisted strand's script.
 // This holds for add and for replace alike.
+// A launch that fails after its pane opened kills that pane.
 func testLaunchScriptDoesNotSurviveFailedLaunch(t *testing.T) {
-	spec := AddSpec{Role: "worker", NameOverride: "n", Cmd: "claude"}
+	spec := AddSpec{Role: "worker", NameOverride: "n", Cmd: "claude", Display: render.Display{Anchor: render.AnchorOwnWindow}}
 	tests := []struct {
-		name  string
-		setup func(t *testing.T, e *Engine)
-		run   func(e *Engine) error
+		name string
+		// wantPaneKilled is whether the launch itself fails, which ends the pane it opened.
+		wantPaneKilled bool
+		setup          func(t *testing.T, e *Engine) *fakeTmux
+		run            func(e *Engine) error
 	}{
 		{
-			name: "FailedSendOnAdd",
-			setup: func(t *testing.T, e *Engine) {
-				launchFake(t, e, nil).answerFunc("send-keys", func(args []string) (string, error) {
+			name:           "FailedSendOnAdd",
+			wantPaneKilled: true,
+			setup: func(t *testing.T, e *Engine) *fakeTmux {
+				fake := launchFake(t, e, nil)
+				fake.answerFunc("send-keys", func(args []string) (string, error) {
 					if len(args) > 3 && args[3] == "-l" {
 						return "", errors.New("send failed")
 					}
 					return "", nil
 				})
+				return fake
 			},
 			run: func(e *Engine) error {
 				_, err := e.addStrandLocked(&ReedState{SelvagePaneID: "%selvage"}, spec)
@@ -461,8 +467,10 @@ func testLaunchScriptDoesNotSurviveFailedLaunch(t *testing.T) {
 			},
 		},
 		{
-			name:  "PersistFailureOnAdd",
-			setup: func(t *testing.T, e *Engine) { launchFake(t, e, func() { breakSaveState(t, e) }) },
+			name: "PersistFailureOnAdd",
+			setup: func(t *testing.T, e *Engine) *fakeTmux {
+				return launchFake(t, e, func() { breakSaveState(t, e) })
+			},
 			run: func(e *Engine) error {
 				_, err := e.AddStrand(spec)
 				return err
@@ -470,11 +478,11 @@ func testLaunchScriptDoesNotSurviveFailedLaunch(t *testing.T) {
 		},
 		{
 			name: "PersistFailureOnReplace",
-			setup: func(t *testing.T, e *Engine) {
+			setup: func(t *testing.T, e *Engine) *fakeTmux {
 				if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{{GUID: "old", Display: render.Display{Anchor: render.AnchorHidden}}}}); err != nil {
 					t.Fatalf("SaveState: %v", err)
 				}
-				launchFake(t, e, func() { breakSaveState(t, e) })
+				return launchFake(t, e, func() { breakSaveState(t, e) })
 			},
 			run: func(e *Engine) error {
 				_, err := e.ReplaceStrand("old", spec)
@@ -487,12 +495,19 @@ func testLaunchScriptDoesNotSurviveFailedLaunch(t *testing.T) {
 			t.Parallel()
 			e := newTestEngine(t)
 			e.executablePath = func() (string, error) { return "/opt/lym/bin/lym", nil }
-			tt.setup(t, e)
+			fake := tt.setup(t, e)
 
 			if err := tt.run(e); err == nil {
 				t.Fatalf("want the launch error")
 			}
 			assertLaunchDirEmpty(t, e)
+			killed := slices.ContainsFunc(fake.ArgvFor("kill-pane"), func(argv []string) bool { return argv[len(argv)-1] == "%new" })
+			if killed != tt.wantPaneKilled {
+				t.Errorf("kill-pane calls = %v; want the launch's pane %%new killed: %v", fake.ArgvFor("kill-pane"), tt.wantPaneKilled)
+			}
+			if fake.Count("new-window") != 1 {
+				t.Errorf("new-window calls = %d; want the one pane the failed launch opened", fake.Count("new-window"))
+			}
 		})
 	}
 }

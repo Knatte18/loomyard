@@ -39,6 +39,19 @@ func (run *Run) awaitsReply() bool {
 	return awaits
 }
 
+// setAwaitsReply records value as RunState.AwaitsReply.
+// An unchanged value writes nothing, and a failed write leaves the previous value and is logged at Warn.
+func (run *Run) setAwaitsReply(value bool) {
+	run.recordMu.Lock()
+	defer run.recordMu.Unlock()
+	if run.state.AwaitsReply == value {
+		return
+	}
+	if err := run.updateState(func(rs *RunState) { rs.AwaitsReply = value }); err != nil {
+		logger.Warn("shuttle: persist the awaited-reply flag failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
+	}
+}
+
 // holdForReply reports whether a turn end that would end the run, or start its gate's evaluation, is held for a reply.
 // It starts the hold when the run's strand awaits one.
 // The hold sends no notice, since the parent already holds the question,

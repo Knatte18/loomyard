@@ -866,7 +866,7 @@ func (w *Watcher) tickIdle(st State, now time.Time) error {
 	st.PendingHandoff = path
 	st.CycleTrigger = trigger
 	st.CycleMode, st.CycleRequestedAt = mode, requestedAt
-	// The phase fields below are saved with the request marker's removal,
+	// The phase fields below are saved only while the request marker still holds the request read,
 	// so a withdrawn or replaced request is never consumed.
 	st.Phase = PhaseHandoffRequested
 	st.PhaseEnteredAt = now

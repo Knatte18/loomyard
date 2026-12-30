@@ -6,6 +6,7 @@ package reedengine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -444,9 +445,11 @@ func launchableEngine(t *testing.T) *Engine {
 // A launch reconciles before it opens the window.
 // An untracked pane beside an alive Selvage is reaped.
 // The Selvage alone authorizes the reap, with no strand bound to a present pane.
+// A relaunch ends the pane it replaces together with a process in it that survives the hangup.
 func launchReapsUntrackedPanes(t *testing.T) {
 	t.Parallel()
 	e := launchableEngine(t)
+	e.reapTimeout = forceKillReapTimeout
 	selvagePane := firstPaneOf(t, e)
 	untrackedPane := splitPane(t, e, selvagePane, foregroundPaneCommand)
 	calls := recordTmuxCalls(t, e)
@@ -477,6 +480,39 @@ func launchReapsUntrackedPanes(t *testing.T) {
 	}
 	if got, want := paneField(t, e, s.PaneID, "#{window_id}"), paneField(t, e, selvagePane, "#{window_id}"); got == want {
 		t.Errorf("strand pane is in window %s, want a window of its own beside the shell window %s", got, want)
+	}
+
+	if runtime.GOOS == "windows" {
+		return
+	}
+	pidFile := filepath.Join(t.TempDir(), "immune.pid")
+	immune := fmt.Sprintf(`bash -c 'trap "" HUP; echo $$ > %s; while :; do sleep 1; done'`, pidFile)
+	if err := e.launchStrandLocked(st, s, immune); err != nil {
+		t.Fatalf("launchStrandLocked(immune): %v", err)
+	}
+	var immunePID int
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the replaced pane's process to record its pid", func() bool {
+		raw, err := os.ReadFile(pidFile)
+		if err != nil {
+			return false
+		}
+		immunePID, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+		return err == nil && immunePID > 0
+	})
+	t.Cleanup(func() {
+		if proc.IsAlive(immunePID) {
+			_ = proc.KillPID(immunePID)
+		}
+	})
+	replacedPane := s.PaneID
+	if err := e.launchStrandLocked(st, s, "true"); err != nil {
+		t.Fatalf("launchStrandLocked over a bound pane: %v", err)
+	}
+	if panes := panesOfSession(t, e); slices.Contains(panes, replacedPane) {
+		t.Errorf("session panes %v still hold the replaced pane %s, want it gone", panes, replacedPane)
+	}
+	if proc.IsAlive(immunePID) {
+		t.Errorf("pid %d of the replaced pane still runs after the relaunch; want it ended", immunePID)
 	}
 }
 

@@ -34,6 +34,7 @@ const (
 	SessionCauseDone             = "done"
 	SessionCauseNoOutput         = "no-output"
 	SessionCauseAwaitingInput    = "awaiting-input"
+	SessionCauseAwaitingReply    = "awaiting-reply"
 	SessionCauseAPIError         = "api-error"
 	SessionCauseInterrupt        = "interrupt"
 	SessionCauseContradiction    = "contradiction"
@@ -92,6 +93,9 @@ type SessionFacts struct {
 	Interactive bool
 	// OutputsExist is true when every output file of the run exists.
 	OutputsExist bool
+	// AwaitsReply is true when the agent mailed a question and awaits its reply.
+	// Its unfinished turn end is an ask, not a stall.
+	AwaitsReply bool
 	// Liveness is the session process's proven liveness.
 	Liveness Liveness
 	// EventsUnreadable is true when the events file could not be read.
@@ -112,7 +116,8 @@ type SessionFacts struct {
 // a wait loop keeps one fold and calls Fold at every poll, with an empty slice when nothing new arrived.
 //
 // Signals are ordered by file order only: At is read for a state's Since and never compared.
-// The output files are consulted before the output-derived states, no-output and an interactive run's asking.
+// The output files are consulted before the output-derived states:
+// no-output, an interactive run's asking and an awaited reply.
 // Dead and unknown outrank idle-done, so a finished run can read dead.
 // The first consumer that acts on dead must apply PATTERN-shuttle-provider-seam's output check before acting.
 type SessionFold struct {
@@ -153,9 +158,10 @@ func (f *SessionFold) History() []SessionState {
 }
 
 // Fold folds signals, in file order, into the state, then settles the current state against facts.
-// Every turn end of the call is judged with the call's OutputsExist;
-// a call with no new turn end re-judges only the newest turn end when it reads no-output or an interactive run's asking.
+// Every turn end of the call is judged with the call's OutputsExist and AwaitsReply;
+// a call with no new turn end re-judges only the newest turn end, when it reads as an output-derived state.
 // Output files that appeared since then make it idle-done.
+// A changed AwaitsReply moves it between no-output and an awaited reply.
 func (f *SessionFold) Fold(signals []SessionSignal, facts SessionFacts) {
 	newTurnEnd := false
 	for _, signal := range signals {
@@ -265,24 +271,36 @@ func judgeTurnEnd(signal SessionSignal, facts SessionFacts) SessionState {
 		state.Name, state.Cause = SessionIdleDone, SessionCauseDone
 	case facts.Interactive:
 		state.Name, state.Cause = SessionAsking, SessionCauseAwaitingInput
+	case facts.AwaitsReply:
+		state.Name, state.Cause = SessionAsking, SessionCauseAwaitingReply
 	default:
 		state.Name, state.Cause = SessionIdleStalled, SessionCauseNoOutput
 	}
 	return state
 }
 
-// rejudgeNewestTurnEnd turns a no-output or awaiting-input reading of the newest turn end into idle-done.
-// It does so once the output files exist.
+// rejudgeNewestTurnEnd judges the newest turn end again under facts when it reads as an output-derived state.
+// Output files that exist make it idle-done.
+// Otherwise a no-output reading and an awaited reply become each other as facts says whether a reply is awaited.
 func (f *SessionFold) rejudgeNewestTurnEnd(facts SessionFacts) {
-	if !f.hasDerived || !f.derivedFromTurnEnd || !facts.OutputsExist {
+	if !f.hasDerived || !f.derivedFromTurnEnd {
 		return
 	}
 	noOutput := f.derived.Name == SessionIdleStalled && f.derived.Cause == SessionCauseNoOutput
 	awaitingInput := f.derived.Name == SessionAsking && f.derived.Cause == SessionCauseAwaitingInput
-	if !noOutput && !awaitingInput {
+	awaitingReply := f.derived.Name == SessionAsking && f.derived.Cause == SessionCauseAwaitingReply
+	switch {
+	case !noOutput && !awaitingInput && !awaitingReply:
+		return
+	case facts.OutputsExist:
+		f.setDerived(SessionState{Name: SessionIdleDone, Cause: SessionCauseDone, Since: facts.ReadAt}, true)
+	case noOutput && facts.AwaitsReply:
+		f.setDerived(SessionState{Name: SessionAsking, Cause: SessionCauseAwaitingReply, Since: f.turnEndAt}, true)
+	case awaitingReply && !facts.AwaitsReply:
+		f.setDerived(SessionState{Name: SessionIdleStalled, Cause: SessionCauseNoOutput, Since: f.turnEndAt}, true)
+	default:
 		return
 	}
-	f.setDerived(SessionState{Name: SessionIdleDone, Cause: SessionCauseDone, Since: facts.ReadAt}, true)
 	f.recordHistory(f.derived)
 }
 
@@ -314,7 +332,7 @@ func (f *SessionFold) derivedIsRunningTurn() bool {
 }
 
 // derivedIsAsk reports whether the signal-derived state waits on an ask, whatever signal raised it.
-// A turn end's awaiting-input state is no such ask.
+// A turn end's awaiting-input or awaiting-reply state is no such ask.
 func (f *SessionFold) derivedIsAsk() bool {
 	return f.derived.OnDialog()
 }

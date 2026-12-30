@@ -602,8 +602,8 @@ func (d *daemon) standingMove() string {
 // while it stands owed the tick holds the scheduling and the landing step.
 // The push summary runs under every hold but an anchor change, since an unreachable origin holds the catch-up.
 // A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec or its bound.
-// So does a pass that panicked or was given up in this process image, until its re-exec or the same bound.
-// After that re-exec fails, such a pass holds none through the next probe tick, nor before the retry is due.
+// So does a given-up leftover teardown, and a pass that panicked or was given up, until the re-exec or the same bound.
+// After that re-exec fails, neither holds a pass through the next probe tick, nor before the retry is due.
 // The keep of the creel daemon runs under every hold, and also on a tick that then fails.
 func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if d.deps.TickStarts != nil {

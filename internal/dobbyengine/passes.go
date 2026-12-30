@@ -607,7 +607,7 @@ func (d *daemon) triggerFor(run RunView) passTrigger {
 
 // spawn starts a pass of the given kind for run.
 // A spawn that fails counts as a failed pass whose text is the spawn error.
-// While a re-exec holds the passes, a replaced binary's or the one a panicked or given-up pass owes, it starts none,
+// While a re-exec holds the passes, a replaced binary's or the one owed for a panic or a give-up, it starts none,
 // and the run keeps the lift and the pass exit it may owe.
 func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
 	if d.passesHeld {

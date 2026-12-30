@@ -112,6 +112,7 @@ func (run *Run) logSessionState(refreshFacts bool) {
 	facts := shadow.facts
 	facts.Interactive = run.spec.Interactive
 	facts.OutputsExist = allOutputFilesExist(run.spec.OutputFiles)
+	facts.AwaitsReply = run.state.AwaitsReply
 	facts.ReadAt = now
 	shadow.fold.Fold(signals, facts)
 

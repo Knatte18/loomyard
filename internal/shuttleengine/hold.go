@@ -164,7 +164,9 @@ func (run *Run) usageLimited(held *heldTurnEnd) bool {
 // No notice goes out either when a deferred prompt is typed in its place, on a usage limit,
 // on a turn the operator started, or on a turn that left background work the session wakes from.
 // A turn the operator started has the agent reminded of its missing output files.
+// The run's record says afterwards whether the agent awaits a reply.
 func (run *Run) handleHeldTurnEnd(held *heldTurnEnd) {
+	run.setAwaitsReply(run.awaitsReply())
 	continued := run.continueAPIErrorStall(held)
 	// A turn start read past this turn end in the same batch means the next turn is already under way, so no hold shows.
 	if !run.turnStartRead {
