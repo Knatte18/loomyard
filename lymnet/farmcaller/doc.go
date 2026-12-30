@@ -75,11 +75,24 @@
 // A package counts as held here in the global packages folder or a fallback folder of a restore result.
 // The project SDKs that project files and global.json name, and the tools of dotnet-tools.json, are packages too.
 // No restore result names those, so each is named where a packages folder of this machine holds it.
-// UnrestoredError names the projects with no current restore result and no lock file that names all their packages.
+// UnrestoredError names the projects with no current restore result and no lock file that names all their packages,
+// and those with an import only MSBuild can tell that have not been restored.
+// A restore result is out of date once a file that decides the project's packages is newer.
+// Those are the project file and the shared files in the project's directory or above it.
+// A shared file is a Directory.Build.props, Directory.Build.targets, Directory.Packages.props or nuget.config.
+// The files that the project file and the nearest of those build files import count too.
+// Any other imported file whose path only MSBuild can tell is not read,
+// so a project with such an import counts as restored only once a RestoreRecord holds it.
+// A project SDK's import is no such import.
 // A lock file names no targeting pack, so one for another framework than the SDK's own names not all.
-// DependencySource's RestoreProjects restores them.
+// Nor does one that lacks a package the project references, or asks for another version of it.
+// Only MSBuild can tell the fit of some lock files, as with a version a property gives.
+// Such a lock file counts only for a project the record holds.
+// So it does when it lacks a target framework that the build files write out.
+// DependencySource's RestoreProjects restores them and fills the source's record.
 // Its ErrRestoreElsewhere marks a restore whose result is not beside its project.
-// Its ConfiguredDependencies names what the projects need under the build configurations a run's commands name.
+// Its ConfiguredDependencies names what the projects need under the MSBuild properties a run's commands set.
+// The build configuration is one of those.
 // ErrOnlyHere marks a run no farm can restore, such as one with a floating version and no lock file.
 // A run's uv.lock, package-lock.json or Cargo.lock is the one its tool takes in the directory of each command:
 // that of the uv, npm or cargo workspace the directory belongs to, also when a member keeps an old lock of its own.

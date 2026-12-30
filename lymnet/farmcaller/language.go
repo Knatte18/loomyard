@@ -69,7 +69,8 @@ type hubDependencies interface {
 	// worktreeDependencies returns the dependencies the worktree at root names for a run of commands.
 	// Nil commands stand for any run, and a kind whose files name one set for the whole worktree does not read them.
 	// toolchain returns the toolchain the caller resolves for the run, which a kind that reads it calls.
-	worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error)
+	// restored holds the projects the caller has restored, which a kind that restores reads.
+	worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader, restored *RestoreRecord) ([]farmwire.Dependency, error)
 	// localCause returns why no farm run can be sent the dependencies the worktree at root names for commands.
 	// It returns "" when there is no cause.
 	localCause(root string, commands []RunCommand, toolchain ToolchainReader) string
@@ -407,7 +408,7 @@ func (uvPythonToolchain) wayForward(worktree, build string) string {
 type noDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: none.
-func (noDependencies) worktreeDependencies(string, []RunCommand, ToolchainReader) ([]farmwire.Dependency, error) {
+func (noDependencies) worktreeDependencies(string, []RunCommand, ToolchainReader, *RestoreRecord) ([]farmwire.Dependency, error) {
 	return nil, nil
 }
 
@@ -430,7 +431,7 @@ func (noDependencies) archive(_ context.Context, source DependencySource, missin
 type goSumDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: the module versions of the go.sum of each module of the worktree.
-func (goSumDependencies) worktreeDependencies(root string, _ []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
+func (goSumDependencies) worktreeDependencies(root string, _ []RunCommand, _ ToolchainReader, _ *RestoreRecord) ([]farmwire.Dependency, error) {
 	return worktreeModules(root)
 }
 
@@ -470,8 +471,8 @@ func (goSumDependencies) archive(ctx context.Context, source DependencySource, m
 type nugetLockDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: the NuGet packages of the projects commands reach.
-func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
-	return worktreePackages(root, commands, toolchain)
+func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader, restored *RestoreRecord) ([]farmwire.Dependency, error) {
+	return worktreePackages(root, commands, toolchain, restored)
 }
 
 // localCause implements hubDependencies: a project outside the worktree keeps a run here.

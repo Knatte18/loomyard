@@ -48,7 +48,7 @@ const (
 const toolRestoresDirName = ".tools"
 
 // sharedBuildFiles are the files MSBuild reads into each project at or below their directory, the nearest of each name.
-var sharedBuildFiles = []string{"Directory.Build.props", "Directory.Build.targets"}
+var sharedBuildFiles = []string{"Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"}
 
 // unreadFileSuffixes end the names of the files a dotnet command takes whose projects this package does not read.
 var unreadFileSuffixes = []string{".proj"}
@@ -62,9 +62,9 @@ var valuelessOptions = []string{
 var solutionProjectLine = regexp.MustCompile(`(?m)^\s*Project\("[^"]*"\)\s*=\s*"[^"]*",\s*"([^"]+)"`)
 
 // fileAboveImport matches the path of an import that names the nearest file above the importing one.
-// It captures that file's name.
+// It captures that file's name, whether or not the arguments are quoted.
 var fileAboveImport = regexp.MustCompile(
-	`^\$\(\[MSBuild\]::GetPathOfFileAbove\(\s*'([^'$]+)'\s*,\s*'\$\(MSBuildThisFileDirectory\)\.\.[/\\]'\s*\)\)$`)
+	`^\$\(\[MSBuild\]::GetPathOfFileAbove\(\s*'?([^'$,\s()]+)'?\s*,\s*'?\$\(MSBuildThisFileDirectory\)\.\.[/\\]?'?\s*\)\)$`)
 
 // projectItem is one project or tool reference of a project, or one project SDK it names with a version.
 // An SDK's element is sdkElement, whichever element names it.
@@ -382,30 +382,46 @@ func expandDirectoryProperties(value, fileDir, projectDir string) string {
 // They are those of the file itself and of the nearest shared build files at or above its directory.
 // Those of the files these import count too, as far as an import's path can be told without evaluating it.
 func projectItems(project string) ([]projectItem, error) {
-	projectDir := filepath.Dir(project)
-	pending := []string{project}
+	items, _, _, err := readProject(project)
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// rootBuildFiles returns the project file at project and the nearest shared build files at or above its directory.
+func rootBuildFiles(project string) []string {
+	files := []string{project}
 	for _, name := range sharedBuildFiles {
-		if file, found := nearestFile(projectDir, name); found {
-			pending = append(pending, file)
+		if file, found := nearestFile(filepath.Dir(project), name); found {
+			files = append(files, file)
 		}
 	}
-	var items []projectItem
-	read := map[string]bool{}
+	return files
+}
+
+// readProject returns the items of the project file at project and the path of every build file they are read from.
+// A file that cannot be parsed is among the paths, and the error then tells why.
+// doubtful reports an import whose file only MSBuild can tell, which is not among the paths.
+func readProject(project string) (items []projectItem, files []string, doubtful bool, err error) {
+	pending := rootBuildFiles(project)
+	var failed []error
 	for len(pending) > 0 {
 		file := pending[0]
 		pending = pending[1:]
-		if read[file] {
+		if slices.Contains(files, file) {
 			continue
 		}
-		read[file] = true
-		held, imported, err := readBuildFile(file, projectDir)
+		files = append(files, file)
+		held, imported, unresolved, err := readBuildFile(file, filepath.Dir(project))
 		if err != nil {
-			return nil, err
+			failed = append(failed, fmt.Errorf("read %s: %w", file, err))
 		}
 		items = append(items, held...)
 		pending = append(pending, imported...)
+		doubtful = doubtful || unresolved
 	}
-	return items, nil
+	return items, files, doubtful, errors.Join(failed...)
 }
 
 // nearestFile returns the path of the file name in the directory dir or the nearest one above it that holds one.
@@ -423,10 +439,11 @@ func nearestFile(dir, name string) (string, bool) {
 
 // readBuildFile returns what file, read for the project in the directory projectDir, holds:
 // its project and tool references, its SDKs with a version and the files it imports.
-func readBuildFile(file, projectDir string) (items []projectItem, imported []string, err error) {
+// doubtful reports an import whose file only MSBuild can tell.
+func readBuildFile(file, projectDir string) (items []projectItem, imported []string, doubtful bool, err error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	fileDir := filepath.Dir(file)
 	err = eachElement(data, func(decoder *xml.Decoder, start xml.StartElement) error {
@@ -435,9 +452,11 @@ func readBuildFile(file, projectDir string) (items []projectItem, imported []str
 		}
 		switch start.Name.Local {
 		case importElement:
-			if path, found := importedFile(start, fileDir, projectDir); found {
+			path, unresolved := importedFile(start, fileDir, projectDir)
+			if path != "" {
 				imported = append(imported, path)
 			}
+			doubtful = doubtful || unresolved
 		case projectReferenceElement, toolReferenceElement:
 			var reference struct {
 				Include        string `xml:"Include,attr"`
@@ -457,12 +476,13 @@ func readBuildFile(file, projectDir string) (items []projectItem, imported []str
 		}
 		return nil
 	})
-	return items, imported, err
+	return items, imported, doubtful, err
 }
 
 // importedFile returns the file that the import element start, of a file in the directory fileDir, reads.
-// It reports false for an import of an SDK's file, of a path only MSBuild can tell and of a file that does not exist.
-func importedFile(start xml.StartElement, fileDir, projectDir string) (string, bool) {
+// The file is empty for an import of an SDK's file and of a file that does not exist.
+// doubtful reports a path only MSBuild can tell, whose file is empty too.
+func importedFile(start xml.StartElement, fileDir, projectDir string) (file string, doubtful bool) {
 	var path string
 	for _, attribute := range start.Attr {
 		switch attribute.Name.Local {
@@ -476,14 +496,17 @@ func importedFile(start xml.StartElement, fileDir, projectDir string) (string, b
 		if fileDir == filepath.Dir(fileDir) {
 			return "", false
 		}
-		return nearestFile(filepath.Dir(fileDir), above[1])
+		file, _ = nearestFile(filepath.Dir(fileDir), above[1])
+		return file, false
 	}
 	path = expandDirectoryProperties(path, fileDir, projectDir)
-	if path == "" || strings.ContainsAny(path, "$*?") {
+	if strings.ContainsAny(path, "$*?") {
+		return "", true
+	}
+	if file = worktreePath(fileDir, path); path == "" || !isRegularFile(file) {
 		return "", false
 	}
-	file := worktreePath(fileDir, path)
-	return file, isRegularFile(file)
+	return file, false
 }
 
 // eachElement calls visit with each start element of the XML document data, in order.

@@ -48,6 +48,8 @@ type worktreeTree struct {
 	// toolchains returns the reader of the toolchain of the language given.
 	// Nil reads that of the run's own language where its first command runs, and gives any other no version.
 	toolchains func(language farmwire.Language) farmcaller.ToolchainReader
+	// restored returns the record of the call's restored projects of the language given; nil keeps none.
+	restored func(language farmwire.Language) *farmcaller.RestoreRecord
 	// commands returns the commands of the run in the language given.
 	// For a language whose lock files a command's directory picks, the directories name the lock files that hold for the run.
 	// Nil then takes those at root.
@@ -284,6 +286,9 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 	}
 	if t.commands != nil {
 		source.Commands = t.commands(language)
+	}
+	if t.restored != nil {
+		source.Restored = t.restored(language)
 	}
 	return source.Archive(ctx, missing)
 }

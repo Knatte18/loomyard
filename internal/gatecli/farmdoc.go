@@ -144,7 +144,12 @@
 // A .NET run names the packages of the projects its commands reach through the solution and project files they name.
 // It names those of every project of the worktree when the commands do not tell.
 // It first restores each of these projects whose packages no lock file and no current restore result name in full.
-// It restores them with the build configuration of the commands too, which may reference further packages.
+// A restore result is current when no file that decides the project's packages is newer.
+// A project with an import only MSBuild can tell is restored once in every call.
+// So is one with no current result and a lock file whose fit only MSBuild can tell.
+// A run of another language's tier restores neither, and without such a restore in the call it gets no .NET package.
+// It restores them with the build configuration and the `-p:` properties of each command too.
+// A project may reference further packages under those.
 // It does so on this machine and in no slot.
 // When the restore fails, a call that waits on peers alone is refused, and any other run goes here and prints the cause.
 // A package the farm needs and this machine's packages folders lack is fetched by a restore.

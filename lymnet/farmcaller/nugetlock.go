@@ -82,7 +82,7 @@ func addRestoreResult(locked, unlocked restoredPackages, projectDir, file string
 // projects are .NET project files, whose current restore results tell, and the error matches ErrOnlyHere.
 func checkFloatingVersions(projects []string) error {
 	for _, project := range projects {
-		if !restoredSince(project, project) {
+		if !hasCurrentResult(project) {
 			continue
 		}
 		dir := filepath.Dir(project)
@@ -137,10 +137,10 @@ func sdkFrameworkOf(toolchain ToolchainReader) sdkFramework {
 }
 
 // unrestoredProjects returns those of projects, .NET project files, whose packages no file names.
-func unrestoredProjects(projects []string, sdk sdkFramework) ([]string, error) {
+func unrestoredProjects(projects []string, sdk sdkFramework, restored *RestoreRecord) ([]string, error) {
 	var unrestored []string
 	for _, project := range projects {
-		current, err := hasCurrentRestore(project, sdk)
+		current, err := hasCurrentRestore(project, sdk, restored)
 		if err != nil {
 			return nil, err
 		}
@@ -152,13 +152,18 @@ func unrestoredProjects(projects []string, sdk sdkFramework) ([]string, error) {
 }
 
 // hasCurrentRestore reports whether the packages of the .NET project file at project are named:
-// by an assets file in its obj directory that is not older than the project file, or by its lock file alone.
+// by an assets file in its obj directory that is not older than any file that decides them, or by its lock file alone.
 // An assets file that records an error of its restore names them not.
-func hasCurrentRestore(project string, sdk sdkFramework) (bool, error) {
-	if restoredSince(project, project) && restoredWithoutError(project) {
+// Neither names those of a project with an import only MSBuild can tell, unless restored holds the project.
+func hasCurrentRestore(project string, sdk sdkFramework, restored *RestoreRecord) (bool, error) {
+	// A build file that cannot be parsed is left to the age and the fit below.
+	if _, _, doubtful, _ := readProject(project); doubtful && !restored.holds(project) {
+		return false, nil
+	}
+	if hasCurrentResult(project) && restoredWithoutError(project) {
 		return true, nil
 	}
-	return lockFileNamesAll(project, sdk)
+	return lockFileNamesAll(project, sdk, restored)
 }
 
 // restoredWithoutError reports whether the restore result of the project file at project records no error.
@@ -181,27 +186,46 @@ func restoredWithoutError(project string) bool {
 }
 
 // lockFileNamesAll reports whether the .NET project file at project has a lock file that names all its packages.
-// A lock file never names a targeting, host or runtime pack.
+// Such a lock file needs no pack beside it, and it fits the package references and target frameworks of the project.
+// Where their text does not tell, it fits only when restored holds the project.
+func lockFileNamesAll(project string, sdk sdkFramework, restored *RestoreRecord) (bool, error) {
+	file, lock, err := packlessLock(project, sdk)
+	if err != nil || file == "" {
+		return false, err
+	}
+	switch agreementOf(project, lock) {
+	case lockMatches:
+		return true, nil
+	case lockDoubtful:
+		return restored.holds(project), nil
+	default:
+		return false, nil
+	}
+}
+
+// packlessLock returns the lock file of the .NET project file at project, with its path.
+// The path is empty when the project has none, and when it needs a targeting, host or runtime pack.
+// No lock file names such a pack.
 // A project needs none when its every target is the framework of sdk itself, with no platform and no runtime.
-// An sdk of no known version leaves the lock file to be taken as whole.
-func lockFileNamesAll(project string, sdk sdkFramework) (bool, error) {
+// With an sdk of no known version it is taken to need none.
+func packlessLock(project string, sdk sdkFramework) (string, packagesLock, error) {
 	dir := filepath.Dir(project)
 	file, held := restoredAssets(dir).lockFile(dir, project)
 	if !held {
-		return false, nil
+		return "", packagesLock{}, nil
 	}
 	own, err := sdk()
-	if err != nil || own == "" {
-		return err == nil, err
+	if err != nil {
+		return "", packagesLock{}, err
 	}
 	var lock packagesLock
 	if err := readJSON(file, &lock); err != nil {
-		return false, fmt.Errorf("farmlisten: read the lock file of %s: %w", project, err)
+		return "", packagesLock{}, fmt.Errorf("farmlisten: read the lock file of %s: %w", project, err)
 	}
 	for target := range lock.Dependencies {
-		if target != own {
-			return false, nil
+		if own != "" && target != own {
+			return "", packagesLock{}, nil
 		}
 	}
-	return true, nil
+	return file, lock, nil
 }

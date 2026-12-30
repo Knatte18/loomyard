@@ -296,7 +296,7 @@ func TestTheSourcesOfARealProjectAreSentOrKeepTheRunHere(t *testing.T) {
 			if tt.want == nil {
 				return
 			}
-			dependencies, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), tt.language, root, commands, toolchain)
+			dependencies, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), tt.language, root, commands, toolchain, nil)
 			mustDo(t, err)
 			got := []string{}
 			for _, dependency := range dependencies {

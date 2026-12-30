@@ -356,10 +356,25 @@ The farm reaches no NuGet feed, so a run sends these packages from the caller's 
   also with a renamed lock file or a fallback folder;
 - the project SDKs that project files and the `msbuild-sdks` of `global.json` name with a version,
   and the tools of `.config/dotnet-tools.json`, when a packages folder there holds them;
-- those that only a build configuration references, when a command of the run names it, as with `-c Release`.
+- those that a project references only under a build configuration or an MSBuild property,
+  when a `dotnet` command of the run sets it, as with `-c Release` or `-p:RunSlowTests=true`.
+  A value the shell expands, such as `-p:Slow=$SLOW`, is not read.
 
 The gate first runs `dotnet restore` in the worktree when these files do not name every package the run needs,
 or when a packages folder lacks one.
+It does so too when the restore result is older than a file that decides the packages:
+the project file, a `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props` or `nuget.config`
+in the project's folder or above it,
+or a file that the project file or the nearest of those build files imports.
+A project with an import whose path cannot be told without evaluating it, such as one with a property or a wildcard,
+is restored once in every gate call, since a change there cannot be seen.
+An import of an SDK's file, or of the nearest file above by `GetPathOfFileAbove`, is no such import.
+A lock file counts only when it fits the packages the project references.
+Where the files do not tell, as for a version a property gives or a target framework the lock file lacks,
+the gate restores the project unless its restore result is newer than the files that decide its packages.
+Only a run of a .NET tier restores.
+A tier of another language sends the .NET packages of such a project only after such a run in the same call restored it,
+and otherwise goes without any .NET package, with a warning.
 A failed restore leaves the lock files as they were.
 
 These keep a run on the caller's machine, under `--host farm` too, naming the reason:

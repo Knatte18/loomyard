@@ -359,6 +359,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	tree := worktreeTree{
 		root: e.request.root, secrets: secrets, language: language, row: row, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
 		toolchains: func(read farmwire.Language) farmcaller.ToolchainReader { return e.dependencyToolchain(run, read) },
+		restored:   e.restoredProjects,
 		commands:   func(read farmwire.Language) []farmcaller.RunCommand { return e.dependencyCommands(run, read) },
 		listener:   farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),
 		build: languageBuildLine(e.cfg, row.Name, e.location.AnchorRel, "."),

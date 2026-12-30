@@ -53,7 +53,7 @@ var sha256HexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 type cargoLockDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: the crates.io crates of the locks of commands.
-func (cargoLockDependencies) worktreeDependencies(root string, commands []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
+func (cargoLockDependencies) worktreeDependencies(root string, commands []RunCommand, _ ToolchainReader, _ *RestoreRecord) ([]farmwire.Dependency, error) {
 	crates, err := readLockedCrates(root, commands)
 	if err != nil {
 		return nil, err
