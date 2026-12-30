@@ -79,7 +79,8 @@ Each is confirmed in the code but ranked below the cap, or its harm is small or 
 - One undecodable or misnamed `*.json` file in a landing queue directory fails `Entries` and `Prune`, blocking every landing on that parent until removed by hand (`internal/landingqueue/queue.go`).
   Unfiled: writes are atomic, so it needs outside corruption or a version mismatch.
 - The landing gate mark carries the loop's pid, not the gate's (`internal/landingshed/finalize_join.go:100-121`), so a mark left by a killed step reads as live while the loop lives.
-  Unfiled: low confidence in the effect on members.
+  Left as it is on 2026-12-30: a stale mark only makes a waiting run skip its gate ahead of the lock,
+  and that run then gates under the lock, so no ungated tree lands.
 - `DobbyParents.known` caches a slug's parent for the process's life (`internal/battencli/dobbyparents.go:33-58`), and a remove-and-recreate under another beam changes it.
   Unfiled: needs a reader that outlives the recreate.
 - The child `loom start` spawn ignores its context and has no deadline (`battencli/wire.go:1470-1480`).
@@ -88,8 +89,8 @@ Each is confirmed in the code but ranked below the cap, or its harm is small or 
   Unfiled: low harm, the next commit sweeps them in.
 - The relaunch's `pause_after` is read under one lock and acted on under another (`internal/shedengine/run.go:865-874`).
   Unfiled: millisecond window.
-- `DraftBeamDescription` is a stat-then-write with a plain `os.WriteFile` (`landingshed/beamdescribe.go:117-128`).
-  Unfiled: ranked below the cap.
+- `DraftBeamDescription` was a stat-then-write with a plain `os.WriteFile` (`landingshed/beamdescribe.go`).
+  Fixed on 2026-12-30: it creates the file exclusively, so a description written meanwhile stands.
 - Smaller items, each low harm or documented as intended:
   - an unvalidated run-id on the arm-failure report path (`loomcli/cli.go:335-348`);
   - fail-open owner, act-rule and Finalize guards (`loomcli/ownercheck.go:743-745`, `808`; `loomcli/finalizeguard.go:28-31`; `battencli/owner.go:332-341`);

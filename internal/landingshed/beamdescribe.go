@@ -84,6 +84,7 @@ func requireBeamDraftDeps(deps BeamDraftDeps) error {
 }
 
 // DraftBeamDescription writes a starting point for a beam's change description at deps.DescriptionPath.
+// A description that stands there is left as it is, also one written while the draft is made.
 // The draft is the entry's title cut to the title length limit as a heading, then its brief.
 // The beam's commits follow oldest first under `## Changes`, so that every member pull request can be listed.
 // A pull request's merge writes its subject ending in ` (#<number>)`.
@@ -101,11 +102,6 @@ func DraftBeamDescription(deps BeamDraftDeps) error {
 		return fmt.Errorf("landingshed: draft the beam description: %s: %w", step, err)
 	}
 
-	if _, err := os.Stat(deps.DescriptionPath); err == nil {
-		return fail("check for an existing description", fmt.Errorf("a description already stands at %s; way forward: edit it and run \"lym beam describe %s\", or delete it to get a fresh draft", deps.DescriptionPath, deps.Slug))
-	} else if !os.IsNotExist(err) {
-		return fail("check for an existing description", err)
-	}
 	title, brief, err := deps.Entry()
 	if err != nil {
 		return fail("read the board entry", err)
@@ -117,8 +113,20 @@ func DraftBeamDescription(deps BeamDraftDeps) error {
 	if err := os.MkdirAll(filepath.Dir(deps.DescriptionPath), 0o755); err != nil {
 		return fail("create the description directory", err)
 	}
-	if err := os.WriteFile(deps.DescriptionPath, []byte(beamDraft(title, brief, commits)), 0o644); err != nil {
-		return fail("write the draft", err)
+	file, err := os.OpenFile(deps.DescriptionPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return fail("create the draft", fmt.Errorf("a description already stands at %s; way forward: edit it and run \"lym beam describe %s\", or delete it to get a fresh draft", deps.DescriptionPath, deps.Slug))
+	}
+	if err != nil {
+		return fail("create the draft", err)
+	}
+	_, err = file.WriteString(beamDraft(title, brief, commits))
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		// A partial draft would refuse every later one, so a failed write leaves no file.
+		return fail("write the draft", errors.Join(err, os.Remove(deps.DescriptionPath)))
 	}
 	return nil
 }

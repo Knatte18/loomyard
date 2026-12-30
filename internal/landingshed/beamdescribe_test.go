@@ -17,21 +17,37 @@ func TestDraftBeamDescription(t *testing.T) {
 	t.Parallel()
 
 	const existing = "# Old text\n\nThe orch's words.\n"
-	path := filepath.Join(t.TempDir(), "landing", "summary.md")
-	writeDescription(t, path, existing)
+	for _, tt := range []struct {
+		name string
+		// writtenMeanwhile has the description appear while the draft's commits are read, not before the call.
+		writtenMeanwhile bool
+	}{
+		{name: "description standing before the call"},
+		{name: "description written while the draft is made", writtenMeanwhile: true},
+	} {
+		path := filepath.Join(t.TempDir(), "landing", "summary.md")
+		if !tt.writtenMeanwhile {
+			writeDescription(t, path, existing)
+		}
 
-	err := DraftBeamDescription(BeamDraftDeps{
-		Slug:            "my-beam",
-		DescriptionPath: path,
-		Entry:           func() (string, string, error) { return "Ship the beam", "Groups the work.", nil },
-		Commits:         func() ([]BeamCommit, error) { return nil, nil },
-	})
+		err := DraftBeamDescription(BeamDraftDeps{
+			Slug:            "my-beam",
+			DescriptionPath: path,
+			Entry:           func() (string, string, error) { return "Ship the beam", "Groups the work.", nil },
+			Commits: func() ([]BeamCommit, error) {
+				if tt.writtenMeanwhile {
+					writeDescription(t, path, existing)
+				}
+				return nil, nil
+			},
+		})
 
-	if err == nil {
-		t.Error("DraftBeamDescription() = nil; want a refusal to write over the standing description")
-	}
-	if got, readErr := os.ReadFile(path); readErr != nil || string(got) != existing {
-		t.Errorf("existing description = %q, %v; want it left as %q", got, readErr, existing)
+		if err == nil {
+			t.Errorf("%s: DraftBeamDescription() = nil; want a refusal to write over the standing description", tt.name)
+		}
+		if got, readErr := os.ReadFile(path); readErr != nil || string(got) != existing {
+			t.Errorf("%s: existing description = %q, %v; want it left as %q", tt.name, got, readErr, existing)
+		}
 	}
 }
 
