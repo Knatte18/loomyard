@@ -94,6 +94,10 @@ type Deps struct {
 	CreelAnswers func() (bool, error)
 	// StartCreel starts the hub's creel daemon without waiting for it.
 	StartCreel func() error
+	// KeepCamp starts the hub's tent camp when a tent switch is on and the camp is down.
+	// It may take minutes, so it runs beside the ticks.
+	// A nil KeepCamp looks after no camp.
+	KeepCamp func(ctx context.Context) error
 	// Tick is an extra per-tick hook that runs after the scheduling steps.
 	// It reports whether anything it drives is in flight for the loop's backoff; a nil Tick does nothing.
 	Tick func(ctx context.Context, in TickInput) (inFlight bool, err error)

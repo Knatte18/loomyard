@@ -424,6 +424,7 @@ type daemon struct {
 	panicRecovery
 	cutOffStartMemory
 	creel creelKeep
+	camp  campKeep
 	// heldExits holds, by slug, the exit of a pass whose run's next pass a hold refused, until that run is given a pass.
 	// It holds too the exit read on a tick whose run does not read or is set aside, until a tick plans that run.
 	heldExits map[string]passEnd
@@ -604,12 +605,13 @@ func (d *daemon) standingMove() string {
 // A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec or its bound.
 // So does a given-up leftover teardown, and a pass that panicked or was given up, until the re-exec or the same bound.
 // After that re-exec fails, neither holds a pass through the next probe tick, nor before the retry is due.
-// The keep of the creel daemon runs under every hold, and also on a tick that then fails.
+// The keeps of the creel daemon and the tent camp run under every hold, and also on a tick that then fails.
 func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if d.deps.TickStarts != nil {
 		d.deps.TickStarts()
 	}
 	d.keepCreel(now)
+	d.keepCamp(ctx, now)
 	// Both holds are read on every tick: the binary hold's bound counts on while an owed re-exec holds the passes.
 	binaryHolds := d.holdsPassesForReexec(now)
 	d.passesHeld = d.panicHoldsPasses(now) || binaryHolds

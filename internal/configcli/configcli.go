@@ -130,7 +130,7 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 	if !ok {
 		return output.Err(out, fmt.Sprintf("unknown config module: %s (known: %v)", module, configreg.Names()))
 	}
-	if err := refuseAgentActionWrite(module); err != nil {
+	if err := refuseAgentModuleWrite(module); err != nil {
 		return output.Err(out, err.Error())
 	}
 	path, layer, err := dirs.layerFile(mod)
@@ -262,7 +262,7 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 	if !ok {
 		return output.Err(out, fmt.Sprintf("unknown config module: %s (known: %v)", module, configreg.Names()))
 	}
-	if err := refuseAgentActionWrite(module); err != nil {
+	if err := refuseAgentModuleWrite(module); err != nil {
 		return output.Err(out, err.Error())
 	}
 	path, layer, err := dirs.layerFile(mod)

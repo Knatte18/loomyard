@@ -44,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/tentconfig"
 	"github.com/Knatte18/loomyard/internal/viewconfig"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
@@ -195,6 +196,7 @@ func Modules() []Module {
 		{CheckValues: sheddriver.ValidateLocalValues, CheckLoad: checkLoad(sheddriver.LoadConfig), Spec: sheddriver.ConfigSpec},
 		{CheckLoad: checkLoadNamed(shuttleengine.LoadConfig, "shuttle"), Spec: shuttleengine.ConfigSpec},
 		{CheckLoad: checkLoad(slackengine.LoadConfig), Spec: slackengine.ConfigSpec},
+		{CheckLoad: checkLoad(tentconfig.LoadConfig), Spec: tentconfig.ConfigSpec},
 		{CheckLoad: checkLoadNamed(weaverengine.LoadConfig, "weaver"), Spec: weaverengine.ConfigSpec},
 		{CheckLoad: checkLoad(viewconfig.LoadConfig), Spec: viewconfig.ConfigSpec},
 	}

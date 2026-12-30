@@ -47,6 +47,9 @@ const PauseDirName = "pause"
 // It also holds the whole text of a notice too long for one creel line.
 const HibernateDirName = "hibernate"
 
+// TentDirName is the directory under the hub's board-level `.lym` that holds the lock and the log of a camp's start.
+const TentDirName = "tent"
+
 // CreelDirName is the directory under the hub's board-level `.lym` that holds creel's journal and the daemon lock.
 const CreelDirName = "creel"
 

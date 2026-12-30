@@ -283,6 +283,7 @@
 // Every dobby looks on each tick whether the hub's creel daemon answers, and starts it when it does not;
 // after five starts in a row that no answer followed, it starts none until the daemon answers again.
 // Only the prime's dobby carries the hub's hibernate request and Slack relay.
+// It alone keeps the hub's tent camp up while a switch of the `tent` module is on.
 // It alone also trims the build cache of each language the hub's gate config lists.
 // It alone keeps the hub's account logins:
 // it tells the orch of an account near its re-login.

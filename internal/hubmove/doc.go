@@ -12,6 +12,7 @@
 // History keeps the old path: logs, gate records, transcripts, prompts, reports and the records of finished steps.
 // A cache that is only missed under the new path is left too, such as an account reservation of the last hours.
 // The settings files of Claude Code are the operator's, so they are named and never written.
+// So is a tent camp that a hub moved by hand left at the old path, since only the operator stops a camp.
 //
 // A hub keeps its folder name when it moves, since the name of its prime worktree is read from it.
 //

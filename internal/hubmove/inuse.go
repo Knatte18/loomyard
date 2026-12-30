@@ -1,5 +1,5 @@
 // inuse.go refuses to move a hub that something still uses:
-// a caller inside it, a process that holds one of its locks, its tmux server, or a run that has not ended.
+// a caller inside it, a process that holds one of its locks, its tmux server, its tent camp, or a run that has not ended.
 
 package hubmove
 
@@ -65,6 +65,9 @@ func refuseHubInUse(r route, req Request, deps Deps) error {
 		if answers {
 			return fmt.Errorf("the hub's tmux server %s still answers; way forward: %s", server, r.stopWayForward())
 		}
+	}
+	if err := refuseStandingCamp(r); err != nil {
+		return err
 	}
 	return refuseUnfinishedRuns(r, worktrees)
 }

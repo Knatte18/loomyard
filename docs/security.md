@@ -30,7 +30,7 @@ Its agents are trusted to mean well and expected to make mistakes.
   lym refuses such keys there (`ValidateWorktree` in `internal/configengine`)
   and overrides most of git's own (Repository config in `internal/gitexec/doc.go`, with its bounds).
 - Every agent session is refused a `--set` or `--unset` of `board.intake_trusted_logins`
-  and any write of the `action` module.
+  and any write of the `action` and `tent` modules.
   A task session is also refused every other hub-wide config write, bar those to a sandbox hub other than of `creel`,
   while the hub's orch may make them from the prime worktree: Guards in `internal/configcli/doc.go`.
 - An agent's report of a bug in lym reaches LoomYard's public GitHub repository only as `selfreport.agent_issues` of its hub allows:
@@ -91,6 +91,8 @@ The operator has accepted these.
 - **Agents and what they build run with the user's own rights, for now.**
   Source: the board project `goal-driven-projects`, in the design the operator decided on 2026-12-25 and 2026-12-26.
   It expects a separate confinement tool, tenter, to come in later.
+  lym can keep a tenter camp up for a hub and build a start in one (`internal/tentengine`),
+  but no gate and no agent starts in a tent yet, whatever the `tent` module holds.
 
 The source of each of the following is the operator's decision of 2026-12-26 on the board note
 `accept-open-security-risks`.

@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/tentconfig"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -215,18 +216,27 @@ func refuseAgentTrustedLoginsWrite(module string, keys []string) error {
 		configengine.KeyName(module, boardengine.IntakeTrustedLoginsKey), strandName)
 }
 
-// refuseAgentActionWrite refuses a write of the action module, in any layer, from an agent session.
-// The module names the commands lym runs for a board entry,
+// refuseAgentModuleWrite refuses a write, in any layer, of a module only the operator writes, from an agent session.
+// Such a module names the commands lym runs for a board entry, or decides which programs lym confines,
 // so every agent is refused, the hub's orch and a run that may write the hub as a sandbox included.
 // The refusal guards a mistaken write, not a determined agent: it reads the marks the environment holds.
-func refuseAgentActionWrite(module string) error {
+func refuseAgentModuleWrite(module string) error {
 	strandName := os.Getenv(agentname.StrandNameEnv)
-	if module != actionconfig.ModuleName || strandName == "" {
+	if strandName == "" {
 		return nil
 	}
-	return fmt.Errorf("a write of the %s config is refused from the agent session %s, since %s names the commands lym runs for an action; "+
+	var reason string
+	switch module {
+	case actionconfig.ModuleName:
+		reason = configengine.KeyName(module, actionconfig.ScriptsKey) + " names the commands lym runs for an action"
+	case tentconfig.ModuleName:
+		reason = "it decides which programs lym confines in a tent"
+	default:
+		return nil
+	}
+	return fmt.Errorf("a write of the %s config is refused from the agent session %s, since %s; "+
 		"way forward: the operator runs the write from the hub's prime worktree, in a shell outside any lym session",
-		module, strandName, configengine.KeyName(module, actionconfig.ScriptsKey))
+		module, strandName, reason)
 }
 
 // refuseHubWrite runs the hub-wide write guard on a write of module.

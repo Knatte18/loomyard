@@ -47,8 +47,9 @@
 // An editor save of it is unguarded, since it needs a terminal a run's agents do not hold.
 //
 // The `action` module names the commands lym runs for an action on the board,
-// so every write of it is guarded against agent sessions, whatever its key and layer.
-// `lym config reconcile` still fits its file to the template, since that sets no value of the caller's choosing.
+// and the `tent` module decides which programs lym confines in a tent.
+// So every write of either is guarded against agent sessions, the orch's included, whatever its key and layer.
+// `lym config reconcile` still fits their files to the template, since that sets no value of the caller's choosing.
 //
 // # Editing and setting
 //

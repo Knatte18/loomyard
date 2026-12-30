@@ -70,7 +70,7 @@ with these exceptions in production code:
 `landingshed`, `mergeresolve`, `shedrecipe`, `shedbuild`, `loomrecipe`, `planparser`, `planglyph`, `configengine`,
 `shuttleengine`, `shuttleengines`, `reedengine`, `burlerengine`, `weaverengine`, `verifytree`, `cliwire`,
 `battenshed`, `battenrecipe`, `orchengine`, `parentlock`, `hubreconcile`, `reportengine`, `creelengine`,
-`dobbyengine`, `slackengine`.
+`dobbyengine`, `slackengine`, `tentengine`.
 
 ### Detached runners
 

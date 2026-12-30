@@ -1,0 +1,2 @@
+gates: false  # whether what a gate runs, its tests and builds, starts in a tent of tenter, which opens only what the hub's policy opens; needs Linux with tenter installed and a policy in the hub's _tenter folder; only the operator sets it, from a shell outside any lym session
+agents: []  # the kinds of agent that start in a tent of tenter, each a role as agents.skills names it, such as burler; empty starts none in a tent; needs what tent.gates needs, and only the operator sets it, from a shell outside any lym session

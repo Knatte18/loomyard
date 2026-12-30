@@ -57,6 +57,11 @@ var roles = []Role{
 	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleTriage, RoleWeaver,
 }
 
+// Roles returns every role lym starts, in sort order.
+func Roles() []Role {
+	return slices.Clone(roles)
+}
+
 // ModuleName is the name the agents module's config is registered under.
 const ModuleName = "agents"
 

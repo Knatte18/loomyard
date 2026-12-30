@@ -45,7 +45,7 @@ settings files that hold the old path are named and never written.
 Run it from a folder outside the hub, in a shell outside any lym session.
 
 It refuses, with nothing changed, when:
-  - something of the hub runs: a daemon, a gate, a run or the tmux server
+  - something of the hub runs: a daemon, a gate, a run, the tmux server or its tent camp
   - a run is unfinished, a halted or paused one included
   - the new place is taken, lies inside the hub or lies on another filesystem
   - the new parent folder's path holds a single quote

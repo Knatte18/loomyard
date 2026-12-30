@@ -81,6 +81,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackcli"
 	"github.com/Knatte18/loomyard/internal/stencilcli"
 	"github.com/Knatte18/loomyard/internal/tendercli"
+	"github.com/Knatte18/loomyard/internal/tentcli"
 	"github.com/Knatte18/loomyard/internal/versioncli"
 	"github.com/Knatte18/loomyard/internal/viewcli"
 	"github.com/Knatte18/loomyard/internal/weavercli"
@@ -220,7 +221,7 @@ lists collapsed to a count. A warning is one short line; -v prints its whole
 text. --envelope prints the full envelope and whole warnings instead; any
 output that is no terminal, as an agent's or a script's, gets both.
 
-Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, hindsight, rewrite, tender, hibernate, drift, gate, creel, slack, heddle, machine, hub, claude, harden, view, peer, sandbox, action, version, help.
+Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, hindsight, rewrite, tender, hibernate, tent, drift, gate, creel, slack, heddle, machine, hub, claude, harden, view, peer, sandbox, action, version, help.
 Shortcuts, declared in internal/shortcutcli's embedded file, are listed under their own heading in lym --help.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -316,6 +317,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		rewritecli.Command(),
 		tendercli.Command(),
 		hibernatecli.Command(),
+		tentcli.Command(),
 		driftcli.Command(),
 		quarrycli.Command(),
 		gatecli.Command(),

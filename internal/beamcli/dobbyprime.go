@@ -23,6 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tentconfig"
+	"github.com/Knatte18/loomyard/internal/tentengine"
 )
 
 // hubLogins returns the keep of the logins of prime's hub.
@@ -44,6 +46,19 @@ func hubLogins(prime *lymcwd.Location) dobbyengine.LoginDeps {
 // hubFarmThreads returns the watch of the farms' threads over the gate run records of prime's hub.
 func hubFarmThreads(prime *lymcwd.Location) dobbyengine.FarmThreadDeps {
 	return dobbyengine.FarmThreadDeps{RunLogDir: gateslot.RunLogDir(hubgeom.GateDir(prime))}
+}
+
+// hubCampKeep returns the keep of the tent camp of prime's hub.
+// It reads the switches at each keep, and with all of them off it does nothing.
+func hubCampKeep(prime *lymcwd.Location) func(context.Context) error {
+	dirs, geometry := fabricengine.ConfigDirs(prime), hubgeom.TentGeometry(prime.HubPath)
+	return func(ctx context.Context) error {
+		switches, err := tentconfig.LoadConfig(dirs)
+		if err != nil || !switches.On() {
+			return err
+		}
+		return tentengine.EnsureCamp(ctx, geometry)
+	}
 }
 
 // primeTick returns the prime dobby's Tick.

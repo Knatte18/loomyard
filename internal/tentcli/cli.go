@@ -1,0 +1,82 @@
+// Package tentcli builds the `lym tent` group, whose one verb shows how the tents of a hub stand.
+//
+// `lym tent status` runs from any worktree of the hub and changes nothing.
+// Its envelope carries the hub's switches, the camp, what waits for the operator's yes and what stops a tent.
+// Only the operator sets the switches, with `lym config tent`, and only the operator says yes, to tenter itself,
+// so the group has no verb for either.
+package tentcli
+
+import (
+	"github.com/spf13/cobra"
+
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/tentconfig"
+	"github.com/Knatte18/loomyard/internal/tentengine"
+)
+
+// Command returns the cobra command for `lym tent`: the bare group and its status verb.
+func Command() *cobra.Command {
+	tent := &cobra.Command{
+		Use:   "tent",
+		Short: "how the tents of the hub stand",
+		Long: `tent shows how the tents of the hub stand. A tent is where tenter, a program of
+its own, runs another program so that it sees only what a policy opens.
+No gate and no agent starts in a tent yet. Linux only.`,
+		RunE: clihelp.GroupRunE,
+	}
+	tent.AddCommand(statusCmd())
+	return tent
+}
+
+// statusCmd returns the `tent status` verb, which any caller may run since it writes nothing.
+func statusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:         "status",
+		Short:       "print the hub's tent switches, its camp and what waits for your yes",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Can be used to see whether the hub's tents can start, and what they wait for.
+
+Prints the switches of the tent config, how the hub's camp stands on this
+machine, what waits for your yes with the command to run and where, and what
+stops a tent from starting, each with its way forward. The words under asked
+are those of the agents that ask. Writes nothing; any caller may run it.
+
+A login is listed once a start of the camp has failed for it. One added to the
+policy of a running camp is not listed.
+
+Example:
+  lym tent status`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, out := cmd.Context(), cmd.OutOrStdout()
+			fail := func(err error) error {
+				clihelp.SetExit(ctx, output.Err(out, err.Error()))
+				return nil
+			}
+			cwd, err := lymcwd.CwdFrom(ctx)
+			if err != nil {
+				return fail(err)
+			}
+			location, err := lymcwd.Resolve(cwd)
+			if err != nil {
+				return fail(err)
+			}
+			switches, err := tentconfig.LoadConfig(fabricengine.ConfigDirs(location))
+			if err != nil {
+				return fail(err)
+			}
+			status := tentengine.ReadStatus(ctx, hubgeom.TentGeometry(location.HubPath))
+			clihelp.SetExit(ctx, output.Ok(out, map[string]any{
+				"switches": map[string]any{tentconfig.GatesKey: switches.Gates, tentconfig.AgentsKey: switches.Agents},
+				"camp":     status.Camp,
+				"waiting":  status.Waiting,
+				"problems": status.Problems,
+			}))
+			return nil
+		},
+	}
+}

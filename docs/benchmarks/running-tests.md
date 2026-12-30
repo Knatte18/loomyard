@@ -1,8 +1,8 @@
 # Running the tests
 
-How to run Loomyard's Go test suite, what the six tiers mean, and how to measure the tests.
+How to run Loomyard's Go test suite, what the tiers mean, and how to measure the tests.
 
-## The six tiers
+## The tiers
 
 A test earns a tier above `tier0` for touching a real substrate, never merely for being slow.
 A substrate is one a hermetic, in-process test cannot fake:
@@ -30,6 +30,9 @@ The hub declares its tiers in `gate.yaml`, and `lym gate test --tier <n>` runs o
   and installs and signs nothing when it fails.
   A task's gate runs it only when the change touches a path the tier's `watch_paths` names, or under `--no-carry`.
   Finalize never runs it.
+- **`tier6`, tents**: the installed `tenter` over the camps of hubs the test builds.
+  It needs Linux with `tenter` installed.
+  Finalize runs it over what a landing's change reaches, and it is otherwise run by hand.
 
 The tiers do not nest: `LYM_TEST_TIER=1` runs neither `tier0`'s tests nor a higher tier's, and a run that wants several names a range, such as `1-2`.
 The rules behind the tiers are in `pattern/PATTERN-test-speed.md`.
@@ -49,6 +52,9 @@ lym gate test --tier 4 ./internal/reviewtask
 
 # tier5: the release tests.
 lym gate test --tier 5
+
+# tier6: the tent tests.
+lym gate test --tier 6 ./internal/tentengine ./internal/hubmove
 
 # One package of a tier, verbose, with per-test seconds.
 lym gate test --tier 0 ./internal/fabricengine -- -v

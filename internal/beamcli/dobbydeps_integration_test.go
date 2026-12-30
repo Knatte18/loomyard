@@ -99,6 +99,17 @@ func TestHubDobbyDeps_BeamAndPrimeSeams(t *testing.T) {
 			t.Errorf("%s StartCreel() = %v; want ErrDaemonNotSpawnedUnderTest, which shows it reached the spawn", name, err)
 		}
 	}
+	if beamDeps.KeepCamp != nil {
+		t.Errorf("beam KeepCamp is set; want the hub's tent camp kept by the prime's dobby alone")
+	}
+	if err := primeDeps.KeepCamp(t.Context()); err != nil {
+		t.Errorf("prime KeepCamp() with the tent switches off = %v; want nil", err)
+	}
+	hubforge.SeedBoltConfig(t, h, map[string]string{"tent": "gates: true\n"})
+	// The hub has no policy for tents, so the keep refuses before it starts a camp.
+	if err := primeDeps.KeepCamp(t.Context()); err == nil || !strings.Contains(err.Error(), "a tent cannot start") {
+		t.Errorf("prime KeepCamp() with a tent switch on and no policy = %v; want a refusal", err)
+	}
 	if primeDeps.EndGoneSession != nil {
 		t.Errorf("prime EndGoneSession is set; want nil, since the prime's session is never ended this way")
 	}

@@ -255,6 +255,26 @@ var peerGrantCommandPattern = commandRowPattern(func(scope shellScope) string {
 	return lymWithFlagsIn(scope) + `peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(join|keep-off|forget|admit|--remove)` + wordEndPattern
 })
 
+// steerTentYesDeny refuses a Bash tenter command that says yes on the operator's behalf.
+// Such a yes changes what a tent opens, or lets the tents use a login.
+// It names the operator as the way forward.
+// It must contain no single/double quote or backslash (checked at init).
+const steerTentYesDeny = "tenter approve, and a tenter up given its yes flag, are refused here: " +
+	"what the tents open and which logins they use is for the operator to agree to, so ask the operator"
+
+// noticeTentYesDeny announces the deny of a yes to tenter in the same wording as its steer.
+const noticeTentYesDeny = steerTentYesDeny + "."
+
+// tentYesCommandPattern is the grep -E pattern the deny of a yes to tenter matches in the payload JSON.
+// It matches tenter in command position, optionally path-prefixed, and any flag words.
+// Then comes the word approve, or the word up with the flag --yes among the argument words after it.
+// A word that crosses a separator ends the match, so a flag of a later command passes.
+// It sees static text only.
+// A written script and a word spelled through a variable pass.
+var tentYesCommandPattern = commandRowPattern(func(scope shellScope) string {
+	return `tenter([[:space:]]+-` + scope.word() + `)*[[:space:]]+(approve|up([[:space:]]+` + scope.argument() + `)*[[:space:]]+--yes)` + wordEndPattern
+})
+
 // steerTmuxScriptDeny refuses a raw tmux or script command and names a tmux-tier test under the gate as the way forward.
 // It must contain no single/double quote or backslash (checked at init).
 const steerTmuxScriptDeny = "a raw tmux or script command is refused in this session: a tmux server or a script it starts outlives the command and runs outside every memory cap lym sets. To learn how tmux behaves, write a tmux-tier test in the repository and run that one test through lym gate test with --tier naming the tier the hub runs tmux tests in, the package that holds the test, and after -- a filter that selects it"
@@ -738,6 +758,20 @@ func rowsAfterRawGo() []Row {
 				{"lym", "peer", "join"}, {"lym", "peer", "keep-off"},
 				{"lym", "peer", "forget"}, {"lym", "peer", "admit"}, {"lym", "peer", "block", "--remove"},
 			},
+		},
+		{
+			// Installed for every run, the orch included, with no config key.
+			// So no agent widens what a tent opens, or agrees to a login the tents use.
+			// A guardrail, not a barrier.
+			// A written script, a variable-spelled word and a yes typed at the prompt of a terminal pass.
+			// So does a tenter approve that only lists what waits, which is refused with the rest: `lym tent status` lists it.
+			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
+			Name:     "tent-yes",
+			Patterns: []string{tentYesCommandPattern},
+			Steer:    steerTentYesDeny,
+			Notice:   noticeTentYesDeny,
+			Switch:   SwitchNone,
+			Forms:    [][]string{{"tenter", "approve"}, {"tenter", "up", "--yes"}},
 		},
 		{
 			// Installed for every run on every engine and for every role, interactive sessions included.

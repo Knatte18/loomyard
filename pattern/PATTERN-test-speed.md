@@ -12,6 +12,7 @@ Tier guide: `docs/benchmarks/running-tests.md`.
 | `tier3` | a real LLM or desktop session | hand only, though every gate compiles it |
 | `tier4` | network and real GitHub, no LLM | `finalize` alone (`manual`, `diff_only`) |
 | `tier5` | as `tier1`, for release tests | release deploy, hand, task keys on a watched change |
+| `tier6` | tenter on Linux | as `tier4`, hand |
 
 - Each `Test`, `Benchmark` and `Fuzz` opens with `tiergate.Require(t, N)`, in `lymnet/` `tiercheck.Require(t, N)`.
   A test needing two substrates takes the higher tier.
@@ -56,7 +57,7 @@ Tier guide: `docs/benchmarks/running-tests.md`.
 - An interval, timeout or clock a test would wait out is a field or parameter, never a package `var`;
   production passes today's value.
   Exception: `internal/gitexec`'s remote-attempt bounds and seams stay package variables, their tests serial.
-- No test in any tier waits out a production duration.
+- No test waits out a production duration.
 - No test compares measured time to a bound a loaded machine can reach.
   To prove a call does not wait on something, make that thing outlast a generous deadline, a minute,
   and assert an outcome, such as an error, where one tells the paths apart.

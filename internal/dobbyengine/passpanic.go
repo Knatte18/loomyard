@@ -206,14 +206,14 @@ func (d *daemon) panickedPassHalted(slug string, code int, errText string, at ti
 }
 
 // reexecWhenIdle re-execs the dobby once nothing a re-exec would cut short is in flight:
-// a teardown, a build cache trim, a board squash, an archive tag expiry or a pass.
+// a teardown, a build cache trim, a board squash, an archive tag expiry, a look at the tent camp or a pass.
 // It re-execs at once when a panicked pass or a given-up teardown owes it and no failed attempt's retry wait stands.
 // The goroutines either left behind count as no flight.
 // Otherwise it re-execs only onto a changed binary.
 // It records any halt of a panicked pass still owed to the state record, and re-execs at nothing while one is owed.
 func (d *daemon) reexecWhenIdle(ctx context.Context) {
 	d.writeOwedPanicMarks()
-	if d.teardown != nil || d.cacheTrim != nil || d.boltSquash != nil || d.archiveTagExpiry != nil || len(d.flights) != 0 {
+	if d.teardown != nil || d.cacheTrim != nil || d.boltSquash != nil || d.archiveTagExpiry != nil || d.camp.look != nil || len(d.flights) != 0 {
 		return
 	}
 	if len(d.owedPanicMarks) != 0 {

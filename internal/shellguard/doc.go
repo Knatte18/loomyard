@@ -145,6 +145,12 @@
 // The operator does so from a shell outside any lym session.
 // A plain lym peer block and lym peer leave pass, since they only close.
 //
+// The tent-yes row, a SwitchNone row, refuses tenter approve and tenter up with --yes.
+// It refuses tenter approve also when that would only list what waits.
+// Only the operator agrees to what a tent opens.
+// A plain tenter up passes.
+// lym tent status lists what waits, but no login added to the policy of a running camp.
+//
 // The LLM credit row, a SwitchNone row, refuses a git commit whose command text holds an LLM credit line.
 // Such a line is a Co-Authored-By line naming Claude, Anthropic, Codex or OpenAI, or a Claude-Session line.
 // The line may stand anywhere in the commit's command string.

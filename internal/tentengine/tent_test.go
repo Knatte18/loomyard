@@ -1,0 +1,81 @@
+// tent_test.go pins which camp is a hub's, the command line of a start and what a camp inherits.
+// It runs no tenter.
+
+package tentengine
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// recordedCamps and recordedUnreadCamp hold what `tenter camps --json` of tenter v1.5.0 printed on 2026-12-30.
+// The entries are of one camp that `tenter up` started over a throwaway folder, with only the paths made neutral.
+// They show it running, crashed after its daemon was killed, and unread after its camp.json was made unreadable.
+// The tier6 flow of this package reads the real output.
+const (
+	recordedCamps = `[
+  {
+    "path": "/home/user/shop-LYMHUB",
+    "state": "running",
+    "tents": 0,
+    "started": "2026-12-30T15:34:59Z",
+    "policy": "/home/user/shop-LYMHUB/_tenter"
+  },
+  {
+    "path": "/home/user/toys-LYMHUB",
+    "state": "crashed",
+    "tents": 0,
+    "started": "2026-12-30T15:34:59Z",
+    "policy": "/home/user/toys-LYMHUB/_tenter"
+  }
+]`
+	recordedUnreadCamp = `[
+  {
+    "path": null,
+    "state": null,
+    "tents": 0,
+    "started": null,
+    "policy": null,
+    "fault": "not all is known about a camp: /run/user/1000/tenter/0123456789ab/camp.json cannot be read: Permission denied (os error 13): end every tenter run of that camp, delete the folder /run/user/1000/tenter/0123456789ab, and run tenter up for that camp"
+  }
+]`
+)
+
+func TestTheStartOfATentIsBuiltFromWhatTenterLists(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name, camps, hub string
+		want             campState
+		wantErr          bool
+	}{
+		{name: "running", camps: recordedCamps, hub: "/home/user/shop-LYMHUB", want: campRunning},
+		{name: "crashed", camps: recordedCamps, hub: "/home/user/toys-LYMHUB", want: campCrashed},
+		{name: "the camp of the path a hub left is not used", camps: recordedCamps, hub: "/srv/shop-LYMHUB", want: campNone},
+		{name: "no camps", camps: "[]", hub: "/home/user/shop-LYMHUB", want: campNone},
+		{name: "a camp that may be the hub's does not read", camps: recordedUnreadCamp, hub: "/home/user/shop-LYMHUB", wantErr: true},
+	} {
+		var camps []camp
+		if err := json.Unmarshal([]byte(tt.camps), &camps); err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if _, state, err := findCamp(camps, tt.hub+"/"+policyDirName); state != tt.want || (err != nil) != tt.wantErr {
+			t.Errorf("%s: findCamp() = %q, %v; want %q, error %v", tt.name, state, err, tt.want, tt.wantErr)
+		}
+	}
+
+	start := Start{Program: []string{"go", "test", "--write"}, Writable: []string{"/w/a", "/w/b"}, WithoutPacks: []string{"claude"}}
+	want := []string{"run", "--write", "/w/a", "--write", "/w/b", "--without", "claude", "go", "test", "--write"}
+	if got := runArguments(start); !slices.Equal(got, want) {
+		t.Errorf("runArguments() = %q; want %q", got, want)
+	}
+
+	env := campEnv([]string{"HOME=/home/user", "LYM_STRAND_NAME=ly:orch", "TMUX=/tmp/s,1,0", "TMUX_PANE=%1", "CLAUDECODE=1", "TENTER_CONFIG_DIR=/x"})
+	if want := []string{"HOME=/home/user"}; !slices.Equal(env, want) {
+		t.Errorf("campEnv() = %q; want %q", env, want)
+	}
+}

@@ -5,6 +5,7 @@ The hub keeps its folder name, and its agents' sessions can be resumed in the ne
 
 1. Let every run finish, or end one for good with `lym batten cancel <slug>`.
 2. Stop the hub: run `lym beam stop --all` in its prime worktree.
+   When the hub has a `_tenter` folder, run `tenter down` in the hub's folder too.
 3. Close the editors and terminals that work in the hub's folder, and the pages of [the hub view](hub-view.md).
 4. From a folder outside the hub, in a shell outside any lym session, run:
 
