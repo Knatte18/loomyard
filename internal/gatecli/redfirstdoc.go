@@ -12,6 +12,7 @@
 // The `{args}` placeholder holds `-overlay=<file>` and `-run=^(<names>)$`.
 // A changed production file the base lacks is absent from the run.
 // Changed non-Go files that a base production file embeds take their base text.
+// The `lym` binary of a tier with `prebuilt_lym` is built from that same code.
 // Test files and every other changed non-Go file keep their working-tree text.
 // So does a package that serves tests alone, so a new test may call a new helper:
 // it imports `testing` or a word of its path opens with `test`, and only test files and other such packages import it.
@@ -218,7 +219,13 @@
 // Bound: under the dotnet scoper, a result is matched by its class name.
 // One that records an NUnit fixture's new name in the class's place names no test.
 // Bound: `go.mod` and `go.sum` are not put back.
+// Bound: when the base's code of `cmd/lym` does not build with them, a tier run that has to build it is refused.
+// Its tests are then not judged.
+// A tier with `prebuilt_lym` builds it only when a test it runs may use the binary,
+// so a test that calls the code in process needs no such build.
 // Bound: a changed non-Go file that the code reads at run time, rather than embeds, keeps its working-tree text.
 // Bound: under the go and dotnet scopers, a test that every tier of the key skips counts as passing.
-// Bound: a `lym` binary a tier prebuilds is built from the working tree, not from the base.
+// Bound: a binary that a test builds itself is built from the working tree, not from the base,
+// so a test of a change that shows only in such a binary passes on the base.
+// A test that calls the code in process shows the change.
 package gatecli

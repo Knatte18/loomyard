@@ -83,7 +83,11 @@
 // A diff that adds or changes no test holds the run without spending an attempt.
 // One whose tests the check cannot tell is unjudged instead, and passes.
 // The hold lasts until a new commit or the parent's record.
-// Failing exits name their way forward, and any other exit code, a timeout or an unjudged run fails terminally.
+// Every other failure names its cause and its way forward, such as a test package over its time budget.
+// It is terminal only for a run that no change to the code mends:
+// that is one whose shell could not start, or an unjudged run.
+// Such a run shows no test package over a budget, no signal and no refusal of another step.
+// A refusal beside a refused config or a farm fault is not told apart from that cause's own, so it does not count.
 //
 // The follow-up gate (NewFollowupGate) holds a handoff while the entry's follow-up note waits for the run's text.
 //

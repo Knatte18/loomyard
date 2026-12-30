@@ -47,8 +47,13 @@ func (s startTree) lymStamp() string {
 
 // lymBuild returns the build of `lym` a tier run of run makes for request, kept in the hub's store.
 func lymBuild(run tierRun, request testRequest) gaterun.LymBuild {
-	return gaterun.LymBuild{
+	build := gaterun.LymBuild{
 		GoBinary: request.goBinary, Root: request.root, Parallel: run.tier.Parallel, StoreDir: request.prebuiltStore,
-		PipeWait: request.pipeWaitDelay, Stamp: request.lymStamp,
+		PipeWait: request.pipeWaitDelay, Flags: request.lymBuildFlags, Stamp: request.lymStamp,
 	}
+	if len(build.Flags) > 0 {
+		// A stamped build is reused by the files on disk, and an -overlay flag makes go build read others.
+		build.Stamp = ""
+	}
+	return build
 }

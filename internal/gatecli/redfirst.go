@@ -289,6 +289,7 @@ type redFirstCall struct {
 
 // run runs the changed tests with the base's production files and the non-Go files they embed
 // in place of the working tree's.
+// A `lym` binary built ahead for the tests is built from the same files.
 // A test of one package never runs by another's name.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
 func (c redFirstCall) run(ctx context.Context) redFirstReport {
@@ -324,6 +325,7 @@ func (c redFirstCall) run(ctx context.Context) redFirstReport {
 		run.dir = module.dir
 		run.targets = testTargetsOf(module, group)
 		run.args = []string{"-overlay=" + overlayPath, "-run=^(" + strings.Join(testNamesOf(group), "|") + ")$"}
+		run.lymBuildFlags = []string{"-overlay=" + overlayPath}
 		run.stderr = sink
 		code := c.runTiers(runCtx, sink, run)
 		if caught.Load() != 0 {

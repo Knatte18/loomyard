@@ -367,6 +367,9 @@ type testRequest struct {
 	// lymStamp names the VCS identity a `lym` built from root carries.
 	// It is empty when the call did not read the tree it starts on, so every prebuild builds.
 	lymStamp string
+	// lymBuildFlags are further flags of the `go build` of a prebuilt `lym`.
+	// A call that sets one builds at every prebuild.
+	lymBuildFlags []string
 	// tierTestsUnread is set when no scope kind of the hub's languages reads the Go test files of a tier run's targets.
 	// Its {test_targets} then takes every target,
 	// and a tier asking for a prebuilt `lym` always builds it.

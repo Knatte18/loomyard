@@ -3,6 +3,7 @@
 package loomshed
 
 import (
+	"bytes"
 	"context"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -35,6 +37,8 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 		checkLog string
 		// record, when set, replaces the decision record before the evaluation.
 		record string
+		// signal makes the check's shell kill itself from this step on.
+		signal bool
 		// final runs the entry's Final closure in place of its Gate.
 		final        bool
 		wantPassed   bool
@@ -48,6 +52,16 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 		deliver  bool
 		wantRuns int
 	}
+
+	var refusal, verdict bytes.Buffer
+	output.Err(&refusal, "the go.mod names no module")
+	output.Err(&verdict, "the tiers judged none of the tests")
+	// besideRefusals puts line, a call's cause line, between another call's refusal and the check's own verdict.
+	besideRefusals := func(line string) string {
+		return refusal.String() + gateslot.FailureReportHeader + "\n" + line + "\n" + strings.TrimSpace(verdict.String())
+	}
+	crash := gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: "tier1 (exit 134, SIGABRT)"}.Line()
+	overBudget := gateslot.BudgetLine([]string{"example.com/m/slow"}, nil, nil, false)
 
 	tests := []struct {
 		name string
@@ -90,13 +104,24 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 		{
 			name: "a check whose runner crashed fails terminally, though it exits with the unjudged code",
 			steps: []redFirstStep{
-				{name: "arrival", checkLog: gateslot.Unjudged{Cause: gateslot.CauseRunnerCrash, Named: "tier1 (exit 134, SIGABRT)"}.Line(), exitCode: "5", wantTerminal: true, wantRuns: 1},
+				{name: "arrival", checkLog: crash, exitCode: "5", wantTerminal: true, wantRuns: 1},
+			},
+		},
+		{
+			name: "a check that failed for what the diff may cause hands the writer the cause",
+			steps: []redFirstStep{
+				{name: "a package over its budget", checkLog: overBudget, exitCode: "1", wantFindings: verifytree.BudgetStopLead + "example.com/m/slow", wantRuns: 1},
+				{name: "a refusal", checkLog: strings.TrimSpace(refusal.String()), wantFindings: "It ended before any run failed: the go.mod names no module", wantRuns: 2},
+				{name: "a cause beside a budget finding", checkLog: gateslot.Unjudged{Cause: gateslot.CauseMemoryPressure, Named: "tier1 (exit 1)"}.Line() + "\n" + overBudget, wantFindings: "tier1 (exit 1)", wantRuns: 3},
+				{name: "a cause beside a refusal", checkLog: besideRefusals(crash), wantFindings: "beside its verdict: the go.mod names no module", wantRuns: 4},
+				{name: "a signal", checkLog: strings.TrimSpace(refusal.String()), signal: true, wantFindings: "A signal ended the red-first check", wantRuns: 5},
+				{name: "a signal beside a cause", checkLog: crash, wantFindings: "A signal ended the red-first check", wantRuns: 6},
 			},
 		},
 		{
 			name: "a check the farm gives no verdict runs again and fails terminally once the farm wait is spent",
 			steps: []redFirstStep{
-				{name: "arrival", checkLog: gateslot.Unjudged{Cause: gateslot.CauseFarmFault, Named: "tier1 (not run)"}.Line(), exitCode: "1", wantTerminal: true, wantFindings: "tier1 (not run)", wantRuns: 2},
+				{name: "arrival", checkLog: besideRefusals(gateslot.Unjudged{Cause: gateslot.CauseFarmFault, Named: "tier1 (not run)"}.Line()), exitCode: "1", wantTerminal: true, wantFindings: "tier1 (not run)", wantRuns: 2},
 			},
 		},
 	}
@@ -117,7 +142,9 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 			filekit.Write(t, exitCodePath, "4")
 			checkLogPath := filepath.Join(told, "check-log")
 			filekit.Write(t, checkLogPath, "")
-			command := "cat " + filepath.ToSlash(checkLogPath) + "; exit $(cat " + filepath.ToSlash(exitCodePath) + ")"
+			signalPath := filepath.Join(told, "signal")
+			command := "cat " + filepath.ToSlash(checkLogPath) + "; test ! -f " + filepath.ToSlash(signalPath) + " || kill -9 $$" +
+				"; exit $(cat " + filepath.ToSlash(exitCodePath) + ")"
 			bugLabels := func() ([]string, error) { return []string{"area", gateslot.BugLabel}, nil }
 			farmWait := &verifytree.FarmWait{Limit: time.Minute, Sleep: func(context.Context, time.Duration) error { return nil }}
 			gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", command, bugLabels, recordPath, mergeBase, nil, nil, farmWait)
@@ -128,6 +155,9 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 				}
 				if step.checkLog != "" {
 					filekit.Write(t, checkLogPath, step.checkLog+"\n")
+				}
+				if step.signal {
+					filekit.Write(t, signalPath, "")
 				}
 				if step.record != "" {
 					filekit.Write(t, recordPath, step.record)

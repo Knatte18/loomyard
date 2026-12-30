@@ -162,7 +162,7 @@
 // A tier run first prints and logs one line naming each `env` variable the session sets to another value.
 // It names the tier's value only, never the session's, which may be a secret.
 // A tier with `prebuilt_lym` first builds `lym` inside its slots and timeout, where the worktree root holds `cmd/lym`.
-// In a hub's worktree the pool keeps those builds, and unchanged source gets an earlier one back.
+// In a hub's worktree the pool keeps those builds; unchanged source gets one back, but not in a go red-first run.
 // The verb then exports `gateslot.PrebuiltLymEnv`.
 // A failed run whose binary is gone once its commands end prints and logs `gateslot.PrebuiltLostNoticeLine`.
 // Such a run judged no code, which `closingLine` counts, and it stops no `--stop-on-fail` call.

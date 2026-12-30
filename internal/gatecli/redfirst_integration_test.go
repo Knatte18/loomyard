@@ -52,12 +52,15 @@ func TestGateRedFirst(t *testing.T) {
 		}
 	}
 	writeOtherTests("\t_ = 1\n")
-	// The package spec embeds text.txt, whose base text is "base".
+	// The package spec embeds text.txt, whose base text is "base", and the lym command prints it.
 	plankit.WriteTree(t, prime, map[string]string{
+		"cmd/lym/main.go": "package main\n\nimport (\n\t\"fmt\"\n\n\t\"github.com/Knatte18/loomyard/spec\"\n)\n\nfunc main() { fmt.Print(spec.Text) }\n",
+		"internal/testkit/lymbin/lymbin.go": "package lymbin\n\nimport \"os\"\n\n// Path returns the path of the prebuilt lym binary.\n" +
+			"func Path() string { return os.Getenv(\"" + gateslot.PrebuiltLymEnv + "\") }\n",
 		"spec/spec.go":  "package spec\n\nimport _ \"embed\"\n\n// Text is the embedded text.\n//\n//go:embed text.txt\nvar Text string\n",
 		"spec/text.txt": "base\n",
 	})
-	gitkit.Git(t, prime, "add", "internal", "other", "spec")
+	gitkit.Git(t, prime, "add", "cmd", "internal", "other", "spec")
 	gitkit.Git(t, prime, "commit", "-q", "-m", "add the tier gate stand-in")
 	base := gitkit.RevParse(t, prime, "HEAD")
 
@@ -181,6 +184,22 @@ func TestGateRedFirst(t *testing.T) {
 		if code != 0 || !strings.Contains(envelope, `"red_tests":["github.com/Knatte18/loomyard/spec.TestTextIsFixed"]`) {
 			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit 0 with TestTextIsFixed alone red", code, envelope, message)
 		}
+		// A test that runs the prebuilt lym gets a binary with the base's text too.
+		setGate(strings.Replace(redFirstGateYAML, "counter: go-json", "counter: go-json, prebuilt_lym: true", 1))
+		plankit.WriteTree(t, prime, map[string]string{
+			"printed/printed_test.go": "package printed\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n\n" +
+				"\t\"github.com/Knatte18/loomyard/internal/testkit/lymbin\"\n\t\"github.com/Knatte18/loomyard/internal/testkit/tiergate\"\n)\n\n" +
+				"func TestLymPrintsTheFixedText(t *testing.T) {\n\ttiergate.Require(t, 0)\n\tout, err := exec.Command(lymbin.Path()).Output()\n" +
+				"\tif err != nil || string(out) != \"fixed\\n\" {\n\t\tt.Fatalf(\"lym printed %q, %v\", out, err)\n\t}\n}\n",
+		})
+		code, envelope, message = run()
+		if code != 0 || !strings.Contains(envelope, `"red_tests":["github.com/Knatte18/loomyard/printed.TestLymPrintsTheFixedText",`) {
+			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit 0 with TestLymPrintsTheFixedText red on a lym built from the base", code, envelope, message)
+		}
+		if err := os.RemoveAll(filepath.Join(prime, "printed")); err != nil {
+			t.Fatal(err)
+		}
+		setGate(redFirstGateYAML)
 	})
 	t.Run("AHubOfSeveralLanguagesRunsTheTestsOfTheKeysTiersAlone", func(t *testing.T) {
 		plankit.WriteTree(t, prime, map[string]string{"app/test_app.py": "def test_app():\n    assert True\n"})

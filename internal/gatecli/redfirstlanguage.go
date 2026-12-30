@@ -76,7 +76,7 @@ func redFirstJudged(base string, labels, red []string, unjudgedCode int, extra m
 		return redFirstReport{exit: gateslot.RedFirstGreenExit, base: base, labels: labels}
 	}
 	return redFirstRefusal("the tiers exited %d on the base %s and judged none of %s; "+
-		"way forward: read the failure report above and re-run the same command", unjudgedCode, base, strings.Join(labels, ", "))
+		"way forward: mend what the output above names, such as a test that outlives the tier's timeout, then re-run the same command", unjudgedCode, base, strings.Join(labels, ", "))
 }
 
 // print writes the report's one envelope to out and returns the report's exit code.

@@ -67,13 +67,30 @@ type redFirstRunFacts struct {
 	exitCode int
 	// timedOut is true when a tier of the run timed out.
 	timedOut bool
-	// unjudged is true when no run judged the code.
+	// unjudged is true when the run names a cause for judging no code and shows nothing beside it to mend:
+	// no test package over a budget, no signal and no refusal of another step.
+	// A refusal beside a refused config or a farm fault is not told apart from that cause's own, so it does not count.
 	unjudged bool
+	// budgetOnly is true when the run's only failures are test packages over a budget.
+	budgetOnly bool
+	// shellUnstarted is true when the run's shell could not start.
+	shellUnstarted bool
 }
 
-// redFirstRunFactsOf returns the facts in res that decide a red-first run's verdict.
-func redFirstRunFactsOf(res verifytree.Result) redFirstRunFacts {
-	return redFirstRunFacts{status: res.Status, exitCode: res.ExitCode, timedOut: res.TimedOut, unjudged: res.Verdict() == verifytree.VerdictUnjudged}
+// redFirstRunFactsOf returns the facts that decide a red-first run's verdict, from res and the run's log.
+func redFirstRunFactsOf(res verifytree.Result, log []byte) redFirstRunFacts {
+	// A refused config and a farm fault print a refusal of their own beside their cause line.
+	ownRefusal := res.Cause == gateslot.CauseConfigRefused || res.Cause == gateslot.CauseFarmFault
+	refusalBeside := res.ExitCode == 1 && !ownRefusal && earlierRefusal(log) != ""
+	return redFirstRunFacts{
+		status: res.Status, exitCode: res.ExitCode, timedOut: res.TimedOut,
+		// One run holds several test calls, so a cause may come from another one than what else failed.
+		// A budget finding and a refusal need a change, and a signal may, so each keeps the run open.
+		unjudged:   res.Verdict() == verifytree.VerdictUnjudged && res.BudgetFindings == "" && res.ExitCode >= 0 && !refusalBeside,
+		budgetOnly: res.BudgetOnly() && res.Cause == "",
+		// The detail of a result with a cause names that cause, never a start failure.
+		shellUnstarted: res.ExitCode < 0 && res.Cause == "" && res.Detail != "",
+	}
 }
 
 // redFirstRunVerdict is what a red-first run means for the gate.
@@ -89,12 +106,18 @@ const (
 	redFirstRunCannotJudge
 	// redFirstRunTimedOut is a failed run that timed out.
 	redFirstRunTimedOut
-	// redFirstRunUnjudged is a failed run in which no run judged the code.
+	// redFirstRunUnjudged is a failed run with a cause for judging no code and nothing beside it to mend.
 	redFirstRunUnjudged
 	// redFirstRunGreen is a diff whose tests all passed on the merge base.
 	redFirstRunGreen
 	// redFirstRunHold is a diff with no test, which only a new commit or the parent's record lifts.
 	redFirstRunHold
+	// redFirstRunBudgetOnly is a failed run whose only failures are test packages over a budget.
+	redFirstRunBudgetOnly
+	// redFirstRunNoExit is a run whose shell could not start.
+	redFirstRunNoExit
+	// redFirstRunSignalled is a run that a signal ended, so it has no exit code of its own.
+	redFirstRunSignalled
 	// redFirstRunOtherExit is a failed run with any other exit code.
 	redFirstRunOtherExit
 )
@@ -119,11 +142,17 @@ func decideRedFirstRun(facts redFirstRunFacts) redFirstRunVerdict {
 		return redFirstRunGreen
 	case facts.exitCode == gateslot.RedFirstNoTestExit:
 		return redFirstRunHold
+	case facts.budgetOnly:
+		return redFirstRunBudgetOnly
+	case facts.shellUnstarted:
+		return redFirstRunNoExit
+	case facts.exitCode < 0:
+		return redFirstRunSignalled
 	}
 	return redFirstRunOtherExit
 }
 
-// terminal reports whether no change of the writer's, and no record of the parent's, mends a run of this verdict.
+// terminal reports whether it is known that no change to the code mends a run of this verdict.
 func (v redFirstRunVerdict) terminal() bool {
-	return v == redFirstRunTimedOut || v == redFirstRunUnjudged || v == redFirstRunOtherExit
+	return v == redFirstRunUnjudged || v == redFirstRunNoExit
 }

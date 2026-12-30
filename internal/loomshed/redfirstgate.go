@@ -3,6 +3,7 @@ package loomshed
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -54,8 +56,12 @@ type RedFirstGate struct {
 // While HEAD's tree stays the one the refusal judged, Gate answers pending again without running command.
 // Final answers that refusal as a failure whose findings name the same way forward,
 // and on that same tree it runs no command again.
-// Any other failed run, a timeout or an unjudged run included, did not judge every test of the diff and fails terminally:
-// no change to the code mends it, and resuming the run runs the check again.
+// Any other failed run did not judge every test of the diff.
+// It fails terminally only when no change to the code can mend it:
+// for one whose shell could not start, and for an unjudged run.
+// Such a run shows no test package over a budget, no signal and no refusal of another step.
+// A refusal beside a refused config or a farm fault is not told apart from that cause's own, so it does not count.
+// Every other one, such as a timeout or a test package over its time budget, fails with findings that name its cause.
 func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels func() ([]string, error), recordPath string, mergeBase func() (string, error), hold *verifytree.PauseHold, gateConfig func() (gateslot.Config, error), farmWait *verifytree.FarmWait) RedFirstGate {
 	g := &redFirstGate{
 		paths:        verifytree.NewPaths(worktreeRoot, verifyDir),
@@ -254,7 +260,9 @@ func (g *redFirstGate) verify() (verifytree.Result, redFirstRunVerdict, *shuttle
 	if err != nil {
 		return verifytree.Result{}, 0, nil, fmt.Errorf("loomshed: red-first gate: %w", err)
 	}
-	run := decideRedFirstRun(redFirstRunFactsOf(res))
+	// A run that wrote no log reads as an empty one.
+	log, _ := os.ReadFile(res.Log)
+	run := decideRedFirstRun(redFirstRunFactsOf(res, log))
 	switch run {
 	case redFirstRunPassed:
 		return res, run, &shuttleengine.GateResult{Passed: true}, nil
@@ -281,17 +289,19 @@ const redFirstHoldSendFailed = "the writer was not told why the red-first gate h
 	"the hold lifts on a commit that adds a failing test or on the parent's `lym loom decision add` record under a title opening \"" +
 	gateslot.NoTestSeamTitle + "\""
 
-// redFirstFailure renders a StatusFailed red-first result as a failing verdict.
-// Only a run that exited with one of the red-first exit codes is one the writer, or its parent, can mend.
+// redFirstFailure renders a StatusFailed red-first result as a failing verdict, whose findings name what failed.
+// The verdict is terminal only for a run that no change to the code can mend.
 func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 	log, _ := os.ReadFile(res.Log)
 	var b strings.Builder
-	run := decideRedFirstRun(redFirstRunFactsOf(res))
+	run := decideRedFirstRun(redFirstRunFactsOf(res, log))
 	switch run {
 	case redFirstRunTimedOut:
-		fmt.Fprintf(&b, "The red-first check timed out, so it judged none of the diff's tests: %s. %s", res.Detail, redFirstNoMend)
+		fmt.Fprintf(&b, "The red-first check timed out, so it did not judge every test of the diff: %s.%s", res.Detail, budgetSentence(log))
+		fmt.Fprintf(&b, "\n\nWay forward: when a test the diff adds or changes hangs or runs long on the merge base, "+
+			"bound it so that it fails there soon, and commit it. %s", redFirstAskParent)
 	case redFirstRunUnjudged:
-		fmt.Fprintf(&b, "The red-first check's %s, so it judged none of the diff's tests: %s. No change to the code mends it, so the run stops here; resuming it runs the check again, and %s.", res.UnjudgedStop(), res.Detail, res.Cause.Advice())
+		fmt.Fprintf(&b, "The red-first check's %s, so it did not judge every test of the diff: %s. No change to the code mends it, so the run stops here; resuming it runs the check again, and %s.", res.UnjudgedStop(), res.Detail, res.Cause.Advice())
 	case redFirstRunGreen:
 		fmt.Fprintf(&b, "Every test the diff adds or changes passed on the merge base, so none of them fails before the change.\n\n"+
 			"Way forward: when the change fixes a bug, make a test fail on the merge base and pass with the fix, "+
@@ -302,17 +312,100 @@ func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 		fmt.Fprintf(&b, "The diff adds or changes no test, so nothing shows the bug the fix fixes.\n\n"+
 			"Way forward: add and commit a test that fails on the merge base and passes with the fix. "+
 			"When the bug has no seam a test can reach, %s", parentRecordAsk(gateslot.NoTestSeamTitle))
-	default:
-		fmt.Fprintf(&b, "The red-first check failed with exit code %d, so it did not judge every test of the diff. %s", res.ExitCode, redFirstNoMend)
-		if res.Detail != "" {
-			fmt.Fprintf(&b, " Its shell could not start: %s.", res.Detail)
+	case redFirstRunBudgetOnly:
+		if refusal := earlierRefusal(log); refusal != "" {
+			fmt.Fprintf(&b, "The red-first check did not judge every test of the diff, since its log holds an error beside its verdict: %s. "+
+				"Test packages are also over a budget: %s", refusal, res.BudgetFindings)
+		} else {
+			fmt.Fprintf(&b, "The red-first check did not judge every test of the diff, since its %s", res.BudgetStop())
 		}
+		if findings := gateslot.BudgetFindingLines(string(log)); len(findings) > 0 {
+			fmt.Fprintf(&b, "; %s", strings.Join(findings, "; "))
+		}
+		b.WriteString(".")
+		if lines := failedRunsLines(log); len(lines) > 0 {
+			fmt.Fprintf(&b, "\n\n%s", strings.Join(lines, "\n"))
+		}
+		fmt.Fprintf(&b, "\n\nWay forward: make the tests the diff adds or changes cheaper, "+
+			"such as by calling the code in process or by moving the case into a faster existing test, and commit them. %s", redFirstAskParent)
+	case redFirstRunNoExit:
+		fmt.Fprintf(&b, "The red-first check's shell could not start, so it judged none of the diff's tests: %s. "+
+			"No change to the code mends it, so the run stops here; resuming it runs the check again.", res.Detail)
+	case redFirstRunSignalled:
+		fmt.Fprintf(&b, "A signal ended the red-first check, so it did not judge every test of the diff.%s%s\n\n"+
+			"Way forward: when a test the diff adds or changes uses too much memory or time, bound it, and commit it. %s",
+			causeSentence(res), budgetSentence(log), redFirstAskParent)
+	default:
+		fmt.Fprintf(&b, "The red-first check failed with exit code %d, so it did not judge every test of the diff.%s", res.ExitCode, causeSentence(res))
+		if endedOn, ended := endedCallError(res, log); ended {
+			fmt.Fprintf(&b, " It ended before any run failed: %s.", endedOn)
+		} else if refusal := earlierRefusal(log); refusal != "" {
+			fmt.Fprintf(&b, " Its log holds an error beside its verdict: %s.", refusal)
+		}
+		lines := gateslot.BudgetFindingLines(string(log))
+		if line := failedRunsLine(log); line != "" {
+			lines = append(lines, line)
+		}
+		if len(lines) > 0 {
+			fmt.Fprintf(&b, "\n\nFailure lines:\n\n%s", strings.Join(lines, "\n"))
+		}
+		fmt.Fprintf(&b, "\n\nWay forward: mend what the diff causes of the failure, and commit it. %s", redFirstAskParent)
 	}
 	fmt.Fprintf(&b, "\n\nFull log: %s\n", res.Log)
 	if tail := logTail(log); tail != "" {
 		fmt.Fprintf(&b, "\nLog tail:\n\n%s\n", tail)
 	}
 	return shuttleengine.GateResult{Passed: false, Findings: b.String(), Terminal: run.terminal()}
+}
+
+// causeSentence returns a sentence, led by a blank, that names why res judged no code, or "" when res names no cause.
+func causeSentence(res verifytree.Result) string {
+	if res.Cause == "" {
+		return ""
+	}
+	return fmt.Sprintf(" The check's %s: %s.", res.UnjudgedStop(), res.Detail)
+}
+
+// budgetSentence returns a sentence, led by a blank, that states each budget finding of log, or "" when log holds none.
+func budgetSentence(log []byte) string {
+	findings := gateslot.BudgetFindingLines(string(log))
+	if len(findings) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" %s.", strings.Join(findings, "; "))
+}
+
+// earlierRefusal returns the message of the first error envelope in log, or "" when log holds fewer than two.
+// The last envelope of a log states the verdict of the whole command, so it is no refusal of one of its steps.
+func earlierRefusal(log []byte) string {
+	var messages []string
+	for _, line := range strings.Split(string(log), "\n") {
+		envelope, found := output.ErrorEnvelopeLine(line)
+		if !found {
+			continue
+		}
+		var fields struct {
+			Error string `json:"error"`
+		}
+		// A found envelope is a JSON object with a string under "error", so it always decodes.
+		_ = json.Unmarshal([]byte(envelope), &fields)
+		messages = append(messages, fields.Error)
+	}
+	if len(messages) < 2 {
+		return ""
+	}
+	return messages[0]
+}
+
+// failedRunsLines returns each line of log that names the failed runs of one test call, in order.
+func failedRunsLines(log []byte) []string {
+	var lines []string
+	for _, line := range strings.Split(string(log), "\n") {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, gateslot.FailedRunsPrefix) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
 // parentRecordAsk returns a way forward that only the run's parent can take:
@@ -322,5 +415,6 @@ func parentRecordAsk(title string) string {
 		"`lym loom decision add` under a title opening %q and naming why, then end your turn.", title)
 }
 
-// redFirstNoMend closes the findings of a red-first run that no change to the code mends.
-const redFirstNoMend = "No change to the code mends it, so the run stops here; resuming it runs the check again."
+// redFirstAskParent closes the way forward of a failed red-first run that the diff need not have caused.
+const redFirstAskParent = "When nothing in the diff causes it, name the failure to your parent with " +
+	"`lym creel post --parent --expect-reply \"<text>\"`, then end your turn."
