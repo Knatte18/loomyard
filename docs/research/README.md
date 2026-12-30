@@ -89,6 +89,8 @@ what is left of those was found and not filed.
   Outcome: open; a hub made before the cuts may still hold the launcher `ide-menu.sh`, which calls a removed command.
 - [csharp-gate](bug-hunt-languages-2026-12/csharp-gate.md) — faults in how lym restores, builds and tests C# projects on this machine and on the farm, each shown by a run or a test and filed as a bug note, with what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
+- [csharp-gate-2](bug-hunt-languages-2026-12/csharp-gate-2.md) — a second hunt over the same ground as `csharp-gate`, in layouts, frameworks and farm runs the first did not try, with eighteen faults filed as bug notes, what was tried without a fault and what was not tried.
+  Outcome: open; nothing has yet acted on the study.
 - [csharp-code](bug-hunt-languages-2026-12/csharp-code.md) — faults in how lym looks up C# names, checks plans, moves code, picks and judges tests and is set up for C#, with the seventeen filed as bug notes, four in quarry, what was tried without a fault and what was not tried.
   Outcome: open; nothing has yet acted on the study.
 - [csharp-code-2](bug-hunt-languages-2026-12/csharp-code-2.md) — a second hunt over the ground of `csharp-code`, after its faults were fixed, with thirteen more filed as bug notes, one in quarry, what was tried without a fault and what was not tried.
