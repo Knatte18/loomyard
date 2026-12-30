@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
@@ -301,6 +302,24 @@ func ReadRunRecords(dir string) ([]RunRecord, error) {
 // ReadRunRecordsSince reads the `.json` records in dir written at or after since, to the second, in file-name order.
 // A file that does not decode is logged and skipped, and a directory that does not exist reads as no records.
 func ReadRunRecordsSince(dir string, since time.Time) ([]RunRecord, error) {
+	return new(RunRecordReader).ReadSince(dir, since)
+}
+
+// RunRecordReader reads the run records of one directory repeatedly and decodes each file once.
+// The zero value has read nothing yet.
+// It is safe for concurrent use.
+type RunRecordReader struct {
+	mu sync.Mutex
+	// decoded holds the records of the latest read by file name.
+	decoded map[string]RunRecord
+}
+
+// ReadSince reads the `.json` records in dir written at or after since, to the second, in file-name order.
+// It includes the records written since an earlier read, and dir must be the same at every read.
+// A file that does not decode is logged and skipped, and a directory that does not exist reads as no records.
+func (r *RunRecordReader) ReadSince(dir string, since time.Time) ([]RunRecord, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	oldest := since.UTC().Format(runStampLayout)
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -310,23 +329,35 @@ func ReadRunRecordsSince(dir string, since time.Time) ([]RunRecord, error) {
 		return nil, fmt.Errorf("list gate run records: %w", err)
 	}
 	var records []RunRecord
+	decoded := map[string]RunRecord{}
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" || entry.Name() < oldest {
+		name := entry.Name()
+		if entry.IsDir() || filepath.Ext(name) != ".json" || name < oldest {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if err != nil {
-			logger.Warn("read gate run record", "file", entry.Name(), "error", err.Error())
-			continue
+		record, known := r.decoded[name]
+		if !known {
+			if record, err = decodeRunRecord(filepath.Join(dir, name)); err != nil {
+				logger.Warn("read gate run record", "file", name, "error", err.Error())
+				continue
+			}
 		}
-		var record RunRecord
-		if err := json.Unmarshal(data, &record); err != nil {
-			logger.Warn("decode gate run record", "file", entry.Name(), "error", err.Error())
-			continue
-		}
+		decoded[name] = record
 		records = append(records, record)
 	}
+	r.decoded = decoded
 	return records, nil
+}
+
+// decodeRunRecord returns the run record in the file at path.
+func decodeRunRecord(path string) (RunRecord, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return RunRecord{}, err
+	}
+	var record RunRecord
+	err = json.Unmarshal(data, &record)
+	return record, err
 }
 
 // pruneRunLog removes the run records and logs in dir that fall outside the run log's retention at now.

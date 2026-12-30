@@ -517,7 +517,13 @@ type execution struct {
 	// accounts keeps the provider accounts of the worktree's sessions; nil outside a hub's own worktree.
 	accounts  shuttleengine.AccountKeeper
 	runLogDir string
-	slug      string
+	// recordReader reads the run records of runLogDir for the whole call.
+	recordReader gateslot.RunRecordReader
+	// retainedRecords are every run record of runLogDir, read once for the whole call under retainedRead.
+	// Each holds only the fields a placement reads of a retained record.
+	retainedRead    sync.Once
+	retainedRecords []gateslot.RunRecord
+	slug            string
 	// priority is the rank every tier of the call waits for its slots with.
 	priority gateslot.Priority
 	tierList []int

@@ -6,6 +6,7 @@ package gateslot
 import (
 	"cmp"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/lymnet/farmcore"
@@ -29,10 +30,10 @@ const (
 	historyRuns = 20
 	// historyMinRuns is how many runs of the tier and gate key a host needs before their median stands alone.
 	historyMinRuns = 3
-	// historyMaxAge is how long before the weighing a run may have started and still count toward the weighed run's run time.
+	// HistoryMaxAge is how long before the weighing a run may have started and still count toward the weighed run's run time.
 	// An older run may predate a change to its host's setup, such as the farm's slots or parallel.
 	// A figure from such runs that makes a host look slower lasts while no run goes there to refresh it.
-	historyMaxAge = 24 * time.Hour
+	HistoryMaxAge = 24 * time.Hour
 	// overrunRuns is how many of this machine's latest weighed runs its overrun is the median of.
 	overrunRuns = 5
 	// overrunMaxAge is how long before the weighing a run may have started and still tell the load this machine carries.
@@ -55,8 +56,12 @@ type Placement struct {
 	PID int
 	// Worktree is the caller's worktree; its own request in the farm's queue never counts as ahead of it.
 	Worktree string
-	// Records are the run records the caller's machine keeps, in start order.
+	// Records are the run records the caller's machine wrote within HistoryMaxAge before Now, in start order.
 	Records []RunRecord
+	// Retained returns every run record the caller's machine keeps, in start order; nil stands for none.
+	// It is called only for a holder or waiter whose tier Records give no run time.
+	// A record it returns needs only Tier, GateKey, Host, Start, WallSec, Command, Outcome, Build, Carried and Abandoned.
+	Retained func() []RunRecord
 	// Host is the caller's machine name, which a record that names no host reads as.
 	Host string
 	// Local is this machine's pool as it stands now.
@@ -310,13 +315,22 @@ func (p Placement) farmHasFreeSlots(report farmwire.QueueReport) bool {
 // other is the farm host whose runs stand in for a tier this machine has not run.
 // overrun is this machine's overrun, which scales the expected run times of holders and waiters.
 func (p Placement) localWait(recent RunHistory, other string, overrun float64) time.Duration {
-	retained := newRunHistory(p.Records, p.Host, time.Time{})
+	retained := sync.OnceValue(func() RunHistory {
+		if p.Retained == nil {
+			return nil
+		}
+		return newRunHistory(p.Retained(), p.Host, time.Time{})
+	})
 	runTime := func(tier, gateKey string) time.Duration {
+		// No record gives a run time to an entry that is no tier run.
+		if tier == "" {
+			return 0
+		}
 		if figure := recent.Expected(p.Host, other, tier, gateKey); figure > 0 {
 			return scaleRunTime(figure, overrun)
 		}
 		// The slots are still taken, and a run time of 0 would read them as free now.
-		return scaleRunTime(retained.Expected(p.Host, other, tier, gateKey), overrun)
+		return scaleRunTime(retained().Expected(p.Host, other, tier, gateKey), overrun)
 	}
 	queue := newSlotQueue(p.Local.Slots)
 	for _, holder := range p.Local.Holders {
@@ -412,7 +426,7 @@ type RunHistory map[string][]RunRecord
 // the records that reached a verdict and started within a day before now.
 // It files each under the host it names, or under caller, the machine that keeps records, when it names none.
 func RecentRunHistory(records []RunRecord, caller string, now time.Time) RunHistory {
-	return newRunHistory(records, caller, now.Add(-historyMaxAge))
+	return newRunHistory(records, caller, now.Add(-HistoryMaxAge))
 }
 
 // TierKey returns the key of the tier the record's run ran, such as tier0, as a holder or waiter names its tier.

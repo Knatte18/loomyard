@@ -1,5 +1,5 @@
 // detachwait.go chooses how long a capped call waits for its run.
-// It reads this machine's earlier runs of the call's gate key to decide whether the long cap pays off.
+// It reads this machine's runs of the call's gate key in the last day to decide whether the long cap pays off.
 
 package gatecli
 
@@ -11,16 +11,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// chooseCap returns how long the call waits for its run.
+// chooseCap returns how long the call, started at now, waits for its run.
 // It returns the call's long cap when the call names a gate key and allows reruns,
-// and the earlier runs of that key outlast its cap times its reruns.
+// and the runs of that key within a day before now outlast its cap times its reruns.
 // Otherwise it returns the call's cap, including when the run records cannot be read.
 // An estimate from a few earlier calls can pick wrong, but a wrong pick costs only cache money, never a verdict.
-func chooseCap(call frontCall, readRecords func(dir string) ([]gateslot.RunRecord, error)) time.Duration {
+func chooseCap(call frontCall, now time.Time, readRecords func(dir string, since time.Time) ([]gateslot.RunRecord, error)) time.Duration {
 	if call.gateKey == "" || call.maxReruns <= 0 {
 		return call.cap
 	}
-	records, err := readRecords(call.recordsDir)
+	records, err := readRecords(call.recordsDir, now.Add(-gateslot.HistoryMaxAge))
 	if err != nil {
 		logger.Warn("gate test: could not read the run records, so the call waits its short cap", "dir", call.recordsDir, "cause", err)
 		return call.cap

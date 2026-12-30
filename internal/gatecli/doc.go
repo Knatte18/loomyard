@@ -790,6 +790,7 @@
 // A call with `--gate <key>` may wait one long call in place of many short ones:
 // the cap is raised to the resolver's long cap,
 // which happens when the median wall time of the key's latest full calls exceeds the cap times the resolver's break-even.
+// Only the calls of the last day count, and a key with too few of them takes the short cap.
 // A call counts toward a host's median only when every tier it ran to a verdict ran on that host.
 // Its attempts with no verdict are left out, and the longer of the two hosts' medians decides.
 // Bound: an estimate from a few earlier calls can mis-pick, which costs cache money only, never a verdict.

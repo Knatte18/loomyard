@@ -148,14 +148,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 	if err != nil {
 		return e.placeUnsendable(run, err)
 	}
-	records, err := gateslot.ReadRunRecords(e.runLogDir)
-	if err != nil {
-		logger.Warn("gate test: could not read the run records, so the machine choice knows no run times", "dir", e.runLogDir, "cause", err)
-	}
-	host, err := machinename.Name()
-	if err != nil {
-		logger.Warn("gate test: could not read this machine's name, so the machine choice reads every record as this machine's", "cause", err)
-	}
+	history := e.readPlacementHistory()
 	ticker := time.NewTicker(e.choiceEvery())
 	defer ticker.Stop()
 
@@ -171,7 +164,7 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 		candidates := candidateFarms(farms, decision)
 		// A run with no local candidate and no peer to weigh keeps the wait it has, or waits for a peer to come up.
 		if len(candidates) > 0 || decision.LocalCandidate {
-			choice, record, weighed := e.weighMachines(run, records, host, candidates, !decision.LocalCandidate, current)
+			choice, record, weighed := e.weighMachines(run, history, candidates, !decision.LocalCandidate, current)
 			// A weighing that finds no farm up names none, so the last one that weighed a farm stays the run's.
 			if weighed && (last == nil || record.FarmHost != "") {
 				last = &record
@@ -256,6 +249,59 @@ func (e *execution) placeTier(run tierRun, failed map[string]string, spent *time
 			}
 		}
 	}
+}
+
+// placementHistory is what the weighings of one placement know of earlier runs.
+type placementHistory struct {
+	// recent are the run records of the last day, in start order.
+	recent []gateslot.RunRecord
+	// retained returns every run record the machine keeps.
+	retained func() []gateslot.RunRecord
+	// host is this machine's name, empty when it could not be read.
+	host string
+}
+
+// readPlacementHistory returns the history the weighings of a placement starting now read run times from.
+func (e *execution) readPlacementHistory() placementHistory {
+	recent, err := e.recentRecords()
+	e.warnUnreadRecords(err)
+	host, err := machinename.Name()
+	if err != nil {
+		logger.Warn("gate test: could not read this machine's name, so the machine choice reads every record as this machine's", "cause", err)
+	}
+	return placementHistory{recent: recent, host: host, retained: e.allRecords}
+}
+
+// warnUnreadRecords logs that the machine choice lacks run times when err, of a read of the run records, is not nil.
+func (e *execution) warnUnreadRecords(err error) {
+	if err != nil {
+		logger.Warn("gate test: could not read the run records, so the machine choice lacks run times", "dir", e.runLogDir, "cause", err)
+	}
+}
+
+// allRecords returns every run record the machine keeps, in start order, as they stood at the first call.
+// Each holds only what a run time is read from:
+// the tier, gate key, host, start, wall time, command, outcome, and the build, carried and abandoned marks.
+// It is safe for concurrent use.
+func (e *execution) allRecords() []gateslot.RunRecord {
+	e.retainedRead.Do(func() {
+		records, err := gateslot.ReadRunRecords(e.runLogDir)
+		e.warnUnreadRecords(err)
+		e.retainedRecords = make([]gateslot.RunRecord, len(records))
+		for i, record := range records {
+			e.retainedRecords[i] = gateslot.RunRecord{
+				Tier: record.Tier, GateKey: record.GateKey, Host: record.Host, Start: record.Start, WallSec: record.WallSec,
+				Command: record.Command, Outcome: record.Outcome, Build: record.Build, Carried: record.Carried, Abandoned: record.Abandoned,
+			}
+		}
+	})
+	return e.retainedRecords
+}
+
+// recentRecords returns the run records of the last day, in start order.
+// It is safe for concurrent use.
+func (e *execution) recentRecords() ([]gateslot.RunRecord, error) {
+	return e.recordReader.ReadSince(e.runLogDir, time.Now().Add(-gateslot.HistoryMaxAge))
 }
 
 // placeUnsendable returns the placement of run, whose dependencies cannot be sent to a farm for err.
@@ -649,7 +695,7 @@ func (e *execution) choiceEvery() time.Duration {
 // A call whose host is farm pins the run to a peer while one is up.
 // A tier run of a call that places farm-first goes to the first peer with free slots for it.
 // Under a throttle on a peer the report of that peer weighs as the throttle's one slot.
-func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, host string, farms []peerFarm, localBarred bool,
+func (e *execution) weighMachines(run tierRun, history placementHistory, farms []peerFarm, localBarred bool,
 	current *machineWait) (gateslot.Choice, gateslot.ChoiceRecord, bool) {
 	local, err := e.localQueue()
 	unread := ""
@@ -671,7 +717,8 @@ func (e *execution) weighMachines(run tierRun, records []gateslot.RunRecord, hos
 	}
 	placement := gateslot.Placement{
 		Now: e.choiceNow(), Tier: tierName(run.number), GateKey: e.request.gate, Slots: run.tier.Slots, Priority: e.priority,
-		PID: os.Getpid(), Worktree: e.request.root, Records: records, Host: host, Local: local, LocalBarred: localBarred,
+		PID: os.Getpid(), Worktree: e.request.root, Records: history.recent, Retained: history.retained, Host: history.host,
+		Local: local, LocalBarred: localBarred,
 	}
 	for _, farm := range farms {
 		report := farm.view.queue

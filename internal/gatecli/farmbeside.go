@@ -1,5 +1,5 @@
 // farmbeside.go runs, on this machine and beside a farm attempt, the tests that farm is expected to skip.
-// The expected tests are those the same farm machine skipped in its earlier passing runs.
+// The expected tests are those the same farm machine skipped in its passing runs of the last day.
 
 package gatecli
 
@@ -109,7 +109,7 @@ func (t announcedTree) Write(w io.Writer, delta treeDelta) error {
 }
 
 // besideFarm returns the run, not yet started, of the tests the farm machine is expected to skip of run.
-// The run takes slots of its own, waits for them as long as it must, and changes nothing of e.
+// The run takes slots of its own, waits for them as long as it must, and changes nothing of e but its record reader.
 // It does nothing for an upkeep call, whose farm skips stand, and when the farm's skips of run are not listed.
 // Nor does it for a run that needs its tier's build first.
 func (e *execution) besideFarm(run tierRun, machine string) *besideRun {
@@ -126,11 +126,10 @@ func (e *execution) besideFarm(run tierRun, machine string) *besideRun {
 		ctx: ctx, out: &beside.out, env: e.env, request: request, cfg: e.cfg, location: e.location,
 		pool: e.pool, priority: e.priority, builds: maps.Clone(e.builds), executor: e.executor, listUntracked: e.listUntracked,
 	}
-	recordDir := e.runLogDir
 	beside.body = func() (tierResult, bool) {
-		records, err := gateslot.ReadRunRecords(recordDir)
+		records, err := e.recentRecords()
 		if err != nil {
-			logger.Warn("gate test: could not read the run records, so no test runs beside the farm's", "dir", recordDir, "cause", err)
+			logger.Warn("gate test: could not read the run records, so no test runs beside the farm's", "dir", e.runLogDir, "cause", err)
 			return tierResult{}, false
 		}
 		return local.runExpectedSkips(run, machine, expectedFarmSkips(records, machine, run.number))

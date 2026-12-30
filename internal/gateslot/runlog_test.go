@@ -79,6 +79,25 @@ func TestWriteRunRecord(t *testing.T) {
 		if string(logData) != "FAIL\n" {
 			t.Errorf("log = %q; want %q", logData, "FAIL\n")
 		}
+
+		var reader RunRecordReader
+		if read, err := reader.ReadSince(dir, now); err != nil || !reflect.DeepEqual(read, []RunRecord{want}) {
+			t.Errorf("first ReadSince() = %+v, %v; want the written record", read, err)
+		}
+		// A file that no longer decodes shows whether the reader opens it again.
+		if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		later := RunRecord{Tier: 2, Outcome: "passed"}
+		if _, err := WriteRunRecord(dir, later, nil, now.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if read, err := reader.ReadSince(dir, now); err != nil || !reflect.DeepEqual(read, []RunRecord{want, later}) {
+			t.Errorf("second ReadSince() = %+v, %v; want the first record as decoded before and the later one", read, err)
+		}
+		if read, err := reader.ReadSince(dir, now.Add(time.Second)); err != nil || !reflect.DeepEqual(read, []RunRecord{later}) {
+			t.Errorf("ReadSince() from a second later = %+v, %v; want the later record alone", read, err)
+		}
 	})
 
 	for _, tc := range []struct {

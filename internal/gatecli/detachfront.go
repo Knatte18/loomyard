@@ -481,7 +481,7 @@ func runFront(ctx context.Context, out, stderr io.Writer, call frontCall, seams 
 		call: call, seams: seams, out: out, stderr: stderr,
 		keyDir:   callKeyDir(call),
 		start:    start,
-		deadline: start.Add(chooseCap(call, gateslot.ReadRunRecords)),
+		deadline: start.Add(chooseCap(call, start, gateslot.ReadRunRecordsSince)),
 	}
 	return exitAfterSignal(caught, f.run(runCtx))
 }

@@ -364,8 +364,12 @@ func TestChooseCap(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var reads []string
-			got := chooseCap(tt.call, func(dir string) ([]gateslot.RunRecord, error) {
+			now := begin.Add(time.Hour)
+			got := chooseCap(tt.call, now, func(dir string, since time.Time) ([]gateslot.RunRecord, error) {
 				reads = append(reads, dir)
+				if want := now.Add(-24 * time.Hour); !since.Equal(want) {
+					t.Errorf("chooseCap() read the records since %v; want a day back, %v", since, want)
+				}
 				return tt.records, tt.readErr
 			})
 			if got != tt.want {

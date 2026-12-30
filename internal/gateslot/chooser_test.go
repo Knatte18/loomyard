@@ -52,8 +52,10 @@ func TestChooseMachine(t *testing.T) {
 	const second = time.Second
 
 	tests := []struct {
-		name     string
-		records  []RunRecord
+		name    string
+		records []RunRecord
+		// retained are the records the machine keeps from before records.
+		retained []RunRecord
 		priority Priority
 		local    LocalQueue
 		// farm is the farm's report; nil makes the farm no candidate.
@@ -220,6 +222,15 @@ func TestChooseMachine(t *testing.T) {
 			farm: idleFarm(1),
 			want: MachineFarm, wantLocal: 120 * second, wantFarm: 50 * second,
 			wantLocalRT: 40 * second, wantLocalWait: 80 * second, wantFarmRT: 50 * second,
+		},
+		{
+			name:     "HolderWhoseTierRanNowhereInADayTakesItsRunTimeFromTheRetainedRuns",
+			records:  slices.Concat(runs(local, "card", 3, 40), runs(farm, "card", 3, 50)),
+			retained: withRecord(runs(local, "card", 1, 100), func(r *RunRecord) { r.Tier, r.Start = 1, ago(48*time.Hour) }),
+			local:    LocalQueue{Slots: 1, Holders: []Holder{{Slot: 1, Tier: "tier1", GateKey: "card", Started: ago(30 * time.Second)}}},
+			farm:     idleFarm(1),
+			want:     MachineFarm, wantLocal: 110 * second, wantFarm: 50 * second,
+			wantLocalRT: 40 * second, wantLocalWait: 70 * second, wantFarmRT: 50 * second,
 		},
 		{
 			name:    "HolderOfASlotAboveALoweredCountBlocksNone",
@@ -409,6 +420,7 @@ func TestChooseMachine(t *testing.T) {
 				Now: now, Tier: "tier0", GateKey: "card", Slots: 1, Priority: tt.priority, PID: self, Worktree: tree,
 				Records: tt.records, Host: caller, Local: tt.local, Waiting: tt.waiting, WaitingPeer: farm, Pinned: tt.pinned,
 				FarmFirst: tt.farmFirst, LocalBarred: tt.localBarred,
+				Retained: func() []RunRecord { return slices.Concat(tt.retained, tt.records) },
 			}
 			if tt.farm != nil {
 				placement.Farms = append(placement.Farms, FarmQueue{Peer: farm, Host: farm, Report: *tt.farm})

@@ -216,6 +216,8 @@ type fallbackCase struct {
 	junit bool
 	// expected holds the tests an earlier passing run of the tier on the farm skipped.
 	expected []gateslot.SkippedTest
+	// expectedAge is how much more than a minute ago that earlier run was recorded.
+	expectedAge time.Duration
 	// besideFarm says the first local attempt starts while the farm attempt runs, which ends only after that start.
 	besideFarm bool
 	// fullPool keeps this machine's one slot held until the farm lease is released.
@@ -339,6 +341,13 @@ func fallbackCases() []fallbackCase {
 			name: "a full pool here holds up the expected tests and not the farm run", takesArgs: true, expected: needsUVSkipped, fullPool: true,
 			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
 			wantLine: "beside the farm run", wantLocal: 1, wantRecords: []string{"passed"}, wantCounts: tierCounts{discovered: 2, passed: 2},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
+		},
+		{
+			name: "a test the farm last skipped over a day ago runs here after the farm run", takesArgs: true, expected: needsUVSkipped, expectedAge: 24 * time.Hour,
+			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
+			wantLine: "running only those tests on this machine: " + farmFixturePackage + " TestNeedsUV", wantLocal: 1, wantRecords: []string{"passed"},
+			wantLocalRuns: []invocationArgs{selectsNeedsUV}, wantCounts: tierCounts{discovered: 2, passed: 2},
 			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
 		},
 		{
@@ -834,7 +843,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if tt.expected != nil {
 		earlier = 1
 		record := gateslot.RunRecord{Tier: run.number, Host: r.machine, Outcome: "passed", FarmSkips: tt.expected}
-		if _, err := gateslot.WriteRunRecord(exe.runLogDir, record, nil, time.Now().Add(-time.Minute)); err != nil {
+		if _, err := gateslot.WriteRunRecord(exe.runLogDir, record, nil, time.Now().Add(-time.Minute-tt.expectedAge)); err != nil {
 			t.Fatal(err)
 		}
 	}

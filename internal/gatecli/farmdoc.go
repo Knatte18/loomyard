@@ -168,7 +168,8 @@
 // A passing farm run whose tests skipped for a capability the farm host lacks,
 // such as Landlock or the user bus, stands for its other tests.
 // The skipped tests run on this machine, narrowed to their packages.
-// Tests the farm is expected to skip run here alongside the farm attempt.
+// Tests the farm is expected to skip run here alongside the farm attempt:
+// those the farm machine skipped in its newest passing run of their package within the last day.
 // An upkeep call with no `--host` runs neither: its pass stands on the farm, with the skips named.
 // A test that both machines ran fails the tier if it failed on either.
 // A line names each test moved this way.

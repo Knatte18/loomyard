@@ -99,6 +99,7 @@
 // The wait is that of the machine's queue.
 // Locally it counts the holders and the queue tickets of the run's priority or above.
 // A holder or ticket whose tier ran on neither host in the last day takes its run time from every retained run.
+// Only then does a weighing ask for the records older than HistoryMaxAge, through Placement.Retained.
 // On the farm it reads the queue report.
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
 // The run waits on the earlier finish, the farm on a tie.
@@ -346,6 +347,8 @@
 // A record holds its run's budget findings and notices, and the launches of its budget re-run apart from Launches.
 // It also holds each package's measured cost and the packages that rose past their cost baseline.
 // ReadRunRecords skips a file that does not decode.
+// ReadRunRecordsSince opens only the files written since a moment, which their names tell.
+// A RunRecordReader makes that read repeatedly and decodes each file once.
 // The record is a domain log that no run reads to proceed.
 // Each write also sweeps the directory, and SweepRunLog runs the same sweep.
 // A record is kept two weeks.

@@ -6,7 +6,10 @@ commit: 0a2441f06
 by: lym-gate-cpu-on-caller, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; the three ranked changes to the gate stand.
+  open; changes 1 and 3 are made: a gate process decodes one day of run records, and each file once.
+  The exception is a slot holder or waiter of a tier that ran on neither host in the last day,
+  for which every kept record is still read.
+  Change 2 is left: narrowing still lists the packages and parses the test files three times per call.
   Of the reads of a dobby tick that were timed, the triage's read of the open notes cost the most:
   2.0 CPU-seconds with no branch moved, 95 % of it the changed paths of the runs in flight.
   Those paths are now kept until a run's branch or its parent moves, which brought that read to 0.16.
