@@ -319,6 +319,7 @@ var LoomFragmentRunLimits []byte
 
 // LoomFragmentExternalTools is the rule for learning how an external tool behaves: from one test run through the gate.
 // It is for every text that edits code and does not run the gate under rules of its own.
+// A text that tells its reader what such a session may do includes it too.
 //
 //go:embed loom/loom-fragment-external-tools.md
 var LoomFragmentExternalTools []byte

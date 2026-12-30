@@ -5,7 +5,10 @@
      They render it unchanged into each half's instruction directory.
      The reviewer step names its path as the format it writes; the fixer seat names its path as the format it reads.
      It carries no marker, so it names no path of either half.
-     It includes loom-fragment-run-limits, the steps a run is refused, which a fix never asks for. -->
+     It includes loom-fragment-run-limits, the steps a run is refused, which a fix never asks for.
+     It includes loom-fragment-external-tools, the fixer's rule for learning how an external tool behaves.
+     A `fix` rule points at the `## Editing files` section of `engine/<engine>/edit-directive`,
+     which the reviewer and fixer seat templates render. -->
 
 ## Review-file format
 
@@ -39,7 +42,12 @@ Frontmatter rules, all strict:
     since a narrowing that rests on a state no writer produces removes behaviour that is reachable,
     and a test row the fix proposes builds only a state such a writer produces;
   - for a fix that puts a file or directory in a new place, every check that refuses a place for it and the `PATTERN` entry that places it,
-    since a place such a check refuses fails only once the code runs.
+    since a place such a check refuses fails only once the code runs;
+  - for a fix that adds a test, or a call or import to a test or to production code,
+    every guard of the repository that limits which package or test tier may hold it, such as a test that scans the source or its imports,
+    with that guard's list of allowed places and the `PATTERN` entry behind it,
+    since the fixer otherwise meets the refusal only once the test is written and run.
+    Place the test or call in a package and tier the guard allows, and name both in the `fix`.
 - Never write a `fix` that rests on a fact the code disproves.
   Propose a fix that holds without that fact, and name what is missing in the `fix`;
   when no such fix exists, raise the finding as class `decision`, with a `fix` that offers the two choices: accept the gap, or build what is missing.
@@ -61,6 +69,12 @@ Frontmatter rules, all strict:
 - A `fix` never asks for a step `## What a run is refused` below refuses.
   A finding that needs a refused config write is raised as class `decision`,
   with a `fix` that names the setting and its value for the hub orch or the operator to apply from the prime worktree.
+- A `fix` never asks for a step that `## Editing files` in your own prompt forbids: the fixer works under the same rules.
+  Before you ask for data recorded from a command, find out whether that command, or one it runs, starts a daemon or a server.
+  When one does, or when the rule under `## External tools` below covers the data, the `fix` has a test in the repository record it,
+  and names that test's package and tier.
+  When no test the fixer may run can record it, raise the finding as class `decision`,
+  with a `fix` that names the data, the command and why the target needs it, so the finding reaches the run's parent.
 - A finding on an aggregate, such as a net count of lines, names in its `fix` the measurable bar that closes it, the count it starts from and the target,
   and the candidates you read and verified to reach it, each by location.
   When the candidates you verified do not reach the bar, the finding is class `decision`,
@@ -121,5 +135,11 @@ When you departed from a focus directive this round, add a `## Focus departures`
 Write one entry per departed directive, quoting the directive and giving your reason for departing.
 Omit the section when you departed from none.
 The section is prose and never a frontmatter key — the frontmatter schema above is unchanged.
+
+## External tools
+
+The fixer works under this rule; a reviewer carries out no step of it.
+
+{{template "loom-fragment-external-tools"}}
 
 {{template "loom-fragment-run-limits"}}
