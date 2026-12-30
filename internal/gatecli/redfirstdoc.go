@@ -61,6 +61,11 @@
 // A changed method of an abstract class cannot be selected by name and is not run;
 // when the diff's changed tests are all such methods, the verb exits `gateslot.RedFirstUnjudgedExit`.
 // In those test projects, every changed file that declares a test class or is no `.cs` file keeps its working-tree text.
+// So does a file with a changed source of a changed test's data, such as a new row in a `ClassData` type.
+// A source is changed when the text of the type, of a part of it or of a type it derives from differs from the base's.
+// It lies in a test project or in one that serves tests alone; in any other project it may be the fix.
+// So does a `Directory.Packages.props` anywhere that only gains `PackageVersion` items of packages it did not name.
+// Without them a test project that references such a package does not restore.
 // So does every changed file of a project that serves tests alone:
 // a word of its path opens with `test`, and only test projects and other such projects reference it.
 // Such a project's files are kept when the diff changes production code.
@@ -192,9 +197,14 @@
 // It does so under dotnet too when it lies in a project of its own.
 // A new test that needs its change then does not build and counts as red.
 // Go's exception is a helper package that imports `testing`.
-// Bound: under the dotnet scoper, a `.cs` file of a test project that declares no test takes the base's text at first.
+// Bound: under the dotnet scoper, another `.cs` file of a test project that declares no test first takes the base's text.
 // When the tests build so, one that fails only for the old text of a helper counts as red.
 // The verdict cannot tell this from code under test in the same project, whose change such a test does show.
+// Bound: a changed source of a changed test's data may stand in the file that holds the fix.
+// In a test project, or one that serves tests alone, that file is kept, and a test that shows the bug passes on the base.
+// Bound: a `Directory.Packages.props` that also changes a version takes the base's text.
+// The restore of a test project that references a package the file gains then fails, which leaves its tests unjudged.
+// Bound: a version added there to pin a package that others bring in is kept, also when that pin is the fix.
 // Bound: under the dotnet scoper, a result is matched by its class name.
 // One that records an NUnit fixture's new name in the class's place names no test.
 // Bound: `go.mod` and `go.sum` are not put back.

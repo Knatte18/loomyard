@@ -22,7 +22,8 @@ A change runs whole, naming the reason on stderr, for:
 - a test class with several `.csproj` files in the nearest folder above it that holds one,
   or with none above it and none that compiles it by a `Compile` item;
 - any `.csproj` with a `Compile` item whose files cannot be told,
-  since it holds an MSBuild property other than `$(MSBuildThisFileDirectory)` or leads outside the tier's `dir`;
+  since it leads outside the tier's `dir`,
+  or holds an MSBuild property other than `$(MSBuildThisFileDirectory)` or `$(MSBuildProjectDirectory)` at its start;
 - a project under the tier's `dir` with a `ProjectReference` that leads outside it,
   since the chain may lead back into `dir`.
 
@@ -219,6 +220,11 @@ or in a project that serves tests alone when the diff changes a `.cs` file of pr
 The checkout keeps the head's text of:
 
 - each changed file of those tests' projects that declares a test class or is no `.cs` file;
+- each changed file of a test project, or of one that serves tests alone,
+  where a type that a changed test's data comes from differs from the base's,
+  such as a new row in the type that `[ClassData(typeof(CalcData))]` names;
+  the parts of that type and the types it derives from count as that type;
+- a `Directory.Packages.props` that only gains `PackageVersion` items of packages it did not name;
 - each changed file of a project that serves tests alone, when the diff changes production code too.
 
 Production code is a `.cs` file that declares no test,

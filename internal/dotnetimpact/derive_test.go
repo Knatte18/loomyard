@@ -122,7 +122,7 @@ func TestDeriveCards(t *testing.T) {
 				"cs/Shared.Tests/Shared.Tests.csproj": `<Project><Import Project="..\Contracts\Contracts.projitems" Label="Shared" /></Project>`,
 				"cs/Contracts/Contracts.projitems":    `<Project><ItemGroup><Compile Include="$(MSBuildThisFileDirectory)Contract.cs" /></ItemGroup></Project>`,
 				"cs/Contracts/Contract.cs":            "class Contract { [Fact] void M() { new Circle(); } }",
-				"cs/Strict.Tests/Strict.Tests.csproj": `<Project><ItemGroup><Compile Include="..\Lib.Tests\CircleTests.cs;../Lib.Tests/OtherTests.cs" Link="T.cs" /></ItemGroup></Project>`,
+				"cs/Strict.Tests/Strict.Tests.csproj": `<Project><ItemGroup><Compile Include="$(MSBuildProjectDirectory)\..\Lib.Tests\CircleTests.cs;../Lib.Tests/OtherTests.cs" Link="T.cs" /></ItemGroup></Project>`,
 			},
 			seeds: []planparser.Seed{{Ref: "cs/Lib/Circle.cs", File: "cs/Lib/Circle.cs"}},
 			want: Scope{Projects: []Project{

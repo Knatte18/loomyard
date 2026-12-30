@@ -6,6 +6,7 @@ package dotnetimpact
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -167,25 +168,47 @@ func (t projectTexts) projects() []string {
 }
 
 // directReferences returns the projects that each project references directly.
-func (t projectTexts) directReferences() map[string][]string {
+// unresolved returns the expression of the projects that a reference counts for when its path cannot be resolved.
+func (t projectTexts) directReferences(unresolved func(include string) *regexp.Regexp) map[string][]string {
 	projects := t.projects()
 	references := map[string][]string{}
 	for _, project := range projects {
-		references[project] = t.references(project, projects)
+		references[project] = t.references(project, projects, unresolved)
 	}
 	return references
 }
 
+// everyProject returns the expression that matches every project, whatever the reference to it reads.
+func everyProject(string) *regexp.Regexp {
+	return globExpression("**")
+}
+
+// projectsEndingAs returns the expression of the projects whose path ends as include does after its last property.
+// It matches every project when include holds no property, or when that ending cannot be told either.
+func projectsEndingAs(include string) *regexp.Regexp {
+	include = strings.ReplaceAll(include, `\`, "/")
+	closing := strings.LastIndex(include, ")")
+	ending := include[closing+1:]
+	if closing < 0 || ending == "" || strings.ContainsAny(ending, untoldCharacters) {
+		return everyProject(include)
+	}
+	ending = path.Clean(ending)
+	if strings.HasPrefix(ending, "../") {
+		// The folder that the parent steps lead to is not known, so only what follows them is left.
+		ending = path.Clean("/" + ending)
+	}
+	return globExpression("**" + ending)
+}
+
 // references returns those of projects that project references directly.
-// A reference whose path cannot be resolved counts as one to every project.
-func (t projectTexts) references(project string, projects []string) []string {
+// unresolved returns the expression of those that a reference counts for when its path cannot be resolved.
+func (t projectTexts) references(project string, projects []string, unresolved func(include string) *regexp.Regexp) []string {
 	var referenced []string
 	for _, include := range includedItems(t[project], "ProjectReference") {
-		item, ok := resolveItem(project, project, include)
-		if !ok {
-			return projects
+		expression := unresolved(include)
+		if item, ok := resolveItem(project, project, include); ok {
+			expression = globExpression(item)
 		}
-		expression := globExpression(item)
 		for _, candidate := range projects {
 			if expression.MatchString(candidate) {
 				referenced = append(referenced, candidate)

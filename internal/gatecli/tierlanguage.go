@@ -250,7 +250,7 @@ func languageClosingLines(cfg gateslot.Config, request testRequest, planned, rea
 	for _, name := range cfg.HubLanguages() {
 		view := cfg.ViewOf(name)
 		if closingLines := scopeKindOf(view).closingLines; closingLines != nil {
-			lines = append(lines, closingLines(view, planned, sc)...)
+			lines = append(lines, closingLines(view, request.root, planned, sc)...)
 		}
 		lines = append(lines, unreachedTestLines(view, request, reached, sc)...)
 	}

@@ -162,7 +162,7 @@ func narrow(sources []sourceFile, projects projectTexts, features []string, chan
 	// Only the projects that run `.feature` files or F# and Visual Basic code are found through references.
 	isOtherLanguage := func(project string) bool { return slices.Contains(otherLanguageExtensions, path.Ext(project)) }
 	if len(features) > 0 || slices.ContainsFunc(projects.projects(), isOtherLanguage) {
-		tree.references = projects.directReferences()
+		tree.references = projects.directReferences(everyProject)
 	}
 	selected, reason := tree.projectsOf(tree.selectedBy(s))
 	if reason != "" {

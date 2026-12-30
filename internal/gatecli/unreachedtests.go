@@ -115,21 +115,45 @@ func outermostDirs(files []string) []string {
 const solutionFilterExtension = ".slnf"
 
 // tierRunsProject reports whether a whole run of tier runs the test project.
-// dir is the absolute directory the tier runs in, and project is relative to it.
-// The words read are the tier's targets when its command takes them, and otherwise the command's own.
+// dir is the absolute directory the tier runs in, and project a slash path relative to it.
+func tierRunsProject(dir string, tier gateslot.Tier, project string) bool {
+	if gateslot.HoldsTargets(tier.Command) {
+		return targetsRunProject(dir, strings.Fields(tier.AllTargets), project)
+	}
+	return commandRunsProject(dir, tier.Command, project)
+}
+
+// commandRunsProject reports whether command, which takes no targets, runs the test project.
+// dir is the absolute directory it runs in, and project a slash path relative to it.
+// A project file it names matches by the end of its path.
+func commandRunsProject(dir, command, project string) bool {
+	words := strings.Fields(command)
+	// The subcommand can share its name with a directory of test projects.
+	words = words[slices.Index(words, "test")+1:]
+	files, runs := projectFilesAmong(dir, words, project)
+	return runs || namesProject(files, project)
+}
+
+// targetsRunProject reports whether a run of targets runs the test project.
+// dir is the absolute directory it runs in, and project a slash path relative to it.
+// A project file among targets is a path from dir.
+func targetsRunProject(dir string, targets []string, project string) bool {
+	files, runs := projectFilesAmong(dir, targets, project)
+	return runs || slices.ContainsFunc(files, func(named string) bool {
+		if slices.Contains(builtAssemblyExtensions, strings.ToLower(path.Ext(named))) {
+			return namesProject([]string{named}, project)
+		}
+		return strings.EqualFold(resolveRunDir(dir, filepath.FromSlash(named)), filepath.Join(dir, filepath.FromSlash(project)))
+	})
+}
+
+// projectFilesAmong returns the project and built assembly files that words name, as slash paths.
+// dir is the absolute directory the words are read in, and project a slash path relative to it.
+// runs reports whether the words run the test project whatever those files are.
 // A solution file or solution filter among them runs the projects it lists,
 // and a directory what the project and solution files directly in it run.
-// A project file among targets is a path from dir, while one in a command matches by the end of its path.
 // Words that name no project, solution or built assembly file run every project, since they do not tell which.
-func tierRunsProject(dir string, tier gateslot.Tier, project string) bool {
-	holdsTargets := gateslot.HoldsTargets(tier.Command)
-	words := strings.Fields(tier.AllTargets)
-	if !holdsTargets {
-		words = strings.Fields(tier.Command)
-		// The subcommand can share its name with a directory of test projects.
-		words = words[slices.Index(words, "test")+1:]
-	}
-	var projects []string
+func projectFilesAmong(dir string, words []string, project string) (files []string, runs bool) {
 	namesSolution := false
 	for _, word := range words {
 		for _, named := range filesNamedBy(dir, strings.ReplaceAll(strings.Trim(word, `"'`), `\`, "/")) {
@@ -137,32 +161,21 @@ func tierRunsProject(dir string, tier gateslot.Tier, project string) bool {
 			case slices.Contains(solutionFileExtensions, extension):
 				namesSolution = true
 				if solutionLists(dir, named, project) {
-					return true
+					return nil, true
 				}
 			case extension == solutionFilterExtension:
 				namesSolution = true
 				if solutionFilterLists(dir, named, project) {
-					return true
+					return nil, true
 				}
 			case slices.Contains(projectFileExtensions, extension), slices.Contains(builtAssemblyExtensions, extension):
-				projects = append(projects, named)
+				files = append(files, named)
 			case path.Clean(named) == path.Dir(project):
-				return true
+				return nil, true
 			}
 		}
 	}
-	if len(projects) == 0 {
-		return !namesSolution
-	}
-	if !holdsTargets {
-		return namesProject(projects, project)
-	}
-	return slices.ContainsFunc(projects, func(named string) bool {
-		if slices.Contains(builtAssemblyExtensions, strings.ToLower(path.Ext(named))) {
-			return namesProject([]string{named}, project)
-		}
-		return strings.EqualFold(resolveRunDir(dir, filepath.FromSlash(named)), filepath.Join(dir, filepath.FromSlash(project)))
-	})
+	return files, len(files) == 0 && !namesSolution
 }
 
 // filesNamedBy returns the project and solution files directly in the directory word, as paths that open with it.

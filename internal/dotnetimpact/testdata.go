@@ -71,11 +71,22 @@ func (r *dataReference) addArguments(arguments string) {
 	}
 }
 
-// dataText returns the source text of the members and types that method, a test method of decl, takes its data from.
-// It is empty for a method that names none.
-func dataText(decl typeDecl, method testMethod, byName map[string][]classRef) string {
-	var text strings.Builder
-	written := map[string]bool{}
+// dataPiece is a type that a test takes its data from, or one member of it that holds the data.
+type dataPiece struct {
+	holder classRef
+	// text is the source text of the type or of the member.
+	text string
+}
+
+// dataPieces returns the types and members that method, a test method of decl, takes its data from, each once.
+// It returns none for a method that names none.
+func dataPieces(decl typeDecl, method testMethod, byName map[string][]classRef) []dataPiece {
+	var pieces []dataPiece
+	add := func(holder classRef, text string) {
+		if !slices.ContainsFunc(pieces, func(piece dataPiece) bool { return piece.holder.index == holder.index && piece.text == text }) {
+			pieces = append(pieces, dataPiece{holder: holder, text: text})
+		}
+	}
 	for _, reference := range dataReferences(method.Text) {
 		holders := []typeDecl{decl}
 		if len(reference.types) > 0 {
@@ -88,19 +99,52 @@ func dataText(decl typeDecl, method testMethod, byName map[string][]classRef) st
 		}
 		for _, holder := range withBases(holders, byName) {
 			if len(reference.members) == 0 {
-				text.WriteString(holder.Source)
+				add(holder, holder.decl.Source)
 			}
-			for _, member := range reference.members {
-				text.WriteString(memberText(holder.Source, member, written))
+			for _, name := range reference.members {
+				for _, member := range typeMembers(holder.decl.Source) {
+					if slices.Contains(member.names, name) {
+						add(holder, member.text)
+					}
+				}
 			}
 		}
+	}
+	return pieces
+}
+
+// textOf returns the source texts of pieces, joined.
+func textOf(pieces []dataPiece) string {
+	var text strings.Builder
+	for _, piece := range pieces {
+		text.WriteString(piece.text)
 	}
 	return text.String()
 }
 
+// filesOfNewData returns the paths of the files that hold a changed declaration of the types of pieces, each once.
+// Those are every part of such a type and of the types it derives from.
+// A declaration is changed when its text differs from that of every declaration the base has of its type.
+// sources are the files that pieces were read from, byName are their types by simple name, and baseByName the base's.
+func filesOfNewData(pieces []dataPiece, sources []sourceFile, byName, baseByName map[string][]classRef) []string {
+	var files []string
+	for _, piece := range pieces {
+		for _, part := range withBases([]typeDecl{piece.holder.decl}, byName) {
+			class := qualifiedName(part.decl)
+			inBase := slices.ContainsFunc(baseByName[part.decl.Name], func(ref classRef) bool {
+				return qualifiedName(ref.decl) == class && ref.decl.Source == part.decl.Source
+			})
+			if !inBase {
+				files = appendMissing(files, []string{sources[part.file].Rel})
+			}
+		}
+	}
+	return files
+}
+
 // withBases returns every declaration of the types of decls and of the scanned types they derive from, each once.
-func withBases(decls []typeDecl, byName map[string][]classRef) []typeDecl {
-	var all []typeDecl
+func withBases(decls []typeDecl, byName map[string][]classRef) []classRef {
+	var all []classRef
 	visited := map[string]bool{}
 	var add func(decl typeDecl)
 	add = func(decl typeDecl) {
@@ -113,7 +157,7 @@ func withBases(decls []typeDecl, byName map[string][]classRef) []typeDecl {
 			if qualifiedName(part.decl) != class {
 				continue
 			}
-			all = append(all, part.decl)
+			all = append(all, part)
 			for _, base := range byName[part.decl.Base] {
 				add(base.decl)
 			}
@@ -123,19 +167,4 @@ func withBases(decls []typeDecl, byName map[string][]classRef) []typeDecl {
 		add(decl)
 	}
 	return all
-}
-
-// memberText returns the source text of the members called name that a type declares itself.
-// It holds the members of every conditional branch.
-// source is the type's own source text, from its keyword to the end of its body.
-// A member whose text written holds is left out, and written gains the text of every member returned.
-func memberText(source, name string, written map[string]bool) string {
-	var text strings.Builder
-	for _, member := range typeMembers(source) {
-		if slices.Contains(member.names, name) && !written[member.text] {
-			written[member.text] = true
-			text.WriteString(member.text)
-		}
-	}
-	return text.String()
 }

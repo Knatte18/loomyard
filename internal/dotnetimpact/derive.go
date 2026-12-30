@@ -164,13 +164,15 @@ func TestProjects(worktree, dir string) ([]string, error) {
 
 // IsReferenced reports whether a project that from accepts references project, directly or through others.
 // project and the paths from gets are slash paths relative to root.
-// A reference whose path cannot be resolved counts as one to every project.
+// A reference whose path holds a property that is not known counts for each project whose path ends as it does.
+// Its ending is what follows its last property.
+// One with no such ending counts as one to every project.
 func IsReferenced(root, project string, from func(project string) bool) (bool, error) {
 	tree, err := readTree(root)
 	if err != nil {
 		return false, err
 	}
-	references := tree.projects.directReferences()
+	references := tree.projects.directReferences(projectsEndingAs)
 	return slices.ContainsFunc(tree.projects.projects(), func(candidate string) bool {
 		return from(candidate) && referencesAny(candidate, references, map[string]bool{project: true}, map[string]bool{})
 	}), nil

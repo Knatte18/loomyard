@@ -22,6 +22,13 @@ var otherLanguageExtensions = []string{".fsproj", ".vbproj"}
 // ownDirectory matches the MSBuild property for the directory of the file it stands in, at the start of a path.
 var ownDirectory = regexp.MustCompile(`(?i)^\$\(MSBuildThisFileDirectory\)/*`)
 
+// projectDirectory matches the MSBuild property for the directory of the project that is built, at the start of a path.
+// Its value ends in no slash, so a path goes on with one.
+var projectDirectory = regexp.MustCompile(`(?i)^\$\(MSBuildProjectDirectory\)[/\\]+`)
+
+// untoldCharacters are the characters of a path that MSBuild may read as other than themselves, and that of a drive.
+const untoldCharacters = "$@%:"
+
 // projectTexts maps the path of every project and shared items file of a tree, relative to its top, to the file's text.
 type projectTexts map[string][]byte
 
@@ -83,7 +90,11 @@ func (index *projectIndex) addCompiled(project, file string, texts projectTexts,
 		if !strings.EqualFold(path.Ext(imported), sharedItemsExtension) {
 			continue
 		}
-		item, ok := resolveItem(file, file, imported)
+		base := file
+		if projectDirectory.MatchString(imported) {
+			base = project
+		}
+		item, ok := resolveItem(base, file, imported)
 		if _, known := texts[item]; !ok || !known {
 			index.markUnresolved(file, imported)
 			continue
@@ -102,15 +113,16 @@ func (index *projectIndex) markUnresolved(file, item string) {
 // resolveItem returns the slash path, relative to the top of the tree, that include names.
 // include stands in file.
 // A relative path starts from the folder of base, unless it opens with the property for the folder of file.
+// So does one that opens with the property for the folder of the project, which base then is.
 // Both paths are relative to the top.
 // ok is false for an absolute path and for one that holds a property, an item list or a parent step after a wildcard.
 func resolveItem(base, file, include string) (item string, ok bool) {
-	include = strings.ReplaceAll(include, `\`, "/")
+	include = strings.ReplaceAll(projectDirectory.ReplaceAllString(include, ""), `\`, "/")
 	from := path.Dir(base)
 	if own := ownDirectory.FindString(include); own != "" {
 		include, from = include[len(own):], path.Dir(file)
 	}
-	if strings.HasPrefix(include, "/") || strings.ContainsAny(include, "$@%:") || strings.Contains(include, "*/../") {
+	if strings.HasPrefix(include, "/") || strings.ContainsAny(include, untoldCharacters) || strings.Contains(include, "*/../") {
 		return "", false
 	}
 	return path.Join(from, include), true

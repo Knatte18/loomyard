@@ -257,6 +257,31 @@ const (
 	otherBaseTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n}\n"
 	otherHeadTests = "namespace Other.Tests;\n\npublic class OtherTests\n{\n    [Test]\n    public void Kept() { }\n\n" +
 		"    [Test]\n    public void Mul() { Assert.That(Calc.Mul(2, 3), Is.EqualTo(6)); }\n}\n"
+	// dataFileTests is a test file whose tests take their data from types that other files declare.
+	dataFileTests = "namespace Calc.Tests;\n\npublic class CalcTests\n{\n    [Theory] [ClassData(typeof(CalcData))]\n    public void Adds(int x) { }\n\n" +
+		"    [Theory] [MemberData(nameof(Catalog.All), MemberType = typeof(Catalog))]\n    public void Lists(int x) { }\n}\n"
+	// The files of those types, each in the base and with the row that the diff adds.
+	baseCalcData = "namespace Calc.Tests;\n\npublic class CalcData { int[] rows = { 1 }; }\n"
+	headCalcData = "namespace Calc.Tests;\n\npublic class CalcData { int[] rows = { 1, 2 }; }\n"
+	baseCatalog  = "namespace Calc;\n\npublic class Catalog { public static int[] All = { 1 }; }\n"
+	headCatalog  = "namespace Calc;\n\npublic class Catalog { public static int[] All = { 1, 2 }; }\n"
+	// The data member of CalcCases is unchanged and reads the field that gains the row.
+	baseCalcCases = "namespace Calc.Tests;\n\npublic class CalcCases { static int[] rows = { 1 }; public static int[] All => rows; }\n"
+	headCalcCases = "namespace Calc.Tests;\n\npublic class CalcCases { static int[] rows = { 1, 2 }; public static int[] All => rows; }\n"
+	// sumsTest is a test that the diff adds after those of dataFileTests.
+	sumsTest = "\n    [Theory] [MemberData(nameof(CalcCases.All), MemberType = typeof(CalcCases))]\n    public void Sums(int x) { }\n}\n"
+	// A Directory.Packages.props in the base, and three changes to it.
+	// The first only adds packages, the second also changes a version, and the third gives a package a second version.
+	baseVersions  = "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"NUnit\" Version=\"4.2.2\" />\n  </ItemGroup>\n</Project>\n"
+	addedVersions = "<Project>\n  <!-- mocks -->\n  <ItemGroup>\n    <PackageVersion Include=\"Moq\" Version=\"4.20.72\" />\n" +
+		"    <PackageVersion Include=\"NUnit\" Version=\"4.2.2\" />\n  </ItemGroup>\n" +
+		"  <ItemGroup Label=\"new\">\n    <PackageVersion Include=\"Bogus\" Version=\"35.6.1\" />\n  </ItemGroup>\n</Project>\n"
+	bumpedVersions = "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"Moq\" Version=\"4.20.72\" />\n" +
+		"    <PackageVersion Include=\"NUnit\" Version=\"4.3.0\" />\n  </ItemGroup>\n</Project>\n"
+	overriddenVersions = "<Project>\n  <ItemGroup>\n    <PackageVersion Include=\"NUnit\" Version=\"4.2.2\" />\n" +
+		"    <PackageVersion Include=\"nunit\" Version=\"4.3.0\" />\n  </ItemGroup>\n</Project>\n"
+	// referencesMoq is the project file of a test project that takes a package's version from a Directory.Packages.props.
+	referencesMoq = "<Project><ItemGroup><PackageReference Include=\"Moq\" /></ItemGroup></Project>\n"
 )
 
 // fakeTierEnd is how one tier run ends.
@@ -442,6 +467,40 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 			},
 			wantCheckout: []map[string]string{{"App/Cube.cs": "base cube\n"}, nil, {"App/Cube.cs": "head cube\n"}},
 			wantExit:     gateslot.RedFirstUnjudgedExit, wantContains: []string{"App/Cube.cs, which may be a test helper or the fix itself"},
+		},
+		{
+			name: "ARowInADataFileOfTheTestProjectIsKeptAndOneInProductionCodeIsNot", headTests: strings.TrimSuffix(dataFileTests, "}\n") + sumsTest, tierExit: 1,
+			tierOutput: gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  Adds:\n  Lists:\n  Sums:\n",
+			extraFiles: map[string]string{"Calc.Tests/CalcData.cs": headCalcData, "Calc.Tests/CalcCases.cs": headCalcCases, "Calc/Catalog.cs": headCatalog},
+			extraBase: map[string]string{
+				"Calc.Tests/CalcTests.cs": dataFileTests, "Calc.Tests/CalcData.cs": baseCalcData, "Calc.Tests/CalcCases.cs": baseCalcCases,
+				"Calc/Catalog.cs": baseCatalog,
+			},
+			extraChanged: []string{"Calc.Tests/CalcData.cs", "Calc.Tests/CalcCases.cs", "Calc/Catalog.cs"},
+			wantRuns: []tierRunWant{{"Calc.Tests/Calc.Tests.csproj", []string{
+				"FullyQualifiedName~Calc.Tests.CalcTests.Adds", "FullyQualifiedName~Calc.Tests.CalcTests.Lists",
+				"FullyQualifiedName~Calc.Tests.CalcTests.Sums",
+			}}},
+			wantCheckout: []map[string]string{{"Calc.Tests/CalcData.cs": headCalcData, "Calc.Tests/CalcCases.cs": headCalcCases, "Calc/Catalog.cs": baseCatalog}},
+			wantExit:     0, wantContains: []string{`"red_tests":["Calc.Tests.CalcTests.Adds","Calc.Tests.CalcTests.Lists","Calc.Tests.CalcTests.Sums"]`},
+		},
+		{
+			name: "APackageVersionsFileKeepsItsTextWhenItOnlyGainsPackages", tierExit: 0, tierOutput: tierSummary(1, 0), wantRuns: addsTwoRun,
+			extraFiles: map[string]string{
+				"Calc.Tests/Calc.Tests.csproj": referencesMoq, "Directory.Packages.props": addedVersions,
+				"bumped/Directory.Packages.props": bumpedVersions, "overridden/Directory.Packages.props": overriddenVersions,
+			},
+			extraBase: map[string]string{
+				"Directory.Packages.props": baseVersions, "bumped/Directory.Packages.props": baseVersions, "overridden/Directory.Packages.props": baseVersions,
+			},
+			extraChanged: []string{
+				"Calc.Tests/Calc.Tests.csproj", "Directory.Packages.props", "bumped/Directory.Packages.props", "overridden/Directory.Packages.props",
+			},
+			wantCheckout: []map[string]string{{
+				"Calc.Tests/Calc.Tests.csproj": referencesMoq, "Directory.Packages.props": addedVersions,
+				"bumped/Directory.Packages.props": baseVersions, "overridden/Directory.Packages.props": baseVersions,
+			}},
+			wantExit: gateslot.RedFirstGreenExit, wantContains: []string{"does not show the bug"},
 		},
 		{
 			name: "ATestThatFailsOnTheBaseExitsZeroNamingIt", tierExit: 1, tierOutput: redReport, wantRuns: addsTwoRun,

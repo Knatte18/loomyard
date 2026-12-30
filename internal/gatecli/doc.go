@@ -352,6 +352,7 @@
 // A target that names no file or type for it runs the tiers whole, such as a Go symbol in a hub with no Go language.
 // When no run of the call reaches a selected project, the call closes with a stderr line per project.
 // The line says the pass is not green for that project; it is output only and changes no exit code or record.
+// A command or target that names a solution or solution filter reaches the projects that file lists.
 // An empty scope is no invocation when nothing testable changed,
 // and a tier with `shared_build` runs only its build when no test class is named.
 // Any other tier runs whole, so a compile break still fails the gate.
@@ -510,6 +511,8 @@
 // A build takes the projects that its command names or that a solution or solution filter named there lists.
 // A command that names none builds the solution or project file of its `dir`.
 // A build also takes what such a project references, directly or through others.
+// Bound: a reference through a property such as `$(SolutionDir)` counts for every project whose path ends as it does.
+// One that is a property alone counts for every project, so no project is then told to be left out.
 // Bound: this is judged only for a build command made of `dotnet` calls that name what they build.
 // A script, a `dotnet run`, a `.proj` file, a shell variable or a pipe leaves every project unjudged.
 // So does a quoted word with a space in it.

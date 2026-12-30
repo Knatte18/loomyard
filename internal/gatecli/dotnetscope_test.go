@@ -8,6 +8,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -45,8 +46,10 @@ func TestUnrunProjectLines(t *testing.T) {
 		tier1Run []invocation
 		// sc is the call's scope.
 		// It defaults to selected.
-		sc   scope
-		want []string
+		sc scope
+		// files are the files of the worktree.
+		files map[string]string
+		want  []string
 	}{
 		{
 			name:  "a project the whole run's command does not name is reported with the lowest tier that takes targets",
@@ -69,9 +72,33 @@ func TestUnrunProjectLines(t *testing.T) {
 			tier1Run: []invocation{{dir: ".", targets: []string{"A/A.csproj"}}},
 		},
 		{
-			name:  "a command naming a solution file reaches every project",
+			name:  "a command naming a solution file that cannot be read reaches every project",
 			tier0: gateslot.Tier{Command: "dotnet test All.sln {filter}"},
 			tier1: gateslot.Tier{Command: "dotnet test Fast/Fast.csproj"},
+		},
+		{
+			name:  "a project the command's solution filter leaves out is reported with the tier whose solution lists it",
+			tier0: gateslot.Tier{Command: "dotnet test Fast.slnf --no-build {filter}", Dir: "src"},
+			tier1: gateslot.Tier{Command: "dotnet test All.sln"},
+			sc: scope{form: scopeCard, tiers: map[int]tierScope{0: {modules: []moduleTargets{
+				{dir: "src", targets: []string{"A/A.csproj"}}, {dir: "src", targets: []string{"Fast/Fast.csproj"}},
+			}}}},
+			files: map[string]string{
+				"All.sln":       `= "A", "src\A\A.csproj", "{1}"` + "\r\n" + `= "Fast", "src\Fast\Fast.csproj", "{2}"`,
+				"src/Fast.slnf": `{"solution":{"path":"..\\All.sln","projects":["src\\Fast\\Fast.csproj"]}}`,
+			},
+			want: []string{lineFor("A/A.csproj", `run "lym gate test --tier 1"`)},
+		},
+		{
+			name:     "a project that the solutions of a command and of a run's targets leave out is reported",
+			tier0:    gateslot.Tier{Command: "dotnet test Fast.sln {filter}"},
+			tier1:    gateslot.Tier{Command: "dotnet test {targets}"},
+			tier1Run: []invocation{{dir: ".", targets: []string{"Fast.slnx"}}},
+			files: map[string]string{
+				"Fast.sln":  `= "Fast", "Fast\Fast.csproj", "{1}"`,
+				"Fast.slnx": `<Solution><Project Path="Fast/Fast.csproj" /></Solution>`,
+			},
+			want: []string{lineFor("A/A.csproj", `run "lym gate test --tier 1 A/A.csproj"`)},
 		},
 		{
 			name:  "a command naming no project file reaches every project",
@@ -140,7 +167,9 @@ func TestUnrunProjectLines(t *testing.T) {
 			if tt.tier1Run != nil {
 				runs = append(runs, tierRun{number: 1, tier: tt.tier1, invocations: tt.tier1Run})
 			}
-			if got := unrunProjectLines(cfg, runs, sc); !slices.Equal(got, tt.want) {
+			root := t.TempDir()
+			plankit.WriteTree(t, root, tt.files)
+			if got := unrunProjectLines(cfg, root, runs, sc); !slices.Equal(got, tt.want) {
 				t.Errorf("unrunProjectLines() = %q; want %q", got, tt.want)
 			}
 		})

@@ -6,7 +6,9 @@ commit: 6cd11ad4d
 by: hunt-csharp-code-2, darn writer on claude-opus-5-6 with claude-sonnet-5-6 readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the thirteen filed faults or the one in quarry.
+  open; the filed faults `rename-type-and-its-member`, `move-enum-member-comma`,
+  `scope-guard-names-own-type`, `format-command-too-long` and `cs-explicit-member-not-listed` are left,
+  and the one fault in quarry.
 ```
 
 This is a second hunt over the ground of `csharp-code.md`, made after every fault that report filed was fixed.

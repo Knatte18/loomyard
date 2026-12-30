@@ -13,6 +13,7 @@
 // TestProjects lists every test project under a directory, whatever changed.
 // IsReferenced tells whether a build of some projects takes in another by a project reference.
 // StringLiterals lists the string literals of one C# source.
+// AddsOnlyPackageVersions tells whether a change to an MSBuild file only adds versions of packages it did not name.
 //
 // A test class carries `TestFixture`, `TestClass` or a test method,
 // or is non-abstract and derives from a class that does.
@@ -40,12 +41,16 @@
 // A selected class belongs to the `.csproj` in the nearest ancestor directory of its file, up to the tier's `dir`.
 // It also belongs to every other whose `Compile` items take the file, its own or those of a `.projitems` file it imports.
 // A `Compile` item whose files cannot be told gives a Whole Scope:
-// one that holds another property than `MSBuildThisFileDirectory`, or that leads outside the tier's `dir`.
+// one that leads outside the tier's `dir`, or that holds a property other than two it may open with.
+// Those are `MSBuildThisFileDirectory` and `MSBuildProjectDirectory`.
 // So does a project under `dir` with a `ProjectReference` that leads outside it:
 // the projects there are not read, and the chain may lead back into `dir`.
 // Bound: a `ProjectReference` whose path cannot be told is not taken to lead outside `dir`.
 // Such a path runs through a property like `$(SolutionDir)`, or is absolute.
 // The reference counts as one to every project under `dir`.
+// For IsReferenced, where that would hide a project no build takes in, it counts by what follows its last property:
+// `$(SolutionDir)Lib\Lib.csproj` is a reference to each project whose path ends in `Lib/Lib.csproj`.
+// One that holds no property, or nothing after it, counts there too as one to every project.
 //
 // Each branch of an `#if` is read as if it alone were compiled, and the declarations of all of them count.
 // A selected file whose branches leave different numbers of braces open runs its test projects whole.
@@ -86,6 +91,8 @@
 // So does one to a member the method reaches by name, directly or through other members, such as a step it calls.
 // Such a member stands in a file that declares tests.
 // When the diff changes production code too, it may stand in a project that serves tests alone.
+// A changed test also names the files where a type its data comes from differs from the base's.
+// The parts of that type and the types it derives from count as that type.
 // The Diff also tells the files that declare tests from other files.
 // It names the projects that serve tests alone, as a project of shared test helpers does.
 //

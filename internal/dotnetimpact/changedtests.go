@@ -26,6 +26,10 @@ type ChangedTest struct {
 	Renamed bool
 	// Others are the names of the other test methods of a renamed test's class, inherited ones among them.
 	Others []string
+	// DataFiles are the worktree-relative slash paths of the files that hold changed sources of the test's data.
+	// Such data is a member or type that an attribute of the test names.
+	// A source is changed when the text of the type, of a part of it or of a type it derives from differs from the base's.
+	DataFiles []string
 }
 
 // FilterTerm returns the `dotnet test` filter term that selects the test.
@@ -104,7 +108,7 @@ func changedTests(base, head []sourceFile, helperFiles map[string]bool) []Change
 	for _, source := range base {
 		for _, decl := range source.Types {
 			for _, method := range decl.TestMethods {
-				known[methodIdentity{qualifiedName(decl), method.Name, method.Text, dataText(decl, method, baseByName), helperText(decl, method, baseHelpers)}] = true
+				known[methodIdentity{qualifiedName(decl), method.Name, method.Text, textOf(dataPieces(decl, method, baseByName)), helperText(decl, method, baseHelpers)}] = true
 			}
 		}
 	}
@@ -119,12 +123,16 @@ func changedTests(base, head []sourceFile, helperFiles map[string]bool) []Change
 			}
 			class := qualifiedName(decl)
 			for _, method := range decl.TestMethods {
-				if known[methodIdentity{class, method.Name, method.Text, dataText(decl, method, headByName), helperText(decl, method, headHelpers)}] {
+				data := dataPieces(decl, method, headByName)
+				if known[methodIdentity{class, method.Name, method.Text, textOf(data), helperText(decl, method, headHelpers)}] {
 					continue
 				}
 				parts := withBases([]typeDecl{decl}, headByName)
-				open := slices.ContainsFunc(parts, func(part typeDecl) bool { return part.Open })
-				test := ChangedTest{File: source.Rel, Class: class, Method: method.Name, Abstract: decl.Abstract, Open: open, Renamed: method.Renamed}
+				open := slices.ContainsFunc(parts, func(part classRef) bool { return part.decl.Open })
+				test := ChangedTest{
+					File: source.Rel, Class: class, Method: method.Name, Abstract: decl.Abstract, Open: open, Renamed: method.Renamed,
+					DataFiles: filesOfNewData(data, head, headByName, baseByName),
+				}
 				if method.Renamed {
 					test.Others = otherTestMethods(parts, method.Name)
 				}
@@ -136,10 +144,10 @@ func changedTests(base, head []sourceFile, helperFiles map[string]bool) []Change
 }
 
 // otherTestMethods returns the names of the test methods of parts that are not name.
-func otherTestMethods(parts []typeDecl, name string) []string {
+func otherTestMethods(parts []classRef, name string) []string {
 	var others []string
 	for _, part := range parts {
-		for _, method := range part.TestMethods {
+		for _, method := range part.decl.TestMethods {
 			if method.Name != name {
 				others = append(others, method.Name)
 			}

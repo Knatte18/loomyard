@@ -868,6 +868,23 @@ func TestRunTierNoTestNotice(t *testing.T) {
 			commandTail: noBuild, build: "dotnet build All.slnx",
 		},
 		{
+			name: "AProjectABuiltOneReferencesThroughAPropertyRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: map[string]string{
+				"old/ran.csproj": "<Project />", "All.slnx": `<Solution><Project Path="all/all.csproj" /></Solution>`,
+				"all/all.csproj": `<Project><ItemGroup><ProjectReference Include="$(RepoRoot)\src\..\old\ran.csproj" /></ItemGroup></Project>`,
+			},
+			commandTail: noBuild, build: "dotnet build All.slnx",
+		},
+		{
+			name: "AProjectNoBuiltOneReferencesFailsBesideReferencesThroughProperties", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
+			files: map[string]string{
+				"old/ran.csproj": "<Project />", "lib/lib.csproj": "<Project />", "All.sln": builtOnce["All.sln"],
+				"all/all.csproj": `<Project><ItemGroup><ProjectReference Include="$(SolutionDir)lib\lib.csproj" />` +
+					`<ProjectReference Include="$(MSBuildProjectDirectory)\..\lib\lib.csproj;$(SolutionDir)..\lib\lib.csproj" /></ItemGroup></Project>`,
+			},
+			commandTail: noBuild, build: "dotnet build All.sln", wantExit: 1, want: []string{unlisted},
+		},
+		{
 			name: "AProjectTheBuildNamesBesideTheSolutionRuns", counter: counterVSTest, invocations: []invocation{{targets: []string{"old/ran.csproj"}}},
 			files: builtOnce, commandTail: noBuild, build: "dotnet build All.sln && dotnet build old",
 		},

@@ -34,6 +34,9 @@ var csharpCompileError = regexp.MustCompile(`^\s*(.+?\.cs)\(\d+,\d+\): error (CS
 // vstestAbortedRun is the text VSTest reports when a test host ends before its run does.
 const vstestAbortedRun = "The active test run was aborted"
 
+// packageVersionsFile is the build file that gives the package versions of the projects below its directory.
+const packageVersionsFile = "Directory.Packages.props"
+
 // projectTests are the changed tests of one test project.
 type projectTests struct {
 	// project is the worktree-relative slash path of the project's `.csproj`.
@@ -76,7 +79,10 @@ func (c checkoutRedFirstCall) runDotnet(ctx context.Context) redFirstReport {
 	if reason != "" {
 		return redFirstCannotJudge(reason)
 	}
-	files := c.dotnetFiles(diff, groups)
+	files, err := c.dotnetFiles(diff, groups)
+	if err != nil {
+		return redFirstRefusal("sort the changed files: %v; way forward: re-run the same command", err)
+	}
 	onBase := c.runDotnetProjects(ctx, tiers, groups, files)
 	return c.confirmRed(onBase, func(changed checkoutRedFirstCall, red []string) redFirstReport {
 		// With every change in place no file's text is left to try a second time.
@@ -249,6 +255,7 @@ type dotnetFiles struct {
 	// uncertain maps a project to its changed files that may be a test helper or the code under test.
 	// The source does not tell the two apart.
 	// They are the `.cs` files of a test project that declare no test, whether or not it holds a changed test.
+	// Those kept for the data of a changed test are not among them.
 	// When the diff changes no production code, they are every changed file of the support projects too.
 	uncertain map[string][]string
 	// changesProduction reports whether the diff changes production code.
@@ -265,15 +272,30 @@ type dotnetFiles struct {
 // The files of the projects that serve tests alone are kept only when the diff changes production code too.
 // Without any, they may be what the diff fixes:
 // they are uncertain beside an uncertain file of a test project, and else take the base's text.
-func (c checkoutRedFirstCall) dotnetFiles(diff dotnetimpact.Diff, groups []projectTests) dotnetFiles {
+// A package versions file that only gains versions is kept and is no production code, wherever it lies.
+// A file with a changed source of a changed test's data is kept too, in a test project or one that serves tests alone.
+// A source is changed when the text of the type, of a part of it or of a type it derives from differs from the base's.
+// In a code project that holds tests of its own, such a file that declares no test is still production code.
+// In any other project such a file may be the fix, and is treated as production code.
+func (c checkoutRedFirstCall) dotnetFiles(diff dotnetimpact.Diff, groups []projectTests) (dotnetFiles, error) {
 	files := dotnetFiles{kept: map[string]bool{}, uncertain: map[string][]string{}}
 	support, testProjects := diff.SupportProjects(), diff.TestProjects()
 	supportFiles := map[string][]string{}
 	inert := inertIn(c.cfg, c.root)
+	holdsNewData := filesWithNewData(groups)
 	for _, rel := range c.changed {
+		addsVersions, err := c.addsOnlyPackageVersions(rel)
+		if err != nil {
+			return dotnetFiles{}, err
+		}
 		project, reason := dotnetimpact.NearestProject(c.root, rel)
 		isSource := strings.HasSuffix(rel, ".cs")
+		servesTests := reason == "" && (slices.Contains(testProjects, project) || slices.Contains(support, project))
 		switch {
+		case addsVersions, servesTests && holdsNewData[rel]:
+			files.kept[rel] = true
+			// A code project that holds tests of its own is a test project too, and its path does not name tests.
+			files.changesProduction = files.changesProduction || !addsVersions && isSource && !diff.DeclaresTests(rel) && !impactset.NamesTests(project)
 		case reason == "" && slices.ContainsFunc(groups, func(group projectTests) bool { return group.project == project }):
 			if isSource && !diff.DeclaresTests(rel) {
 				files.uncertain[project] = append(files.uncertain[project], rel)
@@ -306,7 +328,39 @@ func (c checkoutRedFirstCall) dotnetFiles(diff dotnetimpact.Diff, groups []proje
 	for _, project := range support {
 		files.supportDirs = append(files.supportDirs, path.Dir(project))
 	}
+	return files, nil
+}
+
+// filesWithNewData returns the set of the files that hold changed sources of the data of the tests of groups.
+func filesWithNewData(groups []projectTests) map[string]bool {
+	files := map[string]bool{}
+	for _, group := range groups {
+		for _, test := range group.tests {
+			for _, rel := range test.DataFiles {
+				files[rel] = true
+			}
+		}
+	}
 	return files
+}
+
+// addsOnlyPackageVersions reports whether the changed file rel is a package versions file that only gains versions.
+func (c checkoutRedFirstCall) addsOnlyPackageVersions(rel string) (bool, error) {
+	if path.Base(rel) != packageVersionsFile {
+		return false, nil
+	}
+	before, held, err := c.baseTree.file(rel)
+	if err != nil {
+		return false, fmt.Errorf("read %s of the base: %w", rel, err)
+	}
+	after, err := os.ReadFile(filepath.Join(c.root, filepath.FromSlash(rel)))
+	if !held || isMissing(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", rel, err)
+	}
+	return dotnetimpact.AddsOnlyPackageVersions(before, after), nil
 }
 
 // dotnetBaseRun runs the changed tests of a C# diff in a checkout of its base.

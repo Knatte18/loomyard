@@ -70,8 +70,8 @@ type scopeKind struct {
 	// namesUnrunNestedModules means a tier run names on stderr each nested Go module it reaches and runs none of.
 	namesUnrunNestedModules bool
 	// closingLines returns the lines a call prints after its report of runs;
-	// nil when the call prints none.
-	closingLines func(cfg gateslot.Config, runs []tierRun, sc scope) []string
+	// root is the worktree, and the field is nil when the call prints none.
+	closingLines func(cfg gateslot.Config, root string, runs []tierRun, sc scope) []string
 	// tests finds the language's tests, so that a call can name those no whole run reaches;
 	// its zero value names none, as for a language whose targets take in every test by themselves.
 	tests testPlaces

@@ -116,9 +116,10 @@ func TestChangedTests(t *testing.T) {
 				"Shared.cs": "class Shared { public static IEnumerable<object[]> All() { yield return 1; yield return 2; } } class Table { int[] rows = { 1, 2 }; } class Base { static int[] Inherited => new[] { 1, 2 }; }",
 			},
 			want: []ChangedTest{
-				{File: "T.cs", Class: "T", Method: "ByName", Renamed: true, Others: []string{"ByText", "ByType", "ByClass", "ByBase", "Kept"}},
-				{File: "T.cs", Class: "T", Method: "ByText"}, {File: "T.cs", Class: "T", Method: "ByType"},
-				{File: "T.cs", Class: "T", Method: "ByClass"}, {File: "T.cs", Class: "T", Method: "ByBase"},
+				// The data of the first two tests is a member of their own class, so its other parts and its base count.
+				{File: "T.cs", Class: "T", Method: "ByName", Renamed: true, Others: []string{"ByText", "ByType", "ByClass", "ByBase", "Kept"}, DataFiles: []string{"Rows.cs", "T.cs", "Shared.cs"}},
+				{File: "T.cs", Class: "T", Method: "ByText", DataFiles: []string{"Rows.cs", "T.cs", "Shared.cs"}}, {File: "T.cs", Class: "T", Method: "ByType", DataFiles: []string{"Shared.cs"}},
+				{File: "T.cs", Class: "T", Method: "ByClass", DataFiles: []string{"Shared.cs"}}, {File: "T.cs", Class: "T", Method: "ByBase", DataFiles: []string{"Shared.cs"}},
 			},
 		},
 		{

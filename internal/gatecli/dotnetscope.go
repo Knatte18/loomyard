@@ -6,6 +6,7 @@
 package gatecli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path"
@@ -175,57 +176,76 @@ const sharedPropsFile = "Directory.Build.props"
 // running the lowest declared tier, not manual, whose command reaches the project.
 // When that is a tier3 that is not billed, the call named is the one that runs one test at a time.
 // With no such tier, the way forward is to add `{targets}` to a tier's command with `lym config gate`.
-func unrunProjectLines(cfg gateslot.Config, runs []tierRun, sc scope) []string {
+// root is the worktree.
+func unrunProjectLines(cfg gateslot.Config, root string, runs []tierRun, sc scope) []string {
 	runs = slices.DeleteFunc(slices.Clone(runs), func(run tierRun) bool { return isOtherLanguageTier(cfg, run.number) })
-	var projects []string
+	var projects []selectedProject
 	for _, run := range runs {
 		if !gateslot.HoldsTargets(run.tier.Command) {
 			for _, module := range sc.forTier(run.number).modules {
-				projects = append(projects, module.targets...)
+				for _, target := range module.targets {
+					file := resolveRunDir(resolveRunDir(root, module.dir), strings.ReplaceAll(target, `\`, "/"))
+					projects = append(projects, selectedProject{name: target, file: file})
+				}
 			}
 		}
 	}
-	slices.Sort(projects)
+	slices.SortFunc(projects, func(a, b selectedProject) int {
+		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.file, b.file))
+	})
 	var lines []string
 	for _, project := range slices.Compact(projects) {
-		if slices.ContainsFunc(runs, func(run tierRun) bool { return runReachesProject(run, project) }) {
+		if slices.ContainsFunc(runs, func(run tierRun) bool { return runReachesProject(run, root, project.file) }) {
 			continue
 		}
 		wayForward := "no declared tier's command reaches it, so the prime adds {targets} to a tier's command with \"lym config gate\", and the same command runs again"
-		if number, holdsTargets, found := lowestTierReaching(cfg, project); found {
+		if number, holdsTargets, found := lowestTierReaching(cfg, root, project.file); found {
 			call := "lym gate test --tier " + strconv.Itoa(number)
 			if holdsTargets {
-				call += " " + project
+				call += " " + project.name
 			}
 			wayForward = "run \"" + call + "\""
 			if one := oneTestCallFor(cfg, number); one != "" {
 				wayForward = "run \"" + one + "\"" + oneTestAtATime
 			}
 		}
-		lines = append(lines, fmt.Sprintf("gate test: the scope selected tests in %s, and no tier this call runs reaches that project, so this pass is not green for it; way forward: %s", project, wayForward))
+		lines = append(lines, fmt.Sprintf("gate test: the scope selected tests in %s, and no tier this call runs reaches that project, so this pass is not green for it; way forward: %s", project.name, wayForward))
 	}
 	return lines
 }
 
-// runReachesProject reports whether run runs the test project at projectPath.
+// selectedProject is one test project that a scope selected.
+type selectedProject struct {
+	// name is the project as the scope names it, a path from its tier's run directory.
+	name string
+	// file is the project file's path under the worktree root.
+	file string
+}
+
+// runReachesProject reports whether run runs the test project whose file is projectFile, a path under root.
 // A run with no invocation runs nothing.
 // A run whose command takes targets runs the projects its invocations' targets name;
 // any other run runs those its command's words name.
-func runReachesProject(run tierRun, projectPath string) bool {
+func runReachesProject(run tierRun, root, projectFile string) bool {
 	if len(run.invocations) == 0 {
 		return false
 	}
 	if !gateslot.HoldsTargets(run.tier.Command) {
-		return namesProject(strings.Fields(run.tier.Command), projectPath)
+		dir := resolveRunDir(root, run.tier.Dir)
+		return commandRunsProject(dir, run.tier.Command, moduleKey(dir, projectFile))
 	}
-	return slices.ContainsFunc(run.invocations, func(inv invocation) bool { return namesProject(inv.targets, projectPath) })
+	return slices.ContainsFunc(run.invocations, func(inv invocation) bool {
+		dir := resolveRunDir(root, inv.dir)
+		return targetsRunProject(dir, inv.targets, moduleKey(dir, projectFile))
+	})
 }
 
-// lowestTierReaching returns the lowest declared tier whose command reaches the project at projectPath.
+// lowestTierReaching returns the lowest declared tier whose command reaches the project whose file is projectFile.
+// projectFile is a path under root, the worktree.
 // It leaves out manual tiers and those of another language than cfg's own.
 // It also reports whether that command takes targets, which reach every project.
 // The last result is false when no such tier exists.
-func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, holdsTargets, found bool) {
+func lowestTierReaching(cfg gateslot.Config, root, projectFile string) (number int, holdsTargets, found bool) {
 	numbers := make([]int, 0, len(cfg.Tiers))
 	for key := range cfg.Tiers {
 		parsed, _ := strconv.Atoi(strings.TrimPrefix(key, "tier"))
@@ -234,45 +254,31 @@ func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, ho
 	sort.Ints(numbers)
 	for _, candidate := range numbers {
 		tier := cfg.Tiers[tierName(candidate)]
+		dir := resolveRunDir(root, tier.Dir)
 		switch {
 		case tier.Manual || !cfg.OfViewedLanguage(tier):
 		case gateslot.HoldsTargets(tier.Command):
 			return candidate, true, true
-		case namesProject(strings.Fields(tier.Command), projectPath):
+		case commandRunsProject(dir, tier.Command, moduleKey(dir, projectFile)):
 			return candidate, false, true
 		}
 	}
 	return 0, false, false
 }
 
-// namesProject reports whether words, a command's words or a run's targets, run the test project at projectPath.
-// Words naming a solution file, or naming no project, solution or built assembly file, run it,
-// because lym cannot tell which projects such words reach.
-// A built assembly named among the words runs the project of the same name;
-// words naming only other assemblies run no project.
-// Otherwise they run it when one of the project files they name is that project.
-func namesProject(words []string, projectPath string) bool {
-	project := strings.ToLower(strings.ReplaceAll(projectPath, `\`, "/"))
-	namesAny := false
-	for _, word := range words {
-		word = strings.ToLower(strings.ReplaceAll(strings.Trim(word, `"'`), `\`, "/"))
-		extension := path.Ext(word)
-		switch {
-		case slices.Contains(solutionFileExtensions, extension):
-			return true
-		case slices.Contains(builtAssemblyExtensions, extension):
-			namesAny = true
-			if path.Base(strings.TrimSuffix(word, extension)) == strings.TrimSuffix(path.Base(project), path.Ext(project)) {
-				return true
-			}
-		case slices.Contains(projectFileExtensions, extension):
-			namesAny = true
-			if isSameProjectFile(word, project) {
-				return true
-			}
+// namesProject reports whether one of files, slash paths of project and built assembly files, is of the test project.
+// project is a slash path.
+// A built assembly is of the project of the same name.
+func namesProject(files []string, project string) bool {
+	project = strings.ToLower(project)
+	return slices.ContainsFunc(files, func(file string) bool {
+		file = strings.ToLower(file)
+		extension := path.Ext(file)
+		if slices.Contains(builtAssemblyExtensions, extension) {
+			return path.Base(strings.TrimSuffix(file, extension)) == strings.TrimSuffix(path.Base(project), path.Ext(project))
 		}
-	}
-	return !namesAny
+		return isSameProjectFile(file, project)
+	})
 }
 
 // isSameProjectFile reports whether word, a project file named by a command, is the project at projectPath.
