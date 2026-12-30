@@ -4,6 +4,7 @@ package farmcaller_test
 
 import (
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -441,6 +442,12 @@ func TestWorktreeDependencies(t *testing.T) {
 
 			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("WorktreeDependencies(%q) error = %v; want one holding %q", tt.language, err, tt.wantErr)
+			}
+			// A caller continues the advice, so nothing may follow it.
+			advice := "; way forward: run `dotnet restore` in the worktree"
+			var unrestored *farmcaller.UnrestoredError
+			if errors.As(err, &unrestored) && !strings.HasSuffix(err.Error(), advice) {
+				t.Errorf("WorktreeDependencies(%q) error = %v; want it to end with %q", tt.language, err, advice)
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("WorktreeDependencies(%q) = %+v; want %+v", tt.language, got, tt.want)

@@ -36,11 +36,12 @@ type UnrestoredError struct {
 	Projects []string
 }
 
-// Error implements error, with the way forward.
+// Error implements error.
+// The text ends with the restore to run, so a caller can continue that advice.
 func (e *UnrestoredError) Error() string {
-	return fmt.Sprintf("farmlisten: no lock file and no current restore result names the packages of %s; "+
-		"way forward: run `dotnet restore` in the worktree; a project with an import only MSBuild can tell "+
-		"is named only once a run of a .NET tier has restored it", strings.Join(e.Projects, ", "))
+	return fmt.Sprintf("farmlisten: no lock file and no current restore result "+
+		"(for a project with an import only MSBuild can tell, only a restore by a run of a .NET tier in the same call counts) "+
+		"names the packages of %s; way forward: run `dotnet restore` in the worktree", strings.Join(e.Projects, ", "))
 }
 
 // RestoreProjects restores the .NET project files at projects, so the worktree names their packages.
