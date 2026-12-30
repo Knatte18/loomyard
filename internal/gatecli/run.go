@@ -797,7 +797,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, log: endLog,
 		unjudged:     slices.Insert(reasons, lacking, e.tempShortage(result)...),
-		restoreError: nugetRestoreError(result.log), stayedHere: e.stayedHereCause(record),
+		restoreError: nugetRestoreError(result), stayedHere: e.stayedHereCause(record),
 		budget: budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: unconfirmed, selection: selectionOf(result, e.request, counterKindOf(run.tier)),
 	}

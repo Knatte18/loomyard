@@ -383,7 +383,8 @@ type runEnd struct {
 	// unjudged are the reasons the run, or the build that blocked it, judged no code, none for any other end.
 	// The first is the one the call's closing line counts the run under.
 	unjudged []gateslot.Unjudged
-	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
+	// restoreError is the code of the NuGet restore error in the output of a run with no failing test, such as NU1301;
+	// empty otherwise, and for a run that failed only on a budget, cost or test-count finding.
 	restoreError string
 	// log is the log path of the run's record, empty for a run that wrote none.
 	log string

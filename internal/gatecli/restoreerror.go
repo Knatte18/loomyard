@@ -64,12 +64,17 @@ func holdsRestoreError(log []byte) bool {
 	return false
 }
 
-// nugetRestoreError returns the code of the first NuGet restore error that log holds, such as "NU1301",
+// nugetRestoreError returns the code of the first NuGet restore error that the log of result holds, such as "NU1301",
 // or the lead of its message when it has no code.
-// It returns "" when log holds none.
+// It returns "" when the log holds none, and for a run with a failing test, which may have printed the error itself.
+// It also returns "" for a run that failed only on a budget, cost or test-count finding:
+// its command passed, so no restore failed it.
 // A line that only holds the words of such an error counts for none, since a test may print them.
-func nugetRestoreError(log []byte) string {
-	for line := range strings.Lines(string(log)) {
+func nugetRestoreError(result tierResult) string {
+	if result.budgetOnly || result.record.Failed > 0 || len(result.record.Failures) > 0 {
+		return ""
+	}
+	for line := range strings.Lines(string(result.log)) {
 		if _, name, marked, found := restoreErrorOn(line); found && marked {
 			return name
 		}

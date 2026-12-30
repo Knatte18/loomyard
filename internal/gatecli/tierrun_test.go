@@ -1351,10 +1351,13 @@ func TestFailedRunLabel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	restoreLog := []byte("/src/App.Tests/App.Tests.csproj : error NU1101: Unable to find package Absent.Package.\n")
 	tests := []struct {
 		name string
 		end  runEnd
-		want string
+		// result, when set, is the run's result, and its report gives the end in place of end.
+		result *tierResult
+		want   string
 	}{
 		{name: "OrdinaryFailure", end: runEnd{code: 1, ran: true}, want: "tier1 (exit 1)"},
 		{
@@ -1398,15 +1401,25 @@ func TestFailedRunLabel(t *testing.T) {
 			want: "tier1 (exit 1)",
 		},
 		{
-			name: "NuGetRestoreError",
-			end:  runEnd{code: 1, ran: true, restoreError: "NU1301"},
-			want: "tier1 (exit 1, a NuGet restore failure, NU1301: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command)",
+			name:   "NuGetRestoreError",
+			result: &tierResult{record: gateslot.RunRecord{Tier: 1, ExitCode: 1}, log: restoreLog},
+			want:   "tier1 (exit 1, a NuGet restore failure, NU1101: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command)",
+		},
+		{
+			name:   "AFailingTestThatPrintsANuGetRestoreError",
+			result: &tierResult{record: gateslot.RunRecord{Tier: 1, ExitCode: 1, Failed: 1}, log: restoreLog},
+			want:   "tier1 (exit 1)",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := failedRunLabel(tierRun{number: 1}, tt.end)
+			end := tt.end
+			if tt.result != nil {
+				e := &execution{ctx: context.Background(), out: io.Discard, request: testRequest{root: t.TempDir(), stderr: io.Discard}, runLogDir: t.TempDir()}
+				end = e.report(tierRun{number: 1}, *tt.result, slotWait{})
+			}
+			got := failedRunLabel(tierRun{number: 1}, end)
 			if got != tt.want {
 				t.Errorf("failedRunLabel() = %q; want %q", got, tt.want)
 			}
