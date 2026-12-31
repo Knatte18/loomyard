@@ -105,6 +105,8 @@ type RunWatchState struct {
 	// A child written after its listing is not taken.
 	StatusSeen time.Time `json:"status_seen,omitzero"`
 	ChildSeen  time.Time `json:"child_seen,omitzero"`
+	// ArbiterHeld reports that the arbiter held the run's stop at the last reading.
+	ArbiterHeld bool `json:"arbiter_held,omitempty"`
 }
 
 // runWatch reads every listed run, owes the watch lines its changes call for, and posts the owed ones.
@@ -167,19 +169,25 @@ func (d *daemon) recordWatches(watches map[string]RunWatchState) bool {
 	return true
 }
 
+// watchLevel returns the watch level of run, which is last while no newer one reads.
+func (d *daemon) watchLevel(run RunView, last string) string {
+	// Past Land the task's worktree, where its own setting lives, is torn down, so a read would answer a parent's.
+	if run.PastLand && last != "" {
+		return last
+	}
+	level, err := d.deps.RunWatch.Level(run.Slug)
+	if err != nil {
+		d.watchLevelReads.Fail(run.Slug, "dobbyengine: the run's "+keyName(RunWatchKey)+" does not read; it keeps its last level", "slug", run.Slug, "error", err)
+		return last
+	}
+	d.watchLevelReads.Recover(run.Slug, "dobbyengine: the run's "+keyName(RunWatchKey)+" reads again", "slug", run.Slug)
+	return level
+}
+
 // watchRun returns run's memory after this tick's reading, with the line it owes, if any.
 // A pause a trial or the receiving orch asked for owes none, and its line goes to the log alone.
 func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWatchState {
-	// Past Land the task's worktree, where its own setting lives, is torn down, so a read would answer a parent's.
-	if !run.PastLand || watch.Level == "" {
-		level, err := d.deps.RunWatch.Level(run.Slug)
-		if err != nil {
-			d.watchLevelReads.Fail(run.Slug, "dobbyengine: the run's "+keyName(RunWatchKey)+" does not read; it keeps its last level", "slug", run.Slug, "error", err)
-		} else {
-			d.watchLevelReads.Recover(run.Slug, "dobbyengine: the run's "+keyName(RunWatchKey)+" reads again", "slug", run.Slug)
-			watch.Level = level
-		}
-	}
+	watch.Level = d.watchLevel(run, watch.Level)
 	// A waiting run has not stopped, and a stop its live driver holds is the driver's to settle:
 	// its last reading stays, and it owes nothing.
 	if watch.Level == "" || run.Waiting || driverSettles(run) {
@@ -190,6 +198,8 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 	if !ok {
 		return watch
 	}
+	heldBefore := watch.ArbiterHeld
+	watch.ArbiterHeld = false
 	reading.WaitDied = run.WaitDied
 	reading.AskedPause = pausedAsAsked(run, reading)
 	last := watch.Last
@@ -217,6 +227,12 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWa
 	// A held stop keeps no reading, so the tick after the hold ends reads it again and tells it.
 	// A resume of the run leaves no stop to tell.
 	if d.arbiterHoldsStop(now, run.Slug, reading) {
+		unread.ArbiterHeld = true
+		return unread
+	}
+	// A run the arbiter has just let go can read as paused for a moment before it goes on.
+	if heldBefore && runfsm.State(reading.Run) == runfsm.Paused && !reading.WaitDied {
+		unread.ArbiterHeld = false
 		return unread
 	}
 	told := reading

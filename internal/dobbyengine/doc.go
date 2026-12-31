@@ -588,7 +588,6 @@
 //     a batten state other than running, or a child state other than running or done.
 //     A derived state of halted is no stop of its own only while the child part is current:
 //     read this tick, or unchanged since the last read of a child status that is there.
-//     That part then tells the stop.
 //     A finished child is no stop, so a normal landing tells no stop,
 //     while a failed Land or Worktree-Teardown row stops batten and tells its own.
 //     A stop is new when the derived, batten's or child's state, the child's being read, the episode or AskedPause changed.
@@ -599,6 +598,7 @@
 //     A derived state of halted counts as the child's halt, so a stop whose child does not read is held too.
 //     Only a stop the child's halt alone makes is asked about:
 //     one that batten's state, a paused, cancelling or cancelled run or a died wait also makes is told.
+//     But once after a held reading, a paused run with no died wait keeps no reading and owes no line until the next one.
 //   - A run listed Waiting, whose live driver waits out a network failure, keeps its last reading and owes no line.
 //   - So does a batten stop while batten's driver lock is held and no pause or cancel covers the run:
 //     the live driver re-steps or judges it, and lets go of the run only once it hands the stop back.

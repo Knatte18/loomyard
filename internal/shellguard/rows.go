@@ -298,7 +298,7 @@ var tmuxScriptCommandPattern = sync.OnceValue(func() string {
 // steerSessionBusDeny refuses a Bash command that reaches the user session bus.
 // It names the operator or the parent as the way forward.
 // It must contain no single/double quote or backslash (checked by a test).
-const steerSessionBusDeny = "systemd-run, busctl --user, gdbus and a dbus-send without --system are refused here: the user session bus they reach starts processes outside lym and every memory cap lym sets, and lym uses the bus itself where a run needs it. When the work needs the session bus, say so to the operator or your parent"
+const steerSessionBusDeny = "systemd-run, busctl --user, gdbus, and a dbus-send, qdbus or qdbus6 without --system are refused here: the user session bus they reach starts processes outside lym and every memory cap lym sets, and lym uses the bus itself where a run needs it. When the work needs the session bus, say so to the operator or your parent"
 
 // noticeSessionBusDeny announces the session bus deny in the same wording as its steer.
 const noticeSessionBusDeny = steerSessionBusDeny + "."
@@ -307,15 +307,15 @@ const noticeSessionBusDeny = steerSessionBusDeny + "."
 // It is matched against the raw PreToolUse payload JSON.
 // In command position and optionally path-prefixed, it matches systemd-run or gdbus as a whole word.
 // It also matches busctl followed by any argument words on the same command and then --user as a whole word.
-// It also matches dbus-send unless a --system word is reached from it through unquoted words alone,
+// It also matches dbus-send, qdbus or qdbus6 unless a --system word is reached from it through unquoted words alone,
 // so a quote, backslash, tab, redirect or substitution before --system leaves it matched.
-// dbus-send with a --session, --bus or --peer flag word among its arguments is matched beside --system too.
+// Any of the three with a --session, --bus or --peer flag word among its arguments is matched beside --system too.
 var sessionBusCommandPattern = lazyCommandRowPattern(func(scope shellScope) string {
 	arguments := `([[:space:]]+` + scope.argument() + `)*[[:space:]]+`
 	return `((systemd-run|gdbus)` + wordEndPattern +
 		`|busctl` + arguments + `--user` + wordEndPattern +
-		`|dbus-send` + arguments + `--(session|bus|peer)` + wordEndPattern +
-		`|dbus-send([[:space:]]+` + unquotedWordOtherThan("--system") + `)*[[:space:]]*` + unquotedWordRunEnd() + `)`
+		`|(dbus-send|qdbus6?)` + arguments + `--(session|bus|peer)` + wordEndPattern +
+		`|(dbus-send|qdbus6?)([[:space:]]+` + unquotedWordOtherThan("--system") + `)*[[:space:]]*` + unquotedWordRunEnd() + `)`
 })
 
 // unquotedWordBreakers is a grep -E bracket body.
@@ -806,15 +806,15 @@ func rowsAfterRawGo() []Row {
 			// The session bus starts units and scopes outside lym's process tree and its memory caps.
 			// A guardrail, not a barrier.
 			// A launch behind a script file, eval or a variable passes.
-			// So do systemctl --user, and busctl and dbus-send on the system bus.
-			// The dbus-send form stands for the call without --system, which a token sequence cannot spell.
+			// So do systemctl --user, and busctl, dbus-send, qdbus and qdbus6 on the system bus.
+			// The dbus-send, qdbus and qdbus6 forms stand for the call without --system, which a token sequence cannot spell.
 			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			Name:     "session-bus",
 			Patterns: []string{sessionBusCommandPattern()},
 			Steer:    steerSessionBusDeny,
 			Notice:   noticeSessionBusDeny,
 			Switch:   SwitchNone,
-			Forms:    [][]string{{"systemd-run"}, {"busctl", "--user"}, {"dbus-send"}, {"gdbus"}},
+			Forms:    [][]string{{"systemd-run"}, {"busctl", "--user"}, {"dbus-send"}, {"gdbus"}, {"qdbus"}, {"qdbus6"}},
 		},
 		{
 			// Installed for every run, the orch included, with no config key.

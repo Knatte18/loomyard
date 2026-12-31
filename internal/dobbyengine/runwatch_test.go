@@ -96,6 +96,25 @@ func TestRunWatch(t *testing.T) {
 			},
 		},
 		{
+			name: "AHeldStopThatReadsPausedNextIsToldOnlyOnceItStillDoes",
+			act: func(t *testing.T, w *watchFake) {
+				paused := func(run *RunView) { run.Run = runfsm.Paused }
+				w.tick()
+				w.arbiterHolds = true
+				w.writeChild("awaiting", "Code-Bouncer")
+				w.tick()
+				w.arbiterHolds = false
+				w.writeChild("paused", "Code-Bouncer")
+				w.tick(paused)
+				if len(w.lines) != 0 {
+					t.Errorf("lines at the first paused reading after the hold = %q; want none", w.lines)
+				}
+				w.tick(paused)
+				w.tick(paused)
+			},
+			want: []string{"[run watch] task: paused; batten running at Run-Shed; child paused at Code-Bouncer"},
+		},
+		{
 			name: "AHeldStopWhoseChildDoesNotReadIsNotTold",
 			act: func(_ *testing.T, w *watchFake) {
 				w.tick()

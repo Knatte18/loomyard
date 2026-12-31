@@ -163,7 +163,7 @@
 // Its notice tells the agent never to add such a line.
 //
 // SwitchNone rows close the routes out of lym's process tree that a session's own tmux servers leave open.
-// The session bus row refuses systemd-run, busctl --user, gdbus and a dbus-send without --system.
+// The session bus row refuses systemd-run, busctl --user, gdbus, and a dbus-send, qdbus or qdbus6 without --system.
 // The user session bus they reach starts processes outside every memory cap.
 // lym's own use of the bus never meets a row.
 // The hub tmux server row refuses a tmux -L or -S aimed at a server named as lym names every hub's,
