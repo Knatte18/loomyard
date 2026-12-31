@@ -387,6 +387,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
 	printLines(request.stderr, languageClosingLines(cfg, request, plan, reached, sc))
+	if code == 0 && plainRoot == "" {
+		printLines(request.stderr, untestedChangeLines(runCtx, cfg, location, request, sc, plan))
+	}
 	return exitAfterSignal(caught, code)
 }
 

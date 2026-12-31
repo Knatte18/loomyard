@@ -455,6 +455,20 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1"), []string{"./lib", "./user"}, scopesGuardInvocation)
 
+		// A pass over the targets of one language names the changed file of the other, and one that ran its tier does not.
+		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
+		const untested = "no test ran for cs/Lib/Circle.cs"
+		named := f.gate(t, f.pair, nil, "--guards", "./lib")
+		if out := named.stdout.String(); named.exit != 0 || !strings.Contains(out, untested) || !strings.Contains(out, `run "lym gate test --tier 1"`) {
+			t.Errorf("gate --guards ./lib = exit %d, stdout %q; want exit 0, %q and the call that runs tier1", named.exit, out, untested)
+		}
+		computed := f.gate(t, f.pair, nil, "--guards")
+		f.wantArgs(t, computed, []string{"./lib", "./user"}, scopesCircleTestsArgs, scopesGuardInvocation)
+		if strings.Contains(computed.stdout.String(), untested) {
+			t.Errorf("stdout = %q; want it not to hold %q, since tier1 ran", computed.stdout.String(), untested)
+		}
+		f.edit(t, "cs/Lib/Circle.cs", circle)
+
 		// The pass above is on this tree, so the next call needs a record of its own to run.
 		f.removeGreen(t)
 		writeMixed(map[string]string{"tier1": "lib/*.go"})

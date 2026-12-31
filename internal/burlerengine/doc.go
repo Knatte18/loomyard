@@ -215,8 +215,11 @@
 //     It commits each finding's fix on its own once green and never pushes.
 //     Green is a passing gate call.
 //     When Geometry.GuardsAccepted is set, the call carries `--guards`, which also runs the repository's guard tests,
-//     and names the changed Go packages as targets.
+//     and names the changed Go packages as targets, or none when the fix changed code of another language too.
 //     Otherwise the hub's gate refuses `--guards`, and the call names neither the flag nor a target.
+//     A pass is not green for a changed file the call names as untested.
+//     Such a file counts as tested when another passing call over the same tree tested it.
+//     With `--guards`, it is not green either for a changed Go package that holds no test of any tier the call ran.
 //     Each commit names its own paths, so an entry staged for another finding stays out of it.
 //     The message format is "<module-or-target>: fix <finding-id> — <one-line what/why>".
 //     Findings whose changes touch a file in common are fixed and committed together, the subject naming every id.

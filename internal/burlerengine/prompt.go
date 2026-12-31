@@ -416,19 +416,38 @@ func fixScopeRules(p *Profile, guardsAccepted bool) string {
 }
 
 // greenCallRule returns the sentences that say which gate call a source fixer must see pass before it commits.
-// With guardsAccepted the call carries `--guards` and names the changed Go packages as targets.
+// With guardsAccepted the call carries `--guards`.
+// It then names the changed Go packages as targets, unless the fix also changed code of another language.
 // Without it the hub's gate refuses `--guards`, so the call names neither the flag nor a target.
+// Either text says that a pass is not green for a changed file the call names as untested.
+// Such a file counts as tested when another passing call over the same tree tested it.
+// With guardsAccepted, a changed Go package that holds no test of any tier the call ran is not green either.
 // Either text ends in a space, so the next sentence follows it directly.
 func greenCallRule(guardsAccepted bool) string {
+	const untested = "A pass is not green for a file the fix changed that the call's output names as one no test ran for, " +
+		"or as one a tier runs no test for. " +
+		"A file that one passing call names counts as tested when another passing call over the same tree tested it. " +
+		"For a line that says no test ran for a file, take the way forward it names before you commit. " +
+		"For a line that says a tier runs no test for a file, " +
+		"run that tier alone with `lym gate test --tier <n> --all` before you commit, never a gate key's call. " +
+		"When the way forward leaves the file untested, the gate refuses that call, " +
+		"or the line says an agent asks its parent for it, " +
+		"say in the commit message and in the fixer-report that the file is untested. "
 	if !guardsAccepted {
 		return "Green means a `lym gate test` call with no target passes, so the call takes the scope its diff computes. " +
-			"The hub's gate refuses `--guards`, so the call never names it. "
+			"The hub's gate refuses `--guards`, so the call never names it. " + untested
 	}
 	return "Green means a `lym gate test --guards` call passes, " +
-		"naming as targets the Go packages the fix changed, or no target when it changed no Go package, " +
-		"so the call takes the scope its diff computes. " +
+		"naming as targets the Go packages the fix changed. " +
+		"Name no target when the fix changed no Go package, or changed a source or build file of another language too: " +
+		"targets keep the call from the other languages' tests, " +
+		"and without them it takes the scope its diff computes in every language the diff touches. " +
 		"`--guards` also runs the repository's guard tests outside the changed packages, " +
-		"which a call over those packages alone never runs. "
+		"which a call over those packages alone never runs. " + untested +
+		"A pass is not green either for a changed Go package that holds no test of any tier the call ran, " +
+		"whether or not a line of the output says so: " +
+		"run `lym gate test --tier <n> <package>` with the lowest tier that holds its tests, " +
+		"and when no tier you may run does, say so in the commit message and in the fixer-report. "
 }
 
 // namedTargetPaths returns paths as a parenthesised, backtick-wrapped list led by a space, or "" when there are none.

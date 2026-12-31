@@ -351,7 +351,8 @@ func blockRows() []promptRow {
 		conditionsRow("a gate that refuses --guards and a round that routes nothing", fixConditions{},
 			[]string{"Green means a `lym gate test` call with no target passes"}, []string{"`lym gate test --guards` call", handoff}),
 		conditionsRow("a gate that takes --guards", fixConditions{guardsAccepted: true},
-			[]string{"Green means a `lym gate test --guards` call passes, naming as targets the Go packages the fix changed"}, []string{"The hub's gate refuses `--guards`"}),
+			[]string{"Green means a `lym gate test --guards` call passes, naming as targets the Go packages the fix changed", "Name no target when the fix changed no Go package, or changed a source or build file of another language too"},
+			[]string{"The hub's gate refuses `--guards`"}),
 		conditionsRow("a round that routes findings to the parent", fixConditions{decisionsRouted: true},
 			[]string{handoff, "A `design`-class finding that no fix round can build goes to your parent instead of being deferred"}, nil),
 		{"a friction directive reaches the fix step alone", func(t *testing.T, stencilsDir string, p *Profile) filled {

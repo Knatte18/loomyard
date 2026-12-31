@@ -115,6 +115,9 @@ Each changed file counts for the tiers of a language by the first of these rules
 - A call with explicit targets runs only the listed tiers whose language the targets hold code of,
   and every listed tier when they hold code of no declared tier's language.
   In a hub that tests several languages, a tier whose language the worktree holds no code of is skipped.
+- A passing call names on stderr the changed source and build configuration files of the hub's languages
+  that no tier it ran tests,
+  with the call that tests them.
 
 ### Inert files a test may read
 

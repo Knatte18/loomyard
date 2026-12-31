@@ -19,6 +19,18 @@
 // The exception is a tier whose language the worktree holds no code of, which is skipped under any targets.
 // These rules apply where the declared tiers test more than one language.
 //
+// # Changed files no tier tests
+//
+// A passing call names on stderr each changed source or build configuration file that counts for no tier it ran.
+// Only files of a language the hub lists or a declared tier tests are judged, each by the folders its tiers run in.
+// The line names the lowest tier that tests the files, or says that the hub declares none, and changes no exit code.
+// The change is the diff from `--base`, or else from the merge base with the parent branch.
+// In a worktree with no parent branch, a call without `--base` takes the diff from HEAD.
+// A `--card` call, a key of scope `marked` and a call with words after `--` name none.
+// Neither does a call that ran a tier whose language row names no source file, since such a tier may test any file.
+// Under explicit targets, the `input_paths` of a tier whose command takes them do not make a file count for it.
+// Bound: a tier counts as run whatever its targets, so a file of its language outside them is not named.
+//
 // # Another tier's folder
 //
 // A computed or `--base` scope skips a changed file in the `dir` of a tier beside the one it narrows.
