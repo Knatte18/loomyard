@@ -252,16 +252,26 @@ func (e *Engine) refuseLiveForeignSessionLocked(recorded PaneGeneration) error {
 		return fmt.Errorf(
 			"this worktree's reed state was recorded against tmux session %q, which IS listed on socket %q but did not answer reed's identity probe (%w) — "+
 				"reed will not guess whether it is the session this state was recorded against, because continuing on a wrong guess would launch a second copy of every strand. "+
-				"Re-run this command, or tear that session down with \"%s -L %s kill-session -t '=%s'\" if it is not one you need",
-			recorded.SessionName, e.Socket(), probeErr, e.TmuxPath(), e.Socket(), recorded.SessionName)
+				"Re-run this command; if it is refused again, %s",
+			recorded.SessionName, e.Socket(), probeErr, e.foreignSessionWayOut(recorded))
 	}
 
 	return fmt.Errorf(
 		"this worktree's reed state was recorded against tmux session %q, which is STILL RUNNING on socket %q and is not this worktree's session (%q) — "+
 			"either the worktree directory was renamed while its session was up, or a .lym directory was copied here from another worktree. "+
 			"Continuing would launch a second copy of every strand and leave %q running unreachably. "+
-			"Tear the old session down with \"%s -L %s kill-session -t '=%s'\" (or attach to it first to rescue its work), then re-run this command",
-		recorded.SessionName, e.Socket(), e.SessionName(), recorded.SessionName, e.TmuxPath(), e.Socket(), recorded.SessionName)
+			"To go on, %s",
+		recorded.SessionName, e.Socket(), e.SessionName(), recorded.SessionName, e.foreignSessionWayOut(recorded))
+}
+
+// foreignSessionWayOut returns the steps out of a refusal over the recorded session, worded to follow a comma.
+func (e *Engine) foreignSessionWayOut(recorded PaneGeneration) string {
+	return fmt.Sprintf(
+		"run \"lym reed down\", which ends this worktree's own session, drops its reed state with the strands recorded there "+
+			"and leaves %q running, then re-run this command. "+
+			"%q may be another worktree's own session; ending it, only when no worktree needs it and after attaching to it to rescue its work, "+
+			"is the operator's step: \"%s -L %s kill-session -t '=%s'\"",
+		recorded.SessionName, recorded.SessionName, e.TmuxPath(), e.Socket(), recorded.SessionName)
 }
 
 // stateLoadNotices remembers the last pane-binding clear a state load logged at Warn.

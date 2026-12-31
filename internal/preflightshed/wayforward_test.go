@@ -21,7 +21,9 @@ func TestWayForward(t *testing.T) {
 	}{
 		{"WorktreeClean", preflight.Failure{Check: preflight.CheckWorktreeClean, Reason: "dirty"}, "lym fabric commit"},
 		{"WorktreeCleanOnlyLinks", preflight.Failure{Check: preflight.CheckWorktreeClean, Reason: "lym's own links that git does not ignore: _lym"}, ""},
-		{"FabricSync", preflight.Failure{Check: preflight.CheckFabricSync, Reason: "off branch"}, "lym fabric checkout"},
+		{"FabricSync", preflight.Failure{Check: preflight.CheckFabricSync, Reason: "off branch"}, "`lym fabric checkout`"},
+		{"FabricSyncDetached", preflight.Failure{Check: preflight.CheckFabricSync, Reason: "detached", Detached: true, Branch: "feat"}, "`lym fabric checkout feat`"},
+		{"FabricSyncDetachedFromAnUnknownBranch", preflight.Failure{Check: preflight.CheckFabricSync, Reason: "detached", Detached: true}, "`lym fabric checkout <branch>`"},
 		{"FabricReady", preflight.Failure{Check: preflight.CheckFabricReady, Reason: "no _lym worktree"}, "lym fabric reconcile"},
 		{"Junction", preflight.Failure{Check: preflight.CheckJunction, Reason: "broken link"}, "lym fabric reconcile"},
 		{"JunctionConfigLoad", preflight.Failure{Check: preflight.CheckJunction, Reason: "junction check unavailable: cannot load fabric.yaml: bad"}, ""},
@@ -29,7 +31,7 @@ func TestWayForward(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var r preflight.Report
-			r.AddFailure(tt.failure.Check, tt.failure.Reason)
+			r.Add(tt.failure)
 			got := wayForward(r)
 			if tt.want == "" {
 				if got != "" {

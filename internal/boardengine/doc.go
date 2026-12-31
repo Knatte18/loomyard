@@ -223,7 +223,7 @@
 //
 // board.json carries the top-level records `machines` and `holds`, which a load keeps and a save writes back.
 // An unknown key inside an entry or a hold survives the rewrite.
-// Each record is written only by its own setter, which pushes synchronously.
+// Only boardengine's setters write them, each with a synchronous push.
 // Registry.ReadsAsHere is the one comparison of a recorded machine name with this machine.
 // RegisterMachine pulls the board level with its upstream and runs Registry.Check before it writes and pushes one commit.
 // A registration that already stands commits nothing and waits for no push, so it waits for no other write's push.
@@ -231,8 +231,9 @@
 // Check refuses with a *RegistrationError naming the clashing machine and the way forward.
 // EnsureIdentity is the one write of the machine id into the machine file, beside `lym machine name`.
 //
-// Only boardengine's hold setters write the holds.
-// Each pulls the board level with its upstream, judges the holds that stand, and pushes its one commit before it returns.
+// Only boardengine's hold setters and a registration that forgets a name write the holds.
+// The registration rewrites the forgotten name in this machine's own holds to its current one.
+// Each setter pulls the board level with its upstream, judges the holds, and pushes one commit before it returns.
 // A hold of another machine stands, and the setter refuses with nothing written, bar an adopt that takes the hold over.
 // A refusal is a *HoldRefusal naming the other machine, and the way forward.
 // A rejected push's replay refuses a commit whole over a hold another machine wrote.

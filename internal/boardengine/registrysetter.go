@@ -1,4 +1,5 @@
 // registrysetter.go sets a machine's entry in the `machines` map of board.json.
+// A forget also renames this machine in its own adopt holds.
 
 package boardengine
 
@@ -119,16 +120,49 @@ func (r Registry) apply(reg Registration) (Registry, bool) {
 	return next, changed
 }
 
+// holdsAfterForget returns holds with each name reg forgets replaced by the machine's current name in its own holds.
+// It also reports whether anything changed.
+// r is the registry from before the registration, which tells whether a forgotten name is this machine's.
+// A hold of another machine stays as it is.
+func (r Registry) holdsAfterForget(holds []Hold, reg Registration) ([]Hold, bool) {
+	before := reg.Identity
+	before.Former = slices.Concat(before.Former, reg.Forget)
+	changed := false
+	rename := func(name *string) {
+		if slices.Contains(reg.Forget, *name) && r.ReadsAsHere(*name, before) {
+			*name = reg.Identity.Name
+			changed = true
+		}
+	}
+	next := slices.Clone(holds)
+	for i := range next {
+		hold := &next[i]
+		if !r.ReadsAsHere(hold.Machine, before) {
+			continue
+		}
+		rename(&hold.Machine)
+		rename(&hold.FixMachine)
+		hold.Subjects = slices.Clone(hold.Subjects)
+		for j := range hold.Subjects {
+			rename(&hold.Subjects[j].PriorOwner)
+		}
+	}
+	return next, changed
+}
+
 // errRegistered ends a registration the registry already holds, before anything is committed or pushed.
 var errRegistered = errors.New("board: the registry already holds the registration")
 
 // RegisterMachine registers reg in the board at boardDir, and reports whether it wrote.
+// In the same commit, an adopt hold of this machine takes its current name for each name reg forgets.
 // A registration the registry already holds writes nothing and waits for no push.
 // It starts the board's background pusher when the board is ahead of origin and no skip setting leaves pushes out.
 // Otherwise it commits the change and pushes it before it returns.
 // A push a held board lock kept deferring returns an error that wraps ErrPushDeferred,
 // and the registration then stands committed locally.
 // A refusal is a *RegistrationError and writes nothing.
+// A registration that forgets a name is read back after its push,
+// and one that another machine's write kept off the board is such a refusal.
 // An unreachable origin returns an error that wraps ErrOwnerOriginUnreachable with its detail.
 // Skip settings in the environment leave out steps:
 // `BOARD_SKIP_GIT` writes the board file with no pull, commit or push,
@@ -142,11 +176,12 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 		if err := store.machines.Check(reg); err != nil {
 			return nil, err
 		}
+		holds, renamed := store.machines.holdsAfterForget(store.holds, reg)
 		next, changed := store.machines.apply(reg)
-		if !changed {
+		if !changed && !renamed {
 			return nil, errRegistered
 		}
-		store.machines = next
+		store.machines, store.holds = next, holds
 		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: register machine %s", reg.Identity.Name)
@@ -156,7 +191,28 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 		startPusherIfUnpushed(boardDir)
 		return false, nil
 	}
+	if err == nil && len(reg.Forget) > 0 {
+		err = confirmRegistration(boardDir, reg)
+	}
 	return err == nil, err
+}
+
+// confirmRegistration returns a *RegistrationError when reg does not stand in the board at boardDir:
+// its machine's entry or a hold of that machine would still change under it.
+func confirmRegistration(boardDir string, reg Registration) error {
+	owners, err := ReadOwners(boardDir)
+	if err != nil {
+		return err
+	}
+	_, changed := owners.Registry.apply(reg)
+	_, renamed := owners.Registry.holdsAfterForget(owners.Holds, reg)
+	if changed || renamed {
+		return &RegistrationError{
+			Reason:     "the registration does not stand on the board after its push, since another machine's write landed first",
+			WayForward: "run the command again",
+		}
+	}
+	return nil
 }
 
 // startPusherIfUnpushed starts the background pusher of the board at boardDir when the board is ahead of origin.

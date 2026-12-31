@@ -139,7 +139,7 @@ func PrimaryWeftBranch(facts PrimaryWeftFacts) (string, *Refusal) {
 	switch {
 	case facts.BoardError != "":
 		return refuse("cannot determine the repo's primary weft branch from the %s worktree at %s (%s)", fabriclayout.BoltDirName, facts.BoardDir, facts.BoardError)
-	case facts.BoardBranch == "" || facts.BoardBranch == "HEAD":
+	case facts.BoardBranch == "" || facts.BoardBranch == fabriclayout.DetachedBranch:
 		return refuse("the %s worktree at %s is not on a named branch", fabriclayout.BoltDirName, facts.BoardDir)
 	}
 	return fabriclayout.RecordsBranchName(facts.BoardBranch), nil

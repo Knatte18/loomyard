@@ -280,7 +280,7 @@ func adoptionReadsTheStampsOfRealSessions(t *testing.T) {
 				if err == nil {
 					t.Fatal("adoptPaneGenerationLocked() = nil; want an error naming the still-live recorded session")
 				}
-				for _, want := range []string{"STILL RUNNING", "kill-session"} {
+				for _, want := range []string{"STILL RUNNING", "lym reed down", "the operator's step", "kill-session"} {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("adoptPaneGenerationLocked() error = %v; want it to contain %q", err, want)
 					}

@@ -132,6 +132,7 @@
 // A file with no id gets one.
 // A name the file already forgot passes, so the re-run of a registration that failed finishes it.
 // The name then leaves this machine's registry entry on each swept hub.
+// In the same write, an adopt hold of this machine under the dropped name takes the present name.
 // A hub whose registration fails is reported with the re-run, the other hubs go on, and the verb exits non-zero.
 // Before it returns, the verb lists every record it can see that still names the dropped name.
 // They are the owners on each hub's local board, the prime as `root` and a beam by slug,
@@ -140,9 +141,9 @@
 //
 // # Bounds
 //
-// The forget changes only this machine's file and its own registry entry.
-// A record under the dropped name reads as the other machine on every machine from that machine's registration on,
-// and the listed references are the operator's to take back.
+// The forget changes only this machine's file, its own registry entry and its own adopt hold.
+// Any other record under the dropped name reads as the other machine's once that machine has registered.
+// The listed references are the operator's to take back.
 //
 // The verb writes the machine file and, on each swept hub, owners recorded under this machine's former names.
 // It never takes an owner recorded under any other name.

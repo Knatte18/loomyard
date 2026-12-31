@@ -30,6 +30,10 @@ const (
 type Failure struct {
 	Check  CheckID
 	Reason string
+	// Detached reports that a CheckFabricSync failure comes from a code worktree on a detached HEAD.
+	Detached bool
+	// Branch is the branch a detached code worktree belongs on, empty when it is not known.
+	Branch string
 }
 
 // Report is a determined verdict:
@@ -40,8 +44,13 @@ type Report struct {
 	Failures []Failure
 }
 
-// AddFailure appends a Failure to r.Failures and keeps r.OK consistent with the Failures list.
+// AddFailure appends a Failure of check and reason to r.Failures and keeps r.OK consistent with the Failures list.
 func (r *Report) AddFailure(check CheckID, reason string) {
-	r.Failures = append(r.Failures, Failure{Check: check, Reason: reason})
+	r.Add(Failure{Check: check, Reason: reason})
+}
+
+// Add appends failure to r.Failures and keeps r.OK consistent with the Failures list.
+func (r *Report) Add(failure Failure) {
+	r.Failures = append(r.Failures, failure)
 	r.OK = false
 }

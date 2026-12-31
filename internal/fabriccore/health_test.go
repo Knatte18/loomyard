@@ -20,28 +20,31 @@ func TestJudgePairHealth(t *testing.T) {
 	elsewhere := healthy
 	elsewhere.ResolvedLink = "/elsewhere"
 	tests := []struct {
-		name      string
-		weft      string
-		configErr error
-		junction  fabriccore.JunctionFacts
-		readErr   error
-		want      fabriclayout.HealthCause
+		name       string
+		warp, weft string
+		configErr  error
+		junction   fabriccore.JunctionFacts
+		readErr    error
+		want       fabriclayout.HealthCause
+		wantBranch string
 	}{
-		{"InSync", "feat-weft", nil, healthy, nil, ""},
-		{"WeftOnAnotherBranch", "other", nil, healthy, nil, fabriclayout.CauseBranchMismatch},
-		{"ConfigLoadFailure", "feat-weft", errors.New("bad yaml"), healthy, nil, fabriclayout.CauseConfigLoadFailed},
-		{"AbsentLink", "feat-weft", nil, fabriccore.JunctionFacts{}, nil, fabriclayout.CauseJunctionMissing},
-		{"RealDirectory", "feat-weft", nil, fabriccore.JunctionFacts{LinkPresent: true}, nil, fabriclayout.CauseNotAJunction},
-		{"LinkToAnotherDirectory", "feat-weft", nil, elsewhere, nil, fabriclayout.CauseJunctionPointsElsewhere},
-		{"UnreadJunctionIsAnError", "feat-weft", nil, healthy, readErr, ""},
+		{"InSync", "feat", "feat-weft", nil, healthy, nil, "", ""},
+		{"WeftOnAnotherBranch", "feat", "other", nil, healthy, nil, fabriclayout.CauseBranchMismatch, ""},
+		{"WarpDetached", "HEAD", "feat-weft", nil, healthy, nil, fabriclayout.CauseCodeDetached, "feat"},
+		{"BothDetached", "HEAD", "HEAD", nil, healthy, nil, fabriclayout.CauseCodeDetached, ""},
+		{"ConfigLoadFailure", "feat", "feat-weft", errors.New("bad yaml"), healthy, nil, fabriclayout.CauseConfigLoadFailed, ""},
+		{"AbsentLink", "feat", "feat-weft", nil, fabriccore.JunctionFacts{}, nil, fabriclayout.CauseJunctionMissing, ""},
+		{"RealDirectory", "feat", "feat-weft", nil, fabriccore.JunctionFacts{LinkPresent: true}, nil, fabriclayout.CauseNotAJunction, ""},
+		{"LinkToAnotherDirectory", "feat", "feat-weft", nil, elsewhere, nil, fabriclayout.CauseJunctionPointsElsewhere, ""},
+		{"UnreadJunctionIsAnError", "feat", "feat-weft", nil, healthy, readErr, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			readJunction := func(string) (fabriccore.JunctionFacts, error) { return tt.junction, tt.readErr }
-			got, err := fabriccore.JudgePairHealth("feat", tt.weft, tt.configErr, []string{"_lym"}, readJunction)
-			if !errors.Is(err, tt.readErr) || got.Cause != tt.want {
-				t.Errorf("JudgePairHealth() = %+v, %v; want cause %q, error %v", got, err, tt.want, tt.readErr)
+			got, err := fabriccore.JudgePairHealth(tt.warp, tt.weft, tt.configErr, []string{"_lym"}, readJunction)
+			if !errors.Is(err, tt.readErr) || got.Cause != tt.want || got.CodeBranch != tt.wantBranch {
+				t.Errorf("JudgePairHealth() = %+v, %v; want cause %q, code branch %q, error %v", got, err, tt.want, tt.wantBranch, tt.readErr)
 			}
 		})
 	}

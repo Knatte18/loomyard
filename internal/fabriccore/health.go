@@ -10,7 +10,8 @@ import (
 )
 
 // JudgePairHealth says whether a warp worktree and its weft sibling are in sync.
-// The verdict is the first failure in this order: a weft branch other than the branch paired with the warp branch,
+// A warp worktree on a detached HEAD, given as fabriclayout.DetachedBranch, is judged before anything else.
+// The verdict is then the first failure in this order: a weft branch other than the branch paired with the warp branch,
 // a failure to load the wired names, then an unhealthy junction, in the order of names.
 // A zero verdict means the pair is in sync.
 // readJunction reads one named junction and is called only for the junctions the verdict reaches,
@@ -21,6 +22,9 @@ func JudgePairHealth(
 	names []string,
 	readJunction func(name string) (JunctionFacts, error),
 ) (fabriclayout.HealthReason, error) {
+	if warpBranch == fabriclayout.DetachedBranch {
+		return detachedCodeReason(weftBranch), nil
+	}
 	expectedWeftBranch := fabriclayout.RecordsBranchName(warpBranch)
 	if weftBranch != expectedWeftBranch {
 		return fabriclayout.HealthReason{
@@ -29,6 +33,20 @@ func JudgePairHealth(
 		}, nil
 	}
 	return JudgeJunctionsHealth(configLoadErr, names, readJunction)
+}
+
+// detachedCodeReason returns the verdict on a pair whose warp worktree is on a detached HEAD.
+// It names the pair's own warp branch when weftBranch is paired with one.
+func detachedCodeReason(weftBranch string) fabriclayout.HealthReason {
+	reason := fabriclayout.HealthReason{
+		Cause:  fabriclayout.CauseCodeDetached,
+		Detail: "fabric out of sync: the code worktree is on a detached HEAD",
+	}
+	if branch, paired := fabriclayout.CodeBranchName(weftBranch); paired {
+		reason.CodeBranch = branch
+		reason.Detail += ", not on its branch " + branch
+	}
+	return reason
 }
 
 // JudgeJunctionsHealth says whether every wired junction exists and points at its weft target.

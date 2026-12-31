@@ -93,14 +93,14 @@ func CheckResolved(l *lymcwd.Location) (Report, error) {
 			return Report{}, err
 		}
 		if !ok {
-			var check CheckID
+			failure := Failure{Check: CheckJunction, Reason: reason.Detail}
 			switch reason.Cause {
 			case fabriclayout.CauseBranchMismatch:
-				check = CheckFabricSync
-			default:
-				check = CheckJunction
+				failure.Check = CheckFabricSync
+			case fabriclayout.CauseCodeDetached:
+				failure.Check, failure.Detached, failure.Branch = CheckFabricSync, true, reason.CodeBranch
 			}
-			report.AddFailure(check, reason.Detail)
+			report.Add(failure)
 		}
 	}
 

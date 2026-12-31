@@ -304,7 +304,7 @@ func hubWorkspaceFolders(l *lymcwd.Location, primeName string, names map[string]
 		if err != nil {
 			return none, err
 		}
-		if branch != "HEAD" {
+		if branch != fabriclayout.DetachedBranch {
 			primeLabel = branch
 		}
 		folder, err := hubWorkspaceFolder(l.HubPath, primeLabel, primeAnchor)

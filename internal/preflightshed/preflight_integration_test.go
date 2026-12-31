@@ -122,6 +122,31 @@ func TestPreflight_Scenario(t *testing.T) {
 				t.Errorf("stamp after a Done row: %v; want it written", err)
 			}
 		}},
+		{"detached code worktree maps to Stuck and the named checkout clears it", func(t *testing.T) {
+			worktree := h.PairCodeWorktree("pair-a")
+			branch := gitkit.CurrentBranch(t, worktree)
+			gitkit.MustRun(t, worktree, "git", "checkout", "-q", "--detach")
+
+			ptr := shedfake.RequireOutcome(t, task, shedengine.Stuck)
+			for _, want := range []string{"detached HEAD", "`lym fabric checkout " + branch + "`"} {
+				if !strings.Contains(ptr.Reason, want) {
+					t.Errorf("Call() Reason = %q; want it to contain %q", ptr.Reason, want)
+				}
+			}
+
+			_, location, err := preflight.Check(worktree)
+			if err != nil {
+				t.Fatalf("preflight.Check error = %v; want nil", err)
+			}
+			cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(location))
+			if err != nil {
+				t.Fatalf("load the fabric config: %v", err)
+			}
+			if _, err := fabricengine.NewTopology(cfg).Checkout(location, branch); err != nil {
+				t.Fatalf("Checkout(%s) = %v; want nil from a detached HEAD", branch, err)
+			}
+			shedfake.RequireOutcome(t, task, shedengine.Done)
+		}},
 		// This step relies on being last: it dirties the prime worktree the earlier steps need clean.
 		{"broken precondition maps to Stuck and the way forward clears it", func(t *testing.T) {
 			untracked := filepath.Join(h.PrimeWorktree(), "untracked.txt")

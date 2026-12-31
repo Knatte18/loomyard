@@ -329,7 +329,8 @@ result lists the recoveries each state needs.
 name --forget-former <name> moves a former name in the machine file to its
 forgotten names, the id stays, and this
 machine's entry in the registry of every swept hub drops it, so a registration
-that another machine's current name refused goes through. It lists every record
+that another machine's current name refused goes through. An adopt hold of this
+machine under the dropped name takes the present name. It lists every record
 it can see that still names the dropped name, each with the lym adopt subject
 that takes it back once the registration has landed: the owners on each hub's
 local board, and the takeover entries and unfinished cancel intents in the batten

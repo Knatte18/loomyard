@@ -142,6 +142,8 @@ type HealthCause string
 const (
 	// CauseBranchMismatch reports that the weft worktree is not on the paired weft branch.
 	CauseBranchMismatch HealthCause = "branch-mismatch"
+	// CauseCodeDetached reports that the warp worktree is on a detached HEAD.
+	CauseCodeDetached HealthCause = "code-detached"
 	// CauseConfigLoadFailed reports that the wired name-set could not be loaded from fabric.yaml.
 	CauseConfigLoadFailed HealthCause = "config-load-failed"
 	// CauseJunctionMissing reports that a warp junction entry does not exist on disk.
@@ -159,6 +161,9 @@ const (
 type HealthReason struct {
 	Cause  HealthCause
 	Detail string
+	// CodeBranch is the pair's own warp branch under CauseCodeDetached.
+	// It is empty when the weft worktree is on no paired weft branch, and for every other cause.
+	CodeBranch string
 }
 
 // LineChange is the tree difference between two commits of a pair's code repository.

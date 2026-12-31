@@ -334,7 +334,8 @@ func markVanishedMidWalk(repoDir, warpPath string) bool {
 	return !isAnyWorktreeOf(repoDir, warpPath)
 }
 
-// readBranch returns the current branch name for the worktree at dir, reporting "HEAD" for a detached HEAD.
+// readBranch returns the current branch name for the worktree at dir.
+// A detached HEAD reports fabriclayout.DetachedBranch.
 // An unborn branch reports its name, since it is the ordinary state right after a clone of an empty remote.
 // An error there would make a fresh hub look out of sync.
 func readBranch(dir string) (string, error) {
@@ -342,14 +343,14 @@ func readBranch(dir string) (string, error) {
 }
 
 // readBranchFrom returns the current branch name for the worktree at dir as reader reads it,
-// reporting "HEAD" for a detached HEAD.
+// reporting fabriclayout.DetachedBranch for a detached HEAD.
 func readBranchFrom(reader *snapshotReader, dir string) (string, error) {
 	branch, detached, err := reader.headRef(dir)
 	if err != nil {
 		return "", fmt.Errorf("read current branch: %w", err)
 	}
 	if detached {
-		return "HEAD", nil
+		return fabriclayout.DetachedBranch, nil
 	}
 	return branch, nil
 }

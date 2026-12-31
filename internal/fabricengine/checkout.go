@@ -196,8 +196,9 @@ func (s *checkoutRead) readBranches(reader *snapshotReader) {
 	}
 	s.facts.CodeBranch = branch
 
-	// Best-effort: a detached weft HEAD, which readBranch reports as "HEAD", has no branch to switch back to.
-	if weftBranch, err := readBranchFrom(reader, RecordsWorktree(s.l)); err == nil && weftBranch != "HEAD" {
+	// Best-effort: a detached weft HEAD has no branch to switch back to.
+	// readBranch reports it as fabriclayout.DetachedBranch.
+	if weftBranch, err := readBranchFrom(reader, RecordsWorktree(s.l)); err == nil && weftBranch != fabriclayout.DetachedBranch {
 		s.facts.RecordsBranch = weftBranch
 	}
 }

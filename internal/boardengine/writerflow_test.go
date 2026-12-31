@@ -395,6 +395,28 @@ func TestConcurrentWriterFlow(t *testing.T) {
 				t.Errorf("origin head subject = %q; want %q", subject, want)
 			}
 		}},
+		{"AForgottenNameLeavesThisMachinesHoldItsOwn", func(t *testing.T) {
+			board, _, _, originOwners := setUp(t)
+			mustAdopt(t, board, adopt(here, "beamer"))
+			renamed := machinename.Identity{ID: here.ID, Name: "osl46", Former: []string{here.Name}}
+			if _, err := boardengine.RegisterMachine(board, boardengine.Registration{Identity: renamed}); err != nil {
+				t.Fatalf("RegisterMachine() of the new name = %v; want nil", err)
+			}
+			forgetting := machinename.Identity{ID: here.ID, Name: "osl46", Forgotten: []string{here.Name}}
+
+			if _, err := boardengine.RegisterMachine(board, boardengine.Registration{Identity: forgetting, Forget: []string{here.Name}}); err != nil {
+				t.Fatalf("RegisterMachine() of the forget = %v; want nil", err)
+			}
+
+			origin := originOwners()
+			wantOriginHolder(t, origin, "osl46")
+			if want := []boardengine.HoldSubject{{Subject: "beamer", PriorOwner: "osl46"}}; len(origin.Holds) == 1 && !slices.Equal(origin.Holds[0].Subjects, want) {
+				t.Errorf("origin hold subjects = %+v; want %+v", origin.Holds[0].Subjects, want)
+			}
+			if cleared, err := boardengine.ClearHold(board, forgetting); err != nil || !cleared {
+				t.Errorf("ClearHold() after the forget = %t, %v; want true, nil", cleared, err)
+			}
+		}},
 		{"ARepeatRegistrationWaitsForNoPushAndAClashingNameIsRefused", func(t *testing.T) {
 			board, other, originHead, originOwners := setUp(t)
 			reg := boardengine.Registration{Identity: machinename.Identity{ID: "id-a", Name: "osl46", Former: []string{"neve"}}}

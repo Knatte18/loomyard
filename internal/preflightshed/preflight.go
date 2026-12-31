@@ -48,6 +48,10 @@ func wayForward(report preflight.Report) string {
 			}
 			add("commit or stash the code changes with git, and commit the _lym changes with `lym fabric commit`, then re-step")
 		case preflight.CheckFabricSync:
+			if f.Detached {
+				add(detachedWayForward(f.Branch))
+				continue
+			}
 			add("`lym fabric checkout` re-checks out the current branch and re-syncs the _lym side, then re-step")
 		case preflight.CheckFabricReady, preflight.CheckJunction:
 			// An unreadable fabric.yaml is a config decode error reconcile cannot repair.
@@ -61,6 +65,18 @@ func wayForward(report preflight.Report) string {
 		return ""
 	}
 	return "; way forward: " + strings.Join(steps, "; ") + "; a session lym refuses the verb from reports status: FAILED and the orch runs it"
+}
+
+// detachedWayForward returns the fix for a code worktree on a detached HEAD that belongs on branch.
+// An empty branch leaves the reader to fill the branch in.
+func detachedWayForward(branch string) string {
+	command := "`lym fabric checkout " + branch + "`"
+	if branch == "" {
+		command = "`lym fabric checkout <branch>`, with the worktree's own branch,"
+	}
+	return "finish or abort a rebase left open in the code worktree with git, " +
+		"put any commit made on the detached HEAD on a branch of its own with `git branch <name>`, since the checkout leaves it behind, then " +
+		command + " checks the branch out again and re-syncs the _lym side, then re-step"
 }
 
 // Checks holds the Preflight row's optional checks.
