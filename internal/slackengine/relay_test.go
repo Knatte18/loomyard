@@ -73,8 +73,9 @@ func writeRelayStateJSON(t *testing.T, geom slackengine.Geometry, content string
 	}
 }
 
-// holdRelayLock takes the relay lock of geom and releases it at cleanup, standing for another relay.
-func holdRelayLock(t *testing.T, geom slackengine.Geometry) *lock.FileLock {
+// holdRelayLock takes the relay lock of geom, standing for another relay, and returns the function that releases it.
+// The lock is released at cleanup at the latest, and the returned function may be called from any goroutine.
+func holdRelayLock(t *testing.T, geom slackengine.Geometry) func() {
 	t.Helper()
 	if err := os.MkdirAll(geom.Dir, 0o700); err != nil {
 		t.Fatalf("MkdirAll = %v", err)
@@ -83,9 +84,9 @@ func holdRelayLock(t *testing.T, geom slackengine.Geometry) *lock.FileLock {
 	if err != nil || !acquired {
 		t.Fatalf("TryAcquireWriteLock = %v, %v; want the lock", acquired, err)
 	}
-	var once sync.Once
-	t.Cleanup(func() { once.Do(func() { _ = held.Release() }) })
-	return held
+	release := sync.OnceFunc(func() { _ = held.Release() })
+	t.Cleanup(release)
+	return release
 }
 
 // bridgePollClock is a relay's clock: the bridge poll's waits go to a manual clock no row advances,
@@ -554,8 +555,8 @@ func TestRunRelay(t *testing.T) {
 			r.startAt("100.000000")
 			r.deps.ReexecLockWait = 10 * time.Second
 			writeRelayStateJSON(t, r.geom, fmt.Sprintf(`{"pid":%d}`, fakePID))
-			held := holdRelayLock(t, r.geom)
-			time.AfterFunc(2*lock.ProbeGrace, func() { _ = held.Release() })
+			release := holdRelayLock(t, r.geom)
+			time.AfterFunc(2*lock.ProbeGrace, release)
 			r.settle()
 			if r.relayState().FirstReadAt.IsZero() {
 				t.Errorf("the re-exec gave up on the lock before its old image released it")
@@ -581,8 +582,8 @@ func TestRunRelay(t *testing.T) {
 			t.Parallel()
 			r := newRelayRun(t)
 			r.startAt("100.000000")
-			held := holdRelayLock(t, r.geom)
-			time.AfterFunc(lock.ProbeGrace/5, func() { _ = held.Release() })
+			release := holdRelayLock(t, r.geom)
+			time.AfterFunc(lock.ProbeGrace/5, release)
 			r.setPID(8)
 			r.settle()
 			if r.relayState().FirstReadAt.IsZero() {
@@ -675,8 +676,11 @@ func TestRunRelay(t *testing.T) {
 			r.startAt("100.000000")
 			dialedFirst := r.dialer.hand(newFakeSocket(t))
 			dialedAgain := r.dialer.hand(newFakeSocket(t))
-			var socketLockFreed bool
-			var dialsWhileTheTestHoldsTheLock int
+			type binaryCheck struct {
+				socketLockFreed               bool
+				dialsWhileTheTestHoldsTheLock int
+			}
+			checked := make(chan binaryCheck, 1)
 			checks := 0
 			r.deps.CheckBinary = func(beforeExec func(), failed func(error)) {
 				checks++
@@ -691,17 +695,17 @@ func TestRunRelay(t *testing.T) {
 				}
 				beforeExec()
 				socketLock, acquired, err := lock.TryAcquireWriteLock(r.geom.SocketLockPath)
-				socketLockFreed = err == nil && acquired
+				socketLockFreed := err == nil && acquired
 				failed(errors.New("exec: permission denied"))
-				dialsWhileTheTestHoldsTheLock = r.dialer.count()
+				checked <- binaryCheck{socketLockFreed, r.dialer.count()}
 				if socketLockFreed {
 					_ = socketLock.Release()
 				}
 			}
 			r.start()
 			awaitClosed(t, dialedAgain)
-			if !socketLockFreed || dialsWhileTheTestHoldsTheLock != 1 {
-				t.Errorf("socket lock free after beforeExec %v, dials while it was held %d; want the lock free and the one first dial", socketLockFreed, dialsWhileTheTestHoldsTheLock)
+			if got := <-checked; !got.socketLockFreed || got.dialsWhileTheTestHoldsTheLock != 1 {
+				t.Errorf("socket lock free after beforeExec %v, dials while it was held %d; want the lock free and the one first dial", got.socketLockFreed, got.dialsWhileTheTestHoldsTheLock)
 			}
 		})
 	})
