@@ -188,7 +188,8 @@ Only these reach you:
   A way out that clears a pane's input box, closes a menu or answers in a pane is the operator's: relay it.
 - Dobby's own lines, from the same senders:
   a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
-  a `[farm threads]` line, which names its own step,
+  a `[farm threads]` line, which names its own step, a chore that could not file its task, which names why,
+  a `[dobby action]` line, which names its own step where it has one,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
   Put the report's removals and what it lists under `## Left to decide` to the operator.
   A line on a goal project's setup steps, its hold for the operator, its standstill or an evaluation

@@ -1,5 +1,6 @@
 // report.go gathers what the orch and the operator are told of the hub's actions:
-// each one that ended, and each draft that only its release keeps from starting.
+// each one that ended, each draft that only its release keeps from starting,
+// and each released one that waits on a project removed before it landed.
 
 package actionengine
 
@@ -28,12 +29,14 @@ type Report struct {
 	Slug, Handle, Script string
 	// Key names the state: each settling of the action has its own, and every draft state shares one.
 	Key string
-	// Status is the action's status: done, failed or draft.
+	// Status is the action's status: done, failed, draft, or empty for a released action that can never start.
 	Status string
-	// Settled is when the action ended, zero for a draft.
+	// Settled is when the action ended, zero for one that has not.
 	Settled time.Time
 	// Commit is the commit the script ran at, and Failure the step that failed and how.
 	Commit, Failure string
+	// Blocked says why a released action can never start and the way forward, empty for any other.
+	Blocked string
 	// OperatorRelease reports that only the operator releases the action.
 	OperatorRelease bool
 	// RestartOwed reports that the script replaced lym and this process still runs another binary.
@@ -45,7 +48,11 @@ type Report struct {
 	Waiting []string
 }
 
+// removedWaitKey opens the key of a released action that waits on removed projects, whose slugs follow it.
+const removedWaitKey = "removed-wait-"
+
 // Reports returns a report of every action that is done, has failed, or is a draft that waits only for its release.
+// It also reports every released action, bar a parked one, that waits on a project removed before it landed.
 // A report whose key told accepts for its slug holds only that slug, key and status.
 func (k *Keeper) Reports(told func(slug, key string) bool) ([]Report, error) {
 	reading, err := k.Read()
@@ -55,11 +62,20 @@ func (k *Keeper) Reports(told func(slug, key string) bool) ([]Report, error) {
 	parks := boardengine.NewParks(reading.Tasks)
 	var reports []Report
 	for _, action := range reading.Tasks {
-		if action.Kind != boardengine.KindAction || boardengine.IsEmptyStatus(action.Status) {
+		if action.Kind != boardengine.KindAction {
 			continue
 		}
-		report := Report{Slug: action.Slug, Status: *action.Status, Key: *action.Status}
+		report := Report{Slug: action.Slug}
+		if action.Status != nil {
+			report.Status, report.Key = *action.Status, *action.Status
+		}
 		switch report.Status {
+		case "":
+			removed := reading.Dependencies.RemovedWait(action)
+			if _, parkedBy := parks.Of(action.Slug); parkedBy != "" || removed == nil {
+				continue
+			}
+			report.Key = removedWaitKey + strings.Join(removed.Removed, ",")
 		case boardengine.StatusDone, boardengine.StatusFailed:
 			report.Key = fmt.Sprintf("%s-%d", report.Status, action.ActionSettled.Unix())
 		case boardengine.StatusDraft:
@@ -81,6 +97,9 @@ func (k *Keeper) Reports(told func(slug, key string) bool) ([]Report, error) {
 func (k *Keeper) fillReport(report *Report, action boardengine.Task, reading Reading) {
 	report.Handle, report.Script = action.Handle, action.Script
 	report.Settled, report.Commit, report.Failure = action.ActionSettled, action.ActionCommit, action.ActionFailure
+	if removed := reading.Dependencies.RemovedWait(action); report.Status == "" && removed != nil {
+		report.Blocked = removed.Error()
+	}
 	script, err := k.Settings(action.Script)
 	if err != nil {
 		// A config that does not load hides who may release the action, and the operator always may.

@@ -467,7 +467,7 @@
 //
 // A task that carries `evaluation` tries the result against the checks.
 // FileEvaluation files and releases it once Goals.RoundOf says one is due:
-// no work under the project waits to be done, and something is new since the last evaluation.
+// no work under the project waits to be done, abandoned work aside, and something is new since the last evaluation.
 // A run started since that one was filed is new, and so is a done step the goal waited for.
 // So is the start of the polish round.
 // A parked project is due none, and neither is one that waits for the operator.
@@ -578,7 +578,7 @@
 // The task's slug is the note's with the period's key appended, such as `-20261214`, `-2026w51` or `-202612`.
 // It takes the note's title, brief, body, recipe, motif_reason and outsider mark.
 // Its labels are the note's with recur_type in place of the chore type, and its chore field names the note.
-// It takes the note's run_settings, profile, account, project, dossiers and followup_off too.
+// It takes the note's run_settings, profile, account, dossiers, followup_off and project too, bar a project that is done.
 // The one write that files it releases it and stamps the period's key on the note as recur_filed.
 // It stamps the time as recur_filed_at too.
 // Recurrence is the line and the next filing every listing shows of a chore.

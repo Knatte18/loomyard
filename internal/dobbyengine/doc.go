@@ -848,16 +848,12 @@
 // The cut-off starts: a scheduling probe tick posts a line on each agent whose start was cut off, then ends its session.
 // It looks in the dobby's own worktree and in that of each root-driven beam Deps.DrivenBeams lists.
 //
-// The recurring filing:
-//
-//   - Only the dobby wired with Deps.FileRecurring, the prime's, runs it, before the start step of a scheduling tick.
-//     At most once a minute, at every autonomy level, the board files each due note's task and logs it.
-//
 // The action step:
 //
 //   - Only the dobby wired with Deps.Actions, the prime's, runs it.
 //     Each tick settles the running action once its run has ended, ahead of the passes that may start what waited on it.
-//     It then tells the orch once of each ended action or forgotten draft.
+//     It then tells the orch once of each ended action, each forgotten draft,
+//     and each released action that waits on a project removed before it landed.
 //     A failed action or forgotten draft of an `operator_release` script also gets a user note, closed once it moves on.
 //     Only an adopt hold and an anchor change stop both.
 //   - A scheduling tick then starts the next ready action, one at a time in release order and at every autonomy level.

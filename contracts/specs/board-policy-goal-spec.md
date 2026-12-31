@@ -144,7 +144,7 @@ It does so once nothing in the project waits to be done, and something is new si
 a task of the project has run, a check is new or reworded,
 a step the goal needed when that evaluation answered is closed,
 or the polish round has begun.
-Nothing waits while no task, no Sketch and no note marked as needed is open, but for one that is parked.
+Nothing waits while no task, no Sketch and no note marked as needed is open, but for one that is parked or abandoned.
 A project on hold for the operator is due no evaluation.
 A task whose run has not ended, a halted one too, always holds the evaluation back, parked or not.
 The task runs on the profile `evaluation`, by the instruction `lym board policy evaluation` prints.

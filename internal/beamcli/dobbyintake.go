@@ -47,11 +47,11 @@ func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeD
 
 // hubFileRecurring returns the recurring filing of the prime's dobby over the hub of prime:
 // each call files the tasks the hub board's recurring notes owe at now, a note's own filing time read in now's location.
-func hubFileRecurring(prime *lymcwd.Location) func(now time.Time) ([]string, error) {
-	return func(now time.Time) ([]string, error) {
+func hubFileRecurring(prime *lymcwd.Location) func(now time.Time) ([]string, []boardengine.RefusedFiling, error) {
+	return func(now time.Time) ([]string, []boardengine.RefusedFiling, error) {
 		board, err := boardengine.OpenHub(prime.HubPath)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		return board.FileRecurring(now)
 	}

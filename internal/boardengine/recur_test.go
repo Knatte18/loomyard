@@ -3,6 +3,7 @@
 package boardengine_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -56,6 +57,8 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 	}
 	motif := recurringNote("upkeep", "daily")
 	motif["recipe"], motif["motif_reason"] = "motif", "needs a new store"
+	member := recurringNote("upkeep", "daily")
+	member["project"] = "area"
 	tests := []struct {
 		name string
 		// steps end with one that files a task.
@@ -67,6 +70,11 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 			{"2026-12-15T00:00:00Z", nil, "upkeep-20261215", "daily, last 2026-12-15, next 2026-12-16"},
 		}},
 		{"Daily_MotifBugNoteWithAReason", []step{{"2026-12-14T00:00:00Z", motif, "upkeep-20261214", ""}}},
+		{"Daily_UnderAProjectThatIsDone", []step{
+			{"2026-12-14T00:00:00Z", map[string]any{"slug": "area", "title": "Area", "kind": boardengine.KindProject, "labels": bugLabels}, "", ""},
+			{"2026-12-14T00:01:00Z", member, "upkeep-20261214", ""},
+			{"2026-12-15T00:00:00Z", map[string]any{"slug": "area", "status": boardengine.StatusDone}, "upkeep-20261215", ""},
+		}},
 		{"Weekly_AcrossAYearEnd", []step{
 			{"2026-12-28T00:00:00Z", recurringNote("upkeep", "weekly"), "upkeep-2026w53", ""},
 			{"2027-01-03T23:59:59Z", nil, "", ""},
@@ -155,9 +163,9 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 						t.Fatalf("UpsertTask(%v) = %v; want nil", step.write, err)
 					}
 				}
-				filed, err := b.FileRecurring(now)
-				if err != nil || strings.Join(filed, " ") != step.want {
-					t.Errorf("FileRecurring(%s) = %v, %v; want %q, nil", step.at, filed, err, step.want)
+				filed, refused, err := b.FileRecurring(now)
+				if err != nil || len(refused) != 0 || strings.Join(filed, " ") != step.want {
+					t.Errorf("FileRecurring(%s) = %v, %v, %v; want %q, none refused and nil", step.at, filed, refused, err, step.want)
 				}
 				if got, err := b.Recurrence("upkeep"); err != nil || (step.wantText != "" && got.Text != step.wantText) {
 					t.Errorf("Recurrence(upkeep) at %s = %q, %v; want %q", step.at, got.Text, err, step.wantText)
@@ -171,8 +179,8 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 			}
 			if task.Kind != boardengine.KindTask || task.Status != nil || task.Title != "Weekly upkeep" || task.Brief != "Upkeep" ||
 				task.Body != "Run the upkeep." || task.Recipe != wantRecipe || task.MotifReason != wantReason ||
-				task.Profile != "driver" || !slices.Equal(task.Labels, wantLabels) || task.Recur != "" || task.Chore != "upkeep" {
-				t.Errorf("GetTask(%q) = %+v; want a released task carrying the note's fields, its first type and its slug, and no recur", last.want, task)
+				task.Profile != "driver" || !slices.Equal(task.Labels, wantLabels) || task.Recur != "" || task.Chore != "upkeep" || task.Project != "" {
+				t.Errorf("GetTask(%q) = %+v; want a released task carrying the note's fields, its first type and its slug, no recur and no project", last.want, task)
 			}
 			note, _, err := b.GetTask("upkeep")
 			wantStamp := strings.TrimPrefix(last.want, "upkeep-")
@@ -218,9 +226,9 @@ func TestFileRecurringPassesOverAParkedOrDoneNoteAndATakenSlug(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListTasksFull() = %v; want nil", err)
 			}
-			filed, err := b.FileRecurring(utc(t, "2026-12-14T12:00:00Z"))
-			if err != nil || len(filed) != 0 {
-				t.Errorf("FileRecurring() = %v, %v; want no task filed and nil", filed, err)
+			filed, refused, err := b.FileRecurring(utc(t, "2026-12-14T12:00:00Z"))
+			if err != nil || len(filed) != 0 || len(refused) != 0 {
+				t.Errorf("FileRecurring() = %v, %v, %v; want no task filed, none refused and nil", filed, refused, err)
 			}
 			after, err := b.ListTasksFull()
 			if err != nil || len(after) != len(before) {
@@ -285,8 +293,11 @@ func TestRecurRuleRefusesWrites(t *testing.T) {
 			if _, err := b.UpsertTask(payload); err != nil {
 				return err
 			}
-			_, err := b.FileRecurring(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))
-			return err
+			_, refused, err := b.FileRecurring(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))
+			if err != nil || len(refused) != 1 || refused[0].Note != "upkeep" {
+				return fmt.Errorf("FileRecurring() refused %v, error %w; want the note upkeep refused alone", refused, err)
+			}
+			return refused[0].Err
 		}, `"slug":"upkeep","motif_reason"`},
 		{"RecurFiledInPayload", func(b *boardengine.Board) error {
 			payload := recurringNote("upkeep", boardengine.RecurWeekly)

@@ -284,11 +284,12 @@ type Deps struct {
 	CutOffStarts CutOffStartShuttle
 	// Module are the seams of the autonomy module, which takes the lines a module row covers while it runs.
 	Module ModuleDeps
-	// FileRecurring has the board file the task each recurring note owes at now, and returns the tasks filed.
+	// FileRecurring has the board file the task each recurring note owes at now.
+	// It returns the tasks filed and the filings that failed.
 	// A note's own filing time is read in now's location.
 	// It is set on the prime's dobby alone.
 	// A nil FileRecurring files none.
-	FileRecurring func(now time.Time) (filed []string, err error)
+	FileRecurring func(now time.Time) (filed []string, refused []boardengine.RefusedFiling, err error)
 	// Goals are the seams of the approved goals, set on every dobby.
 	Goals GoalDeps
 	// Triage are the seams of the covered-note triage, set on every dobby.

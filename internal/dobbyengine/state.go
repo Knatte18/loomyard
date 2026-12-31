@@ -123,9 +123,13 @@ type State struct {
 	// ForeignWaits is the state, done or gone, each wait on another hub's entry last told the orch of.
 	// It is keyed by the wait's depends_on value.
 	ForeignWaits map[string]string `json:"foreign_waits,omitempty"`
-	// ActionsTold is the prime's dobby's memory of what it told about each action that ended or waits for its release.
+	// ActionsTold is the prime's dobby's memory of what it told about each action that someone must hear of.
 	// It is keyed by the action's slug.
 	ActionsTold map[string]ActionTold `json:"actions_told,omitempty"`
+	// ChoresTold maps each refused recurring note to the reason the orch was told.
+	// A note leaves it once it is refused no longer.
+	// A reason reads the same at every check while its cause stands.
+	ChoresTold map[string]string `json:"chores_told,omitempty"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

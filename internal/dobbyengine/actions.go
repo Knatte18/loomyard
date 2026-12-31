@@ -20,6 +20,7 @@ type ActionDeps struct {
 	// It also starts none while a front task is open in the prime or an adopt hold stands.
 	StartNext func(now time.Time) (ActionStep, error)
 	// Reports returns every action that is done, has failed or is a draft only its release holds back.
+	// It also returns every released one that waits on a project removed before it landed.
 	// A report whose key told accepts for its slug may hold no more than its slug, key and status.
 	Reports func(told func(slug, key string) bool) ([]ActionReport, error)
 	// PostFailed hands the orch the line of a failed action.
@@ -49,7 +50,7 @@ type ActionStep struct {
 }
 
 // settleActionStep settles the running action once its run has ended, and reports whether that did not fail.
-// It then tells the orch and the operator of the actions that ended and of the drafts nobody released.
+// It then tells the orch and the operator of the actions that ended, will never start or are drafts nobody released.
 // The adopt hold and an anchor change, named by a non-empty moving, leave the actions as they are and report true.
 func (d *daemon) settleActionStep(ctx context.Context, now time.Time, moving string) bool {
 	// Another machine owns the prime under the adopt hold, and the hub's paths move under an anchor change.

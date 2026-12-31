@@ -106,14 +106,15 @@ func (g Goals) newSinceEvaluation(project Task) bool {
 // workWaits reports whether an entry under project is still to be done before its goal is evaluated:
 // a task or a Sketch that is not done, or an open note marked as needed for the goal.
 // An entry with a run status, that of a halted run too, always holds the evaluation back.
-// A note marked as one that can wait does not hold it back.
+// A note marked as one that can wait does not hold it back, and neither does an abandoned entry.
 // An entry that is parked, or waits on an open step only the operator can take, holds it back only while it runs.
 func (g Goals) workWaits(project Task) bool {
 	parks := Parks{bySlug: g.bySlug}
 	var edges map[string][]string
 	for slug, entry := range g.bySlug {
 		work := entry.Kind == KindTask || IsSketch(entry.Kind, entry.Labels) || entry.GoalNeed == GoalNeedNeeded
-		if !work || entry.GoalNeed == GoalNeedCanWait || isDone(entry) || !g.under(slug, project.Slug) {
+		givenUp := statusText(entry.Status) == StatusAbandoned
+		if !work || givenUp || entry.GoalNeed == GoalNeedCanWait || isDone(entry) || !g.under(slug, project.Slug) {
 			continue
 		}
 		if IsRunStatus(entry.Status) {

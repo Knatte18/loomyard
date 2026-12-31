@@ -3,12 +3,13 @@
 package boardengine
 
 import (
-	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
@@ -163,32 +164,50 @@ func (g Goals) waitsForUnreachedGoal(note Task) bool {
 	return err != nil || !standing.Reached
 }
 
+// RefusedFiling is a task a recurring note owes that could not be filed.
+type RefusedFiling struct {
+	// Note is the slug of the recurring note.
+	Note string
+	// Task is the slug of the task that was not filed.
+	Task string
+	// Err is why the write failed.
+	Err error
+}
+
+// temporaryFileName matches the name of the temporary file of a write, which differs at every write.
+var temporaryFileName = regexp.MustCompile(regexp.QuoteMeta(fsx.TempPrefix) + `\d+`)
+
+// Reason returns the text of Err in words that stay the same while the cause does:
+// the task's slug reads as the note's, and a temporary file's name as its prefix alone.
+func (r RefusedFiling) Reason() string {
+	return temporaryFileName.ReplaceAllString(strings.ReplaceAll(r.Err.Error(), r.Task, r.Note), fsx.TempPrefix)
+}
+
 // FileRecurring files the task each recurring note owes at now.
-// It returns the slugs of the tasks it filed, along with any error.
+// It returns the slugs of the tasks it filed and the filings that failed; the error is that of reading the board.
 // A note that names a filing time reads it in now's location, and one that names none reads its period in UTC.
 // A period that no call falls in gets no task, unless its note's filing time in it is the last one before now.
 // A note whose write is refused stays owed for the next call.
-func (b *Board) FileRecurring(now time.Time) ([]string, error) {
+func (b *Board) FileRecurring(now time.Time) (filed []string, refused []RefusedFiling, err error) {
 	tasks, err := b.ListTasksFull()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	parks, goals := NewParks(tasks), newGoals(tasks)
-	var filed []string
-	var refusals []error
 	for _, note := range tasks {
-		if _, due := recurDue(note, parks, goals, now); !due {
+		key, due := recurDue(note, parks, goals, now)
+		if !due {
 			continue
 		}
 		slug, err := b.fileRecurringTask(note.Slug, now)
 		switch {
 		case err != nil:
-			refusals = append(refusals, fmt.Errorf("recurring note %q: %w", note.Slug, err))
+			refused = append(refused, RefusedFiling{Note: note.Slug, Task: note.Slug + "-" + key, Err: err})
 		case slug != "":
 			filed = append(filed, slug)
 		}
 	}
-	return filed, errors.Join(refusals...)
+	return filed, refused, nil
 }
 
 // fileRecurringTask files the task the recurring note noteSlug owes at now.
@@ -197,6 +216,7 @@ func (b *Board) FileRecurring(now time.Time) ([]string, error) {
 // It stamps the period on the note, and it files and releases the task unless the board already holds its slug.
 // A filed task's time is stamped on the note too.
 // The task names the note as its chore and carries the note's outsider mark.
+// It stands in the note's project, or in none when that project is done.
 func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error) {
 	filed := ""
 	why := fmt.Sprintf("recurring note %s owes a task at %s", noteSlug, now.UTC().Format(time.RFC3339))
@@ -223,7 +243,11 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 				"way forward: give the note recipe %s, or state the reason with `lym board upsert '{\"slug\":\"%s\",\"%s\":\"<reason>\"}'`",
 				LabelBug, LabelEnhancement, shedrun.RecipeMotif, MotifReasonKey, shedrun.RecipeDarn, note.Slug, MotifReasonKey)
 		}
-		if _, err := store.UpsertTask(recurringTaskFields(note, slug)); err != nil {
+		fields := recurringTaskFields(note, slug)
+		if project, _ := store.GetTask(note.Project); isDone(project) {
+			delete(fields, "project")
+		}
+		if _, err := store.UpsertTask(fields); err != nil {
 			return nil, err
 		}
 		store.tasks[index].RecurFiledAt = entryTime(now)

@@ -37,4 +37,5 @@
 // Stop ends the runner of an action's run with its script.
 // The runner records nothing but the stop once the run is stopped.
 // Reports gathers what the orch and the operator are told: the actions that ended and the drafts nobody has released.
+// It also gathers the released actions that wait on a project removed before it landed, which never start.
 package actionengine

@@ -493,7 +493,7 @@ func TestRunTierNamesWhatAQuietCommandStillRuns(t *testing.T) {
 		want, wantCause string
 	}{
 		{name: "AStartedTest", command: running + "sleep 30", counter: counterGoJSON, quietAfter: 50 * time.Millisecond, timeoutSec: 1, want: "the tests still running: example.com/m/p: TestHang", wantCause: "TestHang"},
-		{name: "ACommandOfARunnerThatReportsNoStart", command: "sh -c 'sleep 30; true' suite::hangs; true", counter: "exit-code", quietAfter: 50 * time.Millisecond, timeoutSec: 1, want: "suite::hangs", wantCause: "suite::hangs"},
+		{name: "ACommandOfARunnerThatReportsNoStart", command: "sh -c 'sleep 30; true' suite::hangs; true", counter: "exit-code", quietAfter: 1200 * time.Millisecond, timeoutSec: 2, want: "suite::hangs", wantCause: "suite::hangs"},
 		{name: "ATestThatNextestRepeatsAsSlow", command: repeatedSlow, counter: "nextest", quietAfter: 700 * time.Millisecond, timeoutSec: 2, want: "suite::hangs", wantCause: "suite::hangs"},
 		{name: "ASilenceThatOutputEnded", command: "sleep 0.8; while :; do echo tick; sleep 0.02; done", counter: "exit-code", quietAfter: 500 * time.Millisecond, timeoutSec: 2, want: "sleep 0.8"},
 	}

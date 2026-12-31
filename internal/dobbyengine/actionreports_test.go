@@ -46,6 +46,10 @@ func TestActionReports_TellEachStateOnce(t *testing.T) {
 		{name: "FailedOfAnOperatorsScriptLongAgoIsStillTold", report: report("failed", func(r *ActionReport) { r.OperatorRelease, r.Settled = true, r.Settled.Add(-2*time.Hour) }), failed: []string{output}, note: []string{"exited with code 3", "T2 after"}},
 		{name: "ForgottenDraft", report: report("draft", nil), notice: []string{"A1 ship is a draft", "lym board set-status"}},
 		{name: "ForgottenDraftOfAnOperatorsScript", report: report("draft", operators), notice: []string{"only the operator"}, note: []string{"is a draft"}},
+		{name: "AReleasedActionThatNeverStartsAsksForNoRelease", report: report("", func(r *ActionReport) {
+			r.Key, r.Blocked, r.OperatorRelease = "removed-wait-area", "it waits on area", true
+			r.Commit, r.Settled = "", time.Time{}
+		}), notice: []string{"A1 ship is released and never starts", "T2 after", "it waits on area"}},
 		{name: "AFailedPostIsTriedAgain", report: report("failed", operators), postErr: errors.New("no orch"), failed: []string{output}, note: []string{"exited with code 3"}},
 		{name: "ADoneActionSettledLongAgoIsNoNews", report: report("done", func(r *ActionReport) { r.Settled = r.Settled.Add(-2 * time.Hour) })},
 	}

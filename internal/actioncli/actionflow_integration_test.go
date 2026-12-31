@@ -215,6 +215,7 @@ func TestActionFlow_OverOneHub(t *testing.T) {
 		{"AStopEndsTheScriptAndFreesTheLocks", flowStops},
 		{"AScriptThatReplacesLymIsDoneOnceTheDobbyRunsTheNewBinary", flowReplacesLym},
 		{"AFailedScriptNamesItsStepAndKeepsTheWait", flowFailures},
+		{"AReleasedActionWhoseProjectWasRemovedIsReported", flowReportsARemovedWait},
 	} {
 		if !t.Run(step.name, func(t *testing.T) {
 			f.t = t
@@ -222,6 +223,36 @@ func TestActionFlow_OverOneHub(t *testing.T) {
 		}) {
 			t.FailNow()
 		}
+	}
+}
+
+// flowReportsARemovedWait removes the project a released action waits on before that project lands.
+func flowReportsARemovedWait(t *testing.T, f *actionFlow) {
+	f.release("deploy", `"done"`)
+	board, err := f.keeper.OpenBoard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fields := range []map[string]any{
+		{"slug": "area", "title": "Area", "kind": boardengine.KindProject, "labels": []string{"bug"}},
+		{"slug": "ship", "depends_on": []string{"area"}},
+	} {
+		if _, err := board.UpsertTask(fields); err != nil {
+			t.Fatalf("UpsertTask(%v) = %v; want nil", fields, err)
+		}
+	}
+	if err := board.RemoveTask("area"); err != nil {
+		t.Fatalf("RemoveTask(area) = %v; want nil", err)
+	}
+	if f.start() {
+		t.Fatal("the action started without the project it waits on")
+	}
+
+	reports, err := f.keeper.Reports(func(string, string) bool { return false })
+
+	if err != nil || len(reports) != 1 || reports[0].Slug != "ship" || reports[0].Status != "" ||
+		!strings.Contains(reports[0].Blocked, `"ship" waits on area`) || !slices.Equal(reports[0].Waiting, []string{"T2 after"}) {
+		t.Errorf("Reports() = %+v, %v; want ship alone, blocked by the removed area, with T2 after waiting", reports, err)
 	}
 }
 

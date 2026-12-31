@@ -680,7 +680,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		if err := d.resumeParkedRuns(ctx, now); err != nil {
 			return err
 		}
-		stepFailed(&d.recurFailures, d.geom.WorktreeName, "file the recurring tasks", d.fileRecurring(now))
+		stepFailed(&d.recurFailures, d.geom.WorktreeName, "file the recurring tasks", d.fileRecurring(ctx, now))
 		d.startActionStep(now, settled)
 		if err := d.startReady(ctx, now); err != nil {
 			return err

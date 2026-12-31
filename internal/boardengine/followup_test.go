@@ -66,7 +66,10 @@ func TestAReleasedResearchTaskHasOneFollowupNote(t *testing.T) {
 	chore := recurringNote("upkeep", boardengine.RecurDaily)
 	chore["labels"] = studyLabels
 	file := func(b *boardengine.Board) error {
-		_, err := b.FileRecurring(now)
+		_, refused, err := b.FileRecurring(now)
+		if len(refused) > 0 {
+			return refused[0].Err
+		}
 		return err
 	}
 	plain, release := study("study", nil), status("study", "")

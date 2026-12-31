@@ -17,3 +17,7 @@ The `release-draft` row of the table `lym beam autonomy` prints says who release
 Where that row gives you the release, release it with the line's command once nothing in its entry holds it back.
 Where the row or the line leaves the release to the operator, leave it to them.
 Unless the line names a user note on the board, name the waiting draft in your next report to them.
+A `[dobby action]` line about a released action that never starts names what holds the work:
+mend it as the line says, since nothing goes on by itself.
+A line about a chore that could not file its task names why, and the dobby files the task once that cause is gone.
+Mend only a cause that does not end by itself, such as a missing motif reason, and leave a project held by a run alone.

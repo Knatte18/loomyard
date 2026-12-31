@@ -1,5 +1,6 @@
 // actionreports.go tells the orch, and for some scripts the operator, how the board's actions stand.
-// Each settled action and each forgotten draft is told once, and a post that fails is tried again on the next tick.
+// Each settled action, each forgotten draft and each released action that can never start is told once,
+// and a post that fails is tried again on the next tick.
 
 package dobbyengine
 
@@ -27,12 +28,14 @@ type ActionReport struct {
 	Slug, Handle, Script string
 	// Key names the state: each settling of the action has its own, and every draft state shares one.
 	Key string
-	// Status is the action's status: done, failed or draft.
+	// Status is the action's status: done, failed, draft, or empty for a released action that can never start.
 	Status string
-	// Settled is when the action ended, zero for a draft.
+	// Settled is when the action ended, zero for one that has not.
 	Settled time.Time
 	// Commit is the commit the script ran at, and Failure the step that failed and how.
 	Commit, Failure string
+	// Blocked says why a released action can never start and the way forward, empty for any other.
+	Blocked string
 	// OperatorRelease reports that only the operator releases the action.
 	OperatorRelease bool
 	// RestartOwed reports that the script replaced lym and this dobby still runs another binary.
@@ -60,6 +63,7 @@ func (t ActionTold) covers(key string) bool {
 }
 
 // reportActions tells what is still untold of the actions that ended and of the drafts only their release holds back.
+// It tells the same of the released actions that can never start.
 // An action that leaves its state has its user note closed.
 // It is then forgotten, so the same state is told again when it comes back.
 func (d *daemon) reportActions(ctx context.Context, now time.Time) error {
@@ -132,7 +136,8 @@ func (d *daemon) tellAction(ctx context.Context, now time.Time, report ActionRep
 			return told, err
 		}
 		old := report.Status == boardengine.StatusDone && now.Sub(report.Settled) > actionNewsAge
-		told = ActionTold{Key: report.Key, Orch: old, Operator: old || !report.OperatorRelease || report.Status == boardengine.StatusDone}
+		awaitsRelease := report.Status != boardengine.StatusDone && report.Blocked == ""
+		told = ActionTold{Key: report.Key, Orch: old, Operator: !report.OperatorRelease || !awaitsRelease}
 	}
 	var orchErr, operatorErr error
 	if !told.Orch {
@@ -162,8 +167,11 @@ func (d *daemon) tellOrchOfAction(ctx context.Context, report ActionReport) erro
 	return d.deps.Notice(ctx, actionNoticeLine(report))
 }
 
-// actionNoticeLine renders the orch's line about a done action or a forgotten draft.
+// actionNoticeLine renders the orch's line about a done action, a forgotten draft or an action that can never start.
 func actionNoticeLine(report ActionReport) string {
+	if report.Blocked != "" {
+		return fmt.Sprintf("%s %s is released and never starts; waiting on it: %s; %s", actionPrefix, actionName(report), actionWaiting(report), report.Blocked)
+	}
 	if report.Status == boardengine.StatusDone {
 		line := fmt.Sprintf("%s %s is done: its script %s ran at %s", actionPrefix, actionName(report), report.Script, report.Commit)
 		if report.RestartOwed {

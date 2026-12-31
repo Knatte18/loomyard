@@ -213,6 +213,7 @@ func TestEvaluationRounds(t *testing.T) {
 		`{"id":3,"slug":"gap","title":"Gap","kind":"note","labels":["bug"],"project":"game","goal_need":"needed"}`,
 		`{"id":4,"slug":"later","title":"Later","kind":"task","labels":["bug"],"project":"game","parked":"not now"}`,
 		`{"id":5,"slug":"mailed","title":"Mailed","kind":"note","labels":["bug"],"project":"game","goal_need":"can_wait","outsider_text":true}`,
+		`{"id":6,"slug":"dropped","title":"Dropped","kind":"task","labels":["bug"],"project":"game","status":"abandoned"}`,
 	)
 	do := func(err error) {
 		t.Helper()
@@ -276,7 +277,7 @@ func TestEvaluationRounds(t *testing.T) {
 	files("with a parked task that runs", "")
 	do(operator.SetStatus("side", &done))
 	now = now.Add(2 * time.Hour)
-	files("with nothing left but a parked task", evaluation)
+	files("with nothing left but a parked and an abandoned task", evaluation)
 	task, _, err := operator.GetTask(evaluation)
 	if err != nil || !task.Evaluation || !boardengine.IsEmptyStatus(task.Status) || task.Profile != runprofile.EvaluationProfile || task.Project != "game" {
 		t.Fatalf("the evaluation filed = %+v, %v; want it released in game with the evaluation profile", task, err)
