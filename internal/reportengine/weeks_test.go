@@ -81,7 +81,7 @@ func weekCases() []computeCase {
 			},
 		},
 		{
-			name: "a week whose only run lacks the halt-note source has no stop classes, encoded as null, and counts it lacking",
+			name: "a week whose only run lacks the batten and the halt-note source has no stop classes, encoded as null, and counts it lacking",
 			setup: func(w *world) {
 				w.fullRun("a", "ta", 100, nil, nil, nil)
 			},
@@ -377,6 +377,15 @@ func TestRenderMarkdown(t *testing.T) {
 		}
 	}
 
+	// The run of the second week holds no halt note, and its recorded halt is a stop all the same.
+	wantStops := map[string][][]string{
+		"2026-W02": {
+			{"2026-W02", "stop", "awaiting", "1", "1"},
+			{"2026-W02", "stop", "crash", "1", "1"},
+			{"2026-W02", "failure", "Land: died", "1", "1"},
+		},
+		"2026-W03": {{"2026-W03", "stop", "awaiting", "1", "1"}},
+	}
 	for _, week := range report.Weeks {
 		fresh := sectionRows(markdown, HeadingFreshFixes, week.Week)
 		wantFresh := []string{
@@ -394,18 +403,8 @@ func TestRenderMarkdown(t *testing.T) {
 		}
 
 		stops := sectionRows(markdown, HeadingStops, week.Week)
-		var wantStops [][]string
-		if week.StopClasses == nil {
-			wantStops = [][]string{{week.Week, "stop", "no data", "no data", "no data"}, {week.Week, "failure", "no data", "no data", "no data"}}
-		} else {
-			wantStops = [][]string{
-				{week.Week, "stop", "awaiting", "1", "1"},
-				{week.Week, "stop", "crash", "1", "1"},
-				{week.Week, "failure", "Land: died", "1", "1"},
-			}
-		}
-		if !reflect.DeepEqual(stops, wantStops) {
-			t.Errorf("%s stop rows = %v; want %v", week.Week, stops, wantStops)
+		if !reflect.DeepEqual(stops, wantStops[week.Week]) {
+			t.Errorf("%s stop rows = %v; want %v", week.Week, stops, wantStops[week.Week])
 		}
 	}
 

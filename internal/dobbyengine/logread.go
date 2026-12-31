@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,6 +25,30 @@ const (
 	logOpenReexecStart = "start re-exec pid "
 	logOpenOwnStart    = "start fresh pid "
 )
+
+// logBuildMark stands in a start line between the process id and the revision of the build.
+const logBuildMark = " build "
+
+// logBuildModified follows the revision in the start line of a modified build.
+const logBuildModified = " modified"
+
+// StartLine returns the log line of a dobby that began as process pid on the lym build of revision build.
+// A true modified marks a build that differs from that revision.
+// An empty build is left out of the line, its mark included.
+func StartLine(reexec bool, pid int, build string, modified bool) string {
+	line := logOpenOwnStart
+	if reexec {
+		line = logOpenReexecStart
+	}
+	line += strconv.Itoa(pid)
+	if build != "" {
+		line += logBuildMark + build
+		if modified {
+			line += logBuildModified
+		}
+	}
+	return line
+}
 
 // The heartbeat texts that name no run.
 const (
@@ -80,6 +105,10 @@ type LogEntry struct {
 	Runs []LoggedRun
 	// Detail is the rest of a line of any kind but LogHeartbeat, such as why starts are held.
 	Detail string
+	// Build is the revision of the lym build a LogRestarted dobby began on, empty when its line names none.
+	Build string
+	// BuildModified marks a Build whose binary differs from that revision.
+	BuildModified bool
 }
 
 // ReadLog returns the entries of the dobby log at path, its rotated file's first, in written order.
@@ -112,7 +141,9 @@ func ReadLog(path string) ([]LogEntry, error) {
 // parseLogText returns the entry of a log line's text, with no time.
 func parseLogText(text string) LogEntry {
 	if strings.HasPrefix(text, logOpenReexecStart) || strings.HasPrefix(text, logOpenOwnStart) {
-		return LogEntry{Kind: LogRestarted, Detail: text}
+		_, build, _ := strings.Cut(text, logBuildMark)
+		build, modified := strings.CutSuffix(build, logBuildModified)
+		return LogEntry{Kind: LogRestarted, Detail: text, Build: build, BuildModified: modified}
 	}
 	if text == logCatchUpSucceeds {
 		return LogEntry{Kind: LogCatchUpSucceeded}

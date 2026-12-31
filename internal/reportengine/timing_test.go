@@ -1478,7 +1478,7 @@ func TestComputeTiming(t *testing.T) {
 			},
 		},
 		{
-			name: "a bounce reads judge, and a run without the halt-note source has no stop kind while its bounce and a batten-row halt a batten goto by orch moved on still count",
+			name: "a bounce reads judge, and a run with no recorded halt has no stop kind while its bounce and a batten-row halt a batten goto by orch moved on still count",
 			setup: func(w *world) {
 				bounced := stuckAt(loomshed.NamePlanBouncer, secondsAfter(run, 200))
 				bounced.RoutedTo = loomshed.NamePlanWrite

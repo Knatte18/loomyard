@@ -151,11 +151,7 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 	if err := d.recordStart(); err != nil {
 		return err
 	}
-	if reexec {
-		d.logOwn(d.deps.Now(), fmt.Sprintf(logOpenReexecStart+"%d", os.Getpid()))
-	} else {
-		d.logOwn(d.deps.Now(), fmt.Sprintf(logOpenOwnStart+"%d", os.Getpid()))
-	}
+	d.logOwn(d.deps.Now(), StartLine(reexec, os.Getpid(), d.deps.Build, d.deps.BuildModified))
 	d.addLauncher()
 	release := gitexec.HoldHostWaitsUnslept()
 	d.heartbeat(d.deps.Now(), nil)

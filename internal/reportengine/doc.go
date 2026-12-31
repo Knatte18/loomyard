@@ -67,7 +67,8 @@
 // A change with no note is a no-note stop; an unmatched note is a stop of its own class without a change.
 // A change into awaiting is an awaiting stop and no failure.
 // A deliberate stop, one lym made on purpose, is a stop of its own class and no failure.
-// Without the halt-note source, Stops and Failures are absent whatever the batten changes.
+// A run without the halt-note source still lists the stops its batten changes form.
+// Stops and Failures are absent only for a run with neither source.
 //
 // Automatic steps are batten's own.
 // Arbiter repairs count per verdict word in RunRow.Arbiter, with how many carry the applied mark.
@@ -109,6 +110,7 @@
 // A run buckets by its tag's week, a landing by its own commit's week,
 // and a partial run counts in Partial alone.
 // A week sums a figure over the runs holding its source and states in Lacking how many of its runs do not.
+// The stop and failure classes also cover a run that lacks the halt-note source but holds the batten source.
 // The wake mean covers the runs holding the batten source, and counts every wake source such a run holds.
 // The parent-review and alignment sources exist only in the records of older runs, so a run lacking them still enters it.
 // A figure no run holds, and a mean or share nothing carries, is nil and never 0.

@@ -270,7 +270,12 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	}
 
 	// Unlike the other verbs, stretch reads the prime's records from the pair's worktree too.
-	filekit.Write(t, filepath.Join(hubgeom.DobbyBeamDir(primeLocation), dobbyengine.LogFileName), stamp(1)+" heartbeat: "+slug+" running Weave\n")
+	// The dobby starts on a build this repository lacks, and then on a modified one of a commit it holds.
+	filekit.Write(t, filepath.Join(hubgeom.DobbyBeamDir(primeLocation), dobbyengine.LogFileName), strings.Join([]string{
+		stamp(0) + " " + dobbyengine.StartLine(false, 1, strings.Repeat("0", 40), false),
+		stamp(1) + " heartbeat: " + slug + " running Weave",
+		stamp(2) + " " + dobbyengine.StartLine(true, 1, taskCommit, true),
+	}, "\n")+"\n")
 	out, code = runVerb("stretch", pair, "--since", "5h")
 	stretched := envelope.RequireOK(t, out)
 	stretch, _ := stretched.Raw["stretch"].(map[string]any)
@@ -290,6 +295,9 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	}
 	if inFlight != 1 {
 		t.Errorf("stretch hours with a run in flight = %d; want the one of the seeded heartbeat", inFlight)
+	}
+	if stretch["build"] != taskCommit[:12]+"-modified" {
+		t.Errorf("stretch build = %v; want the one the dobby last started on, %s-modified", stretch["build"], taskCommit[:12])
 	}
 
 	out, code = runVerb("cost", prime)

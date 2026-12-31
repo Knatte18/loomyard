@@ -17,12 +17,14 @@ import (
 
 // The starters of a turn that no sender names.
 const (
-	// StarterSession is the prompt file a session is launched on.
+	// StarterSession is the prompt file a session is launched on, or the skill load before it.
 	StarterSession = "session start"
 	// StarterBackground is a background task of the orch's own that ended.
 	StarterBackground = "background task"
 	// StarterLym is a line lym typed under no sender, such as the one after a usage limit.
 	StarterLym = "line lym typed"
+	// StarterCycle is a clear or a compaction of the context, or the reload of plugins and skills after it.
+	StarterCycle = "context cycle"
 	// StarterTyped is any other line: the operator's, or a command typed as theirs.
 	StarterTyped = "typed line"
 	// starterMail opens the starter of mail.
@@ -72,25 +74,30 @@ func orchRecordStart(orchs []OrchSession) time.Time {
 // sessionTurns returns the turns of orch in order.
 // A line that comes while a turn still goes belongs to that turn.
 // A line that can only come to a session at rest starts a new one, as after a turn that was cut off.
+// A context cycle's unanswered command takes no later line either, save another command of a cycle or its skill load.
+// Until the model answers it, only the command's end adds to that turn's time.
 func sessionTurns(orch OrchSession) []Turn {
 	var turns []Turn
-	going := false
+	going, cycled, unanswered := false, false, false
 	for _, entry := range orch.Read.Entries {
-		if entry.StartsTurn && !entry.At.IsZero() && (!going || comesAtRest(entry)) {
-			turns = append(turns, Turn{Worktree: orch.Worktree, Session: orch.Read.ID, Starter: starterOf(entry), Start: entry.At})
-			going = true
+		if entry.StartsTurn && !entry.At.IsZero() && (!going || unanswered && !entry.ContextCycle && !entry.SkillLoad || comesAtRest(entry)) {
+			turns = append(turns, Turn{Worktree: orch.Worktree, Session: orch.Read.ID, Starter: starterOf(entry, cycled), Start: entry.At})
+			going, unanswered = true, entry.ContextCycle
+			cycled = cycled || entry.ContextCycle
 			continue
 		}
+		cycled = cycled || entry.ContextCycle
 		if len(turns) == 0 {
 			continue
 		}
 		turn := &turns[len(turns)-1]
 		turn.ToolCalls += len(entry.ToolCalls)
-		if !entry.At.IsZero() && (going || entry.EndsTurn) {
+		unanswered = unanswered && entry.Role != shuttleengine.EntryAssistant
+		if !entry.At.IsZero() && (entry.EndsTurn || going && !unanswered) {
 			turn.Seconds = wholeSeconds(entry.At.Sub(turn.Start))
 		}
 		if entry.EndsTurn {
-			going = false
+			going, unanswered = false, false
 		}
 	}
 	return turns
@@ -107,9 +114,16 @@ func userText(entry shuttleengine.TranscriptEntry) string {
 }
 
 // starterOf returns the starter of the turn that entry began.
-func starterOf(entry shuttleengine.TranscriptEntry) string {
+// cycled says whether the session's context was cycled before entry.
+func starterOf(entry shuttleengine.TranscriptEntry, cycled bool) string {
 	text := userText(entry)
 	if entry.PromptPath != "" {
+		return StarterSession
+	}
+	if entry.ContextCycle || entry.SkillLoad && cycled {
+		return StarterCycle
+	}
+	if entry.SkillLoad {
 		return StarterSession
 	}
 	if entry.FromEngine || strings.HasPrefix(text, creelengine.LinePrefix) {

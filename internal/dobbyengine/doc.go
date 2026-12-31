@@ -25,7 +25,7 @@
 //     CheckAutonomyCells refuses an entry its row does not allow, in any config layer.
 //   - Run is the daemon loop, with every seam it reads in Deps.
 //   - `dobby.log` holds the dobby's own lines only, and only the holder of the dobby lock rotates it.
-//     ReadLog reads it back into dated entries, the rotated file included.
+//     ReadLog reads it back into dated entries, the rotated file included, a start's naming the lym build it began on.
 //   - BuildView is the View of one dobby a reader outside its process sees, built from what it is told.
 //
 // The loop:

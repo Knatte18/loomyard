@@ -114,7 +114,5 @@ func (row *RunRow) addMissedHalts(halts []childHalt) {
 
 	row.changes = append(slices.Clone(row.changes), missed...)
 	slices.SortStableFunc(row.changes, func(a, b battenshed.StateChange) int { return a.At.Compare(b.At) })
-	if row.Stops != nil {
-		row.matchStops()
-	}
+	row.matchStops()
 }

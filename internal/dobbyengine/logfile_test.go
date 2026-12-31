@@ -45,7 +45,7 @@ func TestReadLog_ReadsTheRotatedFileFirstAndTellsEachKindOfLine(t *testing.T) {
 		"2026-11-16T09:10:00Z catch-up left d waiting: its code worktree has a detached HEAD",
 		"2026-11-16T09:11:00Z re-exec onto the changed lym binary",
 		"2026-11-16T09:12:00Z start re-exec pid 42",
-		"2026-11-16T09:13:00Z start fresh pid 43",
+		"2026-11-16T09:13:00Z start fresh pid 43 build 0123abc modified",
 		"a line with no time",
 	}, "\n")+"\n")
 
@@ -69,7 +69,7 @@ func TestReadLog_ReadsTheRotatedFileFirstAndTellsEachKindOfLine(t *testing.T) {
 		{At: at(10), Kind: LogOther, Detail: "catch-up left d waiting: its code worktree has a detached HEAD"},
 		{At: at(11), Kind: LogOther, Detail: "re-exec onto the changed lym binary"},
 		{At: at(12), Kind: LogRestarted, Detail: "start re-exec pid 42"},
-		{At: at(13), Kind: LogRestarted, Detail: "start fresh pid 43"},
+		{At: at(13), Kind: LogRestarted, Detail: "start fresh pid 43 build 0123abc modified", Build: "0123abc", BuildModified: true},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("ReadLog() mismatch (-want +got):\n%s", diff)

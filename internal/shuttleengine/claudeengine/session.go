@@ -428,12 +428,19 @@ func isBlankBoxInterior(line string) bool {
 	return true
 }
 
+// The slash commands of a context cycle.
+const (
+	commandClear         = "/clear"
+	commandCompact       = "/compact"
+	commandReloadPlugins = "/reload-plugins"
+)
+
 // ClearSessionSequence returns /clear and its Enter, with no leading Escape.
 // It needs none, since the input box must already hold no text,
 // and an Escape landing right after another Escape opens Claude's rewind menu instead.
 func (c *Claude) ClearSessionSequence() []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{
-		{Text: "/clear"},
+		{Text: commandClear},
 		{Key: "Enter"},
 	}
 }
@@ -442,7 +449,7 @@ func (c *Claude) ClearSessionSequence() []shuttleengine.PaneInput {
 // It has no leading Escape:
 // the input box must already hold no text.
 func (c *Claude) CompactSessionSequence(focus string) []shuttleengine.PaneInput {
-	text := "/compact"
+	text := commandCompact
 	if focus != "" {
 		text += " " + focus
 	}
@@ -458,7 +465,7 @@ func (c *Claude) CompactSessionSequence(focus string) []shuttleengine.PaneInput 
 // The command rebuilds the skill list the Skill tool reads and ends no turn.
 func (c *Claude) ReloadPluginsSequence() []shuttleengine.PaneInput {
 	return []shuttleengine.PaneInput{
-		{Text: "/reload-plugins"},
+		{Text: commandReloadPlugins},
 		{Key: "Enter"},
 	}
 }

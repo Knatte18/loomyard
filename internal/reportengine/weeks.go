@@ -1,6 +1,6 @@
 // weeks.go aggregates a report's runs, partial runs and landings per ISO week.
-// A week sums a figure over the runs holding its source and states how many lack it;
-// a figure no run holds, and a mean or share nothing carries, is nil and never 0.
+// A week sums a figure over the runs holding its source, stop and failure classes also over runs with batten's alone.
+// A figure no run holds, and a mean or share nothing carries, is nil and never 0.
 
 package reportengine
 
@@ -188,7 +188,7 @@ func (w *Week) fillWakes(runs []RunRow) {
 	w.WakesPerRun = ratio(total, counted)
 }
 
-// fillStops counts the stop and failure classes over the runs holding the halt-note source.
+// fillStops counts the stop and failure classes over the runs whose stops are known.
 func (w *Week) fillStops(runs []RunRow) {
 	stops := map[string]*ClassCount{}
 	failures := map[string]*ClassCount{}

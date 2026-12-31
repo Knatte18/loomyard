@@ -171,10 +171,11 @@ func writeStarts(b *strings.Builder, report Report) {
 	b.WriteString(left)
 }
 
-// writeFixes writes the installed build and the fixes of the stretch.
+// writeFixes writes the fixes of the stretch and the build at its end.
+// Fixes that are not known, for want of the runs that landed them, are called unknown and never none.
 func writeFixes(b *strings.Builder, report Report) {
-	writeTable(b, HeadingFixes, []string{"Task", "Commit", "Landed", "In the installed build", "Next dobby restart"}, rowsOf(report.Fixes, func(f Fix) []string {
-		held, restart := "unknown", noData
+	rows := rowsOf(report.Fixes, func(f Fix) []string {
+		held, restart := unknown, noData
 		if f.InBuild != nil {
 			held = yesNo(*f.InBuild)
 		}
@@ -182,6 +183,14 @@ func writeFixes(b *strings.Builder, report Report) {
 			restart = clock(*f.NextRestart)
 		}
 		return []string{f.Slug, f.Commit[:min(len(f.Commit), shortCommit)], clock(f.Landed), held, restart}
-	}))
-	fmt.Fprintf(b, "\nThe installed build is %s.\n", report.Build)
+	})
+	if !report.Records.Landings && len(rows) == 0 {
+		fmt.Fprintf(b, "\n%s\n\n%s\n", HeadingFixes, unknown)
+	} else {
+		writeTable(b, HeadingFixes, []string{"Task", "Commit", "Landed", "In the stretch's last build", "Next dobby restart"}, rows)
+		if !report.Records.Landings {
+			b.WriteString("\nHow many more fixes landed is unknown.\n")
+		}
+	}
+	fmt.Fprintf(b, "\nThe build at the end of the stretch: %s.\n", report.Build)
 }

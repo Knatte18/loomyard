@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -338,15 +339,34 @@ func (r claudeRecord) endsTurn() bool {
 	return false
 }
 
+// commandCaveatPrefix opens the user line Claude Code writes right before the line of a slash command.
+const commandCaveatPrefix = "<local-command-caveat>"
+
+// startsContextCycle reports whether a user line of texts clears or compacts the context or reloads plugins.
+func startsContextCycle(texts []string) bool {
+	for _, text := range texts {
+		if !strings.HasPrefix(text, "<command-") {
+			continue
+		}
+		for _, command := range []string{commandClear, commandCompact, commandReloadPlugins} {
+			if strings.Contains(text, "<command-name>"+command+"</command-name>") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // startsTurn reports whether the record starts a turn:
-// a user line that holds text and no tool result, and is neither a turn-ending line nor a compaction summary.
+// a user line that holds text and no tool result.
+// A turn-ending line, a compaction summary and the caveat before a slash command start none.
 func (r claudeRecord) startsTurn() bool {
 	if r.Type != "user" || r.Message == nil || r.IsCompactSummary || r.endsTurn() {
 		return false
 	}
 	var text string
 	if json.Unmarshal(r.Message.Content, &text) == nil {
-		return true
+		return !strings.HasPrefix(text, commandCaveatPrefix)
 	}
 	var items []struct {
 		Type string `json:"type"`
@@ -550,6 +570,8 @@ func newTranscriptEntry(record claudeRecord, transcriptKey string, lineNumber in
 	}
 	entry.UserTexts = recordUserTexts(message.Content)
 	entry.ToolResults = recordToolResults(message.Content)
+	entry.ContextCycle = startsContextCycle(entry.UserTexts)
+	entry.SkillLoad = slices.ContainsFunc(entry.UserTexts, func(text string) bool { return strings.HasPrefix(text, skillLoadLead) })
 	entry.FromEngine = len(entry.UserTexts) > 0 && strings.HasPrefix(strings.TrimSpace(entry.UserTexts[0]), taskNotificationPrefix)
 	for _, text := range entry.UserTexts {
 		if match := launchLine().FindStringSubmatch(text); match != nil {

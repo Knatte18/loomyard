@@ -76,7 +76,11 @@ func TestReadSession(t *testing.T) {
 		interruptLine  = `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`
 		localCommand   = `{"type":"user","message":{"role":"user","content":"<local-command-stdout>ok</local-command-stdout>"}}`
 		compactSummary = `{"type":"user","isCompactSummary":true,"message":{"role":"user","content":"summary"}}`
+		commandCaveat  = `{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request.</local-command-caveat>"}}`
 	)
+	commandLine := func(name string) string {
+		return fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"<command-name>/%[1]s</command-name>\n            <command-message>%[1]s</command-message>\n            <command-args></command-args>"}}`, name)
+	}
 	assistantStop := func(stop string) string {
 		return `{"type":"assistant","message":{"stop_reason":` + stop + `}}`
 	}
@@ -234,6 +238,26 @@ func TestReadSession(t *testing.T) {
 				entries := read.Main.Entries
 				if len(entries) != 2 || !entries[0].StartsTurn || !entries[0].FromEngine || !entries[1].StartsTurn || entries[1].FromEngine {
 					t.Errorf("entries = %+v; want two turn starts, only the first from the engine", entries)
+				}
+			}),
+		},
+		{
+			name: "a compaction and a plugin reload start a context cycle's turns, a skill load is told apart, another command does neither, and the caveat before a command starts none",
+			setup: writtenSessions([]string{
+				commandCaveat, commandLine("compact"), localCommand,
+				commandCaveat, commandLine("reload-plugins"),
+				`{"type":"user","message":{"role":"user","content":"Load these skills now, all in this one turn, with one Skill tool call each, in this order: a, b. Do nothing else, and reply only ` + "`ok`" + ` followed by the skill names in order."}}`,
+				commandLine("model"), userGo,
+			}, nil),
+			check: onlyRead(func(t *testing.T, read shuttleengine.SessionRead) {
+				// Each triple is {StartsTurn, ContextCycle, SkillLoad}, one per line in order.
+				want := [][3]bool{{false, false, false}, {true, true, false}, {false, false, false}, {false, false, false}, {true, true, false}, {true, false, true}, {true, false, false}, {true, false, false}}
+				var got [][3]bool
+				for _, entry := range read.Main.Entries {
+					got = append(got, [3]bool{entry.StartsTurn, entry.ContextCycle, entry.SkillLoad})
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("turn start, context cycle and skill load flags = %v; want %v", got, want)
 				}
 			}),
 		},

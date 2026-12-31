@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/reportengine"
@@ -36,15 +37,17 @@ type Places struct {
 }
 
 // Records says which records reach into the stretch: their first line comes before it ends.
-// A figure of a record that does not is unknown, never zero.
+// Landings is false when so many landings of the stretch are mapped to no run that its fixes are unknown.
+// A figure of a record that does not reach into the stretch is unknown, never zero.
 type Records struct {
-	Events bool `json:"events"`
-	Gate   bool `json:"gate"`
-	Orchs  bool `json:"orch_transcripts"`
-	Dobby  bool `json:"dobby_logs"`
+	Events   bool `json:"events"`
+	Gate     bool `json:"gate"`
+	Orchs    bool `json:"orch_transcripts"`
+	Dobby    bool `json:"dobby_logs"`
+	Landings bool `json:"landings"`
 }
 
-// Build is the installed lym build.
+// Build is the lym build the hub ran at the end of the stretch.
 // Holds says, per landing commit, whether the build holds it;
 // it is nil when the build's commit is unknown to the hub's repository.
 type Build struct {
@@ -79,7 +82,8 @@ type Run struct {
 }
 
 // Fix is one fix that landed in the stretch.
-// InBuild is nil when the installed build cannot be compared with the hub's repository.
+// InBuild says whether the build at the end of the stretch holds the fix.
+// It is nil when that build is unknown or cannot be compared with the hub's repository.
 // NextRestart is when a dobby next began on another binary or process, nil when none did.
 type Fix struct {
 	Slug        string     `json:"slug,omitempty"`
@@ -177,6 +181,43 @@ func runsIn(runs []reportengine.TimingRun, span reportengine.Interval) []Run {
 	return listed
 }
 
+// LastBuild returns the identity of the lym build that one of dobbies last started on before until, with no time.
+// Its revision is empty when no dobby started before until, or when the last start names no build.
+func LastBuild(dobbies []DobbyLog, until time.Time) buildvcs.Identity {
+	var last dobbyengine.LogEntry
+	for _, dobby := range dobbies {
+		for _, entry := range dobby.Entries {
+			if entry.Kind == dobbyengine.LogRestarted && entry.At.Before(until) && !entry.At.Before(last.At) {
+				last = entry
+			}
+		}
+	}
+	return buildvcs.Identity{Revision: last.Build, Modified: last.BuildModified}
+}
+
+// manyUnmapped is the share of a stretch's landings without a run from which its fixes are unknown.
+const manyUnmapped = 0.25
+
+// unmappedLandings returns how many of landings in span are mapped to no run, and how many there are in all.
+func unmappedLandings(landings []reportengine.Landing, span reportengine.Interval) (unmapped, all int) {
+	for _, landing := range landings {
+		if !contains(span, landing.Committed) {
+			continue
+		}
+		all++
+		if landing.Kind == reportengine.LandingKindUnmapped {
+			unmapped++
+		}
+	}
+	return unmapped, all
+}
+
+// fixesKnown reports whether enough of landings in span are mapped to a run to tell which fixes landed.
+func fixesKnown(landings []reportengine.Landing, span reportengine.Interval) bool {
+	unmapped, all := unmappedLandings(landings, span)
+	return unmapped == 0 || float64(unmapped) < manyUnmapped*float64(all)
+}
+
 // fixesIn returns the fixes that landed in span, oldest first.
 func fixesIn(in Input, span reportengine.Interval) []Fix {
 	var restarts []time.Time
@@ -209,7 +250,8 @@ func fixesIn(in Input, span reportengine.Interval) []Fix {
 }
 
 // notesOf returns what the reader must know before trusting the figures:
-// what the caller could not read, and each record that is empty or starts after span opens.
+// what the caller could not read; each record that is empty or starts after span opens;
+// and why the fixes or the build of the stretch are unknown.
 func notesOf(in Input, span reportengine.Interval) []string {
 	notes := slices.Concat([]string{}, in.Notes)
 	if in.Timing.SleepNote != "" {
@@ -237,8 +279,16 @@ func notesOf(in Input, span reportengine.Interval) []string {
 		}
 		starts("Dobby log of "+dobby.Worktree, first)
 	}
-	if in.Build.Holds == nil {
-		notes = append(notes, "Fixes: the installed lym is not built from a commit this repository holds, so whether it holds a fix is unknown.")
+	if !fixesKnown(in.Landings, span) {
+		unmapped, all := unmappedLandings(in.Landings, span)
+		notes = append(notes, fmt.Sprintf("Fixes: %d of the %d landings of the stretch are mapped to no run, so the fixes among them are missing.", unmapped, all))
+	}
+	switch {
+	case in.Build.Holds != nil:
+	case LastBuild(in.Dobbies, span.To).Revision == "":
+		notes = append(notes, "Fixes: no dobby log names the lym build the hub ran at the end of the stretch, so whether it held a fix is unknown.")
+	default:
+		notes = append(notes, "Fixes: the lym build at the end of the stretch is no commit this repository holds, so whether it held a fix is unknown.")
 	}
 	if findings := in.Timing.Findings; len(findings) > 0 {
 		first := findings[0]
@@ -247,7 +297,7 @@ func notesOf(in Input, span reportengine.Interval) []string {
 	return notes
 }
 
-// recordsOf returns which records of in reach into span.
+// recordsOf returns which records of in reach into span, and whether its landings tell which fixes landed.
 func recordsOf(in Input, span reportengine.Interval) Records {
 	reaches := func(first time.Time) bool { return !first.IsZero() && first.Before(span.To) }
 	var firstLine time.Time
@@ -257,10 +307,11 @@ func recordsOf(in Input, span reportengine.Interval) Records {
 		}
 	}
 	return Records{
-		Events: reaches(in.Digest.RecordStart),
-		Gate:   reaches(gateRecordStart(in.Gate)),
-		Orchs:  reaches(orchRecordStart(in.Orchs)),
-		Dobby:  reaches(firstLine),
+		Events:   reaches(in.Digest.RecordStart),
+		Gate:     reaches(gateRecordStart(in.Gate)),
+		Orchs:    reaches(orchRecordStart(in.Orchs)),
+		Dobby:    reaches(firstLine),
+		Landings: fixesKnown(in.Landings, span),
 	}
 }
 

@@ -43,7 +43,7 @@ func stretchCommand() *cobra.Command {
 stretch computes what the hub did in one stretch of time from the records lym
 writes: the stops by class, hold and settler, the orch's turns by what started
 them, the gate's slots and queue, the runs in flight against the places, the
-starts held or refused, the fixes the installed build lacks, the events that
+starts held or refused, the fixes its last build lacked, the events that
 woke the orch, and the calls the orch recorded. It marks the hours that stand out from the hours around them. A
 record the hub lacks is named, never shown as zero. No message text is printed.
 
@@ -113,7 +113,11 @@ func gatherStretch(ctx context.Context, prime *lymcwd.Location, span reportengin
 	if input.Timing, err = ComputeTiming(ctx, prime, reportengine.TimingOptions{Since: span.From, By: reportengine.BucketDay}); err != nil {
 		return stretchengine.Input{}, err
 	}
-	events, err := gatherHistory(prime, &input)
+	geometry, err := PrimeGeometry(prime)
+	if err != nil {
+		return stretchengine.Input{}, err
+	}
+	events, err := gatherHistory(geometry, &input)
 	if err != nil {
 		return stretchengine.Input{}, err
 	}
@@ -130,16 +134,16 @@ func gatherStretch(ctx context.Context, prime *lymcwd.Location, span reportengin
 	if err := gatherWorktrees(prime, events, &input); err != nil {
 		return stretchengine.Input{}, err
 	}
+	identity := stretchengine.LastBuild(input.Dobbies, span.To)
+	if input.Build, err = buildOf(gitrepo.New(geometry.CodeRepo), identity, input.Landings); err != nil {
+		return stretchengine.Input{}, err
+	}
 	return input, nil
 }
 
-// gatherHistory reads the landings, the installed build, the events and the gate records of input's span into input.
+// gatherHistory reads the landings, the events and the gate records of input's span into input.
 // It returns the events of the span.
-func gatherHistory(prime *lymcwd.Location, input *stretchengine.Input) ([]hubevents.Event, error) {
-	geometry, err := PrimeGeometry(prime)
-	if err != nil {
-		return nil, err
-	}
+func gatherHistory(geometry reportengine.Geometry, input *stretchengine.Input) ([]hubevents.Event, error) {
 	sources, err := reportengine.Open(geometry)
 	if err != nil {
 		return nil, err
@@ -149,9 +153,6 @@ func gatherHistory(prime *lymcwd.Location, input *stretchengine.Input) ([]hubeve
 		return nil, err
 	}
 	input.Landings = convergence.Landings
-	if input.Build, err = installedBuild(gitrepo.New(geometry.CodeRepo), convergence.Landings); err != nil {
-		return nil, err
-	}
 
 	board, err := reportengine.BoardTasks(sources)
 	if err != nil {
@@ -173,20 +174,21 @@ func gatherHistory(prime *lymcwd.Location, input *stretchengine.Input) ([]hubeve
 	return events.Events, nil
 }
 
-// installedBuild returns the running lym build and which of landings it holds, judged in repo.
-func installedBuild(repo *gitrepo.Repo, landings []reportengine.Landing) (stretchengine.Build, error) {
-	identity := buildvcs.Running()
+// buildOf returns the lym build of identity and which of landings its commit holds, judged in repo.
+// An identity with no revision gives an unknown build.
+func buildOf(repo *gitrepo.Repo, identity buildvcs.Identity, landings []reportengine.Landing) (stretchengine.Build, error) {
 	build := stretchengine.Build{Label: identity.Label()}
-	if identity.Revision == "" {
+	revision := identity.Revision
+	if revision == "" {
 		return build, nil
 	}
-	known, err := repo.HasCommit(identity.Revision)
+	known, err := repo.HasCommit(revision)
 	if err != nil || !known {
 		return build, err
 	}
 	build.Holds = make(map[string]bool, len(landings))
 	for _, landing := range landings {
-		held, err := repo.IsAncestor(landing.Commit, identity.Revision)
+		held, err := repo.IsAncestor(landing.Commit, revision)
 		if err != nil {
 			return stretchengine.Build{}, err
 		}

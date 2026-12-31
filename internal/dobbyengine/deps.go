@@ -15,6 +15,11 @@ import (
 type Deps struct {
 	// Now is the wall clock.
 	Now func() time.Time
+	// Build is the revision of the lym build this process runs, which its start line in the log names.
+	// It is empty for a build that carries none.
+	Build string
+	// BuildModified marks a Build whose binary differs from that revision.
+	BuildModified bool
 	// Awake is a clock that stops while the machine sleeps, `pauserecord.MonotonicAwake()` in production.
 	Awake func() time.Duration
 	// Sleep waits d, or returns early when ctx is cancelled.

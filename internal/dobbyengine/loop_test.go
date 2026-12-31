@@ -177,13 +177,14 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		}
 	})
 
-	t.Run("a fresh start with a free lock registers through Locked and logs the start", func(t *testing.T) {
+	t.Run("a fresh start with a free lock registers through Locked and logs the start with its build", func(t *testing.T) {
 		t.Parallel()
 		h := newLoopHarness(t, 1)
+		h.deps.Build, h.deps.BuildModified = "0123abc", true
 		if err := h.run(t); err != nil {
 			t.Fatalf("Run() = %v; want nil", err)
 		}
-		if _, ok := h.loggedLine(fmt.Sprintf("start fresh pid %d", os.Getpid())); !ok || h.locked != 1 {
+		if _, ok := h.loggedLine(fmt.Sprintf("start fresh pid %d build 0123abc modified", os.Getpid())); !ok || h.locked != 1 {
 			t.Errorf("log, Locked calls = %+v, %d; want the fresh start line and one call", h.logged(), h.locked)
 		}
 	})

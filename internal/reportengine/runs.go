@@ -57,7 +57,7 @@ type RunRow struct {
 
 	// Stops lists the run's halts.
 	// Failures counts their failure classes.
-	// Both are nil without the halt-note source.
+	// Both are nil for a run with neither the batten nor the halt-note source.
 	Stops    []Stop         `json:"stops"`
 	Failures map[string]int `json:"failures"`
 

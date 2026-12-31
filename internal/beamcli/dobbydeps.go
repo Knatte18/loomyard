@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -439,10 +440,13 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	}
 	runNotices := battencli.DobbyRunNotices(prime, geom, pause.RecordPath, quiet)
 	runNotices.Post = handRunLine(programs.relay, relayengine.KindRunNotice, runNoticeTags)
+	running := buildvcs.Running()
 	deps := dobbyengine.Deps{
-		Now:   time.Now,
-		Awake: pauserecord.MonotonicAwake(),
-		Sleep: sleepReleasing,
+		Now:           time.Now,
+		Build:         running.Revision,
+		BuildModified: running.Modified,
+		Awake:         pauserecord.MonotonicAwake(),
+		Sleep:         sleepReleasing,
 		TickStarts: func() {
 			settings.forget()
 			parents.ForgetBoardAnswers()

@@ -82,6 +82,10 @@ type TranscriptEntry struct {
 	StartsTurn bool
 	// FromEngine is true for a user record the engine wrote by itself, such as the notice that a background task ended.
 	FromEngine bool
+	// ContextCycle is true for a user record that clears or compacts the context, or reloads the plugins.
+	ContextCycle bool
+	// SkillLoad is true for a user record that asks the session to load skills.
+	SkillLoad bool
 	// EndsTurn is true when the record closes a turn.
 	EndsTurn bool
 	// MessageKey is the provider's message id, or a key the engine makes unique per message.

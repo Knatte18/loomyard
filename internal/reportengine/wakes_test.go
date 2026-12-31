@@ -69,6 +69,7 @@ func frictionDirRel() string { return filepath.ToSlash(loomengine.LoomFrictionDi
 func wakeCases() []computeCase {
 	running, awaiting, blocked, failed := shedengine.StateRunning, shedengine.StateAwaiting, shedengine.StateBlocked, shedengine.StateFailed
 	archiveDir := filepath.Base(frictionDirRel()) + "-20261012T101500Z"
+	bouncerStop := []Stop{{Class: "awaiting", State: "awaiting", Producer: "Plan-Bouncer", Change: true}}
 
 	// row is one wake case: its name, how its run is set up, and the figures and findings it expects.
 	type row struct {
@@ -86,7 +87,8 @@ func wakeCases() []computeCase {
 					nil,
 					reviewFiles("plan", "round-1-review.md", "round-1-escalation.md"))
 			},
-			want: figures{wakes: wakesOf(sourceOf(map[string]int{"review-escalation": 1}), nil, nil), automatic: map[string]int{}, paused: intPtr(0)},
+			want: figures{wakes: wakesOf(sourceOf(map[string]int{"review-escalation": 1}), nil, nil), automatic: map[string]int{}, paused: intPtr(0),
+				stops: bouncerStop, failures: map[string]int{}},
 		},
 		{
 			name: "a Bouncer halt with no escalation file in its segment is an awaiting wake, and a run lacking the parent-review directory reports that source absent beside its alignment source",
@@ -102,6 +104,8 @@ func wakeCases() []computeCase {
 				automatic: map[string]int{},
 				paused:    intPtr(0),
 				alignment: []AlignmentOutcome{{Point: "pr-gate", Verdict: "none", Count: 1}},
+				stops:     bouncerStop,
+				failures:  map[string]int{},
 			},
 		},
 		{
@@ -112,10 +116,11 @@ func wakeCases() []computeCase {
 					nil,
 					mergeFiles(reviewFiles("plan", "round-1-review.md"), reviewFiles("plan-20261012T101500Z", "round-1-review.md", "round-1-escalation.md")))
 			},
-			want: figures{wakes: wakesOf(sourceOf(map[string]int{"review-escalation": 1}), nil, nil), automatic: map[string]int{}, paused: intPtr(0)},
+			want: figures{wakes: wakesOf(sourceOf(map[string]int{"review-escalation": 1}), nil, nil), automatic: map[string]int{}, paused: intPtr(0),
+				stops: bouncerStop, failures: map[string]int{}},
 		},
 		{
-			name: "a Parent-Align verify retry and a Land failure episode show one wake of failed at Land and one automatic step",
+			name: "a Parent-Align verify retry and a Land failure episode show one wake of failed at Land, one automatic step and, with no friction folder, one no-note stop",
 			setup: func(w *world) {
 				opening := battenStatusOf(running, "",
 					stateChange(running, blocked, legacyParentAlignRow, 4))
@@ -133,14 +138,17 @@ func wakeCases() []computeCase {
 				wakes:     wakesOf(sourceOf(map[string]int{"failed at Land": 1}), nil, nil),
 				automatic: map[string]int{"verify-retry": 1},
 				paused:    intPtr(0),
+				stops:     []Stop{{Class: "no-note", State: "blocked", Producer: legacyParentAlignRow, Change: true}},
+				failures:  map[string]int{},
 			},
 		},
 		{
-			name: "a change into paused is counted as paused and is no wake",
+			name: "a change into paused is counted as paused and is no wake and no stop",
 			setup: func(w *world) {
 				w.wakeRun([]shedengine.Status{battenStatusOf(running, "", stateChange(running, shedengine.StatePaused, "Plan-Write", 2))}, nil, nil)
 			},
-			want: figures{wakes: wakesOf(sourceOf(map[string]int{}), nil, nil), automatic: map[string]int{}, paused: intPtr(1)},
+			want: figures{wakes: wakesOf(sourceOf(map[string]int{}), nil, nil), automatic: map[string]int{}, paused: intPtr(1),
+				stops: []Stop{}, failures: map[string]int{}},
 		},
 		{
 			name: "a round settled by an applied alignment verdict is no wake, a delivered fallback is one, its pings add none and an undelivered round is none",

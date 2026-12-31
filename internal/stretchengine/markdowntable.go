@@ -15,6 +15,9 @@ import (
 // noData is the cell of a figure the records do not give.
 const noData = "no data"
 
+// unknown stands for a fact about fixes that the records do not settle.
+const unknown = "unknown"
+
 // shortCommit is how many digits of a commit a cell shows.
 const shortCommit = 12
 

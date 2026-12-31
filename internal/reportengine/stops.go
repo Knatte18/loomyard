@@ -169,15 +169,14 @@ func noteStop(held haltNote, change bool) Stop {
 }
 
 // readStops reads the run's halt notes and fills Stops and Failures from them and the run's recorded halts.
-// Both stay absent when the tree holds neither the friction directory nor an archived sibling.
-// This holds whatever state changes the run recorded.
+// Both stay absent when the run has neither batten's records nor a friction directory, live or archived.
 func (row *RunRow) readStops(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
 	notes, findings, present, err := readHaltNotes(records, tag)
 	if err != nil {
 		return nil, err
 	}
 	row.Sources[SourceHaltNotes] = present
-	if !present {
+	if !present && !row.Sources[SourceBatten] {
 		return nil, nil
 	}
 	row.haltNotes = notes

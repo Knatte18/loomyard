@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -43,6 +44,24 @@ func fullInput() stretchengine.Input {
 	notice.FromEngine = true
 	background := userEntry(at(10, 0), "<notice> a task ended")
 	background.FromEngine = true
+	cycle := userEntry(at(15, 0), "a command that compacts the context")
+	cycle.ContextCycle = true
+	firstLoad := userEntry(at(11, 40), "a request to load skills")
+	firstLoad.SkillLoad = true
+	cycleLoad := userEntry(at(15, 10), "a request to load skills again")
+	cycleLoad.SkillLoad = true
+	// A command that no assistant entry and no end follows.
+	reload := userEntry(at(15, 20), "a command that reloads the plugins")
+	reload.ContextCycle = true
+	// The commands and the skill load of one cycle, only the load answered.
+	clearing := userEntry(at(15, 12), "a command that clears the context")
+	clearing.ContextCycle = true
+	reloading := userEntry(at(15, 13), "a command that reloads the plugins after it")
+	reloading.ContextCycle = true
+	loading := userEntry(at(15, 14), "a request to load skills after both")
+	loading.SkillLoad = true
+	// The line written before a later command, which starts no turn.
+	caveat := shuttleengine.TranscriptEntry{At: at(15, 30), Role: shuttleengine.EntryUser}
 	working := shuttleengine.TranscriptEntry{At: at(9, 31), Role: shuttleengine.EntryAssistant, ToolCalls: make([]shuttleengine.ToolCall, 2)}
 
 	// Eight heartbeats, one an hour: four runs each, but none at 12:30.
@@ -61,7 +80,8 @@ func fullInput() stretchengine.Input {
 		dobbyengine.LogEntry{At: at(8, 5), Kind: dobbyengine.LogCatchUpFailed, Detail: "refused: denied"},
 		dobbyengine.LogEntry{At: at(8, 10), Kind: dobbyengine.LogCatchUpSucceeded},
 		dobbyengine.LogEntry{At: at(12, 5), Kind: dobbyengine.LogStartsHeld, Detail: "4 runs in flight"},
-		dobbyengine.LogEntry{At: at(12, 40), Kind: dobbyengine.LogRestarted},
+		dobbyengine.LogEntry{At: at(12, 40), Kind: dobbyengine.LogRestarted, Build: "abc", BuildModified: true},
+		dobbyengine.LogEntry{At: at(17, 0), Kind: dobbyengine.LogRestarted, Build: "installed after the stretch"},
 	)
 
 	return stretchengine.Input{
@@ -114,11 +134,16 @@ func fullInput() stretchengine.Input {
 				background, endEntry(at(10, 1)),
 				userEntry(at(11, 0), "a secret the operator typed"), endEntry(at(11, 2)),
 				userEntry(at(11, 30), slack), endEntry(at(11, 31)),
+				firstLoad, endEntry(at(11, 41)),
 			}}},
 			// A session killed in a turn and resumed later.
 			{Worktree: "prime", Read: shuttleengine.TranscriptRead{ID: "k", Started: at(13, 0), Entries: []shuttleengine.TranscriptEntry{
 				userEntry(at(13, 0), "typed before the kill"), {At: at(13, 1), Role: shuttleengine.EntryAssistant},
 				userEntry(at(14, 0), "[lym] Carry on."), endEntry(at(14, 2)),
+				cycle, endEntry(at(15, 1)),
+				cycleLoad, endEntry(at(15, 11)),
+				clearing, reloading, loading, endEntry(at(15, 15)),
+				reload, caveat, userEntry(at(15, 30), "typed after the reload"), endEntry(at(15, 31)),
 			}}},
 		},
 	}
@@ -146,11 +171,17 @@ func TestCompute_GivesEachFigureOfAStretch(t *testing.T) {
 	check("Runs", []stretchengine.Run{{Slug: "a", Recipe: "darn", State: reportengine.RunStateInFlight, Start: at(7, 0), End: at(17, 0)}}, got.Runs)
 	check("Turns", []stretchengine.Turn{
 		{Worktree: "prime", Session: "s", Starter: "mail from AUTONOMY: autonomy draft-offer", Start: at(9, 30), Seconds: 180, ToolCalls: 2},
+		{Worktree: "prime", Session: "k", Starter: stretchengine.StarterCycle, Start: at(15, 12), Seconds: 180},
 		{Worktree: "prime", Session: "s", Starter: stretchengine.StarterTyped, Start: at(11, 0), Seconds: 120},
 		{Worktree: "prime", Session: "k", Starter: stretchengine.StarterLym, Start: at(14, 0), Seconds: 120},
 		{Worktree: "prime", Session: "s", Starter: stretchengine.StarterBackground, Start: at(10, 0), Seconds: 60},
 		{Worktree: "prime", Session: "s", Starter: "mail from SLACK", Start: at(11, 30), Seconds: 60},
+		{Worktree: "prime", Session: "s", Starter: stretchengine.StarterSession, Start: at(11, 40), Seconds: 60},
 		{Worktree: "prime", Session: "k", Starter: stretchengine.StarterTyped, Start: at(13, 0), Seconds: 60},
+		{Worktree: "prime", Session: "k", Starter: stretchengine.StarterCycle, Start: at(15, 0), Seconds: 60},
+		{Worktree: "prime", Session: "k", Starter: stretchengine.StarterCycle, Start: at(15, 10), Seconds: 60},
+		{Worktree: "prime", Session: "k", Starter: stretchengine.StarterTyped, Start: at(15, 30), Seconds: 60},
+		{Worktree: "prime", Session: "k", Starter: stretchengine.StarterCycle, Start: at(15, 20)},
 	}, got.Turns)
 	check("Holds", []stretchengine.StartHold{
 		{Worktree: "beam", Kind: dobbyengine.LogStartsHeld, At: at(7, 0), HeldSeconds: 27000, Detail: "no room"},
@@ -165,8 +196,9 @@ func TestCompute_GivesEachFigureOfAStretch(t *testing.T) {
 	check("Calls", []stretchengine.Call{{Time: at(9, 0), Kind: "triage", Slug: "a"}, {Time: at(10, 0), Kind: "settle"}}, got.Calls)
 	check("Fixes", []stretchengine.Fix{
 		{Slug: "a-fix", Commit: "f1", Landed: at(9, 0), InBuild: ptr(true), NextRestart: ptr(at(12, 40))},
-		{Slug: "late-fix", Commit: "f2", Landed: at(13, 0), InBuild: ptr(false)},
+		{Slug: "late-fix", Commit: "f2", Landed: at(13, 0), InBuild: ptr(false), NextRestart: ptr(at(17, 0))},
 	}, got.Fixes)
+	check("LastBuild", buildvcs.Identity{Revision: "abc", Modified: true}, stretchengine.LastBuild(fullInput().Dobbies, at(16, 0)))
 	check("Hours[1]", stretchengine.Hour{Start: at(9, 0), Whole: true, RunsInFlight: ptr(4.0), RunsHalted: ptr(1.0), Stops: 1, OrchTurns: ptr(1), OrchSeconds: ptr(int64(180)),
 		Gate: []stretchengine.GateHost{{Host: "home", Runs: 1, QueueSeconds: 1800, SlotsHeld: 2}}}, got.Hours[1])
 	check("StandOut", []stretchengine.Outlier{
@@ -187,13 +219,22 @@ func TestCompute_ReportsAHubWithNoRecordsAsUnknown(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	got := stretchengine.Compute(stretchengine.Input{Span: reportengine.Interval{From: at(8, 30), To: at(10, 0)}, Notes: []string{"a note"}})
+	got := stretchengine.Compute(stretchengine.Input{
+		Span:  reportengine.Interval{From: at(8, 30), To: at(10, 0)},
+		Notes: []string{"a note"},
+		// The landing before the stretch counts toward neither figure of the note.
+		Landings: []reportengine.Landing{
+			{Commit: "u0", Committed: at(8, 0), Kind: reportengine.LandingKindUnmapped},
+			{Commit: "u1", Committed: at(9, 0), Kind: reportengine.LandingKindUnmapped},
+			{Commit: "m1", Committed: at(9, 30), Kind: reportengine.LandingKindFeature, Slug: "a-feature"},
+		},
+	})
 
 	if len(got.Hours) != 2 || got.Hours[0].Whole || !got.Hours[1].Whole || got.Hours[1].RunsInFlight != nil || len(got.StandOut) != 0 {
 		t.Errorf("Hours, StandOut = %+v, %+v; want a part hour and a whole one with no run figure, and none standing out", got.Hours, got.StandOut)
 	}
 	notes := strings.Join(got.Notes, "\n")
-	for _, want := range []string{"a note", "Events: there is no record", "Gate runs: there is no record", "Orch turns: there is no record", "Dobby log: there is no record", "Fixes: the installed lym"} {
+	for _, want := range []string{"a note", "Events: there is no record", "Gate runs: there is no record", "Orch turns: there is no record", "Dobby log: there is no record", "Fixes: no dobby log names the lym build", "Fixes: 1 of the 2 landings"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("Notes = %q; want one opening %q", got.Notes, want)
 		}
@@ -202,6 +243,9 @@ func TestCompute_ReportsAHubWithNoRecordsAsUnknown(t *testing.T) {
 		t.Errorf("Hours[1] = %+v; want no orch figure without a transcript", hour)
 	}
 	markdown := stretchengine.RenderMarkdown(got)
+	if !strings.Contains(markdown, stretchengine.HeadingFixes+"\n\nunknown\n") {
+		t.Errorf("the markdown does not call the fixes unknown while half the landings have no run:\n%s", markdown)
+	}
 	for _, heading := range []string{stretchengine.HeadingTurns, stretchengine.HeadingGate, stretchengine.HeadingStarts, stretchengine.HeadingDeliveries} {
 		if !strings.Contains(markdown, heading+"\n\nno data\n") {
 			t.Errorf("the markdown gives %q a figure with no record:\n%s", heading, markdown)
