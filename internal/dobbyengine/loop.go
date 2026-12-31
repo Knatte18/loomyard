@@ -395,6 +395,9 @@ type daemon struct {
 	loginKeepFailures  logger.Episode
 	lastFarmThreadRead time.Time
 	farmThreadFailures logger.Episode
+	// lastReportRemoval is when the old agent reports were last removed, and reportRemovalFailures guards that step.
+	lastReportRemoval     time.Time
+	reportRemovalFailures logger.Episode
 	// lastRecurCheck is when the recurring filing last ran, and recurFailures guards that step.
 	lastRecurCheck time.Time
 	recurFailures  logger.Episode
@@ -706,6 +709,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		}
 		stepFailed(&d.reflectFailures, d.geom.WorktreeName, "run the friction reflection step", d.frictionReflectStep(now))
 		stepFailed(&d.cutOffFailures, d.geom.WorktreeName, "end the cut-off starts", d.cutOffStartStep(ctx, now))
+		stepFailed(&d.reportRemovalFailures, d.geom.WorktreeName, "remove the old agent reports", d.removeOldReports(now))
 	}
 	if d.deps.Intake.Level != nil && !d.adoptHolds {
 		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake step", d.intakeStep(ctx, now))

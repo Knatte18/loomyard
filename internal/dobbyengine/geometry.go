@@ -92,6 +92,8 @@ type Geometry struct {
 	PiecerDir string
 	// TriageRecord is the triage agent's record under the worktree's `.lym/beam/`, which bounds the agent's board writes.
 	TriageRecord string
+	// TriageAgentDir is the triage agents' attempts directory under the worktree's `.lym/beam/`, one directory per attempt.
+	TriageAgentDir string
 	// HubFrictionRunsDir is the hub friction directory's runs directory, one directory per run slug of its handed-on notes.
 	// Every dobby of the machine shares it; empty runs no friction reflection.
 	HubFrictionRunsDir string
@@ -111,4 +113,6 @@ type Geometry struct {
 	MoveRecords []string
 	// IntakeRecord is the intake agent's record under the prime's `.lym/beam/` directory.
 	IntakeRecord string
+	// IntakeDir is the intake agent's reports directory under the prime's `.lym/beam/`, each named by its UTC timestamp.
+	IntakeDir string
 }

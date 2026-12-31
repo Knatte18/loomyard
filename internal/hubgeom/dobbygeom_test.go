@@ -180,6 +180,17 @@ func TestDobbyGeometry(t *testing.T) {
 					t.Errorf("DobbyGeometry(%q).%s = %q; want it directly under %q", tt.worktree, name, path, beamDir)
 				}
 			}
+			primeBeamDir := filepath.Join(hub, "some-repo", "sub", lymdirs.DotLymDirName, lymdirs.BeamDirName)
+			for _, reports := range []struct{ name, got, want string }{
+				{"TidyDir", got.TidyDir, filepath.Join(beamDir, "tidy")},
+				{"PiecerDir", got.PiecerDir, filepath.Join(beamDir, "piecer")},
+				{"TriageAgentDir", got.TriageAgentDir, filepath.Join(beamDir, "triage-agent")},
+				{"IntakeDir", got.IntakeDir, filepath.Join(primeBeamDir, "intake")},
+			} {
+				if reports.got != reports.want {
+					t.Errorf("DobbyGeometry(%q).%s = %q; want %q, whose old entries the dobby removes", tt.worktree, reports.name, reports.got, reports.want)
+				}
+			}
 			if want := filepath.Join(beamDir, dobbyengine.OutFileName); got.OutPath != want || filepath.Dir(got.OutPath) != filepath.Dir(got.LogPath) {
 				t.Errorf("DobbyGeometry(%q).OutPath = %q; want %q beside LogPath", tt.worktree, got.OutPath, want)
 			}

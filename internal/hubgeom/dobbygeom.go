@@ -25,7 +25,7 @@ import (
 // The lock, state, log, output and tidy paths lie in the worktree's `.lym/beam/` directory.
 // That directory is at the worktree's own anchor.
 // The slug is empty for the prime.
-// The intake agent's record lies in the prime's `.lym/beam/` directory, whichever worktree is named.
+// The intake agent's record and reports directory lie in the prime's `.lym/beam/` directory, whichever worktree is named.
 // The triage agent's record lies in the worktree's own `.lym/beam/` directory.
 // So do the friction reflection's attempts.
 // The hub friction directory's runs directory, lock, covered-notes record and retry state lie under the hub's `.lym`.
@@ -74,9 +74,11 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 		DescribeDir:    filepath.Join(beamDir, dobbyengine.DescribeDirName),
 		PiecerDir:      filepath.Join(beamDir, dobbyengine.PiecerDirName),
 		TriageRecord:   filepath.Join(beamDir, lymdirs.TriageRecordName),
+		TriageAgentDir: filepath.Join(beamDir, dobbyengine.TriageAgentDirName),
 		LymExecutable:  executable,
 		MoveRecords:    moveRecords,
 		IntakeRecord:   filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeRecordName),
+		IntakeDir:      IntakeReportDir(prime),
 
 		HubFrictionRunsDir:    filepath.Join(hubFrictionDir, lymdirs.HubFrictionRunsDirName),
 		HubFrictionLock:       filepath.Join(hubFrictionDir, lymdirs.HubFrictionLockName),

@@ -16,7 +16,10 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // loopLockHold is how long a held dobby lock stands before a test releases it or rewrites the state record.
@@ -344,6 +347,95 @@ func awaitDailyJobs(r *rig) {
 	}
 }
 
+// reportFixture is what layOutReports leaves a test to name and to read.
+type reportFixture struct {
+	// tidy and piecer are what the state record is to name.
+	tidy   *TidyState
+	piecer PiecerState
+	// agentKept holds the entries the triage and intake records name, each as folder/name.
+	agentKept []string
+	// left reads the entries left, each as folder/name in sorted order.
+	left func() []string
+}
+
+// layOutReports gives the rig's dobby four helper report folders with an old, a recorded and a recent entry each.
+// The old and the recorded entry were last written eight days before the rig's clock, the recent one five days before it.
+// It starts a triage and an intake agent, so their records name the recorded entry of their folders.
+func layOutReports(r *rig) reportFixture {
+	r.t.Helper()
+	root := r.t.TempDir()
+	folder := func(name string) string { return filepath.Join(root, name) }
+	geom := &r.d.geom
+	geom.TidyDir, geom.PiecerDir, geom.TriageAgentDir, geom.IntakeDir = folder("tidy"), folder("piecer"), folder("triage-agent"), folder("intake")
+	geom.TriageRecord, geom.IntakeRecord = folder("triage.json"), folder("intake.json")
+
+	day := 24 * time.Hour
+	setWritten := func(entry string, age time.Duration) {
+		r.t.Helper()
+		written := r.clock.now().Add(-age)
+		if err := os.Chtimes(entry, written, written); err != nil {
+			r.t.Fatalf("Chtimes(%s) = %v; want nil", entry, err)
+		}
+	}
+	layOut := func(dir, name string, age time.Duration) {
+		r.t.Helper()
+		entry := filepath.Join(dir, name)
+		err := os.MkdirAll(entry, 0o755)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(entry, "report"), []byte("done\n"), 0o644)
+		}
+		if err != nil {
+			r.t.Fatalf("lay out %s: %v", entry, err)
+		}
+		setWritten(entry, age)
+	}
+	for _, dir := range []string{geom.TidyDir, geom.PiecerDir, geom.TriageAgentDir, geom.IntakeDir} {
+		layOut(dir, "old", 8*day)
+		layOut(dir, "recent", 5*day)
+	}
+	layOut(geom.TidyDir, "recorded", 8*day)
+	layOut(geom.PiecerDir, "recorded", 8*day)
+
+	started := r.clock.now().Add(-8 * day)
+	intake := newIntakeHarness(r.t, 60)
+	intake.d.geom.IntakeRecord = geom.IntakeRecord
+	intake.startAgent(started)
+	intakeReport := intake.record().ReportPath
+	if err := os.WriteFile(intakeReport, []byte("done\n"), 0o644); err != nil {
+		r.t.Fatalf("WriteFile(%s) = %v; want nil", intakeReport, err)
+	}
+	setWritten(intakeReport, 8*day)
+
+	triage, err := triageagent.Start(&triageAgentShuttleFake{tidyShuttleFake: &tidyShuttleFake{}}, triageagent.StartRequest{
+		RecordPath: geom.TriageRecord, AttemptsDir: geom.TriageAgentDir, StencilsDir: intake.d.deps.StencilsDir,
+		Model: shuttleengine.ModelChoice{Engine: "claude"}, Timeout: 20 * time.Minute, Level: stopclass.LevelOn,
+		Notes: []triageagent.Note{{Slug: "a-note"}}, Now: started,
+	})
+	if err != nil {
+		r.t.Fatalf("Start() = %v; want nil", err)
+	}
+	setWritten(triage.Dir, 8*day)
+
+	left := func() []string {
+		r.t.Helper()
+		paths, err := filepath.Glob(filepath.Join(root, "*", "*"))
+		if err != nil {
+			r.t.Fatalf("Glob() = %v; want nil", err)
+		}
+		for i, path := range paths {
+			paths[i] = filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
+		}
+		slices.Sort(paths)
+		return paths
+	}
+	return reportFixture{
+		tidy:      &TidyState{ReportPath: filepath.Join(geom.TidyDir, "recorded")},
+		piecer:    PiecerState{Slug: "x", Dir: filepath.Join(geom.PiecerDir, "recorded")},
+		agentKept: []string{"intake/" + filepath.Base(intakeReport), "triage-agent/" + filepath.Base(triage.Dir)},
+		left:      left,
+	}
+}
+
 func TestDailyJobsFlow_ExpiresSquashesTrimsTearsDownAndClears(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -386,18 +478,26 @@ func TestDailyJobsFlow_ExpiresSquashesTrimsTearsDownAndClears(t *testing.T) {
 	}
 
 	// The done run's landing is not counted while a tidy stands, so the run is not cleared yet.
-	setTidy := func(tidy *TidyState) {
-		if err := UpdateState(r.d.geom.StatePath, func(s *State) error { s.Tidy = tidy; return nil }); err != nil {
+	setTidy := func(tidy *TidyState, piecers ...PiecerState) {
+		if err := UpdateState(r.d.geom.StatePath, func(s *State) error { s.Tidy, s.Piecers = tidy, piecers; return nil }); err != nil {
 			t.Fatalf("UpdateState() = %v; want nil", err)
 		}
 	}
 	// Listed past its Land row, so no landing notice is remembered for it and only the count holds its clear.
 	r.fake.runs = append(r.fake.runs, RunView{Slug: "done", State: runStateDone, Run: runfsm.Landed, Producer: "Done", PastLand: true, Landed: true})
 	r.cacheTrim.landed = []string{"done"}
-	setTidy(&TidyState{})
+	reports := layOutReports(r)
+	setTidy(reports.tidy, reports.piecer)
 	r.advance(24 * time.Hour)
 	tick()
 	requireJobs(2)
+	wantReports := append([]string{
+		"intake/recent", "piecer/recent", "piecer/recorded", "tidy/recent", "tidy/recorded", "triage-agent/recent",
+	}, reports.agentKept...)
+	slices.Sort(wantReports)
+	if got := reports.left(); !slices.Equal(got, wantReports) {
+		t.Errorf("agent reports left = %q; want %q, only the old ones no record names removed", got, wantReports)
+	}
 	if len(*r.doneCleared) != 0 {
 		t.Errorf("cleared = %q; want none while the landing is uncounted", *r.doneCleared)
 	}

@@ -692,6 +692,11 @@
 //   - The step writes only dobby log lines and posts nothing to the orch.
 //     A step that fails is logged once per episode and holds no other step of the tick.
 //
+// The old agent reports: at its first scheduling tick and then once a day, the dobby removes old helper agent reports.
+// They are those of the board tidy, the piecers, the triage agent and the intake agent, once reportRetention old.
+// A report the state, triage or intake record names stays, and a folder whose record cannot be read is left alone.
+// A state record that does not decode counts as naming no report.
+//
 // The build cache trim:
 //
 //   - Only the dobby wired with Deps.TrimBuildCache, the prime's, runs it.
