@@ -409,7 +409,12 @@ func TestBridgeReceive(t *testing.T) {
 		r.slack.botApps["B9"] = "A0BAD"
 		r.slack.mu.Unlock()
 		for i, ts := range []string{r.minutesAgo(10), r.minutesAgo(9)} {
-			r.slack.add(bridgeChannelID, slackengine.Message{TS: ts, User: "UBAD", BotID: "B9", Text: bridgeText(peerOrch, homeOrch, int64(i+1), 0, "x")})
+			text := bridgeText(peerOrch, homeOrch, int64(i+1), 0, "x")
+			if i == 1 {
+				// A first part whose later parts never come is judged by its app like any other message.
+				text = strings.Replace(text, "\n", " part=1/2\n", 1)
+			}
+			r.slack.add(bridgeChannelID, slackengine.Message{TS: ts, User: "UBAD", BotID: "B9", Text: text})
 		}
 		if r.mustRead() {
 			t.Errorf("Read reported a delivery for another app's messages")
@@ -611,6 +616,74 @@ func TestBridgeReceive(t *testing.T) {
 		}
 		if got := r.entry().Cursor; got != ts {
 			t.Errorf("delivery cursor = %q; want %q", got, ts)
+		}
+	})
+
+	t.Run("AHeldMessageThatAgesOutIsReported", func(t *testing.T) {
+		t.Parallel()
+		holds := []struct {
+			name string
+			hold func(r *receiveRun)
+			// unread leaves the message unread until it is too old.
+			unread bool
+			// noticeFailure fails the first post of the drop's notice.
+			noticeFailure error
+			// wantNotices counts the posts of the drop's notice and, for a machine that is not approved, the one of the hold.
+			wantNotices, wantDropNotices int
+		}{
+			{"machine not approved", func(r *receiveRun) { r.unpin() }, false, nil, 2, 1},
+			{"button off", func(r *receiveRun) { r.setButton(primeOrch, false) }, false, nil, 1, 1},
+			{"no read before the limit", func(r *receiveRun) {
+				r.peerSays(r.minutesAgo(20), 2, 0, "delivered in time")
+				r.mustRead()
+			}, true, nil, 1, 1},
+			{"notice lost to a fault of Slack's service", func(r *receiveRun) { r.setButton(primeOrch, false) }, false,
+				&slackengine.APIError{Method: "chat.postMessage", Code: "service_unavailable"}, 2, 2},
+		}
+		for _, tt := range holds {
+			r := newReceiveRun(t, testMachine)
+			tt.hold(r)
+			r.peerSays(r.minutesAgo(10), 1, 0, "a")
+			if !tt.unread {
+				r.mustRead()
+			}
+			r.clock.Advance(creelengine.MachineInboundRetention + time.Hour)
+			if tt.noticeFailure != nil {
+				r.slack.failNext("PostAs", tt.noticeFailure)
+				if _, err := r.read(); err == nil {
+					t.Errorf("%s: Read = nil; want the failed post", tt.name)
+				}
+			}
+			r.mustRead()
+			if got := countIn(r.wantNotices(tt.wantNotices), "the message 1 from "+peerOrch); got != tt.wantDropNotices {
+				t.Errorf("%s: notices naming the dropped message = %d; want %d", tt.name, got, tt.wantDropNotices)
+			}
+		}
+	})
+
+	t.Run("ASplitMessageArrivesWhole", func(t *testing.T) {
+		t.Parallel()
+		r := newReceiveRun(t, testMachine)
+		body := strings.Repeat("x", 6000)
+		text := bridgeText(peerOrch, homeOrch, 1, 0, body)
+		r.slack.add(bridgeChannelID, slackengine.Message{TS: r.minutesAgo(10), User: peerBot, BotID: peerBotID, Text: text[:4000]})
+		r.slack.add(bridgeChannelID, slackengine.Message{TS: r.minutesAgo(9), User: peerBot, BotID: peerBotID, Text: text[4000:]})
+		r.mustRead()
+		got := r.deliveredMail()
+		if len(got) != 1 {
+			t.Fatalf("delivered %d messages; want 1", len(got))
+		}
+		if got[0].Body != body {
+			t.Errorf("the delivered body holds %d characters; want all %d", len(got[0].Body), len(body))
+		}
+
+		// More bytes than one post of this build holds, in fewer characters, is a post Slack left whole.
+		wide := strings.Repeat("é", 2500)
+		r.peerSays(r.minutesAgo(8), 2, 0, wide)
+		r.slack.add(bridgeChannelID, slackengine.Message{TS: r.minutesAgo(7), User: peerBot, BotID: peerBotID, Text: "an answer to the operator"})
+		r.mustRead()
+		if got := r.deliveredMail(); len(got) != 2 || got[1].Body != wide {
+			t.Errorf("delivered %d messages; want 2, the last with its own body alone", len(got))
 		}
 	})
 

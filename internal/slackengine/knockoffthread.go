@@ -5,12 +5,14 @@
 package slackengine
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // threadParentPrefix opens the line that quotes the post a forwarded thread reply answers.
@@ -83,6 +85,43 @@ func threadParentLine(parentText string) string {
 		return line
 	}
 	return ""
+}
+
+// quoteKey returns the key for failed reads of the quote of the message with timestamp ts in channel.
+// It differs from the message's own key.
+func quoteKey(channel, ts string) string {
+	return messageKey(channel, ts) + " quote"
+}
+
+// broadcastParentLine returns the line to quote before a channel message the operator sent from a thread.
+// It returns "" for a message from no thread or from one whose first message is not quoted.
+// A thread Slack refuses to read gives "" too, so the message is never held for a thread that is gone.
+// A fault of the token, the workspace or Slack's service is an error until the message's retry window has passed.
+// After the window such a fault gives "" too.
+func (in *inbound) broadcastParentLine(ctx context.Context, setup Setup, channelID string, message Message) (string, error) {
+	if message.User != setup.OperatorID || message.ThreadTS == "" || message.ThreadTS == message.TS {
+		return "", nil
+	}
+	replies, err := in.slack.Replies(ctx, channelID, message.ThreadTS, wholeHistoryOldest)
+	_, answered := isAPIError(err)
+	passing := answered && !isRefusal(err)
+	if isRefusal(err) || passing && in.failing.fail(quoteKey(channelID, message.TS), in.clock.Now()) {
+		logger.Warn("slackengine: a thread could not be read to quote its first message", "channel", channelID, "thread", message.ThreadTS, "error", err)
+		return "", nil
+	}
+	if passing {
+		// A read whose error holds an *APIError is not made again, so the cause is kept as text.
+		return "", fmt.Errorf("slack: read the thread a message was also sent from: %v", err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("slack: read the thread a message was also sent from: %w", err)
+	}
+	for _, reply := range replies {
+		if reply.TS == message.ThreadTS {
+			return threadParentLine(reply.Text), nil
+		}
+	}
+	return "", nil
 }
 
 // namesOpenKnockOff reports whether a post's text names a knock-off of open, by its header or by its reminder line.

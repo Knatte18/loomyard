@@ -122,7 +122,8 @@ func (s *bridgeSender) settleDelivered(posts *bridgePosts, id int64, ts string) 
 // A message the record holds as accepted, whose settle has not yet succeeded, is not posted again.
 // A held message the mail store returns at its hour is no longer taken, so it is never posted.
 // A message to a machine that an open link carries mail to is skipped until it is two minutes old.
-// The refusal counts of messages no longer held are dropped.
+// After a message whose post failed, the later messages of its two orchs wait for the next send.
+// The refusal and part counts of messages no longer held are dropped.
 // A send with no failure also clears the notice marks of holds that no taken message meets any more.
 // Once ctx has ended, it takes up no further message and clears no notice mark, and the end of ctx alone is no failure.
 func (s *bridgeSender) send(ctx context.Context) (bool, error) {
@@ -143,9 +144,11 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 	if settleErr != nil {
 		failures = append(failures, settleErr)
 	}
-	failures = append(failures, s.dropStaleRefusals(&posts, messages)...)
+	failures = append(failures, s.dropStaleCounts(&posts, messages)...)
 	carried := s.linkCarriedMachines()
 	posted := false
+	// blocked maps each pair whose message failed to the reason to report for its later messages, empty for none.
+	blocked := map[[2]string]string{}
 	for _, message := range messages {
 		if ctx.Err() != nil {
 			break
@@ -154,6 +157,13 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 			continue
 		}
 		if carried[message.ReceivingMachine] && s.clock.Now().Sub(message.Posted) < peerHandover {
+			continue
+		}
+		pair := [2]string{message.From, message.To}
+		if reason, waits := blocked[pair]; waits {
+			if reason != "" {
+				failures = append(failures, s.report(message.ID, reason))
+			}
 			continue
 		}
 		sent, err := s.sendOne(ctx, message, &posts)
@@ -165,6 +175,9 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 		if _, limited := isRateLimit(err); limited {
 			break
 		}
+		if !sent {
+			blocked[pair] = pairHoldReason(err)
+		}
 	}
 	// An ended context can leave messages unvisited, whose holds must keep their marks.
 	if len(failures) == 0 && ctx.Err() == nil {
@@ -173,17 +186,29 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 	return posted, errors.Join(failures...)
 }
 
-// dropStaleRefusals drops from the post record the refusal counts of the ids the messages do not hold.
-func (s *bridgeSender) dropStaleRefusals(posts *bridgePosts, messages []creelengine.MachineOutbound) []error {
+// pairHoldReason returns Slack's code when err holds the later messages of its pair for the same reason:
+// any code Slack answered with, except the refusal of one post.
+// Otherwise it returns "".
+func pairHoldReason(err error) string {
+	if refusal, refused := isAPIError(err); refused && (!isRefusal(err) || refusal.Method != postMessageMethod) {
+		return refusal.Code
+	}
+	return ""
+}
+
+// dropStaleCounts drops from the post record the refusal and part counts of the ids the messages do not hold.
+func (s *bridgeSender) dropStaleCounts(posts *bridgePosts, messages []creelengine.MachineOutbound) []error {
 	taken := map[int64]bool{}
 	for _, message := range messages {
 		taken[message.ID] = true
 	}
 	changed := false
-	for id := range posts.Refusals {
-		if !taken[id] {
-			delete(posts.Refusals, id)
-			changed = true
+	for _, counts := range []map[int64]int{posts.Refusals, posts.PartsPosted} {
+		for id := range counts {
+			if !taken[id] {
+				delete(counts, id)
+				changed = true
+			}
 		}
 	}
 	if !changed {
@@ -223,6 +248,7 @@ func (s *bridgeSender) clearEndedNotices() error {
 // or when the pair cannot yet have a bridge channel; the first of these that applies gives the hold its reason.
 // The peer's bot is invited into the channel first, unless the bridge map already marks it invited.
 // A refused invite holds the message with Slack's code as its reason.
+// A message too long for one post is posted in parts.
 // A post Slack accepts is written to the post record before creel is told, so a restart never posts it again.
 func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineOutbound, posts *bridgePosts) (bool, error) {
 	peer, err := agentname.ParseMachineAddress(message.To, nil, machinename.CheckName)
@@ -269,8 +295,8 @@ func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineO
 	}
 
 	envelope := BridgeEnvelope{From: local, To: peer, ID: message.ID, ReplyTo: message.ReplyTo, DeliveredTo: message.DeliveredTo}
-	text := FormatBridgeMessage(envelope, slackEscape.Replace(message.Body))
-	timestamp, err := s.slack.PostTimestamped(ctx, channelID, text, Sender{Username: formatBridgeAddress(local), IconEmoji: orchIcon})
+	texts := bridgePostTexts(envelope, slackEscape.Replace(message.Body))
+	timestamp, err := s.postTexts(ctx, message.ID, channelID, texts, Sender{Username: formatBridgeAddress(local), IconEmoji: orchIcon}, posts)
 	if err != nil {
 		return false, s.postRefused(message, channelID, posts, err)
 	}
@@ -279,8 +305,29 @@ func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineO
 	}
 	posts.Accepted[message.ID] = timestamp
 	delete(posts.Refusals, message.ID)
+	delete(posts.PartsPosted, message.ID)
 	saveErr := writeBridgePosts(s.geom.BridgePostsPath, *posts)
 	return true, errors.Join(saveErr, s.settleDelivered(posts, message.ID, timestamp))
+}
+
+// postTexts posts the texts of message id that the post record does not count as posted, in order.
+// It returns the timestamp of the last one.
+// Each post before the last is counted in the record, so a later call goes on after it.
+func (s *bridgeSender) postTexts(ctx context.Context, id int64, channelID string, texts []string, sender Sender, posts *bridgePosts) (string, error) {
+	last := len(texts) - 1
+	for n := posts.PartsPosted[id]; n < last; n++ {
+		if _, err := s.slack.PostTimestamped(ctx, channelID, texts[n], sender); err != nil {
+			return "", err
+		}
+		if posts.PartsPosted == nil {
+			posts.PartsPosted = map[int64]int{}
+		}
+		posts.PartsPosted[id] = n + 1
+		if err := writeBridgePosts(s.geom.BridgePostsPath, *posts); err != nil {
+			return "", err
+		}
+	}
+	return s.slack.PostTimestamped(ctx, channelID, texts[last], sender)
 }
 
 // channelOf returns the id of the open bridge channel of the message's pair.
@@ -324,11 +371,15 @@ func bridgeHoldLine(reason, name string) string {
 // invitePeerBot invites the peer's bot into the channel and marks the channel's entry in the bridge map as invited.
 // It reports whether the bot is invited.
 // A refused invite holds the message with Slack's code as its reason.
+// An invite that fails on the token, the workspace or Slack's service is an error, and its code is reported too.
 func (s *bridgeSender) invitePeerBot(ctx context.Context, message creelengine.MachineOutbound, channelID string, peer agentname.MachineAddress, pin Peer) (bool, error) {
 	if err := s.slack.Invite(ctx, channelID, pin.BotUserID); err != nil {
 		refusal, refused := isAPIError(err)
 		if !refused {
 			return false, err
+		}
+		if !isRefusal(err) {
+			return false, errors.Join(err, s.report(message.ID, refusal.Code))
 		}
 		line := fmt.Sprintf("Slack refused inviting the bot of %s into %s with %s; way forward: invite @%s%s into that channel by hand in Slack",
 			peer.Machine, channelID, refusal.Code, peerBotNamePrefix, peer.Machine)
@@ -343,7 +394,8 @@ func (s *bridgeSender) invitePeerBot(ctx context.Context, message creelengine.Ma
 // once refusals reach the limit, the message is settled returned with Slack's code.
 // Any other failure counts toward no limit, a code about the token, the workspace or Slack's service included.
 // Such a code is reported as the reason the message is held.
-// For `is_archived` and `channel_not_found`, it also drops the channel from the bridge map.
+// For `is_archived` and `channel_not_found`, it also drops the channel from the bridge map,
+// and the message starts again from its first part.
 func (s *bridgeSender) postRefused(message creelengine.MachineOutbound, channelID string, posts *bridgePosts, postErr error) error {
 	refusal, refused := isAPIError(postErr)
 	if !refused {
@@ -354,6 +406,7 @@ func (s *bridgeSender) postRefused(message creelengine.MachineOutbound, channelI
 	}
 	var failures []error
 	if refusal.Code == isArchivedCode || refusal.Code == channelNotFoundCode {
+		delete(posts.PartsPosted, message.ID)
 		err := UpdateBridgeMap(s.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
 			delete(bridgeMap.Channels, channelID)
 			return nil

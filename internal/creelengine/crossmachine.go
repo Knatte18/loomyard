@@ -58,10 +58,11 @@ const MachineEnvelopeLead = "[lym-bridge]"
 // The field names the orch of the replying machine that message was delivered to.
 const MachineEnvelopeDeliveredToKey = "delivered-to="
 
-// MachineEnvelopeWidth returns the byte length of the longest envelope line a post from the local orch from to to takes.
+// MachineEnvelopeWidth returns the byte length of the longest envelope line from the local orch from to to.
+// It covers a message posted whole.
 // The line is "[lym-bridge] from=<machine>::<from> to=<to> id=<id> reply-to=<id> delivered-to=<deliveredTo>".
 // An empty deliveredTo leaves out the delivered-to field.
-// The width assumes the longest machine name and the widest ids.
+// The width assumes the longest machine name and the widest ids, and counts no part field.
 func MachineEnvelopeWidth(from, to, deliveredTo string) int {
 	machine := strings.Repeat("m", machinename.MaxNameLength)
 	line := fmt.Sprintf("%s from=%s to=%s id=%d reply-to=%d",

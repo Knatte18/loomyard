@@ -654,6 +654,98 @@ func TestBridgeSend(t *testing.T) {
 		}
 	})
 
+	t.Run("ALongMessageIsNeverPostedAsOneTextSlackWouldSplit", func(t *testing.T) {
+		t.Parallel()
+		b := newBridgeRun(t)
+		b.approve()
+		body := strings.Repeat("a <b> & c\n", 300) + strings.Repeat("é&", 1500)
+		b.mailbox.setPending(b.message(1, body))
+		b.slack.failNext("PostTimestamped", nil, lostConnection)
+		if posted, err := b.send(); posted || !errors.Is(err, lostConnection) {
+			t.Fatalf("Send = %v, %v; want the lost connection at the second part", posted, err)
+		}
+		if settles := b.mailbox.machineLog("SettleDelivered"); len(settles) != 0 {
+			t.Errorf("settles = %+v; want none before the last part is posted", settles)
+		}
+
+		r := newReceiveRun(t, testMachine)
+		// The two rigs name their machines apart, so each post is readdressed to the receiving rig's pair.
+		readdress := strings.NewReplacer("from="+testMachine+"::"+primeOrch, "from="+peerOrch, "to="+peerOrch, "to="+homeOrch)
+		minute := 50
+		arrives := func(texts ...string) {
+			for _, text := range texts {
+				r.slack.add(bridgeChannelID, slackengine.Message{TS: r.minutesAgo(minute), User: peerBot, BotID: peerBotID, Text: readdress.Replace(text)})
+				minute--
+			}
+		}
+		// The first part of a message whose sender gave up on it must not hold the next one.
+		arrives(fmt.Sprintf("[lym-bridge] from=%s to=%s id=9 part=1/2\nlost", peerOrch, homeOrch))
+		first := b.slack.texts()
+		arrives(first...)
+		r.mustRead()
+		if got := r.deliveredMail(); len(got) != 0 {
+			t.Fatalf("delivered %d messages with parts missing; want none", len(got))
+		}
+
+		b.restart()
+		b.mustSend()
+		texts := b.slack.texts()
+		for _, text := range texts {
+			if len(text) > 4000 {
+				t.Errorf("one post holds %d characters; want at most the 4000 Slack keeps in one message", len(text))
+			}
+		}
+		arrives(texts[len(first):]...)
+		r.mustRead()
+		got := r.deliveredMail()
+		if len(got) != 1 {
+			t.Fatalf("delivered %d messages; want 1", len(got))
+		}
+		if got[0].SendingID != 1 || got[0].Body != body {
+			t.Errorf("delivered message %d with %d bytes; want message 1 with the %d bytes that were sent", got[0].SendingID, len(got[0].Body), len(body))
+		}
+	})
+
+	t.Run("AFailedPostHoldsTheLaterMessagesOfItsPair", func(t *testing.T) {
+		t.Parallel()
+		b := newBridgeRun(t)
+		b.approve()
+		b.mailbox.setPending(b.message(1, "first"), b.message(2, "second"))
+		b.slack.failNext("PostTimestamped", errors.New("transport down"))
+		_, _ = b.send()
+		b.mustSend()
+		var order []int64
+		for _, call := range b.mailbox.machineLog("SettleDelivered") {
+			order = append(order, call.ID)
+		}
+		if diff := cmp.Diff([]int64{1, 2}, order); diff != "" {
+			t.Errorf("post order mismatch (-want +got):\n%s", diff)
+		}
+
+		// A failure before the post that holds the pair posts neither message and reports its code for both.
+		for _, failure := range []struct {
+			method string
+			errs   []error
+			code   string
+		}{
+			// The first invite is the operator's and the second the peer bot's.
+			{"Invite", []error{nil, &slackengine.APIError{Method: "conversations.invite", Code: "service_unavailable"}}, "service_unavailable"},
+			{"CreateChannel", []error{&slackengine.APIError{Method: "conversations.create", Code: "restricted_action"}}, "restricted_action"},
+		} {
+			b := newBridgeRun(t)
+			b.approve()
+			b.mailbox.setPending(b.message(1, "first"), b.message(2, "second"))
+			b.slack.failNext(failure.method, failure.errs...)
+			if posted, err := b.send(); posted || err == nil {
+				t.Errorf("%s: Send = %v, %v; want no post and the failure", failure.method, posted, err)
+			}
+			want := []machineCall{{Verb: "Report", ID: 1, Arg: failure.code}, {Verb: "Report", ID: 2, Arg: failure.code}}
+			if diff := cmp.Diff(want, b.mailbox.machineLog("Report")); diff != "" {
+				t.Errorf("%s: reports mismatch (-want +got):\n%s", failure.method, diff)
+			}
+		}
+	})
+
 	t.Run("PostRefusedIsArchivedOrChannelNotFoundDropsTheEntryAndTheNextSendFindsTheChannelAgain", func(t *testing.T) {
 		t.Parallel()
 		for _, code := range []string{"is_archived", "channel_not_found"} {

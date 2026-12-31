@@ -971,7 +971,7 @@ type harness struct {
 }
 
 // newBareHarness returns a harness whose hub has the tokens and the setup for testOperator and an empty channel map.
-// The slack buttons of primeOrch and paymentsOrch are on.
+// The slack buttons of primeOrch and paymentsOrch have been on since before any message of a test.
 // So the keeper makes their channels,
 // and their mail reaches Slack.
 func newBareHarness(t *testing.T) *harness {
@@ -986,15 +986,21 @@ func newBareHarness(t *testing.T) *harness {
 	liveHubs := func() ([]slackengine.Geometry, error) { return []slackengine.Geometry{h.geom}, nil }
 	h.keeper = slackengine.NewChannelKeeper(h.geom, h.slack, h.hub.hub(), liveHubs, h.mailbox, h.clock)
 	h.in = slackengine.NewInbound(h.geom, h.mailbox, h.slack, h.hub.hub(), h.clock, h.keeper)
-	h.setButton(primeOrch, true)
-	h.setButton(paymentsOrch, true)
+	h.setButtonAt(primeOrch, true, time.Unix(0, 0))
+	h.setButtonAt(paymentsOrch, true, time.Unix(0, 0))
 	return h
 }
 
-// setButton records in the hub's forwarding file whether the slack button of orch is on.
+// setButton records in the hub's forwarding file that the slack button of orch is on, or off, from now.
 func (h *harness) setButton(orch string, on bool) {
 	h.t.Helper()
-	if _, err := slackengine.WriteForwarding(h.geom.ForwardingPath, orch, on, h.clock.Now()); err != nil {
+	h.setButtonAt(orch, on, h.clock.Now())
+}
+
+// setButtonAt records in the hub's forwarding file that the slack button of orch is on, or off, from at.
+func (h *harness) setButtonAt(orch string, on bool, at time.Time) {
+	h.t.Helper()
+	if _, err := slackengine.WriteForwarding(h.geom.ForwardingPath, orch, on, at); err != nil {
 		h.t.Fatalf("WriteForwarding(%s, %v) = %v", orch, on, err)
 	}
 }

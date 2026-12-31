@@ -82,6 +82,10 @@ Both apps, `lym-<machine>` for each machine, live in one workspace.
    type `%lym approve <machine> <app id>` with the app id read from the other machine's `%lym status`.
 3. Type `%lym revoke <machine>` in an orch channel to remove an approval.
 
+Update lym on both machines before you rely on long mail between them:
+a build that does not know message parts drops a message too long for one Slack post,
+and the sender is still told that it was delivered.
+
 An orch channel refuses `%lym approve` and `%lym revoke` for the machine it belongs to;
 type the command in a channel of the other machine.
 
@@ -95,9 +99,12 @@ and `%lym deploy` [deploys lym](#deploying-from-slack).
 The relay answers each in the channel and forwards none to the orch;
 a `%lym away` or `%lym back` sends a notice to each orch whose state it changes,
 the channel's own and those of the beams below it that inherit their away.
+One the relay reads late, after you changed the setting in another way, changes nothing, and the answer says so.
 Any other message that starts with `%lym` changes nothing: the relay answers it with the commands there are.
 Every other message goes to the orch as written, `lym away` and a sentence with `%lym` later in it included.
 While the orch's slack button is off, the relay instead answers such a message in the channel and does not forward it.
+It answers a message you wrote before the button went on in the same way.
+A message you share into the channel is not forwarded either; only the words you write with it are.
 The relay commands need no change to the manifest above.
 
 `%lym away`, `%lym back` and `%lym status` also work without Slack,

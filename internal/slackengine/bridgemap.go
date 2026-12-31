@@ -28,6 +28,8 @@ type BridgeEntry struct {
 	PeerInvited bool `json:"peer_invited"`
 	// Cursor is the delivery cursor: the timestamp of the newest message of the channel the relay has handled.
 	Cursor string `json:"cursor"`
+	// HeldFrom is the timestamp of the latest message the relay read and could not deliver yet, empty for none.
+	HeldFrom string `json:"held_from,omitempty"`
 	// OperatorCursor is the timestamp of the newest message of the operator the relay has handled.
 	OperatorCursor string `json:"operator_cursor"`
 	ThreadCursors

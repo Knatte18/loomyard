@@ -582,7 +582,11 @@ func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, sc
 	delete(in.refusedOrchs, orch)
 	activity := false
 	for _, message := range messages {
-		handled, err := in.handle(ctx, setup, orch, entry.ID, message, "")
+		parent, err := in.broadcastParentLine(ctx, setup, entry.ID, message)
+		if err != nil {
+			return activity, err
+		}
+		handled, err := in.handle(ctx, setup, orch, entry.ID, message, parent)
 		activity = activity || handled
 		if err != nil {
 			return activity, err
@@ -717,6 +721,7 @@ func (in *inbound) readFailed(orch string, err error) error {
 // A text that opens with the operator's sign is answered and not forwarded, whether or not it is a command;
 // any other text is forwarded as written.
 // While the orch's slack button is off, such a message is answered in the channel and not forwarded.
+// So is one written before the button went on.
 // A message it forwards first sets the operator away from the orch, unless it was written before they came back.
 // The forwarded text carries parent quoted first when parent is not empty.
 // An error means the message is not handled yet and the cursor stays before it.
@@ -730,12 +735,18 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 	if operatorcommand.IsAddressed(text) {
 		return in.answerCommand(ctx, orch, channel, message, text)
 	}
-	on, err := forwardingOnIn(in.geom, orch)
+	record, err := readForwardingRecord(in.geom.ForwardingPath)
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "the orch's slack button could not be read", err)
 	}
-	if !on {
+	button := record.Orchs[orch]
+	if !button.On {
 		in.answer(ctx, channel, fmt.Sprintf("the slack button of %s is off, so this message was not forwarded; press it on that orch's status bar", orch))
+		return true, nil
+	}
+	if button.wroteBeforeButton(message.TS) {
+		in.answer(ctx, channel, fmt.Sprintf("your message of %s was written before the slack button of %s went on, so it was not forwarded; send it again if it still holds",
+			in.writtenAt(message.TS).Format(awayTimeLayout), orch))
 		return true, nil
 	}
 	in.awayOnOperatorMessage(orch, message.TS)
@@ -745,16 +756,17 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 // awayOnOperatorMessage sets the operator away from orch before their message to it, with timestamp ts, is forwarded:
 // the operator writing in Slack shows they are away.
 // A message written before the operator came back says nothing about where they are now, and changes nothing.
+// The away is dated when the message was written, so a later command read with it still counts as the newer one.
 // The orch is told nothing, since the message itself shows it, and an orch that follows it is mailed its change.
 // A failed read or write is logged once per episode and holds no message.
 func (in *inbound) awayOnOperatorMessage(orch, ts string) {
 	var changes AwayChanges
 	away, err := in.geom.Away.Read(orch)
 	if err == nil {
-		if !away.On && !away.Since.IsZero() && compareTS(ts, slackTimestamp(away.Since)) < 0 {
+		if !away.On && away.newerThan(ts) {
 			return
 		}
-		_, changes, err = in.geom.Away.Set(orch, AwayShown, in.clock.Now())
+		_, changes, err = in.geom.Away.Set(orch, AwayShown, in.writtenAt(ts))
 	}
 	if err != nil {
 		in.episodes.Fail("away", "slackengine: an operator's message could not set the operator away", "orch", orch, "error", err)
@@ -763,6 +775,11 @@ func (in *inbound) awayOnOperatorMessage(orch, ts string) {
 	in.episodes.Recover("away", "slackengine: the away file is written again")
 	in.awayChanged()
 	changes.TellOthers(orch, in.mailNotice)
+}
+
+// writtenAt returns when the Slack message with timestamp ts was written, in the clock's time zone.
+func (in *inbound) writtenAt(ts string) time.Time {
+	return slackMessageTime(ts).In(in.clock.Now().Location())
 }
 
 // mailNotice leaves body as a message for receiver.
@@ -775,14 +792,16 @@ func (in *inbound) mailNotice(receiver, body string) error {
 // A change is mailed to each orch it reaches, and the command is answered in the channel with the resulting state.
 // A state that was not written is retried.
 // A mail that was not posted is not: the answer says so.
-// A return is dated when the command was written, so a later message read with it still sets the operator away.
+// The change is dated when the command was written, so a later message read with it counts as the newer one.
+// A command written before the state that stands began changes nothing, and the answer says so.
 // It reports whether the message is done with.
 func (in *inbound) setAway(ctx context.Context, orch, channel string, message Message, on bool) (bool, error) {
-	at, setting := in.clock.Now(), AwayOn
-	if !on {
-		at, setting = slackMessageTime(message.TS).In(at.Location()), AwayOff
+	// A state that does not read is left to the change below, which can stand without it.
+	if standing, err := in.geom.Away.Read(orch); err == nil && standing.newerThan(message.TS) {
+		in.answer(ctx, channel, "a newer setting holds, so this command changed nothing: "+AwayAnswer(orch, standing.On))
+		return true, nil
 	}
-	away, changes, err := in.geom.Away.Set(orch, setting, at)
+	away, changes, err := in.geom.Away.Set(orch, AwaySettingOf(on), in.writtenAt(message.TS))
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "whether you are away was not set", err)
 	}
@@ -842,11 +861,16 @@ func StatusAnswer(geom Geometry, orch string) (string, error) {
 // The body carries no marker of its own: the sender `<shortname>:SLACK` already names Slack as its source.
 // It reports whether the message is done with.
 // A message with no text and no files is done with and not posted.
+// A message shared with it is never forwarded, since its author may be anyone, and the channel is told so.
 // So is a message over the body limit.
 // So is a message given up on after the retry window.
 func (in *inbound) forward(ctx context.Context, orch, channel string, message Message, text, parent string) (bool, error) {
 	body := strings.TrimPrefix(text+fileLines(message.Files), "\n")
 	if strings.TrimSpace(body) == "" {
+		if len(message.Attachments) > 0 {
+			in.answer(ctx, channel, "a shared message is not forwarded, so nothing reached "+orch+"; write what it should know in your own message")
+			return true, nil
+		}
 		logger.Debug("slackengine: skipped a message with no text and no files", "ts", message.TS)
 		return true, nil
 	}
@@ -859,6 +883,9 @@ func (in *inbound) forward(ctx context.Context, orch, channel string, message Me
 	}
 	if _, err := in.mailbox.Post(orch, body); err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "your message was not delivered; send it again", err)
+	}
+	if message.sharesMessage() {
+		in.answer(ctx, channel, "your words reached "+orch+", but the message you shared with them is not forwarded; write what it should know in your own message")
 	}
 	paused, err := in.hub.Paused(orch)
 	switch {
@@ -887,10 +914,11 @@ func (in *inbound) retryOrGiveUp(ctx context.Context, channel string, message Me
 	return false, err
 }
 
-// settle ends the retry window and the log episode of the message with timestamp ts in channel, which is done with.
+// settle ends the retry windows and the log episode of the message with timestamp ts in channel, which is done with.
 func (in *inbound) settle(channel, ts string) {
 	key := messageKey(channel, ts)
 	in.failing.settle(key)
+	in.failing.settle(quoteKey(channel, ts))
 	in.episodes.Recover("message:"+key, "slackengine: the message was handled", "channel", channel, "ts", ts)
 }
 

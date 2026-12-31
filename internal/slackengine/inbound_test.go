@@ -3,6 +3,7 @@
 package slackengine_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -442,6 +443,47 @@ func TestInboundRead(t *testing.T) {
 		h.wantCursorTS("101.000001")
 	})
 
+	t.Run("SharedMessageIsForwardedOrAnswered", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.startAt("100.000000")
+		for i, text := range []string{"", "look at this"} {
+			var shared slackengine.Message
+			raw := fmt.Sprintf(`{"ts":"10%d.000001","user":%q,"text":%q,"attachments":[{"is_msg_unfurl":true,"is_share":true,"text":"the build is red"}]}`,
+				i+1, testOperator, text)
+			if err := json.Unmarshal([]byte(raw), &shared); err != nil {
+				t.Fatalf("Unmarshal = %v", err)
+			}
+			h.slack.add(testChannel, shared)
+			h.mustReadC1()
+			if answers := h.slack.texts(); len(answers) != i+1 || !strings.Contains(answers[i], "is not forwarded") {
+				t.Errorf("answers after a shared message with the words %q = %q; want one more, saying it is not forwarded", text, answers)
+			}
+		}
+		h.wantPosts(mail{primeOrch, "look at this"})
+	})
+
+	t.Run("BroadcastReplyUnderAKnockOffQuotesIt", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		const header = "[operator] knock-off fix-login Build/3: halted"
+		parent, plain, broadcast := h.ago(3*time.Hour), h.ago(2*time.Hour), h.ago(time.Hour)
+		h.updateEntry(primeOrch, func(entry *slackengine.ChannelEntry) { entry.Cursor = parent })
+		h.slack.add(testChannel, slackengine.Message{TS: parent, User: "UBOT", BotID: "B1", Text: header, LatestReply: broadcast})
+		h.slack.add(testChannel, slackengine.Message{TS: plain, ThreadTS: parent, User: testOperator, Text: "go on"})
+		h.slack.add(testChannel, slackengine.Message{TS: broadcast, ThreadTS: parent, Subtype: "thread_broadcast", User: testOperator, Text: "go on"})
+		h.hint(testChannel + "_" + parent)
+		h.mustDrain()
+		// A fault of Slack's service at the thread read keeps the read owed, so the quote is not lost.
+		h.slack.failNext("Replies", &slackengine.APIError{Method: "conversations.replies", Code: "service_unavailable"})
+		h.hint(testChannel)
+		if _, err := h.drain(); err == nil {
+			t.Errorf("Drain = nil; want the failed thread read")
+		}
+		h.retry()
+		h.wantPosts(mail{primeOrch, threadQuote(header) + "go on"}, mail{primeOrch, threadQuote(header) + "go on"})
+	})
+
 	t.Run("OperatorChangedInTheSetupIsTheOneForwardedAtTheNextDrain", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -471,17 +513,18 @@ func TestInboundRead(t *testing.T) {
 		h := newHarness(t)
 		h.updateEntry(paymentsOrch, func(entry *slackengine.ChannelEntry) { entry.Cursor = "100.000000" })
 		steps := []struct {
-			ts, text string
+			text     string
 			wantAway []string
 		}{
-			{"101.000001", "%lym away", []string{paymentsOrch}},
-			{"102.000001", "%lym away", []string{paymentsOrch}},
-			{"103.000001", "%lym status", []string{paymentsOrch}},
-			{"104.000001", " %LYM Back ", nil},
-			{"105.000001", "%lym status", nil},
+			{"%lym away", []string{paymentsOrch}},
+			{"%lym away", []string{paymentsOrch}},
+			{"%lym status", []string{paymentsOrch}},
+			{" %LYM Back ", nil},
+			{"%lym status", nil},
 		}
 		for _, step := range steps {
-			h.sayIn(paymentsChannel, step.ts, step.text)
+			h.clock.Advance(time.Minute)
+			h.sayIn(paymentsChannel, h.ago(0), step.text)
 			h.hint(paymentsChannel)
 			h.mustDrain()
 			h.wantAway(step.wantAway...)
@@ -494,9 +537,55 @@ func TestInboundRead(t *testing.T) {
 			}
 		}
 		h.wantPosts(
-			mail{paymentsOrch, "[slack relay] operator is away since 2026-11-05 12:00 +00:00: ask nothing you may settle yourself"},
-			mail{paymentsOrch, "[slack relay] operator is present since 1970-01-01 00:01 +00:00"},
+			mail{paymentsOrch, "[slack relay] operator is away since 2026-11-05 12:01 +00:00: ask nothing you may settle yourself"},
+			mail{paymentsOrch, "[slack relay] operator is present since 2026-11-05 12:04 +00:00"},
 		)
+	})
+
+	t.Run("BackCommandWrittenBeforeANewerAwayChangesNothing", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.startAt("100.000000")
+		h.setAway(primeOrch, true)
+		h.clock.Advance(time.Hour)
+		h.say(h.ago(0), "%lym back")
+		h.clock.Advance(time.Hour)
+		h.setAway(primeOrch, false)
+		h.clock.Advance(time.Minute)
+		h.setAway(primeOrch, true)
+		h.mustReadC1()
+		h.wantAway(primeOrch)
+		h.wantAnswers("a newer setting holds, so this command changed nothing: you are away from " + primeOrch)
+
+		// Of a message and a command read together, the one written last decides.
+		h.clock.Advance(time.Minute)
+		h.setAway(primeOrch, false)
+		h.clock.Advance(time.Minute)
+		h.say(h.ago(0), "go on")
+		h.clock.Advance(time.Second)
+		h.say(h.ago(0), "%lym back")
+		h.clock.Advance(time.Minute)
+		h.mustReadC1()
+		h.wantAway()
+	})
+
+	t.Run("MessageWrittenWhileEveryButtonWasOffIsNotForwardedAtTheNextPress", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.startAt(h.ago(24 * time.Hour))
+		h.setButton(primeOrch, false)
+		h.setButton(paymentsOrch, false)
+		h.clock.Advance(time.Hour)
+		h.say(h.ago(0), "merge it")
+		h.clock.Advance(72 * time.Hour)
+		h.setButton(primeOrch, true)
+		h.in.Start()
+		h.retry()
+		h.wantPosts()
+		h.wantAway()
+		if answers := h.slack.texts(); len(answers) != 1 || !strings.Contains(answers[0], "was not forwarded") {
+			t.Errorf("answers = %q; want one saying the message was not forwarded", answers)
+		}
 	})
 
 	t.Run("OperatorMessageMakesThemAwayFromItsOrchBeforeItIsForwardedWithNoMailOfItsOwn", func(t *testing.T) {
@@ -596,13 +685,14 @@ func TestInboundRead(t *testing.T) {
 				h := newHarness(t)
 				h.startAt("100.000000")
 				h.setButton(primeOrch, false)
-				h.say("101.000001", tt.text)
+				written := h.ago(0)
+				h.say(written, tt.text)
 				h.mustReadC1()
 				h.wantPosts(tt.wantPosts...)
 				if answers := h.slack.texts(); len(answers) != 1 || !strings.HasPrefix(answers[0], tt.wantAnswer) {
 					t.Errorf("answers = %q; want one starting %q", answers, tt.wantAnswer)
 				}
-				h.wantCursorTS("101.000001")
+				h.wantCursorTS(written)
 				h.wantAway(tt.wantAway...)
 			})
 		}

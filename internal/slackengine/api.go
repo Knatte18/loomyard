@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,6 +34,8 @@ const (
 	messageRateLimitedCode = "rate_limited"
 	// postMessageMethod is the Web API method that posts a message.
 	postMessageMethod = "chat.postMessage"
+	// wholeHistoryOldest asks Slack for the whole history of a channel or a thread.
+	wholeHistoryOldest = "0"
 )
 
 // MissingScopeCode is the error code Slack answers a call the token's scopes do not cover with.
@@ -66,8 +69,20 @@ type Message struct {
 	// Text is the message text as Slack delivers it.
 	Text string `json:"text"`
 	// LatestReply is the timestamp of the newest reply of the thread this message starts, empty for a message with none.
-	LatestReply string `json:"latest_reply"`
-	Files       []File `json:"files"`
+	LatestReply string       `json:"latest_reply"`
+	Files       []File       `json:"files"`
+	Attachments []Attachment `json:"attachments"`
+}
+
+// sharesMessage reports whether the message carries another message its author shared.
+func (m Message) sharesMessage() bool {
+	return slices.ContainsFunc(m.Attachments, func(attachment Attachment) bool { return attachment.IsShare })
+}
+
+// Attachment is what a message carries besides its text and files, such as another message shared with it.
+type Attachment struct {
+	// IsShare reports that the attachment is a message the author shared.
+	IsShare bool `json:"is_share"`
 }
 
 // File is a file attached to a message.

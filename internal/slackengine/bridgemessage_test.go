@@ -54,6 +54,12 @@ func TestBridgeMessage(t *testing.T) {
 			"first\n\nthird line\n",
 			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=14",
 		},
+		{
+			"PartEndsTheLineWithItsNumberAndTheCount",
+			slackengine.BridgeEnvelope{From: from, To: to, ID: 15, ReplyTo: 7, Part: 2, Parts: 3},
+			"the middle",
+			"[lym-bridge] from=osl-1046::ly:orch to=neve::zz:pay:orch id=15 reply-to=7 part=2/3",
+		},
 	}
 	for _, tt := range roundTrips {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,6 +93,8 @@ func TestBridgeMessage(t *testing.T) {
 		{"DeliveredToWithoutReplyTo", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 delivered-to=ly:orch-2\nbody"},
 		{"DeliveredToNamingNoAgent", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 reply-to=2 delivered-to=orch\nbody"},
 		{"FieldAfterDeliveredTo", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 reply-to=2 delivered-to=ly:orch-2 more=1\nbody"},
+		{"PartPastTheCount", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 part=3/2\nbody"},
+		{"FieldAfterPart", "[lym-bridge] from=osl::ly:orch to=neve::zz:orch id=3 part=1/2 reply-to=2\nbody"},
 	}
 	for _, tt := range refused {
 		t.Run("Refuses"+tt.name, func(t *testing.T) {
@@ -97,7 +105,7 @@ func TestBridgeMessage(t *testing.T) {
 		})
 	}
 
-	t.Run("TheWidestEnvelopeLineStaysWithinCreelsBound", func(t *testing.T) {
+	t.Run("TheWidestEnvelopeLineOfAWholeMessageStaysWithinCreelsBound", func(t *testing.T) {
 		t.Parallel()
 		sender := bridgeAddress(strings.Repeat("m", 63), "ly", "", "orch")
 		receiver := bridgeAddress("osl", "zz", "", "orch")

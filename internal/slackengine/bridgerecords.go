@@ -18,6 +18,8 @@ type bridgePosts struct {
 	Accepted map[int64]string `json:"accepted,omitempty"`
 	// Refusals counts how often Slack refused each message for the message itself or its channel.
 	Refusals map[int64]int `json:"refusals,omitempty"`
+	// PartsPosted counts the parts Slack accepted of each long message whose last part is not posted yet.
+	PartsPosted map[int64]int `json:"parts_posted,omitempty"`
 }
 
 // bridgeNotices is the record of the bridge notices already sent.

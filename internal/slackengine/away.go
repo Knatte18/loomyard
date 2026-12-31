@@ -96,6 +96,11 @@ type Away struct {
 	Answered int64
 }
 
+// newerThan reports whether the state began after the Slack message with timestamp ts was written.
+func (away Away) newerThan(ts string) bool {
+	return !away.Since.IsZero() && compareTS(ts, slackTimestamp(away.Since)) < 0
+}
+
 // Line returns the one line that tells an orch the state.
 func (away Away) Line() string {
 	switch {

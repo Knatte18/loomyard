@@ -26,11 +26,25 @@ type orchForwarding struct {
 // ReadForwarding returns the creel names of the hub's orchs whose slack button is on, sorted.
 // A missing file holds none.
 func ReadForwarding(path string) ([]string, error) {
-	record, _, err := state.ReadJSON[forwardingRecord](path, recordLockPath(path))
+	record, err := readForwardingRecord(path)
 	if err != nil {
-		return nil, fmt.Errorf("slack: read the forwarding file %s: %w", path, err)
+		return nil, err
 	}
 	return record.orchsOn(), nil
+}
+
+// readForwardingRecord returns the forwarding file's content, empty for a missing file.
+func readForwardingRecord(path string) (forwardingRecord, error) {
+	record, _, err := state.ReadJSON[forwardingRecord](path, recordLockPath(path))
+	if err != nil {
+		return forwardingRecord{}, fmt.Errorf("slack: read the forwarding file %s: %w", path, err)
+	}
+	return record, nil
+}
+
+// wroteBeforeButton reports whether a Slack message with timestamp ts is older than the orch's present button state.
+func (f orchForwarding) wroteBeforeButton(ts string) bool {
+	return !f.ChangedAt.IsZero() && compareTS(ts, slackTimestamp(f.ChangedAt)) < 0
 }
 
 // orchsOn returns the creel names of the orchs whose slack button the record holds as on, sorted.

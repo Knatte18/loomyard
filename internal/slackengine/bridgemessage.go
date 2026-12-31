@@ -14,12 +14,15 @@ import (
 const (
 	// bridgeEnvelopePrefix opens the first line of every bridge message.
 	bridgeEnvelopePrefix = creelengine.MachineEnvelopeLead
-	// bridgeFromKey to bridgeDeliveredToKey open the fields of the envelope line, in the order listed.
+	// bridgeFromKey to bridgePartKey open the fields of the envelope line, in the order listed.
 	bridgeFromKey        = "from="
 	bridgeToKey          = "to="
 	bridgeIDKey          = "id="
 	bridgeReplyToKey     = "reply-to="
 	bridgeDeliveredToKey = creelengine.MachineEnvelopeDeliveredToKey
+	bridgePartKey        = "part="
+	// bridgePartSeparator joins the number of a part and the count of parts.
+	bridgePartSeparator = "/"
 	// bridgeChannelPrefix opens the name of every bridge channel.
 	bridgeChannelPrefix = "bridge-"
 	// bridgeEndSeparator joins the two ends of a bridge channel's name.
@@ -36,12 +39,16 @@ type BridgeEnvelope struct {
 	// DeliveredTo is the name, on the sending machine, of the orch the answered message was delivered to.
 	// Only a reply from an orch that message was forwarded to sets it.
 	DeliveredTo string
+	// Part is the number, from 1 to Parts, of the part of a long message the post carries.
+	// Both are 0 for a message posted whole, and Parts is otherwise at least 2.
+	Part, Parts int64
 }
 
 // FormatBridgeMessage returns the text of a bridge message: the envelope line, a newline and body as given.
 // The line reads `[lym-bridge] from=<machine>::<name> to=<machine>::<name> id=<id>`.
 // When ReplyTo is set, ` reply-to=<id>` follows the id.
 // When DeliveredTo is set as well, ` delivered-to=<name>` follows the reply-to.
+// When Parts is set, ` part=<number>/<count>` ends the line.
 // The caller must escape body for Slack.
 func FormatBridgeMessage(envelope BridgeEnvelope, body string) string {
 	line := strings.Join([]string{
@@ -56,6 +63,9 @@ func FormatBridgeMessage(envelope BridgeEnvelope, body string) string {
 			line += " " + bridgeDeliveredToKey + envelope.DeliveredTo
 		}
 	}
+	if envelope.Parts != 0 {
+		line += " " + bridgePartKey + strconv.FormatInt(envelope.Part, 10) + bridgePartSeparator + strconv.FormatInt(envelope.Parts, 10)
+	}
 	return line + "\n" + body
 }
 
@@ -69,6 +79,7 @@ func formatBridgeAddress(address agentname.MachineAddress) string {
 // It reports whether the first line is a bridge envelope in exactly this form:
 // the prefix, then `from=`, `to=` and `id=` in that order, and an optional `reply-to=`.
 // An optional `delivered-to=` may follow a reply-to and no other field.
+// An optional `part=<number>/<count>` ends the line, with a count of at least 2 and a number from 1 to the count.
 // Each id is a positive integer,
 // and each address parses as a cross-machine address with a valid machine name.
 // A delivered-to name parses as an agent name.
@@ -76,7 +87,7 @@ func formatBridgeAddress(address agentname.MachineAddress) string {
 func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
 	line, body, _ := strings.Cut(text, "\n")
 	fields := strings.Split(line, " ")
-	if len(fields) < 4 || len(fields) > 6 || fields[0] != bridgeEnvelopePrefix {
+	if len(fields) < 4 || len(fields) > 7 || fields[0] != bridgeEnvelopePrefix {
 		return BridgeEnvelope{}, "", false
 	}
 	from, fromOK := parseBridgeAddress(fields[1], bridgeFromKey)
@@ -104,9 +115,22 @@ func ParseBridgeMessage(text string) (BridgeEnvelope, string, bool) {
 		}
 	}
 	if len(optional) > 0 {
-		return BridgeEnvelope{}, "", false
+		part, parts, partOK := parseBridgePart(optional[0])
+		if !partOK || len(optional) > 1 {
+			return BridgeEnvelope{}, "", false
+		}
+		envelope.Part, envelope.Parts = part, parts
 	}
 	return envelope, body, true
+}
+
+// parseBridgePart returns the number and the count of a `part=<number>/<count>` field,
+// and reports whether field is one with a count of at least 2 and a number from 1 to the count.
+func parseBridgePart(field string) (part, parts int64, ok bool) {
+	number, count, _ := strings.Cut(field, bridgePartSeparator)
+	part, partOK := parseBridgeID(number, bridgePartKey)
+	parts, partsOK := parseBridgeID(count, "")
+	return part, parts, partOK && partsOK && parts > 1 && part <= parts
 }
 
 // parseBridgeAddress returns the address that follows key in field,

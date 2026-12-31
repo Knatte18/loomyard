@@ -15,6 +15,9 @@
 // A reply adds ` reply-to=<id>` after the id.
 // A reply from an orch the answered message was forwarded to also adds ` delivered-to=<name>` after that,
 // naming the orch of the replying machine the message was delivered to.
+// A message too long for one Slack post is posted in parts.
+// Each part has the first line, with ` part=<number>/<count>` at its end.
+// It is delivered once every part is there, and a build that does not know the field passes each part as ordinary chat.
 // `FormatBridgeMessage` writes the first line, and `ParseBridgeMessage` is its sole parser.
 // The bridge delivers a message of an approved peer machine to creel for the orch of its channel, once.
 // A message of a machine the operator has not approved waits, with one notice in the channel.
@@ -22,6 +25,10 @@
 // A message creel refuses for its own fault is skipped, with a notice in the channel.
 // After any other failed delivery the message waits and is tried again, and the later ones of its channel wait behind it.
 // The operator's text in that channel, thread replies included, waits as well.
+// No message waits longer than `creelengine.MachineInboundRetention`, seven days from its post:
+// it is then dropped, with a notice in the channel that names it.
+// Only on a channel the relay has never moved past a message is one it never held dropped without that notice.
+// A message whose post to Slack fails holds back the later messages of the same two orchs until the next round.
 // A message is written to its post record before creel settles it delivered, so no restart posts it twice.
 // A message Slack refuses for itself or its channel is returned to its sender after a fixed number of refusals.
 // A Slack answer about the token, the workspace or its service counts toward no return, and the message is tried again.
@@ -43,8 +50,13 @@
 // Every other message of the operator goes to the orch as written, one with `%lym` later in it included.
 // Each such message first sets the operator away from that orch, unless it was written before the operator came back.
 // A `%lym away` or `%lym back` mails each orch whose state it changes one `[slack relay]` notice.
-// A message in the channel of an orch whose button is off is answered in Slack and forwarded to no orch.
+// One written before the state that stands began changes nothing, and is answered so.
+// A message in the channel of an orch whose button is off is answered in Slack and forwarded to no orch,
+// and so is one written before the button went on.
+// A message the operator shares into the channel is not forwarded, and the answer says so;
+// the words written with it are.
 // A thread reply under a knock-off post or dobby reminder reaches the orch with that post's first line quoted first.
+// So does one that was sent to the channel as well.
 //
 // `AwayRecord` records, per orch, whether the operator is away from it: on, off, or no value of its own.
 // An orch with no value of its own follows the nearest orch above it that has one, so a change there reaches it.

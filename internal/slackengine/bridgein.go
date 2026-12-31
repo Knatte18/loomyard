@@ -35,8 +35,6 @@ const (
 	unapprovedBotKind = "unapproved-bot"
 	// slackTimestampMicrosDigits is the number of digits after the point of a Slack timestamp.
 	slackTimestampMicrosDigits = 6
-	// resyncHistoryOldest asks Slack for a channel's whole history.
-	resyncHistoryOldest = "0"
 )
 
 // receiveEpisodeKinds are the notice kinds a delivered message ends.
@@ -197,19 +195,25 @@ func (r *bridgeReader) readChannelPass(ctx context.Context, channelID string) (d
 		}
 	}
 	held := false
-	for _, message := range messages {
+	for i, message := range messages {
 		operator := r.isOperator(message)
 		if held && !operator {
 			continue
 		}
 		commandDue := operator && compareTS(message.TS, entry.OperatorCursor) > 0
-		moves, sent, err := r.handle(ctx, channelID, entry, message)
+		moves, sent, err := r.handle(ctx, channelID, entry, message, messages[i+1:])
 		delivered = delivered || sent
 		if err != nil {
+			if !operator {
+				err = errors.Join(err, r.recordHeld(channelID, entry, message.TS))
+			}
 			return delivered, operators, false, err
 		}
 		if !moves {
 			held = true
+			if err := r.recordHeld(channelID, entry, message.TS); err != nil {
+				return delivered, operators, false, err
+			}
 		}
 		if held {
 			if commandDue {
@@ -233,6 +237,15 @@ func (r *bridgeReader) advanceCursor(channelID, ts string) error {
 	})
 }
 
+// recordHeld records in the channel's entry that the message with timestamp ts was read and could not be delivered yet.
+// entry is the entry as last read; one that names ts already is not written again.
+func (r *bridgeReader) recordHeld(channelID string, entry BridgeEntry, ts string) error {
+	if entry.HeldFrom == ts {
+		return nil
+	}
+	return updateBridgeEntry(r.geom, channelID, func(current *BridgeEntry) { current.HeldFrom = ts })
+}
+
 // moveOperatorCursor moves the channel's operator cursor to ts when ts is later.
 func (r *bridgeReader) moveOperatorCursor(channelID, ts string) error {
 	return updateBridgeEntry(r.geom, channelID, func(current *BridgeEntry) {
@@ -248,16 +261,19 @@ func (r *bridgeReader) isOperator(message Message) bool {
 	return r.operatorID != "" && message.User == r.operatorID && message.BotID == "" && forwardedSubtype
 }
 
-// handle handles one message of a bridge channel.
+// handle handles one message of a bridge channel, where later holds the channel's messages after it, oldest first.
 // It reports whether the delivery cursor moves past the message and whether the message was delivered.
 // The first of these decides:
 // this bot's own post; the operator's text; any other human; a first line that is no envelope;
+// a part that no whole long message can begin with;
 // a message past the retention of machine mail; an envelope from this machine's own name;
 // an app other than the pinned one; a machine with no pin; an envelope for another orch;
-// a retired orch; an orch whose button is off; and then the delivery.
+// a retired orch; an orch whose button is off; a long message whose later parts are not all there;
+// and then the delivery.
 // A message held for an approval or a button keeps the cursor before it.
+// So does one that waits for its parts, until a later message of its sender or its age shows that they never come.
 // An error leaves the cursor before the message too.
-func (r *bridgeReader) handle(ctx context.Context, channelID string, entry BridgeEntry, message Message) (bool, bool, error) {
+func (r *bridgeReader) handle(ctx context.Context, channelID string, entry BridgeEntry, message Message, later []Message) (bool, bool, error) {
 	if isOwnPost(message, r.bot) {
 		return true, false, nil
 	}
@@ -271,16 +287,32 @@ func (r *bridgeReader) handle(ctx context.Context, channelID string, entry Bridg
 	if !ok {
 		return true, false, nil
 	}
-	return r.handleEnvelope(ctx, channelID, entry, message, envelope, inboundText(body))
+	body, outcome := joinBridgeParts(message, envelope, body, later)
+	if outcome == partsLost {
+		return true, false, nil
+	}
+	return r.handleEnvelope(ctx, channelID, entry, message, envelope, inboundText(body), outcome == partsWhole)
 }
 
 // handleEnvelope handles a bridge message whose first line is a valid envelope.
+// whole says that body is the message's whole body; a message that is not whole is held instead of delivered.
 // It reports whether the delivery cursor moves past the message and whether the message was delivered.
 // Every outcome but a hold or an error ends the notice episodes of the other kinds.
-func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, entry BridgeEntry, message Message, envelope BridgeEnvelope, body string) (bool, bool, error) {
+// A message older than the retention is dropped, and the hold's episode goes on.
+// The drop gets a notice of its own.
+// Only on a channel whose delivery cursor never moved is a message that was never held there dropped without one.
+// A notice that could not be posted for a passing reason is an error.
+func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, entry BridgeEntry, message Message, envelope BridgeEnvelope, body string, whole bool) (bool, bool, error) {
 	posted := slackMessageTime(message.TS)
 	if pastMachineRetention(posted, r.clock.Now()) {
-		return r.passed(channelID, ""), false, nil
+		// An adopted channel starts with no cursor, and its old history is dropped without a word.
+		if entry.Cursor == "" && (entry.HeldFrom == "" || compareTS(message.TS, entry.HeldFrom) < 0) {
+			return r.passed(channelID, ""), false, nil
+		}
+		if err := r.reportAgedOut(ctx, channelID, envelope); err != nil {
+			return false, false, err
+		}
+		return r.passed(channelID, unpinnedHoldKind), false, nil
 	}
 	names, err := r.machineNames()
 	if err != nil {
@@ -331,10 +363,24 @@ func (r *bridgeReader) handleEnvelope(ctx context.Context, channelID string, ent
 	if err != nil {
 		return false, false, err
 	}
-	if !on {
+	if !on || !whole {
 		return false, false, nil
 	}
 	return r.deliver(ctx, channelID, entry, envelope, body, posted)
+}
+
+// reportAgedOut posts the notice that the message of envelope was too old to deliver and was dropped.
+// It returns an error when the notice could not be posted for a reason that passes.
+// A notice Slack refuses for the channel or the app is given up, and gives nil.
+func (r *bridgeReader) reportAgedOut(ctx context.Context, channelID string, envelope BridgeEnvelope) error {
+	sender := formatBridgeAddress(envelope.From)
+	err := r.postNotice(ctx, channelID, fmt.Sprintf(
+		"the message %d from %s is older than the %d days mail is held here and was dropped undelivered; way forward: ask %s to post it again",
+		envelope.ID, sender, int(creelengine.MachineInboundRetention/(24*time.Hour)), sender))
+	if refusal, refused := isAPIError(err); refused && !slackWideCodes[refusal.Code] {
+		return nil
+	}
+	return err
 }
 
 // deliver delivers one message to the channel's orch.
@@ -396,14 +442,22 @@ func (r *bridgeReader) notice(ctx context.Context, channelID, kind, line string)
 	if !marked {
 		return
 	}
-	err = r.slack.PostAs(ctx, channelID, slackEscape.Replace(RelayNoticePrefix+" "+line), relayProgramSender(r.geom))
-	if err == nil {
+	if r.postNotice(ctx, channelID, line) == nil {
 		return
 	}
-	logger.Warn("slackengine: a bridge notice was not posted in the channel", "channel", channelID, "error", err)
 	if clearErr := clearBridgeNotice(r.geom.BridgeNoticesPath, key); clearErr != nil {
 		logger.Warn("slackengine: the bridge notice could not be unmarked", "key", key, "error", clearErr)
 	}
+}
+
+// postNotice posts line in the channel as a `[slack relay]` notice.
+// A failed post is logged and returned.
+func (r *bridgeReader) postNotice(ctx context.Context, channelID, line string) error {
+	err := r.slack.PostAs(ctx, channelID, slackEscape.Replace(RelayNoticePrefix+" "+line), relayProgramSender(r.geom))
+	if err != nil {
+		logger.Warn("slackengine: a bridge notice was not posted in the channel", "channel", channelID, "error", err)
+	}
+	return err
 }
 
 // machineNames reads this machine's current name and its former names.
@@ -731,7 +785,7 @@ func (r *bridgeReader) resyncChannel(ctx context.Context, info ChannelInfo, bot 
 	for _, pin := range peers.Machines {
 		creatorTrusted = creatorTrusted || pin.BotUserID == info.Creator
 	}
-	messages, err := r.slack.History(ctx, info.ID, resyncHistoryOldest)
+	messages, err := r.slack.History(ctx, info.ID, wholeHistoryOldest)
 	if err != nil {
 		return fmt.Errorf("slack: read the channel %s to judge it as a bridge channel: %w", info.Name, err)
 	}
