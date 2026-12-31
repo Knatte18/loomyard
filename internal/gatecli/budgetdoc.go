@@ -148,6 +148,8 @@
 // A run that skipped watched tests keeps nothing.
 // `lym gate baseline raise <package>... --reason <why>` lets a change past its baseline land:
 // it records the rise for the worktree's task.
+// It refuses a folder's path unless the baseline record holds it or it is the import path of a package with Go files.
+// Such a package lies in any module of the worktree.
 // That task's landing sets the packages' baselines again, once no other task's rise of them is left.
 // While the rise holds, the test count check passes the packages too,
 // in that task's calls and on a batch's chain commit.

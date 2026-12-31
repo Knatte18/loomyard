@@ -6,8 +6,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 )
@@ -86,10 +91,9 @@ func runBaselineRaise(ctx context.Context, out io.Writer, packages []string, rea
 			return output.Err(out, fmt.Sprintf("gate baseline raise: %s is in no hub, and the cost baselines live in a hub's gate directory; way forward: run the same command from a worktree of the hub", cwd))
 		}
 	}
-	for _, pkg := range packages {
-		if info, err := os.Stat(filepath.Join(location.WorktreePath(), pkg)); err == nil && info.IsDir() {
-			return output.Err(out, pathAsPackageRefusal(pkg))
-		}
+	baselinesPath := gateslot.BaselinesPath(hubgeom.GateDir(location))
+	if folder := folderAsPackage(location.WorktreePath(), baselinesPath, packages); folder != "" {
+		return output.Err(out, pathAsPackageRefusal(folder))
 	}
 	_, hasTask, err := fabricengine.ReadOrigin(location)
 	if err != nil {
@@ -99,8 +103,69 @@ func runBaselineRaise(ctx context.Context, out io.Writer, packages []string, rea
 	if hasTask {
 		slug = location.WorktreeName
 	}
-	if err := gateslot.RaiseBaselines(gateslot.BaselinesPath(hubgeom.GateDir(location)), packages, slug, reason, now); err != nil {
+	if err := gateslot.RaiseBaselines(baselinesPath, packages, slug, reason, now); err != nil {
 		return output.Err(out, fmt.Sprintf("gate baseline raise: %v; way forward: re-run the same command", err))
 	}
 	return output.Ok(out, map[string]any{"packages": packages, "slug": slug, "reason": reason})
+}
+
+// folderAsPackage returns the first of packages that is only a folder's path in the worktree at root.
+// It returns "" when there is none.
+// A folder's path that the baseline record at baselinesPath holds is a package's import path too.
+// So is the import path of a package with Go files in a module of the worktree.
+func folderAsPackage(root, baselinesPath string, packages []string) string {
+	baselines, err := gateslot.ReadBaselines(baselinesPath)
+	if err != nil {
+		logger.Warn("gate baseline raise: could not read the cost baselines, so only the modules tell a package from a folder", "cause", err)
+	}
+	folders := slices.DeleteFunc(slices.Clone(packages), func(pkg string) bool {
+		_, recorded := baselines.Packages[pkg]
+		return recorded || !isFolder(filepath.Join(root, pkg))
+	})
+	if len(folders) == 0 {
+		return ""
+	}
+	modules := worktreeModules(root)
+	for _, folder := range folders {
+		// An import path is clean, so a spelling such as a trailing slash marks a path.
+		if folder != path.Clean(folder) || !holdsPackage(modules, folder) {
+			return folder
+		}
+	}
+	return ""
+}
+
+// worktreeModules returns the Go modules under root. A directory that cannot be read adds none.
+func worktreeModules(root string) []goModule {
+	var modules []goModule
+	// The walk function returns no error, so the walk returns none either.
+	_ = fs.WalkDir(os.DirFS(root), ".", func(file string, _ fs.DirEntry, err error) error {
+		if err != nil || path.Base(file) != goModFile {
+			return nil
+		}
+		dir := filepath.Join(root, filepath.FromSlash(path.Dir(file)))
+		if modulePath := impactset.ModulePath(dir); modulePath != "" {
+			modules = append(modules, goModule{dir: dir, path: modulePath})
+		}
+		return nil
+	})
+	return modules
+}
+
+// holdsPackage reports whether one of modules has a package with Go files at importPath.
+func holdsPackage(modules []goModule, importPath string) bool {
+	return slices.ContainsFunc(modules, func(module goModule) bool {
+		rel := module.relativePackage(importPath)
+		if rel == importPath {
+			return false
+		}
+		names, err := workingTree{root: module.dir}.goFiles(rel)
+		return err == nil && len(names) > 0
+	})
+}
+
+// isFolder reports whether name is the path of an existing folder.
+func isFolder(name string) bool {
+	info, err := os.Stat(name)
+	return err == nil && info.IsDir()
 }

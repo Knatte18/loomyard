@@ -2,6 +2,7 @@
 // the cost findings that name a landing the branch lacks, over a hub with a task pair,
 // and the test count finding of a branch that adds a test, which a stated rise lifts.
 // A card gate call with later cards to come leaves that finding to the call over the committed cards.
+// It also checks which folders of the worktree a stated rise takes as an import path.
 
 package gatecli
 
@@ -19,10 +20,12 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testcost"
@@ -295,6 +298,32 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 	raise(hubforge.TemplatePairSlug)
 	if findings, code := countFindings(t, pkg); len(findings) != 0 || code != 0 {
 		t.Errorf("a branch adding a test after its stated rise: exit %d, TestCountFindings %+v; want exit 0 and none", code, findings)
+	}
+
+	// The module in backend is named as its folder, so its packages' import paths are folders of the pair too.
+	plankit.WriteTree(t, pair, map[string]string{
+		"backend/go.mod":              "module backend\n",
+		"backend/store/store_test.go": "package store\n",
+	})
+	for _, call := range []struct {
+		name     string
+		pkg      string
+		wantCode int
+	}{
+		{"the import path of a package that is also a folder", "backend/store", 0},
+		{"the folder of a package with another import path", "a", 1},
+	} {
+		var out bytes.Buffer
+		if code := clihelp.ExecuteIn(Command(), pair, &out, []string{"baseline", "raise", call.pkg, "--reason", "a broad test"}); code != call.wantCode {
+			t.Errorf("baseline raise of %s = %d, output %q; want %d", call.name, code, out.String(), call.wantCode)
+		}
+		baselines, err := gateslot.ReadBaselines(gateslot.BaselinesPath(hubgeom.GateDir(location)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raised := baselines.RaisedBy(call.pkg, hubforge.TemplatePairSlug, time.Now()); raised != (call.wantCode == 0) {
+			t.Errorf("a rise of %s recorded = %v; want %v", call.name, raised, call.wantCode == 0)
+		}
 	}
 }
 

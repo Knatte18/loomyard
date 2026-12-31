@@ -846,7 +846,7 @@
 // The front launches `lym gate run-detached <run dir>` detached with the strand name dropped.
 // The teardown of a pair ends a runner started in that pair.
 // A launch that fails, or a runner that ends or does not claim in time, is a failed start:
-// the front exits 1 with a way forward of running the same command again, then with `--wait`.
+// the front exits 1 with a way forward of running the same command again, then with `--wait` where the verb has it.
 // A signal ends the front alone with 128 plus the signal number while the runner goes on.
 //
 // A result without the abandoned mark is printed: `stdout`, then `stderr`.

@@ -575,7 +575,9 @@ func TestFrontStartRun(t *testing.T) {
 	// deadPID is a pid no process holds.
 	const deadPID = 2_000_000_000
 	tests := []struct {
-		name       string
+		name string
+		// verb is the call's verb, `test` when empty.
+		verb       string
 		claimBound time.Duration
 		// launch is the launcher's body; it may claim the run as a runner would.
 		launch func(spawn runnerSpawn) (int, error)
@@ -591,6 +593,11 @@ func TestFrontStartRun(t *testing.T) {
 			wantDone: true, wantFrontClaimed: true, wantStderr: "the launch failed",
 		},
 		{
+			name: "ACardVerifyLaunchThatFailsNamesNoFlagTheVerbLacks", verb: verbCardVerify, claimBound: time.Hour,
+			launch:   func(runnerSpawn) (int, error) { return 0, errors.New("the launch failed") },
+			wantDone: true, wantFrontClaimed: true, wantStderr: "the launch failed",
+		},
+		{
 			name: "ARunnerThatEndedWithoutClaimingEndsTheCallWithItsLog", claimBound: time.Hour,
 			launch: func(spawn runnerSpawn) (int, error) {
 				return deadPID, os.WriteFile(filepath.Join(spawn.runDir, runnerLogFile), []byte("the runner crashed\n"), 0o644)
@@ -600,7 +607,7 @@ func TestFrontStartRun(t *testing.T) {
 		{
 			name: "ALiveRunnerThatDoesNotClaimWithinTheBoundEndsTheCall", claimBound: 0,
 			launch:   func(runnerSpawn) (int, error) { return os.Getpid(), nil },
-			wantDone: true, wantFrontClaimed: true,
+			wantDone: true, wantFrontClaimed: true, wantStderr: "did not claim its run in time",
 		},
 		{
 			name: "ARunnerThatClaimsTheRunIsWaitedFor", claimBound: time.Hour,
@@ -614,6 +621,9 @@ func TestFrontStartRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f, stdout, stderr := newFrontOver(t, detachSeams{claimBound: tt.claimBound, launch: tt.launch})
+			if tt.verb != "" {
+				f.call.verb = tt.verb
+			}
 
 			run, code, done := f.startRun(context.Background(), treeRecord{})
 			if done != tt.wantDone {
@@ -639,10 +649,18 @@ func TestFrontStartRun(t *testing.T) {
 			if code != 1 || current.leaseHolds(time.Now()) {
 				t.Errorf("startRun code = %d, lease holds = %v; want 1 and a lease that passed", code, current.leaseHolds(time.Now()))
 			}
-			for _, want := range []string{"did not start", "--wait", "run the same command again"} {
+			for _, want := range []string{"did not start", "run the same command again"} {
 				if !strings.Contains(stdout.String(), want) {
 					t.Errorf("stdout = %q; want it to hold %q", stdout.String(), want)
 				}
+			}
+			command, _, err := Command().Find([]string{f.call.verb})
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasWait := command.Flags().Lookup("wait") != nil
+			if named := strings.Contains(stdout.String(), "--wait"); named != hasWait {
+				t.Errorf("stdout = %q names --wait: %v; want %v, as the verb has the flag", stdout.String(), named, hasWait)
 			}
 			if !strings.Contains(stderr.String(), tt.wantStderr) {
 				t.Errorf("stderr = %q; want it to hold %q", stderr.String(), tt.wantStderr)

@@ -5,6 +5,7 @@
 package gatecli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -500,7 +501,7 @@ func runFront(ctx context.Context, out, stderr io.Writer, call frontCall, seams 
 // run starts or joins the key's run and waits for the run's result.
 func (f *front) run(ctx context.Context) int {
 	if err := os.MkdirAll(f.keyDir, 0o755); err != nil {
-		return output.Err(f.out, fmt.Sprintf("%s: cannot create the run directory %s: %v; way forward: run the same command again, or run it with --wait, which runs the tiers in this process", gateVerbName(f.call.verb), f.keyDir, err))
+		return output.Err(f.out, fmt.Sprintf("%s: cannot create the run directory %s: %v; %s", gateVerbName(f.call.verb), f.keyDir, err, noRunnerWayForward(f.call.verb)))
 	}
 	run, code, done := f.startOrJoin(ctx)
 	if done {
@@ -692,7 +693,7 @@ func (f *front) lockKey(ctx context.Context) (file *lock.FileLock, code int, don
 	for {
 		held, acquired, err := lock.TryAcquireWriteLock(lockPath)
 		if err != nil {
-			return nil, output.Err(f.out, fmt.Sprintf("%s: cannot take the lock of the run directory %s: %v; way forward: run the same command again, or run it with --wait, which runs the tiers in this process", gateVerbName(f.call.verb), f.keyDir, err)), true
+			return nil, output.Err(f.out, fmt.Sprintf("%s: cannot take the lock of the run directory %s: %v; %s", gateVerbName(f.call.verb), f.keyDir, err, noRunnerWayForward(f.call.verb))), true
 		}
 		switch gatecore.DecideLockStep(acquired, time.Until(f.deadline), f.seams.lockMargin) {
 		case gatecore.LockHold:
@@ -794,7 +795,7 @@ func (d detachRun) readExit() (detachExit, error) {
 func (f *front) startRun(ctx context.Context, identity treeRecord) (run detachRun, code int, done bool) {
 	run, err := f.writeNewRun(identity)
 	if err != nil {
-		return detachRun{}, output.Err(f.out, fmt.Sprintf("%s: cannot prepare a run under %s: %v; way forward: run the same command again, or run it with --wait, which runs the tiers in this process", gateVerbName(f.call.verb), f.keyDir, err)), true
+		return detachRun{}, output.Err(f.out, fmt.Sprintf("%s: cannot prepare a run under %s: %v; %s", gateVerbName(f.call.verb), f.keyDir, err, noRunnerWayForward(f.call.verb))), true
 	}
 	pid, err := f.seams.launch(runnerSpawn{runDir: run.dir, dir: f.call.location.AnchorPath()})
 	if err != nil {
@@ -916,12 +917,22 @@ func (f *front) awaitClaim(ctx context.Context, run detachRun, pid int) bool {
 
 // failStart ends the front for a runner that never started, whose run the front claimed.
 // It expires the lease so no call joins the run, prints detail to stderr and answers an error.
+// A blank detail prints a cause in its place.
 func (f *front) failStart(run detachRun, detail string) int {
 	if err := run.expireLease(time.Now()); err != nil {
 		logger.Warn("gate test: could not expire the lease of the run that never started", "dir", run.dir, "cause", err)
 	}
-	printLine(f.stderr, strings.TrimSpace(detail))
-	return output.Err(f.out, gateVerbName(f.call.verb)+": the detached runner did not start; way forward: run the same command again, and when it fails again run it with --wait, which runs the tiers in this process and needs no runner")
+	printLine(f.stderr, cmp.Or(strings.TrimSpace(detail), "the runner did not claim its run in time, or it ended first, and its log is empty"))
+	return output.Err(f.out, gateVerbName(f.call.verb)+": the detached runner did not start; "+noRunnerWayForward(f.call.verb))
+}
+
+// noRunnerWayForward returns the way forward of a call of verb that got no detached run, with its opening words.
+func noRunnerWayForward(verb string) string {
+	again := "way forward: run the same command again, and when it fails again "
+	if verb == verbCardVerify {
+		return again + "clear the cause it prints, such as a full disk, then run it once more"
+	}
+	return again + "run it with --wait, which runs the tiers in this process and needs no runner"
 }
 
 // runnerLogText returns the text of the run's runner log, empty when it cannot be read.
