@@ -39,21 +39,30 @@ func (e *ProbeError) Error() string {
 // The reason says nothing about the probed binary.
 var ErrProbeInterrupted = errors.New("lymrelease: the probe was interrupted")
 
+// LockInstall waits until no one else holds the install lock of the release directory dir, which it makes when missing.
+// It holds the lock until the returned function is called.
+func LockInstall(dir string) (func(), error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("make the release directory: %w", err)
+	}
+	held, err := filelock.Acquire(filepath.Join(dir, netdirs.ReleaseInstallLockName))
+	if err != nil {
+		return nil, fmt.Errorf("lock the release install: %w", err)
+	}
+	return func() { _ = held.Release() }, nil
+}
+
 // Install installs the offered release signed on machine from parts, when the decision on it is to install.
 // One install runs at a time on a machine, and each decides on what the ones before it left.
 // A refused release returns a *ProbeError, and every other decision but installing returns nil with no file touched.
 // A failed probe leaves the installed lym in place, records the release as refused and returns a *ProbeError.
 // An install that dies part way is completed by the next one.
 func Install(ctx context.Context, machine Machine, signed Signed, parts Parts) error {
-	releaseDir := machine.Dirs.ReleaseDir()
-	if err := os.MkdirAll(releaseDir, 0o700); err != nil {
-		return fmt.Errorf("make the release directory: %w", err)
-	}
-	held, err := filelock.Acquire(filepath.Join(releaseDir, netdirs.ReleaseInstallLockName))
+	unlock, err := LockInstall(machine.Dirs.ReleaseDir())
 	if err != nil {
-		return fmt.Errorf("lock the release install: %w", err)
+		return err
 	}
-	defer held.Release()
+	defer unlock()
 
 	verdict, err := Decide(machine, signed)
 	if err != nil {
@@ -104,16 +113,19 @@ func installParts(ctx context.Context, machine Machine, manifest Manifest, signe
 	if err := mirrorPlugin(machine.Home, manifest, extracted, pluginFiles); err != nil {
 		return err
 	}
-	if err := StoreRelease(machine.Dirs.ReleaseDir(), signed, parts.Plugin); err != nil {
+	releaseDir := machine.Dirs.ReleaseDir()
+	if err := markInstallUnfinished(releaseDir); err != nil {
 		return err
 	}
-	if lymInstalled {
-		return nil
+	if err := StoreRelease(releaseDir, signed, parts.Plugin); err != nil {
+		return err
 	}
-	if err := os.Rename(stagedLym, machine.Lym); err != nil {
-		return fmt.Errorf("install lym: %w", err)
+	if !lymInstalled {
+		if err := os.Rename(stagedLym, machine.Lym); err != nil {
+			return fmt.Errorf("install lym: %w", err)
+		}
 	}
-	return nil
+	return MarkInstallFinished(releaseDir)
 }
 
 // stageBinary copies the file at part to an executable temporary file beside dest and returns its path.

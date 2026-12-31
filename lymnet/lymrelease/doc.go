@@ -40,6 +40,9 @@
 // It keeps user and hub config, stencils, heddle layers and the credential directory.
 // It also keeps all state outside the plugin's cache version directory, as a hand deploy does.
 // An install that dies part way leaves a machine that holds no release and installs again.
+// A marker in the release directory stands from before the release is stored until lym is in place.
+// While it stands InstalledSerial names no release, and Decide has the stored release installed again.
+// ReleaseSerial names the stored serial all the same, so no older release is installed meanwhile.
 //
 // Share copies the release a machine holds, with its lym, into a directory every user of the machine reads.
 package lymrelease

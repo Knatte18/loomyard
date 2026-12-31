@@ -250,6 +250,7 @@ type pair struct {
 	after       *fakeAfter
 	betaAfter   *fakeAfter
 	betaWaiting wait
+	stopAlpha   func()
 	stopBeta    func()
 	exchanges   chan chan struct{}
 	rounds      <-chan struct{}
@@ -270,6 +271,9 @@ type pairSetup struct {
 	facts peerservice.HubFacts
 	// betaFarmServer is beta's farm server, nil for none.
 	betaFarmServer peerservice.FarmEnd
+	// alphaRelease and betaRelease are the machines as they send and install releases, zero for one that does neither.
+	// Beta's service may end for a restart once it installed one.
+	alphaRelease, betaRelease lymrelease.Machine
 }
 
 // startPair starts both services on the machines' directories.
@@ -303,12 +307,17 @@ func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *
 		return listed
 	}
 	betaScript := &statusScript{results: []statusResult{{status: status("127.0.0.3", "127.0.0.2")}}}
+	var betaEnds []error
+	if setup.betaRelease.Lym != "" {
+		betaEnds = append(betaEnds, peerservice.ErrInstalled)
+	}
 	p.stopBeta = run(t, &peerservice.Discovery{
 		Dirs: beta, Facts: p.betaFacts, Machine: "beta", FarmUser: true, Operator: "operator",
 		Status: betaScript.read, Port: p.port, After: p.betaAfter.After, FarmServer: setup.betaFarmServer,
+		Release: setup.betaRelease,
 		// A dial of beta's own would pass by whatever stands on alpha's way to it.
 		Dial: func(context.Context, string) (net.Conn, error) { return nil, errors.New("beta only answers") },
-	})
+	}, betaEnds...)
 	// Beta asks for its first timer once it listens, so alpha starts only then.
 	// A machine that has not joined asks for none.
 	record, err := peerengine.ReadRecord(beta)
@@ -325,7 +334,7 @@ func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *
 	dial := dialFrom("127.0.0.2")
 	dialling := &peerservice.Discovery{
 		Dirs: alpha, Facts: setup.facts, Machine: "alpha", FarmUser: true, Operator: "operator",
-		Status: script.read, Port: p.port, After: p.after.After,
+		Status: script.read, Port: p.port, After: p.after.After, Release: setup.alphaRelease,
 		Dial: func(ctx context.Context, address string) (net.Conn, error) {
 			conn, err := dial(ctx, setup.route(address))
 			if err != nil {
@@ -337,7 +346,7 @@ func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *
 		},
 	}
 	p.dialling, p.rounds = dialling, watchRounds(dialling)
-	run(t, dialling)
+	p.stopAlpha = run(t, dialling)
 	return p
 }
 

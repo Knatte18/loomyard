@@ -10,7 +10,7 @@ const CredentialDirName = "lym-credentials"
 const ReleaseKeyFileName = "release-key"
 
 // ReleaseDirName is the release directory under the per-user lym state directory.
-// It holds one release, its manifest, signature and plugin tar, and the install lock beside them.
+// It holds one release, its manifest, signature and plugin tar, and the install lock and install marker beside them.
 // A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
 // The farm keeps its stored release under this name in its install directory.
 const ReleaseDirName = "lym-release"
@@ -29,6 +29,10 @@ const ReleasePluginTarFileName = "plugin.tar"
 // The farm server takes a lock of this name around every change of its release records.
 // That lock lies in its install directory, beside the release directory.
 const ReleaseInstallLockName = "install.lock"
+
+// ReleaseInstallMarkerName is the empty file in the release directory that stands while an install is unfinished.
+// One left behind means that the install broke off, so the directory may name a release whose lym is not in place.
+const ReleaseInstallMarkerName = "installing"
 
 // ReleasePinDirName is the pin directory under the per-user lym state directory, beside the release directory.
 // It holds the pin file and the refused-serial record, each with its lock beside it.

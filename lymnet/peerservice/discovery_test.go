@@ -217,15 +217,17 @@ func (l *listenLog) asked() []string {
 }
 
 // run starts the discovery and returns what ends it and waits for that, which the test's end does otherwise.
-// A discovery that found its machine not joined has ended of itself.
-func run(t *testing.T, d *peerservice.Discovery) (stop func()) {
+// A discovery that found its machine not joined has ended of itself, and so may one that ended with an error of ends.
+func run(t *testing.T, d *peerservice.Discovery, ends ...error) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- d.Run(ctx) }()
 	stop = sync.OnceFunc(func() {
 		cancel()
-		if err := <-done; err != nil && !errors.Is(err, peerservice.ErrNotJoined) {
+		err := <-done
+		expected := func(end error) bool { return errors.Is(err, end) }
+		if err != nil && !expected(peerservice.ErrNotJoined) && !slices.ContainsFunc(ends, expected) {
 			t.Errorf("Run() = %v; want nil once its context ends", err)
 		}
 	})

@@ -549,7 +549,7 @@ func (d *Discovery) sendRound(open *heldLink) error {
 // ownLinkFrame returns what this side says about itself to a linked peer.
 func (d *Discovery) ownLinkFrame() (farmwire.PeerLink, error) {
 	own := farmwire.PeerLink{Mail: d.Mail != nil, Farms: d.FarmServer != nil, Relayed: true}
-	running, _, err := lymrelease.ReleaseSerial(d.Dirs.Release.ReleaseDir())
+	running, _, err := lymrelease.InstalledSerial(d.Dirs.Release.ReleaseDir())
 	if err != nil {
 		return own, fmt.Errorf("read the release this machine holds: %w", err)
 	}

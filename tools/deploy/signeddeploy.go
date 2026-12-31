@@ -130,8 +130,8 @@ func (d signedDeploy) installAndSign(source releaseSource, built, tag string) er
 	}
 	warnOfOtherLyms(d.destDir, d.program.name)
 
-	if err := writeRelease(source, d.dirs, dest, hubs); err != nil {
-		return fmt.Errorf("lym is installed and no release is written: %w", err)
+	if err := d.writeFinishedRelease(source, dest, hubs); err != nil {
+		return err
 	}
 	startListeners(os.Stdout, hubs, func(dir string, argv []string) (string, error) {
 		start := exec.Command(dest, argv...)
@@ -139,6 +139,26 @@ func (d signedDeploy) installAndSign(source releaseSource, built, tag string) er
 		output, err := start.CombinedOutput()
 		return string(output), err
 	})
+	return nil
+}
+
+// writeFinishedRelease writes the signed release of source and of the installed binary lym, marked as installed.
+// No install of a received release runs meanwhile.
+func (d signedDeploy) writeFinishedRelease(source releaseSource, lym string, hubs []hubFarm) error {
+	unlock, err := lymrelease.LockInstall(d.dirs.ReleaseDir())
+	if err != nil {
+		return fmt.Errorf("lym is installed and no release is written: %w", err)
+	}
+	defer unlock()
+
+	if err := writeRelease(source, d.dirs, lym, hubs); err != nil {
+		return fmt.Errorf("lym is installed and no release is written: %w", err)
+	}
+	// An earlier install of a received release may have broken off and left its marker.
+	if err := lymrelease.MarkInstallFinished(d.dirs.ReleaseDir()); err != nil {
+		return fmt.Errorf("lym is installed and the release is written, but still marked as unfinished: %w; "+
+			"way forward: fix the cause, then deploy again", err)
+	}
 	return nil
 }
 

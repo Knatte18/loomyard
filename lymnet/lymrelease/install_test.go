@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
@@ -223,6 +224,11 @@ func TestDecide(t *testing.T) {
 			writeFile(t, o.machine.Lym, "lym build", 0o755)
 			mirrorTar(t, o.archive, o.machine.Home)
 		}, lymrelease.DecisionCurrent, ""},
+		{"InPlaceWithItsInstallUnfinished", func(t *testing.T, o *offer) {
+			writeFile(t, o.machine.Lym, "lym build", 0o755)
+			mirrorTar(t, o.archive, o.machine.Home)
+			writeFile(t, filepath.Join(o.machine.Dirs.ReleaseDir(), netdirs.ReleaseInstallMarkerName), "", 0o600)
+		}, lymrelease.DecisionInstall, ""},
 		{"Install", func(*testing.T, *offer) {}, lymrelease.DecisionInstall, ""},
 	}
 	for _, tt := range tests {
@@ -261,6 +267,9 @@ func TestInstall(t *testing.T) {
 		stored, found, err := lymrelease.ReadRelease(o.machine.Dirs.ReleaseDir())
 		if err != nil || !found || !bytes.Equal(stored.Manifest, o.signed.Manifest) {
 			t.Errorf("ReadRelease() = %q, %v, %v; want the offered manifest", stored.Manifest, found, err)
+		}
+		if serial, _, err := lymrelease.InstalledSerial(o.machine.Dirs.ReleaseDir()); serial != offeredSerial || err != nil {
+			t.Errorf("InstalledSerial() = %d, %v; want %d", serial, err, offeredSerial)
 		}
 		assertNoStagedFile(t, o)
 

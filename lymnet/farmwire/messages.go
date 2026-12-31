@@ -256,7 +256,8 @@ type PeerOffer struct {
 
 // PeerLink is what each side of a link says about itself, after the tokens and again on the open link.
 type PeerLink struct {
-	// ReleaseRunning is the serial of the release the sender's release directory holds, 0 for none.
+	// ReleaseRunning is the serial of the release the sender's release directory holds.
+	// It is 0 for none, and while the install of that release is unfinished.
 	ReleaseRunning uint64 `json:"release_running"`
 	// ReleaseRefused is the serial the sender recorded as refused, 0 for none.
 	ReleaseRefused uint64 `json:"release_refused"`

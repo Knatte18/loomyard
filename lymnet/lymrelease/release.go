@@ -71,6 +71,45 @@ func ReleaseSerial(dir string) (uint64, bool, error) {
 	return manifest.Serial, true, nil
 }
 
+// InstalledSerial returns the serial of the release in the release directory dir, once its install has finished.
+// It reports false with no error when there is no manifest and while an install is unfinished, also one that broke off.
+func InstalledSerial(dir string) (uint64, bool, error) {
+	// The marker is written before the manifest, so it is read after it to tell of the install that wrote the manifest.
+	serial, found, err := ReleaseSerial(dir)
+	if err != nil || !found {
+		return 0, false, err
+	}
+	unfinished, err := installUnfinished(dir)
+	if err != nil || unfinished {
+		return 0, false, err
+	}
+	return serial, true, nil
+}
+
+// markInstallUnfinished records in the release directory dir that an install has begun to replace its release.
+func markInstallUnfinished(dir string) error {
+	if err := records.WriteFile(filepath.Join(dir, netdirs.ReleaseInstallMarkerName), nil, 0o600); err != nil {
+		return fmt.Errorf("write the install marker: %w", err)
+	}
+	return nil
+}
+
+// MarkInstallFinished records in the release directory dir that its release is installed.
+// It changes nothing when no install is marked unfinished.
+func MarkInstallFinished(dir string) error {
+	err := os.Remove(filepath.Join(dir, netdirs.ReleaseInstallMarkerName))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the install marker: %w", err)
+	}
+	return nil
+}
+
+// installUnfinished reports whether an install into the release directory dir has begun and not finished.
+func installUnfinished(dir string) (bool, error) {
+	_, found, err := readReleaseFile(dir, netdirs.ReleaseInstallMarkerName)
+	return found, err
+}
+
 // WriteRelease replaces the release in the release directory dir with signed and the plugin tar.
 // A write that dies part way leaves no signature, so the directory then holds no release.
 // Its manifest still names a serial no lower than the replaced release's.

@@ -17,7 +17,7 @@ const (
 	DecisionRefused
 	// DecisionCurrent installs nothing because the machine already holds the release.
 	DecisionCurrent
-	// DecisionInstall installs the release.
+	// DecisionInstall installs the release, or completes an install of it that broke off.
 	DecisionInstall
 )
 
@@ -74,8 +74,15 @@ func Decide(machine Machine, signed Signed) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
-	if held {
-		return verdict(DecisionCurrent, "")
+	if !held {
+		return verdict(DecisionInstall, "")
 	}
-	return verdict(DecisionInstall, "")
+	unfinished, err := installUnfinished(machine.Dirs.ReleaseDir())
+	if err != nil {
+		return Verdict{}, err
+	}
+	if unfinished {
+		return verdict(DecisionInstall, "")
+	}
+	return verdict(DecisionCurrent, "")
 }

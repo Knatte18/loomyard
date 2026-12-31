@@ -65,6 +65,7 @@
 // A side pushes the verified release it holds when the peer installs releases of the key the side trusts,
 // and the release's serial is above those the peer runs and refused.
 // It sends a serial once on a link.
+// A side whose install broke off says it runs no release, so the next link brings it that release again.
 // A received release installs only once it is verified against the trusted key, newer and probed.
 //
 // # Another build
